@@ -557,3 +557,266 @@ test("[Task60.3] both themes keep the metadata task detail entry readable at res
     await expect(detail).toBeFocused();
   }
 });
+
+/** Open a sidebar destination through the real menu at the current viewport. */
+async function openSidebarLink(page: Page, name: string): Promise<void> {
+  const link = page.getByRole("link", { name, exact: true });
+  if (!(await link.isVisible())) {
+    await page.getByRole("button", { name: "Open menu", exact: true }).click();
+  }
+  await link.click();
+}
+
+test("[Task60.4] a finished task-center page keeps one bottom inset without an empty scroll", async ({
+  page,
+  request,
+}) => {
+  // The B-review seven-record Ended/All population: three mixed problem Tasks,
+  // one paged-metadata Task and the three base fixtures.
+  for (const endpoint of [
+    "seed-task-center-problems",
+    "seed-task-center-problem-page",
+  ]) {
+    await request.post(`${BASE}/__harness__/${endpoint}`);
+  }
+  await page.goto("/");
+  await submitSignIn(page, accountForToken(TOKEN));
+  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSidebarLink(page, "任务中心");
+  await expect(page).toHaveURL(/\/operations$/);
+  const views = page.getByRole("navigation", { name: "任务中心视图" });
+
+  // The exact B-review sequence: ended, all, ended. The seven-record all page
+  // finishes inside the viewport, so neither the tab nor a wheel may reveal an
+  // empty strip below the pager.
+  for (const tab of ["已结束", "全部任务", "已结束"]) {
+    await views.getByRole("button", { name: tab, exact: true }).click();
+    await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
+    const state = await page.evaluate(() => {
+      const pager = Array.from(document.querySelectorAll("button")).find(
+        (button) => button.textContent?.trim() === "下一页",
+      );
+      return {
+        range:
+          document.documentElement.scrollHeight -
+          document.documentElement.clientHeight,
+        pagerBottom: pager?.getBoundingClientRect().bottom ?? null,
+      };
+    });
+    // Only a page whose pager is already fully visible must not scroll into
+    // the empty tail. A genuinely longer page below is allowed to scroll.
+    if (state.pagerBottom !== null && state.pagerBottom <= 900) {
+      expect(state.range).toBeLessThanOrEqual(1);
+    }
+  }
+  await views.getByRole("button", { name: "全部任务", exact: true }).click();
+  await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
+  const shortPage = await page.evaluate(() => {
+    const pager = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "下一页",
+    );
+    return {
+      range:
+        document.documentElement.scrollHeight -
+        document.documentElement.clientHeight,
+      pagerBottom: pager?.getBoundingClientRect().bottom ?? null,
+    };
+  });
+  expect(shortPage.pagerBottom).not.toBeNull();
+  const pagerFullyVisible = shortPage.pagerBottom! <= 900;
+  expect(shortPage.range <= 1).toBe(pagerFullyVisible);
+  if (pagerFullyVisible) {
+    await page.mouse.move(1100, 740);
+    await page.mouse.wheel(0, 280);
+    await page.waitForTimeout(150);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  }
+
+  // At 1440x800 the same completed page genuinely needs scrolling to reach the
+  // pager, and the single page inset remains the end of the real range.
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await views.getByRole("button", { name: "全部任务", exact: true }).click();
+  const pager = page.getByRole("button", { name: "下一页", exact: true });
+  await expect(pager).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollHeight - window.innerHeight,
+    ),
+  ).toBeGreaterThan(0);
+  await page.mouse.move(1100, 740);
+  await page.mouse.wheel(0, 2_000);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Math.abs(
+          window.scrollY -
+            (document.documentElement.scrollHeight - innerHeight),
+        ),
+      ),
+    )
+    .toBeLessThanOrEqual(1);
+  expect(
+    await pager.evaluate(
+      (element) => element.getBoundingClientRect().bottom <= innerHeight,
+    ),
+  ).toBe(true);
+});
+
+test("[Task60.4] short menus and the automation form use the measured vertical rail", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+
+  const nav = page.locator("#primary-navigation");
+  const readNav = () =>
+    nav.evaluate((element) => {
+      const cue =
+        element.parentElement?.querySelector(":scope > .mf-scroll-cue-y") ??
+        null;
+      const style = getComputedStyle(element);
+      return {
+        top: element.scrollTop,
+        range: element.scrollHeight - element.clientHeight,
+        scrollbar: style.scrollbarWidth,
+        cueDisplay: cue === null ? null : getComputedStyle(cue).display,
+        cueVisible: cue?.getAttribute("data-visible") ?? null,
+      };
+    });
+
+  // The narrow menu is a real short-window scroll region under the 64px rail.
+  await page.setViewportSize({ width: 390, height: 400 });
+  await page.getByRole("button", { name: "Open menu", exact: true }).click();
+  await expect(nav).toBeVisible();
+  const narrowBefore = await readNav();
+  expect(narrowBefore.range).toBeGreaterThan(0);
+  expect(narrowBefore.scrollbar).toBe("none");
+  expect(narrowBefore.cueDisplay).not.toBe("none");
+  const navBox = await nav.boundingBox();
+  expect(navBox).not.toBeNull();
+  await page.mouse.move(
+    navBox!.x + navBox!.width / 2,
+    navBox!.y + navBox!.height / 2,
+  );
+  await page.mouse.wheel(0, 95);
+  await expect.poll(async () => (await readNav()).top).toBeGreaterThan(0);
+  expect((await readNav()).cueVisible).toBe("true");
+  await expect.poll(async () => (await readNav()).cueVisible).toBe("false");
+  await page.emulateMedia({ forcedColors: "active" });
+  const forced = await readNav();
+  expect(forced.scrollbar).toBe("auto");
+  expect(forced.cueDisplay).toBe("none");
+  await page.emulateMedia({ forcedColors: "none" });
+  await page.getByRole("button", { name: "Close menu", exact: true }).click();
+
+  // The desktop short sidebar uses the same rail, not a native scrollbar.
+  await page.setViewportSize({ width: 1200, height: 400 });
+  await expect(nav).toBeVisible();
+  const desktopBefore = await readNav();
+  expect(desktopBefore.range).toBeGreaterThan(0);
+  expect(desktopBefore.scrollbar).toBe("none");
+  expect(desktopBefore.cueDisplay).not.toBe("none");
+  const desktopBox = await nav.boundingBox();
+  expect(desktopBox).not.toBeNull();
+  await page.mouse.move(
+    desktopBox!.x + desktopBox!.width / 2,
+    desktopBox!.y + desktopBox!.height / 2,
+  );
+  await page.mouse.wheel(0, 125);
+  await page.waitForTimeout(150);
+  const desktopMoving = await readNav();
+  expect(desktopMoving.top).toBeGreaterThan(0);
+  expect(desktopMoving.cueVisible).toBe("true");
+  await expect.poll(async () => (await readNav()).cueVisible).toBe("false");
+
+  // The real create journey: long form body scrolls inside the card with the
+  // same rail; the title/close stay put and closing returns to the invoker.
+  await page.setViewportSize({ width: 390, height: 600 });
+  await openSidebarLink(page, "Automation");
+  const createLink = page.getByRole("link", { name: "新建自动化任务" });
+  await createLink.click();
+  const dialog = page.getByRole("dialog", {
+    name: "新建自动化任务",
+    exact: true,
+  });
+  await expect(dialog).toBeVisible();
+  const scroll = dialog.locator(".mf-automation-create-scroll");
+  const readScroll = () =>
+    scroll.evaluate((element) => {
+      const cue =
+        element.parentElement?.querySelector(":scope > .mf-scroll-cue-y") ??
+        null;
+      return {
+        top: element.scrollTop,
+        range: element.scrollHeight - element.clientHeight,
+        scrollbar: getComputedStyle(element).scrollbarWidth,
+        cueVisible: cue?.getAttribute("data-visible") ?? null,
+      };
+    });
+  await expect.poll(async () => (await readScroll()).range).toBeGreaterThan(0);
+  expect((await readScroll()).scrollbar).toBe("none");
+  const scrollBox = await scroll.boundingBox();
+  expect(scrollBox).not.toBeNull();
+  await page.mouse.move(
+    scrollBox!.x + scrollBox!.width / 2,
+    scrollBox!.y + scrollBox!.height / 2,
+  );
+  await page.mouse.wheel(0, 185);
+  await expect.poll(async () => (await readScroll()).top).toBeGreaterThan(0);
+  expect((await readScroll()).cueVisible).toBe("true");
+  await expect.poll(async () => (await readScroll()).cueVisible).toBe("false");
+  await page.screenshot({
+    path: `${OUTPUT}/task60-4-automation-form-390x600.png`,
+    fullPage: false,
+  });
+  await dialog
+    .getByRole("button", { name: "关闭新建自动化任务", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await expect(createLink).toBeFocused();
+
+  // The automation task list really hides its final action column: the hint
+  // names that column and survives the rail fade until the right edge exposes
+  // the actions.
+  const table = page.getByRole("table", { name: "自动化任务", exact: true });
+  await expect(table).toBeVisible();
+  const frame = table.locator(
+    "xpath=ancestor::div[contains(@class,'mf-scroll-frame')]",
+  );
+  const hint = frame.locator(".mf-scroll-hint");
+  await expect(hint).toContainText("横滑查看操作");
+  const wrap = table.locator("xpath=..");
+  const readTable = () =>
+    wrap.evaluate((element) => {
+      const cue =
+        element.parentElement?.querySelector(":scope > .mf-scroll-cue-x") ??
+        null;
+      return {
+        left: element.scrollLeft,
+        max: element.scrollWidth - element.clientWidth,
+        cueVisible: cue?.getAttribute("data-visible") ?? null,
+      };
+    });
+  expect((await readTable()).max).toBeGreaterThan(0);
+  await wrap.scrollIntoViewIfNeeded();
+  const tableBox = await wrap.boundingBox();
+  expect(tableBox).not.toBeNull();
+  await page.mouse.move(tableBox!.x + tableBox!.width / 2, tableBox!.y + 70);
+  await page.mouse.wheel(135, 0);
+  await expect.poll(async () => (await readTable()).left).toBeGreaterThan(0);
+  await expect.poll(async () => (await readTable()).cueVisible).toBe("false");
+  await expect(hint).toContainText("横滑查看操作");
+  for (let step = 0; step < 8; step += 1) {
+    const position = await readTable();
+    if (position.left >= position.max - 2) break;
+    await page.mouse.wheel(800, 0);
+    await page.waitForTimeout(120);
+  }
+  await expect.poll(async () => (await readTable()).left).toBeGreaterThan(0);
+  expect(
+    await readTable().then((position) => position.left >= position.max - 2),
+  ).toBe(true);
+  await expect(hint).toHaveCount(0);
+});

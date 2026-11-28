@@ -533,7 +533,7 @@ function Inventory({
       className="mf-rules-table-wrap"
       label="规则表格，可横向滚动"
       focusable
-      horizontalHint="横滑查看右侧字段"
+      horizontalHint="横滑查看操作"
     >
       {failure !== null && (
         <p className="mf-rules-save-failure" role="alert">

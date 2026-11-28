@@ -215,7 +215,7 @@ export function AppShell({ children }: AppShellProps) {
           <nav
             ref={navigationRef}
             id="primary-navigation"
-            className={`mf-primary-nav${menuOpen ? " mf-primary-nav-open" : ""}`}
+            className={`mf-primary-nav mf-scroll-native-hidden${menuOpen ? " mf-primary-nav-open" : ""}`}
             aria-label="Primary"
           >
             {shellDestinations.map((item) => {

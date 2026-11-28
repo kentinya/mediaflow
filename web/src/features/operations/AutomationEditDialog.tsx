@@ -49,6 +49,7 @@ import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary
 import { RefreshControl } from "../../shared/ui/RefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   AutomationCardDiscardPrompt,
   AutomationCardShell,
@@ -964,7 +965,7 @@ export function AutomationEditDialog({
               }}
               noValidate
             >
-              <div className="mf-automation-create-scroll">
+              <ScrollRegion className="mf-automation-create-scroll" axis="y">
                 <AutomationDefinitionFormFields
                   mode="edit"
                   form={currentForm}
@@ -1071,7 +1072,7 @@ export function AutomationEditDialog({
                     </>
                   )}
                 </section>
-              </div>
+              </ScrollRegion>
 
               <footer className="mf-automation-create-footer">
                 <div className="mf-automation-create-footer-note">

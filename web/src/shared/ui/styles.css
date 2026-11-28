@@ -7801,6 +7801,12 @@ tr[aria-selected="true"] {
   padding: 0 0 40px;
 }
 
+/* The task-center page owns its bottom breathing room. The shell must not
+   append a second 40px tail that a finished short page can scroll into. */
+.mf-shell-main:has(.mf-operations-inventory) {
+  padding-bottom: 0;
+}
+
 :is(
   .mf-operations-inventory,
   .mf-automation-workspace,
@@ -7810,6 +7816,13 @@ tr[aria-selected="true"] {
   max-width: none;
   margin: 0;
   padding: 20px 18px 28px 23px;
+}
+
+/* 24px is the one bottom inset for the task center: at 1440x900 the finished
+   pager and this inset reach the viewport end without an empty scroll strip,
+   while 1440x800 still scrolls far enough to read the pager. */
+.mf-operations-inventory {
+  padding-bottom: 24px;
 }
 
 :is(
@@ -8466,6 +8479,18 @@ tr[aria-selected="true"] {
 .mf-automation-create-form {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mf-automation-create-form > .mf-scroll-frame {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.mf-scroll-frame > .mf-automation-create-scroll {
   flex: 1 1 auto;
   min-height: 0;
 }
@@ -16943,8 +16968,13 @@ html:has(.mf-modal-layer, .mf-automation-create-layer, .mf-dialog-overlay)
     flex: 0 0 auto;
   }
 
-  .mf-sidebar-nav-frame > .mf-scroll-cue {
-    display: none;
+  /* The narrow menu is an absolutely positioned popup under the 64px rail.
+     Its measured rail is fixed to that real viewport, so it neither depends
+     on the static frame's zero height nor falls back to a native scrollbar. */
+  .mf-sidebar-nav-frame > .mf-scroll-cue-y {
+    position: fixed;
+    top: calc(64px + var(--mf-cue-offset));
+    right: 3px;
   }
 }
 

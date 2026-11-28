@@ -2422,7 +2422,7 @@ function DefinitionsTab({
             className="mf-run-table-wrap"
             label="自动化任务表格，可横向滚动"
             focusable
-            horizontalHint="横滑查看右侧字段"
+            horizontalHint="横滑查看操作"
           >
             <table className="mf-automation-table" aria-label="自动化任务">
               <thead>
@@ -2659,7 +2659,7 @@ function RecordsTab({
             className="mf-run-table-wrap"
             label="自动化执行记录表格，可横向滚动"
             focusable
-            horizontalHint="横滑查看右侧字段"
+            horizontalHint="横滑查看操作"
           >
             <table className="mf-automation-table" aria-label="自动化执行记录">
               <thead>

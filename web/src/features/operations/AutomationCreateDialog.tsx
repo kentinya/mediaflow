@@ -31,6 +31,7 @@ import type {
   AutomationDefinitionFormAuthorityModel,
 } from "../../entities/operations/automation-lifecycle";
 import { Button } from "../../shared/ui/Button";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import {
   AutomationCardDiscardPrompt,
@@ -838,7 +839,7 @@ export function AutomationCreateDialog({
           onSubmit={handleSubmit}
           noValidate
         >
-          <div className="mf-automation-create-scroll">
+          <ScrollRegion className="mf-automation-create-scroll" axis="y">
             <AutomationDefinitionFormFields
               mode="create"
               form={form}
@@ -892,7 +893,7 @@ export function AutomationCreateDialog({
                 </dd>
               </dl>
             </details>
-          </div>
+          </ScrollRegion>
 
           <footer className="mf-automation-create-footer">
             <div className="mf-automation-create-footer-note">
