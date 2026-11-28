@@ -1,4 +1,4 @@
-# Task 60.5 — 九个主页面首屏与指定表单滚动
+# Task 60.5 — 主页面首屏、指定设置分区与滚动
 
 ```text
 Task ID: 60.5
@@ -20,7 +20,7 @@ Next Action: DEVELOPER IMPLEMENTATION
 ### 目标与设计基准
 
 从侧栏依次打开九个主页面，首屏按用户确认的离线稿逐页对照。进入指定添加、编辑或配置内容入口后，
-滚动行为沿用真实自动化表单的细滑块和透明轨道。首屏视觉验收限于直接点侧栏后出现的一屏。
+滚动行为沿用真实自动化表单的细滑块和透明轨道。视觉验收覆盖九个侧栏入口首屏和用户指定的两个系统设置分区。
 指定表单从各自列表或分区的可见入口打开，验收限于表单与配置内容的滚动。
 离线稿快照 SHA-256 为 `ec573f246e99f2ed01aec04832b937588ca4e4792102eedbb7f612886ae0e4cb`。
 [离线稿](dist/design-previews/MediaFlow-page-layout-review.html) · [Slice 60](SLICE.md#acceptance-criteria)
@@ -47,6 +47,15 @@ Next Action: DEVELOPER IMPLEMENTATION
    数据，按离线稿整理成同一组。切库核对两者随选中库更新，长路径可读。首屏改动集中在上述呈现区域，
    验收由侧栏入口进入。保留标题操作的原有可用状态和点击去向。
 
+### 系统设置的两个指定分区
+
+- **外观设置。** 从「系统设置 → 外观设置」进入。在 `AppearancePanel.tsx` 删除重复的「外观设置」标题和
+  「主题和背景会立即应用到登录入口……」那段总说明。直接展示「主题」「背景」「当前组合」，保留本地图片的
+  格式与大小要求、错误反馈和恢复默认。
+- **API 令牌。** 从「系统设置 → API 令牌」进入。在 `ApiTokensPanel.tsx` 删除内容区重复的「API 令牌」
+  标题。上方卡片放签发表单，下方独立卡片放「已签发令牌」、刷新、列表状态和吊销入口。沿用一次性明文的
+  保存提示与复制入口、签发权限、吊销确认和表格自身的窄屏横滚。两个设置分区都应有可读的无障碍名称。
+
 ### 指定滚动的调查与开发指导
 
 390×560 的真实 Chromium／Python／SQLite 测试站从现有入口打开了下列表单。自动化新建的正文能滚动，
@@ -69,25 +78,28 @@ Next Action: DEVELOPER IMPLEMENTATION
    让实测溢出与偏移驱动同一滑块，覆盖读取、输入、重新排版及浏览器调整高度。
 4. 竖向有溢出时，静止隐藏，移动时短暂显示，停下淡出。确有横向溢出才显示横向滑块，初次有效横滑前
    细滑块常驻，轨道透明，首次横滑后停下淡出，再滑动短暂出现。没有溢出时无滑块。继续使用现有原生
-   滚轮、触控和键盘行为，以及共享组件的高对比模式。范围限定为本表列出的滚动区域和上述九个侧栏首屏。
+   滚轮、触控和键盘行为，以及共享组件的高对比模式。滚动修正覆盖本表列出的区域。
 
 ### 验收与测试
 
 - **AC1 首屏。** 从侧栏逐个进入九页，在 1440×900 和 390 px 下对照离线稿，检查浅色和深色的标题级别、
   说明、按钮尺寸与位置、分区选中线和卡片边界。文件与媒体库各切换一次选中库，核对路径和状态。
   任务中心从「已结束」切到「全部任务」再返回，检查卡片宽度与内容边缘稳定，短清单无空白滚动。
+  同一组尺寸和主题下，从系统设置分区栏打开「外观设置」和「API 令牌」。核对重复标题与外观总说明已移除，
+  签发表单和已签发列表独立成卡。用键盘进入两个分区，核对实际控件名称和焦点顺序。
 - **AC2 滚动。** 从真实入口打开上述添加、编辑和配置控件，在常规高度和 390×560 下分别覆盖内容放得下
   和确有溢出两类。先看初始状态，再滚动到底、停下、反向滚动。核对滑块、正文实际偏移、固定操作键和
   背景位置。用触控、桌面滚轮和键盘覆盖代表性的正文。分类规则的宽表实测一次有效横滑与停留状态。
 - **AC3 原操作。** 从「文件 → 库卡菜单 → 编辑资源库」滚到表单后段并返回原步骤。取消后回到触发入口，
   在编辑发生变化的规则表单复验已有继续编辑或放弃修改选择。系统设置在读取 JSON 后选字、复制，再到
   导入框输入长内容，用键盘移动光标和滚动，确认保留输入且浏览滚动、切换步骤、取消均没有业务提交。
+  通过既有设置用例复验主题切换即时生效，以及签发令牌后的明文提示、刷新列表和确认吊销。
   原有加载、校验、保存与恢复由直接受影响的既有测试复验。
 
 **Developer** 在 `web/` 运行 `npm run typecheck`、`npm run build`，并运行下列针对性检查。
 
 ```sh
-npm run test -- run src/shared/ui/scroll-area.test.tsx src/features/library/StorageFilesPage.test.tsx src/features/library/MediaLibraryFilesPage.test.tsx src/features/storage/StorageManagementPage.test.tsx src/features/rules/RulesWorkspacePage.test.tsx src/features/configuration/ConfigurationPage.test.tsx
+npm run test -- run src/shared/ui/scroll-area.test.tsx src/features/library/StorageFilesPage.test.tsx src/features/library/MediaLibraryFilesPage.test.tsx src/features/storage/StorageManagementPage.test.tsx src/features/rules/RulesWorkspacePage.test.tsx src/features/configuration/ConfigurationPage.test.tsx src/features/appearance/AppearancePanel.test.tsx
 npm run test:e2e -- tests/e2e/library-files.spec.ts tests/e2e/medialib-config.spec.ts tests/e2e/storage-management.spec.ts tests/e2e/rules-readiness.spec.ts tests/e2e/configuration-settings.spec.ts
 ```
 
