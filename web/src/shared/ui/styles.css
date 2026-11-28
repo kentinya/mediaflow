@@ -15936,6 +15936,10 @@ html[data-appearance-scheme="light"] .mf-entry-page-foot {
   color: #3f4a66;
 }
 
+html[data-appearance-scheme="light"] .mf-entry-host-help summary {
+  color: var(--entry-ink);
+}
+
 html[data-appearance-scheme="light"] .mf-entry-host-help summary:hover {
   background: rgb(96 80 204 / 0.08);
 }

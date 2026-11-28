@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -8,6 +9,7 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
+import { measureTextCarrier } from "./text-carrier";
 
 /**
  * Real Python/SQLite empty-instance account journey.
@@ -29,6 +31,7 @@ const LOST_CHANGE_PASSWORD = "改密丢回包密码55";
 const RESET_LOST_PASSWORD = "重置丢回包密码66";
 const COMPETING_SETUP_PASSWORD = "竞争管理员密码321";
 const TASK60_1_OUTPUT = "test-results/task60.1";
+const TASK60_3_OUTPUT = "test-results/task60.3";
 
 let server: ChildProcess | undefined;
 let databaseDirectory: string | undefined;
@@ -1268,6 +1271,172 @@ test("[Task60.1] the native entry checks the session before its card, guides hos
         .locator(".mf-scene-wall")
         .evaluate((node) => window.getComputedStyle(node).backgroundColor),
     ).toBe("rgb(13, 17, 36)");
+  } finally {
+    harness.server.kill("SIGTERM");
+    await rm(harness.directory, { recursive: true, force: true });
+  }
+});
+
+test("[Task60.3] both themes keep the real reset-code guidance readable at rest, focus, hover and expansion", async ({
+  page,
+  request,
+}, testInfo) => {
+  const harness = await startAccountHarness(request, PORT + 6);
+  const readings: Array<{
+    readonly label: string;
+    readonly contrast: number;
+    readonly color: string;
+    readonly backdrop: string;
+  }> = [];
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${harness.base}/`);
+    await expect(
+      page.getByRole("heading", { name: "Create first administrator" }),
+    ).toBeVisible();
+    await page
+      .getByLabel("One-time setup code")
+      .fill(await issueSetupCode(request, harness.base));
+    await page.getByLabel("Login name").fill("admin");
+    await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
+    await page.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
+    await page.getByRole("button", { name: "Create administrator" }).click();
+    await expect(page).toHaveURL(/\/configuration$/);
+    await expect(
+      page.getByRole("button", { name: "Account menu" }),
+    ).toBeVisible();
+
+    const helpDetails = page.locator(".mf-entry-host-help");
+    const help = page.locator(".mf-entry-host-help summary");
+    const resetHeading = page.getByRole("heading", {
+      name: "Reset password with a host code",
+    });
+    const assertHelpReadable = async (label: string) => {
+      const measured = await measureTextCarrier(page, help, label);
+      readings.push({
+        label,
+        contrast: measured.contrast,
+        color: measured.color,
+        backdrop: measured.backdrop,
+      });
+      expect(
+        measured.contrast,
+        `${label} rendered ${measured.contrast}:1 (${measured.color} on ${measured.backdrop})`,
+      ).toBeGreaterThanOrEqual(4.5);
+    };
+    const focusHelpByKeyboard = async (label: string) => {
+      await resetHeading.focus();
+      await page.keyboard.press("Tab");
+      await expect(help).toBeFocused();
+      const ring = await help.evaluate((element) => {
+        const style = window.getComputedStyle(element);
+        return {
+          style: style.outlineStyle,
+          width: Number.parseFloat(style.outlineWidth),
+          color: style.outlineColor,
+        };
+      });
+      expect(
+        ring,
+        `${label} keeps a visible keyboard focus ring`,
+      ).toMatchObject({ style: "solid" });
+      expect(ring.width, `${label} focus outline width`).toBeGreaterThanOrEqual(
+        2,
+      );
+      await assertHelpReadable(label);
+    };
+    const expandHelpByKeyboard = async (label: string) => {
+      await help.focus();
+      await page.keyboard.press("Enter");
+      await expect(helpDetails).toHaveAttribute("open", "");
+      await assertHelpReadable(label);
+    };
+    const openResetEntry = async (scheme: "light" | "dark") => {
+      if (!page.url().startsWith(`${harness.base}/configuration`)) {
+        await page.getByRole("link", { name: "Configuration" }).click();
+      }
+      await page.getByRole("button", { name: "外观设置" }).click();
+      await page
+        .getByRole("radio", {
+          name: scheme === "light" ? /通透浅色/ : /影院深色/,
+        })
+        .check();
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => document.documentElement.dataset["appearanceScheme"],
+          ),
+        )
+        .toBe(scheme);
+      await signOut(page);
+      await page.getByRole("button", { name: "Forgot password?" }).click();
+      await expect(resetHeading).toBeVisible();
+      await page.mouse.move(1, 1);
+    };
+
+    await page
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"]);
+    for (const scheme of ["light", "dark"] as const) {
+      await openResetEntry(scheme);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await assertHelpReadable(`${scheme} desktop rest`);
+      await focusHelpByKeyboard(`${scheme} desktop keyboard focus`);
+      await expandHelpByKeyboard(`${scheme} desktop expanded`);
+      await help.hover();
+      await assertHelpReadable(`${scheme} desktop hover`);
+      await page.mouse.move(1, 1);
+
+      const copy = page.getByRole("button", {
+        name: "Copy Docker Compose command",
+      });
+      await copy.click();
+      await expect(copy).toHaveText("Copied");
+      expect(
+        await page.evaluate(() => navigator.clipboard.readText()),
+      ).toContain("issue-reset-code");
+      await page.screenshot({
+        path: `${TASK60_3_OUTPUT}/reset-help-${scheme}-desktop.png`,
+        fullPage: true,
+      });
+
+      if ((await helpDetails.getAttribute("open")) !== null) {
+        await help.click();
+      }
+      await expect(helpDetails).not.toHaveAttribute("open", "");
+      await page.setViewportSize({ width: 390, height: 600 });
+      await resetHeading.focus();
+      await page.mouse.move(1, 1);
+      await assertHelpReadable(`${scheme} narrow rest`);
+      await focusHelpByKeyboard(`${scheme} narrow keyboard focus`);
+      await expandHelpByKeyboard(`${scheme} narrow expanded`);
+      await page.screenshot({
+        path: `${TASK60_3_OUTPUT}/reset-help-${scheme}-390x600.png`,
+        fullPage: true,
+      });
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.getByRole("button", { name: "Back to sign in" }).click();
+      await expect(
+        page.getByRole("heading", { name: "Sign in" }),
+      ).toBeVisible();
+      if (scheme === "light") {
+        await submitSignIn(page, "admin", INITIAL_PASSWORD);
+        await expect(
+          page.getByRole("button", { name: "Account menu" }),
+        ).toBeVisible();
+      }
+    }
+
+    const evidence = `${TASK60_3_OUTPUT}/reset-code-help-contrast.json`;
+    writeFileSync(
+      evidence,
+      JSON.stringify({ measurements: readings }, null, 2),
+    );
+    await testInfo.attach("reset-code-help-contrast", {
+      path: evidence,
+      contentType: "application/json",
+    });
   } finally {
     harness.server.kill("SIGTERM");
     await rm(harness.directory, { recursive: true, force: true });
