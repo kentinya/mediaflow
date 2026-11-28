@@ -1,14 +1,14 @@
 # Task 60.3 — 九个后台页面的统一外观
 
-Next Action: B REVIEWS THE CORRECTED TASK 60.3 CANDIDATE
+Next Action: DEVELOPER FIXES WORKSPACE TEXT CONTRAST AND RESUBMITS TASK 60.3
 
-Developer 已按 B 的两项阻塞修正并提交候选，状态转为 `READY FOR B REVIEW`。
+B 已复验删除确认和网格悬停。逐页验收发现浅色背景上的正文和导航仍有一项可读性阻塞。
 
 ```text
 Task ID: 60.3
 Task Type: SLICE
 Parent Slice: 60
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: a1231bb378c05c1240fdd07c9456221b40413df5
 Difficulty: High
 Test Level: T3
@@ -142,7 +142,7 @@ PASS，未推送。
 ## B Review Result
 
 ```text
-Reviewed: a1231bb378c05c1240fdd07c9456221b40413df5..75783af8fc31fe2092589b179fa959d7ff9c2051
+Reviewed: a1231bb378c05c1240fdd07c9456221b40413df5..19c83f1b95e8fc873430812b19a019428e92dee6
 Decision: FIX REQUIRED
 Slice Required Outcomes / Surfaces all satisfied: NO
 Next: SAME TASK FIX LOOP
@@ -150,34 +150,38 @@ Next: SAME TASK FIX LOOP
 
 ### Task 阻塞与开发指导
 
-1. 在[共享危险按钮](web/src/shared/ui/styles.css#L4289)中为两种主题配对前景和背景，让普通、
-   悬停及键盘聚焦下启用的「删除」均达到 4.5:1，危险语义和可见焦点清楚。沿
-   「系统设置 → 外观设置」分别选择两种主题，从「文件」和「媒体库」打开文件菜单的
-   「删除」。在已有[真实可读性测试](web/tests/e2e/action-readability.python.spec.ts#L602)
-   中检查影响范围读取中禁用、读回后启用、悬停和键盘聚焦；选「取消」回到原文件，确认文件仍在。
-2. 在[共享网格样式](web/src/shared/ui/styles.css#L1993)中恢复已选卡片的悬停反馈，让默认、
-   已选、已选并悬停在两种主题里可区分。从「文件」的列表勾选文件，切到网格后移动鼠标验证
-   悬停，移开后仍显示选中。媒体库复用同一网格，在同样操作下核对。保留现有
-   [文件交互断言](web/tests/e2e/files-interactions.spec.ts#L185)，验证键盘取消选择及原路径操作。
-3. 在 `web/` 运行 `npm run build`、`npm run test:e2e -- tests/e2e/files-interactions.spec.ts`
-   和 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/action-readability.python.spec.ts`，
-   加上本 Task 的 Developer 受影响检查。提交不可变候选，交接两种主题的实际结果与失败信息。
+1. 在[共享工作区样式](web/src/shared/ui/styles.css#L14596)内调整文字的承载面。复用已有的
+   主题色和内容表面，让页内说明、独立表单标签、库状态及页内分区导航在图像上仍有确定的对比度。
+   以套用该表面的现有页头、控件区或分区导航为落点，保留定稿的背景层、布局和操作位置。
+2. 在已有[真实可读性测试](web/tests/e2e/action-readability.python.spec.ts)增加一条
+   `[Task60.3]` 旅程。从「系统设置 → 外观设置」选择「通透浅色」和「雪山星空」，走原侧栏到
+   「探索」的「作品名搜索」、「文件」的页头说明和「已启用」，再到「通知」点击「投递记录」。
+   在桌面与 390 px 核对实际承载面的对比度，普通字号文字至少 4.5:1。切至影院深色、无图纯色和
+   一张合规本地图核对代表项，同时保留分区的键盘焦点和选中反馈。测量使用文字实际所在的背景，
+   包括该位置的图像与遮罩叠加效果。
+3. 在 `web/` 运行 `npm run build`、
+   `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/action-readability.python.spec.ts`
+   和 `npm run test:e2e -- tests/e2e/page-transition.spec.ts tests/e2e/files-interactions.spec.ts`，
+   加上本 Task 的其他 Developer 受影响检查。提交不可变候选，交接实际对比度和桌面／390 px 截图。
 
 ### B 验收证据
 
-- 生产构建、类型、Lint、Prettier、Python UI 15 项通过。九页双主题浏览器用例通过，并在真实
-  Python/SQLite 中从设置和侧栏核对了两种主题的九页入口。真实可读性原套件 7 项及文件、存储、
-  任务中心的代表旅程 16 项通过。
-- 真实「文件」和「媒体库」的浅色删除确认中，按钮启用后的普通、悬停和键盘焦点均为
-  1.19:1，深色为 13.14:1。两种主题检查均用取消返回原文件。
-- 默认浏览器回归在确认阻塞后停止，100 项通过，已选网格缺少悬停反馈用例失败。
-  Base 上同一文件用例通过。停止时进行中的旧扫描地址用例在候选上单跑通过。
-- 全量 Vitest 在确认阻塞后停止，自动化引擎设置的快速交接测试在候选与 Base 均失败。
-  原生 Explore 套件有 7 例停在登录状态检查，其中桌面浏览用例在候选与 Base 的测试服务
-  都收到登录状态接口 404。相关门禁和剩余视觉验收由 B 在修复候选上补验。
+- 上轮两项阻塞已复验通过。文件和媒体库的「删除」在启用后的普通、悬停和键盘聚焦状态，
+  浅色 7.02:1、深色 8.42:1。两种主题的两类库都恢复了已选卡片的悬停和离开反馈。
+- 生产构建、类型、Lint、Prettier、Python UI 静态 15 项和九页双主题浏览器用例通过。
+  真实 Python/SQLite 下经既有侧栏访问双主题九页，桌面及 390 px 均无整页横向溢出。
+  三款内置 SVG 均由同源生产构建提供，根文档返回原 CSP。
+- 「通透浅色＋雪山星空」下，桌面／390 px 的文字对比度中位数分别为「作品名搜索」
+  2.30／2.42:1、「文件」说明 2.42／2.58:1、库的「已启用」2.42／3.04:1、「投递记录」
+  2.48／2.64:1。Base 的桌面搜索标签、投递记录链接为 5.46:1。候选切「无图纯色」后，
+  390 px 文件的「已启用」实测 5.62:1。
+- 确认阻塞后停止长套件。默认浏览器 215 项通过，1 项中断，79 项未跑。原生组合 42 项通过，
+  5 项自动化失败，1 项中断，34 项未跑。Base 上复跑代表性的自动化新建、取消两项，均因
+  同一登录请求被计入业务写入而失败。Vitest 已出现 Base 同样失败的自动化快速交接用例。
+  原生 Explore 专用套件的既有登录状态 404、剩余门禁和完整视觉验收由 B 在修复候选上补验。
 - 原始日志、截图和 trace 位于
-  `.git/validation-evidence/75783af8fc31fe2092589b179fa959d7ff9c2051/b-review/`。
+  `.git/validation-evidence/19c83f1b95e8fc873430812b19a019428e92dee6/b-review/`。
 
-RO-1 与 RO-2 分别已有 Task 60.1、60.2 的验收依据。RO-3 的九页主题接入已有实测，
-上述控件仍影响真实文件旅程。AC-01–03 的先前验收仍是本轮重评的依据，AC-04 待修复复验
-及完整视觉交接。Slice 仍为 ACTIVE，A 终审待 B 完成验收。
+RO-1 与 RO-2 分别已有 Task 60.1、60.2 的验收依据，本次生产构建复跑了外观设置、背景保存及
+退出等真实旅程。AC-01–03 的先前验收仍是本轮重评的依据。RO-3 的浅色正文和导航可读性待修复，
+AC-04 待修复复验及完整视觉交接。Slice 仍为 ACTIVE，A 终审待 B 完成验收。
