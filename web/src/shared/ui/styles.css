@@ -2003,7 +2003,7 @@ body {
 }
 
 .mf-grid-cell.is-selected:hover {
-  background: var(--theme-field);
+  background: var(--theme-raise);
 }
 
 .mf-grid-cell:not(.is-selected):active {
@@ -2021,7 +2021,8 @@ body {
 }
 
 .mf-grid-cell.is-selected:hover .mf-grid-button {
-  background: var(--theme-field);
+  background: var(--theme-raise);
+  border-color: var(--theme-edge-strong);
 }
 
 .mf-grid-select {
@@ -4289,7 +4290,7 @@ button.mf-grid-button {
 .mf-button-danger,
 .mf-files-page .mf-button-danger {
   background: var(--theme-bad-bg);
-  color: #ffffff;
+  color: var(--theme-bad);
   border: 1px solid var(--theme-bad);
   border-radius: 8px;
   padding: 9px 16px;
@@ -4309,7 +4310,7 @@ button.mf-grid-button {
 .mf-button-danger:not(:disabled):focus {
   background: var(--theme-bad-bg);
   border-color: var(--theme-bad);
-  color: #ffffff;
+  color: var(--theme-bad);
 }
 
 .mf-text-editor {

@@ -50,6 +50,26 @@ function directoryReads(
   ).length;
 }
 
+/** Choose one scheme through the real System Settings appearance section. */
+async function selectScheme(
+  page: Page,
+  scheme: "dark" | "light",
+): Promise<void> {
+  await page.goto("/configuration");
+  await submitSignIn(page, accountForToken(VIEWER_TOKEN));
+  await page.getByRole("button", { name: "外观设置" }).click();
+  await page
+    .getByRole("radio", {
+      name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+    })
+    .check();
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.dataset["appearanceScheme"]),
+    )
+    .toBe(scheme);
+}
+
 async function rowBackground(page: Page, rowLabel: string): Promise<string> {
   return page
     .getByRole("row", { name: rowLabel })
@@ -211,6 +231,9 @@ test("ResourceLibrary Files sorts, resizes, selects across views and keeps path-
   await selectedTile.hover();
   await expect.poll(tileBackground).not.toBe(selectedBackground);
   await expect(selectedTile).toHaveClass(/is-selected/);
+  await page.mouse.move(0, 0);
+  await expect.poll(tileBackground).toBe(selectedBackground);
+  await expect(selectedTile).toHaveClass(/is-selected/);
 
   // A focused grid checkbox keeps the native Space toggle.
   await gridSelection.focus();
@@ -300,9 +323,38 @@ test("MediaLibrary Files sorts, resizes and selects with the same exact identiti
     name: "选择 Dune (2021)",
   });
   await expect(gridSelection).toBeChecked();
+  const mediaTile = page.getByLabel("文件条目 Dune (2021)", {
+    exact: true,
+  });
+  await expect(mediaTile).toHaveClass(/is-selected/);
+  const mediaTileBackground = () =>
+    mediaTile
+      .locator(".mf-grid-button")
+      .evaluate((tile) => getComputedStyle(tile).backgroundColor);
+  const selectedMediaBackground = await mediaTileBackground();
+  await mediaTile.hover();
+  await expect.poll(mediaTileBackground).not.toBe(selectedMediaBackground);
+  await expect(mediaTile).toHaveClass(/is-selected/);
+  await page.mouse.move(0, 0);
+  await expect.poll(mediaTileBackground).toBe(selectedMediaBackground);
+  await expect(mediaTile).toHaveClass(/is-selected/);
+
+  // The shared grid keeps native Space selection and the path-bound menu.
+  await gridSelection.focus();
+  await page.keyboard.press("Space");
+  await expect(gridSelection).not.toBeChecked();
+  await expect(mediaTile).not.toHaveClass(/is-selected/);
+  await page.keyboard.press("Space");
+  await expect(gridSelection).toBeChecked();
+  await expect(mediaTile).toHaveClass(/is-selected/);
+  await mediaTile.focus();
+  await page.keyboard.press("Shift+F10");
   await expect(
-    page.getByLabel("文件条目 Dune (2021)", { exact: true }),
-  ).toHaveClass(/is-selected/);
+    page.getByRole("menu").getByRole("menuitem", { name: "重命名" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+
   await page.getByRole("checkbox", { name: "选择全部" }).check();
   await expect(page.getByText(/已选择 3 个项目/)).toBeVisible();
   await page.getByRole("button", { name: "取消选择" }).click();
@@ -505,5 +557,90 @@ test("MediaLibrary Files resizes to the visible boundary and keeps order and wid
     .toBeLessThanOrEqual(1);
 
   expect(directoryReads(api)).toBe(readsAfterLoad + 3);
+  expect(api.every((entry) => entry.method === "GET")).toBe(true);
+});
+
+test("[Task60.3] both themes keep default, selected and selected-hover grid states distinct", async ({
+  page,
+}) => {
+  const api = apiRequestsOf(page);
+  for (const scheme of ["dark", "light"] as const) {
+    await selectScheme(page, scheme);
+    for (const mediaLibrary of [false, true]) {
+      await openFiles(page, mediaLibrary);
+      const selectedName = mediaLibrary ? "poster.jpg" : "sample.mkv";
+      const defaultName = mediaLibrary ? "Dune (2021)" : "readme.txt";
+      await page
+        .getByRole("checkbox", { name: `选择 ${selectedName}` })
+        .check();
+      await page.getByRole("button", { name: "网格视图", exact: true }).click();
+      const tile = page.getByLabel(`文件条目 ${selectedName}`, {
+        exact: true,
+      });
+      const defaultTile = page.getByLabel(`文件条目 ${defaultName}`, {
+        exact: true,
+      });
+      await expect(tile).toHaveClass(/is-selected/);
+
+      const buttonBackground = (target: typeof tile) =>
+        target
+          .locator(".mf-grid-button")
+          .evaluate((element) => getComputedStyle(element).backgroundColor);
+      const cellBackground = (target: typeof tile) =>
+        target.evaluate((element) => getComputedStyle(element).backgroundColor);
+      await page.mouse.move(0, 0);
+      const defaultButton = await buttonBackground(defaultTile);
+      const defaultCell = await cellBackground(defaultTile);
+      const selectedButton = await buttonBackground(tile);
+      const selectedCell = await cellBackground(tile);
+      expect(defaultButton).not.toBe(selectedButton);
+      expect(defaultCell).not.toBe(selectedCell);
+
+      // Hover must add its own feedback on the already selected state.
+      await tile.hover();
+      await expect.poll(() => buttonBackground(tile)).not.toBe(selectedButton);
+      // The cell itself eases its background; capture the settled hover state.
+      await expect.poll(() => cellBackground(tile)).not.toBe(selectedCell);
+      const hoverButton = await buttonBackground(tile);
+      const hoverCell = await cellBackground(tile);
+      expect(
+        new Set([defaultButton, selectedButton, hoverButton]).size,
+        JSON.stringify({ defaultButton, selectedButton, hoverButton }),
+      ).toBe(3);
+      expect(
+        new Set([defaultCell, selectedCell, hoverCell]).size,
+        JSON.stringify({ defaultCell, selectedCell, hoverCell }),
+      ).toBe(3);
+      await page.mouse.move(0, 0);
+      await expect.poll(() => buttonBackground(tile)).toBe(selectedButton);
+      await expect.poll(() => cellBackground(tile)).toBe(selectedCell);
+      await expect(tile).toHaveClass(/is-selected/);
+
+      // Native Space unchecks, and the same path can be selected again.
+      const gridSelection = page.getByRole("checkbox", {
+        name: `选择 ${selectedName}`,
+      });
+      await gridSelection.focus();
+      await page.keyboard.press("Space");
+      await expect(gridSelection).not.toBeChecked();
+      await expect(tile).not.toHaveClass(/is-selected/);
+      await expect.poll(() => buttonBackground(tile)).toBe(defaultButton);
+      await expect.poll(() => cellBackground(tile)).toBe(defaultCell);
+      await page.keyboard.press("Space");
+      await expect(gridSelection).toBeChecked();
+      await expect(tile).toHaveClass(/is-selected/);
+
+      // The selected path still owns its original rename dialog.
+      await tile.focus();
+      await page.keyboard.press("Shift+F10");
+      const menu = page.getByRole("menu");
+      await expect(menu).toBeVisible();
+      await menu.getByRole("menuitem", { name: "重命名" }).click();
+      const rename = page.getByRole("dialog", { name: "重命名" });
+      await expect(rename.getByLabel("新名称")).toHaveValue(selectedName);
+      await rename.getByRole("button", { name: "取消" }).click();
+      await expect(rename).toHaveCount(0);
+    }
+  }
   expect(api.every((entry) => entry.method === "GET")).toBe(true);
 });

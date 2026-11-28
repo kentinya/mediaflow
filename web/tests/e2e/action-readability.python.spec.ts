@@ -276,6 +276,25 @@ async function openSurface(page: Page, path: string): Promise<void> {
   await page.waitForTimeout(400);
 }
 
+/** Choose one scheme through the real System Settings appearance section. */
+async function selectScheme(
+  page: Page,
+  scheme: "dark" | "light",
+): Promise<void> {
+  await openSurface(page, "/configuration");
+  await page.getByRole("button", { name: "外观设置" }).click();
+  await page
+    .getByRole("radio", {
+      name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+    })
+    .check();
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.dataset["appearanceScheme"]),
+    )
+    .toBe(scheme);
+}
+
 test.describe("readable V2 actions", () => {
   test.beforeEach(() => {
     readings.length = 0;
@@ -672,6 +691,104 @@ test.describe("readable V2 actions", () => {
     expect(
       writes,
       "opening, hover, focus and dismissal must not submit commands",
+    ).toEqual([]);
+  });
+
+  test("[Task60.3] both themes keep the shared Delete confirmation readable through impact read, hover and keyboard focus", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1536, height: 1024 });
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (
+        request.url().includes("/api/") &&
+        !request.url().includes("/api/auth/") &&
+        request.method() !== "GET"
+      )
+        writes.push(request.url());
+    });
+    for (const scheme of ["dark", "light"] as const) {
+      await selectScheme(page, scheme);
+      for (const kind of ["resource", "media"] as const) {
+        await openSurface(
+          page,
+          kind === "resource"
+            ? "/resourcelib/files?resourceLibraryId=source&path=Live"
+            : "/medialib/files?mediaLibraryId=movies&path=Live",
+        );
+        await page
+          .getByRole("button", { name: "网格视图", exact: true })
+          .click();
+        const tile = page.getByLabel("文件条目 Beta.txt", { exact: true });
+        await expect(tile).toBeVisible();
+
+        const impactPattern = `**/api/${kind === "resource" ? "resource-libraries/source" : "media-libraries/movies"}/files/delete-impact*`;
+        let releaseImpact: (() => void) | undefined;
+        let impactSeen = false;
+        const held = new Promise<void>((resolve) => {
+          releaseImpact = resolve;
+        });
+        await page.route(impactPattern, async (route) => {
+          impactSeen = true;
+          await held;
+          await route.continue();
+        });
+
+        await tile.focus();
+        await page.keyboard.press("Shift+F10");
+        await page
+          .getByRole("menu")
+          .getByRole("menuitem", { name: "删除", exact: true })
+          .click();
+        const dialog = page.getByRole("dialog", {
+          name: "删除确认",
+          exact: true,
+        });
+        await expect(dialog).toBeVisible();
+        const danger = dialog.getByRole("button", {
+          name: "删除",
+          exact: true,
+        });
+        await expect(danger).toBeDisabled();
+        await expect
+          .poll(() => impactSeen, {
+            message: "the held delete-impact read was requested",
+          })
+          .toBe(true);
+        expectReadable(
+          `${scheme} ${kind} disabled danger while impact read is held`,
+          await measure(page, ".mf-dialog-footer .mf-button-danger"),
+        );
+
+        releaseImpact?.();
+        await expect(danger).toBeEnabled();
+        await page.unroute(impactPattern);
+        const cancel = await measure(
+          page,
+          ".mf-dialog-footer .mf-button-secondary",
+        );
+        const destructive = await measure(
+          page,
+          ".mf-dialog-footer .mf-button-danger",
+        );
+        expect(
+          destructive.backdrop,
+          `${scheme} ${kind} Delete must differ from Cancel`,
+        ).not.toBe(cancel.backdrop);
+        expect(destructive.color).not.toBe(cancel.color);
+        await expectActionStates(danger, `${scheme} ${kind} Delete`);
+        await page.screenshot({
+          path: `${OUTPUT}/${scheme}-${kind}-delete-danger.png`,
+        });
+
+        await dialog.getByRole("button", { name: "取消", exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+        await expect(tile).toBeVisible();
+      }
+    }
+    expect(
+      writes,
+      "theme selection, Delete impact reads, hover, focus and cancel must not write",
     ).toEqual([]);
   });
 
