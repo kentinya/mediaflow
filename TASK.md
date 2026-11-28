@@ -1,8 +1,8 @@
 # Task 60.1 — 真实认证入口与页面交接
 
-Next Action: B INDEPENDENT REVIEW OF TASK 60.1 CANDIDATE
+Next Action: DEVELOPER CORRECTS TASK 60.1 AND RESUBMITS FOR B REVIEW
 
-用户已授权激活 Task 60.1。Developer 开始实施时将状态从 `PLANNED` 转为 `IN PROGRESS`。
+用户已授权实施 Task 60.1。Developer 开始返工时将状态从 `FIX REQUIRED` 转为 `IN PROGRESS`。
 Task ID、Base、范围和验收标准沿用。A 代 B 的授权仅限本次规划；B 独立复核候选，A 负责
 [Slice 60](SLICE.md) 终审。
 
@@ -10,7 +10,7 @@ Task ID、Base、范围和验收标准沿用。A 代 B 的授权仅限本次规�
 Task ID: 60.1
 Task Type: SLICE
 Parent Slice: 60
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: ebcc84712fd13f6033f5f89e10213718a1a9c70e
 Difficulty: Medium
 Test Level: T3
@@ -160,4 +160,43 @@ RO-2 主题/预设/本地图片和全站后台换肤不在本 Task。B 仍需执
 
 ### B Review Result
 
-尚未提交独立复核。
+```text
+Reviewed: ebcc84712fd13f6033f5f89e10213718a1a9c70e..052419f633517232c70cd49171b1eb42984ff7a3
+Decision: FIX REQUIRED
+Slice Required Outcomes / Surfaces all satisfied: NO
+Next: SAME TASK FIX LOOP
+```
+
+- 生产构建成功，Python 静态服务检查 15 项通过。用临时 SQLite、生产 `resident_entry api` 和
+  主机领码命令复现。建号请求在到达 API 前收到 504，入口只读回三次，实例仍待建号。重新领码填入
+  后，提交按钮禁用，回车也没有发出第二次建号请求。刷新后提交同一新码，进入真实系统设置，仍可
+  初始化空配置。根入口第一次按 Tab 到领码指引，原有「Skip to main content」不可达。
+- 独立浏览器回归 3 项通过，覆盖允许的带参深链及刷新、403 保留账号、建号原请求晚到后在同页
+  核对并进入系统设置。1 项失败，`deep-link.spec.ts` 的「更换回跳目的地」仍点击登录前旧侧栏。
+  首次验证用的账号 harness 缺配置读取服务，真实系统设置交接已改由生产入口确认。其余 T3 门禁留待
+  修订候选。日志及 390 px 截图在本机 `.git/validation-evidence/052419f633517232c70cd49171b1eb42984ff7a3/b-review/`。
+
+### 本次修正的开发指导
+
+1. **让新设置码能完成建号恢复。** 在 `EntryPage.tsx` 保留「Check current status」的只读核对。
+   一次过早的空读回仍显示原提交待确认。服务恢复并读到仍需创建管理员时，给出可执行的「使用新
+   设置码」操作，沿用原领码指引和建号表单。该操作先读取当前账号状态。仍待建号时，用户用新码
+   显式提交一次。旧码和密码清空，登录名保留。若读回或提交确认管理员已创建，按现有会话状态直接
+   继续系统设置，或引导用户登录后进入系统设置。用现有 API 的唯一管理员约束处理两个提交相遇的
+   情况。状态检查本身只读，按钮和回车执行相同的提交规则。
+2. **恢复入口的键盘跳转。** 在 `AppShell.tsx` 及入口样式恢复原跳转链接的键盘焦点。按 Tab
+   时链接可见，按 Enter 后焦点到认证卡所属主内容区，之后可以继续操作领码指引或表单。
+3. **通过真实入口保留深链断言。** 在 `deep-link.spec.ts` 从媒体库地址到登录入口之后，通过浏览器
+   打开实际的 `/rules` 地址。登录后核对整理规则地址、真实标题和侧栏选中态。
+
+**Developer 交接前验证。** 在现有原生认证 spec 补建号请求未到服务端的 504 用例，用独立临时库。
+覆盖读回、领新码、明确提交、请求数、缺会话与已建号交接中的适用分支，并保留原有晚到用例。
+在原生入口用例核对跳转链接的 Tab/Enter。在 `web/` 运行 `npm run typecheck`、`npm run build`、
+`npm run test -- run src/features/entry/EntryPage.test.tsx src/shared/ui/AppShell.test.tsx src/shared/auth/AuthBoundary.test.tsx`、
+`npm run test:e2e -- tests/e2e/web-account-auth.python.spec.ts tests/e2e/deep-link.spec.ts --grep 'Task60[.]1|setup 504|explicit route choice'`
+及改动文件的 ESLint、Prettier。根目录跑治理和 `git diff --check`。交接实际结果与精确 SHA，B
+用修订候选复验生产交接和本 Task 的原 T3 门禁。
+
+**Slice 60 结果重评。** RO-1 已有原生入口、主机领码及真实业务页面交接，建号恢复和键盘入口待修正。
+RO-2 的系统设置外观分区、主题及背景选择和本地偏好恢复未交付。RO-3 的主题覆盖和九个后台页面
+验收未交付。保留 Task 60.1 返工，修订候选通过后再判断下一 Task。
