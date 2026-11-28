@@ -345,6 +345,12 @@ export interface ModalCardShellProps {
   readonly cardClassName?: string;
   readonly bodyClassName?: string;
   /**
+   * The card's own body is the scrolling reading column even when its class
+   * does not opt into the shared `.mf-modal-body-scroll` geometry. This keeps
+   * feature-specific classes out of the shell's scroll decision.
+   */
+  readonly bodyScroll?: boolean;
+  /**
    * An optional decorative layer rendered behind the header/body as the
    * first child of the card. It must position itself and stay non-interactive;
    * no other card supplies one, so their geometry and lifecycle are unchanged.
@@ -373,6 +379,7 @@ export function ModalCardShell({
   size = "form",
   cardClassName,
   bodyClassName,
+  bodyScroll = false,
   layerBackground,
   children,
   footer,
@@ -438,7 +445,8 @@ export function ModalCardShell({
             ×
           </button>
         </header>
-        {bodyClassName?.split(" ").includes("mf-modal-body-scroll") ? (
+        {bodyScroll ||
+        bodyClassName?.split(" ").includes("mf-modal-body-scroll") ? (
           <ScrollRegion
             className={`mf-modal-body ${bodyClassName}`}
             frameClassName="mf-modal-body-frame"

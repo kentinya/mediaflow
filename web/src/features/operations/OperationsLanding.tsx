@@ -1756,7 +1756,6 @@ function RunTable({
         className="mf-run-table-wrap"
         label="运行清单，可横向滚动"
         focusable
-        horizontalHint="横滑查看右侧字段"
       >
         <table className={`mf-run-table mf-run-table-${view}`}>
           <caption className="mf-visually-hidden">运行清单</caption>

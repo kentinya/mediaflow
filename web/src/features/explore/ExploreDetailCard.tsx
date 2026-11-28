@@ -214,6 +214,7 @@ export function ExploreDetailCard({
       size="detail"
       cardClassName="mf-explore-detail-card"
       bodyClassName="mf-explore-detail"
+      bodyScroll
       layerBackground={
         <DetailBackdrop
           key={detail?.backdropPath ?? "none"}

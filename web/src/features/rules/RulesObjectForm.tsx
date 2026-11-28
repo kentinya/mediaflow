@@ -1492,7 +1492,6 @@ function ClassificationRules({
           className="mf-rules-table-wrap mf-rules-rules-wrap"
           label="规则项目表格，可横向滚动"
           focusable
-          horizontalHint="横滑查看操作"
         >
           <table className="mf-rules-table mf-rules-rules-table">
             <thead>

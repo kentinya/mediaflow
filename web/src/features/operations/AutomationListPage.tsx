@@ -1946,6 +1946,7 @@ export function AutomationListPage({
               return (
                 <DefinitionsTab
                   page={data.model}
+                  scrollMemoryKey={listKey}
                   initialized={data.model.activeConfiguration !== null}
                   latestRuns={latestRuns}
                   search={searchDraft}
@@ -2053,6 +2054,7 @@ export function AutomationListPage({
               return (
                 <RecordsTab
                   page={data.model}
+                  scrollMemoryKey={listKey}
                   status={recordStatus}
                   trigger={recordTrigger}
                   definition={definitionDraft}
@@ -2115,6 +2117,7 @@ export function AutomationListPage({
 
 function DefinitionsTab({
   page,
+  scrollMemoryKey,
   initialized,
   latestRuns,
   search,
@@ -2147,6 +2150,7 @@ function DefinitionsTab({
   onPrevious,
   onReset,
 }: {
+  readonly scrollMemoryKey: string;
   readonly page: {
     readonly items: readonly AutomationDefinitionModel[];
     readonly total: number;
@@ -2422,7 +2426,7 @@ function DefinitionsTab({
             className="mf-run-table-wrap"
             label="自动化任务表格，可横向滚动"
             focusable
-            horizontalHint="横滑查看操作"
+            scrollMemoryKey={`automation-definitions:${scrollMemoryKey}`}
           >
             <table className="mf-automation-table" aria-label="自动化任务">
               <thead>
@@ -2520,6 +2524,7 @@ function DefinitionsTab({
 
 function RecordsTab({
   page,
+  scrollMemoryKey,
   status,
   trigger,
   definition,
@@ -2536,6 +2541,7 @@ function RecordsTab({
   onNext,
   onPrevious,
 }: {
+  readonly scrollMemoryKey: string;
   readonly page: {
     readonly items: readonly AutomationRecordModel[];
     readonly total: number;
@@ -2659,7 +2665,7 @@ function RecordsTab({
             className="mf-run-table-wrap"
             label="自动化执行记录表格，可横向滚动"
             focusable
-            horizontalHint="横滑查看操作"
+            scrollMemoryKey={`automation-records:${scrollMemoryKey}`}
           >
             <table className="mf-automation-table" aria-label="自动化执行记录">
               <thead>

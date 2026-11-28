@@ -118,6 +118,27 @@ async function connect(page: Page): Promise<PosterControls> {
   return posters;
 }
 
+/** Choose a scheme through the real System Settings appearance section. */
+async function selectScheme(
+  page: Page,
+  scheme: "dark" | "light",
+): Promise<void> {
+  await page.goto("/configuration");
+  await page.getByRole("button", { name: "外观设置" }).click();
+  await page
+    .getByRole("radio", {
+      name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+    })
+    .check();
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.dataset["appearanceScheme"]),
+    )
+    .toBe(scheme);
+  await page.goto("/explore");
+  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+}
+
 interface HarnessStats {
   readonly failureMode: string;
   readonly tmdbRequests: number;
@@ -1261,70 +1282,131 @@ test("the detail body really scrolls to its end while the background stays still
   page,
 }) => {
   await connect(page);
-  // The dedicated long-overview fixture (harness movie index 1).
-  const opener = page.getByRole("button", { name: "城市边缘的光 (1998)" });
-  // The real click happens on the visible card: park it first so the anchor
-  // captured here is the position the operator actually clicked from.
-  await opener.scrollIntoViewIfNeeded();
-  const backgroundBefore = await page.evaluate(() => window.scrollY);
-  await opener.click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText(/第 20 段/)).toBeVisible();
-  const body = page.locator(".mf-modal-body.mf-explore-detail");
+  await page.setViewportSize({ width: 390, height: 600 });
 
-  const initial = await body.evaluate((element) => ({
-    scrollHeight: element.scrollHeight,
-    clientHeight: element.clientHeight,
-    overflowY: getComputedStyle(element).overflowY,
-  }));
-  // The content really exceeds the card and the body is the reading column.
-  expect(initial.overflowY).toBe("auto");
-  expect(initial.scrollHeight).toBeGreaterThan(initial.clientHeight + 400);
+  for (const scheme of ["dark", "light"] as const) {
+    await selectScheme(page, scheme);
+    // The dedicated long-overview fixture (harness movie index 1).
+    const opener = page.getByRole("button", { name: "城市边缘的光 (1998)" });
+    // The real click happens on the visible card: park it first so the anchor
+    // captured here is the position the operator actually clicked from.
+    await opener.scrollIntoViewIfNeeded();
+    const backgroundBefore = await page.evaluate(() => window.scrollY);
+    await opener.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText(/第 20 段/)).toBeVisible();
+    const body = page.locator(".mf-modal-body.mf-explore-detail");
+    const frame = body.locator("xpath=..");
+    const cue = frame.locator(".mf-scroll-cue-y");
 
-  // Wheel over the card: the body scrolls, the page behind it never does.
-  const box = await body.boundingBox();
-  if (box === null) throw new Error("detail body has no visible box");
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  let atEnd = false;
-  for (let index = 0; index < 40 && !atEnd; index += 1) {
-    await page.mouse.wheel(0, 800);
-    atEnd = await body.evaluate(
-      (element) =>
-        element.scrollTop + element.clientHeight >= element.scrollHeight - 4,
-    );
+    const initial = await body.evaluate((element) => ({
+      scrollHeight: element.scrollHeight,
+      clientHeight: element.clientHeight,
+      range: element.scrollHeight - element.clientHeight,
+      overflowY: getComputedStyle(element).overflowY,
+      scrollbar: getComputedStyle(element).scrollbarWidth,
+    }));
+    // The content really exceeds the card and the body is the reading column.
+    expect(initial.overflowY).toBe("auto");
+    expect(initial.range).toBeGreaterThan(400);
+    // The shared rail owns this body too, so no classic scrollbar takes width.
+    expect(initial.scrollbar).toBe("none");
+    expect(await cue.getAttribute("data-available")).toBe("true");
+    expect(await cue.getAttribute("data-visible")).toBe("false");
+
+    // Wheel over the card: a real offset change reveals the designed rail,
+    // the page behind it never moves, and the rail fades after settling.
+    const box = await body.boundingBox();
+    if (box === null) throw new Error("detail body has no visible box");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 155);
+    await expect
+      .poll(() => body.evaluate((element) => element.scrollTop))
+      .toBeGreaterThan(0);
+    expect(await cue.getAttribute("data-visible")).toBe("true");
+    await expect
+      .poll(() => cue.getAttribute("data-visible"), { timeout: 4_000 })
+      .toBe("false");
+    expect(await page.evaluate(() => window.scrollY)).toBe(backgroundBefore);
+
+    let atEnd = false;
+    for (let index = 0; index < 40 && !atEnd; index += 1) {
+      await page.mouse.wheel(0, 800);
+      atEnd = await body.evaluate(
+        (element) =>
+          element.scrollTop + element.clientHeight >= element.scrollHeight - 4,
+      );
+    }
+    expect(atEnd).toBe(true);
+    // The TMDB link at the very end of the body is reachable after the wheel.
+    const link = dialog.getByRole("link", { name: "在 TMDB 查看" });
+    await expect(link).toBeInViewport();
+    // The header title and close affordance stay visible above the scrolling
+    // body rather than scrolling away with it.
+    await expect(
+      dialog.getByRole("heading", { name: "城市边缘的光" }),
+    ).toBeInViewport();
+    await expect(
+      dialog.getByRole("button", { name: "关闭作品详情" }),
+    ).toBeInViewport();
+    await page.screenshot({
+      path: `${EVIDENCE}/detail-scrolled-to-end-${scheme}-390x600.png`,
+      fullPage: false,
+    });
+
+    // Close returns focus to the exact opener without moving the list behind.
+    await dialog.getByRole("button", { name: "关闭作品详情" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(backgroundBefore);
   }
-  expect(atEnd).toBe(true);
-  expect(await page.evaluate(() => window.scrollY)).toBe(backgroundBefore);
-  // The TMDB link at the very end of the body is reachable after the wheel.
-  const link = dialog.getByRole("link", { name: "在 TMDB 查看" });
-  await expect(link).toBeInViewport();
-  await page.screenshot({
-    path: `${EVIDENCE}/detail-scrolled-to-end.png`,
-    fullPage: false,
-  });
 
-  // Keyboard: tabbing walks into the card and reaches that same link, and
-  // the browser scrolls it into view inside the body only.
-  await body.evaluate((element) => {
-    element.scrollTop = 0;
-  });
-  let linkFocused = false;
-  for (let index = 0; index < 8 && !linkFocused; index += 1) {
-    await page.keyboard.press("Tab");
-    await page.waitForTimeout(50);
-    linkFocused = await link.evaluate(
-      (element) => element === document.activeElement,
-    );
-  }
-  expect(linkFocused).toBe(true);
-  await expect(link).toBeInViewport();
-  expect(await page.evaluate(() => window.scrollY)).toBe(backgroundBefore);
+  // A short work keeps a compact body: no overflow means no rail at all.
+  const shortOpener = page.getByRole("button", { name: "深空回声 (1995)" });
+  await shortOpener.scrollIntoViewIfNeeded();
+  const shortBackground = await page.evaluate(() => window.scrollY);
+  await shortOpener.click();
+  const shortDialog = page.getByRole("dialog");
+  await expect(
+    shortDialog.getByRole("heading", { name: "深空回声" }),
+  ).toBeVisible();
+  const shortBody = page.locator(".mf-modal-body.mf-explore-detail");
+  const shortCue = shortBody.locator("xpath=..").locator(".mf-scroll-cue-y");
+  const shortRange = await shortBody.evaluate(
+    (element) => element.scrollHeight - element.clientHeight,
+  );
+  expect(shortRange).toBeLessThanOrEqual(1);
+  expect(await shortCue.getAttribute("data-available")).toBe("false");
+  await shortDialog.getByRole("button", { name: "关闭作品详情" }).click();
+  await expect(shortDialog).toHaveCount(0);
+  await expect(shortOpener).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(shortBackground);
 
-  // Close keeps the background position; reopening is a fresh read path.
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  await expect(opener).toBeFocused();
-  expect(await page.evaluate(() => window.scrollY)).toBe(backgroundBefore);
+  // The same shared body region owns the other self-scrolling modal: the
+  // compact attribution card keeps no rail until its content really overflows.
+  await page.getByRole("button", { name: "Open menu", exact: true }).click();
+  const aboutEntry = page.getByRole("button", { name: "关于与鸣谢" });
+  await aboutEntry.click();
+  const about = page.getByRole("dialog");
+  await expect(
+    about.getByRole("heading", { name: "关于与鸣谢" }),
+  ).toBeVisible();
+  const aboutBody = about.locator(".mf-about-body");
+  const aboutFrame = aboutBody.locator("xpath=..");
+  expect(aboutFrame.getAttribute("class")).resolves.toContain(
+    "mf-scroll-frame",
+  );
+  expect(
+    await aboutBody.evaluate(
+      (element) => element.scrollHeight - element.clientHeight,
+    ),
+  ).toBeLessThanOrEqual(1);
+  expect(
+    await aboutFrame.locator(".mf-scroll-cue-y").getAttribute("data-available"),
+  ).toBe("false");
+  await about.getByRole("button", { name: "关闭关于与鸣谢" }).click();
+  await expect(about).toHaveCount(0);
+  await expect(aboutEntry).toBeFocused();
 });
 
 test("Task52.2 explore result paging hands real reads over without flashing fast waits", async ({

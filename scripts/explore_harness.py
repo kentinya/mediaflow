@@ -50,6 +50,7 @@ import sys
 import threading
 import time
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
@@ -59,8 +60,14 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from mediaflow.application.accounts import AccountService, hash_password  # noqa: E402
 from mediaflow.application.metadata import MetadataProviderRegistry  # noqa: E402
-from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal  # noqa: E402
+from mediaflow.domain.accounts import Account  # noqa: E402
+from mediaflow.domain.security import (  # noqa: E402
+    ApiPermission,
+    ApiRole,
+    ResolvedApiPrincipal,
+)
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository  # noqa: E402
 from mediaflow.infrastructure.tmdb import (  # noqa: E402
     TMDBClient,
@@ -71,6 +78,7 @@ from mediaflow.interfaces.service_api import MediaFlowApi  # noqa: E402
 from mediaflow.interfaces.v2_ui import asset_root  # noqa: E402
 
 HARNESS_TOKEN = "explore-harness-token"
+E2E_ACCOUNT_PASSWORD = "e2e-password"
 
 PRINCIPAL = ResolvedApiPrincipal(
     "explore-harness",
@@ -386,9 +394,33 @@ class SpyStorage:
 SPY_STORAGE = SpyStorage()
 
 
+def seed_web_account(repository) -> None:
+    """Create the real browser account used by the Explore journey.
+
+    The legacy fixed principal stays available for direct fixture assertions;
+    the browser signs in through the shipped account form and session cookie.
+    """
+    if repository.count_accounts() > 0:
+        return
+    now = datetime.now(UTC)
+    repository.create_account(
+        Account(
+            "harness",
+            "viewer",
+            (ApiRole.OPERATOR,),
+            True,
+            now,
+            now,
+            now,
+        ),
+        hash_password(E2E_ACCOUNT_PASSWORD),
+    )
+
+
 def build_api(database: Path) -> MediaFlowApi:
     global PROVIDER
     repository = SQLiteTaskRepository(database)
+    seed_web_account(repository)
     config = TMDBConfig(access_token="harness-tmdb-token")
     transport_client = httpx.Client(transport=httpx.MockTransport(fake_tmdb_transport))
     from mediaflow.infrastructure.tmdb import HttpxTransport
@@ -403,6 +435,7 @@ def build_api(database: Path) -> MediaFlowApi:
     return MediaFlowApi(
         repository,
         principals=(PRINCIPAL,),
+        account_service=AccountService(repository),
         metadata_provider_registry_factory=registry_factory,
         storage_adapters={"explore-spy": SPY_STORAGE},
     )

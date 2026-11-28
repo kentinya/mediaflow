@@ -90,10 +90,10 @@ async function openCreateCard(page: Page): Promise<void> {
   await expect(page.getByLabel(/任务名称/)).toBeVisible();
 }
 
-async function openCreateFromScrolledList(
+async function connectToScrolledList(
   page: Page,
   path: string,
-): Promise<void> {
+): Promise<ReturnType<Page["getByRole"]>> {
   await connectOn(page, path);
   const entry = page.getByRole("link", { name: "新建自动化任务" });
   await expect(entry).toBeVisible();
@@ -102,6 +102,14 @@ async function openCreateFromScrolledList(
   await page.evaluate(() => window.scrollTo(0, 100));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(100);
   await expect(entry).toBeInViewport();
+  return entry;
+}
+
+async function openCreateFromScrolledList(
+  page: Page,
+  path: string,
+): Promise<void> {
+  const entry = await connectToScrolledList(page, path);
   await entry.click();
   await openCreateCard(page);
 }
@@ -134,6 +142,7 @@ async function startOpenSampler(page: Page): Promise<void> {
       readonly cardTop: number | null;
       readonly cardHeight: number | null;
       readonly bodyPaddingRight: string;
+      readonly gutter: number;
     }
     const samples: FrameSample[] = [];
     const started = performance.now();
@@ -155,6 +164,12 @@ async function startOpenSampler(page: Page): Promise<void> {
         cardTop: cardBox === null ? null : Math.round(cardBox.top),
         cardHeight: cardBox === null ? null : Math.round(cardBox.height),
         bodyPaddingRight: document.body.style.paddingRight,
+        gutter: Math.max(
+          window.innerWidth - document.documentElement.clientWidth,
+          document.body.clientWidth > 0
+            ? window.innerWidth - document.body.clientWidth
+            : 0,
+        ),
       });
       if (!stopped && performance.now() - started < 4_000) {
         requestAnimationFrame(tick);
@@ -183,6 +198,7 @@ async function stopOpenSampler(page: Page): Promise<
     cardTop: number | null;
     cardHeight: number | null;
     bodyPaddingRight: string;
+    gutter: number;
   }[]
 > {
   return page.evaluate(() => {
@@ -197,6 +213,7 @@ async function stopOpenSampler(page: Page): Promise<
             cardTop: number | null;
             cardHeight: number | null;
             bodyPaddingRight: string;
+            gutter: number;
           }[];
           stop: () => void;
         };
@@ -296,8 +313,10 @@ test("restores the default list position after cancelling the create card", asyn
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const before = await harnessState(page);
+  const entry = await connectToScrolledList(page, "/operations/automation");
   const api = recordApiCalls(page);
-  await openCreateFromScrolledList(page, "/operations/automation");
+  await entry.click();
+  await openCreateCard(page);
 
   await page.getByRole("button", { name: "取消" }).click();
   await expect(
@@ -317,9 +336,11 @@ test("restores the filtered list position after discarding typed input", async (
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const before = await harnessState(page);
-  const api = recordApiCalls(page);
   const path = "/operations/automation?q=Harness&sort=name";
-  await openCreateFromScrolledList(page, path);
+  const entry = await connectToScrolledList(page, path);
+  const api = recordApiCalls(page);
+  await entry.click();
+  await openCreateCard(page);
 
   await page.getByLabel(/任务名称/).fill("保留列表位置放弃");
   await page.getByRole("button", { name: "取消" }).click();
@@ -371,9 +392,9 @@ test("restores an explicit-default list context after creating", async ({
 test("opening and cancelling the canonical create deep link creates nothing", async ({
   page,
 }) => {
-  const api = recordApiCalls(page);
   const before = await harnessState(page);
   await connectOn(page, "/operations/automation/lifecycle");
+  const api = recordApiCalls(page);
   await openCreateCard(page);
   await expect(
     page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
@@ -571,8 +592,8 @@ test("keeps the close choice reachable from every close entry", async ({
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const before = await harnessState(page);
-  const api = recordApiCalls(page);
   await connectOn(page, "/operations/automation?sort=name");
+  const api = recordApiCalls(page);
   await page.getByRole("link", { name: "新建自动化任务" }).click();
   await openCreateCard(page);
   await page.getByLabel(/任务名称/).fill("未保存的关闭实验");
@@ -898,24 +919,7 @@ test("opens create and edit cards from a scrolled list without moving or resizin
   page,
 }) => {
   await page.setViewportSize({ width: 1536, height: 900 });
-  // The app's CSP allows only same-origin styles, so the test adds its classic
-  // scrollbar stylesheet through a same-origin route rather than inline style.
-  await page.route("**/test-scrollbars.css", async (route) => {
-    await route.fulfill({
-      contentType: "text/css",
-      body: "html{overflow-y:scroll!important;scrollbar-gutter:stable}::-webkit-scrollbar{width:15px;height:15px}::-webkit-scrollbar-thumb{background:#c8d2e0}",
-    });
-  });
   await connectOn(page, "/operations/automation");
-  await page.evaluate(() => {
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = "/test-scrollbars.css";
-    document.head.append(link);
-  });
-  await page.waitForFunction(
-    () => getComputedStyle(document.documentElement).overflowY === "scroll",
-  );
 
   const heading = page.getByRole("heading", {
     name: "自动化",
@@ -955,6 +959,8 @@ test("opens create and edit cards from a scrolled list without moving or resizin
   expect(targetY).toBeGreaterThan(20);
   await page.evaluate((top) => window.scrollTo(0, top), targetY);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(targetY);
+  // The shared rail hides the classic scrollbar, so the ordinary list has no
+  // reserved width to remove or restore while a card opens.
   const gutter = await page.evaluate(() => {
     const htmlGutter = window.innerWidth - document.documentElement.clientWidth;
     const bodyGutter =
@@ -963,7 +969,7 @@ test("opens create and edit cards from a scrolled list without moving or resizin
         : 0;
     return Math.max(htmlGutter, bodyGutter);
   });
-  expect(gutter).toBeGreaterThan(0);
+  expect(gutter).toBe(0);
   const entry = page.getByRole("link", { name: "新建自动化任务" });
   // Keyboard activation keeps the operator's scroll: the entry received focus
   // before scrolling and activating it does not auto-scroll the background.
@@ -1011,19 +1017,21 @@ test("opens create and edit cards from a scrolled list without moving or resizin
     .filter((frame) => frame.headingX !== null)
     .map((frame) => `${frame.headingX}:${frame.headingWidth}`);
   expect(new Set(headingBoxes).size).toBe(1);
-  // The scrollbar gutter was reserved rather than removed.
-  expect(
-    createFrames.some(
-      (frame) =>
-        frame.bodyPaddingRight !== "" &&
-        frame.bodyPaddingRight === `${gutter}px`,
-    ),
-  ).toBe(true);
+  // Opening the card never adds or removes page width and never pads the body.
+  expect(new Set(createFrames.map((frame) => frame.gutter)).size).toBe(1);
+  expect(createFrames.every((frame) => frame.gutter === gutter)).toBe(true);
+  expect(createFrames.every((frame) => frame.bodyPaddingRight === "")).toBe(
+    true,
+  );
 
   await page.getByRole("button", { name: "取消" }).click();
   await expect(page).toHaveURL(/\/operations\/automation$/);
   await expect(entry).toBeFocused();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(targetY);
+  // Let the held permission read finish before removing its route; an
+  // in-flight handler would otherwise be auto-continued and then complain
+  // that the same route was already handled.
+  await page.waitForTimeout(700);
   await page.unroute("**/api/operations/automation/definitions");
 
   // Edit uses the same overlay guarantee with a slow real definition read and
@@ -1033,7 +1041,12 @@ test("opens create and edit cards from a scrolled list without moving or resizin
     /\/api\/operations\/automation\/definitions\/[^/]+$/,
     async (route) => {
       if (route.request().method() === "GET") {
+        // Read the real definition, then hold only its delivery so the
+        // background and the waiting card can be sampled together.
+        const response = await route.fetch();
         await new Promise((resolve) => setTimeout(resolve, 450));
+        await route.fulfill({ response });
+        return;
       }
       await route.continue();
     },
@@ -1072,6 +1085,9 @@ test("opens create and edit cards from a scrolled list without moving or resizin
         .map((frame) => `${frame.headingX}:${frame.headingWidth}`),
     ).size,
   ).toBe(1);
+  expect(new Set(editFrames.map((frame) => frame.gutter)).size).toBe(1);
+  expect(editFrames.every((frame) => frame.gutter === gutter)).toBe(true);
+  expect(editFrames.every((frame) => frame.bodyPaddingRight === "")).toBe(true);
 
   await page.getByRole("button", { name: "取消" }).click();
   await expect(page).toHaveURL(/\/operations\/automation$/);

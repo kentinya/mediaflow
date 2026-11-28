@@ -777,16 +777,14 @@ test("[Task60.4] short menus and the automation form use the measured vertical r
   await expect(dialog).toHaveCount(0);
   await expect(createLink).toBeFocused();
 
-  // The automation task list really hides its final action column: the hint
-  // names that column and survives the rail fade until the right edge exposes
-  // the actions.
+  // The automation task list really hides its final action column. Wide
+  // tables expose only the measured rail: no horizontal copy or arrow appears
+  // on entry, after a real move, or at either edge.
   const table = page.getByRole("table", { name: "自动化任务", exact: true });
   await expect(table).toBeVisible();
   const frame = table.locator(
     "xpath=ancestor::div[contains(@class,'mf-scroll-frame')]",
   );
-  const hint = frame.locator(".mf-scroll-hint");
-  await expect(hint).toContainText("横滑查看操作");
   const wrap = table.locator("xpath=..");
   const readTable = () =>
     wrap.evaluate((element) => {
@@ -796,18 +794,30 @@ test("[Task60.4] short menus and the automation form use the measured vertical r
       return {
         left: element.scrollLeft,
         max: element.scrollWidth - element.clientWidth,
+        cueAvailable: cue?.getAttribute("data-available") ?? null,
         cueVisible: cue?.getAttribute("data-visible") ?? null,
       };
     });
-  expect((await readTable()).max).toBeGreaterThan(0);
+  const expectNoHorizontalCopy = async () => {
+    expect(await frame.locator(".mf-scroll-hint").count()).toBe(0);
+    expect(await frame.textContent()).not.toContain("横滑查看");
+    expect(await frame.textContent()).not.toContain("↔");
+  };
+
+  const initial = await readTable();
+  expect(initial.max).toBeGreaterThan(0);
+  expect(initial.cueAvailable).toBe("true");
+  expect(initial.cueVisible).toBe("true");
+  await expectNoHorizontalCopy();
   await wrap.scrollIntoViewIfNeeded();
   const tableBox = await wrap.boundingBox();
   expect(tableBox).not.toBeNull();
   await page.mouse.move(tableBox!.x + tableBox!.width / 2, tableBox!.y + 70);
   await page.mouse.wheel(135, 0);
   await expect.poll(async () => (await readTable()).left).toBeGreaterThan(0);
+  expect((await readTable()).cueVisible).toBe("true");
   await expect.poll(async () => (await readTable()).cueVisible).toBe("false");
-  await expect(hint).toContainText("横滑查看操作");
+  await expectNoHorizontalCopy();
   for (let step = 0; step < 8; step += 1) {
     const position = await readTable();
     if (position.left >= position.max - 2) break;
@@ -818,5 +828,45 @@ test("[Task60.4] short menus and the automation form use the measured vertical r
   expect(
     await readTable().then((position) => position.left >= position.max - 2),
   ).toBe(true);
-  await expect(hint).toHaveCount(0);
+  await expectNoHorizontalCopy();
+
+  // The final action column is now visible and usable through its real entry.
+  const edit = table.getByRole("button", { name: "编辑", exact: true }).first();
+  await expect(edit).toBeInViewport();
+  await edit.click();
+  const editDialog = page.getByRole("dialog", {
+    name: "编辑自动化任务",
+    exact: true,
+  });
+  await expect(editDialog).toBeVisible();
+  await editDialog
+    .getByRole("button", { name: "关闭编辑自动化任务", exact: true })
+    .click();
+  await expect(editDialog).toHaveCount(0);
+  await expect(edit).toBeFocused();
+  await expect.poll(async () => (await readTable()).left).toBeGreaterThan(0);
+
+  // Forced colours hand the scrollbar back to the system and keep the measured
+  // rail out of the way; no horizontal copy appears in this mode either.
+  await page.emulateMedia({ forcedColors: "active" });
+  await wrap.evaluate((element) => {
+    element.scrollLeft = 0;
+  });
+  await expect.poll(async () => (await readTable()).left).toBe(0);
+  const forcedTable = await wrap.evaluate((element) => {
+    const cue =
+      element.parentElement?.querySelector(".mf-scroll-cue-x") ?? null;
+    return {
+      scrollbar: getComputedStyle(element).scrollbarWidth,
+      cueDisplay: cue === null ? null : getComputedStyle(cue).display,
+    };
+  });
+  expect(forcedTable.scrollbar).toBe("auto");
+  expect(forcedTable.cueDisplay).toBe("none");
+  await expectNoHorizontalCopy();
+  await page.screenshot({
+    path: `${OUTPUT}/task60-4-automation-table-forced-colors-390x600.png`,
+    fullPage: false,
+  });
+  await page.emulateMedia({ forcedColors: "none" });
 });

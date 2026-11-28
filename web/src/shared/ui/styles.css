@@ -10398,7 +10398,7 @@ tr[aria-selected="true"] {
 }
 
 .mf-explore-detail-card > .mf-modal-header,
-.mf-explore-detail-card > .mf-modal-body {
+.mf-explore-detail-card > .mf-modal-body-frame {
   position: relative;
   z-index: 1;
 }
@@ -16885,37 +16885,6 @@ html {
   min-height: 0;
 }
 
-.mf-scroll-hint {
-  position: absolute;
-  z-index: 5;
-  top: 4px;
-  right: 12px;
-  margin: 0;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--theme-panel, #ffffff) 86%, transparent);
-  color: var(--theme-muted, #57678a);
-  font-size: 12px;
-  line-height: 18px;
-  pointer-events: none;
-}
-
-/* Wide business tables place the remaining-column hint in the reading flow;
-   the Files/Library list keeps it over the table so a completed short root
-   never gains a new vertical range. */
-:is(
-    .mf-storage-page,
-    .mf-operations-inventory,
-    .mf-rules-page,
-    .mf-automation-workspace
-  )
-  .mf-scroll-hint {
-  position: static;
-  margin: 0 0 4px;
-  padding-inline: 0;
-  background: transparent;
-}
-
 .mf-scroll-cue {
   position: absolute;
   z-index: 4;
@@ -16997,8 +16966,7 @@ html:has(.mf-modal-layer, .mf-automation-create-layer, .mf-dialog-overlay)
     display: block;
   }
 
-  .mf-scroll-cue,
-  .mf-scroll-hint {
+  .mf-scroll-cue {
     display: none !important;
   }
 }

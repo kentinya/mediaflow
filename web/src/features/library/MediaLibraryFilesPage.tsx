@@ -951,7 +951,6 @@ function MediaBrowseView({
               className="mf-files-table-scroll"
               label="媒体库文件表格，可横向滚动"
               focusable
-              horizontalHint="横滑查看右侧字段"
             >
               <table
                 ref={columnTableRef}

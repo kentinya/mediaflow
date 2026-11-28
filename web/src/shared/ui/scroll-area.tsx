@@ -7,10 +7,7 @@
  *
  * - a vertical rail appears only while the content is actually moving;
  * - a horizontal rail stays before the first effective horizontal gesture,
- *   then behaves like the vertical rail;
- * - the right-edge hint follows the remaining horizontal range, not rail
- *   visibility, so an operation column is still announced after the rail
- *   faded.
+ *   then behaves like the vertical rail.
  *
  * Wheel, touch, trackpad, keyboard and programmatic scrolling remain native.
  * Under forced colours the stylesheet restores the system scrollbar and hides
@@ -18,6 +15,7 @@
  */
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -28,6 +26,11 @@ import {
 const CUE_HIDE_DELAY_MS = 640;
 const CUE_TRACK_INSET = 6;
 const CUE_MIN_LENGTH = 20;
+/**
+ * Remount-safe horizontal offsets for tables whose opening card lives on a
+ * sibling route. Presentation only: no offset ever leaves this browser tab.
+ */
+const horizontalMemory = new Map<string, number>();
 
 export type ScrollAxis = "x" | "y" | "both";
 
@@ -41,7 +44,6 @@ interface CueMetrics {
 interface ScrollMetrics {
   readonly x: CueMetrics;
   readonly y: CueMetrics;
-  readonly hasMoreX: boolean;
 }
 
 const EMPTY_CUE: CueMetrics = {
@@ -54,7 +56,6 @@ const EMPTY_CUE: CueMetrics = {
 const EMPTY_METRICS: ScrollMetrics = {
   x: EMPTY_CUE,
   y: EMPTY_CUE,
-  hasMoreX: false,
 };
 
 function scrollElement(
@@ -104,7 +105,6 @@ function cueMetrics(
 
 function sameMetrics(left: ScrollMetrics, right: ScrollMetrics): boolean {
   return (
-    left.hasMoreX === right.hasMoreX &&
     left.x.available === right.x.available &&
     left.x.visible === right.x.visible &&
     left.x.size === right.x.size &&
@@ -165,7 +165,6 @@ export function useScrollMetrics(
           offsetY,
           axis !== "x" && moving.current.y,
         ),
-        hasMoreX: axis !== "y" && maxX > 0 && current.scrollLeft < maxX - 2,
       };
       setMetrics((previous) => (sameMetrics(previous, next) ? previous : next));
     };
@@ -290,8 +289,11 @@ export interface ScrollRegionProps {
   /** Accessible name when the region should be a keyboard reachable stop. */
   readonly label?: string;
   readonly focusable?: boolean;
-  /** Stable description of the remaining right-side content. */
-  readonly horizontalHint?: string;
+  /**
+   * Preserve the real horizontal offset when a route remount recreates this
+   * viewport for the same list context. Omit it for ordinary cards.
+   */
+  readonly scrollMemoryKey?: string;
 }
 
 /**
@@ -306,10 +308,23 @@ export function ScrollRegion({
   axis = "both",
   label,
   focusable = false,
-  horizontalHint,
+  scrollMemoryKey,
 }: ScrollRegionProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const metrics = useScrollMetrics(viewportRef, axis);
+
+  useLayoutEffect(() => {
+    if (scrollMemoryKey === undefined) return undefined;
+    const element = viewportRef.current;
+    if (element === null) return undefined;
+    const saved = horizontalMemory.get(scrollMemoryKey);
+    if (saved !== undefined && saved > 0) element.scrollLeft = saved;
+    const remember = () => {
+      horizontalMemory.set(scrollMemoryKey, element.scrollLeft);
+    };
+    element.addEventListener("scroll", remember, { passive: true });
+    return () => element.removeEventListener("scroll", remember);
+  }, [scrollMemoryKey]);
   const classes = ["mf-scroll-frame", frameClassName ?? ""]
     .filter((value) => value !== "")
     .join(" ");
@@ -319,9 +334,6 @@ export function ScrollRegion({
 
   return (
     <div className={classes} data-scroll-axis={axis}>
-      {horizontalHint !== undefined && metrics.hasMoreX ? (
-        <p className="mf-scroll-hint">↔ {horizontalHint}</p>
-      ) : null}
       <div
         ref={viewportRef}
         className={viewportClasses}

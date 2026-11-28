@@ -466,7 +466,6 @@ function InventoryTable({
       className="mf-files-table-scroll"
       label="存储表格，可横向滚动"
       focusable
-      horizontalHint="横滑查看操作"
     >
       <table className="mf-files-table mf-storage-table">
         <thead>

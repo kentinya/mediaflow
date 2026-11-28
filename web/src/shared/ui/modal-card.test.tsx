@@ -143,6 +143,44 @@ function layerAndBackdrop() {
   return { layer, backdrop };
 }
 
+function ScrollingBodyHarness() {
+  const layerRef = useRef<HTMLDivElement | null>(null);
+  return (
+    <ModalCardShell
+      layerRef={layerRef}
+      closing={false}
+      busy={false}
+      title="作品详情"
+      titleId="scrolling-body-title"
+      description="独立正文"
+      closeLabel="关闭"
+      closeDisabled={false}
+      onRequestClose={() => undefined}
+      bodyClassName="feature-detail-body"
+      bodyScroll
+    >
+      <p>长正文</p>
+    </ModalCardShell>
+  );
+}
+
+describe("ModalCardShell scrolling body", () => {
+  beforeEach(cleanup);
+
+  it("wraps an opted-in feature body in the shared measured region", () => {
+    render(<ScrollingBodyHarness />);
+    const body = screen.getByText("长正文").closest(".mf-modal-body");
+    expect(body).not.toBeNull();
+    expect(body?.classList.contains("mf-scroll-native-hidden")).toBe(true);
+    const frame = body?.parentElement;
+    expect(frame?.classList.contains("mf-scroll-frame")).toBe(true);
+    expect(frame?.parentElement?.classList.contains("mf-modal-card")).toBe(
+      true,
+    );
+    expect(frame?.querySelector(".mf-scroll-cue-y")).not.toBeNull();
+  });
+});
+
 describe("ModalCardShell close permission", () => {
   beforeEach(cleanup);
 

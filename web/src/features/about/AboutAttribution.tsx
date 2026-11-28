@@ -48,6 +48,7 @@ export function AboutAttributionCard({ onClose }: AboutAttributionCardProps) {
       size="detail"
       cardClassName="mf-about-card"
       bodyClassName="mf-about-body"
+      bodyScroll
     >
       <section className="mf-about" aria-label="数据来源与署名">
         <p className="mf-about-product">MediaFlow</p>

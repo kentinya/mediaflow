@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ScrollRegion } from "./scroll-area";
 
@@ -33,14 +33,10 @@ afterEach(() => {
 });
 
 describe("ScrollRegion", () => {
-  it("shows a rail only for real overflow and keeps the horizontal hint independent", () => {
+  it("shows a rail only for real overflow and never adds horizontal copy", () => {
     vi.useFakeTimers();
     render(
-      <ScrollRegion
-        className="test-scroll"
-        axis="both"
-        horizontalHint="横滑查看操作"
-      >
+      <ScrollRegion className="test-scroll" axis="both">
         <div>content</div>
       </ScrollRegion>,
     );
@@ -62,26 +58,27 @@ describe("ScrollRegion", () => {
     expect(x).toHaveAttribute("data-visible", "true");
     expect(y).toHaveAttribute("data-available", "true");
     expect(y).toHaveAttribute("data-visible", "false");
-    expect(screen.getByText("↔ 横滑查看操作")).toBeVisible();
+    // Wide tables show the rail only; no horizontal copy or arrow is drawn.
+    expect(document.querySelector(".mf-scroll-hint")).toBeNull();
 
     // A gesture that does not change the offset keeps the first-use rail.
     scrollTo(viewport as HTMLElement, { left: 0 });
     expect(x).toHaveAttribute("data-visible", "true");
 
     // One effective horizontal move is the first use: the rail stays while
-    // moving, then fades; the remaining-content hint is still present.
+    // moving, then fades at rest.
     scrollTo(viewport as HTMLElement, { left: 120 });
     expect(x).toHaveAttribute("data-visible", "true");
     act(() => {
       vi.advanceTimersByTime(700);
     });
     expect(x).toHaveAttribute("data-visible", "false");
-    expect(screen.getByText("↔ 横滑查看操作")).toBeVisible();
+    expect(document.querySelector(".mf-scroll-hint")).toBeNull();
 
-    // At the real right edge the hint and its remaining-column meaning stop;
-    // the next valid horizontal move shows the rail again briefly.
+    // At the real right edge the next valid horizontal move shows the rail
+    // again briefly; no horizontal copy is introduced at either end.
     scrollTo(viewport as HTMLElement, { left: 300 });
-    expect(screen.queryByText("↔ 横滑查看操作")).toBeNull();
+    expect(document.querySelector(".mf-scroll-hint")).toBeNull();
     expect(x).toHaveAttribute("data-visible", "true");
     act(() => {
       vi.advanceTimersByTime(700);
@@ -100,7 +97,7 @@ describe("ScrollRegion", () => {
 
   it("does not draw a horizontal rail when the content fits", () => {
     render(
-      <ScrollRegion className="fit-scroll" horizontalHint="横滑查看操作">
+      <ScrollRegion className="fit-scroll">
         <div>content</div>
       </ScrollRegion>,
     );
@@ -119,6 +116,6 @@ describe("ScrollRegion", () => {
       "data-available",
       "false",
     );
-    expect(screen.queryByText("↔ 横滑查看操作")).toBeNull();
+    expect(document.querySelector(".mf-scroll-hint")).toBeNull();
   });
 });
