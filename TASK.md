@@ -20,7 +20,7 @@ Next Action: DEVELOPER IMPLEMENTATION
 ### 目标与设计基准
 
 从侧栏依次打开九个主页面，首屏按用户确认的离线稿逐页对照。进入指定添加、编辑或配置内容入口后，
-滚动行为沿用真实自动化表单的细滑块和透明轨道。视觉验收覆盖九个侧栏入口首屏和用户指定的两个系统设置分区。
+滚动行为沿用真实自动化表单的细滑块和透明轨道。视觉验收覆盖九个侧栏入口首屏和用户指定的三个系统设置分区。
 从各自列表或分区的可见入口验收表单、配置内容、操作状态、自动化目录列表、长路径栏与复制／移动弹窗的滚动。
 首屏离线稿 SHA-256 为 `ec573f246e99f2ed01aec04832b937588ca4e4792102eedbb7f612886ae0e4cb`。
 [首屏离线稿](dist/design-previews/MediaFlow-page-layout-review.html) · [Slice 60](SLICE.md#acceptance-criteria)
@@ -28,6 +28,9 @@ Next Action: DEVELOPER IMPLEMENTATION
 补充滚动稿锁定背景的版本 SHA-256 为 `5659dfa60236c532467d2b8b53016786579db9414670f7915664114a41b8a4da`。
 用户确认操作状态、自动化目录列表、长路径栏与复制／移动弹窗纳入本 Task。
 [补充滚动稿](dist/design-previews/MediaFlow-page-layout-scroll-followup.html)
+
+运行设置离线稿 SHA-256 为 `000e929c36bebcf10bf55e8b201b80d66b3204f3da3c30cae6e48e77a937d492`。
+[运行设置离线稿](dist/design-previews/MediaFlow-runtime-settings-review.html)
 
 ### 九个主页面逐屏开发指导
 
@@ -51,14 +54,23 @@ Next Action: DEVELOPER IMPLEMENTATION
    数据，按离线稿整理成同一组。切库核对两者随选中库更新，长路径可读。首屏改动集中在上述呈现区域，
    验收由侧栏入口进入。保留标题操作的原有可用状态和点击去向。
 
-### 系统设置的两个指定分区
+### 系统设置的三个指定分区
+
+- **运行设置。** 从「系统设置 → 运行设置」进入。在 `AutomationSettingsPanel.tsx` 移除可见的重复标题
+  「系统运行设置」，表单区域保留无障碍名称。尚无已发布设置时直接显示原有首次设置提示。
+  把表单下方的「部署整体采用」汇总与原「采用情况」合为一张「运行参数生效状态」卡，按离线稿顺序展示
+  整理任务队列上限、执行服务（Worker）和调度器（Scheduler）。每项显示「已发布」「实际使用」和状态，
+  窄屏换行。用现有 `AutomationSettingsModel` 读取状态与数值。队列上限按当前发布值检查，单列说明。
+  服务状态以当前实例的报告为准。无运行实例、等待报告或生效、部分生效、覆盖值和状态不可读各有可读提示与
+  对应下一步。有多个实际值时显示「各实例使用值不同」，展开可读逐项值。运行实例、历史注册和修订号按需展开，
+  历史注册只用于诊断。沿用现有读回、编辑权限、三项表单和已发布／待生效的保存反馈。
 
 - **外观设置。** 从「系统设置 → 外观设置」进入。在 `AppearancePanel.tsx` 删除重复的「外观设置」标题和
   「主题和背景会立即应用到登录入口……」那段总说明。直接展示「主题」「背景」「当前组合」，保留本地图片的
   格式与大小要求、错误反馈和恢复默认。
 - **API 令牌。** 从「系统设置 → API 令牌」进入。在 `ApiTokensPanel.tsx` 删除内容区重复的「API 令牌」
   标题。上方卡片放签发表单，下方独立卡片放「已签发令牌」、刷新、列表状态和吊销入口。沿用一次性明文的
-  保存提示与复制入口、签发权限、吊销确认和表格自身的窄屏横滚。两个设置分区都应有可读的无障碍名称。
+  保存提示与复制入口、签发权限、吊销确认和表格自身的窄屏横滚。指定分区都应有可读的无障碍名称。
 
 ### 指定滚动的调查与开发指导
 
@@ -101,6 +113,8 @@ Next Action: DEVELOPER IMPLEMENTATION
   任务中心从「已结束」切到「全部任务」再返回，检查卡片宽度与内容边缘稳定，短清单无空白滚动。
   同一组尺寸和主题下，从系统设置分区栏打开「外观设置」和「API 令牌」。核对重复标题与外观总说明已移除，
   签发表单和已签发列表独立成卡。用键盘进入两个分区，核对实际控件名称和焦点顺序。
+  切到「运行设置」，核对顶部直接显示三个字段，无重复标题。对照运行设置离线稿核对卡片、三行信息的顺序、
+  状态与下一步，390 px 下内容自然换行。用键盘展开运行实例和诊断，确认发布、实际值、覆盖来源和历史身份均可读。
 - **AC2 滚动。** 从真实入口打开上述添加、编辑和配置控件，在常规高度和 390×560 下分别覆盖内容放得下
   和确有溢出两类。先看初始状态，再滚动到底、停下、反向滚动。核对滑块、正文实际偏移、固定操作键和
   背景位置。用触控、桌面滚轮和键盘覆盖代表性的正文。分类规则的宽表实测一次有效横滑与停留状态。
@@ -117,6 +131,9 @@ Next Action: DEVELOPER IMPLEMENTATION
   在编辑发生变化的规则表单复验已有继续编辑或放弃修改选择。系统设置在读取 JSON 后选字、复制，再到
   导入框输入长内容，用键盘移动光标和滚动，确认保留输入且浏览滚动、切换步骤、取消均没有业务提交。
   通过既有设置用例复验主题切换即时生效，以及签发令牌后的明文提示、刷新列表和确认吊销。
+  在真实运行设置中查看无运行实例时的提示。按既有旅程启动服务、修改执行服务间隔并保存，先核对已发布的值，
+  再等当前实例读回，核对实际使用值和已生效状态。展开查看替换实例与旧实例的历史。用现有组件用例核对单个覆盖、
+  部分生效和读回失败。打开状态卡和展开详情只读取数据。
   用既有测试数据选择目标库与目录，复验传输确认、进度、冲突或失败提示及本库「当前页面操作状态」的读回。
   确认同一弹窗从目标选择进入进度时，背景仍停在原位。
   原有加载、校验、保存与恢复由直接受影响的既有测试复验。
@@ -124,19 +141,21 @@ Next Action: DEVELOPER IMPLEMENTATION
 **Developer** 在 `web/` 运行 `npm run typecheck`、`npm run build`，并运行下列针对性检查。
 
 ```sh
-npm run test -- run src/shared/ui/scroll-area.test.tsx src/shared/ui/files-path.test.tsx src/shared/ui/modal-card.test.tsx src/features/library/LibraryFileOperationsDialog.test.tsx src/features/library/MediaLibraryTransfers.test.tsx src/features/operations/AutomationCreateDialog.test.tsx src/features/library/StorageFilesPage.test.tsx src/features/library/MediaLibraryFilesPage.test.tsx src/features/storage/StorageManagementPage.test.tsx src/features/rules/RulesWorkspacePage.test.tsx src/features/configuration/ConfigurationPage.test.tsx src/features/appearance/AppearancePanel.test.tsx
-npm run test:e2e -- tests/e2e/library-files.spec.ts tests/e2e/medialib-config.spec.ts tests/e2e/medialib-transfers.spec.ts tests/e2e/storage-management.spec.ts tests/e2e/rules-readiness.spec.ts tests/e2e/configuration-settings.spec.ts
+npm run test -- run src/shared/ui/scroll-area.test.tsx src/shared/ui/files-path.test.tsx src/shared/ui/modal-card.test.tsx src/features/library/LibraryFileOperationsDialog.test.tsx src/features/library/MediaLibraryTransfers.test.tsx src/features/operations/AutomationCreateDialog.test.tsx src/features/operations/AutomationSettingsPage.test.tsx src/features/library/StorageFilesPage.test.tsx src/features/library/MediaLibraryFilesPage.test.tsx src/features/storage/StorageManagementPage.test.tsx src/features/rules/RulesWorkspacePage.test.tsx src/features/configuration/ConfigurationPage.test.tsx src/features/appearance/AppearancePanel.test.tsx
+npm run test:e2e -- tests/e2e/library-files.spec.ts tests/e2e/medialib-config.spec.ts tests/e2e/medialib-transfers.spec.ts tests/e2e/storage-management.spec.ts tests/e2e/rules-readiness.spec.ts tests/e2e/configuration-settings.spec.ts tests/e2e/automation.spec.ts
 ```
 
 **B** 独立审查完整 Task Base..候选。用候选生产构建和独立的真实 Python／SQLite 测试实例逐屏验收
 AC1–AC3。在独立测试环境运行既有真实套件，覆盖已验收的自动化基准、存储卡、库表单、设置与任务中心。
 在现有文件操作和自动化浏览器旅程中核对补充滚动稿的四处实测行为。文件操作使用其专用的真实 Python 测试配置。
+运行设置用专用自动化配置验证发布、实际使用和历史，两个使用 4185 的专用配置依次运行。
 
 ```sh
 npm run lint
 npm run format:check
 npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/automation-create-dialog.python.spec.ts tests/e2e/storage-dialog.python.spec.ts tests/e2e/configuration-settings.python.spec.ts tests/e2e/operations-task-center-visual.python.spec.ts
 npm run test:e2e -- --config=playwright.direct-files.python.config.ts tests/e2e/direct-files.python.spec.ts
+npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-settings.python.spec.ts --grep 'system runtime settings render|a live resident consumer|a graceful resident restart|a checked Save'
 ```
 
 复核遵循 T3 分工及当前 Slice 的最终门禁。开发轮次与复核轮次分别预留测试时间，按用户要求少于当轮总时间
