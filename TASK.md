@@ -1,6 +1,6 @@
 # Task 60.1 — 真实认证入口与页面交接
 
-Next Action: DEVELOPER STARTS TASK 60.1 IMPLEMENTATION
+Next Action: B INDEPENDENT REVIEW OF TASK 60.1 CANDIDATE
 
 用户已授权激活 Task 60.1。Developer 开始实施时将状态从 `PLANNED` 转为 `IN PROGRESS`。
 Task ID、Base、范围和验收标准沿用。A 代 B 的授权仅限本次规划；B 独立复核候选，A 负责
@@ -10,7 +10,7 @@ Task ID、Base、范围和验收标准沿用。A 代 B 的授权仅限本次规�
 Task ID: 60.1
 Task Type: SLICE
 Parent Slice: 60
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: ebcc84712fd13f6033f5f89e10213718a1a9c70e
 Difficulty: Medium
 Test Level: T3
@@ -127,7 +127,36 @@ RO-1 中的「保留已选外观」依赖 RO-2 的用户偏好，不在本 Task 
 
 ### Developer Completion Report
 
-尚未开始实施，无候选或实施测试结果。
+**候选。** Task Base `ebcc84712fd13f6033f5f89e10213718a1a9c70e`；候选为包含本报告的
+`READY FOR B REVIEW` checkpoint（提交 SHA 由交接回复给出）。工作区原为干净，未触碰治理/私有文件。
+
+**实现。** 根入口改用独占认证场景（`EntryScene`）：雪山星空同源背景、遮罩、品牌与卡片覆盖
+会话检查、登录、首位管理员、重置、服务不可用和已登录交接；会话检查/核对期间不渲染可提交表单。
+表单复用原提交/校验/领码/未知结果核对/回跳逻辑，新增可键盘展开的主机命令、复制与焦点切换，
+保留登录名、密码清空和防重复写入；提交、核对或仍待原提交核对时禁用按钮与表单提交，并用同步
+ref 关闭同 tick 双击窗口。AppShell 仅在 `/` 展示入口并隐藏后台侧栏/账号工具，AuthBoundary、
+SessionScope、Outlet 和既有路由均不重挂；离开入口进入真实页面时不再叠加一次浅色页面淡入。
+背景使用项目自有矢量 `web/public/appearance/snow-mountain-night.svg`（SVG 已在现有静态白名单，
+未改 Python 加载器/CSP/MIME 表），来源与视觉替代差异见同目录 `NOTICE.md`。无后端、API、数据库、
+权限、Cookie 或认证协议改动。
+
+**实际验证。**
+
+- 根：`python3 scripts/check_governance.py` PASS；`git diff --check` 无输出；
+  `.venv/bin/python -m unittest discover -s tests -p 'test_v2_ui.py'` 15 passed。
+- `web/`：`npm run typecheck` pass；目标 Vitest 6 个文件 109 passed；目标 ESLint 无问题；
+  `prettier --check` 通过；`npm run build` 成功，`dist/appearance/snow-mountain-night.svg` 与
+  `NOTICE.md` 随构建输出。
+- `web/`：`npm run test:e2e -- tests/e2e/web-account-auth.python.spec.ts` 13 passed（含
+  `[Task60.1]` 原生空实例/等待态/领码复制/建号/退出/重置视图/缺图回退/真实资产 MIME 断言）；
+  `action-readability.python.spec.ts` 7 passed（含迁移后的 `[Task60.1]` 账号表单、坏输入、深链、
+  账号菜单、退出、桌面/390 px/矮窗对比度与凭证不落盘）；`page-transition.spec.ts` 10 passed。
+- 视觉证据保存于 `.git/validation-evidence/task60.1/`（登录、建号、重置、错误、窄屏、账号菜单）。
+- 本轮约 29 分钟，实际命令测试执行约 5–6 分钟（约 20%，低于 30%）。
+
+**剩余风险/边界。** 定稿照片的再分发权利未确认，采用等价的原创矢量场景并在 NOTICE 记录差异；
+RO-2 主题/预设/本地图片和全站后台换肤不在本 Task。B 仍需执行任务书的全量 Web 静态/单测/构建、
+完整认证/深链/页面切换和独立旅程验收；未推送、未发布。
 
 ### B Review Result
 

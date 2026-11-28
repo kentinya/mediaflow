@@ -280,15 +280,15 @@ describe("AuthBoundary", () => {
       return jsonResponse({}, 503);
     });
     anonymous();
-    renderApp("/medialib/files");
+    const { router } = renderApp("/medialib/files");
     expect(await screen.findByLabelText("Login name")).toBeVisible();
     expect(authStore.getIntendedPath()).toBe("/medialib/files");
 
-    // While still unauthenticated the operator explicitly picks Operations
-    // from the shell navigation. The boundary records the newest supported
-    // route instead of keeping the stale MediaLibrary intention, and returns to
-    // the sign-in boundary.
-    await user.click(screen.getByRole("link", { name: "任务中心" }));
+    // While still unauthenticated the operator explicitly opens Operations by
+    // address. The entry has no backend sidebar, so the supported URL is the
+    // newest route choice; the boundary records it instead of keeping the
+    // stale MediaLibrary intention and returns to the sign-in boundary.
+    await router.navigate({ to: "/operations" });
     expect(await screen.findByLabelText("Login name")).toBeVisible();
     expect(authStore.getIntendedPath()).toBe("/operations");
 

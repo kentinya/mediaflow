@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authStore } from "../../shared/api/auth-store";
 import { renderApp } from "../../../tests/utils";
@@ -70,6 +70,11 @@ describe("EntryPage", () => {
       }),
     ).toBeVisible();
     expect(screen.getByLabelText("One-time setup code")).toBeVisible();
+    const user = userEvent.setup();
+    const help = screen.getByText("How to get a setup code").closest("details");
+    expect(help).not.toHaveAttribute("open");
+    await user.click(screen.getByText("How to get a setup code"));
+    expect(help).toHaveAttribute("open");
     // Both deployment shapes name the command that runs against this instance.
     expect(
       screen.getByText(
@@ -88,6 +93,75 @@ describe("EntryPage", () => {
       "/api/auth/status",
       expect.objectContaining({ method: "GET", credentials: "same-origin" }),
     );
+  });
+
+  it("presents the checking card without a submittable form while the session read is pending", async () => {
+    const responders: ((value: Response) => void)[] = [];
+    stubFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          responders.push(resolve);
+        }),
+    );
+    authStore.completeSessionRestore({
+      firstAdministratorRequired: false,
+      configurationRequired: false,
+      account: null,
+    });
+    authStore.beginSessionRestore();
+    renderApp("/");
+    expect(
+      await screen.findByRole("heading", { name: "Checking sign-in" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText("Reading the current account state…"),
+    ).toBeVisible();
+    expect(screen.queryByLabelText("Login name")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    expect(document.querySelector(".mf-entry-card")).not.toBeNull();
+    await waitFor(() => expect(responders.length).toBeGreaterThan(0));
+    for (const respond of responders) {
+      respond(
+        jsonResponse({
+          authenticated: false,
+          firstAdministratorRequired: false,
+          configurationRequired: false,
+          account: null,
+        }),
+      );
+    }
+    await waitFor(() => expect(authStore.getSessionStatus()).toBe("anonymous"));
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" }),
+    ).toBeVisible();
+  });
+
+  it("does not start a second sign-in while the first submission is pending", async () => {
+    const user = userEvent.setup();
+    let respond: (value: Response) => void = () => undefined;
+    const fetchMock = stubFetch(async (input) => {
+      if (String(input) === "/api/auth/login") {
+        return await new Promise<Response>((resolve) => {
+          respond = resolve;
+        });
+      }
+      return jsonResponse(exploreBrowsePayload);
+    });
+    anonymous();
+    renderApp("/");
+    await user.type(await screen.findByLabelText("Login name"), "admin");
+    await user.type(screen.getByLabelText("Password"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(screen.getByRole("button", { name: "Signing in…" })).toBeDisabled();
+    const form = document.querySelector("form");
+    expect(form).not.toBeNull();
+    fireEvent.submit(form as HTMLFormElement);
+    fireEvent.submit(form as HTMLFormElement);
+    expect(
+      fetchMock.mock.calls.filter(([url]) => String(url) === "/api/auth/login"),
+    ).toHaveLength(1);
+    respond(jsonResponse({ account: ACCOUNT }));
+    await waitFor(() => expect(authStore.getToken()).toBe("account-1"));
   });
 
   it("shows the ordinary sign-in form for an initialized anonymous instance", async () => {
@@ -262,7 +336,7 @@ describe("EntryPage", () => {
     anonymous();
     renderApp("/");
     await user.click(
-      await screen.findByRole("button", { name: "Use a reset code" }),
+      await screen.findByRole("button", { name: "Forgot password?" }),
     );
     await user.type(screen.getByLabelText("One-time reset code"), "reset-code");
     await user.type(screen.getByLabelText("New password"), "new-correct-horse");
@@ -477,6 +551,9 @@ describe("EntryPage", () => {
     expect(
       screen.queryByText(/Issue a new setup code on the MediaFlow host/),
     ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Create administrator" }),
+    ).toBeDisabled();
     expect(statusReads).toBe(1);
 
     await user.click(
@@ -563,7 +640,7 @@ describe("EntryPage", () => {
     anonymous();
     renderApp("/");
     await user.click(
-      await screen.findByRole("button", { name: "Use a reset code" }),
+      await screen.findByRole("button", { name: "Forgot password?" }),
     );
     await user.type(screen.getByLabelText("One-time reset code"), "reset-code");
     await user.type(screen.getByLabelText("New password"), "new-correct-horse");
@@ -680,7 +757,7 @@ describe("EntryPage", () => {
     anonymous();
     renderApp("/");
     await user.click(
-      await screen.findByRole("button", { name: "Use a reset code" }),
+      await screen.findByRole("button", { name: "Forgot password?" }),
     );
     await user.type(screen.getByLabelText("One-time reset code"), "old-code");
     await user.type(screen.getByLabelText("New password"), "new-correct-horse");
@@ -699,6 +776,7 @@ describe("EntryPage", () => {
     expect(
       screen.getByRole("heading", { name: "Reset password with a host code" }),
     ).toBeVisible();
+    await user.click(screen.getByText("How to get a reset code"));
     expect(
       screen.getByText(
         "docker compose exec -T api python -m mediaflow.host_operations issue-reset-code --username <name>",

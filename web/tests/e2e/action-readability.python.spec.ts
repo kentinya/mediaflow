@@ -19,7 +19,7 @@
  */
 
 import { expect, test, type Page, type Locator } from "@playwright/test";
-import { accountForToken, submitSignIn } from "./auth";
+import { accountForToken, signInThenOpen, submitSignIn } from "./auth";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const ADMIN_TOKEN = "harness-admin-token";
@@ -292,53 +292,70 @@ test.describe("readable V2 actions", () => {
     mkdirSync(OUTPUT, { recursive: true });
   });
 
-  test("Entry field, Connect and validation states are readable and bounded", async ({
+  test("[Task60.1] the native entry form, account menu and page handoff stay readable and credential-free", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1536, height: 1024 });
     await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.locator(".mf-shell-entry .mf-entry-card")).toBeVisible();
 
-    // The token field and its label are part of the same login journey.
-    const field = await measure(page, "#api-token");
-    expectReadable("Entry token field value", field);
-
-    const fieldLabel = await measure(page, "label[for='api-token']");
-    expectReadable("Entry token field label", fieldLabel);
-
-    const connectAction = await measure(
+    // The real account fields and the primary action are readable.
+    const usernameField = await measure(page, "#login-username");
+    expectReadable("Entry login name field", usernameField);
+    const passwordField = await measure(page, "#login-password");
+    expectReadable("Entry password field", passwordField);
+    const signInAction = await measure(
       page,
-      "form.mf-entry button[type='submit']",
+      ".mf-entry-form button[type='submit']",
     );
-    expectReadable("Entry Connect", connectAction);
-    expect(connectAction.disabled).toBe(false);
+    expectReadable("Entry Sign in", signInAction);
+    expect(signInAction.disabled).toBe(false);
     await page.screenshot({ path: `${OUTPUT}/entry-desktop.png` });
     await expectActionStates(
-      page.getByRole("button", { name: "Connect", exact: true }),
-      "Entry Connect",
+      page.getByRole("button", { name: "Sign in", exact: true }),
+      "Entry Sign in",
     );
-    // Entry has no placeholder or asynchronous submitting state in production.
-    await expect(page.getByLabel("Login name")).not.toHaveAttribute(
-      "placeholder",
+    await expectActionStates(
+      page.getByRole("button", { name: "Forgot password?" }),
+      "Entry forgot password",
     );
+
+    // Narrow and short authentication windows keep the card inside the
+    // viewport and retain the same painted states.
     await page.setViewportSize({ width: 390, height: 844 });
     await expectActionStates(
-      page.getByRole("button", { name: "Connect", exact: true }),
-      "Entry narrow Connect",
+      page.getByRole("button", { name: "Sign in", exact: true }),
+      "Entry narrow Sign in",
     );
     expect(
       await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
+        () => document.documentElement.scrollWidth <= window.innerWidth,
       ),
     ).toBe(true);
     await page.screenshot({ path: `${OUTPUT}/entry-narrow.png` });
+    await page.setViewportSize({ width: 390, height: 520 });
+    await page.locator("#login-password").scrollIntoViewIfNeeded();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({ path: `${OUTPUT}/entry-short.png` });
     await page.setViewportSize({ width: 1536, height: 1024 });
 
-    // Invalid input is rejected by the real form; the alert stays readable.
-    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    // Invalid credentials are rejected by the real endpoint; the bounded
+    // alert stays readable, keeps the login name and clears the password.
+    await page.getByLabel("Login name").fill("viewer");
+    await page.getByLabel("Password").fill("wrong-password");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     const alert = page.getByRole("alert");
     await expect(alert).toBeVisible();
-    await expect(alert).toContainText("Enter an API principal token");
-    await expect(page.getByLabel("Login name")).toBeVisible();
+    await expect(alert).toContainText(
+      "The login name or password is incorrect.",
+    );
+    await expect(page.getByLabel("Login name")).toHaveValue("viewer");
+    await expect(page.getByLabel("Password")).toHaveValue("");
     const alertTitle = await alert
       .locator("h2")
       .first()
@@ -346,46 +363,52 @@ test.describe("readable V2 actions", () => {
     expectReadable("Entry validation alert", alertTitle as Measured);
     await page.screenshot({ path: `${OUTPUT}/entry-invalid.png` });
 
-    // A valid temporary token connects and continues to the recorded route.
+    // A deep address keeps its supported destination through the real
+    // AuthBoundary, then the account menu proves the app handoff.
     await page.goto("/operations");
     await expect(page.getByLabel("Login name")).toBeVisible();
-    await connect(page);
+    await submitSignIn(page, accountForToken(ADMIN_TOKEN));
     await expect(page).toHaveURL(/\/operations$/);
-    // The credential is memory only: no browser storage carries it.
+    await expect(
+      page.getByRole("button", { name: "Account menu" }),
+    ).toBeVisible();
     const storage = await page.evaluate(() => ({
       local: JSON.stringify(window.localStorage),
       session: JSON.stringify(window.sessionStorage),
       cookies: document.cookie,
       url: window.location.href,
     }));
-    expect(storage.local).not.toContain(ADMIN_TOKEN);
-    expect(storage.session).not.toContain(ADMIN_TOKEN);
-    expect(storage.cookies).not.toContain(ADMIN_TOKEN);
-    expect(storage.url).not.toContain(ADMIN_TOKEN);
+    expect(storage.local).not.toContain("e2e-password");
+    expect(storage.session).not.toContain("e2e-password");
+    expect(storage.cookies).not.toContain("e2e-password");
+    expect(storage.url).not.toContain("e2e-password");
+    expect(storage.url).not.toContain("viewer:");
 
-    // Connected/disconnect actions on the Entry surface are readable too. The
-    // post-connect continuation already left the root form behind, so the
-    // connected state is reached the way an operator returns to it.
-    await page.goBack();
-    await expect(
-      page.getByRole("heading", { name: "Connected" }),
-    ).toBeVisible();
-    await expectSurfaceReadable(page, "Entry connected");
-    const disconnect = await measure(
-      page,
-      ".mf-status-success .mf-button-secondary",
+    await page.getByRole("button", { name: "Account menu" }).click();
+    const menu = page.getByRole("menu", { name: "Account" });
+    await expect(menu).toBeVisible();
+    await expectActionStates(
+      page.getByRole("menuitem", { name: "Change password" }),
+      "Entry account menu change password",
     );
-    expectReadable("Entry Disconnect", disconnect);
-    await page.screenshot({ path: `${OUTPUT}/entry-connected.png` });
+    await expectActionStates(
+      page.getByRole("menuitem", { name: "Sign out" }),
+      "Entry account menu sign out",
+    );
+    await page.screenshot({ path: `${OUTPUT}/entry-account-menu.png` });
 
-    // Disconnect returns to the readable entry form without a stale route.
-    await page
-      .locator(".mf-status-success")
-      .getByRole("button", { name: "Disconnect", exact: true })
-      .click();
-    await expect(page.getByLabel("Login name")).toBeVisible();
-    const afterDisconnect = await measure(page, "#api-token");
-    expectReadable("Entry field after disconnect", afterDisconnect);
+    // Signing out returns to the revised entry, not the retired connection
+    // status block, and the form remains readable.
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.locator(".mf-entry-card")).toBeVisible();
+    const afterSignOut = await measure(page, "#login-username");
+    expectReadable("Entry field after sign-out", afterSignOut);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
   });
 
   test("Entry and representative business/dialog actions are readable at desktop and narrow widths", async ({
@@ -554,7 +577,13 @@ test.describe("readable V2 actions", () => {
     await page.setViewportSize({ width: 1536, height: 1024 });
     const writes: string[] = [];
     page.on("request", (request) => {
-      if (request.url().includes("/api/") && request.method() !== "GET")
+      // Authentication establishes the fixture identity; the assertion below
+      // covers business commands opened, hovered and dismissed.
+      if (
+        request.url().includes("/api/") &&
+        !request.url().includes("/api/auth/") &&
+        request.method() !== "GET"
+      )
         writes.push(request.url());
     });
     for (const kind of ["resource", "media"] as const) {
@@ -788,25 +817,42 @@ test.describe("readable V2 actions", () => {
 
     // A read-only principal keeps its permission guards: no new command
     // authority appears merely because actions became readable.
-    await page.goto("/resourcelib/files?resourceLibraryId=source");
-    await connect(page, READONLY_TOKEN);
-    await page.waitForTimeout(600);
-    // This principal can read, but the actual command endpoint refuses it.
-    // Enter through the same visible create-folder action as the admin.
-    await page.getByRole("button", { name: "新建文件夹", exact: true }).click();
-    const deniedDialog = page.getByRole("dialog");
-    await deniedDialog.getByLabel("名称").fill("Viewer-Must-Not-Create");
-    const refused = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        response.url().includes("/files/commands"),
+    await signInThenOpen(
+      page,
+      "/resourcelib/files?resourceLibraryId=source",
+      "readonly",
     );
-    await deniedDialog
-      .getByRole("button", { name: "创建", exact: true })
-      .click();
-    expect((await refused).status()).toBe(403);
-    await expect(deniedDialog.getByRole("alert")).toBeVisible();
-    await expectSurfaceReadable(page, "actual permission refusal");
+    await page.waitForTimeout(600);
+    // The visible create-folder action is unavailable to this read-only
+    // principal, with its reason kept readable. The same session is still
+    // refused by the real command endpoint when the UI guard is bypassed.
+    const createFolder = page.getByRole("button", {
+      name: "新建文件夹",
+      exact: true,
+    });
+    await expect(createFolder).toBeDisabled();
+    await expect(createFolder).toHaveAttribute(
+      "title",
+      "当前账号没有修改文件的权限",
+    );
+    const refusedStatus = await page.evaluate(async () => {
+      const response = await fetch(
+        "/api/resource-libraries/source/files/commands",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            operation: "create_directory",
+            parentPath: "",
+            name: "Viewer-Must-Not-Create",
+          }),
+        },
+      );
+      return response.status;
+    });
+    expect(refusedStatus).toBe(403);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expectSurfaceReadable(page, "read-only files");
     const body = (await page.textContent("body")) ?? "";
     expect(body).not.toContain(ADMIN_TOKEN);
     expect(body).not.toContain(READONLY_TOKEN);

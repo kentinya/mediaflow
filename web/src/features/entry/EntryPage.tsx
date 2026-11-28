@@ -22,18 +22,15 @@ import { announceSessionChange } from "../../shared/auth/session-sync";
 import { Button } from "../../shared/ui/Button";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { TextField } from "../../shared/ui/TextField";
+import {
+  EntryHostHelp,
+  EntryIntro,
+  EntryPasswordField,
+  EntryScene,
+} from "./EntryScene";
 
 type Mode = "login" | "setup" | "reset";
 type PendingSubmission = "login" | "setup" | "reset";
-
-const SETUP_CODE_COMMAND =
-  "docker compose exec -T api python -m mediaflow.host_operations issue-setup-code";
-const SOURCE_SETUP_CODE_COMMAND =
-  ".venv/bin/python -m mediaflow.host_operations issue-setup-code";
-const RESET_CODE_COMMAND =
-  "docker compose exec -T api python -m mediaflow.host_operations issue-reset-code --username <name>";
-const SOURCE_RESET_CODE_COMMAND =
-  ".venv/bin/python -m mediaflow.host_operations issue-reset-code --username <name>";
 
 interface Feedback {
   readonly kind: "error" | "success" | "warning" | "info" | "unknown";
@@ -77,6 +74,11 @@ function intendedDestination(): { path: string; search: string } {
  * successful response only sets the server's HttpOnly cookie, after which the
  * safe intended route (or Explore) continues.  Creating the first
  * administrator continues to System Settings to initialize configuration.
+ *
+ * The scene is the entry's own presentation only.  AuthBoundary, the routed
+ * session scope and every submission/recovery path remain the existing ones:
+ * this component changes the frame and card, never the authentication
+ * authority or the continuation decision.
  */
 export function EntryPage() {
   const navigate = useNavigate();
@@ -115,6 +117,22 @@ export function EntryPage() {
   );
   const setupCompletedRef = useRef(false);
   const navigated = useRef(false);
+  // State updates are asynchronous; these refs close the same-tick window in
+  // which a second click or Enter press could otherwise start a second write.
+  const writeInFlight = useRef(false);
+  const verificationInFlight = useRef(false);
+  const previousMode = useRef<Mode | null>(null);
+
+  useEffect(() => {
+    if (previousMode.current === null) {
+      previousMode.current = mode;
+      return;
+    }
+    if (previousMode.current === mode) return;
+    previousMode.current = mode;
+    const heading = document.getElementById("entry-view-title");
+    heading?.focus({ preventScroll: true });
+  }, [mode]);
 
   const continueAfterSignIn = (
     destination?: string | { readonly path: string; readonly search: string },
@@ -147,7 +165,8 @@ export function EntryPage() {
   }, []);
 
   const verifySubmission = async (journey: PendingSubmission) => {
-    if (verifying) return;
+    if (verificationInFlight.current) return;
+    verificationInFlight.current = true;
     setVerifying(true);
     try {
       const value = await fetchAuthStatus();
@@ -227,6 +246,7 @@ export function EntryPage() {
           "Do not reuse a one-time code. Check the current status again when the service is reachable.",
       });
     } finally {
+      verificationInFlight.current = false;
       setVerifying(false);
     }
   };
@@ -247,20 +267,25 @@ export function EntryPage() {
 
   if (status === "restoring") {
     return (
-      <StatusBanner variant="info" title="Checking sign-in">
-        <p>Restoring the current MediaFlow session for this browser.</p>
-      </StatusBanner>
+      <EntryScene mode="checking">
+        <EntryIntro title="Checking sign-in">
+          <p>Restoring the current MediaFlow session for this browser.</p>
+        </EntryIntro>
+        <p className="mf-entry-waiting" role="status">
+          <span className="mf-entry-spinner" aria-hidden="true" />
+          Reading the current account state…
+        </p>
+      </EntryScene>
     );
   }
 
   if (status === "authenticated" && account !== null) {
     return (
-      <StatusBanner
-        variant="success"
-        title={`Signed in as ${account.username}`}
-      >
-        <p>The session is active. Continuing to your MediaFlow page.</p>
-        <div className="mf-actions">
+      <EntryScene mode="authenticated">
+        <EntryIntro title={`Signed in as ${account.username}`}>
+          <p>The session is active. Continuing to your MediaFlow page.</p>
+        </EntryIntro>
+        <div className="mf-entry-actions">
           <Button
             onClick={() =>
               continueAfterSignIn(
@@ -273,27 +298,33 @@ export function EntryPage() {
             Continue
           </Button>
         </div>
-      </StatusBanner>
+      </EntryScene>
     );
   }
 
   if (restoreError !== null) {
     return (
-      <StatusBanner variant="error" title="MediaFlow is unavailable">
-        <p>
-          The sign-in state could not be checked. No account or session change
-          was made.
-        </p>
-        <p>Check that the service is running, then retry the check.</p>
-        <div className="mf-actions">
+      <EntryScene mode="unavailable">
+        <EntryIntro title="MediaFlow is unavailable">
+          <p>
+            The sign-in state could not be checked. No account or session change
+            was made.
+          </p>
+          <p>Check that the service is running, then retry the check.</p>
+        </EntryIntro>
+        <div className="mf-entry-actions">
           <Button onClick={() => authStore.beginSessionRestore()}>Retry</Button>
         </div>
-      </StatusBanner>
+      </EntryScene>
     );
   }
 
+  const writeBlocked = submitting || verifying || pending !== null;
+
   const submitLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (writeInFlight.current || writeBlocked) return;
+    writeInFlight.current = true;
     setFeedback(null);
     setSubmitting(true);
     try {
@@ -320,12 +351,14 @@ export function EntryPage() {
         setUsername((value) => value);
       }
     } finally {
+      writeInFlight.current = false;
       setSubmitting(false);
     }
   };
 
   const submitSetup = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (writeInFlight.current || writeBlocked) return;
     setFeedback(null);
     if (password !== confirmPassword) {
       setFeedback({
@@ -336,6 +369,7 @@ export function EntryPage() {
       });
       return;
     }
+    writeInFlight.current = true;
     setSubmitting(true);
     try {
       const result = await bootstrapFirstAdministrator({
@@ -360,12 +394,14 @@ export function EntryPage() {
         setFeedback(feedbackFrom(error));
       }
     } finally {
+      writeInFlight.current = false;
       setSubmitting(false);
     }
   };
 
   const submitReset = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (writeInFlight.current || writeBlocked) return;
     setFeedback(null);
     if (password !== confirmPassword) {
       setFeedback({
@@ -377,6 +413,7 @@ export function EntryPage() {
       });
       return;
     }
+    writeInFlight.current = true;
     setSubmitting(true);
     try {
       await resetPassword({ code, newPassword: password });
@@ -403,6 +440,7 @@ export function EntryPage() {
         setFeedback(feedbackFrom(error));
       }
     } finally {
+      writeInFlight.current = false;
       setSubmitting(false);
     }
   };
@@ -411,11 +449,15 @@ export function EntryPage() {
     feedback?.kind === "unknown" ? "warning" : (feedback?.kind ?? "error");
   const feedbackBanner =
     feedback === null ? null : (
-      <StatusBanner variant={bannerVariant} title={feedback.title}>
+      <StatusBanner
+        variant={bannerVariant}
+        title={feedback.title}
+        className="mf-entry-feedback"
+      >
         <p>{feedback.message}</p>
         <p>{feedback.nextAction}</p>
         {pending !== null ? (
-          <div className="mf-actions">
+          <div className="mf-entry-feedback-check">
             <Button
               type="button"
               variant="secondary"
@@ -435,190 +477,217 @@ export function EntryPage() {
 
   if (mode === "setup" || (firstAdministratorRequired && mode !== "reset")) {
     return (
-      <form className="mf-entry" onSubmit={submitSetup}>
-        <h2>Create first administrator</h2>
-        <p>
-          Issue a one-time setup code for this instance on the MediaFlow host.
-          With Docker Compose, run <code>{SETUP_CODE_COMMAND}</code> in the
-          project directory. A source installation runs{" "}
-          <code>{SOURCE_SETUP_CODE_COMMAND}</code> with the same{" "}
-          <code>MEDIAFLOW_CONFIG</code> and <code>MEDIAFLOW_DATA_DIR</code> that
-          started the API.
-        </p>
-        <p>
-          Enter the code here. It can create only one first administrator for
-          this instance and cannot be recovered later.
-        </p>
-        <TextField
-          id="setup-code"
-          label="One-time setup code"
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
-        />
-        <TextField
-          id="setup-username"
-          label="Login name"
-          autoComplete="username"
-          spellCheck={false}
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
-        />
-        <TextField
-          id="setup-password"
-          label="Password"
-          type="password"
-          autoComplete="new-password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-        <TextField
-          id="setup-confirm-password"
-          label="Confirm password"
-          type="password"
-          autoComplete="new-password"
-          value={confirmPassword}
-          onChange={(event) => setConfirmPassword(event.target.value)}
-        />
-        <label className="mf-checkbox">
-          <input
-            type="checkbox"
-            checked={remember}
-            onChange={(event) => setRemember(event.target.checked)}
+      <EntryScene mode="setup">
+        <form
+          className="mf-entry-form"
+          onSubmit={submitSetup}
+          aria-busy={submitting || verifying || pending !== null}
+        >
+          <EntryIntro title="Create first administrator">
+            <p>
+              Issue a one-time setup code on the MediaFlow host, then enter it
+              here. It can create only one first administrator for this instance
+              and cannot be recovered later.
+            </p>
+          </EntryIntro>
+          <EntryHostHelp kind="setup" />
+          <TextField
+            id="setup-code"
+            label="One-time setup code"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
           />
-          Keep me signed in on this device
-        </label>
-        {feedbackBanner}
-        <div className="mf-actions">
-          <Button type="submit" disabled={submitting || verifying}>
-            Create administrator
-          </Button>
-        </div>
-      </form>
+          <TextField
+            id="setup-username"
+            label="Login name"
+            autoComplete="username"
+            spellCheck={false}
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+          />
+          <EntryPasswordField
+            id="setup-password"
+            label="Password"
+            autoComplete="new-password"
+            value={password}
+            reveal
+            onChange={setPassword}
+          />
+          <EntryPasswordField
+            id="setup-confirm-password"
+            label="Confirm password"
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={setConfirmPassword}
+          />
+          <label className="mf-checkbox mf-entry-remember">
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(event) => setRemember(event.target.checked)}
+            />
+            Keep me signed in on this device
+          </label>
+          {feedbackBanner}
+          <div className="mf-entry-actions">
+            <Button
+              type="submit"
+              className="mf-button mf-button-primary mf-entry-submit"
+              disabled={writeBlocked}
+            >
+              {submitting ? "Creating administrator…" : "Create administrator"}
+            </Button>
+          </div>
+        </form>
+      </EntryScene>
     );
   }
 
   if (mode === "reset") {
     return (
-      <form className="mf-entry" onSubmit={submitReset}>
-        <h2>Reset password with a host code</h2>
-        <p>
-          Issue a one-time reset code for the account on the MediaFlow host.
-          With Docker Compose, run <code>{RESET_CODE_COMMAND}</code> in the
-          project directory. A source installation runs{" "}
-          <code>{SOURCE_RESET_CODE_COMMAND}</code> with the same{" "}
-          <code>MEDIAFLOW_CONFIG</code> and <code>MEDIAFLOW_DATA_DIR</code> that
-          started the API.
-        </p>
-        <p>The reset revokes every existing Web session for that account.</p>
+      <EntryScene mode="reset">
+        <form
+          className="mf-entry-form"
+          onSubmit={submitReset}
+          aria-busy={submitting || verifying || pending !== null}
+        >
+          <EntryIntro title="Reset password with a host code">
+            <p>
+              Issue a one-time reset code for the account on the MediaFlow host,
+              then choose a new password. The reset revokes every existing Web
+              session for that account.
+            </p>
+          </EntryIntro>
+          <EntryHostHelp kind="reset" />
+          <TextField
+            id="reset-code"
+            label="One-time reset code"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+          />
+          <EntryPasswordField
+            id="reset-password"
+            label="New password"
+            autoComplete="new-password"
+            value={password}
+            reveal
+            onChange={setPassword}
+          />
+          <EntryPasswordField
+            id="reset-confirm-password"
+            label="Confirm new password"
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={setConfirmPassword}
+          />
+          {feedbackBanner}
+          <div className="mf-entry-actions">
+            <Button
+              type="submit"
+              className="mf-button mf-button-primary mf-entry-submit"
+              disabled={writeBlocked}
+            >
+              {submitting ? "Resetting password…" : "Reset password"}
+            </Button>
+            <button
+              type="button"
+              className="mf-entry-link"
+              disabled={writeBlocked}
+              onClick={() => {
+                setMode("login");
+                setFeedback(null);
+                setCode("");
+                setPassword("");
+                setConfirmPassword("");
+              }}
+            >
+              Back to sign in
+            </button>
+          </div>
+        </form>
+      </EntryScene>
+    );
+  }
+
+  return (
+    <EntryScene mode="login">
+      <form
+        className="mf-entry-form"
+        onSubmit={submitLogin}
+        aria-busy={submitting || verifying || pending !== null}
+      >
+        <EntryIntro title="Sign in">
+          <p>
+            Use the MediaFlow account for this instance. The session stays in a
+            server-issued HttpOnly cookie and continues after a refresh or a new
+            tab on this device.
+          </p>
+        </EntryIntro>
         <TextField
-          id="reset-code"
-          label="One-time reset code"
-          type="password"
-          autoComplete="off"
+          id="login-username"
+          label="Login name"
+          autoComplete="username"
           spellCheck={false}
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
+          placeholder="Enter your login name"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
         />
-        <TextField
-          id="reset-password"
-          label="New password"
-          type="password"
-          autoComplete="new-password"
+        <EntryPasswordField
+          id="login-password"
+          label="Password"
+          autoComplete="current-password"
           value={password}
-          onChange={(event) => setPassword(event.target.value)}
+          reveal
+          onChange={setPassword}
         />
-        <TextField
-          id="reset-confirm-password"
-          label="Confirm new password"
-          type="password"
-          autoComplete="new-password"
-          value={confirmPassword}
-          onChange={(event) => setConfirmPassword(event.target.value)}
-        />
-        {feedbackBanner}
-        <div className="mf-actions">
-          <Button type="submit" disabled={submitting || verifying}>
-            Reset password
-          </Button>
-          <Button
+        <div className="mf-entry-options">
+          <label className="mf-checkbox mf-entry-remember">
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(event) => setRemember(event.target.checked)}
+            />
+            Keep me signed in on this device
+          </label>
+          <button
             type="button"
-            variant="secondary"
+            className="mf-entry-link"
+            disabled={writeBlocked}
             onClick={() => {
-              setMode("login");
+              setMode("reset");
               setFeedback(null);
               setCode("");
               setPassword("");
               setConfirmPassword("");
             }}
           >
-            Back to sign in
+            Forgot password?
+          </button>
+        </div>
+        {intendedPath !== null && !setupCompletedHere ? (
+          <p className="mf-entry-context">
+            After signing in you will return to {intendedPath}
+            {intendedSearch ? `?${intendedSearch}` : ""}. The intended page is
+            only restored; no prior write or media effect is replayed.
+          </p>
+        ) : null}
+        {feedbackBanner}
+        <div className="mf-entry-actions">
+          <Button
+            type="submit"
+            className="mf-button mf-button-primary mf-entry-submit"
+            disabled={writeBlocked}
+          >
+            {submitting ? "Signing in…" : "Sign in"}
           </Button>
         </div>
       </form>
-    );
-  }
-
-  return (
-    <form className="mf-entry" onSubmit={submitLogin}>
-      <h2>Sign in</h2>
-      <p>
-        Use the MediaFlow account for this instance. The session stays in a
-        server-issued HttpOnly cookie and continues after a refresh or a new tab
-        on this device.
-      </p>
-      <TextField
-        id="login-username"
-        label="Login name"
-        autoComplete="username"
-        spellCheck={false}
-        value={username}
-        onChange={(event) => setUsername(event.target.value)}
-      />
-      <TextField
-        id="login-password"
-        label="Password"
-        type="password"
-        autoComplete="current-password"
-        value={password}
-        onChange={(event) => setPassword(event.target.value)}
-      />
-      <label className="mf-checkbox">
-        <input
-          type="checkbox"
-          checked={remember}
-          onChange={(event) => setRemember(event.target.checked)}
-        />
-        Keep me signed in on this device
-      </label>
-      {intendedPath !== null && !setupCompletedHere ? (
-        <p className="mf-entry-context">
-          After signing in you will return to {intendedPath}
-          {intendedSearch ? `?${intendedSearch}` : ""}. The intended page is
-          only restored; no prior write or media effect is replayed.
-        </p>
-      ) : null}
-      {feedbackBanner}
-      <div className="mf-actions">
-        <Button type="submit" disabled={submitting || verifying}>
-          Sign in
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => {
-            setMode("reset");
-            setFeedback(null);
-            setCode("");
-            setPassword("");
-            setConfirmPassword("");
-          }}
-        >
-          Use a reset code
-        </Button>
-      </div>
-    </form>
+    </EntryScene>
   );
 }

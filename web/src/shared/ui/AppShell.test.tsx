@@ -229,10 +229,14 @@ describe("AppShell", () => {
   });
 
   it("exposes a keyboard-operable narrow navigation control", async () => {
-    renderApp("/");
+    stubShellReads();
+    authStore.setToken("shell-test-token");
+    renderApp("/explore");
     const toggle = await screen.findByRole("button", { name: "Open menu" });
     const topbar = expectNoTopbarNotificationControl();
-    expect(within(topbar).getByRole("link", { name: "Sign in" })).toBeVisible();
+    expect(
+      within(topbar).getByRole("button", { name: "Account menu" }),
+    ).toBeVisible();
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await userEvent.setup().click(toggle);
     expect(screen.getByRole("button", { name: "Close menu" })).toHaveAttribute(
@@ -240,6 +244,56 @@ describe("AppShell", () => {
       "true",
     );
     expect(screen.getByRole("link", { name: /Explore/ })).toBeVisible();
+  });
+
+  it("gives the root entry its own card without the backend shell", async () => {
+    authStore.completeSessionRestore({
+      firstAdministratorRequired: false,
+      configurationRequired: false,
+      account: null,
+    });
+    renderApp("/");
+
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" }),
+    ).toBeVisible();
+    expect(document.querySelector(".mf-shell-entry")).not.toBeNull();
+    expect(document.querySelector(".mf-entry-card")).not.toBeNull();
+    expect(document.querySelector(".mf-entry-brand-caption")).toHaveTextContent(
+      "影视媒体资源管理系统",
+    );
+    expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Account menu" })).toBeNull();
+  });
+
+  it("hands a restored entry session to the real page without replaying the page fade", async () => {
+    stubShellReads();
+    authStore.completeSessionRestore({
+      firstAdministratorRequired: false,
+      configurationRequired: false,
+      account: {
+        principalId: "account-1",
+        accountId: "account-1",
+        username: "admin",
+        roles: ["admin"],
+        permissions: ["read"],
+      },
+    });
+    renderApp("/");
+
+    await screen.findByRole("region", { name: "探索" });
+    const surface = document.querySelector<HTMLElement>(
+      '[data-main-page="home"]',
+    );
+    expect(surface).not.toBeNull();
+    // The entry scene is already a painted, stable frame; the first protected
+    // page arrives without a second opacity entry over the light shell.
+    expect(surface?.dataset.pageTransition).toBe("initial");
+    expect(surface?.classList.contains("mf-page-surface-enter-start")).toBe(
+      false,
+    );
+    expect(document.querySelector(".mf-shell-entry")).toBeNull();
   });
 
   it("does not render the unsupported system-storage capacity block", async () => {

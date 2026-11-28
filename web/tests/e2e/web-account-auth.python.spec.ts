@@ -27,6 +27,7 @@ const ADMIN_PASSWORD = "跨标签管理员密码9";
 const READONLY_PASSWORD = "只读用户密码2468";
 const LOST_CHANGE_PASSWORD = "改密丢回包密码55";
 const RESET_LOST_PASSWORD = "重置丢回包密码66";
+const TASK60_1_OUTPUT = "test-results/task60.1";
 
 let server: ChildProcess | undefined;
 let databaseDirectory: string | undefined;
@@ -421,7 +422,7 @@ test("a host reset code sets a new Chinese password and revokes the existing Web
   const resetContext = await browser.newContext();
   const resetPage = await resetContext.newPage();
   await resetPage.goto(`${BASE}/`);
-  await resetPage.getByRole("button", { name: "Use a reset code" }).click();
+  await resetPage.getByRole("button", { name: "Forgot password?" }).click();
   await resetPage.getByLabel("One-time reset code").fill(resetCode);
   await resetPage
     .getByLabel("New password", { exact: true })
@@ -562,7 +563,7 @@ test("a lost reset reply keeps the new-password sign-in path", async ({
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${BASE}/`);
-  await page.getByRole("button", { name: "Use a reset code" }).click();
+  await page.getByRole("button", { name: "Forgot password?" }).click();
   const code = await issueResetCode(request, "admin");
   const lost = await loseReplyAfterUpstream(page, request, "/api/auth/reset");
   await page.getByLabel("One-time reset code").fill(code);
@@ -824,6 +825,149 @@ test("an empty instance completes first-administrator setup from the entry", asy
         await request.get(`${harness.base}/__harness__/account-state`)
       ).json(),
     ).toEqual({ accountCount: 1, firstAdministratorRequired: false });
+  } finally {
+    harness.server.kill("SIGTERM");
+    await rm(harness.directory, { recursive: true, force: true });
+  }
+});
+
+test("[Task60.1] the native entry checks the session before its card, guides host codes and hands off to the real app", async ({
+  page,
+  request,
+}) => {
+  const harness = await startAccountHarness(request, PORT + 3);
+  try {
+    await page.setViewportSize({ width: 1440, height: 960 });
+    // Hold the real status read briefly so the checking card itself is
+    // observable; no timer in the product decides when the form appears.
+    await page.route("**/api/auth/status", async (route) => {
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 700));
+      await route.continue();
+    });
+    const navigation = page.goto(`${harness.base}/`);
+    await expect(
+      page.getByRole("heading", { name: "Checking sign-in" }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Login name")).toHaveCount(0);
+    await navigation;
+    await expect(
+      page.getByRole("heading", { name: "Create first administrator" }),
+    ).toBeVisible();
+    await page.unroute("**/api/auth/status");
+
+    // The root owns its own themed card rather than the backend shell.
+    await expect(page.locator(".mf-shell-entry .mf-entry-card")).toBeVisible();
+    await expect(page.locator(".mf-shell-sidebar")).toBeHidden();
+    await expect(page.locator(".mf-shell-topbar")).toBeHidden();
+    // The default scene is a real same-origin production asset.
+    expect(
+      await page
+        .locator(".mf-entry-wall")
+        .evaluate((node) => window.getComputedStyle(node).backgroundImage),
+    ).toContain("/appearance/snow-mountain-night.svg");
+    const wallResponse = await request.get(
+      `${harness.base}/appearance/snow-mountain-night.svg`,
+    );
+    expect(wallResponse.status()).toBe(200);
+    expect(wallResponse.headers()["content-type"]).toBe("image/svg+xml");
+
+    // Host guidance is collapsed until the operator expands it by keyboard.
+    const setupHelp = page.locator(".mf-entry-host-help summary");
+    await setupHelp.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByText(
+        "docker compose exec -T api python -m mediaflow.host_operations issue-setup-code",
+      ),
+    ).toBeVisible();
+    const copyCommand = page.getByRole("button", {
+      name: "Copy Docker Compose command",
+    });
+    await expect(copyCommand).toBeVisible();
+    await page
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"]);
+    await copyCommand.click();
+    await expect(copyCommand).toHaveText("Copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+      "issue-setup-code",
+    );
+    await page.screenshot({
+      path: `${TASK60_1_OUTPUT}/entry-setup-desktop.png`,
+      fullPage: true,
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator(".mf-entry-card")).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: `${TASK60_1_OUTPUT}/entry-setup-narrow.png`,
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 1440, height: 960 });
+
+    const codeResponse = await request.post(
+      `${harness.base}/__harness__/issue-setup-code`,
+    );
+    expect(codeResponse.ok()).toBe(true);
+    const code = (await codeResponse.json()).code as string;
+    await page.getByLabel("One-time setup code").fill(code);
+    await page.getByLabel("Login name").fill("admin");
+    await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
+    await page.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
+    await page.getByRole("button", { name: "Create administrator" }).click();
+
+    // The real configured shell takes over at the existing System Settings
+    // destination; the entry scene never replaces that page.
+    await expect(page).toHaveURL(/\/configuration$/);
+    await expect(
+      page.getByRole("button", { name: "Account menu" }),
+    ).toBeVisible();
+    await expect(page.locator(".mf-shell-sidebar")).toBeVisible();
+    await expect(page.locator(".mf-shell-entry")).toHaveCount(0);
+
+    // The real account menu returns to the same revised entry after sign-out.
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.locator(".mf-shell-entry .mf-entry-card")).toBeVisible();
+
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Reset password with a host code" }),
+    ).toBeVisible();
+    const resetHelp = page.locator(".mf-entry-host-help summary");
+    await resetHelp.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByText(
+        "docker compose exec -T api python -m mediaflow.host_operations issue-reset-code --username <name>",
+      ),
+    ).toBeVisible();
+    await page.screenshot({
+      path: `${TASK60_1_OUTPUT}/entry-reset-desktop.png`,
+      fullPage: true,
+    });
+    await page.getByRole("button", { name: "Back to sign in" }).click();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+
+    // A missing scene image leaves the same dark fallback and never blocks
+    // the login card or a subsequent session check.
+    await page.route("**/appearance/snow-mountain-night.svg", (route) =>
+      route.abort(),
+    );
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.locator(".mf-entry-card")).toBeVisible();
+    expect(
+      await page
+        .locator(".mf-entry-wall")
+        .evaluate((node) => window.getComputedStyle(node).backgroundColor),
+    ).toBe("rgb(11, 21, 37)");
   } finally {
     harness.server.kill("SIGTERM");
     await rm(harness.directory, { recursive: true, force: true });

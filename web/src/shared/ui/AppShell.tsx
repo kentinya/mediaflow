@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { AboutAttributionCard } from "../../features/about/AboutAttribution";
@@ -115,6 +115,11 @@ export function AppShell({ children }: AppShellProps) {
   });
   const destination = destinationForPath(pathname);
   const pageIdentity = shellPageForPath(pathname);
+  // The root entry owns a standalone authentication frame. The sidebar and
+  // account topbar are hidden rather than unmounted, so switching between the
+  // entry and a protected page never remounts the persistent container that
+  // carries AuthBoundary, the session scope or the routed Outlet.
+  const isEntrySurface = pathname === "/";
   // The shell and its routed subtree stay mounted across route changes. Only
   // the arrived sidebar identity advances the presentation entry version; a
   // same-page child/query update keeps it unchanged. The update runs during
@@ -124,12 +129,26 @@ export function AppShell({ children }: AppShellProps) {
     identity: pageIdentity,
     entryVersion: 0,
   });
+  const previousPathname = useRef(pathname);
   if (pageSurfaceState.identity !== pageIdentity) {
+    // Leaving the root entry is a direct handoff from the authentication card
+    // to the real page. The entry already painted a stable dark scene, so an
+    // opacity entry over the light shell would look like a white flash.
+    // The previous location is intentionally read while rendering the first
+    // frame of the new page; updating it in an effect would be too late to
+    // suppress that frame's fade.
+    // eslint-disable-next-line react-hooks/refs
+    const leavingEntry = previousPathname.current === "/" && pathname !== "/";
     setPageSurfaceState({
       identity: pageIdentity,
-      entryVersion: pageSurfaceState.entryVersion + 1,
+      entryVersion: leavingEntry
+        ? pageSurfaceState.entryVersion
+        : pageSurfaceState.entryVersion + 1,
     });
   }
+  useEffect(() => {
+    previousPathname.current = pathname;
+  }, [pathname]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const pageTitle =
@@ -162,11 +181,12 @@ export function AppShell({ children }: AppShellProps) {
   );
 
   return (
-    <div className="mf-shell">
-      <a className="mf-skip-link" href="#main-content">
+    <div className={`mf-shell${isEntrySurface ? " mf-shell-entry" : ""}`}>
+      <a className="mf-skip-link" href="#main-content" hidden={isEntrySurface}>
         Skip to main content
       </a>
-      <aside className="mf-shell-sidebar">
+      <div className="mf-entry-wall" aria-hidden="true" />
+      <aside className="mf-shell-sidebar" hidden={isEntrySurface}>
         <div className="mf-brand">
           <span className="mf-brand-mark" aria-hidden="true">
             <svg viewBox="0 0 32 36">
@@ -229,7 +249,9 @@ export function AppShell({ children }: AppShellProps) {
         </nav>
       </aside>
       <div className="mf-shell-content">
-        <header className="mf-shell-topbar">{shellActions}</header>
+        <header className="mf-shell-topbar" hidden={isEntrySurface}>
+          {shellActions}
+        </header>
         <main id="main-content" className="mf-shell-main" tabIndex={-1}>
           <ShellPageSurface
             identity={pageIdentity}
