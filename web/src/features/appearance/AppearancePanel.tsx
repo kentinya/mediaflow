@@ -39,7 +39,7 @@ export function AppearancePanel() {
       <header className="mf-look-heading">
         <h2 id="appearance-heading">外观设置</h2>
         <p>
-          主题和背景会立即应用到登录入口、系统设置和应用外框，仅保存在当前浏览器，
+          主题和背景会立即应用到登录入口、全部主页面和应用外框，仅保存在当前浏览器，
           不会上传，也不会改变业务配置。
         </p>
       </header>

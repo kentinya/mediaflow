@@ -14621,6 +14621,77 @@ html[data-appearance-scheme]
   background: transparent;
   color: var(--theme-ink);
 }
+/* [Task60.3] Page-level descriptions, standalone labels, library status and
+   section navigation need a deterministic carrier over every scene. The
+   surface is painted behind the existing text block (negative inset) so the
+   artwork still fills the workspace and no control, heading or navigation
+   item changes position. It reuses the shared panel, edge, radius and shadow
+   rather than introducing another palette. */
+html[data-appearance-scheme]
+  :is(
+    .mf-page-context,
+    .mf-explore-toolbar,
+    .mf-explore-boundary,
+    .mf-files-header,
+    .mf-library-root-summary,
+    .mf-notification-toolbar,
+    .mf-notification-inline-reason,
+    .mf-operations-inventory > .mf-dashboard-head,
+    .mf-operations-inventory > .mf-dashboard-meta,
+    .mf-automation-create-background > .mf-dashboard-head,
+    .mf-automation-create-background > .mf-run-tabs,
+    .mf-notifications-page > .mf-dashboard-head,
+    .mf-notifications-page > .mf-run-tabs,
+    .mf-rules-header,
+    .mf-rules-tabs,
+    .mf-settings-page-header,
+    .mf-settings-sections,
+    .mf-look-heading,
+    .mf-automation-filters
+  ) {
+  position: relative;
+  isolation: isolate;
+}
+html[data-appearance-scheme]
+  :is(
+    .mf-page-context,
+    .mf-explore-toolbar,
+    .mf-explore-boundary,
+    .mf-files-header,
+    .mf-library-root-summary,
+    .mf-notification-toolbar,
+    .mf-notification-inline-reason,
+    .mf-operations-inventory > .mf-dashboard-head,
+    .mf-operations-inventory > .mf-dashboard-meta,
+    .mf-automation-create-background > .mf-dashboard-head,
+    .mf-automation-create-background > .mf-run-tabs,
+    .mf-notifications-page > .mf-dashboard-head,
+    .mf-notifications-page > .mf-run-tabs,
+    .mf-rules-header,
+    .mf-rules-tabs,
+    .mf-settings-page-header,
+    .mf-settings-sections,
+    .mf-look-heading,
+    .mf-automation-filters
+  )::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -8px -12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: var(--theme-radius);
+  background: var(--theme-panel);
+  box-shadow: 0 10px 28px var(--theme-shadow);
+}
+/* The Storage inventory table is the one page-level table that is not already
+   inside a content card. Its row text and secondary identifiers therefore need
+   the same shared surface as the page-level text above. */
+html[data-appearance-scheme] .mf-storage-page .mf-files-table-scroll {
+  border: 1px solid var(--theme-edge);
+  border-radius: var(--theme-radius);
+  background: var(--theme-panel);
+  box-shadow: 0 10px 28px var(--theme-shadow);
+}
 html[data-appearance-scheme] :is(.mf-shell-sidebar, .mf-shell-topbar) {
   background: var(--theme-rail);
   border-color: var(--theme-edge);

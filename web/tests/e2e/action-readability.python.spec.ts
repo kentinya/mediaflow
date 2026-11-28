@@ -21,6 +21,7 @@
 import { expect, test, type Page, type Locator } from "@playwright/test";
 import { accountForToken, signInThenOpen, submitSignIn } from "./auth";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { PNG } from "playwright-core/lib/utilsBundle";
 
 const ADMIN_TOKEN = "harness-admin-token";
 const READONLY_TOKEN = "harness-viewer-token";
@@ -264,6 +265,156 @@ async function focusByKeyboard(
   return (await target.evaluate(
     new Function(`return (${MEASURE})(arguments[0]);`) as never,
   )) as Measured;
+}
+
+interface Rgb {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+}
+
+function parseRgb(value: string): Rgb {
+  const parts = (value.match(/[\d.]+/g) ?? []).map(Number);
+  return { r: parts[0] ?? 0, g: parts[1] ?? 0, b: parts[2] ?? 0 };
+}
+
+function wcagChannel(value: number): number {
+  const channel = value / 255;
+  return channel <= 0.03928
+    ? channel / 12.92
+    : Math.pow((channel + 0.055) / 1.055, 2.4);
+}
+
+function wcagLuminance(color: Rgb): number {
+  return (
+    0.2126 * wcagChannel(color.r) +
+    0.7152 * wcagChannel(color.g) +
+    0.0722 * wcagChannel(color.b)
+  );
+}
+
+function wcagContrast(first: Rgb, second: Rgb): number {
+  const lighter = Math.max(wcagLuminance(first), wcagLuminance(second));
+  const darker = Math.min(wcagLuminance(first), wcagLuminance(second));
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/**
+ * Measure one text run against the pixels actually painted behind it.
+ *
+ * The text itself is hidden for the screenshot only, so the sampled pixels
+ * include the scene image, its scrim and the themed carrier exactly as the
+ * operator sees them; a DOM-only background walk would miss the fixed scene
+ * layer. The hidden text keeps its layout box, and is restored immediately.
+ */
+async function expectTextCarrierReadable(
+  page: Page,
+  target: Locator,
+  label: string,
+): Promise<Measured> {
+  await expectSettledSurface(page);
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  expect(box, `${label} has no painted text box`).not.toBeNull();
+  if (box === null) throw new Error(`${label} has no painted text box`);
+  const style = await target.evaluate((element) => {
+    const computed = window.getComputedStyle(element);
+    return {
+      color: computed.color,
+      fontSize: Number.parseFloat(computed.fontSize),
+      fontWeight: Number(computed.fontWeight) || 400,
+    };
+  });
+  const textColor = parseRgb(style.color);
+  await target.evaluate((element) => {
+    // A role-based locator leaves the accessibility tree while hidden, so the
+    // restore path below uses a plain CSS hook instead of resolving it again.
+    element.setAttribute("data-task60-carrier", "");
+    (element as HTMLElement).style.visibility = "hidden";
+  });
+  let image: {
+    readonly width: number;
+    readonly height: number;
+    readonly data: Buffer;
+  };
+  try {
+    image = PNG.sync.read(
+      await page.screenshot({ animations: "disabled" }),
+    ) as typeof image;
+  } finally {
+    await page.evaluate(() => {
+      const element = document.querySelector<HTMLElement>(
+        "[data-task60-carrier]",
+      );
+      if (element !== null) {
+        element.style.visibility = "";
+        element.removeAttribute("data-task60-carrier");
+      }
+    });
+  }
+  const left = Math.max(0, Math.floor(box.x));
+  const top = Math.max(0, Math.floor(box.y));
+  const right = Math.min(image.width, Math.ceil(box.x + box.width));
+  const bottom = Math.min(image.height, Math.ceil(box.y + box.height));
+  expect(right, `${label} has no sampled width`).toBeGreaterThan(left);
+  expect(bottom, `${label} has no sampled height`).toBeGreaterThan(top);
+  let minimum = Number.POSITIVE_INFINITY;
+  let worst: Rgb = { r: 0, g: 0, b: 0 };
+  for (let y = top; y < bottom; y += 1) {
+    for (let x = left; x < right; x += 1) {
+      const index = (y * image.width + x) * 4;
+      const background = {
+        r: image.data[index] ?? 0,
+        g: image.data[index + 1] ?? 0,
+        b: image.data[index + 2] ?? 0,
+      };
+      const ratio = wcagContrast(textColor, background);
+      if (ratio < minimum) {
+        minimum = ratio;
+        worst = background;
+      }
+    }
+  }
+  const measured: Measured = {
+    contrast: Math.round(minimum * 100) / 100,
+    largeText:
+      style.fontSize >= 24 ||
+      (style.fontSize >= 18.66 && style.fontWeight >= 700),
+    color: style.color,
+    backdrop: `rgb(${worst.r},${worst.g},${worst.b})`,
+    opacity: 1,
+    outlineStyle: "none",
+    outlineWidth: "0px",
+    outlineColor: "",
+    disabled: false,
+    ariaBusy: null,
+    width: Math.round(box.width),
+    height: Math.round(box.height),
+    text: label,
+  };
+  expectReadable(label, measured);
+  return measured;
+}
+
+async function openSidebarLink(page: Page, name: string): Promise<void> {
+  const menu = page.getByRole("button", { name: "Open menu", exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("link", { name, exact: true }).click();
+}
+
+/** Choose a built-in scene through the real appearance section. */
+async function selectScene(
+  page: Page,
+  scene: "snow" | "plain" | "local",
+  viewport: { readonly width: number; readonly height: number },
+): Promise<void> {
+  await page.setViewportSize(viewport);
+  const label =
+    scene === "snow" ? /雪山星空/ : scene === "plain" ? /无图纯色/ : /本地背景/;
+  await page.getByRole("radio", { name: label }).check();
+  await expect
+    .poll(() => page.locator(".mf-scene-wall").getAttribute("data-scene"))
+    .toBe(scene);
 }
 
 async function openSurface(page: Page, path: string): Promise<void> {
@@ -790,6 +941,276 @@ test.describe("readable V2 actions", () => {
       writes,
       "theme selection, Delete impact reads, hover, focus and cancel must not write",
     ).toEqual([]);
+  });
+
+  test("[Task60.3] page-level descriptions, labels, library status and section tabs stay readable over every scene", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const LOCAL_SCENE_PNG = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const viewports = {
+      desktop: { width: 1440, height: 1024 },
+      narrow: { width: 390, height: 844 },
+    } as const;
+
+    const openAppearance = async () => {
+      await openSidebarLink(page, "Configuration");
+      await expect(page).toHaveURL(/\/configuration/);
+      await page.getByRole("button", { name: "外观设置", exact: true }).click();
+      await expect(
+        page.getByRole("heading", { name: "外观设置", exact: true }),
+      ).toBeVisible();
+    };
+
+    const chooseScheme = async (scheme: "dark" | "light") => {
+      await page
+        .getByRole("radio", {
+          name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+        })
+        .check();
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => document.documentElement.dataset["appearanceScheme"],
+          ),
+        )
+        .toBe(scheme);
+    };
+
+    const expectNoOverflow = async (label: string) => {
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+        ),
+        `${label} must not gain horizontal overflow`,
+      ).toBe(true);
+    };
+
+    const measureExplore = async (label: string) => {
+      await page.setViewportSize(viewports.desktop);
+      await openSidebarLink(page, "Explore");
+      await expect(page).toHaveURL(/\/explore$/);
+      await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+      for (const width of ["desktop", "narrow"] as const) {
+        await page.setViewportSize(viewports[width]);
+        await expectTextCarrierReadable(
+          page,
+          page.locator(".mf-explore-search .mf-field label").first(),
+          `${label} ${width} Explore 作品名搜索`,
+        );
+        if (width === "narrow") await expectNoOverflow(`${label} Explore`);
+        await page.screenshot({
+          path: `${OUTPUT}/${label}-${width}-explore.png`,
+        });
+      }
+    };
+
+    const measureFiles = async (
+      label: string,
+      widths: readonly (keyof typeof viewports)[],
+    ) => {
+      await page.setViewportSize(viewports[widths[0] ?? "desktop"]);
+      await openSidebarLink(page, "Files");
+      await expect(page).toHaveURL(/\/resourcelib\/files/);
+      await expect(
+        page.getByRole("heading", { name: "文件", exact: true }),
+      ).toBeVisible();
+      const headerDescription = page.locator(".mf-files-header p").first();
+      const libraryStatus = page.locator(".mf-library-enabled").first();
+      await expect(libraryStatus).toBeVisible();
+      for (const width of widths) {
+        await page.setViewportSize(viewports[width]);
+        await expectTextCarrierReadable(
+          page,
+          headerDescription,
+          `${label} ${width} Files 页头说明`,
+        );
+        await expectTextCarrierReadable(
+          page,
+          libraryStatus,
+          `${label} ${width} Files 已启用`,
+        );
+        if (width === "narrow") await expectNoOverflow(`${label} Files`);
+        await page.screenshot({
+          path: `${OUTPUT}/${label}-${width}-files.png`,
+        });
+      }
+    };
+
+    const measureNotifications = async (
+      label: string,
+      widths: readonly (keyof typeof viewports)[],
+    ) => {
+      await page.setViewportSize(viewports[widths[0] ?? "desktop"]);
+      await openSidebarLink(page, "Notifications");
+      await expect(page).toHaveURL(/\/operations\/notifications$/);
+      const deliveryTab = page.getByRole("link", {
+        name: "投递记录",
+        exact: true,
+      });
+      await expect(deliveryTab).toBeVisible();
+      for (const width of widths) {
+        await page.setViewportSize(viewports[width]);
+        await expectTextCarrierReadable(
+          page,
+          deliveryTab,
+          `${label} ${width} Notifications 投递记录（未选中）`,
+        );
+        if (width === "narrow")
+          await expectNoOverflow(`${label} Notifications`);
+        await page.screenshot({
+          path: `${OUTPUT}/${label}-${width}-notifications-inactive.png`,
+        });
+      }
+      await deliveryTab.click();
+      await expect(page).toHaveURL(/\/operations\/notifications\/deliveries/);
+      const activeDeliveryTab = page.getByRole("link", {
+        name: "投递记录",
+        exact: true,
+      });
+      await expect(activeDeliveryTab).toHaveAttribute("aria-current", "page");
+      for (const width of widths) {
+        await page.setViewportSize(viewports[width]);
+        await expectTextCarrierReadable(
+          page,
+          activeDeliveryTab,
+          `${label} ${width} Notifications 投递记录（选中）`,
+        );
+        const focusedTab = await focusByKeyboard(
+          page,
+          ".mf-notifications-page .mf-run-tabs a[aria-current='page']",
+        );
+        expect(
+          focusedTab.outlineStyle !== "none" &&
+            Number.parseFloat(focusedTab.outlineWidth) >= 2,
+          `${label} ${width} notification section tab keeps a keyboard focus ring`,
+        ).toBe(true);
+        if (width === "narrow")
+          await expectNoOverflow(`${label} Notifications`);
+        await page.screenshot({
+          path: `${OUTPUT}/${label}-${width}-notifications-active.png`,
+        });
+      }
+    };
+
+    const measureRemainingPages = async (label: string) => {
+      await page.setViewportSize(viewports.desktop);
+      const pages = [
+        {
+          link: "Storage management",
+          url: /\/storage$/,
+          target: ".mf-files-header p",
+          slug: "storage",
+        },
+        {
+          link: "Organizing rules",
+          url: /\/rules$/,
+          target: ".mf-rules-header p",
+          slug: "rules",
+        },
+        {
+          link: "Automation",
+          url: /\/operations\/automation$/,
+          target: ".mf-automation-create-background > .mf-dashboard-head p",
+          slug: "automation",
+        },
+        {
+          link: "任务中心",
+          url: /\/operations$/,
+          target: ".mf-operations-inventory > .mf-dashboard-head p",
+          slug: "operations",
+        },
+        {
+          link: "Configuration",
+          url: /\/configuration/,
+          target: ".mf-settings-page-header h1",
+          slug: "settings",
+        },
+      ] as const;
+      for (const entry of pages) {
+        await openSidebarLink(page, entry.link);
+        await expect(page).toHaveURL(entry.url);
+        await expectTextCarrierReadable(
+          page,
+          page.locator(entry.target).first(),
+          `${label} desktop ${entry.slug} 页头文字`,
+        );
+        if (entry.slug === "storage") {
+          await expectTextCarrierReadable(
+            page,
+            page.locator(".mf-storage-id").first(),
+            `${label} desktop storage 次要文字`,
+          );
+        }
+        await page.screenshot({
+          path: `${OUTPUT}/${label}-desktop-${entry.slug}.png`,
+        });
+      }
+    };
+
+    await page.setViewportSize(viewports.desktop);
+    await openSurface(page, "/configuration");
+    await page.getByRole("button", { name: "外观设置", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "外观设置", exact: true }),
+    ).toBeVisible();
+    await chooseScheme("light");
+    await expect(
+      page.getByRole("button", { name: "外观设置", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("radio", { name: /通透浅色/ })).toBeChecked();
+    const focusedSection = await focusByKeyboard(
+      page,
+      ".mf-settings-sections button[aria-current='page']",
+    );
+    expect(
+      focusedSection.outlineStyle !== "none" &&
+        Number.parseFloat(focusedSection.outlineWidth) >= 2,
+      "the selected appearance section keeps a keyboard focus ring",
+    ).toBe(true);
+
+    await selectScene(page, "snow", viewports.desktop);
+    await measureExplore("light-snow");
+    await measureFiles("light-snow", ["desktop", "narrow"]);
+    await measureNotifications("light-snow", ["desktop", "narrow"]);
+    await measureRemainingPages("light-snow");
+
+    await openAppearance();
+    await chooseScheme("dark");
+    await selectScene(page, "snow", viewports.desktop);
+    await measureFiles("dark-snow", ["desktop"]);
+    await measureNotifications("dark-snow", ["desktop"]);
+
+    await openAppearance();
+    await chooseScheme("light");
+    await selectScene(page, "plain", viewports.narrow);
+    await measureFiles("light-plain", ["narrow"]);
+
+    await openAppearance();
+    await chooseScheme("light");
+    await page.getByLabel("本地背景图片").setInputFiles({
+      name: "carrier.png",
+      mimeType: "image/png",
+      buffer: LOCAL_SCENE_PNG,
+    });
+    await expect(page.getByRole("radio", { name: /本地背景/ })).toBeChecked();
+    await expect
+      .poll(() =>
+        page
+          .locator(".mf-scene-wall canvas")
+          .evaluate((canvas: HTMLCanvasElement) => canvas.width),
+      )
+      .toBeGreaterThan(1);
+    await selectScene(page, "local", viewports.desktop);
+    await measureExplore("light-local");
+    await measureFiles("light-local", ["desktop"]);
+
+    await page.screenshot({
+      path: `${OUTPUT}/task60-3-page-carriers.png`,
+    });
   });
 
   test("primary, secondary and danger stay distinguishable with visible focus", async ({
