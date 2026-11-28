@@ -28,6 +28,7 @@ import {
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   buildWebhookObject,
   canonicalWebhookForm,
@@ -725,8 +726,8 @@ export function NotificationEditorPage() {
     // The retained-input explanation and its explicit choices grow above the
     // existing form. Bring the card body back to its top so the operator sees
     // why the read changed state and what happens next.
-    const element = formScrollRef.current;
-    if (retainedLocalInput && element !== null) element.scrollTop = 0;
+    const element = formScrollRef.current?.parentElement;
+    if (retainedLocalInput && element != null) element.scrollTop = 0;
   }, [retainedLocalInput]);
   const saveDisabled =
     busy ||
@@ -835,7 +836,7 @@ export function NotificationEditorPage() {
       {loadedDefinition !== null &&
         definition === null &&
         !retainedLocalInput && (
-          <div className="mf-notification-card-scroll">
+          <ScrollRegion className="mf-notification-card-scroll" axis="y">
             <StatusBanner variant="info" title="没有可编辑的定义">
               <p>
                 当前生效配置不包含这个 Webhook
@@ -860,10 +861,10 @@ export function NotificationEditorPage() {
                 <p>{error}</p>
               </StatusBanner>
             )}
-          </div>
+          </ScrollRegion>
         )}
       {readOnlyDefinition && serverValues !== null && definition !== null && (
-        <div className="mf-notification-card-scroll">
+        <ScrollRegion className="mf-notification-card-scroll" axis="y">
           {readDegraded && (
             <StatusBanner variant="warning" title="最新读取失败">
               <p>
@@ -973,435 +974,447 @@ export function NotificationEditorPage() {
               </dl>
             </details>
           </section>
-        </div>
+        </ScrollRegion>
       )}
       {!readOnlyDefinition && currentForm !== null && baseline !== null && (
-        <form
-          id="notification-edit-form"
-          ref={formScrollRef}
-          className="mf-notification-card-scroll"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (
-              busy ||
-              readDegraded ||
-              definition === null ||
-              remote !== null ||
-              !dirty ||
-              awaitingVerification ||
-              pendingApply !== null ||
-              testResult?.evidenceId === null ||
-              testResult?.evidenceId === undefined
-            ) {
-              return;
-            }
-            setShowIssues(true);
-            setTouched(new Set(ALL_FORM_FIELDS));
-            if (issues.length > 0) {
-              setError("请修正标有说明的字段后再保存。");
-              return;
-            }
-            const submissionId = newNotificationSubmissionId();
-            if (submissionId === null) {
-              setError(
-                "无法生成安全的请求标识；本次没有发送写入，请更新浏览器后重试。",
-              );
-              return;
-            }
-            const values = canonicalWebhookForm(currentForm);
-            setError(null);
-            setSavedNotice(null);
-            saveMutation.mutate({
-              revisionId: baseline.revisionId,
-              expectedVersion: baseline.revisionVersion,
-              object: buildWebhookObject(webhookId, values),
-              values,
-              testEvidenceId: testResult.evidenceId,
-              submissionId,
-            });
-          }}
-        >
-          {awaitingVerification && pendingApply !== null && (
-            <StatusBanner variant="error" title="应用结果待核实">
-              <p>暂时无法确认是否已保存。请先核实结果。</p>
-              <div className="mf-actions">
+        <ScrollRegion className="mf-notification-card-scroll" axis="y">
+          <form
+            id="notification-edit-form"
+            ref={formScrollRef}
+            className="mf-notification-seamless-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (
+                busy ||
+                readDegraded ||
+                definition === null ||
+                remote !== null ||
+                !dirty ||
+                awaitingVerification ||
+                pendingApply !== null ||
+                testResult?.evidenceId === null ||
+                testResult?.evidenceId === undefined
+              ) {
+                return;
+              }
+              setShowIssues(true);
+              setTouched(new Set(ALL_FORM_FIELDS));
+              if (issues.length > 0) {
+                setError("请修正标有说明的字段后再保存。");
+                return;
+              }
+              const submissionId = newNotificationSubmissionId();
+              if (submissionId === null) {
+                setError(
+                  "无法生成安全的请求标识；本次没有发送写入，请更新浏览器后重试。",
+                );
+                return;
+              }
+              const values = canonicalWebhookForm(currentForm);
+              setError(null);
+              setSavedNotice(null);
+              saveMutation.mutate({
+                revisionId: baseline.revisionId,
+                expectedVersion: baseline.revisionVersion,
+                object: buildWebhookObject(webhookId, values),
+                values,
+                testEvidenceId: testResult.evidenceId,
+                submissionId,
+              });
+            }}
+          >
+            {awaitingVerification && pendingApply !== null && (
+              <StatusBanner variant="error" title="应用结果待核实">
+                <p>暂时无法确认是否已保存。请先核实结果。</p>
+                <div className="mf-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={verifying || busy || saveMutation.isPending}
+                    onClick={() => void verifyApplicationOutcome(pendingApply)}
+                  >
+                    {verifying ? "核实中…" : "核实当前状态"}
+                  </Button>
+                </div>
+              </StatusBanner>
+            )}
+            {reconciliation !== null && (
+              <StatusBanner
+                variant={reconciliation.committed ? "success" : "warning"}
+                title="本次应用结果"
+              >
+                <p>
+                  {reconciliation.state === "COMMITTED"
+                    ? "本次请求已确认发布，并且是当前生效值。"
+                    : reconciliation.state === "SUPERSEDED"
+                      ? "本次请求已确认发布，之后的发布已成为当前生效值。"
+                      : reconciliation.state === "NOT_COMMITTED"
+                        ? "已通过同一请求身份的持久证据确认本次没有发布。"
+                        : "当前仍无法证明本次请求的持久结果；应用保持阻止。"}
+                </p>
+                <p>
+                  当前生效定义版本：
+                  {reconciliation.currentVersion ?? "不可用"}
+                  。本次请求结果与当前生效值分别依据各自证据显示，页面没有重新发布。
+                </p>
+              </StatusBanner>
+            )}
+            {readDegraded && (
+              <StatusBanner variant="warning" title="最新读取失败">
+                <p>
+                  显示的是上次成功读取的当前定义版本 {baseline.revisionVersion}
+                  。已知保存结果仍然有效；恢复读取后再进行测试、检查或发布。
+                </p>
+                <div className="mf-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => void definitionQuery.refetch()}
+                    disabled={definitionQuery.isFetching}
+                  >
+                    {definitionQuery.isFetching ? "正在重试…" : "重试读取"}
+                  </Button>
+                </div>
+              </StatusBanner>
+            )}
+            {retainedLocalInput && (
+              <StatusBanner
+                variant="warning"
+                title="当前定义已不再打开，本地输入已保留"
+              >
+                <p>
+                  读取显示这份打开的当前定义已经不存在，通常表示另一位管理员已经保存并发布。
+                  你尚未保存的输入仍显示在下方；系统没有写入服务端，也没有把本地输入静默绑定到新的当前定义修订。
+                </p>
+                <p>
+                  已生效配置可能已经变化。重新读取当前定义后，再明确选择保留本地输入或采用服务端值；也可以直接放弃本地输入。
+                </p>
+                <div className="mf-actions">
+                  <Button
+                    type="button"
+                    disabled={busy || definitionQuery.isFetching}
+                    onClick={() => void definitionQuery.refetch()}
+                  >
+                    {definitionQuery.isFetching
+                      ? "正在读取…"
+                      : "重新读取当前定义"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={discardRetainedLocalInput}
+                  >
+                    放弃本地输入
+                  </Button>
+                </div>
+              </StatusBanner>
+            )}
+            {!readDegraded && (
+              <div className="mf-notification-state-strip">
+                {dirty && (
+                  <span className="mf-notification-badge mf-notification-badge-warn">
+                    有未保存修改
+                  </span>
+                )}
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={verifying || busy || saveMutation.isPending}
-                  onClick={() => void verifyApplicationOutcome(pendingApply)}
-                >
-                  {verifying ? "核实中…" : "核实当前状态"}
-                </Button>
-              </div>
-            </StatusBanner>
-          )}
-          {reconciliation !== null && (
-            <StatusBanner
-              variant={reconciliation.committed ? "success" : "warning"}
-              title="本次应用结果"
-            >
-              <p>
-                {reconciliation.state === "COMMITTED"
-                  ? "本次请求已确认发布，并且是当前生效值。"
-                  : reconciliation.state === "SUPERSEDED"
-                    ? "本次请求已确认发布，之后的发布已成为当前生效值。"
-                    : reconciliation.state === "NOT_COMMITTED"
-                      ? "已通过同一请求身份的持久证据确认本次没有发布。"
-                      : "当前仍无法证明本次请求的持久结果；应用保持阻止。"}
-              </p>
-              <p>
-                当前生效定义版本：
-                {reconciliation.currentVersion ?? "不可用"}
-                。本次请求结果与当前生效值分别依据各自证据显示，页面没有重新发布。
-              </p>
-            </StatusBanner>
-          )}
-          {readDegraded && (
-            <StatusBanner variant="warning" title="最新读取失败">
-              <p>
-                显示的是上次成功读取的当前定义版本 {baseline.revisionVersion}
-                。已知保存结果仍然有效；恢复读取后再进行测试、检查或发布。
-              </p>
-              <div className="mf-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => void definitionQuery.refetch()}
-                  disabled={definitionQuery.isFetching}
-                >
-                  {definitionQuery.isFetching ? "正在重试…" : "重试读取"}
-                </Button>
-              </div>
-            </StatusBanner>
-          )}
-          {retainedLocalInput && (
-            <StatusBanner
-              variant="warning"
-              title="当前定义已不再打开，本地输入已保留"
-            >
-              <p>
-                读取显示这份打开的当前定义已经不存在，通常表示另一位管理员已经保存并发布。
-                你尚未保存的输入仍显示在下方；系统没有写入服务端，也没有把本地输入静默绑定到新的当前定义修订。
-              </p>
-              <p>
-                已生效配置可能已经变化。重新读取当前定义后，再明确选择保留本地输入或采用服务端值；也可以直接放弃本地输入。
-              </p>
-              <div className="mf-actions">
-                <Button
-                  type="button"
                   disabled={busy || definitionQuery.isFetching}
                   onClick={() => void definitionQuery.refetch()}
                 >
-                  {definitionQuery.isFetching
-                    ? "正在读取…"
-                    : "重新读取当前定义"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={discardRetainedLocalInput}
-                >
-                  放弃本地输入
+                  {definitionQuery.isFetching ? "读取中…" : "读取最新当前定义"}
                 </Button>
               </div>
-            </StatusBanner>
-          )}
-          {!readDegraded && (
-            <div className="mf-notification-state-strip">
-              {dirty && (
-                <span className="mf-notification-badge mf-notification-badge-warn">
-                  有未保存修改
-                </span>
-              )}
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={busy || definitionQuery.isFetching}
-                onClick={() => void definitionQuery.refetch()}
-              >
-                {definitionQuery.isFetching ? "读取中…" : "读取最新当前定义"}
-              </Button>
-            </div>
-          )}
-
-          {savedNotice !== null && (
-            <StatusBanner variant="success" title="已保存到当前定义">
-              <p>{savedNotice}</p>
-            </StatusBanner>
-          )}
-          {remote !== null && (
-            <StatusBanner
-              variant="warning"
-              title={
-                remote.kind === "revision"
-                  ? "读取到另一个当前定义修订"
-                  : "当前定义已在其他位置更新"
-              }
-            >
-              <p>
-                {remote.kind === "revision"
-                  ? `打开的是另一个当前定义修订（版本 ${remote.revisionVersion}）。`
-                  : `当前版本是 ${remote.revisionVersion}。`}
-                请选择要保留的内容。
-              </p>
-              <div className="mf-actions">
-                <Button type="button" variant="secondary" onClick={adoptRemote}>
-                  采用服务端值
-                </Button>
-                <Button type="button" onClick={keepLocalAgainstRemote}>
-                  保留本地输入并重新保存
-                </Button>
-              </div>
-            </StatusBanner>
-          )}
-          {error !== null && (
-            <StatusBanner variant="error" title="当前定义操作没有完成">
-              <p>{error}</p>
-            </StatusBanner>
-          )}
-          {definition?.document.validationError !== null &&
-            definition?.document.validationError !== undefined && (
-              <StatusBanner variant="error" title="当前定义检查发现">
-                <p>{definition.document.validationError}</p>
-              </StatusBanner>
             )}
 
-          <section className="mf-notification-form-section">
-            <h3>基本设置</h3>
-            <div className="mf-notification-form-grid">
-              <div className="mf-notification-field mf-notification-field-full">
-                <label htmlFor="notification-edit-url">HTTPS 接收地址</label>
-                <input
-                  id="notification-edit-url"
-                  value={currentForm.url}
-                  disabled={activateInFlight}
-                  maxLength={2048}
-                  inputMode="url"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  aria-invalid={fieldIssue("url") !== null}
-                  onChange={(event) => updateForm({ url: event.target.value })}
-                  onBlur={() => markTouched("url")}
-                />
-                <p className="mf-notification-field-help">使用 HTTPS 地址。</p>
-                {fieldIssue("url") !== null && (
-                  <p className="mf-notification-field-error">
-                    {fieldIssue("url")}
-                  </p>
-                )}
-              </div>
-              <div className="mf-notification-field mf-notification-field-full">
-                <label htmlFor="notification-edit-secret">
-                  密钥环境变量引用
-                </label>
-                <input
-                  id="notification-edit-secret"
-                  value={currentForm.secretEnv}
-                  disabled={activateInFlight}
-                  maxLength={128}
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  aria-invalid={fieldIssue("secretEnv") !== null}
-                  onChange={(event) =>
-                    updateForm({ secretEnv: event.target.value })
-                  }
-                  onBlur={() => markTouched("secretEnv")}
-                />
-                <p className="mf-notification-field-help">
-                  填写服务器上存放签名密钥的环境变量名。
+            {savedNotice !== null && (
+              <StatusBanner variant="success" title="已保存到当前定义">
+                <p>{savedNotice}</p>
+              </StatusBanner>
+            )}
+            {remote !== null && (
+              <StatusBanner
+                variant="warning"
+                title={
+                  remote.kind === "revision"
+                    ? "读取到另一个当前定义修订"
+                    : "当前定义已在其他位置更新"
+                }
+              >
+                <p>
+                  {remote.kind === "revision"
+                    ? `打开的是另一个当前定义修订（版本 ${remote.revisionVersion}）。`
+                    : `当前版本是 ${remote.revisionVersion}。`}
+                  请选择要保留的内容。
                 </p>
-                {fieldIssue("secretEnv") !== null && (
-                  <p className="mf-notification-field-error">
-                    {fieldIssue("secretEnv")}
-                  </p>
-                )}
-              </div>
-            </div>
-          </section>
-
-          <section className="mf-notification-form-section">
-            <h3>事件与启用</h3>
-            <div className="mf-notification-form-grid">
-              <fieldset className="mf-notification-field mf-notification-field-full">
-                <legend>订阅事件</legend>
-                <div className="mf-notification-event-options">
-                  {loadedDefinition?.supportedEvents.map((event) => (
-                    <label key={event} className="mf-notification-check">
-                      <input
-                        type="checkbox"
-                        disabled={activateInFlight}
-                        checked={currentForm.events.includes(event)}
-                        onChange={(changeEvent) => {
-                          const events = changeEvent.target.checked
-                            ? [...currentForm.events, event]
-                            : currentForm.events.filter(
-                                (item) => item !== event,
-                              );
-                          updateForm({ events });
-                          markTouched("events");
-                        }}
-                      />
-                      <span>{notificationEventLabel(event)}</span>
-                    </label>
-                  ))}
+                <div className="mf-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={adoptRemote}
+                  >
+                    采用服务端值
+                  </Button>
+                  <Button type="button" onClick={keepLocalAgainstRemote}>
+                    保留本地输入并重新保存
+                  </Button>
                 </div>
-                {fieldIssue("events") !== null && (
-                  <p className="mf-notification-field-error">
-                    {fieldIssue("events")}
-                  </p>
-                )}
-              </fieldset>
-              <label className="mf-notification-switch">
-                <input
-                  type="checkbox"
-                  disabled={activateInFlight}
-                  checked={currentForm.enabled}
-                  onChange={(event) =>
-                    updateForm({ enabled: event.target.checked })
-                  }
-                />
-                <span>
-                  <strong>启用这个 Webhook</strong>
-                </span>
-              </label>
-            </div>
-          </section>
-
-          <details className="mf-notification-form-section mf-notification-advanced">
-            <summary>超时与重试</summary>
-            <div className="mf-notification-form-grid">
-              <div className="mf-notification-field">
-                <label htmlFor="notification-edit-timeout">
-                  请求超时（秒）
-                </label>
-                <input
-                  id="notification-edit-timeout"
-                  value={currentForm.timeoutSeconds}
-                  disabled={activateInFlight}
-                  inputMode="decimal"
-                  aria-invalid={fieldIssue("timeoutSeconds") !== null}
-                  onChange={(event) =>
-                    updateForm({ timeoutSeconds: event.target.value })
-                  }
-                />
-                <p className="mf-notification-field-help">0.1–120 秒。</p>
-                {fieldIssue("timeoutSeconds") !== null && (
-                  <p className="mf-notification-field-error">
-                    {fieldIssue("timeoutSeconds")}
-                  </p>
-                )}
-              </div>
-              <div className="mf-notification-field">
-                <label htmlFor="notification-edit-attempts">最大尝试次数</label>
-                <input
-                  id="notification-edit-attempts"
-                  value={currentForm.maxAttempts}
-                  disabled={activateInFlight}
-                  inputMode="numeric"
-                  aria-invalid={fieldIssue("maxAttempts") !== null}
-                  onChange={(event) =>
-                    updateForm({ maxAttempts: event.target.value })
-                  }
-                />
-                <p className="mf-notification-field-help">1–20 次。</p>
-                {fieldIssue("maxAttempts") !== null && (
-                  <p className="mf-notification-field-error">
-                    {fieldIssue("maxAttempts")}
-                  </p>
-                )}
-              </div>
-              <div className="mf-notification-field">
-                <label htmlFor="notification-edit-base-retry">
-                  基础重试间隔（秒）
-                </label>
-                <input
-                  id="notification-edit-base-retry"
-                  value={currentForm.baseRetrySeconds}
-                  disabled={activateInFlight}
-                  inputMode="decimal"
-                  aria-invalid={fieldIssue("baseRetrySeconds") !== null}
-                  onChange={(event) =>
-                    updateForm({ baseRetrySeconds: event.target.value })
-                  }
-                />
-                {fieldIssue("baseRetrySeconds") !== null && (
-                  <p className="mf-notification-field-error">
-                    {fieldIssue("baseRetrySeconds")}
-                  </p>
-                )}
-              </div>
-              <div className="mf-notification-field">
-                <label htmlFor="notification-edit-max-retry">
-                  最大重试间隔（秒）
-                </label>
-                <input
-                  id="notification-edit-max-retry"
-                  value={currentForm.maxRetrySeconds}
-                  disabled={activateInFlight}
-                  inputMode="decimal"
-                  aria-invalid={fieldIssue("maxRetrySeconds") !== null}
-                  onChange={(event) =>
-                    updateForm({ maxRetrySeconds: event.target.value })
-                  }
-                />
-                {fieldIssue("maxRetrySeconds") !== null && (
-                  <p className="mf-notification-field-error">
-                    {fieldIssue("maxRetrySeconds")}
-                  </p>
-                )}
-              </div>
-            </div>
-          </details>
-
-          {currentForm !== null && baseline !== null && (
-            <section className="mf-notification-form-section">
-              <h3>签名测试</h3>
-              <p className="mf-notification-field-help">
-                向接收地址发送一条测试消息。修改地址或密钥后，请重新测试。
-              </p>
-              <div className="mf-notification-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={!canTest || busy}
-                  title={notificationReasonLabel(
-                    definition?.actions.test.reason ?? null,
-                    "当前不能发送签名测试",
-                  )}
-                  onClick={() => {
-                    if (currentForm === null) return;
-                    if (baseline === null) return;
-                    testMutation.mutate({
-                      context: testContext,
-                      webhook: buildWebhookObject(webhookId, currentForm),
-                      revisionId: baseline.revisionId,
-                      revisionVersion: baseline.revisionVersion,
-                    });
-                  }}
-                >
-                  {testMutation.isPending
-                    ? "正在发送签名测试…"
-                    : "发送签名测试"}
-                </Button>
-              </div>
-              {testResult !== null && testResult.context === testContext && (
-                <StatusBanner
-                  variant={testResult.success ? "success" : "error"}
-                  title="签名测试结果"
-                >
-                  <p>{testResult.message}</p>
+              </StatusBanner>
+            )}
+            {error !== null && (
+              <StatusBanner variant="error" title="当前定义操作没有完成">
+                <p>{error}</p>
+              </StatusBanner>
+            )}
+            {definition?.document.validationError !== null &&
+              definition?.document.validationError !== undefined && (
+                <StatusBanner variant="error" title="当前定义检查发现">
+                  <p>{definition.document.validationError}</p>
                 </StatusBanner>
               )}
-              {!testedForCurrentForm && (
-                <p className="mf-notification-inline-reason">
-                  测试成功后即可保存。
-                </p>
-              )}
+
+            <section className="mf-notification-form-section">
+              <h3>基本设置</h3>
+              <div className="mf-notification-form-grid">
+                <div className="mf-notification-field mf-notification-field-full">
+                  <label htmlFor="notification-edit-url">HTTPS 接收地址</label>
+                  <input
+                    id="notification-edit-url"
+                    value={currentForm.url}
+                    disabled={activateInFlight}
+                    maxLength={2048}
+                    inputMode="url"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    aria-invalid={fieldIssue("url") !== null}
+                    onChange={(event) =>
+                      updateForm({ url: event.target.value })
+                    }
+                    onBlur={() => markTouched("url")}
+                  />
+                  <p className="mf-notification-field-help">
+                    使用 HTTPS 地址。
+                  </p>
+                  {fieldIssue("url") !== null && (
+                    <p className="mf-notification-field-error">
+                      {fieldIssue("url")}
+                    </p>
+                  )}
+                </div>
+                <div className="mf-notification-field mf-notification-field-full">
+                  <label htmlFor="notification-edit-secret">
+                    密钥环境变量引用
+                  </label>
+                  <input
+                    id="notification-edit-secret"
+                    value={currentForm.secretEnv}
+                    disabled={activateInFlight}
+                    maxLength={128}
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    aria-invalid={fieldIssue("secretEnv") !== null}
+                    onChange={(event) =>
+                      updateForm({ secretEnv: event.target.value })
+                    }
+                    onBlur={() => markTouched("secretEnv")}
+                  />
+                  <p className="mf-notification-field-help">
+                    填写服务器上存放签名密钥的环境变量名。
+                  </p>
+                  {fieldIssue("secretEnv") !== null && (
+                    <p className="mf-notification-field-error">
+                      {fieldIssue("secretEnv")}
+                    </p>
+                  )}
+                </div>
+              </div>
             </section>
-          )}
-        </form>
+
+            <section className="mf-notification-form-section">
+              <h3>事件与启用</h3>
+              <div className="mf-notification-form-grid">
+                <fieldset className="mf-notification-field mf-notification-field-full">
+                  <legend>订阅事件</legend>
+                  <div className="mf-notification-event-options">
+                    {loadedDefinition?.supportedEvents.map((event) => (
+                      <label key={event} className="mf-notification-check">
+                        <input
+                          type="checkbox"
+                          disabled={activateInFlight}
+                          checked={currentForm.events.includes(event)}
+                          onChange={(changeEvent) => {
+                            const events = changeEvent.target.checked
+                              ? [...currentForm.events, event]
+                              : currentForm.events.filter(
+                                  (item) => item !== event,
+                                );
+                            updateForm({ events });
+                            markTouched("events");
+                          }}
+                        />
+                        <span>{notificationEventLabel(event)}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {fieldIssue("events") !== null && (
+                    <p className="mf-notification-field-error">
+                      {fieldIssue("events")}
+                    </p>
+                  )}
+                </fieldset>
+                <label className="mf-notification-switch">
+                  <input
+                    type="checkbox"
+                    disabled={activateInFlight}
+                    checked={currentForm.enabled}
+                    onChange={(event) =>
+                      updateForm({ enabled: event.target.checked })
+                    }
+                  />
+                  <span>
+                    <strong>启用这个 Webhook</strong>
+                  </span>
+                </label>
+              </div>
+            </section>
+
+            <details className="mf-notification-form-section mf-notification-advanced">
+              <summary>超时与重试</summary>
+              <div className="mf-notification-form-grid">
+                <div className="mf-notification-field">
+                  <label htmlFor="notification-edit-timeout">
+                    请求超时（秒）
+                  </label>
+                  <input
+                    id="notification-edit-timeout"
+                    value={currentForm.timeoutSeconds}
+                    disabled={activateInFlight}
+                    inputMode="decimal"
+                    aria-invalid={fieldIssue("timeoutSeconds") !== null}
+                    onChange={(event) =>
+                      updateForm({ timeoutSeconds: event.target.value })
+                    }
+                  />
+                  <p className="mf-notification-field-help">0.1–120 秒。</p>
+                  {fieldIssue("timeoutSeconds") !== null && (
+                    <p className="mf-notification-field-error">
+                      {fieldIssue("timeoutSeconds")}
+                    </p>
+                  )}
+                </div>
+                <div className="mf-notification-field">
+                  <label htmlFor="notification-edit-attempts">
+                    最大尝试次数
+                  </label>
+                  <input
+                    id="notification-edit-attempts"
+                    value={currentForm.maxAttempts}
+                    disabled={activateInFlight}
+                    inputMode="numeric"
+                    aria-invalid={fieldIssue("maxAttempts") !== null}
+                    onChange={(event) =>
+                      updateForm({ maxAttempts: event.target.value })
+                    }
+                  />
+                  <p className="mf-notification-field-help">1–20 次。</p>
+                  {fieldIssue("maxAttempts") !== null && (
+                    <p className="mf-notification-field-error">
+                      {fieldIssue("maxAttempts")}
+                    </p>
+                  )}
+                </div>
+                <div className="mf-notification-field">
+                  <label htmlFor="notification-edit-base-retry">
+                    基础重试间隔（秒）
+                  </label>
+                  <input
+                    id="notification-edit-base-retry"
+                    value={currentForm.baseRetrySeconds}
+                    disabled={activateInFlight}
+                    inputMode="decimal"
+                    aria-invalid={fieldIssue("baseRetrySeconds") !== null}
+                    onChange={(event) =>
+                      updateForm({ baseRetrySeconds: event.target.value })
+                    }
+                  />
+                  {fieldIssue("baseRetrySeconds") !== null && (
+                    <p className="mf-notification-field-error">
+                      {fieldIssue("baseRetrySeconds")}
+                    </p>
+                  )}
+                </div>
+                <div className="mf-notification-field">
+                  <label htmlFor="notification-edit-max-retry">
+                    最大重试间隔（秒）
+                  </label>
+                  <input
+                    id="notification-edit-max-retry"
+                    value={currentForm.maxRetrySeconds}
+                    disabled={activateInFlight}
+                    inputMode="decimal"
+                    aria-invalid={fieldIssue("maxRetrySeconds") !== null}
+                    onChange={(event) =>
+                      updateForm({ maxRetrySeconds: event.target.value })
+                    }
+                  />
+                  {fieldIssue("maxRetrySeconds") !== null && (
+                    <p className="mf-notification-field-error">
+                      {fieldIssue("maxRetrySeconds")}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </details>
+
+            {currentForm !== null && baseline !== null && (
+              <section className="mf-notification-form-section">
+                <h3>签名测试</h3>
+                <p className="mf-notification-field-help">
+                  向接收地址发送一条测试消息。修改地址或密钥后，请重新测试。
+                </p>
+                <div className="mf-notification-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={!canTest || busy}
+                    title={notificationReasonLabel(
+                      definition?.actions.test.reason ?? null,
+                      "当前不能发送签名测试",
+                    )}
+                    onClick={() => {
+                      if (currentForm === null) return;
+                      if (baseline === null) return;
+                      testMutation.mutate({
+                        context: testContext,
+                        webhook: buildWebhookObject(webhookId, currentForm),
+                        revisionId: baseline.revisionId,
+                        revisionVersion: baseline.revisionVersion,
+                      });
+                    }}
+                  >
+                    {testMutation.isPending
+                      ? "正在发送签名测试…"
+                      : "发送签名测试"}
+                  </Button>
+                </div>
+                {testResult !== null && testResult.context === testContext && (
+                  <StatusBanner
+                    variant={testResult.success ? "success" : "error"}
+                    title="签名测试结果"
+                  >
+                    <p>{testResult.message}</p>
+                  </StatusBanner>
+                )}
+                {!testedForCurrentForm && (
+                  <p className="mf-notification-inline-reason">
+                    测试成功后即可保存。
+                  </p>
+                )}
+              </section>
+            )}
+          </form>
+        </ScrollRegion>
       )}
     </NotificationCard>
   );

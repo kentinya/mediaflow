@@ -64,6 +64,61 @@ async function closeCard(page: Page) {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
+/** Choose one scheme through the real System Settings appearance section. */
+async function selectScheme(
+  page: Page,
+  scheme: "dark" | "light",
+): Promise<void> {
+  await page.goto("/configuration");
+  await page.getByRole("button", { name: "外观设置", exact: true }).click();
+  await page
+    .getByRole("radio", {
+      name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+    })
+    .check();
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.dataset["appearanceScheme"]),
+    )
+    .toBe(scheme);
+}
+
+/** Prove the notification card body is the shared measured scroll region. */
+async function expectNotificationScrollRail(
+  page: Page,
+  dialog: ReturnType<Page["getByRole"]>,
+  scheme: string,
+): Promise<void> {
+  const body = dialog.locator(".mf-notification-card-scroll");
+  const frame = body.locator("xpath=..");
+  const cue = frame.locator(".mf-scroll-cue-y");
+  const initial = await body.evaluate((element) => ({
+    range: element.scrollHeight - element.clientHeight,
+    scrollbar: getComputedStyle(element).scrollbarWidth,
+    overflowY: getComputedStyle(element).overflowY,
+  }));
+  expect(initial.overflowY, `${scheme} body overflow`).toBe("auto");
+  expect(initial.range, `${scheme} scroll range`).toBeGreaterThan(0);
+  expect(initial.scrollbar, `${scheme} native scrollbar`).toBe("none");
+  expect(await cue.getAttribute("data-available")).toBe("true");
+  expect(await cue.getAttribute("data-visible")).toBe("false");
+  const box = await body.boundingBox();
+  if (box === null) throw new Error(`${scheme} notification body has no box`);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 150);
+  await expect
+    .poll(() => body.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+  expect(await cue.getAttribute("data-visible")).toBe("true");
+  await expect
+    .poll(() => cue.getAttribute("data-visible"), { timeout: 4_000 })
+    .toBe("false");
+  // The scrolling body never takes the close action with it.
+  await expect(
+    dialog.getByRole("button", { name: "关闭", exact: true }),
+  ).toBeInViewport();
+}
+
 async function notificationsEvidence(page: Page) {
   const response = await page.request.get("/__test__/manual-operations");
   return (await response.json()) as {
@@ -117,7 +172,7 @@ for (const width of [1440, 390]) {
   test(`the ${width}px notification entry exposes both routes without writes`, async ({
     page,
   }, testInfo) => {
-    await page.setViewportSize({ width, height: 844 });
+    await page.setViewportSize({ width, height: 600 });
     await connect(page);
     const writes: string[] = [];
     page.on("request", (request) => {
@@ -157,6 +212,11 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole("region", { name: "投递记录" })).toBeVisible();
     await expect(deliveries).toHaveAttribute("aria-current", "page");
     await webhooks.click();
+    await selectScheme(page, "dark");
+    await page.goto("/operations/notifications");
+    await expect(
+      page.getByRole("heading", { name: "通知", exact: true }),
+    ).toBeVisible();
     await create.click();
     const form = page.getByRole("dialog");
     const id = form.getByLabel("标识符", { exact: true });
@@ -172,6 +232,20 @@ for (const width of [1440, 390]) {
       formOrder.indexOf("基本设置"),
     );
     await expect(testButton).toBeDisabled();
+    await expectNotificationScrollRail(page, form, `dark ${width}px`);
+    await closeCard(page);
+
+    // The other theme keeps the same measured body; both desktop and narrow
+    // entries are checked without changing the form or writing anything.
+    await selectScheme(page, "light");
+    await page.goto("/operations/notifications");
+    await expect(
+      page.getByRole("heading", { name: "通知", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "新建 Webhook" }).click();
+    const lightForm = page.getByRole("dialog");
+    await expect(lightForm.getByLabel("标识符", { exact: true })).toBeVisible();
+    await expectNotificationScrollRail(page, lightForm, `light ${width}px`);
     await closeCard(page);
     expect(writes).toEqual([]);
   });

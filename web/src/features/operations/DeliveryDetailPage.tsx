@@ -35,6 +35,7 @@ import { NOTIFICATION_DELIVERY_STATUSES } from "../../entities/operations/notifi
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   deliveryStatusLabel,
   failureCategoryLabel,
@@ -262,7 +263,7 @@ export function DeliveryDetailPage() {
           </NotificationCardStatus>
         )}
       {model !== null && delivery !== null && (
-        <div className="mf-notification-card-scroll">
+        <ScrollRegion className="mf-notification-card-scroll" axis="y">
           {readDegraded && (
             <StatusBanner variant="warning" title="最新读取失败">
               <p>
@@ -523,7 +524,7 @@ export function DeliveryDetailPage() {
               <p>{recoveryError.message}</p>
             </StatusBanner>
           )}
-        </div>
+        </ScrollRegion>
       )}
     </NotificationCard>
   );

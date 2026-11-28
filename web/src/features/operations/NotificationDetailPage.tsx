@@ -27,6 +27,7 @@ import {
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   activeConfigurationSummary,
   notificationEventLabel,
@@ -353,7 +354,7 @@ export function NotificationDetailPage() {
           </NotificationCardStatus>
         )}
       {definition !== null && document !== null && (
-        <div className="mf-notification-card-scroll">
+        <ScrollRegion className="mf-notification-card-scroll" axis="y">
           {readDegraded && (
             <StatusBanner variant="warning" title="最新读取失败">
               <p>
@@ -573,7 +574,7 @@ export function NotificationDetailPage() {
               <p>{error}</p>
             </StatusBanner>
           )}
-        </div>
+        </ScrollRegion>
       )}
     </NotificationCard>
   );
