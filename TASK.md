@@ -1,14 +1,14 @@
 # Task 60.3 — 九个后台页面的统一外观
 
-Next Action: DEVELOPER STARTS TASK 60.3 IMPLEMENTATION
+Next Action: B REVIEWS THE TASK 60.3 CANDIDATE
 
-用户已授权激活 Task 60.3。Developer 开始实施时将状态从 `PLANNED` 转为 `IN PROGRESS`。
+用户已授权激活 Task 60.3。Developer 已完成实现与受影响检查并提交候选，状态转为 `READY FOR B REVIEW`。
 
 ```text
 Task ID: 60.3
 Task Type: SLICE
 Parent Slice: 60
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: a1231bb378c05c1240fdd07c9456221b40413df5
 Difficulty: High
 Test Level: T3
@@ -97,3 +97,37 @@ Implementation Authorization: AUTHORIZED BY USER FOR TASK 60.3
 
 交付范围是当前产品的共享外观和现有使用旅程。业务信息架构、路由、权限、配置读写、媒体行为、
 账号、浏览器偏好和部署契约沿用 Slice 60 已定边界。
+
+## Developer Handoff
+
+候选提交 `e576c517088a0ba6ad1842b49de147d65aa273eb`，范围
+`a1231bb378c05c1240fdd07c9456221b40413df5..e576c517088a0ba6ad1842b49de147d65aa273eb`。
+Developer 已完成实现与受影响检查，未自签 PASS，未推送。
+
+- 实现：以定稿的共享主题令牌重做现有 [样式表](web/src/shared/ui/styles.css) 中九个主页面、
+  共享外框、表格、筛选、表单、菜单、状态反馈和弹层的硬编码浅色；Files/Storage 的页面局部变量、
+  Explore/Rules/Operations/Automation/Notifications 的既有选择器及共享控件沿用同一套
+  `--theme-*`、`--files-*`、`--accent-*`、状态和禁用颜色。场景墙、路由层级、页面切换、弹层结构、
+  认证与业务读取均未改动。仅同步更新样式契约测试中已替换的颜色断言。
+- 新验证入口：[page-transition.spec.ts](web/tests/e2e/page-transition.spec.ts) 的
+  `[Task60.3]` 用例从真实「系统设置 → 外观设置」选择两种主题，再沿原侧栏逐页打开九个入口
+  与通知弹层，断言实际内容区颜色、深色下无遗留纯白/旧浅色外壳、390 px 无横向溢出、换肤无业务写入
+  且刷新后保持所选主题。
+- 实际执行并通过：
+  - 根目录：`python3 scripts/check_governance.py`；`git diff --check`。
+  - `web/`：`npm run typecheck`；`npm run lint`；`npm run format:check`；
+    `npm run test -- run src/features/appearance src/features/entry/EntryPage.test.tsx
+    src/shared/ui/AppShell.test.tsx src/shared/ui/modal-card.test.tsx
+    src/shared/ui/files-toolbar-styles.test.ts src/shared/ui/rules-form-styles.test.ts`
+    → 9 files / 98 tests passed。
+  - `npm run build` 通过（Vite，既有大 chunk 警告非失败）。
+  - `npm run test:e2e -- tests/e2e/page-transition.spec.ts tests/e2e/notifications.spec.ts`
+    → 22 passed，其中 `[Task60.3]` 1 passed。
+  - `npm run test:e2e -- --config=playwright.python.config.ts
+    tests/e2e/action-readability.python.spec.ts` → 7 passed（真实 Python/SQLite 浏览器，
+    入口、业务页、两种媒体库弹层、危险/禁用/焦点状态与读回失败）。
+  - 额外浏览器核对：两种主题九页与通知弹层的可见文字/操作对比度检查无低于 AA 的代表项；
+    深色下无遗留纯白内容表面。
+- 剩余风险：真实 Python 的 B 级全量九页双主题视觉对照、390 px 全页逐屏、短窗认证/外观、
+  主题本机图与纯色场景的逐屏复核仍由 B 执行；本次未运行全量 Vitest、全量默认 E2E 或完整
+  Python 测试。既有 `data:`/`blob:` 图片来源、CSP、认证、配置读写、媒体行为均未改变。
