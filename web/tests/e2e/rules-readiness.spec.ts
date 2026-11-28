@@ -491,11 +491,14 @@ test.describe("Rules reference-aligned workspace presentation", () => {
     await resetRules(page);
     await page.goto("/rules?section=recognitionTypes");
 
-    // Before connection the entry is the only topbar action; the removed bell
-    // leaves no hidden focus target behind.
+    // Before connection the root entry owns the screen: the signed-in topbar
+    // is hidden (no bell can be reached) and the Chinese sign-in card is the
+    // only visible boundary.
     const topbar = page.locator(".mf-shell-topbar");
+    await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
+    await expect(page.getByLabel("账号")).toBeVisible();
+    await expect(topbar).toBeHidden();
     await expect(topbar.locator('button[aria-label="通知"]')).toHaveCount(0);
-    await expect(topbar.getByRole("link", { name: "Sign in" })).toBeVisible();
 
     await connectAs(page);
     await expect(
@@ -575,14 +578,16 @@ test.describe("Rules reference-aligned workspace presentation", () => {
       ).toBe(true);
     }
 
-    // Disconnecting returns to the entry boundary; the topbar still has no
-    // notification node and offers the actual account entry.
+    // Disconnecting returns to the entry boundary: the topbar is hidden for
+    // the root route, and the Chinese sign-in card is the visible boundary
+    // with no notification node behind it.
     await topbar.getByRole("button", { name: "Account menu" }).click();
     await topbar.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
+    await expect(page.getByLabel("账号")).toBeVisible();
+    await expect(topbar).toBeHidden();
     await expect(topbar.locator('button[aria-label="通知"]')).toHaveCount(0);
-    await expect(topbar.getByRole("link", { name: "Sign in" })).toBeVisible();
   });
 
   test("every family keeps its purpose-built Add form, applicable enable switch and pinned card actions", async ({

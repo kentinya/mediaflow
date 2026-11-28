@@ -421,7 +421,19 @@ test("provider credential rejection keeps the connected principal, then recovers
   await expect(
     page.getByRole("alert").filter({ hasText: "探索读取失败" }),
   ).toContainText("数据源拒绝了服务配置的凭据");
-  await expect(page.getByRole("button", { name: "Disconnect" })).toBeVisible();
+  // The rejected credential is the provider's, never this browser's: the real
+  // account menu still names the signed-in operator and offers sign-out.
+  const accountMenu = page.getByRole("button", { name: "Account menu" });
+  await expect(accountMenu).toBeVisible();
+  await accountMenu.click();
+  const accountCard = page.getByRole("menu", { name: "Account" });
+  await expect(accountCard).toBeVisible();
+  await expect(accountCard.getByText("viewer", { exact: true })).toBeVisible();
+  await expect(
+    accountCard.getByRole("menuitem", { name: "Sign out" }),
+  ).toBeEnabled();
+  await accountMenu.click();
+  await expect(accountCard).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "身份被拒绝" })).toHaveCount(
     0,
   );
@@ -1983,14 +1995,21 @@ test("PATCH-20261108-2 Explore content aligns with compact pages at 1440, 1920 a
   for (const width of [1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
-    const exploreBox = await page.locator(".mf-explore-search").boundingBox();
+    // The toolbar card's outer edge is the page content boundary; the search
+    // form's own row sits inside that card, so it is measured as an inset.
+    const exploreBox = await page.locator(".mf-explore-toolbar").boundingBox();
     const sidebarBox = await page.locator(".mf-shell-sidebar").boundingBox();
-    if (exploreBox === null || sidebarBox === null) {
-      throw new Error("Explore search or sidebar has no visible box");
+    const searchBox = await page.locator(".mf-explore-search").boundingBox();
+    if (exploreBox === null || sidebarBox === null || searchBox === null) {
+      throw new Error("Explore toolbar, search or sidebar has no visible box");
     }
     // The compact content start is 23px from the fixed sidebar, independent
     // of viewport width; the old Shell 4vw inset produced 57.6/76.8px.
     expect(exploreBox.x - (sidebarBox.x + sidebarBox.width)).toBeCloseTo(23, 0);
+    expect(searchBox.x - exploreBox.x).toBeGreaterThanOrEqual(14);
+    expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(
+      exploreBox.x + exploreBox.width + 1,
+    );
 
     // The same viewport's Rules header starts on the same content edge.
     await page
@@ -2016,10 +2035,17 @@ test("PATCH-20261108-2 Explore content aligns with compact pages at 1440, 1920 a
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
   const narrow = await page.evaluate(() => {
-    const explore = document.querySelector<HTMLElement>(".mf-explore-search");
-    if (explore === null) throw new Error("Explore search missing");
+    const toolbar = document.querySelector<HTMLElement>(".mf-explore-toolbar");
+    if (toolbar === null) throw new Error("Explore toolbar missing");
+    const search = document.querySelector<HTMLElement>(".mf-explore-search");
+    if (search === null) throw new Error("Explore search missing");
+    const toolbarRect = toolbar.getBoundingClientRect();
+    const searchRect = search.getBoundingClientRect();
     return {
-      x: explore.getBoundingClientRect().x,
+      x: toolbarRect.x,
+      right: toolbarRect.right,
+      searchInset: searchRect.x - toolbarRect.x,
+      searchRight: searchRect.right,
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth: window.innerWidth,
       columns: getComputedStyle(
@@ -2028,8 +2054,33 @@ test("PATCH-20261108-2 Explore content aligns with compact pages at 1440, 1920 a
     };
   });
   expect(narrow.x).toBeCloseTo(14, 0);
+  expect(narrow.searchInset).toBeGreaterThanOrEqual(14);
+  expect(narrow.searchRight).toBeLessThanOrEqual(narrow.right + 1);
   expect(narrow.scrollWidth).toBeLessThanOrEqual(narrow.innerWidth);
   expect(narrow.columns).toBe(2);
+
+  // The Rules title card starts on the same narrow content edge.
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page
+    .getByRole("link", { name: "Organizing rules", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "整理规则", exact: true }),
+  ).toBeVisible();
+  const narrowRules = await page.evaluate(() => {
+    const header = document.querySelector<HTMLElement>(".mf-rules-header");
+    if (header === null) throw new Error("Rules header missing");
+    return { x: header.getBoundingClientRect().x };
+  });
+  expect(narrowRules.x).toBeCloseTo(14, 0);
+  await page.screenshot({
+    path: `${EVIDENCE}/PATCH-20261108-2-mobile-390-rules.png`,
+    fullPage: false,
+    animations: "disabled",
+  });
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("link", { name: "Explore", exact: true }).click();
+  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
   await page.screenshot({
     path: `${EVIDENCE}/PATCH-20261108-2-mobile-390-aligned.png`,
     fullPage: true,

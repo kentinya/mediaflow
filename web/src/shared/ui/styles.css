@@ -14799,10 +14799,14 @@ html[data-appearance-scheme]
   height: auto;
   padding-block: 8px;
 }
+/* The tab strip is the scroll viewport of the shared ScrollRegion, so it is a
+   child of that region's frame, not of the page root. The surface therefore
+   follows the strip itself; an unhosted strip would let the inactive tab text
+   sit straight on the scene image and lose its readable contrast. */
 html[data-appearance-scheme]
   :is(
-    .mf-automation-create-background > .mf-run-tabs,
-    .mf-notifications-page > .mf-run-tabs,
+    .mf-automation-create-background .mf-scroll-frame > .mf-run-tabs,
+    .mf-notifications-page .mf-scroll-frame > .mf-run-tabs,
     .mf-rules-tabs,
     .mf-settings-sections
   ) {
@@ -16819,6 +16823,15 @@ html[data-appearance-scheme] .mf-files-page .mf-files-header {
   height: auto;
   min-height: 62px;
   margin-bottom: 16px;
+  padding-block: 0;
+}
+
+/* The MediaLibrary/Files title card owns no block inset: its page already ends
+   exactly at the 1440x900 viewport, so any extra block padding becomes an
+   empty document scroll. The task center therefore takes the same vertical
+   metric (1px border + the 36px title line box) instead of growing that
+   shared card, and both titles start on the same y. */
+html[data-appearance-scheme] .mf-operations-inventory > .mf-dashboard-head {
   padding-block: 0;
 }
 
