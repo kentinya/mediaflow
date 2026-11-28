@@ -1,6 +1,6 @@
 # Task 60.4 — 滚动体验 v1.5、卡片边缘、按钮松手、认证文案和整理规则背景
 
-Next Action: DEVELOPER CORRECTS RULES WORKSPACE BACKGROUND
+Next Action: B REVIEWS THE TASK 60.4 RULES BACKGROUND CORRECTION
 
 按用户最新确认，横向滚动只通过滑块呈现，取消所有「横滑查看…」文案。补齐探索作品详情和通知弹层的竖向滑块。
 
@@ -8,7 +8,7 @@ Next Action: DEVELOPER CORRECTS RULES WORKSPACE BACKGROUND
 Task ID: 60.4
 Task Type: SLICE
 Parent Slice: 60
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
 Difficulty: High
 Test Level: T3
@@ -555,7 +555,7 @@ Report successor: adds only this TASK.md correction report; executable inputs re
 Implementation checkpoint: 618e9876 (fix(task60.4), based on 7e2809f2)
 Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
 State: READY FOR B REVIEW
-Report successor: adds only this TASK.md correction report; executable inputs remain 618e9876.
+Report successor: updates this TASK.md status and correction report; executable inputs remain 618e9876.
 ```
 
 修正内容：
