@@ -479,7 +479,12 @@ describe("EntryPage", () => {
     expect(screen.getByLabelText("Login name")).toHaveValue("admin");
     expect(
       screen.getByText(
-        "Sign in with the username and password you submitted to continue to System Settings.",
+        "Setup is complete, but this browser does not have a signed-in session. Only the setup submission that completed created the administrator account.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Sign in with the existing administrator account to continue to System Settings. Use the login name and password from the setup that completed.",
       ),
     ).toBeVisible();
     expect(
@@ -830,6 +835,16 @@ describe("EntryPage", () => {
     ).toBeVisible();
     expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
     expect(screen.getByLabelText("Login name")).toHaveValue("admin");
+    // The rejected competing submission must not present its own credentials
+    // as the account to use; only the completed setup created an account.
+    expect(
+      screen.getByText(
+        /Only the setup submission that completed created the administrator account\./,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Sign in with the existing administrator account/),
+    ).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Use a new setup code" }),
     ).toBeNull();

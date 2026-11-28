@@ -1,6 +1,6 @@
 # Task 60.1 — 真实认证入口与页面交接
 
-Next Action: DEVELOPER CORRECTS TASK 60.1 AND RESUBMITS FOR B REVIEW
+Next Action: B REVIEWS THE TASK 60.1 FIX CANDIDATE
 
 用户已授权实施 Task 60.1。Developer 开始返工时将状态从 `FIX REQUIRED` 转为 `IN PROGRESS`。
 Task ID、Base、范围和验收标准沿用。A 代 B 的授权仅限首次规划，B 独立复核候选，A 负责
@@ -10,7 +10,7 @@ Task ID、Base、范围和验收标准沿用。A 代 B 的授权仅限首次规�
 Task ID: 60.1
 Task Type: SLICE
 Parent Slice: 60
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: ebcc84712fd13f6033f5f89e10213718a1a9c70e
 Difficulty: Medium
 Test Level: T3
@@ -218,3 +218,56 @@ Next: SAME TASK FIX LOOP
 **Slice 60 结果重评。** RO-1 已有原生入口、主机领码、同页新码恢复和真实业务页面交接，需完成建号
 冲突后的登录指引和匿名直达验收。RO-2 的系统设置外观分区、主题及背景选择和本地偏好恢复未交付。
 RO-3 的主题覆盖和九个后台页面验收未交付。保留 Task 60.1 返工，修订候选通过后再判断下一 Task。
+
+### Developer Fix Report (Round 2)
+
+**候选。** 前一轮 B 审到 `f361233f`；本修正候选为包含本报告的 `READY FOR B REVIEW`
+checkpoint（提交 SHA 由交接回复给出），基于该审查提交。起点工作区干净，`main` 未推送；
+未触碰治理/私有文件，未发布。
+
+**本轮实现。**
+
+1. **建号冲突反馈改指现有账号。** `EntryPage.tsx` 新增共享 `setupAlreadyCreatedFeedback`，
+   建号读回确认已有管理员且当前浏览器无会话时，以及新码入口读到同一结果时，使用同一反馈：
+   说明只有实际完成的建号提交创建了管理员，指引用该现有管理员的登录名和密码登录；配置仍
+   待初始化时明确登录后进入系统设置。第二个提交的表单不再把刚填但已被拒绝的账号密码当作
+   可登录账号。读回、会话交接、防重复写入和原晚到/丢回包路径未改。
+2. **两个独立浏览器验收冲突。** `web-account-auth.python.spec.ts` 新增 `[Task60.1]`
+   用例，起独立临时 SQLite，两个独立浏览器上下文各领一个主机码并填好表单；先提交者建成
+   唯一管理员并交接到 `/configuration` 的真实框架，后提交者提交旧表单收到 409，页面读回
+   显示「已有管理员」反馈、保留其登录名；再用其被拒凭证登录确认被拒绝，改用现有 `admin`
+   登录后进入真实 `/configuration`。用例核对账号数始终为 1、`bootstrap` 只收到一次 409。
+   既有丢回包、晚到原提交和 504 新码用例保留并复跑通过。
+3. **匿名直达改用真实入口。** `deep-link.spec.ts` 首个场景在浏览器打开 `/explore`，等到
+   根入口后核对真实认证卡、登录名/密码字段、标题 `Sign in | MediaFlow` 和后台侧栏隐藏；
+   仍断言登录前只有一次 `/api/auth/status`、无业务读取。该场景在 Task Base 上因旧侧栏断言
+   失败，本迁移修复后整套文件通过。
+
+**实际验证（cwd `web/`，除标明根目录）。**
+
+| 命令 | 实际结果 |
+|---|---|
+| `python3 scripts/check_governance.py`；`git diff --check`（根） | PASS；无输出 |
+| `.venv/bin/python -m unittest discover -s tests -p 'test_v2_ui.py'`（根） | 15 passed（本轮未改 Python/静态资源，复跑现有门禁） |
+| `npm run typecheck` | PASS |
+| `npm run build` | 成功，生产 `dist` 生成 |
+| `npm run test -- run src/features/entry/EntryPage.test.tsx src/shared/auth/AuthBoundary.test.tsx src/shared/auth/AuthControls.test.tsx src/shared/ui/AppShell.test.tsx src/shared/navigation/destination-model.test.ts src/routes/router.test.tsx` | 6 文件 / 113 passed |
+| `npm run test:e2e -- tests/e2e/web-account-auth.python.spec.ts tests/e2e/deep-link.spec.ts --grep 'Task60[.]1\|setup 504\|direct deep entry'` | 6 passed |
+| `npm run test:e2e -- tests/e2e/web-account-auth.python.spec.ts` | 15 passed |
+| `npm run test:e2e -- tests/e2e/deep-link.spec.ts` | 15 passed（上一轮 14/1 的旧侧栏场景已改走真实入口并通过） |
+| 改动文件 ESLint、Prettier `--check` | 全部通过 |
+
+`EntryPage.test.tsx` 的丢回包与冲突用例更新为共享反馈文案并断言不再出现「用刚提交的账号
+密码登录」，冲突用例还核对无「Use a new setup code」重复入口；原生 E2E 的跳转、504 新码、
+晚到请求计数和真实交接断言仍通过。
+
+**已知限制。** 账号 harness 未挂 `ManagedConfigurationService`，`/api/configuration/status`
+在该 harness 上固定为 503，故冲突用例对「真实系统设置」的证明是 `/configuration` 地址、
+真实后台侧栏/账号菜单/`admin` 账号且入口场景消失，未断言未初始化配置内容。B 仍应在其
+全功能临时部署复核建号后实际仍待初始化的系统设置。
+
+**剩余风险/边界。** B 尚未审查本候选；未运行 B 的完整验收与发布矩阵。共享反馈文案仍需 B
+在真实双浏览器旅程确认可理解；新码入口、晚到原提交、服务不可用与已建号带/不带会话分支
+由既有自动化覆盖，未新增请求或凭证载体。
+
+本轮约 10 分钟；实际测试/构建命令执行累计约 1 分钟，低于 30%。

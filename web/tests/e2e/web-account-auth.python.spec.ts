@@ -27,6 +27,7 @@ const ADMIN_PASSWORD = "跨标签管理员密码9";
 const READONLY_PASSWORD = "只读用户密码2468";
 const LOST_CHANGE_PASSWORD = "改密丢回包密码55";
 const RESET_LOST_PASSWORD = "重置丢回包密码66";
+const COMPETING_SETUP_PASSWORD = "竞争管理员密码321";
 const TASK60_1_OUTPUT = "test-results/task60.1";
 
 let server: ChildProcess | undefined;
@@ -940,6 +941,132 @@ test("[Task60.1] a setup 504 before the API recovers with a new code and the rea
     ).toBeVisible();
     expect(bootstrapRequests).toEqual(["POST", "POST"]);
   } finally {
+    harness.server.kill("SIGTERM");
+    await rm(harness.directory, { recursive: true, force: true });
+  }
+});
+
+test("[Task60.1] a competing setup submission is rejected and points the operator to the existing administrator", async ({
+  browser,
+  request,
+}) => {
+  const harness = await startAccountHarness(request, PORT + 5);
+  const firstContext = await browser.newContext();
+  const secondContext = await browser.newContext();
+  const firstPage = await firstContext.newPage();
+  const secondPage = await secondContext.newPage();
+  try {
+    // Two operators open the same empty instance in independent browsers and
+    // each issues a host setup code before either form is submitted.
+    await firstPage.goto(`${harness.base}/`);
+    await expect(
+      firstPage.getByRole("heading", { name: "Create first administrator" }),
+    ).toBeVisible();
+    await firstPage
+      .getByLabel("One-time setup code")
+      .fill(await issueSetupCode(request, harness.base));
+    await firstPage.getByLabel("Login name").fill("admin");
+    await firstPage
+      .getByLabel("Password", { exact: true })
+      .fill(INITIAL_PASSWORD);
+    await firstPage.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
+
+    await secondPage.goto(`${harness.base}/`);
+    await expect(
+      secondPage.getByRole("heading", { name: "Create first administrator" }),
+    ).toBeVisible();
+    await secondPage
+      .getByLabel("One-time setup code")
+      .fill(await issueSetupCode(request, harness.base));
+    await secondPage.getByLabel("Login name").fill("second-operator");
+    await secondPage
+      .getByLabel("Password", { exact: true })
+      .fill(COMPETING_SETUP_PASSWORD);
+    await secondPage
+      .getByLabel("Confirm password")
+      .fill(COMPETING_SETUP_PASSWORD);
+
+    const competingResponses: number[] = [];
+    secondPage.on("response", (response) => {
+      if (new URL(response.url()).pathname === "/api/auth/bootstrap") {
+        competingResponses.push(response.status());
+      }
+    });
+
+    // The first operator completes the only setup and the real backend shell
+    // takes over the System Settings destination.
+    await firstPage
+      .getByRole("button", { name: "Create administrator" })
+      .click();
+    await expect(firstPage).toHaveURL(/\/configuration$/);
+    await expect(
+      firstPage.getByRole("button", { name: "Account menu" }),
+    ).toBeVisible();
+    // The real backend shell owns the destination; the entry scene is gone.
+    await expect(firstPage.locator(".mf-shell-sidebar")).toBeVisible();
+    await expect(firstPage.locator(".mf-shell-entry")).toHaveCount(0);
+
+    // The second operator submits the form that was filled before the account
+    // existed. The server rejects the competing submission; the page reads the
+    // real state and must not present the just-entered credentials as the
+    // account to use.
+    await secondPage
+      .getByRole("button", { name: "Create administrator" })
+      .click();
+    await expect(
+      secondPage.getByText("The first administrator is already created."),
+    ).toBeVisible();
+    await expect(
+      secondPage.getByRole("heading", { name: "Sign in" }),
+    ).toBeVisible();
+    await expect(secondPage.getByLabel("Login name")).toHaveValue(
+      "second-operator",
+    );
+    await expect(
+      secondPage.getByText(
+        "Only the setup submission that completed created the administrator account.",
+      ),
+    ).toBeVisible();
+    await expect(
+      secondPage.getByText(
+        "Sign in with the existing administrator account to continue to System Settings. Use the login name and password from the setup that completed.",
+      ),
+    ).toBeVisible();
+    expect(competingResponses).toEqual([409]);
+    expect(
+      await (
+        await request.get(`${harness.base}/__harness__/account-state`)
+      ).json(),
+    ).toEqual({ accountCount: 1, firstAdministratorRequired: false });
+
+    // The rejected setup credentials are not an account here; the existing
+    // administrator is the one that continues to the real System Settings.
+    await secondPage.getByLabel("Password").fill(COMPETING_SETUP_PASSWORD);
+    await secondPage.getByRole("button", { name: "Sign in" }).click();
+    await expect(
+      secondPage.getByText("The login name or password is incorrect."),
+    ).toBeVisible();
+    await expect(secondPage.getByLabel("Login name")).toHaveValue(
+      "second-operator",
+    );
+
+    await secondPage.getByLabel("Login name").fill("admin");
+    await secondPage.getByLabel("Password").fill(INITIAL_PASSWORD);
+    await secondPage.getByRole("button", { name: "Sign in" }).click();
+    await expect(secondPage).toHaveURL(/\/configuration$/);
+    await expect(
+      secondPage.getByRole("button", { name: "Account menu" }),
+    ).toContainText("admin");
+    await expect(secondPage.locator(".mf-shell-sidebar")).toBeVisible();
+    await expect(secondPage.locator(".mf-shell-entry")).toHaveCount(0);
+    expect(
+      await (
+        await request.get(`${harness.base}/__harness__/account-state`)
+      ).json(),
+    ).toEqual({ accountCount: 1, firstAdministratorRequired: false });
+  } finally {
+    await firstContext.close();
+    await secondContext.close();
     harness.server.kill("SIGTERM");
     await rm(harness.directory, { recursive: true, force: true });
   }

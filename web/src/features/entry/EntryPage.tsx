@@ -59,6 +59,22 @@ function feedbackFrom(error: unknown): Feedback {
   };
 }
 
+function setupAlreadyCreatedFeedback(configurationRequired: boolean): Feedback {
+  // Whichever setup submission reached the server first created the only
+  // administrator.  A competing submission and its credentials are rejected,
+  // so the guidance must send the operator to the existing account instead of
+  // the login name and password still in this form.
+  return {
+    kind: "warning",
+    title: "The first administrator is already created.",
+    message:
+      "Setup is complete, but this browser does not have a signed-in session. Only the setup submission that completed created the administrator account.",
+    nextAction: configurationRequired
+      ? "Sign in with the existing administrator account to continue to System Settings. Use the login name and password from the setup that completed."
+      : "Sign in with the existing administrator account. Use the login name and password from the setup that completed.",
+  };
+}
+
 function intendedDestination(): { path: string; search: string } {
   const path = authStore.getIntendedPath() ?? "/explore";
   const raw = authStore.getIntendedSearch() ?? "";
@@ -219,15 +235,7 @@ export function EntryPage() {
       }
       if (journey === "setup") {
         setMode("login");
-        setFeedback({
-          kind: "warning",
-          title: "The first administrator is already created.",
-          message:
-            "The setup step is complete, but this browser does not have a signed-in session.",
-          nextAction: value.configurationRequired
-            ? "Sign in with the username and password you submitted to continue to System Settings."
-            : "Sign in with the username and password you submitted to continue.",
-        });
+        setFeedback(setupAlreadyCreatedFeedback(value.configurationRequired));
         return;
       }
       if (journey === "login") {
@@ -309,15 +317,7 @@ export function EntryPage() {
         return;
       }
       setMode("login");
-      setFeedback({
-        kind: "warning",
-        title: "The first administrator is already created.",
-        message:
-          "The setup step is complete, but this browser does not have a signed-in session.",
-        nextAction: value.configurationRequired
-          ? "Sign in with the administrator account to continue to System Settings."
-          : "Sign in with the administrator account to continue.",
-      });
+      setFeedback(setupAlreadyCreatedFeedback(value.configurationRequired));
     } catch {
       setStatusUnavailable(true);
       setFeedback({

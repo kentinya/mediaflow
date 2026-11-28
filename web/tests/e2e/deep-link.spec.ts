@@ -55,11 +55,15 @@ test("direct deep entry restores the session state and returns to the sign-in bo
 }) => {
   const apiRequests = apiRequestsOf(page);
   await page.goto("/explore");
-  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
-  await expect(page.getByText("MediaFlow", { exact: true })).toBeVisible();
+  // The unauthenticated deep link resolves to the root entry, which shows its
+  // own authentication card instead of the backend shell or a flash of the
+  // protected page.
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.getByLabel("Login name")).toBeVisible();
+  await expect(page.getByLabel("Password")).toBeVisible();
+  await expect(page.locator(".mf-shell-entry .mf-entry-card")).toBeVisible();
+  await expect(page.locator(".mf-shell-sidebar")).toBeHidden();
   await expect(page).toHaveTitle("Sign in | MediaFlow");
   // Only the public session-state probe runs before authentication; no
   // business read starts while the operator is anonymous.
