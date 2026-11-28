@@ -102,9 +102,56 @@ Implementation Authorization: AUTHORIZED BY USER FOR TASK 60.3
 
 ## Developer Handoff
 
-本轮候选 `8ec6a82773a18a2978bea80b47ed2616cef286c3`：调整任务详情链接与两种库目录链接
-的前景色，增加两组双主题原生浏览器用例；未附新 Developer 测试结果。上一轮交接和 B 结论在
-`eae59197ea263acd48632873c89ee80b85232878:TASK.md` 和 `74483c71:TASK.md`。
+修正候选 `efb8d125ccd7c04df7c5d1635c74f57e4511dd1d`，范围
+`a1231bb378c05c1240fdd07c9456221b40413df5..efb8d125ccd7c04df7c5d1635c74f57e4511dd1d`。
+Developer 未自签 PASS，未推送，未运行 B 的全量门禁。
+
+- 日常登录：删除 [EntryPage](web/src/features/entry/EntryPage.tsx) 的 Cookie/会话说明和回跳地址说明，
+  以及只供该说明使用的 `useIntendedPath`／`useIntendedSearch`；`EntryIntro` 的 children 改为可选。
+  登录卡仍只呈现品牌、标题、表单、记住登录和操作；真实错误、领码/重置、服务不可用和重认证提示
+  保留。新增单测与真实 SQLite 带参深链断言，确认卡片不含技术文案、`/operations` 或 `view=ended`，
+  而登录后仍回到原带参地址且无业务写。
+- 按钮填充与强调前景分离：新增 `--button-fill`／`--button-fill-strong`，共享 `.mf-button`、文件页
+  与任务中心的主操作状态改用按钮填充；`--accent-strong` 继续只承担行内强调文字。探索「搜索」和
+  两种库「新建文件夹 → 创建」在点击后移开鼠标、焦点保留时保持深紫填充（白字 8.44:1；常态 5.97:1），
+  不再落到浅紫底 1.58:1。新增真实 Python 双主题用例覆盖这三处，并保持无业务写。
+- 页面底板与边界：把原先负 inset 的主题伪底板改为元素自身表面（标题/工具栏用上下边界，分区条用
+  自身边框和背景），不再向外覆盖正文、不再给滚动区增加 8 px 纵向或 12 px 横向范围。九个主页面
+  桌面统一 23 px、390 px 统一 14 px 内容内缩；文件页去掉重复的视口高度和外壳 40 px 尾部留白，
+  移动端主区不再重复计算 64 px 导航与 58 px 顶栏。实测 1440×900 文件/媒体库/存储页
+  `scrollHeight=900`；标题/工具栏左右边界与正文一致；分区条桌面无多余滚动范围。
+- 库页底栏：`.mf-files-footer` 由固定 64 px 改为自然高度、最小 64 px、10 px 纵向内边距。390 px
+  媒体库选中 Live 后底栏增高并完整包住删除/复制/移动/取消选择/分页；取消选择同样包含分页。
+  新增双主题、两种库的选中与清除浏览器用例，所有可见控件均在底栏边框内，且无业务写。
+- 像素承载面测量改为只隐藏字形和装饰图标、保留承载背景，再对元素内部（跳过 1–2 px 边框）取样；
+  生产 CSP 下仍修改已加载同源样式表，不新增内联样式或测试站。
+
+实际执行并通过：
+
+- 根目录：`python3 scripts/check_governance.py` → PASS；`git diff --check` → 无输出。
+- `web/`：`npm run typecheck`、改动文件 ESLint、Prettier、`npm run build` → 通过（既有大 chunk
+  警告非失败）。
+- `npm run test -- run src/features/appearance src/features/entry/EntryPage.test.tsx
+  src/shared/ui/AppShell.test.tsx src/shared/ui/modal-card.test.tsx` → 7 files / 86 tests passed。
+- `npm run test:e2e -- tests/e2e/page-transition.spec.ts tests/e2e/notifications.spec.ts`
+  → 23 passed（54.9 s）。
+- `npm run test:e2e -- tests/e2e/files-interactions.spec.ts` → 6 passed（11.0 s）。
+- `npm run test:e2e -- --config=playwright.python.config.ts
+  tests/e2e/action-readability.python.spec.ts` → 10 passed（51.5 s）。因本机 4183 已被既有评审站占用，
+  本地用同一 Python harness 的临时端口配置执行后即删除；未提交该配置。
+- `npm run test:e2e -- tests/e2e/web-account-auth.python.spec.ts
+  -g 'a first administrator created after a lost reply|a deep link, refresh'` → 2 passed（2.3 s）。
+  单跑深链用例会缺前置管理员而失败，故按同文件前置旅程执行；失败原因是夹具状态，不是本候选缺陷。
+
+剩余风险与基线：
+
+- 同一 Playwright 进程先跑 `files-interactions` 的既有 `[Task60.3]` 网格用例、再跑
+  `page-transition` 的探索结果上下文用例时，探索搜索退出后的滚动位置会变为 0。该组合在父版本
+  `dd4f6297` 的同一订单上同样失败（更早停在 `anchor > 0`），说明是既有跨文件顺序/滚动恢复不稳定；
+  两个文件独立全量执行均通过，本轮未改该业务逻辑。B 的全量 E2E 需按实际顺序记录。
+- 尚未执行 B 的全量 Vitest、默认浏览器全量、其余真实 Python 表面、生产构建逐页两主题／390／短窗
+  视觉、本机图、减少动态效果和原 CSP/网络证据；这些仍属 B 验收。候选只改 Web 呈现、入口文案和
+  测试，未改 API、认证协议、Cookie、路由、权限、CSP、配置读写、媒体或 Storage 行为。
 
 ## B Review Result
 
