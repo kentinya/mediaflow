@@ -15269,7 +15269,8 @@ html[data-appearance-scheme] .mf-shell:has(.mf-settings-page) .mf-shell-main {
 
 html[data-appearance-scheme="dark"] .mf-shell-sidebar {
   border-right: 1px solid var(--theme-edge);
-  background: linear-gradient(
+  background-color: #131a30;
+  background-image: linear-gradient(
     180deg,
     rgb(20 27 49 / 0.9) 0%,
     rgb(15 21 39 / 0.94) 100%
@@ -15592,10 +15593,7 @@ html[data-appearance-scheme]
 
 html[data-appearance-scheme]
   .mf-settings-page
-  .mf-button:not(.mf-button-secondary):not(:disabled):is(
-    :hover,
-    :focus
-  ) {
+  .mf-button:not(.mf-button-secondary):not(:disabled):is(:hover, :focus) {
   border-color: var(--theme-primary-hover);
   background: var(--theme-primary-hover);
   color: #ffffff;
@@ -15664,7 +15662,10 @@ html[data-appearance-scheme]
 
 html[data-appearance-scheme]
   .mf-settings-page
-  :is(.mf-settings-control input[aria-invalid="true"], .mf-settings-field-changed)
+  :is(
+    .mf-settings-control input[aria-invalid="true"],
+    .mf-settings-field-changed
+  )
   :is(input, select) {
   border-color: var(--theme-bad);
 }
@@ -15678,10 +15679,7 @@ html[data-appearance-scheme] .mf-settings-page .mf-settings-token-secret {
   background: var(--theme-raise);
 }
 
-html[data-appearance-scheme]
-  .mf-settings-page
-  .mf-settings-token-secret
-  code {
+html[data-appearance-scheme] .mf-settings-page .mf-settings-token-secret code {
   border-color: var(--theme-edge);
   background: var(--theme-field);
   color: var(--theme-ink);
@@ -16077,8 +16075,11 @@ html[data-appearance-scheme]
    their own explicit primary/secondary rules above. */
 html[data-appearance-scheme]
   .mf-settings-page
-  :is(a:not(.mf-button), .mf-automation-settings-diagnostics summary,
-    .mf-automation-consumer-details summary) {
+  :is(
+    a:not(.mf-button),
+    .mf-automation-settings-diagnostics summary,
+    .mf-automation-consumer-details summary
+  ) {
   color: var(--theme-accent-ink);
 }
 

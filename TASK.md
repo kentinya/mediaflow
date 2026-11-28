@@ -1,14 +1,14 @@
 # Task 60.2 — 系统设置中的本地外观
 
-Next Action: DEVELOPER CORRECTS TASK 60.2 AND RESUBMITS FOR B REVIEW
+Next Action: DEVELOPER CORRECTS TASK 60.2
 
-用户已授权实施 Task 60.2。Developer 开始返工时将状态从 `FIX REQUIRED` 转为 `IN PROGRESS`。
+用户已授权实施 Task 60.2。Developer 返工中。
 
 ```text
 Task ID: 60.2
 Task Type: SLICE
 Parent Slice: 60
-Status: FIX REQUIRED
+Status: IN PROGRESS
 Task Base: cac2186b60e966197576d4fcca00d264f44ba2f9
 Difficulty: Medium
 Test Level: T3

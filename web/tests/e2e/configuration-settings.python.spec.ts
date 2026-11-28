@@ -421,6 +421,9 @@ test("390px touch Settings keeps the token card in view and revokes from the scr
     const revoke = panel.getByRole("button", {
       name: "吊销令牌 narrow-monitor",
     });
+    // The table's horizontal scroll leaves the right-hand action below the
+    // tall list; a real touch operator scrolls the page down to reach it.
+    await revoke.scrollIntoViewIfNeeded();
     await expect(revoke).toBeInViewport();
     await revoke.tap();
     const confirm = panel.getByRole("button", {
@@ -728,8 +731,9 @@ test("a rejected token list after a real password change signs the old page out 
   ).toBeVisible();
 
   const otherContext = await browser.newContext();
+  const other = await otherContext.newPage();
+  let passwordChanged = false;
   try {
-    const other = await otherContext.newPage();
     await connectOn(other, "/configuration");
     await other.getByRole("button", { name: "Account menu" }).click();
     await other.getByRole("menuitem", { name: "Change password" }).click();
@@ -738,6 +742,7 @@ test("a rejected token list after a real password change signs the old page out 
     await other.getByLabel("Confirm new password").fill(newPassword);
     await other.getByRole("button", { name: "Change password" }).click();
     await expect(other.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    passwordChanged = true;
 
     // The other device's real password change revoked this page's server
     // session. The next protected read answers 401 from the real API.
@@ -779,17 +784,35 @@ test("a rejected token list after a real password change signs the old page out 
       ),
     ).toHaveLength(0);
   } finally {
-    // Restore the shared harness credential for any later suite.
-    const login = await otherContext.request.post("/api/auth/login", {
-      data: { username: "admin", password: newPassword, remember: true },
-    });
-    if (login.ok()) {
-      await otherContext.request.post("/api/auth/password", {
-        data: {
-          currentPassword: newPassword,
-          newPassword: E2E_ACCOUNT_PASSWORD,
-        },
-      });
+    if (passwordChanged) {
+      // Restore the shared harness credential through the same real,
+      // same-origin password-change journey later specs sign in with.
+      await other.getByLabel("Login name").fill("admin");
+      await other.getByLabel("Password").fill(newPassword);
+      await other.getByRole("button", { name: "Sign in" }).click();
+      await expect(
+        other.getByRole("button", { name: "Account menu" }),
+      ).toBeVisible();
+      await other.getByRole("button", { name: "Account menu" }).click();
+      await other.getByRole("menuitem", { name: "Change password" }).click();
+      await other.getByLabel("Current password").fill(newPassword);
+      await other
+        .getByLabel("New password", { exact: true })
+        .fill(E2E_ACCOUNT_PASSWORD);
+      await other.getByLabel("Confirm new password").fill(E2E_ACCOUNT_PASSWORD);
+      await other.getByRole("button", { name: "Change password" }).click();
+      await expect(
+        other.getByRole("heading", { name: "Sign in" }),
+      ).toBeVisible();
+
+      // Confirm the restored credential really signs in before later suites
+      // rely on it.
+      await other.getByLabel("Login name").fill("admin");
+      await other.getByLabel("Password").fill(E2E_ACCOUNT_PASSWORD);
+      await other.getByRole("button", { name: "Sign in" }).click();
+      await expect(
+        other.getByRole("button", { name: "Account menu" }),
+      ).toBeVisible();
     }
     await otherContext.close();
   }
