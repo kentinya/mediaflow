@@ -21,9 +21,13 @@ Next Action: DEVELOPER IMPLEMENTATION
 
 从侧栏依次打开九个主页面，首屏按用户确认的离线稿逐页对照。进入指定添加、编辑或配置内容入口后，
 滚动行为沿用真实自动化表单的细滑块和透明轨道。视觉验收覆盖九个侧栏入口首屏和用户指定的两个系统设置分区。
-指定表单从各自列表或分区的可见入口打开，验收限于表单与配置内容的滚动。
-离线稿快照 SHA-256 为 `ec573f246e99f2ed01aec04832b937588ca4e4792102eedbb7f612886ae0e4cb`。
-[离线稿](dist/design-previews/MediaFlow-page-layout-review.html) · [Slice 60](SLICE.md#acceptance-criteria)
+从各自列表或分区的可见入口验收表单、配置内容、操作状态、自动化目录列表与长路径栏的滚动。
+首屏离线稿 SHA-256 为 `ec573f246e99f2ed01aec04832b937588ca4e4792102eedbb7f612886ae0e4cb`。
+[首屏离线稿](dist/design-previews/MediaFlow-page-layout-review.html) · [Slice 60](SLICE.md#acceptance-criteria)
+
+补充滚动稿 SHA-256 为 `0ed3816a80d298e291a600323129f242ca0d430321b9a510469c71c9bef55b65`。
+用户确认操作状态、自动化目录列表与长路径栏纳入本 Task。「复制／移动」目标弹窗留在离线稿供评审。
+[补充滚动稿](dist/design-previews/MediaFlow-page-layout-scroll-followup.html)
 
 ### 九个主页面逐屏开发指导
 
@@ -63,6 +67,8 @@ Next Action: DEVELOPER IMPLEMENTATION
 纵向溢出，当前由浏览器提供滚动条。系统设置的配置 JSON 与脱敏配置包也测到了同类溢出和原生滚动条。
 浅色桌面下，文件、媒体库、存储管理和任务中心的标题离卡片顶边 1 px，自动化为 10 px。原运行设置
 选中项有浅紫底，自动化任务列表选中项底色透明。
+同一矮窗下，文件的操作状态弹窗和记录列表都能独立滚动，自动化的「浏览目录」在打开含多项的目录后
+显示原生滚动条，文件页的多级长路径挤出一条原生横向滚动条。
 
 | 真实入口 | 修改位置与方法 |
 | --- | --- |
@@ -71,6 +77,9 @@ Next Action: DEVELOPER IMPLEMENTATION
 | 存储管理 → 添加存储／行上的编辑 | 在 `StorageEditDrawer.tsx` 的实际表单正文应用同一方式，覆盖两种模式及现有步骤。 |
 | 整理规则 → 七个可编辑分类 → 添加／行上的编辑 | 在 `RulesObjectCard.tsx` 把共享滚动区域放到 `.mf-rules-card-scroll` 所在正文。分类规则正文内已有横向表格继续由表格自身滚动。 |
 | 系统设置 → 配置工具 → 配置 JSON、脱敏配置包导出和导入输入框 | `ConfigurationPage.tsx` 的 `.mf-settings-json` 自身是滚动容器。连接共享滑块测量到 textarea 本身，保留读写、选字、键盘、调整高度与现有折行。可通过现有恢复表单看到的完整配置 JSON 输入框复用相同样式。 |
+| 文件／媒体库 → 当前页面操作状态 | 在 `LibraryFileOperationsDialog.tsx` 将记录列表、页码和详情置于同一 `ScrollRegion`，将标题和底部关闭按钮放在滚动区之外。移除该弹窗记录列表的内层纵滚，在操作状态的弹窗调用中启用该布局。 |
+| 自动化 → 新建／编辑自动化任务 → 选择支持子目录的来源 → 指定子目录 → 浏览目录 | 新建和编辑共用 `AutomationDefinitionFormFields.tsx`。在 `.mf-automation-create-directory-list` 的有界列表接入 `ScrollRegion`，保留目录导航和「选择当前目录」。 |
+| 文件／媒体库 → 逐级进入目录 → 路径栏超宽 | 在共享 `FilesBreadcrumbs` 接入横向滑块，保留当前目录自动露出和点击面包屑返回。自动定位不计作首次有效横滑。 |
 
 3. 参考 `AutomationCreateDialog.tsx`、`AutomationEditDialog.tsx` 与 `shared/ui/scroll-area.tsx`。
    卡片标题、底部操作栏保持在正文滚动区域外。让现有网格或列布局把剩余高度交给内层正文，使其成为唯一
@@ -78,7 +87,8 @@ Next Action: DEVELOPER IMPLEMENTATION
    让实测溢出与偏移驱动同一滑块，覆盖读取、输入、重新排版及浏览器调整高度。
 4. 竖向有溢出时，静止隐藏，移动时短暂显示，停下淡出。确有横向溢出才显示横向滑块，初次有效横滑前
    细滑块常驻，轨道透明，首次横滑后停下淡出，再滑动短暂出现。没有溢出时无滑块。继续使用现有原生
-   滚轮、触控和键盘行为，以及共享组件的高对比模式。滚动修正覆盖本表列出的区域。
+   滚轮、触控和键盘行为，以及共享组件的高对比模式。长路径栏不加「横滑查看操作」提示。
+   滚动修正覆盖本表列出的区域。
 
 ### 验收与测试
 
@@ -90,6 +100,11 @@ Next Action: DEVELOPER IMPLEMENTATION
 - **AC2 滚动。** 从真实入口打开上述添加、编辑和配置控件，在常规高度和 390×560 下分别覆盖内容放得下
   和确有溢出两类。先看初始状态，再滚动到底、停下、反向滚动。核对滑块、正文实际偏移、固定操作键和
   背景位置。用触控、桌面滚轮和键盘覆盖代表性的正文。分类规则的宽表实测一次有效横滑与停留状态。
+  在文件和媒体库各打开「当前页面操作状态」，用多条记录打开详情并翻页，核对正文只有一条竖向滚动区域、
+  标题与关闭按钮位置固定。用 Escape 关闭，核对焦点返回入口。自动化新建与编辑各从「浏览目录」打开短列表
+  和长列表，核对滑块显隐后选择当前目录，确认选择回填来源范围。文件和媒体库分别从短路径进入多级长路径，
+  核对当前目录自动露出时细滑块仍常驻，实际横滑后停下淡出，再滑时重现。点击祖先目录返回，核对短路径
+  无滑块、长路径滑动时无提示或布局位移。
 - **AC3 原操作。** 从「文件 → 库卡菜单 → 编辑资源库」滚到表单后段并返回原步骤。取消后回到触发入口，
   在编辑发生变化的规则表单复验已有继续编辑或放弃修改选择。系统设置在读取 JSON 后选字、复制，再到
   导入框输入长内容，用键盘移动光标和滚动，确认保留输入且浏览滚动、切换步骤、取消均没有业务提交。
@@ -99,12 +114,13 @@ Next Action: DEVELOPER IMPLEMENTATION
 **Developer** 在 `web/` 运行 `npm run typecheck`、`npm run build`，并运行下列针对性检查。
 
 ```sh
-npm run test -- run src/shared/ui/scroll-area.test.tsx src/features/library/StorageFilesPage.test.tsx src/features/library/MediaLibraryFilesPage.test.tsx src/features/storage/StorageManagementPage.test.tsx src/features/rules/RulesWorkspacePage.test.tsx src/features/configuration/ConfigurationPage.test.tsx src/features/appearance/AppearancePanel.test.tsx
+npm run test -- run src/shared/ui/scroll-area.test.tsx src/shared/ui/files-path.test.tsx src/features/library/LibraryFileOperationsDialog.test.tsx src/features/operations/AutomationCreateDialog.test.tsx src/features/library/StorageFilesPage.test.tsx src/features/library/MediaLibraryFilesPage.test.tsx src/features/storage/StorageManagementPage.test.tsx src/features/rules/RulesWorkspacePage.test.tsx src/features/configuration/ConfigurationPage.test.tsx src/features/appearance/AppearancePanel.test.tsx
 npm run test:e2e -- tests/e2e/library-files.spec.ts tests/e2e/medialib-config.spec.ts tests/e2e/storage-management.spec.ts tests/e2e/rules-readiness.spec.ts tests/e2e/configuration-settings.spec.ts
 ```
 
 **B** 独立审查完整 Task Base..候选。用候选生产构建和独立的真实 Python／SQLite 测试实例逐屏验收
 AC1–AC3。在独立测试环境运行既有真实套件，覆盖已验收的自动化基准、存储卡、库表单、设置与任务中心。
+在现有文件操作和自动化浏览器旅程中核对补充滚动稿的三处实测行为。
 
 ```sh
 npm run lint
