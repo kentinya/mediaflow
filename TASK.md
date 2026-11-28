@@ -1,8 +1,8 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Next Action: A WAITS FOR EXPLICIT SLICE 60 ACTIVATION
+Next Action: USER-AUTHORIZED A PLANS FIRST TASK IN B ROLE
 
-[Slice 60](SLICE.md) is **PLANNED**. No Task planning or implementation is active.
+[Slice 60](SLICE.md) is **ACTIVE**. The user authorized A to plan the first Task in B’s role only. No Task implementation is authorized.
 
 Slice 59 is **PASS / CLOSED** at the reviewed implementation `608f7e37f5fadcae9afd83e045b1b336bdb426b8`.
 Tasks 59.1–59.6 passed B review. The final B Closure Packet is at `c136b03e3ba0a073f2ec28f155bf9abb2504002b:TASK.md`.

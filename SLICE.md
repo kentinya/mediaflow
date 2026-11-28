@@ -4,14 +4,14 @@
 Slice ID: 60
 Name: Unified Web Entry and Site Appearance
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: PLANNED
+Status: ACTIVE
 Base SHA: 4ad87c3e04accf724b609ff5644cd685c7cb33a3
 Implementation Head: NOT SET
 Working Branch: main
 Development Authorization: NO ACTIVE IMPLEMENTATION TASK
 Risk: Medium
 Target Test Level: T3
-Next Action: A WAITS FOR EXPLICIT SLICE 60 ACTIVATION
+Next Action: SEE TASK.md
 ```
 
 ## 用户目标、授权与基线
@@ -20,9 +20,11 @@ Next Action: A WAITS FOR EXPLICIT SLICE 60 ACTIVATION
 一致的外观。进入真实产品后，只从「系统设置 → 外观设置」调整主题和背景；调整对当前
 浏览器立即生效，退出时仍可看到。MoviePilot 仅作视觉参考；以后端状态和本项目定稿为准。
 
-用户授权 A 规划，不含激活、B 任务规划、实施、推送或发布。规划前 `main` 位于上述 Base，
-工作区和暂存区干净、工作区及 Git 可写，治理检查通过。激活时核对真实实施基线；仅规划
-文档变化不滚动业务 Base。[Slice 59 仍为最后已验收 Slice](docs/progress.md#latest-accepted-closure--slice-59)。
+用户先授权 A 规划，随后于 2026-11-28 明确授权激活 Slice 60，并由 A 代 B 规划首个 Task。
+角色例外仅限首个 Task 的规划；B 独立复核实施候选，A 负责 Slice 终审。未授权 Task 实施、
+推送或发布。规划前 `main` 位于上述 Base；激活前位于
+`126cd759a858f1073afc2b9220b70a3b78a6ebb7`，工作区和暂存区干净、工作区及 Git 可写，
+治理检查通过。两者之间仅有规划与引用文档改动，保留原业务 Base。[Slice 59 仍为最后已验收 Slice](docs/progress.md#latest-accepted-closure--slice-59)。
 
 采用定稿《MediaFlow-全站主题离线稿.html》，SHA-256
 `d7266535c8b5fe0f0c022a3e52b429249dbe78d528b3a42a02e9311125d59a05`，
