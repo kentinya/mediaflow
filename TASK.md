@@ -1,14 +1,14 @@
 # Task 60.3 — 九个后台页面的统一外观
 
-Next Action: DEVELOPER FIXES TASK 60.3 AND RESUBMITS FOR B REVIEW
+Next Action: B REVIEWS THE CORRECTED TASK 60.3 CANDIDATE
 
-B 已独立复核 Task 60.3。浅色删除确认与文件网格的悬停反馈需要在本 Task 内修正。
+Developer 已按 B 的两项阻塞修正并提交候选，状态转为 `READY FOR B REVIEW`。
 
 ```text
 Task ID: 60.3
 Task Type: SLICE
 Parent Slice: 60
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: a1231bb378c05c1240fdd07c9456221b40413df5
 Difficulty: High
 Test Level: T3
@@ -100,37 +100,44 @@ Implementation Authorization: AUTHORIZED BY USER FOR TASK 60.3
 
 ## Developer Handoff
 
-候选提交 `e576c517088a0ba6ad1842b49de147d65aa273eb`，范围
-`a1231bb378c05c1240fdd07c9456221b40413df5..e576c517088a0ba6ad1842b49de147d65aa273eb`。
-Developer 已完成实现与受影响检查，未自签 PASS，未推送。
+修正候选 `666553c561fa929c215d283faefdb095793b1f7e`，范围
+`a1231bb378c05c1240fdd07c9456221b40413df5..666553c561fa929c215d283faefdb095793b1f7e`。
+这是 B 在 `75783af8fc31fe2092589b179fa959d7ff9c2051` 上要求的两项阻塞修正；Developer 未自签
+PASS，未推送。
 
-- 实现：以定稿的共享主题令牌重做现有 [样式表](web/src/shared/ui/styles.css) 中九个主页面、
-  共享外框、表格、筛选、表单、菜单、状态反馈和弹层的硬编码浅色；Files/Storage 的页面局部变量、
-  Explore/Rules/Operations/Automation/Notifications 的既有选择器及共享控件沿用同一套
-  `--theme-*`、`--files-*`、`--accent-*`、状态和禁用颜色。场景墙、路由层级、页面切换、弹层结构、
-  认证与业务读取均未改动。仅同步更新样式契约测试中已替换的颜色断言。
-- 新验证入口：[page-transition.spec.ts](web/tests/e2e/page-transition.spec.ts) 的
-  `[Task60.3]` 用例从真实「系统设置 → 外观设置」选择两种主题，再沿原侧栏逐页打开九个入口
-  与通知弹层，断言实际内容区颜色、深色下无遗留纯白/旧浅色外壳、390 px 无横向溢出、换肤无业务写入
-  且刷新后保持所选主题。
+- 本次修正：
+  - 共享危险按钮改为 `--theme-bad` 前景配 `--theme-bad-bg` 背景，两种主题的普通、悬停和键盘
+    焦点均达到 AA；禁用态继续使用共享不可用配色。真实 Python/SQLite 实测：浅色删除按钮
+    7.02:1，深色 8.42:1；读取删除影响范围时禁用态浅色 6.01:1、深色 7.71:1；键盘焦点轮廓
+    为 3 px。危险语义保持为红色文字和红色边界，危险与取消在底色和文字上仍可区分。
+  - 共享网格的已选悬停改用 `--theme-raise` 背景和更强边界。两种主题下默认、已选、已选并悬停
+    的单元格与卡片底色均不同；移开鼠标恢复已选表面，不再把已选悬停画成已选同一色。
+  - 验证入口从真实「系统设置 → 外观设置」选择主题。`action-readability.python.spec.ts` 的
+    `[Task60.3]` 用例在「文件」和「媒体库」打开 `Beta.txt` 的删除确认：按住真实
+    delete-impact 读取时检查禁用，读回启用后检查普通、悬停和键盘焦点；选「取消」回到原文件并
+    确认 `Beta.txt` 仍在。`files-interactions.spec.ts` 的 `[Task60.3]` 用例按两种主题 × 两种
+    媒体库核对默认、已选、已选并悬停、移开鼠标仍选中、键盘 Space 取消/恢复及原路径重命名；
+    原有 Resource/Media 交互断言保留并补充移开鼠标后的选中状态。
 - 实际执行并通过：
-  - 根目录：`python3 scripts/check_governance.py`；`git diff --check`。
-  - `web/`：`npm run typecheck`；`npm run lint`；`npm run format:check`；
-    `npm run test -- run src/features/appearance src/features/entry/EntryPage.test.tsx
-    src/shared/ui/AppShell.test.tsx src/shared/ui/modal-card.test.tsx
-    src/shared/ui/files-toolbar-styles.test.ts src/shared/ui/rules-form-styles.test.ts`
-    → 9 files / 98 tests passed。
-  - `npm run build` 通过（Vite，既有大 chunk 警告非失败）。
+  - 根目录：`python3 scripts/check_governance.py` → PASS；`git diff --check` → 无输出。
+  - `web/`：`npm run typecheck`、`npm run lint`、`npm run format:check` → 通过。
+  - `npm run test -- run src/features/appearance src/features/entry/EntryPage.test.tsx
+    src/shared/ui/AppShell.test.tsx src/shared/ui/modal-card.test.tsx`
+    → 7 files / 86 tests passed。
+  - `npm run build` → 通过（Vite，既有大 chunk 警告非失败）。
+  - `npm run test:e2e -- --config=playwright.python.config.ts
+    tests/e2e/action-readability.python.spec.ts` → 8 passed（真实 Python/SQLite；新增
+    `[Task60.3]` 1 passed）。
+  - `npm run test:e2e -- tests/e2e/files-interactions.spec.ts` → 5 passed（新增
+    `[Task60.3]` 1 passed）。
   - `npm run test:e2e -- tests/e2e/page-transition.spec.ts tests/e2e/notifications.spec.ts`
     → 22 passed，其中 `[Task60.3]` 1 passed。
-  - `npm run test:e2e -- --config=playwright.python.config.ts
-    tests/e2e/action-readability.python.spec.ts` → 7 passed（真实 Python/SQLite 浏览器，
-    入口、业务页、两种媒体库弹层、危险/禁用/焦点状态与读回失败）。
-  - 额外浏览器核对：两种主题九页与通知弹层的可见文字/操作对比度检查无低于 AA 的代表项；
-    深色下无遗留纯白内容表面。
-- 剩余风险：真实 Python 的 B 级全量九页双主题视觉对照、390 px 全页逐屏、短窗认证/外观、
-  主题本机图与纯色场景的逐屏复核仍由 B 执行；本次未运行全量 Vitest、全量默认 E2E 或完整
-  Python 测试。既有 `data:`/`blob:` 图片来源、CSP、认证、配置读写、媒体行为均未改变。
+  - 证据：`web/test-results/action-readability/` 的两主题删除确认截图与测量 JSON，以及
+    `web/test-results/` 下的 trace（测试输出，未提交）。
+- 剩余风险：B 仍需执行本 Task 的全量 Vitest、全量默认 E2E、其余真实 Python 表面、390 px／短窗
+  逐页视觉对照，以及本机图／纯色场景；本轮未运行这些 B 级门禁。修正仅涉及共享 CSS 和两个浏览器
+  规格，未改 API、认证、权限、CSP、配置读写、媒体行为或路由。Base 上已披露的既有门禁与失败
+  仍按 B 在 `75783af8fc31fe2092589b179fa959d7ff9c2051` 的记录处理。
 
 ## B Review Result
 
