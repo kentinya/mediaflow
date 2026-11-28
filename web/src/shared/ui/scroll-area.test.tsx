@@ -23,7 +23,7 @@ function scrollTo(
   if (values.left !== undefined) element.scrollLeft = values.left;
   if (values.top !== undefined) element.scrollTop = values.top;
   act(() => {
-    window.dispatchEvent(new Event("scroll"));
+    element.dispatchEvent(new Event("scroll"));
   });
 }
 
@@ -117,5 +117,127 @@ describe("ScrollRegion", () => {
       "false",
     );
     expect(document.querySelector(".mf-scroll-hint")).toBeNull();
+  });
+
+  it("restores a faded rail and its first-use state for the same list context", () => {
+    vi.useFakeTimers();
+    const memoryKey = "scroll-area-memory-test";
+    const renderView = () =>
+      render(
+        <ScrollRegion className="memory-scroll" scrollMemoryKey={memoryKey}>
+          <div>content</div>
+        </ScrollRegion>,
+      );
+
+    const first = renderView();
+    const firstViewport = document.querySelector<HTMLElement>(".memory-scroll");
+    expect(firstViewport).not.toBeNull();
+    setBox(firstViewport as HTMLElement, {
+      clientWidth: 300,
+      clientHeight: 100,
+      scrollWidth: 600,
+      scrollHeight: 100,
+    });
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(document.querySelector(".mf-scroll-cue-x")).toHaveAttribute(
+      "data-visible",
+      "true",
+    );
+
+    scrollTo(firstViewport as HTMLElement, { left: 120 });
+    act(() => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(document.querySelector(".mf-scroll-cue-x")).toHaveAttribute(
+      "data-visible",
+      "false",
+    );
+
+    first.unmount();
+    const second = renderView();
+    const secondViewport =
+      document.querySelector<HTMLElement>(".memory-scroll");
+    expect(secondViewport).not.toBeNull();
+    setBox(secondViewport as HTMLElement, {
+      clientWidth: 300,
+      clientHeight: 100,
+      scrollWidth: 600,
+      scrollHeight: 100,
+    });
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    // The same list context no longer treats the rail as unused, so a card
+    // that opened over this list cannot make it resident again.
+    expect(document.querySelector(".mf-scroll-cue-x")).toHaveAttribute(
+      "data-visible",
+      "false",
+    );
+
+    // Returning to the left edge is still an effective horizontal move; the
+    // rail appears for that real gesture and settles again.
+    scrollTo(secondViewport as HTMLElement, { left: 80 });
+    act(() => {
+      vi.advanceTimersByTime(700);
+    });
+    scrollTo(secondViewport as HTMLElement, { left: 0 });
+    expect(document.querySelector(".mf-scroll-cue-x")).toHaveAttribute(
+      "data-visible",
+      "true",
+    );
+    act(() => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(document.querySelector(".mf-scroll-cue-x")).toHaveAttribute(
+      "data-visible",
+      "false",
+    );
+
+    second.unmount();
+    const third = renderView();
+    const thirdViewport = document.querySelector<HTMLElement>(".memory-scroll");
+    expect(thirdViewport).not.toBeNull();
+    setBox(thirdViewport as HTMLElement, {
+      clientWidth: 300,
+      clientHeight: 100,
+      scrollWidth: 600,
+      scrollHeight: 100,
+    });
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    // A zero offset after a real move also remains a used context.
+    expect(document.querySelector(".mf-scroll-cue-x")).toHaveAttribute(
+      "data-visible",
+      "false",
+    );
+
+    // A changed list context replaces the measured viewport, so its own first
+    // effective gesture starts with the resident rail again.
+    third.rerender(
+      <ScrollRegion
+        className="memory-scroll"
+        scrollMemoryKey={`${memoryKey}-next`}
+      >
+        <div>content</div>
+      </ScrollRegion>,
+    );
+    const nextViewport = document.querySelector<HTMLElement>(".memory-scroll");
+    expect(nextViewport).not.toBeNull();
+    setBox(nextViewport as HTMLElement, {
+      clientWidth: 300,
+      clientHeight: 100,
+      scrollWidth: 600,
+      scrollHeight: 100,
+    });
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(document.querySelector(".mf-scroll-cue-x")).toHaveAttribute(
+      "data-visible",
+      "true",
+    );
   });
 });

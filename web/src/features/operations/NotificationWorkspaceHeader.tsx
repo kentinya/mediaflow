@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { RefreshControl } from "../../shared/ui/RefreshControl";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 
 export function NotificationWorkspaceHeader({
   section,
@@ -27,7 +28,12 @@ export function NotificationWorkspaceHeader({
           {children}
         </div>
       </header>
-      <nav className="mf-run-tabs mf-view-tabs" aria-label="通知分区">
+      <ScrollRegion
+        className="mf-run-tabs mf-view-tabs"
+        axis="x"
+        role="navigation"
+        label="通知分区"
+      >
         <Link
           to="/operations/notifications"
           aria-current={section === "webhooks" ? "page" : undefined}
@@ -42,7 +48,7 @@ export function NotificationWorkspaceHeader({
         >
           投递记录
         </Link>
-      </nav>
+      </ScrollRegion>
     </>
   );
 }

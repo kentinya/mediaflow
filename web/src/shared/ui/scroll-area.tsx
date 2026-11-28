@@ -18,6 +18,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type AriaRole,
   type CSSProperties,
   type ReactNode,
   type RefObject,
@@ -26,11 +27,22 @@ import {
 const CUE_HIDE_DELAY_MS = 640;
 const CUE_TRACK_INSET = 6;
 const CUE_MIN_LENGTH = 20;
+
+interface HorizontalMemory {
+  readonly offset: number;
+  /**
+   * A real horizontal move happened in this list context. Reloading the same
+   * context restores both the offset and the settled rail state, so a rail
+   * that already faded never returns as the first-use resident rail.
+   */
+  readonly used: boolean;
+}
+
 /**
- * Remount-safe horizontal offsets for tables whose opening card lives on a
+ * Remount-safe horizontal position for tables whose opening card lives on a
  * sibling route. Presentation only: no offset ever leaves this browser tab.
  */
-const horizontalMemory = new Map<string, number>();
+const horizontalMemory = new Map<string, HorizontalMemory>();
 
 export type ScrollAxis = "x" | "y" | "both";
 
@@ -124,10 +136,11 @@ function sameMetrics(left: ScrollMetrics, right: ScrollMetrics): boolean {
 export function useScrollMetrics(
   target: RefObject<HTMLElement | null> | "document",
   axis: ScrollAxis,
+  initialHorizontalUsed = false,
 ): ScrollMetrics {
   const [metrics, setMetrics] = useState<ScrollMetrics>(EMPTY_METRICS);
   const previousOffset = useRef({ x: 0, y: 0 });
-  const usedHorizontal = useRef(false);
+  const usedHorizontal = useRef(initialHorizontalUsed);
   const moving = useRef({ x: false, y: false });
   const timers = useRef<{ x: number | null; y: number | null }>({
     x: null,
@@ -289,9 +302,14 @@ export interface ScrollRegionProps {
   /** Accessible name when the region should be a keyboard reachable stop. */
   readonly label?: string;
   readonly focusable?: boolean;
+  /** Semantic role for a named group such as an Explore filter row. */
+  readonly role?: AriaRole;
+  /** Expose a read that is still loading on the scrolling group itself. */
+  readonly busy?: boolean;
   /**
-   * Preserve the real horizontal offset when a route remount recreates this
-   * viewport for the same list context. Omit it for ordinary cards.
+   * Preserve the real horizontal offset and first-use state when a route
+   * remount recreates this viewport for the same list context. Omit it for
+   * ordinary cards.
    */
   readonly scrollMemoryKey?: string;
 }
@@ -301,26 +319,48 @@ export interface ScrollRegionProps {
  * caller's class remains the native scroll owner, so existing layout, sticky
  * headers and programmatic scrolling keep working unchanged.
  */
-export function ScrollRegion({
+function ScrollRegionViewport({
   children,
   className,
   frameClassName,
   axis = "both",
   label,
   focusable = false,
+  role,
+  busy,
   scrollMemoryKey,
 }: ScrollRegionProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  const metrics = useScrollMetrics(viewportRef, axis);
+  const remembered =
+    scrollMemoryKey === undefined
+      ? undefined
+      : horizontalMemory.get(scrollMemoryKey);
+  const metrics = useScrollMetrics(
+    viewportRef,
+    axis,
+    remembered?.used ?? false,
+  );
 
   useLayoutEffect(() => {
     if (scrollMemoryKey === undefined) return undefined;
     const element = viewportRef.current;
     if (element === null) return undefined;
     const saved = horizontalMemory.get(scrollMemoryKey);
-    if (saved !== undefined && saved > 0) element.scrollLeft = saved;
+    if (saved !== undefined && saved.offset > 0) {
+      element.scrollLeft = saved.offset;
+    }
+    let lastOffset = element.scrollLeft;
     const remember = () => {
-      horizontalMemory.set(scrollMemoryKey, element.scrollLeft);
+      const offset = element.scrollLeft;
+      const previous = horizontalMemory.get(scrollMemoryKey);
+      horizontalMemory.set(scrollMemoryKey, {
+        offset,
+        used:
+          (previous?.used ?? false) ||
+          (saved?.used ?? false) ||
+          offset !== lastOffset,
+      });
+      lastOffset = offset;
     };
     element.addEventListener("scroll", remember, { passive: true });
     return () => element.removeEventListener("scroll", remember);
@@ -338,8 +378,9 @@ export function ScrollRegion({
         ref={viewportRef}
         className={viewportClasses}
         tabIndex={focusable ? 0 : undefined}
-        role={focusable && label !== undefined ? "region" : undefined}
-        aria-label={focusable ? label : undefined}
+        role={role ?? (focusable && label !== undefined ? "region" : undefined)}
+        aria-label={label}
+        aria-busy={busy === undefined ? undefined : busy}
       >
         {children}
       </div>
@@ -363,6 +404,19 @@ export function ScrollRegion({
       ) : null}
     </div>
   );
+}
+
+/**
+ * Keep the measured viewport mounted for an ordinary card, but replace it
+ * when the list context changes so a fresh table gets its own first-use rail
+ * instead of inheriting the previous filter's settled state.
+ */
+export function ScrollRegion(props: ScrollRegionProps) {
+  const contextKey =
+    props.scrollMemoryKey === undefined
+      ? "unkeyed"
+      : `keyed:${props.scrollMemoryKey}`;
+  return <ScrollRegionViewport key={contextKey} {...props} />;
 }
 
 /**

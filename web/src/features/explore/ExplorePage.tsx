@@ -19,6 +19,7 @@ import {
 } from "../../shared/auth/AuthStateBanner";
 import { Button } from "../../shared/ui/Button";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { TextField } from "../../shared/ui/TextField";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 import { ExploreDetailCard } from "./ExploreDetailCard";
@@ -707,11 +708,12 @@ export function ExplorePage() {
 
             <div className="mf-explore-filter-row">
               <span className="mf-explore-filter-label">题材</span>
-              <div
+              <ScrollRegion
                 className="mf-explore-chip-strip"
+                axis="x"
                 role="group"
-                aria-label="题材"
-                aria-busy={optionsLoading}
+                label="题材"
+                busy={optionsLoading}
               >
                 {options === undefined ? (
                   <button type="button" className="mf-explore-chip" disabled>
@@ -750,16 +752,17 @@ export function ExplorePage() {
                     ))}
                   </>
                 )}
-              </div>
+              </ScrollRegion>
             </div>
 
             <div className="mf-explore-filter-row">
               <span className="mf-explore-filter-label">原始语言</span>
-              <div
+              <ScrollRegion
                 className="mf-explore-chip-strip"
+                axis="x"
                 role="group"
-                aria-label="原始语言"
-                aria-busy={optionsLoading}
+                label="原始语言"
+                busy={optionsLoading}
               >
                 {options === undefined ? (
                   <button type="button" className="mf-explore-chip" disabled>
@@ -798,7 +801,7 @@ export function ExplorePage() {
                     ))}
                   </>
                 )}
-              </div>
+              </ScrollRegion>
             </div>
 
             <div className="mf-explore-filter-row mf-explore-filter-row-rating">

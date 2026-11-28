@@ -2,6 +2,7 @@ import {
   expect,
   test,
   type APIRequestContext,
+  type Locator,
   type Page,
 } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
@@ -1407,6 +1408,118 @@ test("the detail body really scrolls to its end while the background stays still
   await about.getByRole("button", { name: "关闭关于与鸣谢" }).click();
   await expect(about).toHaveCount(0);
   await expect(aboutEntry).toBeFocused();
+});
+
+test("[Task60.4] the real genre strip keeps the measured horizontal rail in both themes", async ({
+  page,
+}) => {
+  await connect(page);
+  await page.setViewportSize({ width: 390, height: 600 });
+
+  const readRailOf = (strip: Locator) =>
+    strip.evaluate((element) => {
+      const cue =
+        element.parentElement?.querySelector(":scope > .mf-scroll-cue-x") ??
+        null;
+      return {
+        left: element.scrollLeft,
+        max: element.scrollWidth - element.clientWidth,
+        scrollbar: getComputedStyle(element).scrollbarWidth,
+        available: cue?.getAttribute("data-available") ?? null,
+        visible: cue?.getAttribute("data-visible") ?? null,
+        cueDisplay: cue === null ? null : getComputedStyle(cue).display,
+        rootOverflow:
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      };
+    });
+
+  for (const scheme of ["dark", "light"] as const) {
+    await selectScheme(page, scheme);
+    await page.getByRole("button", { name: "剧集", exact: true }).click();
+    const strip = page.getByRole("group", { name: "题材", exact: true });
+    const last = strip.getByRole("button", {
+      name: "科幻与奇幻",
+      exact: true,
+    });
+    await expect(last).toHaveCount(1);
+
+    const readRail = () => readRailOf(strip);
+    const moveStrip = async (delta: number) => {
+      await strip.scrollIntoViewIfNeeded();
+      const box = await strip.boundingBox();
+      if (box === null) throw new Error("genre strip has no visible box");
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(delta, 0);
+    };
+
+    const initial = await readRail();
+    expect(initial.max).toBeGreaterThan(0);
+    expect(initial.scrollbar).toBe("none");
+    expect(initial.available).toBe("true");
+    expect(initial.visible).toBe("true");
+    expect(initial.rootOverflow).toBeLessThanOrEqual(1);
+
+    // The first effective wheel reveals the moving rail and settles it; the
+    // next real move briefly shows it again instead of leaving it resident.
+    await moveStrip(60);
+    await expect.poll(async () => (await readRail()).left).toBeGreaterThan(0);
+    expect((await readRail()).visible).toBe("true");
+    await expect
+      .poll(async () => (await readRail()).visible, { timeout: 4_000 })
+      .toBe("false");
+    const afterFirst = await readRail();
+    const firstLeft = afterFirst.left;
+    await moveStrip(afterFirst.max - afterFirst.left > 8 ? 40 : -40);
+    await expect.poll(async () => (await readRail()).left).not.toBe(firstLeft);
+    expect((await readRail()).visible).toBe("true");
+    await expect
+      .poll(async () => (await readRail()).visible, { timeout: 4_000 })
+      .toBe("false");
+
+    // The off-screen genre remains a real selection entry after the swipe.
+    for (let step = 0; step < 6; step += 1) {
+      const position = await readRail();
+      if (position.left >= position.max - 2) break;
+      await moveStrip(120);
+    }
+    const atEnd = await readRail();
+    expect(atEnd.left).toBeGreaterThanOrEqual(atEnd.max - 2);
+    expect(atEnd.rootOverflow).toBeLessThanOrEqual(1);
+    await expect(last).toBeInViewport();
+    await last.click();
+    await expect(last).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      page.getByText(/已应用:剧集 · 热度优先 · 科幻与奇幻/),
+    ).toBeVisible();
+    await expect
+      .poll(async () => (await readRail()).visible, { timeout: 4_000 })
+      .toBe("false");
+    expect(await strip.locator(".mf-scroll-hint").count()).toBe(0);
+    expect(await strip.textContent()).not.toContain("横滑查看");
+    await page.screenshot({
+      path: `${EVIDENCE}/task60-4-explore-genre-rail-${scheme}-390x600.png`,
+      fullPage: false,
+    });
+  }
+
+  // At a wide desktop the same strip fits, so no rail is available or drawn.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const wideStrip = page.getByRole("group", { name: "题材", exact: true });
+  await expect
+    .poll(async () => (await readRailOf(wideStrip)).available)
+    .toBe("false");
+  const wide = await readRailOf(wideStrip);
+  expect(wide.max).toBeLessThanOrEqual(0);
+  expect(wide.visible).toBe("false");
+
+  // Forced colours hand the scrollbar back to the system and hide the drawn
+  // rail; no horizontal copy returns in this mode either.
+  await page.emulateMedia({ forcedColors: "active" });
+  const forced = await readRailOf(wideStrip);
+  expect(forced.scrollbar).toBe("auto");
+  expect(forced.cueDisplay).toBe("none");
+  await page.emulateMedia({ forcedColors: "none" });
 });
 
 test("Task52.2 explore result paging hands real reads over without flashing fast waits", async ({

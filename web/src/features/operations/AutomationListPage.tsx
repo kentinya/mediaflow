@@ -1902,7 +1902,12 @@ export function AutomationListPage({
           </section>
         )}
 
-        <nav className="mf-run-tabs mf-view-tabs" aria-label="自动化分区">
+        <ScrollRegion
+          className="mf-run-tabs mf-view-tabs"
+          axis="x"
+          role="navigation"
+          label="自动化分区"
+        >
           {AUTOMATION_TABS.map((value) => (
             <button
               key={value}
@@ -1913,7 +1918,7 @@ export function AutomationListPage({
               {AUTOMATION_TAB_LABELS[value]}
             </button>
           ))}
-        </nav>
+        </ScrollRegion>
 
         {tab === "definitions" && (
           <AuthorizedReadBoundary

@@ -829,6 +829,11 @@ test("[Task60.4] short menus and the automation form use the measured vertical r
     await readTable().then((position) => position.left >= position.max - 2),
   ).toBe(true);
   await expectNoHorizontalCopy();
+  // The rail has already settled before the card opens, so closing the card
+  // must restore the used context, not replay the first-use resident rail.
+  await expect
+    .poll(async () => (await readTable()).cueVisible, { timeout: 4_000 })
+    .toBe("false");
 
   // The final action column is now visible and usable through its real entry.
   const edit = table.getByRole("button", { name: "编辑", exact: true }).first();
@@ -845,6 +850,34 @@ test("[Task60.4] short menus and the automation form use the measured vertical r
   await expect(editDialog).toHaveCount(0);
   await expect(edit).toBeFocused();
   await expect.poll(async () => (await readTable()).left).toBeGreaterThan(0);
+  await page.waitForTimeout(1_300);
+  const afterClose = await readTable();
+  expect(afterClose.left).toBeGreaterThan(0);
+  expect(afterClose.cueVisible).toBe("false");
+  await expectNoHorizontalCopy();
+
+  // A real move back to the left edge is still a used context: the rail shows
+  // only while moving and settles hidden. A second right move shows it again.
+  await page.mouse.move(tableBox!.x + tableBox!.width / 2, tableBox!.y + 70);
+  for (let step = 0; step < 8; step += 1) {
+    const position = await readTable();
+    if (position.left <= 2) break;
+    await page.mouse.wheel(-800, 0);
+    await page.waitForTimeout(80);
+  }
+  await expect
+    .poll(async () => (await readTable()).left)
+    .toBeLessThanOrEqual(2);
+  await expect
+    .poll(async () => (await readTable()).cueVisible, { timeout: 4_000 })
+    .toBe("false");
+  await page.mouse.wheel(140, 0);
+  await expect.poll(async () => (await readTable()).left).toBeGreaterThan(0);
+  expect((await readTable()).cueVisible).toBe("true");
+  await expect
+    .poll(async () => (await readTable()).cueVisible, { timeout: 4_000 })
+    .toBe("false");
+  await expectNoHorizontalCopy();
 
   // Forced colours hand the scrollbar back to the system and keep the measured
   // rail out of the way; no horizontal copy appears in this mode either.

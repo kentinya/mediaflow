@@ -1371,7 +1371,12 @@ function ViewNavigation({
   const activeView: RunView = isProblemFileView(view) ? "attention" : view;
   return (
     <div className="mf-run-view-context" aria-label="当前任务视图">
-      <nav className="mf-run-tabs mf-view-tabs" aria-label="任务中心视图">
+      <ScrollRegion
+        className="mf-run-tabs mf-view-tabs"
+        axis="x"
+        role="navigation"
+        label="任务中心视图"
+      >
         {PRIMARY_RUN_VIEWS.map((candidate) => (
           <button
             key={candidate}
@@ -1388,7 +1393,7 @@ function ViewNavigation({
             {RUN_VIEW_LABELS[candidate]}
           </button>
         ))}
-      </nav>
+      </ScrollRegion>
     </div>
   );
 }
@@ -1518,10 +1523,11 @@ function ProblemInbox({
               : "读取中"}
         </span>
       </header>
-      <div
+      <ScrollRegion
         className="mf-problem-inbox-filters"
+        axis="x"
         role="group"
-        aria-label="问题类型"
+        label="问题类型"
       >
         <button
           id="mf-problem-filter-all"
@@ -1554,7 +1560,7 @@ function ProblemInbox({
             <span>{countText(counts[type])}</span>
           </button>
         ))}
-      </div>
+      </ScrollRegion>
       {query.isError ? (
         <StatusBanner variant="error" title="问题文件暂时不可用">
           <p>

@@ -396,14 +396,102 @@ test("390px touch Settings keeps the token card in view and revokes from the scr
     );
 
     const wrap = panel.locator(".mf-settings-token-table-wrap");
-    const tableMetrics = await wrap.evaluate((element) => ({
-      scrollWidth: element.scrollWidth,
-      clientWidth: element.clientWidth,
-    }));
-    expect(tableMetrics.scrollWidth).toBeGreaterThan(tableMetrics.clientWidth);
-    await wrap.evaluate((element) => {
-      element.scrollLeft = element.scrollWidth;
-    });
+    const readRail = () =>
+      wrap.evaluate((element) => {
+        const cue =
+          element.parentElement?.querySelector(":scope > .mf-scroll-cue-x") ??
+          null;
+        return {
+          left: element.scrollLeft,
+          max: element.scrollWidth - element.clientWidth,
+          scrollbar: getComputedStyle(element).scrollbarWidth,
+          available: cue?.getAttribute("data-available") ?? null,
+          visible: cue?.getAttribute("data-visible") ?? null,
+          cueDisplay: cue === null ? null : getComputedStyle(cue).display,
+          rootOverflow:
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        };
+      });
+    const moveRail = async (delta: number) => {
+      await wrap.scrollIntoViewIfNeeded();
+      const box = await wrap.boundingBox();
+      if (box === null) throw new Error("token table has no visible box");
+      await page.mouse.move(
+        box.x + box.width / 2,
+        box.y + Math.min(30, box.height / 2),
+      );
+      await page.mouse.wheel(delta, 0);
+    };
+
+    const initial = await readRail();
+    expect(initial.max).toBeGreaterThan(0);
+    expect(initial.scrollbar).toBe("none");
+    expect(initial.available).toBe("true");
+    expect(initial.visible).toBe("true");
+    expect(initial.rootOverflow).toBeLessThanOrEqual(1);
+    await moveRail(170);
+    await expect.poll(async () => (await readRail()).left).toBeGreaterThan(0);
+    expect((await readRail()).visible).toBe("true");
+    await expect
+      .poll(async () => (await readRail()).visible, { timeout: 4_000 })
+      .toBe("false");
+    expect((await readRail()).rootOverflow).toBeLessThanOrEqual(1);
+    expect(await wrap.locator("xpath=..").textContent()).not.toContain(
+      "横滑查看",
+    );
+
+    // The second theme is reached through the real appearance section, then a
+    // fresh Settings mount proves the same first-use, moving and settled rail.
+    await openSection(page, "外观设置");
+    await page.getByRole("radio", { name: /通透浅色/ }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.dataset["appearanceScheme"],
+        ),
+      )
+      .toBe("light");
+    await page.goto("/configuration?panel=tokens");
+    await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+    await expect(panel).toBeVisible();
+    await expect(
+      panel.getByRole("row", { name: /narrow-monitor/ }),
+    ).toBeVisible();
+
+    const lightInitial = await readRail();
+    expect(lightInitial.max).toBeGreaterThan(0);
+    expect(lightInitial.scrollbar).toBe("none");
+    expect(lightInitial.available).toBe("true");
+    expect(lightInitial.visible).toBe("true");
+    await moveRail(170);
+    await expect.poll(async () => (await readRail()).left).toBeGreaterThan(0);
+    expect((await readRail()).visible).toBe("true");
+    await expect
+      .poll(async () => (await readRail()).visible, { timeout: 4_000 })
+      .toBe("false");
+    for (let step = 0; step < 8; step += 1) {
+      const position = await readRail();
+      if (position.left >= position.max - 2) break;
+      await moveRail(800);
+      await page.waitForTimeout(80);
+    }
+    const atEnd = await readRail();
+    expect(atEnd.left).toBeGreaterThanOrEqual(atEnd.max - 2);
+    expect(atEnd.rootOverflow).toBeLessThanOrEqual(1);
+    await expect
+      .poll(async () => (await readRail()).visible, { timeout: 4_000 })
+      .toBe("false");
+    expect(await wrap.locator("xpath=..").textContent()).not.toContain(
+      "横滑查看",
+    );
+
+    // Forced colours use the system scrollbar instead of the drawn rail.
+    await page.emulateMedia({ forcedColors: "active" });
+    const forced = await readRail();
+    expect(forced.scrollbar).toBe("auto");
+    expect(forced.cueDisplay).toBe("none");
+    await page.emulateMedia({ forcedColors: "none" });
 
     const revokes: string[] = [];
     page.on("request", (requestEvent) => {

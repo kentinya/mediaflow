@@ -38,6 +38,7 @@ import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { Button } from "../../shared/ui/Button";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 import {
   fetchAutomationSettings,
@@ -331,7 +332,12 @@ function ConsumerAdoption({
           </p>
         ) : null}
         {cadence && consumer.instances.length > 0 ? (
-          <div className="mf-automation-settings-table">
+          <ScrollRegion
+            className="mf-automation-settings-table"
+            axis="x"
+            label={`${label}当前实例采用情况`}
+            focusable
+          >
             <table className="mf-table">
               <caption>{label}当前实例采用情况</caption>
               <thead>
@@ -384,7 +390,7 @@ function ConsumerAdoption({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         ) : null}
         {cadence ? (
           <p className="mf-dashboard-meta">

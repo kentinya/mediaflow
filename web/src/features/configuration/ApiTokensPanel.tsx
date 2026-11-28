@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "../../shared/ui/Button";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import {
   ApiTokensApiError,
@@ -477,7 +478,12 @@ export function ApiTokensPanel() {
             尚未签发 API 令牌。
           </p>
         ) : (
-          <div className="mf-settings-token-table-wrap">
+          <ScrollRegion
+            className="mf-settings-token-table-wrap"
+            axis="x"
+            label="已签发令牌表格"
+            focusable
+          >
             <table className="mf-settings-token-table">
               <thead>
                 <tr>
@@ -507,7 +513,7 @@ export function ApiTokensPanel() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         )}
       </div>
     </section>

@@ -921,7 +921,9 @@ async function startSettingsProbe(page: Page, windowMs = 2_400): Promise<void> {
     let stopped = false;
     const tick = () => {
       const text = document.body.innerText;
-      const sections = document.querySelector('nav[aria-label="设置分区"]');
+      const sections = document.querySelector(
+        '[role="navigation"][aria-label="设置分区"]',
+      );
       frames.push({
         at: performance.now() - started,
         banner: text.includes("正在读取引擎设置"),

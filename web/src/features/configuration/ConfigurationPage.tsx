@@ -21,6 +21,7 @@ import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary
 import { Button } from "../../shared/ui/Button";
 import { ModalCardShell, useModalLayer } from "../../shared/ui/modal-card";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 import {
   readSettingsReturnContext,
@@ -2155,9 +2156,11 @@ export function ConfigurationPage() {
           </Link>
         )}
       </header>
-      <nav
+      <ScrollRegion
         className="mf-run-tabs mf-view-tabs mf-settings-sections"
-        aria-label="设置分区"
+        axis="x"
+        role="navigation"
+        label="设置分区"
       >
         {SETTINGS_SECTIONS.map(({ id, label }) => (
           <button
@@ -2179,7 +2182,7 @@ export function ConfigurationPage() {
             {label}
           </button>
         ))}
-      </nav>
+      </ScrollRegion>
       <div id="settings-section-appearance" hidden={section !== "appearance"}>
         <AppearancePanel />
       </div>
