@@ -1,14 +1,14 @@
 # Task 60.3 — 九个后台页面的统一外观
 
-Next Action: B REVIEWS THE WORKSPACE TEXT CARRIER FIX FOR TASK 60.3
+Next Action: DEVELOPER FIXES CONTRAST IN WORKSPACE RESULTS AND RESUBMITS TASK 60.3
 
-Developer 已按 B 的工作区文字承载面阻塞修正并提交候选，状态转为 `READY FOR B REVIEW`。
+B 已复验页头、输入标签、库状态和分区。探索结果上下文和自动化列表结果状态仍需修正。
 
 ```text
 Task ID: 60.3
 Task Type: SLICE
 Parent Slice: 60
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: a1231bb378c05c1240fdd07c9456221b40413df5
 Difficulty: High
 Test Level: T3
@@ -150,7 +150,7 @@ Developer 未自签 PASS，未推送。
 ## B Review Result
 
 ```text
-Reviewed: a1231bb378c05c1240fdd07c9456221b40413df5..19c83f1b95e8fc873430812b19a019428e92dee6
+Reviewed: a1231bb378c05c1240fdd07c9456221b40413df5..cc13ee0b98852bf5947815f7bec5e1ca6af9c8f1
 Decision: FIX REQUIRED
 Slice Required Outcomes / Surfaces all satisfied: NO
 Next: SAME TASK FIX LOOP
@@ -158,38 +158,39 @@ Next: SAME TASK FIX LOOP
 
 ### Task 阻塞与开发指导
 
-1. 在[共享工作区样式](web/src/shared/ui/styles.css#L14596)内调整文字的承载面。复用已有的
-   主题色和内容表面，让页内说明、独立表单标签、库状态及页内分区导航在图像上仍有确定的对比度。
-   以套用该表面的现有页头、控件区或分区导航为落点，保留定稿的背景层、布局和操作位置。
-2. 在已有[真实可读性测试](web/tests/e2e/action-readability.python.spec.ts)增加一条
-   `[Task60.3]` 旅程。从「系统设置 → 外观设置」选择「通透浅色」和「雪山星空」，走原侧栏到
-   「探索」的「作品名搜索」、「文件」的页头说明和「已启用」，再到「通知」点击「投递记录」。
-   在桌面与 390 px 核对实际承载面的对比度，普通字号文字至少 4.5:1。切至影院深色、无图纯色和
-   一张合规本地图核对代表项，同时保留分区的键盘焦点和选中反馈。测量使用文字实际所在的背景，
-   包括该位置的图像与遮罩叠加效果。
+1. 在[共享工作区样式](web/src/shared/ui/styles.css#L14624)中复用既有内容表面，覆盖页面的结果
+   上下文和状态。以现有结果区或状态区承载[探索的搜索模式、已应用条件](web/src/features/explore/ExplorePage.tsx#L630)
+   及[自动化列表的任务数和翻页提示](web/src/features/operations/AutomationListPage.tsx#L2476)。
+   保留页面位置、滚动、筛选、翻页、退出搜索返回位置及焦点。核对九页现有结果区的可读性时，
+   等实际数据到达后再看成功列表、计数、已应用条件和用户会用到的等待、失败及恢复提示。
+2. 扩展已有真实浏览器旅程。从外观设置选择「通透浅色＋雪山星空」，从侧栏进入探索，等真实
+   热门结果，输入「深空」并搜索，读取搜索模式和已应用条件，然后退出搜索核对原条件与位置。
+   从原侧栏进入自动化，等列表到达后核对任务计数。桌面与 390 px 按真实渲染背景检查这些普通
+   字号文本至少 4.5:1，同时用前轮的可读性用例核对两主题、纯色和本机图的既有行为。
+   浏览、搜索与返回可沿用 [Explore 原生用例](web/tests/e2e/explore.python.spec.ts#L562) 中的
+   提供方数据。B 在下列证据目录的 `explore-validation/` 保存了临时登录配置。
 3. 在 `web/` 运行 `npm run build`、
    `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/action-readability.python.spec.ts`
-   和 `npm run test:e2e -- tests/e2e/page-transition.spec.ts tests/e2e/files-interactions.spec.ts`，
-   加上本 Task 的其他 Developer 受影响检查。提交不可变候选，交接实际对比度和桌面／390 px 截图。
+   以及 `npm run test:e2e -- tests/e2e/page-transition.spec.ts tests/e2e/files-interactions.spec.ts`。
+   按本 Task 的 Developer 计划运行其余受影响检查，提交候选并附结果区的实际对比度和截图。
 
 ### B 验收证据
 
-- 上轮两项阻塞已复验通过。文件和媒体库的「删除」在启用后的普通、悬停和键盘聚焦状态，
-  浅色 7.02:1、深色 8.42:1。两种主题的两类库都恢复了已选卡片的悬停和离开反馈。
-- 生产构建、类型、Lint、Prettier、Python UI 静态 15 项和九页双主题浏览器用例通过。
-  真实 Python/SQLite 下经既有侧栏访问双主题九页，桌面及 390 px 均无整页横向溢出。
-  三款内置 SVG 均由同源生产构建提供，根文档返回原 CSP。
-- 「通透浅色＋雪山星空」下，桌面／390 px 的文字对比度中位数分别为「作品名搜索」
-  2.30／2.42:1、「文件」说明 2.42／2.58:1、库的「已启用」2.42／3.04:1、「投递记录」
-  2.48／2.64:1。Base 的桌面搜索标签、投递记录链接为 5.46:1。候选切「无图纯色」后，
-  390 px 文件的「已启用」实测 5.62:1。
-- 确认阻塞后停止长套件。默认浏览器 215 项通过，1 项中断，79 项未跑。原生组合 42 项通过，
-  5 项自动化失败，1 项中断，34 项未跑。Base 上复跑代表性的自动化新建、取消两项，均因
-  同一登录请求被计入业务写入而失败。Vitest 已出现 Base 同样失败的自动化快速交接用例。
-  原生 Explore 专用套件的既有登录状态 404、剩余门禁和完整视觉验收由 B 在修复候选上补验。
+- 生产构建、类型、Lint、Prettier 与 Python UI 15 项通过。上轮的页头、搜索框标签、库状态、
+  投递记录文字对比度已通过真实原生复验。前轮的双主题删除、网格悬停及九页入口用例也通过。
+- 浅色＋雪山的桌面／390 px 实测文字对比度中位数：探索结果「已应用」3.96／4.12:1，
+  搜索模式说明 2.71／3.51:1，自动化「共 2 个自动化任务」3.92／4.17:1。Task Base 的
+  桌面探索两项均为 5.46:1。证据来自真实搜索结果和真实任务列表。
+- 确认阻塞后停止长套件。默认浏览器 140 项通过、1 项中断、154 项未跑。原生组合 38 项通过、
+  5 项自动化失败、1 项中断、39 项未跑；Vitest 再现 Base 已知的自动化快速交接失败。此前在
+  Base 复跑的代表性自动化创建和取消用例仍有登录请求统计问题。
+- Explore 采用原专用夹具和本仓库已有测试账号服务的临时组合，原规格 23 项通过、2 项失败，
+  包含真实详情、搜索返回和重读恢复。凭据拒绝用例仍寻找已退役的 Disconnect 按钮，Base 同样
+  失败。跨页对齐用例在组合运行时停在整理规则读取失败，候选和 Base 单跑通过。原始配置的
+  登录适配和剩余回归门禁由 B 继续核对。
 - 原始日志、截图和 trace 位于
-  `.git/validation-evidence/19c83f1b95e8fc873430812b19a019428e92dee6/b-review/`。
+  `.git/validation-evidence/cc13ee0b98852bf5947815f7bec5e1ca6af9c8f1/b-review/`。
 
-RO-1 与 RO-2 分别已有 Task 60.1、60.2 的验收依据，本次生产构建复跑了外观设置、背景保存及
-退出等真实旅程。AC-01–03 的先前验收仍是本轮重评的依据。RO-3 的浅色正文和导航可读性待修复，
-AC-04 待修复复验及完整视觉交接。Slice 仍为 ACTIVE，A 终审待 B 完成验收。
+RO-1 与 RO-2 分别已有 Task 60.1、60.2 的验收依据。AC-01–03 的先前验收仍是本轮重评依据。
+RO-3 的结果上下文和状态可读性尚未满足 AC-04，剩余视觉交接由 B 在修复候选上补验。
+Slice 仍为 ACTIVE，A 终审待 B 完成验收。
