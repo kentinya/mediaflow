@@ -502,6 +502,9 @@ Report successor: adds only this TASK.md correction report; executable inputs re
   向左回零、再次右滑出现并淡出）；`--grep "finished task-center page"` 1 passed。
 - `page-transition.spec.ts` 全量：12 passed；`deep-link.spec.ts` 全量：15 passed。
 - 既有自动化／通知／任务中心窄屏入口 3 passed。
+- Web 单元全量：112 个文件、1781 passed、1 failed。失败为
+  `AutomationSettingsPage.test.tsx` 的「never flashes the engine wait line」，B 在上一轮
+  已记录同一失败；本轮单独复跑同一用例仍失败，未修改该断言。
 - `npm run lint`、`npm run format:check`、`git diff --check`、治理检查：通过。
 
 剩余风险与交接：
