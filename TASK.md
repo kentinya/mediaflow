@@ -1,14 +1,14 @@
 # Task 60.4 — 滚动体验 v1.3、卡片边缘、按钮松手和登录／重置密码文案
 
-Next Action: DEVELOPER STARTS TASK 60.4 IMPLEMENTATION
+Next Action: DEVELOPER CORRECTS TASK 60.4 AND SUBMITS A NEW CHECKPOINT
 
-用户已授权激活 Task 60.4。Developer 开始实施时将状态从 `PLANNED` 转为 `IN PROGRESS`。
+用户已授权激活 Task 60.4。Developer 开始本轮修正时将状态从 `FIX REQUIRED` 转为 `IN PROGRESS`。
 
 ```text
 Task ID: 60.4
 Task Type: SLICE
 Parent Slice: 60
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
 Difficulty: High
 Test Level: T3
@@ -209,4 +209,31 @@ Report successor: adds only this TASK.md completion report; executable inputs re
 
 ## B Review Result
 
-待 B 复核上述候选后填写范围、验收结果、阻塞项及下一步。
+**FIX REQUIRED**。复核范围 `7e2809f275e37323b31273fd90b3b27b52d948b9..381d50fe4be46777335e3cb17f7e13a978772ba1`。
+实现提交为 `bb4fe2cb453e98515c0f655e83c2d6178f07b7ec`，交接提交只修改了 `TASK.md`。
+
+1. **任务中心短页仍可空滚。** 1440×900 下登录，进入「任务中心 → 已结束 → 全部任务」。
+   七条记录和分页已完整露出，分页按钮下缘是 857 px，向下滚轮仍能推动页面 42 px。
+   任务列表区留下了 28 px 底部内距，主区又追加 40 px。切三个标签时标题与账号入口横坐标一直一致。
+   **开发修正。** 在共享样式里给任务中心保留一处底部留白，沿真实入口复验短页滚轮位移为零。
+   在 1440×800 下再用同一批记录，确认滚轮仍可到达原本折叠在屏幕底部的分页。
+2. **短窗侧栏和新建自动化弹层未用同一套竖向滚动条。** 窄屏 390×400 打开菜单，滚轮让侧栏移动
+   95 px，测量滑块被样式隐藏，侧栏仍用原生滚动条。1200×400 的桌面侧栏同时启用了原生滚动条
+   和测量滑块。390×600 从「自动化 → 新建自动化任务」滚到调度字段，弹层正文移动 185 px，
+   背景未移动，正文仍用原生滚动条。
+   **开发修正。** 给短窗菜单实际滚动的导航区以及 `.mf-automation-create-scroll` 接入共享竖向滑块。
+   在两套主题实测静止、滚动、停止三态。核对强制高对比下恢复系统滚动条，减少动态效果下跳过淡出，
+   并复验弹层标题、关闭及原列表焦点返回。
+3. **自动化任务列表的提示没有指向实际藏在右侧的操作。** 390 px 打开「自动化 → 任务列表」，
+   表格还有 460 px 可横滑，最后一列是「操作」，提示显示「横滑查看右侧字段」。
+   **开发修正。** 对任务列表用「横滑查看操作」。横滑一段停下时，若仍有右侧操作列，提示应在滑块淡出
+   后继续显示。滑到最右能看见操作时移除提示。按表格实际列用途复查其他已接入的提示。
+
+生产构建、类型检查、全 Web lint、格式检查、治理检查及完整范围 `git diff --check` 均通过。
+真实 Python 账号浏览器用例 16 项通过，含建号、深链回跳、重置后旧会话失效和双主题领码指引。
+390 px 存储列表初始显示横向滑块，横滑停止后滑块淡出且提示仍在，关闭 Source 详情后焦点回到
+原按钮、表格保留横向位置。浏览器强制高对比下该表格恢复原生滚动条。任务中心和存储实测、截图、
+生产构建的真实认证记录存于 `.git/validation-evidence/381d50fe/task60.4-b/`。
+
+已复现验收阻塞，全量 Web 回归及其余真站验收留待修正候选。Developer 提交修正后，B 复核同一
+Task 的完整 Base 到新候选范围，并完成剩余门禁。
