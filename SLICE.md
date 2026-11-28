@@ -4,14 +4,14 @@
 Slice ID: 60
 Name: Unified Web Entry and Site Appearance
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: READY FOR A REVIEW
+Status: FIX REQUIRED
 Base SHA: 4ad87c3e04accf724b609ff5644cd685c7cb33a3
 Implementation Head: 290c15d27d98156950bfae57854a002f5cc64402
 Working Branch: main
-Development Authorization: NO ACTIVE IMPLEMENTATION TASK
+Development Authorization: TASK 60.5 IMPLEMENTATION AUTHORIZED
 Risk: Medium
 Target Test Level: T3
-Next Action: A FINAL REVIEW
+Next Action: IMPLEMENT TASK 60.5
 ```
 
 ## 用户目标、授权与基线
@@ -24,8 +24,9 @@ Next Action: A FINAL REVIEW
 角色例外仅限首个 Task 的规划；B 独立复核实施候选，A 负责 Slice 终审。Task 60.1 和 Task 60.2
 已由 B 验收，记录分别在 `cac2186b60e966197576d4fcca00d264f44ba2f9:TASK.md` 和
 `a1231bb378c05c1240fdd07c9456221b40413df5:TASK.md`。Task 60.3 已由 B 验收，记录在
-`7e2809f275e37323b31273fd90b3b27b52d948b9:TASK.md`。Task 60.4 已由 B 验收。
-[Task 复核及 Slice 终审交接](TASK.md)
+`7e2809f275e37323b31273fd90b3b27b52d948b9:TASK.md`。Task 60.4 已由 B 验收，复核和原终审交接记录在
+`9cf7923b7cbc99d23460b2cf9c5366284a964051:TASK.md`。用户指定后续修正纳入 Task 60.5，并授权本轮由 B 兼行
+A 的范围裁定和启用职责。[当前 Task](TASK.md)
 规划前 `main` 位于上述 Base；Slice 激活前位于
 `126cd759a858f1073afc2b9220b70a3b78a6ebb7`，工作区和暂存区干净、工作区及 Git 可写，
 治理检查通过。两者之间仅有规划与引用文档改动，保留原业务 Base。[Slice 59 仍为最后已验收 Slice](docs/progress.md#latest-accepted-closure--slice-59)。
@@ -98,6 +99,9 @@ Next Action: A FINAL REVIEW
   保留现有页面切换、局部加载、空态、失败、授权与返回的含义；从登录进真实页面及导航时不闪白。
   本地背景未恢复时可先用已知主题的安全底色，不等待图片才允许登录、导航或操作。
   桌面、窄屏和矮窗下保持内容滚动、键盘焦点、状态与按钮可读，尊重减少动态效果。
+- 九个主页面从侧栏打开后的首屏按用户确认的《MediaFlow 页面与滚动离线测试稿》对照。首屏视觉修正
+  限于侧栏入口当屏。文件和媒体库的添加及编辑、存储的添加及编辑、整理规则七个分类的添加及编辑、
+  系统设置的配置内容按现有自动化表单的滚动外观和行为修正。表单从日常界面可见入口进入。
 
 ## 架构和范围边界
 
@@ -131,6 +135,9 @@ Next Action: A FINAL REVIEW
   两种主题在桌面和 390 px 下验证，另覆盖认证/外观矮窗和键盘全程。对比重点文本的 WCAG AA
   对比度，以及选中、焦点、危险与禁用状态；背景不影响操作。核对页面及弹层进出、刷新/局部
   读回不因主题重置、闪白、改变现有布局或重复播整页动画。实际状态或权限导致的必要定稿差异有说明。
+  **60.5 补充验收。** 浅色、深色及桌面、窄屏逐屏对照首屏定稿，核对标题、说明、操作和设置分区栏。
+  矮窗下从真实入口打开指定表单及配置内容，核对竖向滑块移动时出现、停下淡出。横向确有溢出时，初次
+  有效横滑前细滑块常驻，之后随滑动出现、停下淡出。无溢出时不显示滑块，滚动时按钮可达、卡片不改宽度。
 
 ## 最终验证与交接
 
@@ -140,4 +147,19 @@ Next Action: A FINAL REVIEW
 检查实际发布形式能随生产构建提供内置素材，而非仅 Vite 开发服务器可用。使用临时数据库和
 合成图片，不使用生产凭证、媒体或服务。若发现需要调整安全契约，先按工作流重评范围和等级。
 
-[B Closure Packet](TASK.md#slice-60-closure-packet) 已提交。下一步由 A 终审。
+原 B 交接包保存在 `9cf7923b7cbc99d23460b2cf9c5366284a964051:TASK.md`。Task 60.5 通过 B 复核并补齐
+受影响的 Slice 终审验据后，重新送 A 终审。
+
+## A 验收修正 — FIX REQUIRED
+
+待修正的实现候选为 `290c15d27d98156950bfae57854a002f5cc64402`，核对所用代码与 Task 60.5 Base 一致。
+按用户确认的补充验收范围，以下两项是 RO-3 / AC-04 的验收修正。Task 60.1–60.4 的 B 结论继续作为交接依据。
+
+- 从侧栏依次打开「文件」「自动化」「系统设置」可看到相邻页面的标题内边距和操作摆放不同，设置选中项
+  仍用色块。通知和系统设置的标题缺少离线稿中的说明。按定稿修正九页各自首屏。
+- 在 390×560 窗口从「文件 → 库卡菜单 → 编辑资源库」滚动表单正文，可到达后续字段，但仍使用浏览器
+  原生滚动条。同一窗口的「自动化 → 新建自动化任务」正文已有随滚动显隐的细滑块。媒体库、存储、规则
+  和设置配置内容也发现相同缺口，按表单清单统一修正。[Task 60.5](TASK.md)
+
+本轮首屏定稿 SHA-256 为 `ec573f246e99f2ed01aec04832b937588ca4e4792102eedbb7f612886ae0e4cb`，
+固定副本在本机 `.git/validation-evidence/slice60-approved-offline-design/`。

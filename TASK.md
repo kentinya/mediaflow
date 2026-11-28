@@ -1,69 +1,104 @@
-# NO ACTIVE IMPLEMENTATION TASK
-
-Task 60.4 **PASS**。Slice 60 **SLICE READY FOR A REVIEW**。
+# Task 60.5 — 九个主页面首屏与指定表单滚动
 
 ```text
-Task ID: 60.4
+Task ID: 60.5
 Task Type: SLICE
 Parent Slice: 60
-Status: PASS
-Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
-Implementation Head: 290c15d27d98156950bfae57854a002f5cc64402
-Reviewed Handoff: 09ec72f03f50b8cc7acf5626330b93a969af3ee3
-Difficulty: High
+Status: PLANNED
+Task Base: 9cf7923b7cbc99d23460b2cf9c5366284a964051
+Slice Outcomes: RO-3 / AC-04
+Difficulty: Medium
 Test Level: T3
-Reviewer: B
-Next Action: A FINAL REVIEW OF SLICE 60
+Planner / Reviewer: B
+Next Action: DEVELOPER IMPLEMENTATION
 ```
 
-## Task 60.4 独立复核
+根据用户授权与 A 的验收决定，B 启用本修正 Task。Task 60.4 的 B 复核和原交接包见
+`9cf7923b7cbc99d23460b2cf9c5366284a964051:TASK.md`。
+[Slice 60 验收修正](SLICE.md#a-验收修正--fix-required) · [开发流程](docs/development-workflow.md#10-a-final-review-and-closure)
 
-从干净的 `main` 复核完整 Task Base..候选。交接提交只更新文档。原范围、开发指导、七轮交接和
-历次复核保留在 `09ec72f0:TASK.md`。
+### 目标与设计基准
 
-- 真实服务上登录，到「任务中心 → 已结束 → 全部任务 → 已结束」。1440×900 下七条和八条记录的
-  分页下缘分别在 811 和 867 px，滚轮位移均为 0。1440×800 下八条记录可向下滚动 76 px，滚动后
-  分页完整可见。验收截图确认清单卡片的边框和圆角完整。
-- 真实配置服务上的「探索 → 整理规则」先读到规则清单 HTTP 200，再核对两页卡片的内容边缘。
-  1440 和 1920 px 均距侧栏 23 px，390 px 均距左缘 14 px。搜索表单保持在卡片内。整理规则的雪山、
-  极光和纯色场景及通知分区文字对比度复验通过。
-- 两种主题的九页标题和操作、中文认证入口、宽表滑块、弹层和焦点返回复验完成。竖向滑块随滚动出现
-  再淡出，横向滑块在首次有效横滑前常驻，之后随滚动出现再淡出。横滑过程没有提示文案。
+从侧栏依次打开九个主页面，首屏按用户确认的离线稿逐页对照。进入指定添加、编辑或配置内容入口后，
+滚动行为沿用真实自动化表单的细滑块和透明轨道。首屏视觉验收限于直接点侧栏后出现的一屏。
+指定表单从各自列表或分区的可见入口打开，验收限于表单与配置内容的滚动。
+离线稿快照 SHA-256 为 `ec573f246e99f2ed01aec04832b937588ca4e4792102eedbb7f612886ae0e4cb`。
+[离线稿](dist/design-previews/MediaFlow-page-layout-review.html) · [Slice 60](SLICE.md#acceptance-criteria)
 
-## Slice 60 Closure Packet
+### 九个主页面逐屏开发指导
 
-```text
-Slice: 60 — Unified Web Entry and Site Appearance
-Slice Base: 4ad87c3e04accf724b609ff5644cd685c7cb33a3
-Implementation Head: 290c15d27d98156950bfae57854a002f5cc64402
-Required Outcomes and Surfaces: complete
-Decision: SLICE READY FOR A REVIEW
-```
-
-Task 60.1–60.4 均已通过 B 复核。前三项的验收记录分别在 `cac2186b:TASK.md`、`a1231bb3:TASK.md`
-和 `7e2809f2:TASK.md`。
-
-| Slice 结果 | 最终候选的验证 |
+| 侧栏首屏 | 按离线稿落地 |
 | --- | --- |
-| RO-1 / AC-01 | 真实 Python/SQLite 覆盖空实例建号、重置、日常登录退出、过期和带参回跳。覆盖错误凭证、无效码、会话检查不可用、原提交读回及无业务重放。 |
-| RO-2 / AC-02 | 从认证后的外观设置切换双主题和四种预设，选择本机图片、刷新、换浏览器上下文并恢复默认。真实配置案例覆盖失败读回、退出保留偏好及其他设置分区的离开决策。无 Active 旅程复用 Task 60.2 证据，并在当前空库建号后重验从外观设置切换双主题。 |
-| RO-2 / AC-03 | 外观组件、图片解码与存储测试覆盖取消、坏图、限制、不可持久保存和新旧选择交错。真实浏览器核对本地图片只在当前浏览器可用，外观操作不产生配置写入、上传或外部访问。Docker 提供三幅同源 SVG，响应 CSP 与基线一致。 |
-| RO-1/3 / AC-04 | 用定稿和滚动 v1.5 对照当前生产构建的桌面、390 px、矮窗、登录、外观和规则场景。九页导航及代表性表格、设置和弹层覆盖双主题、正常和异常状态、文字对比、触控和键盘焦点。 |
+| 探索 | 搜索卡即首屏顶部区域。对照卡片外缘、内边距、搜索框与搜索按钮的对齐，沿用离线稿的搜索布局。 |
+| 文件 | 标题、说明及两个操作与离线稿对齐。选中资源库的路径与启用状态同区呈现，窄屏按内容换行。 |
+| 媒体库 | 与文件共用标题和库摘要的视觉处理，保留媒体库自身的说明和添加入口。 |
+| 存储管理 | 标题与说明同一层级，添加存储按钮归入同一标题区。 |
+| 整理规则 | 对齐标题、说明和刷新按钮。规则分类与下方列表沿用现有布局。 |
+| 自动化 | 以离线稿自身的标题、说明及新建按钮对照，保留任务列表选中线作为设置分区的参照。 |
+| 任务中心 | 对齐标题和说明，保留原有任务检索与分页布局。短清单保持原有视口留白。 |
+| 通知 | 标题下补「管理 Webhook，查看通知投递记录。」刷新和新建 Webhook 放在同一操作区。 |
+| 系统设置 | 标题下补「管理系统运行参数、界面外观和 API 访问。」运行设置所在分区栏对照自动化任务列表一行，采用透明标签与选中下划线，窄屏换行。 |
 
-生产构建、类型检查、lint、格式、治理和完整差异检查通过。真实系统设置 16 项、任务中心／
-存储／文件／可读性 31 项均通过。当前 Docker 镜像启动后经 Python HTTP 服务返回入口、构建后的
-JS/CSS 及三幅同源 SVG。响应素材 SHA-256 与仓库一致。镜像 ID 和原始证据在
-`.git/validation-evidence/09ec72f0/task60.4-b/`。Docker 首次从临时目录挂载配置失败，之后将生成的
-同一启动配置复制进临时容器，完成了真实 HTTP 校验。
+1. 复用现有各页标题和按钮组件，为八个带标题的主页面复用一套标题区排布。按离线稿对齐四边卡片、
+   标题和说明的起点及间距。已有标题操作统一为 40 px 高、8 px 圆角，桌面位于卡片右上，390 px
+   下移到说明下方靠右排列。操作沿用离线稿对应的主次样式，长说明按可用宽度自然换行。
+   探索按现有搜索工具条验收。系统设置分区直接复用自动化标签外观。
+2. 文件和媒体库共用 `LibraryCardStrip`。沿用上游现有的选库与启用条件，当前库的路径与状态取正式
+   数据，按离线稿整理成同一组。切库核对两者随选中库更新，长路径可读。首屏改动集中在上述呈现区域，
+   验收由侧栏入口进入。保留标题操作的原有可用状态和点击去向。
 
-- Web E2E 整套 297 项通过、1 项失败。失败发生在探索搜索返回测试建立起始位置时，读到滚动值 0。
-  保留原结果。同一候选使用原断言单跑通过，Task Base 的同一条旅程也通过。单项结果同时覆盖恢复原
-  筛选、原滚动位置和浅色场景文字对比。
-- 真实探索整套 25 项通过、1 项失败。详情关闭／浏览器历史用例以会执行 2 px 悬停动画的卡片按钮
-  为测量点，因动画帧落在不同时间而失败。以该按钮在列表中的外层占位和页面滚动值测同一旅程，
-  三次均通过，原有悬停样式亦存在于 Task Base。保留原断言、失败日志和独立测量。
-- Web 单元 1783 项通过、1 项失败。自动化引擎快速读取断言在 Task Base 同样失败。
-  浏览器的引擎快速、慢速和失败恢复三条旅程均通过。
+### 指定滚动的调查与开发指导
 
-下拉控件重设计及单独报告的切页按钮闪淡留在原范围之外。A 终审后统一核对 Slice、Roadmap、
-Progress 和适用需求、产品体验、架构中的 CURRENT 表述。
+390×560 的真实 Chromium／Python／SQLite 测试站从现有入口打开了下列表单。自动化新建的正文能滚动，
+由 `ScrollRegion` 绘制滑块，移动时出现。资源库、媒体库、存储、七类规则的添加和编辑正文都有实际
+纵向溢出，当前由浏览器提供滚动条。系统设置的配置 JSON 与脱敏配置包也测到了同类溢出和原生滚动条。
+浅色桌面下，文件、媒体库、存储管理和任务中心的标题离卡片顶边 1 px，自动化为 10 px。原运行设置
+选中项有浅紫底，自动化任务列表选中项底色透明。
+
+| 真实入口 | 修改位置与方法 |
+| --- | --- |
+| 文件 → 添加资源库／库卡菜单 → 编辑资源库 | 在 `StorageFilesPage.tsx` 的实际表单正文接入共享滚动区域。窄屏步骤导航在正文上方，宽屏仍按现有列布局。 |
+| 媒体库 → 添加媒体库／库卡菜单 → 编辑媒体库 | 在 `MediaLibraryFilesPage.tsx` 的实际表单正文应用同一方式。 |
+| 存储管理 → 添加存储／行上的编辑 | 在 `StorageEditDrawer.tsx` 的实际表单正文应用同一方式，覆盖两种模式及现有步骤。 |
+| 整理规则 → 七个可编辑分类 → 添加／行上的编辑 | 在 `RulesObjectCard.tsx` 把共享滚动区域放到 `.mf-rules-card-scroll` 所在正文。分类规则正文内已有横向表格继续由表格自身滚动。 |
+| 系统设置 → 配置工具 → 配置 JSON、脱敏配置包导出和导入输入框 | `ConfigurationPage.tsx` 的 `.mf-settings-json` 自身是滚动容器。连接共享滑块测量到 textarea 本身，保留读写、选字、键盘、调整高度与现有折行。可通过现有恢复表单看到的完整配置 JSON 输入框复用相同样式。 |
+
+3. 参考 `AutomationCreateDialog.tsx`、`AutomationEditDialog.tsx` 与 `shared/ui/scroll-area.tsx`。
+   卡片标题、底部操作栏保持在正文滚动区域外。让现有网格或列布局把剩余高度交给内层正文，使其成为唯一
+   的纵向滚动区域。共享滑块覆盖该滚动区域，正文宽度不随滑块显隐变化。配置 textarea 保持原控件，
+   让实测溢出与偏移驱动同一滑块，覆盖读取、输入、重新排版及浏览器调整高度。
+4. 竖向有溢出时，静止隐藏，移动时短暂显示，停下淡出。确有横向溢出才显示横向滑块，初次有效横滑前
+   细滑块常驻，轨道透明，首次横滑后停下淡出，再滑动短暂出现。没有溢出时无滑块。继续使用现有原生
+   滚轮、触控和键盘行为，以及共享组件的高对比模式。范围限定为本表列出的滚动区域和上述九个侧栏首屏。
+
+### 验收与测试
+
+- **AC1 首屏。** 从侧栏逐个进入九页，在 1440×900 和 390 px 下对照离线稿，检查浅色和深色的标题级别、
+  说明、按钮尺寸与位置、分区选中线和卡片边界。文件与媒体库各切换一次选中库，核对路径和状态。
+  任务中心从「已结束」切到「全部任务」再返回，检查卡片宽度与内容边缘稳定，短清单无空白滚动。
+- **AC2 滚动。** 从真实入口打开上述添加、编辑和配置控件，在常规高度和 390×560 下分别覆盖内容放得下
+  和确有溢出两类。先看初始状态，再滚动到底、停下、反向滚动。核对滑块、正文实际偏移、固定操作键和
+  背景位置。用触控、桌面滚轮和键盘覆盖代表性的正文。分类规则的宽表实测一次有效横滑与停留状态。
+- **AC3 原操作。** 从「文件 → 库卡菜单 → 编辑资源库」滚到表单后段并返回原步骤。取消后回到触发入口，
+  在编辑发生变化的规则表单复验已有继续编辑或放弃修改选择。系统设置在读取 JSON 后选字、复制，再到
+  导入框输入长内容，用键盘移动光标和滚动，确认保留输入且浏览滚动、切换步骤、取消均没有业务提交。
+  原有加载、校验、保存与恢复由直接受影响的既有测试复验。
+
+**Developer** 在 `web/` 运行 `npm run typecheck`、`npm run build`，并运行下列针对性检查。
+
+```sh
+npm run test -- run src/shared/ui/scroll-area.test.tsx src/features/library/StorageFilesPage.test.tsx src/features/library/MediaLibraryFilesPage.test.tsx src/features/storage/StorageManagementPage.test.tsx src/features/rules/RulesWorkspacePage.test.tsx src/features/configuration/ConfigurationPage.test.tsx
+npm run test:e2e -- tests/e2e/library-files.spec.ts tests/e2e/medialib-config.spec.ts tests/e2e/storage-management.spec.ts tests/e2e/rules-readiness.spec.ts tests/e2e/configuration-settings.spec.ts
+```
+
+**B** 独立审查完整 Task Base..候选。用候选生产构建和独立的真实 Python／SQLite 测试实例逐屏验收
+AC1–AC3。在独立测试环境运行既有真实套件，覆盖已验收的自动化基准、存储卡、库表单、设置与任务中心。
+
+```sh
+npm run lint
+npm run format:check
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/automation-create-dialog.python.spec.ts tests/e2e/storage-dialog.python.spec.ts tests/e2e/direct-files.python.spec.ts tests/e2e/configuration-settings.python.spec.ts tests/e2e/operations-task-center-visual.python.spec.ts
+```
+
+复核遵循 T3 分工及当前 Slice 的最终门禁。开发轮次与复核轮次分别预留测试时间，按用户要求少于当轮总时间
+的一半，轮内未完成的门禁继续保留为待验收。[开发流程](docs/development-workflow.md#6-test-levels)
