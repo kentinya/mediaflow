@@ -111,6 +111,8 @@ interface LostReply {
  * proxy 504 instead of a transport abort.  `holdUpstream` makes that 504
  * arrive while the forwarded submission is still pending; the returned
  * `completeUpstream` finishes the same real request later.
+ * `dropBeforeUpstream` models a gateway that answered before the submission
+ * ever reached the API, so the original write cannot commit later.
  */
 async function loseReplyAfterUpstream(
   page: Page,
@@ -121,6 +123,7 @@ async function loseReplyAfterUpstream(
     readonly deliverCookies?: boolean;
     readonly gateway?: boolean;
     readonly holdUpstream?: boolean;
+    readonly dropBeforeUpstream?: boolean;
   } = {},
 ): Promise<LostReply> {
   const base = options.base ?? BASE;
@@ -137,6 +140,14 @@ async function loseReplyAfterUpstream(
       return;
     }
     attempts += 1;
+    if (options.dropBeforeUpstream) {
+      await route.fulfill({
+        status: 504,
+        contentType: "text/html",
+        body: "<html><body>Gateway Timeout</body></html>",
+      });
+      return;
+    }
     const headers = { ...(await browserRequest.allHeaders()) };
     delete headers["content-length"];
     delete headers["host"];
@@ -185,8 +196,11 @@ async function loseReplyAfterUpstream(
   };
 }
 
-async function issueSetupCode(request: APIRequestContext): Promise<string> {
-  const response = await request.post(`${BASE}/__harness__/issue-setup-code`);
+async function issueSetupCode(
+  request: APIRequestContext,
+  base = BASE,
+): Promise<string> {
+  const response = await request.post(`${base}/__harness__/issue-setup-code`);
   expect(response.ok()).toBe(true);
   return (await response.json()).code as string;
 }
@@ -795,6 +809,142 @@ test("a setup 504 keeps the pending check until the real submission completes", 
   }
 });
 
+test("[Task60.1] a setup 504 before the API recovers with a new code and the real sign-in handoff", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const harness = await startAccountHarness(request, PORT + 4);
+  try {
+    const statusReads: string[] = [];
+    const bootstrapRequests: string[] = [];
+    page.on("request", (browserRequest) => {
+      const path = new URL(browserRequest.url()).pathname;
+      if (path === "/api/auth/status") {
+        statusReads.push(browserRequest.method());
+      }
+      if (path === "/api/auth/bootstrap") {
+        bootstrapRequests.push(browserRequest.method());
+      }
+    });
+    await page.goto(`${harness.base}/`);
+    await expect(
+      page.getByRole("heading", { name: "Create first administrator" }),
+    ).toBeVisible();
+    expect(statusReads).toEqual(["GET"]);
+
+    const firstCode = await issueSetupCode(request, harness.base);
+    // The gateway answers 504 before the submission reaches the API. Unlike
+    // the existing late-commit case, this original write can never land.
+    const firstLost = await loseReplyAfterUpstream(
+      page,
+      request,
+      "/api/auth/bootstrap",
+      { base: harness.base, gateway: true, dropBeforeUpstream: true },
+    );
+    await page.getByLabel("One-time setup code").fill(firstCode);
+    await page.getByLabel("Login name").fill("admin");
+    await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
+    await page.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
+    await page.getByRole("button", { name: "Create administrator" }).click();
+
+    await expect(
+      page.getByText("First-administrator setup is still pending."),
+    ).toBeVisible();
+    await expect(
+      page.getByText("First-administrator setup is still required."),
+    ).toHaveCount(0);
+    // The automatic early read keeps the original submission unconfirmed and
+    // does not invite a competing setup yet.
+    await expect(
+      page.getByRole("button", { name: "Use a new setup code" }),
+    ).toHaveCount(0);
+    expect(statusReads).toEqual(["GET", "GET"]);
+    expect(bootstrapRequests).toEqual(["POST"]);
+    expect(firstLost.attempts()).toBe(1);
+    expect(
+      await (
+        await request.get(`${harness.base}/__harness__/account-state`)
+      ).json(),
+    ).toEqual({ accountCount: 0, firstAdministratorRequired: true });
+
+    // The submit button and the keyboard submit obey the same pending-write
+    // guard. Pressing Enter in the form cannot send a second bootstrap.
+    await expect(
+      page.getByRole("button", { name: "Create administrator" }),
+    ).toBeDisabled();
+    await page.getByLabel("One-time setup code").press("Enter");
+    expect(bootstrapRequests).toEqual(["POST"]);
+
+    // After the gateway has recovered, the explicit read still finds setup
+    // required and offers the actionable recovery.
+    await page.getByRole("button", { name: "Check current status" }).click();
+    await expect(
+      page.getByRole("button", { name: "Use a new setup code" }),
+    ).toBeVisible();
+    expect(statusReads).toEqual(["GET", "GET", "GET"]);
+    expect(bootstrapRequests).toEqual(["POST"]);
+
+    // The recovery action reads the current state again before it clears the
+    // unusable form. The login name stays; old code and passwords do not.
+    await page.getByRole("button", { name: "Use a new setup code" }).click();
+    await expect(page.getByText("Enter a new setup code.")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Create first administrator" }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Login name")).toHaveValue("admin");
+    await expect(page.getByLabel("One-time setup code")).toHaveValue("");
+    await expect(page.getByLabel("Password", { exact: true })).toHaveValue("");
+    await expect(page.getByLabel("Confirm password")).toHaveValue("");
+    await expect(page.getByLabel("One-time setup code")).toBeFocused();
+    expect(statusReads).toEqual(["GET", "GET", "GET", "GET"]);
+    expect(bootstrapRequests).toEqual(["POST"]);
+
+    const recoveryCode = await issueSetupCode(request, harness.base);
+    // This explicit submission reaches the real API and creates the only
+    // administrator, but its reply and cookie are lost to this browser. The
+    // readback must hand off to sign-in rather than pretend a session exists.
+    const secondLost = await loseReplyAfterUpstream(
+      page,
+      request,
+      "/api/auth/bootstrap",
+      { base: harness.base },
+    );
+    await page.getByLabel("One-time setup code").fill(recoveryCode);
+    await page.getByLabel("Login name").fill("admin");
+    await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
+    await page.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
+    await page.getByRole("button", { name: "Create administrator" }).click();
+
+    await expect(
+      page.getByText("The first administrator is already created."),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByLabel("Login name")).toHaveValue("admin");
+    expect(secondLost.attempts()).toBe(1);
+    expect(statusReads).toEqual(["GET", "GET", "GET", "GET", "GET"]);
+    expect(bootstrapRequests).toEqual(["POST", "POST"]);
+    expect(
+      await (
+        await request.get(`${harness.base}/__harness__/account-state`)
+      ).json(),
+    ).toEqual({ accountCount: 1, firstAdministratorRequired: false });
+    await secondLost.dispose();
+    await firstLost.dispose();
+
+    await page.getByLabel("Password").fill(INITIAL_PASSWORD);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/configuration$/);
+    await expect(
+      page.getByRole("button", { name: "Account menu" }),
+    ).toBeVisible();
+    expect(bootstrapRequests).toEqual(["POST", "POST"]);
+  } finally {
+    harness.server.kill("SIGTERM");
+    await rm(harness.directory, { recursive: true, force: true });
+  }
+});
+
 test("an empty instance completes first-administrator setup from the entry", async ({
   page,
   request,
@@ -871,9 +1021,21 @@ test("[Task60.1] the native entry checks the session before its card, guides hos
     expect(wallResponse.status()).toBe(200);
     expect(wallResponse.headers()["content-type"]).toBe("image/svg+xml");
 
-    // Host guidance is collapsed until the operator expands it by keyboard.
+    // The restored skip link is the first Tab stop on the entry. Enter moves
+    // focus to the main content that owns the authentication card, and the
+    // operator can continue straight into the host guidance.
     const setupHelp = page.locator(".mf-entry-host-help summary");
-    await setupHelp.focus();
+    await page.keyboard.press("Tab");
+    const skipLink = page.getByRole("link", { name: "Skip to main content" });
+    await expect(skipLink).toBeVisible();
+    await expect(skipLink).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#main-content")).toBeFocused();
+    await expect(page).toHaveURL(/#main-content$/);
+    await page.keyboard.press("Tab");
+    await expect(setupHelp).toBeFocused();
+
+    // Host guidance is collapsed until the operator expands it by keyboard.
     await page.keyboard.press("Enter");
     await expect(
       page.getByText(

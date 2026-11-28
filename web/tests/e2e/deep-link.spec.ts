@@ -196,12 +196,15 @@ test("no supported page emits a retired route address", async ({ page }) => {
   }
 });
 
-test("an explicit route choice at the boundary replaces an earlier intention", async ({
+test("[Task60.1] an explicit route choice at the boundary replaces an earlier intention", async ({
   page,
 }) => {
   await page.goto("/medialib/files");
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await page.getByRole("link", { name: "Organizing rules" }).click();
+  // The revised entry has no pre-login sidebar. The operator opens the real
+  // supported route in the browser instead of using a retired shell control.
+  await page.goto("/rules");
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));
   await expect(page).toHaveURL(/\/rules$/);

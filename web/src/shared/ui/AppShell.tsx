@@ -182,7 +182,7 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div className={`mf-shell${isEntrySurface ? " mf-shell-entry" : ""}`}>
-      <a className="mf-skip-link" href="#main-content" hidden={isEntrySurface}>
+      <a className="mf-skip-link" href="#main-content">
         Skip to main content
       </a>
       <div className="mf-entry-wall" aria-hidden="true" />

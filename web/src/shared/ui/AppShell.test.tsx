@@ -262,6 +262,11 @@ describe("AppShell", () => {
     expect(document.querySelector(".mf-entry-brand-caption")).toHaveTextContent(
       "影视媒体资源管理系统",
     );
+    // The root entry keeps the original keyboard jump into its card's main
+    // region instead of hiding the link with the backend chrome.
+    const skipLink = screen.getByRole("link", { name: "Skip to main content" });
+    expect(skipLink).toHaveAttribute("href", "#main-content");
+    expect(skipLink).not.toHaveAttribute("hidden");
     expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Account menu" })).toBeNull();

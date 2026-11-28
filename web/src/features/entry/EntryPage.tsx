@@ -105,6 +105,8 @@ export function EntryPage() {
   const [statusUnavailable, setStatusUnavailable] = useState(false);
   const [pending, setPending] = useState<PendingSubmission | null>(null);
   const [setupCompletedHere, setSetupCompletedHere] = useState(false);
+  const [setupRecoveryAvailable, setSetupRecoveryAvailable] = useState(false);
+  const [setupCodeFocusRequest, setSetupCodeFocusRequest] = useState(0);
   const [feedback, setFeedback] = useState<Feedback | null>(() =>
     entryNotice === null
       ? null
@@ -133,6 +135,11 @@ export function EntryPage() {
     const heading = document.getElementById("entry-view-title");
     heading?.focus({ preventScroll: true });
   }, [mode]);
+
+  useEffect(() => {
+    if (setupCodeFocusRequest === 0) return;
+    document.getElementById("setup-code")?.focus({ preventScroll: true });
+  }, [setupCodeFocusRequest]);
 
   const continueAfterSignIn = (
     destination?: string | { readonly path: string; readonly search: string },
@@ -164,7 +171,10 @@ export function EntryPage() {
     authStore.clearEntryNotice();
   }, []);
 
-  const verifySubmission = async (journey: PendingSubmission) => {
+  const verifySubmission = async (
+    journey: PendingSubmission,
+    options: { readonly manual?: boolean } = {},
+  ) => {
     if (verificationInFlight.current) return;
     verificationInFlight.current = true;
     setVerifying(true);
@@ -185,17 +195,23 @@ export function EntryPage() {
         // The read only proves that no administrator is visible yet. The
         // original submission may still commit, so keep this reconciliation
         // open instead of treating the pending setup state as a rejection.
+        // Only an explicit re-check offers a fresh code; an automatic early
+        // read must not invite a second setup before the first one settles.
         setMode("setup");
+        setSetupRecoveryAvailable(options.manual === true);
         setFeedback({
           kind: "unknown",
           title: "First-administrator setup is still pending.",
           message:
             "The current server state still requires a first administrator. The submitted request has not been confirmed and may still complete.",
           nextAction:
-            "Check the current status again after the submitted request finishes. If setup stays required, issue a new setup code on the MediaFlow host and submit the form again.",
+            options.manual === true
+              ? "The original submission is still unconfirmed. Use a new setup code to finish setup explicitly, or check again after the original request finishes."
+              : "Check the current status again after the submitted request finishes. The original submission is never replayed.",
         });
         return;
       }
+      setSetupRecoveryAvailable(false);
       setPending(null);
       if (value.authenticated) {
         setFeedback(null);
@@ -234,6 +250,73 @@ export function EntryPage() {
           "This browser is signed out. The reset may or may not have been applied.",
         nextAction:
           "Sign in with the new password you set. If it is not accepted, issue a new reset code on the host and use the reset code form.",
+      });
+    } catch {
+      setStatusUnavailable(true);
+      setFeedback({
+        kind: "unknown",
+        title: "The request result is unknown.",
+        message:
+          "The current account and session state could not be read, so the submitted request cannot be confirmed.",
+        nextAction:
+          "Do not reuse a one-time code. Check the current status again when the service is reachable.",
+      });
+    } finally {
+      verificationInFlight.current = false;
+      setVerifying(false);
+    }
+  };
+
+  const beginNewSetup = async () => {
+    if (verificationInFlight.current || writeInFlight.current) return;
+    verificationInFlight.current = true;
+    setVerifying(true);
+    try {
+      // The new form is offered only after this read proves setup is still
+      // required. A late original submission can therefore be confirmed
+      // without creating a competing setup path.
+      const value = await fetchAuthStatus();
+      authStore.completeSessionRestore({
+        firstAdministratorRequired: value.firstAdministratorRequired,
+        configurationRequired: value.configurationRequired,
+        account: value.authenticated ? value.account : null,
+      });
+      setStatusUnavailable(false);
+      if (value.firstAdministratorRequired) {
+        setPending(null);
+        setSetupRecoveryAvailable(false);
+        setMode("setup");
+        setCode("");
+        setPassword("");
+        setConfirmPassword("");
+        setFeedback({
+          kind: "info",
+          title: "Enter a new setup code.",
+          message:
+            "The server still has no first administrator. The previous setup code and passwords were cleared; the login name is kept.",
+          nextAction:
+            "Issue a new setup code on the MediaFlow host, open the guidance below, and submit the form once with that code.",
+        });
+        setSetupCodeFocusRequest((value) => value + 1);
+        return;
+      }
+      setupCompletedRef.current = true;
+      setSetupCompletedHere(true);
+      setPending(null);
+      setSetupRecoveryAvailable(false);
+      if (value.authenticated) {
+        setFeedback(null);
+        return;
+      }
+      setMode("login");
+      setFeedback({
+        kind: "warning",
+        title: "The first administrator is already created.",
+        message:
+          "The setup step is complete, but this browser does not have a signed-in session.",
+        nextAction: value.configurationRequired
+          ? "Sign in with the administrator account to continue to System Settings."
+          : "Sign in with the administrator account to continue.",
       });
     } catch {
       setStatusUnavailable(true);
@@ -392,6 +475,12 @@ export function EntryPage() {
         beginUnknownRecovery("setup");
       } else {
         setFeedback(feedbackFrom(error));
+        if (error instanceof AuthApiError && error.code === "setup_completed") {
+          // Another submission won the unique first-administrator constraint.
+          // Read the actual session state instead of guessing from the error.
+          setPending("setup");
+          void verifySubmission("setup", { manual: true });
+        }
       }
     } finally {
       writeInFlight.current = false;
@@ -462,7 +551,7 @@ export function EntryPage() {
               type="button"
               variant="secondary"
               disabled={verifying}
-              onClick={() => void verifySubmission(pending)}
+              onClick={() => void verifySubmission(pending, { manual: true })}
             >
               {verifying
                 ? "Checking current status…"
@@ -470,6 +559,16 @@ export function EntryPage() {
                   ? "Check current status again"
                   : "Check current status"}
             </Button>
+            {pending === "setup" && setupRecoveryAvailable ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={verifying}
+                onClick={() => void beginNewSetup()}
+              >
+                Use a new setup code
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </StatusBanner>

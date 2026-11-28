@@ -578,6 +578,269 @@ describe("EntryPage", () => {
     ).toHaveLength(1);
   });
 
+  it("offers a fresh setup code only after an explicit read still requires setup", async () => {
+    const user = userEvent.setup();
+    let statusReads = 0;
+    let bootstrapCalls = 0;
+    const fetchMock = stubFetch(async (input) => {
+      if (String(input) === "/api/auth/bootstrap") {
+        bootstrapCalls += 1;
+        if (bootstrapCalls === 1) throw new Error("network down");
+        return jsonResponse({ account: ACCOUNT });
+      }
+      if (String(input) === "/api/auth/status") {
+        statusReads += 1;
+        return jsonResponse({
+          authenticated: false,
+          firstAdministratorRequired: true,
+          configurationRequired: true,
+          account: null,
+        });
+      }
+      if (String(input) === "/api/configuration/status") {
+        return jsonResponse({ setupRequired: true });
+      }
+      if (String(input) === "/api/auth/principal") {
+        return jsonResponse({ account: ACCOUNT });
+      }
+      return jsonResponse({}, 503);
+    });
+    anonymous(true, true);
+    const { router } = renderApp("/");
+    await user.type(
+      await screen.findByLabelText("One-time setup code"),
+      "old-code",
+    );
+    await user.type(screen.getByLabelText("Login name"), "admin");
+    await user.type(screen.getByLabelText("Password"), "correct-horse");
+    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
+    await user.click(
+      screen.getByRole("button", { name: "Create administrator" }),
+    );
+
+    expect(
+      await screen.findByText("First-administrator setup is still pending."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Use a new setup code" }),
+    ).toBeNull();
+    expect(statusReads).toBe(1);
+    expect(bootstrapCalls).toBe(1);
+
+    await user.click(
+      screen.getByRole("button", { name: "Check current status" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Use a new setup code" }),
+    ).toBeVisible();
+    expect(statusReads).toBe(2);
+    expect(bootstrapCalls).toBe(1);
+
+    await user.click(
+      screen.getByRole("button", { name: "Use a new setup code" }),
+    );
+    expect(await screen.findByText("Enter a new setup code.")).toBeVisible();
+    expect(screen.getByLabelText("Login name")).toHaveValue("admin");
+    expect(screen.getByLabelText("One-time setup code")).toHaveValue("");
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+    expect(screen.getByLabelText("Confirm password")).toHaveValue("");
+    expect(screen.getByLabelText("One-time setup code")).toHaveFocus();
+    expect(statusReads).toBe(3);
+    expect(bootstrapCalls).toBe(1);
+
+    await user.type(screen.getByLabelText("One-time setup code"), "new-code");
+    await user.type(screen.getByLabelText("Password"), "correct-horse");
+    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
+    await user.click(
+      screen.getByRole("button", { name: "Create administrator" }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/configuration"),
+    );
+    expect(bootstrapCalls).toBe(2);
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => String(url) === "/api/auth/status",
+      ),
+    ).toHaveLength(3);
+  });
+
+  it("hands a late completed setup to sign-in when preparing a new code", async () => {
+    const user = userEvent.setup();
+    let statusReads = 0;
+    let bootstrapCalls = 0;
+    const fetchMock = stubFetch(async (input) => {
+      if (String(input) === "/api/auth/bootstrap") {
+        bootstrapCalls += 1;
+        throw new Error("network down");
+      }
+      if (String(input) === "/api/auth/status") {
+        statusReads += 1;
+        return jsonResponse({
+          authenticated: false,
+          firstAdministratorRequired: statusReads <= 2,
+          configurationRequired: true,
+          account: null,
+        });
+      }
+      return jsonResponse({}, 503);
+    });
+    anonymous(true, true);
+    renderApp("/");
+    await user.type(
+      await screen.findByLabelText("One-time setup code"),
+      "old-code",
+    );
+    await user.type(screen.getByLabelText("Login name"), "admin");
+    await user.type(screen.getByLabelText("Password"), "correct-horse");
+    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
+    await user.click(
+      screen.getByRole("button", { name: "Create administrator" }),
+    );
+    await screen.findByText("First-administrator setup is still pending.");
+    await user.click(
+      screen.getByRole("button", { name: "Check current status" }),
+    );
+    await screen.findByRole("button", { name: "Use a new setup code" });
+    await user.click(
+      screen.getByRole("button", { name: "Use a new setup code" }),
+    );
+
+    expect(
+      await screen.findByText("The first administrator is already created."),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    expect(screen.getByLabelText("Login name")).toHaveValue("admin");
+    expect(statusReads).toBe(3);
+    expect(bootstrapCalls).toBe(1);
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => String(url) === "/api/auth/bootstrap",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("continues an authenticated late setup when preparing a new code", async () => {
+    const user = userEvent.setup();
+    let statusReads = 0;
+    stubFetch(async (input) => {
+      if (String(input) === "/api/auth/bootstrap") {
+        throw new Error("network down");
+      }
+      if (String(input) === "/api/auth/status") {
+        statusReads += 1;
+        return jsonResponse(
+          statusReads <= 2
+            ? {
+                authenticated: false,
+                firstAdministratorRequired: true,
+                configurationRequired: true,
+                account: null,
+              }
+            : {
+                authenticated: true,
+                firstAdministratorRequired: false,
+                configurationRequired: true,
+                account: ACCOUNT,
+              },
+        );
+      }
+      if (String(input) === "/api/configuration/status") {
+        return jsonResponse({ setupRequired: true });
+      }
+      if (String(input) === "/api/auth/principal") {
+        return jsonResponse({ account: ACCOUNT });
+      }
+      return jsonResponse({}, 503);
+    });
+    anonymous(true, true);
+    const { router } = renderApp("/");
+    await user.type(
+      await screen.findByLabelText("One-time setup code"),
+      "old-code",
+    );
+    await user.type(screen.getByLabelText("Login name"), "admin");
+    await user.type(screen.getByLabelText("Password"), "correct-horse");
+    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
+    await user.click(
+      screen.getByRole("button", { name: "Create administrator" }),
+    );
+    await screen.findByText("First-administrator setup is still pending.");
+    await user.click(
+      screen.getByRole("button", { name: "Check current status" }),
+    );
+    await screen.findByRole("button", { name: "Use a new setup code" });
+    await user.click(
+      screen.getByRole("button", { name: "Use a new setup code" }),
+    );
+
+    await waitFor(() => expect(authStore.getToken()).toBe("account-1"));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/configuration"),
+    );
+    expect(statusReads).toBe(3);
+  });
+
+  it("resolves a setup conflict through the server session state", async () => {
+    const user = userEvent.setup();
+    let statusReads = 0;
+    const fetchMock = stubFetch(async (input) => {
+      if (String(input) === "/api/auth/bootstrap") {
+        return jsonResponse(
+          {
+            error: {
+              code: "setup_completed",
+              message: "A first administrator already exists.",
+              details: {
+                durableState: "the one-time code was not consumed",
+                retrySafe: false,
+                nextAction: "sign in with the existing account",
+              },
+            },
+          },
+          409,
+        );
+      }
+      if (String(input) === "/api/auth/status") {
+        statusReads += 1;
+        return jsonResponse({
+          authenticated: false,
+          firstAdministratorRequired: false,
+          configurationRequired: true,
+          account: null,
+        });
+      }
+      return jsonResponse({}, 503);
+    });
+    anonymous(true, true);
+    renderApp("/");
+    await user.type(
+      await screen.findByLabelText("One-time setup code"),
+      "competing-code",
+    );
+    await user.type(screen.getByLabelText("Login name"), "admin");
+    await user.type(screen.getByLabelText("Password"), "correct-horse");
+    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
+    await user.click(
+      screen.getByRole("button", { name: "Create administrator" }),
+    );
+
+    expect(
+      await screen.findByText("The first administrator is already created."),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    expect(screen.getByLabelText("Login name")).toHaveValue("admin");
+    expect(
+      screen.queryByRole("button", { name: "Use a new setup code" }),
+    ).toBeNull();
+    expect(statusReads).toBe(1);
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => String(url) === "/api/auth/bootstrap",
+      ),
+    ).toHaveLength(1);
+  });
+
   it("continues directly to System Settings when the lost bootstrap cookie arrived", async () => {
     const user = userEvent.setup();
     stubFetch(async (input) => {
