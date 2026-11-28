@@ -455,3 +455,59 @@ Report successor: adds only this TASK.md correction report; executable inputs re
 早期隔离格式检查误扫进浏览器生成的报告，项目原有忽略规则下的正式格式检查通过。
 两处回归已复现，全量 Web 回归与剩余验收留待修正候选。运行日志及画面保存在
 `.git/validation-evidence/cc0e3429/task60.4-b/`。
+
+## Developer Correction Report (Round 4)
+
+```text
+Implementation checkpoint: 998a2bd4 (fix(task60.4), based on 7e2809f2)
+Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
+State: READY FOR B REVIEW
+Report successor: adds only this TASK.md correction report; executable inputs remain 998a2bd4.
+```
+
+修正内容：
+
+- **API 令牌表格接入共享横向滑块。** `mf-settings-token-table-wrap` 由 `ScrollRegion` 承载，
+  首滑前细滑块常驻、有效横滑后淡出，操作列仍可打开并吊销令牌；强制高对比恢复系统滚动条，
+  页面不横移。
+- **探索题材／原始语言筛选条接入共享横向滑块。** 两条实际 `overflow-x` 筛选条改由
+  `ScrollRegion` 管理，保留原 `role="group"`、名称和读取中状态。屏幕外的「科幻与奇幻」
+  横滑后仍可选择并应用，两种主题均验证首滑前常驻、滑动出现、停下淡出、再次滑动出现，
+  宽屏无溢出时不显示滑块。
+- **同一规则复查后接入其余实际横滑容器。** 设置／任务中心／自动化／通知分区标签条、
+  任务中心「问题类型」筛选条和设置页采用情况表格也使用共享横向滑块；语义角色与名称保留在
+  实际滚动视口上。`page-transition` 的设置分区探针同步改为按角色与名称定位。
+- **自动化列表关闭编辑卡后保留“已经横滑”状态。** `ScrollRegion` 的横向记忆同时保存真实
+  偏移和是否发生过有效横滑；同一列表上下文重挂后恢复两者，列表上下文变化时替换测量视口，
+  新表格重新从首滑前常驻开始。真实任务中心用例在滑到最右并等滑块淡出后打开／关闭编辑卡，
+  核对原焦点、横向位置和已淡出滑块；继续向左回零仍算已横滑，再向右横滑会重新出现并淡出。
+- 更新 `scroll-area.test.tsx` 覆盖同上下文重挂恢复已淡出状态、回零后仍为已使用、
+  新上下文重新常驻；更新令牌、探索和任务中心真实浏览器用例，断言实际位移、滑块三态、
+  强制高对比和无横滑文案。
+
+实际执行结果（`web/`）：
+
+- `npm run typecheck`：通过。
+- `npm run build`：通过；仅既有 chunk >500 kB 警告。
+- `npm run test -- run src/shared/ui/AppShell.test.tsx src/shared/ui/modal-card.test.tsx
+  src/shared/ui/scroll-area.test.tsx src/features/entry/EntryPage.test.tsx`：4 个文件、63 passed。
+- `scroll-area.test.tsx` 单文件：3 passed。
+- Explore 临时端口 4187：`--grep "Task60.4"` 1 passed（390×600、两种主题、题材条三态、
+  屏幕外筛选、宽屏无溢出、强制高对比）。
+- API 令牌：临时端口 4185（`playwright.python.automation.config.ts`）
+  `--grep "390px touch Settings keeps"` 1 passed（两种主题、首滑前／滑动／停下、强制高对比、
+  横滑到最右后吊销测试令牌）。
+- 任务中心：临时端口 4391（配置与 spec 复制件仅替换端口，运行后删除）
+  `--grep "short menus and the automation form"` 1 passed（含关闭编辑卡后滑块不复位、
+  向左回零、再次右滑出现并淡出）；`--grep "finished task-center page"` 1 passed。
+- `page-transition.spec.ts` 全量：12 passed；`deep-link.spec.ts` 全量：15 passed。
+- 既有自动化／通知／任务中心窄屏入口 3 passed。
+- `npm run lint`、`npm run format:check`、`git diff --check`、治理检查：通过。
+
+剩余风险与交接：
+
+- 本轮真实浏览器逐项复核覆盖 API 令牌表格、探索题材条和自动化任务表；设置／任务中心／
+  自动化／通知分区标签条、问题类型筛选条及采用情况表格沿用同一 `ScrollRegion` 实现，
+  未逐项录制三态截图，交 B 全量回归与视觉矩阵确认。
+- 完整 Web 单元／E2E、真实 Python 全量与打包门禁未由 Developer 执行，按工作流由 B 负责。
+- 未改动路由、业务分页、数据、存储或偏好协议；未推送。
