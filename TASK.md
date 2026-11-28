@@ -736,3 +736,58 @@ Report successor: adds only this TASK.md correction report; executable inputs re
 锚点差 2 px，单跑和整套复跑均通过。Web 单元 1783 项通过、1 项失败，仍是 Task Base 同样失败的
 自动化引擎快速读取断言。Slice 终验和打包门禁留待 Task 通过后执行。运行记录、DOM 测量和
 「已结束」「全部任务」滚动前后截图在 `.git/validation-evidence/4f18c382/task60.4-b/`。
+
+## Developer Correction Report (Round 7)
+
+```text
+Implementation checkpoint: 290c15d2 (fix(task60.4), based on 3a3a2feb / Task Base 7e2809f2)
+Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
+State: READY FOR B REVIEW
+Report successor: adds only this TASK.md correction report; executable inputs remain 290c15d2.
+```
+
+修正内容：
+
+- **八条任务的短页空滚。** 任务中心页底不再用 24 px 文档内距制造可滚留白；清单卡片保留 8 px
+  页脚，桌面「全部任务」的数据行改为 8 px 纵向内距。1440×900 下七条记录的分页下缘为 811 px、
+  八条为 867 px，文档滚动范围均为 0，滚轮不移动；1440×800 下八条记录仍有 76 px 真实范围，
+  分页首屏在下方，滚到底后完整可见。页边仍由外壳背景构成，卡片边框与圆角保留；窄屏布局的
+  页底内距和触控行高未改。
+- **跨页对齐断言移到真实规则夹具。** `explore.python.spec.ts` 只保留探索工具栏、搜索表单和
+  窄屏内容边界，不再从无规则服务的 Explore 夹具进入整理规则。
+  `configuration-settings.python.spec.ts` 新增旅程：从真实侧栏进入探索与整理规则，先等
+  `/api/operations/rules/inventory` 返回 200 并出现已加载的 `.mf-rules-overview`，再量两张
+  卡片外缘；1440 和 1920 px 距侧栏 23 px，390 px 距左缘 14 px，搜索表单内距不小于 14 px。
+  这样不再把 HTTP 503 的不可用标题卡误当已加载页面。
+- **任务中心旅程改为确定覆盖七条和八条。** 测试先按原 B 复核序列量七条记录，再通过现有
+  `seed-queued-task` 的当前内核准入（bounded scope，不占用 Files 夹具源）补第八条并复量；
+  不再依赖前序真实创建用例留下的状态。旅程移到真实创建用例之前，避免后序新增任务改变计数。
+
+实际执行结果（`web/`，生产构建）：
+
+- `npm run build`：通过；仅既有 chunk >500 kB 警告。
+- `npm run typecheck`：通过。
+- `npm run test -- run src/shared/ui/AppShell.test.tsx src/shared/ui/modal-card.test.tsx
+  src/shared/ui/scroll-area.test.tsx src/features/entry/EntryPage.test.tsx`：4 个文件、
+  63 passed。
+- 真实 Python 临时端口 4190（4183 被既有 harness 占用；配置与 spec 复制件仅替换端口，运行后
+  删除）`operations-task-center-visual.python.spec.ts`：5 passed。其中
+  「a finished task-center page keeps one bottom inset without an empty scroll」包含七条与
+  八条的 1440×900 滚轮零位移和 1440×800 分页可达；该用例单独运行 1 passed。
+- `configuration-settings.python.spec.ts -g "Explore and Rules keep one content edge"`：1 passed
+  （真实端口 4185、真实 SQLite；首次规则清单 HTTP 200）。
+- `explore.python.spec.ts -g "Explore content keeps the compact edge"`：1 passed（端口 4187）。
+- `task-center-layout.spec.ts -g "task center has one title"`：1 passed。
+- 改动文件 `npx eslint` 无 error；`npx prettier --check`（含 CSS）通过；
+  `git diff --check`、治理检查通过。
+- 八条任务 1440×900、1440×800 滚到底的截图与测量记录：
+  `.git/validation-evidence/290c15d2/task60.4-dev-r7/`。
+
+剩余风险与交接：
+
+- 「全部任务」桌面数据行的纵向内距由 10 px 收到 8 px，八条记录因此能在 1440×900 装下卡片页脚；
+  其他任务中心视图和窄屏行高未变。视觉密度请 B 在实际入口复核。
+- 对齐用例只在首次规则导航等待一次真实 200；1920 与 390 px 在同一已加载清单上重新布局测量，
+  未为每个宽度重复发起网络读取。
+- 本轮未重跑完整 Web 单元／E2E、真实 Python 全量与打包门禁，按工作流由 B 执行；未改动路由、
+  业务分页、数据、存储或偏好协议，未推送。
