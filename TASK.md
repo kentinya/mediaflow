@@ -1,14 +1,14 @@
 # Task 60.2 — 系统设置中的本地外观
 
-Next Action: DEVELOPER CORRECTS TASK 60.2 AND RESUBMITS FOR B REVIEW
+Next Action: B REVIEWS THE CORRECTED TASK 60.2 CANDIDATE
 
-用户已授权实施 Task 60.2。Developer 开始返工时将状态从 `FIX REQUIRED` 转为 `IN PROGRESS`。
+用户已授权实施 Task 60.2。Developer 已按 B 的修正指导返工并提交修订候选，状态转为 `READY FOR B REVIEW`。
 
 ```text
 Task ID: 60.2
 Task Type: SLICE
 Parent Slice: 60
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: cac2186b60e966197576d4fcca00d264f44ba2f9
 Difficulty: Medium
 Test Level: T3
@@ -92,31 +92,41 @@ Implementation Authorization: AUTHORIZED BY USER FOR TASK 60.2
 
 ## Developer Handoff
 
-候选提交 `168cf3191d36272eef073e410531ec847d735fb7`，范围
-`cac2186b60e966197576d4fcca00d264f44ba2f9..168cf3191d36272eef073e410531ec847d735fb7`。
-Developer 已完成实现与受影响检查，未自签 PASS，未推送。
+候选提交 `c99fed3221d33afde03dd2324ba95f27eceee01b`，范围
+`cac2186b60e966197576d4fcca00d264f44ba2f9..c99fed3221d33afde03dd2324ba95f27eceee01b`。
+这是首轮候选 `168cf3191d36272eef073e410531ec847d735fb7` 之后的修订候选；Developer 未自签
+PASS，未推送。
 
-- 实现：新增 `web/src/features/appearance/`（模型、图像准备、共享 store、AppearanceProvider、场景墙、
-  外观分区）；在 `AppProviders` 稳定层承载一份外观，入口、系统设置与公共外框共用同一主题、背景和遮罩。
-  `ConfigurationPage` 把标题、返回链接与分区导航移出配置状态读取边界，`appearance` 进入 `panel`
-  续转白名单；未确认会话（含 401）仍由现有认证边界接管。内置背景为同源生产资产（雪山星空沿用
-  Task 60.1，新增极光蓝湾、暮色海岸，无图纯色只用主题底色），素材来源与许可见
-  `web/public/appearance/NOTICE.md`。本地图片经 `createImageBitmap` 解码、像素/尺寸/大小约束后
-  以 canvas 绘制；当前 CSP 未改动，未引入 `data:`/`blob:` 图片来源。
-- 受影响检查（实际执行并通过）：
+- 本次修正：
+  - `appearance-model.ts` 与写入规则对齐：内置背景或无图纯色可以同时保留一张合规本机图片，只有
+    `local` 场景要求有图。模型测试将「内置背景 + 保留图」作为有效组合；store 测试覆盖启动时读回
+    该组合并重新选回本机图。生产 `[Task60.2]` 场景覆盖：通透浅色 + 本机 PNG → 极光蓝湾 →
+    刷新后主题、内置背景与保留图片仍在 → 选回本机图 → 再次刷新及退出后仍可见。
+  - `ConfigurationPage.tsx` 把既有未保存／在途确认框移出业务分区的隐藏容器，放到系统设置的公共
+    层；导航阻塞、继续编辑与放弃离开动作保持原语义。新增生产 `[Task60.2]` 场景：修改日志保留
+    天数 → 切到外观设置 → 侧栏点击 Explore → 提示可见；继续编辑后输入仍在；再次从外观尝试离开并
+    放弃后到达 Explore，确认没有配置写入且 Active 版本与值未变。
+- 首轮实现保持：新增 `web/src/features/appearance/`（模型、图像准备、共享 store、AppearanceProvider、
+  场景墙、外观分区）；在 `AppProviders` 稳定层承载一份外观，入口、系统设置与公共外框共用同一主题、
+  背景和遮罩。`ConfigurationPage` 把标题、返回链接与分区导航移出配置状态读取边界，`appearance`
+  进入 `panel` 续转白名单；未确认会话（含 401）仍由现有认证边界接管。内置背景为同源生产资产，
+  素材来源与许可见 `web/public/appearance/NOTICE.md`。本地图片经 `createImageBitmap` 解码、
+  像素/尺寸/大小约束后以 canvas 绘制；CSP 未改动。
+- 受影响检查（本轮实际执行并通过）：
   - 根目录：`python3 scripts/check_governance.py` → PASS；`git diff --check` → 无输出。
   - `web/`：`npm run typecheck` 通过；`npm run test -- run src/features/appearance
     src/features/configuration/ConfigurationPage.test.tsx src/shared/ui/AppShell.test.tsx
-    src/shared/navigation/destination-model.test.ts` → 7 files / 104 tests passed。
-  - `npm run build` 通过，`dist/appearance/` 含四份同源素材与许可说明。
+    src/shared/navigation/destination-model.test.ts` → 7 files / 106 tests passed。
+  - `npm run build` 通过，构建产物仍包含四份同源背景素材与许可说明。
   - `npm run test:e2e -- --config=playwright.python.config.ts
-    tests/e2e/configuration-settings.python.spec.ts --grep 'Task60[.]2'` → 3 passed（真实 Python/SQLite
-    实例：入口会话、设置分区、换肤、本机图片、持久化、退出、配置读取失败、390 px 与矮窗）。
-  - `... web-account-auth.python.spec.ts --grep 'Task60[.]1'` → 3 passed（入口回归）。
-  - `.venv/bin/python -m unittest discover -s tests -p 'test_v2_ui.py'` → 15 tests OK；
-    改动文件 ESLint 与 Prettier 检查通过。
+    tests/e2e/configuration-settings.python.spec.ts --grep 'Task60[.]2'` → 4 passed（真实
+    Python/SQLite 实例：入口会话、设置分区、换肤、本机图片、内置背景加保留图刷新、退出、未保存
+    离开确认、配置读取失败、390 px 与矮窗）。
+  - 改动文件 ESLint 与 Prettier 检查通过。本轮未修改 Python 或静态资源边界，未重复首轮已通过的
+    `test_v2_ui.py` 与 `Task60[.]1` 入口回归。
 - 证据：Playwright 本地截图见未提交的 `web/test-results/task60.2-*.png`（深色／浅色桌面、
-  390 px、矮窗、入口默认／浅色／本地背景、配置读取失败）。
+  390 px、矮窗、入口默认／浅色／本地背景、配置读取失败）。B 的上一轮截图和日志仍位于
+  `.git/validation-evidence/b09cba4d2ce3073d69839a863cf15e3d627fb726/b-review/`。
 - 剩余风险：按 Non-goals，九个主页面内容区与弹层仍保持既有浅色表面；主题在共享外框、入口与
   系统设置内统一，范围内少量既有硬编码色只做了可读性覆盖，完整换肤仍属 Slice 60 后续 Task。
 
