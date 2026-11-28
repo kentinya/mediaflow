@@ -1,6 +1,6 @@
 # Task 60.4 — 滚动体验 v1.3、卡片边缘、按钮松手和登录／重置密码文案
 
-Next Action: DEVELOPER COMPLETES SCROLL COVERAGE AND AFFECTED REGRESSION
+Next Action: B REVIEWS TASK 60.4 ROUND 3 CANDIDATE
 
 按用户最新确认，横向滚动只通过滑块呈现，取消所有「横滑查看…」文案。补齐探索作品详情和通知弹层的竖向滑块。
 
@@ -355,3 +355,61 @@ Report successor: adds only this TASK.md correction report; executable inputs re
 让通知新建表单的实际滚动区复用共享竖向滑块。沿通知列表已有入口核对同样使用该滚动区的编辑和详情，
 覆盖有溢出的正文。复用 `notifications.spec.ts` 现有桌面／窄屏入口测试，验证初始隐藏、滚动出现、
 停止淡出，表单和关闭操作仍可达。记录见 `.git/validation-evidence/a64bb2e0/task60.4-b-scroll/`。
+
+## Developer Correction Report (Round 3)
+
+```text
+Implementation checkpoint: d00b1e43 (fix(task60.4), based on 7e2809f2)
+Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
+State: READY FOR B REVIEW
+Report successor: adds only this TASK.md correction report; executable inputs remain d00b1e43.
+```
+
+按最新验收修订，横向滚动只保留细滑块，不再显示任何横滑文案或箭头。
+
+修正内容：
+
+- **探索详情改用共享竖向滑块。** `ModalCardShell` 增加显式 `bodyScroll` 入口，探索作品详情和
+  「关于与鸣谢」的自身滚动正文都通过共享 `ScrollRegion` 管理；`.mf-explore-detail` 的正文
+  仍保留原卡内滚动、标题和关闭，短正文保持紧凑，无溢出时不显示滑块。强制高对比沿用系统
+  滚动条，减少动态效果沿用共享的无淡出过渡。
+- **删除全部横滑提示。** 从 `ScrollRegion` 移除 `horizontalHint`、`hasMoreX`、提示节点和
+  `.mf-scroll-hint` 样式；自动化、规则、存储、文件、媒体库和任务中心的表格提示参数一并移除。
+  强制高对比下只恢复系统滚动条并隐藏自绘滑块，不再显示文字提示。
+- **自动化表格横滑状态跨弹层路由保留。** 编辑弹层位于同级路由，原列表组件会重新挂载；为
+  自动化任务列表和执行记录增加按当前列表上下文隔离的横向位置记忆。关闭新建／编辑弹层后
+  原焦点、纵向位置和表格横向位置保持，普通字段表格行为未改变。
+- **自动化弹层位置用例更新。** 旧用例依赖注入的 15 px 经典滚动条，现改为普通模式下真实可滚
+  的列表；保留新建、编辑前后背景纵坐标、标题宽度、关闭与焦点断言，并校验整个开关过程页面
+  占宽和 `body` 内距均为 0。关闭入口用例从真实登录完成后开始记录 API，未保存取消仍证明无
+  写入且 Active 修订与定义不变。
+- **探索真实登录夹具。** Explore harness 原先只提供固定测试 principal，新增与其它真实 Python
+  harness 相同的临时 viewer 账号和 `AccountService`，浏览器继续走真实登录表单和会话。
+- **测试更新。** `scroll-area.test.tsx` 验证首次横滑前滑块常驻、滑动后淡出、右缘仍无文案；
+  Explore 长简介用例在 390×600、两种主题下验证滚前隐藏、滚动出现、停止淡出、滚到
+  「在 TMDB 查看」后关闭，并核对原列表滚动位置与焦点；短作品和「关于与鸣谢」验证无溢出不显示
+  滑块。任务中心用例验证 390 px 自动化任务列表进入、停下、最右三态均无提示，最右可打开并
+  关闭「编辑」，强制高对比下为系统滚动条且无自绘滑块／文案。
+
+实际执行结果（`web/`）：
+
+- `npm run typecheck`：通过。
+- `npm run build`：通过；仅既有 chunk >500 kB 警告。
+- `npm run test -- run AppShell.test.tsx modal-card.test.tsx scroll-area.test.tsx
+  EntryPage.test.tsx`：4 个文件、62 passed。
+- Explore：`--grep "detail body really scrolls"` 1 passed（390×600、两种主题、长／短正文与
+  关于卡片）。
+- 任务中心：临时端口 4188（本机 4183 被既有 harness 占用，临时配置仅替换端口，已删除）
+  `--grep "short menus and the automation form use the measured vertical rail"` 1 passed。
+- 自动化：`--grep "opens create and edit cards|keeps the close choice|restores the default list
+  position"` 3 passed。
+- 改动文件 `npx eslint` 无 error；`npx prettier --check` 通过；`scripts/explore_harness.py`
+  `ruff format --check`、`ruff check` 通过；`git diff --check`、治理检查通过。
+
+剩余风险与交接：
+
+- 完整 Web 单元、E2E、Python 及打包门禁未由 Developer 执行；B 的完整回归负责确认。
+- 存储、文件、操作可读性、页面切换、深链和真实账号套件本轮未重跑；横滑提示已从这些产品的
+  表格参数中删除，既有断言不依赖提示。
+- 强制高对比本轮实测范围是短窗侧栏与自动化任务列表；其余表格沿用同一 `forced-colors` 规则。
+- 未改动路由、业务分页、数据、存储或偏好协议；未推送。
