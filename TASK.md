@@ -1,15 +1,15 @@
 # Task 60.3 — 九个后台页面的统一外观
 
-Next Action: B COMPLETES TASK 60.3 REGRESSION AND NATIVE ACCEPTANCE
+Next Action: DEVELOPER FIXES LIGHT THEME RESET CODE HELP IN TASK 60.3
 
-B 已复验通过短媒体库根目录的空滚修正。当前 Task 仍待 B 补齐回归与原生验收，不退回 Developer。
-滚动条 v1.3、卡片边缘和按钮松手状态属于下一修复草案。
+B 已复验通过短媒体库根目录的空滚修正。当前 Task 退回修复浅色主题下几乎看不见的重置码指引；
+滚动条 v1.3、卡片边缘和按钮松手状态仍属于下一修复草案。
 
 ```text
 Task ID: 60.3
 Task Type: SLICE
 Parent Slice: 60
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: a1231bb378c05c1240fdd07c9456221b40413df5
 Difficulty: High
 Test Level: T3
@@ -70,7 +70,7 @@ Implementation Authorization: AUTHORIZED BY USER FOR TASK 60.3
 
 按[开发流程](docs/development-workflow.md#6-test-levels)分工，使用现有 Web、Python 和临时 SQLite 入口。
 
-**Developer — 受影响检查**
+**Developer — 新增／修改与直接受影响测试**
 
 - 在根目录运行 `python3 scripts/check_governance.py` 和 `git diff --check`。改动文件运行 ESLint
   和 Prettier。在 `web/` 运行 `npm run typecheck` 及
@@ -81,7 +81,7 @@ Implementation Authorization: AUTHORIZED BY USER FOR TASK 60.3
   `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/action-readability.python.spec.ts`。
   交接九页主题检查、直接受影响的弹层和失败状态、实际结果及候选 SHA。
 
-**B — 独立验收与 Slice 结果重评**
+**B — 独立验收与完整回归**
 
 - 在 `web/` 运行类型、Lint、Prettier、全量 Vitest 和构建。共用主题影响全 Web，运行
   `npm run test:e2e` 的默认浏览器回归。以 `playwright.python.config.ts` 复验
@@ -140,9 +140,9 @@ Task Base 仍为 `a1231bb378c05c1240fdd07c9456221b40413df5`。Developer 未自�
 ```text
 Reviewed: a1231bb378c05c1240fdd07c9456221b40413df5..4ec0570dab4d4203f4ac639f2c510af8e2f295fc
 Short Media Library scroll correction: PASS
-Task decision: PENDING REQUIRED GATES
-New implementation blocker: NONE VERIFIED
-Next: B COMPLETES REMAINING ACCEPTANCE
+Task decision: FIX REQUIRED
+Blocking acceptance: AC-04 — light-theme reset code help is not readable
+Next: DEVELOPER FIXES THE BLOCKER IN TASK 60.3
 ```
 
 交接 HEAD `f69a0d58` 相对产品候选只更新本文件。B 检查了完整 Task 差异，使用候选生产构建和
@@ -156,24 +156,56 @@ Next: B COMPLETES REMAINING ACCEPTANCE
 - **通过项：** 生产构建、类型、Lint、Prettier、差异空白检查；Python UI 15 项；真实文件 8 项、
   按钮可读性 10 项、设置 14 项、任务中心／存储 11 项。默认浏览器中的两条双主题跨页用例和
   真实账号旅程通过。
-- **仍待 B 验收：** 全量 Vitest 1777 通过、1 失败；默认浏览器 296 通过、1 失败。分别在 Base
-  复现了同样的引擎设置读取断言和「整理规则」旧的未登录顶栏断言。真实自动化 5 条也在 Base 与候选
-  同样把正常登录请求计入业务写入；它们没有证明新建／取消弹层产生了多余业务请求。
-  探索专项的生产 CSP 通过，但夹具没有接入真实账号服务，登录处就显示「服务不可用」，未到探索页面。
-  原生合跑 56 条通过、5 条为上述基线失败，长手动整理回归和剩余生产视觉对照待完成。B 将单独核对
-  基线断言，并用能登录的现有原生环境补验探索；不降低断言，不把未验部分计为通过。
+- **当前唯一产品阻塞：** 在「系统设置 → 外观设置」选择「通透浅色＋雪山星空」，从账号菜单退出，
+  点「Forgot password?」进入重置页。「How to get a reset code」已经显示并可操作，但浅蓝字与浅色
+  卡面几乎无法区分。桌面 1440×900 和窄屏 390×600 的实际承载色测得静止及键盘聚焦均为
+  **1.22:1**，桌面悬停降至 **1.08:1**，展开后也只有 **1.22–1.23:1**，低于普通文字
+  WCAG AA 的 **4.5:1**。深色在对应状态至少为 8.92:1。键盘能聚焦和展开，复制也能拿到画面上的命令；
+  缺的是用户能看到并找到获取重置码的下一步，不是命令、剪贴板或认证行为失败。
+- **原生和视觉补验：** 隔离副本复用真实账号夹具和原有探索供给夹具，探索专项 25 条通过，含搜索、
+  分页、详情与返回。完成候选生产构建九页 × 两种主题 × 两种宽度的 36 个页面组合和短窗入口对照；
+  同源背景通过，无 CSP 违规、外站请求或额外业务写入，但重置入口视觉验收失败。手动整理合跑
+  28 通过、2 失败；两条失败在各自新建临时 SQLite 库后按原断言分别通过。候选 wheel 构建和从
+  wheel 安装的 smoke 通过；Docker 镜像构建完成，release smoke 卡在宿主机临时目录绑定，未记作通过。
+- **Python 全量：** 候选归档运行 2342 条，2332 通过、7 跳过、3 失败。两条检查依赖归档没有的 Git
+  元数据，一条检查 Task 测试分工标题。当前记录恢复模板标题；在真实 Git 工作区单独复跑治理和发布
+  政策用例分别 20／8 条通过，见 `governance-repo-review.log` 与 `release-policy-repo-review.log`。
+- **全量结果保留：** 原样运行的 Vitest 1777 通过、1 失败；默认浏览器 296 通过、1 失败。Base 也
+  复现引擎设置读取时机和「整理规则」旧顶栏断言；原生合跑 56 通过、5 失败，5 条在 Base 和候选
+  同样把登录请求计入自动化业务写入。B 在隔离副本分别按真实读取时机、实际账号入口和登录／业务请求
+  边界复核，得到引擎设置 31 通过、规则旧断言替代用例通过、自动化 14 通过；不将这些结果记为
+  原样全量通过。基线和环境项由 B 复核，不列为 Developer 本次返修项。
 - 证据见 `.git/validation-evidence/4ec0570dab4d4203f4ac639f2c510af8e2f295fc/b-review/` 中的
-  `real-library.log`、`vitest.log`、`default-e2e.log`、`native-site.log`、`native-explore.log`、
-  `native-visual.log` 和 `base-*.log`。
+  `entry-host-contrast.log`（Base 和候选）、`screens/*-host-help-*.png`、`real-library.log`、
+  `native-explore-managed.log`、`native-visual-matrix-v2.log`、`native-manual.log`、
+  `manual-*-isolated.log`、`vitest.log`、`default-e2e.log`、`base-*.log`、
+  `python-full.log`、`wheel-smoke.log` 和 `docker-release.log`。
+
+### 当前返修的开发指导与验收
+
+1. [主机领码指引](web/src/features/entry/EntryScene.tsx) 是建号和重置共用的 `EntryHostHelp`。
+   在[共享样式](web/src/shared/ui/styles.css)为浅色的 `.mf-entry-host-help summary` 采用现有
+   浅色入口前景色，使文字和沿用 `currentColor` 的图标在实际卡面上清楚可辨。保留深色、现有键盘
+   焦点环和展开指示；保持指引、命令复制和认证流程原样，不改整页外观、偏好或账号行为。
+2. 在[真实账号浏览器用例](web/tests/e2e/web-account-auth.python.spec.ts)中复用生产构建和临时
+   Python／SQLite。用真实账号从外观设置分别选浅色、深色并退出，走「Forgot password?」。
+   复用 [measureTextCarrier](web/tests/e2e/text-carrier.ts) 测量指引文字：桌面 1440×900 和
+   390×600 的静止、键盘焦点和展开均须 ≥ 4.5:1；桌面悬停同样达标。用 Tab 验证焦点可见，按
+   Enter 展开并确认指引可读、仍能复制命令；保留空实例建号指引的现有回归。
+3. Developer 在 `web/` 运行 `npm run typecheck`、`npm run build`、改动文件的 ESLint／
+   Prettier、`npm run test -- run src/features/entry/EntryPage.test.tsx` 和
+   `npm run test:e2e -- tests/e2e/web-account-auth.python.spec.ts`；在根目录运行治理检查和
+   `git diff --check`。交接候选 SHA 及命令结果。B 独立复验该路径，再按当前 Task 的 T3 计划
+   完成候选回归与 Slice 重评。
 
 ### Slice 60 重评
 
-- **RO-1 / AC-01：** 已验的认证行为与 Task 60.1 一致：真实账号建号、登录、回到原带参页、
-  重置及退出回归通过，移除登录解释不改变回跳。
+- **RO-1 / AC-01：** 已验的真实建号、登录、带参页回跳、重置及退出行为与 Task 60.1 一致，移除
+  登录解释不改回跳。但浅色下的重置领码指引不满足 AC-04，尚未完成入口视觉验收。
 - **RO-2 / AC-02–03：** Task 60.2 的持久化、错误及竞态证据仍适用；当前候选真实设置用例
   复验两种主题、本机图、退出和配置读取失败，不改变原业务设置。
-- **RO-3 / AC-04：** 两种主题跨九页和短媒体库修正已通过所运行的用例；真实探索、剩余原生回归、
-  生产视觉与回归门禁未齐。Slice 保持 ACTIVE，不提交 A 终审。
+- **RO-3 / AC-04：** 两种主题跨九页、真实探索和短媒体库修正已有验据；浅色重置码指引不达标，
+  当前候选整体不通过。Slice 保持 ACTIVE，不提交 A 终审。
 
 ## 下一次修复 Task 草案：滚动体验 v1.3、卡片边缘和按钮松手状态
 
