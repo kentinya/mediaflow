@@ -1,8 +1,9 @@
 # Task 60.3 — 九个后台页面的统一外观
 
-Next Action: DEVELOPER FIXES DARK THEME ACTION CONTRAST IN TASK 60.3
+Next Action: DEVELOPER SIMPLIFIES SIGN-IN AND FIXES CONFIRMED VISUAL ISSUES IN TASK 60.3
 
-上一轮探索和自动化结果已复验通过。本轮阻塞是影院深色下现有操作文字不够清楚；在同一 Task 修正。
+上轮三个行内操作已复验通过。本轮按用户反馈复现了登录文案、页面层级、无内容溢出和按钮泛白，
+在同一 Task 的下一轮修正，不改业务流程。
 
 ```text
 Task ID: 60.3
@@ -100,53 +101,77 @@ Implementation Authorization: AUTHORIZED BY USER FOR TASK 60.3
 
 ## Developer Handoff
 
-受审代码 `f44c9c055b1da31ce8a3df1390c7e047ead785c1`。提交说明和 Developer 实测记录在
-`eae59197ea263acd48632873c89ee80b85232878:TASK.md`；后者相对代码提交只改了 Task 文档。
+本轮候选 `8ec6a82773a18a2978bea80b47ed2616cef286c3`：调整任务详情链接与两种库目录链接
+的前景色，增加两组双主题原生浏览器用例；未附新 Developer 测试结果。上一轮交接和 B 结论在
+`eae59197ea263acd48632873c89ee80b85232878:TASK.md` 和 `74483c71:TASK.md`。
 
 ## B Review Result
 
 ```text
-Reviewed: a1231bb378c05c1240fdd07c9456221b40413df5..eae59197ea263acd48632873c89ee80b85232878
+Reviewed: a1231bb378c05c1240fdd07c9456221b40413df5..8ec6a82773a18a2978bea80b47ed2616cef286c3
 Decision: FIX REQUIRED
 Slice Required Outcomes / Surfaces all satisfied: NO
 Next: SAME TASK FIX LOOP
 ```
 
-### 阻塞与开发指导
+### 下一轮开发指导与验收（按用户反馈顺序）
 
-用户登录后从「系统设置 → 外观设置」选择「影院深色＋雪山星空」：
+1. **简化日常登录。** 复现：未登录打开「系统设置 → 运行设置」的现有地址
+   `/configuration?panel=runtime`。登录卡显示两段英文，分别解释 Cookie 和回跳／不重放；
+   实测填表后已回到原页，除登录外没有写请求。直接删除 [EntryPage](web/src/features/entry/EntryPage.tsx#L724)
+   两处说明及只为说明使用的局部值，不换成中文长说明。预期正常登录只呈现品牌、标题、表单和
+   操作，不显示技术文案或原路径；保留真实错误和可执行的下一步。首位管理员创建、服务不可用、
+   重置密码保留必要指引。用 [EntryPage 测试](web/src/features/entry/EntryPage.test.tsx) 和
+   [原生认证旅程](web/tests/e2e/web-account-auth.python.spec.ts#L346)核对从根入口和带参入口实际
+   登录、带参回原位置且不重放；确认现有领码/重置、服务不可用和错密码后纠正的提示仍可用。
+   不改认证协议、Cookie、路由续转或鉴权。
+2. **统一切页时的可见层级。** 复现：登录后依次进入「文件 → 整理规则 → 系统设置」，再在
+   390 px 用同一菜单重复。桌面标题左起点已一致；不齐的是标题、分区导航与正文的承载边界：
+   文件和设置的标题底板比首块业务内容向外伸；设置分区条的底板又被滚动区裁掉。390 px 下
+   整理规则标题和正文从 23 px 起，其他两页从 14 px 起。收口到现有[共享内容区与背景规则](web/src/shared/ui/styles.css#L14628)：
+   同一级的标题、分区切换和正文有稳定的内容边界、留白和阅读顺序；承载面留在所属内容块内。
+   从实际侧栏对照两种主题的桌面和 390 px 截图，以三页为对照，再确认自动化和通知的分区
+   导航边界一致。保留探索不另显示页标题，保留必要折行、可读对比度、原分组和操作位置；
+   不要求按固定高度对齐内容量不同的页面，也不改业务信息架构。
+3. **去掉无内容的滚动。** 复现：1440×900 打开「文件／媒体库／存储管理」短内容页，滚轮还能
+   把整页滚入 40 px 空白；外壳和内页重复占视口高度后又叠了外壳底部留白。另在「自动化／通知／
+   系统设置」分区条上滚轮会把标签向上推 8 px，桌面还多 12 px 横向范围，无新标签；向外凸出的
+   装饰底板被当成可滚内容。分别收口[外壳和文件系内页高度](web/src/shared/ui/styles.css#L2586)
+   和[分区条底板](web/src/shared/ui/styles.css#L14669)，不要全局隐藏滚动或滚动条。复验上述
+   短页面和标签齐全时无空滚；在 390 px 或矮窗下仍能浏览长页、宽表格与已有卡内内容，
+   点标签或关详情能返回原焦点与位置。
+4. **按钮点击后保持可读。** 从「系统设置 → 外观设置」选「影院深色＋雪山星空」，到「探索」
+   输入作品名，点「搜索」再移开鼠标。按钮还处于焦点状态，白字落在浅紫底上，只有
+   **1.58:1**；影院深色＋无图纯色也复现，通透浅色＋雪山未复现。把[主按钮共享规则](web/src/shared/ui/styles.css#L961)
+   及受影响页面覆盖中的按钮填充与行内强调前景分开；复用主题的主按钮填充与现有
+   `:focus-visible` 轮廓，不用移除焦点解决。用真实鼠标的悬停、点击移出及 Tab 核对同一
+   「搜索」入口，在上述场景启用文字均至少 **4.5:1**，键盘轮廓可见。确认退出搜索回原浏览
+   状态，两种库目录及任务详情链接的已修对比度、次按钮、危险和禁用状态不退回。
 
-- 进入「任务中心 → 需要处理 → 元数据」。问题文件组已到达，也能打开详情并返回原筛选，但
-  「查看任务详情」在桌面和 390 px 下都只有 **2.65:1**；桌面悬停后仍是 2.65:1。
-- 进入文件或媒体库的现有目录列表。目录名平时清楚，鼠标移上可打开的目录名时却变暗，两页均
-  从 **13.39:1** 降到 **2.99:1**。点击后仍能进入正确的目录。
+**Developer 验证：** 沿用上方受影响检查。在 `web/` 复用已有用例，按上述路径补断言，
+不另建工具或测试站：
 
-修正的是同一个呈现问题：深色内容面上的行内操作复用了按钮填充色，达不到普通字号的
-**4.5:1**。Task Base 同样操作分别为 4.64:1、5.83:1；候选浅色分别为 5.74:1、5.03:1。
+```sh
+npm run test:e2e -- tests/e2e/web-account-auth.python.spec.ts \
+  -g 'deep link, refresh|native entry|host reset code'
+npm run test:e2e -- tests/e2e/page-transition.spec.ts -g '\[Task60\.3\]'
+npm run test:e2e -- --config=playwright.python.config.ts \
+  tests/e2e/action-readability.python.spec.ts tests/e2e/operations-task-center-visual.python.spec.ts \
+  tests/e2e/live-files.python.spec.ts -g 'Task60.3|visible focus|disabled and busy'
+```
 
-1. 在[共享链接文字](web/src/shared/ui/styles.css#L7251)和[两种库的链接悬停规则](web/src/shared/ui/styles.css#L1607)
-   使用现有的两主题前景色（如 `--accent-strong`、`--files-accent-strong`），与实心主按钮的填充色分开。
-   不全局替换填充色，也不改操作位置、导航、权限或请求行为。
-2. 复用[原生任务中心用例](web/tests/e2e/operations-task-center-visual.python.spec.ts#L44)的元数据
-   问题文件与[两种库的目录用例](web/tests/e2e/live-files.python.spec.ts#L298)的真实可打开目录。
-   从外观设置选择两种主题，复用已有 `measureTextCarrier`：任务详情入口在桌面与 390 px
-   均达到 4.5:1，桌面悬停仍可读；两种库桌面目录名常态与悬停均达到 4.5:1。
-   确认键盘打开、关闭后保留原筛选和焦点，点击目录仍出现正确内容。不另建测试工具或夹具。
-3. 在 `web/` 运行 `npm run build` 和 `npm run test:e2e -- --config=playwright.python.config.ts
-   tests/e2e/operations-task-center-visual.python.spec.ts tests/e2e/live-files.python.spec.ts`，
-   并按本 Task 的 Developer 计划跑受影响检查。交接候选 SHA、实际读数及测试结果；全量门禁由 B 执行。
+交接候选 SHA、各路径实测和同视口截图；全量门禁仍由 B 执行。
 
 ### 本轮 B 证据与 Slice 重评
 
-- 构建、类型、ESLint、Prettier、治理和空白检查通过；Python 静态服务 15 项通过。
-  默认浏览器定向 4 项、真实 Python/SQLite 定向 2 项通过。探索的搜索模式和已应用条件在桌面／
-  390 px 为 6.34–6.53:1，退出搜索恢复条件和位置；自动化任务计数达到 6.57–6.59:1（浅色）
-  和 8.42:1（原生深色桌面）。两种主题下查看存储详情和键盘关闭「更多」均回到原入口。
-- 用相同的临时 SQLite 场景独立对照 Task Base 和候选的生产 Web 产物。日志、原始读数及截图在
-  `.git/validation-evidence/eae59197ea263acd48632873c89ee80b85232878/b-review/`，以
-  `contrast-compare.log` 为准。确认产品阻塞后不继续执行全量浏览器与其他长门禁；这些门禁仍由 B
-  在修正候选上完成。此前披露的回归基线问题不转为本次产品返工。
-- **RO-1 / AC-01：** 首次建号、登录／退出、重置与认证续转沿用 Task 60.1 的原生验收依据。
-  **RO-2 / AC-02–03：** 外观设置、同浏览器持久化和失败恢复沿用 Task 60.2 的验收依据；
-  本轮从原设置入口换主题后复验了页面与弹层。**RO-3 / AC-04：** 九页主题入口和上一轮结果区
-  已复验；深色操作文字未达标。Slice 60 保持 ACTIVE，不提交 A 终审，不创建新 Task。
+- 生产构建通过。独立用临时 Python/SQLite 服务核对当前候选：深色「查看任务详情」在桌面、
+  悬停和 390 px 为 **10.01:1**（原 2.65:1）；文件和媒体库目录名桌面悬停为 **9.97:1**
+  （原 2.99:1）。浅色对应为 **8.90:1** 和 **8.83:1**。键盘开关详情回原筛选及原焦点，
+  两种库均能打开实际目录。随后从侧栏走九个入口，核对两种尺寸的实际页面，并复现上述问题。
+- 实际读数和截图在 `.git/validation-evidence/8ec6a82773a18a2978bea80b47ed2616cef286c3/b-review/`
+  （`contrast.log`、`entry-layout.log`、`tab-wheel.log`、`button-states.log`）。确认阻塞后不跑
+  全量回归和剩余视觉门禁；仍由 B 在修正候选上完成。此前披露的基线失败不转为产品返工。
+- **RO-1 / AC-01：** Task 60.1 原生验收的认证行为保留；本轮再次验证带参回跳且无业务写入，
+  入口文案按用户要求待改。**RO-2 / AC-02–03：** 外观设置、持久化与失败恢复仍沿用 Task 60.2
+  的证据；本轮从现有设置入口换主题和背景。**RO-3 / AC-04：** 上轮三个入口修复通过，
+  当前布局、滚动与实心按钮阻塞未解决。Slice 60 保持 ACTIVE，不提交 A 终审，不创建新 Task。
