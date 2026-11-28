@@ -1,14 +1,14 @@
 # Task 60.2 — 系统设置中的本地外观
 
-Next Action: DEVELOPER STARTS TASK 60.2 IMPLEMENTATION
+Next Action: B REVIEWS THE TASK 60.2 CANDIDATE
 
-用户已授权激活 Task 60.2。Developer 开始实施时将状态从 `PLANNED` 转为 `IN PROGRESS`。
+用户已授权激活 Task 60.2。Developer 已完成实现并提交候选，状态转为 `READY FOR B REVIEW`。
 
 ```text
 Task ID: 60.2
 Task Type: SLICE
 Parent Slice: 60
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: cac2186b60e966197576d4fcca00d264f44ba2f9
 Difficulty: Medium
 Test Level: T3
@@ -89,6 +89,36 @@ Implementation Authorization: AUTHORIZED BY USER FOR TASK 60.2
 - 从临时空实例建号，实际打开外观分区，换主题和本地图，验证退出、重开及恢复默认。复验配置失败、
   未保存输入和已失效会话恢复，查看生产响应、网络请求和真实浏览器存储。保留桌面、390 px、
   矮窗及定稿对照。Task 验收后重评 Slice 全部结果。
+
+## Developer Handoff
+
+候选提交 `168cf3191d36272eef073e410531ec847d735fb7`，范围
+`cac2186b60e966197576d4fcca00d264f44ba2f9..168cf3191d36272eef073e410531ec847d735fb7`。
+Developer 已完成实现与受影响检查，未自签 PASS，未推送。
+
+- 实现：新增 `web/src/features/appearance/`（模型、图像准备、共享 store、AppearanceProvider、场景墙、
+  外观分区）；在 `AppProviders` 稳定层承载一份外观，入口、系统设置与公共外框共用同一主题、背景和遮罩。
+  `ConfigurationPage` 把标题、返回链接与分区导航移出配置状态读取边界，`appearance` 进入 `panel`
+  续转白名单；未确认会话（含 401）仍由现有认证边界接管。内置背景为同源生产资产（雪山星空沿用
+  Task 60.1，新增极光蓝湾、暮色海岸，无图纯色只用主题底色），素材来源与许可见
+  `web/public/appearance/NOTICE.md`。本地图片经 `createImageBitmap` 解码、像素/尺寸/大小约束后
+  以 canvas 绘制；当前 CSP 未改动，未引入 `data:`/`blob:` 图片来源。
+- 受影响检查（实际执行并通过）：
+  - 根目录：`python3 scripts/check_governance.py` → PASS；`git diff --check` → 无输出。
+  - `web/`：`npm run typecheck` 通过；`npm run test -- run src/features/appearance
+    src/features/configuration/ConfigurationPage.test.tsx src/shared/ui/AppShell.test.tsx
+    src/shared/navigation/destination-model.test.ts` → 7 files / 104 tests passed。
+  - `npm run build` 通过，`dist/appearance/` 含四份同源素材与许可说明。
+  - `npm run test:e2e -- --config=playwright.python.config.ts
+    tests/e2e/configuration-settings.python.spec.ts --grep 'Task60[.]2'` → 3 passed（真实 Python/SQLite
+    实例：入口会话、设置分区、换肤、本机图片、持久化、退出、配置读取失败、390 px 与矮窗）。
+  - `... web-account-auth.python.spec.ts --grep 'Task60[.]1'` → 3 passed（入口回归）。
+  - `.venv/bin/python -m unittest discover -s tests -p 'test_v2_ui.py'` → 15 tests OK；
+    改动文件 ESLint 与 Prettier 检查通过。
+- 证据：Playwright 本地截图见未提交的 `web/test-results/task60.2-*.png`（深色／浅色桌面、
+  390 px、矮窗、入口默认／浅色／本地背景、配置读取失败）。
+- 剩余风险：按 Non-goals，九个主页面内容区与弹层仍保持既有浅色表面；主题在共享外框、入口与
+  系统设置内统一，范围内少量既有硬编码色只做了可读性覆盖，完整换肤仍属 Slice 60 后续 Task。
 
 ## Non-goals
 
