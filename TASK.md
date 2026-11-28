@@ -1,11 +1,10 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task 60.1 — 真实认证入口与页面交接
 
-[Slice 60](SLICE.md) 已激活。下方是用户授权 A 代 B 编写的首个 Task 草案，不授权实施。
-角色例外仅限本次规划；B 独立复核候选，A 负责 Slice 终审。获得实施授权后沿用同一 Task ID、Base 和范围。
+Next Action: DEVELOPER STARTS TASK 60.1 IMPLEMENTATION
 
-Next Action: USER AUTHORIZES TASK 60.1 IMPLEMENTATION
-
-## Task 60.1 — 真实认证入口与页面交接
+用户已授权激活 Task 60.1。Developer 开始实施时将状态从 `PLANNED` 转为 `IN PROGRESS`。
+Task ID、Base、范围和验收标准沿用。A 代 B 的授权仅限本次规划；B 独立复核候选，A 负责
+[Slice 60](SLICE.md) 终审。
 
 ```text
 Task ID: 60.1
@@ -16,7 +15,7 @@ Task Base: ebcc84712fd13f6033f5f89e10213718a1a9c70e
 Difficulty: Medium
 Test Level: T3
 Planner / Reviewer: A plans once under explicit user authorization / independent B reviews
-Implementation Authorization: NOT AUTHORIZED
+Implementation Authorization: AUTHORIZED BY USER FOR TASK 60.1
 ```
 
 ### Goal
@@ -128,7 +127,7 @@ RO-1 中的「保留已选外观」依赖 RO-2 的用户偏好，不在本 Task 
 
 ### Developer Completion Report
 
-未授权实施，无候选或实施测试结果。
+尚未开始实施，无候选或实施测试结果。
 
 ### B Review Result
 

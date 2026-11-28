@@ -8,7 +8,7 @@ Status: ACTIVE
 Base SHA: 4ad87c3e04accf724b609ff5644cd685c7cb33a3
 Implementation Head: NOT SET
 Working Branch: main
-Development Authorization: NO ACTIVE IMPLEMENTATION TASK
+Development Authorization: TASK 60.1 IMPLEMENTATION AUTHORIZED
 Risk: Medium
 Target Test Level: T3
 Next Action: SEE TASK.md
@@ -21,8 +21,9 @@ Next Action: SEE TASK.md
 浏览器立即生效，退出时仍可看到。MoviePilot 仅作视觉参考；以后端状态和本项目定稿为准。
 
 用户先授权 A 规划，随后于 2026-11-28 明确授权激活 Slice 60，并由 A 代 B 规划首个 Task。
-角色例外仅限首个 Task 的规划；B 独立复核实施候选，A 负责 Slice 终审。未授权 Task 实施、
-推送或发布。规划前 `main` 位于上述 Base；激活前位于
+角色例外仅限首个 Task 的规划；B 独立复核实施候选，A 负责 Slice 终审。用户随后明确激活
+[Task 60.1](TASK.md)，Developer 仅按该 Task 已定范围实施；未授权推送或发布。规划前
+`main` 位于上述 Base；Slice 激活前位于
 `126cd759a858f1073afc2b9220b70a3b78a6ebb7`，工作区和暂存区干净、工作区及 Git 可写，
 治理检查通过。两者之间仅有规划与引用文档改动，保留原业务 Base。[Slice 59 仍为最后已验收 Slice](docs/progress.md#latest-accepted-closure--slice-59)。
 
