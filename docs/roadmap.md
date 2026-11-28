@@ -45,11 +45,11 @@ only in [the development workflow](development-workflow.md).
 | 57 — Single Web Administrator and Scoped API Tokens | Start from an empty database, set up one Web administrator, keep login across navigation, issue scoped API tokens for integrations, and retire configuration-owned credentials | PASS / CLOSED | Accepted Slice56, direct configuration publication and baseline `ad7f29a1cc6d73ce17106b513f4b763cfd0c22ab` |
 | 58 — Complete Retirement of the General CLI | Remove the general CLI and configuration schema 11 support. Keep four service launches, first administrator setup, password recovery and offline SQLite backup and restore | PASS / CLOSED | Accepted Slice57 and baseline `5b2e0de4ac1c9d79e3618cef82d420ae302401e7` |
 | 59 — Files Manual Organize Journey and Task Center | Follow the approved design for preparation, Files review and confirmation, and Task Center list and detail. Show preparation steps from actual state and open grouped problem files for direct same-task recovery | PASS / CLOSED | Accepted Slice 58 and baseline `212acdef5d97c14a01353b22c103d44b911d6147`; independent A Final Review on 2026-11-28 through `608f7e37f5fadcae9afd83e045b1b336bdb426b8` |
+| 60 — Unified Web Entry and Site Appearance | Redesign the full Web authentication journey and unify the real site with browser-local themes and backgrounds, configurable only from authenticated System Settings | PLANNED | Accepted Slice 59, existing Slice 56–58 Web/authentication contracts and the approved offline design |
 
 ## Current boundary
 
-[Slice 59](../SLICE.md) is **PASS / CLOSED**. No active implementation Task.
-A selects the next large Slice separately.
+[Slice 60](../SLICE.md) is **PLANNED**, pending explicit activation. No active implementation Task.
 
 ## Accepted boundary references
 

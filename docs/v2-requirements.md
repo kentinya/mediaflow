@@ -644,7 +644,7 @@ admission check. [Original B acceptance](https://github.com/kentinya/mediaflow/b
 
 ## CURRENT — Slice 59 Files manual organize and Task Center (PASS / CLOSED)
 
-[Slice 59](../SLICE.md) updates the organizer launched from ResourceLibrary Files, the Task Center
+[Slice 59](https://github.com/kentinya/mediaflow/blob/7917412b7d2549280b50e22c40fb0fb0d1ca5a5c/SLICE.md) updates the organizer launched from ResourceLibrary Files, the Task Center
 inventory and the selected Task detail. It supersedes the Slice 53 presentation and handoff host, not its exact confirmation or safety boundaries.
 Use the approved offline reference for visible hierarchy, layouts, action placement and interactions.
 Typography and spacing may adapt to the viewport and real content. Retain the product topbar,

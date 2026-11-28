@@ -1224,7 +1224,7 @@ does not redesign progress/results/recovery.
 
 ## CURRENT — Files organize overview and Task Center (Slice59 PASS / CLOSED)
 
-[Slice 59](../SLICE.md#a-final-review--pass--closed) and `V2-OPS-020–022` define the current Web
+[Slice 59](https://github.com/kentinya/mediaflow/blob/7917412b7d2549280b50e22c40fb0fb0d1ca5a5c/SLICE.md#a-final-review--pass--closed) and `V2-OPS-020–022` define the current Web
 journey. Files retains its original entry and shell. The organizer shows actual scope checking
 and plan generation, or just the actual current step if only reading or generating is needed.
 The first available plan opens the overview: selected / confirmable, needs attention and recorded

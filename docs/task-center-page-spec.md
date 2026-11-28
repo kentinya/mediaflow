@@ -34,7 +34,7 @@ Product Experience 旅程，原 Slice46 接受身份不变。
 
 ### CURRENT — 任务正文与文件证据
 
-[Slice 59](../SLICE.md#a-final-review--pass--closed) 的 `V2-OPS-021/022` 沿用外层弹卡和两页签。
+[Slice 59](https://github.com/kentinya/mediaflow/blob/7917412b7d2549280b50e22c40fb0fb0d1ca5a5c/SLICE.md#a-final-review--pass--closed) 的 `V2-OPS-021/022` 沿用外层弹卡和两页签。
 页签右侧共用操作区：符合条件才显示「继续整理」和「取消运行」，保留有界 JSON 导出；
 窄屏可换行。正文先显示流程与阶段、实际进度，随后是独立文件结果。已结束列表与详情都按
 同一 TaskItem 的最新正式 Result 计数，效果未知和正式结果缺失不计入成功、部分成功或失败。
@@ -142,7 +142,7 @@ Files 整理与合资格的「继续整理」共用弹窗，提示文字与左�
 ## 1. 当前呈现依据
 
 旧设计图仅留在历史。现行任务列表、Files 整理、摘要、详情及四类处理按
-[Slice 59 批准预览](../SLICE.md#授权基线与设计依据)、本文文字契约与真实操作验收。
+[Slice 59 批准预览](https://github.com/kentinya/mediaflow/blob/7917412b7d2549280b50e22c40fb0fb0d1ca5a5c/SLICE.md#授权基线与设计依据)、本文文字契约与真实操作验收。
 桌面、窄屏和矮窗口核对信息层级、文字留白、真实结果及完整可达的操作；不用旧图示例的
 名称、数量、时间或路径充当固定数据。列表只提供下方的创建时间范围控件，标签下不重复
 视图标题／通用说明。
