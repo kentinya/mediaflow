@@ -630,3 +630,71 @@ Report successor: updates this TASK.md status and correction report; executable 
 检查后，该用例通过。Web 单元 1783 项通过、1 项失败，仍是 Task Base 也失败的自动化引擎读取时序
 断言。浏览器中快速、缓慢和失败时的引擎读取旅程均通过。记录和截图在
 `.git/validation-evidence/73afc98d/task60.4-b/`。Slice 结果重评待通过 Task。
+
+## Developer Correction Report (Round 6)
+
+```text
+Implementation checkpoint: d77f8946 (fix(task60.4), based on d2005e88 / Task Base 7e2809f2)
+Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
+State: READY FOR B REVIEW
+Report successor: adds only this TASK.md correction report; executable inputs remain d77f8946.
+```
+
+修正内容：
+
+- **通知分区承载面。** 共享 `ScrollRegion` 让分区标签条成为 `.mf-scroll-frame` 的子元素，
+  原 `.mf-notifications-page > .mf-run-tabs` 直系选择器不再匹配，未选中的「投递记录」直接落在
+  场景图上。承载面规则改为跟随标签条本身（`.mf-scroll-frame > .mf-run-tabs`），恢复
+  `--theme-panel` 底色、`--theme-edge` 边线与 `--theme-radius` 圆角；共享滑块、文字色、选中态、
+  键盘焦点和横向滚动均未改动。
+- **同一处回归的另一名受害者。** `.mf-automation-create-background > .mf-run-tabs` 是同一条规则里
+  被同一包装破坏的直系选择器（自动化分区标签条同样丢失承载面），一并指向 `.mf-scroll-frame`
+  下的实际标签条；未改动其他选择器与布局。
+- **任务中心与媒体库标题卡纵向对齐。** 媒体库／文件标题卡的高度是既有的 62 px 内容盒：
+  给它补 9 px 纵向内距实测会让 1440×900 的 `/resourcelib/files` 多出 14 px、`/medialib/files`
+  多出 17 px 的空滚，正好违反「短页不空滚」的既有断言。因此保留该参考卡的纵向度量，让任务中心
+  标题卡采用同一度量（边框 1 px + 36 px 标题行盒，左右内距仍为 14 px、四边与圆角不变），
+  两页标题文字纵坐标由相差 9 px 变为 0。
+- **探索用例补齐。** 「源凭据被拒」用例改为以真实账号菜单确认原账号仍有效（菜单显示 `viewer`、
+  「Sign out」可用）后，再用失败卡自带的刷新按钮读取成功；不再引用已移除的 `Disconnect` 入口。
+  对齐用例以外缘为准：桌面 23 px、窄屏 14 px 用 `.mf-explore-toolbar` 与 `.mf-rules-header`
+  两张标题卡的外缘测量，另断言搜索表单位于该卡内（≥14 px 内距、不越出右缘），并补窄屏
+  「探索 → 整理规则」的跨页对齐与截图。
+- **`rules-readiness.spec.ts` 顶栏断言。** 未登录与退出后改为核对中文登录卡（「登录」标题与
+  「账号」字段）与隐藏的顶栏；登录后仍核对桌面／窄屏的账号菜单、无通知铃与无横向溢出。
+
+实际执行结果（`web/`）：
+
+- `npm run build`：通过；仅既有 chunk >500 kB 警告。
+- `npm run typecheck`：通过。
+- `npm run test -- run src/shared/ui/rules-form-styles.test.ts src/shared/ui/scroll-area.test.tsx`：
+  2 个文件、9 passed。
+- `task-center-layout.spec.ts -g "task center has one title"`：1 passed（两页标题差 0 ≤ 8，
+  首行可见、无横向溢出）。
+- `rules-readiness.spec.ts -g "shared topbar"`：1 passed。
+- 真实 Python 探索夹具（4187）`explore.python.spec.ts -g "provider credential rejection|Explore
+  content aligns"`：2 passed（桌面 1440／1920 与窄屏 390 的卡片外缘、搜索表单在卡内、
+  真实账号菜单后刷新恢复）。
+- 真实 Python `action-readability.python.spec.ts -g "page-level descriptions, labels"`：1 passed
+  （临时端口 4189，配置与 spec 副本运行后删除；两种外观经真实「外观设置」选择，走
+  「通知 → 投递记录 → Webhook」，未选中／选中文字达 4.5:1，焦点环与无横向溢出）。
+- 真实 Python `operations-task-center-visual.python.spec.ts -g "a finished task-center page keeps
+  one bottom inset"`：1 passed（临时端口 4189，1440×900 无空滚、1440×800 分页可达）。
+- `task-center-layout.spec.ts` + `page-transition.spec.ts` 合跑：24 passed / 1 failed。失败为
+  Explore 切换用例建立滚动锚点时的既有偶发（`anchor > 0`，B 第三轮合跑同样失败并单独复跑通过）；
+  单独重跑该用例 1 passed。
+- 改动文件 `npx eslint` 无 error；`npx prettier --check` 通过（含 CSS）；`git diff --check`、
+  治理检查通过。
+- 实测数据与截图：`.git/validation-evidence/d77f8946/task60.4-dev-r6/`（标题卡坐标、承载面取样、
+  双主题桌面／390 px 截图、`measurements.log`）。
+
+剩余风险与交接：
+
+- 本轮未重跑完整 Web 单元／E2E、真实 Python 全量与打包门禁，按工作流由 B 执行；合跑中出现的
+  Explore 锚点偶发失败已在隔离复跑通过，需要对全量回归再核对一次。
+- 任务中心标题卡改为与媒体库一致的 0 纵向内距（左右 14 px、四边、圆角保留）。这是在该参考卡
+  不能加高（否则短页空滚）的前提下唯一能同时满足「差 ≤ 8 px」和「短页不空滚」的做法；
+  若 B 认为需要恢复纵向内距，必须同时给文件／媒体库页留出 18 px 的页面余量。
+- 强制高对比与减少动态效果本轮未新增实测；承载面只改了选择器指向，沿用既有 `forced-colors`
+  与过渡规则。
+- 未改动路由、业务分页、数据、存储、权限或偏好协议；未推送。
