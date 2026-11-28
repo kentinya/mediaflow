@@ -794,3 +794,486 @@ test("a rejected token list after a real password change signs the old page out 
     await otherContext.close();
   }
 });
+
+/* --- Task 60.2: browser-local appearance in System Settings -------------- */
+
+const LOCAL_BACKGROUND_PNG = Buffer.from(
+  [
+    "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",
+  ].join(""),
+  "base64",
+);
+
+interface AppearanceProbe {
+  readonly scheme: string | null;
+  readonly scene: string | null;
+  readonly wallScene: string | null;
+  readonly stored: string | null;
+  readonly csp: readonly string[];
+}
+
+async function appearanceProbe(page: Page): Promise<AppearanceProbe> {
+  return page.evaluate(() => ({
+    scheme: document.documentElement.dataset["appearanceScheme"] ?? null,
+    scene: document.documentElement.dataset["appearanceScene"] ?? null,
+    wallScene:
+      document.querySelector(".mf-scene-wall")?.getAttribute("data-scene") ??
+      null,
+    stored: window.localStorage.getItem("mediaflow.appearance:v1"),
+    csp:
+      (window as unknown as { __cspViolations?: string[] }).__cspViolations ??
+      [],
+  }));
+}
+
+async function trackBrowserEffects(page: Page): Promise<{
+  readonly requests: string[];
+  readonly external: string[];
+}> {
+  const requests: string[] = [];
+  const external: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/")) {
+      requests.push(`${request.method()} ${url.pathname}`);
+    }
+    if (url.host !== new URL(page.url()).host) {
+      external.push(request.url());
+    }
+  });
+  return { requests, external };
+}
+
+async function openAppearance(page: Page): Promise<void> {
+  await page
+    .getByRole("navigation", { name: "设置分区" })
+    .getByRole("button", { name: "外观设置", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "外观设置", exact: true }),
+  ).toBeVisible();
+}
+
+async function signOutFromSettings(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+}
+
+test("[Task60.2] desktop Settings applies the appearance from the real entry and reuses it after reload and sign-out", async ({
+  page,
+  browser,
+}) => {
+  await page.addInitScript(() => {
+    (window as unknown as { __cspViolations: string[] }).__cspViolations = [];
+    document.addEventListener("securitypolicyviolation", (event) => {
+      (window as unknown as { __cspViolations: string[] }).__cspViolations.push(
+        `${event.violatedDirective} ${event.blockedURI}`,
+      );
+    });
+  });
+  const effects = await trackBrowserEffects(page);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await connectOn(page, "/configuration?panel=appearance");
+  await expect(
+    page.getByRole("heading", { name: "系统设置", exact: true }),
+  ).toBeVisible();
+  await openAppearance(page);
+
+  // The documented default pair is visible and the one shared wall carries it.
+  expect(await appearanceProbe(page)).toMatchObject({
+    scheme: "dark",
+    scene: "snow",
+    wallScene: "snow",
+  });
+  await expect(page.getByRole("radio", { name: /影院深色/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /雪山星空/ })).toBeChecked();
+
+  // Every appearance action is local: no business request, upload, external
+  // visit or CSP violation may be produced.
+  effects.requests.length = 0;
+  effects.external.length = 0;
+  await page.getByRole("radio", { name: /通透浅色/ }).click();
+  await page.getByRole("radio", { name: /极光蓝湾/ }).click();
+  await expect(page.getByText("通透浅色 · 极光蓝湾")).toBeVisible();
+  expect(await appearanceProbe(page)).toMatchObject({
+    scheme: "light",
+    scene: "aurora",
+    wallScene: "aurora",
+  });
+  expect(JSON.parse((await appearanceProbe(page)).stored ?? "null")).toEqual({
+    v: 1,
+    scheme: "light",
+    scene: "aurora",
+    image: null,
+  });
+  await page.waitForTimeout(400);
+  expect(effects.requests).toEqual([]);
+  expect(effects.external).toEqual([]);
+
+  // A refresh and a sign-out/sign-in cycle reuse the same browser preference,
+  // including on the real root entry.
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "外观设置", exact: true }),
+  ).toBeVisible();
+  expect(await appearanceProbe(page)).toMatchObject({
+    scheme: "light",
+    scene: "aurora",
+    wallScene: "aurora",
+  });
+  await signOutFromSettings(page);
+  await expect(page).toHaveURL(/\/$/);
+  expect(await appearanceProbe(page)).toMatchObject({
+    scheme: "light",
+    scene: "aurora",
+    wallScene: "aurora",
+  });
+  await expect(page.locator(".mf-shell-entry .mf-entry-card")).toBeVisible();
+  await expect
+    .poll(() =>
+      page
+        .locator(".mf-scene-wall .mf-scene-image")
+        .evaluate((node) => window.getComputedStyle(node).backgroundImage),
+    )
+    .toContain("/appearance/aurora-bay.svg");
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: "test-results/task60.2-entry-light-aurora.png",
+  });
+  expect((await appearanceProbe(page)).csp).toEqual([]);
+  // The unauthenticated appearance deep link was the intended destination, so
+  // signing in returns to the same settings section with the same appearance.
+  await submitSignIn(page, "admin");
+  await expect(
+    page.getByRole("heading", { name: "外观设置", exact: true }),
+  ).toBeVisible();
+  expect(await appearanceProbe(page)).toMatchObject({
+    scheme: "light",
+    scene: "aurora",
+    wallScene: "aurora",
+  });
+  expect((await appearanceProbe(page)).csp).toEqual([]);
+
+  // Another browser context (no stored preference) sees the documented default.
+  const other = await browser.newContext();
+  try {
+    const otherPage = await other.newPage();
+    await otherPage.goto(new URL("/", page.url()).toString());
+    await expect(
+      otherPage.getByRole("heading", { name: "Sign in" }),
+    ).toBeVisible();
+    const otherProbe = await otherPage.evaluate(() => ({
+      scheme: document.documentElement.dataset["appearanceScheme"] ?? null,
+      wallScene:
+        document.querySelector(".mf-scene-wall")?.getAttribute("data-scene") ??
+        null,
+      stored: window.localStorage.getItem("mediaflow.appearance:v1"),
+    }));
+    expect(otherProbe).toEqual({
+      scheme: "dark",
+      wallScene: "snow",
+      stored: null,
+    });
+    await otherPage.screenshot({
+      path: "test-results/task60.2-entry-default.png",
+    });
+  } finally {
+    await other.close();
+  }
+
+  // The production build serves every built-in scene as a same-origin asset.
+  const response = await page.request.get(
+    new URL("/appearance/aurora-bay.svg", page.url()).toString(),
+  );
+  expect(response.status()).toBe(200);
+  expect(response.headers()["content-type"]).toBe("image/svg+xml");
+});
+
+test("[Task60.2] the local background lives only in this browser and reset removes it", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    (window as unknown as { __cspViolations: string[] }).__cspViolations = [];
+    document.addEventListener("securitypolicyviolation", (event) => {
+      (window as unknown as { __cspViolations: string[] }).__cspViolations.push(
+        `${event.violatedDirective} ${event.blockedURI}`,
+      );
+    });
+  });
+  const effects = await trackBrowserEffects(page);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await connectOn(page, "/configuration?panel=appearance");
+  await openAppearance(page);
+  const fileInput = page.getByLabel("本地背景图片");
+
+  effects.requests.length = 0;
+  effects.external.length = 0;
+  await fileInput.setInputFiles({
+    name: "coast.png",
+    mimeType: "image/png",
+    buffer: LOCAL_BACKGROUND_PNG,
+  });
+  await expect(page.getByRole("radio", { name: /本地背景/ })).toBeChecked();
+  await expect(
+    page.getByText("本地背景已保存在当前浏览器，仅在此浏览器生效，不会上传。"),
+  ).toBeVisible();
+  expect(await appearanceProbe(page)).toMatchObject({
+    scene: "local",
+    wallScene: "local",
+  });
+  await expect
+    .poll(() =>
+      page
+        .locator(".mf-scene-wall canvas")
+        .evaluate((canvas: HTMLCanvasElement) => canvas.width),
+    )
+    .toBeGreaterThan(1);
+  const storedLocal = JSON.parse(
+    (await appearanceProbe(page)).stored ?? "null",
+  );
+  expect(storedLocal.image.name).toBe("coast.png");
+  expect(storedLocal.image.data).toMatch(/^data:image\/jpeg;base64,/);
+  await page.waitForTimeout(300);
+  expect(effects.requests).toEqual([]);
+  expect(effects.external).toEqual([]);
+
+  // Switching to a built-in scene keeps the retained image selectable, and the
+  // re-selected local background survives a refresh and the sign-out entry.
+  await page.getByRole("radio", { name: /雪山星空/ }).click();
+  await expect(page.getByRole("radio", { name: /本地背景/ })).toBeVisible();
+  await page.getByRole("radio", { name: /本地背景/ }).click();
+  await expect(page.getByRole("radio", { name: /本地背景/ })).toBeChecked();
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "外观设置", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("radio", { name: /本地背景/ })).toBeChecked();
+  await expect
+    .poll(() =>
+      page
+        .locator(".mf-scene-wall canvas")
+        .evaluate((canvas: HTMLCanvasElement) => canvas.width),
+    )
+    .toBeGreaterThan(1);
+  await signOutFromSettings(page);
+  await expect
+    .poll(() =>
+      page
+        .locator(".mf-scene-wall canvas")
+        .evaluate((canvas: HTMLCanvasElement) => canvas.width),
+    )
+    .toBeGreaterThan(1);
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: "test-results/task60.2-entry-local-light.png",
+  });
+
+  // Cancelling the picker changes nothing; a wrong type, an oversized file and
+  // undecodable bytes keep the current appearance and explain the next step.
+  await submitSignIn(page, "admin");
+  await connectOn(page, "/configuration?panel=appearance");
+  await openAppearance(page);
+  await fileInput.setInputFiles([]);
+  expect(await appearanceProbe(page)).toMatchObject({ scene: "local" });
+  await fileInput.setInputFiles({
+    name: "scene.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"),
+  });
+  await expect(page.getByText(/背景未更改。请选择 15 MB 以内的/)).toBeVisible();
+  expect(await appearanceProbe(page)).toMatchObject({ scene: "local" });
+  await fileInput.setInputFiles({
+    name: "huge.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.alloc(15 * 1024 * 1024 + 1),
+  });
+  await expect(page.getByText(/图片超过 15 MB/)).toBeVisible();
+  expect(await appearanceProbe(page)).toMatchObject({ scene: "local" });
+  await fileInput.setInputFiles({
+    name: "broken.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("not an image"),
+  });
+  await expect(page.getByText(/无法读取这张图片/)).toBeVisible();
+  expect(await appearanceProbe(page)).toMatchObject({ scene: "local" });
+
+  // Reset restores both defaults and removes the one retained image; a reload
+  // proves the removal was persisted rather than only painted.
+  await page.getByRole("button", { name: "恢复默认外观" }).click();
+  await expect(
+    page.getByText("已恢复默认外观，并移除本浏览器保存的本地背景图片。"),
+  ).toBeVisible();
+  expect(JSON.parse((await appearanceProbe(page)).stored ?? "null")).toEqual({
+    v: 1,
+    scheme: "dark",
+    scene: "snow",
+    image: null,
+  });
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "外观设置", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("radio", { name: /本地背景/ })).toHaveCount(0);
+  expect(await appearanceProbe(page)).toMatchObject({
+    scheme: "dark",
+    scene: "snow",
+    wallScene: "snow",
+  });
+  expect((await appearanceProbe(page)).csp).toEqual([]);
+});
+
+test("[Task60.2] a failed configuration read keeps the appearance usable on desktop, 390px and a short window", async ({
+  page,
+}) => {
+  await page.route("**/api/configuration/status", (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ error: { code: "configuration_unavailable" } }),
+    }),
+  );
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await connectOn(page, "/configuration?panel=appearance");
+  await expect(
+    page.getByRole("heading", { name: "系统设置", exact: true }),
+  ).toBeVisible();
+  await openAppearance(page);
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: "test-results/task60.2-settings-dark-desktop.png",
+    fullPage: false,
+  });
+  // The original configuration section states its own failed read in the same
+  // appearance, without blocking the local surface.
+  await page.getByRole("button", { name: "常规设置", exact: true }).click();
+  await expect(page.getByText("配置状态不可用", { exact: true })).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: "test-results/task60.2-settings-dark-failure.png",
+    fullPage: false,
+  });
+  await openAppearance(page);
+  await page.getByRole("radio", { name: /通透浅色/ }).click();
+  await page.getByRole("radio", { name: /暮色海岸/ }).click();
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: "test-results/task60.2-settings-light-desktop.png",
+    fullPage: false,
+  });
+
+  // The original configuration section still states its own failed read.
+  await page.getByRole("button", { name: "常规设置", exact: true }).click();
+  await expect(page.getByText("配置状态不可用", { exact: true })).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: "test-results/task60.2-settings-light-failure.png",
+    fullPage: false,
+  });
+  await openAppearance(page);
+  expect(await appearanceProbe(page)).toMatchObject({
+    scheme: "light",
+    scene: "dusk",
+  });
+
+  // Keyboard operation and the narrow layout keep the choices usable.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const light = page.getByRole("radio", { name: /通透浅色/ });
+  await light.focus();
+  await page.keyboard.press("Space");
+  await expect(light).toBeChecked();
+  await expect(page.getByRole("radio", { name: /极光蓝湾/ })).toBeVisible();
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: "test-results/task60.2-settings-390.png",
+    fullPage: true,
+  });
+
+  // A short window keeps the appearance action reachable by scrolling only.
+  await page.setViewportSize({ width: 1180, height: 520 });
+  await page.getByRole("radio", { name: /雪山星空/ }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("radio", { name: /雪山星空/ })).toBeVisible();
+  await page.getByRole("radio", { name: /雪山星空/ }).click();
+  await expect(page.getByRole("radio", { name: /雪山星空/ })).toBeChecked();
+  await page.screenshot({
+    path: "test-results/task60.2-settings-short.png",
+    fullPage: true,
+  });
+});

@@ -185,7 +185,6 @@ export function AppShell({ children }: AppShellProps) {
       <a className="mf-skip-link" href="#main-content">
         Skip to main content
       </a>
-      <div className="mf-entry-wall" aria-hidden="true" />
       <aside className="mf-shell-sidebar" hidden={isEntrySurface}>
         <div className="mf-brand">
           <span className="mf-brand-mark" aria-hidden="true">

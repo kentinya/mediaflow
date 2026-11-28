@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 1334" width="2000" height="1334" role="img" aria-label="Dusk over a quiet sea coast with warm clouds">
+  <!--
+    MediaFlow appearance asset "dusk-coast".
+    Original vector artwork authored for MediaFlow (Slice 60, Task 60.2).
+    No stock photo, remote resource, embedded bitmap or external font is used.
+    Distributed with the MediaFlow repository; see web/public/appearance/NOTICE.md.
+  -->
+  <title>Dusk over a quiet coast</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#241a3c"/>
+      <stop offset="0.32" stop-color="#4c2a52"/>
+      <stop offset="0.55" stop-color="#8c4159"/>
+      <stop offset="0.74" stop-color="#c96a53"/>
+      <stop offset="0.9" stop-color="#e0985f"/>
+      <stop offset="1" stop-color="#f0b878"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffe6b0" stop-opacity="0.95"/>
+      <stop offset="0.45" stop-color="#ffcb85" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#ff9d62" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8f4d5c"/>
+      <stop offset="0.18" stop-color="#5b3550"/>
+      <stop offset="0.55" stop-color="#33223f"/>
+      <stop offset="1" stop-color="#180f26"/>
+    </linearGradient>
+    <linearGradient id="sunPath" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd79a" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ffb273" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6b98a" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#b26a6a" stop-opacity="0.12"/>
+    </linearGradient>
+    <linearGradient id="cliff" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a1b33"/>
+      <stop offset="1" stop-color="#0d0817"/>
+    </linearGradient>
+    <linearGradient id="cliffWarm" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a2a3c"/>
+      <stop offset="1" stop-color="#160d1f"/>
+    </linearGradient>
+    <filter id="soft" x="-15%" y="-15%" width="130%" height="130%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+    <filter id="tiny" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="2.5"/>
+    </filter>
+  </defs>
+  <rect width="2000" height="1334" fill="url(#sky)"/>
+  <g filter="url(#soft)" opacity="0.85">
+    <ellipse cx="380" cy="352" rx="420" ry="52" fill="url(#cloud)"/>
+    <ellipse cx="980" cy="286" rx="360" ry="42" fill="url(#cloud)"/>
+    <ellipse cx="1540" cy="402" rx="460" ry="58" fill="url(#cloud)"/>
+    <ellipse cx="700" cy="486" rx="520" ry="46" fill="url(#cloud)" opacity="0.7"/>
+    <ellipse cx="1700" cy="560" rx="380" ry="36" fill="url(#cloud)" opacity="0.6"/>
+  </g>
+  <circle cx="1180" cy="742" r="230" fill="url(#sun)" filter="url(#soft)"/>
+  <circle cx="1180" cy="742" r="86" fill="#ffe2ab" opacity="0.92"/>
+  <circle cx="1180" cy="742" r="58" fill="#fff3cf" opacity="0.95"/>
+  <path d="M0 806 C 260 796 520 812 780 804 C 1040 796 1300 786 1560 800 C 1740 810 1880 806 2000 800 L 2000 858 L 0 858 Z" fill="#6f3b52" opacity="0.55"/>
+  <path d="M0 826 C 220 816 480 834 720 826 C 1000 816 1260 810 1520 822 C 1740 832 1900 828 2000 822 L 2000 866 L 0 866 Z" fill="#3d2340" opacity="0.8"/>
+  <path d="M-30 852 L 160 792 L 320 842 L 470 782 L 640 846 L 810 796 L 980 850 L 1150 806 L 1330 852 L 1510 802 L 1700 848 L 1880 810 L 2030 846 L 2030 900 L -30 900 Z" fill="#2c1b37" opacity="0.9"/>
+  <rect y="856" width="2000" height="478" fill="url(#sea)"/>
+  <path d="M1060 856 C 1100 940 1150 1010 1180 1080 C 1210 1150 1240 1240 1260 1334 L 1120 1334 C 1140 1240 1150 1140 1150 1060 C 1150 980 1110 920 1060 856 Z" fill="url(#sunPath)" opacity="0.75"/>
+  <g stroke="#ffd79a" stroke-linecap="round">
+    <path d="M800 906 C 960 900 1120 902 1280 908" stroke-width="6" opacity="0.35"/>
+    <path d="M720 966 C 940 956 1180 958 1400 968" stroke-width="5" opacity="0.22"/>
+    <path d="M660 1032 C 900 1020 1180 1022 1420 1034" stroke-width="5" opacity="0.17"/>
+    <path d="M600 1112 C 880 1098 1200 1100 1460 1114" stroke-width="4" opacity="0.12"/>
+    <path d="M540 1206 C 860 1190 1220 1192 1520 1208" stroke-width="4" opacity="0.09"/>
+  </g>
+  <g fill="#150c1f">
+    <path d="M0 1084 C 90 1030 200 1022 300 1058 C 400 1094 470 1180 520 1334 L 0 1334 Z"/>
+    <path d="M2000 1010 C 1900 980 1800 1000 1720 1060 C 1640 1120 1600 1220 1580 1334 L 2000 1334 Z" fill="#120a1a"/>
+  </g>
+  <g fill="url(#cliffWarm)" opacity="0.9">
+    <path d="M0 968 C 120 944 240 962 330 1024 C 410 1080 460 1170 500 1334 L 0 1334 Z" opacity="0.55"/>
+  </g>
+  <g fill="#0c0713">
+    <path d="M170 1334 C 210 1240 260 1180 320 1146 C 380 1180 430 1240 470 1334 Z" opacity="0.9"/>
+  </g>
+  <g fill="#ffe2ab" filter="url(#tiny)" opacity="0.5">
+    <circle cx="450" cy="1180" r="3"/>
+    <circle cx="1700" cy="1210" r="2.5"/>
+    <circle cx="1430" cy="1150" r="2.2"/>
+  </g>
+</svg>

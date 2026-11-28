@@ -1139,7 +1139,7 @@ test("[Task60.1] the native entry checks the session before its card, guides hos
     // The default scene is a real same-origin production asset.
     expect(
       await page
-        .locator(".mf-entry-wall")
+        .locator(".mf-scene-wall .mf-scene-image")
         .evaluate((node) => window.getComputedStyle(node).backgroundImage),
     ).toContain("/appearance/snow-mountain-night.svg");
     const wallResponse = await request.get(
@@ -1254,9 +1254,9 @@ test("[Task60.1] the native entry checks the session before its card, guides hos
     await expect(page.locator(".mf-entry-card")).toBeVisible();
     expect(
       await page
-        .locator(".mf-entry-wall")
+        .locator(".mf-scene-wall")
         .evaluate((node) => window.getComputedStyle(node).backgroundColor),
-    ).toBe("rgb(11, 21, 37)");
+    ).toBe("rgb(13, 17, 36)");
   } finally {
     harness.server.kill("SIGTERM");
     await rm(harness.directory, { recursive: true, force: true });

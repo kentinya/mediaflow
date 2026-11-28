@@ -475,7 +475,13 @@ describe("destination model", () => {
     });
 
     it("restores only recognized Settings sections after sign-in", () => {
-      for (const panel of ["runtime", "general", "tokens", "tools"]) {
+      for (const panel of [
+        "runtime",
+        "general",
+        "appearance",
+        "tokens",
+        "tools",
+      ]) {
         expect(
           allowlistedDestinationSearch(
             "/configuration",

@@ -176,10 +176,139 @@ afterEach(() => {
   cleanup();
   authStore.clearToken();
   window.sessionStorage.clear();
+  window.localStorage.clear();
+  document.documentElement.removeAttribute("data-appearance-scheme");
+  document.documentElement.removeAttribute("data-appearance-scene");
   vi.unstubAllGlobals();
 });
 
 describe("V2 configuration direct publication", () => {
+  it("shows no appearance section before a Web session is confirmed", async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.endsWith("/auth/status")) {
+        return response({
+          authenticated: false,
+          firstAdministratorRequired: false,
+          configurationRequired: false,
+          account: null,
+        });
+      }
+      return response({ error: { code: "unauthorized" } }, 401);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp("/configuration?panel=appearance");
+    expect(screen.queryByRole("heading", { name: "外观设置" })).toBeNull();
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" }),
+    ).toBeVisible();
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).includes("/api/configuration/status"),
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps the appearance section usable when the configuration read fails", async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.includes("/operations/automation/settings"))
+        return automationUnavailable();
+      if (input.endsWith("/auth/principal")) return principal();
+      if (input.endsWith("/auth/tokens")) return response({ items: [] });
+      return response({ error: { code: "internal_error" } }, 503);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken("admin-token");
+    renderApp("/configuration?panel=appearance");
+
+    expect(
+      await screen.findByRole("heading", { name: "系统设置" }),
+    ).toBeVisible();
+    const light = await screen.findByRole("radio", { name: /通透浅色/ });
+    await userEvent.click(light);
+    expect(light).toBeChecked();
+    expect(document.documentElement.dataset["appearanceScheme"]).toBe("light");
+    expect(
+      screen.getByText("通透浅色 · 雪山星空", { exact: true }),
+    ).toBeVisible();
+
+    // The original configuration section keeps explaining its own failed read.
+    await userEvent.click(screen.getByRole("button", { name: "常规设置" }));
+    expect(await screen.findByText("配置状态不可用")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "外观设置" }));
+    expect(screen.getByRole("radio", { name: /通透浅色/ })).toBeChecked();
+  });
+
+  it("keeps the appearance section usable while the Active is unavailable", async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.includes("/operations/automation/settings"))
+        return automationUnavailable();
+      if (input.endsWith("/auth/principal")) return principal();
+      if (input.endsWith("/auth/tokens")) return response({ items: [] });
+      if (input.includes("/objects")) return objectsProjection();
+      return response(
+        activeStatus({ health: "UNAVAILABLE", unavailableReason: "corrupt" }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken("admin-token");
+    renderApp("/configuration?panel=appearance");
+
+    await userEvent.click(
+      await screen.findByRole("radio", { name: /暮色海岸/ }),
+    );
+    expect(screen.getByRole("radio", { name: /暮色海岸/ })).toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "配置工具" }));
+    expect(await screen.findByText("生效配置需要恢复")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "外观设置" }));
+    expect(screen.getByRole("radio", { name: /暮色海岸/ })).toBeChecked();
+  });
+
+  it("offers the appearance section on a fresh instance without an Active", async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.includes("/operations/automation/settings"))
+        return automationUnavailable();
+      if (input.endsWith("/auth/principal")) return principal();
+      if (input.endsWith("/auth/tokens")) return response({ items: [] });
+      return response(setupStatus());
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken("admin-token");
+    renderApp("/configuration?panel=appearance");
+
+    expect(
+      await screen.findByRole("heading", { name: "外观设置" }),
+    ).toBeVisible();
+    await userEvent.click(
+      await screen.findByRole("radio", { name: /极光蓝湾/ }),
+    );
+    expect(screen.getByRole("radio", { name: /极光蓝湾/ })).toBeChecked();
+    // The one shared scene wall (not a per-page copy) follows the choice.
+    const walls = document.querySelectorAll(".mf-scene-wall");
+    expect(walls).toHaveLength(1);
+    expect(walls[0].getAttribute("data-scene")).toBe("aurora");
+
+    await userEvent.click(screen.getByRole("button", { name: "运行设置" }));
+    expect(await screen.findByText("需要初始化")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "外观设置" }));
+    expect(screen.getByRole("radio", { name: /极光蓝湾/ })).toBeChecked();
+  });
+
+  it("keeps a typed business input while visiting the appearance section", async () => {
+    vi.stubGlobal("fetch", baseFetch());
+    authStore.setToken("admin-token");
+    renderApp("/configuration?panel=general");
+
+    await userEvent.click(await screen.findByRole("button", { name: "日志" }));
+    const logging = screen.getByLabelText("启用操作日志");
+    await userEvent.selectOptions(logging, "true");
+    expect(logging).toHaveValue("true");
+
+    await userEvent.click(screen.getByRole("button", { name: "外观设置" }));
+    expect(screen.getByRole("heading", { name: "外观设置" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "常规设置" }));
+    expect(screen.getByLabelText("启用操作日志")).toHaveValue("true");
+  });
+
   it("applies a group with the exact Active identity and no draft route", async () => {
     const calls: Array<{ input: string; init?: RequestInit }> = [];
     const updatedSections = {

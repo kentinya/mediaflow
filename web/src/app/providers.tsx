@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { registerPrincipalSessionDataCleaner } from "../shared/auth/principal-session-data";
+import { AppearanceProvider } from "../features/appearance/AppearanceProvider";
 import { createQueryClient } from "./query-client";
 
 const defaultQueryClient = createQueryClient();
@@ -25,6 +26,8 @@ export function AppProviders({
     [queryClient],
   );
   return (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <AppearanceProvider>{children}</AppearanceProvider>
+    </QueryClientProvider>
   );
 }

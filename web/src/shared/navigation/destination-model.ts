@@ -750,7 +750,7 @@ export function allowlistedDestinationSearch(
       allowed,
       "panel",
       current.get("panel"),
-      /^(runtime|general|tokens|tools)$/,
+      /^(runtime|general|appearance|tokens|tools)$/,
     );
     return allowed.toString().length > 0 ? allowed.toString() : null;
   }
