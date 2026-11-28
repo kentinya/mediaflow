@@ -1,14 +1,14 @@
 # Task 60.3 — 九个后台页面的统一外观
 
-Next Action: DEVELOPER FIXES WORKSPACE TEXT CONTRAST AND RESUBMITS TASK 60.3
+Next Action: B REVIEWS THE WORKSPACE TEXT CARRIER FIX FOR TASK 60.3
 
-B 已复验删除确认和网格悬停。逐页验收发现浅色背景上的正文和导航仍有一项可读性阻塞。
+Developer 已按 B 的工作区文字承载面阻塞修正并提交候选，状态转为 `READY FOR B REVIEW`。
 
 ```text
 Task ID: 60.3
 Task Type: SLICE
 Parent Slice: 60
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: a1231bb378c05c1240fdd07c9456221b40413df5
 Difficulty: High
 Test Level: T3
@@ -100,24 +100,24 @@ Implementation Authorization: AUTHORIZED BY USER FOR TASK 60.3
 
 ## Developer Handoff
 
-修正候选 `666553c561fa929c215d283faefdb095793b1f7e`，范围
-`a1231bb378c05c1240fdd07c9456221b40413df5..666553c561fa929c215d283faefdb095793b1f7e`。
-这是 B 在 `75783af8fc31fe2092589b179fa959d7ff9c2051` 上要求的两项阻塞修正；Developer 未自签
-PASS，未推送。
+修正候选 `16afa69a3a8229d129886635bc78a8c3a79be3bf`，范围
+`a1231bb378c05c1240fdd07c9456221b40413df5..16afa69a3a8229d129886635bc78a8c3a79be3bf`。
+这是 B 在 `19c83f1b95e8fc873430812b19a019428e92dee6` 上要求的工作区文字承载面阻塞修正；
+Developer 未自签 PASS，未推送。
 
 - 本次修正：
-  - 共享危险按钮改为 `--theme-bad` 前景配 `--theme-bad-bg` 背景，两种主题的普通、悬停和键盘
-    焦点均达到 AA；禁用态继续使用共享不可用配色。真实 Python/SQLite 实测：浅色删除按钮
-    7.02:1，深色 8.42:1；读取删除影响范围时禁用态浅色 6.01:1、深色 7.71:1；键盘焦点轮廓
-    为 3 px。危险语义保持为红色文字和红色边界，危险与取消在底色和文字上仍可区分。
-  - 共享网格的已选悬停改用 `--theme-raise` 背景和更强边界。两种主题下默认、已选、已选并悬停
-    的单元格与卡片底色均不同；移开鼠标恢复已选表面，不再把已选悬停画成已选同一色。
-  - 验证入口从真实「系统设置 → 外观设置」选择主题。`action-readability.python.spec.ts` 的
-    `[Task60.3]` 用例在「文件」和「媒体库」打开 `Beta.txt` 的删除确认：按住真实
-    delete-impact 读取时检查禁用，读回启用后检查普通、悬停和键盘焦点；选「取消」回到原文件并
-    确认 `Beta.txt` 仍在。`files-interactions.spec.ts` 的 `[Task60.3]` 用例按两种主题 × 两种
-    媒体库核对默认、已选、已选并悬停、移开鼠标仍选中、键盘 Space 取消/恢复及原路径重命名；
-    原有 Resource/Media 交互断言保留并补充移开鼠标后的选中状态。
+  - 在共享主题层为页头说明、独立表单标签、库状态和页内分区导航增加统一承载面：复用
+    `--theme-panel`、`--theme-edge`、`--theme-radius` 和 `--theme-shadow`，以负 inset 的伪元素
+    画在现有文本块背后。背景图像与遮罩仍衬在下方，标题、按钮、滚动区和键盘顺序均不移动。
+  - 覆盖探索搜索与边界说明、文件／媒体库页头及库状态、存储管理页头与库存表、整理规则页头、
+    自动化页头／筛选／分区、任务中心页头、通知页头／筛选／分区、系统设置页头／分区／外观
+    说明。存储库存表是唯一未包在内容卡内的页级表格，为行内次要文字补了同一表面。
+  - 外观设置说明改为「登录入口、全部主页面和应用外框」，与已交付范围一致。
+  - [action-readability.python.spec.ts](web/tests/e2e/action-readability.python.spec.ts) 新增一条
+    `[Task60.3]` 真实旅程：从「系统设置 → 外观设置」选择浅色／深色、雪山／纯色／本机图，经
+    原侧栏访问探索、文件、通知并点开投递记录，同时覆盖其余页面页头。测量先隐藏文字本身，再对
+    真实截图像素（含场景图、遮罩和承载面）取最低 WCAG 对比度，并核对分区 `aria-current`、
+    键盘焦点和 390 px 无横向溢出。
 - 实际执行并通过：
   - 根目录：`python3 scripts/check_governance.py` → PASS；`git diff --check` → 无输出。
   - `web/`：`npm run typecheck`、`npm run lint`、`npm run format:check` → 通过。
@@ -126,18 +126,26 @@ PASS，未推送。
     → 7 files / 86 tests passed。
   - `npm run build` → 通过（Vite，既有大 chunk 警告非失败）。
   - `npm run test:e2e -- --config=playwright.python.config.ts
-    tests/e2e/action-readability.python.spec.ts` → 8 passed（真实 Python/SQLite；新增
-    `[Task60.3]` 1 passed）。
-  - `npm run test:e2e -- tests/e2e/files-interactions.spec.ts` → 5 passed（新增
-    `[Task60.3]` 1 passed）。
-  - `npm run test:e2e -- tests/e2e/page-transition.spec.ts tests/e2e/notifications.spec.ts`
-    → 22 passed，其中 `[Task60.3]` 1 passed。
-  - 证据：`web/test-results/action-readability/` 的两主题删除确认截图与测量 JSON，以及
-    `web/test-results/` 下的 trace（测试输出，未提交）。
-- 剩余风险：B 仍需执行本 Task 的全量 Vitest、全量默认 E2E、其余真实 Python 表面、390 px／短窗
-  逐页视觉对照，以及本机图／纯色场景；本轮未运行这些 B 级门禁。修正仅涉及共享 CSS 和两个浏览器
-  规格，未改 API、认证、权限、CSP、配置读写、媒体行为或路由。Base 上已披露的既有门禁与失败
-  仍按 B 在 `75783af8fc31fe2092589b179fa959d7ff9c2051` 的记录处理。
+    tests/e2e/action-readability.python.spec.ts` → 9 passed；新增 `[Task60.3]` 用例 1 passed
+    （11.5 s）。
+  - `npm run test:e2e -- tests/e2e/page-transition.spec.ts tests/e2e/files-interactions.spec.ts`
+    → 16 passed。
+  - `npm run test:e2e -- tests/e2e/notifications.spec.ts` → 11 passed。
+  - 对比度实测（全部 ≥4.5:1，真实截图像素）：
+    - 浅色＋雪山：探索「作品名搜索」6.41（桌面）/6.42（390）；文件说明 6.42/6.46；
+      「已启用」6.08/6.15；通知「投递记录」未选中 6.40/6.40，选中 8.08/8.10。
+    - 影院深色＋雪山：文件说明 8.53；「已启用」11.03；投递记录 8.53/9.50。
+    - 浅色＋无图纯色（390）：文件说明 6.80；「已启用」6.40。
+    - 浅色＋本机图：探索标签 6.58/6.58；文件说明 6.58；「已启用」6.19。
+    - 其余页头（浅色＋雪山桌面）：存储 6.42（库存表次要文字 6.46）、整理规则 6.82、
+      自动化 6.42、任务中心 6.42、系统设置 13.02。
+  - 修正前实测存储库存表次要文字 2.61:1；加承载面后 6.46:1。证据：
+    `web/test-results/action-readability/` 的 JSON 与各场景桌面／390 截图（测试输出，未提交）。
+- 剩余风险：B 仍需按 Task 执行全量 Vitest、全量默认 E2E、真实 Python 其余表面、生产构建逐页
+  两种主题／390 px／短窗视觉对照、本机图、减少动态效果及原 CSP／网络证据；本轮未运行这些 B 级
+  门禁。修正只涉及共享 CSS、外观说明文案和测试，未改 API、认证、权限、CSP、配置读写、媒体
+  行为或路由。Base 上已披露的既有门禁与失败仍按 B 在
+  `19c83f1b95e8fc873430812b19a019428e92dee6` 的记录处理。
 
 ## B Review Result
 
