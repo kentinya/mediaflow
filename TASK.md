@@ -359,10 +359,10 @@ Report successor: adds only this TASK.md correction report; executable inputs re
 ## Developer Correction Report (Round 3)
 
 ```text
-Implementation checkpoint: d00b1e43 (fix(task60.4), based on 7e2809f2)
+Implementation checkpoint: 7ce3c2ce (fix(task60.4), based on 7e2809f2)
 Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
 State: READY FOR B REVIEW
-Report successor: adds only this TASK.md correction report; executable inputs remain d00b1e43.
+Report successor: adds only this TASK.md correction report; executable inputs remain 7ce3c2ce.
 ```
 
 按最新验收修订，横向滚动只保留细滑块，不再显示任何横滑文案或箭头。
@@ -385,6 +385,9 @@ Report successor: adds only this TASK.md correction report; executable inputs re
   写入且 Active 修订与定义不变。
 - **探索真实登录夹具。** Explore harness 原先只提供固定测试 principal，新增与其它真实 Python
   harness 相同的临时 viewer 账号和 `AccountService`，浏览器继续走真实登录表单和会话。
+- **通知卡片正文接入共享竖向滑块。** 新建、编辑、只读详情和投递详情六处
+  `.mf-notification-card-scroll` 改用 `ScrollRegion`；卡内正文仍独立滚动，标题和关闭保持可见，
+  短正文无溢出时不显示滑块。编辑表单的保留输入回到顶部改为滚动其父级共享视口。
 - **测试更新。** `scroll-area.test.tsx` 验证首次横滑前滑块常驻、滑动后淡出、右缘仍无文案；
   Explore 长简介用例在 390×600、两种主题下验证滚前隐藏、滚动出现、停止淡出、滚到
   「在 TMDB 查看」后关闭，并核对原列表滚动位置与焦点；短作品和「关于与鸣谢」验证无溢出不显示
@@ -403,6 +406,10 @@ Report successor: adds only this TASK.md correction report; executable inputs re
   `--grep "short menus and the automation form use the measured vertical rail"` 1 passed。
 - 自动化：`--grep "opens create and edit cards|keeps the close choice|restores the default list
   position"` 3 passed。
+- 通知：`npm run test:e2e -- tests/e2e/notifications.spec.ts --grep "notification entry"`：
+  1440×600 与 390×600、两种主题共 2 passed；核对新建表单滚前隐藏、流动出现、停下淡出、
+  关闭可达且无写入。
+- `NotificationRouter.test.tsx`：10 passed；通知六处表单／详情类型检查通过。
 - 改动文件 `npx eslint` 无 error；`npx prettier --check` 通过；`scripts/explore_harness.py`
   `ruff format --check`、`ruff check` 通过；`git diff --check`、治理检查通过。
 
@@ -411,5 +418,7 @@ Report successor: adds only this TASK.md correction report; executable inputs re
 - 完整 Web 单元、E2E、Python 及打包门禁未由 Developer 执行；B 的完整回归负责确认。
 - 存储、文件、操作可读性、页面切换、深链和真实账号套件本轮未重跑；横滑提示已从这些产品的
   表格参数中删除，既有断言不依赖提示。
-- 强制高对比本轮实测范围是短窗侧栏与自动化任务列表；其余表格沿用同一 `forced-colors` 规则。
+- 强制高对比本轮实测范围是短窗侧栏、自动化任务列表和通知新建表单；其余表格沿用同一
+  `forced-colors` 规则。通知卡片本轮用 1440×600 和 390×600 的两主题覆盖创建表单，
+  编辑与详情沿同一共享容器，交由 B 在验收矩阵复验。
 - 未改动路由、业务分页、数据、存储或偏好协议；未推送。
