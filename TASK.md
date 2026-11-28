@@ -1,6 +1,6 @@
 # Task 60.4 — 滚动体验 v1.5、卡片边缘、按钮松手、认证文案和整理规则背景
 
-Next Action: B REVIEWS THE TASK 60.4 RULES BACKGROUND CORRECTION
+Next Action: DEVELOPER RESTORES NOTIFICATION TAB CONTRAST AND CORRECTS AFFECTED WEB REGRESSIONS
 
 按用户最新确认，横向滚动只通过滑块呈现，取消所有「横滑查看…」文案。补齐探索作品详情和通知弹层的竖向滑块。
 
@@ -8,7 +8,7 @@ Next Action: B REVIEWS THE TASK 60.4 RULES BACKGROUND CORRECTION
 Task ID: 60.4
 Task Type: SLICE
 Parent Slice: 60
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
 Difficulty: High
 Test Level: T3
@@ -590,3 +590,43 @@ Report successor: updates this TASK.md status and correction report; executable 
 - 本轮未重新触发规则页的失败／状态卡，也未逐项复跑外观设置的其余 Task 60.2 旅程；这些样式和
   行为未改动，交 B 在完整回归与验收矩阵确认。
 - 未改动路由、业务分页、数据、存储或偏好协议；未推送。
+
+## B Review Result (Round 5)
+
+**FIX REQUIRED**。独立复核
+`7e2809f275e37323b31273fd90b3b27b52d948b9..73afc98d5f907dc14f8a85016683ceaa03632f7d`。
+执行输入与 `618e9876` 一致，后续只改了 `TASK.md`。
+
+1. 整理规则背景通过。在真实「外观设置」选择深色雪山、浅色极光和无图纯色，切到整理规则，
+   从「概览」进入「识别类型」并刷新。1440×900 和 390×600 下，页边和卡片间露出背景，卡片
+   保持原有承载面、边框和内距。真实 Python 系统设置回归 15 项通过。
+2. 通知分区仍有产品阻塞。选「通透浅色＋雪山星空」，从侧栏进「通知」，当前位于 Webhook 时，
+   「投递记录」只有 2.39:1，对比度低于正文所需的 4.5:1。`998a2bd4`（2026-11-29 00:23，
+   UTC+8）接入横向滚动后，原直接子元素选择器丢失对分区承载面的匹配。同样的浏览器矩阵在隔离构建中
+   恢复一处选择器后通过。任务中心、存储、文件和操作可读性合跑 30 项通过，此项失败。
+3. 1536×1024 下，从任务中心切到媒体库，两张标题卡的左上角一致，标题文字的纵坐标分别为
+   88 和 79 px，相差 9 px，超过既有 8 px 验收。真实夹具的首行仍可见，未发现额外空滚。
+   标题高度差来自 `bb4fe2cb`（2026-11-28 23:08，UTC+8）新增的标题卡纵向内距。
+
+### 开发指导
+
+1. 在 [共享样式](web/src/shared/ui/styles.css#L14805) 将通知的分区承载面规则指向
+   `ScrollRegion` 中现有的 `.mf-run-tabs`，恢复主题底色、边框和圆角。保留共享滑块。运行
+   `action-readability.python.spec.ts` 的 `page-level descriptions, labels` 用例。用真实外观入口
+   选择「通透浅色＋雪山星空」，走「通知 → 投递记录 → Webhook」，在桌面和 390 px 核对文字、
+   选中、键盘焦点与横向滚动。文字须达到 4.5:1。
+2. 同一 Task 补齐本轮涉及的探索用例。源凭据被拒后，在真实账号菜单确认原账号仍有效，再用原刷新
+   按钮读取成功。对齐用例以探索工具栏和整理规则标题卡的外缘为准，保留桌面 23 px 和窄屏 14 px
+   的原页面边距，同时确认搜索表单在卡片内。跨页对齐放在已有可读到两页的 Python 夹具下验证。
+   当前探索测试套件因旧的 `Disconnect` 入口和旧的搜索表单外缘断言得到 24 项通过、2 项失败。
+   B 用现有账号入口独立走通失败恢复，并在真实业务夹具上测得 1440、1920 和 390 px 的两卡外缘一致。
+3. 保留任务中心与媒体库的标题卡四边及内距，校准这两个页面的标题文字纵向位置。用现有
+   `task-center-layout.spec.ts` 复核两页标题差不超过 8 px，同时核对首行可见及 1440×900
+   的短清单不空滚。用 `rules-readiness.spec.ts` 的现有登出和登录旅程校正过时的顶栏断言。
+   未登录与退出后检查中文登录卡和隐藏的顶栏，登录后继续检查桌面与窄屏的账号菜单和无通知铃。
+
+构建、Web 类型检查、lint、格式检查和完整差异检查均通过。Web E2E 296 项通过、2 项失败，
+失败为上述标题高度和顶栏断言。真实账号和重置密码旅程通过。B 在隔离副本改用中文登录入口的顶栏
+检查后，该用例通过。Web 单元 1783 项通过、1 项失败，仍是 Task Base 也失败的自动化引擎读取时序
+断言。浏览器中快速、缓慢和失败时的引擎读取旅程均通过。记录和截图在
+`.git/validation-evidence/73afc98d/task60.4-b/`。Slice 结果重评待通过 Task。
