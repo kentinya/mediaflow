@@ -16577,6 +16577,21 @@ html[data-appearance-scheme]
   ) {
     padding: 18px 14px 28px;
   }
+
+  /* A library page has a natural-height footer and a table with its own real
+     scroller. Put the page's bottom breathing room on the footer margin
+     instead of the page box: when the finished root already fits, the margin
+     is outside the short page and cannot create an empty document scroll;
+     when rows/selection genuinely exceed the viewport, the same breathing
+     room remains after the footer. Storage management has no footer and
+     keeps its own page padding. */
+  .mf-files-page:has(.mf-files-footer) {
+    padding-bottom: 0;
+  }
+
+  .mf-files-page:has(.mf-files-footer) .mf-files-footer {
+    margin-bottom: 28px;
+  }
 }
 
 /* A footer that wraps controls keeps all rows inside its own surface: the

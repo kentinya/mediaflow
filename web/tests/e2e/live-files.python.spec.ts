@@ -141,6 +141,61 @@ async function selectScheme(
     .toBe(scheme);
 }
 
+/** Open one existing sidebar destination, including the narrow menu. */
+async function openSidebarDestination(page: Page, name: string): Promise<void> {
+  const menu = page.getByRole("button", { name: "Open menu", exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("link", { name, exact: true }).click();
+}
+
+/** Measure the actual footer surface against every control it carries. */
+async function footerLayout(
+  page: Page,
+): Promise<{ height: number; outside: string[] }> {
+  return page.locator(".mf-files-footer").evaluate((footer) => {
+    const footerRect = footer.getBoundingClientRect();
+    const controls = [
+      ...footer.querySelectorAll(
+        "button, .mf-selection-summary, .mf-files-pagination",
+      ),
+    ];
+    return {
+      height: footerRect.height,
+      outside: controls
+        .filter((control) => {
+          const rect = control.getBoundingClientRect();
+          return (
+            rect.left < footerRect.left - 1 ||
+            rect.right > footerRect.right + 1 ||
+            rect.top < footerRect.top - 1 ||
+            rect.bottom > footerRect.bottom + 1
+          );
+        })
+        .map((control) => (control.textContent ?? "").trim().slice(0, 40)),
+    };
+  });
+}
+
+/** One real touch swipe upward through Chromium's input pipeline. */
+async function swipeUp(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: 195, y: 600 }],
+  });
+  for (let step = 1; step <= 6; step += 1) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: 195, y: 600 - step * 50 }],
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await cdp.detach();
+}
+
 test("the API and the Web ResourceLibrary page list the same live directory", async ({
   page,
 }) => {
@@ -458,4 +513,182 @@ test("[Task60.3] both themes keep live directory links readable at rest and on h
       ).toBeVisible();
     }
   }
+});
+
+test("[Task60.3] a finished narrow library root keeps its place and footer", async ({
+  page,
+}) => {
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.url().includes("/api/") &&
+      !request.url().includes("/api/auth/") &&
+      request.method() !== "GET" &&
+      request.method() !== "HEAD"
+    ) {
+      writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    }
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+  await openSidebarDestination(page, "Library");
+  await expect(
+    page.getByRole("heading", { name: "媒体库", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
+  const pager = page.locator(".mf-files-pagination .mf-page-number");
+  await expect(pager).toBeVisible();
+  const lastRowAction = page
+    .getByRole("row", { name: "文件条目 Live" })
+    .getByRole("button", { name: "Live", exact: true });
+  await expect(lastRowAction).toBeVisible();
+
+  // The complete root list and its paging are already on screen. Neither the
+  // page box nor a trailing outer padding may create a scroll into blank space.
+  const rootGeometry = await page.evaluate(() => {
+    const footer = document.querySelector(".mf-files-footer");
+    const pagerElement = document.querySelector(
+      ".mf-files-pagination .mf-page-number",
+    );
+    const row = document.querySelector(".mf-files-table tbody tr:last-child");
+    if (
+      !(footer instanceof HTMLElement) ||
+      !(pagerElement instanceof HTMLElement) ||
+      !(row instanceof HTMLElement)
+    ) {
+      throw new Error("the finished library root is missing");
+    }
+    return {
+      overflow: document.documentElement.scrollHeight - window.innerHeight,
+      footerBottom: footer.getBoundingClientRect().bottom,
+      pagerBottom: pagerElement.getBoundingClientRect().bottom,
+      rowBottom: row.getBoundingClientRect().bottom,
+      viewport: window.innerHeight,
+    };
+  });
+  expect(rootGeometry.overflow).toBeLessThanOrEqual(1);
+  expect(rootGeometry.footerBottom).toBeLessThanOrEqual(
+    rootGeometry.viewport + 1,
+  );
+  expect(rootGeometry.pagerBottom).toBeLessThanOrEqual(
+    rootGeometry.viewport + 1,
+  );
+  expect(rootGeometry.rowBottom).toBeLessThanOrEqual(rootGeometry.viewport + 1);
+
+  // Wheel and touch input on the finished short page leave it exactly where it
+  // was; there is no empty range to consume.
+  await page.mouse.move(195, 400);
+  await page.mouse.wheel(0, 1_200);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await swipeUp(page);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+
+  // The selection footer grows naturally with wrapped rows and every action
+  // stays inside its border. Clearing it returns to the same finished root.
+  const live = page.getByRole("checkbox", {
+    name: "选择 Live",
+    exact: true,
+  });
+  await live.check();
+  await expect(page.locator(".mf-files-footer")).toContainText(
+    "已选择 1 个文件夹",
+  );
+  const selected = await footerLayout(page);
+  expect(selected.outside).toEqual([]);
+  expect(selected.height).toBeGreaterThan(64);
+  await live.uncheck();
+  await expect(page.locator(".mf-files-footer")).toContainText(/已选择 0 个/);
+
+  // In a shorter window the real content exceeds the viewport, so the same
+  // wrapped footer stays intact and wheel input reaches the paging controls.
+  await page.setViewportSize({ width: 390, height: 640 });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollHeight - window.innerHeight,
+      ),
+    )
+    .toBeGreaterThan(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await live.check();
+  await expect(page.locator(".mf-files-footer")).toContainText(
+    "已选择 1 个文件夹",
+  );
+  const shortSelected = await footerLayout(page);
+  expect(shortSelected.outside).toEqual([]);
+  expect(shortSelected.height).toBeGreaterThan(64);
+  await live.uncheck();
+  await expect(page.locator(".mf-files-footer")).toContainText(/已选择 0 个/);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(195, 360);
+  for (let step = 0; step < 5; step += 1) {
+    await page.mouse.wheel(0, 400);
+  }
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const pagerElement = document.querySelector(
+          ".mf-files-pagination .mf-page-number",
+        );
+        return (
+          pagerElement instanceof HTMLElement &&
+          window.scrollY > 0 &&
+          pagerElement.getBoundingClientRect().bottom <= window.innerHeight + 1
+        );
+      }),
+    )
+    .toBe(true);
+
+  // The same narrow entries still open the two existing file inventories.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await openSidebarDestination(page, "Files");
+  await expect(
+    page.getByRole("heading", { name: "文件", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "文件浏览" })).toBeVisible();
+  await expect(
+    page.locator(".mf-files-pagination .mf-page-number"),
+  ).toBeVisible();
+  const filesFooter = await footerLayout(page);
+  expect(filesFooter.outside).toEqual([]);
+  await page.mouse.move(195, 400);
+  for (let step = 0; step < 3; step += 1) {
+    await page.mouse.wheel(0, 400);
+  }
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const pagerElement = document.querySelector(
+          ".mf-files-pagination .mf-page-number",
+        );
+        return (
+          pagerElement instanceof HTMLElement &&
+          pagerElement.getBoundingClientRect().bottom <= window.innerHeight + 1
+        );
+      }),
+    )
+    .toBe(true);
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await openSidebarDestination(page, "Storage management");
+  await expect(
+    page.getByRole("heading", { name: "存储管理", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("table").first()).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollHeight - window.innerHeight,
+    ),
+  ).toBeLessThanOrEqual(1);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+  ).toBeLessThanOrEqual(1);
+
+  expect(writes).toEqual([]);
 });
