@@ -31,6 +31,7 @@ import {
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   authorityIdentity,
   ruleCandidateFields,
@@ -1325,7 +1326,11 @@ export function RulesObjectCard({
     );
   } else if (values !== null && authority !== null) {
     content = (
-      <div className="mf-rules-card-scroll">
+      <ScrollRegion
+        className="mf-rules-card-scroll"
+        frameClassName="mf-rules-card-scroll-frame"
+        axis="both"
+      >
         {discardPromptOpen ? (
           <div
             className="mf-rules-discard"
@@ -1458,7 +1463,7 @@ export function RulesObjectCard({
             检查 中进行,它读取已发布的 Active,未保存的候选不会被代入。
           </p>
         </div>
-      </div>
+      </ScrollRegion>
     );
   }
 

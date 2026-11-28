@@ -35,6 +35,7 @@ import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
+import { PageHeader } from "../../shared/ui/PageHeader";
 import {
   ModalCardShell,
   useModalCardExit,
@@ -1060,14 +1061,13 @@ export function OperationsLanding() {
   return (
     <TaskItemRecoverySessionProvider key={token ?? "disconnected"}>
       <div className="mf-dashboard mf-operations-inventory">
-        <header className="mf-dashboard-head">
-          <div>
-            <h2 id="mf-operations-heading">任务中心</h2>
-            <p className="mf-dashboard-meta">
-              跟踪整理进度，集中处理问题，查看每个文件的结果。
-            </p>
-          </div>
-        </header>
+        <PageHeader
+          className="mf-dashboard-head"
+          title="任务中心"
+          titleId="mf-operations-heading"
+          headingLevel={2}
+          description="跟踪整理进度，集中处理问题，查看每个文件的结果。"
+        />
         {automationReturn !== null && (
           <div className="mf-dashboard-meta" role="note">
             <p>本次运行来自自动化执行记录。</p>

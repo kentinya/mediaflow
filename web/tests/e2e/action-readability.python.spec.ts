@@ -811,7 +811,7 @@ test.describe("readable V2 actions", () => {
       await expect(page).toHaveURL(/\/configuration/);
       await page.getByRole("button", { name: "外观设置", exact: true }).click();
       await expect(
-        page.getByRole("heading", { name: "外观设置", exact: true }),
+        page.getByRole("region", { name: "外观设置", exact: true }),
       ).toBeVisible();
     };
 
@@ -1035,7 +1035,7 @@ test.describe("readable V2 actions", () => {
     await openSurface(page, "/configuration");
     await page.getByRole("button", { name: "外观设置", exact: true }).click();
     await expect(
-      page.getByRole("heading", { name: "外观设置", exact: true }),
+      page.getByRole("region", { name: "外观设置", exact: true }),
     ).toBeVisible();
     await chooseScheme("light");
     await expect(

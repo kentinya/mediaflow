@@ -26,6 +26,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { Icon } from "../../shared/ui/Icons";
+import { PageHeader } from "../../shared/ui/PageHeader";
 import { LoadingPanel } from "../../shared/ui/LoadingPanel";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
@@ -273,14 +274,13 @@ function InventoryHeader({
 }) {
   const disabled = !canManage || !available;
   return (
-    <header className="mf-files-header">
-      <div>
-        <h2>存储管理</h2>
-        <p className="mf-dashboard-meta">
-          管理系统中的存储位置,用于访问本地文件或者各类云存储服务。
-        </p>
-      </div>
-      <div className="mf-files-header-actions">
+    <PageHeader
+      className="mf-files-header"
+      title="存储管理"
+      headingLevel={2}
+      description="管理系统中的存储位置,用于访问本地文件或者各类云存储服务。"
+      actionsClassName="mf-files-header-actions"
+      actions={
         <button
           id="mf-add-storage-button"
           className="mf-button mf-button-primary"
@@ -297,8 +297,8 @@ function InventoryHeader({
         >
           + 添加存储
         </button>
-      </div>
-    </header>
+      }
+    />
   );
 }
 

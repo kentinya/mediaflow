@@ -20,6 +20,7 @@ import {
 import type { StorageFilesFailure } from "../../shared/api/api-client";
 import type { AutomationDefinitionFormAuthorityModel } from "../../entities/operations/automation-lifecycle";
 import { Button } from "../../shared/ui/Button";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   buildCreateCandidate,
   browserTimeZone,
@@ -539,37 +540,45 @@ export function AutomationDefinitionFormFields({
                       此目录没有可遍历的子目录。仍可选择当前目录。
                     </p>
                   ) : (
-                    <ul className="mf-automation-create-directory-list">
-                      {directoryEntries.map((entry) => (
-                        <li key={entry.path}>
-                          <span>
-                            {entry.name}
-                            {entry.isSymlink ? "（符号链接）" : ""}
-                          </span>
-                          {entry.traversable ? (
-                            <span className="mf-automation-create-directory-actions">
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                onClick={() => setBrowserPath(entry.path)}
-                              >
-                                进入
-                              </Button>
-                              <Button
-                                type="button"
-                                onClick={() => chooseDirectory(entry.path)}
-                              >
-                                选择此目录
-                              </Button>
+                    <ScrollRegion
+                      className="mf-automation-create-directory-viewport"
+                      frameClassName="mf-automation-create-directory-frame"
+                      axis="both"
+                      label="可选子目录"
+                      focusable
+                    >
+                      <ul className="mf-automation-create-directory-list">
+                        {directoryEntries.map((entry) => (
+                          <li key={entry.path}>
+                            <span>
+                              {entry.name}
+                              {entry.isSymlink ? "（符号链接）" : ""}
                             </span>
-                          ) : (
-                            <span className="mf-automation-create-hint">
-                              不可遍历
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
+                            {entry.traversable ? (
+                              <span className="mf-automation-create-directory-actions">
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  onClick={() => setBrowserPath(entry.path)}
+                                >
+                                  进入
+                                </Button>
+                                <Button
+                                  type="button"
+                                  onClick={() => chooseDirectory(entry.path)}
+                                >
+                                  选择此目录
+                                </Button>
+                              </span>
+                            ) : (
+                              <span className="mf-automation-create-hint">
+                                不可遍历
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </ScrollRegion>
                   )}
                   {directoryQuery.hasNextPage && (
                     <Button

@@ -1032,7 +1032,7 @@ async function openAppearance(page: Page): Promise<void> {
     .getByRole("button", { name: "外观设置", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "外观设置", exact: true }),
+    page.getByRole("region", { name: "外观设置", exact: true }),
   ).toBeVisible();
 }
 
@@ -1097,7 +1097,7 @@ test("[Task60.2] desktop Settings applies the appearance from the real entry and
   // including on the real root entry.
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "外观设置", exact: true }),
+    page.getByRole("region", { name: "外观设置", exact: true }),
   ).toBeVisible();
   expect(await appearanceProbe(page)).toMatchObject({
     scheme: "light",
@@ -1128,7 +1128,7 @@ test("[Task60.2] desktop Settings applies the appearance from the real entry and
   // signing in returns to the same settings section with the same appearance.
   await submitSignIn(page, "admin");
   await expect(
-    page.getByRole("heading", { name: "外观设置", exact: true }),
+    page.getByRole("region", { name: "外观设置", exact: true }),
   ).toBeVisible();
   expect(await appearanceProbe(page)).toMatchObject({
     scheme: "light",
@@ -1236,7 +1236,7 @@ test("[Task60.2] the local background lives only in this browser and reset remov
   });
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "外观设置", exact: true }),
+    page.getByRole("region", { name: "外观设置", exact: true }),
   ).toBeVisible();
   expect(await appearanceProbe(page)).toMatchObject({
     scheme: "light",
@@ -1258,7 +1258,7 @@ test("[Task60.2] the local background lives only in this browser and reset remov
   await expect(page.getByRole("radio", { name: /本地背景/ })).toBeChecked();
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "外观设置", exact: true }),
+    page.getByRole("region", { name: "外观设置", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("radio", { name: /本地背景/ })).toBeChecked();
   await expect
@@ -1324,7 +1324,7 @@ test("[Task60.2] the local background lives only in this browser and reset remov
   });
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "外观设置", exact: true }),
+    page.getByRole("region", { name: "外观设置", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("radio", { name: /本地背景/ })).toHaveCount(0);
   expect(await appearanceProbe(page)).toMatchObject({
@@ -1347,7 +1347,7 @@ test("[Task60.2] the appearance section shows the unsaved-leave decision without
   await page.getByLabel("日志保留天数").fill(String(typed));
   await openSection(page, "外观设置");
   await expect(
-    page.getByRole("heading", { name: "外观设置", exact: true }),
+    page.getByRole("region", { name: "外观设置", exact: true }),
   ).toBeVisible();
 
   // The real sidebar leaves the settings route; the held navigation renders

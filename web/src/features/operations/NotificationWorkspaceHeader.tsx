@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
+import { PageHeader } from "../../shared/ui/PageHeader";
 import { RefreshControl } from "../../shared/ui/RefreshControl";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 
@@ -16,18 +17,24 @@ export function NotificationWorkspaceHeader({
 }) {
   return (
     <>
-      <header className="mf-dashboard-head">
-        <h2>通知</h2>
-        <div className="mf-actions">
-          <RefreshControl
-            onRefresh={refresh}
-            refreshing={refreshing}
-            label="刷新"
-            refreshingLabel="刷新中…"
-          />
-          {children}
-        </div>
-      </header>
+      <PageHeader
+        className="mf-dashboard-head"
+        title="通知"
+        headingLevel={2}
+        description="管理 Webhook，查看通知投递记录。"
+        actionsClassName="mf-actions"
+        actions={
+          <>
+            <RefreshControl
+              onRefresh={refresh}
+              refreshing={refreshing}
+              label="刷新"
+              refreshingLabel="刷新中…"
+            />
+            {children}
+          </>
+        }
+      />
       <ScrollRegion
         className="mf-run-tabs mf-view-tabs"
         axis="x"

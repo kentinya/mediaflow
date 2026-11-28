@@ -494,6 +494,7 @@ export function TransferDialog({
       title={title}
       onClose={onClose}
       busy={submitting}
+      scrollBody
       footer={
         <>
           {terminal && admittedTaskId !== null ? (

@@ -335,7 +335,9 @@ describe("Automation engine settings surface", () => {
 
     const panel = await screen.findByRole("region", { name: "系统运行设置" });
     // The published target is stated as such, with its exact identity.
-    expect(within(panel).getByText(TARGET_REVISION)).toBeTruthy();
+    expect(within(panel).getAllByText(TARGET_REVISION).length).toBeGreaterThan(
+      0,
+    );
     expect(
       within(panel).getAllByText(/尚未确认全部服务已使用当前设置/).length,
     ).toBeGreaterThan(0);
@@ -2785,11 +2787,13 @@ describe("engine settings read handoff on System Settings (Slice52 RO-3)", () =>
       name: "设置分区",
     });
     expect(sections).toBeVisible();
-    expect(
-      heldRead.calls.some((call) =>
-        call.url.includes("/operations/automation/settings"),
-      ),
-    ).toBe(true);
+    await waitFor(() =>
+      expect(
+        heldRead.calls.some((call) =>
+          call.url.includes("/operations/automation/settings"),
+        ),
+      ).toBe(true),
+    );
     expect(screen.queryByText("正在读取引擎设置")).toBeNull();
     // The read completes inside the window: the ready form takes over
     // directly and the wait line never entered the screen at all.
@@ -2797,7 +2801,9 @@ describe("engine settings read handoff on System Settings (Slice52 RO-3)", () =>
     const panel = await screen.findByRole("region", {
       name: "系统运行设置",
     });
-    expect(within(panel).getByText(TARGET_REVISION)).toBeTruthy();
+    expect(within(panel).getAllByText(TARGET_REVISION).length).toBeGreaterThan(
+      0,
+    );
     expect(screen.queryByText("正在读取引擎设置")).toBeNull();
     expect(sections).toBeVisible();
     expect(heldRead.calls.filter((call) => call.method !== "GET")).toHaveLength(
@@ -2828,7 +2834,9 @@ describe("engine settings read handoff on System Settings (Slice52 RO-3)", () =>
     const panel = await screen.findByRole("region", {
       name: "系统运行设置",
     });
-    expect(within(panel).getByText(TARGET_REVISION)).toBeTruthy();
+    expect(within(panel).getAllByText(TARGET_REVISION).length).toBeGreaterThan(
+      0,
+    );
     expect(screen.queryByText("正在读取引擎设置")).toBeNull();
     expect(sections).toBeVisible();
     expect(heldRead.calls.filter((call) => call.method !== "GET")).toHaveLength(

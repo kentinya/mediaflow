@@ -64,6 +64,7 @@ import {
   type AutomationTab,
 } from "./AutomationInventory";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
+import { PageHeader } from "../../shared/ui/PageHeader";
 import { RefreshControl } from "../../shared/ui/RefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
@@ -1747,15 +1748,14 @@ export function AutomationListPage({
       }
     >
       <div className="mf-automation-create-background">
-        <header className="mf-dashboard-head">
-          <div>
-            <h2>自动化</h2>
-            <p className="mf-dashboard-meta">
-              配置和管理自动化任务，定时扫描、识别并整理媒体文件。
-            </p>
-          </div>
-          <div className="mf-actions">
-            {createAvailable && (
+        <PageHeader
+          className="mf-dashboard-head"
+          title="自动化"
+          headingLevel={2}
+          description="配置和管理自动化任务，定时扫描、识别并整理媒体文件。"
+          actionsClassName="mf-actions"
+          actions={
+            createAvailable ? (
               <Link
                 id="automation-create-entry"
                 className="mf-button mf-button-primary"
@@ -1766,9 +1766,9 @@ export function AutomationListPage({
               >
                 新建自动化任务
               </Link>
-            )}
-          </div>
-        </header>
+            ) : undefined
+          }
+        />
 
         {createdDefinition !== null && (
           <StatusBanner

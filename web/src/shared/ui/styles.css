@@ -4171,11 +4171,20 @@ button.mf-grid-button {
   color: var(--ink);
   font-weight: 600;
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  padding: 7px 10px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
 }
 
 .mf-library-enabled {
   color: var(--theme-ok);
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--theme-ok-bg, var(--theme-field));
 }
 
 /* ------------------------------------------------------------------ */
@@ -16186,7 +16195,10 @@ html[data-appearance-scheme] .mf-settings-page .mf-run-tabs {
   border-bottom-color: var(--theme-edge);
 }
 
-html[data-appearance-scheme] .mf-settings-page .mf-run-tabs > button {
+html[data-appearance-scheme]
+  .mf-settings-page
+  .mf-run-tabs:not(.mf-settings-sections)
+  > button {
   border-color: var(--theme-edge);
   background: var(--theme-field);
   color: var(--theme-ink);
@@ -16194,7 +16206,7 @@ html[data-appearance-scheme] .mf-settings-page .mf-run-tabs > button {
 
 html[data-appearance-scheme]
   .mf-settings-page
-  .mf-run-tabs
+  .mf-run-tabs:not(.mf-settings-sections)
   > button[aria-current="page"] {
   border-color: var(--theme-accent-ink);
   background: var(--theme-accent-soft);
@@ -17007,4 +17019,451 @@ html:has(.mf-modal-layer, .mf-automation-create-layer, .mf-dialog-overlay)
   color: var(--entry-muted, #b9c8dd);
   font-size: 12px;
   line-height: 1.55;
+}
+
+/* --- Task60.5 shared title cards, panels and bounded scroll surfaces ------- */
+
+/* One page-title card: the eight titled pages keep their existing heading
+   level and legacy surface class, while this shared geometry supplies the
+   same four edges, title/description rhythm and action placement. */
+html[data-appearance-scheme] .mf-page-header {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  height: auto;
+  min-height: 80px;
+  padding: 9px 14px;
+}
+
+html[data-appearance-scheme] .mf-page-header > .mf-page-header-copy {
+  min-width: 0;
+}
+
+html[data-appearance-scheme] .mf-page-header :is(h1, h2) {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 36px;
+}
+
+html[data-appearance-scheme] .mf-page-header p {
+  margin: 4px 0 0;
+  color: var(--theme-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+html[data-appearance-scheme] .mf-page-header-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: auto;
+  margin: 0;
+  padding: 0;
+}
+
+html[data-appearance-scheme] .mf-page-header-actions:empty {
+  display: none;
+}
+
+html[data-appearance-scheme] .mf-page-header-actions > .mf-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  text-decoration: none;
+}
+
+@media (max-width: 760px) {
+  html[data-appearance-scheme] .mf-page-header {
+    flex-direction: column;
+  }
+
+  html[data-appearance-scheme] .mf-page-header-actions {
+    align-self: stretch;
+  }
+}
+
+@media (max-width: 640px) {
+  html[data-appearance-scheme] .mf-page-header :is(h1, h2) {
+    font-size: 24px;
+    line-height: 30px;
+  }
+}
+
+/* The System Settings section strip uses the same transparent tab language
+   as the Automation task list; five short labels wrap instead of hiding
+   behind a horizontal scroller on a narrow viewport. */
+html[data-appearance-scheme]
+  .mf-settings-page
+  .mf-run-tabs:not(.mf-settings-sections)
+  > button {
+  border-color: var(--theme-edge);
+  background: var(--theme-field);
+  color: var(--theme-ink);
+}
+
+html[data-appearance-scheme]
+  .mf-settings-page
+  .mf-run-tabs:not(.mf-settings-sections)
+  > button[aria-current="page"] {
+  border-color: var(--theme-accent-ink);
+  background: var(--theme-accent-soft);
+  color: var(--theme-accent-ink);
+}
+
+.mf-settings-page .mf-settings-sections.mf-run-tabs.mf-view-tabs {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+/* API tokens: the issue form and the issued list are separate cards. */
+.mf-token-panels {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.mf-token-panels > * {
+  min-width: 0;
+  margin: 0;
+}
+
+.mf-token-panels .mf-settings-token-form {
+  margin-top: 0;
+}
+
+.mf-settings-token-list-head h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.mf-token-panels .mf-settings-token-list {
+  margin-top: 0;
+}
+
+/* The drawer's real form body is the one measured viewport; the frame keeps
+   the grid track's remaining height so the fixed title and footer never move. */
+.mf-drawer-scroll {
+  display: flex;
+  flex-direction: column;
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+}
+
+.mf-drawer-scroll > .mf-files-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+@media (max-width: 1080px) {
+  .mf-drawer-scroll {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .mf-storage-drawer .mf-drawer-scroll {
+    grid-column: 1;
+    grid-row: 3;
+  }
+}
+
+/* The bounded directory browser keeps its 230px list box, now with the shared
+   rail instead of the browser's native scrollbar. */
+.mf-automation-create-directory-frame {
+  display: flex;
+  flex-direction: column;
+  max-height: 230px;
+  min-height: 0;
+}
+
+.mf-automation-create-directory-viewport {
+  flex: 1 1 auto;
+  max-height: 230px;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+}
+
+.mf-automation-create-directory-viewport .mf-automation-create-directory-list {
+  max-height: none;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* The breadcrumb track keeps its own native offset and automatic reveal; the
+   frame only adds the measured horizontal rail. */
+.mf-crumb-frame {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  position: relative;
+}
+
+.mf-crumb-frame > .mf-crumb-track {
+  padding-bottom: 6px;
+}
+
+.mf-crumb-frame > .mf-scroll-cue-x {
+  bottom: 1px;
+  height: 3px;
+}
+
+/* Configuration textareas stay native editors; the shared rails measure the
+   textarea's own scroll box. */
+.mf-settings-json-frame {
+  position: relative;
+  min-width: 0;
+}
+
+.mf-settings-json-frame > textarea {
+  display: block;
+  width: 100%;
+}
+
+/* A fixed dialog: title and footer stay put while one measured body scrolls.
+   Inner impact/operation lists expand into that body instead of adding a
+   second vertical scroll area. */
+.mf-dialog-fixed {
+  max-height: min(84dvh, calc(100dvh - 48px), 720px);
+  overflow: hidden;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.mf-dialog-fixed.mf-dialog-wide {
+  max-height: min(90dvh, calc(100dvh - 48px), 860px);
+}
+
+.mf-dialog-scroll-frame {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.mf-dialog-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  align-content: start;
+}
+
+.mf-dialog-fixed .mf-operation-list,
+.mf-dialog-fixed .mf-impact-list {
+  max-height: none;
+  overflow: visible;
+}
+
+@media (max-width: 720px) {
+  .mf-dialog-fixed.mf-dialog-wide {
+    max-height: min(84dvh, calc(100dvh - 48px), 720px);
+  }
+}
+
+/* Rules add/edit keeps the whole form column as the one measured scroll. */
+.mf-rules-card-body > .mf-scroll-frame {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mf-rules-card-scroll-frame {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* One runtime-adoption card combines the published value, actual use and each
+   service's truthful status. The identity rows stay folded for diagnosis. */
+.mf-runtime-adoption {
+  gap: 0;
+  min-width: 0;
+}
+
+.mf-runtime-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 1px 0 14px;
+}
+
+.mf-runtime-header h2 {
+  color: var(--theme-ink);
+  font-size: 20px;
+  line-height: 26px;
+}
+
+.mf-runtime-header p {
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.mf-runtime-service {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 13px 0;
+  border-top: 1px solid var(--theme-edge);
+}
+
+.mf-runtime-service:last-child {
+  padding-bottom: 2px;
+}
+
+.mf-runtime-service-row {
+  display: grid;
+  grid-template-columns:
+    minmax(10rem, 1fr) minmax(16rem, 1.45fr)
+    minmax(8.5rem, auto);
+  gap: 12px 20px;
+  align-items: start;
+}
+
+.mf-runtime-service-name h3 {
+  color: var(--theme-ink);
+  padding-top: 1px;
+}
+
+.mf-runtime-service-name p,
+.mf-runtime-service-values dt,
+.mf-runtime-service-note {
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.mf-runtime-service-name p {
+  margin-top: 3px;
+}
+
+.mf-runtime-service-values {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.mf-runtime-service-values dd {
+  margin: 3px 0 0;
+  color: var(--theme-ink);
+  font-weight: 620;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.mf-runtime-service-state {
+  justify-self: end;
+  align-self: start;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 20px;
+}
+
+.mf-runtime-service-state[data-tone="confirmed"] {
+  color: var(--theme-accent-ink);
+  background: var(--theme-accent-soft);
+}
+
+.mf-runtime-service-state[data-tone="attention"] {
+  color: var(--theme-warn);
+  background: var(--theme-warn-bg);
+}
+
+.mf-runtime-service-note {
+  margin: 0;
+}
+
+.mf-runtime-service-details {
+  min-width: 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.mf-runtime-service-details summary {
+  width: fit-content;
+  min-height: 24px;
+  color: var(--theme-accent-ink);
+  cursor: pointer;
+}
+
+.mf-runtime-service-details summary:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+}
+
+.mf-runtime-service-details ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.mf-runtime-service-details li {
+  margin: 6px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.mf-runtime-service-details li p {
+  margin: 4px 0;
+}
+
+.mf-runtime-service-details dl {
+  margin: 4px 0 0;
+}
+
+.mf-runtime-service-details dd {
+  margin: 0 0 5px;
+  color: var(--theme-ink);
+}
+
+.mf-runtime-service-history {
+  margin-top: 8px;
+}
+
+@media (max-width: 780px) {
+  .mf-runtime-service-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 9px 6px;
+  }
+
+  .mf-runtime-service-state {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .mf-runtime-service-values {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
 }

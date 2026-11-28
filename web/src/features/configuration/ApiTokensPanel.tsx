@@ -336,117 +336,118 @@ export function ApiTokensPanel() {
   }
 
   return (
-    <section
-      className="mf-panel mf-settings-tokens"
-      aria-labelledby="settings-api-tokens-title"
-    >
-      <header className="mf-settings-section-head">
-        <div>
-          <h2 id="settings-api-tokens-title">API 令牌</h2>
-        </div>
-      </header>
-      {notice !== null && (
-        <StatusBanner variant={notice.tone} title={notice.title}>
-          <p>{notice.text}</p>
-        </StatusBanner>
-      )}
-      {issued !== null && (
-        <div className="mf-settings-token-secret" role="status">
-          <h3>新令牌明文：{issued.name}</h3>
-          <p>关闭、刷新或重新打开页面后不再显示这串明文。请现在复制并保存。</p>
-          <code aria-label="新令牌明文">{issued.token}</code>
+    <div className="mf-token-panels" role="region" aria-label="API 令牌">
+      <section className="mf-panel mf-settings-tokens" aria-label="签发令牌">
+        {notice !== null && (
+          <StatusBanner variant={notice.tone} title={notice.title}>
+            <p>{notice.text}</p>
+          </StatusBanner>
+        )}
+        {issued !== null && (
+          <div className="mf-settings-token-secret" role="status">
+            <h3>新令牌明文：{issued.name}</h3>
+            <p>
+              关闭、刷新或重新打开页面后不再显示这串明文。请现在复制并保存。
+            </p>
+            <code aria-label="新令牌明文">{issued.token}</code>
+            <div className="mf-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => void copyIssued()}
+              >
+                复制令牌
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setIssued(null)}
+              >
+                我已保存
+              </Button>
+            </div>
+            {copyState !== null && <p role="status">{copyState}</p>}
+          </div>
+        )}
+        <form
+          className="mf-settings-token-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submitIssue();
+          }}
+        >
+          <div className="mf-settings-field">
+            <label htmlFor="api-token-name">令牌名称</label>
+            <input
+              id="api-token-name"
+              name="api-token-name"
+              type="text"
+              value={name}
+              maxLength={64}
+              autoComplete="off"
+              disabled={busy !== null}
+              aria-invalid={nameError !== null || undefined}
+              onChange={(event) => {
+                setName(event.target.value);
+                setNameError(null);
+              }}
+            />
+            {nameError !== null && (
+              <p className="mf-settings-field-error" role="alert">
+                {nameError}
+              </p>
+            )}
+          </div>
+          <div className="mf-settings-field">
+            <label htmlFor="api-token-scope">权限</label>
+            <select
+              id="api-token-scope"
+              value={scope}
+              disabled={busy !== null}
+              onChange={(event) =>
+                setScope(event.target.value as ApiTokenScope)
+              }
+            >
+              <option value="read_only">只读</option>
+              <option value="read_and_analysis">只读与整理分析</option>
+            </select>
+          </div>
+          <div className="mf-settings-field">
+            <label htmlFor="api-token-days">有效期（天）</label>
+            <input
+              id="api-token-days"
+              name="api-token-days"
+              type="number"
+              min={1}
+              max={365}
+              step={1}
+              value={days}
+              disabled={busy !== null}
+              aria-invalid={daysError !== null || undefined}
+              onChange={(event) => {
+                setDays(event.target.value);
+                setDaysError(null);
+              }}
+            />
+            {daysError !== null && (
+              <p className="mf-settings-field-error" role="alert">
+                {daysError}
+              </p>
+            )}
+          </div>
           <div className="mf-actions">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => void copyIssued()}
-            >
-              复制令牌
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setIssued(null)}
-            >
-              我已保存
+            <Button type="submit" disabled={busy !== null}>
+              {busy?.kind === "issue" ? "签发中…" : "签发令牌"}
             </Button>
           </div>
-          {copyState !== null && <p role="status">{copyState}</p>}
-        </div>
-      )}
-      <form
-        className="mf-settings-token-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submitIssue();
-        }}
+        </form>
+      </section>
+      <section
+        className="mf-panel mf-settings-token-list"
+        aria-labelledby="settings-issued-tokens-title"
       >
-        <div className="mf-settings-field">
-          <label htmlFor="api-token-name">令牌名称</label>
-          <input
-            id="api-token-name"
-            name="api-token-name"
-            type="text"
-            value={name}
-            maxLength={64}
-            autoComplete="off"
-            disabled={busy !== null}
-            aria-invalid={nameError !== null || undefined}
-            onChange={(event) => {
-              setName(event.target.value);
-              setNameError(null);
-            }}
-          />
-          {nameError !== null && (
-            <p className="mf-settings-field-error" role="alert">
-              {nameError}
-            </p>
-          )}
-        </div>
-        <div className="mf-settings-field">
-          <label htmlFor="api-token-scope">权限</label>
-          <select
-            id="api-token-scope"
-            value={scope}
-            disabled={busy !== null}
-            onChange={(event) => setScope(event.target.value as ApiTokenScope)}
-          >
-            <option value="read_only">只读</option>
-            <option value="read_and_analysis">只读与整理分析</option>
-          </select>
-        </div>
-        <div className="mf-settings-field">
-          <label htmlFor="api-token-days">有效期（天）</label>
-          <input
-            id="api-token-days"
-            name="api-token-days"
-            type="number"
-            min={1}
-            max={365}
-            step={1}
-            value={days}
-            disabled={busy !== null}
-            aria-invalid={daysError !== null || undefined}
-            onChange={(event) => {
-              setDays(event.target.value);
-              setDaysError(null);
-            }}
-          />
-          {daysError !== null && (
-            <p className="mf-settings-field-error" role="alert">
-              {daysError}
-            </p>
-          )}
-        </div>
-        <div className="mf-actions">
-          <Button type="submit" disabled={busy !== null}>
-            {busy?.kind === "issue" ? "签发中…" : "签发令牌"}
-          </Button>
-        </div>
-      </form>
-      <div className="mf-settings-token-list" aria-label="已签发 API 令牌">
         <div className="mf-settings-token-list-head">
-          <h3>已签发令牌</h3>
+          <h2 id="settings-issued-tokens-title">已签发令牌</h2>
           <Button
             type="button"
             variant="secondary"
@@ -515,7 +516,7 @@ export function ApiTokensPanel() {
             </table>
           </ScrollRegion>
         )}
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }

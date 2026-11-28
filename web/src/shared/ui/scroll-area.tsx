@@ -137,6 +137,12 @@ export function useScrollMetrics(
   target: RefObject<HTMLElement | null> | "document",
   axis: ScrollAxis,
   initialHorizontalUsed = false,
+  /**
+   * The next programmatic horizontal offset, if any. A scroll event at that
+   * exact offset is an automatic reveal, not an operator gesture, so it must
+   * not consume the first-use horizontal rail.
+   */
+  programmaticHorizontal?: RefObject<number | null>,
 ): ScrollMetrics {
   const [metrics, setMetrics] = useState<ScrollMetrics>(EMPTY_METRICS);
   const previousOffset = useRef({ x: 0, y: 0 });
@@ -193,6 +199,17 @@ export function useScrollMetrics(
       if (current === null) return;
       const offsetX = currentOffset(current, "x");
       const offsetY = currentOffset(current, "y");
+      const programmatic = programmaticHorizontal?.current ?? null;
+      if (programmaticHorizontal !== undefined && programmatic !== null) {
+        programmaticHorizontal.current = null;
+        if (offsetX === programmatic) {
+          // An automatic reveal moved the viewport; it is not the first
+          // effective horizontal gesture.
+          previousOffset.current.x = offsetX;
+          measure();
+          return;
+        }
+      }
       if (axis !== "y" && offsetX !== previousOffset.current.x) {
         previousOffset.current.x = offsetX;
         usedHorizontal.current = true;
@@ -261,7 +278,7 @@ export function useScrollMetrics(
       if (timers.current.y !== null) window.clearTimeout(timers.current.y);
       timers.current = { x: null, y: null };
     };
-  }, [axis, target]);
+  }, [axis, target, programmaticHorizontal]);
 
   return metrics;
 }

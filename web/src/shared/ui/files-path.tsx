@@ -8,9 +8,10 @@
  * navigation callback receives the exact raw relative path.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icons";
+import { ScrollCue, useScrollMetrics } from "./scroll-area";
 
 /** The stable id of the one disclosure element the path region can show. */
 const DISCLOSURE_ID = "mf-crumb-disclosure";
@@ -300,12 +301,14 @@ export function FilesBreadcrumbs({
 }) {
   const trackRef = useRef<HTMLOListElement | null>(null);
   const currentRef = useRef<HTMLLIElement | null>(null);
+  const programmaticScrollRef = useRef<number | null>(null);
+  const metrics = useScrollMetrics(trackRef, "x", false, programmaticScrollRef);
   const [disclosed, setDisclosed] = useState<{
     readonly anchor: HTMLElement;
     readonly value: string;
   } | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const track = trackRef.current;
     const current = currentRef.current;
     if (track === null || current === null) return;
@@ -313,7 +316,12 @@ export function FilesBreadcrumbs({
     // the pane never move.  jsdom reports zero geometry, which is a no-op.
     const overflow =
       current.offsetLeft + current.offsetWidth - track.clientWidth;
+    const previous = track.scrollLeft;
     track.scrollLeft = Math.max(0, overflow);
+    if (track.scrollLeft !== previous) {
+      // This automatic reveal must not consume the first-use horizontal rail.
+      programmaticScrollRef.current = track.scrollLeft;
+    }
   }, [currentPath, crumbs]);
 
   const disclosure =
@@ -333,51 +341,58 @@ export function FilesBreadcrumbs({
       >
         <Icon name="home" />
       </button>
-      <ol className="mf-crumb-track" ref={trackRef}>
-        {crumbs.map((crumb) =>
-          crumb.isRoot ? null : (
-            <li
-              key={crumb.path}
-              className="mf-crumb"
-              ref={crumb.path === currentPath ? currentRef : undefined}
-            >
-              <span className="mf-crumb-separator" aria-hidden="true">
-                /
-              </span>
-              <button
-                type="button"
-                className={
-                  crumb.path === currentPath
-                    ? "mf-link-button mf-crumb-link is-current"
-                    : "mf-link-button mf-crumb-link"
-                }
-                aria-current={
-                  crumb.path === currentPath ? "location" : undefined
-                }
-                aria-label={identityAccessibleName(crumb.name)}
-                title={identityAccessibleName(crumb.name)}
-                onPointerEnter={(event) =>
-                  setDisclosed({
-                    anchor: event.currentTarget,
-                    value: crumb.name,
-                  })
-                }
-                onPointerLeave={() => setDisclosed(null)}
-                onFocus={(event) =>
-                  setDisclosed({
-                    anchor: event.currentTarget,
-                    value: crumb.name,
-                  })
-                }
-                onBlur={() => setDisclosed(null)}
-                onClick={() => onOpenPath(crumb.path)}
+      <div className="mf-crumb-frame">
+        <ol
+          className="mf-crumb-track mf-scroll-native-hidden"
+          ref={trackRef}
+          tabIndex={0}
+        >
+          {crumbs.map((crumb) =>
+            crumb.isRoot ? null : (
+              <li
+                key={crumb.path}
+                className="mf-crumb"
+                ref={crumb.path === currentPath ? currentRef : undefined}
               >
-                <IdentityLabel value={crumb.name} />
-              </button>
-            </li>
-          ),
-        )}
-      </ol>
+                <span className="mf-crumb-separator" aria-hidden="true">
+                  /
+                </span>
+                <button
+                  type="button"
+                  className={
+                    crumb.path === currentPath
+                      ? "mf-link-button mf-crumb-link is-current"
+                      : "mf-link-button mf-crumb-link"
+                  }
+                  aria-current={
+                    crumb.path === currentPath ? "location" : undefined
+                  }
+                  aria-label={identityAccessibleName(crumb.name)}
+                  title={identityAccessibleName(crumb.name)}
+                  onPointerEnter={(event) =>
+                    setDisclosed({
+                      anchor: event.currentTarget,
+                      value: crumb.name,
+                    })
+                  }
+                  onPointerLeave={() => setDisclosed(null)}
+                  onFocus={(event) =>
+                    setDisclosed({
+                      anchor: event.currentTarget,
+                      value: crumb.name,
+                    })
+                  }
+                  onBlur={() => setDisclosed(null)}
+                  onClick={() => onOpenPath(crumb.path)}
+                >
+                  <IdentityLabel value={crumb.name} />
+                </button>
+              </li>
+            ),
+          )}
+        </ol>
+        <ScrollCue metrics={metrics.x} axis="x" />
+      </div>
     </nav>
   );
 }

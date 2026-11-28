@@ -1522,6 +1522,9 @@ test("[Task60.3] Explore result context, search return and Automation list statu
   );
 
   await page.setViewportSize({ width: 1280, height: 400 });
+  // Let the preceding search-exit restore finish after the viewport resize so
+  // this test's own scroll anchor is not overwritten by the earlier restore.
+  await page.waitForTimeout(100);
   await page.evaluate(() => {
     const button = document.querySelector(
       '.mf-explore-search button[type="submit"]',

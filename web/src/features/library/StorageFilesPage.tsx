@@ -14,6 +14,7 @@ import { useAuthAccount, useAuthToken } from "../../shared/api/auth-context";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { settingsReturnSearch } from "../../shared/navigation/settings-return";
 import { Icon } from "../../shared/ui/Icons";
+import { PageHeader } from "../../shared/ui/PageHeader";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
@@ -1700,38 +1701,39 @@ function FilesHeader({
   readonly onOpenOperations: () => void;
 }) {
   return (
-    <header className="mf-files-header">
-      <div className="mf-files-title">
-        <h2 id="mf-files-title" tabIndex={-1}>
-          文件
-        </h2>
-        <p className="mf-dashboard-meta">
-          浏览资源库中的文件，选择需要整理的文件。
-        </p>
-      </div>
-      <div className="mf-files-header-actions">
-        {/* Reading this library's own durable operation status never depends on
-            the Add permission or on a resolvable Storage: a viewer keeps it. */}
-        <button
-          id="mf-files-operation-status-button"
-          className="mf-button mf-button-primary"
-          type="button"
-          onClick={onOpenOperations}
-        >
-          当前页面操作状态
-        </button>
-        <button
-          id="mf-add-resource-library-button"
-          className="mf-button mf-button-primary"
-          type="button"
-          onClick={onOpenDrawer}
-          disabled={!canAddResourceLibrary}
-          title={addDisabledReason ?? undefined}
-        >
-          + 添加资源库
-        </button>
-      </div>
-    </header>
+    <PageHeader
+      className="mf-files-header"
+      title="文件"
+      titleId="mf-files-title"
+      tabIndex={-1}
+      headingLevel={2}
+      description="浏览资源库中的文件，选择需要整理的文件。"
+      actionsClassName="mf-files-header-actions"
+      actions={
+        <>
+          {/* Reading this library's own durable operation status never depends on
+              the Add permission or on a resolvable Storage: a viewer keeps it. */}
+          <button
+            id="mf-files-operation-status-button"
+            className="mf-button mf-button-primary"
+            type="button"
+            onClick={onOpenOperations}
+          >
+            当前页面操作状态
+          </button>
+          <button
+            id="mf-add-resource-library-button"
+            className="mf-button mf-button-primary"
+            type="button"
+            onClick={onOpenDrawer}
+            disabled={!canAddResourceLibrary}
+            title={addDisabledReason ?? undefined}
+          >
+            + 添加资源库
+          </button>
+        </>
+      }
+    />
   );
 }
 
@@ -2148,7 +2150,11 @@ function ResourceLibraryConfigCard({
           </li>
         ))}
       </ol>
-      <div className="mf-files-drawer-body">
+      <ScrollRegion
+        className="mf-files-drawer-body"
+        frameClassName="mf-drawer-scroll"
+        axis="both"
+      >
         {recovery !== null && (
           <LibrarySaveRecoveryPanel
             recovery={recovery}
@@ -2364,7 +2370,7 @@ function ResourceLibraryConfigCard({
             </p>
           </div>
         )}
-      </div>
+      </ScrollRegion>
     </div>
   );
   return (

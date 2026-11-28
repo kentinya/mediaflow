@@ -67,7 +67,7 @@ afterEach(() => {
 describe("AppearancePanel", () => {
   it("shows both schemes, the four built-in backgrounds and the current pair", () => {
     renderPanel();
-    expect(screen.getByRole("heading", { name: "外观设置" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "外观设置" })).toBeVisible();
     for (const name of ["影院深色", "通透浅色"]) {
       expect(
         screen.getByRole("radio", { name: new RegExp(name) }),

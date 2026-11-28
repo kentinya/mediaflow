@@ -19,6 +19,7 @@ import {
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { Icon } from "../../shared/ui/Icons";
+import { PageHeader } from "../../shared/ui/PageHeader";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
@@ -1678,7 +1679,11 @@ function MediaLibraryConfigCard({
           </li>
         ))}
       </ol>
-      <div className="mf-files-drawer-body">
+      <ScrollRegion
+        className="mf-files-drawer-body"
+        frameClassName="mf-drawer-scroll"
+        axis="both"
+      >
         {recovery !== null && (
           <LibrarySaveRecoveryPanel
             recovery={recovery}
@@ -1831,7 +1836,7 @@ function MediaLibraryConfigCard({
             </p>
           </div>
         )}
-      </div>
+      </ScrollRegion>
     </div>
   );
   return (
@@ -2069,36 +2074,37 @@ function MediaLibraryHeader({
   readonly onOpenOperations: () => void;
 }) {
   return (
-    <header className="mf-files-header">
-      <div className="mf-files-title">
-        <h2>媒体库</h2>
-        <p className="mf-dashboard-meta">
-          选择媒体库，浏览其中的文件。媒体库用于存放已整理的媒体文件，支持文件的常规操作。
-        </p>
-      </div>
-      <div className="mf-files-header-actions">
-        {/* Reading this library's own durable operation status never depends on
-            the Add permission or a resolvable Storage: a viewer keeps it. */}
-        <button
-          id="mf-media-library-operation-status-button"
-          className="mf-button mf-button-primary"
-          type="button"
-          onClick={onOpenOperations}
-        >
-          当前页面操作状态
-        </button>
-        <button
-          id="mf-add-media-library-button"
-          className="mf-button mf-button-primary"
-          type="button"
-          onClick={onOpenDrawer}
-          disabled={!canAdd}
-          title={addDisabledReason ?? undefined}
-        >
-          + 添加媒体库
-        </button>
-      </div>
-    </header>
+    <PageHeader
+      className="mf-files-header"
+      title="媒体库"
+      headingLevel={2}
+      description="选择媒体库，浏览其中的文件。媒体库用于存放已整理的媒体文件，支持文件的常规操作。"
+      actionsClassName="mf-files-header-actions"
+      actions={
+        <>
+          {/* Reading this library's own durable operation status never depends on
+              the Add permission or a resolvable Storage: a viewer keeps it. */}
+          <button
+            id="mf-media-library-operation-status-button"
+            className="mf-button mf-button-primary"
+            type="button"
+            onClick={onOpenOperations}
+          >
+            当前页面操作状态
+          </button>
+          <button
+            id="mf-add-media-library-button"
+            className="mf-button mf-button-primary"
+            type="button"
+            onClick={onOpenDrawer}
+            disabled={!canAdd}
+            title={addDisabledReason ?? undefined}
+          >
+            + 添加媒体库
+          </button>
+        </>
+      }
+    />
   );
 }
 

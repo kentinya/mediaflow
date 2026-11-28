@@ -811,6 +811,7 @@ export function LibraryFileOperationsDialog({
       title={title}
       onClose={onClose}
       wide
+      scrollBody
       footer={
         <button
           type="button"

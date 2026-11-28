@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
+import { useBodyScrollLock } from "../../shared/ui/modal-card";
 import {
   MAX_TEXT_BYTES,
   isTextFileName,
@@ -21,6 +23,7 @@ export function ModalDialog({
   footer,
   busy,
   wide = false,
+  scrollBody = false,
 }: {
   readonly title: string;
   readonly onClose: () => void;
@@ -36,8 +39,16 @@ export function ModalDialog({
    * its own content below the fold at desktop sizes.
    */
   readonly wide?: boolean;
+  /**
+   * Make the dialog body the one scrolling reading column while the title and
+   * footer stay in place. The background list keeps its exact position and
+   * width through the shared body scroll lock, including a progress state
+   * that replaces the picker in this same dialog.
+   */
+  readonly scrollBody?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  useBodyScrollLock();
   // The invoking control is captured while the dialog first renders — before
   // React commits it and before the dialog's own autofocus moves focus inside.
   // Capturing from an effect would instead record the dialog's own input, and
@@ -67,7 +78,7 @@ export function ModalDialog({
     () => () => {
       const invoker = invokerRef.current;
       if (invoker instanceof HTMLElement) {
-        invoker.focus();
+        invoker.focus({ preventScroll: true });
       }
     },
     [],
@@ -76,7 +87,13 @@ export function ModalDialog({
     <div className="mf-dialog-overlay">
       <div
         ref={dialogRef}
-        className={wide ? "mf-dialog mf-dialog-wide" : "mf-dialog"}
+        className={[
+          "mf-dialog",
+          wide ? "mf-dialog-wide" : "",
+          scrollBody ? "mf-dialog-fixed" : "",
+        ]
+          .filter((value) => value !== "")
+          .join(" ")}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -93,7 +110,19 @@ export function ModalDialog({
             ×
           </button>
         </div>
-        <div className="mf-dialog-body">{children}</div>
+        {scrollBody ? (
+          <ScrollRegion
+            className="mf-dialog-body mf-dialog-scroll-body"
+            frameClassName="mf-dialog-scroll-frame"
+            axis="y"
+            label="弹窗正文"
+            focusable
+          >
+            {children}
+          </ScrollRegion>
+        ) : (
+          <div className="mf-dialog-body">{children}</div>
+        )}
         <div className="mf-dialog-footer">{footer}</div>
       </div>
     </div>

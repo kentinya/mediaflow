@@ -1,10 +1,12 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
+  type TextareaHTMLAttributes,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -21,7 +23,12 @@ import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary
 import { Button } from "../../shared/ui/Button";
 import { ModalCardShell, useModalLayer } from "../../shared/ui/modal-card";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
-import { ScrollRegion } from "../../shared/ui/scroll-area";
+import { PageHeader } from "../../shared/ui/PageHeader";
+import {
+  ScrollCue,
+  ScrollRegion,
+  useScrollMetrics,
+} from "../../shared/ui/scroll-area";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 import {
   readSettingsReturnContext,
@@ -858,6 +865,37 @@ const SETTINGS_SECTIONS = [
   { id: "tokens", label: "API 令牌" },
   { id: "tools", label: "配置工具" },
 ] as const;
+
+/**
+ * The configuration textarea stays the real native editor: selection, typing,
+ * keyboard movement and manual resize keep working. The shared measured rails
+ * follow the textarea's own scroll box instead of adding a second viewport.
+ */
+function ScrollTextarea({
+  className,
+  ...rest
+}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  const metrics = useScrollMetrics(ref, "both");
+  useLayoutEffect(() => {
+    // A programmatic value replacement can change overflow without a scroll
+    // event; re-measure the same textarea after the commit.
+    ref.current?.dispatchEvent(new Event("scroll"));
+  }, [rest.value]);
+  return (
+    <div className="mf-settings-json-frame">
+      <textarea
+        {...rest}
+        ref={ref}
+        className={[className ?? "", "mf-scroll-native-hidden"]
+          .filter((value) => value !== "")
+          .join(" ")}
+      />
+      <ScrollCue metrics={metrics.x} axis="x" />
+      <ScrollCue metrics={metrics.y} axis="y" />
+    </div>
+  );
+}
 
 export function ConfigurationPage() {
   const token = useAuthToken();
@@ -2138,24 +2176,27 @@ export function ConfigurationPage() {
 
   return (
     <main className="mf-page mf-settings-page">
-      <header className="mf-settings-page-header">
-        <div>
-          <h1>系统设置</h1>
-        </div>
-        {returnContext !== null && (
-          <Link
-            className="mf-button mf-button-secondary"
-            to={settingsReturnDestination(returnContext).to}
-            search={settingsReturnDestination(returnContext).search}
-          >
-            {returnContext.target === "rules"
-              ? returnContext.section !== undefined
-                ? `返回整理规则 · ${RULE_FAMILY_LABELS[returnContext.section]}`
-                : "返回整理规则"
-              : "返回上一页"}
-          </Link>
-        )}
-      </header>
+      <PageHeader
+        className="mf-settings-page-header"
+        title="系统设置"
+        headingLevel={1}
+        description="管理系统运行参数、界面外观和 API 访问。"
+        actions={
+          returnContext === null ? undefined : (
+            <Link
+              className="mf-button mf-button-secondary"
+              to={settingsReturnDestination(returnContext).to}
+              search={settingsReturnDestination(returnContext).search}
+            >
+              {returnContext.target === "rules"
+                ? returnContext.section !== undefined
+                  ? `返回整理规则 · ${RULE_FAMILY_LABELS[returnContext.section]}`
+                  : "返回整理规则"
+                : "返回上一页"}
+            </Link>
+          )
+        }
+      />
       <ScrollRegion
         className="mf-run-tabs mf-view-tabs mf-settings-sections"
         axis="x"
@@ -2302,7 +2343,7 @@ export function ConfigurationPage() {
                         <label htmlFor="settings-replacement">
                           完整配置 JSON
                         </label>
-                        <textarea
+                        <ScrollTextarea
                           id="settings-replacement"
                           className="mf-settings-json"
                           aria-label="完整配置 JSON"
@@ -2810,7 +2851,7 @@ export function ConfigurationPage() {
                                   此修订没有返回可显示的配置文档；这不是空配置，也没有旧内容可替代。
                                 </p>
                               ) : (
-                                <textarea
+                                <ScrollTextarea
                                   className="mf-settings-json"
                                   aria-label="配置 JSON"
                                   readOnly
@@ -2846,7 +2887,7 @@ export function ConfigurationPage() {
                                 </p>
                               ) : selectedView.packageState === "ready" &&
                                 selectedView.packageJson !== null ? (
-                                <textarea
+                                <ScrollTextarea
                                   className="mf-settings-json"
                                   aria-label="脱敏配置包"
                                   readOnly
@@ -2929,7 +2970,7 @@ export function ConfigurationPage() {
                               ? "完整配置 JSON"
                               : "脱敏配置包 JSON"}
                           </label>
-                          <textarea
+                          <ScrollTextarea
                             id="settings-import"
                             className="mf-settings-json"
                             aria-label={

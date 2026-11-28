@@ -197,7 +197,7 @@ describe("V2 configuration direct publication", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     renderApp("/configuration?panel=appearance");
-    expect(screen.queryByRole("heading", { name: "外观设置" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "外观设置" })).toBeNull();
     expect(await screen.findByRole("heading", { name: "登录" })).toBeVisible();
     expect(
       fetchMock.mock.calls.some(([input]) =>
@@ -274,7 +274,7 @@ describe("V2 configuration direct publication", () => {
     renderApp("/configuration?panel=appearance");
 
     expect(
-      await screen.findByRole("heading", { name: "外观设置" }),
+      await screen.findByRole("region", { name: "外观设置" }),
     ).toBeVisible();
     await userEvent.click(
       await screen.findByRole("radio", { name: /极光蓝湾/ }),
@@ -302,7 +302,7 @@ describe("V2 configuration direct publication", () => {
     expect(logging).toHaveValue("true");
 
     await userEvent.click(screen.getByRole("button", { name: "外观设置" }));
-    expect(screen.getByRole("heading", { name: "外观设置" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "外观设置" })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "常规设置" }));
     expect(screen.getByLabelText("启用操作日志")).toHaveValue("true");
   });
@@ -319,7 +319,7 @@ describe("V2 configuration direct publication", () => {
     expect(retention).toHaveValue("52");
 
     await userEvent.click(screen.getByRole("button", { name: "外观设置" }));
-    expect(screen.getByRole("heading", { name: "外观设置" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "外观设置" })).toBeVisible();
 
     // Leaving the appearance section still reaches the same explicit decision
     // instead of a mounted-but-hidden prompt.

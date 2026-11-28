@@ -23,6 +23,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../shared/ui/Icons";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { ModalCardShell, useModalLayer } from "../../shared/ui/modal-card";
 import {
   STORAGE_PROVIDER_PRESENTATION,
@@ -494,7 +495,11 @@ export function StorageEditCard({
             );
           })}
         </ol>
-        <div className="mf-files-drawer-body">
+        <ScrollRegion
+          className="mf-files-drawer-body"
+          frameClassName="mf-drawer-scroll"
+          axis="both"
+        >
           {saveError !== null && (
             <p className="mf-storage-drawer-error" role="alert">
               {saveError}
@@ -769,7 +774,7 @@ export function StorageEditCard({
               </p>
             </div>
           )}
-        </div>
+        </ScrollRegion>
       </div>
     </ModalCardShell>
   );

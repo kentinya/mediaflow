@@ -61,6 +61,7 @@ import { settingsReturnSearch } from "../../shared/navigation/settings-return";
 import { hasRuleDraft } from "./rules-workspace-labels";
 import { Icon } from "../../shared/ui/Icons";
 import { Button } from "../../shared/ui/Button";
+import { PageHeader } from "../../shared/ui/PageHeader";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 
 type Section = "overview" | RuleFamily;
@@ -900,19 +901,21 @@ export function RulesWorkspacePage({
       <AuthorizedReadBoundary query={query} unavailableTitle="整理规则暂不可用">
         {({ data, isPending, isFetching, refresh }) => {
           const header = (
-            <header className="mf-rules-header">
-              <div>
-                <h1>{RULES_WORKSPACE_TITLE}</h1>
-                <p>{RULES_WORKSPACE_DESCRIPTION}</p>
-              </div>
-              <Button
-                variant="secondary"
-                onClick={refresh}
-                disabled={isFetching}
-              >
-                {isFetching ? "刷新中…" : "刷新"}
-              </Button>
-            </header>
+            <PageHeader
+              className="mf-rules-header"
+              title={RULES_WORKSPACE_TITLE}
+              headingLevel={1}
+              description={RULES_WORKSPACE_DESCRIPTION}
+              actions={
+                <Button
+                  variant="secondary"
+                  onClick={refresh}
+                  disabled={isFetching}
+                >
+                  {isFetching ? "刷新中…" : "刷新"}
+                </Button>
+              }
+            />
           );
           if (isPending || data === undefined)
             return (
