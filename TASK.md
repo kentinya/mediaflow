@@ -1,6 +1,8 @@
 # Task 60.2 — 系统设置中的本地外观
 
-Next Action: WAIT FOR TASK 60.2 IMPLEMENTATION AUTHORIZATION
+Next Action: DEVELOPER STARTS TASK 60.2 IMPLEMENTATION
+
+用户已授权激活 Task 60.2。Developer 开始实施时将状态从 `PLANNED` 转为 `IN PROGRESS`。
 
 ```text
 Task ID: 60.2
@@ -11,7 +13,7 @@ Task Base: cac2186b60e966197576d4fcca00d264f44ba2f9
 Difficulty: Medium
 Test Level: T3
 Planner / Reviewer: B
-Implementation Authorization: NOT AUTHORIZED
+Implementation Authorization: AUTHORIZED BY USER FOR TASK 60.2
 ```
 
 ## Goal
