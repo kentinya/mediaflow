@@ -548,3 +548,45 @@ Report successor: adds only this TASK.md correction report; executable inputs re
 独立复核日志位于 `.git/validation-evidence/6630dd65/task60.4-b/`，整理规则的生产构建对照位于
 `.git/validation-evidence/ead3c18e/rules-wallpaper/`。离线稿在 1440×900 和 390×600 验证通过，
 可切换规则分区、双主题图片和纯色，存储表格横滑回到原焦点与位置。全量门禁和 Slice 结果重评留待修正候选。
+
+## Developer Correction Report (Round 5)
+
+```text
+Implementation checkpoint: 618e9876 (fix(task60.4), based on 7e2809f2)
+Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
+State: READY FOR B REVIEW
+Report successor: adds only this TASK.md correction report; executable inputs remain 618e9876.
+```
+
+修正内容：
+
+- 删除共享样式中 `.mf-rules-page` 的整页 `background: var(--theme-panel)`。页面保留原 grid 间距与
+  内距，所选背景从页边和 14 px 卡片间隙透出；没有改动布局、数据、路由、偏好或业务行为。
+- 标题、分类导航和内容卡继续使用现有共享承载面规则（`--theme-panel`、`--theme-edge`、圆角与
+  左右内距）；「无图纯色」继续由外框场景底色绘制。规则页面的失败／状态卡样式未改。
+- `rules-form-styles.test.ts` 增加结构守卫：`.mf-rules-page` 不得重新声明整页背景，标题、分类和
+  内容仍声明承载面与边框。
+- `configuration-settings.python.spec.ts` 增加真实浏览器用例：从真实登录和系统设置外观入口选择
+  「影院深色＋雪山星空」「通透浅色＋极光蓝湾」「无图纯色」，经「存储管理 → 整理规则 → 概览 →
+  识别类型」检查页面透明、场景图／纯色底可见、标题／分类／内容卡承载面完整；1440×900 与
+  390×600 各留存截图，并验证刷新后仍使用同一外观。
+
+实际执行结果（`web/`）：
+
+- `npm run typecheck`：通过。
+- `npm run build`：通过；仅既有 chunk >500 kB 警告。
+- `npm run test -- run src/shared/ui/rules-form-styles.test.ts`：6 passed。
+- 真实 Python 浏览器（`playwright.python.automation.config.ts`，临时端口 4185，真实 SQLite）
+  `--grep "the Rules workspace shows the chosen scene"`：1 passed；覆盖 1440×900／390×600、
+  三种外观、概览与识别类型、存储到规则的真实侧栏入口。
+- 改动文件 `npx eslint` 无 error；`npx prettier --check` 通过（CSS 亦检查）；`git diff --check`、
+  治理检查通过。
+- 截图与命令记录：`.git/validation-evidence/618e9876/task60.4-dev-rules-bg/`。
+
+剩余风险与交接：
+
+- 完整 Web 单元／E2E、真实 Python 全量与打包门禁按工作流由 B 执行；本修正只重跑了直接受影响的
+  规则样式单测、构建和新增浏览器旅程。
+- 本轮未重新触发规则页的失败／状态卡，也未逐项复跑外观设置的其余 Task 60.2 旅程；这些样式和
+  行为未改动，交 B 在完整回归与验收矩阵确认。
+- 未改动路由、业务分页、数据、存储或偏好协议；未推送。
