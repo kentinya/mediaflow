@@ -1,6 +1,8 @@
 # Task 60.3 — 九个后台页面的统一外观
 
-Next Action: WAIT FOR TASK 60.3 IMPLEMENTATION AUTHORIZATION
+Next Action: DEVELOPER STARTS TASK 60.3 IMPLEMENTATION
+
+用户已授权激活 Task 60.3。Developer 开始实施时将状态从 `PLANNED` 转为 `IN PROGRESS`。
 
 ```text
 Task ID: 60.3
@@ -11,7 +13,7 @@ Task Base: a1231bb378c05c1240fdd07c9456221b40413df5
 Difficulty: High
 Test Level: T3
 Planner / Reviewer: B
-Implementation Authorization: NOT AUTHORIZED
+Implementation Authorization: AUTHORIZED BY USER FOR TASK 60.3
 ```
 
 ## Goal
