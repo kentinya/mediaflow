@@ -271,7 +271,7 @@ async function selectScene(
 
 async function openSurface(page: Page, path: string): Promise<void> {
   await page.goto(`${path}`);
-  if ((await page.getByLabel("Login name").count()) > 0) {
+  if ((await page.getByLabel("账号").count()) > 0) {
     await connect(page);
   }
   await expect(page.locator("#main-content")).toBeVisible();
@@ -319,7 +319,7 @@ test.describe("readable V2 actions", () => {
   }) => {
     await page.setViewportSize({ width: 1536, height: 1024 });
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
     await expect(page.locator(".mf-shell-entry .mf-entry-card")).toBeVisible();
 
     // The real account fields and the primary action are readable.
@@ -335,11 +335,11 @@ test.describe("readable V2 actions", () => {
     expect(signInAction.disabled).toBe(false);
     await page.screenshot({ path: `${OUTPUT}/entry-desktop.png` });
     await expectActionStates(
-      page.getByRole("button", { name: "Sign in", exact: true }),
+      page.getByRole("button", { name: "登录", exact: true }),
       "Entry Sign in",
     );
     await expectActionStates(
-      page.getByRole("button", { name: "Forgot password?" }),
+      page.getByRole("button", { name: "忘记密码？" }),
       "Entry forgot password",
     );
 
@@ -347,7 +347,7 @@ test.describe("readable V2 actions", () => {
     // viewport and retain the same painted states.
     await page.setViewportSize({ width: 390, height: 844 });
     await expectActionStates(
-      page.getByRole("button", { name: "Sign in", exact: true }),
+      page.getByRole("button", { name: "登录", exact: true }),
       "Entry narrow Sign in",
     );
     expect(
@@ -368,16 +368,14 @@ test.describe("readable V2 actions", () => {
 
     // Invalid credentials are rejected by the real endpoint; the bounded
     // alert stays readable, keeps the login name and clears the password.
-    await page.getByLabel("Login name").fill("viewer");
-    await page.getByLabel("Password").fill("wrong-password");
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByLabel("账号").fill("viewer");
+    await page.getByLabel("密码", { exact: true }).fill("wrong-password");
+    await page.getByRole("button", { name: "登录", exact: true }).click();
     const alert = page.getByRole("alert");
     await expect(alert).toBeVisible();
-    await expect(alert).toContainText(
-      "The login name or password is incorrect.",
-    );
-    await expect(page.getByLabel("Login name")).toHaveValue("viewer");
-    await expect(page.getByLabel("Password")).toHaveValue("");
+    await expect(alert).toContainText("账号或密码不正确");
+    await expect(page.getByLabel("账号")).toHaveValue("viewer");
+    await expect(page.getByLabel("密码", { exact: true })).toHaveValue("");
     const alertTitle = await alert
       .locator("h2")
       .first()
@@ -388,7 +386,7 @@ test.describe("readable V2 actions", () => {
     // A deep address keeps its supported destination through the real
     // AuthBoundary, then the account menu proves the app handoff.
     await page.goto("/operations");
-    await expect(page.getByLabel("Login name")).toBeVisible();
+    await expect(page.getByLabel("账号")).toBeVisible();
     await submitSignIn(page, accountForToken(ADMIN_TOKEN));
     await expect(page).toHaveURL(/\/operations$/);
     await expect(
@@ -422,7 +420,7 @@ test.describe("readable V2 actions", () => {
     // Signing out returns to the revised entry, not the retired connection
     // status block, and the form remains readable.
     await page.getByRole("menuitem", { name: "Sign out" }).click();
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
     await expect(page.locator(".mf-entry-card")).toBeVisible();
     const afterSignOut = await measure(page, "#login-username");
     expectReadable("Entry field after sign-out", afterSignOut);

@@ -37,24 +37,116 @@ interface Feedback {
   readonly nextAction: string;
 }
 
-function feedbackFrom(error: unknown): Feedback {
-  if (error instanceof AuthApiError) {
-    return {
-      kind: "error",
-      title: error.message,
-      message: error.details.durableState ?? "No account or session changed.",
-      nextAction:
-        error.details.nextAction ??
-        "Correct the highlighted input and submit the form again.",
-    };
+function feedbackFrom(error: unknown, journey: PendingSubmission): Feedback {
+  const code = error instanceof AuthApiError ? error.code : "unknown_outcome";
+  const setup = journey === "setup";
+  switch (code) {
+    case "invalid_credentials":
+      return {
+        kind: "error",
+        title: "账号或密码不正确",
+        message: "没有创建登录会话。",
+        nextAction: "请修正账号或密码后重新提交。",
+      };
+    case "account_disabled":
+      return {
+        kind: "error",
+        title: "账号已停用",
+        message: "没有创建登录会话。",
+        nextAction: "请联系管理员启用账号，或在主机上生成重置码。",
+      };
+    case "too_many_attempts":
+      return {
+        kind: "error",
+        title: "尝试次数过多",
+        message: "本次没有创建或更改账号与会话。",
+        nextAction: "请等待 15 分钟后，再用新设置码或正确密码重试。",
+      };
+    case "invalid_username":
+      return {
+        kind: "error",
+        title: "账号格式不正确",
+        message: "没有创建登录会话。",
+        nextAction: "账号可使用 1–64 位字母、数字、点、下划线、@、+ 或 -。",
+      };
+    case "invalid_password":
+      return {
+        kind: "error",
+        title: "密码不符合要求",
+        message: "没有创建或更改账号与会话。",
+        nextAction: "密码需为 8–256 位；请修改后重新提交。",
+      };
+    case "invalid_remember":
+      return {
+        kind: "error",
+        title: "保持登录的选择无效",
+        message: "本次没有创建或更改账号与会话。",
+        nextAction: "请重新选择「在此设备保持登录」后提交。",
+      };
+    case "setup_code_required":
+      return {
+        kind: "error",
+        title: setup ? "请输入设置码" : "请输入重置码",
+        message: setup ? "尚未创建管理员。" : "密码没有更改。",
+        nextAction: setup
+          ? "请在主机上生成一次性设置码，再提交。"
+          : "请在主机上生成一次性重置码，再提交。",
+      };
+    case "setup_code_invalid":
+    case "setup_code_expired":
+    case "invalid_setup_code":
+      return {
+        kind: "error",
+        title: setup ? "设置码无效或已过期" : "重置码无效或已过期",
+        message: setup ? "尚未创建管理员。" : "密码没有更改。",
+        nextAction: setup
+          ? "请在主机上重新生成设置码，再提交一次。"
+          : "请在主机上重新生成重置码，再提交一次。",
+      };
+    case "reset_code_invalid":
+    case "invalid_reset_code":
+      return {
+        kind: "error",
+        title: "重置码无效或已过期",
+        message: "密码没有更改。",
+        nextAction: "请在主机上重新生成重置码，再提交一次。",
+      };
+    case "setup_completed":
+      return {
+        kind: "warning",
+        title: "首位管理员已创建",
+        message: "本次提交没有创建新的管理员账号。",
+        nextAction: "请用已创建的管理员账号登录。",
+      };
+    case "service_unavailable":
+      return {
+        kind: "error",
+        title: "无法连接 MediaFlow",
+        message: "本次没有创建或更改账号与会话。",
+        nextAction: "请确认服务正在运行，然后重试。",
+      };
+    case "malformed_response":
+      return {
+        kind: "warning",
+        title: "响应无法读取",
+        message: "本次提交结果未确认。",
+        nextAction: "请刷新页面后核对当前登录状态。",
+      };
+    case "unknown_outcome":
+      return {
+        kind: "unknown",
+        title: "提交结果未确认",
+        message: "MediaFlow 未返回可确认的结果；本次提交可能已经生效。",
+        nextAction: "请先检查当前账号与登录状态，再决定是否重新提交。",
+      };
+    default:
+      return {
+        kind: "error",
+        title: "请求未完成",
+        message: "当前账号与会话状态未确认。",
+        nextAction: "请先检查当前登录状态，再决定是否重新提交。",
+      };
   }
-  return {
-    kind: "error",
-    title: "The request could not be completed.",
-    message: "The result of the submitted request was not confirmed.",
-    nextAction:
-      "Check the current account and session state before submitting the form again.",
-  };
 }
 
 function setupAlreadyCreatedFeedback(configurationRequired: boolean): Feedback {
@@ -64,12 +156,12 @@ function setupAlreadyCreatedFeedback(configurationRequired: boolean): Feedback {
   // the login name and password still in this form.
   return {
     kind: "warning",
-    title: "The first administrator is already created.",
+    title: "首位管理员已创建",
     message:
-      "Setup is complete, but this browser does not have a signed-in session. Only the setup submission that completed created the administrator account.",
+      "设置已完成，但此浏览器尚未登录。只有完成设置的那次提交创建了管理员账号。",
     nextAction: configurationRequired
-      ? "Sign in with the existing administrator account to continue to System Settings. Use the login name and password from the setup that completed."
-      : "Sign in with the existing administrator account. Use the login name and password from the setup that completed.",
+      ? "请用已创建的管理员账号登录，继续进入系统设置；账号和密码来自完成设置的那次提交。"
+      : "请用已创建的管理员账号登录。",
   };
 }
 
@@ -213,13 +305,13 @@ export function EntryPage() {
         setSetupRecoveryAvailable(options.manual === true);
         setFeedback({
           kind: "unknown",
-          title: "First-administrator setup is still pending.",
+          title: "正在等待首次设置结果",
           message:
-            "The current server state still requires a first administrator. The submitted request has not been confirmed and may still complete.",
+            "服务器仍要求创建首位管理员。本次提交尚未确认，可能仍在完成。",
           nextAction:
             options.manual === true
-              ? "The original submission is still unconfirmed. Use a new setup code to finish setup explicitly, or check again after the original request finishes."
-              : "Check the current status again after the submitted request finishes. The original submission is never replayed.",
+              ? "原提交仍未确认。若要明确完成设置，请使用新的设置码；或等原请求结束后再检查当前状态。原提交不会被重放。"
+              : "请在本次提交结束后重新检查当前状态。原提交不会被重放。",
         });
         return;
       }
@@ -238,32 +330,26 @@ export function EntryPage() {
         setMode("login");
         setFeedback({
           kind: "warning",
-          title: "You are not signed in.",
-          message:
-            "The server did not confirm a session for this browser; the sign-in request did not finish.",
-          nextAction:
-            "Enter the password and sign in again. Your login name and intended page are kept.",
+          title: "尚未登录",
+          message: "服务器未确认此浏览器的登录会话；登录请求没有完成。",
+          nextAction: "请重新输入密码登录。账号和原目标页面会保留。",
         });
         return;
       }
       setMode("login");
       setFeedback({
         kind: "warning",
-        title: "The password reset result is not confirmed.",
-        message:
-          "This browser is signed out. The reset may or may not have been applied.",
-        nextAction:
-          "Sign in with the new password you set. If it is not accepted, issue a new reset code on the host and use the reset code form.",
+        title: "密码重置结果未确认",
+        message: "此浏览器已退出登录。重置可能已生效，也可能没有。",
+        nextAction: "请用新密码登录；若不接受，请在主机上重新生成重置码。",
       });
     } catch {
       setStatusUnavailable(true);
       setFeedback({
         kind: "unknown",
-        title: "The request result is unknown.",
-        message:
-          "The current account and session state could not be read, so the submitted request cannot be confirmed.",
-        nextAction:
-          "Do not reuse a one-time code. Check the current status again when the service is reachable.",
+        title: "提交结果未确认",
+        message: "未能读取当前账号与登录状态，因此无法确认刚提交的请求。",
+        nextAction: "请勿重复使用一次性验证码。服务恢复后重新检查当前状态。",
       });
     } finally {
       verificationInFlight.current = false;
@@ -295,11 +381,10 @@ export function EntryPage() {
         setConfirmPassword("");
         setFeedback({
           kind: "info",
-          title: "Enter a new setup code.",
-          message:
-            "The server still has no first administrator. The previous setup code and passwords were cleared; the login name is kept.",
+          title: "请输入新的设置码",
+          message: "服务器仍没有首位管理员。旧设置码和密码已清空；账号保留。",
           nextAction:
-            "Issue a new setup code on the MediaFlow host, open the guidance below, and submit the form once with that code.",
+            "在 MediaFlow 主机生成新的设置码，展开下方指引，再用它提交一次。",
         });
         setSetupCodeFocusRequest((value) => value + 1);
         return;
@@ -318,11 +403,9 @@ export function EntryPage() {
       setStatusUnavailable(true);
       setFeedback({
         kind: "unknown",
-        title: "The request result is unknown.",
-        message:
-          "The current account and session state could not be read, so the submitted request cannot be confirmed.",
-        nextAction:
-          "Do not reuse a one-time code. Check the current status again when the service is reachable.",
+        title: "提交结果未确认",
+        message: "未能读取当前账号与登录状态，因此无法确认刚提交的请求。",
+        nextAction: "请勿重复使用一次性验证码。服务恢复后重新检查当前状态。",
       });
     } finally {
       verificationInFlight.current = false;
@@ -335,11 +418,9 @@ export function EntryPage() {
     setStatusUnavailable(false);
     setFeedback({
       kind: "unknown",
-      title: "The request result is unknown.",
-      message:
-        "MediaFlow did not return a confirmed result. The submitted request may already have taken effect.",
-      nextAction:
-        "Checking the current account and session state before anything is submitted again.",
+      title: "提交结果未确认",
+      message: "MediaFlow 未返回可确认的结果。本次提交可能已经生效。",
+      nextAction: "先检查当前账号与登录状态，再决定是否重新提交。",
     });
     void verifySubmission(journey);
   };
@@ -347,12 +428,12 @@ export function EntryPage() {
   if (status === "restoring") {
     return (
       <EntryScene mode="checking">
-        <EntryIntro title="Checking sign-in">
-          <p>Restoring the current MediaFlow session for this browser.</p>
+        <EntryIntro title="正在检查登录状态">
+          <p>正在恢复此浏览器的 MediaFlow 登录状态。</p>
         </EntryIntro>
         <p className="mf-entry-waiting" role="status">
           <span className="mf-entry-spinner" aria-hidden="true" />
-          Reading the current account state…
+          正在读取当前账号状态…
         </p>
       </EntryScene>
     );
@@ -361,8 +442,8 @@ export function EntryPage() {
   if (status === "authenticated" && account !== null) {
     return (
       <EntryScene mode="authenticated">
-        <EntryIntro title={`Signed in as ${account.username}`}>
-          <p>The session is active. Continuing to your MediaFlow page.</p>
+        <EntryIntro title={`已登录：${account.username}`}>
+          <p>会话有效，正在进入你的 MediaFlow 页面。</p>
         </EntryIntro>
         <div className="mf-entry-actions">
           <Button
@@ -374,7 +455,7 @@ export function EntryPage() {
               )
             }
           >
-            Continue
+            继续
           </Button>
         </div>
       </EntryScene>
@@ -384,15 +465,14 @@ export function EntryPage() {
   if (restoreError !== null) {
     return (
       <EntryScene mode="unavailable">
-        <EntryIntro title="MediaFlow is unavailable">
-          <p>
-            The sign-in state could not be checked. No account or session change
-            was made.
-          </p>
-          <p>Check that the service is running, then retry the check.</p>
+        <EntryIntro title="无法检查登录状态">
+          <p>未能读取登录状态。没有创建或更改账号与会话。</p>
+          <p>请确认服务正在运行，然后重新检查。</p>
         </EntryIntro>
         <div className="mf-entry-actions">
-          <Button onClick={() => authStore.beginSessionRestore()}>Retry</Button>
+          <Button onClick={() => authStore.beginSessionRestore()}>
+            重新检查
+          </Button>
         </div>
       </EntryScene>
     );
@@ -419,7 +499,7 @@ export function EntryPage() {
       if (error instanceof AuthUnknownOutcomeError) {
         beginUnknownRecovery("login");
       } else {
-        setFeedback(feedbackFrom(error));
+        setFeedback(feedbackFrom(error, "login"));
       }
       if (
         error instanceof AuthApiError &&
@@ -442,9 +522,9 @@ export function EntryPage() {
     if (password !== confirmPassword) {
       setFeedback({
         kind: "error",
-        title: "The passwords do not match.",
-        message: "No account or session changed.",
-        nextAction: "Enter the same password in both fields and submit again.",
+        title: "两次输入的密码不一致",
+        message: "尚未创建管理员或会话。",
+        nextAction: "请在两个密码字段输入相同内容后重新提交。",
       });
       return;
     }
@@ -470,7 +550,7 @@ export function EntryPage() {
       if (error instanceof AuthUnknownOutcomeError) {
         beginUnknownRecovery("setup");
       } else {
-        setFeedback(feedbackFrom(error));
+        setFeedback(feedbackFrom(error, "setup"));
         if (error instanceof AuthApiError && error.code === "setup_completed") {
           // Another submission won the unique first-administrator constraint.
           // Read the actual session state instead of guessing from the error.
@@ -491,10 +571,9 @@ export function EntryPage() {
     if (password !== confirmPassword) {
       setFeedback({
         kind: "error",
-        title: "The passwords do not match.",
-        message: "No password or session changed.",
-        nextAction:
-          "Enter the same new password in both fields and submit again.",
+        title: "两次输入的密码不一致",
+        message: "密码和会话没有更改。",
+        nextAction: "请重新输入相同的新密码。",
       });
       return;
     }
@@ -511,9 +590,9 @@ export function EntryPage() {
       setMode("login");
       setFeedback({
         kind: "success",
-        title: "Password reset.",
-        message: "Every existing Web session for the account was revoked.",
-        nextAction: "Sign in with the new password.",
+        title: "密码已重置。",
+        message: "该账号的所有现有网页会话已失效。",
+        nextAction: "请使用新密码登录。",
       });
     } catch (error) {
       setCode("");
@@ -522,7 +601,7 @@ export function EntryPage() {
       if (error instanceof AuthUnknownOutcomeError) {
         beginUnknownRecovery("reset");
       } else {
-        setFeedback(feedbackFrom(error));
+        setFeedback(feedbackFrom(error, "reset"));
       }
     } finally {
       writeInFlight.current = false;
@@ -550,10 +629,10 @@ export function EntryPage() {
               onClick={() => void verifySubmission(pending, { manual: true })}
             >
               {verifying
-                ? "Checking current status…"
+                ? "正在检查状态…"
                 : statusUnavailable
-                  ? "Check current status again"
-                  : "Check current status"}
+                  ? "重新检查"
+                  : "检查当前状态"}
             </Button>
             {pending === "setup" && setupRecoveryAvailable ? (
               <Button
@@ -562,7 +641,7 @@ export function EntryPage() {
                 disabled={verifying}
                 onClick={() => void beginNewSetup()}
               >
-                Use a new setup code
+                使用新的设置码
               </Button>
             ) : null}
           </div>
@@ -578,17 +657,17 @@ export function EntryPage() {
           onSubmit={submitSetup}
           aria-busy={submitting || verifying || pending !== null}
         >
-          <EntryIntro title="Create first administrator">
+          <EntryIntro title="创建首位管理员">
             <p>
-              Issue a one-time setup code on the MediaFlow host, then enter it
-              here. It can create only one first administrator for this instance
-              and cannot be recovered later.
+              在 MediaFlow
+              主机生成一次性设置码，然后在此填写。设置码只能使用一次，15
+              分钟内有效，之后无法找回。
             </p>
           </EntryIntro>
           <EntryHostHelp kind="setup" />
           <TextField
             id="setup-code"
-            label="One-time setup code"
+            label="一次性设置码"
             type="password"
             autoComplete="off"
             spellCheck={false}
@@ -597,7 +676,7 @@ export function EntryPage() {
           />
           <TextField
             id="setup-username"
-            label="Login name"
+            label="账号"
             autoComplete="username"
             spellCheck={false}
             value={username}
@@ -605,7 +684,7 @@ export function EntryPage() {
           />
           <EntryPasswordField
             id="setup-password"
-            label="Password"
+            label="密码"
             autoComplete="new-password"
             value={password}
             reveal
@@ -613,7 +692,7 @@ export function EntryPage() {
           />
           <EntryPasswordField
             id="setup-confirm-password"
-            label="Confirm password"
+            label="确认密码"
             autoComplete="new-password"
             value={confirmPassword}
             onChange={setConfirmPassword}
@@ -624,7 +703,7 @@ export function EntryPage() {
               checked={remember}
               onChange={(event) => setRemember(event.target.checked)}
             />
-            Keep me signed in on this device
+            在此设备保持登录
           </label>
           {feedbackBanner}
           <div className="mf-entry-actions">
@@ -633,7 +712,7 @@ export function EntryPage() {
               className="mf-button mf-button-primary mf-entry-submit"
               disabled={writeBlocked}
             >
-              {submitting ? "Creating administrator…" : "Create administrator"}
+              {submitting ? "正在创建管理员…" : "创建管理员"}
             </Button>
           </div>
         </form>
@@ -649,17 +728,11 @@ export function EntryPage() {
           onSubmit={submitReset}
           aria-busy={submitting || verifying || pending !== null}
         >
-          <EntryIntro title="Reset password with a host code">
-            <p>
-              Issue a one-time reset code for the account on the MediaFlow host,
-              then choose a new password. The reset revokes every existing Web
-              session for that account.
-            </p>
-          </EntryIntro>
+          <EntryIntro title="重置密码" />
           <EntryHostHelp kind="reset" />
           <TextField
             id="reset-code"
-            label="One-time reset code"
+            label="一次性重置码"
             type="password"
             autoComplete="off"
             spellCheck={false}
@@ -668,7 +741,7 @@ export function EntryPage() {
           />
           <EntryPasswordField
             id="reset-password"
-            label="New password"
+            label="新密码"
             autoComplete="new-password"
             value={password}
             reveal
@@ -676,19 +749,22 @@ export function EntryPage() {
           />
           <EntryPasswordField
             id="reset-confirm-password"
-            label="Confirm new password"
+            label="确认新密码"
             autoComplete="new-password"
             value={confirmPassword}
             onChange={setConfirmPassword}
           />
           {feedbackBanner}
+          <p className="mf-entry-reset-note">
+            重置后，其他设备也需要重新登录。
+          </p>
           <div className="mf-entry-actions">
             <Button
               type="submit"
               className="mf-button mf-button-primary mf-entry-submit"
               disabled={writeBlocked}
             >
-              {submitting ? "Resetting password…" : "Reset password"}
+              {submitting ? "正在重置密码…" : "重置密码"}
             </Button>
             <button
               type="button"
@@ -702,7 +778,7 @@ export function EntryPage() {
                 setConfirmPassword("");
               }}
             >
-              Back to sign in
+              返回登录
             </button>
           </div>
         </form>
@@ -717,19 +793,18 @@ export function EntryPage() {
         onSubmit={submitLogin}
         aria-busy={submitting || verifying || pending !== null}
       >
-        <EntryIntro title="Sign in" />
+        <EntryIntro title="登录" />
         <TextField
           id="login-username"
-          label="Login name"
+          label="账号"
           autoComplete="username"
           spellCheck={false}
-          placeholder="Enter your login name"
           value={username}
           onChange={(event) => setUsername(event.target.value)}
         />
         <EntryPasswordField
           id="login-password"
-          label="Password"
+          label="密码"
           autoComplete="current-password"
           value={password}
           reveal
@@ -742,7 +817,7 @@ export function EntryPage() {
               checked={remember}
               onChange={(event) => setRemember(event.target.checked)}
             />
-            Keep me signed in on this device
+            在此设备保持登录
           </label>
           <button
             type="button"
@@ -756,7 +831,7 @@ export function EntryPage() {
               setConfirmPassword("");
             }}
           >
-            Forgot password?
+            忘记密码？
           </button>
         </div>
         {feedbackBanner}
@@ -766,7 +841,7 @@ export function EntryPage() {
             className="mf-button mf-button-primary mf-entry-submit"
             disabled={writeBlocked}
           >
-            {submitting ? "Signing in…" : "Sign in"}
+            {submitting ? "正在登录…" : "登录"}
           </Button>
         </div>
       </form>

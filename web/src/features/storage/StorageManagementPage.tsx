@@ -29,6 +29,7 @@ import { Icon } from "../../shared/ui/Icons";
 import { LoadingPanel } from "../../shared/ui/LoadingPanel";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   ModalCardShell,
   useModalCardExit,
@@ -461,7 +462,12 @@ function InventoryTable({
   readonly onCheck: (item: StorageRowItem) => void;
 }) {
   return (
-    <div className="mf-files-table-scroll">
+    <ScrollRegion
+      className="mf-files-table-scroll"
+      label="存储表格，可横向滚动"
+      focusable
+      horizontalHint="横滑查看操作"
+    >
       <table className="mf-files-table mf-storage-table">
         <thead>
           <tr>
@@ -535,7 +541,7 @@ function InventoryTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   );
 }
 

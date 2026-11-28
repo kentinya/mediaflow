@@ -155,7 +155,7 @@ test("directory navigation, return to root and library switching keep the route 
   // A reload with the still-valid server session restores that same
   // directory. The root listing must not silently replace it.
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "登录" })).toHaveCount(0);
   await expect(page).toHaveURL(
     /\/medialib\/files\?mediaLibraryId=movies&path=Breaking\+Bad$/,
   );

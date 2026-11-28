@@ -312,7 +312,7 @@ test("an explicit Files return context still works and same-route sidebar Files 
   await page.goto(
     "/resourcelib/files?returnOps=view%3Dended%26status%3Dfailed%26run%3Dtask-source",
   );
-  if (await page.getByLabel("Login name").isVisible()) {
+  if (await page.getByLabel("账号").isVisible()) {
     await submitSignIn(page, accountForToken(VIEWER_TOKEN));
   }
 

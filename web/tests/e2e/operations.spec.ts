@@ -53,7 +53,7 @@ const COMPLETED_ENDED_ROW = new RegExp(
 
 async function connect(page: Page, token: string = VIEWER_TOKEN) {
   await page.goto("/");
-  if (await page.getByRole("heading", { name: "Sign in" }).isVisible()) {
+  if (await page.getByRole("heading", { name: "登录" }).isVisible()) {
     await submitSignIn(page, accountForToken(token));
   }
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
@@ -129,7 +129,7 @@ test("the submitted creation-date range survives reload and re-authentication", 
   // Reload keeps the server session and the submitted route state; no
   // re-authentication or request replay is needed.
   await page.reload();
-  await expect(page.getByLabel("Login name")).toHaveCount(0);
+  await expect(page.getByLabel("账号")).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`from=${FAILED_CREATED_DAY}`));
   await expect(page).toHaveURL(new RegExp(`to=${FAILED_CREATED_DAY}`));
   await expect(page.getByRole("row", { name: FAILED_ROW })).toBeVisible();
@@ -139,7 +139,7 @@ test("an unauthenticated deep entry reconnects to the same filtered center view"
   page,
 }) => {
   await page.goto("/operations?view=ended&status=failed");
-  await expect(page.getByLabel("Login name")).toBeVisible();
+  await expect(page.getByLabel("账号")).toBeVisible();
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));
   await expect(page).toHaveURL(/\/operations\?/);
   await expect(page).toHaveURL(/view=ended/);
@@ -156,7 +156,7 @@ test("a reload keeps the server session on the same task-center view", async ({
   await openOperations(page);
   await page.reload();
   await expect(page).toHaveURL(/\/operations$/);
-  await expect(page.getByLabel("Login name")).toHaveCount(0);
+  await expect(page.getByLabel("账号")).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "任务中心", exact: true }),
   ).toBeVisible();
@@ -187,7 +187,7 @@ test("the retired Task/Job collections and identities are ordinary not-found rou
     await expect(
       page.getByRole("heading", { name: "Route not found" }),
     ).toBeVisible();
-    await expect(page.getByLabel("Login name")).toHaveCount(0);
+    await expect(page.getByLabel("账号")).toHaveCount(0);
     await expect(page.getByText("任务列表已并入任务中心")).toHaveCount(0);
     await expect(page.getByText("旧列表已并入任务中心")).toHaveCount(0);
     await expect(page.getByText("该旧记录已不可用")).toHaveCount(0);
@@ -309,7 +309,7 @@ test("a retired Task identity is never resolved into a guessed current context",
   await expect(
     page.getByRole("heading", { name: "Route not found" }),
   ).toBeVisible();
-  await expect(page.getByLabel("Login name")).toHaveCount(0);
+  await expect(page.getByLabel("账号")).toHaveCount(0);
   await expect(page.getByText(/没有提交任何命令/)).toHaveCount(0);
   expect(apiRequests).toEqual([]);
 });
@@ -389,7 +389,7 @@ test("dropping credential-like Operations search state on reconnect", async ({
   // A deep entry carrying an unknown, credential-like key must be reduced to
   // the allowlisted route before the reconnect continuation replays it.
   await page.goto("/operations?view=ended&status=failed&token=secret");
-  await expect(page.getByLabel("Login name")).toBeVisible();
+  await expect(page.getByLabel("账号")).toBeVisible();
   expect(page.url()).not.toContain("token=secret");
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));
   await expect(page).toHaveURL(/\/operations\?/);
@@ -632,7 +632,7 @@ test("an unauthenticated deep entry reconnects to the selected run overview", as
   page,
 }) => {
   await page.goto("/operations?view=ended&status=failed&run=job-005");
-  await expect(page.getByLabel("Login name")).toBeVisible();
+  await expect(page.getByLabel("账号")).toBeVisible();
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));
   // The view and exact selection survive; the removed hidden filter does not.
   await expect(page).toHaveURL(/\/operations\?/);
@@ -738,7 +738,7 @@ test("item and record filters page on the server and survive a reload", async ({
   // tab, both filters and the selection without an authentication detour.
   const deepUrl = page.url();
   await page.goto(deepUrl);
-  await expect(page.getByLabel("Login name")).toHaveCount(0);
+  await expect(page.getByLabel("账号")).toHaveCount(0);
   await expect(page).toHaveURL(/tab=records/);
   await expect(page).toHaveURL(/rkind=log/);
   await expect(page).toHaveURL(/istat=success/);

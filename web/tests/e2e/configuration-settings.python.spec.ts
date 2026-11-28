@@ -741,7 +741,7 @@ test("a rejected token list after a real password change signs the old page out 
     await other.getByLabel("New password", { exact: true }).fill(newPassword);
     await other.getByLabel("Confirm new password").fill(newPassword);
     await other.getByRole("button", { name: "Change password" }).click();
-    await expect(other.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(other.getByRole("heading", { name: "登录" })).toBeVisible();
     passwordChanged = true;
 
     // The other device's real password change revoked this page's server
@@ -766,9 +766,9 @@ test("a rejected token list after a real password change signs the old page out 
       if (request.method() === "POST") writesBeforeSignIn.push(request.url());
     });
     await page.getByRole("link", { name: "Sign in again" }).click();
-    await page.getByLabel("Login name").fill("admin");
-    await page.getByLabel("Password").fill(newPassword);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByLabel("账号").fill("admin");
+    await page.getByLabel("密码", { exact: true }).fill(newPassword);
+    await page.getByRole("button", { name: "登录" }).click();
     await expect(
       page.getByRole("heading", { name: "系统设置", exact: true }),
     ).toBeVisible();
@@ -787,9 +787,9 @@ test("a rejected token list after a real password change signs the old page out 
     if (passwordChanged) {
       // Restore the shared harness credential through the same real,
       // same-origin password-change journey later specs sign in with.
-      await other.getByLabel("Login name").fill("admin");
-      await other.getByLabel("Password").fill(newPassword);
-      await other.getByRole("button", { name: "Sign in" }).click();
+      await other.getByLabel("账号").fill("admin");
+      await other.getByLabel("密码", { exact: true }).fill(newPassword);
+      await other.getByRole("button", { name: "登录" }).click();
       await expect(
         other.getByRole("button", { name: "Account menu" }),
       ).toBeVisible();
@@ -801,15 +801,15 @@ test("a rejected token list after a real password change signs the old page out 
         .fill(E2E_ACCOUNT_PASSWORD);
       await other.getByLabel("Confirm new password").fill(E2E_ACCOUNT_PASSWORD);
       await other.getByRole("button", { name: "Change password" }).click();
-      await expect(
-        other.getByRole("heading", { name: "Sign in" }),
-      ).toBeVisible();
+      await expect(other.getByRole("heading", { name: "登录" })).toBeVisible();
 
       // Confirm the restored credential really signs in before later suites
       // rely on it.
-      await other.getByLabel("Login name").fill("admin");
-      await other.getByLabel("Password").fill(E2E_ACCOUNT_PASSWORD);
-      await other.getByRole("button", { name: "Sign in" }).click();
+      await other.getByLabel("账号").fill("admin");
+      await other
+        .getByLabel("密码", { exact: true })
+        .fill(E2E_ACCOUNT_PASSWORD);
+      await other.getByRole("button", { name: "登录" }).click();
       await expect(
         other.getByRole("button", { name: "Account menu" }),
       ).toBeVisible();
@@ -951,7 +951,7 @@ async function openAppearance(page: Page): Promise<void> {
 async function signOutFromSettings(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 }
 
 test("[Task60.2] desktop Settings applies the appearance from the real entry and reuses it after reload and sign-out", async ({
@@ -1055,7 +1055,7 @@ test("[Task60.2] desktop Settings applies the appearance from the real entry and
     const otherPage = await other.newPage();
     await otherPage.goto(new URL("/", page.url()).toString());
     await expect(
-      otherPage.getByRole("heading", { name: "Sign in" }),
+      otherPage.getByRole("heading", { name: "登录" }),
     ).toBeVisible();
     const otherProbe = await otherPage.evaluate(() => ({
       scheme: document.documentElement.dataset["appearanceScheme"] ?? null,

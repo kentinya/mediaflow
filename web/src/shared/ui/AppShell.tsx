@@ -10,6 +10,7 @@ import {
   type ShellPageId,
 } from "../navigation/destination-model";
 import { Icon } from "./Icons";
+import { DocumentScrollCue, ScrollCue, useScrollMetrics } from "./scroll-area";
 
 export interface AppShellProps {
   readonly children: ReactNode;
@@ -151,9 +152,10 @@ export function AppShell({ children }: AppShellProps) {
   }, [pathname]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const navigationRef = useRef<HTMLElement | null>(null);
+  const navigationMetrics = useScrollMetrics(navigationRef, "y");
   const pageTitle =
-    destination?.title ??
-    (pathname === "/" ? "Sign in | MediaFlow" : "MediaFlow");
+    destination?.title ?? (pathname === "/" ? "登录 | MediaFlow" : "MediaFlow");
   const isNotificationSurface =
     pathname === "/operations/notifications" ||
     pathname.startsWith("/operations/notifications/");
@@ -181,9 +183,12 @@ export function AppShell({ children }: AppShellProps) {
   );
 
   return (
-    <div className={`mf-shell${isEntrySurface ? " mf-shell-entry" : ""}`}>
+    <div
+      className={`mf-shell${isEntrySurface ? " mf-shell-entry" : ""}`}
+      lang={isEntrySurface ? "zh-CN" : undefined}
+    >
       <a className="mf-skip-link" href="#main-content">
-        Skip to main content
+        跳到主要内容
       </a>
       <aside className="mf-shell-sidebar" hidden={isEntrySurface}>
         <div className="mf-brand">
@@ -206,46 +211,50 @@ export function AppShell({ children }: AppShellProps) {
         >
           {menuOpen ? "Close menu" : "Open menu"}
         </button>
-        <nav
-          id="primary-navigation"
-          className={`mf-primary-nav${menuOpen ? " mf-primary-nav-open" : ""}`}
-          aria-label="Primary"
-        >
-          {shellDestinations.map((item) => {
-            const active = item.isActive(pathname);
-            // Shared sidebar destinations are ordinary page navigation.  The
-            // task center no longer creates an organizing journey from a
-            // filtered list, so its Files link must not manufacture or carry a
-            // `returnOps` marker (including when Files already has one).  An
-            // explicit task/preparation/organize journey keeps its own bounded
-            // return context on its own links; only those links read it.
-            return (
-              <Link
-                key={item.id}
-                to={item.path as string}
-                search={{}}
-                aria-label={item.ariaLabel}
-                aria-current={active ? "page" : undefined}
-                className={`mf-nav-link${active ? " is-active" : ""}`}
-                onClick={() => setMenuOpen(false)}
-              >
-                <Icon name={item.icon} />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-          <button
-            id="about-attribution-entry"
-            type="button"
-            className="mf-nav-link mf-nav-about"
-            aria-haspopup="dialog"
-            aria-expanded={aboutOpen}
-            onClick={() => setAboutOpen(true)}
+        <div className="mf-sidebar-nav-frame">
+          <nav
+            ref={navigationRef}
+            id="primary-navigation"
+            className={`mf-primary-nav${menuOpen ? " mf-primary-nav-open" : ""}`}
+            aria-label="Primary"
           >
-            <Icon name="info" />
-            <span>关于与鸣谢</span>
-          </button>
-        </nav>
+            {shellDestinations.map((item) => {
+              const active = item.isActive(pathname);
+              // Shared sidebar destinations are ordinary page navigation.  The
+              // task center no longer creates an organizing journey from a
+              // filtered list, so its Files link must not manufacture or carry a
+              // `returnOps` marker (including when Files already has one).  An
+              // explicit task/preparation/organize journey keeps its own bounded
+              // return context on its own links; only those links read it.
+              return (
+                <Link
+                  key={item.id}
+                  to={item.path as string}
+                  search={{}}
+                  aria-label={item.ariaLabel}
+                  aria-current={active ? "page" : undefined}
+                  className={`mf-nav-link${active ? " is-active" : ""}`}
+                  onClick={() => setMenuOpen(false)}
+                >
+                  <Icon name={item.icon} />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+            <button
+              id="about-attribution-entry"
+              type="button"
+              className="mf-nav-link mf-nav-about"
+              aria-haspopup="dialog"
+              aria-expanded={aboutOpen}
+              onClick={() => setAboutOpen(true)}
+            >
+              <Icon name="info" />
+              <span>关于与鸣谢</span>
+            </button>
+          </nav>
+          <ScrollCue metrics={navigationMetrics.y} axis="y" />
+        </div>
       </aside>
       <div className="mf-shell-content">
         <header className="mf-shell-topbar" hidden={isEntrySurface}>
@@ -272,6 +281,7 @@ export function AppShell({ children }: AppShellProps) {
       {aboutOpen ? (
         <AboutAttributionCard onClose={() => setAboutOpen(false)} />
       ) : null}
+      <DocumentScrollCue />
     </div>
   );
 }

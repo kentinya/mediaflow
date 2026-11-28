@@ -27,7 +27,7 @@ export async function submitSignIn(
   username: E2EAccountName = "viewer",
   password: string = E2E_ACCOUNT_PASSWORD,
 ): Promise<void> {
-  const signIn = page.getByRole("heading", { name: "Sign in" });
+  const signIn = page.getByRole("heading", { name: "登录" });
   const authenticated = page.getByRole("button", { name: "Account menu" });
   await expect(signIn.or(authenticated).first()).toBeVisible();
   if (!(await signIn.isVisible())) {
@@ -35,9 +35,9 @@ export async function submitSignIn(
     // to re-enter and the caller's own destination assertion continues.
     return;
   }
-  await page.getByLabel("Login name").fill(username);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByLabel("账号").fill(username);
+  await page.getByLabel("密码", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "登录" }).click();
 }
 
 /** Sign in from the current root entry and wait for the Explore homepage. */

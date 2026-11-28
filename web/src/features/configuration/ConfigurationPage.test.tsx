@@ -198,9 +198,7 @@ describe("V2 configuration direct publication", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderApp("/configuration?panel=appearance");
     expect(screen.queryByRole("heading", { name: "外观设置" })).toBeNull();
-    expect(
-      await screen.findByRole("heading", { name: "Sign in" }),
-    ).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "登录" })).toBeVisible();
     expect(
       fetchMock.mock.calls.some(([input]) =>
         String(input).includes("/api/configuration/status"),

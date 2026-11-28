@@ -79,13 +79,13 @@ describe("ChangePasswordPage", () => {
     await submitChange(user);
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    expect(await screen.findByText("Your Web session ended.")).toBeVisible();
+    expect(await screen.findByText("网页会话已结束。")).toBeVisible();
     expect(
       screen.getByText(
-        "Sign in with the new password you just entered. If it is not accepted, sign in with the previous password and change it again.",
+        "请用刚设置的新密码登录。若不被接受，请用原密码登录后重新修改。",
       ),
     ).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "登录" })).toBeVisible();
     expect(authStore.getToken()).toBeNull();
     expect(
       fetchMock.mock.calls.filter(
@@ -170,7 +170,7 @@ describe("ChangePasswordPage", () => {
     statusUnavailable = false;
     await user.click(check);
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    expect(await screen.findByText("Your Web session ended.")).toBeVisible();
+    expect(await screen.findByText("网页会话已结束。")).toBeVisible();
     expect(authStore.getToken()).toBeNull();
   });
 });

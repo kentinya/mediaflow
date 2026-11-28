@@ -20,6 +20,7 @@ import {
 } from "../../shared/ui/modal-card";
 import { Icon } from "../../shared/ui/Icons";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   FilesBreadcrumbs,
   IdentityLabel,
@@ -946,7 +947,12 @@ function MediaBrowseView({
               renderMenu={renderEntryMenu}
             />
           ) : (
-            <div className="mf-files-table-scroll">
+            <ScrollRegion
+              className="mf-files-table-scroll"
+              label="媒体库文件表格，可横向滚动"
+              focusable
+              horizontalHint="横滑查看右侧字段"
+            >
               <table
                 ref={columnTableRef}
                 className="mf-files-table"
@@ -1103,7 +1109,7 @@ function MediaBrowseView({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
           )}
         </div>
       </div>

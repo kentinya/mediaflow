@@ -580,7 +580,7 @@ test.describe("Rules reference-aligned workspace presentation", () => {
     await topbar.getByRole("button", { name: "Account menu" }).click();
     await topbar.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
     await expect(topbar.locator('button[aria-label="通知"]')).toHaveCount(0);
     await expect(topbar.getByRole("link", { name: "Sign in" })).toBeVisible();
   });

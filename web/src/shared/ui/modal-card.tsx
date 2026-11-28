@@ -17,6 +17,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { ScrollRegion } from "./scroll-area";
 
 let bodyLockCount = 0;
 let savedBodyStyle: {
@@ -437,15 +438,25 @@ export function ModalCardShell({
             ×
           </button>
         </header>
-        <div
-          className={
-            bodyClassName === undefined
-              ? "mf-modal-body"
-              : `mf-modal-body ${bodyClassName}`
-          }
-        >
-          {children}
-        </div>
+        {bodyClassName?.split(" ").includes("mf-modal-body-scroll") ? (
+          <ScrollRegion
+            className={`mf-modal-body ${bodyClassName}`}
+            frameClassName="mf-modal-body-frame"
+            axis="y"
+          >
+            {children}
+          </ScrollRegion>
+        ) : (
+          <div
+            className={
+              bodyClassName === undefined
+                ? "mf-modal-body"
+                : `mf-modal-body ${bodyClassName}`
+            }
+          >
+            {children}
+          </div>
+        )}
         {footer !== undefined && (
           <footer
             className={

@@ -18,6 +18,7 @@ import {
   type RulesCommandResult,
 } from "../../shared/api/api-client";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   isRuleFamily,
   RULE_FAMILIES,
@@ -528,7 +529,12 @@ function Inventory({
     );
   }
   return (
-    <div className="mf-rules-table-wrap">
+    <ScrollRegion
+      className="mf-rules-table-wrap"
+      label="规则表格，可横向滚动"
+      focusable
+      horizontalHint="横滑查看右侧字段"
+    >
       {failure !== null && (
         <p className="mf-rules-save-failure" role="alert">
           {failure}
@@ -680,7 +686,7 @@ function Inventory({
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   );
 }
 

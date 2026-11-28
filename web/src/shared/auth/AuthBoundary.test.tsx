@@ -101,7 +101,7 @@ describe("AuthBoundary", () => {
       await screen.findByRole("heading", { name: "尚未添加媒体库" }),
     ).toBeVisible();
     expect(router.state.location.pathname).toBe("/medialib/files");
-    expect(screen.queryByLabelText("Login name")).toBeNull();
+    expect(screen.queryByLabelText("账号")).toBeNull();
     expect(authStore.getAccount()?.username).toBe("admin");
   });
 
@@ -171,7 +171,7 @@ describe("AuthBoundary", () => {
     );
     expect(queryClient.getQueryData(["account-scoped-read"])).toBeUndefined();
     expect(router.state.location.pathname).toBe("/medialib/files");
-    expect(screen.queryByLabelText("Login name")).toBeNull();
+    expect(screen.queryByLabelText("账号")).toBeNull();
   });
 
   it("redirects an unauthenticated deep route to entry and preserves the intended path", async () => {
@@ -179,11 +179,9 @@ describe("AuthBoundary", () => {
     renderApp("/medialib/files");
     // AuthBoundary redirects to / and stores the supported MediaLibrary Files
     // route as the intended continuation target.
-    expect(await screen.findByLabelText("Login name")).toBeVisible();
+    expect(await screen.findByLabelText("账号")).toBeVisible();
     expect(authStore.getIntendedPath()).toBe("/medialib/files");
-    expect(
-      await screen.findByRole("heading", { name: "Sign in" }),
-    ).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "登录" })).toBeVisible();
   });
 
   it("records no intention for a retired route", async () => {
@@ -195,25 +193,23 @@ describe("AuthBoundary", () => {
         await screen.findByRole("heading", { name: "Route not found" }),
       ).toBeVisible();
       expect(authStore.getIntendedPath()).toBeNull();
-      expect(screen.queryByLabelText("Login name")).toBeNull();
+      expect(screen.queryByLabelText("账号")).toBeNull();
     }
   });
 
   it("redirects an unauthenticated Explore deep entry and preserves /explore", async () => {
     anonymous();
     renderApp("/explore");
-    expect(await screen.findByLabelText("Login name")).toBeVisible();
+    expect(await screen.findByLabelText("账号")).toBeVisible();
     expect(authStore.getIntendedPath()).toBe("/explore");
-    expect(
-      await screen.findByRole("heading", { name: "Sign in" }),
-    ).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "登录" })).toBeVisible();
   });
 
   it("does not register an intention when entering from the root", async () => {
     anonymous();
     renderApp("/");
     expect(authStore.getIntendedPath()).toBeNull();
-    expect(await screen.findByLabelText("Login name")).toBeVisible();
+    expect(await screen.findByLabelText("账号")).toBeVisible();
   });
 
   it("ignores unknown routes and does not set an intended path", async () => {
@@ -260,7 +256,7 @@ describe("AuthBoundary", () => {
     expect(router.state.location.pathname).toBe("/medialib/files");
     expect(authStore.getToken()).toBe("account-1");
     expect(authStore.getIntendedPath()).toBeNull();
-    expect(screen.queryByLabelText("Login name")).toBeNull();
+    expect(screen.queryByLabelText("账号")).toBeNull();
   });
 
   it("replaces an earlier intention with the operator's newest route choice", async () => {
@@ -281,7 +277,7 @@ describe("AuthBoundary", () => {
     });
     anonymous();
     const { router } = renderApp("/medialib/files");
-    expect(await screen.findByLabelText("Login name")).toBeVisible();
+    expect(await screen.findByLabelText("账号")).toBeVisible();
     expect(authStore.getIntendedPath()).toBe("/medialib/files");
 
     // While still unauthenticated the operator explicitly opens Operations by
@@ -289,15 +285,15 @@ describe("AuthBoundary", () => {
     // newest route choice; the boundary records it instead of keeping the
     // stale MediaLibrary intention and returns to the sign-in boundary.
     await router.navigate({ to: "/operations" });
-    expect(await screen.findByLabelText("Login name")).toBeVisible();
+    expect(await screen.findByLabelText("账号")).toBeVisible();
     expect(authStore.getIntendedPath()).toBe("/operations");
 
     // Signing in continues to the newest explicit choice. Operations is a real
     // V2 workspace now, so the intended route renders its own bounded state
     // (here the API is unavailable) instead of a migration placeholder.
-    await user.type(screen.getByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.type(screen.getByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "登录" }));
     await waitFor(() => expect(authStore.getToken()).toBe("account-1"));
     expect(authStore.getIntendedPath()).toBeNull();
     expect(

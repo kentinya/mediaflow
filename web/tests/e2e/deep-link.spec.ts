@@ -47,7 +47,7 @@ function exploreAuthorizationOf(page: Page): string[] {
 async function signOut(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 }
 
 test("direct deep entry restores the session state and returns to the sign-in boundary", async ({
@@ -59,12 +59,12 @@ test("direct deep entry restores the session state and returns to the sign-in bo
   // own authentication card instead of the backend shell or a flash of the
   // protected page.
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await expect(page.getByLabel("Login name")).toBeVisible();
-  await expect(page.getByLabel("Password")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
+  await expect(page.getByLabel("账号")).toBeVisible();
+  await expect(page.getByLabel("密码", { exact: true })).toBeVisible();
   await expect(page.locator(".mf-shell-entry .mf-entry-card")).toBeVisible();
   await expect(page.locator(".mf-shell-sidebar")).toBeHidden();
-  await expect(page).toHaveTitle("Sign in | MediaFlow");
+  await expect(page).toHaveTitle("登录 | MediaFlow");
   // Only the public session-state probe runs before authentication; no
   // business read starts while the operator is anonymous.
   expect(apiRequests).toEqual(["/api/auth/status"]);
@@ -119,7 +119,7 @@ test("a real deep link continues to that exact allowlisted route and survives re
 }) => {
   await page.goto("/medialib/files");
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));
   await expect(page).toHaveURL(/\/medialib\/files\?mediaLibraryId=movies$/);
   await expect(
@@ -142,7 +142,7 @@ test("a real deep link continues to that exact allowlisted route and survives re
   // A refresh and a new tab both restore the exact server session; the page
   // never falls back to the sign-in form while the cookie is valid.
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "登录" })).toHaveCount(0);
   await expect(page).toHaveURL(/path=Breaking\+Bad%2FSeason\+1$/);
   await expect(
     page.getByRole("row", { name: /Breaking\.Bad\.S01E01\.mkv/ }),
@@ -150,7 +150,7 @@ test("a real deep link continues to that exact allowlisted route and survives re
 
   const newTab = await page.context().newPage();
   await newTab.goto(page.url());
-  await expect(newTab.getByRole("heading", { name: "Sign in" })).toHaveCount(0);
+  await expect(newTab.getByRole("heading", { name: "登录" })).toHaveCount(0);
   await expect(
     newTab.getByRole("row", { name: /Breaking\.Bad\.S01E01\.mkv/ }),
   ).toBeVisible();
@@ -172,7 +172,7 @@ test("retired Library addresses are ordinary not-found routes with no work", asy
       page.getByRole("heading", { name: "Route not found" }),
     ).toBeVisible();
     expect(page.url()).toContain(path.split("?")[0]);
-    await expect(page.getByLabel("Login name")).toHaveCount(0);
+    await expect(page.getByLabel("账号")).toHaveCount(0);
     await expect(page.getByText("此页面已迁移")).toHaveCount(0);
   }
   expect(apiRequests.filter((path) => !path.startsWith("/api/auth/"))).toEqual(
@@ -204,12 +204,12 @@ test("[Task60.1] an explicit route choice at the boundary replaces an earlier in
   page,
 }) => {
   await page.goto("/medialib/files");
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   // The revised entry has no pre-login sidebar. The operator opens the real
   // supported route in the browser instead of using a retired shell control.
   await page.goto("/rules");
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));
   await expect(page).toHaveURL(/\/rules$/);
   await expect(
@@ -231,7 +231,7 @@ test("refresh keeps the server session on the same supported path", async ({
 
   await page.reload();
   await expect(page).toHaveURL(/\/operations$/);
-  await expect(page.getByRole("heading", { name: "Sign in" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "登录" })).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "任务中心", exact: true }),
   ).toBeVisible();
@@ -253,7 +253,7 @@ test("sign out revokes the session and protected routes return to the login boun
 
   await page.goto("/explore");
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
   await expect.poll(() => exploreReads.length).toBe(4);
@@ -264,7 +264,7 @@ test("401 clears rejected authority and an explicit new sign-in continues to the
 }) => {
   const exploreAuthorization = exploreAuthorizationOf(page);
   await page.goto("/explore");
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   await submitSignIn(page, accountForToken(EXPIRED_TOKEN));
 
   await expect(page.getByRole("heading", { name: "身份被拒绝" })).toBeVisible();
@@ -276,7 +276,7 @@ test("401 clears rejected authority and an explicit new sign-in continues to the
   expect(exploreAuthorization).toEqual(["", ""]);
 
   await page.getByRole("link", { name: "Sign in again" }).click();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
   await expect(
@@ -418,7 +418,7 @@ test("the retired Review and Web prefix addresses are ordinary not-found routes"
     await expect(
       page.getByRole("heading", { name: "Route not found" }),
     ).toBeVisible();
-    await expect(page.getByLabel("Login name")).toHaveCount(0);
+    await expect(page.getByLabel("账号")).toHaveCount(0);
     await expect(
       page.getByRole("link", { name: "Open current Web UI" }),
     ).toHaveCount(0);

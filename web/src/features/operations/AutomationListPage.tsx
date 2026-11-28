@@ -67,6 +67,7 @@ import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary
 import { RefreshControl } from "../../shared/ui/RefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   AutomationCreateDialog,
   type AutomationCreateOutcomeMeta,
@@ -2417,7 +2418,12 @@ function DefinitionsTab({
         </StatusBanner>
       ) : (
         <>
-          <div className="mf-run-table-wrap" style={{ overflowX: "auto" }}>
+          <ScrollRegion
+            className="mf-run-table-wrap"
+            label="自动化任务表格，可横向滚动"
+            focusable
+            horizontalHint="横滑查看右侧字段"
+          >
             <table className="mf-automation-table" aria-label="自动化任务">
               <thead>
                 <tr>
@@ -2472,7 +2478,7 @@ function DefinitionsTab({
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
           <p className="mf-dashboard-meta" role="status">
             共 {page.total} 个自动化任务
             {page.truncated ? "（还有更多，请翻页）" : ""}
@@ -2649,7 +2655,12 @@ function RecordsTab({
         </StatusBanner>
       ) : (
         <>
-          <div className="mf-run-table-wrap" style={{ overflowX: "auto" }}>
+          <ScrollRegion
+            className="mf-run-table-wrap"
+            label="自动化执行记录表格，可横向滚动"
+            focusable
+            horizontalHint="横滑查看右侧字段"
+          >
             <table className="mf-automation-table" aria-label="自动化执行记录">
               <thead>
                 <tr>
@@ -2667,7 +2678,7 @@ function RecordsTab({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
           <p className="mf-dashboard-meta" role="status">
             共 {page.total} 条执行记录
             {page.truncated ? "（还有更多，请翻页）" : ""}

@@ -351,7 +351,7 @@ test("capture the four task-center views and the problem-file states", async ({
   await page.setViewportSize({ width: 1536, height: 1024 });
   await page.reload();
   await page.waitForTimeout(500);
-  const login = page.getByLabel("Login name");
+  const login = page.getByLabel("账号");
   if (await login.isVisible()) {
     await submitSignIn(page, accountForToken(TOKEN));
   }

@@ -253,7 +253,7 @@ test("the retired Automation create address is an ordinary not-found page", asyn
   await expect(
     page.getByRole("heading", { name: "Route not found" }),
   ).toBeVisible();
-  await expect(page.getByLabel("Login name")).toHaveCount(0);
+  await expect(page.getByLabel("账号")).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
@@ -344,7 +344,7 @@ test("the retired definition and editor addresses are ordinary not-found pages",
     await expect(page.getByText("Back to the definition")).toHaveCount(0);
     // A retired, unsupported address is not an authentication continuation
     // target; it shows the ordinary not-found page directly.
-    await expect(page.getByLabel("Login name")).toHaveCount(0);
+    await expect(page.getByLabel("账号")).toHaveCount(0);
   }
   // Viewing an old address issues no retired detail/Draft read, configuration
   // command or work admission.

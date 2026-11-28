@@ -142,7 +142,7 @@ test("direct Files deep link and refresh retain memory-only auth continuation", 
   await expect(page).toHaveURL(
     /\/resourcelib\/files\?resourceLibraryId=resources&path=Movies/,
   );
-  await expect(page.getByRole("heading", { name: "Sign in" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "登录" })).toHaveCount(0);
   await expect(page.getByRole("table")).toBeVisible();
   // The session credential is HttpOnly: no Web storage and no script-readable
   // cookie exposes it, and no bearer token is rendered anywhere.
@@ -190,7 +190,7 @@ test("Files failure, 401 and 403 states remain bounded", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   const apiRequests = apiRequestsOf(page);
   await page.goto("/resourcelib/files?resourceLibraryId=resources");
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   expect(
     apiRequests.filter(
       (request) =>
@@ -218,7 +218,7 @@ test("retired FileIndex catalog and detail routes render the bounded not-found s
   await expect(
     page.getByRole("link", { name: "Open physical location" }),
   ).toHaveCount(0);
-  await expect(page.getByLabel("Login name")).toHaveCount(0);
+  await expect(page.getByLabel("账号")).toHaveCount(0);
   await expect(page.getByText(VIEWER_TOKEN)).toHaveCount(0);
   expect(page.url()).not.toContain("fingerprint");
   expect(page.url()).not.toContain("token");

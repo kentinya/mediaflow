@@ -964,10 +964,17 @@ body {
 /* Primary hover/focus darkens the fill; the white label keeps its contrast.
    The fill token is deliberately distinct from accent-coloured text, which
    becomes a light ink under the dark appearance scheme. */
-.mf-button:not(:disabled):hover,
-.mf-button:not(:disabled):focus {
+.mf-button:not(:disabled):is(:focus-visible, :active) {
   border-color: var(--button-fill-strong);
   background: var(--button-fill-strong);
+}
+
+/* Hover is a pointer affordance, not a retained touch/focus state. */
+@media (hover: hover) {
+  .mf-button:not(:disabled):hover {
+    border-color: var(--button-fill-strong);
+    background: var(--button-fill-strong);
+  }
 }
 
 .mf-button:disabled {
@@ -1000,11 +1007,18 @@ body {
   cursor: default;
 }
 
-.mf-button.mf-button-secondary:not(:disabled):hover,
-.mf-button.mf-button-secondary:not(:disabled):focus {
+.mf-button.mf-button-secondary:not(:disabled):is(:focus-visible, :active) {
   border-color: var(--accent-strong);
   background: var(--accent-soft);
   color: var(--accent-strong);
+}
+
+@media (hover: hover) {
+  .mf-button.mf-button-secondary:not(:disabled):hover {
+    border-color: var(--accent-strong);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
 }
 
 .mf-field {
@@ -1200,9 +1214,14 @@ body {
   cursor: pointer;
 }
 
-.mf-storage-button:hover,
-.mf-storage-button:focus {
+.mf-storage-button:is(:focus-visible, :active) {
   border-color: var(--accent);
+}
+
+@media (hover: hover) {
+  .mf-storage-button:hover {
+    border-color: var(--accent);
+  }
 }
 
 .mf-storage-name,
@@ -1565,18 +1584,33 @@ body {
   cursor: pointer;
 }
 
-.mf-files-page .mf-button.mf-button-secondary:not(:disabled):hover,
-.mf-files-page .mf-button.mf-button-secondary:not(:disabled):focus {
+.mf-files-page
+  .mf-button.mf-button-secondary:not(:disabled):is(:focus-visible, :active) {
   border-color: var(--files-accent);
   background: var(--files-accent-soft);
   color: var(--files-accent-strong);
 }
 
-.mf-files-page .mf-button-primary:not(:disabled):hover,
-.mf-files-page .mf-button-primary:not(:disabled):focus {
+@media (hover: hover) {
+  .mf-files-page .mf-button.mf-button-secondary:not(:disabled):hover {
+    border-color: var(--files-accent);
+    background: var(--files-accent-soft);
+    color: var(--files-accent-strong);
+  }
+}
+
+.mf-files-page .mf-button-primary:not(:disabled):is(:focus-visible, :active) {
   border-color: var(--files-button-fill-strong);
   background: var(--files-button-fill-strong);
   color: #ffffff;
+}
+
+@media (hover: hover) {
+  .mf-files-page .mf-button-primary:not(:disabled):hover {
+    border-color: var(--files-button-fill-strong);
+    background: var(--files-button-fill-strong);
+    color: #ffffff;
+  }
 }
 
 .mf-files-page .mf-button:disabled {
@@ -4312,11 +4346,18 @@ button.mf-grid-button {
   cursor: default;
 }
 
-.mf-button-danger:not(:disabled):hover,
-.mf-button-danger:not(:disabled):focus {
+.mf-button-danger:not(:disabled):is(:focus-visible, :active) {
   background: var(--theme-bad-bg);
   border-color: var(--theme-bad);
   color: var(--theme-bad);
+}
+
+@media (hover: hover) {
+  .mf-button-danger:not(:disabled):hover {
+    background: var(--theme-bad-bg);
+    border-color: var(--theme-bad);
+    color: var(--theme-bad);
+  }
 }
 
 .mf-text-editor {
@@ -4851,26 +4892,42 @@ button.mf-grid-button {
   color: #fff;
 }
 .mf-operations-inventory
-  .mf-button:not(.mf-button-secondary):not(.mf-button-danger):not(
-    :disabled
-  ):hover,
-.mf-operations-inventory
-  .mf-button:not(.mf-button-secondary):not(.mf-button-danger):not(
-    :disabled
-  ):focus {
+  .mf-button:not(.mf-button-secondary):not(.mf-button-danger):not(:disabled):is(
+    :focus-visible,
+    :active
+  ) {
   border-color: var(--button-fill-strong);
   background: var(--button-fill-strong);
   color: #fff;
+}
+
+@media (hover: hover) {
+  .mf-operations-inventory
+    .mf-button:not(.mf-button-secondary):not(.mf-button-danger):not(
+      :disabled
+    ):hover {
+    border-color: var(--button-fill-strong);
+    background: var(--button-fill-strong);
+    color: #fff;
+  }
 }
 .mf-operations-inventory .mf-button-secondary {
   background: var(--theme-panel);
   color: var(--ink);
 }
-.mf-operations-inventory .mf-button-secondary:not(:disabled):hover,
-.mf-operations-inventory .mf-button-secondary:not(:disabled):focus {
+.mf-operations-inventory
+  .mf-button-secondary:not(:disabled):is(:focus-visible, :active) {
   border-color: var(--accent-strong);
   background: var(--accent-soft);
   color: var(--accent-strong);
+}
+
+@media (hover: hover) {
+  .mf-operations-inventory .mf-button-secondary:not(:disabled):hover {
+    border-color: var(--accent-strong);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
 }
 .mf-operations-inventory .mf-button:disabled:not(.mf-button-danger) {
   border-color: var(--disabled-line);
@@ -6565,9 +6622,11 @@ tr[aria-selected="true"] {
   cursor: pointer;
 }
 
-.mf-rules-add.mf-button:hover {
-  border-color: var(--theme-primary);
-  background: var(--theme-primary);
+@media (hover: hover) {
+  .mf-rules-add.mf-button:hover {
+    border-color: var(--theme-primary);
+    background: var(--theme-primary);
+  }
 }
 
 .mf-rules-family-filters {
@@ -7513,10 +7572,17 @@ tr[aria-selected="true"] {
   opacity: 1;
 }
 
-.mf-automation-settings .mf-button-primary:not(:disabled):hover,
-.mf-automation-settings .mf-button-primary:not(:disabled):focus {
+.mf-automation-settings
+  .mf-button-primary:not(:disabled):is(:focus-visible, :active) {
   background: var(--theme-primary);
   border-color: var(--theme-primary);
+}
+
+@media (hover: hover) {
+  .mf-automation-settings .mf-button-primary:not(:disabled):hover {
+    background: var(--theme-primary);
+    border-color: var(--theme-primary);
+  }
 }
 
 .mf-automation-settings .mf-button-secondary {
@@ -7537,10 +7603,17 @@ tr[aria-selected="true"] {
   padding: 6px 12px;
 }
 
-.mf-automation-settings-refresh .mf-button:not(:disabled):hover,
-.mf-automation-settings-refresh .mf-button:not(:disabled):focus {
+.mf-automation-settings-refresh
+  .mf-button:not(:disabled):is(:focus-visible, :active) {
   background: var(--accent-soft);
   color: var(--accent-strong);
+}
+
+@media (hover: hover) {
+  .mf-automation-settings-refresh .mf-button:not(:disabled):hover {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
 }
 
 /*
@@ -8336,10 +8409,17 @@ tr[aria-selected="true"] {
   cursor: pointer;
 }
 
-.mf-automation-create-close:hover,
-.mf-automation-create-close:focus {
+.mf-automation-create-close:focus-visible,
+.mf-automation-create-close:active {
   background: var(--theme-field);
   color: var(--theme-ink);
+}
+
+@media (hover: hover) {
+  .mf-automation-create-close:hover {
+    background: var(--theme-field);
+    color: var(--theme-ink);
+  }
 }
 
 .mf-automation-create-close:focus-visible {
@@ -9171,10 +9251,17 @@ tr[aria-selected="true"] {
   cursor: pointer;
 }
 
-.mf-modal-close:hover,
-.mf-modal-close:focus {
+.mf-modal-close:focus-visible,
+.mf-modal-close:active {
   background: var(--theme-field);
   color: var(--theme-ink);
+}
+
+@media (hover: hover) {
+  .mf-modal-close:hover {
+    background: var(--theme-field);
+    color: var(--theme-ink);
+  }
 }
 
 .mf-modal-close:focus-visible {
@@ -10312,10 +10399,17 @@ tr[aria-selected="true"] {
   color: #f8fafc;
 }
 
-.mf-explore-detail-card > .mf-modal-header .mf-modal-close:hover,
-.mf-explore-detail-card > .mf-modal-header .mf-modal-close:focus {
+.mf-explore-detail-card > .mf-modal-header .mf-modal-close:focus-visible,
+.mf-explore-detail-card > .mf-modal-header .mf-modal-close:active {
   background: color-mix(in srgb, var(--theme-panel) 16%, transparent);
   color: #ffffff;
+}
+
+@media (hover: hover) {
+  .mf-explore-detail-card > .mf-modal-header .mf-modal-close:hover {
+    background: color-mix(in srgb, var(--theme-panel) 16%, transparent);
+    color: #ffffff;
+  }
 }
 
 .mf-explore-detail-card > .mf-modal-header .mf-modal-close:focus-visible {
@@ -14790,10 +14884,18 @@ html[data-appearance-scheme] :is(.mf-button-primary, .mf-account-avatar) {
   color: white;
 }
 html[data-appearance-scheme]
-  .mf-button-primary:not(:disabled):is(:hover, :focus-visible) {
+  .mf-button-primary:not(:disabled):is(:focus-visible, :active) {
   background: var(--button-fill-strong);
   border-color: var(--button-fill-strong);
   color: white;
+}
+
+@media (hover: hover) {
+  html[data-appearance-scheme] .mf-button-primary:not(:disabled):hover {
+    background: var(--button-fill-strong);
+    border-color: var(--button-fill-strong);
+    color: white;
+  }
 }
 html[data-appearance-scheme] .mf-button-primary:disabled {
   background: var(--theme-raise);
@@ -14808,10 +14910,20 @@ html[data-appearance-scheme]
 }
 html[data-appearance-scheme]
   .mf-files-header-actions
-  .mf-button-primary:not(:disabled):is(:hover, :focus) {
+  .mf-button-primary:not(:disabled):is(:focus-visible, :active) {
   border-color: var(--button-fill-strong);
   background: var(--button-fill-strong);
   color: white;
+}
+
+@media (hover: hover) {
+  html[data-appearance-scheme]
+    .mf-files-header-actions
+    .mf-button-primary:not(:disabled):hover {
+    border-color: var(--button-fill-strong);
+    background: var(--button-fill-strong);
+    color: white;
+  }
 }
 html[data-appearance-scheme] .mf-account-menu {
   background: var(--theme-pop);
@@ -15302,10 +15414,16 @@ html[data-appearance-scheme] input[type="range"]::-moz-range-thumb {
   letter-spacing: 0.04em;
 }
 
-.mf-entry-submit.mf-button:not(:disabled):hover,
-.mf-entry-submit.mf-button:not(:disabled):focus {
+.mf-entry-submit.mf-button:not(:disabled):is(:focus-visible, :active) {
   border-color: rgb(132 176 255 / 0.72);
   background: #245bd0;
+}
+
+@media (hover: hover) {
+  .mf-entry-submit.mf-button:not(:disabled):hover {
+    border-color: rgb(132 176 255 / 0.72);
+    background: #245bd0;
+  }
 }
 
 .mf-entry-submit.mf-button:disabled {
@@ -15369,11 +15487,18 @@ html[data-appearance-scheme] input[type="range"]::-moz-range-thumb {
   font-size: 12px;
 }
 
-.mf-entry-feedback-check .mf-button:not(:disabled):hover,
-.mf-entry-feedback-check .mf-button:not(:disabled):focus {
+.mf-entry-feedback-check .mf-button:not(:disabled):is(:focus-visible, :active) {
   border-color: rgb(149 183 224 / 0.7);
   background: #294871;
   color: #ffffff;
+}
+
+@media (hover: hover) {
+  .mf-entry-feedback-check .mf-button:not(:disabled):hover {
+    border-color: rgb(149 183 224 / 0.7);
+    background: #294871;
+    color: #ffffff;
+  }
 }
 
 .mf-entry-feedback-check .mf-button:disabled {
@@ -15895,11 +16020,17 @@ html[data-appearance-scheme="light"] .mf-entry-submit.mf-button {
 }
 
 html[data-appearance-scheme="light"]
-  .mf-entry-submit.mf-button:not(:disabled):hover,
-html[data-appearance-scheme="light"]
-  .mf-entry-submit.mf-button:not(:disabled):focus {
+  .mf-entry-submit.mf-button:not(:disabled):is(:focus-visible, :active) {
   border-color: rgb(74 57 174 / 0.7);
   background: #4a39ae;
+}
+
+@media (hover: hover) {
+  html[data-appearance-scheme="light"]
+    .mf-entry-submit.mf-button:not(:disabled):hover {
+    border-color: rgb(74 57 174 / 0.7);
+    background: #4a39ae;
+  }
 }
 
 html[data-appearance-scheme="light"] .mf-entry-submit.mf-button:disabled {
@@ -16034,18 +16165,41 @@ html[data-appearance-scheme]
 
 html[data-appearance-scheme]
   .mf-settings-page
-  .mf-button:not(.mf-button-secondary):not(:disabled):is(:hover, :focus) {
+  .mf-button:not(.mf-button-secondary):not(:disabled):is(
+    :focus-visible,
+    :active
+  ) {
   border-color: var(--theme-primary-hover);
   background: var(--theme-primary-hover);
   color: #ffffff;
 }
 
+@media (hover: hover) {
+  html[data-appearance-scheme]
+    .mf-settings-page
+    .mf-button:not(.mf-button-secondary):not(:disabled):hover {
+    border-color: var(--theme-primary-hover);
+    background: var(--theme-primary-hover);
+    color: #ffffff;
+  }
+}
+
 html[data-appearance-scheme]
   .mf-settings-page
-  .mf-button-secondary:not(:disabled):is(:hover, :focus) {
+  .mf-button-secondary:not(:disabled):is(:focus-visible, :active) {
   border-color: var(--theme-accent-ink);
   background: var(--theme-accent-soft);
   color: var(--theme-accent-ink);
+}
+
+@media (hover: hover) {
+  html[data-appearance-scheme]
+    .mf-settings-page
+    .mf-button-secondary:not(:disabled):hover {
+    border-color: var(--theme-accent-ink);
+    background: var(--theme-accent-soft);
+    color: var(--theme-accent-ink);
+  }
 }
 
 html[data-appearance-scheme] .mf-settings-page :focus-visible {
@@ -16605,4 +16759,224 @@ html[data-appearance-scheme]
   height: auto;
   min-height: 64px;
   padding: 10px 13px;
+}
+
+/* --- Task60.4 shared page cards, scroll rails and button states ----------
+   Page headers are real cards: their own surface carries all four edges, the
+   radius and the inline inset, so a title, filter row and actions stay inside
+   the card at every viewport.  Status strips keep their established block
+   reading surface; only actual title/toolbar carriers join this group. */
+html[data-appearance-scheme]
+  :is(
+    .mf-explore-toolbar,
+    .mf-files-header,
+    .mf-rules-header,
+    .mf-settings-page-header,
+    .mf-operations-inventory > .mf-dashboard-head,
+    .mf-automation-create-background > .mf-dashboard-head,
+    .mf-notifications-page > .mf-dashboard-head,
+    .mf-notification-toolbar,
+    .mf-automation-filters
+  ) {
+  border: 1px solid var(--theme-edge);
+  border-radius: var(--theme-radius);
+  background: var(--theme-panel);
+  padding: 9px 14px;
+}
+
+html[data-appearance-scheme] .mf-files-page .mf-files-header {
+  height: auto;
+  min-height: 62px;
+  margin-bottom: 16px;
+  padding-block: 0;
+}
+
+html[data-appearance-scheme] .mf-files-page .mf-files-header-actions {
+  padding-top: 0;
+}
+
+/* A scroll thumb must never reserve page width or shift a card edge.  Native
+   scrollbars keep owning gestures; the measured rail above is the only drawn
+   indicator. */
+html {
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar,
+.mf-scroll-native-hidden::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+html {
+  -ms-overflow-style: none;
+}
+
+.mf-scroll-native-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mf-scroll-frame {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.mf-files-pane > .mf-scroll-frame,
+.mf-sidebar-nav-frame,
+.mf-modal-body-frame {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.mf-sidebar-nav-frame {
+  position: relative;
+}
+
+.mf-sidebar-nav-frame > .mf-primary-nav {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mf-scroll-frame > .mf-run-table-wrap,
+.mf-scroll-frame > .mf-rules-table-wrap,
+.mf-scroll-frame > .mf-files-table-scroll {
+  max-width: 100%;
+  min-height: 0;
+}
+
+.mf-scroll-frame > .mf-run-table-wrap {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.mf-scroll-frame > .mf-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mf-scroll-hint {
+  position: absolute;
+  z-index: 5;
+  top: 4px;
+  right: 12px;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--theme-panel, #ffffff) 86%, transparent);
+  color: var(--theme-muted, #57678a);
+  font-size: 12px;
+  line-height: 18px;
+  pointer-events: none;
+}
+
+/* Wide business tables place the remaining-column hint in the reading flow;
+   the Files/Library list keeps it over the table so a completed short root
+   never gains a new vertical range. */
+:is(
+    .mf-storage-page,
+    .mf-operations-inventory,
+    .mf-rules-page,
+    .mf-automation-workspace
+  )
+  .mf-scroll-hint {
+  position: static;
+  margin: 0 0 4px;
+  padding-inline: 0;
+  background: transparent;
+}
+
+.mf-scroll-cue {
+  position: absolute;
+  z-index: 4;
+  border: 0;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--theme-muted, #57678a) 58%, transparent);
+  box-shadow: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 260ms ease;
+}
+
+.mf-scroll-cue[data-visible="true"] {
+  opacity: 1;
+}
+
+.mf-scroll-cue-x {
+  bottom: 3px;
+  left: var(--mf-cue-offset);
+  width: var(--mf-cue-size);
+  height: 4px;
+}
+
+.mf-scroll-cue-y {
+  top: var(--mf-cue-offset);
+  right: 3px;
+  width: 3px;
+  height: var(--mf-cue-size);
+}
+
+.mf-scroll-cue-doc {
+  position: fixed;
+  z-index: 70;
+}
+
+html:has(.mf-modal-layer, .mf-automation-create-layer, .mf-dialog-overlay)
+  .mf-scroll-cue-doc {
+  opacity: 0 !important;
+}
+
+.mf-scroll-frame > .mf-scroll-native-hidden:focus-visible {
+  outline: 2px solid var(--theme-accent-ink, var(--accent));
+  outline-offset: -2px;
+}
+
+@media (max-width: 850px) {
+  .mf-sidebar-nav-frame {
+    position: static;
+    display: block;
+    flex: 0 0 auto;
+  }
+
+  .mf-sidebar-nav-frame > .mf-scroll-cue {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-scroll-cue {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  html,
+  .mf-scroll-native-hidden {
+    scrollbar-width: auto;
+  }
+
+  html::-webkit-scrollbar,
+  .mf-scroll-native-hidden::-webkit-scrollbar {
+    width: auto;
+    height: auto;
+    display: block;
+  }
+
+  .mf-scroll-cue,
+  .mf-scroll-hint {
+    display: none !important;
+  }
+}
+
+/* Entry reset keeps its session consequence beside the one submit control. */
+.mf-entry-reset-note {
+  margin: 0 0 8px;
+  color: var(--entry-muted, #b9c8dd);
+  font-size: 12px;
+  line-height: 1.55;
 }

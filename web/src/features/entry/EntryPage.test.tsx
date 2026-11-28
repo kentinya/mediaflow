@@ -66,14 +66,14 @@ describe("EntryPage", () => {
     renderApp("/");
     expect(
       await screen.findByRole("heading", {
-        name: "Create first administrator",
+        name: "创建首位管理员",
       }),
     ).toBeVisible();
-    expect(screen.getByLabelText("One-time setup code")).toBeVisible();
+    expect(screen.getByLabelText("一次性设置码")).toBeVisible();
     const user = userEvent.setup();
-    const help = screen.getByText("How to get a setup code").closest("details");
+    const help = screen.getByText("如何获取设置码").closest("details");
     expect(help).not.toHaveAttribute("open");
-    await user.click(screen.getByText("How to get a setup code"));
+    await user.click(screen.getByText("如何获取设置码"));
     expect(help).toHaveAttribute("open");
     // Both deployment shapes name the command that runs against this instance.
     expect(
@@ -88,7 +88,7 @@ describe("EntryPage", () => {
     ).toBeVisible();
     expect(screen.getByText("MEDIAFLOW_CONFIG")).toBeVisible();
     expect(screen.getByText("MEDIAFLOW_DATA_DIR")).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "登录" })).toBeNull();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/auth/status",
       expect.objectContaining({ method: "GET", credentials: "same-origin" }),
@@ -111,13 +111,11 @@ describe("EntryPage", () => {
     authStore.beginSessionRestore();
     renderApp("/");
     expect(
-      await screen.findByRole("heading", { name: "Checking sign-in" }),
+      await screen.findByRole("heading", { name: "正在检查登录状态" }),
     ).toBeVisible();
-    expect(
-      screen.getByText("Reading the current account state…"),
-    ).toBeVisible();
-    expect(screen.queryByLabelText("Login name")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    expect(screen.getByText("正在读取当前账号状态…")).toBeVisible();
+    expect(screen.queryByLabelText("账号")).toBeNull();
+    expect(screen.queryByRole("button", { name: "登录" })).toBeNull();
     expect(document.querySelector(".mf-entry-card")).not.toBeNull();
     await waitFor(() => expect(responders.length).toBeGreaterThan(0));
     for (const respond of responders) {
@@ -131,9 +129,7 @@ describe("EntryPage", () => {
       );
     }
     await waitFor(() => expect(authStore.getSessionStatus()).toBe("anonymous"));
-    expect(
-      await screen.findByRole("heading", { name: "Sign in" }),
-    ).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "登录" })).toBeVisible();
   });
 
   it("does not start a second sign-in while the first submission is pending", async () => {
@@ -149,10 +145,10 @@ describe("EntryPage", () => {
     });
     anonymous();
     renderApp("/");
-    await user.type(await screen.findByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(screen.getByRole("button", { name: "Signing in…" })).toBeDisabled();
+    await user.type(await screen.findByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "登录" }));
+    expect(screen.getByRole("button", { name: "正在登录…" })).toBeDisabled();
     const form = document.querySelector("form");
     expect(form).not.toBeNull();
     fireEvent.submit(form as HTMLFormElement);
@@ -172,14 +168,12 @@ describe("EntryPage", () => {
     authStore.setIntendedPath("/operations");
     authStore.setIntendedSearch("view=ended");
     renderApp("/");
-    expect(
-      await screen.findByRole("heading", { name: "Sign in" }),
-    ).toBeVisible();
-    expect(screen.getByLabelText("Login name")).toBeVisible();
-    expect(screen.getByLabelText("Password")).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "登录" })).toBeVisible();
+    expect(screen.getByLabelText("账号")).toBeVisible();
+    expect(screen.getByLabelText("密码")).toBeVisible();
     expect(
       screen.getByRole("checkbox", {
-        name: "Keep me signed in on this device",
+        name: "在此设备保持登录",
       }),
     ).toBeVisible();
     expect(
@@ -200,9 +194,9 @@ describe("EntryPage", () => {
     });
     anonymous();
     renderApp("/");
-    await user.type(await screen.findByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.type(await screen.findByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "登录" }));
     await waitFor(() => expect(authStore.getToken()).toBe("account-1"));
     await screen.findByRole("region", { name: "探索" });
     expect(authStore.getAccount()?.username).toBe("admin");
@@ -228,9 +222,9 @@ describe("EntryPage", () => {
     anonymous();
     authStore.setIntendedPath("/medialib/files");
     renderApp("/");
-    await user.type(await screen.findByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.type(await screen.findByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "登录" }));
     await waitFor(() => expect(authStore.getToken()).toBe("account-1"));
     expect(authStore.getIntendedPath()).toBeNull();
     await screen.findByRole("heading", { name: "媒体库" });
@@ -243,7 +237,7 @@ describe("EntryPage", () => {
         {
           error: {
             code: "invalid_credentials",
-            message: "The login name or password is incorrect.",
+            message: "账号或密码不正确",
             details: {
               durableState: "no session was created",
               retrySafe: true,
@@ -256,14 +250,12 @@ describe("EntryPage", () => {
     );
     anonymous();
     renderApp("/");
-    const username = await screen.findByLabelText("Login name");
-    const password = screen.getByLabelText("Password");
+    const username = await screen.findByLabelText("账号");
+    const password = screen.getByLabelText("密码");
     await user.type(username, "admin");
     await user.type(password, "wrong-password");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(
-      await screen.findByText("The login name or password is incorrect."),
-    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "登录" }));
+    expect(await screen.findByText("账号或密码不正确")).toBeVisible();
     expect(username).toHaveValue("admin");
     expect(password).toHaveValue("");
     expect(authStore.getToken()).toBeNull();
@@ -281,16 +273,14 @@ describe("EntryPage", () => {
     const { router } = renderApp("/");
     expect(
       await screen.findByRole("heading", {
-        name: "Create first administrator",
+        name: "创建首位管理员",
       }),
     ).toBeVisible();
-    await user.type(screen.getByLabelText("One-time setup code"), "setup-code");
-    await user.type(screen.getByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
-    await user.click(
-      screen.getByRole("button", { name: "Create administrator" }),
-    );
+    await user.type(screen.getByLabelText("一次性设置码"), "setup-code");
+    await user.type(screen.getByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.type(screen.getByLabelText("确认密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "创建管理员" }));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/configuration"),
     );
@@ -308,16 +298,11 @@ describe("EntryPage", () => {
     });
     anonymous(true);
     const { router } = renderApp("/");
-    await user.type(
-      await screen.findByLabelText("One-time setup code"),
-      "setup-code",
-    );
-    await user.type(screen.getByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
-    await user.click(
-      screen.getByRole("button", { name: "Create administrator" }),
-    );
+    await user.type(await screen.findByLabelText("一次性设置码"), "setup-code");
+    await user.type(screen.getByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.type(screen.getByLabelText("确认密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "创建管理员" }));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/configuration"),
     );
@@ -328,11 +313,9 @@ describe("EntryPage", () => {
     // not first-administrator setup.
     authStore.clearToken();
     await router.navigate({ to: "/" });
+    expect(await screen.findByRole("heading", { name: "登录" })).toBeVisible();
     expect(
-      await screen.findByRole("heading", { name: "Sign in" }),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole("heading", { name: "Create first administrator" }),
+      screen.queryByRole("heading", { name: "创建首位管理员" }),
     ).toBeNull();
   });
 
@@ -346,18 +329,13 @@ describe("EntryPage", () => {
     });
     anonymous();
     renderApp("/");
-    await user.click(
-      await screen.findByRole("button", { name: "Forgot password?" }),
-    );
-    await user.type(screen.getByLabelText("One-time reset code"), "reset-code");
-    await user.type(screen.getByLabelText("New password"), "new-correct-horse");
-    await user.type(
-      screen.getByLabelText("Confirm new password"),
-      "new-correct-horse",
-    );
-    await user.click(screen.getByRole("button", { name: "Reset password" }));
-    expect(await screen.findByText("Password reset.")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "忘记密码？" }));
+    await user.type(screen.getByLabelText("一次性重置码"), "reset-code");
+    await user.type(screen.getByLabelText("新密码"), "new-correct-horse");
+    await user.type(screen.getByLabelText("确认新密码"), "new-correct-horse");
+    await user.click(screen.getByRole("button", { name: "重置密码" }));
+    expect(await screen.findByText("密码已重置。")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "登录" })).toBeVisible();
     expect(document.body.textContent).not.toContain("reset-code");
   });
 
@@ -379,13 +357,13 @@ describe("EntryPage", () => {
     });
     anonymous();
     renderApp("/");
-    const username = await screen.findByLabelText("Login name");
+    const username = await screen.findByLabelText("账号");
     await user.type(username, "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("You are not signed in.")).toBeVisible();
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "登录" }));
+    expect(await screen.findByText("尚未登录")).toBeVisible();
     expect(username).toHaveValue("admin");
-    expect(screen.getByLabelText("Password")).toHaveValue("");
+    expect(screen.getByLabelText("密码")).toHaveValue("");
     expect(authStore.getToken()).toBeNull();
     expect(
       screen.queryByText("no account or session changed", { exact: false }),
@@ -420,16 +398,16 @@ describe("EntryPage", () => {
     });
     anonymous();
     renderApp("/");
-    await user.type(await screen.findByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.type(await screen.findByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "登录" }));
     expect(
       await screen.findByText(
-        "The current account and session state could not be read, so the submitted request cannot be confirmed.",
+        "未能读取当前账号与登录状态，因此无法确认刚提交的请求。",
       ),
     ).toBeVisible();
     const check = screen.getByRole("button", {
-      name: /Check current status/,
+      name: "重新检查",
     });
     expect(authStore.getToken()).toBeNull();
 
@@ -471,31 +449,24 @@ describe("EntryPage", () => {
     authStore.setIntendedPath("/operations");
     authStore.setIntendedSearch("view=ended");
     const { router } = renderApp("/");
-    await user.type(
-      await screen.findByLabelText("One-time setup code"),
-      "setup-code",
-    );
-    await user.type(screen.getByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
-    await user.click(
-      screen.getByRole("button", { name: "Create administrator" }),
-    );
+    await user.type(await screen.findByLabelText("一次性设置码"), "setup-code");
+    await user.type(screen.getByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.type(screen.getByLabelText("确认密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "创建管理员" }));
+    expect(await screen.findByText("首位管理员已创建")).toBeVisible();
     expect(
-      await screen.findByText("The first administrator is already created."),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole("heading", { name: "Create first administrator" }),
+      screen.queryByRole("heading", { name: "创建首位管理员" }),
     ).toBeNull();
-    expect(screen.getByLabelText("Login name")).toHaveValue("admin");
+    expect(screen.getByLabelText("账号")).toHaveValue("admin");
     expect(
       screen.getByText(
-        "Setup is complete, but this browser does not have a signed-in session. Only the setup submission that completed created the administrator account.",
+        "设置已完成，但此浏览器尚未登录。只有完成设置的那次提交创建了管理员账号。",
       ),
     ).toBeVisible();
     expect(
       screen.getByText(
-        "Sign in with the existing administrator account to continue to System Settings. Use the login name and password from the setup that completed.",
+        "请用已创建的管理员账号登录，继续进入系统设置；账号和密码来自完成设置的那次提交。",
       ),
     ).toBeVisible();
     expect(
@@ -506,8 +477,8 @@ describe("EntryPage", () => {
       /HttpOnly|server-issued cookie|no prior write/i,
     );
 
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "登录" }));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/configuration"),
     );
@@ -548,46 +519,31 @@ describe("EntryPage", () => {
     });
     anonymous(true, true);
     const { router } = renderApp("/");
-    await user.type(
-      await screen.findByLabelText("One-time setup code"),
-      "setup-code",
-    );
-    await user.type(screen.getByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
-    await user.click(
-      screen.getByRole("button", { name: "Create administrator" }),
-    );
+    await user.type(await screen.findByLabelText("一次性设置码"), "setup-code");
+    await user.type(screen.getByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.type(screen.getByLabelText("确认密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "创建管理员" }));
 
+    expect(await screen.findByText("正在等待首次设置结果")).toBeVisible();
     expect(
-      await screen.findByText("First-administrator setup is still pending."),
+      screen.getByRole("heading", { name: "创建首位管理员" }),
     ).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Create first administrator" }),
-    ).toBeVisible();
-    expect(
-      screen.queryByText("First-administrator setup is still required."),
-    ).toBeNull();
+    expect(screen.queryByText("尚未创建管理员。")).toBeNull();
     expect(
       screen.queryByText(/Issue a new setup code on the MediaFlow host/),
     ).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "Create administrator" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "创建管理员" })).toBeDisabled();
     expect(statusReads).toBe(1);
 
-    await user.click(
-      screen.getByRole("button", { name: "Check current status" }),
-    );
-    expect(
-      await screen.findByText("The first administrator is already created."),
-    ).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    expect(screen.getByLabelText("Login name")).toHaveValue("admin");
+    await user.click(screen.getByRole("button", { name: "检查当前状态" }));
+    expect(await screen.findByText("首位管理员已创建")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "登录" })).toBeVisible();
+    expect(screen.getByLabelText("账号")).toHaveValue("admin");
     expect(statusReads).toBe(2);
 
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "登录" }));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/configuration"),
     );
@@ -627,53 +583,38 @@ describe("EntryPage", () => {
     });
     anonymous(true, true);
     const { router } = renderApp("/");
-    await user.type(
-      await screen.findByLabelText("One-time setup code"),
-      "old-code",
-    );
-    await user.type(screen.getByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
-    await user.click(
-      screen.getByRole("button", { name: "Create administrator" }),
-    );
+    await user.type(await screen.findByLabelText("一次性设置码"), "old-code");
+    await user.type(screen.getByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.type(screen.getByLabelText("确认密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "创建管理员" }));
 
-    expect(
-      await screen.findByText("First-administrator setup is still pending."),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "Use a new setup code" }),
-    ).toBeNull();
+    expect(await screen.findByText("正在等待首次设置结果")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "使用新的设置码" })).toBeNull();
     expect(statusReads).toBe(1);
     expect(bootstrapCalls).toBe(1);
 
-    await user.click(
-      screen.getByRole("button", { name: "Check current status" }),
-    );
+    await user.click(screen.getByRole("button", { name: "检查当前状态" }));
     expect(
-      await screen.findByRole("button", { name: "Use a new setup code" }),
+      await screen.findByRole("button", { name: "使用新的设置码" }),
     ).toBeVisible();
     expect(statusReads).toBe(2);
     expect(bootstrapCalls).toBe(1);
 
-    await user.click(
-      screen.getByRole("button", { name: "Use a new setup code" }),
-    );
-    expect(await screen.findByText("Enter a new setup code.")).toBeVisible();
-    expect(screen.getByLabelText("Login name")).toHaveValue("admin");
-    expect(screen.getByLabelText("One-time setup code")).toHaveValue("");
-    expect(screen.getByLabelText("Password")).toHaveValue("");
-    expect(screen.getByLabelText("Confirm password")).toHaveValue("");
-    expect(screen.getByLabelText("One-time setup code")).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "使用新的设置码" }));
+    expect(await screen.findByText("请输入新的设置码")).toBeVisible();
+    expect(screen.getByLabelText("账号")).toHaveValue("admin");
+    expect(screen.getByLabelText("一次性设置码")).toHaveValue("");
+    expect(screen.getByLabelText("密码")).toHaveValue("");
+    expect(screen.getByLabelText("确认密码")).toHaveValue("");
+    expect(screen.getByLabelText("一次性设置码")).toHaveFocus();
     expect(statusReads).toBe(3);
     expect(bootstrapCalls).toBe(1);
 
-    await user.type(screen.getByLabelText("One-time setup code"), "new-code");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
-    await user.click(
-      screen.getByRole("button", { name: "Create administrator" }),
-    );
+    await user.type(screen.getByLabelText("一次性设置码"), "new-code");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.type(screen.getByLabelText("确认密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "创建管理员" }));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/configuration"),
     );
@@ -707,30 +648,19 @@ describe("EntryPage", () => {
     });
     anonymous(true, true);
     renderApp("/");
-    await user.type(
-      await screen.findByLabelText("One-time setup code"),
-      "old-code",
-    );
-    await user.type(screen.getByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
-    await user.click(
-      screen.getByRole("button", { name: "Create administrator" }),
-    );
-    await screen.findByText("First-administrator setup is still pending.");
-    await user.click(
-      screen.getByRole("button", { name: "Check current status" }),
-    );
-    await screen.findByRole("button", { name: "Use a new setup code" });
-    await user.click(
-      screen.getByRole("button", { name: "Use a new setup code" }),
-    );
+    await user.type(await screen.findByLabelText("一次性设置码"), "old-code");
+    await user.type(screen.getByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.type(screen.getByLabelText("确认密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "创建管理员" }));
+    await screen.findByText("正在等待首次设置结果");
+    await user.click(screen.getByRole("button", { name: "检查当前状态" }));
+    await screen.findByRole("button", { name: "使用新的设置码" });
+    await user.click(screen.getByRole("button", { name: "使用新的设置码" }));
 
-    expect(
-      await screen.findByText("The first administrator is already created."),
-    ).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    expect(screen.getByLabelText("Login name")).toHaveValue("admin");
+    expect(await screen.findByText("首位管理员已创建")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "登录" })).toBeVisible();
+    expect(screen.getByLabelText("账号")).toHaveValue("admin");
     expect(statusReads).toBe(3);
     expect(bootstrapCalls).toBe(1);
     expect(
@@ -775,24 +705,15 @@ describe("EntryPage", () => {
     });
     anonymous(true, true);
     const { router } = renderApp("/");
-    await user.type(
-      await screen.findByLabelText("One-time setup code"),
-      "old-code",
-    );
-    await user.type(screen.getByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
-    await user.click(
-      screen.getByRole("button", { name: "Create administrator" }),
-    );
-    await screen.findByText("First-administrator setup is still pending.");
-    await user.click(
-      screen.getByRole("button", { name: "Check current status" }),
-    );
-    await screen.findByRole("button", { name: "Use a new setup code" });
-    await user.click(
-      screen.getByRole("button", { name: "Use a new setup code" }),
-    );
+    await user.type(await screen.findByLabelText("一次性设置码"), "old-code");
+    await user.type(screen.getByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.type(screen.getByLabelText("确认密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "创建管理员" }));
+    await screen.findByText("正在等待首次设置结果");
+    await user.click(screen.getByRole("button", { name: "检查当前状态" }));
+    await screen.findByRole("button", { name: "使用新的设置码" });
+    await user.click(screen.getByRole("button", { name: "使用新的设置码" }));
 
     await waitFor(() => expect(authStore.getToken()).toBe("account-1"));
     await waitFor(() =>
@@ -835,34 +756,24 @@ describe("EntryPage", () => {
     anonymous(true, true);
     renderApp("/");
     await user.type(
-      await screen.findByLabelText("One-time setup code"),
+      await screen.findByLabelText("一次性设置码"),
       "competing-code",
     );
-    await user.type(screen.getByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
-    await user.click(
-      screen.getByRole("button", { name: "Create administrator" }),
-    );
+    await user.type(screen.getByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.type(screen.getByLabelText("确认密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "创建管理员" }));
 
-    expect(
-      await screen.findByText("The first administrator is already created."),
-    ).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    expect(screen.getByLabelText("Login name")).toHaveValue("admin");
+    expect(await screen.findByText("首位管理员已创建")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "登录" })).toBeVisible();
+    expect(screen.getByLabelText("账号")).toHaveValue("admin");
     // The rejected competing submission must not present its own credentials
     // as the account to use; only the completed setup created an account.
     expect(
-      screen.getByText(
-        /Only the setup submission that completed created the administrator account\./,
-      ),
+      screen.getByText(/只有完成设置的那次提交创建了管理员账号。/),
     ).toBeVisible();
-    expect(
-      screen.getByText(/Sign in with the existing administrator account/),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "Use a new setup code" }),
-    ).toBeNull();
+    expect(screen.getByText(/请用已创建的管理员账号登录/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "使用新的设置码" })).toBeNull();
     expect(statusReads).toBe(1);
     expect(
       fetchMock.mock.calls.filter(
@@ -897,16 +808,11 @@ describe("EntryPage", () => {
     authStore.setIntendedPath("/operations");
     authStore.setIntendedSearch("view=ended");
     const { router } = renderApp("/");
-    await user.type(
-      await screen.findByLabelText("One-time setup code"),
-      "setup-code",
-    );
-    await user.type(screen.getByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
-    await user.click(
-      screen.getByRole("button", { name: "Create administrator" }),
-    );
+    await user.type(await screen.findByLabelText("一次性设置码"), "setup-code");
+    await user.type(screen.getByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.type(screen.getByLabelText("确认密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "创建管理员" }));
     await waitFor(() => expect(authStore.getToken()).toBe("account-1"));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/configuration"),
@@ -932,24 +838,15 @@ describe("EntryPage", () => {
     });
     anonymous();
     renderApp("/");
-    await user.click(
-      await screen.findByRole("button", { name: "Forgot password?" }),
-    );
-    await user.type(screen.getByLabelText("One-time reset code"), "reset-code");
-    await user.type(screen.getByLabelText("New password"), "new-correct-horse");
-    await user.type(
-      screen.getByLabelText("Confirm new password"),
-      "new-correct-horse",
-    );
-    await user.click(screen.getByRole("button", { name: "Reset password" }));
+    await user.click(await screen.findByRole("button", { name: "忘记密码？" }));
+    await user.type(screen.getByLabelText("一次性重置码"), "reset-code");
+    await user.type(screen.getByLabelText("新密码"), "new-correct-horse");
+    await user.type(screen.getByLabelText("确认新密码"), "new-correct-horse");
+    await user.click(screen.getByRole("button", { name: "重置密码" }));
+    expect(await screen.findByText("密码重置结果未确认")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "登录" })).toBeVisible();
     expect(
-      await screen.findByText("The password reset result is not confirmed."),
-    ).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    expect(
-      screen.getByText(
-        "Sign in with the new password you set. If it is not accepted, issue a new reset code on the host and use the reset code form.",
-      ),
+      screen.getByText("请用新密码登录；若不接受，请在主机上重新生成重置码。"),
     ).toBeVisible();
     expect(document.body.textContent).not.toContain("reset-code");
     expect(
@@ -964,9 +861,9 @@ describe("EntryPage", () => {
     authStore.beginSessionRestore();
     renderApp("/");
     expect(
-      await screen.findByRole("heading", { name: "MediaFlow is unavailable" }),
+      await screen.findByRole("heading", { name: "无法检查登录状态" }),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "重新检查" })).toBeVisible();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/auth/status",
       expect.objectContaining({ method: "GET", credentials: "same-origin" }),
@@ -982,11 +879,11 @@ describe("EntryPage", () => {
           {
             error: {
               code: "invalid_setup_code",
-              message: "The setup code is invalid or expired.",
+              message: "设置码无效或已过期",
               details: {
                 durableState: "no account was created",
                 retrySafe: true,
-                nextAction: "issue a new setup code on the host and try again",
+                nextAction: "请在主机上重新生成设置码，再提交一次。",
               },
             },
           },
@@ -998,27 +895,23 @@ describe("EntryPage", () => {
     anonymous(true, true);
     renderApp("/");
     await user.type(
-      await screen.findByLabelText("One-time setup code"),
+      await screen.findByLabelText("一次性设置码"),
       "expired-code",
     );
-    await user.type(screen.getByLabelText("Login name"), "admin");
-    await user.type(screen.getByLabelText("Password"), "correct-horse");
-    await user.type(screen.getByLabelText("Confirm password"), "correct-horse");
-    await user.click(
-      screen.getByRole("button", { name: "Create administrator" }),
-    );
+    await user.type(screen.getByLabelText("账号"), "admin");
+    await user.type(screen.getByLabelText("密码"), "correct-horse");
+    await user.type(screen.getByLabelText("确认密码"), "correct-horse");
+    await user.click(screen.getByRole("button", { name: "创建管理员" }));
 
+    expect(await screen.findByText("设置码无效或已过期")).toBeVisible();
     expect(
-      await screen.findByText("The setup code is invalid or expired."),
+      screen.getByText("请在主机上重新生成设置码，再提交一次。"),
     ).toBeVisible();
     expect(
-      screen.getByText("issue a new setup code on the host and try again"),
+      screen.getByRole("heading", { name: "创建首位管理员" }),
     ).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Create first administrator" }),
-    ).toBeVisible();
-    expect(screen.getByLabelText("Login name")).toHaveValue("admin");
-    expect(screen.getByLabelText("One-time setup code")).toHaveValue("");
+    expect(screen.getByLabelText("账号")).toHaveValue("admin");
+    expect(screen.getByLabelText("一次性设置码")).toHaveValue("");
     expect(
       fetchMock.mock.calls.filter(
         ([url]) => String(url) === "/api/auth/status",
@@ -1034,11 +927,11 @@ describe("EntryPage", () => {
           {
             error: {
               code: "invalid_reset_code",
-              message: "The reset code is invalid or expired.",
+              message: "重置码无效或已过期",
               details: {
                 durableState: "no password or session changed",
                 retrySafe: true,
-                nextAction: "issue a new reset code on the host and try again",
+                nextAction: "请在主机上重新生成重置码，再提交一次。",
               },
             },
           },
@@ -1049,27 +942,18 @@ describe("EntryPage", () => {
     });
     anonymous();
     renderApp("/");
-    await user.click(
-      await screen.findByRole("button", { name: "Forgot password?" }),
-    );
-    await user.type(screen.getByLabelText("One-time reset code"), "old-code");
-    await user.type(screen.getByLabelText("New password"), "new-correct-horse");
-    await user.type(
-      screen.getByLabelText("Confirm new password"),
-      "new-correct-horse",
-    );
-    await user.click(screen.getByRole("button", { name: "Reset password" }));
+    await user.click(await screen.findByRole("button", { name: "忘记密码？" }));
+    await user.type(screen.getByLabelText("一次性重置码"), "old-code");
+    await user.type(screen.getByLabelText("新密码"), "new-correct-horse");
+    await user.type(screen.getByLabelText("确认新密码"), "new-correct-horse");
+    await user.click(screen.getByRole("button", { name: "重置密码" }));
 
+    expect(await screen.findByText("重置码无效或已过期")).toBeVisible();
     expect(
-      await screen.findByText("The reset code is invalid or expired."),
+      screen.getByText("请在主机上重新生成重置码，再提交一次。"),
     ).toBeVisible();
-    expect(
-      screen.getByText("issue a new reset code on the host and try again"),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Reset password with a host code" }),
-    ).toBeVisible();
-    await user.click(screen.getByText("How to get a reset code"));
+    expect(screen.getByRole("heading", { name: "重置密码" })).toBeVisible();
+    await user.click(screen.getByText("如何获取重置码"));
     expect(
       screen.getByText(
         "docker compose exec -T api python -m mediaflow.host_operations issue-reset-code --username <name>",
@@ -1080,7 +964,7 @@ describe("EntryPage", () => {
         ".venv/bin/python -m mediaflow.host_operations issue-reset-code --username <name>",
       ),
     ).toBeVisible();
-    expect(screen.getByLabelText("One-time reset code")).toHaveValue("");
+    expect(screen.getByLabelText("一次性重置码")).toHaveValue("");
     expect(
       fetchMock.mock.calls.filter(
         ([url]) => String(url) === "/api/auth/status",

@@ -160,7 +160,7 @@ test("a Unicode principal reconciles a lost organize admission and reads back th
   // selected run. The token stays memory-only and the admission is not
   // replayed.
   await page.reload();
-  const signIn = page.getByLabel("Login name");
+  const signIn = page.getByLabel("账号");
   const authenticated = page.getByRole("button", { name: "Account menu" });
   await expect(signIn.or(authenticated).first()).toBeVisible();
   await submitSignIn(page, accountForToken(ADMIN_TOKEN));

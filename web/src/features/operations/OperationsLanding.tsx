@@ -34,6 +34,7 @@ import { TaskRefreshControl as RefreshControl } from "./TaskRefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   ModalCardShell,
   useModalCardExit,
@@ -1751,7 +1752,12 @@ function RunTable({
   const ended = view === "ended";
   return (
     <>
-      <div className="mf-run-table-wrap" style={{ overflowX: "auto" }}>
+      <ScrollRegion
+        className="mf-run-table-wrap"
+        label="运行清单，可横向滚动"
+        focusable
+        horizontalHint="横滑查看右侧字段"
+      >
         <table className={`mf-run-table mf-run-table-${view}`}>
           <caption className="mf-visually-hidden">运行清单</caption>
           <thead>
@@ -1886,7 +1892,7 @@ function RunTable({
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
       <div className="mf-actions">
         <button
           type="button"

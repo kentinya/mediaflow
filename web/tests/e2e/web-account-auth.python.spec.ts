@@ -225,16 +225,16 @@ async function submitSignIn(
   username: string,
   password: string,
 ): Promise<void> {
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await page.getByLabel("Login name").fill(username);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
+  await page.getByLabel("账号").fill(username);
+  await page.getByLabel("密码", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "登录" }).click();
 }
 
 async function signOut(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 }
 
 async function changePasswordFromAccountMenu(
@@ -251,9 +251,9 @@ async function changePasswordFromAccountMenu(
   await page.getByLabel("New password", { exact: true }).fill(newPassword);
   await page.getByLabel("Confirm new password").fill(newPassword);
   await page.getByRole("button", { name: "Change password" }).click();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Create first administrator" }),
+    page.getByRole("heading", { name: "创建首位管理员" }),
   ).toHaveCount(0);
 }
 
@@ -301,7 +301,7 @@ test("a first administrator created after a lost reply is read back and signed i
   });
   await page.goto(`${BASE}/`);
   await expect(
-    page.getByRole("heading", { name: "Create first administrator" }),
+    page.getByRole("heading", { name: "创建首位管理员" }),
   ).toBeVisible();
   expect(statusReads).toEqual(["GET"]);
 
@@ -311,23 +311,19 @@ test("a first administrator created after a lost reply is read back and signed i
     request,
     "/api/auth/bootstrap",
   );
-  await page.getByLabel("One-time setup code").fill(code);
-  await page.getByLabel("Login name").fill("admin");
-  await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
-  await page.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
-  await page
-    .getByRole("checkbox", { name: "Keep me signed in on this device" })
-    .check();
-  await page.getByRole("button", { name: "Create administrator" }).click();
+  await page.getByLabel("一次性设置码").fill(code);
+  await page.getByLabel("账号").fill("admin");
+  await page.getByLabel("密码", { exact: true }).fill(INITIAL_PASSWORD);
+  await page.getByLabel("确认密码").fill(INITIAL_PASSWORD);
+  await page.getByRole("checkbox", { name: "在此设备保持登录" }).check();
+  await page.getByRole("button", { name: "创建管理员" }).click();
 
+  await expect(page.getByText("首位管理员已创建")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
+  await expect(page.getByLabel("账号")).toHaveValue("admin");
+  await expect(page.getByLabel("密码", { exact: true })).toHaveValue("");
   await expect(
-    page.getByText("The first administrator is already created."),
-  ).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await expect(page.getByLabel("Login name")).toHaveValue("admin");
-  await expect(page.getByLabel("Password")).toHaveValue("");
-  await expect(
-    page.getByRole("heading", { name: "Create first administrator" }),
+    page.getByRole("heading", { name: "创建首位管理员" }),
   ).toHaveCount(0);
   expect(lost.attempts()).toBe(1);
   await expect(
@@ -372,7 +368,7 @@ test("a deep link, refresh and same-version restart restore the session without 
   // [Task60.3] The ordinary login shows only the brand, title, form and
   // actions: neither the cookie mechanics nor the recorded target address
   // leaks into the card copy. The original page is still restored below.
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   await expect(
     page.getByText(/After signing in you will return to/),
   ).toHaveCount(0);
@@ -388,14 +384,14 @@ test("a deep link, refresh and same-version restart restore the session without 
 
   await page.reload();
   await expect(page).toHaveURL(`${BASE}/operations?view=ended`);
-  await expect(page.getByRole("heading", { name: "Sign in" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "登录" })).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Account menu" }),
   ).toBeVisible();
 
   const newTab = await page.context().newPage();
   await newTab.goto(`${BASE}/operations?view=ended`);
-  await expect(newTab.getByRole("heading", { name: "Sign in" })).toHaveCount(0);
+  await expect(newTab.getByRole("heading", { name: "登录" })).toHaveCount(0);
   await expect(
     newTab.getByRole("button", { name: "Account menu" }),
   ).toBeVisible();
@@ -428,11 +424,9 @@ test("a Chinese password change signs in with the new password and revokes the o
   expect(await sessionStatusWithCookie(request, oldCookie)).toBe(401);
 
   await submitSignIn(page, "admin", INITIAL_PASSWORD);
-  await expect(
-    page.getByText("The login name or password is incorrect."),
-  ).toBeVisible();
-  await page.getByLabel("Password").fill(CHANGED_PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("账号或密码不正确")).toBeVisible();
+  await page.getByLabel("密码", { exact: true }).fill(CHANGED_PASSWORD);
+  await page.getByRole("button", { name: "登录" }).click();
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
 });
 
@@ -451,27 +445,21 @@ test("a host reset code sets a new Chinese password and revokes the existing Web
   const resetContext = await browser.newContext();
   const resetPage = await resetContext.newPage();
   await resetPage.goto(`${BASE}/`);
-  await resetPage.getByRole("button", { name: "Forgot password?" }).click();
-  await resetPage.getByLabel("One-time reset code").fill(resetCode);
-  await resetPage
-    .getByLabel("New password", { exact: true })
-    .fill(RESET_PASSWORD);
-  await resetPage.getByLabel("Confirm new password").fill(RESET_PASSWORD);
-  await resetPage.getByRole("button", { name: "Reset password" }).click();
-  await expect(resetPage.getByText("Password reset.")).toBeVisible();
-  await expect(
-    resetPage.getByRole("heading", { name: "Sign in" }),
-  ).toBeVisible();
+  await resetPage.getByRole("button", { name: "忘记密码？" }).click();
+  await resetPage.getByLabel("一次性重置码").fill(resetCode);
+  await resetPage.getByLabel("新密码", { exact: true }).fill(RESET_PASSWORD);
+  await resetPage.getByLabel("确认新密码").fill(RESET_PASSWORD);
+  await resetPage.getByRole("button", { name: "重置密码" }).click();
+  await expect(resetPage.getByText("密码已重置。")).toBeVisible();
+  await expect(resetPage.getByRole("heading", { name: "登录" })).toBeVisible();
   await resetContext.close();
 
   expect(await sessionStatusWithCookie(request, oldCookie)).toBe(401);
   await signOut(page);
   await submitSignIn(page, "admin", CHANGED_PASSWORD);
-  await expect(
-    page.getByText("The login name or password is incorrect."),
-  ).toBeVisible();
-  await page.getByLabel("Password").fill(RESET_PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("账号或密码不正确")).toBeVisible();
+  await page.getByLabel("密码", { exact: true }).fill(RESET_PASSWORD);
+  await page.getByRole("button", { name: "登录" }).click();
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
 });
 
@@ -567,22 +555,20 @@ test("a lost password-change reply is read from the ended session and the new pa
   await page.getByLabel("Confirm new password").fill(LOST_CHANGE_PASSWORD);
   await page.getByRole("button", { name: "Change password" }).click();
 
-  await expect(page.getByText("Your Web session ended.")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByText("网页会话已结束。")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   expect(lost.attempts()).toBe(1);
   expect(await sessionStatusWithCookie(request, oldCookie)).toBe(401);
   await lost.dispose();
 
   await second.bringToFront();
-  await expect(second.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(second.getByRole("heading", { name: "登录" })).toBeVisible();
   await second.close();
 
   await submitSignIn(page, "admin", ADMIN_PASSWORD);
-  await expect(
-    page.getByText("The login name or password is incorrect."),
-  ).toBeVisible();
-  await page.getByLabel("Password").fill(LOST_CHANGE_PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("账号或密码不正确")).toBeVisible();
+  await page.getByLabel("密码", { exact: true }).fill(LOST_CHANGE_PASSWORD);
+  await page.getByRole("button", { name: "登录" }).click();
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
 });
 
@@ -592,29 +578,23 @@ test("a lost reset reply keeps the new-password sign-in path", async ({
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${BASE}/`);
-  await page.getByRole("button", { name: "Forgot password?" }).click();
+  await page.getByRole("button", { name: "忘记密码？" }).click();
   const code = await issueResetCode(request, "admin");
   const lost = await loseReplyAfterUpstream(page, request, "/api/auth/reset");
-  await page.getByLabel("One-time reset code").fill(code);
-  await page
-    .getByLabel("New password", { exact: true })
-    .fill(RESET_LOST_PASSWORD);
-  await page.getByLabel("Confirm new password").fill(RESET_LOST_PASSWORD);
-  await page.getByRole("button", { name: "Reset password" }).click();
+  await page.getByLabel("一次性重置码").fill(code);
+  await page.getByLabel("新密码", { exact: true }).fill(RESET_LOST_PASSWORD);
+  await page.getByLabel("确认新密码").fill(RESET_LOST_PASSWORD);
+  await page.getByRole("button", { name: "重置密码" }).click();
 
-  await expect(
-    page.getByText("The password reset result is not confirmed."),
-  ).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByText("密码重置结果未确认")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   expect(lost.attempts()).toBe(1);
   await lost.dispose();
 
   await submitSignIn(page, "admin", LOST_CHANGE_PASSWORD);
-  await expect(
-    page.getByText("The login name or password is incorrect."),
-  ).toBeVisible();
-  await page.getByLabel("Password").fill(RESET_LOST_PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("账号或密码不正确")).toBeVisible();
+  await page.getByLabel("密码", { exact: true }).fill(RESET_LOST_PASSWORD);
+  await page.getByRole("button", { name: "登录" }).click();
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
 });
 
@@ -652,7 +632,7 @@ test("a lost sign-out reply retains the pending check and resolves to sign in", 
   statusDown = false;
   await page.unroute("**/api/auth/status");
   await page.getByRole("menuitem", { name: /Check current status/ }).click();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   await lost.dispose();
 });
 
@@ -683,7 +663,7 @@ test("a lost bootstrap reply with the delivered session continues directly to Sy
   try {
     await page.goto(`${harness.base}/`);
     await expect(
-      page.getByRole("heading", { name: "Create first administrator" }),
+      page.getByRole("heading", { name: "创建首位管理员" }),
     ).toBeVisible();
     const codeResponse = await request.post(
       `${harness.base}/__harness__/issue-setup-code`,
@@ -696,11 +676,11 @@ test("a lost bootstrap reply with the delivered session continues directly to Sy
       "/api/auth/bootstrap",
       { base: harness.base, deliverCookies: true },
     );
-    await page.getByLabel("One-time setup code").fill(code);
-    await page.getByLabel("Login name").fill("admin");
-    await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
-    await page.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
-    await page.getByRole("button", { name: "Create administrator" }).click();
+    await page.getByLabel("一次性设置码").fill(code);
+    await page.getByLabel("账号").fill("admin");
+    await page.getByLabel("密码", { exact: true }).fill(INITIAL_PASSWORD);
+    await page.getByLabel("确认密码").fill(INITIAL_PASSWORD);
+    await page.getByRole("button", { name: "创建管理员" }).click();
 
     await expect(page).toHaveURL(/\/configuration$/);
     await expect(
@@ -741,7 +721,7 @@ test("a setup 504 keeps the pending check until the real submission completes", 
     });
     await page.goto(`${harness.base}/`);
     await expect(
-      page.getByRole("heading", { name: "Create first administrator" }),
+      page.getByRole("heading", { name: "创建首位管理员" }),
     ).toBeVisible();
     expect(statusReads).toEqual(["GET"]);
 
@@ -758,24 +738,20 @@ test("a setup 504 keeps the pending check until the real submission completes", 
       "/api/auth/bootstrap",
       { base: harness.base, gateway: true, holdUpstream: true },
     );
-    await page.getByLabel("One-time setup code").fill(code);
-    await page.getByLabel("Login name").fill("admin");
-    await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
-    await page.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
-    await page.getByRole("button", { name: "Create administrator" }).click();
+    await page.getByLabel("一次性设置码").fill(code);
+    await page.getByLabel("账号").fill("admin");
+    await page.getByLabel("密码", { exact: true }).fill(INITIAL_PASSWORD);
+    await page.getByLabel("确认密码").fill(INITIAL_PASSWORD);
+    await page.getByRole("button", { name: "创建管理员" }).click();
 
+    await expect(page.getByText("正在等待首次设置结果")).toBeVisible();
     await expect(
-      page.getByText("First-administrator setup is still pending."),
+      page.getByRole("heading", { name: "创建首位管理员" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Create first administrator" }),
+      page.getByRole("button", { name: "检查当前状态" }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Check current status" }),
-    ).toBeVisible();
-    await expect(
-      page.getByText("First-administrator setup is still required."),
-    ).toHaveCount(0);
+    await expect(page.getByText("尚未创建管理员。")).toHaveCount(0);
     await expect(
       page.getByText(/Issue a new setup code on the MediaFlow host/),
     ).toHaveCount(0);
@@ -795,12 +771,10 @@ test("a setup 504 keeps the pending check until the real submission completes", 
       ).json(),
     ).toEqual({ accountCount: 1, firstAdministratorRequired: false });
 
-    await page.getByRole("button", { name: "Check current status" }).click();
-    await expect(
-      page.getByText("The first administrator is already created."),
-    ).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    await expect(page.getByLabel("Login name")).toHaveValue("admin");
+    await page.getByRole("button", { name: "检查当前状态" }).click();
+    await expect(page.getByText("首位管理员已创建")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
+    await expect(page.getByLabel("账号")).toHaveValue("admin");
     expect(statusReads).toEqual(["GET", "GET", "GET"]);
     expect(bootstrapRequests).toEqual(["POST"]);
     await lost.dispose();
@@ -844,7 +818,7 @@ test("[Task60.1] a setup 504 before the API recovers with a new code and the rea
     });
     await page.goto(`${harness.base}/`);
     await expect(
-      page.getByRole("heading", { name: "Create first administrator" }),
+      page.getByRole("heading", { name: "创建首位管理员" }),
     ).toBeVisible();
     expect(statusReads).toEqual(["GET"]);
 
@@ -857,22 +831,18 @@ test("[Task60.1] a setup 504 before the API recovers with a new code and the rea
       "/api/auth/bootstrap",
       { base: harness.base, gateway: true, dropBeforeUpstream: true },
     );
-    await page.getByLabel("One-time setup code").fill(firstCode);
-    await page.getByLabel("Login name").fill("admin");
-    await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
-    await page.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
-    await page.getByRole("button", { name: "Create administrator" }).click();
+    await page.getByLabel("一次性设置码").fill(firstCode);
+    await page.getByLabel("账号").fill("admin");
+    await page.getByLabel("密码", { exact: true }).fill(INITIAL_PASSWORD);
+    await page.getByLabel("确认密码").fill(INITIAL_PASSWORD);
+    await page.getByRole("button", { name: "创建管理员" }).click();
 
-    await expect(
-      page.getByText("First-administrator setup is still pending."),
-    ).toBeVisible();
-    await expect(
-      page.getByText("First-administrator setup is still required."),
-    ).toHaveCount(0);
+    await expect(page.getByText("正在等待首次设置结果")).toBeVisible();
+    await expect(page.getByText("尚未创建管理员。")).toHaveCount(0);
     // The automatic early read keeps the original submission unconfirmed and
     // does not invite a competing setup yet.
     await expect(
-      page.getByRole("button", { name: "Use a new setup code" }),
+      page.getByRole("button", { name: "使用新的设置码" }),
     ).toHaveCount(0);
     expect(statusReads).toEqual(["GET", "GET"]);
     expect(bootstrapRequests).toEqual(["POST"]);
@@ -886,32 +856,32 @@ test("[Task60.1] a setup 504 before the API recovers with a new code and the rea
     // The submit button and the keyboard submit obey the same pending-write
     // guard. Pressing Enter in the form cannot send a second bootstrap.
     await expect(
-      page.getByRole("button", { name: "Create administrator" }),
+      page.getByRole("button", { name: "创建管理员" }),
     ).toBeDisabled();
-    await page.getByLabel("One-time setup code").press("Enter");
+    await page.getByLabel("一次性设置码").press("Enter");
     expect(bootstrapRequests).toEqual(["POST"]);
 
     // After the gateway has recovered, the explicit read still finds setup
     // required and offers the actionable recovery.
-    await page.getByRole("button", { name: "Check current status" }).click();
+    await page.getByRole("button", { name: "检查当前状态" }).click();
     await expect(
-      page.getByRole("button", { name: "Use a new setup code" }),
+      page.getByRole("button", { name: "使用新的设置码" }),
     ).toBeVisible();
     expect(statusReads).toEqual(["GET", "GET", "GET"]);
     expect(bootstrapRequests).toEqual(["POST"]);
 
     // The recovery action reads the current state again before it clears the
     // unusable form. The login name stays; old code and passwords do not.
-    await page.getByRole("button", { name: "Use a new setup code" }).click();
-    await expect(page.getByText("Enter a new setup code.")).toBeVisible();
+    await page.getByRole("button", { name: "使用新的设置码" }).click();
+    await expect(page.getByText("请输入新的设置码")).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Create first administrator" }),
+      page.getByRole("heading", { name: "创建首位管理员" }),
     ).toBeVisible();
-    await expect(page.getByLabel("Login name")).toHaveValue("admin");
-    await expect(page.getByLabel("One-time setup code")).toHaveValue("");
-    await expect(page.getByLabel("Password", { exact: true })).toHaveValue("");
-    await expect(page.getByLabel("Confirm password")).toHaveValue("");
-    await expect(page.getByLabel("One-time setup code")).toBeFocused();
+    await expect(page.getByLabel("账号")).toHaveValue("admin");
+    await expect(page.getByLabel("一次性设置码")).toHaveValue("");
+    await expect(page.getByLabel("密码", { exact: true })).toHaveValue("");
+    await expect(page.getByLabel("确认密码")).toHaveValue("");
+    await expect(page.getByLabel("一次性设置码")).toBeFocused();
     expect(statusReads).toEqual(["GET", "GET", "GET", "GET"]);
     expect(bootstrapRequests).toEqual(["POST"]);
 
@@ -925,17 +895,15 @@ test("[Task60.1] a setup 504 before the API recovers with a new code and the rea
       "/api/auth/bootstrap",
       { base: harness.base },
     );
-    await page.getByLabel("One-time setup code").fill(recoveryCode);
-    await page.getByLabel("Login name").fill("admin");
-    await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
-    await page.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
-    await page.getByRole("button", { name: "Create administrator" }).click();
+    await page.getByLabel("一次性设置码").fill(recoveryCode);
+    await page.getByLabel("账号").fill("admin");
+    await page.getByLabel("密码", { exact: true }).fill(INITIAL_PASSWORD);
+    await page.getByLabel("确认密码").fill(INITIAL_PASSWORD);
+    await page.getByRole("button", { name: "创建管理员" }).click();
 
-    await expect(
-      page.getByText("The first administrator is already created."),
-    ).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    await expect(page.getByLabel("Login name")).toHaveValue("admin");
+    await expect(page.getByText("首位管理员已创建")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
+    await expect(page.getByLabel("账号")).toHaveValue("admin");
     expect(secondLost.attempts()).toBe(1);
     expect(statusReads).toEqual(["GET", "GET", "GET", "GET", "GET"]);
     expect(bootstrapRequests).toEqual(["POST", "POST"]);
@@ -947,8 +915,8 @@ test("[Task60.1] a setup 504 before the API recovers with a new code and the rea
     await secondLost.dispose();
     await firstLost.dispose();
 
-    await page.getByLabel("Password").fill(INITIAL_PASSWORD);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByLabel("密码", { exact: true }).fill(INITIAL_PASSWORD);
+    await page.getByRole("button", { name: "登录" }).click();
     await expect(page).toHaveURL(/\/configuration$/);
     await expect(
       page.getByRole("button", { name: "Account menu" }),
@@ -974,31 +942,27 @@ test("[Task60.1] a competing setup submission is rejected and points the operato
     // each issues a host setup code before either form is submitted.
     await firstPage.goto(`${harness.base}/`);
     await expect(
-      firstPage.getByRole("heading", { name: "Create first administrator" }),
+      firstPage.getByRole("heading", { name: "创建首位管理员" }),
     ).toBeVisible();
     await firstPage
-      .getByLabel("One-time setup code")
+      .getByLabel("一次性设置码")
       .fill(await issueSetupCode(request, harness.base));
-    await firstPage.getByLabel("Login name").fill("admin");
-    await firstPage
-      .getByLabel("Password", { exact: true })
-      .fill(INITIAL_PASSWORD);
-    await firstPage.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
+    await firstPage.getByLabel("账号").fill("admin");
+    await firstPage.getByLabel("密码", { exact: true }).fill(INITIAL_PASSWORD);
+    await firstPage.getByLabel("确认密码").fill(INITIAL_PASSWORD);
 
     await secondPage.goto(`${harness.base}/`);
     await expect(
-      secondPage.getByRole("heading", { name: "Create first administrator" }),
+      secondPage.getByRole("heading", { name: "创建首位管理员" }),
     ).toBeVisible();
     await secondPage
-      .getByLabel("One-time setup code")
+      .getByLabel("一次性设置码")
       .fill(await issueSetupCode(request, harness.base));
-    await secondPage.getByLabel("Login name").fill("second-operator");
+    await secondPage.getByLabel("账号").fill("second-operator");
     await secondPage
-      .getByLabel("Password", { exact: true })
+      .getByLabel("密码", { exact: true })
       .fill(COMPETING_SETUP_PASSWORD);
-    await secondPage
-      .getByLabel("Confirm password")
-      .fill(COMPETING_SETUP_PASSWORD);
+    await secondPage.getByLabel("确认密码").fill(COMPETING_SETUP_PASSWORD);
 
     const competingResponses: number[] = [];
     secondPage.on("response", (response) => {
@@ -1009,9 +973,7 @@ test("[Task60.1] a competing setup submission is rejected and points the operato
 
     // The first operator completes the only setup and the real backend shell
     // takes over the System Settings destination.
-    await firstPage
-      .getByRole("button", { name: "Create administrator" })
-      .click();
+    await firstPage.getByRole("button", { name: "创建管理员" }).click();
     await expect(firstPage).toHaveURL(/\/configuration$/);
     await expect(
       firstPage.getByRole("button", { name: "Account menu" }),
@@ -1024,26 +986,18 @@ test("[Task60.1] a competing setup submission is rejected and points the operato
     // existed. The server rejects the competing submission; the page reads the
     // real state and must not present the just-entered credentials as the
     // account to use.
-    await secondPage
-      .getByRole("button", { name: "Create administrator" })
-      .click();
+    await secondPage.getByRole("button", { name: "创建管理员" }).click();
+    await expect(secondPage.getByText("首位管理员已创建")).toBeVisible();
     await expect(
-      secondPage.getByText("The first administrator is already created."),
+      secondPage.getByRole("heading", { name: "登录" }),
     ).toBeVisible();
+    await expect(secondPage.getByLabel("账号")).toHaveValue("second-operator");
     await expect(
-      secondPage.getByRole("heading", { name: "Sign in" }),
-    ).toBeVisible();
-    await expect(secondPage.getByLabel("Login name")).toHaveValue(
-      "second-operator",
-    );
-    await expect(
-      secondPage.getByText(
-        "Only the setup submission that completed created the administrator account.",
-      ),
+      secondPage.getByText("只有完成设置的那次提交创建了管理员账号。"),
     ).toBeVisible();
     await expect(
       secondPage.getByText(
-        "Sign in with the existing administrator account to continue to System Settings. Use the login name and password from the setup that completed.",
+        "请用已创建的管理员账号登录，继续进入系统设置；账号和密码来自完成设置的那次提交。",
       ),
     ).toBeVisible();
     expect(competingResponses).toEqual([409]);
@@ -1055,18 +1009,16 @@ test("[Task60.1] a competing setup submission is rejected and points the operato
 
     // The rejected setup credentials are not an account here; the existing
     // administrator is the one that continues to the real System Settings.
-    await secondPage.getByLabel("Password").fill(COMPETING_SETUP_PASSWORD);
-    await secondPage.getByRole("button", { name: "Sign in" }).click();
-    await expect(
-      secondPage.getByText("The login name or password is incorrect."),
-    ).toBeVisible();
-    await expect(secondPage.getByLabel("Login name")).toHaveValue(
-      "second-operator",
-    );
+    await secondPage
+      .getByLabel("密码", { exact: true })
+      .fill(COMPETING_SETUP_PASSWORD);
+    await secondPage.getByRole("button", { name: "登录" }).click();
+    await expect(secondPage.getByText("账号或密码不正确")).toBeVisible();
+    await expect(secondPage.getByLabel("账号")).toHaveValue("second-operator");
 
-    await secondPage.getByLabel("Login name").fill("admin");
-    await secondPage.getByLabel("Password").fill(INITIAL_PASSWORD);
-    await secondPage.getByRole("button", { name: "Sign in" }).click();
+    await secondPage.getByLabel("账号").fill("admin");
+    await secondPage.getByLabel("密码", { exact: true }).fill(INITIAL_PASSWORD);
+    await secondPage.getByRole("button", { name: "登录" }).click();
     await expect(secondPage).toHaveURL(/\/configuration$/);
     await expect(
       secondPage.getByRole("button", { name: "Account menu" }),
@@ -1094,18 +1046,18 @@ test("an empty instance completes first-administrator setup from the entry", asy
   try {
     await page.goto(`${harness.base}/`);
     await expect(
-      page.getByRole("heading", { name: "Create first administrator" }),
+      page.getByRole("heading", { name: "创建首位管理员" }),
     ).toBeVisible();
     const codeResponse = await request.post(
       `${harness.base}/__harness__/issue-setup-code`,
     );
     expect(codeResponse.ok()).toBe(true);
     const code = (await codeResponse.json()).code as string;
-    await page.getByLabel("One-time setup code").fill(code);
-    await page.getByLabel("Login name").fill("admin");
-    await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
-    await page.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
-    await page.getByRole("button", { name: "Create administrator" }).click();
+    await page.getByLabel("一次性设置码").fill(code);
+    await page.getByLabel("账号").fill("admin");
+    await page.getByLabel("密码", { exact: true }).fill(INITIAL_PASSWORD);
+    await page.getByLabel("确认密码").fill(INITIAL_PASSWORD);
+    await page.getByRole("button", { name: "创建管理员" }).click();
 
     await expect(page).toHaveURL(/\/configuration$/);
     await expect(
@@ -1137,12 +1089,12 @@ test("[Task60.1] the native entry checks the session before its card, guides hos
     });
     const navigation = page.goto(`${harness.base}/`);
     await expect(
-      page.getByRole("heading", { name: "Checking sign-in" }),
+      page.getByRole("heading", { name: "正在检查登录状态" }),
     ).toBeVisible();
-    await expect(page.getByLabel("Login name")).toHaveCount(0);
+    await expect(page.getByLabel("账号")).toHaveCount(0);
     await navigation;
     await expect(
-      page.getByRole("heading", { name: "Create first administrator" }),
+      page.getByRole("heading", { name: "创建首位管理员" }),
     ).toBeVisible();
     await page.unroute("**/api/auth/status");
 
@@ -1167,7 +1119,7 @@ test("[Task60.1] the native entry checks the session before its card, guides hos
     // operator can continue straight into the host guidance.
     const setupHelp = page.locator(".mf-entry-host-help summary");
     await page.keyboard.press("Tab");
-    const skipLink = page.getByRole("link", { name: "Skip to main content" });
+    const skipLink = page.getByRole("link", { name: "跳到主要内容" });
     await expect(skipLink).toBeVisible();
     await expect(skipLink).toBeFocused();
     await page.keyboard.press("Enter");
@@ -1184,14 +1136,14 @@ test("[Task60.1] the native entry checks the session before its card, guides hos
       ),
     ).toBeVisible();
     const copyCommand = page.getByRole("button", {
-      name: "Copy Docker Compose command",
+      name: "复制 Docker Compose 命令",
     });
     await expect(copyCommand).toBeVisible();
     await page
       .context()
       .grantPermissions(["clipboard-read", "clipboard-write"]);
     await copyCommand.click();
-    await expect(copyCommand).toHaveText("Copied");
+    await expect(copyCommand).toHaveText("已复制");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
       "issue-setup-code",
     );
@@ -1218,11 +1170,11 @@ test("[Task60.1] the native entry checks the session before its card, guides hos
     );
     expect(codeResponse.ok()).toBe(true);
     const code = (await codeResponse.json()).code as string;
-    await page.getByLabel("One-time setup code").fill(code);
-    await page.getByLabel("Login name").fill("admin");
-    await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
-    await page.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
-    await page.getByRole("button", { name: "Create administrator" }).click();
+    await page.getByLabel("一次性设置码").fill(code);
+    await page.getByLabel("账号").fill("admin");
+    await page.getByLabel("密码", { exact: true }).fill(INITIAL_PASSWORD);
+    await page.getByLabel("确认密码").fill(INITIAL_PASSWORD);
+    await page.getByRole("button", { name: "创建管理员" }).click();
 
     // The real configured shell takes over at the existing System Settings
     // destination; the entry scene never replaces that page.
@@ -1236,13 +1188,11 @@ test("[Task60.1] the native entry checks the session before its card, guides hos
     // The real account menu returns to the same revised entry after sign-out.
     await page.getByRole("button", { name: "Account menu" }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
     await expect(page.locator(".mf-shell-entry .mf-entry-card")).toBeVisible();
 
-    await page.getByRole("button", { name: "Forgot password?" }).click();
-    await expect(
-      page.getByRole("heading", { name: "Reset password with a host code" }),
-    ).toBeVisible();
+    await page.getByRole("button", { name: "忘记密码？" }).click();
+    await expect(page.getByRole("heading", { name: "重置密码" })).toBeVisible();
     const resetHelp = page.locator(".mf-entry-host-help summary");
     await resetHelp.focus();
     await page.keyboard.press("Enter");
@@ -1255,8 +1205,8 @@ test("[Task60.1] the native entry checks the session before its card, guides hos
       path: `${TASK60_1_OUTPUT}/entry-reset-desktop.png`,
       fullPage: true,
     });
-    await page.getByRole("button", { name: "Back to sign in" }).click();
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await page.getByRole("button", { name: "返回登录" }).click();
+    await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 
     // A missing scene image leaves the same dark fallback and never blocks
     // the login card or a subsequent session check.
@@ -1264,7 +1214,7 @@ test("[Task60.1] the native entry checks the session before its card, guides hos
       route.abort(),
     );
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
     await expect(page.locator(".mf-entry-card")).toBeVisible();
     expect(
       await page
@@ -1292,15 +1242,15 @@ test("[Task60.3] both themes keep the real reset-code guidance readable at rest,
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${harness.base}/`);
     await expect(
-      page.getByRole("heading", { name: "Create first administrator" }),
+      page.getByRole("heading", { name: "创建首位管理员" }),
     ).toBeVisible();
     await page
-      .getByLabel("One-time setup code")
+      .getByLabel("一次性设置码")
       .fill(await issueSetupCode(request, harness.base));
-    await page.getByLabel("Login name").fill("admin");
-    await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
-    await page.getByLabel("Confirm password").fill(INITIAL_PASSWORD);
-    await page.getByRole("button", { name: "Create administrator" }).click();
+    await page.getByLabel("账号").fill("admin");
+    await page.getByLabel("密码", { exact: true }).fill(INITIAL_PASSWORD);
+    await page.getByLabel("确认密码").fill(INITIAL_PASSWORD);
+    await page.getByRole("button", { name: "创建管理员" }).click();
     await expect(page).toHaveURL(/\/configuration$/);
     await expect(
       page.getByRole("button", { name: "Account menu" }),
@@ -1309,7 +1259,7 @@ test("[Task60.3] both themes keep the real reset-code guidance readable at rest,
     const helpDetails = page.locator(".mf-entry-host-help");
     const help = page.locator(".mf-entry-host-help summary");
     const resetHeading = page.getByRole("heading", {
-      name: "Reset password with a host code",
+      name: "重置密码",
     });
     const assertHelpReadable = async (label: string) => {
       const measured = await measureTextCarrier(page, help, label);
@@ -1369,7 +1319,7 @@ test("[Task60.3] both themes keep the real reset-code guidance readable at rest,
         )
         .toBe(scheme);
       await signOut(page);
-      await page.getByRole("button", { name: "Forgot password?" }).click();
+      await page.getByRole("button", { name: "忘记密码？" }).click();
       await expect(resetHeading).toBeVisible();
       await page.mouse.move(1, 1);
     };
@@ -1388,10 +1338,10 @@ test("[Task60.3] both themes keep the real reset-code guidance readable at rest,
       await page.mouse.move(1, 1);
 
       const copy = page.getByRole("button", {
-        name: "Copy Docker Compose command",
+        name: "复制 Docker Compose 命令",
       });
       await copy.click();
-      await expect(copy).toHaveText("Copied");
+      await expect(copy).toHaveText("已复制");
       expect(
         await page.evaluate(() => navigator.clipboard.readText()),
       ).toContain("issue-reset-code");
@@ -1416,10 +1366,8 @@ test("[Task60.3] both themes keep the real reset-code guidance readable at rest,
       });
 
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.getByRole("button", { name: "Back to sign in" }).click();
-      await expect(
-        page.getByRole("heading", { name: "Sign in" }),
-      ).toBeVisible();
+      await page.getByRole("button", { name: "返回登录" }).click();
+      await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
       if (scheme === "light") {
         await submitSignIn(page, "admin", INITIAL_PASSWORD);
         await expect(

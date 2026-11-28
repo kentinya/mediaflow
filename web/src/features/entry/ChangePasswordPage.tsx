@@ -53,11 +53,10 @@ export function ChangePasswordPage() {
         announceSessionChange();
         authStore.setEntryNotice({
           kind: "warning",
-          title: "Your Web session ended.",
-          message:
-            "The password change request was submitted, and this browser is no longer signed in.",
+          title: "网页会话已结束。",
+          message: "密码修改请求已提交，此浏览器已不再登录。",
           nextAction:
-            "Sign in with the new password you just entered. If it is not accepted, sign in with the previous password and change it again.",
+            "请用刚设置的新密码登录。若不被接受，请用原密码登录后重新修改。",
         });
         void navigate({ to: "/" });
         return;

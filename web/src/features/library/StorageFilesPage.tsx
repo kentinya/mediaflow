@@ -15,6 +15,7 @@ import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary
 import { settingsReturnSearch } from "../../shared/navigation/settings-return";
 import { Icon } from "../../shared/ui/Icons";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   ModalCardShell,
   useModalCardExit,
@@ -1419,7 +1420,12 @@ function FileBrowseView({
               renderMenu={renderEntryMenu}
             />
           ) : (
-            <div className="mf-files-table-scroll">
+            <ScrollRegion
+              className="mf-files-table-scroll"
+              label="文件表格，可横向滚动"
+              focusable
+              horizontalHint="横滑查看右侧字段"
+            >
               <table
                 ref={columnTableRef}
                 className="mf-files-table"
@@ -1576,7 +1582,7 @@ function FileBrowseView({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
           )}
         </div>
       </div>

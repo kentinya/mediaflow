@@ -67,9 +67,10 @@ describe("AppShell", () => {
     );
     expect(screen.getByRole("heading", { name: "媒体库" })).toBeVisible();
     expect(document.title).toBe("MediaLibrary Files | MediaFlow");
-    expect(
-      screen.getByRole("link", { name: "Skip to main content" }),
-    ).toHaveAttribute("href", "#main-content");
+    expect(screen.getByRole("link", { name: "跳到主要内容" })).toHaveAttribute(
+      "href",
+      "#main-content",
+    );
   });
 
   it("marks the ResourceLibrary Files destination active at its new address", async () => {
@@ -254,9 +255,7 @@ describe("AppShell", () => {
     });
     renderApp("/");
 
-    expect(
-      await screen.findByRole("heading", { name: "Sign in" }),
-    ).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "登录" })).toBeVisible();
     expect(document.querySelector(".mf-shell-entry")).not.toBeNull();
     expect(document.querySelector(".mf-entry-card")).not.toBeNull();
     expect(document.querySelector(".mf-entry-brand-caption")).toHaveTextContent(
@@ -264,7 +263,7 @@ describe("AppShell", () => {
     );
     // The root entry keeps the original keyboard jump into its card's main
     // region instead of hiding the link with the backend chrome.
-    const skipLink = screen.getByRole("link", { name: "Skip to main content" });
+    const skipLink = screen.getByRole("link", { name: "跳到主要内容" });
     expect(skipLink).toHaveAttribute("href", "#main-content");
     expect(skipLink).not.toHaveAttribute("hidden");
     expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();

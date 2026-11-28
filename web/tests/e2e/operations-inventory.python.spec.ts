@@ -73,7 +73,7 @@ async function reconnectAtCurrentRoute(
 ): Promise<void> {
   // A still-valid server session restores the route directly; after an
   // explicit sign-out the same helper submits the real login form.
-  const signIn = page.getByLabel("Login name");
+  const signIn = page.getByLabel("账号");
   const authenticated = page.getByRole("button", { name: "Account menu" });
   await expect(signIn.or(authenticated).first()).toBeVisible();
   await submitSignIn(page, accountForToken(token));
@@ -1524,7 +1524,7 @@ test("the detail tab and filter context survives a reload through auth continuat
   await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await page.goto(restoredUrl);
-  await expect(page.getByLabel("Login name")).toBeVisible();
+  await expect(page.getByLabel("账号")).toBeVisible();
   await submitSignIn(page, accountForToken(TOKEN));
   await expect(page).toHaveURL(/run=/);
   await expect(page).toHaveURL(/tab=records/);
@@ -4289,7 +4289,7 @@ test("Task55.1 retired Web addresses are ordinary not-found while current entrie
     await expect(
       page.getByRole("heading", { name: "Route not found" }),
     ).toBeVisible();
-    await expect(page.getByLabel("Login name")).toHaveCount(0);
+    await expect(page.getByLabel("账号")).toHaveCount(0);
     await expect(page.getByText("此页面已迁移")).toHaveCount(0);
     await expect(page.getByText(/没有提交任何命令/)).toHaveCount(0);
   }
@@ -4318,7 +4318,7 @@ test("Task55.1 retired Web addresses are ordinary not-found while current entrie
     page.getByRole("heading", { name: "Route not found" }),
   ).toBeVisible();
   await page.goBack();
-  if (await page.getByLabel("Login name").isVisible()) {
+  if (await page.getByLabel("账号").isVisible()) {
     await reconnectAtCurrentRoute(page, ADMIN_TOKEN);
   }
   await expect(page).toHaveURL(/\/operations$/);

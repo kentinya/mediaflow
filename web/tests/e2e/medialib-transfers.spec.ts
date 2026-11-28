@@ -335,7 +335,7 @@ test("a cancelled transfer's retired Task deep link is an ordinary not-found wit
   await expect(
     page.getByRole("heading", { name: "Route not found" }),
   ).toBeVisible();
-  await expect(page.getByLabel("Login name")).toHaveCount(0);
+  await expect(page.getByLabel("账号")).toHaveCount(0);
   expect(apiRequests).toEqual([]);
   const [transfer] = await durableMediaTransfers(page);
   expect(transfer.status).toBe("CANCELLED");

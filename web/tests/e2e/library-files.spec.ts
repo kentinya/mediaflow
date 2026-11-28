@@ -700,7 +700,7 @@ test("the Files URL preparation identity reconnects the same card with no duplic
   // the exact durable preparation identity, so the same preparation reopens
   // without the Explore home and without re-submitting the admission.
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "登录" })).toHaveCount(0);
   await expect(card).toBeVisible();
   await expect(page).toHaveURL(
     /\/resourcelib\/files\?.*organizeDiscovery=organize-discovery-e2e-001/,

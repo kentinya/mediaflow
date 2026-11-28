@@ -26,6 +26,7 @@ import {
   type RuleFormValue,
 } from "../../entities/rules/rules-form";
 import { RULE_FAMILY_LABELS } from "../../entities/rules/rules-workspace";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 
 export type FormValues = Record<string, RuleFormValue>;
 
@@ -1487,7 +1488,12 @@ function ClassificationRules({
           至少需要一条规则;每条规则都会引用一个已配置的媒体库和一条安全相对路径。
         </p>
       ) : (
-        <div className="mf-rules-table-wrap mf-rules-rules-wrap">
+        <ScrollRegion
+          className="mf-rules-table-wrap mf-rules-rules-wrap"
+          label="规则项目表格，可横向滚动"
+          focusable
+          horizontalHint="横滑查看右侧字段"
+        >
           <table className="mf-rules-table mf-rules-rules-table">
             <thead>
               <tr>
@@ -1561,7 +1567,7 @@ function ClassificationRules({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       )}
       {openRule !== undefined && openIndex !== null ? (
         <div

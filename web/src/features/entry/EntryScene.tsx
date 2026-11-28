@@ -20,7 +20,7 @@ export interface EntrySceneProps {
  */
 export function EntryScene({ mode, children }: EntrySceneProps) {
   return (
-    <div className="mf-entry-stage">
+    <div className="mf-entry-stage" lang="zh-CN">
       <section
         className="mf-entry-card"
         data-mode={mode}
@@ -108,7 +108,7 @@ export function EntryPasswordField({
           <button
             type="button"
             className="mf-entry-reveal"
-            aria-label={visible ? "Hide characters" : "Show characters"}
+            aria-label={visible ? "隐藏密码" : "显示密码"}
             aria-pressed={visible}
             onClick={() => setRevealedValue(visible ? null : value)}
           >
@@ -136,7 +136,7 @@ const SETUP_COMMANDS = [
       "docker compose exec -T api python -m mediaflow.host_operations issue-setup-code",
   },
   {
-    label: "Source installation",
+    label: "源码安装",
     command: ".venv/bin/python -m mediaflow.host_operations issue-setup-code",
   },
 ] as const;
@@ -148,7 +148,7 @@ const RESET_COMMANDS = [
       "docker compose exec -T api python -m mediaflow.host_operations issue-reset-code --username <name>",
   },
   {
-    label: "Source installation",
+    label: "源码安装",
     command:
       ".venv/bin/python -m mediaflow.host_operations issue-reset-code --username <name>",
   },
@@ -191,11 +191,7 @@ export function EntryHostHelp({ kind }: { readonly kind: "setup" | "reset" }) {
           <rect x="2.8" y="4.8" width="18.4" height="14.4" rx="2" />
           <path d="m7.5 9 3 3-3 3m6.5 0h3" />
         </svg>
-        <span>
-          {kind === "setup"
-            ? "How to get a setup code"
-            : "How to get a reset code"}
-        </span>
+        <span>{kind === "setup" ? "如何获取设置码" : "如何获取重置码"}</span>
         <svg
           className="mf-entry-host-toggle"
           viewBox="0 0 24 24"
@@ -206,8 +202,8 @@ export function EntryHostHelp({ kind }: { readonly kind: "setup" | "reset" }) {
       </summary>
       <div className="mf-entry-host-body">
         <p>
-          Run the matching command on the MediaFlow host in the project
-          directory. The code is valid for 15 minutes and can be used once.
+          在项目目录中，用对应命令在 MediaFlow 主机上运行。验证码 15
+          分钟内有效，且只能使用一次。
         </p>
         {commands.map(({ label, command }) => (
           <div className="mf-entry-command" key={command}>
@@ -215,14 +211,18 @@ export function EntryHostHelp({ kind }: { readonly kind: "setup" | "reset" }) {
             <button
               type="button"
               className="mf-entry-copy"
-              aria-label={`Copy ${label} command`}
+              aria-label={
+                label === "Docker Compose"
+                  ? "复制 Docker Compose 命令"
+                  : "复制源码安装命令"
+              }
               onClick={() => void copyCommand(command)}
             >
               {copyState?.command === command
                 ? copyState.state === "copied"
-                  ? "Copied"
-                  : "Selected"
-                : "Copy command"}
+                  ? "已复制"
+                  : "已选择"
+                : "复制命令"}
             </button>
             <pre
               ref={(node) => {
@@ -234,8 +234,8 @@ export function EntryHostHelp({ kind }: { readonly kind: "setup" | "reset" }) {
           </div>
         ))}
         <p>
-          A source installation uses the same <code>MEDIAFLOW_CONFIG</code> and{" "}
-          <code>MEDIAFLOW_DATA_DIR</code> that started the API.
+          源码安装沿用启动 API 时使用的 <code>MEDIAFLOW_CONFIG</code> 和{" "}
+          <code>MEDIAFLOW_DATA_DIR</code>。
         </p>
       </div>
     </details>

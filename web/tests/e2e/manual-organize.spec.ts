@@ -303,7 +303,7 @@ test.describe("manual organize journey", () => {
     // record for inspection without claiming it is equivalent to a selection
     // the reloaded page no longer holds.
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Sign in" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "登录" })).toHaveCount(0);
     await page.getByRole("button", { name: "生成分析摘要" }).click();
     await expect(
       page.getByRole("heading", { name: "该计划已有持久执行记录" }),
@@ -482,7 +482,7 @@ test.describe("manual organize journey", () => {
     page,
   }) => {
     await page.goto(`/operations/organize/intent/${INTENT_ID}`);
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   });
 
   test("renders no Execute control for a malformed bounded document", async ({
