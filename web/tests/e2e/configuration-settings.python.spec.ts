@@ -1466,3 +1466,255 @@ test("[Task60.2] a failed configuration read keeps the appearance usable on desk
     fullPage: true,
   });
 });
+
+/* --- Task 60.4: the Rules workspace lets the shared scene through -------- */
+
+interface SurfaceStyle {
+  readonly background: string;
+  readonly borderTop: string;
+  readonly borderLeft: string;
+  readonly paddingLeft: string;
+  readonly paddingRight: string;
+  readonly radius: string;
+}
+
+interface RulesSceneProbe {
+  readonly scheme: string | null;
+  readonly scene: string | null;
+  readonly sceneImage: string;
+  readonly imageDisplay: string;
+  readonly wallBackground: string;
+  readonly shellMainBackground: string;
+  readonly page: SurfaceStyle;
+  readonly header: SurfaceStyle;
+  readonly navigation: SurfaceStyle;
+  readonly content: SurfaceStyle;
+}
+
+async function rulesSceneProbe(page: Page): Promise<RulesSceneProbe> {
+  return page.evaluate(() => {
+    const readSurface = (selector: string): SurfaceStyle => {
+      const element = document.querySelector<HTMLElement>(selector);
+      if (element === null) {
+        throw new Error(`missing rules surface: ${selector}`);
+      }
+      const style = window.getComputedStyle(element);
+      return {
+        background: style.backgroundColor,
+        borderTop: style.borderTopWidth,
+        borderLeft: style.borderLeftWidth,
+        paddingLeft: style.paddingLeft,
+        paddingRight: style.paddingRight,
+        radius: style.borderTopLeftRadius,
+      };
+    };
+    const wall = document.querySelector<HTMLElement>(".mf-scene-wall");
+    const image = document.querySelector<HTMLElement>(
+      ".mf-scene-wall .mf-scene-image",
+    );
+    const main = document.querySelector<HTMLElement>("#main-content");
+    return {
+      scheme: document.documentElement.dataset["appearanceScheme"] ?? null,
+      scene: wall?.getAttribute("data-scene") ?? null,
+      sceneImage:
+        image === null ? "" : window.getComputedStyle(image).backgroundImage,
+      imageDisplay:
+        image === null ? "" : window.getComputedStyle(image).display,
+      wallBackground:
+        wall === null ? "" : window.getComputedStyle(wall).backgroundColor,
+      shellMainBackground:
+        main === null ? "" : window.getComputedStyle(main).backgroundColor,
+      page: readSurface(".mf-rules-page"),
+      header: readSurface(".mf-rules-header"),
+      navigation: readSurface(".mf-rules-nav"),
+      content: readSurface(".mf-rules-overview, .mf-rules-family"),
+    };
+  });
+}
+
+function expectReadingSurface(
+  surface: SurfaceStyle,
+  options: { readonly inlinePadding: boolean },
+): void {
+  expect(surface.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect(surface.borderTop).toBe("1px");
+  expect(surface.borderLeft).toBe("1px");
+  expect(Number.parseFloat(surface.radius)).toBeGreaterThan(0);
+  if (options.inlinePadding) {
+    expect(Number.parseFloat(surface.paddingLeft)).toBeGreaterThan(0);
+    expect(Number.parseFloat(surface.paddingRight)).toBeGreaterThan(0);
+  }
+}
+
+test("[Task60.4] the Rules workspace shows the chosen scene in its margins and keeps the reading cards", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connectOn(page, "/configuration?panel=appearance");
+  await openAppearance(page);
+  await page.getByRole("radio", { name: /影院深色/ }).click();
+  await page.getByRole("radio", { name: /雪山星空/ }).click();
+
+  const primary = page.getByRole("navigation", { name: "Primary" });
+  await primary.getByRole("link", { name: "Storage management" }).click();
+  await expect(
+    page.getByRole("heading", { name: "存储管理", exact: true }),
+  ).toBeVisible();
+  await primary.getByRole("link", { name: "Organizing rules" }).click();
+  await expect(
+    page.getByRole("heading", { name: "整理规则", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "规则分类" }),
+  ).toBeVisible();
+
+  const expectScene = async (
+    scheme: string,
+    scene: string,
+    asset: string,
+  ): Promise<RulesSceneProbe> => {
+    const probe = await rulesSceneProbe(page);
+    expect(probe.scheme).toBe(scheme);
+    expect(probe.scene).toBe(scene);
+    expect(probe.sceneImage).toContain(asset);
+    expect(probe.imageDisplay).toBe("block");
+    expect(probe.wallBackground).not.toBe("rgba(0, 0, 0, 0)");
+    // The shell main is transparent too; the page surface must not paint an
+    // opaque panel over the one shared scene wall.
+    expect(probe.shellMainBackground).toBe("rgba(0, 0, 0, 0)");
+    expect(probe.page.background).toBe("rgba(0, 0, 0, 0)");
+    return probe;
+  };
+
+  const darkOverview = await expectScene(
+    "dark",
+    "snow",
+    "/appearance/snow-mountain-night.svg",
+  );
+  expectReadingSurface(darkOverview.header, { inlinePadding: true });
+  expectReadingSurface(darkOverview.navigation, { inlinePadding: false });
+  expectReadingSurface(darkOverview.content, { inlinePadding: true });
+
+  await page.getByRole("button", { name: "识别类型", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "识别类型", exact: true }),
+  ).toBeVisible();
+  const darkTypes = await expectScene(
+    "dark",
+    "snow",
+    "/appearance/snow-mountain-night.svg",
+  );
+  expectReadingSurface(darkTypes.header, { inlinePadding: true });
+  expectReadingSurface(darkTypes.navigation, { inlinePadding: false });
+  expectReadingSurface(darkTypes.content, { inlinePadding: true });
+  await page.screenshot({
+    path: "test-results/task60.4-rules-dark-snow-1440x900.png",
+  });
+
+  // 390x600 keeps the same transparent page and card surfaces after a reload.
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "识别类型", exact: true }),
+  ).toBeVisible();
+  const darkNarrow = await expectScene(
+    "dark",
+    "snow",
+    "/appearance/snow-mountain-night.svg",
+  );
+  expectReadingSurface(darkNarrow.header, { inlinePadding: true });
+  expectReadingSurface(darkNarrow.content, { inlinePadding: true });
+  await page.screenshot({
+    path: "test-results/task60.4-rules-dark-snow-390x600.png",
+  });
+
+  // The real appearance section selects the second documented pair.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/configuration?panel=appearance");
+  await openAppearance(page);
+  await page.getByRole("radio", { name: /通透浅色/ }).click();
+  await page.getByRole("radio", { name: /极光蓝湾/ }).click();
+  await page.goto("/rules");
+  await expect(
+    page.getByRole("heading", { name: "整理规则", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "规则分类" }),
+  ).toBeVisible();
+  const lightOverview = await expectScene(
+    "light",
+    "aurora",
+    "/appearance/aurora-bay.svg",
+  );
+  expectReadingSurface(lightOverview.header, { inlinePadding: true });
+  expectReadingSurface(lightOverview.navigation, { inlinePadding: false });
+  expectReadingSurface(lightOverview.content, { inlinePadding: true });
+  await page.getByRole("button", { name: "识别类型", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "识别类型", exact: true }),
+  ).toBeVisible();
+  const lightTypes = await expectScene(
+    "light",
+    "aurora",
+    "/appearance/aurora-bay.svg",
+  );
+  expectReadingSurface(lightTypes.content, { inlinePadding: true });
+  await page.screenshot({
+    path: "test-results/task60.4-rules-light-aurora-1440x900.png",
+  });
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "识别类型", exact: true }),
+  ).toBeVisible();
+  const lightNarrow = await expectScene(
+    "light",
+    "aurora",
+    "/appearance/aurora-bay.svg",
+  );
+  expectReadingSurface(lightNarrow.header, { inlinePadding: true });
+  expectReadingSurface(lightNarrow.content, { inlinePadding: true });
+  await page.screenshot({
+    path: "test-results/task60.4-rules-light-aurora-390x600.png",
+  });
+
+  // "无图纯色" is the shell's own scene base; the page still paints nothing
+  // over it while the reading cards keep their carriers.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/configuration?panel=appearance");
+  await openAppearance(page);
+  await page.getByRole("radio", { name: /无图纯色/ }).click();
+  await page.goto("/rules");
+  await expect(
+    page.getByRole("heading", { name: "整理规则", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "规则分类" }),
+  ).toBeVisible();
+  const plain = await rulesSceneProbe(page);
+  expect(plain.scheme).toBe("light");
+  expect(plain.scene).toBe("plain");
+  expect(plain.imageDisplay).toBe("none");
+  expect(plain.wallBackground).toBe("rgb(232, 234, 246)");
+  expect(plain.shellMainBackground).toBe("rgba(0, 0, 0, 0)");
+  expect(plain.page.background).toBe("rgba(0, 0, 0, 0)");
+  expectReadingSurface(plain.header, { inlinePadding: true });
+  expectReadingSurface(plain.navigation, { inlinePadding: false });
+  expectReadingSurface(plain.content, { inlinePadding: true });
+  await page.screenshot({
+    path: "test-results/task60.4-rules-light-plain-1440x900.png",
+  });
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "整理规则", exact: true }),
+  ).toBeVisible();
+  const plainNarrow = await rulesSceneProbe(page);
+  expect(plainNarrow.scene).toBe("plain");
+  expect(plainNarrow.page.background).toBe("rgba(0, 0, 0, 0)");
+  expectReadingSurface(plainNarrow.header, { inlinePadding: true });
+  expectReadingSurface(plainNarrow.content, { inlinePadding: true });
+  await page.screenshot({
+    path: "test-results/task60.4-rules-light-plain-390x600.png",
+  });
+});

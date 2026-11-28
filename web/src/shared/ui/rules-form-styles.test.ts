@@ -123,3 +123,27 @@ describe("Rules section label CSS", () => {
     expect(marker).toBe(true);
   });
 });
+
+describe("Rules workspace scene CSS", () => {
+  it("leaves the page surface transparent so the shared scene can show through", () => {
+    const pageDeclarations = declarationsFor(".mf-rules-page").join("\n");
+    expect(pageDeclarations).toContain("display: grid");
+    // The page geometry stays; an opaque page-wide carrier would hide the
+    // shell's selected image in every margin and card gap.
+    expect(pageDeclarations).not.toMatch(
+      /(^|\n)\s*background(?:-color|-image)?\s*:/,
+    );
+  });
+
+  it("keeps the header, category navigation and content on their own carriers", () => {
+    for (const selector of [
+      ".mf-rules-header",
+      ".mf-rules-nav",
+      ".mf-rules-family",
+    ]) {
+      const declarations = declarationsFor(selector).join("\n");
+      expect(declarations).toContain("background: var(--theme-panel)");
+      expect(declarations).toContain("border: 1px solid var(--theme-edge)");
+    }
+  });
+});

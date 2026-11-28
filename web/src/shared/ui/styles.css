@@ -6454,7 +6454,6 @@ tr[aria-selected="true"] {
   display: grid;
   gap: 14px;
   padding: 20px 18px 28px 23px;
-  background: var(--theme-panel);
 }
 
 .mf-rules-page > .mf-rules-header {
