@@ -1,14 +1,14 @@
 # Task 60.2 — 系统设置中的本地外观
 
-Next Action: B REVIEWS THE CORRECTED TASK 60.2 CANDIDATE
+Next Action: DEVELOPER CORRECTS TASK 60.2 AND RESUBMITS FOR B REVIEW
 
-用户已授权实施 Task 60.2。Developer 已按 B 的修正指导返工并提交修订候选，状态转为 `READY FOR B REVIEW`。
+用户已授权实施 Task 60.2。Developer 开始返工时将状态从 `FIX REQUIRED` 转为 `IN PROGRESS`。
 
 ```text
 Task ID: 60.2
 Task Type: SLICE
 Parent Slice: 60
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: cac2186b60e966197576d4fcca00d264f44ba2f9
 Difficulty: Medium
 Test Level: T3
@@ -138,40 +138,44 @@ PASS，未推送。
 ## B Review Result
 
 ```text
-Reviewed: cac2186b60e966197576d4fcca00d264f44ba2f9..b09cba4d2ce3073d69839a863cf15e3d627fb726
+Reviewed: cac2186b60e966197576d4fcca00d264f44ba2f9..b4cfcd9e2a54c922d8e1a888fd2b8130f0e265cd
 Decision: FIX REQUIRED
 Slice Required Outcomes / Surfaces all satisfied: NO
 Next: SAME TASK FIX LOOP
 ```
 
-- 在生产入口使用临时 SQLite 建号。未初始化配置时可用外观设置。选择「通透浅色」和本机 PNG，
-  再切到「极光蓝湾」。刷新前，浅色、蓝湾及保留图片都已经写入。刷新后变成「影院深色／雪山
-  星空」，本地背景选项消失，保存记录也被清除。候选保存的合法组合被其自己的读取规则拒绝。
-- 在同一实例初始化空配置，改动「常规设置 → 日志保留天数」，先核对从常规设置去探索会弹出
-  「有未保存修改」。取消后切到外观设置，再从侧栏点探索。地址止在外观设置，离开提示已挂载
-  但隐藏，鼠标无法继续或取消。按 Escape 再回常规设置，输入仍在，全程未提交业务写入。
-- 独立生产构建成功，受影响 Vitest 7 个文件、104 项通过。治理和空白检查通过。两个阻塞均在
-  生产入口已复现，其余 T3 验收留给修订候选。截图和日志位于本机
-  `.git/validation-evidence/b09cba4d2ce3073d69839a863cf15e3d627fb726/b-review/`。
+- 上轮两条旅程在生产临时实例通过。选本机 PNG 后切至浅色和极光蓝湾，刷新、新标签均保留选择
+  与可选图片，切回本机图后退出仍显示。带着未保存的日志保留天数从外观页点探索，确认框可见。
+  取消后回常规设置仍有输入，选择放弃后进入探索，未提交配置。另核对无 Active 时可换外观，旧会话
+  失效后重登返回外观分区，恢复默认并清除图片后刷新结果一致。
+- Web 构建、类型、Lint、治理和空白检查通过。Vitest 106 项、Python 静态服务 15 项、配置／认证／
+  深链／切页浏览器回归 45 项通过。全量格式检查在本 Task 改动的 `styles.css` 失败。
+- 真实 Python 配置与可读性合跑 12 项通过、9 项失败，四条外观用例换独立临时进程均通过。
+  完整配置规格的改密场景在结束时发出缺少同源信息的改密请求，得到 403 且未核对结果，后续四条
+  外观用例继续用初始密码而无法登录。390 px 令牌用例横滑列表后，吊销按钮落在视口下方。独立触屏
+  验证确认页面没有横向溢出，纵向滚动后可完成一次吊销。侧栏四条可读性断言忽略新渐变背景，
+  把文字与浅色外框合成。实际截屏取样的选中导航和「关于与鸣谢」分别约 6.81:1 和 12.43:1。
+  原 Task Base 的窄屏令牌和选中导航两个原断言均通过。
+- 验收日志、截图和 trace 位于本机
+  `.git/validation-evidence/b4cfcd9e2a54c922d8e1a888fd2b8130f0e265cd/b-review/`。
 
 ## 本次修正的开发指导
 
-1. **让当前背景和保留图片一起读回。** 在 `appearance-model.ts` 对齐记录的读写规则。内置背景或
-   无图纯色可以同时保留一张合规本机图片。当前选择为本地背景时仍要求有图。修改现有模型测试，
-   把内置背景加保留图作为有效组合。沿现有原生测试从外观设置选择浅色和本机图片，切内置背景，
-   在内置背景仍选中时刷新。核对所选主题、内置背景、保留图片都还在，可直接选回原图。
-2. **在外观分区也能处理离开确认。** 在 `ConfigurationPage.tsx` 将现有未保存／在途确认框放到
-   系统设置的可见公共层，保留当前导航规则和原有继续编辑、放弃离开动作。验收同一条旅程。
-   改日志保留天数后切外观并点探索，能看到提示。取消后回常规设置看到原输入。再次从外观点探索，
-   选择放弃后到探索，核对未发生配置写入。
+1. **恢复真实配置规格的连续登录。** 在 `configuration-settings.python.spec.ts` 的改密用例结束时，
+   经现有同源改密流程恢复临时账号的初始密码并确认结果。让后续四条外观用例和改密用例在一次完整
+   运行里通过，保留改密撤销旧会话和返回原设置分区的断言。
+2. **按实际触屏路径验证令牌吊销。** 390 px 用例在列表横滑后，纵向滚动到吊销按钮并完成原操作。
+   保留页宽、表内横滚、确认按钮可见和只发出一次吊销的断言。
+3. **恢复可读性和格式验收。** 给深色侧栏的渐变设置与实际底色一致的背景底色，让现有对比度检查
+   能读取该表面。保留选中、悬停、键盘焦点及 AA 断言。对 `styles.css` 执行仓库 Prettier。
 
-**Developer 交接前验证。** 在既有 `configuration-settings.python.spec.ts` 的 `[Task60.2]` 场景加入
-上述操作。运行根目录治理及 `git diff --check`。在 `web/` 运行 `npm run typecheck`、
-`npm run test -- run src/features/appearance src/features/configuration/ConfigurationPage.test.tsx`、
-`npm run build`，再运行
-`npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/configuration-settings.python.spec.ts --grep 'Task60[.]2'`，
-并检查改动文件的 ESLint 和 Prettier。B 在修订候选复验两条旅程及原 T3 验收。
+**Developer 交接前验证。** 运行根目录治理及 `git diff --check`。在 `web/` 运行 `npm run build`，
+再运行 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/configuration-settings.python.spec.ts --grep '390px touch Settings|rejected token list|Task60[.]2'`
+和 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/action-readability.python.spec.ts`。
+用 `npm exec -- prettier --check src/shared/ui/styles.css tests/e2e/configuration-settings.python.spec.ts`
+和 `npm exec -- eslint tests/e2e/configuration-settings.python.spec.ts` 检查改动文件。B 在修订候选
+执行完整 T3 验收。
 
-**Slice 60 结果重评。** RO-1 的原生认证已验收，退出沿用外观依赖 RO-2 通过。RO-2 的外观分区和即时
-切换可用，刷新留存和离开设置的路径待修正。RO-3 已接入共享主题外框，九个后台页面内容、弹层及
-反馈的完整主题验收仍在后续范围。继续 Task 60.2 返工。
+**Slice 60 结果重评。** RO-1 的原生认证已验收，生产验证退出沿用外观。RO-2 的外观分区、即时切换、
+刷新留存和离开设置已有原生通过证据，完整回归仍需修订。RO-3 已接入共享主题外框，九个后台页面
+内容、弹层及反馈的完整主题验收仍在后续范围。继续 Task 60.2 返工。
