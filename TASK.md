@@ -8,7 +8,7 @@ Next Action: DEVELOPER STARTS TASK 60.4 IMPLEMENTATION
 Task ID: 60.4
 Task Type: SLICE
 Parent Slice: 60
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
 Difficulty: High
 Test Level: T3
@@ -159,8 +159,54 @@ npm run test:e2e -- tests/e2e/page-transition.spec.ts tests/e2e/deep-link.spec.t
 
 ## Developer Completion Report
 
-候选提交后填写 SHA、实现范围、直接受影响测试的实际结果与剩余风险，转为 `READY FOR B REVIEW`。
+```text
+Implementation checkpoint: bb4fe2cb (fix(task60.4), based on 7e2809f2)
+Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
+State: READY FOR B REVIEW
+Report successor: adds only this TASK.md completion report; executable inputs remain bb4fe2cb.
+```
+
+实现范围：
+
+- 新增共享 `ScrollRegion`／测量轨道：主页面、短窗侧栏、文件与存储表格、任务／自动化表格、
+  规则表格和弹层正文复用同一规则；原生滚动条只负责手势，不再占宽或挤动卡片边缘。
+  纵向真实滚动时短暂出现；横向首次有效滑动前常驻，滑动结束后淡出；右侧剩余内容提示
+  独立于滑块显隐。强制高对比恢复系统滚动条，减少动态效果取消淡出动画。
+- 文件、存储、规则、自动化、任务中心、通知、系统设置和目录页标题／工具栏改为完整四边
+  卡片；普通状态横条保留原块级语义。共享按钮区分 `:hover`（仅悬停输入）、`:active` 与
+  `:focus-visible`，鼠标／触摸松手后回到常态。
+- 入口改为简短中文：登录、创建首位管理员、密码重置、会话检查、失败原因与下一步；
+  移除重复账号占位说明；浏览器标题、跳转主要内容的链接、密码显隐无障碍名称和入口语言
+  同步；重置页删除整段英文，保留一句会话提醒，领码指引及原 Docker Compose／源码命令不变。
+- 同步更新受影响的 Entry、AppShell、AuthBoundary、配置与真实账号浏览器选择器；新增
+  `scroll-area.test.tsx` 覆盖溢出、首滑前常驻、滑动后淡出、右缘提示和纵向轨道。
+
+直接受影响测试（实际结果）：
+
+- `npm run typecheck`：通过。
+- `npm run build`：通过；仅既有 chunk >500 kB 警告。
+- `npm run test -- run AppShell.test.tsx modal-card.test.tsx EntryPage.test.tsx scroll-area.test.tsx`：
+  61 passed。
+- 真实 Python 临时端口 4300（本机 4183 已被既有 harness 使用；配置与四个 spec 在临时副本中
+  仅替换端口）：`storage-dialog` 8 passed、`action-readability` 10 passed、`live-files`
+  8 passed、`operations-task-center-visual` 3 passed；另用临时 Task60.4 入口检查验证卡片四边、
+  存储 390 px 横滑三态／提示／页面不横移、搜索按钮松手恢复及减少动态效果，1 passed。
+- 默认 fake 套件：`deep-link.spec.ts` 15 passed；`page-transition.spec.ts` 全量首次 26 passed
+  / 1 failed（Files 短页多出 14 px 纵向滚动）。修正页头 padding 选择器后，仅重跑该失败用例
+  1 passed；其余 26 个用例未重跑。
+- `web-account-auth.python.spec.ts` 最终 16 passed（含真实建号、错误／重置、深链回跳、两种
+  主题领码指引）。
+- 改动文件 `npx eslint` 无 error（CSS 不在 ESLint 配置内，提示 ignored）；`npx prettier --check`
+  通过；`git diff --check` 通过；治理检查通过。
+
+剩余风险与交接：
+
+- 仅重跑了 page-transition 的失败用例，未在最终候选重跑其整份清单；B 的完整 Web 回归负责
+  全量确认。
+- 强制高对比仅做样式实现核对，未用浏览器强制颜色模式实跑；请 B 在验收矩阵中复验。
+- 完整 unit／E2E／Python／打包门禁未由 Developer 执行，按工作流由 B 负责。
+- 未改动路由、业务分页、数据、存储或偏好协议；未推送。
 
 ## B Review Result
 
-待 Developer 提交候选后填写复核范围、验收结果、阻塞项及下一步。
+待 B 复核上述候选后填写范围、验收结果、阻塞项及下一步。
