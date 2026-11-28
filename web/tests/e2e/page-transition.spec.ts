@@ -1143,3 +1143,135 @@ test("a failed engine read lands on the existing recovery without a wait flash",
   expectSectionsStableThroughHandoff(frames);
   expect(writes).toEqual([]);
 });
+
+/**
+ * [Task60.3] The operator chooses each scheme in the real System Settings
+ * section, then reaches every existing sidebar destination. The scene and the
+ * shared tokens must cover the real content surfaces, not just the shell, and
+ * the choice itself must never submit or upload anything.
+ */
+test("[Task60.3] both selected schemes reach all nine real pages and their modal", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connect(page);
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.url().includes("/api/") &&
+      !request.url().includes("/api/auth/") &&
+      request.method() !== "GET" &&
+      request.method() !== "HEAD"
+    ) {
+      writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    }
+  });
+
+  const expected = {
+    dark: { body: "rgb(13, 17, 36)", ink: "rgb(237, 240, 255)" },
+    light: { body: "rgb(232, 234, 246)", ink: "rgb(32, 40, 67)" },
+  } as const;
+
+  for (const scheme of ["dark", "light"] as const) {
+    await openSidebarLink(page, "Configuration");
+    await expect.poll(() => currentPath(page)).toBe("/configuration");
+    await page.getByRole("button", { name: "外观设置" }).click();
+    const selection = page.getByRole("radio", {
+      name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+    });
+    await selection.check();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.dataset["appearanceScheme"],
+        ),
+      )
+      .toBe(scheme);
+    // A scheme change is local presentation only.
+    await page.waitForTimeout(250);
+    expect(writes).toEqual([]);
+
+    for (const destination of DESTINATIONS) {
+      await openSidebarLink(page, destination.name);
+      await expect.poll(() => currentPath(page)).toBe(destination.path);
+      await expectDestinationReady(page, destination);
+      const actual = await page.evaluate(() => {
+        const root = document.documentElement;
+        const main = document.querySelector<HTMLElement>(".mf-shell-main");
+        const all = [...document.querySelectorAll<HTMLElement>("*")];
+        return {
+          scheme: root.dataset["appearanceScheme"],
+          body: getComputedStyle(document.body).backgroundColor,
+          mainColor: main === null ? "" : getComputedStyle(main).color,
+          whiteSurfaces: all.filter(
+            (element) =>
+              getComputedStyle(element).backgroundColor ===
+              "rgb(255, 255, 255)",
+          ).length,
+          lightShellSurfaces: all.filter((element) => {
+            const background = getComputedStyle(element).backgroundColor;
+            return background === "rgb(250, 251, 252)";
+          }).length,
+        };
+      });
+      expect(actual.scheme).toBe(scheme);
+      expect(actual.body).toBe(expected[scheme].body);
+      expect(actual.mainColor).toBe(expected[scheme].ink);
+      if (scheme === "dark") {
+        expect(
+          actual.whiteSurfaces,
+          `${destination.name} keeps a white surface`,
+        ).toBe(0);
+        expect(
+          actual.lightShellSurfaces,
+          `${destination.name} keeps the retired light shell`,
+        ).toBe(0);
+      }
+      await expectNoHorizontalOverflow(page);
+
+      if (destination.name === "Notifications") {
+        await page.getByRole("link", { name: "新建 Webhook" }).click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        const modal = await dialog.evaluate((element) => ({
+          background: getComputedStyle(element).backgroundColor,
+          color: getComputedStyle(element).color,
+        }));
+        expect(modal.color).toBe(expected[scheme].ink);
+        if (scheme === "dark") {
+          expect(modal.background).not.toBe("rgb(255, 255, 255)");
+        }
+        await page.getByRole("button", { name: "关闭", exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+      }
+    }
+
+    // A narrow window keeps the same tokens and no horizontal page overflow.
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const destination of [
+      DESTINATIONS[0],
+      DESTINATIONS[4],
+      DESTINATIONS[6],
+    ]) {
+      await openSidebarLink(page, destination.name);
+      await expect.poll(() => currentPath(page)).toBe(destination.path);
+      await expectDestinationReady(page, destination);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.dataset["appearanceScheme"],
+        ),
+      ).toBe(scheme);
+      await expectNoHorizontalOverflow(page);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+
+  // The chosen light scheme is a browser-local preference and survives reload.
+  await page.reload();
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.dataset["appearanceScheme"]),
+    )
+    .toBe("light");
+  expect(writes).toEqual([]);
+});

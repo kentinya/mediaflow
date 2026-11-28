@@ -83,15 +83,15 @@ describe("Files toolbar geometry CSS", () => {
   it("keeps the display settings in the toolbar and gives the header a quiet complete surface", () => {
     expect(css).not.toContain(".mf-files-sortscope");
     const display = declarationsFor(".mf-files-display").join("\n");
-    expect(display).toContain("border: 1px solid #e3e9f1");
-    expect(display).toContain("background: #f8fafc");
+    expect(display).toContain("border: 1px solid var(--theme-edge)");
+    expect(display).toContain("background: var(--theme-field)");
     expect(display).toContain("white-space: nowrap");
     const menu = declarationsFor(".mf-files-display-menu").join("\n");
     expect(menu).toContain("z-index: 80");
     expect(menu).toContain("min-width: 184px");
     const header = declarationsFor(".mf-files-table thead th").join("\n");
-    expect(header).toContain("background: #f7f9fc");
-    expect(header).toContain("border-bottom: 1px solid #dfe6f0");
+    expect(header).toContain("background: var(--theme-panel)");
+    expect(header).toContain("border-bottom: 1px solid var(--theme-edge)");
   });
 
   it("reveals an inactive sort direction on hover or focus and keeps the active one visible", () => {
@@ -110,7 +110,7 @@ describe("Files toolbar geometry CSS", () => {
     const handle = declarationsFor(".mf-col-resize").join("\n");
     expect(handle).toContain("width: 8px");
     const boundary = declarationsFor(".mf-col-resize::after").join("\n");
-    expect(boundary).toContain("border-left: 1px solid #d5dfec");
+    expect(boundary).toContain("border-left: 1px solid var(--theme-edge)");
     expect(boundary).toContain("opacity: 0.75");
     const enhanced = declarationsFor(".mf-col-resize.is-dragging::after")
       .concat(declarationsFor(".mf-col-resize:hover::after"))
