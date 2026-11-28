@@ -1605,7 +1605,7 @@ body {
 }
 
 .mf-files-page .mf-link-button:hover {
-  color: var(--files-accent);
+  color: var(--files-accent-strong);
 }
 
 .mf-files-banner {
@@ -7254,7 +7254,7 @@ tr[aria-selected="true"] {
   padding: 0;
   font: inherit;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-strong);
   cursor: pointer;
   text-align: left;
 }

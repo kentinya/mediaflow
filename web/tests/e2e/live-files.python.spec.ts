@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import { measureTextCarrier } from "./text-carrier";
 
 /**
  * Real-Python API/Web parity proof for Task45.5 (RO-7), kept through Task 58.2.
@@ -118,6 +119,26 @@ async function openWebFiles(
     }),
   ).toBeVisible();
   await expect(page.getByRole("table")).toBeVisible();
+}
+
+/** Choose one scheme through the real System Settings appearance section. */
+async function selectScheme(
+  page: Page,
+  scheme: "dark" | "light",
+): Promise<void> {
+  await page.goto("/configuration");
+  await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+  await page.getByRole("button", { name: "外观设置", exact: true }).click();
+  await page
+    .getByRole("radio", {
+      name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+    })
+    .check();
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.dataset["appearanceScheme"]),
+    )
+    .toBe(scheme);
 }
 
 test("the API and the Web ResourceLibrary page list the same live directory", async ({
@@ -389,4 +410,52 @@ test("unknown library and missing directory answer honestly and recover", async 
   });
   expect(recovered.status).toBe(200);
   expect(pageRows(recovered.document).length).toBeGreaterThan(0);
+});
+
+test("[Task60.3] both themes keep live directory links readable at rest and on hover", async ({
+  page,
+}) => {
+  for (const scheme of ["dark", "light"] as const) {
+    await page.setViewportSize({ width: 1536, height: 1024 });
+    await selectScheme(page, scheme);
+    for (const kind of ["resource", "media"] as const) {
+      const library = kind === "resource" ? "source" : "movies";
+      await openWebFiles(page, kind, library, LIVE_PATH);
+      await page.setViewportSize({ width: 1536, height: 1024 });
+      const directory = page
+        .getByRole("row", { name: "文件条目 Gamma-Directory" })
+        .getByRole("button", { name: "Gamma-Directory" });
+      await expect(directory).toBeVisible();
+      await directory.scrollIntoViewIfNeeded();
+
+      const rest = await measureTextCarrier(
+        page,
+        directory,
+        `${scheme} ${kind} live directory`,
+      );
+      expect(
+        rest.contrast,
+        `${scheme} ${kind} live directory rendered ${rest.contrast}:1 (${rest.color} on ${rest.backdrop})`,
+      ).toBeGreaterThanOrEqual(4.5);
+
+      await directory.hover();
+      const hovered = await measureTextCarrier(
+        page,
+        directory,
+        `${scheme} ${kind} live directory hover`,
+      );
+      expect(
+        hovered.contrast,
+        `${scheme} ${kind} live directory hover rendered ${hovered.contrast}:1 (${hovered.color} on ${hovered.backdrop})`,
+      ).toBeGreaterThanOrEqual(4.5);
+      await page.mouse.move(0, 0);
+
+      // Hovering never changes the real entry: the same directory still opens
+      // its child file from the actual Storage read.
+      await directory.click();
+      await expect(
+        page.getByLabel("文件条目 child.txt", { exact: true }),
+      ).toBeVisible();
+    }
+  }
 });

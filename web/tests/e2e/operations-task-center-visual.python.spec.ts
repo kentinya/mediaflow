@@ -21,6 +21,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import { measureTextCarrier } from "./text-carrier";
 import { mkdirSync } from "node:fs";
 
 const TOKEN = "harness-viewer-token";
@@ -39,6 +40,26 @@ async function connect(page: Page): Promise<void> {
   await page.goto("/");
   await submitSignIn(page, accountForToken(TOKEN));
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+}
+
+/** Choose one scheme through the real System Settings appearance section. */
+async function selectScheme(
+  page: Page,
+  scheme: "dark" | "light",
+): Promise<void> {
+  await page.goto("/configuration");
+  await submitSignIn(page, accountForToken(TOKEN));
+  await page.getByRole("button", { name: "外观设置", exact: true }).click();
+  await page
+    .getByRole("radio", {
+      name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+    })
+    .check();
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.dataset["appearanceScheme"]),
+    )
+    .toBe(scheme);
 }
 
 test("capture the four task-center views and the problem-file states", async ({
@@ -449,4 +470,90 @@ test("capture the in-context creation summary and confirmation journey", async (
     path: `${OUTPUT}/organize-creation-summary-390x844.png`,
     fullPage: true,
   });
+});
+
+test("[Task60.3] both themes keep the metadata task detail entry readable at rest and on hover", async ({
+  page,
+  request,
+}) => {
+  await request.post(`${BASE}/__harness__/seed-task-center-problems`);
+  for (const scheme of ["dark", "light"] as const) {
+    await page.setViewportSize({ width: 1536, height: 1024 });
+    await selectScheme(page, scheme);
+    await page.getByRole("link", { name: "任务中心", exact: true }).click();
+    await expect(page).toHaveURL(/\/operations$/);
+    const views = page.getByRole("navigation", { name: "任务中心视图" });
+    await views.getByRole("button", { name: "需要处理", exact: true }).click();
+    const inbox = page.getByRole("region", { name: "问题文件" });
+    await expect(inbox).toBeVisible();
+    await inbox
+      .getByRole("group", { name: "问题类型" })
+      .getByRole("button", { name: /^元数据/ })
+      .click();
+    await expect(page).toHaveURL(/problemType=metadata/);
+    const group = inbox.getByRole("region", {
+      name: "TaskCenter/Metadata",
+      exact: true,
+    });
+    // The paged Metadata fixture and this single-file run share the filter;
+    // walk only the real cursor pages until the exact run is present.
+    while ((await group.count()) === 0) {
+      const next = inbox.getByRole("button", { name: "下一页" });
+      if (!(await next.isEnabled())) break;
+      await next.click();
+      await expect(page).toHaveURL(/problemCursor=/);
+    }
+    const detail = group.getByRole("button", {
+      name: "查看任务详情",
+      exact: true,
+    });
+    await expect(detail).toBeVisible();
+    const listUrl = page.url();
+
+    const rest = await measureTextCarrier(
+      page,
+      detail,
+      `${scheme} desktop metadata task detail`,
+    );
+    expect(
+      rest.contrast,
+      `${scheme} desktop metadata task detail rendered ${rest.contrast}:1 (${rest.color} on ${rest.backdrop})`,
+    ).toBeGreaterThanOrEqual(4.5);
+    await detail.hover();
+    const hovered = await measureTextCarrier(
+      page,
+      detail,
+      `${scheme} desktop metadata task detail hover`,
+    );
+    expect(
+      hovered.contrast,
+      `${scheme} desktop metadata task detail hover rendered ${hovered.contrast}:1 (${hovered.color} on ${hovered.backdrop})`,
+    ).toBeGreaterThanOrEqual(4.5);
+    await page.mouse.move(0, 0);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await detail.scrollIntoViewIfNeeded();
+    const narrow = await measureTextCarrier(
+      page,
+      detail,
+      `${scheme} 390px metadata task detail`,
+    );
+    expect(
+      narrow.contrast,
+      `${scheme} 390px metadata task detail rendered ${narrow.contrast}:1 (${narrow.color} on ${narrow.backdrop})`,
+    ).toBeGreaterThanOrEqual(4.5);
+
+    // The entry is a real keyboard action: opening the existing run detail
+    // keeps the metadata filter behind it, and closing restores that filter
+    // and the invoking entry's focus without replaying a read.
+    await detail.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "运行详情", exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(page).toHaveURL(/problemType=metadata/);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(listUrl);
+    await expect(detail).toBeFocused();
+  }
 });
