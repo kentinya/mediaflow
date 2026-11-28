@@ -1,9 +1,9 @@
 # Task 60.3 — 九个后台页面的统一外观
 
-Next Action: B REVIEWS THE SHORT LIBRARY SCROLL FIX FOR TASK 60.3
+Next Action: B COMPLETES TASK 60.3 REGRESSION AND NATIVE ACCEPTANCE
 
-Developer 已按 B 的剩余阻塞修正短媒体库根目录的外层留白滚动，并提交候选；
-用户确认的滚动条 v1.3 显隐与布局方案仍属于下一修复草案，不并入当前修正。
+B 已复验通过短媒体库根目录的空滚修正。当前 Task 仍待 B 补齐回归与原生验收，不退回 Developer。
+滚动条 v1.3、卡片边缘和按钮松手状态属于下一修复草案。
 
 ```text
 Task ID: 60.3
@@ -138,67 +138,63 @@ Task Base 仍为 `a1231bb378c05c1240fdd07c9456221b40413df5`。Developer 未自�
 ## B Review Result
 
 ```text
-Reviewed: a1231bb378c05c1240fdd07c9456221b40413df5..efb8d125ccd7c04df7c5d1635c74f57e4511dd1d
-Decision: FIX REQUIRED
-Task blocker: The short Media Library root scrolls 11 px into empty space at 390 × 844.
-Slice Required Outcomes / Surfaces all satisfied: NO
-Next: SAME TASK FIX LOOP
+Reviewed: a1231bb378c05c1240fdd07c9456221b40413df5..4ec0570dab4d4203f4ac639f2c510af8e2f295fc
+Short Media Library scroll correction: PASS
+Task decision: PENDING REQUIRED GATES
+New implementation blocker: NONE VERIFIED
+Next: B COMPLETES REMAINING ACCEPTANCE
 ```
 
-交接 HEAD `ff9251f85cf38bcc26f9511aeb5a924bd8811f7e` 相对候选只更新了本文件。B 检查完整
-Task 差异，用候选的生产构建和独立 Python / 临时 SQLite 服务，从真实网页入口复验：
+交接 HEAD `f69a0d58` 相对产品候选只更新本文件。B 检查了完整 Task 差异，使用候选生产构建和
+独立 Python／临时 SQLite 服务复验。上一轮退修及其他已验结果保留在 `f91804d4:TASK.md`。
 
-- 从未登录的「系统设置 → 运行设置」入口登录，原两段技术说明已移除；忘记密码仍有领码指引，
-  登录后回到原带参页，除登录外没有写请求。
-- 两种主题下从导航打开九个主页面，核对桌面和 390 px 的同级内容边界。两种库选中和清除后，
-  折行的操作与分页仍在底栏内。桌面短文件系页面和已复查的桌面分区条不再出现上一轮的空滚。
-- 两种主题下，探索「搜索」和两种库「新建文件夹 → 创建」的三个已知泛白触发点，从常态
-  **5.97:1** 到点击后移开鼠标保留焦点 **8.44:1**，不再落到浅底白字。
-- **剩余阻塞：** 在 390×844 登录，打开窄屏菜单进入「媒体库」。根目录读完后，最下面的分页
-  按钮已在窗口内（下缘 816 px），底栏也完整可见（下缘 827 px）。用滚轮或触控上划仍只把整页搬动
-  **11 px**，没有显示任何新内容。此时页面末尾是 28 px 的外层留白，超出窗口的只有这段留白。
-- 生产构建和差异空白检查通过。实测与截图见本地
-  `.git/validation-evidence/efb8d125ccd7c04df7c5d1635c74f57e4511dd1d/b-review/` 下的
-  `build.log`、`real-presentation.log`、`real-wheel.log`、`real-touch.log`、`library-390-*.png`。
-  已有产品阻塞，依流程在全量浏览器、其余真实 Python 表面和剩余视觉门禁前停下；修正后由 B 完成，
-  不把交接中的跨文件测试基线问题当成这次返工。
-
-### 当前 Task：开发指导与验收
-
-1. 从上述真实媒体库根目录复现，修改 [窄屏文件系页面的间距](web/src/shared/ui/styles.css#L16565)
-   和该页的内容边界：保留正常底部间距，但不让根目录已完整显示时仅为外层留白产生文档溢出。
-   保留随内容自然增高的底栏和真实表格滚动，不固定底栏高度，不用隐藏滚动条掩盖空滚。
-2. 扩展现有媒体库浏览器旅程；在 390×844 等到列表和分页读完，确认最后一行操作可见，
-   用滚轮和触控上划后页面仍在原位置。然后选中并清除目录，再把窗口缩矮：操作换行仍在底栏内，
-   有内容超出时能滚到分页。文件与存储管理沿原入口复验；保留桌面分区条和三处按钮修复。
-3. Developer 在 `web/` 运行 `npm run typecheck`、`npm run build`、受改动文件检查，并复用下列
-   已有浏览器入口。交接修正 SHA、实际短页／矮窗结果及仍未通过的项目，不跑 B 的全量门禁。
-
-```sh
-npm run test:e2e -- tests/e2e/page-transition.spec.ts -g '\[Task60\.3\]'
-npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/live-files.python.spec.ts
-```
+- **原阻塞关闭。** 从「系统设置 → 运行设置」的未登录入口登录，在外观设置选择主题，打开窄屏
+  菜单进入「媒体库」根目录。两种主题下，390×844 列表读完后分页和底栏均完整可见，滚轮、
+  触控上划后的 `scrollY` 均为 0，不再空滚 11 px。缩到 390×640 后能滚到分页，末尾保留
+  28 px；选中 Live 时底栏控件仍在卡内。继续从原菜单进入文件和存储管理，只在有内容溢出时滚动；
+  这条旅程除登录外没有写请求。
+- **通过项：** 生产构建、类型、Lint、Prettier、差异空白检查；Python UI 15 项；真实文件 8 项、
+  按钮可读性 10 项、设置 14 项、任务中心／存储 11 项。默认浏览器中的两条双主题跨页用例和
+  真实账号旅程通过。
+- **仍待 B 验收：** 全量 Vitest 1777 通过、1 失败；默认浏览器 296 通过、1 失败。分别在 Base
+  复现了同样的引擎设置读取断言和「整理规则」旧的未登录顶栏断言。真实自动化 5 条也在 Base 与候选
+  同样把正常登录请求计入业务写入；它们没有证明新建／取消弹层产生了多余业务请求。
+  探索专项的生产 CSP 通过，但夹具没有接入真实账号服务，登录处就显示「服务不可用」，未到探索页面。
+  原生合跑 56 条通过、5 条为上述基线失败，长手动整理回归和剩余生产视觉对照待完成。B 将单独核对
+  基线断言，并用能登录的现有原生环境补验探索；不降低断言，不把未验部分计为通过。
+- 证据见 `.git/validation-evidence/4ec0570dab4d4203f4ac639f2c510af8e2f295fc/b-review/` 中的
+  `real-library.log`、`vitest.log`、`default-e2e.log`、`native-site.log`、`native-explore.log`、
+  `native-visual.log` 和 `base-*.log`。
 
 ### Slice 60 重评
 
-- **RO-1 / AC-01：** 已验的认证行为与历史 Task 60.1 一致；本轮日常登录已简化并复验带参回原位。
-- **RO-2 / AC-02–03：** Task 60.2 的外观持久化和失败恢复证据仍适用；当前候选也能经现有设置切换两种主题。
-- **RO-3 / AC-04：** 当前候选已修正上述页面呈现与按钮触发点，但短媒体库仍有空滚，未到 PASS。
-  Slice 60 保持 ACTIVE，不提交 A 终审。
+- **RO-1 / AC-01：** 已验的认证行为与 Task 60.1 一致：真实账号建号、登录、回到原带参页、
+  重置及退出回归通过，移除登录解释不改变回跳。
+- **RO-2 / AC-02–03：** Task 60.2 的持久化、错误及竞态证据仍适用；当前候选真实设置用例
+  复验两种主题、本机图、退出和配置读取失败，不改变原业务设置。
+- **RO-3 / AC-04：** 两种主题跨九页和短媒体库修正已通过所运行的用例；真实探索、剩余原生回归、
+  生产视觉与回归门禁未齐。Slice 保持 ACTIVE，不提交 A 终审。
 
-## 下一次修复 Task 草案：滚动体验 v1.3（待当前 Task 通过）
+## 下一次修复 Task 草案：滚动体验 v1.3、卡片边缘和按钮松手状态
 
-用户已确认 v1.3 方案，要求排在当前 Task 之后。此段是下一轮的计划，不是当前 Task 的验收条件，
-也不是开发指令；B 在当前 Task PASS 后按当时的代码与 Slice 边界冻结下一 Task 的 ID、Base 和范围。
-拟定难度 **High**、测试级别 **T3**：同一体验覆盖页面、表格、侧栏和弹层，不改服务或数据。
+用户确认滚动条按 v1.3，并要求合并第 1 项（部分卡片看起来不完整）和第 3 项（按钮松手仍像被按住）。
+这是待冻结的下一轮草案，不启动实施，也不扩大当前 Task 的验收条件。B 在当前 Task PASS 后按当时的代码
+与 Slice 边界冻结 ID、Base 和范围。拟定难度 **High**、测试级别 **T3**：调整共享呈现，覆盖九个
+主页面、入口、表格、侧栏和弹层；**不纳入第 2 项切页闪淡**，不改现有整页过渡、服务或数据。
 
 **真实入口与现象。** 1440×900 登录进入「任务中心」，依次切「已结束 → 全部任务 → 已结束」：
-当前候选在「全部任务」分页已露出（下缘 855 px），却能向下滚 40 px；经典滚动条占去 15 px，
+上一轮对照中，「全部任务」分页已露出（下缘 855 px），却能向下滚 40 px；经典滚动条占去 15 px，
 账号入口与内容右缘左移，回到「已结束」又弹回。1440×800 时分页确实需要滚动，但切页仍不应移位。
 对照见同一候选的 `b-review/real-wheel.log` 和 `task-center-*-1440x900.png`。确认的离线稿本地留存为
 `.git/validation-evidence/efb8d125ccd7c04df7c5d1635c74f57e4511dd1d/scroll-design/scroll-v1.3.html`，
 SHA-256 `5e4a2d43337461601592b463fe763df6d9769a5d2da3a3b6e363eed4c50ec340`；以本段验收为准，
 不把离线稿、截图或演示数据打进产品。
+
+从「外观设置」选择「影院深色＋雪山星空」，再进「媒体库」或「整理规则」：有些标题卡只剩上下两条
+边线，标题和操作靠近边缘，视觉上像卡片没有画完；浅色下也能看到。打开「探索」，点「搜索」后
+把鼠标移开，或在 390 px 上点一下，按钮仍像被按住，点别处才退回。真实标签的选中态并不等于这类
+按压残留。证据见 `.git/validation-evidence/f91804d4c151fb11a50ea5bbb595a7a5ae2b91cf/visual-follow-up/`
+的双主题截图、`more-buttons.log` 和 `touch-button.log`。
 
 ### 下一次修复的开发指导
 
@@ -215,6 +211,13 @@ SHA-256 `5e4a2d43337461601592b463fe763df6d9769a5d2da3a3b6e363eed4c50ec340`；以
    用离线稿里的右侧字段提示。弹层只锁背景一次，长正文在卡内滚，保留关闭、Escape 和原有返回路径。
    开关弹层不跳宽，回原焦点及纵／横位置，不重置同一表格已经横滑过的状态。只处理呈现，不改路由、
    业务分页、数据或偏好存储。
+4. 按实际侧栏入口逐页核对标题、工具栏和内容卡片。在 [共享样式](web/src/shared/ui/styles.css) 中
+   给设计上是卡片的承载面补齐四边、圆角和左右内距，让标题、筛选和操作留在卡片内；普通状态横条
+   保留原语义。不恢复伸到内容边界之外的伪元素，不重复添加页面标题或引入空白滚动。
+5. 从共享 [Button](web/src/shared/ui/Button.tsx)（包括次按钮）到确有局部覆盖的按钮，分开短暂按压、悬停、键盘焦点和真实
+   选中／忙碌状态。短暂按压用 `:active`；只在能悬停的输入上显示悬停效果；键盘用
+   `:focus-visible` 保持清晰焦点环。保留原 DOM 焦点和弹层关闭后的焦点返回，不用 `blur()` 清理颜色，
+   不把危险、禁用、真实等待或选中态改成普通按钮颜色。
 
 ### 下一次修复的验收与测试
 
@@ -229,14 +232,25 @@ SHA-256 `5e4a2d43337461601592b463fe763df6d9769a5d2da3a3b6e363eed4c50ec340`；以
   「查看 Source」、打开后关闭。核对滑块三态、右侧提示、整页不横移及关闭后的原焦点与表格位置。
   再从任务中心打开长详情，滚动正文，标题与关闭仍可见；关闭后原列表不移位。校验键盘、触控和
   系统高对比／减少动态效果。
+- **九页卡片：** 两种主题都从侧栏走「探索、文件、媒体库、存储管理、整理规则、自动化、任务中心、
+  通知、系统设置」，在桌面与 390 px 对照标题及工具栏。该有的卡片四边和圆角完整，标题与操作
+  有内距；窄屏换行不盖住内容，不新增横向或仅为留白的纵向滚动。
+- **按钮状态：** 同一矩阵核对各页现有按钮和局部样式，另复查登录和实际弹层。用「探索 → 搜索」、
+  「整理规则 → 刷新」及文件／媒体库新建文件夹弹层覆盖主按钮、次按钮和弹层按钮。桌面鼠标松手
+  并移开、窄屏触摸松手后，普通按钮不等下一次点击就恢复常态；移开前可显示正常的鼠标悬停。
+  用 Tab 操作仍能看到焦点，从弹层 Escape 关闭后焦点回原入口；任务中心当前标签仍选中，
+  真实请求未结束仍显示等待，危险和禁用状态仍可辨。
 - **Developer：** 复用原测试和临时 Python 夹具，扩展已有 Task Center、Storage 和文件用例。
+  卡片边界与鼠标／触控／键盘用例复用现有 action readability 和 page transition 入口。
   在 `web/` 运行 `npm run typecheck`、`npm run build`、改动文件检查，
   `npm run test -- run src/shared/ui/AppShell.test.tsx src/shared/ui/modal-card.test.tsx`，以及：
 
 ```sh
 npm run test:e2e -- --config=playwright.python.config.ts \
   tests/e2e/operations-task-center-visual.python.spec.ts \
-  tests/e2e/storage-dialog.python.spec.ts tests/e2e/live-files.python.spec.ts
+  tests/e2e/storage-dialog.python.spec.ts tests/e2e/live-files.python.spec.ts \
+  tests/e2e/action-readability.python.spec.ts
+npm run test:e2e -- tests/e2e/page-transition.spec.ts
 ```
 
 - **B：** 独立复现上述旅程和九页、侧栏、入口及弹层矩阵，以实际滚动位移、布局坐标和截图验收；
