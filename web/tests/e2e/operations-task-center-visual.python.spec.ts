@@ -390,6 +390,124 @@ test("capture the four task-center views and the problem-file states", async ({
   await page.unroute("**/api/operations/runs*");
 });
 
+test("[Task60.4] a finished task-center page keeps one bottom inset without an empty scroll", async ({
+  page,
+  request,
+}) => {
+  // The B-review seven-record Ended/All population: three mixed problem Tasks,
+  // one paged-metadata Task and the three base fixtures. The eighth record is a
+  // real kernel-admitted Task on a bounded scope, so this journey covers both
+  // populations without claiming the Files fixture sources.
+  for (const endpoint of [
+    "seed-task-center-problems",
+    "seed-task-center-problem-page",
+  ]) {
+    await request.post(`${BASE}/__harness__/${endpoint}`);
+  }
+  await page.goto("/");
+  await submitSignIn(page, accountForToken(TOKEN));
+  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSidebarLink(page, "任务中心");
+  await expect(page).toHaveURL(/\/operations$/);
+  const views = page.getByRole("navigation", { name: "任务中心视图" });
+  const rows = page.locator(".mf-run-table-wrap tbody tr");
+  const pagerState = () =>
+    page.evaluate(() => {
+      const pager = Array.from(document.querySelectorAll("button")).find(
+        (button) => button.textContent?.trim() === "下一页",
+      );
+      return {
+        range:
+          document.documentElement.scrollHeight -
+          document.documentElement.clientHeight,
+        pagerBottom: pager?.getBoundingClientRect().bottom ?? null,
+      };
+    });
+
+  // The exact B-review sequence: ended, all, ended. The seven-record all page
+  // finishes inside the viewport, so neither the tab nor a wheel may reveal an
+  // empty strip below the pager.
+  for (const tab of ["已结束", "全部任务", "已结束"]) {
+    await views.getByRole("button", { name: tab, exact: true }).click();
+    await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
+    const state = await pagerState();
+    // Only a page whose pager is already fully visible must not scroll into
+    // the empty tail. A genuinely longer page below is allowed to scroll.
+    if (state.pagerBottom !== null && state.pagerBottom <= 900) {
+      expect(state.range).toBeLessThanOrEqual(1);
+    }
+  }
+  await views.getByRole("button", { name: "全部任务", exact: true }).click();
+  await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
+  await expect(rows).toHaveCount(7);
+  const seven = await pagerState();
+  expect(seven.pagerBottom).not.toBeNull();
+  expect(seven.pagerBottom! <= 900).toBe(true);
+  expect(seven.range).toBeLessThanOrEqual(1);
+  await page.mouse.move(1100, 740);
+  await page.mouse.wheel(0, 280);
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  // Add the eighth Task through the same current kernel admission the real
+  // creation journey uses, on a bounded scope that leaves the Files fixture
+  // sources untouched.
+  const admitted = await request.post(
+    `${BASE}/__harness__/seed-queued-task?scope=TaskCenter/Eighth`,
+  );
+  expect(admitted.ok()).toBeTruthy();
+  expect(
+    ((await admitted.json()) as { readonly taskId: string }).taskId,
+  ).toBeTruthy();
+  await views.getByRole("button", { name: "已结束", exact: true }).click();
+  await views.getByRole("button", { name: "全部任务", exact: true }).click();
+  await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
+  await expect(rows).toHaveCount(8);
+  const eight = await pagerState();
+  expect(eight.pagerBottom).not.toBeNull();
+  expect(eight.pagerBottom! <= 900).toBe(true);
+  expect(eight.range).toBeLessThanOrEqual(1);
+  await page.mouse.move(1100, 740);
+  await page.mouse.wheel(0, 280);
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  // At 1440x800 the same completed page genuinely needs scrolling to reach the
+  // pager, and the card/page end remains the end of the real range.
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await views.getByRole("button", { name: "全部任务", exact: true }).click();
+  const pager = page.getByRole("button", { name: "下一页", exact: true });
+  await expect(pager).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollHeight - window.innerHeight,
+    ),
+  ).toBeGreaterThan(0);
+  expect(
+    await pager.evaluate(
+      (element) => element.getBoundingClientRect().bottom > innerHeight,
+    ),
+  ).toBe(true);
+  await page.mouse.move(1100, 740);
+  await page.mouse.wheel(0, 2_000);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Math.abs(
+          window.scrollY -
+            (document.documentElement.scrollHeight - innerHeight),
+        ),
+      ),
+    )
+    .toBeLessThanOrEqual(1);
+  expect(
+    await pager.evaluate(
+      (element) => element.getBoundingClientRect().bottom <= innerHeight,
+    ),
+  ).toBe(true);
+});
+
 test("capture the in-context creation summary and confirmation journey", async ({
   page,
   request,
@@ -566,102 +684,6 @@ async function openSidebarLink(page: Page, name: string): Promise<void> {
   }
   await link.click();
 }
-
-test("[Task60.4] a finished task-center page keeps one bottom inset without an empty scroll", async ({
-  page,
-  request,
-}) => {
-  // The B-review seven-record Ended/All population: three mixed problem Tasks,
-  // one paged-metadata Task and the three base fixtures.
-  for (const endpoint of [
-    "seed-task-center-problems",
-    "seed-task-center-problem-page",
-  ]) {
-    await request.post(`${BASE}/__harness__/${endpoint}`);
-  }
-  await page.goto("/");
-  await submitSignIn(page, accountForToken(TOKEN));
-  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await openSidebarLink(page, "任务中心");
-  await expect(page).toHaveURL(/\/operations$/);
-  const views = page.getByRole("navigation", { name: "任务中心视图" });
-
-  // The exact B-review sequence: ended, all, ended. The seven-record all page
-  // finishes inside the viewport, so neither the tab nor a wheel may reveal an
-  // empty strip below the pager.
-  for (const tab of ["已结束", "全部任务", "已结束"]) {
-    await views.getByRole("button", { name: tab, exact: true }).click();
-    await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
-    const state = await page.evaluate(() => {
-      const pager = Array.from(document.querySelectorAll("button")).find(
-        (button) => button.textContent?.trim() === "下一页",
-      );
-      return {
-        range:
-          document.documentElement.scrollHeight -
-          document.documentElement.clientHeight,
-        pagerBottom: pager?.getBoundingClientRect().bottom ?? null,
-      };
-    });
-    // Only a page whose pager is already fully visible must not scroll into
-    // the empty tail. A genuinely longer page below is allowed to scroll.
-    if (state.pagerBottom !== null && state.pagerBottom <= 900) {
-      expect(state.range).toBeLessThanOrEqual(1);
-    }
-  }
-  await views.getByRole("button", { name: "全部任务", exact: true }).click();
-  await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
-  const shortPage = await page.evaluate(() => {
-    const pager = Array.from(document.querySelectorAll("button")).find(
-      (button) => button.textContent?.trim() === "下一页",
-    );
-    return {
-      range:
-        document.documentElement.scrollHeight -
-        document.documentElement.clientHeight,
-      pagerBottom: pager?.getBoundingClientRect().bottom ?? null,
-    };
-  });
-  expect(shortPage.pagerBottom).not.toBeNull();
-  const pagerFullyVisible = shortPage.pagerBottom! <= 900;
-  expect(shortPage.range <= 1).toBe(pagerFullyVisible);
-  if (pagerFullyVisible) {
-    await page.mouse.move(1100, 740);
-    await page.mouse.wheel(0, 280);
-    await page.waitForTimeout(150);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  }
-
-  // At 1440x800 the same completed page genuinely needs scrolling to reach the
-  // pager, and the single page inset remains the end of the real range.
-  await page.setViewportSize({ width: 1440, height: 800 });
-  await views.getByRole("button", { name: "全部任务", exact: true }).click();
-  const pager = page.getByRole("button", { name: "下一页", exact: true });
-  await expect(pager).toBeVisible();
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollHeight - window.innerHeight,
-    ),
-  ).toBeGreaterThan(0);
-  await page.mouse.move(1100, 740);
-  await page.mouse.wheel(0, 2_000);
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        Math.abs(
-          window.scrollY -
-            (document.documentElement.scrollHeight - innerHeight),
-        ),
-      ),
-    )
-    .toBeLessThanOrEqual(1);
-  expect(
-    await pager.evaluate(
-      (element) => element.getBoundingClientRect().bottom <= innerHeight,
-    ),
-  ).toBe(true);
-});
 
 test("[Task60.4] short menus and the automation form use the measured vertical rail", async ({
   page,

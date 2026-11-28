@@ -1985,7 +1985,7 @@ test("PATCH-20261108-1 a non-top detail keeps the background anchored through lo
   expectAnchored(await backgroundAnchor(page, tvOpener), tvBefore);
 });
 
-test("PATCH-20261108-2 Explore content aligns with compact pages at 1440, 1920 and 390", async ({
+test("PATCH-20261108-2 Explore content keeps the compact edge at 1440, 1920 and 390", async ({
   page,
 }) => {
   await connect(page);
@@ -2010,19 +2010,6 @@ test("PATCH-20261108-2 Explore content aligns with compact pages at 1440, 1920 a
     expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(
       exploreBox.x + exploreBox.width + 1,
     );
-
-    // The same viewport's Rules header starts on the same content edge.
-    await page
-      .getByRole("link", { name: "Organizing rules", exact: true })
-      .click();
-    await expect(
-      page.getByRole("heading", { name: "整理规则", exact: true }),
-    ).toBeVisible();
-    const rulesBox = await page.locator(".mf-rules-header").boundingBox();
-    if (rulesBox === null) throw new Error("Rules page has no visible box");
-    expect(rulesBox.x).toBeCloseTo(exploreBox.x, 0);
-    await page.getByRole("link", { name: "Explore", exact: true }).click();
-    await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
     if (width === 1440) {
       await page.screenshot({
         path: `${EVIDENCE}/PATCH-20261108-2-desktop-aligned.png`,
@@ -2058,29 +2045,6 @@ test("PATCH-20261108-2 Explore content aligns with compact pages at 1440, 1920 a
   expect(narrow.searchRight).toBeLessThanOrEqual(narrow.right + 1);
   expect(narrow.scrollWidth).toBeLessThanOrEqual(narrow.innerWidth);
   expect(narrow.columns).toBe(2);
-
-  // The Rules title card starts on the same narrow content edge.
-  await page.getByRole("button", { name: "Open menu" }).click();
-  await page
-    .getByRole("link", { name: "Organizing rules", exact: true })
-    .click();
-  await expect(
-    page.getByRole("heading", { name: "整理规则", exact: true }),
-  ).toBeVisible();
-  const narrowRules = await page.evaluate(() => {
-    const header = document.querySelector<HTMLElement>(".mf-rules-header");
-    if (header === null) throw new Error("Rules header missing");
-    return { x: header.getBoundingClientRect().x };
-  });
-  expect(narrowRules.x).toBeCloseTo(14, 0);
-  await page.screenshot({
-    path: `${EVIDENCE}/PATCH-20261108-2-mobile-390-rules.png`,
-    fullPage: false,
-    animations: "disabled",
-  });
-  await page.getByRole("button", { name: "Open menu" }).click();
-  await page.getByRole("link", { name: "Explore", exact: true }).click();
-  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
   await page.screenshot({
     path: `${EVIDENCE}/PATCH-20261108-2-mobile-390-aligned.png`,
     fullPage: true,

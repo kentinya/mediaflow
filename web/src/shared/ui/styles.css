@@ -7817,11 +7817,12 @@ tr[aria-selected="true"] {
   padding: 20px 18px 28px 23px;
 }
 
-/* 24px is the one bottom inset for the task center: at 1440x900 the finished
-   pager and this inset reach the viewport end without an empty scroll strip,
-   while 1440x800 still scrolls far enough to read the pager. */
+/* The task-center page tail is the viewport's own background, not document
+   padding. The card supplies the only footer (8px); a finished eight-row page
+   at 1440x900 ends at its pager without a scrollable empty strip, while
+   1440x800 still scrolls far enough to read the pager. */
 .mf-operations-inventory {
-  padding-bottom: 24px;
+  padding-bottom: 0;
 }
 
 :is(
@@ -7915,7 +7916,7 @@ tr[aria-selected="true"] {
 }
 
 .mf-task-center-panel .mf-run-layout {
-  padding: 0 18px 16px;
+  padding: 0 18px 8px;
 }
 
 .mf-task-center-panel .mf-run-filters {
@@ -7988,6 +7989,16 @@ tr[aria-selected="true"] {
 
 .mf-operations-inventory .mf-run-table-wrap td {
   padding: 10px 8px;
+}
+
+/* Eight finished rows plus the pager and the card's own 8px footer must fit
+   inside 1440x900 without turning the page inset into a scrollable tail.
+   Tighten only the dense All view on desktop; the narrow layouts keep their
+   touch-sized rows and their own page inset. */
+@media (min-width: 761px) {
+  .mf-operations-inventory .mf-run-table-all td {
+    padding: 8px;
+  }
 }
 
 .mf-operations-inventory .mf-run-table-wrap .mf-run-col-name {

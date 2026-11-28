@@ -1718,3 +1718,102 @@ test("[Task60.4] the Rules workspace shows the chosen scene in its margins and k
     path: "test-results/task60.4-rules-light-plain-390x600.png",
   });
 });
+
+test("[Task60.4] Explore and Rules keep one content edge on the configured fixture", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connectOn(page, "/");
+  const explore = page.getByRole("region", { name: "探索", exact: true });
+  await expect(explore).toBeVisible();
+  const primary = page.getByRole("navigation", { name: "Primary" });
+
+  const openPrimaryLink = async (name: string): Promise<void> => {
+    const link = primary.getByRole("link", { name, exact: true });
+    if (!(await link.isVisible())) {
+      await page
+        .getByRole("button", { name: "Open menu", exact: true })
+        .click();
+    }
+    await link.click();
+  };
+
+  const exploreEdge = () =>
+    page.evaluate(() => {
+      const toolbar = document.querySelector<HTMLElement>(
+        ".mf-explore-toolbar",
+      );
+      const search = document.querySelector<HTMLElement>(".mf-explore-search");
+      const sidebar = document.querySelector<HTMLElement>(".mf-shell-sidebar");
+      if (toolbar === null || search === null) {
+        throw new Error("Explore toolbar or search is missing");
+      }
+      const toolbarRect = toolbar.getBoundingClientRect();
+      const searchRect = search.getBoundingClientRect();
+      return {
+        x: toolbarRect.x,
+        right: toolbarRect.right,
+        searchInset: searchRect.x - toolbarRect.x,
+        searchRight: searchRect.right,
+        sidebarEnd: sidebar?.getBoundingClientRect().right ?? 0,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      };
+    });
+
+  const rulesEdge = () =>
+    page
+      .locator(".mf-rules-header")
+      .evaluate((element) => element.getBoundingClientRect().x);
+
+  // The first Rules read must be the configured inventory, not the
+  // unavailable branch another fixture can return when it has no Rules
+  // service.
+  const loaded = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/operations/rules/inventory") &&
+      response.status() === 200,
+  );
+  const checkWidth = async (width: number): Promise<void> => {
+    await page.setViewportSize({ width, height: width === 390 ? 600 : 900 });
+    if (!(await explore.isVisible())) {
+      await openPrimaryLink("Explore");
+    }
+    await expect(explore).toBeVisible();
+    const exploreBox = await exploreEdge();
+    if (width === 390) {
+      expect(exploreBox.x).toBeCloseTo(14, 0);
+    } else {
+      expect(exploreBox.x - exploreBox.sidebarEnd).toBeCloseTo(23, 0);
+    }
+    expect(exploreBox.searchInset).toBeGreaterThanOrEqual(14);
+    expect(exploreBox.searchRight).toBeLessThanOrEqual(exploreBox.right + 1);
+    expect(exploreBox.scrollWidth).toBeLessThanOrEqual(exploreBox.innerWidth);
+    if (width === 1440) {
+      await openPrimaryLink("Organizing rules");
+      expect((await loaded).status()).toBe(200);
+    } else {
+      await openPrimaryLink("Organizing rules");
+    }
+    await expect(
+      page.getByRole("navigation", { name: "规则分类" }),
+    ).toBeVisible();
+    // The overview only renders for a loaded, available inventory; the header
+    // alone also exists while the read is pending or unavailable.
+    await expect(page.locator(".mf-rules-overview")).toBeVisible();
+    expect(await rulesEdge()).toBeCloseTo(exploreBox.x, 0);
+    if (width !== 390) {
+      await page.screenshot({
+        path: `test-results/task60.4-aligned-${width}x900.png`,
+      });
+    } else {
+      await page.screenshot({
+        path: "test-results/task60.4-aligned-390x600.png",
+      });
+    }
+  };
+
+  await checkWidth(1440);
+  await checkWidth(1920);
+  await checkWidth(390);
+});
