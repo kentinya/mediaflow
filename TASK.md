@@ -21,12 +21,12 @@ Next Action: DEVELOPER IMPLEMENTATION
 
 从侧栏依次打开九个主页面，首屏按用户确认的离线稿逐页对照。进入指定添加、编辑或配置内容入口后，
 滚动行为沿用真实自动化表单的细滑块和透明轨道。视觉验收覆盖九个侧栏入口首屏和用户指定的两个系统设置分区。
-从各自列表或分区的可见入口验收表单、配置内容、操作状态、自动化目录列表与长路径栏的滚动。
+从各自列表或分区的可见入口验收表单、配置内容、操作状态、自动化目录列表、长路径栏与复制／移动弹窗的滚动。
 首屏离线稿 SHA-256 为 `ec573f246e99f2ed01aec04832b937588ca4e4792102eedbb7f612886ae0e4cb`。
 [首屏离线稿](dist/design-previews/MediaFlow-page-layout-review.html) · [Slice 60](SLICE.md#acceptance-criteria)
 
-补充滚动稿 SHA-256 为 `0ed3816a80d298e291a600323129f242ca0d430321b9a510469c71c9bef55b65`。
-用户确认操作状态、自动化目录列表与长路径栏纳入本 Task。「复制／移动」目标弹窗留在离线稿供评审。
+补充滚动稿锁定背景的版本 SHA-256 为 `5659dfa60236c532467d2b8b53016786579db9414670f7915664114a41b8a4da`。
+用户确认操作状态、自动化目录列表、长路径栏与复制／移动弹窗纳入本 Task。
 [补充滚动稿](dist/design-previews/MediaFlow-page-layout-scroll-followup.html)
 
 ### 九个主页面逐屏开发指导
@@ -69,6 +69,9 @@ Next Action: DEVELOPER IMPLEMENTATION
 选中项有浅紫底，自动化任务列表选中项底色透明。
 同一矮窗下，文件的操作状态弹窗和记录列表都能独立滚动，自动化的「浏览目录」在打开含多项的目录后
 显示原生滚动条，文件页的多级长路径挤出一条原生横向滚动条。
+在独立的真实测试站从文件和媒体库勾选条目打开「复制」及「移动」，在遮罩上向上滚动 500 px，背景也向上移动。
+正文回到顶端后继续向上滚，同样会带动背景。两个页面共用 `TransferDialog.tsx`，其 `ModalDialog` 使用固定遮罩和
+整张卡片的原生滚动，未锁定背后的页面。
 
 | 真实入口 | 修改位置与方法 |
 | --- | --- |
@@ -80,6 +83,7 @@ Next Action: DEVELOPER IMPLEMENTATION
 | 文件／媒体库 → 当前页面操作状态 | 在 `LibraryFileOperationsDialog.tsx` 将记录列表、页码和详情置于同一 `ScrollRegion`，将标题和底部关闭按钮放在滚动区之外。移除该弹窗记录列表的内层纵滚，在操作状态的弹窗调用中启用该布局。 |
 | 自动化 → 新建／编辑自动化任务 → 选择支持子目录的来源 → 指定子目录 → 浏览目录 | 新建和编辑共用 `AutomationDefinitionFormFields.tsx`。在 `.mf-automation-create-directory-list` 的有界列表接入 `ScrollRegion`，保留目录导航和「选择当前目录」。 |
 | 文件／媒体库 → 逐级进入目录 → 路径栏超宽 | 在共享 `FilesBreadcrumbs` 接入横向滑块，保留当前目录自动露出和点击面包屑返回。自动定位不计作首次有效横滑。 |
+| 文件／媒体库 → 勾选条目 → 底部选择栏 → 复制／移动 | 在共享 `TransferDialog.tsx` 把目标和进度内容放进同一个可滚动正文，固定标题和底部操作区。复用 `modal-card.tsx` 的背景滚动锁定和滚动条占位处理，在同一弹窗显示进度时继续锁定。滚动到正文边缘后把手势留在弹窗，关闭时恢复页面滚动和触发按钮焦点。 |
 
 3. 参考 `AutomationCreateDialog.tsx`、`AutomationEditDialog.tsx` 与 `shared/ui/scroll-area.tsx`。
    卡片标题、底部操作栏保持在正文滚动区域外。让现有网格或列布局把剩余高度交给内层正文，使其成为唯一
@@ -105,27 +109,34 @@ Next Action: DEVELOPER IMPLEMENTATION
   和长列表，核对滑块显隐后选择当前目录，确认选择回填来源范围。文件和媒体库分别从短路径进入多级长路径，
   核对当前目录自动露出时细滑块仍常驻，实际横滑后停下淡出，再滑时重现。点击祖先目录返回，核对短路径
   无滑块、长路径滑动时无提示或布局位移。
+  在文件和媒体库先滚动列表，勾选条目，再分别打开「复制」和「移动」。在遮罩上滚动，在正文上、下边缘继续滚动，
+  核对背景位置和宽度不变。在正文内滚到目标目录和冲突选项，核对标题、取消和操作按钮位置固定。用「取消」或
+  Escape 返回，核对选中项、焦点和原滚动位置，随后滚动确认列表恢复。未提交时确认没有传输请求。真实窄屏用触控
+  复验正文和遮罩，桌面用滚轮，键盘可滚动已聚焦的正文。
 - **AC3 原操作。** 从「文件 → 库卡菜单 → 编辑资源库」滚到表单后段并返回原步骤。取消后回到触发入口，
   在编辑发生变化的规则表单复验已有继续编辑或放弃修改选择。系统设置在读取 JSON 后选字、复制，再到
   导入框输入长内容，用键盘移动光标和滚动，确认保留输入且浏览滚动、切换步骤、取消均没有业务提交。
   通过既有设置用例复验主题切换即时生效，以及签发令牌后的明文提示、刷新列表和确认吊销。
+  用既有测试数据选择目标库与目录，复验传输确认、进度、冲突或失败提示及本库「当前页面操作状态」的读回。
+  确认同一弹窗从目标选择进入进度时，背景仍停在原位。
   原有加载、校验、保存与恢复由直接受影响的既有测试复验。
 
 **Developer** 在 `web/` 运行 `npm run typecheck`、`npm run build`，并运行下列针对性检查。
 
 ```sh
-npm run test -- run src/shared/ui/scroll-area.test.tsx src/shared/ui/files-path.test.tsx src/features/library/LibraryFileOperationsDialog.test.tsx src/features/operations/AutomationCreateDialog.test.tsx src/features/library/StorageFilesPage.test.tsx src/features/library/MediaLibraryFilesPage.test.tsx src/features/storage/StorageManagementPage.test.tsx src/features/rules/RulesWorkspacePage.test.tsx src/features/configuration/ConfigurationPage.test.tsx src/features/appearance/AppearancePanel.test.tsx
-npm run test:e2e -- tests/e2e/library-files.spec.ts tests/e2e/medialib-config.spec.ts tests/e2e/storage-management.spec.ts tests/e2e/rules-readiness.spec.ts tests/e2e/configuration-settings.spec.ts
+npm run test -- run src/shared/ui/scroll-area.test.tsx src/shared/ui/files-path.test.tsx src/shared/ui/modal-card.test.tsx src/features/library/LibraryFileOperationsDialog.test.tsx src/features/library/MediaLibraryTransfers.test.tsx src/features/operations/AutomationCreateDialog.test.tsx src/features/library/StorageFilesPage.test.tsx src/features/library/MediaLibraryFilesPage.test.tsx src/features/storage/StorageManagementPage.test.tsx src/features/rules/RulesWorkspacePage.test.tsx src/features/configuration/ConfigurationPage.test.tsx src/features/appearance/AppearancePanel.test.tsx
+npm run test:e2e -- tests/e2e/library-files.spec.ts tests/e2e/medialib-config.spec.ts tests/e2e/medialib-transfers.spec.ts tests/e2e/storage-management.spec.ts tests/e2e/rules-readiness.spec.ts tests/e2e/configuration-settings.spec.ts
 ```
 
 **B** 独立审查完整 Task Base..候选。用候选生产构建和独立的真实 Python／SQLite 测试实例逐屏验收
 AC1–AC3。在独立测试环境运行既有真实套件，覆盖已验收的自动化基准、存储卡、库表单、设置与任务中心。
-在现有文件操作和自动化浏览器旅程中核对补充滚动稿的三处实测行为。
+在现有文件操作和自动化浏览器旅程中核对补充滚动稿的四处实测行为。文件操作使用其专用的真实 Python 测试配置。
 
 ```sh
 npm run lint
 npm run format:check
-npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/automation-create-dialog.python.spec.ts tests/e2e/storage-dialog.python.spec.ts tests/e2e/direct-files.python.spec.ts tests/e2e/configuration-settings.python.spec.ts tests/e2e/operations-task-center-visual.python.spec.ts
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/automation-create-dialog.python.spec.ts tests/e2e/storage-dialog.python.spec.ts tests/e2e/configuration-settings.python.spec.ts tests/e2e/operations-task-center-visual.python.spec.ts
+npm run test:e2e -- --config=playwright.direct-files.python.config.ts tests/e2e/direct-files.python.spec.ts
 ```
 
 复核遵循 T3 分工及当前 Slice 的最终门禁。开发轮次与复核轮次分别预留测试时间，按用户要求少于当轮总时间
