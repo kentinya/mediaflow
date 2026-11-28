@@ -4,8 +4,6 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   useAuthAccount,
   useFirstAdministratorRequired,
-  useIntendedPath,
-  useIntendedSearch,
   useRestoreError,
   useSessionStatus,
 } from "../../shared/api/auth-context";
@@ -102,8 +100,6 @@ export function EntryPage() {
   const account = useAuthAccount();
   const firstAdministratorRequired = useFirstAdministratorRequired();
   const restoreError = useRestoreError();
-  const intendedPath = useIntendedPath();
-  const intendedSearch = useIntendedSearch();
   // A password change that ended the session leaves one non-secret notice for
   // this newly mounted root entry. It becomes the initial visible result and
   // is consumed once, so a later visit never replays an old outcome.
@@ -721,13 +717,7 @@ export function EntryPage() {
         onSubmit={submitLogin}
         aria-busy={submitting || verifying || pending !== null}
       >
-        <EntryIntro title="Sign in">
-          <p>
-            Use the MediaFlow account for this instance. The session stays in a
-            server-issued HttpOnly cookie and continues after a refresh or a new
-            tab on this device.
-          </p>
-        </EntryIntro>
+        <EntryIntro title="Sign in" />
         <TextField
           id="login-username"
           label="Login name"
@@ -769,13 +759,6 @@ export function EntryPage() {
             Forgot password?
           </button>
         </div>
-        {intendedPath !== null && !setupCompletedHere ? (
-          <p className="mf-entry-context">
-            After signing in you will return to {intendedPath}
-            {intendedSearch ? `?${intendedSearch}` : ""}. The intended page is
-            only restored; no prior write or media effect is replayed.
-          </p>
-        ) : null}
         {feedbackBanner}
         <div className="mf-entry-actions">
           <Button

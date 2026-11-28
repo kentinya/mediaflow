@@ -6,6 +6,10 @@
   --ink: #18243b;
   --muted: #57678a;
   --accent: #1268f5;
+  /* A solid action's fill is separate from accent-coloured inline text.
+     Hover/focus keeps white labels on this fill in both appearance schemes. */
+  --button-fill: #1268f5;
+  --button-fill-strong: #0d4fb8;
   /* `--accent` fills a solid primary action and carries white text (4.86:1).
      Accent-coloured text and hover states use the darker tone so they stay
      readable on the pale surfaces those states paint. */
@@ -949,19 +953,21 @@ body {
 }
 
 .mf-button {
-  border: 1px solid var(--accent);
+  border: 1px solid var(--button-fill);
   border-radius: 6px;
-  background: var(--accent);
+  background: var(--button-fill);
   color: #ffffff;
   padding: 9px 14px;
   cursor: pointer;
 }
 
-/* Primary hover/focus darkens the fill; the white label keeps its contrast. */
+/* Primary hover/focus darkens the fill; the white label keeps its contrast.
+   The fill token is deliberately distinct from accent-coloured text, which
+   becomes a light ink under the dark appearance scheme. */
 .mf-button:not(:disabled):hover,
 .mf-button:not(:disabled):focus {
-  border-color: var(--accent-strong);
-  background: var(--accent-strong);
+  border-color: var(--button-fill-strong);
+  background: var(--button-fill-strong);
 }
 
 .mf-button:disabled {
@@ -1493,6 +1499,8 @@ body {
      an AA ratio and the text tone is dark enough for the soft selection tint. */
   --files-accent: #1f56d8;
   --files-accent-strong: #1a4bc4;
+  --files-button-fill: #1f56d8;
+  --files-button-fill-strong: #1a4bc4;
   --files-accent-soft: #e8efff;
   --files-disabled-surface: #edf1f6;
   --files-disabled-ink: #46556b;
@@ -1500,7 +1508,6 @@ body {
   --files-enabled: #16a34a;
   color: var(--files-ink);
   background: var(--files-bg);
-  min-height: 100%;
   padding: 20px 24px 28px;
   border-radius: 10px;
 }
@@ -1567,8 +1574,8 @@ body {
 
 .mf-files-page .mf-button-primary:not(:disabled):hover,
 .mf-files-page .mf-button-primary:not(:disabled):focus {
-  border-color: var(--files-accent-strong);
-  background: var(--files-accent-strong);
+  border-color: var(--files-button-fill-strong);
+  background: var(--files-button-fill-strong);
   color: #ffffff;
 }
 
@@ -1581,8 +1588,8 @@ body {
 }
 
 .mf-files-page .mf-button-primary {
-  background: var(--files-accent);
-  border-color: var(--files-accent);
+  background: var(--files-button-fill);
+  border-color: var(--files-button-fill);
   color: #ffffff;
 }
 
@@ -2737,7 +2744,6 @@ button.mf-grid-button {
 
 /* --- Slice 37 reference Files composition ------------------------------- */
 .mf-files-page {
-  min-height: calc(100vh - 58px);
   padding: 20px 18px 28px 23px;
   border-radius: 0;
   background: var(--theme-panel);
@@ -2796,8 +2802,8 @@ button.mf-grid-button {
 }
 
 .mf-files-page .mf-button-primary {
-  border-color: var(--files-accent);
-  background: var(--files-accent);
+  border-color: var(--files-button-fill);
+  background: var(--files-button-fill);
   color: #ffffff;
 }
 
@@ -4852,8 +4858,8 @@ button.mf-grid-button {
   .mf-button:not(.mf-button-secondary):not(.mf-button-danger):not(
     :disabled
   ):focus {
-  border-color: var(--accent-strong);
-  background: var(--accent-strong);
+  border-color: var(--button-fill-strong);
+  background: var(--button-fill-strong);
   color: #fff;
 }
 .mf-operations-inventory .mf-button-secondary {
@@ -13927,11 +13933,6 @@ tr[aria-selected="true"] {
   font-size: 0.9rem;
 }
 
-.mf-entry-context {
-  color: var(--mf-text-muted, var(--theme-ink));
-  font-size: 0.9rem;
-}
-
 .mf-account-menu {
   position: absolute;
   z-index: 40;
@@ -14602,6 +14603,8 @@ html[data-appearance-scheme] {
   --muted: var(--theme-muted);
   --accent: var(--theme-primary);
   --accent-strong: var(--theme-accent-ink);
+  --button-fill: var(--theme-primary);
+  --button-fill-strong: var(--theme-primary-hover);
   --accent-soft: var(--theme-accent-soft);
   --disabled-surface: var(--theme-raise);
   --disabled-ink: var(--theme-muted);
@@ -14623,72 +14626,70 @@ html[data-appearance-scheme]
 }
 /* [Task60.3] Page-level descriptions, standalone labels, library status and
    section navigation need a deterministic carrier over every scene. The
-   surface is painted behind the existing text block (negative inset) so the
-   artwork still fills the workspace and no control, heading or navigation
-   item changes position. It reuses the shared panel, edge, radius and shadow
-   rather than introducing another palette. */
+   carrier is the element's own surface, not an absolutely positioned inset:
+   it therefore starts and ends on the same content boundary as the page body,
+   adds no horizontal/vertical scroll range and is never clipped by a scroll
+   container (the previous negative inset did both). The title/toolbar bands
+   use block borders only, so their label starts exactly on the page boundary.
+   Header paddings are block-only; the title text stays aligned with the body. */
 html[data-appearance-scheme]
   :is(
     .mf-page-context,
     .mf-explore-toolbar,
     .mf-explore-boundary,
-    .mf-files-header,
     .mf-library-root-summary,
     .mf-notification-toolbar,
     .mf-notification-inline-reason,
     .mf-operations-inventory > .mf-dashboard-head,
     .mf-operations-inventory > .mf-dashboard-meta,
     .mf-automation-create-background > .mf-dashboard-head,
-    .mf-automation-create-background > .mf-run-tabs,
     .mf-notifications-page > .mf-dashboard-head,
-    .mf-notifications-page > .mf-run-tabs,
     .mf-rules-header,
-    .mf-rules-tabs,
     .mf-settings-page-header,
-    .mf-settings-sections,
     .mf-look-heading,
     .mf-automation-filters
   ) {
-  position: relative;
-  isolation: isolate;
+  border-block: 1px solid var(--theme-edge);
+  background: var(--theme-panel);
+}
+/* Files keeps its established header height: the reading band adds the
+   surface, not extra page height that would turn a short page into an empty
+   scroll. The title's line box already supplies its vertical inset. */
+html[data-appearance-scheme] .mf-files-header {
+  border-block: 1px solid var(--theme-edge);
+  background: var(--theme-panel);
 }
 html[data-appearance-scheme]
   :is(
-    .mf-page-context,
-    .mf-explore-toolbar,
-    .mf-explore-boundary,
-    .mf-files-header,
-    .mf-library-root-summary,
-    .mf-notification-toolbar,
-    .mf-notification-inline-reason,
     .mf-operations-inventory > .mf-dashboard-head,
-    .mf-operations-inventory > .mf-dashboard-meta,
     .mf-automation-create-background > .mf-dashboard-head,
-    .mf-automation-create-background > .mf-run-tabs,
     .mf-notifications-page > .mf-dashboard-head,
-    .mf-notifications-page > .mf-run-tabs,
     .mf-rules-header,
-    .mf-rules-tabs,
     .mf-settings-page-header,
-    .mf-settings-sections,
     .mf-look-heading,
+    .mf-explore-toolbar,
+    .mf-notification-toolbar,
     .mf-automation-filters
-  )::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: -8px -12px;
+  ) {
+  height: auto;
+  padding-block: 8px;
+}
+html[data-appearance-scheme]
+  :is(
+    .mf-automation-create-background > .mf-run-tabs,
+    .mf-notifications-page > .mf-run-tabs,
+    .mf-rules-tabs,
+    .mf-settings-sections
+  ) {
   border: 1px solid var(--theme-edge);
   border-radius: var(--theme-radius);
   background: var(--theme-panel);
-  box-shadow: 0 10px 28px var(--theme-shadow);
 }
 /* [Task60.3] Result context and status are also page-level reading text:
    Explore's applied conditions, search-mode note, wait/pager state and the
-   Automation list's task count and paging hint. They reuse the same shared
-   panel, edge and shadow with a tighter inset because each is a single
-   reading line rather than a toolbar or navigation block. The negative inset
-   still keeps the artwork visible around the line and moves no control. */
+   Automation list's task count and paging hint. The background belongs to the
+   line itself, so the reading surface can never extend past the text or alter
+   the page's scroll geometry. */
 html[data-appearance-scheme]
   :is(
     .mf-explore-mode-note,
@@ -14701,29 +14702,7 @@ html[data-appearance-scheme]
     .mf-automation-workspace .mf-count-section > .mf-dashboard-meta,
     .mf-notifications-page > .mf-dashboard-meta
   ) {
-  position: relative;
-  isolation: isolate;
-}
-html[data-appearance-scheme]
-  :is(
-    .mf-explore-mode-note,
-    .mf-explore-applied,
-    .mf-explore-hint,
-    .mf-explore-options-status,
-    .mf-explore-status,
-    .mf-explore-page-status,
-    .mf-explore-pager-status,
-    .mf-automation-workspace .mf-count-section > .mf-dashboard-meta,
-    .mf-notifications-page > .mf-dashboard-meta
-  )::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: -6px -12px;
-  border: 1px solid var(--theme-edge);
-  border-radius: 10px;
   background: var(--theme-panel);
-  box-shadow: 0 8px 22px var(--theme-shadow);
 }
 /* The Storage inventory table is the one page-level table that is not already
    inside a content card. Its row text and secondary identifiers therefore need
@@ -14806,14 +14785,14 @@ html[data-appearance-scheme] input[type="range"] {
   accent-color: var(--theme-primary);
 }
 html[data-appearance-scheme] :is(.mf-button-primary, .mf-account-avatar) {
-  background: var(--theme-primary);
-  border-color: var(--theme-primary);
+  background: var(--button-fill);
+  border-color: var(--button-fill);
   color: white;
 }
 html[data-appearance-scheme]
   .mf-button-primary:not(:disabled):is(:hover, :focus-visible) {
-  background: var(--theme-primary-hover);
-  border-color: var(--theme-primary-hover);
+  background: var(--button-fill-strong);
+  border-color: var(--button-fill-strong);
   color: white;
 }
 html[data-appearance-scheme] .mf-button-primary:disabled {
@@ -14824,7 +14803,14 @@ html[data-appearance-scheme] .mf-button-primary:disabled {
 html[data-appearance-scheme]
   .mf-files-header-actions
   .mf-button-primary:not(:disabled) {
-  background: var(--theme-primary);
+  background: var(--button-fill);
+  color: white;
+}
+html[data-appearance-scheme]
+  .mf-files-header-actions
+  .mf-button-primary:not(:disabled):is(:hover, :focus) {
+  border-color: var(--button-fill-strong);
+  background: var(--button-fill-strong);
   color: white;
 }
 html[data-appearance-scheme] .mf-account-menu {
@@ -14852,6 +14838,8 @@ html[data-appearance-scheme] .mf-files-page {
   --files-muted: var(--theme-muted);
   --files-accent: var(--theme-primary-high);
   --files-accent-strong: var(--theme-accent-ink);
+  --files-button-fill: var(--theme-primary);
+  --files-button-fill-strong: var(--theme-primary-hover);
   --files-accent-soft: var(--theme-accent-soft);
   --files-enabled: var(--theme-ok);
   --files-disabled-surface: var(--theme-raise);
@@ -15508,13 +15496,6 @@ html[data-appearance-scheme] input[type="range"]::-moz-range-thumb {
     monospace;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-}
-
-.mf-entry-context {
-  margin: 1px 0 11px;
-  color: var(--entry-muted);
-  font-size: 12px;
-  line-height: 1.55;
 }
 
 .mf-entry-waiting {
@@ -16565,4 +16546,44 @@ html[data-appearance-scheme]
   border-radius: 6px;
   background: var(--theme-field);
   color: var(--theme-ink);
+}
+
+/* --- Task60.3 shared page boundaries and short-page scroll ---------------
+   The nine business pages share one content inset at every breakpoint, and
+   each page's own padding is the only bottom whitespace. Files previously
+   repeated the shell's viewport height and then added the shell's 40px tail,
+   so a short page could scroll into an empty strip. The title/toolbar carrier
+   is painted on the element box, so these pages never gain an extra scroll
+   range from decoration. */
+.mf-shell-main:has(.mf-files-page) {
+  padding-bottom: 0;
+}
+
+@media (max-width: 850px) {
+  /* The fixed 64px navigation rail and the 58px topbar are outside the main
+     content, so a viewport-height main must not count them twice. */
+  .mf-shell-main {
+    min-height: calc(100vh - 122px);
+  }
+
+  :is(
+    .mf-files-page,
+    .mf-explore,
+    .mf-rules-page,
+    .mf-operations-inventory,
+    .mf-automation-workspace,
+    .mf-settings-page,
+    .mf-notifications-page
+  ) {
+    padding: 18px 14px 28px;
+  }
+}
+
+/* A footer that wraps controls keeps all rows inside its own surface: the
+   natural height replaces the former fixed 64px box, so Move/Deselect/Paging
+   cannot render below the border after a narrow selection change. */
+.mf-files-footer {
+  height: auto;
+  min-height: 64px;
+  padding: 10px 13px;
 }

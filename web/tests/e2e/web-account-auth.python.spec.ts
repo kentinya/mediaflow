@@ -366,6 +366,17 @@ test("a deep link, refresh and same-version restart restore the session without 
 
   await page.goto(`${BASE}/operations?view=ended`);
   await expect(page).toHaveURL(`${BASE}/`);
+  // [Task60.3] The ordinary login shows only the brand, title, form and
+  // actions: neither the cookie mechanics nor the recorded target address
+  // leaks into the card copy. The original page is still restored below.
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(
+    page.getByText(/After signing in you will return to/),
+  ).toHaveCount(0);
+  await expect(page.getByText(/HttpOnly|server-issued cookie/)).toHaveCount(0);
+  const entryCardText = await page.locator(".mf-entry-card").innerText();
+  expect(entryCardText).not.toContain("/operations");
+  expect(entryCardText).not.toContain("view=ended");
   await submitSignIn(page, "admin", INITIAL_PASSWORD);
   await expect(page).toHaveURL(`${BASE}/operations?view=ended`);
   await expect(

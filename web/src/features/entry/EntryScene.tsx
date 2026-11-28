@@ -48,7 +48,7 @@ export function EntryScene({ mode, children }: EntrySceneProps) {
 
 export interface EntryIntroProps {
   readonly title: string;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 }
 
 /** One focusable level-one heading so screen changes never drop focus. */

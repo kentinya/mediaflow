@@ -644,3 +644,83 @@ test("[Task60.3] both themes keep default, selected and selected-hover grid stat
   }
   expect(api.every((entry) => entry.method === "GET")).toBe(true);
 });
+
+test("[Task60.3] narrow library footer keeps wrapped selection and paging controls inside its surface in both themes", async ({
+  page,
+}) => {
+  const api = apiRequestsOf(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  const footerLayout = async () =>
+    page.locator(".mf-files-footer").evaluate((footer) => {
+      const footerRect = footer.getBoundingClientRect();
+      const controls = [
+        ...footer.querySelectorAll(
+          "button, .mf-selection-summary, .mf-files-pagination",
+        ),
+      ];
+      return {
+        height: footerRect.height,
+        outside: controls
+          .filter((control) => {
+            const rect = control.getBoundingClientRect();
+            return (
+              rect.left < footerRect.left - 1 ||
+              rect.right > footerRect.right + 1 ||
+              rect.top < footerRect.top - 1 ||
+              rect.bottom > footerRect.bottom + 1
+            );
+          })
+          .map((control) => (control.textContent ?? "").trim().slice(0, 40)),
+      };
+    });
+
+  for (const scheme of ["dark", "light"] as const) {
+    await selectScheme(page, scheme);
+    for (const mediaLibrary of [false, true]) {
+      const kind = mediaLibrary ? "media" : "resource";
+      await openFiles(page, mediaLibrary);
+      const folder = page.getByRole("checkbox", {
+        name: `选择 ${mediaLibrary ? "Dune (2021)" : "Movies"}`,
+        exact: true,
+      });
+      await expect(folder).toBeVisible();
+      await folder.check();
+      await expect(page.locator(".mf-files-footer")).toContainText(
+        "已选择 1 个文件夹",
+      );
+
+      const selected = await footerLayout();
+      expect(
+        selected.outside,
+        `${scheme} ${kind} selected controls outside the footer`,
+      ).toEqual([]);
+      expect(
+        selected.height,
+        `${scheme} ${kind} selected footer must grow with its wrapped rows`,
+      ).toBeGreaterThan(64);
+
+      await folder.uncheck();
+      await expect(page.locator(".mf-files-footer")).toContainText(
+        /已选择 0 个(项目|文件)/,
+      );
+      const cleared = await footerLayout();
+      expect(
+        cleared.outside,
+        `${scheme} ${kind} cleared controls outside the footer`,
+      ).toEqual([]);
+      expect(
+        cleared.height,
+        `${scheme} ${kind} cleared footer must grow with its wrapped rows`,
+      ).toBeGreaterThan(64);
+      await expect(
+        page.locator(".mf-files-pagination .mf-page-number"),
+      ).toBeVisible();
+    }
+  }
+
+  expect(
+    api.filter((entry) => entry.method !== "GET" && entry.method !== "HEAD"),
+    "selection, deselection and theme changes must not write",
+  ).toEqual([]);
+});

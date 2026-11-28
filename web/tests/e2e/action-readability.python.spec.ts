@@ -1097,6 +1097,84 @@ test.describe("readable V2 actions", () => {
     });
   });
 
+  test("[Task60.3] pointer-clicked search and library create actions keep an AA fill in both themes", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1536, height: 1024 });
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (
+        request.url().includes("/api/") &&
+        !request.url().includes("/api/auth/") &&
+        request.method() !== "GET" &&
+        request.method() !== "HEAD"
+      ) {
+        writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
+      }
+    });
+
+    const measureFocused = async (target: Locator, label: string) => {
+      const measured = (await target.evaluate(
+        new Function(`return (${MEASURE})(arguments[0]);`) as never,
+      )) as Measured;
+      expectReadable(label, measured);
+      expect(
+        await target.evaluate((element) => document.activeElement === element),
+        `${label} lost the browser click focus`,
+      ).toBe(true);
+      return measured;
+    };
+
+    for (const scheme of ["dark", "light"] as const) {
+      await selectScheme(page, scheme);
+      await openSurface(page, "/explore");
+      const search = page.getByRole("button", { name: "搜索", exact: true });
+      await search.click();
+      await page.mouse.move(0, 0);
+      const searchMeasured = await measureFocused(
+        search,
+        `${scheme} Explore Search after click and pointer away`,
+      );
+      expect(
+        searchMeasured.backdrop,
+        `${scheme} Search must not keep the pale accent-ink fill after click`,
+      ).not.toBe("rgb(210, 198, 255)");
+
+      for (const kind of ["resource", "media"] as const) {
+        await openSurface(
+          page,
+          kind === "resource"
+            ? "/resourcelib/files?resourceLibraryId=source"
+            : "/medialib/files?mediaLibraryId=movies",
+        );
+        await page
+          .getByRole("button", { name: "新建文件夹", exact: true })
+          .click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        const create = dialog.getByRole("button", {
+          name: "创建",
+          exact: true,
+        });
+        await create.click();
+        await page.mouse.move(0, 0);
+        await expect(dialog.locator(".mf-dialog-error")).toBeVisible();
+        await measureFocused(
+          create,
+          `${scheme} ${kind} Create after empty-name validation and pointer away`,
+        );
+        await dialog.getByRole("button", { name: "取消", exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+      }
+    }
+
+    expect(
+      writes,
+      "mouse-clicked search and empty-name validation must not submit commands",
+    ).toEqual([]);
+  });
+
   test("primary, secondary and danger stay distinguishable with visible focus", async ({
     page,
   }) => {

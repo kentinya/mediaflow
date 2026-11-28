@@ -1147,6 +1147,69 @@ test("a failed engine read lands on the existing recovery without a wait flash",
 });
 
 /**
+ * [Task60.3] Read the real page's content boundary and shared title/toolbar
+ * band. A carrier that paints outside the page content (or a page that uses a
+ * different responsive inset) is visible here without asserting a private
+ * implementation detail. Section strips are measured too: decoration must not
+ * become scrollable content.
+ */
+async function readPageGeometry(page: Page): Promise<{
+  readonly contentInset: number;
+  readonly headerLeft: number;
+  readonly headerRight: number;
+  readonly contentLeft: number;
+  readonly contentRight: number;
+  readonly documentOverflowY: number;
+  readonly tabOverflow: {
+    readonly x: number;
+    readonly y: number;
+  } | null;
+}> {
+  return page.evaluate(() => {
+    const visible = (element: Element | null): element is HTMLElement =>
+      element instanceof HTMLElement &&
+      element.getBoundingClientRect().width > 0 &&
+      element.getBoundingClientRect().height > 0;
+    const pageRoot = [
+      ...document.querySelectorAll<HTMLElement>(
+        ".mf-files-page, .mf-rules-page, .mf-explore, .mf-operations-inventory, .mf-automation-workspace, .mf-settings-page, .mf-notifications-page",
+      ),
+    ].find(visible);
+    if (!pageRoot) throw new Error("the real page content root is missing");
+    const header = [
+      ...pageRoot.querySelectorAll<HTMLElement>(
+        ".mf-files-header, .mf-rules-header, .mf-settings-page-header, .mf-explore-toolbar, .mf-dashboard-head",
+      ),
+    ].find(visible);
+    if (!header) throw new Error("the page title/toolbar band is missing");
+    const rootRect = pageRoot.getBoundingClientRect();
+    const headerRect = header.getBoundingClientRect();
+    const style = getComputedStyle(pageRoot);
+    const tab = [
+      ...pageRoot.querySelectorAll<HTMLElement>(
+        ".mf-run-tabs, .mf-settings-sections",
+      ),
+    ].find(visible);
+    return {
+      contentInset: Number.parseFloat(style.paddingLeft),
+      contentLeft: rootRect.left + Number.parseFloat(style.paddingLeft),
+      contentRight: rootRect.right - Number.parseFloat(style.paddingRight),
+      headerLeft: headerRect.left,
+      headerRight: headerRect.right,
+      documentOverflowY:
+        document.documentElement.scrollHeight - window.innerHeight,
+      tabOverflow:
+        tab === undefined
+          ? null
+          : {
+              x: Math.max(0, tab.scrollWidth - tab.clientWidth),
+              y: Math.max(0, tab.scrollHeight - tab.clientHeight),
+            },
+    };
+  });
+}
+
+/**
  * [Task60.3] The operator chooses each scheme in the real System Settings
  * section, then reaches every existing sidebar destination. The scene and the
  * shared tokens must cover the real content surfaces, not just the shell, and
@@ -1231,6 +1294,44 @@ test("[Task60.3] both selected schemes reach all nine real pages and their modal
       }
       await expectNoHorizontalOverflow(page);
 
+      // [Task60.3] Every page starts its real content at the same inset and
+      // its title/toolbar carrier stays on that content boundary. Decorative
+      // tab surfaces never create vertical scroll, and at desktop widths a
+      // tab strip with no new tab has no horizontal scroll range either.
+      const geometry = await readPageGeometry(page);
+      expect(
+        geometry.contentInset,
+        `${destination.name} desktop content inset`,
+      ).toBe(23);
+      expect(
+        Math.abs(geometry.headerLeft - geometry.contentLeft),
+        `${destination.name} title/toolbar starts outside the content boundary`,
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(geometry.headerRight - geometry.contentRight),
+        `${destination.name} title/toolbar ends outside the content boundary`,
+      ).toBeLessThanOrEqual(1);
+      if (geometry.tabOverflow !== null) {
+        expect(
+          geometry.tabOverflow.y,
+          `${destination.name} section strip gained vertical scroll`,
+        ).toBe(0);
+        expect(
+          geometry.tabOverflow.x,
+          `${destination.name} desktop section strip gained empty horizontal range`,
+        ).toBe(0);
+      }
+      if (
+        destination.name === "Files" ||
+        destination.name === "Library" ||
+        destination.name === "Storage management"
+      ) {
+        expect(
+          geometry.documentOverflowY,
+          `${destination.name} short page still scrolls into empty space`,
+        ).toBeLessThanOrEqual(1);
+      }
+
       if (destination.name === "Notifications") {
         await page.getByRole("link", { name: "新建 Webhook" }).click();
         const dialog = page.getByRole("dialog");
@@ -1248,13 +1349,10 @@ test("[Task60.3] both selected schemes reach all nine real pages and their modal
       }
     }
 
-    // A narrow window keeps the same tokens and no horizontal page overflow.
+    // [Task60.3] All nine pages keep one narrow content boundary; switching
+    // from Files to Rules must not shift the content inward by 9px.
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const destination of [
-      DESTINATIONS[0],
-      DESTINATIONS[4],
-      DESTINATIONS[6],
-    ]) {
+    for (const destination of DESTINATIONS) {
       await openSidebarLink(page, destination.name);
       await expect.poll(() => currentPath(page)).toBe(destination.path);
       await expectDestinationReady(page, destination);
@@ -1264,6 +1362,25 @@ test("[Task60.3] both selected schemes reach all nine real pages and their modal
         ),
       ).toBe(scheme);
       await expectNoHorizontalOverflow(page);
+      const geometry = await readPageGeometry(page);
+      expect(
+        geometry.contentInset,
+        `${destination.name} narrow content inset`,
+      ).toBe(14);
+      expect(
+        Math.abs(geometry.headerLeft - geometry.contentLeft),
+        `${destination.name} narrow title/toolbar starts outside the content boundary`,
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(geometry.headerRight - geometry.contentRight),
+        `${destination.name} narrow title/toolbar ends outside the content boundary`,
+      ).toBeLessThanOrEqual(1);
+      if (geometry.tabOverflow !== null) {
+        expect(
+          geometry.tabOverflow.y,
+          `${destination.name} narrow section strip gained vertical scroll`,
+        ).toBe(0);
+      }
     }
     await page.setViewportSize({ width: 1440, height: 900 });
   }

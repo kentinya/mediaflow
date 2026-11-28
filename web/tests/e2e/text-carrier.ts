@@ -123,17 +123,14 @@ export async function measureTextCarrier(
   });
   const textColor = parseRgb(style.color);
   await target.evaluate((element) => {
-    // A role-based locator leaves the accessibility tree while hidden, so the
-    // restore path below uses plain attributes rather than resolving it again.
-    // Hiding the element would also hide a carrier pseudo-element painted by
-    // that same element; an inserted CSSOM rule keeps only those pseudo layers
-    // visible. Production serves `style-src 'self'`, so this modifies a loaded
-    // same-origin sheet instead of injecting a new inline <style> element.
+    // A role-based locator leaves the accessibility tree while visually
+    // hidden, so the restore path below uses plain attributes rather than
+    // resolving it again. Hide only the glyphs and decorative SVG/img inside
+    // the sampled box: the element's own background/border carrier (and a
+    // pseudo-element carrier) must stay painted for the pixel sample. An
+    // inserted CSSOM rule keeps the surfaces visible under the CSP's
+    // `style-src 'self'` instead of adding a new inline <style> element.
     element.setAttribute("data-task60-carrier", "");
-    element.setAttribute(
-      "data-task60-carrier-style",
-      element.getAttribute("style") ?? "",
-    );
     const sheet = [...document.styleSheets].find((candidate) => {
       try {
         return candidate.cssRules !== null;
@@ -142,17 +139,36 @@ export async function measureTextCarrier(
       }
     });
     if (sheet !== undefined) {
-      const index = sheet.insertRule(
-        "[data-task60-carrier]::before, [data-task60-carrier]::after { visibility: visible !important; }",
-        sheet.cssRules.length,
-      );
+      const indices = [
+        sheet.insertRule(
+          `[data-task60-carrier], [data-task60-carrier] * {
+             color: transparent !important;
+             -webkit-text-fill-color: transparent !important;
+             text-shadow: none !important;
+             caret-color: transparent !important;
+           }`,
+          sheet.cssRules.length,
+        ),
+        sheet.insertRule(
+          "[data-task60-carrier] :is(svg, img) { visibility: hidden !important; }",
+          sheet.cssRules.length,
+        ),
+      ];
       (
         window as unknown as {
-          __task60CarrierRule?: { sheet: CSSStyleSheet; index: number };
+          __task60CarrierRule?: {
+            sheet: CSSStyleSheet;
+            indices: readonly number[];
+          };
         }
-      ).__task60CarrierRule = { sheet, index };
+      ).__task60CarrierRule = { sheet, indices };
+    } else {
+      element.setAttribute(
+        "data-task60-carrier-style",
+        element.getAttribute("style") ?? "",
+      );
+      (element as HTMLElement).style.visibility = "hidden";
     }
-    (element as HTMLElement).style.visibility = "hidden";
   });
   let image: {
     readonly width: number;
@@ -167,14 +183,19 @@ export async function measureTextCarrier(
     await page.evaluate(() => {
       const rule = (
         window as unknown as {
-          __task60CarrierRule?: { sheet: CSSStyleSheet; index: number };
+          __task60CarrierRule?: {
+            sheet: CSSStyleSheet;
+            indices: readonly number[];
+          };
         }
       ).__task60CarrierRule;
       if (rule !== undefined) {
-        try {
-          rule.sheet.deleteRule(rule.index);
-        } catch {
-          // A navigation during the screenshot already discarded the sheet.
+        for (const index of [...rule.indices].reverse()) {
+          try {
+            rule.sheet.deleteRule(index);
+          } catch {
+            // A navigation during the screenshot already discarded the sheet.
+          }
         }
         delete (window as unknown as { __task60CarrierRule?: unknown })
           .__task60CarrierRule;
@@ -184,20 +205,26 @@ export async function measureTextCarrier(
       );
       if (element !== null) {
         const previous = element.getAttribute("data-task60-carrier-style");
-        if (previous === null || previous === "") {
-          element.removeAttribute("style");
-        } else {
-          element.setAttribute("style", previous);
+        if (previous !== null) {
+          if (previous === "") {
+            element.removeAttribute("style");
+          } else {
+            element.setAttribute("style", previous);
+          }
+          element.removeAttribute("data-task60-carrier-style");
         }
         element.removeAttribute("data-task60-carrier");
-        element.removeAttribute("data-task60-carrier-style");
       }
     });
   }
-  const left = Math.max(0, Math.floor(box.x));
-  const top = Math.max(0, Math.floor(box.y));
-  const right = Math.min(image.width, Math.ceil(box.x + box.width));
-  const bottom = Math.min(image.height, Math.ceil(box.y + box.height));
+  // The hidden text's carrier occupies the interior. Two pixels of inset skip
+  // the element's own 1–2px border and a fractional-pixel anti-aliased
+  // boundary that would otherwise be measured as if it were the reading
+  // surface behind the glyphs.
+  const left = Math.max(0, Math.ceil(box.x) + 2);
+  const top = Math.max(0, Math.ceil(box.y) + 2);
+  const right = Math.min(image.width, Math.floor(box.x + box.width) - 2);
+  const bottom = Math.min(image.height, Math.floor(box.y + box.height) - 2);
   expect(right, `${label} has no sampled width`).toBeGreaterThan(left);
   expect(bottom, `${label} has no sampled height`).toBeGreaterThan(top);
   let minimum = Number.POSITIVE_INFINITY;

@@ -166,6 +166,11 @@ describe("EntryPage", () => {
 
   it("shows the ordinary sign-in form for an initialized anonymous instance", async () => {
     anonymous();
+    // [Task60.3] A real planned deep link must not turn the login card into
+    // an explanation of cookies or of the continuation address. The route
+    // itself is still restored by the existing continuation path after login.
+    authStore.setIntendedPath("/operations");
+    authStore.setIntendedSearch("view=ended");
     renderApp("/");
     expect(
       await screen.findByRole("heading", { name: "Sign in" }),
@@ -177,6 +182,12 @@ describe("EntryPage", () => {
         name: "Keep me signed in on this device",
       }),
     ).toBeVisible();
+    expect(
+      screen.queryByText(/After signing in you will return to/),
+    ).toBeNull();
+    expect(document.body.textContent).not.toMatch(
+      /HttpOnly|server-issued cookie|no prior write/i,
+    );
   });
 
   it("signs in from root and continues to the Explore homepage", async () => {
@@ -490,6 +501,10 @@ describe("EntryPage", () => {
     expect(
       screen.queryByText(/After signing in you will return to/),
     ).toBeNull();
+    // [Task60.3] The ordinary login no longer carries technical session copy.
+    expect(document.body.textContent).not.toMatch(
+      /HttpOnly|server-issued cookie|no prior write/i,
+    );
 
     await user.type(screen.getByLabelText("Password"), "correct-horse");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
