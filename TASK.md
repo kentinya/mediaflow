@@ -1,14 +1,15 @@
 # Task 60.3 — 九个后台页面的统一外观
 
-Next Action: DEVELOPER FIXES CONTRAST IN WORKSPACE RESULTS AND RESUBMITS TASK 60.3
+Next Action: B REVIEWS THE RESULT-CONTEXT CARRIER FIX FOR TASK 60.3
 
-B 已复验页头、输入标签、库状态和分区。探索结果上下文和自动化列表结果状态仍需修正。
+Developer 已按 B 的探索结果上下文与自动化列表状态阻塞修正并提交候选，状态转为
+`READY FOR B REVIEW`。
 
 ```text
 Task ID: 60.3
 Task Type: SLICE
 Parent Slice: 60
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: a1231bb378c05c1240fdd07c9456221b40413df5
 Difficulty: High
 Test Level: T3
@@ -100,52 +101,59 @@ Implementation Authorization: AUTHORIZED BY USER FOR TASK 60.3
 
 ## Developer Handoff
 
-修正候选 `16afa69a3a8229d129886635bc78a8c3a79be3bf`，范围
-`a1231bb378c05c1240fdd07c9456221b40413df5..16afa69a3a8229d129886635bc78a8c3a79be3bf`。
-这是 B 在 `19c83f1b95e8fc873430812b19a019428e92dee6` 上要求的工作区文字承载面阻塞修正；
+修正候选 `f44c9c055b1da31ce8a3df1390c7e047ead785c1`，范围
+`a1231bb378c05c1240fdd07c9456221b40413df5..f44c9c055b1da31ce8a3df1390c7e047ead785c1`。
+这是 B 在 `cc13ee0b98852bf5947815f7bec5e1ca6af9c8f1` 上要求的结果上下文和列表状态阻塞修正；
 Developer 未自签 PASS，未推送。
 
 - 本次修正：
-  - 在共享主题层为页头说明、独立表单标签、库状态和页内分区导航增加统一承载面：复用
-    `--theme-panel`、`--theme-edge`、`--theme-radius` 和 `--theme-shadow`，以负 inset 的伪元素
-    画在现有文本块背后。背景图像与遮罩仍衬在下方，标题、按钮、滚动区和键盘顺序均不移动。
-  - 覆盖探索搜索与边界说明、文件／媒体库页头及库状态、存储管理页头与库存表、整理规则页头、
-    自动化页头／筛选／分区、任务中心页头、通知页头／筛选／分区、系统设置页头／分区／外观
-    说明。存储库存表是唯一未包在内容卡内的页级表格，为行内次要文字补了同一表面。
-  - 外观设置说明改为「登录入口、全部主页面和应用外框」，与已交付范围一致。
-  - [action-readability.python.spec.ts](web/tests/e2e/action-readability.python.spec.ts) 新增一条
-    `[Task60.3]` 真实旅程：从「系统设置 → 外观设置」选择浅色／深色、雪山／纯色／本机图，经
-    原侧栏访问探索、文件、通知并点开投递记录，同时覆盖其余页面页头。测量先隐藏文字本身，再对
-    真实截图像素（含场景图、遮罩和承载面）取最低 WCAG 对比度，并核对分区 `aria-current`、
-    键盘焦点和 390 px 无横向溢出。
+  - 在共享主题层补齐页级「结果上下文和状态」承载面：探索的搜索模式说明、已应用条件、
+    筛选选项等待、作品列表等待、目标页等待和分页范围；自动化任务列表与执行记录的任务数和
+    翻页提示；通知定义被截断时的列表提示。继续复用 `--theme-panel`、`--theme-edge`、
+    `--theme-shadow`，以更小的负 inset 画在现有单行文本背后，不移动文本、分页、筛选或焦点。
+  - 其余结果区已在既有内容表面内，未重复加层：文件与媒体库的列表和分页在
+    `.mf-files-pane`；任务中心的运行清单在 `.mf-task-center-panel`；整理规则整页为
+    `--theme-panel`；通知卡片、存储卡片和库存表已有共享表面；自动化表格在
+    `.mf-run-table-wrap`。系统设置、存储管理、文件页头等仍沿用上一轮承载面。
+  - 将像素承载面测量提取为
+    [text-carrier.ts](web/tests/e2e/text-carrier.ts)，供两个真实浏览器用例共用。仍先等页面、
+    内容和卡片过渡停在真实静止状态，再隐藏文字本身并对真实截图取样。隐藏方式从
+    `visibility` 改为「隐藏字形但保留该元素自身的承载面伪元素」，避免把新加的同一元素承载面
+    一并隐藏；生产 CSP 只允许同源样式表，伪装通过修改已加载同源样式表实现，不新增内联样式。
+  - [action-readability.python.spec.ts](web/tests/e2e/action-readability.python.spec.ts) 的
+    `[Task60.3]` 真实 Python 旅程新增自动化任务计数：浅色＋雪山桌面和 390，深色＋雪山桌面。
+  - [page-transition.spec.ts](web/tests/e2e/page-transition.spec.ts) 新增 `[Task60.3]` 旅程：
+    从真实「系统设置 → 外观设置」选择「通透浅色」并确认默认「雪山星空」，经原侧栏进入探索，
+    等真实热门结果；选择「科幻」「英语 (en)」后读取已应用条件；输入「深空」执行真实搜索，读取
+    搜索模式和搜索条件；桌面与 390 测量；退出搜索核对原条件、原选中状态和真实非零滚动位置；
+    再从原侧栏进入自动化，等列表到达后读取任务计数并在桌面与 390 测量。
 - 实际执行并通过：
   - 根目录：`python3 scripts/check_governance.py` → PASS；`git diff --check` → 无输出。
-  - `web/`：`npm run typecheck`、`npm run lint`、`npm run format:check` → 通过。
+  - `web/`：`npm run typecheck`、`npm run lint`、`npm run format:check` → 通过；
+    `npm run build` → 通过（既有大 chunk 警告非失败）。
   - `npm run test -- run src/features/appearance src/features/entry/EntryPage.test.tsx
     src/shared/ui/AppShell.test.tsx src/shared/ui/modal-card.test.tsx`
     → 7 files / 86 tests passed。
-  - `npm run build` → 通过（Vite，既有大 chunk 警告非失败）。
   - `npm run test:e2e -- --config=playwright.python.config.ts
-    tests/e2e/action-readability.python.spec.ts` → 9 passed；新增 `[Task60.3]` 用例 1 passed
-    （11.5 s）。
-  - `npm run test:e2e -- tests/e2e/page-transition.spec.ts tests/e2e/files-interactions.spec.ts`
-    → 16 passed。
-  - `npm run test:e2e -- tests/e2e/notifications.spec.ts` → 11 passed。
-  - 对比度实测（全部 ≥4.5:1，真实截图像素）：
-    - 浅色＋雪山：探索「作品名搜索」6.41（桌面）/6.42（390）；文件说明 6.42/6.46；
-      「已启用」6.08/6.15；通知「投递记录」未选中 6.40/6.40，选中 8.08/8.10。
-    - 影院深色＋雪山：文件说明 8.53；「已启用」11.03；投递记录 8.53/9.50。
-    - 浅色＋无图纯色（390）：文件说明 6.80；「已启用」6.40。
-    - 浅色＋本机图：探索标签 6.58/6.58；文件说明 6.58；「已启用」6.19。
-    - 其余页头（浅色＋雪山桌面）：存储 6.42（库存表次要文字 6.46）、整理规则 6.82、
-      自动化 6.42、任务中心 6.42、系统设置 13.02。
-  - 修正前实测存储库存表次要文字 2.61:1；加承载面后 6.46:1。证据：
-    `web/test-results/action-readability/` 的 JSON 与各场景桌面／390 截图（测试输出，未提交）。
+    tests/e2e/action-readability.python.spec.ts` → 9 passed（47.5 s）。
+  - `npm run test:e2e -- tests/e2e/page-transition.spec.ts
+    tests/e2e/files-interactions.spec.ts` → 17 passed（55.1 s）。
+  - `npm run test:e2e -- tests/e2e/notifications.spec.ts` → 11 passed（8.8 s）。
+  - 结果区真实像素对比度（普通字号，全部 ≥4.5:1）：
+    - 浅色＋雪山，桌面／390：探索已应用条件 6.53（浏览）／6.40（搜索）、6.46（搜索）；
+      搜索模式 6.34／6.42；自动化任务计数 6.57／6.59。
+    - 实 Python 夹具，浅色＋雪山桌面／390 自动化任务计数 6.59／6.59；深色＋雪山桌面 8.42。
+  - 浏览器证据（测试输出，未提交）：`web/test-results/task60-3-result-lines/` 的
+    `readings.json` 与四张桌面／390 截图；本地副本在
+    `.git/validation-evidence/task60.3-dev/`。Python 用例的读数与截图在
+    `.git/validation-evidence/task60.3-dev/action-readability/`。
+  - 本轮 Python 组合入口未配置 Explore 提供方，因此探索结果上下文由内置产物的
+    page-transition 真实浏览器旅程使用仓库既有 Explore 夹具数据核对；自动化计数另有实
+    Python/SQLite 夹具读数。两者都不是静态选择器或合成 DOM。
 - 剩余风险：B 仍需按 Task 执行全量 Vitest、全量默认 E2E、真实 Python 其余表面、生产构建逐页
   两种主题／390 px／短窗视觉对照、本机图、减少动态效果及原 CSP／网络证据；本轮未运行这些 B 级
-  门禁。修正只涉及共享 CSS、外观说明文案和测试，未改 API、认证、权限、CSP、配置读写、媒体
-  行为或路由。Base 上已披露的既有门禁与失败仍按 B 在
-  `19c83f1b95e8fc873430812b19a019428e92dee6` 的记录处理。
+  门禁。修正只涉及共享 CSS 和测试，未改 API、认证、权限、CSP、配置读写、媒体行为或路由。
+  Base 上已披露的既有门禁与失败仍按 B 在 `cc13ee0b98852bf5947815f7bec5e1ca6af9c8f1` 的记录处理。
 
 ## B Review Result
 
