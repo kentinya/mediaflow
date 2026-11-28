@@ -1,14 +1,14 @@
 # Task 60.4 — 滚动体验 v1.3、卡片边缘、按钮松手和登录／重置密码文案
 
-Next Action: DEVELOPER CORRECTS TASK 60.4 AND SUBMITS A NEW CHECKPOINT
+Next Action: B REVIEWS THE TASK 60.4 CORRECTION CANDIDATE
 
-用户已授权激活 Task 60.4。Developer 开始本轮修正时将状态从 `FIX REQUIRED` 转为 `IN PROGRESS`。
+用户已授权激活 Task 60.4。本轮三项阻塞修正已完成，候选提交为 `bfb360c2`，等待 B 复核。
 
 ```text
 Task ID: 60.4
 Task Type: SLICE
 Parent Slice: 60
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
 Difficulty: High
 Test Level: T3
@@ -237,3 +237,52 @@ Report successor: adds only this TASK.md completion report; executable inputs re
 
 已复现验收阻塞，全量 Web 回归及其余真站验收留待修正候选。Developer 提交修正后，B 复核同一
 Task 的完整 Base 到新候选范围，并完成剩余门禁。
+
+## Developer Correction Report (Round 2)
+
+```text
+Implementation checkpoint: bfb360c2 (fix(task60.4), based on 7e2809f2)
+Task Base: 7e2809f275e37323b31273fd90b3b27b52d948b9
+State: READY FOR B REVIEW
+Report successor: adds only this TASK.md correction report; executable inputs remain bfb360c2.
+```
+
+修正内容：
+
+- **任务中心短页底部留白。** 共享主区对任务中心不再追加 40 px 尾部，任务中心页面保留
+  一处 24 px 底部内距。`1440×900` 的七记录「全部任务」分页完整可见时页面真实滚动范围为
+  0，滚轮不移动；`1440×800` 仍可滚到分页底缘。
+- **短窗侧栏与自动化表单的共享竖向滑块。** 侧栏导航接入 `mf-scroll-native-hidden`，390 px
+  下拉菜单的测量滑块改为固定在 64 px 菜单栏下方，1200 px 矮窗沿用同一滑块；不再同时出现
+  原生滚动条与测量滑块。新建／编辑自动化任务的 `.mf-automation-create-scroll` 改用共享
+  `ScrollRegion`。强制高对比恢复系统滚动条并隐藏测量滑块，减少动态效果沿用共享的无淡出
+  过渡。
+- **横滑提示指向实际隐藏列。** 自动化任务列表、自动化执行记录和两张规则表格的提示改为
+  「横滑查看操作」，其中最后一列确为「操作」；任务中心运行清单仍为「右侧字段」。提示继续由
+  实际剩余横向范围决定，滑块淡出后仍显示，到最右露出操作列后移除。
+- 新增 Task60.4 真实 Python 浏览器用例：七个记录的 1440×900／1440×800 底部范围与分页可达、
+  390×400 与 1200×400 侧栏滑块、390×600 自动化表单滑块、弹层关闭焦点返回，以及自动化
+  列表横滑提示三态。
+
+实际执行结果：
+
+- `npm run typecheck`：通过。
+- `npm run build`：通过；仅既有 chunk >500 kB 警告。
+- `npm run test -- run AppShell.test.tsx modal-card.test.tsx scroll-area.test.tsx
+  EntryPage.test.tsx AutomationCreateDialog.test.tsx OperationsInventory.test.tsx`：
+  6 个文件、162 passed。
+- 临时端口 4382 的真实 Python 浏览器套件
+  `operations-task-center-visual.python.spec.ts`：5 passed（含本轮新增 2 项）。
+- `automation-create-dialog.python.spec.ts --grep "fits narrow screens"`：1 passed。
+- `page-transition.spec.ts` 全量：11 passed / 1 failed（Explore 搜索返回滚动位置），单独重跑
+  该用例通过；改动文件 `npx eslint` 无 error、`npx prettier --check` 通过、
+  `git diff --check` 与治理检查通过。
+
+已知失败与剩余风险：
+
+- `automation-create-dialog.python.spec.ts` 的「keeps the close choice...」在登录后仍会记录
+  `/api/auth/login` POST（测试在 `connectOn` 前开始记录 API），「opens create and edit...」
+  仍要求经典滚动条 gutter > 0；当前已验收设计全局隐藏原生滚动条。这两项断言与本轮三个修正
+  无关，未修改其产品行为，交 B 全量回归确认。
+- 强制高对比和减少动态效果已在侧栏实测；自动化表单仅核对共享样式规则，未逐项截图。
+- 完整 Web 单元／E2E、真实存储与打包门禁仍由 B 执行。
