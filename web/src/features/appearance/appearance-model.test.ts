@@ -24,6 +24,8 @@ describe("appearance model", () => {
       { scheme: "dark", scene: "snow", image: null },
       { scheme: "light", scene: "aurora", image: null },
       { scheme: "dark", scene: "local", image },
+      { scheme: "light", scene: "aurora", image },
+      { scheme: "light", scene: "plain", image },
     ] as const) {
       expect(parseStoredAppearance(serializeStoredAppearance(record))).toEqual(
         record,
@@ -40,12 +42,6 @@ describe("appearance model", () => {
       { v: APPEARANCE_RECORD_VERSION, scheme: "sepia", scene: "snow" },
       { v: APPEARANCE_RECORD_VERSION, scheme: "dark", scene: "forest" },
       { v: APPEARANCE_RECORD_VERSION, scheme: "dark", scene: "local" },
-      {
-        v: APPEARANCE_RECORD_VERSION,
-        scheme: "dark",
-        scene: "snow",
-        image,
-      },
       {
         v: APPEARANCE_RECORD_VERSION,
         scheme: "dark",

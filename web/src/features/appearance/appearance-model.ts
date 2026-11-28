@@ -162,7 +162,9 @@ export function parseStoredAppearance(
   }
   if (image !== null && !isRetainedImage(image)) return null;
   const retained = image as RetainedLocalImage | null;
-  if ((scene === "local") !== (retained !== null)) return null;
+  // A built-in scene (or "plain") may keep the one local image selectable;
+  // only the "local" scene itself cannot be shown without that image.
+  if (scene === "local" && retained === null) return null;
   return {
     scheme,
     scene: scene as AppearanceScene,

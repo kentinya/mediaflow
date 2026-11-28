@@ -1077,6 +1077,7 @@ test("[Task60.2] the local background lives only in this browser and reset remov
   await connectOn(page, "/configuration?panel=appearance");
   await openAppearance(page);
   const fileInput = page.getByLabel("本地背景图片");
+  await page.getByRole("radio", { name: /通透浅色/ }).click();
 
   effects.requests.length = 0;
   effects.external.length = 0;
@@ -1109,10 +1110,39 @@ test("[Task60.2] the local background lives only in this browser and reset remov
   expect(effects.requests).toEqual([]);
   expect(effects.external).toEqual([]);
 
-  // Switching to a built-in scene keeps the retained image selectable, and the
-  // re-selected local background survives a refresh and the sign-out entry.
-  await page.getByRole("radio", { name: /雪山星空/ }).click();
+  // A built-in background and the retained local image are one valid stored
+  // pair: selecting aurora keeps the image selectable and reload adopts the
+  // whole record instead of discarding it and falling back to the defaults.
+  await page.getByRole("radio", { name: /极光蓝湾/ }).click();
+  await expect(page.getByRole("radio", { name: /极光蓝湾/ })).toBeChecked();
   await expect(page.getByRole("radio", { name: /本地背景/ })).toBeVisible();
+  await expect(page.getByText("通透浅色 · 极光蓝湾")).toBeVisible();
+  expect(JSON.parse((await appearanceProbe(page)).stored ?? "null")).toEqual({
+    v: 1,
+    scheme: "light",
+    scene: "aurora",
+    image: storedLocal.image,
+  });
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "外观设置", exact: true }),
+  ).toBeVisible();
+  expect(await appearanceProbe(page)).toMatchObject({
+    scheme: "light",
+    scene: "aurora",
+    wallScene: "aurora",
+  });
+  await expect(page.getByRole("radio", { name: /极光蓝湾/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /本地背景/ })).toBeVisible();
+  expect(JSON.parse((await appearanceProbe(page)).stored ?? "null")).toEqual({
+    v: 1,
+    scheme: "light",
+    scene: "aurora",
+    image: storedLocal.image,
+  });
+
+  // The retained image is still selectable after that reload, survives the
+  // refresh and the sign-out entry, and reset removes it.
   await page.getByRole("radio", { name: /本地背景/ }).click();
   await expect(page.getByRole("radio", { name: /本地背景/ })).toBeChecked();
   await page.reload();
@@ -1192,6 +1222,54 @@ test("[Task60.2] the local background lives only in this browser and reset remov
     wallScene: "snow",
   });
   expect((await appearanceProbe(page)).csp).toEqual([]);
+});
+
+test("[Task60.2] the appearance section shows the unsaved-leave decision without writing configuration", async ({
+  page,
+  request,
+}) => {
+  const publishes = recordPublishes(page);
+  await openLogging(page);
+  const before = await activeSettings(request);
+  const current = retentionOf(before);
+  const typed = nextRetention(current);
+  await page.getByLabel("日志保留天数").fill(String(typed));
+  await openSection(page, "外观设置");
+  await expect(
+    page.getByRole("heading", { name: "外观设置", exact: true }),
+  ).toBeVisible();
+
+  // The real sidebar leaves the settings route; the held navigation renders
+  // the shared decision in front of the appearance section instead of keeping
+  // a mounted-but-hidden prompt inside the business panels.
+  const explore = page
+    .getByRole("navigation", { name: "Primary" })
+    .getByRole("link", { name: "Explore" });
+  await explore.click();
+  const decision = page.getByRole("dialog", { name: "有未保存修改" });
+  await expect(decision).toBeVisible();
+  await expect(page).toHaveURL(/\/configuration/);
+  await decision.getByRole("button", { name: "继续编辑" }).click();
+  await expect(decision).toHaveCount(0);
+
+  // Continuing keeps the exact typed input and the settings address.
+  await openSection(page, "常规设置");
+  await page.getByRole("button", { name: "日志", exact: true }).click();
+  await expect(page.getByLabel("日志保留天数")).toHaveValue(String(typed));
+
+  // A second attempt from the appearance section discards the leave; no
+  // configuration publication ran during either attempt.
+  await openSection(page, "外观设置");
+  await explore.click();
+  const discard = page.getByRole("dialog", { name: "有未保存修改" });
+  await expect(discard).toBeVisible();
+  await discard.getByRole("button", { name: "放弃修改并离开" }).click();
+  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+  await expect(page).toHaveURL(/\/explore/);
+  expect(publishes).toEqual([]);
+  const after = await activeSettings(request);
+  expect(after.revisionId).toBe(before.revisionId);
+  expect(retentionOf(after)).toBe(current);
 });
 
 test("[Task60.2] a failed configuration read keeps the appearance usable on desktop, 390px and a short window", async ({

@@ -309,6 +309,48 @@ describe("V2 configuration direct publication", () => {
     expect(screen.getByLabelText("启用操作日志")).toHaveValue("true");
   });
 
+  it("shows the unsaved-leave decision on the appearance section and keeps the input on cancel", async () => {
+    vi.stubGlobal("fetch", baseFetch());
+    authStore.setToken("admin-token");
+    const { router } = renderApp("/configuration?panel=general");
+
+    await userEvent.click(await screen.findByRole("button", { name: "日志" }));
+    const retention = screen.getByLabelText("日志保留天数");
+    await userEvent.clear(retention);
+    await userEvent.type(retention, "52");
+    expect(retention).toHaveValue("52");
+
+    await userEvent.click(screen.getByRole("button", { name: "外观设置" }));
+    expect(screen.getByRole("heading", { name: "外观设置" })).toBeVisible();
+
+    // Leaving the appearance section still reaches the same explicit decision
+    // instead of a mounted-but-hidden prompt.
+    void router.navigate({ to: "/explore" });
+    const dialog = await screen.findByRole("dialog", { name: "有未保存修改" });
+    expect(router.state.location.pathname).toBe("/configuration");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "继续编辑" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Continuing keeps both the address and the exact typed input.
+    await userEvent.click(screen.getByRole("button", { name: "常规设置" }));
+    expect(screen.getByLabelText("日志保留天数")).toHaveValue("52");
+
+    // A second attempt from the appearance section discards the held leave.
+    await userEvent.click(screen.getByRole("button", { name: "外观设置" }));
+    void router.navigate({ to: "/explore" });
+    const discard = await screen.findByRole("dialog", {
+      name: "有未保存修改",
+    });
+    await userEvent.click(
+      within(discard).getByRole("button", { name: "放弃修改并离开" }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/explore"),
+    );
+  });
+
   it("applies a group with the exact Active identity and no draft route", async () => {
     const calls: Array<{ input: string; init?: RequestInit }> = [];
     const updatedSections = {

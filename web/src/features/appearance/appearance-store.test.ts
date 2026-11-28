@@ -270,6 +270,38 @@ describe("appearance store", () => {
     expect(storedRecord(values).image).toMatchObject({ name: "coast.jpg" });
   });
 
+  it("reads a built-in scene together with the retained local image", async () => {
+    const { storage, values } = memoryStorage(
+      JSON.stringify({
+        v: 1,
+        scheme: "light",
+        scene: "aurora",
+        image: { data: "data:image/jpeg;base64,/9j/KEPT=", name: "kept.jpg" },
+      }),
+    );
+    const store = createAppearanceStore({
+      storage: () => storage,
+      decode: async () => canvasSource(),
+    });
+    store.ensureInitialized();
+    await vi.waitFor(() =>
+      expect(store.getSnapshot()).toMatchObject({
+        scheme: "light",
+        scene: "aurora",
+        imageStatus: "ready",
+        retainedImage: { name: "kept.jpg" },
+      }),
+    );
+    expect(store.getSnapshot().notice).toBeNull();
+    store.selectRetainedScene();
+    expect(store.getSnapshot().scene).toBe("local");
+    expect(storedRecord(values)).toMatchObject({
+      scheme: "light",
+      scene: "local",
+      image: { name: "kept.jpg" },
+    });
+  });
+
   it("falls back readably when the retained image cannot be decoded", async () => {
     const { storage } = memoryStorage(
       JSON.stringify({

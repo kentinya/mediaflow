@@ -3108,27 +3108,25 @@ export function ConfigurationPage() {
                     </section>
                   </details>
                 </div>
-                {activeDecision !== null && (
-                  <SettingsDecisionDialog
-                    title={busy !== null ? "操作正在进行" : "有未保存修改"}
-                    description={
-                      busy !== null
-                        ? "应用或初始化仍在进行；完成前不能离开，以避免重复提交或结果未知。"
-                        : "当前修改尚未应用。离开会丢弃这些输入，已发布的生效配置保持不变。"
-                    }
-                    confirmLabel={
-                      busy !== null ? "请等待完成" : "放弃修改并离开"
-                    }
-                    busy={busy !== null}
-                    onConfirm={proceedLeave}
-                    onCancel={closeDecision}
-                  />
-                )}
               </>
             );
           }}
         </AuthorizedReadBoundary>
       </div>
+      {activeDecision !== null && (
+        <SettingsDecisionDialog
+          title={busy !== null ? "操作正在进行" : "有未保存修改"}
+          description={
+            busy !== null
+              ? "应用或初始化仍在进行；完成前不能离开，以避免重复提交或结果未知。"
+              : "当前修改尚未应用。离开会丢弃这些输入，已发布的生效配置保持不变。"
+          }
+          confirmLabel={busy !== null ? "请等待完成" : "放弃修改并离开"}
+          busy={busy !== null}
+          onConfirm={proceedLeave}
+          onCancel={closeDecision}
+        />
+      )}
     </main>
   );
 }
