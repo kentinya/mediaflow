@@ -1,16 +1,16 @@
 # Task 60.1 — 真实认证入口与页面交接
 
-Next Action: B INDEPENDENT REVIEW OF THE CORRECTED TASK 60.1 CANDIDATE
+Next Action: DEVELOPER CORRECTS TASK 60.1 AND RESUBMITS FOR B REVIEW
 
-用户已授权实施 Task 60.1。Developer 已按 B 的修正指导完成返工，状态从 `FIX REQUIRED`
-转为 `READY FOR B REVIEW`。Task ID、Base、范围和验收标准沿用。A 代 B 的授权仅限本次规划；
-B 独立复核候选，A 负责 [Slice 60](SLICE.md) 终审。
+用户已授权实施 Task 60.1。Developer 开始返工时将状态从 `FIX REQUIRED` 转为 `IN PROGRESS`。
+Task ID、Base、范围和验收标准沿用。A 代 B 的授权仅限首次规划，B 独立复核候选，A 负责
+[Slice 60](SLICE.md) 终审。
 
 ```text
 Task ID: 60.1
 Task Type: SLICE
 Parent Slice: 60
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: ebcc84712fd13f6033f5f89e10213718a1a9c70e
 Difficulty: Medium
 Test Level: T3
@@ -179,42 +179,42 @@ B 的 `TASK.md` 评审提交 `e5c7cd85`；未触碰治理/私有文件，未推�
 ### B Review Result
 
 ```text
-Reviewed: ebcc84712fd13f6033f5f89e10213718a1a9c70e..052419f633517232c70cd49171b1eb42984ff7a3
+Reviewed: ebcc84712fd13f6033f5f89e10213718a1a9c70e..f361233f499d79ebc03a4d4948b5e686bb85b667
 Decision: FIX REQUIRED
 Slice Required Outcomes / Surfaces all satisfied: NO
 Next: SAME TASK FIX LOOP
 ```
 
-- 生产构建成功，Python 静态服务检查 15 项通过。用临时 SQLite、生产 `resident_entry api` 和
-  主机领码命令复现。建号请求在到达 API 前收到 504，入口只读回三次，实例仍待建号。重新领码填入
-  后，提交按钮禁用，回车也没有发出第二次建号请求。刷新后提交同一新码，进入真实系统设置，仍可
-  初始化空配置。根入口第一次按 Tab 到领码指引，原有「Skip to main content」不可达。
-- 独立浏览器回归 3 项通过，覆盖允许的带参深链及刷新、403 保留账号、建号原请求晚到后在同页
-  核对并进入系统设置。1 项失败，`deep-link.spec.ts` 的「更换回跳目的地」仍点击登录前旧侧栏。
-  首次验证用的账号 harness 缺配置读取服务，真实系统设置交接已改由生产入口确认。其余 T3 门禁留待
-  修订候选。日志及 390 px 截图在本机 `.git/validation-evidence/052419f633517232c70cd49171b1eb42984ff7a3/b-review/`。
+- 上一轮三项修正通过。在真实生产入口，390 px 下 Tab 和 Enter 可跳到认证内容并展开领码指引。
+  504 后状态核对只读，用户领新码后按 Enter 只提交一次，进入实际仍待初始化的系统设置。浏览器
+  回归确认原建号请求晚到后可核对并继续，也确认在地址栏换成整理规则后登录会进入整理规则。
+- 两位操作者在空实例分别领码并打开建号页。第一位建号成功后，第二位从仍打开的表单提交，服务端
+  返回 `setup_completed`，页面切到登录，却要求使用第二位刚填的账号和密码。实际按提示登录会被
+  拒绝。使用已经创建的管理员账号才能继续到系统设置。生产 `resident_entry api` 配临时 SQLite、
+  主机领码和两个独立的浏览器上下文复现。
+- Web 类型检查、全量 ESLint、Prettier 和生产构建通过，Vitest 113 项、Python 静态服务 15 项和
+  原生可读性 7 项通过。认证、深链及切页合跑 38 项通过、1 项失败。失败用例是从未登录的浏览器
+  打开探索后寻找旧侧栏，Task Base 同一用例通过。生产会话复核另确认读状态失败可原地恢复，重置
+  密码撤销原会话，重新登录返回带参任务中心，期间未发业务写入。产物提供同源图片及正确 MIME，
+  未观察到 CSP 违规。日志及截图在本机 `.git/validation-evidence/f361233f499d79ebc03a4d4948b5e686bb85b667/b-review/`。
 
 ### 本次修正的开发指导
 
-1. **让新设置码能完成建号恢复。** 在 `EntryPage.tsx` 保留「Check current status」的只读核对。
-   一次过早的空读回仍显示原提交待确认。服务恢复并读到仍需创建管理员时，给出可执行的「使用新
-   设置码」操作，沿用原领码指引和建号表单。该操作先读取当前账号状态。仍待建号时，用户用新码
-   显式提交一次。旧码和密码清空，登录名保留。若读回或提交确认管理员已创建，按现有会话状态直接
-   继续系统设置，或引导用户登录后进入系统设置。用现有 API 的唯一管理员约束处理两个提交相遇的
-   情况。状态检查本身只读，按钮和回车执行相同的提交规则。
-2. **恢复入口的键盘跳转。** 在 `AppShell.tsx` 及入口样式恢复原跳转链接的键盘焦点。按 Tab
-   时链接可见，按 Enter 后焦点到认证卡所属主内容区，之后可以继续操作领码指引或表单。
-3. **通过真实入口保留深链断言。** 在 `deep-link.spec.ts` 从媒体库地址到登录入口之后，通过浏览器
-   打开实际的 `/rules` 地址。登录后核对整理规则地址、真实标题和侧栏选中态。
+1. **建号冲突后引导使用现有管理员账号。** `EntryPage.tsx` 的建号读回确认已有管理员且当前浏览器
+   无会话时，沿用「已有管理员」反馈，指引使用现有管理员登录。当前需要初始化配置时，说明登录后
+   进入系统设置。复用新码入口已有的相同反馈。用两个独立浏览器的建号旅程验收，先完成一个账号，
+   再提交另一个已填好的表单。后提交者能从提示知道该用哪个账号，登录后进入真实系统设置。核对
+   实例只有一个管理员、后提交的请求被拒绝，保留掉回包和原请求晚到的用例。
+2. **用新入口验证匿名直达。** 更新 `deep-link.spec.ts` 首个场景，从浏览器打开 `/explore` 并等
+   确认到达根入口，再核对真实认证卡、登录字段和页面标题，确认侧栏隐藏。保留只有一次会话状态
+   请求、登录前未发业务读取的断言。
 
-**Developer 交接前验证。** 在现有原生认证 spec 补建号请求未到服务端的 504 用例，用独立临时库。
-覆盖读回、领新码、明确提交、请求数、缺会话与已建号交接中的适用分支，并保留原有晚到用例。
-在原生入口用例核对跳转链接的 Tab/Enter。在 `web/` 运行 `npm run typecheck`、`npm run build`、
-`npm run test -- run src/features/entry/EntryPage.test.tsx src/shared/ui/AppShell.test.tsx src/shared/auth/AuthBoundary.test.tsx`、
-`npm run test:e2e -- tests/e2e/web-account-auth.python.spec.ts tests/e2e/deep-link.spec.ts --grep 'Task60[.]1|setup 504|explicit route choice'`
+**Developer 交接前验证。** 在 `web/` 运行 `npm run typecheck`、`npm run build`、
+`npm run test -- run src/features/entry/EntryPage.test.tsx`、
+`npm run test:e2e -- tests/e2e/web-account-auth.python.spec.ts tests/e2e/deep-link.spec.ts --grep 'Task60[.]1|setup 504|direct deep entry'`
 及改动文件的 ESLint、Prettier。根目录跑治理和 `git diff --check`。交接实际结果与精确 SHA，B
-用修订候选复验生产交接和本 Task 的原 T3 门禁。
+用修订候选复验生产交接及 T3 验收。
 
-**Slice 60 结果重评。** RO-1 已有原生入口、主机领码及真实业务页面交接，建号恢复和键盘入口待修正。
-RO-2 的系统设置外观分区、主题及背景选择和本地偏好恢复未交付。RO-3 的主题覆盖和九个后台页面
-验收未交付。保留 Task 60.1 返工，修订候选通过后再判断下一 Task。
+**Slice 60 结果重评。** RO-1 已有原生入口、主机领码、同页新码恢复和真实业务页面交接，需完成建号
+冲突后的登录指引和匿名直达验收。RO-2 的系统设置外观分区、主题及背景选择和本地偏好恢复未交付。
+RO-3 的主题覆盖和九个后台页面验收未交付。保留 Task 60.1 返工，修订候选通过后再判断下一 Task。
