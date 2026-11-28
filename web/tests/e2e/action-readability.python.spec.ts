@@ -20,8 +20,8 @@
 
 import { expect, test, type Page, type Locator } from "@playwright/test";
 import { accountForToken, signInThenOpen, submitSignIn } from "./auth";
+import { expectSettledSurface, measureTextCarrier } from "./text-carrier";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { PNG } from "playwright-core/lib/utilsBundle";
 
 const ADMIN_TOKEN = "harness-admin-token";
 const READONLY_TOKEN = "harness-viewer-token";
@@ -175,41 +175,6 @@ async function expectActionStates(
   }
 }
 
-/**
- * Wait for the product's own entry transitions to reach their rest state.
- *
- * Slice52 RO-3 eases the page surface from 0.5, a bounded read region from
- * 0.7 and a card layer from 0; contrast measured during any of those fades
- * composites a frame no operator ever sees at rest. This waits for the same
- * opacity those transitions end at, so it neither disables nor shortens the
- * animations and is not a fixed delay.
- */
-async function expectSettledSurface(page: Page): Promise<void> {
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() => {
-          const surfaces = [
-            document.querySelector(".mf-page-surface"),
-            ...document.querySelectorAll(".mf-content-settle, [role='dialog']"),
-          ].filter((node): node is Element => node !== null);
-          return surfaces.reduce((lowest, node) => {
-            const opacity = Number.parseFloat(
-              window.getComputedStyle(node).opacity,
-            );
-            return Number.isFinite(opacity)
-              ? Math.min(lowest, opacity)
-              : lowest;
-          }, 1);
-        }),
-      {
-        message:
-          "the page entry, content settle and card transitions reached rest",
-      },
-    )
-    .toBe(1);
-}
-
 /** Every visible action on the surface, measured where it is really painted. */
 async function expectSurfaceReadable(
   page: Page,
@@ -267,131 +232,18 @@ async function focusByKeyboard(
   )) as Measured;
 }
 
-interface Rgb {
-  readonly r: number;
-  readonly g: number;
-  readonly b: number;
-}
-
-function parseRgb(value: string): Rgb {
-  const parts = (value.match(/[\d.]+/g) ?? []).map(Number);
-  return { r: parts[0] ?? 0, g: parts[1] ?? 0, b: parts[2] ?? 0 };
-}
-
-function wcagChannel(value: number): number {
-  const channel = value / 255;
-  return channel <= 0.03928
-    ? channel / 12.92
-    : Math.pow((channel + 0.055) / 1.055, 2.4);
-}
-
-function wcagLuminance(color: Rgb): number {
-  return (
-    0.2126 * wcagChannel(color.r) +
-    0.7152 * wcagChannel(color.g) +
-    0.0722 * wcagChannel(color.b)
-  );
-}
-
-function wcagContrast(first: Rgb, second: Rgb): number {
-  const lighter = Math.max(wcagLuminance(first), wcagLuminance(second));
-  const darker = Math.min(wcagLuminance(first), wcagLuminance(second));
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
 /**
- * Measure one text run against the pixels actually painted behind it.
+ * Assert one page-level text run stays readable on the real painted carrier.
  *
- * The text itself is hidden for the screenshot only, so the sampled pixels
- * include the scene image, its scrim and the themed carrier exactly as the
- * operator sees them; a DOM-only background walk would miss the fixed scene
- * layer. The hidden text keeps its layout box, and is restored immediately.
+ * `measureTextCarrier` owns the scene-aware pixel sampling; this wrapper keeps
+ * the shared contrast floor and the collected readings of this spec.
  */
 async function expectTextCarrierReadable(
   page: Page,
   target: Locator,
   label: string,
 ): Promise<Measured> {
-  await expectSettledSurface(page);
-  await target.scrollIntoViewIfNeeded();
-  const box = await target.boundingBox();
-  expect(box, `${label} has no painted text box`).not.toBeNull();
-  if (box === null) throw new Error(`${label} has no painted text box`);
-  const style = await target.evaluate((element) => {
-    const computed = window.getComputedStyle(element);
-    return {
-      color: computed.color,
-      fontSize: Number.parseFloat(computed.fontSize),
-      fontWeight: Number(computed.fontWeight) || 400,
-    };
-  });
-  const textColor = parseRgb(style.color);
-  await target.evaluate((element) => {
-    // A role-based locator leaves the accessibility tree while hidden, so the
-    // restore path below uses a plain CSS hook instead of resolving it again.
-    element.setAttribute("data-task60-carrier", "");
-    (element as HTMLElement).style.visibility = "hidden";
-  });
-  let image: {
-    readonly width: number;
-    readonly height: number;
-    readonly data: Buffer;
-  };
-  try {
-    image = PNG.sync.read(
-      await page.screenshot({ animations: "disabled" }),
-    ) as typeof image;
-  } finally {
-    await page.evaluate(() => {
-      const element = document.querySelector<HTMLElement>(
-        "[data-task60-carrier]",
-      );
-      if (element !== null) {
-        element.style.visibility = "";
-        element.removeAttribute("data-task60-carrier");
-      }
-    });
-  }
-  const left = Math.max(0, Math.floor(box.x));
-  const top = Math.max(0, Math.floor(box.y));
-  const right = Math.min(image.width, Math.ceil(box.x + box.width));
-  const bottom = Math.min(image.height, Math.ceil(box.y + box.height));
-  expect(right, `${label} has no sampled width`).toBeGreaterThan(left);
-  expect(bottom, `${label} has no sampled height`).toBeGreaterThan(top);
-  let minimum = Number.POSITIVE_INFINITY;
-  let worst: Rgb = { r: 0, g: 0, b: 0 };
-  for (let y = top; y < bottom; y += 1) {
-    for (let x = left; x < right; x += 1) {
-      const index = (y * image.width + x) * 4;
-      const background = {
-        r: image.data[index] ?? 0,
-        g: image.data[index + 1] ?? 0,
-        b: image.data[index + 2] ?? 0,
-      };
-      const ratio = wcagContrast(textColor, background);
-      if (ratio < minimum) {
-        minimum = ratio;
-        worst = background;
-      }
-    }
-  }
-  const measured: Measured = {
-    contrast: Math.round(minimum * 100) / 100,
-    largeText:
-      style.fontSize >= 24 ||
-      (style.fontSize >= 18.66 && style.fontWeight >= 700),
-    color: style.color,
-    backdrop: `rgb(${worst.r},${worst.g},${worst.b})`,
-    opacity: 1,
-    outlineStyle: "none",
-    outlineWidth: "0px",
-    outlineColor: "",
-    disabled: false,
-    ariaBusy: null,
-    width: Math.round(box.width),
-    height: Math.round(box.height),
-    text: label,
-  };
+  const measured = await measureTextCarrier(page, target, label);
   expectReadable(label, measured);
   return measured;
 }
@@ -1096,6 +948,36 @@ test.describe("readable V2 actions", () => {
       }
     };
 
+    const measureAutomationCount = async (
+      label: string,
+      widths: readonly (keyof typeof viewports)[],
+    ) => {
+      await page.setViewportSize(viewports[widths[0] ?? "desktop"]);
+      await openSidebarLink(page, "Automation");
+      await expect(page).toHaveURL(/\/operations\/automation$/);
+      await expect(
+        page.getByRole("heading", { name: "自动化", exact: true }),
+      ).toBeVisible();
+      const count = page
+        .locator(
+          ".mf-automation-workspace .mf-count-section > .mf-dashboard-meta",
+        )
+        .first();
+      await expect(count).toContainText(/共 \d+ 个自动化任务/);
+      for (const width of widths) {
+        await page.setViewportSize(viewports[width]);
+        await expectTextCarrierReadable(
+          page,
+          count,
+          `${label} ${width} Automation 任务计数`,
+        );
+        if (width === "narrow") await expectNoOverflow(`${label} Automation`);
+        await page.screenshot({
+          path: `${OUTPUT}/${label}-${width}-automation-count.png`,
+        });
+      }
+    };
+
     const measureRemainingPages = async (label: string) => {
       await page.setViewportSize(viewports.desktop);
       const pages = [
@@ -1177,12 +1059,14 @@ test.describe("readable V2 actions", () => {
     await measureFiles("light-snow", ["desktop", "narrow"]);
     await measureNotifications("light-snow", ["desktop", "narrow"]);
     await measureRemainingPages("light-snow");
+    await measureAutomationCount("light-snow", ["desktop", "narrow"]);
 
     await openAppearance();
     await chooseScheme("dark");
     await selectScene(page, "snow", viewports.desktop);
     await measureFiles("dark-snow", ["desktop"]);
     await measureNotifications("dark-snow", ["desktop"]);
+    await measureAutomationCount("dark-snow", ["desktop"]);
 
     await openAppearance();
     await chooseScheme("light");

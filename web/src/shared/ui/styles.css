@@ -14683,6 +14683,48 @@ html[data-appearance-scheme]
   background: var(--theme-panel);
   box-shadow: 0 10px 28px var(--theme-shadow);
 }
+/* [Task60.3] Result context and status are also page-level reading text:
+   Explore's applied conditions, search-mode note, wait/pager state and the
+   Automation list's task count and paging hint. They reuse the same shared
+   panel, edge and shadow with a tighter inset because each is a single
+   reading line rather than a toolbar or navigation block. The negative inset
+   still keeps the artwork visible around the line and moves no control. */
+html[data-appearance-scheme]
+  :is(
+    .mf-explore-mode-note,
+    .mf-explore-applied,
+    .mf-explore-hint,
+    .mf-explore-options-status,
+    .mf-explore-status,
+    .mf-explore-page-status,
+    .mf-explore-pager-status,
+    .mf-automation-workspace .mf-count-section > .mf-dashboard-meta,
+    .mf-notifications-page > .mf-dashboard-meta
+  ) {
+  position: relative;
+  isolation: isolate;
+}
+html[data-appearance-scheme]
+  :is(
+    .mf-explore-mode-note,
+    .mf-explore-applied,
+    .mf-explore-hint,
+    .mf-explore-options-status,
+    .mf-explore-status,
+    .mf-explore-page-status,
+    .mf-explore-pager-status,
+    .mf-automation-workspace .mf-count-section > .mf-dashboard-meta,
+    .mf-notifications-page > .mf-dashboard-meta
+  )::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -6px -12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+  box-shadow: 0 8px 22px var(--theme-shadow);
+}
 /* The Storage inventory table is the one page-level table that is not already
    inside a content card. Its row text and secondary identifiers therefore need
    the same shared surface as the page-level text above. */

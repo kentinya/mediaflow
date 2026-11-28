@@ -1,5 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import { measureTextCarrier } from "./text-carrier";
+import { mkdirSync, writeFileSync } from "node:fs";
 
 /**
  * Built-artifact proof for the shared V2 sidebar main-page transition
@@ -1273,5 +1275,176 @@ test("[Task60.3] both selected schemes reach all nine real pages and their modal
       page.evaluate(() => document.documentElement.dataset["appearanceScheme"]),
     )
     .toBe("light");
+  expect(writes).toEqual([]);
+});
+
+test("[Task60.3] Explore result context, search return and Automation list status stay readable over the light scene", async ({
+  page,
+}) => {
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.url().includes("/api/") &&
+      !request.url().includes("/api/auth/") &&
+      request.method() !== "GET" &&
+      request.method() !== "HEAD"
+    ) {
+      writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    }
+  });
+  const readings: { label: string; contrast: number; color: string }[] = [];
+  const OUTPUT = "test-results/task60-3-result-lines";
+  mkdirSync(OUTPUT, { recursive: true });
+  const readable = async (
+    target: ReturnType<Page["locator"]>,
+    label: string,
+  ) => {
+    const measured = await measureTextCarrier(page, target, label);
+    const floor = measured.largeText ? 3 : 4.5;
+    expect(
+      measured.contrast,
+      `${label} rendered ${measured.contrast}:1 (${measured.color} on ${measured.backdrop}); needs ${floor}:1`,
+    ).toBeGreaterThanOrEqual(floor);
+    readings.push({
+      label,
+      contrast: measured.contrast,
+      color: measured.color,
+    });
+  };
+
+  await page.setViewportSize({ width: 1440, height: 1024 });
+  await connect(page);
+
+  // The real System Settings section selects the light scheme. The scene stays
+  // the approved default snow scene the operator sees after that choice.
+  await openSidebarLink(page, "Configuration");
+  await expect.poll(() => currentPath(page)).toBe("/configuration");
+  await page.getByRole("button", { name: "外观设置" }).click();
+  await page.getByRole("radio", { name: /通透浅色/ }).check();
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.dataset["appearanceScheme"]),
+    )
+    .toBe("light");
+  await expect(page.getByRole("radio", { name: /雪山星空/ })).toBeChecked();
+
+  // Real browse results: two ordinary conditions, then the applied summary
+  // painted over the scene.
+  await openSidebarLink(page, "Explore");
+  await expect.poll(() => currentPath(page)).toBe("/explore");
+  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+  await expect(page.locator(".mf-explore-card").first()).toBeVisible();
+  await expect(page.locator(".mf-explore-results")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  await expect(page.getByText(/已应用:电影 · 热度优先/)).toBeVisible();
+  await page
+    .getByRole("group", { name: "题材" })
+    .getByRole("button", { name: "科幻" })
+    .click();
+  await page
+    .getByRole("group", { name: "原始语言" })
+    .getByRole("button", { name: "英语 (en)" })
+    .click();
+  const appliedText = page.locator(".mf-explore-applied");
+  await expect(appliedText).toContainText("科幻");
+  await expect(appliedText).toContainText("原始语言 英语");
+  await expect(page.locator(".mf-explore-results")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  const browseApplied = (await appliedText.textContent())?.trim() ?? "";
+  await readable(appliedText, "light-snow desktop Explore 已应用条件（浏览）");
+  await page.screenshot({
+    path: `${OUTPUT}/light-snow-1440-explore-applied.png`,
+  });
+
+  // The real search entrance reads the search-mode explanation and the echoed
+  // search condition after the operator's own submit.
+  await page.getByLabel("作品名搜索").fill("深空");
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  const modeNote = page.locator(".mf-explore-mode-note");
+  await expect(modeNote).toContainText("搜索模式");
+  await expect(modeNote).toContainText("深空");
+  await expect(appliedText).toContainText("搜索「深空」");
+  await expect(
+    page.getByRole("button", { name: /深空回声/ }).first(),
+  ).toBeVisible();
+  await readable(modeNote, "light-snow desktop Explore 搜索模式");
+  await readable(appliedText, "light-snow desktop Explore 已应用条件（搜索）");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await readable(modeNote, "light-snow 390 Explore 搜索模式");
+  await readable(appliedText, "light-snow 390 Explore 已应用条件（搜索）");
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({
+    path: `${OUTPUT}/light-snow-390-explore-search.png`,
+  });
+
+  // Exit returns the exact prior conditions; a second search from a real
+  // non-zero browse position proves the same return restores that position.
+  await page.setViewportSize({ width: 1440, height: 1024 });
+  await page.getByRole("button", { name: "退出搜索" }).click();
+  await expect(appliedText).toHaveText(browseApplied);
+  await expect(
+    page
+      .getByRole("group", { name: "题材" })
+      .getByRole("button", { name: "科幻" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page
+      .getByRole("group", { name: "原始语言" })
+      .getByRole("button", { name: "英语 (en)" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".mf-explore-results")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+
+  await page.setViewportSize({ width: 1280, height: 400 });
+  await page.evaluate(() => {
+    const button = document.querySelector(
+      '.mf-explore-search button[type="submit"]',
+    ) as HTMLElement;
+    const absolute = window.scrollY + button.getBoundingClientRect().top;
+    window.scrollTo(0, Math.max(1, absolute - 60));
+  });
+  const anchor = await page.evaluate(() => window.scrollY);
+  expect(anchor).toBeGreaterThan(0);
+  await page.getByLabel("作品名搜索").fill("深空");
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await expect(modeNote).toContainText("搜索模式");
+  await page.getByRole("button", { name: "退出搜索" }).click();
+  await expect(appliedText).toHaveText(browseApplied);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(anchor);
+
+  // The Automation list's own count and paging hint are page-level result
+  // status, measured after the list has actually arrived.
+  await page.setViewportSize({ width: 1440, height: 1024 });
+  await openSidebarLink(page, "Automation");
+  await expect.poll(() => currentPath(page)).toBe("/operations/automation");
+  await expect(
+    page.getByRole("heading", { name: "自动化", exact: true }),
+  ).toBeVisible();
+  const count = page
+    .locator(".mf-automation-workspace .mf-count-section > .mf-dashboard-meta")
+    .first();
+  await expect(count).toContainText(/共 \d+ 个自动化任务/);
+  await readable(count, "light-snow desktop Automation 任务计数");
+  await page.screenshot({
+    path: `${OUTPUT}/light-snow-1440-automation-count.png`,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await readable(count, "light-snow 390 Automation 任务计数");
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({
+    path: `${OUTPUT}/light-snow-390-automation-count.png`,
+  });
+
+  writeFileSync(
+    `${OUTPUT}/readings.json`,
+    `${JSON.stringify(readings, null, 2)}\n`,
+  );
   expect(writes).toEqual([]);
 });
