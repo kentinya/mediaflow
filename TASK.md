@@ -1,13 +1,13 @@
 # Task PATCH-20261129-2 — OpenList 同挂载手动整理修复
 
-用户已授权激活本独立修复。`PLANNED` 表示待 Developer 按 Task 实施，完成受影响检查和候选提交后交 B 独立审查。
+用户已授权激活本独立修复。Developer 按本页 B 复核结果修正同一 Task，完成受影响检查后提交候选。
 [Development Workflow §3.1](docs/development-workflow.md#31-independent-minor-bugs)
 
 ```text
 Task ID: PATCH-20261129-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: PLANNED
+Status: FIX REQUIRED
 Task Base: be93c69259b515425d34525081042d79ac8130c9
 Difficulty: High
 Test Level: T4
@@ -109,3 +109,30 @@ Implementation Authorization: USER AUTHORIZED
 本次修复授权覆盖已确认的 Files 手动整理和同步 OpenList 同挂载原生 Move。
 OpenList 跨挂载任务轮询、普通文件操作、自动化整理、其他 Storage、旧任务修复、配置界面、发布和部署
 属于独立范围。
+
+### B 独立复核
+
+```text
+Reviewed: be93c69259b515425d34525081042d79ac8130c9..77251cea946c894419adfcb49152dd887098621a
+Decision: FIX REQUIRED
+Next: SAME TASK FIX LOOP
+```
+
+B 复跑了 351 项受影响 Python 测试、现有 OpenList 真实 Python/SQLite/Worker 浏览器用例 1 项、Web 构建及
+变更文件 Ruff 检查，均通过。构建仍有包体告警。候选差异仅含后端实现和 Python 测试，外加 Task 激活文档。
+按早期返修流程，T4 全量门禁和其余验收场景留待修正后的候选。本地复现脚本及日志在
+`.git/validation-evidence/77251cea/b-review/`。
+
+- **B-01 · P1。** 用真实 API/Worker/SQLite 和临时 Local Storage 在确认两项整理后注入 A 的目标写入超时。
+  Base 只尝试 A，候选还尝试 B 的写入并实际移走 B。两版的 A 都保留「效果未确认」。将关闭本次变更占用、
+  继续兄弟项的例外限定到已确认的 Files OpenList 同挂载原生移动。使用当前调用返回且同一项结果在有效 claim
+  下落库的证据，保留其他 Storage、操作和调用失败原有的安全收尾。验收时对照 `local-scope-base.log`、
+  `local-scope-candidate.log`，并用真实 Worker 和 OpenList 测试桩覆盖移动前超时、移动后回包丢失两种情况。
+- **B-02 · P1。** OpenList 已确认移动，改名超时时，测试桩中原名停在目标目录。现有结果仅报
+  `OpenList move failed: timeout`，没有移动已回包的步骤和中间位置。将错误阶段、已回包的移动及可核对的
+  中间位置写入已有结果证据，保持改名效果未确认。用现有 Task 详情核对落库和重开后的证据，并断言超时后
+  当前项无重发、补偿和核验请求。复现见 `openlist-effects.log`。
+- **B-03 · P1。** 同一测试桩上，主文件完成后字幕移动成功、改名超时，旧名 `first.srt` 停在目标目录。
+  路径保护只包含字幕源和最终名 `Film.srt`，对仍可能占用的 `first.srt` 判定为无冲突。把已尝试附件的
+  中间位置纳入同一保护范围，核对后续重叠项和涉及该路径的来源清理均无法写入，路径独立的项可以继续。
+  保持附件结果独立，并用现有页面完成逐项回读。复现见 `openlist-effects.log`。
