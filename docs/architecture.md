@@ -121,11 +121,10 @@ minimal deployment bootstrap (database locator only)
 **Explore presentation and reads:** keep React → authenticated same-origin Explore API →
 ExploreService → provider-neutral port → TMDB transport and the existing trusted image/CSP bounds.
 Reuse the existing page-addressable browse/search endpoints (up to 20 works, pages 1–500).
-The required outcome is bounded document length/rendered entries while later results and earlier
-positions remain reachable. The implementation uses ordinary page replacement, previous/next and a
-compact page window; the list cache retains at most 16 pages across contexts in addition to the
-existing context/idle bounds. Do not add page-size settings or another paging API. Preserve exact conditions/type/keyword/page query identity; distinguish the
-pending target from visible results, reject late cross-context responses and retain successful
+The current Web grid appends later batches and restores earlier batches on demand. A four-batch
+rendered window bounds document length, and the list cache retains at most 16 pages across contexts
+within the existing context/idle bounds. Preserve exact conditions/type/keyword/page query identity,
+distinguish the pending target from visible results, reject late cross-context responses and retain successful
 same-context results after a failed read. Cache pages/contexts remain bounded and principal-isolated.
 No new endpoint, persistent catalog or provider behavior is required. Search exit/detail return
 retain the browsing anchor without requiring all visited results to remain rendered.
@@ -202,8 +201,9 @@ provider/cache access. Missing deployment configuration identifies environment i
 recovery without exposing values. No dedicated no-Active/no-library startup mode was added.
 Queries use Chinese-first provider text with honest original/missing fallback. Browse/search are
 separate: filters map to real genre/original-language/first-release-year/rating/vote-count parameters,
-and search sends only supported type/keyword/page values. Rating sort defaults to a visible 100-vote
-floor. Unknown/duplicate/invalid parameters fail before provider work; pages are 1–500, up to 20 works,
+and search sends only supported type/keyword/page values. Rating sort defaults to a 100-vote
+floor when the caller omits the count. Unknown/duplicate/invalid parameters fail before provider
+work. Pages are 1–500, up to 20 works per page,
 keywords 1–200 Unicode code points. Safe errors separate API identity from provider credentials,
 missing work, rate limit, timeout, unavailability and malformed responses. Upstream 401/403 carry
 provider-specific codes, so a valid MediaFlow identity is retained.
@@ -213,12 +213,13 @@ Explore opts into a streamed 2 MiB metadata-response bound; organizing keeps its
 behavior. Explore has a separate 256-entry capacity-bound TTL cache (list/search 300s, detail/options
 3600s), keyed by source instance/locale/operation/type/query/page and applied values. It never bypasses
 API authentication. Client reads have a five-minute idle TTL and a bounded 16-context LRU, with exact
-query identities, independent detail reads, no automatic next-page fetch and no automatic retry.
-Condition/type/keyword changes cannot relabel old responses. Under Slice52, one exact page key is
-read at a time and replaces the grid; a bounded 16-page cache replaces accumulated infinite pages.
-Each displayed range deduplicates by full work identity and retains its successful page after a
-failed target read, labelling actual versus target. A successful upstream zero-page response is
-normalized only when both total results and items are empty: internally one displayable empty window,
+query identities and independent detail reads. Browse and search read one adjacent batch at a time.
+The grid deduplicates full work identities across its four displayed batches and preserves a visible
+work and its offset as distant rows are recycled. A completed read can wait in the 16-page cache
+while the reader continues toward the other edge. A failed batch retains the displayed range and
+offers a retry of that batch. Condition/type/keyword changes isolate old responses.
+A successful upstream zero-page response is normalized only when both total results and items
+are empty: internally one displayable empty window,
 zero results, no fabricated work or next page. Inconsistent/negative/wrong-type totals still fail.
 
 **Images:** safe provider paths are single bounded segments, never arbitrary URLs, traversal,
@@ -233,11 +234,12 @@ text/detail access. TMDB source and attribution are visible.
 for filters, attribution and detail return, and
 [PATCH-20261108-2](https://github.com/kentinya/mediaflow/blob/2ed492b10a87e2d4a7de7279bb35fa740ba85d43/TASK.md)
 for the workspace boundary and detail reading. Original Slice51/52 acceptance identities remain.
-`ExplorePage` renders one labelled workspace region (no visible page heading) with labelled
-type/sort/genre/language chip rows and a rating slider/vote-count draft with explicit Apply; year
-remains in More filters. Search, filters and grid share the compact content edges used by Files,
-MediaLibrary, Rules, Automation and Task Center. Existing Query identities, backend filters, search
-separation and ordinary pagination retain their ownership. `ExploreDetailCard` renders the real
+`ExplorePage` renders one labelled workspace region with type, sort, genre and language chip rows.
+Language chips use the available catalog in reference order and wrap as needed. The compact rating
+slider commits integer minimum ratings and clears the minimum at zero. Search, filters and grid
+share the compact content edges used by Files, MediaLibrary, Rules, Automation and Task Center.
+`ExplorePosterGrid` fades in a newly ready poster in its original slot over 300 ms. A previously
+displayed poster and reduced-motion mode use direct presentation. `ExploreDetailCard` renders the real
 w780 backdrop as a decorative card layer behind a stable navy header and opaque light body;
 poster, rating/genres and the overview start are visible without scrolling at desktop, 390px and
 short viewports, while the bounded body reaches every remaining fact and the single exact-work
