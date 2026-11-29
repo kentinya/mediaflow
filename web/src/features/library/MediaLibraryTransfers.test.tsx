@@ -457,6 +457,51 @@ describe("MediaLibrary bounded Copy/Move transfer", () => {
     expect(stub.projectionReads).toEqual(["task-media-transfer-1"]);
   });
 
+  it("traps Tab inside the transfer dialog and restores the invoking control", async () => {
+    const stub = stubTransferSurface();
+    const user = userEvent.setup();
+    await openPage();
+    await selectRow(user, "movie.mkv");
+    const trigger = screen.getByRole("button", { name: "复制" });
+    await user.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: "复制到…" });
+    const close = within(dialog).getByRole("button", {
+      name: "关闭复制到…",
+    });
+    const submit = within(dialog).getByRole("button", { name: "复制" });
+    // jsdom reports no layout, so mark the dialog's real controls as visible
+    // for the shared focus-trap filter. The browser suite proves the same
+    // behavior with real geometry and document order.
+    for (const element of dialog.querySelectorAll<HTMLElement>(
+      "button, input, select, textarea, [tabindex]",
+    )) {
+      Object.defineProperty(element, "offsetParent", {
+        configurable: true,
+        value: document.body,
+      });
+    }
+
+    // The first control owns the initial focus. Tab and Shift+Tab from outside
+    // the layer are pulled back inside it instead of reaching the page behind.
+    expect(close).toHaveFocus();
+    submit.focus();
+    expect(submit).toHaveFocus();
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(close).toHaveFocus();
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    // The list behind the dialog is inert while the card owns the layer.
+    const pageHeader = document.querySelector(".mf-files-header");
+    expect(pageHeader?.closest("[inert]")).not.toBeNull();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(stub.transferPosts).toHaveLength(0);
+  });
+
   it("keeps the entered context after a denied admission with zero resubmission", async () => {
     const stub = stubTransferSurface({
       impactFailure: {

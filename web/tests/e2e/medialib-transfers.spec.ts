@@ -292,6 +292,52 @@ test("the media transfer journey works at a supported narrow viewport", async ({
   ).toBeVisible();
 });
 
+test("a media copy dialog keeps keyboard focus inside and returns it to the selection bar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 560 });
+  await resetMediaTransfers(page);
+  await openMediaLibrary(page);
+  await page.getByRole("checkbox", { name: "选择 Dune (2021)" }).check();
+  const trigger = page.getByRole("button", { name: "复制", exact: true });
+  await expect(trigger).toBeEnabled();
+  await trigger.scrollIntoViewIfNeeded();
+  await trigger.focus();
+  const backgroundScroll = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press("Enter");
+
+  const dialog = page.getByRole("dialog", { name: "复制到…" });
+  await expect(dialog).toBeVisible();
+  const close = dialog.getByRole("button", { name: "关闭复制到…" });
+  const submit = dialog.getByRole("button", { name: "复制", exact: true });
+  await expect(close).toBeFocused();
+  await submit.focus();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(submit).toBeFocused();
+  // Scrolling the dialog body and tabbing through its controls never moves
+  // the list behind the modal.
+  expect(await page.evaluate(() => window.scrollY)).toBe(backgroundScroll);
+  const body = dialog.getByRole("region", { name: "弹窗正文" });
+  await body.focus();
+  const bodyScrollBefore = await body.evaluate((element) => element.scrollTop);
+  await page.keyboard.press("PageDown");
+  await expect
+    .poll(() => body.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(bodyScrollBefore);
+  expect(await page.evaluate(() => window.scrollY)).toBe(backgroundScroll);
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  const box = await trigger.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(560);
+  expect((await transferPosts(page)).length).toBe(0);
+});
+
 test("a cancelled media transfer's retired resume is an ordinary not-found with no replay", async ({
   page,
 }) => {

@@ -1973,6 +1973,59 @@ test("copy completes through the live destination picker with one confirmed subm
   expect(projectionUrls.length).toBeGreaterThan(0);
 });
 
+test("copy dialog keeps keyboard focus inside and returns it to the files selection bar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 560 });
+  await openFiles(page);
+  await page.getByRole("checkbox", { name: "选择 sample.mkv" }).check();
+  const trigger = page.getByRole("button", { name: "复制", exact: true });
+  await expect(trigger).toBeEnabled();
+  await trigger.scrollIntoViewIfNeeded();
+  await trigger.focus();
+  const backgroundScroll = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press("Enter");
+
+  const dialog = page.getByRole("dialog", { name: "复制到…" });
+  await expect(dialog).toBeVisible();
+  const close = dialog.getByRole("button", { name: "关闭复制到…" });
+  const submit = dialog.getByRole("button", { name: "复制", exact: true });
+  // The dialog opens on its first control; Tab from the footer submit wraps to
+  // that first control and Shift+Tab from it returns to the submit. Neither
+  // reaches the page behind the dialog.
+  await expect(close).toBeFocused();
+  await submit.focus();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(submit).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(backgroundScroll);
+  // The body remains a keyboard-reachable scroll stop; Page Down moves it
+  // without moving the list behind the dialog.
+  const body = dialog.getByRole("region", { name: "弹窗正文" });
+  await body.focus();
+  const bodyScrollBefore = await body.evaluate((element) => element.scrollTop);
+  await page.keyboard.press("PageDown");
+  await expect
+    .poll(() => body.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(bodyScrollBefore);
+  expect(await page.evaluate(() => window.scrollY)).toBe(backgroundScroll);
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  // Focus return uses preventScroll: the selection bar control stays where the
+  // operator left it and remains visible in the narrow viewport.
+  const box = await trigger.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(560);
+  expect(await page.evaluate(() => window.scrollY)).toBe(backgroundScroll);
+  await expect(
+    page.getByRole("checkbox", { name: "选择 sample.mkv" }),
+  ).toBeChecked();
+});
+
 test("Delete in one browser context does not change another context's Copy journey", async ({
   browser,
 }) => {

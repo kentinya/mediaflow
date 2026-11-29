@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
-import { useBodyScrollLock } from "../../shared/ui/modal-card";
+import { useModalLayer } from "../../shared/ui/modal-card";
 import {
   MAX_TEXT_BYTES,
   isTextFileName,
@@ -47,46 +47,24 @@ export function ModalDialog({
    */
   readonly scrollBody?: boolean;
 }) {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  useBodyScrollLock();
-  // The invoking control is captured while the dialog first renders — before
-  // React commits it and before the dialog's own autofocus moves focus inside.
-  // Capturing from an effect would instead record the dialog's own input, and
-  // focus would land nowhere once that input unmounted.  The value is recorded
-  // once per dialog mount and never re-derived, so a re-render or a pending
-  // state flip cannot lose the operator's original control.
-  const invokerRef = useRef<Element | null>(
-    typeof document === "undefined" ? null : document.activeElement,
-  );
+  // The shared layer owns the scroll lock, background inertness, the Tab loop,
+  // Escape gating and focus return. The dialog keeps its own fixed card shell,
+  // and its body scroll region stays a keyboard reachable stop.
+  const { layerRef } = useModalLayer({
+    onEscape: onClose,
+    escapeDisabled: () => busy === true,
+  });
   useEffect(() => {
-    const firstInput = dialogRef.current?.querySelector<HTMLElement>(
-      "input, textarea, button",
-    );
-    firstInput?.focus();
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", handleKey, true);
-    return () => {
-      document.removeEventListener("keydown", handleKey, true);
-    };
-  }, [onClose, busy]);
-  useEffect(
-    () => () => {
-      const invoker = invokerRef.current;
-      if (invoker instanceof HTMLElement) {
-        invoker.focus({ preventScroll: true });
-      }
-    },
-    [],
-  );
+    // Focus the first control once per dialog mount. Re-renders, including a
+    // busy flip or the transfer progress replacing the picker, must not move
+    // focus again.
+    layerRef.current
+      ?.querySelector<HTMLElement>("input, textarea, button")
+      ?.focus();
+  }, [layerRef]);
   return (
-    <div className="mf-dialog-overlay">
+    <div className="mf-dialog-overlay" ref={layerRef}>
       <div
-        ref={dialogRef}
         className={[
           "mf-dialog",
           wide ? "mf-dialog-wide" : "",
