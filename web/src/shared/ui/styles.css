@@ -2250,8 +2250,6 @@ button.mf-grid-button {
 }
 
 .mf-files-drawer-steps {
-  grid-column: 1;
-  grid-row: 2;
   list-style: none;
   margin: 0;
   padding: 18px 10px;
@@ -2302,8 +2300,6 @@ button.mf-grid-button {
 }
 
 .mf-files-drawer-body {
-  grid-column: 2;
-  grid-row: 2;
   min-width: 0;
   overflow: auto;
   padding: 20px 18px;
@@ -4768,14 +4764,10 @@ button.mf-grid-button {
    when the viewport narrows: the step rail reflows above the form. */
 @media (max-width: 1080px) {
   .mf-storage-drawer {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
     width: min(520px, calc(100vw - 24px));
   }
 
   .mf-storage-drawer .mf-files-drawer-steps {
-    grid-column: 1;
-    grid-row: 2;
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
@@ -4786,11 +4778,6 @@ button.mf-grid-button {
 
   .mf-storage-drawer .mf-files-drawer-steps li + li {
     margin-top: 0;
-  }
-
-  .mf-storage-drawer .mf-files-drawer-body {
-    grid-column: 1;
-    grid-row: 3;
   }
 }
 
@@ -9387,16 +9374,25 @@ tr[aria-selected="true"] {
   color: var(--theme-bad);
 }
 
-/* The Storage Add/Edit card keeps the four-step rail and scrolling body. */
+/* The shared centered Add/Edit cards own their two direct grid children: the
+   step rail and the measured form-body frame. One row keeps that frame level
+   with the rail and the card header, so the real viewport starts directly
+   under the title instead of after an empty block beside the rail. */
 .mf-storage-card-grid {
   display: grid;
   flex: 1 1 auto;
   grid-template-columns: 150px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
 
-.mf-storage-card-grid .mf-files-drawer-steps,
-.mf-storage-card-grid .mf-files-drawer-body {
+.mf-storage-card-grid > .mf-files-drawer-steps {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.mf-storage-card-grid > .mf-drawer-scroll {
+  grid-column: 2;
   grid-row: 1;
 }
 
@@ -9445,12 +9441,12 @@ tr[aria-selected="true"] {
     grid-template-rows: auto minmax(0, 1fr);
   }
 
-  .mf-storage-card-grid .mf-files-drawer-steps {
+  .mf-storage-card-grid > .mf-files-drawer-steps {
     grid-column: 1;
     grid-row: 1;
   }
 
-  .mf-storage-card-grid .mf-files-drawer-body {
+  .mf-storage-card-grid > .mf-drawer-scroll {
     grid-column: 1;
     grid-row: 2;
   }
@@ -17168,12 +17164,11 @@ html[data-appearance-scheme]
 }
 
 /* The drawer's real form body is the one measured viewport; the frame keeps
-   the grid track's remaining height so the fixed title and footer never move. */
+   the grid track's remaining height so the fixed title and footer never move.
+   The grid places this frame beside or above the rail; it owns no track. */
 .mf-drawer-scroll {
   display: flex;
   flex-direction: column;
-  grid-column: 2;
-  grid-row: 2;
   min-width: 0;
   min-height: 0;
 }
@@ -17181,18 +17176,6 @@ html[data-appearance-scheme]
 .mf-drawer-scroll > .mf-files-drawer-body {
   flex: 1 1 auto;
   min-height: 0;
-}
-
-@media (max-width: 1080px) {
-  .mf-drawer-scroll {
-    grid-column: 1;
-    grid-row: 2;
-  }
-
-  .mf-storage-drawer .mf-drawer-scroll {
-    grid-column: 1;
-    grid-row: 3;
-  }
 }
 
 /* The bounded directory browser keeps its 230px list box, now with the shared
