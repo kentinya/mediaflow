@@ -16832,6 +16832,51 @@ html[data-appearance-scheme]
   }
 }
 
+/* Desktop library pages give the browse body the height left after the title,
+   library summary and footer, and keep the existing 535px density as a cap.
+   The page column never stretches beyond the viewport here: a short result
+   ends at its own footer instead of creating an empty document scroll, while
+   a long result still scrolls inside the table viewport. */
+@media (min-width: 851px) {
+  .mf-files-page:has(> .mf-files-layout) {
+    display: flex;
+    height: calc(100vh - 58px);
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .mf-files-page:has(> .mf-files-layout) > :not(.mf-files-layout) {
+    flex: 0 0 auto;
+  }
+
+  .mf-files-layout,
+  .mf-files-layout > .mf-files {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .mf-files-layout > :not(.mf-files),
+  .mf-files-layout > .mf-files > :not(.mf-files-workarea),
+  .mf-files-layout .mf-files-footer {
+    flex: 0 0 auto;
+  }
+
+  .mf-files-workarea {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+    max-height: 535px;
+  }
+
+  .mf-files-pane {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+  }
+}
+
 /* A footer that wraps controls keeps all rows inside its own surface: the
    natural height replaces the former fixed 64px box, so Move/Deselect/Paging
    cannot render below the border after a narrow selection change. */
