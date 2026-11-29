@@ -216,6 +216,17 @@ def _list_payload(media_type: str, params: dict[str, list[str]]) -> dict[str, ob
     sort_by = one("sort_by") or "popularity.desc"
 
     works = list(WORKS[media_type])
+    if query == "续载长列表":
+        fixture = works[0]
+        works = [
+            {
+                **fixture,
+                "id": 800_000 + index,
+                "title": f"续载长列表 {index + 1}",
+                "name": f"续载长列表 {index + 1}",
+            }
+            for index in range(405)
+        ]
     if wanted_genres is not None:
         wanted = {int(value) for value in wanted_genres.split(",") if value}
         works = [

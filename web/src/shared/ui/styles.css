@@ -9733,91 +9733,6 @@ tr[aria-selected="true"] {
   cursor: not-allowed;
 }
 
-.mf-explore-filter-row-rating {
-  align-items: start;
-}
-
-.mf-explore-filter-row-rating .mf-explore-filter-label {
-  padding-top: 7px;
-}
-
-.mf-explore-rating-controls {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.mf-explore-rating-slider {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 260px;
-  align-items: center;
-  gap: 8px;
-}
-
-.mf-explore-rating-slider input[type="range"] {
-  min-width: 120px;
-  flex: 1 1 160px;
-  accent-color: var(--accent-strong);
-}
-
-.mf-explore-rating-value {
-  min-width: 52px;
-  color: var(--ink);
-  font-size: 0.9rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.mf-explore-rating-clear {
-  font-size: 0.82rem;
-}
-
-.mf-explore-rating-votes {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-
-.mf-explore-rating-votes label {
-  white-space: nowrap;
-}
-
-.mf-explore-rating-votes input {
-  width: 120px;
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--panel);
-  color: var(--ink);
-  padding: 7px 9px;
-  font: inherit;
-}
-
-.mf-explore-rating-hint {
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-
-.mf-explore-draft-state {
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  padding: 2px 8px;
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-
-.mf-explore-filter-row-actions {
-  padding-top: 8px;
-  padding-bottom: 8px;
-}
-
 @media (max-width: 720px) {
   .mf-explore-filter-row {
     grid-template-columns: 64px minmax(0, 1fr);
@@ -9828,57 +9743,167 @@ tr[aria-selected="true"] {
   .mf-explore-filter-label {
     font-size: 0.85rem;
   }
-
-  .mf-explore-rating-slider {
-    flex-basis: 100%;
-  }
-
-  .mf-explore-rating-votes {
-    flex: 1 1 150px;
-  }
-
-  .mf-explore-rating-votes input {
-    width: 100%;
-    max-width: 150px;
-  }
 }
 
-.mf-explore-filter-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.mf-explore-language-row {
+  align-items: start;
 }
-
-.mf-explore-more {
+.mf-explore-language-row .mf-explore-filter-label {
+  min-height: 32px;
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-  padding: 14px;
-  background: var(--panel);
+  align-items: center;
+}
+.mf-explore-language-pills {
+  gap: 7px;
+  padding-block: 2px;
+}
+.mf-explore-language-pills .mf-explore-chip,
+.mf-explore-rating-capsule {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 5%, var(--panel));
 }
-
-.mf-explore-more .mf-field {
-  min-width: 180px;
-  margin: 0;
+.mf-explore-language-pills .mf-explore-chip {
+  min-height: 32px;
+  padding: 3px 13px;
+  font-size: 0.8125rem;
+  line-height: 1.35;
 }
-
-.mf-explore-more-hint {
-  margin: 0 0 9px;
+.mf-explore-language-pills
+  .mf-explore-chip:is(:hover, :focus-visible, .is-active) {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+html[data-appearance-scheme="light"]
+  .mf-explore-language-pills
+  .mf-explore-chip:is(:hover, :focus-visible, .is-active) {
+  background: #e9e2fb;
+}
+.mf-explore-language-pills .mf-explore-chip.is-active {
+  border-color: color-mix(in srgb, var(--accent-strong) 55%, var(--line));
+}
+.mf-explore-rating-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 26rem);
+  min-height: 32px;
+  padding-inline: 12px;
+}
+.mf-explore-rating-capsule output {
+  display: inline-flex;
+  gap: 4px;
+  min-width: 52px;
+  font-size: 0.8125rem;
+  font-weight: 600;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-
-.mf-explore-more-error {
-  color: var(--bad);
-  font-size: 0.9rem;
+.mf-explore-rating-capsule output.is-active {
+  color: var(--accent-strong);
+}
+.mf-explore-rating-capsule output span {
+  color: var(--warn);
+}
+.mf-explore-rating-capsule input {
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
   margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.mf-explore-rating-capsule input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--accent-strong) var(--rating-fill),
+    color-mix(in srgb, var(--ink) 23%, transparent) var(--rating-fill)
+  );
+}
+.mf-explore-rating-capsule input::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  width: 14px;
+  height: 14px;
+  background: var(--accent-strong);
+}
+.mf-explore-rating-capsule input::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 23%, transparent);
+}
+.mf-explore-rating-capsule input::-moz-range-progress {
+  height: 4px;
+  background: var(--accent-strong);
+}
+.mf-explore-rating-capsule input::-moz-range-thumb {
+  border: 0;
+  border-radius: 50%;
+  width: 14px;
+  height: 14px;
+  background: var(--accent-strong);
+}
+.mf-explore-rating-capsule input:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--accent-strong);
+}
+.mf-explore-feed-edge {
+  position: relative;
+  min-height: 2px;
+  text-align: center;
+}
+.mf-explore-feed-fallback:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.mf-explore-results .mf-explore-poster img {
+  opacity: 0;
+}
+.mf-explore-results .mf-explore-poster img.is-ready {
+  opacity: 1;
+}
+.mf-explore-results .mf-explore-poster img.is-new {
+  animation: mf-explore-poster-in 0.3s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+.mf-explore-image-skeleton {
+  position: absolute;
+  inset: 0;
+  background-color: var(--disabled-surface);
+}
+@keyframes mf-explore-poster-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mf-explore-results .mf-explore-poster img.is-new {
+    animation: none;
+  }
+}
+@media (max-width: 520px) {
+  .mf-explore-language-pills .mf-explore-chip {
+    padding-inline: 10px;
+  }
 }
 
 .mf-explore-mode-note,
-.mf-explore-applied,
 .mf-explore-hint {
   color: var(--muted);
   font-size: 0.9rem;
@@ -9899,9 +9924,7 @@ tr[aria-selected="true"] {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  /* A freshly selected page aligns its first row right below the sticky
-     58px topbar (Slice 52 RO-1 paging position), never underneath it. */
-  scroll-margin-top: 74px;
+  overflow-anchor: none;
 }
 
 .mf-explore-grid {
@@ -9913,23 +9936,23 @@ tr[aria-selected="true"] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-/* Two columns on a 390px phone; a natural 4→6→8 growth on wider desktops,
-   never a fixed width that can cause horizontal overflow. */
-@media (min-width: 768px) {
+/* The available content width selects a divisor of the service batch size. */
+.mf-explore {
+  container: explore / inline-size;
+}
+@container explore (min-width: 520px) {
   .mf-explore-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
-
-@media (min-width: 1200px) {
+@container explore (min-width: 790px) {
   .mf-explore-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
-
-@media (min-width: 1600px) {
+@container explore (min-width: 1740px) {
   .mf-explore-grid {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-columns: repeat(10, minmax(0, 1fr));
   }
 }
 
@@ -10055,18 +10078,11 @@ tr[aria-selected="true"] {
 }
 
 .mf-explore-page-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
+  margin: 0 0 8px;
   padding: 12px 14px;
   border: 1px solid var(--bad);
   border-radius: 8px;
   background: var(--theme-bad-bg);
-}
-
-.mf-explore-page-error p {
-  margin: 0;
 }
 
 .mf-explore-boundary {
@@ -10324,72 +10340,9 @@ tr[aria-selected="true"] {
 }
 
 /* ============================================================
-   Slice 52 Task 52.1 — Explore pagination, layout and detail
+   Slice 52 Task 52.1 — Explore layout and detail
    scrolling (RO-1/RO-2)
    ============================================================ */
-
-/* Target-page state beside the retained successful page: slow reads say
-   exactly which page is displayed and which is being read. */
-.mf-explore-page-status {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-/* Ordinary bounded pagination: prev/next, a compact direct-jump window and
-   the real browsable range. Only the current page is ever rendered above. */
-.mf-explore-pager {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-
-.mf-explore-pager-controls {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 6px;
-}
-
-.mf-explore-pager-page {
-  min-width: 34px;
-  height: 34px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--panel);
-  color: var(--ink);
-  font: inherit;
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-
-.mf-explore-pager-page:hover,
-.mf-explore-pager-page:focus-visible {
-  border-color: var(--accent-strong);
-  color: var(--accent-strong);
-}
-
-.mf-explore-pager-page.is-active {
-  background: var(--accent-soft);
-  border-color: var(--accent-strong);
-  color: var(--accent-strong);
-  font-weight: 600;
-}
-
-.mf-explore-pager-gap {
-  color: var(--muted);
-  padding: 0 2px;
-}
-
-.mf-explore-pager-status {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.85rem;
-  text-align: center;
-}
 
 /* Explore-detail card: the shared body keeps its default `overflow: hidden`
    for every other card. This one card opts into a real inner reading
@@ -14867,19 +14820,17 @@ html[data-appearance-scheme]
   background: var(--theme-panel);
 }
 /* [Task60.3] Result context and status are also page-level reading text:
-   Explore's applied conditions, search-mode note, wait/pager state and the
+   Explore's search-mode note, wait and end state, and the
    Automation list's task count and paging hint. The background belongs to the
    line itself, so the reading surface can never extend past the text or alter
    the page's scroll geometry. */
 html[data-appearance-scheme]
   :is(
     .mf-explore-mode-note,
-    .mf-explore-applied,
     .mf-explore-hint,
     .mf-explore-options-status,
     .mf-explore-status,
-    .mf-explore-page-status,
-    .mf-explore-pager-status,
+    .mf-explore-boundary,
     .mf-automation-workspace .mf-count-section > .mf-dashboard-meta,
     .mf-notifications-page > .mf-dashboard-meta
   ) {

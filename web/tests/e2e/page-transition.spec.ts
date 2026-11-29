@@ -40,7 +40,7 @@ interface NavigationFrame {
  * Failure banners and honest empty states are deliberately not listed.
  */
 const WAITING_READ_MARKERS =
-  /正在读取(作品列表|筛选选项|资源库信息|媒体库信息|文件|Active 规则|自动化任务|执行记录|配置状态|已应用条件|整理记录|引擎设置|通知定义)|正在加载(运行清单|存储管理)|读取运行清单/;
+  /正在读取(作品列表|筛选选项|语言|资源库信息|媒体库信息|文件|Active 规则|自动化任务|执行记录|配置状态|整理记录|引擎设置|通知定义)|正在加载(运行清单|存储管理)|读取运行清单/;
 
 async function connect(page: Page): Promise<void> {
   await page.goto("/");
@@ -1447,8 +1447,7 @@ test("[Task60.3] Explore result context, search return and Automation list statu
     .toBe("light");
   await expect(page.getByRole("radio", { name: /雪山星空/ })).toBeChecked();
 
-  // Real browse results: two ordinary conditions, then the applied summary
-  // painted over the scene.
+  // Two selected controls remain readable over the scene.
   await openSidebarLink(page, "Explore");
   await expect.poll(() => currentPath(page)).toBe("/explore");
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
@@ -1457,26 +1456,36 @@ test("[Task60.3] Explore result context, search return and Automation list statu
     "aria-busy",
     "false",
   );
-  await expect(page.getByText(/已应用:电影 · 热度优先/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "热度优先" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await page
     .getByRole("group", { name: "题材" })
     .getByRole("button", { name: "科幻" })
     .click();
   await page
     .getByRole("group", { name: "原始语言" })
-    .getByRole("button", { name: "英语 (en)" })
+    .getByRole("button", { name: "英语" })
     .click();
-  const appliedText = page.locator(".mf-explore-applied");
-  await expect(appliedText).toContainText("科幻");
-  await expect(appliedText).toContainText("原始语言 英语");
-  await expect(page.locator(".mf-explore-results")).toHaveAttribute(
-    "aria-busy",
-    "false",
+  const selectedLanguage = page
+    .getByRole("group", { name: "原始语言" })
+    .getByRole("button", { name: "英语" });
+  const selectedGenre = page
+    .getByRole("group", { name: "题材" })
+    .getByRole("button", { name: "科幻" });
+  const expectFilters = async () => {
+    await expect(selectedLanguage).toHaveAttribute("aria-pressed", "true");
+    await expect(selectedGenre).toHaveAttribute("aria-pressed", "true");
+  };
+  await expectFilters();
+  // Sample the text box of the pill, inside its rounded corners.
+  await readable(
+    selectedLanguage.locator("span"),
+    "light-snow desktop Explore language",
   );
-  const browseApplied = (await appliedText.textContent())?.trim() ?? "";
-  await readable(appliedText, "light-snow desktop Explore 已应用条件（浏览）");
   await page.screenshot({
-    path: `${OUTPUT}/light-snow-1440-explore-applied.png`,
+    path: `${OUTPUT}/light-snow-1440-explore-filters.png`,
   });
 
   // The real search entrance reads the search-mode explanation and the echoed
@@ -1486,16 +1495,13 @@ test("[Task60.3] Explore result context, search return and Automation list statu
   const modeNote = page.locator(".mf-explore-mode-note");
   await expect(modeNote).toContainText("搜索模式");
   await expect(modeNote).toContainText("深空");
-  await expect(appliedText).toContainText("搜索「深空」");
   await expect(
     page.getByRole("button", { name: /深空回声/ }).first(),
   ).toBeVisible();
   await readable(modeNote, "light-snow desktop Explore 搜索模式");
-  await readable(appliedText, "light-snow desktop Explore 已应用条件（搜索）");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await readable(modeNote, "light-snow 390 Explore 搜索模式");
-  await readable(appliedText, "light-snow 390 Explore 已应用条件（搜索）");
   await expectNoHorizontalOverflow(page);
   await page.screenshot({
     path: `${OUTPUT}/light-snow-390-explore-search.png`,
@@ -1505,17 +1511,7 @@ test("[Task60.3] Explore result context, search return and Automation list statu
   // non-zero browse position proves the same return restores that position.
   await page.setViewportSize({ width: 1440, height: 1024 });
   await page.getByRole("button", { name: "退出搜索" }).click();
-  await expect(appliedText).toHaveText(browseApplied);
-  await expect(
-    page
-      .getByRole("group", { name: "题材" })
-      .getByRole("button", { name: "科幻" }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await expect(
-    page
-      .getByRole("group", { name: "原始语言" })
-      .getByRole("button", { name: "英语 (en)" }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expectFilters();
   await expect(page.locator(".mf-explore-results")).toHaveAttribute(
     "aria-busy",
     "false",
@@ -1538,7 +1534,7 @@ test("[Task60.3] Explore result context, search return and Automation list statu
   await page.getByRole("button", { name: "搜索", exact: true }).click();
   await expect(modeNote).toContainText("搜索模式");
   await page.getByRole("button", { name: "退出搜索" }).click();
-  await expect(appliedText).toHaveText(browseApplied);
+  await expectFilters();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(anchor);
 
   // The Automation list's own count and paging hint are page-level result

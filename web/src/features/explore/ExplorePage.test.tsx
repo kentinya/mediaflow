@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
@@ -15,7 +15,12 @@ import {
   resetExploreContextOrder,
   retainExplorePage,
 } from "./explore-query";
-import { explorePageWindow, exploreResultNote } from "./explore-state";
+import { exploreResultNote } from "./explore-state";
+import {
+  EMPTY_EXPLORE_WINDOW,
+  extendExploreWindow,
+  windowItems,
+} from "./explore-window";
 import { renderApp } from "../../../tests/utils";
 import {
   exploreBrowsePayload,
@@ -30,17 +35,6 @@ import {
 } from "../../../tests/fixtures";
 
 const TOKEN = "explore-journey-token";
-
-/**
- * jsdom has no scrolling geometry, but *when* the results are repositioned
- * is part of the journey (Slice 52 B52-01): this module-level stand-in for
- * the browser's scrollIntoView lets a test prove that an explicitly selected
- * page moves the page to its start only after it really lands — and that a
- * slow, failed or superseded target never does. window.scrollTo stays
- * jsdom's own no-op; the real geometry is asserted in the browser spec.
- */
-const scrollIntoView = vi.fn();
-Element.prototype.scrollIntoView = scrollIntoView;
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -207,13 +201,17 @@ function stubExploreFetch(): {
   };
 }
 
+beforeEach(() => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+});
+
 afterEach(() => {
   cleanup();
   authStore.clearToken();
   authStore.clearIntendedPath();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   resetExploreContextOrder();
-  scrollIntoView.mockClear();
 });
 
 describe("Explore homepage journey", () => {
@@ -232,7 +230,7 @@ describe("Explore homepage journey", () => {
     expect(within(unrated).getByText("暂无评分")).toBeVisible();
     // The unrated work never renders a fabricated score.
     expect(within(unrated).queryByLabelText(/^TMDB 评分/)).toBeNull();
-    expect(screen.getByText(/已应用:电影 · 热度优先/)).toBeVisible();
+    expect(screen.queryByText(/已应用:/)).toBeNull();
     expect(stub.count("/api/explore/browse?")).toBe(1);
     expect(stub.count("/api/explore/options?")).toBe(1);
   });
@@ -288,118 +286,32 @@ describe("Explore homepage journey", () => {
     ).toBeVisible();
   });
 
-  it("applies MoviePilot-style type, sort, genre, language and rating rows as one honest draft", async () => {
+  it("applies the language pills and single rating slider through the real query", async () => {
     authStore.setToken(TOKEN);
     const stub = stubExploreFetch();
     const user = userEvent.setup();
     renderApp("/explore");
-    await screen.findByRole("button", { name: "Inception (2019)" });
-
-    // The type is a labelled row, not an isolated control at the far right.
-    expect(
-      within(screen.getByRole("group", { name: "作品类型" })).getByRole(
-        "button",
-        { name: "电影" },
-      ),
-    ).toHaveAttribute("aria-pressed", "true");
-
-    await user.click(
-      within(screen.getByRole("group", { name: "排序" })).getByRole("button", {
-        name: "评分优先",
-      }),
-    );
-    expect(await screen.findByText(/已应用:电影 · 评分优先/)).toBeVisible();
-    expect(
-      screen.getByText("评分排序默认最低评分人数 100(可在评分行修改)。"),
-    ).toBeVisible();
-
-    const genreGroup = screen.getByRole("group", { name: "题材" });
-    await user.click(within(genreGroup).getByRole("button", { name: "动作" }));
-    const languageGroup = screen.getByRole("group", { name: "原始语言" });
-    await user.click(
-      within(languageGroup).getByRole("button", { name: "英语 (en)" }),
-    );
-    expect(
-      await screen.findByText(/已应用:电影 · 评分优先 · 动作 · 原始语言 英语/),
-    ).toBeVisible();
-    expect(
-      within(genreGroup).getByRole("button", { name: "动作" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    expect(
-      within(languageGroup).getByRole("button", { name: "英语 (en)" }),
-    ).toHaveAttribute("aria-pressed", "true");
-
-    // One rating slider and one votes input form a draft until 应用筛选.
+    const group = await screen.findByRole("group", { name: "原始语言" });
+    const english = await within(group).findByRole("button", { name: "英语" });
+    await user.click(english);
+    expect(english).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(stub.count("originalLanguage=en")).toBe(1));
+    await user.click(english);
+    expect(english).toHaveAttribute("aria-pressed", "false");
     const slider = screen.getByRole("slider", { name: "最低评分" });
-    fireEvent.change(slider, { target: { value: "7.5" } });
-    expect(screen.getByText("≥ 7.5")).toBeVisible();
-    expect(screen.getByText("待应用")).toBeVisible();
-    await user.type(screen.getByLabelText("最低评分人数"), "200");
-    await user.click(screen.getByRole("button", { name: "应用筛选" }));
-    expect(
-      await screen.findByText(/评分 ≥ 7.5 · 评分人数 ≥ 200/),
-    ).toBeVisible();
-    expect(screen.queryByText("待应用")).toBeNull();
-    expect(
-      stub.urls.some(
-        (url) =>
-          url.includes("genreId=28") &&
-          url.includes("originalLanguage=en") &&
-          url.includes("minRating=7.5") &&
-          url.includes("minVotes=200") &&
-          url.includes("sort=rating"),
-      ),
-    ).toBe(true);
-
-    // Explicit 0 is a real condition, while clearing the slider is unlimited.
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: "7" } });
+    expect(slider).toHaveAttribute("aria-valuetext", "7 分以上");
+    expect(stub.count("minRating=")).toBe(0);
+    fireEvent.pointerUp(slider);
+    await waitFor(() => expect(stub.count("minRating=7")).toBe(1));
     fireEvent.change(slider, { target: { value: "0" } });
-    await user.click(screen.getByRole("button", { name: "应用筛选" }));
-    expect(await screen.findByText(/评分 ≥ 0/)).toBeVisible();
-    expect(
-      stub.urls.some(
-        (url) => url.includes("minRating=0") && url.includes("minVotes=200"),
-      ),
-    ).toBe(true);
-    await user.click(screen.getByRole("button", { name: "不限制最低评分" }));
-    expect(screen.getByText("不限")).toBeVisible();
-    expect(screen.getByText("待应用")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "应用筛选" }));
-    await waitFor(() => expect(screen.queryByText(/评分 ≥ /)).toBeNull());
-    const browseUrls = stub.urls.filter((url) =>
-      url.startsWith("/api/explore/browse"),
-    );
-    expect(browseUrls.at(-1)).not.toContain("minRating=");
-    expect(browseUrls.at(-1)).toContain("minVotes=200");
-  });
-
-  it("keeps invalid numeric drafts in place and reads only a valid applied set", async () => {
-    authStore.setToken(TOKEN);
-    const stub = stubExploreFetch();
-    const user = userEvent.setup();
-    renderApp("/explore");
-    await screen.findByRole("button", { name: "Inception (2019)" });
-
-    await user.click(screen.getByRole("button", { name: "更多筛选" }));
-    const year = screen.getByLabelText("年份(1–9999)");
-    await user.type(year, "0");
-    await user.click(screen.getByRole("button", { name: "应用筛选" }));
-    expect(await screen.findByText("取值范围 1–9999")).toBeVisible();
-    expect(year).toHaveValue("0");
-    const readsAfterInvalid = stub.count("/api/explore/browse?");
-
-    await user.clear(year);
-    await user.type(year, "1999");
-    await user.click(screen.getByRole("button", { name: "应用筛选" }));
-    expect(await screen.findByText(/1999 年/)).toBeVisible();
-    expect(stub.count("/api/explore/browse?")).toBe(readsAfterInvalid + 1);
-    expect(stub.urls.at(-1)).toContain("year=1999");
-
-    const votes = screen.getByLabelText("最低评分人数");
-    await user.type(votes, "1.5");
-    await user.click(screen.getByRole("button", { name: "应用筛选" }));
-    expect(await screen.findByText("请输入整数")).toBeVisible();
-    expect(votes).toHaveValue("1.5");
-    expect(stub.count("/api/explore/browse?")).toBe(readsAfterInvalid + 1);
+    expect(slider).toHaveAttribute("aria-valuetext", "全部");
+    expect(stub.count("year=")).toBe(0);
+    expect(stub.count("minVotes=")).toBe(0);
+    expect(screen.queryByLabelText("最低评分人数")).toBeNull();
+    expect(screen.queryByRole("button", { name: "更多筛选" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "应用筛选" })).toBeNull();
   });
 
   it("separates an honest empty result from any failure", async () => {
@@ -410,8 +322,7 @@ describe("Explore homepage journey", () => {
 
     expect(await screen.findByText("没有符合条件的作品")).toBeVisible();
     // A true empty set still has one page: forward paging is honestly closed.
-    expect(screen.getByRole("button", { name: "下一页" })).toBeDisabled();
-    expect(screen.getByText(/第 1 \/ 1 页 · 共 0 个结果/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "加载更多" })).toBeNull();
     expect(screen.queryByText("探索读取失败")).toBeNull();
   });
 
@@ -516,49 +427,31 @@ describe("Explore homepage journey", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("keeps a deterministic workspace focus when a selected page has no cards", async () => {
+  it("retains successful cards and retries the failed next batch alone", async () => {
     authStore.setToken(TOKEN);
     const stub = stubExploreFetch();
+    const user = userEvent.setup();
+    let fail = true;
     stub.browse = (url) =>
       url.includes("page=2")
-        ? jsonResponse(exploreEmptyPagePayload)
+        ? fail
+          ? providerEnvelope("provider_unavailable", 502)
+          : jsonResponse(exploreBrowsePage2Payload)
         : jsonResponse(exploreBrowsePayload);
-    const user = userEvent.setup();
     renderApp("/explore");
-    await screen.findByRole("button", { name: "Inception (2019)" });
-
-    await user.click(screen.getByRole("button", { name: "下一页" }));
-    expect(await screen.findByText("没有符合条件的作品")).toBeVisible();
-    // The old title was the only fallback focus target; the labelled
-    // workspace now receives it without scrolling the list back to the top.
-    await waitFor(() =>
-      expect(screen.getByRole("region", { name: "探索" })).toHaveFocus(),
-    );
-  });
-
-  it("marks a changed second page as unavailable without hiding page one", async () => {
-    authStore.setToken(TOKEN);
-    const stub = stubExploreFetch();
-    stub.browse = (url) => {
-      if (url.includes("page=2")) return providerEnvelope("not_found", 404);
-      return jsonResponse(exploreBrowsePayload);
-    };
-    const user = userEvent.setup();
-    renderApp("/explore");
-
-    await screen.findByRole("button", { name: "Inception (2019)" });
-    await user.click(screen.getByRole("button", { name: "下一页" }));
-
-    const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(/第 2 页读取失败/)).toBeVisible();
-    expect(within(alert).getByText(/当前仍显示第 1 页内容/)).toBeVisible();
-    // Page one's works stay on screen: a move/out-of-range never blanks them.
-    expect(
-      screen.getByRole("button", { name: "Inception (2019)" }),
-    ).toBeVisible();
-    expect(
-      within(alert).getByRole("button", { name: "重试第 2 页" }),
-    ).toBeVisible();
+    const first = await screen.findByRole("button", {
+      name: "Inception (2019)",
+    });
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
+    const retry = await screen.findByRole("button", { name: "重试加载" });
+    expect(first).toBeVisible();
+    expect(stub.count("page=2")).toBe(1);
+    fail = false;
+    await user.click(retry);
+    await screen.findByText("已浏览全部 4 个结果。");
+    expect(first).toBeVisible();
+    expect(stub.count("page=2")).toBe(2);
+    expect(stub.count("page=1")).toBe(1);
   });
 
   it("restores the browse anchor after a search-mode type switch", async () => {
@@ -571,9 +464,7 @@ describe("Explore homepage journey", () => {
     // Browse anchor: movie + genre 动作 (after the catalog arrives).
     const genreGroup = await screen.findByRole("group", { name: "题材" });
     await user.click(within(genreGroup).getByRole("button", { name: "动作" }));
-    expect(
-      await screen.findByText(/已应用:电影 · 热度优先 · 动作/),
-    ).toBeVisible();
+    await waitFor(() => expect(stub.count("genreId=28")).toBeGreaterThan(0));
     const browseCalls = stub.count("/api/explore/browse?");
 
     // Enter search, then switch the search's own type to TV.
@@ -582,13 +473,16 @@ describe("Explore homepage journey", () => {
     expect(
       await screen.findByRole("button", { name: "The Matrix (1999)" }),
     ).toBeVisible();
-    expect(screen.getByText(/已应用:电影 · 搜索「matrix」/)).toBeVisible();
+    expect(screen.getByText(/搜索模式.*matrix/)).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "剧集" }));
     expect(
       await screen.findByRole("button", { name: "同号剧集 (2019)" }),
     ).toBeVisible();
-    expect(screen.getByText(/已应用:剧集 · 搜索「matrix」/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "剧集" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     // The browse conditions were never edited by the search-mode switch.
     expect(screen.queryByRole("group", { name: "题材" })).toBeNull();
 
@@ -598,7 +492,6 @@ describe("Explore homepage journey", () => {
     expect(
       await screen.findByRole("button", { name: "Inception (2019)" }),
     ).toBeVisible();
-    expect(screen.getByText(/已应用:电影 · 热度优先 · 动作/)).toBeVisible();
     expect(
       within(screen.getByRole("group", { name: "题材" })).getByRole("button", {
         name: "动作",
@@ -650,9 +543,7 @@ describe("Explore homepage journey", () => {
     expect(stub.count("/api/explore/browse?")).toBe(browseCalls);
     // Real catalog options are back and legal to apply.
     await user.click(recoveredGenre);
-    expect(
-      await screen.findByText(/已应用:电影 · 热度优先 · 动作/),
-    ).toBeVisible();
+    await waitFor(() => expect(stub.count("genreId=28")).toBeGreaterThan(0));
   });
 
   it("shows the TV backdrop and episode counts with honest fallbacks", async () => {
@@ -818,437 +709,66 @@ describe("Explore homepage journey", () => {
     expect(stub.count("/api/explore/movie/27205")).toBe(2);
   });
 
-  it("renders exactly one page and returns to a previous page without a new read", async () => {
+  it("keeps focus and accepted works when a delayed batch lands, then restores search", async () => {
     authStore.setToken(TOKEN);
     const stub = stubExploreFetch();
+    const user = userEvent.setup();
+    let finish: (response: Response) => void = () => {
+      throw new Error("Missing read");
+    };
     stub.browse = (url) =>
       url.includes("page=2")
-        ? jsonResponse(exploreBrowsePage2Payload)
+        ? new Promise<Response>((resolve) => {
+            finish = resolve;
+          })
         : jsonResponse(exploreBrowsePayload);
-    const user = userEvent.setup();
     renderApp("/explore");
-    await screen.findByRole("button", { name: "Inception (2019)" });
-    expect(screen.getByText(/第 1 \/ 3 页 · 共 42 个结果/)).toBeVisible();
-
-    await user.click(screen.getByRole("button", { name: "下一页" }));
-    expect(
-      await screen.findByRole("button", { name: "肖申克的救赎 (2019)" }),
-    ).toBeVisible();
-    // Only the current successful page renders; nothing accumulates: the
-    // page-1-only works of the previous page are gone from the document.
-    expect(
-      screen.queryByRole("button", { name: "The Matrix (2019)" }),
-    ).toBeNull();
-    expect(
-      document.querySelectorAll(".mf-explore-card").length,
-    ).toBeLessThanOrEqual(3);
-    expect(screen.getByText(/第 2 \/ 2 页 · 共 4 个结果/)).toBeVisible();
-    // The real end of this result set closes forward paging.
-    expect(screen.getByRole("button", { name: "下一页" })).toBeDisabled();
-    expect(screen.getByText(/已到可浏览末页/)).toBeVisible();
-
-    const readsAfterPage2 = stub.count("/api/explore/browse?");
-    await user.click(screen.getByRole("button", { name: "上一页" }));
+    const first = await screen.findByRole("button", {
+      name: "Inception (2019)",
+    });
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
+    await screen.findByText("正在加载更多作品…");
+    expect(first).toBeVisible();
+    const search = screen.getByLabelText("作品名搜索");
+    await user.type(search, "matrix");
+    finish(jsonResponse(exploreBrowsePage2Payload));
+    await screen.findByText("已浏览全部 4 个结果。");
+    expect(search).toHaveFocus();
+    expect(first).toBeVisible();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("button", { name: "The Matrix (1999)" });
+    await user.click(screen.getByRole("button", { name: "退出搜索" }));
+    await screen.findByText("已浏览全部 4 个结果。");
+    expect(first.isConnected).toBe(false);
     expect(
       await screen.findByRole("button", { name: "Inception (2019)" }),
     ).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "肖申克的救赎 (2019)" }),
-    ).toBeNull();
-    // Back to a visited page comes from the bounded page cache, not a read.
-    expect(stub.count("/api/explore/browse?")).toBe(readsAfterPage2);
-  });
-
-  it("starts every new condition set at page one", async () => {
-    authStore.setToken(TOKEN);
-    const stub = stubExploreFetch();
-    stub.browse = (url) =>
-      url.includes("page=2")
-        ? jsonResponse(exploreBrowsePage2Payload)
-        : jsonResponse({
-            ...exploreBrowsePayload,
-            applied: conditionsEchoedIn(url),
-          });
-    const user = userEvent.setup();
-    renderApp("/explore");
-    await screen.findByRole("button", { name: "Inception (2019)" });
-    await user.click(screen.getByRole("button", { name: "下一页" }));
-    await screen.findByText(/第 2 \/ 2 页/);
-
-    const genreGroup = await screen.findByRole("group", { name: "题材" });
-    await user.click(within(genreGroup).getByRole("button", { name: "动作" }));
-    // A new condition set is a fresh result set that really starts at 1.
-    expect(await screen.findByText(/第 1 \/ 3 页/)).toBeVisible();
-    expect(stub.count("genreId=28&page=1")).toBe(1);
-    expect(screen.getByText(/已应用:电影 · 热度优先 · 动作/)).toBeVisible();
-  });
-
-  it("keeps the browse page across a search round trip", async () => {
-    authStore.setToken(TOKEN);
-    const stub = stubExploreFetch();
-    stub.browse = (url) =>
-      url.includes("page=2")
-        ? jsonResponse(exploreBrowsePage2Payload)
-        : jsonResponse(exploreBrowsePayload);
-    const user = userEvent.setup();
-    renderApp("/explore");
-    await screen.findByRole("button", { name: "Inception (2019)" });
-    await user.click(screen.getByRole("button", { name: "下一页" }));
-    await screen.findByText(/第 2 \/ 2 页/);
-    const browseReads = stub.count("/api/explore/browse?");
-
-    await user.type(screen.getByLabelText("作品名搜索"), "matrix");
-    await user.click(screen.getByRole("button", { name: "搜索" }));
-    expect(
-      await screen.findByRole("button", { name: "The Matrix (1999)" }),
-    ).toBeVisible();
-
-    await user.click(screen.getByRole("button", { name: "退出搜索" }));
-    // The exact browse page comes back, from cache rather than a new read.
-    expect(
-      await screen.findByRole("button", { name: "肖申克的救赎 (2019)" }),
-    ).toBeVisible();
-    expect(screen.getByText(/第 2 \/ 2 页/)).toBeVisible();
-    expect(stub.count("/api/explore/browse?")).toBe(browseReads);
-  });
-
-  it("keeps a late target-page answer from taking over a switched context", async () => {
-    authStore.setToken(TOKEN);
-    const stub = stubExploreFetch();
-    const user = userEvent.setup();
-    const deferred: {
-      resolve: ((value: Response) => void) | null;
-    } = { resolve: null };
-    stub.browse = (url) => {
-      if (url.includes("page=2")) {
-        return new Promise<Response>((resolve) => {
-          deferred.resolve = resolve;
-        });
-      }
-      if (url.includes("mediaType=tv")) {
-        return jsonResponse(exploreTvBrowsePayload);
-      }
-      return jsonResponse(exploreBrowsePayload);
-    };
-    renderApp("/explore");
-    await screen.findByRole("button", { name: "Inception (2019)" });
-
-    await user.click(screen.getByRole("button", { name: "下一页" }));
-    // The slow target page is announced while the real page 1 stays visible.
-    expect(
-      await screen.findByText(/正在读取第 2 页\(当前显示第 1 页\)/),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Inception (2019)" }),
-    ).toBeVisible();
-
-    // Switch context while the target page is still in flight.
-    await user.click(screen.getByRole("button", { name: "剧集" }));
-    expect(
-      await screen.findByRole("button", { name: "同号剧集 (2019)" }),
-    ).toBeVisible();
-
-    // The late answer lands in its own key and cannot retake the display.
-    if (deferred.resolve === null) {
-      throw new Error("the page 2 read was never requested");
-    }
-    deferred.resolve(jsonResponse(exploreBrowsePage2Payload));
-    await waitFor(() => expect(stub.count("page=2")).toBe(1));
-    expect(
-      screen.getByRole("button", { name: "同号剧集 (2019)" }),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "肖申克的救赎 (2019)" }),
-    ).toBeNull();
-    expect(screen.getByText(/已应用:剧集/)).toBeVisible();
-  });
-
-  it("explains an out-of-range page with a legal jump back to page one", async () => {
-    authStore.setToken(TOKEN);
-    const stub = stubExploreFetch();
-    const user = userEvent.setup();
-    stub.browse = (url) => {
-      const applied = conditionsEchoedIn(url);
-      if (url.includes("page=2")) {
-        return jsonResponse({
-          ...exploreBrowsePayload,
-          page: 2,
-          items: [],
-          hasMore: false,
-          applied,
-        });
-      }
-      return jsonResponse({ ...exploreBrowsePayload, applied });
-    };
-    renderApp("/explore");
-    await screen.findByRole("button", { name: "Inception (2019)" });
-
-    await user.click(screen.getByRole("button", { name: "下一页" }));
-    expect(await screen.findByText("第 2 页超出可浏览范围")).toBeVisible();
-    expect(screen.getByText(/数据源共有 42 个结果/)).toBeVisible();
-    // The condition set still holds its results: jump back, out of the tail.
-    await user.click(screen.getByRole("button", { name: "回到第一页" }));
-    expect(
-      await screen.findByRole("button", { name: "Inception (2019)" }),
-    ).toBeVisible();
-    expect(screen.getByText(/第 1 \/ 3 页/)).toBeVisible();
-    // The explicit jump to page one is a page selection: it lands at the
-    // start of its own results.
-    await waitFor(() =>
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" }),
-    );
-  });
-
-  it("starts a selected page at its results only after it lands, with focus in the new works", async () => {
-    authStore.setToken(TOKEN);
-    const stub = stubExploreFetch();
-    const user = userEvent.setup();
-    const deferred: {
-      resolve: ((value: Response) => void) | null;
-    } = { resolve: null };
-    stub.browse = (url) => {
-      if (url.includes("page=2")) {
-        return new Promise<Response>((resolve) => {
-          deferred.resolve = resolve;
-        });
-      }
-      return jsonResponse({
-        ...exploreBrowsePayload,
-        applied: conditionsEchoedIn(url),
-      });
-    };
-    renderApp("/explore");
-    await screen.findByRole("button", { name: "Inception (2019)" });
-    scrollIntoView.mockClear();
-
-    const nextPage = screen.getByRole("button", { name: "下一页" });
-    await user.click(nextPage);
-    // A slow target keeps the retained page exactly where it is: no move
-    // and no focus handover before the selected page really arrives.
-    expect(
-      await screen.findByText(/正在读取第 2 页\(当前显示第 1 页\)/),
-    ).toBeVisible();
-    expect(scrollIntoView).not.toHaveBeenCalled();
-    expect(nextPage).toHaveFocus();
-
-    if (deferred.resolve === null) {
-      throw new Error("the page 2 read was never requested");
-    }
-    deferred.resolve(
-      jsonResponse({
-        ...exploreBrowsePage2Payload,
-        applied: { mediaType: "movie", page: 2, sort: "popular" },
-      }),
-    );
-    const firstWork = await screen.findByRole("button", {
-      name: "肖申克的救赎 (2019)",
-    });
-    // The successful page starts at its first row and the keyboard lands in
-    // the new results, so reading continues from the beginning.
-    await waitFor(() =>
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" }),
-    );
-    await waitFor(() => expect(firstWork).toHaveFocus());
-    await user.tab();
-    expect(
-      screen.getByRole("button", { name: "Inception (2019)" }),
-    ).toHaveFocus();
-  });
-
-  it("keeps the search text and focus when a selected page lands during typing", async () => {
-    authStore.setToken(TOKEN);
-    const stub = stubExploreFetch();
-    const user = userEvent.setup();
-    const deferred: {
-      resolve: ((value: Response) => void) | null;
-    } = { resolve: null };
-    stub.browse = (url) => {
-      if (url.includes("page=2")) {
-        return new Promise<Response>((resolve) => {
-          deferred.resolve = resolve;
-        });
-      }
-      return jsonResponse({
-        ...exploreBrowsePayload,
-        applied: conditionsEchoedIn(url),
-      });
-    };
-    renderApp("/explore");
-    await screen.findByRole("button", { name: "Inception (2019)" });
-    scrollIntoView.mockClear();
-
-    await user.click(screen.getByRole("button", { name: "下一页" }));
-    expect(
-      await screen.findByText(/正在读取第 2 页\(当前显示第 1 页\)/),
-    ).toBeVisible();
-
-    // The operator moves into the persistent name search and starts typing
-    // before the selected page arrives; that later action owns focus and the
-    // viewport, while the successful page may still update the grid.
-    const input = screen.getByLabelText("作品名搜索");
-    await user.click(input);
-    await user.type(input, "mat");
-    expect(input).toHaveFocus();
-
-    if (deferred.resolve === null) {
-      throw new Error("the page 2 read was never requested");
-    }
-    deferred.resolve(
-      jsonResponse({
-        ...exploreBrowsePage2Payload,
-        applied: { mediaType: "movie", page: 2, sort: "popular" },
-      }),
-    );
-    await screen.findByRole("button", { name: "肖申克的救赎 (2019)" });
-    await new Promise<void>((resolve) => {
-      window.requestAnimationFrame(() => resolve());
-    });
-
-    await user.keyboard("rix");
-    expect(input).toHaveValue("matrix");
-    expect(input).toHaveFocus();
-    expect(scrollIntoView).not.toHaveBeenCalled();
-  });
-
-  it("keeps the retained page and place when a selected page fails, then positions after its retry", async () => {
-    authStore.setToken(TOKEN);
-    const stub = stubExploreFetch();
-    const user = userEvent.setup();
-    const pageTwoFailure = () => providerEnvelope("provider_unavailable", 502);
-    stub.browse = (url) => {
-      if (url.includes("page=2")) return pageTwoFailure();
-      return jsonResponse({
-        ...exploreBrowsePayload,
-        applied: conditionsEchoedIn(url),
-      });
-    };
-    renderApp("/explore");
-    await screen.findByRole("button", { name: "Inception (2019)" });
-    scrollIntoView.mockClear();
-
-    const nextPage = screen.getByRole("button", { name: "下一页" });
-    await user.click(nextPage);
-    const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(/第 2 页读取失败/)).toBeVisible();
-    // A failed target never takes over: the successful page keeps both its
-    // place and the focus the unread page must not receive yet.
-    expect(scrollIntoView).not.toHaveBeenCalled();
-    expect(nextPage).toHaveFocus();
-    expect(
-      screen.getByRole("button", { name: "Inception (2019)" }),
-    ).toBeVisible();
-
-    // The explicit retry of the failed target is the same selection: once it
-    // lands, the new page starts at its results with focus inside them.
-    stub.browse = (url) =>
-      jsonResponse({
-        ...exploreBrowsePage2Payload,
-        applied: conditionsEchoedIn(url),
-      });
-    await user.click(screen.getByRole("button", { name: "重试第 2 页" }));
-    const firstWork = await screen.findByRole("button", {
-      name: "肖申克的救赎 (2019)",
-    });
-    await waitFor(() =>
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" }),
-    );
-    await waitFor(() => expect(firstWork).toHaveFocus());
-  });
-
-  it("exits search to the cached browse page with reserved focus on the search entry", async () => {
-    authStore.setToken(TOKEN);
-    const stub = stubExploreFetch();
-    stub.browse = (url) =>
-      url.includes("page=2")
-        ? jsonResponse(exploreBrowsePage2Payload)
-        : jsonResponse(exploreBrowsePayload);
-    const user = userEvent.setup();
-    renderApp("/explore");
-    await screen.findByRole("button", { name: "Inception (2019)" });
-    await user.click(screen.getByRole("button", { name: "下一页" }));
-    await screen.findByRole("button", { name: "肖申克的救赎 (2019)" });
-    const input = screen.getByLabelText("作品名搜索");
-    const browseReads = stub.count("/api/explore/browse?");
-
-    await user.type(input, "matrix");
-    await user.click(screen.getByRole("button", { name: "搜索" }));
-    expect(
-      await screen.findByRole("button", { name: "The Matrix (1999)" }),
-    ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "退出搜索" }));
-
-    // The cached page returns without a new read, and the button that was
-    // removed with search mode leaves usable focus in the search entry.
-    expect(
-      await screen.findByRole("button", { name: "肖申克的救赎 (2019)" }),
-    ).toBeVisible();
-    expect(screen.getByText(/第 2 \/ 2 页/)).toBeVisible();
-    expect(stub.count("/api/explore/browse?")).toBe(browseReads);
-    await waitFor(() => expect(input).toHaveFocus());
-  });
-
-  it("re-reads the evicted browse page on search exit and still restores place and focus", async () => {
-    authStore.setToken(TOKEN);
-    const stub = stubExploreFetch();
-    stub.browse = (url) =>
-      url.includes("page=2")
-        ? jsonResponse(exploreBrowsePage2Payload)
-        : jsonResponse(exploreBrowsePayload);
-    const user = userEvent.setup();
-    renderApp("/explore");
-    await screen.findByRole("button", { name: "Inception (2019)" });
-    await user.click(screen.getByRole("button", { name: "下一页" }));
-    await screen.findByRole("button", { name: "肖申克的救赎 (2019)" });
-    // The landed page also completed its focus handover before anything
-    // else on the page starts moving: later typing can never race it.
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "肖申克的救赎 (2019)" }),
-      ).toHaveFocus(),
-    );
-    const browseReads = stub.count("/api/explore/browse?");
-    const input = screen.getByLabelText("作品名搜索");
-
-    // Repeated searches with their own type switches push distinct search
-    // contexts through the bounded Explore cache until the saved browse
-    // context and its page really are gone — the real entry for the
-    // eviction, not a helper called from a test.
-    for (let index = 1; index <= 9; index += 1) {
-      await user.clear(input);
-      await user.type(input, `星云${index}`);
-      expect(input).toHaveValue(`星云${index}`);
-      await user.click(screen.getByRole("button", { name: "搜索" }));
-      await screen.findByText(new RegExp(`当前关键词「星云${index}」`));
-      await user.click(
-        screen.getByRole("button", {
-          name: index % 2 === 1 ? "剧集" : "电影",
-        }),
-      );
-    }
-
-    await user.click(screen.getByRole("button", { name: "退出搜索" }));
-    // The same target page is re-read after eviction and the whole round
-    // trip — page, position intent and working focus — still completes.
-    expect(
-      await screen.findByRole("button", { name: "肖申克的救赎 (2019)" }),
-    ).toBeVisible();
-    expect(screen.getByText(/第 2 \/ 2 页/)).toBeVisible();
-    await waitFor(() =>
-      expect(stub.count("/api/explore/browse?")).toBeGreaterThan(browseReads),
-    );
-    await waitFor(() => expect(input).toHaveFocus());
+    expect(search).toHaveFocus();
+    expect(stub.count("explore/browse?")).toBe(2);
   });
 });
 
-describe("bounded paging helpers", () => {
-  it("builds a compact direct-jump window around the target page", () => {
-    expect(explorePageWindow(1, 1)).toEqual([1]);
-    expect(explorePageWindow(3, 3)).toEqual([1, 2, 3]);
-    expect(explorePageWindow(5, 10)).toEqual([1, "gap", 4, 5, 6, "gap", 10]);
-    expect(explorePageWindow(1, 10)).toEqual([1, 2, "gap", 10]);
-    // An out-of-window target clamps instead of inventing a page.
-    expect(explorePageWindow(12, 10)).toEqual([1, "gap", 9, 10]);
-    expect(explorePageWindow(3, 1)).toEqual([1]);
+describe("bounded Explore window", () => {
+  it("keeps four contiguous batches and permits reading back into evicted history", () => {
+    const batch = (page: number): ExplorePageModel => ({
+      ...(exploreBrowsePayload as unknown as ExplorePageModel),
+      page,
+      items: (exploreBrowsePayload as unknown as ExplorePageModel).items.map(
+        (item, index) => ({
+          ...item,
+          providerId: String(page * 10 + index),
+        }),
+      ),
+    });
+    let current = EMPTY_EXPLORE_WINDOW;
+    for (let page = 1; page <= 22; page++)
+      current = extendExploreWindow(current, batch(page));
+    expect(current.pages.map((page) => page.page)).toEqual([19, 20, 21, 22]);
+    current = extendExploreWindow(current, batch(18));
+    expect(current.pages.map((page) => page.page)).toEqual([18, 19, 20, 21]);
+    current = extendExploreWindow(current, { ...batch(18), page: 17 });
+    expect(current.paused).toBe("earlier");
+    expect(windowItems(current.pages)).toHaveLength(batch(18).items.length * 3);
   });
 
   it("keeps empty, beyond-range, end and service-window notes honest", () => {

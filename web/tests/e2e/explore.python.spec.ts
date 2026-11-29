@@ -206,148 +206,91 @@ test("the static CSP keeps every directive and adds only the fixed TMDB image so
   expect(imgRule).toBe("img-src 'self' https://image.tmdb.org");
 });
 
-test("desktop: browse, filter, search round trip, paging and exact detail with focus return", async ({
+test("PATCH-20261129-1 browse, real filters, continuous results and exact detail", async ({
   page,
 }) => {
-  const external: string[] = [];
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const remote: string[] = [];
+  const browse: URL[] = [];
   page.on("request", (request) => {
     const url = request.url();
-    if (url.startsWith("http") && !url.startsWith(HARNESS)) {
-      external.push(url);
-    }
+    if (url.includes("/api/explore/browse?")) browse.push(new URL(url));
+    if (url.startsWith("http") && !url.startsWith(HARNESS)) remote.push(url);
   });
   await connect(page);
-
-  // Default context: popular movies with the echoed applied conditions.
-  await expect(page.getByText(/已应用:电影 · 热度优先/)).toBeVisible();
-  const firstPoster = page.locator(".mf-explore-poster img").first();
-  await expect(firstPoster).toBeVisible();
-  expect(await firstPoster.getAttribute("src")).toMatch(
-    /^https:\/\/image\.tmdb\.org\/t\/p\/w342\/[A-Za-z0-9._-]+\.jpg$/,
-  );
-  await expect(page).toHaveURL(/\/explore$/);
-
-  // A real condition group reaches the Provider and is echoed back.
-  await page
-    .getByRole("group", { name: "题材" })
-    .getByRole("button", { name: "动作" })
-    .click();
-  await expect(page.getByText(/已应用:电影 · 热度优先 · 动作/)).toBeVisible();
-  await page
-    .getByRole("group", { name: "排序" })
-    .getByRole("button", { name: "评分优先" })
-    .click();
-  await expect(page.getByText(/已应用:电影 · 评分优先/)).toBeVisible();
-  await expect(page.getByText("评分排序默认最低评分人数 100")).toBeVisible();
-
-  // 清除条件 restores the default applied set through a fresh read.
-  await page
-    .locator(".mf-explore-filter-board")
-    .getByRole("button", { name: "清除条件" })
-    .click();
+  const cards = page.locator(".mf-explore-grid button");
+  await expect(cards).toHaveCount(20);
   await expect(
-    page.getByText(/已应用:电影 · 热度优先 · 全部题材/),
-  ).toBeVisible();
+    page.locator(".mf-explore-pager, .mf-explore-applied, .mf-explore-more"),
+  ).toHaveCount(0);
+  await expect(page.getByLabel("最低评分人数")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "应用筛选" })).toHaveCount(0);
 
-  // A genuinely empty filter result is an honest empty state with recovery.
-  await page
-    .getByRole("group", { name: "原始语言" })
-    .getByRole("button", { name: "韩语 (ko)" })
-    .click();
-  await expect(page.getByText("没有符合条件的作品")).toBeVisible();
-  await page
-    .locator(".mf-explore-filter-board")
-    .getByRole("button", { name: "清除条件" })
-    .click();
-  await expect(
-    page.getByText(/已应用:电影 · 热度优先 · 全部题材/),
-  ).toBeVisible();
-
-  // Explicit search mode, then exit restores conditions, page and scroll.
-  await page.getByRole("button", { name: "下一页" }).click();
-  await expect(page.getByText(/第 2 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  // The operator browses deeper, then returns to the form to submit. The
-  // round trip must restore the exact position the form actually had when
-  // the search started, together with the visible page and conditions.
-  await page.evaluate(() => window.scrollTo(0, 640));
-  await page.getByLabel("作品名搜索").fill("深空回声");
-  const savedBrowseScroll = await page.evaluate(() => window.scrollY);
-  // Submit from the focused input itself: a click on the submit button can
-  // nudge the window by its own focus scroll, which would change the very
-  // position this round trip has to restore.
-  await page.getByLabel("作品名搜索").press("Enter");
-  await expect(page.getByText(/搜索模式/)).toBeVisible();
-  await expect(page.getByText(/已应用:电影 · 搜索「深空回声」/)).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "深空回声 (1995)" }),
-  ).toBeVisible();
-  // Move within the search results before returning.
-  await page.evaluate(() => window.scrollTo(0, 40));
-  await page.getByRole("button", { name: "退出搜索" }).click();
-  await expect(page.getByText(/第 2 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  await expect(page.getByText(/搜索模式/)).toHaveCount(0);
+  const language = page.getByRole("group", { name: "原始语言" });
+  const english = language.getByRole("button", { name: "英语" });
+  await english.click();
+  await expect(english).toHaveAttribute("aria-pressed", "true");
   await expect
-    .poll(async () => page.evaluate(() => window.scrollY))
-    .toBe(savedBrowseScroll);
+    .poll(() => browse.at(-1)?.searchParams.get("originalLanguage"))
+    .toBe("en");
+  await english.click();
+  await expect(english).toHaveAttribute("aria-pressed", "false");
+  await expect(cards).toHaveCount(20);
 
-  // Back to the first page for the exact work from its own window.
-  await page.getByRole("button", { name: "上一页" }).click();
-  await expect(page.getByText(/第 1 \/ 3 页 · 共 45 个结果/)).toBeVisible();
+  const slider = page.getByRole("slider", { name: "最低评分" });
+  await slider.press("End");
+  await expect(page.getByText("没有符合条件的作品")).toBeVisible();
+  expect(browse.at(-1)?.searchParams.get("minRating")).toBe("10");
+  expect(browse.at(-1)?.searchParams.has("minVotes")).toBe(false);
+  expect(browse.at(-1)?.searchParams.has("year")).toBe(false);
+  await slider.press("Home");
+  await expect(cards).toHaveCount(20);
+  await expect(slider).toHaveAttribute("aria-valuetext", "全部");
 
-  // One exact work opens the detail card; Escape closes it and returns focus.
-  const opener = page.getByRole("button", { name: "深空回声 (1995)" });
-  await opener.click();
+  for (const width of [1440, 1600]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page
+        .locator(".mf-explore-grid")
+        .evaluate(
+          (node) =>
+            getComputedStyle(node).gridTemplateColumns.split(" ").length,
+        ),
+    ).toBe(5);
+  }
+  const first = page.getByRole("button", { name: "深空回声 (1995)" });
+  const y = await scrollToExploreEnd(page);
+  await expect(cards).toHaveCount(40);
+  await expect(first).toBeAttached();
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+  const loaded = page.locator("[data-explore-work='tmdb-movie-603020']");
+  await expect(loaded).toBeAttached();
+  await first.click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("heading", { name: "深空回声" })).toBeVisible();
   await expect(
     dialog.getByRole("link", { name: "在 TMDB 查看" }),
-  ).toHaveAttribute("href", /^https:\/\/www\.themoviedb\.org\/movie\/603000$/);
-  await expect(dialog.locator(".mf-explore-detail-poster")).toHaveAttribute(
-    "src",
-    /^https:\/\/image\.tmdb\.org\/t\/p\/w500\//,
-  );
-  await page.screenshot({
-    path: `${EVIDENCE}/desktop-detail-card.png`,
-    fullPage: false,
-  });
+  ).toHaveAttribute("href", "https://www.themoviedb.org/movie/603000");
   await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  await expect(opener).toBeFocused();
-
-  // Browser Back closes the card the same way and keeps the exact context.
-  await opener.click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page.goBack();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByText(/第 1 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  await expect(
-    page.getByText(/已应用:电影 · 热度优先 · 全部题材/),
-  ).toBeVisible();
-
-  // The desktop grid is a natural 6-column layout at this width.
-  const columns = await page.evaluate(
-    () =>
-      getComputedStyle(
-        document.querySelector(".mf-explore-grid") as Element,
-      ).gridTemplateColumns.split(" ").length,
-  );
-  expect(columns).toBeGreaterThanOrEqual(6);
-  await page.screenshot({
-    path: `${EVIDENCE}/desktop-grid.png`,
-    fullPage: true,
-  });
-
-  // Fixed host only: no provider API, no second image origin, no token in URL.
-  expect(external.length).toBeGreaterThan(0);
+  await expect(first).toBeFocused();
+  await expect(cards).toHaveCount(40);
+  expect(remote.length).toBeGreaterThan(0);
   expect(
-    external.every((url) => url.startsWith("https://image.tmdb.org/t/p/")),
+    remote.every(
+      (url) =>
+        url.startsWith("https://image.tmdb.org/t/p/") && !url.includes(TOKEN),
+    ),
   ).toBe(true);
-  expect(external.every((url) => !url.includes(TOKEN))).toBe(true);
-  expect(external.every((url) => !url.includes("api.themoviedb.org"))).toBe(
-    true,
-  );
 });
+
+async function scrollToExploreEnd(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const grid = document.querySelector(".mf-explore-grid");
+    if (!grid) throw new Error("Explore grid has not loaded");
+    const bottom = grid.getBoundingClientRect().bottom + window.scrollY;
+    window.scrollTo(0, bottom - window.innerHeight + 8);
+    return window.scrollY;
+  });
+}
 
 test("390px: two readable columns without horizontal overflow", async ({
   page,
@@ -356,7 +299,10 @@ test("390px: two readable columns without horizontal overflow", async ({
   await page.emulateMedia({ reducedMotion: "reduce" });
   await connect(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByText(/已应用:电影/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "电影" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 
   const layout = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -446,7 +392,10 @@ test("provider credential rejection keeps the connected principal, then recovers
   // The stage heals; the same page's own refresh reaches the real read again.
   await setFailure(page, "none");
   await page.getByRole("button", { name: "Refresh" }).click();
-  await expect(page.getByText(/已应用:剧集/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "剧集" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(
     page.getByRole("button", { name: /北岸列车/ }).first(),
   ).toBeVisible();
@@ -482,7 +431,10 @@ test("the retired dashboard address is a client not-found and the whole journey 
   });
 
   await connect(page);
-  await expect(page.getByText(/已应用:电影/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "电影" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 
   // Layered proof: the Python static layer answers the address (SPA
   // compatibility only), the React layer owns the removal with not-found and
@@ -535,62 +487,32 @@ test("the retired dashboard address is a client not-found and the whole journey 
   expect(after.effects).toEqual(baseline.effects);
 });
 
-test("the chosen vote floor reaches the fake upstream under every sort", async ({
+test("PATCH-20261129-1 preserves explicit numeric API filters and rating sort default", async ({
   page,
 }) => {
   await connect(page);
-  await expect(page.getByText(/已应用:电影 · 热度优先/)).toBeVisible();
-
-  // The real entry: 更多筛选 → 最低评分人数 → 应用筛选, with the default
-  // popular sort untouched.
-  await page.getByRole("button", { name: "更多筛选" }).click();
-  await page.getByLabel("最低评分人数").fill("2000");
-  await page.getByRole("button", { name: "应用筛选" }).click();
-
-  await expect(page.getByText(/评分人数 ≥ 2000/)).toBeVisible();
-  // The fake upstream honours the floor it actually received: low-vote and
-  // unrated works are gone, and the honest total is the filtered set (the
-  // fixture holds 45 movies, exactly 8 carry at least 2000 votes).
-  await expect(page.getByText("暂无评分")).toHaveCount(0);
-  await expect(page.getByText("已到可浏览末页(共 8 个结果)。")).toBeVisible();
-  await expect(page.getByText(/第 1 \/ 1 页 · 共 8 个结果/)).toBeVisible();
-
-  // All three sorts re-issue the same floor; the echoed applied conditions
-  // and the real upstream request stay consistent for each one.
-  for (const label of ["评分优先", "上映/首播日期", "热度优先"] as const) {
-    await page
-      .getByRole("group", { name: "排序" })
-      .getByRole("button", { name: label })
-      .click();
-    await expect(
-      page.getByText(new RegExp(`已应用:电影 · ${label}`)),
-    ).toBeVisible();
-    await expect(page.getByText(/评分人数 ≥ 2000/)).toBeVisible();
-    await expect(page.getByText("暂无评分")).toHaveCount(0);
-  }
-
-  // Clearing the floor restores the default popular read (no vote
-  // condition), and the rating sort alone falls back to its documented
-  // 100-vote default.
-  await page
-    .locator(".mf-explore-filter-board")
-    .getByRole("button", { name: "清除条件" })
-    .click();
-  await expect(
-    page.getByText(/已应用:电影 · 热度优先 · 全部题材/),
-  ).toBeVisible();
-  await page
-    .getByRole("group", { name: "排序" })
-    .getByRole("button", { name: "评分优先" })
-    .click();
-  await expect(page.getByText(/评分人数 ≥ 100/)).toBeVisible();
-
-  const floors = (await stats(page)).voteFloors ?? [];
-  expect(
-    floors.filter((entry) => entry.startsWith("discover/movie:2000")),
-  ).toHaveLength(3);
-  expect(floors).toContain("discover/movie:100");
-  expect(floors.some((entry) => entry === "discover/tv:2000")).toBe(false);
+  await expect(page.locator(".mf-explore-card").first()).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const url =
+      "/api/explore/browse?mediaType=movie&page=1&sort=rating&minVotes=2000&minRating=6.5&year=2022";
+    const response = await fetch(url);
+    return {
+      status: response.status,
+      applied: (await response.json()).applied,
+    };
+  });
+  expect(result.status).toBe(200);
+  expect(result.applied).toMatchObject({
+    minVotes: 2000,
+    minRating: 6.5,
+    year: 2022,
+  });
+  const ratingSort = page.getByRole("button", { name: "评分优先" });
+  await ratingSort.click();
+  await expect(ratingSort).toHaveAttribute("aria-pressed", "true");
+  await expect
+    .poll(async () => (await stats(page)).voteFloors)
+    .toContain("discover/movie:100");
 });
 
 test("search with its own type exits back to the exact browse anchor", async ({
@@ -614,11 +536,13 @@ test("search with its own type exits back to the exact browse anchor", async ({
     .click();
   await page
     .getByRole("group", { name: "原始语言" })
-    .getByRole("button", { name: "英语 (en)" })
+    .getByRole("button", { name: "英语" })
     .click();
   await expect(
-    page.getByText(/已应用:电影 · 热度优先 · 动作 · 原始语言 英语/),
-  ).toBeVisible();
+    page
+      .getByRole("group", { name: "原始语言" })
+      .getByRole("button", { name: "英语" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".mf-explore-card")).toHaveCount(6);
   const anchorReads = browseReads.length;
 
@@ -645,13 +569,13 @@ test("search with its own type exits back to the exact browse anchor", async ({
   await expect(
     page.getByRole("button", { name: /午夜厨房/ }).first(),
   ).toBeVisible();
-  await expect(page.getByText(/已应用:剧集 · 搜索「午夜」/)).toBeVisible();
+  await expect(page.getByText(/搜索模式.*午夜/)).toBeVisible();
 
   // A later keyword submission while still searching is a search-only move:
   // it never re-enters browse, so the captured anchor stays untouched.
   await page.getByLabel("作品名搜索").fill("深空回声");
   await page.getByRole("button", { name: "搜索", exact: true }).click();
-  await expect(page.getByText(/已应用:剧集 · 搜索「深空回声」/)).toBeVisible();
+  await expect(page.getByText(/搜索模式.*深空回声/)).toBeVisible();
   // No TV work carries that name: an honest empty search, not a failure.
   await expect(page.getByText(/数据源没有匹配该作品名/)).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 60));
@@ -660,8 +584,10 @@ test("search with its own type exits back to the exact browse anchor", async ({
   // position and its cached context are all back.
   await page.getByRole("button", { name: "退出搜索" }).click();
   await expect(
-    page.getByText(/已应用:电影 · 热度优先 · 动作 · 原始语言 英语/),
-  ).toBeVisible();
+    page
+      .getByRole("group", { name: "原始语言" })
+      .getByRole("button", { name: "英语" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(
     page
       .getByRole("group", { name: "题材" })
@@ -670,7 +596,7 @@ test("search with its own type exits back to the exact browse anchor", async ({
   await expect(
     page
       .getByRole("group", { name: "原始语言" })
-      .getByRole("button", { name: "英语 (en)" }),
+      .getByRole("button", { name: "英语" }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".mf-explore-card")).toHaveCount(6);
   await expect
@@ -709,28 +635,30 @@ test("zero-page: empty filters and searches recover in place at desktop and 390p
   await connect(page);
   const before = await stats(page);
   const listPagesBefore = before.upstreamListPages.length;
-  await expect(page.getByText(/已应用:电影 · 热度优先/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "热度优先" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 
   // A legal filter with no upstream match: the source reports zero total
   // pages, the production adapter exposes one empty display window and the
   // page shows its real empty state instead of a read failure.
   await page
     .getByRole("group", { name: "原始语言" })
-    .getByRole("button", { name: "法语 (fr)" })
+    .getByRole("button", { name: "法语" })
     .click();
   await expect(page.getByText("没有符合条件的作品")).toBeVisible();
   await expect(page.getByText("探索读取失败")).toHaveCount(0);
   await expect(
     page.getByRole("status").getByRole("button", { name: "清除条件" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "下一页" })).toBeDisabled();
-  await page
-    .locator(".mf-explore-filter-board")
-    .getByRole("button", { name: "清除条件" })
-    .click();
+  await expect(page.getByRole("button", { name: "加载更多" })).toHaveCount(0);
+  await page.getByRole("button", { name: "清除条件" }).click();
   await expect(
-    page.getByText(/已应用:电影 · 热度优先 · 全部题材/),
-  ).toBeVisible();
+    page
+      .getByRole("group", { name: "题材" })
+      .getByRole("button", { name: "全部" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".mf-explore-card").first()).toBeVisible();
 
   // No keyword matches either type: both are successful, honest empty
@@ -738,18 +666,14 @@ test("zero-page: empty filters and searches recover in place at desktop and 390p
   await page.getByLabel("作品名搜索").fill("不存在的银河");
   await page.getByRole("button", { name: "搜索", exact: true }).click();
   await expect(page.getByText(/搜索模式/)).toBeVisible();
-  await expect(
-    page.getByText(/已应用:电影 · 搜索「不存在的银河」/),
-  ).toBeVisible();
+  await expect(page.getByText(/搜索模式.*不存在的银河/)).toBeVisible();
   await expect(page.getByText(/数据源没有匹配该作品名/)).toBeVisible();
   await expect(page.getByText("探索读取失败")).toHaveCount(0);
   await page.getByRole("button", { name: "剧集" }).click();
-  await expect(
-    page.getByText(/已应用:剧集 · 搜索「不存在的银河」/),
-  ).toBeVisible();
+  await expect(page.getByText(/搜索模式.*不存在的银河/)).toBeVisible();
   await expect(page.getByText(/数据源没有匹配该作品名/)).toBeVisible();
   await expect(page.getByText("探索读取失败")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "下一页" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "加载更多" })).toHaveCount(0);
 
   // The same bounded empty journey stays readable at 390px.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -767,7 +691,7 @@ test("zero-page: empty filters and searches recover in place at desktop and 390p
   // A changed keyword is a new, real search: TV works come back.
   await page.getByLabel("作品名搜索").fill("北岸");
   await page.getByRole("button", { name: "搜索", exact: true }).click();
-  await expect(page.getByText(/已应用:剧集 · 搜索「北岸」/)).toBeVisible();
+  await expect(page.getByText(/搜索模式.*北岸/)).toBeVisible();
   await expect(
     page.getByRole("button", { name: /北岸列车/ }).first(),
   ).toBeVisible();
@@ -776,8 +700,10 @@ test("zero-page: empty filters and searches recover in place at desktop and 390p
   // Exiting search restores the exact browse context and works it had before.
   await page.getByRole("button", { name: "退出搜索" }).click();
   await expect(
-    page.getByText(/已应用:电影 · 热度优先 · 全部题材/),
-  ).toBeVisible();
+    page
+      .getByRole("group", { name: "题材" })
+      .getByRole("button", { name: "全部" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".mf-explore-card").first()).toBeVisible();
 
   // The browser saw the real API 200 with the internal empty window fields;
@@ -885,7 +811,10 @@ test("a failed filter catalog shows its recovery entry beside the working list",
 
   await page.getByRole("button", { name: "剧集" }).click();
   // The TV work list is read successfully while its catalog fails.
-  await expect(page.getByText(/已应用:剧集/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "剧集" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(page.locator(".mf-explore-card").first()).toBeVisible();
   const alert = page.getByRole("alert");
   await expect(alert).toContainText("筛选选项读取失败");
@@ -917,8 +846,8 @@ test("a failed filter catalog shows its recovery entry beside the working list",
   // selection entry, condition applied end to end.
   await genreGroup.getByRole("button", { name: "动作与冒险" }).click();
   await expect(
-    page.getByText(/已应用:剧集 · 热度优先 · 动作与冒险/),
-  ).toBeVisible();
+    page.getByRole("button", { name: "动作与冒险" }),
+  ).toHaveAttribute("aria-pressed", "true");
 
   // Cleanup so this mode can never leak into a later test.
   await setFailure(page, "none");
@@ -1009,286 +938,114 @@ test("the detail card shows the real backdrop, episode counts and one compact TM
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("ordinary pagination keeps the document bounded and the range true", async ({
+test("PATCH-20261129-1 caps the live window, reads backwards and restores the search anchor", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1440, height: 850 });
   await connect(page);
-  await expect(page.getByText(/第 1 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  const firstPage = await page.evaluate(() => ({
-    cards: document.querySelectorAll(".mf-explore-card").length,
-    height: document.documentElement.scrollHeight,
-  }));
-  // One physical page of works: the 20-row window the API really returned.
-  expect(firstPage.cards).toBe(20);
-
-  // The compact window jumps directly to another page of the same window.
-  await page.getByRole("button", { name: "第 2 页" }).click();
-  await expect(page.getByText(/第 2 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  const secondPage = await page.evaluate(() => ({
-    cards: document.querySelectorAll(".mf-explore-card").length,
-    height: document.documentElement.scrollHeight,
-  }));
-  expect(secondPage.cards).toBe(20);
-  // Getting deeper never lengthens the document: only the current page lives.
-  expect(Math.abs(secondPage.height - firstPage.height)).toBeLessThanOrEqual(
-    60,
+  const cards = page.locator(".mf-explore-grid button");
+  await expect(cards).toHaveCount(20);
+  await scrollToExploreEnd(page);
+  await expect(cards).toHaveCount(40);
+  const search = page.getByLabel("作品名搜索");
+  await search.fill("续载长列表");
+  const anchorTop = await cards.nth(20).evaluate((card) => {
+    window.scrollBy(0, card.getBoundingClientRect().top - 180);
+    return card.getBoundingClientRect().top;
+  });
+  await search.evaluate((input: HTMLInputElement) =>
+    input.form?.requestSubmit(),
   );
-
-  // The real end of the result set: five remaining works, no next page.
-  await page.getByRole("button", { name: "第 3 页" }).click();
-  await expect(page.getByText(/第 3 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  await expect(page.locator(".mf-explore-card")).toHaveCount(5);
-  await expect(page.getByRole("button", { name: "下一页" })).toBeDisabled();
-  // Back to the first page: same shape, no accumulated rows or height.
-  await page.getByRole("button", { name: "第 1 页" }).click();
-  await expect(page.getByText(/第 1 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  await expect(page.locator(".mf-explore-card")).toHaveCount(20);
-  const backHeight = await page.evaluate(
-    () => document.documentElement.scrollHeight,
-  );
-  expect(Math.abs(backHeight - firstPage.height)).toBeLessThanOrEqual(60);
-});
-
-test("a slow target page names actual and target; a failed one recovers alone", async ({
-  page,
-}) => {
-  await connect(page);
-  await expect(page.getByText(/第 1 \/ 3 页/)).toBeVisible();
-
-  // Slow page 2: the real displayed page stays visible and is named, while
-  // the target page being read is announced separately.
-  await setFailure(page, "slow_page_2");
-  await page.getByRole("button", { name: "下一页" }).click();
-  await expect(
-    page.getByText("正在读取第 2 页(当前显示第 1 页)…"),
-  ).toBeVisible();
-  await expect(page.getByText(/第 1 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  await expect(page.locator(".mf-explore-card")).toHaveCount(20);
-  await expect(page.getByText(/第 2 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-
-  // Failed page 3: the successful page-2 window is retained beside a
-  // failure that names only the failed target.
-  await setFailure(page, "page_500");
-  await page.getByRole("button", { name: "下一页" }).click();
-  const alert = page.getByRole("alert");
-  await expect(alert).toContainText("第 3 页读取失败");
-  await expect(alert).toContainText("当前仍显示第 2 页内容");
-  await expect(page.locator(".mf-explore-card")).toHaveCount(20);
-  await expect(page.getByText(/第 2 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-
-  // The stage heals; the explicit retry reaches exactly the failed page.
-  await setFailure(page, "none");
-  await alert.getByRole("button", { name: "重试第 3 页" }).click();
-  await expect(page.getByText(/第 3 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  await expect(page.locator(".mf-explore-card")).toHaveCount(5);
-  await expect(page.getByRole("button", { name: "下一页" })).toBeDisabled();
-
-  // Cleanup so this harness mode can never leak into a later test.
-  await setFailure(page, "none");
-});
-
-test("a selected page starts at its readable first row only after it lands", async ({
-  page,
-}) => {
-  await connect(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByText(/第 1 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-
-  // The real entry: park the viewport on the pager, exactly where an
-  // operator who scrolled to page the works stands before pressing 下一页.
-  const nextPage = page.getByRole("button", { name: "下一页" });
-  await nextPage.scrollIntoViewIfNeeded();
-
-  // Slow target page: the retained page keeps its position — nothing moves
-  // before the selected page really arrives.
-  await setFailure(page, "slow_page_2");
-  await nextPage.click();
-  // The status line renders an ellipsis character (U+2026), not three dots.
-  await expect(
-    page.getByText("正在读取第 2 页(当前显示第 1 页)…"),
-  ).toBeVisible();
-  const duringSlow = await page.evaluate(() => window.scrollY);
-  expect(duringSlow).toBeGreaterThan(1000);
-  const firstDuringSlow = await page
-    .locator(".mf-explore-card")
-    .first()
-    .evaluate((element) => element.getBoundingClientRect().top);
-  expect(firstDuringSlow).toBeLessThan(0);
-
-  // Arrival: the new page starts at its first row, right below the sticky
-  // topbar and inside the first screen.
-  await expect(page.getByText(/第 2 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  const firstCard = page.locator(".mf-explore-card").first();
-  await expect(firstCard).toBeFocused();
-  const box = await firstCard.boundingBox();
-  if (box === null) throw new Error("first card has no visible box");
-  expect(box.y).toBeGreaterThanOrEqual(58);
-  expect(box.y + box.height).toBeLessThan(844);
-  // The keyboard continues into the new results.
-  await page.keyboard.press("Tab");
-  await expect(page.locator(".mf-explore-card").nth(1)).toBeFocused();
-  await page.screenshot({
-    path: `${EVIDENCE}/mobile-page2-at-start.png`,
-    fullPage: false,
-  });
-
-  // A failed target page keeps the landed page and its place; the explicit
-  // retry is the selection that finally gets positioned.
-  await setFailure(page, "page_500");
-  await nextPage.scrollIntoViewIfNeeded();
-  const beforeFailure = await page.evaluate(() => window.scrollY);
-  await nextPage.click();
-  const alert = page.getByRole("alert");
-  await expect(alert).toContainText("第 3 页读取失败");
-  await expect(alert).toContainText("当前仍显示第 2 页内容");
-  // The retained page keeps its place: the failure banner appended at the
-  // pager may nudge the layout by its own height, but the view never jumps
-  // to the start of the results or anywhere else.
-  const afterFailure = await page.evaluate(() => window.scrollY);
-  expect(Math.abs(afterFailure - beforeFailure)).toBeLessThanOrEqual(64);
-  expect(afterFailure).toBeGreaterThan(2500);
-  // The unread page never receives focus while its read failed. (The pager's
-  // own 下一页 control disables for the unreachable target, which drops focus
-  // to the document — the normal fate of a disabled control.)
-  await expect(page.locator(".mf-explore-card").first()).not.toBeFocused();
-  await expect(page.locator(".mf-explore-card").nth(1)).not.toBeFocused();
-  await setFailure(page, "none");
-  await alert.getByRole("button", { name: "重试第 3 页" }).click();
-  await expect(page.getByText(/第 3 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  await expect(firstCard).toBeFocused();
-  const retryBox = await firstCard.boundingBox();
-  if (retryBox === null) throw new Error("first card has no visible box");
-  expect(retryBox.y).toBeGreaterThanOrEqual(58);
-  expect(retryBox.y + retryBox.height).toBeLessThan(844);
-  await page.screenshot({
-    path: `${EVIDENCE}/mobile-page3-after-retry.png`,
-    fullPage: false,
-  });
-
-  // Cleanup so this harness mode can never leak into a later test.
-  await setFailure(page, "none");
-});
-
-test("a slow selected page never interrupts typing in the search entry", async ({
-  page,
-}) => {
-  await connect(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByText(/第 1 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-
-  // The real entry: select page 2 while its read is slow, then move to the
-  // persistent name search and start typing before that page arrives.
-  await setFailure(page, "slow_page_2");
-  const nextPage = page.getByRole("button", { name: "下一页" });
-  await nextPage.scrollIntoViewIfNeeded();
-  await nextPage.click();
-  const slowStatus = page.getByText("正在读取第 2 页(当前显示第 1 页)…");
-  await expect(slowStatus).toBeVisible();
-
-  const input = page.getByLabel("作品名搜索");
-  await input.click();
-  await expect(input).toBeFocused();
-  // The target page is still unread when the operator starts typing; the
-  // response completes in the middle of this sequence.
-  await expect(slowStatus).toBeVisible();
-  const viewportDuringTyping = await page.evaluate(() => window.scrollY);
-  const typed = "abcdefghijklmnopqrstuvwxyz0123456789";
-  await input.pressSequentially(typed, { delay: 50 });
-
-  await expect(page.getByText(/第 2 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  await expect(input).toHaveValue(typed);
-  await expect(input).toBeFocused();
-  expect(await page.evaluate(() => window.scrollY)).toBe(viewportDuringTyping);
-
-  // The search entry still submits normally, and its exit lands on the same
-  // browse page the operator selected before they started typing.
-  await input.fill("深空回声");
-  await input.press("Enter");
-  await expect(page.getByText(/搜索模式/)).toBeVisible();
-  await expect(page.getByText(/已应用:电影 · 搜索「深空回声」/)).toBeVisible();
-  await page.getByRole("button", { name: "退出搜索" }).click();
-  await expect(page.getByText(/第 2 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-
-  // Cleanup so this harness mode can never leak into a later test.
-  await setFailure(page, "none");
-});
-
-test("search exit restores the exact position and focus, even after its anchor page was evicted", async ({
-  page,
-}) => {
-  const browseReads: string[] = [];
-  page.on("request", (request) => {
-    const url = request.url();
-    if (url.includes("explore/browse?")) browseReads.push(url);
-  });
-  await connect(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByText(/第 1 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-
-  // Browse anchor: page two at a real, deep scroll position.
-  await page.getByRole("button", { name: "下一页" }).click();
-  await expect(page.getByText(/第 2 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  await page.locator(".mf-explore-pager").scrollIntoViewIfNeeded();
-  const anchor = await page.evaluate(() => window.scrollY);
-  expect(anchor).toBeGreaterThan(1000);
-
-  // Enter search from that deep position: fill (which scrolls the input
-  // into view), re-park on the anchor, then submit from the focused input so
-  // no click scroll can change the position this round trip must restore.
-  await page.getByLabel("作品名搜索").fill("深空回声");
-  await page.locator(".mf-explore-pager").scrollIntoViewIfNeeded();
-  const saved = await page.evaluate(() => window.scrollY);
-  expect(saved).toBeGreaterThan(1000);
-  await page.keyboard.press("Enter");
-  await expect(page.getByText(/搜索模式/)).toBeVisible();
-  await expect(page.getByText(/搜索「深空回声」/)).toBeVisible();
-  await page.evaluate(() => window.scrollTo(0, 60));
-
-  const readsBeforeExit = browseReads.length;
-  await page.getByRole("button", { name: "退出搜索" }).click();
-  await expect(page.getByText(/第 2 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(saved);
-  await expect(page.getByLabel("作品名搜索")).toBeFocused();
-  // Cached round trip: the anchor context was never dropped here.
-  expect(browseReads.length).toBe(readsBeforeExit);
-
-  // Re-enter search and push distinct search contexts through the bounded
-  // Explore cache (type switches included) until the anchored browse page
-  // really is evicted — the same journey, not a cache helper.
-  await page.getByLabel("作品名搜索").fill("星风");
-  await page.locator(".mf-explore-pager").scrollIntoViewIfNeeded();
-  const anchor2 = await page.evaluate(() => window.scrollY);
-  expect(anchor2).toBeGreaterThan(1000);
-  await page.keyboard.press("Enter");
-  await expect(page.getByText(/搜索模式/)).toBeVisible();
-  for (let index = 1; index <= 9; index += 1) {
-    await page.getByLabel("作品名搜索").fill(`星云${index}`);
-    await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await expect(cards).toHaveCount(20);
+  await expect(page.getByText(/搜索模式.*续载长列表/)).toBeVisible();
+  let maxHeight = 0;
+  for (let batch = 2; batch <= 20; batch++) {
+    await scrollToExploreEnd(page);
     await expect(
-      page.getByText(new RegExp(`当前关键词「星云${index}」`)),
-    ).toBeVisible();
-    const type = index % 2 === 1 ? "剧集" : "电影";
-    await page.getByRole("button", { name: type }).click();
-    await expect(page.getByRole("button", { name: type })).toHaveAttribute(
-      "aria-pressed",
-      "true",
+      page.locator(
+        `[data-explore-work="tmdb-movie-${800000 + (batch - 1) * 20}"]`,
+      ),
+    ).toBeAttached();
+    expect(await cards.count()).toBeLessThanOrEqual(80);
+    const height = await page.evaluate(
+      () => document.documentElement.scrollHeight,
     );
+    if (batch === 4) maxHeight = height;
+    if (batch > 4) expect(height).toBeLessThanOrEqual(maxHeight + 100);
   }
 
-  const readsBeforeEvictedExit = browseReads.length;
+  // Three preceding batches are still in the browser window; additional
+  // backward reads eventually have to reach beyond the 16-page query cache.
+  for (let batch = 16; batch >= 1; batch--) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(
+      page.locator(
+        `[data-explore-work="tmdb-movie-${800000 + (batch - 1) * 20}"]`,
+      ),
+    ).toBeAttached();
+    expect(await cards.count()).toBeLessThanOrEqual(80);
+  }
+  await scrollToExploreEnd(page);
+  await expect(
+    page.locator('[data-explore-work="tmdb-movie-800080"]'),
+  ).toBeAttached();
   await page.getByRole("button", { name: "退出搜索" }).click();
-  await expect(page.getByText(/第 2 \/ 3 页 · 共 45 个结果/)).toBeVisible();
-  // Eviction proof: the same target page had to be read again on exit.
+  await expect(search).toBeFocused();
+  await expect(
+    page.getByRole("button", { name: "深空回声 (1995)" }),
+  ).toBeAttached();
+  await expect(cards).toHaveCount(40);
   await expect
-    .poll(() => browseReads.length)
-    .toBeGreaterThan(readsBeforeEvictedExit);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(anchor2);
-  await expect(page.getByLabel("作品名搜索")).toBeFocused();
-  await expect(page.locator(".mf-explore-card").first()).toBeVisible();
-  await page.screenshot({
-    path: `${EVIDENCE}/search-exit-restored-focus.png`,
-    fullPage: false,
+    .poll(() =>
+      cards.nth(20).evaluate((card) => card.getBoundingClientRect().top),
+    )
+    .toBeCloseTo(anchorTop, 0);
+  await expect(page.getByText(/搜索模式/)).toHaveCount(0);
+});
+
+test("PATCH-20261129-1 slow and failed batches keep successful cards and retry alone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 850 });
+  const requests: number[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/explore/browse?")) {
+      requests.push(Number(new URL(request.url()).searchParams.get("page")));
+    }
   });
+  await connect(page);
+  const cards = page.locator(".mf-explore-grid button");
+  await expect(cards).toHaveCount(20);
+  try {
+    await setFailure(page, "slow_page_2");
+    const y = await scrollToExploreEnd(page);
+    await expect(page.getByText("正在加载更多作品…")).toBeVisible();
+    await expect(cards).toHaveCount(20);
+    await expect(cards).toHaveCount(40);
+    expect(await page.evaluate(() => window.scrollY)).toBe(y);
+
+    await setFailure(page, "page_500");
+    await page.getByRole("button", { name: "加载更多" }).evaluate((button) => {
+      button.focus({ preventScroll: true });
+    });
+    await scrollToExploreEnd(page);
+    const retry = page.getByRole("button", { name: "重试加载" });
+    await expect(retry).toBeVisible();
+    await expect(retry).toBeFocused();
+    await expect(cards).toHaveCount(40);
+    await expect(page.getByText(/已加载的作品仍可浏览/)).toBeVisible();
+    expect(requests).toEqual([1, 2, 3]);
+
+    await setFailure(page, "none");
+    await retry.press("Enter");
+    await expect(cards).toHaveCount(45);
+    await expect(page.getByText("已浏览全部 45 个结果。")).toBeVisible();
+    expect(requests).toEqual([1, 2, 3, 3]);
+    await expect(page.getByRole("button", { name: "加载更多" })).toHaveCount(0);
+    await expect(cards.last()).toBeFocused();
+  } finally {
+    await setFailure(page, "none");
+  }
 });
 
 test("the detail body really scrolls to its end while the background stays still", async ({
@@ -1502,8 +1259,8 @@ test("[Task60.4] the real genre strip keeps the measured horizontal rail in both
     await last.click();
     await expect(last).toHaveAttribute("aria-pressed", "true");
     await expect(
-      page.getByText(/已应用:剧集 · 热度优先 · 科幻与奇幻/),
-    ).toBeVisible();
+      page.getByRole("button", { name: "科幻与奇幻" }),
+    ).toHaveAttribute("aria-pressed", "true");
     await expect
       .poll(async () => (await readRail()).visible, { timeout: 4_000 })
       .toBe("false");
@@ -1534,37 +1291,40 @@ test("[Task60.4] the real genre strip keeps the measured horizontal rail in both
   await page.emulateMedia({ forcedColors: "none" });
 });
 
-test("Task52.2 explore result paging hands real reads over without flashing fast waits", async ({
+test("PATCH-20261129-1 animates only newly loaded posters, respecting reduced motion", async ({
   page,
 }) => {
-  await connect(page);
-  await expect(page.getByText(/第 1 \/ 3 页/)).toBeVisible();
-  await expect(page.locator(".mf-explore-card")).toHaveCount(20);
-
-  // A fast real page switch: the target page's content lands directly and no
-  // "reading page 2" status is left behind once it has.
-  await page.getByRole("button", { name: "下一页" }).click();
-  await expect(page.getByText(/第 2 \/ 3 页/)).toBeVisible();
-  await expect(page.getByText(/正在读取第 2 页/)).toHaveCount(0);
-  await expect(page.locator(".mf-explore-card")).toHaveCount(20);
-  await expect(page.getByText(/正在读取作品列表/)).toHaveCount(0);
-
-  // The harness's own slow-read mode (server-side delay on page 2+ list
-  // reads): the displayed page stays readable and stationary, one stable
-  // status names the real target, and the content replaces it exactly once
-  // the response arrives.
-  await setFailure(page, "slow_page_2");
-  await page.getByRole("button", { name: "下一页" }).click();
-  await expect(
-    page.getByText("正在读取第 3 页(当前显示第 2 页)\u2026"),
-  ).toBeVisible();
-  await expect(page.locator(".mf-explore-card")).toHaveCount(20);
-  await expect(page.getByText(/第 2 \/ 3 页/)).toBeVisible();
-  await expect(page.getByText(/第 3 \/ 3 页/)).toBeVisible();
-  await expect(page.locator(".mf-explore-card")).toHaveCount(5);
-  await expect(page.getByText(/正在读取第 3 页/)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "下一页" })).toBeDisabled();
-  await setFailure(page, "none");
+  await page.setViewportSize({ width: 1440, height: 850 });
+  const fixture = await connect(page);
+  await expect(page.locator(".mf-explore-grid button")).toHaveCount(20);
+  fixture.delayOnce("harness-movie-20.jpg", 400);
+  await page.evaluate(() => {
+    document.addEventListener("animationstart", (event) => {
+      const target = event.target;
+      if (
+        event.animationName === "mf-explore-poster-in" &&
+        target instanceof HTMLImageElement
+      ) {
+        const style = getComputedStyle(target);
+        target.dataset.observedAnimation = `${style.animationDuration} ${style.animationTimingFunction}`;
+      }
+    });
+  });
+  await scrollToExploreEnd(page);
+  const work = page.locator('[data-explore-work="tmdb-movie-603020"]');
+  await expect(work).toBeAttached();
+  await expect(work.locator(".mf-explore-image-skeleton")).toBeAttached();
+  const image = work.locator("img");
+  await expect(image).toHaveAttribute(
+    "data-observed-animation",
+    "0.3s cubic-bezier(0.4, 0, 0.2, 1)",
+  );
+  await expect(page.locator(".mf-explore-grid")).toHaveCSS(
+    "animation-name",
+    "none",
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(image).toHaveCSS("animation-name", "none");
 });
 
 async function backgroundAnchor(
@@ -1769,102 +1529,52 @@ function usableHeaderContrast(scrim: string, text: string): number {
   );
 }
 
-test("PATCH-20261108-1 labelled filter rows, explicit rating draft and no list attribution strip", async ({
+test("PATCH-20261129-1 narrow language pills wrap and the slider works by touch", async ({
   page,
 }) => {
-  await connect(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(page.getByText(/已应用:电影/)).toBeVisible();
-  await expect(page.locator(".mf-explore-card").first()).toBeVisible();
-  await page.screenshot({
-    path: `${EVIDENCE}/PATCH-20261108-1-desktop-whole-page.png`,
-    fullPage: true,
-  });
-
-  // The whole page still puts title, search, every labelled row, grid and
-  // pager in one visible rhythm; the old attribution bar is gone.
-  expect(
-    await page.locator(".mf-explore-filter-label").allTextContents(),
-  ).toEqual(["类型", "排序", "题材", "原始语言", "评分", "操作"]);
-  await expect(
-    page.getByRole("region", { name: "数据来源与署名" }),
-  ).toHaveCount(0);
-
-  await page
-    .getByRole("group", { name: "排序" })
-    .getByRole("button", { name: "上映/首播日期" })
-    .click();
-  await page
-    .getByRole("group", { name: "题材" })
-    .getByRole("button", { name: "动作" })
-    .click();
-  await page
-    .getByRole("group", { name: "原始语言" })
-    .getByRole("button", { name: "英语 (en)" })
-    .click();
-  await expect(
-    page.getByText(/已应用:电影 · 上映\/首播日期 · 动作 · 原始语言 英语/),
-  ).toBeVisible();
-  await expect(
-    page
-      .getByRole("group", { name: "题材" })
-      .getByRole("button", { name: "动作" }),
-  ).toHaveAttribute("aria-pressed", "true");
-
-  // The slider is a real keyboard control; 7.5 is a legal decimal draft and
-  // the page keeps it visibly separate from the applied conditions.
-  const slider = page.getByRole("slider", { name: "最低评分" });
-  await slider.focus();
-  await page.keyboard.press("Home");
-  for (let step = 0; step < 75; step += 1) {
-    await page.keyboard.press("ArrowRight");
-  }
-  await expect(page.locator(".mf-explore-rating-value")).toHaveText("≥ 7.5");
-  await page.getByLabel("最低评分人数").fill("200");
-  await expect(page.getByText("待应用")).toBeVisible();
-  await expect(
-    page.getByText(/已应用:电影 · 上映\/首播日期 · 动作/),
-  ).not.toContainText("评分 ≥ 7.5");
-  await page.getByRole("button", { name: "应用筛选" }).click();
-  await expect(page.getByText(/评分 ≥ 7.5 · 评分人数 ≥ 200/)).toBeVisible();
-  await expect(page.getByText("待应用")).toHaveCount(0);
-  await page.screenshot({
-    path: `${EVIDENCE}/PATCH-20261108-1-desktop-labelled-rows.png`,
-    fullPage: true,
-  });
-
-  // Clearing the condition restores the default tags and one honest read.
-  await page.getByRole("button", { name: "清除条件" }).click();
-  await expect(
-    page.getByText(/已应用:电影 · 热度优先 · 全部题材 · 全部语言/),
-  ).toBeVisible();
-  await expect(
-    page
-      .getByRole("group", { name: "排序" })
-      .getByRole("button", { name: "热度优先" }),
-  ).toHaveAttribute("aria-pressed", "true");
-
-  // The same rows stay inside a 390px screen; long option strips scroll in
-  // their own region instead of widening the document.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(
-    page.getByRole("group", { name: "题材" }).getByRole("button", {
-      name: "全部",
-    }),
-  ).toBeVisible();
-  const narrow = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    innerWidth: window.innerWidth,
-    stripOverflow: getComputedStyle(
-      document.querySelector(".mf-explore-chip-strip") as Element,
-    ).overflowX,
-  }));
-  expect(narrow.scrollWidth).toBeLessThanOrEqual(narrow.innerWidth);
-  expect(narrow.stripOverflow).toBe("auto");
+  await connect(page);
+  const language = page.getByRole("group", { name: "原始语言" });
+  await expect(language.getByRole("button", { name: "英语" })).toBeVisible();
+  expect(
+    await language.evaluate((node) => node.scrollWidth - node.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  const slider = page.getByRole("slider", { name: "最低评分" });
+  await expect(slider).toBeVisible();
+  await expect(slider).toHaveCSS("appearance", "none");
+  await expect(slider.locator("..")).toHaveCSS("border-radius", "999px");
   await page.screenshot({
-    path: `${EVIDENCE}/PATCH-20261108-1-mobile-390-whole-page.png`,
-    fullPage: true,
+    path: `${EVIDENCE}/PATCH-20261129-1-mobile-filters.png`,
   });
+  const bounds = (await slider.boundingBox())!;
+  const device = await page.context().newCDPSession(page);
+  await device.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const request = page.waitForRequest(
+    (entry) =>
+      entry.url().includes("/api/explore/browse?") &&
+      new URL(entry.url()).searchParams.has("minRating"),
+  );
+  await device.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [
+      { x: bounds.x + bounds.width * 0.6, y: bounds.y + bounds.height / 2 },
+    ],
+  });
+  await device.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  expect(new URL((await request).url()).searchParams.get("minRating")).toBe(
+    "6",
+  );
+  await expect(slider).toHaveValue("6");
+  await expect(
+    page
+      .locator(".mf-explore-filter-board")
+      .getByRole("button", { name: "清除条件" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "TMDB" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
 });
 
 test("PATCH-20261108-1 a non-top detail keeps the background anchored through loading, close and history", async ({

@@ -11,11 +11,9 @@
  *
  * Bounded caches, Slice 52 Task 52.1: one idle TTL of five minutes for every
  * Explore query, at most 16 retained non-current contexts (least recently
- * used first) and — new — at most 16 retained list pages across all contexts,
- * so visiting many pages can never accumulate an unbounded page cache. Only
- * the current page is ever requested; nothing prefetches later pages, and
- * page 2+ and every detail are fetched only through the operator's explicit
- * action.
+ * used first) and at most 16 retained list pages across all contexts. The
+ * view requests one exact page at a time as the operator moves through the
+ * result window. Detail reads still require opening a work.
  */
 
 import { queryOptions, type QueryClient } from "@tanstack/react-query";

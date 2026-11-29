@@ -98,7 +98,10 @@ test("sign in from root opens the Explore homepage and stays oriented", async ({
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));
   await expect(page).toHaveURL(/\/explore$/);
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
-  await expect(page.getByText(/已应用:电影/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "电影" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(
     page.getByRole("button", { name: /深空回声/ }).first(),
   ).toBeVisible();

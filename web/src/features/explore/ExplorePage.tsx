@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
@@ -6,11 +6,14 @@ import {
   exploreWorkIdentity,
   parseExploreDetailToken,
   type ExploreMediaType,
-  type ExplorePageModel,
   type ExploreSort,
   type ExploreWorkSummary,
 } from "../../entities/explore/explore";
-import { useAuthToken, useRejected } from "../../shared/api/auth-context";
+import {
+  useAuthGeneration,
+  useAuthToken,
+  useRejected,
+} from "../../shared/api/auth-context";
 import { ExploreApiError } from "../../shared/api/explore-api";
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
 import {
@@ -25,6 +28,17 @@ import { useReadReveal } from "../../shared/ui/read-reveal";
 import { ExploreDetailCard } from "./ExploreDetailCard";
 import { ExplorePosterGrid } from "./ExplorePosterGrid";
 import {
+  ExploreCompactRating,
+  MOVIEPILOT_LANGUAGES,
+} from "./ExploreCompactRating";
+import { windowItems, type ExploreDirection } from "./explore-window";
+import {
+  captureExplorePosition,
+  restoreExplorePosition,
+  useExploreWindow,
+  type ExplorePosition,
+} from "./use-explore-window";
+import {
   EXPLORE_DETAIL_CONTEXT,
   browseContextId,
   exploreOptionsQuery,
@@ -37,69 +51,24 @@ import {
   type ExploreBrowseFilters,
 } from "./explore-query";
 import {
-  EMPTY_FILTER_DRAFT,
   EXPLORE_MEDIA_TYPE_LABELS,
   EXPLORE_SORT_LABELS,
-  appliedSummary,
   exploreBrowsableLastPage,
   exploreResultNote,
-  parseExploreNumeric,
-  type ExploreFilterDraft,
 } from "./explore-state";
 
-interface NumericFilters {
-  readonly year: number | null;
-  readonly minRating: number | null;
-  readonly minVotes: number | null;
-}
-
-const EMPTY_NUMERIC_FILTERS: NumericFilters = {
-  year: null,
-  minRating: null,
-  minVotes: null,
-};
-
-/** The one successful list page currently on screen for the active context. */
-interface ShownExplorePage {
-  readonly context: string;
-  readonly page: number;
-  readonly data: ExplorePageModel;
-}
-
-/**
- * The single positioning intent of the latest explicit action: an explicit
- * page selection wants the start of that page's results, a search submission
- * wants the top of its own fresh result set and a search exit wants its
- * saved browse position plus working focus (the clicked exit button is gone
- * by then). Installing a new intent replaces the previous one, so an intent
- * the operator already superseded can never move the page or the focus
- * later; an intent is applied only once its own target page is really on
- * screen, never while it is slow, failed or abandoned.
- */
-type PendingExplorePosition =
-  | { readonly kind: "page"; readonly mode: ExploreMode; readonly page: number }
-  | {
-      readonly kind: "restore";
-      readonly mode: ExploreMode;
-      readonly y: number;
-      /** Search exit refocuses the persistent search entry (B52-02). */
-      readonly focusSearch: boolean;
-    };
-
 type ExploreMode = "browse" | "search";
+interface PendingExplorePosition {
+  readonly mode: ExploreMode;
+  readonly position: ExplorePosition;
+}
 
-/**
- * The V2 Explore homepage (Slice 51 Task 51.1; ordinary pagination per
- * Slice 52 Task 52.1): one Chinese browse/search journey over the deployment
- * TMDB provider. Every visible state comes from an explicitly-triggered read
- * of exactly one page — page 2+, details and options are never prefetched —
- * so the document length and rendered row count stay bounded no matter how
- * many pages the operator visits. Search is its own explicit mode whose exit
- * restores the browse conditions, the exact browse page and its scroll, and
- * one exact work opens a centered detail card through the router's `detail`
- * search param, so browser Back closes it like the close button or Escape.
- */
 export function ExplorePage() {
+  const generation = useAuthGeneration();
+  return <ExploreWorkspace key={generation} />;
+}
+
+function ExploreWorkspace() {
   const token = useAuthToken();
   const rejected = useRejected();
   const queryClient = useQueryClient();
@@ -117,34 +86,27 @@ export function ExplorePage() {
   const [sort, setSort] = useState<ExploreSort>("popular");
   const [genreId, setGenreId] = useState<number | null>(null);
   const [originalLanguage, setOriginalLanguage] = useState<string | null>(null);
-  const [numeric, setNumeric] = useState<NumericFilters>(EMPTY_NUMERIC_FILTERS);
-  const [draft, setDraft] = useState<ExploreFilterDraft>(EMPTY_FILTER_DRAFT);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [draftError, setDraftError] = useState<string | null>(null);
+  const [minRating, setMinRating] = useState<number | null>(null);
   const [keyword, setKeyword] = useState("");
   const [activeKeyword, setActiveKeyword] = useState<string | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
-  /** Ordinary pagination targets: every new condition/type/keyword starts a
-   * fresh result set at page 1; only a page action moves these. */
   const [browsePage, setBrowsePage] = useState(1);
   const [searchPage, setSearchPage] = useState(1);
+  const [searchGeneration, restartSearch] = useState(0);
+  const [browseGeneration, restartBrowse] = useState(0);
+  const [loadedPosters] = useState(() => new Set<string>());
 
   const detailTarget = parseExploreDetailToken(exploreSearch.detail ?? null);
   const invokerRef = useRef<HTMLElement | null>(null);
   const openedByNavRef = useRef(false);
   const hadDetailRef = useRef(false);
-  const savedBrowseScrollRef = useRef(0);
-  /** The results region is the position anchor of a newly selected page. */
+  const savedBrowsePosition = useRef<ExplorePosition>({ top: 0, anchor: null });
   const resultsRef = useRef<HTMLDivElement | null>(null);
-  /** The explore workspace keeps its accessible region identity and is the
-   * stable programmatic focus target when a selected page carries no work. */
   const exploreRegionRef = useRef<HTMLElement | null>(null);
   const pendingPositionRef = useRef<PendingExplorePosition | null>(null);
-  /** A page handover already scheduled for the next frame is cancelled when
-   * the operator starts using the persistent name search: that later user
-   * action owns the viewport and focus, even if the page read completes
-   * afterwards. */
-  const pagePositionEpochRef = useRef(0);
+  const requestedEdge = useRef<{ context: string; target: number } | null>(
+    null,
+  );
 
   const browseFilters: ExploreBrowseFilters = useMemo(
     () => ({
@@ -152,11 +114,11 @@ export function ExplorePage() {
       sort,
       genreId,
       originalLanguage,
-      year: numeric.year,
-      minRating: numeric.minRating,
-      minVotes: numeric.minVotes,
+      year: null,
+      minRating,
+      minVotes: null,
     }),
-    [mediaType, sort, genreId, originalLanguage, numeric],
+    [mediaType, sort, genreId, originalLanguage, minRating],
   );
   const browseContext = browseContextId(browseFilters);
   const mode: ExploreMode = activeKeyword === null ? "browse" : "search";
@@ -211,91 +173,38 @@ export function ExplorePage() {
     detailTarget,
   ]);
 
-  // The displayed page is always the currently successful read of exactly
-  // one key: a late answer for an abandoned target stays in its own cache
-  // entry and can never take over the display. The successful read is
-  // adopted during render (state adjusted where it is derived), never in an
-  // effect, so commit and paint show the new page in one step and an old
-  // context's content is already masked the moment the context changes.
-  const [shownState, setShownState] = useState<ShownExplorePage | null>(null);
-  const activeQueryData = activeQuery.data;
-  const adoptFreshPage =
-    activeQueryData !== undefined &&
-    (shownState === null ||
-      shownState.context !== activeListContext ||
-      shownState.page !== targetPage ||
-      shownState.data !== activeQueryData);
-  const shownForActive: ShownExplorePage | undefined =
-    adoptFreshPage && activeQueryData !== undefined
-      ? { context: activeListContext, page: targetPage, data: activeQueryData }
-      : shownState !== null && shownState.context === activeListContext
-        ? shownState
-        : undefined;
-  if (adoptFreshPage && activeQueryData !== undefined) {
-    setShownState({
-      context: activeListContext,
-      page: targetPage,
-      data: activeQueryData,
-    });
-  }
+  const windowContext =
+    activeKeyword === null
+      ? `${browseContext}|${browseGeneration}`
+      : `${activeListContext}|${searchGeneration}`;
+  const browseWindow = useExploreWindow(
+    `${browseContext}|${browseGeneration}`,
+    browseQuery.data,
+    browseEnabled,
+    detailTarget !== null,
+    resultsRef,
+  );
+  const searchWindow = useExploreWindow(
+    `${searchContextId(searchMediaType, activeKeyword ?? "")}|${searchGeneration}`,
+    searchQuery.data,
+    searchEnabled,
+    detailTarget !== null,
+    resultsRef,
+  );
+  const shown = mode === "browse" ? browseWindow : searchWindow;
+  const hasResults = shown.pages.length > 0;
 
-  // The intent follows the content, not the action: an evicted cache first
-  // re-reads the same target page and the saved position is restored after
-  // that page is really rendered.
-  const shownAtTarget =
-    shownForActive !== undefined && shownForActive.page === targetPage;
-  // Apply the latest explicit intent only when its own target page is really
-  // on screen (a cached hit and a fresh read behave alike): while a target is
-  // slow or failed the retained page keeps its place, and a target superseded
-  // by another selection is dropped instead of acting later. An open detail
-  // owns focus and keeps the background locked, so its intent waits for the
-  // close the operator already asked for.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const pending = pendingPositionRef.current;
-    if (pending === null || detailTarget !== null) return undefined;
-    // The mode is part of the intent's identity: a search exit must wake
-    // this effect even when page, shown state and fetch flags all look
-    // unchanged from the search render before it.
-    if (pending.mode !== mode) return undefined;
-    if (pending.kind === "page" && pending.page !== targetPage) {
-      // Another target was selected before this one landed.
-      pendingPositionRef.current = null;
-      return undefined;
-    }
-    if (!shownAtTarget || activeQuery.isFetching) return undefined;
+    if (pending?.mode !== mode || detailTarget !== null || !hasResults) return;
     pendingPositionRef.current = null;
-    const pagePositionEpoch = pagePositionEpochRef.current;
-    const frame = window.requestAnimationFrame(() => {
-      if (
-        pending.kind === "page" &&
-        pagePositionEpoch !== pagePositionEpochRef.current
-      ) {
-        return;
-      }
-      if (pending.kind === "restore") {
-        try {
-          window.scrollTo(0, pending.y);
-        } catch {
-          // A non-scrolling environment keeps its own position.
-        }
-        if (pending.focusSearch) {
-          const input = document.getElementById("explore-keyword");
-          if (input instanceof HTMLElement) {
-            input.focus({ preventScroll: true });
-          }
-        }
-        return;
-      }
-      // A newly selected page starts at its first row, with focus inside the
-      // new results so the keyboard continues reading from the beginning.
-      resultsRef.current?.scrollIntoView?.({ block: "start" });
-      const focusTarget =
-        resultsRef.current?.querySelector<HTMLElement>(".mf-explore-card") ??
-        exploreRegionRef.current;
-      focusTarget?.focus({ preventScroll: true });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [mode, shownAtTarget, targetPage, activeQuery.isFetching, detailTarget]);
+    restoreExplorePosition(resultsRef.current, pending.position);
+    if (mode === "browse") {
+      document
+        .getElementById("explore-keyword")
+        ?.focus({ preventScroll: true });
+    }
+  }, [mode, hasResults, detailTarget]);
 
   // Return focus to the poster that opened the detail after any close path;
   // a deep link or a vanished invoker falls back to the labelled workspace.
@@ -323,27 +232,52 @@ export function ExplorePage() {
         ? optionsError.message
         : `${optionsError.message} 下一步:${optionsError.nextAction}`
       : "筛选选项读取未能完成,作品列表不受影响,本次读取没有产生任何媒体或任务效果。可重新读取当前类型的筛选选项。";
-  const pageModel = shownForActive?.data;
-  const items = pageModel?.items ?? [];
-  const displayedPage = shownForActive?.page;
-  const targetInFlight = activeQuery.isPending || activeQuery.isFetching;
+  const firstPage = shown.pages[0];
+  const lastBatch = shown.pages.at(-1);
+  const items = useMemo(() => windowItems(shown.pages), [shown.pages]);
+  const targetInFlight = activeQuery.isFetching || activeQuery.isPending;
   const firstLoadError =
-    activeQuery.isError && shownForActive === undefined
-      ? activeQuery.error
-      : null;
-  /** A failed target page keeps the successful page next to its own recovery. */
-  const targetReadFailed = activeQuery.isError && shownForActive !== undefined;
-  const setTargetPage = (page: number) => {
-    // Only an explicit page selection earns the start-of-results position
-    // and the focus handover; condition/type/keyword changes keep the
-    // operator where they are on their own fresh page 1.
-    pendingPositionRef.current = { kind: "page", mode, page };
-    if (activeKeyword === null) setBrowsePage(page);
+    activeQuery.isError && !hasResults ? activeQuery.error : null;
+  const targetReadFailed = activeQuery.isError && hasResults;
+  const awaitingAdoption =
+    activeQuery.data !== undefined && activeQuery.data !== shown.adopted;
+  const failedDirection = targetReadFailed
+    ? targetPage < (firstPage?.page ?? 1)
+      ? "earlier"
+      : "later"
+    : null;
+  const hasEarlier = (firstPage?.page ?? 1) > 1;
+  const hasLater =
+    lastBatch !== undefined &&
+    lastBatch.hasMore &&
+    lastBatch.page < exploreBrowsableLastPage(lastBatch);
+  const loadEdge = (direction: ExploreDirection) => {
+    if (
+      detailTarget !== null ||
+      targetInFlight ||
+      targetReadFailed ||
+      awaitingAdoption ||
+      (direction === "earlier" ? !hasEarlier : !hasLater)
+    )
+      return;
+    const page =
+      direction === "earlier"
+        ? (firstPage?.page ?? 1) - 1
+        : (lastBatch?.page ?? 0) + 1;
+    if (
+      requestedEdge.current?.context === windowContext &&
+      requestedEdge.current.target === targetPage
+    )
+      return;
+    requestedEdge.current = { context: windowContext, target: targetPage };
+    if (mode === "browse") setBrowsePage(page);
     else setSearchPage(page);
   };
 
   const authCategory =
-    firstLoadError instanceof ExploreApiError ? firstLoadError.category : null;
+    activeQuery.error instanceof ExploreApiError
+      ? activeQuery.error.category
+      : null;
   const optionsAuthCategory =
     optionsError instanceof ExploreApiError ? optionsError.category : null;
   const showUnauthorized =
@@ -357,11 +291,16 @@ export function ExplorePage() {
   // In search mode the type buttons switch only the search: the browse
   // anchor (type, conditions, page, position) stays untouched so exit
   // restores exactly what the operator left.
+  const resetBrowseWindow = () => {
+    setBrowsePage(1);
+    restartBrowse((value) => value + 1);
+  };
   const switchType = (next: ExploreMediaType) => {
     if (activeKeyword !== null) {
       if (next !== searchMediaType) {
         setSearchMediaType(next);
         setSearchPage(1);
+        restartSearch((value) => value + 1);
       }
       return;
     }
@@ -369,7 +308,7 @@ export function ExplorePage() {
     setMediaType(next);
     setGenreId(null);
     setOriginalLanguage(null);
-    setBrowsePage(1);
+    resetBrowseWindow();
   };
 
   const submitSearch = (event: FormEvent<HTMLFormElement>) => {
@@ -383,97 +322,46 @@ export function ExplorePage() {
     // later search submissions never overwrite it, and the search starts
     // from page 1 of its own result set.
     if (activeKeyword === null) {
-      savedBrowseScrollRef.current = window.scrollY;
+      savedBrowsePosition.current = captureExplorePosition(resultsRef.current);
       setSearchMediaType(mediaType);
     }
     setSearchError(null);
     setSearchPage(1);
+    restartSearch((value) => value + 1);
     setActiveKeyword(trimmed);
     pendingPositionRef.current = {
-      kind: "restore",
       mode: "search",
-      y: 0,
-      focusSearch: false,
+      position: { top: 0, anchor: null },
     };
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
+
   const exitSearch = () => {
-    // The exit button disappears with search mode: when the saved browse
-    // page is really back (a cache hit immediately, an evicted context
-    // after its own re-read), restore its position and hand focus to the
-    // search entry that survives, without scrolling the restored place away.
     pendingPositionRef.current = {
-      kind: "restore",
       mode: "browse",
-      y: savedBrowseScrollRef.current,
-      focusSearch: true,
+      position: savedBrowsePosition.current,
     };
     setActiveKeyword(null);
-  };
-
-  const takeOverSearchEntry = () => {
-    // Once the operator moves into the name search, a selected page must not
-    // pull the viewport or the focus back to its first work when its read
-    // lands. Also invalidate a handover already queued for the next frame.
-    if (pendingPositionRef.current?.kind === "page") {
-      pendingPositionRef.current = null;
-    }
-    pagePositionEpochRef.current += 1;
-  };
-
-  const applyDraft = () => {
-    const parsedYear = parseExploreNumeric("year", draft.year);
-    if (!parsedYear.ok) {
-      setDraftError(parsedYear.message);
-      return;
-    }
-    const parsedRating = parseExploreNumeric("minRating", draft.minRating);
-    if (!parsedRating.ok) {
-      setDraftError(parsedRating.message);
-      return;
-    }
-    const parsedVotes = parseExploreNumeric("minVotes", draft.minVotes);
-    if (!parsedVotes.ok) {
-      setDraftError(parsedVotes.message);
-      return;
-    }
-    const changed =
-      parsedYear.value !== numeric.year ||
-      parsedRating.value !== numeric.minRating ||
-      parsedVotes.value !== numeric.minVotes;
-    setNumeric({
-      year: parsedYear.value,
-      minRating: parsedRating.value,
-      minVotes: parsedVotes.value,
-    });
-    // The visible draft now states exactly the values that were applied
-    // (empty stays unspecified, an explicit 0 stays 0), so a pending draft
-    // cannot be mistaken for the conditions of the page already on screen.
-    setDraft({
-      year: parsedYear.value === null ? "" : String(parsedYear.value),
-      minRating: parsedRating.value === null ? "" : String(parsedRating.value),
-      minVotes: parsedVotes.value === null ? "" : String(parsedVotes.value),
-    });
-    // A genuinely new condition set starts at the new result set's page 1;
-    // re-applying identical values keeps the page the operator is on.
-    if (changed) setBrowsePage(1);
-    setDraftError(null);
   };
 
   const clearBrowseConditions = () => {
     setSort("popular");
     setGenreId(null);
     setOriginalLanguage(null);
-    setNumeric(EMPTY_NUMERIC_FILTERS);
-    setDraft(EMPTY_FILTER_DRAFT);
-    setDraftError(null);
-    setBrowsePage(1);
+    setMinRating(null);
+    resetBrowseWindow();
   };
 
   const restartCurrentList = () => {
-    setTargetPage(1);
-    void queryClient.resetQueries({
-      queryKey: ["explore", activeListContext],
-    });
+    if (mode === "browse") {
+      setBrowsePage(1);
+      restartBrowse((value) => value + 1);
+    } else {
+      setSearchPage(1);
+      restartSearch((value) => value + 1);
+    }
+    window.scrollTo({ top: 0, behavior: "instant" });
+    void queryClient.resetQueries({ queryKey: ["explore", activeListContext] });
   };
 
   const openDetail = (item: ExploreWorkSummary, invoker: HTMLElement) => {
@@ -505,12 +393,7 @@ export function ExplorePage() {
     });
   };
 
-  // Slice52 RO-3: the first-page skeleton, the applied-conditions line and
-  // the options status line are presentations of a pending read — they are
-  // revealed only when that read is genuinely slow, so a fast response or a
-  // valid cache return shows results directly without a skeleton flashing in
-  // and out. The queries, their errors and ready content are untouched.
-  const loadingFirstPage = shownForActive === undefined && targetInFlight;
+  const loadingFirstPage = !hasResults && targetInFlight;
   const showFirstRead = useReadReveal(loadingFirstPage);
   const showOptionsWait = useReadReveal(optionsLoading);
   if (token === null) {
@@ -530,27 +413,12 @@ export function ExplorePage() {
   }
 
   const loading = loadingFirstPage && showFirstRead;
-  const appliedText =
-    pageModel !== undefined
-      ? appliedSummary(pageModel.applied, options)
-      : firstLoadError !== null || !showFirstRead
-        ? null
-        : "正在读取已应用条件...";
-  const lastPage =
-    pageModel !== undefined ? exploreBrowsableLastPage(pageModel) : null;
-  const resultNote = exploreResultNote(
-    pageModel,
-    items.length,
-    displayedPage ?? 1,
-  );
-  // The rating row is a draft until its explicit 应用筛选 succeeds: keep the
-  // not-yet-applied values distinguishable from the real applied summary.
-  const draftDirty =
-    draft.year !== (numeric.year === null ? "" : String(numeric.year)) ||
-    draft.minRating !==
-      (numeric.minRating === null ? "" : String(numeric.minRating)) ||
-    draft.minVotes !==
-      (numeric.minVotes === null ? "" : String(numeric.minVotes));
+  const resultNote =
+    targetReadFailed ||
+    !lastBatch ||
+    (items.length > 0 && lastBatch.items.length === 0 && lastBatch.hasMore)
+      ? null
+      : exploreResultNote(lastBatch, lastBatch.items.length, lastBatch.page);
 
   const firstErrorPanel: ReactNode =
     firstLoadError !== null && !showUnauthorized && !showForbidden
@@ -591,9 +459,7 @@ export function ExplorePage() {
             placeholder="输入作品名,例如:银翼杀手"
             value={keyword}
             aria-invalid={searchError !== null}
-            onFocus={takeOverSearchEntry}
             onChange={(event) => {
-              takeOverSearchEntry();
               setKeyword(event.target.value);
               if (searchError !== null) setSearchError(null);
             }}
@@ -696,8 +562,9 @@ export function ExplorePage() {
                     }`}
                     aria-pressed={sort === value}
                     onClick={() => {
+                      if (sort === value) return;
                       setSort(value);
-                      setBrowsePage(1);
+                      resetBrowseWindow();
                     }}
                   >
                     {label}
@@ -728,8 +595,9 @@ export function ExplorePage() {
                       }`}
                       aria-pressed={genreId === null}
                       onClick={() => {
+                        if (genreId === null) return;
                         setGenreId(null);
-                        setBrowsePage(1);
+                        resetBrowseWindow();
                       }}
                     >
                       全部
@@ -743,8 +611,9 @@ export function ExplorePage() {
                         }`}
                         aria-pressed={genreId === genre.id}
                         onClick={() => {
+                          if (genreId === genre.id) return;
                           setGenreId(genre.id);
-                          setBrowsePage(1);
+                          resetBrowseWindow();
                         }}
                       >
                         {genre.name}
@@ -755,147 +624,57 @@ export function ExplorePage() {
               </ScrollRegion>
             </div>
 
-            <div className="mf-explore-filter-row">
+            <div className="mf-explore-filter-row mf-explore-language-row">
               <span className="mf-explore-filter-label">原始语言</span>
-              <ScrollRegion
-                className="mf-explore-chip-strip"
-                axis="x"
+              <div
+                className="mf-explore-chip-group mf-explore-language-pills"
                 role="group"
-                label="原始语言"
-                busy={optionsLoading}
+                aria-label="原始语言"
+                aria-busy={optionsLoading}
               >
                 {options === undefined ? (
-                  <button type="button" className="mf-explore-chip" disabled>
-                    {optionsFailed ? "筛选选项读取失败" : "读取中..."}
-                  </button>
+                  <span className="mf-explore-hint">
+                    {optionsFailed
+                      ? "语言暂不可用"
+                      : showOptionsWait
+                        ? "正在读取语言…"
+                        : ""}
+                  </span>
                 ) : (
-                  <>
-                    <button
-                      type="button"
-                      className={`mf-explore-chip${
-                        originalLanguage === null ? " is-active" : ""
-                      }`}
-                      aria-pressed={originalLanguage === null}
-                      onClick={() => {
-                        setOriginalLanguage(null);
-                        setBrowsePage(1);
-                      }}
-                    >
-                      全部
-                    </button>
-                    {options.languages.map((language) => (
+                  MOVIEPILOT_LANGUAGES.map(([code, label]) => {
+                    if (
+                      !options.languages.some(
+                        (language) => language.code === code,
+                      )
+                    )
+                      return null;
+                    const selected = originalLanguage === code;
+                    return (
                       <button
-                        key={language.code}
                         type="button"
-                        className={`mf-explore-chip${
-                          originalLanguage === language.code ? " is-active" : ""
-                        }`}
-                        aria-pressed={originalLanguage === language.code}
+                        key={code}
+                        className={`mf-explore-chip${selected ? " is-active" : ""}`}
+                        aria-pressed={selected}
                         onClick={() => {
-                          setOriginalLanguage(language.code);
-                          setBrowsePage(1);
+                          setOriginalLanguage(selected ? null : code);
+                          resetBrowseWindow();
                         }}
                       >
-                        {language.name} ({language.code})
+                        <span>{label}</span>
                       </button>
-                    ))}
-                  </>
+                    );
+                  })
                 )}
-              </ScrollRegion>
-            </div>
-
-            <div className="mf-explore-filter-row mf-explore-filter-row-rating">
-              <span className="mf-explore-filter-label">评分</span>
-              <div className="mf-explore-rating-controls">
-                <div className="mf-explore-rating-slider">
-                  <input
-                    id="explore-min-rating"
-                    type="range"
-                    min="0"
-                    max="10"
-                    step="0.1"
-                    aria-label="最低评分"
-                    aria-valuetext={
-                      draft.minRating === ""
-                        ? "不限"
-                        : `${draft.minRating} 分以上`
-                    }
-                    value={draft.minRating === "" ? "0" : draft.minRating}
-                    onChange={(event) =>
-                      setDraft({ ...draft, minRating: event.target.value })
-                    }
-                  />
-                  <output
-                    className="mf-explore-rating-value"
-                    htmlFor="explore-min-rating"
-                    aria-live="polite"
-                  >
-                    {draft.minRating === "" ? "不限" : `≥ ${draft.minRating}`}
-                  </output>
-                  <button
-                    type="button"
-                    className="mf-explore-chip mf-explore-rating-clear"
-                    aria-label="不限制最低评分"
-                    disabled={draft.minRating === ""}
-                    onClick={() => setDraft({ ...draft, minRating: "" })}
-                  >
-                    清除
-                  </button>
-                </div>
-                <div className="mf-explore-rating-votes">
-                  <label htmlFor="explore-min-votes">最低评分人数</label>
-                  <input
-                    id="explore-min-votes"
-                    name="explore-min-votes"
-                    type="text"
-                    inputMode="numeric"
-                    aria-describedby="explore-min-votes-range"
-                    value={draft.minVotes}
-                    onChange={(event) =>
-                      setDraft({ ...draft, minVotes: event.target.value })
-                    }
-                  />
-                  <span
-                    id="explore-min-votes-range"
-                    className="mf-explore-rating-hint"
-                  >
-                    0–1000000000
-                  </span>
-                </div>
-                <Button type="button" onClick={applyDraft}>
-                  应用筛选
-                </Button>
-                {draftDirty ? (
-                  <span className="mf-explore-draft-state">待应用</span>
-                ) : null}
-              </div>
-              {draftError !== null ? (
-                <p className="mf-explore-more-error" role="alert">
-                  {draftError}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="mf-explore-filter-row mf-explore-filter-row-actions">
-              <span className="mf-explore-filter-label">操作</span>
-              <div className="mf-explore-filter-actions">
-                <Button
-                  variant="secondary"
-                  type="button"
-                  aria-expanded={moreOpen}
-                  onClick={() => setMoreOpen((open) => !open)}
-                >
-                  {moreOpen ? "收起更多筛选" : "更多筛选"}
-                </Button>
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={clearBrowseConditions}
-                >
-                  清除条件
-                </Button>
               </div>
             </div>
+            <ExploreCompactRating
+              rating={minRating}
+              onRating={(rating) => {
+                if (rating === minRating) return;
+                setMinRating(rating);
+                resetBrowseWindow();
+              }}
+            />
           </div>
 
           {optionsError !== null ? (
@@ -919,32 +698,6 @@ export function ExplorePage() {
         </>
       )}
 
-      {!moreOpen &&
-      activeKeyword === null &&
-      sort === "rating" &&
-      numeric.minVotes === null ? (
-        <p className="mf-explore-hint">
-          评分排序默认最低评分人数 100(可在评分行修改)。
-        </p>
-      ) : null}
-
-      {moreOpen && activeKeyword === null ? (
-        <div className="mf-explore-more">
-          <TextField
-            id="explore-year"
-            label="年份(1–9999)"
-            inputMode="numeric"
-            value={draft.year}
-            onChange={(event) =>
-              setDraft({ ...draft, year: event.target.value })
-            }
-          />
-          <p className="mf-explore-more-hint">
-            年份修改后使用上方评分行的“应用筛选”生效,评分与最低评分人数也在该行调整。
-          </p>
-        </div>
-      ) : null}
-
       {showUnauthorized ? (
         <AuthStateBanner
           variant="unauthorized"
@@ -958,29 +711,25 @@ export function ExplorePage() {
           message="当前 API 主令牌没有读取探索的权限。"
         />
       ) : (
-        <>
-          {appliedText !== null ? (
-            <p className="mf-explore-applied" aria-live="polite">
-              已应用:{appliedText}
-            </p>
-          ) : null}
-          <ExplorePosterGrid
-            resultsRef={resultsRef}
-            items={items}
-            loading={loading}
-            displayedPage={displayedPage}
-            targetPage={targetPage}
-            lastPage={lastPage}
-            totalResults={pageModel?.totalResults ?? 0}
-            busy={targetInFlight}
-            readFailed={targetReadFailed}
-            onPage={setTargetPage}
-            onRetryTarget={() => void activeQuery.refetch()}
-            onOpen={openDetail}
-            note={noteNode}
-            firstError={firstErrorPanel}
-          />
-        </>
+        <ExplorePosterGrid
+          key={windowContext}
+          resultsRef={resultsRef}
+          loadedPosters={loadedPosters}
+          items={items}
+          loading={loading}
+          busy={targetInFlight}
+          hold={detailTarget !== null || awaitingAdoption}
+          paused={shown.paused}
+          failed={failedDirection}
+          hasEarlier={hasEarlier}
+          hasLater={hasLater}
+          reading={targetPage < (firstPage?.page ?? 1) ? "earlier" : "later"}
+          onRead={loadEdge}
+          onRetry={() => void activeQuery.refetch()}
+          onOpen={openDetail}
+          note={noteNode}
+          firstError={firstErrorPanel}
+        />
       )}
 
       {detailTarget !== null ? (
@@ -1060,17 +809,11 @@ function ExploreResultNote({
   }
   if (note.kind === "beyond-range") {
     return (
-      <StatusBanner
-        variant="warning"
-        title={`第 ${note.page} 页超出可浏览范围`}
-      >
-        <p>
-          数据源共有 {note.totalResults} 个结果,但当前页没有更多可展示内容,
-          这不表示数据源已无结果。
-        </p>
+      <StatusBanner variant="warning" title="超出可浏览范围">
+        <p>数据源共有 {note.totalResults} 个结果，当前范围没有可展示的作品。</p>
         <div className="mf-actions">
           <Button variant="secondary" onClick={onRestart}>
-            回到第一页
+            重新读取结果
           </Button>
         </div>
       </StatusBanner>
@@ -1079,14 +822,13 @@ function ExploreResultNote({
   if (note.kind === "page-limit") {
     return (
       <p className="mf-explore-boundary">
-        已到服务可浏览边界:数据源共 {note.totalResults} 个结果,超出第{" "}
-        {note.pageLimit} 页的结果暂不可浏览,并非数据源没有更多作品。
+        已到服务可浏览上限，数据源共有 {note.totalResults} 个结果。
       </p>
     );
   }
   return (
     <p className="mf-explore-boundary">
-      已到可浏览末页(共 {note.totalResults} 个结果)。
+      已浏览全部 {note.totalResults} 个结果。
     </p>
   );
 }
