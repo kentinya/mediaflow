@@ -1,6 +1,8 @@
 # 文档导航
 
-从 `/` 登录 Web，在「任务中心」查看本版本的任务和结果。脚本使用从「系统设置」签发的分权限令牌访问 `/api/*`。[登录与恢复](product-experience.md#current--single-web-administrator-and-scoped-api-tokens-slice57-pass--closed) · [脚本令牌](deployment.md#script-api-tokens)
+从 `/` 登录 Web 后进入「探索」。选择语言或调整最低评分，向下滚动继续浏览，向上滚动可回看较早结果。[探索](product-experience.md#current--v2-explore-homepage-slice51-pass--closed) · [登录与恢复](product-experience.md#current--single-web-administrator-and-scoped-api-tokens-slice57-pass--closed)
+
+从侧栏「任务中心」查看整理任务和结果。脚本使用从「系统设置」签发的分权限令牌访问 `/api/*`。[脚本令牌](deployment.md#script-api-tokens)
 
 登录后可在「系统设置 → 外观设置」选择主题、本机背景或内置场景。[外观设置操作](product-experience.md#web-entry-and-local-appearance)
 
@@ -27,6 +29,8 @@
 | [需求与稳定 ID](requirements.md) · [现行要求修订](v2-requirements.md) · [架构](architecture.md) | 产品范围、现行契约与组件边界。 |
 | [路线图](roadmap.md) · [验收账本](progress.md) | 大版本优先级、已接受范围及固定验收记录。 |
 | [当前 Slice](../SLICE.md) · [当前 Task](../TASK.md) · [Task 模板](../Task/TEMPLATE.md) | 开发范围和当前状态。 |
+
+探索页筛选与续载的独立验收记录见固定提交。[PATCH-20261129-1 验收](https://github.com/kentinya/mediaflow/blob/cebdc76dda73bebe068fe94a32a74b824c13b107/TASK.md)
 
 近期整理修复的验收记录可通过固定提交查阅。[整理确认自动核对](https://github.com/kentinya/mediaflow/blob/455ad4f70c645b1a2e65f4af61378101a25435d8/TASK.md#patch-20261120-3--b-验收-pass) · [主文件超限后的任务收尾](https://github.com/kentinya/mediaflow/blob/e5fd939f17bf43fcff55d0fed66ec13d644868a6/TASK.md#patch-20261120-2--b-验收-pass) · [后续季匹配及修正](https://github.com/kentinya/mediaflow/blob/66e1e799b5bc5ada7b8ea81bd15052969c40b38a/TASK.md#patch-20261120-1--b-验收-pass)
 
