@@ -9645,9 +9645,7 @@ tr[aria-selected="true"] {
   margin: 0;
 }
 
-/* MoviePilot-style labelled filter rows (PATCH-20261108-1): one stable
-   label column, compact selectable chips on the right. A long genre or
-   language list scrolls inside its own row instead of widening the page. */
+/* A stable label column and compact, wrapping filter chips. */
 .mf-explore-filter-board {
   display: flex;
   flex-direction: column;
@@ -9676,23 +9674,12 @@ tr[aria-selected="true"] {
   font-weight: 600;
 }
 
-.mf-explore-chip-group,
-.mf-explore-chip-strip {
+.mf-explore-chip-group {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 6px;
-}
-
-.mf-explore-chip-group {
   flex-wrap: wrap;
-}
-
-.mf-explore-chip-strip {
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  padding: 2px 0;
-  scrollbar-width: thin;
+  gap: 6px;
 }
 
 .mf-explore-chip {

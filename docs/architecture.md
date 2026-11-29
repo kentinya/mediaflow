@@ -235,9 +235,10 @@ for filters, attribution and detail return, and
 [PATCH-20261108-2](https://github.com/kentinya/mediaflow/blob/2ed492b10a87e2d4a7de7279bb35fa740ba85d43/TASK.md)
 for the workspace boundary and detail reading. Original Slice51/52 acceptance identities remain.
 `ExplorePage` renders one labelled workspace region with type, sort, genre and language chip rows.
-Language chips use the available catalog in reference order and wrap as needed. The compact rating
-slider commits integer minimum ratings and clears the minimum at zero. Search, filters and grid
-share the compact content edges used by Files, MediaLibrary, Rules, Automation and Task Center.
+Genre and language chips use the shared wrapping layout. Language chips use the available catalog in
+reference order. The compact rating slider commits integer minimum ratings and clears the minimum at
+zero. Search, filters and grid share the compact content edges used by Files, MediaLibrary, Rules,
+Automation and Task Center.
 `ExplorePosterGrid` fades in a newly ready poster in its original slot over 300 ms. A previously
 displayed poster and reduced-motion mode use direct presentation. `ExploreDetailCard` renders the real
 w780 backdrop as a decorative card layer behind a stable navy header and opaque light body;

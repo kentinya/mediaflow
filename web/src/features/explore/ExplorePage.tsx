@@ -22,7 +22,6 @@ import {
 } from "../../shared/auth/AuthStateBanner";
 import { Button } from "../../shared/ui/Button";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
-import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { TextField } from "../../shared/ui/TextField";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 import { ExploreDetailCard } from "./ExploreDetailCard";
@@ -585,12 +584,11 @@ function ExploreWorkspace() {
 
             <div className="mf-explore-filter-row">
               <span className="mf-explore-filter-label">题材</span>
-              <ScrollRegion
-                className="mf-explore-chip-strip"
-                axis="x"
+              <div
+                className="mf-explore-chip-group"
                 role="group"
-                label="题材"
-                busy={optionsLoading}
+                aria-label="题材"
+                aria-busy={optionsLoading}
               >
                 {options === undefined ? (
                   <button type="button" className="mf-explore-chip" disabled>
@@ -631,7 +629,7 @@ function ExploreWorkspace() {
                     ))}
                   </>
                 )}
-              </ScrollRegion>
+              </div>
             </div>
 
             <div className="mf-explore-filter-row mf-explore-language-row">
