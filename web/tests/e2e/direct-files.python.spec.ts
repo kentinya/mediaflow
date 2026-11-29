@@ -1378,26 +1378,40 @@ async function gridViewportJourney(
   await openFiles(page, kind);
   await page.setViewportSize({ width: 1024, height: 600 });
   const prefix = kind === "resource" ? "Resource" : "Media";
-  const folder = `Browser-Bulk-${prefix}-Directory`;
+  const folder = `Browser-Grid-${prefix}-Directory`;
   await page.getByRole("button", { name: folder, exact: true }).click();
 
   const grid = page.locator(".mf-files-grid-scroll");
   await expect(grid).toBeVisible();
   await expect(
-    page.getByRole("checkbox", { name: "选择 bulk-000.txt" }),
+    page.getByRole("checkbox", { name: "选择 grid-000.txt" }),
   ).toBeVisible();
   expect(
     await grid.evaluate((element) => element.scrollHeight),
   ).toBeGreaterThan(await grid.evaluate((element) => element.clientHeight));
 
   // Keyboard focus inside the grid scrolls that same body.
-  const firstCard = page.getByLabel("文件条目 bulk-000.txt", { exact: true });
+  const firstCard = page.getByLabel("文件条目 grid-000.txt", { exact: true });
   await firstCard.focus();
   await page.keyboard.press("PageDown");
   await expect
     .poll(() => grid.evaluate((element) => element.scrollTop))
     .toBeGreaterThan(0);
-  await grid.evaluate((element) => element.scrollTo(0, 0));
+  // PageDown is a short native scroll animation; let it settle before the
+  // wheel measurement starts from a stable, explicitly reset top.
+  await expect
+    .poll(async () => {
+      const before = await grid.evaluate((element) => element.scrollTop);
+      await page.waitForTimeout(80);
+      return before === (await grid.evaluate((element) => element.scrollTop));
+    })
+    .toBe(true);
+  await grid.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await expect
+    .poll(() => grid.evaluate((element) => element.scrollTop))
+    .toBe(0);
 
   // The wheel moves the real grid body, not the page behind it, and the last
   // card of this bounded page stays selectable.
@@ -1408,10 +1422,32 @@ async function gridViewportJourney(
     .poll(() => grid.evaluate((element) => element.scrollTop))
     .toBeGreaterThan(0);
   expect(await page.evaluate(() => window.scrollY)).toBe(pageScroll);
-  const lastFile = "bulk-049.txt";
+  const lastFile = "grid-049.txt";
   const lastCard = page.getByLabel(`文件条目 ${lastFile}`, { exact: true });
   await expect(lastCard).toBeInViewport();
-  await lastCard.getByRole("checkbox").check();
+  // At 1024x600 the last card must be entirely inside the real grid viewport:
+  // its name and its own checkbox were previously clipped by the short body,
+  // and a click at the checkbox's own position hit the fixed select-all row.
+  const lastCheckbox = lastCard.getByRole("checkbox");
+  const viewportBox = await grid.boundingBox();
+  const cardBox = await lastCard.boundingBox();
+  const checkboxBox = await lastCheckbox.boundingBox();
+  expect(viewportBox).not.toBeNull();
+  expect(cardBox).not.toBeNull();
+  expect(checkboxBox).not.toBeNull();
+  expect(cardBox!.y).toBeGreaterThanOrEqual(viewportBox!.y - 0.5);
+  expect(cardBox!.y + cardBox!.height).toBeLessThanOrEqual(
+    viewportBox!.y + viewportBox!.height + 0.5,
+  );
+  expect(checkboxBox!.y).toBeGreaterThanOrEqual(viewportBox!.y - 0.5);
+  expect(checkboxBox!.y + checkboxBox!.height).toBeLessThanOrEqual(
+    viewportBox!.y + viewportBox!.height + 0.5,
+  );
+  await page.mouse.click(
+    checkboxBox!.x + checkboxBox!.width / 2,
+    checkboxBox!.y + checkboxBox!.height / 2,
+  );
+  await expect(lastCheckbox).toBeChecked();
   const gridScroll = await grid.evaluate((element) => element.scrollTop);
 
   const footer = page.locator("footer.mf-files-footer");
@@ -1450,7 +1486,7 @@ async function gridViewportJourney(
     .click();
   await page
     .getByRole("button", {
-      name: `Browser-Recursive-${prefix}-Directory`,
+      name: `Browser-Grid-${prefix}-Short-Directory`,
       exact: true,
     })
     .click();
@@ -1475,7 +1511,7 @@ async function gridViewportJourney(
   // At 390x560 the pane grows with its content, so the footer is reachable by
   // the page scroll and its Copy entry returns focus on Escape.
   await page.setViewportSize({ width: 390, height: 560 });
-  const item = page.getByRole("checkbox", { name: "选择 child.txt" });
+  const item = page.getByRole("checkbox", { name: "选择 grid-short.txt" });
   await item.check();
   const narrowFooter = page.locator("footer.mf-files-footer");
   await narrowFooter.scrollIntoViewIfNeeded();

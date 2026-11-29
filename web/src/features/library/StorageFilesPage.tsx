@@ -949,12 +949,12 @@ function GridView({
 }) {
   return (
     <>
-      <FilesGridSelectAll allChecked={allChecked} onToggleAll={onToggleAll} />
       <ScrollRegion
         className="mf-files-grid-scroll"
         axis="y"
         label="文件网格，可纵向滚动"
       >
+        <FilesGridSelectAll allChecked={allChecked} onToggleAll={onToggleAll} />
         <ul className="mf-files-grid">
           {rows.map((row) => (
             <li

@@ -710,6 +710,21 @@ def main(argv: list[str] | None = None) -> int:
             (live / f"live-{index:03d}.txt").write_text(
                 f"{kind.lower()} live fixture {index}", encoding="utf-8"
             )
+        # Dedicated grid-view fixtures. The long listing drives the bounded
+        # grid rail and its last-card reachability, while the short listing
+        # proves an ordinary directory draws no unnecessary rail. Neither
+        # directory is consumed by the batch Delete journeys above.
+        grid = library_root / f"Browser-Grid-{kind}-Directory"
+        grid.mkdir()
+        for index in range(50):
+            (grid / f"grid-{index:03d}.txt").write_text(
+                f"{kind.lower()} grid fixture {index}", encoding="utf-8"
+            )
+        grid_short = library_root / f"Browser-Grid-{kind}-Short-Directory"
+        grid_short.mkdir()
+        (grid_short / "grid-short.txt").write_text(
+            f"{kind.lower()} grid short fixture", encoding="utf-8"
+        )
     # A folder whose Move is paused at the shared cooperative boundary after
     # some children already moved: the local status read must show the moved
     # children, not one opaque directory with "no change".

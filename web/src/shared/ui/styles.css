@@ -3151,8 +3151,9 @@ button.mf-grid-button {
 }
 
 .mf-files-grid-scroll {
-  /* The grid body owns the same bounded viewport below the fixed toolbar and
-     the page-level select-all; the footer stays outside the scroll. */
+  /* The grid body owns the same bounded viewport below the fixed toolbar. The
+     Files grid keeps its select-all row inside this viewport so the last card
+     keeps its full card height; the footer stays outside the scroll. */
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
