@@ -471,6 +471,43 @@ describe("classification destination authoring", () => {
     expect(screen.getByText("已应用动画电影")).toBeVisible();
   });
 
+  it("asks before discarding an edited add-rule candidate and keeps it on continue editing", async () => {
+    const saves: Record<string, unknown>[] = [];
+    stubFetch(REVISED_POLICY, saves);
+    authStore.setToken("rules-token");
+    renderApp("/rules/edit/classificationPolicies/class-a");
+    await screen.findByRole("dialog", {
+      name: "编辑分类规则 · Movie classification",
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "添加规则" }));
+    const subdialog = await screen.findByRole("dialog", { name: "添加规则" });
+    await user.click(within(subdialog).getByRole("button", { name: "国漫" }));
+    const name = within(subdialog).getByLabelText("规则名称");
+    await user.clear(name);
+    await user.type(name, "尚未添加的国漫");
+    await user.click(within(subdialog).getByRole("button", { name: "取消" }));
+    expect(
+      within(subdialog).getByText(/有尚未添加到外层草稿的规则修改/),
+    ).toBeVisible();
+    await user.click(
+      within(subdialog).getByRole("button", { name: "继续编辑" }),
+    );
+    expect(within(subdialog).getByLabelText("规则名称")).toHaveValue(
+      "尚未添加的国漫",
+    );
+    await user.click(within(subdialog).getByRole("button", { name: "取消" }));
+    await user.click(
+      within(subdialog).getByRole("button", { name: "放弃并关闭" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "添加规则" })).toBeNull(),
+    );
+    // Nothing was added to the outer draft and no save traveled.
+    expect(screen.queryByText("尚未添加的国漫")).toBeNull();
+    expect(saves).toHaveLength(0);
+  });
+
   it("preserves the historical destination on an unrelated edit", async () => {
     const saves: Record<string, unknown>[] = [];
     stubFetch(LEGACY_POLICY, saves);

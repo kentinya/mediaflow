@@ -2495,6 +2495,11 @@ function ClassificationRules({
   const [dialogClosing, setDialogClosing] = useState(false);
   const [preset, setPreset] = useState<string>("blank");
   const [candidate, setCandidate] = useState<RuleRow | null>(null);
+  const [candidateBaseline, setCandidateBaseline] = useState<RuleRow | null>(
+    null,
+  );
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const discardButtonRef = useRef<HTMLButtonElement | null>(null);
   const [dialogNotice, setDialogNotice] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [openBaseline, setOpenBaseline] = useState<RuleRow | null>(null);
@@ -2592,11 +2597,21 @@ function ClassificationRules({
     setOpenBaseline(null);
   };
 
+  const seedCandidate = (nextPreset: string) => {
+    const next = buildClassificationRule(
+      nextPreset,
+      rules,
+      libraries,
+      preferredLibrary,
+    );
+    setCandidate(next);
+    setCandidateBaseline(next === null ? null : cloneRule(next));
+    setConfirmDiscard(false);
+  };
+
   const openAddDialog = () => {
     setPreset("blank");
-    setCandidate(
-      buildClassificationRule("blank", rules, libraries, preferredLibrary),
-    );
+    seedCandidate("blank");
     setDialogError(null);
     setDialogNotice(null);
     setDialogClosing(false);
@@ -2604,18 +2619,31 @@ function ClassificationRules({
     onSubdialogChange(true);
   };
 
+  const candidateDirty =
+    candidate !== null &&
+    candidateBaseline !== null &&
+    JSON.stringify(candidate) !== JSON.stringify(candidateBaseline);
+
   const finishCloseAddDialog = () => {
     setDialogOpen(false);
     setDialogClosing(false);
     setDialogError(null);
     setDialogNotice(null);
+    setConfirmDiscard(false);
     setCandidate(null);
+    setCandidateBaseline(null);
     onSubdialogChange(false);
     window.setTimeout(() => addButtonRef.current?.focus(), 0);
   };
 
-  const closeAddDialog = () => {
+  const closeAddDialog = (force = false) => {
     if (dialogClosing) return;
+    // Closing a card that owns an edited candidate asks for the same explicit
+    // discard decision as the outer form; Add and Cancel are deliberate.
+    if (!force && candidateDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
     if (prefersReducedMotion()) {
       finishCloseAddDialog();
       return;
@@ -2629,9 +2657,7 @@ function ClassificationRules({
 
   const choosePreset = (nextPreset: string) => {
     setPreset(nextPreset);
-    setCandidate(
-      buildClassificationRule(nextPreset, rules, libraries, preferredLibrary),
-    );
+    seedCandidate(nextPreset);
     setDialogError(null);
     setDialogNotice(null);
   };
@@ -2658,9 +2684,17 @@ function ClassificationRules({
       typeof next.name === "string" && next.name !== "" ? next.name : id;
     if (keepOpen) {
       setDialogNotice(`已添加「${label}」到外层草稿，可继续添加。`);
-      setCandidate(
-        buildClassificationRule(preset, newRules, libraries, preferredLibrary),
+      const nextCandidate = buildClassificationRule(
+        preset,
+        newRules,
+        libraries,
+        preferredLibrary,
       );
+      setCandidate(nextCandidate);
+      setCandidateBaseline(
+        nextCandidate === null ? null : cloneRule(nextCandidate),
+      );
+      setConfirmDiscard(false);
       setDialogError(null);
       window.setTimeout(() => {
         subdialogRef.current
@@ -2670,7 +2704,7 @@ function ClassificationRules({
       return;
     }
     setDialogNotice(`已添加「${label}」到外层草稿；外层保存后才发布。`);
-    closeAddDialog();
+    closeAddDialog(true);
   };
 
   // The editor is inside the exact row it belongs to; opening it moves focus
@@ -2695,8 +2729,12 @@ function ClassificationRules({
   // onSubdialogChange signal.
   useEffect(() => {
     if (!dialogOpen) return;
+    if (confirmDiscard) {
+      discardButtonRef.current?.focus();
+      return;
+    }
     subdialogRef.current?.querySelector<HTMLElement>("[data-preset]")?.focus();
-  }, [dialogOpen]);
+  }, [dialogOpen, confirmDiscard]);
 
   const openRule = openIndex !== null ? rules[openIndex] : undefined;
   const selectedTemplate = TEMPLATES.find((item) => item.id === preset) ?? null;
@@ -2951,7 +2989,7 @@ function ClassificationRules({
               <button
                 type="button"
                 aria-label="关闭添加规则"
-                onClick={closeAddDialog}
+                onClick={() => closeAddDialog()}
               >
                 ×
               </button>
@@ -3023,29 +3061,54 @@ function ClassificationRules({
               ) : null}
             </ScrollRegion>
             <footer className="mf-rules-subdialog-footer">
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                onClick={closeAddDialog}
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                onClick={() => addRule(true)}
-                disabled={disabled || dialogClosing}
-              >
-                添加并继续
-              </button>
-              <button
-                type="button"
-                className="mf-button mf-button-primary"
-                onClick={() => addRule(false)}
-                disabled={disabled || dialogClosing}
-              >
-                添加
-              </button>
+              {confirmDiscard ? (
+                <>
+                  <p className="mf-rules-subdialog-discard-copy" role="alert">
+                    有尚未添加到外层草稿的规则修改。放弃会丢失这些输入；已添加到外层草稿的内容不受影响。
+                  </p>
+                  <button
+                    type="button"
+                    className="mf-button mf-button-secondary"
+                    ref={discardButtonRef}
+                    onClick={() => setConfirmDiscard(false)}
+                  >
+                    继续编辑
+                  </button>
+                  <button
+                    type="button"
+                    className="mf-button mf-button-primary"
+                    onClick={() => closeAddDialog(true)}
+                  >
+                    放弃并关闭
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="mf-button mf-button-secondary"
+                    onClick={() => closeAddDialog()}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="mf-button mf-button-secondary"
+                    onClick={() => addRule(true)}
+                    disabled={disabled || dialogClosing}
+                  >
+                    添加并继续
+                  </button>
+                  <button
+                    type="button"
+                    className="mf-button mf-button-primary"
+                    onClick={() => addRule(false)}
+                    disabled={disabled || dialogClosing}
+                  >
+                    添加
+                  </button>
+                </>
+              )}
             </footer>
           </div>
         </div>
