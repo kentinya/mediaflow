@@ -7,7 +7,7 @@
 Task ID: PATCH-20261129-4
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: PLANNED
+Status: FIX REQUIRED
 Task Base: 111b79a408d9a516e3561590e00f259920cc9a7c
 Difficulty: High
 Test Level: T3
@@ -117,3 +117,31 @@ npm run test:e2e -- --config=playwright.direct-files.python.config.ts tests/e2e/
 本 Task 限于 Web 表单退出及其测试。系统设置页内编辑、任务中心内嵌修正、只读详情、删除确认、进行中工作
 和结果核对继续使用各自的退出规则。沿用现有表单字段、路由、保存与核对契约、服务端权限、审计和持久化。
 已有整页刷新/关闭标签页的原生保护继续由既有规则处理，独立确认卡用于应用内退出。
+
+### B 复核 · FIX REQUIRED · 2026-11-29
+
+复核范围为 `111b79a408d9a516e3561590e00f259920cc9a7c..5eda223fdc85b7f398af19e77d80a567bf3f9b6f`。
+以下修正归入本 Task。
+
+1. **P1 两次交接期间的键盘焦点。** 用默认动画打开「添加识别类型」或媒体库「新建文件夹」，填入名称后点「取消」，
+   在确认卡出现前按 Tab，焦点会进入背景的「跳到主要内容」。点击「继续编辑」后在原卡返回前按 Tab，
+   在添加存储、新建文件夹和新建 Webhook 也复现。让同一次弹卡交接持续拥有背景隔离和键盘焦点，
+   直到接收卡就绪或最终退出。在实际入口为两个方向补正常动画的逐帧和 Tab／Shift+Tab 检查。
+   [交接状态](web/src/shared/ui/form-exit.tsx#L250) · [背景隔离](web/src/shared/ui/modal-card.tsx#L274)
+2. **P1 最终关闭后的焦点恢复。** 添加存储、添加识别类型、媒体库新建文件夹、新建 Webhook 的无改动关闭都能回到打开按钮，
+   改动后选择放弃，焦点却停在页面 `body`。在原入口或该页面既有的后备控件上完成一次焦点恢复，
+   补仍在页面的原入口和入口已消失两种浏览器回归。
+   [焦点恢复](web/src/shared/ui/modal-card.tsx#L290)
+3. **P1 改回基线仍被当成草稿。** 添加识别类型和新建自动化任务中，在初始为空的名称输入内容再删空，
+   点击「取消」仍会弹出确认。按已加载或已保存的可编辑值判定是否有改动。覆盖规则添加、编辑、复制和自动化新建、编辑，
+   核对等值关闭和仍有实质改动时的交接。保留未确认发布和草稿恢复的现有保护。
+   [规则编辑](web/src/features/rules/RulesObjectCard.tsx#L670) · [自动化编辑](web/src/features/operations/AutomationCreateDialog.tsx#L365)
+4. **弹卡操作文案。** 新建自动化仍显示「继续填写／放弃修改」，新建 Webhook 用普通「关闭」进入确认后显示「放弃并离开」。
+   普通应用内关闭按离线稿显示「继续编辑／放弃并关闭」，让需要放行的路由动作沿用准确的导航语义。
+   同时核对自动化编辑和 Webhook 编辑的共用配置。
+   [自动化确认](web/src/features/operations/AutomationCreateDialog.tsx#L983) · [Webhook 确认](web/src/features/operations/notification-card.tsx#L202)
+
+候选已通过治理、差异空白、前端类型、Lint、格式和生产构建检查。完整 Web 单测退出码为 0，114 个文件、1784 个测试通过，
+日志保留了 jsdom 相关输出。独立 Chromium 复现在生产构建和本地测试 API 上执行，
+也确认了被检查入口的原卡退出、默认聚焦继续动作、恢复草稿与文本选区，以及放弃后重开读取原值。
+记录位于本地 `.git/validation-evidence/5eda223f/b-review/`。完整 Node 浏览器回归和 Python 原生链路等候修正候选。
