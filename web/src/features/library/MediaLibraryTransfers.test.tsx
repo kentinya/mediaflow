@@ -455,6 +455,20 @@ describe("MediaLibrary bounded Copy/Move transfer", () => {
     );
     expect(stub.transferPosts).toHaveLength(1);
     expect(stub.projectionReads).toEqual(["task-media-transfer-1"]);
+    // Replacing the picker with the durable progress keeps the same layer
+    // trapping keyboard focus; the footer controls may change, the card does
+    // not.
+    for (const element of dialog.querySelectorAll<HTMLElement>(
+      "button, input, select, textarea, [tabindex]",
+    )) {
+      Object.defineProperty(element, "offsetParent", {
+        configurable: true,
+        value: document.body,
+      });
+    }
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
   it("traps Tab inside the transfer dialog and restores the invoking control", async () => {
