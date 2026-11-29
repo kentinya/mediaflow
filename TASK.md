@@ -1,4 +1,4 @@
-# Task PATCH-20261129-2 — OpenList 同挂载手动整理修复
+# Task PATCH-20261129-2 — OpenList 同挂载移动节奏与整理批次续行
 
 用户已授权激活本独立修复。Developer 按本页 B 复核结果修正同一 Task，完成受影响检查后提交候选。
 [Development Workflow §3.1](docs/development-workflow.md#31-independent-minor-bugs)
@@ -20,45 +20,55 @@ Implementation Authorization: USER AUTHORIZED
 
 ### 目标与基线
 
-操作员从「文件」选择资源库文件，完成准备并明确确认本批整理。在打开的原任务详情中查看实际进度，
-逐个核对主文件、附件及结果证据。每个文件执行后立即沿用原有核验，以目录缓存读取检查目标存在、
-大小相符且源已消失，并逐项发布结果。超时或核验未通过时，在原任务详情显示发生阶段、已知效果，
-以及检查源、最终目标和适用的中间位置的下一步。
-适用 `REQ-STO-002`、`REQ-ORG-007/008/010/012`、`V2-OPS-019/021` 和 `V2-TASK-012–014`。
+用户明确了两项范围。OpenList 同挂载原生移动的等待由 OpenList 适配器负责，覆盖手动整理和自动整理。
+逐文件技术失败后的安全续行覆盖各整理入口、Storage 和单项阶段。Files 沿用准备和确认，自动化沿用定时
+计划及「运行一次」的授权，原 Task 内分别保留主文件与附件的执行证据。现有核验继续以目录缓存读取检查
+目标存在、大小相符且源消失。原 Task 详情展示逐项结果、失败阶段、已知效果及适用的下一步。
+适用 `REQ-STO-002`、`REQ-ORG-007/008/010/012`、`V2-OPS-019/021`、`V2-AUTO-010/011/015` 和 `V2-TASK-012–014`。
 [Requirements](docs/requirements.md) · [V2 Requirements](docs/v2-requirements.md) ·
-[手动整理与任务详情](docs/product-experience.md#current--files-organize-overview-and-task-center-slice59-pass--closed)
+[手动整理与任务详情](docs/product-experience.md#current--files-organize-overview-and-task-center-slice59-pass--closed) ·
+[自动整理现行契约](docs/architecture.md#current--automation-intent-and-real-run-once-slice46-pass--closed)
 
 用户现场批量整理 100 个文件时，回包成功但强刷后出现文件未移动或只完成其中一步。加上两段等待后
 现场现象消失。基线已逐项串行，但换目录且改名的两次原生请求紧接执行，逐项结果核验只读目录缓存。
 基线用 OpenList 客户端替身、真实 Worker 和 SQLite 复现了 A 实际移动后回包超时，A 结果记为效果未确认，
 随后 B 通过检查进入处理状态，却被 A 留下的 Task 级变更标记拦在发请求之前。
+`77251cea` 把等待挂在手动执行的适配器开关上。自动整理经过 `MediaOrganizerService` 和 `KernelTaskCoordinator`，
+走单独的 `publish_scheduled_item_outcome`，其 Task 级标记仍只在特定效果已核实后解除。手动和自动 Worker
+各有整轮异常收尾，需要区分已经结束的单文件技术故障与真正需要停止整个 Task 的故障。
 [OpenList 适配器](mediaflow/infrastructure/openlist_storage.py) ·
 [手动执行](mediaflow/application/manual_organize_execution.py) · [SQLite 调度](mediaflow/infrastructure/sqlite_runtime.py)
 
 ### 实施步骤与文件范围
 
-1. **限定入口和原生请求节奏。** 只在 Files 手动整理已确认批次中的 OpenList 同挂载原生 Move 启用。
-   保留已确认计划、原配置 pin、逐项源文件指纹、能力、目标冲突、权限和锁检查。需要移动又改名时，
-   同步移动成功回包后等 0.5 秒，再改名，改名成功回包后等 0.5 秒，再做该文件的原有核验和结果落库。
-   单步移动或改名走原生单个请求，在其成功回包后等待一次。目录读取使用现有 `refresh: false`，
-   主文件核验、附件处理和已授权源目录清理沿用现有顺序。当前项结算后进入下一项。
-   等待使用可测试的注入时钟或等待函数，保持 Worker 心跳及取消安全边界。
-   只有 OrganizerExecutor 能发起 Storage 变更。
-   [OpenList 适配器](mediaflow/infrastructure/openlist_storage.py) · [OrganizerExecutor](mediaflow/application/organizer.py)
-2. **记录已结束调用并继续独立文件。** 主文件的源路径、最终目标及改名前的中间路径都参与路径保护，
-   附件用实际计划路径。A 的移动超时后，跳过 A 的改名、回滚和移动结果核验，
-   保留原失败记录、已知步骤及效果未确认状态。只有原调用已返回、结果已落库且 Worker 仍持有有效
-   claim 时，才关闭 A 的执行占用。A 的防重发证据及路径保护继续有效。已确认且路径独立的 B
-   在同一 Task、同一次确认下通过现有前置检查即可发出请求。使用相同文件路径或依赖 A 效果的项
-   按现有证据拒绝或留待核对，共用目录本身可以继续。来源清理也须避开 A 未确认效果涉及的路径。
-   遇到结果落库失败、调用未结束或失去 claim 时走既有安全收尾。
+1. **OpenList 适配器统一控制等待。** 同挂载原生移动成功回包后等 0.5 秒，再发改名请求。改名成功回包后
+   等 0.5 秒，再返回给 OrganizerExecutor 做现有核验。只有一个原生请求的移动或改名在成功后等一次。
+   Files 手动整理、同 Task 的合法继续、自动化定时和「运行一次」复用适配器里的同一规则。移除目前仅由手动
+   整理开启的等待作用域。等待可注入，Worker 心跳和自动化每个后续变更的授权边界须保持有效。
+   目录读取沿用 `refresh: false`。OrganizerExecutor 仍是变更入口，按原顺序执行核验、附件和已授权清理，
+   单项落库后才执行下一个文件。保留原配置 pin、源指纹、能力、目标冲突、权限和锁检查。
+   [OpenList 适配器](mediaflow/infrastructure/openlist_storage.py) ·
+   [Storage 端口](mediaflow/domain/storage.py) · [OrganizerExecutor](mediaflow/application/organizer.py)
+2. **按单文件结算并继续已获授权的独立文件。** 核对手动与自动的单项循环、结果落库、Task 调度及异常收尾，
+   覆盖单文件源读取与前置检查、识别和元数据处理、规划、目标准备、移动或改名、其他已授权整理操作、核验、
+   附件及来源清理。对已经返回的局部故障，保留失败阶段、已知步骤和效果确定性。A 移动超时后结束 A，
+   跳过它的改名、回滚与最终核验。改名超时则记录移动已回包及中间位置。附件结果独立记录。
+   由仍持有效 claim 的 Worker 原子提交该次尝试的结果和防重发证据，关闭 A 的执行占用。B 沿用同一 Task
+   已有的确认或自动化授权，通过原前置检查即可运行。对于未进入变更的单项故障，按现有阶段和确定性记录。
+   手动专用结果发布及自动通用结果发布均要覆盖，逐项处理时识别可隔离失败，避免批次级异常收尾吞掉兄弟项。
    [手动执行](mediaflow/application/manual_organize_execution.py) ·
-   [调度服务](mediaflow/application/task_scheduling.py) · [SQLite 实现](mediaflow/infrastructure/sqlite_runtime.py) ·
-   [调度端口](mediaflow/domain/task_scheduling.py) · [持久化端口](mediaflow/domain/task_persistence.py)
+   [共享整理流程](mediaflow/application/media_organizer.py) · [自动化执行](mediaflow/application/automation_definition_execution.py) ·
+   [Task 协调器](mediaflow/application/task_runtime.py) · [Worker](mediaflow/application/manual_task_engine.py) ·
+   [调度服务](mediaflow/application/task_scheduling.py) · [SQLite 实现](mediaflow/infrastructure/sqlite_runtime.py)
+3. **保留未知效果和路径保护。** 用主文件及已尝试附件的实际源、最终目标和中间路径判断后续文件是否独立，
+   一并保护相关来源清理。共用目录内路径独立的文件可继续，路径重叠或依赖 A 效果的项留待核对。
+   已保存的未知效果和已经完成的变更均受防重发保护。调用仍运行、结果未能可靠落库、Worker 失去 claim、
+   取消、权限失效或 Task 范围与配置无法证明时，按原有安全规则处理。保留 Task 级错误、单项结果和真实人工
+   处理的差异。 [调度端口](mediaflow/domain/task_scheduling.py) · [持久化端口](mediaflow/domain/task_persistence.py)
 
 ### 前端页面影响
 
-本 Task 的生产代码改动限于后端。用户继续使用现有 Files 手动整理入口、确认页和原 Task 详情页，
+本 Task 的生产代码改动限于后端。用户继续使用现有 Files 手动整理入口和确认页、自动化入口及原 Task 详情，
 沿用现有路由、布局、组件、样式、文案和交互。`web/` 的改动范围仅限浏览器测试及测试夹具。
 
 执行中仍显示「正在整理文件」。每个文件的结果落库后，页面通过现有轮询更新处理进度和成功数。
@@ -67,11 +77,15 @@ Implementation Authorization: USER AUTHORIZED
 
 ### 验收条件
 
-- [ ] 使用不计真实等待的测试时钟，核对每个文件的原生请求、两次 0.5 秒等待及下一项顺序，覆盖
-  只移动、只改名、中间路径冲突、源指纹变化和权限拒绝。确认前 Storage 变更数为零。
+- [ ] 使用不计真实等待的测试时钟，从 Files 确认、自动化定时和「运行一次」各核对 OpenList 原生请求、两次
+  0.5 秒等待及下一项顺序。覆盖只移动、只改名、中间路径冲突、源指纹变化和权限拒绝。获授权前 Storage 变更数为零。
 - [ ] 分别模拟 A 已实际移动但回包超时，以及 A 未移动即超时。两个场景中 A 都只发一次移动，
-  效果记录独立可查。已确认且路径独立的 B 在同一 Task 发出请求。中间路径重叠的 C 及
-  未获本次确认的项保持无变更。重新读取任务或重启 Worker 后，核对 A 的历史与防重发。
+  效果记录独立可查。已获授权且路径独立的 B 在同一 Task 发出请求。中间路径重叠的 C 及未获授权的项保持
+  无变更。重开任务或重启 Worker 后核对 A 的历史与防重发，覆盖主文件与附件的改名超时。
+- [ ] 在手动和自动批次分别注入逐文件读取/分析、规划/前置检查、移动/改名或其他存储变更、验证、附件和清理故障，
+  核对每种已返回且可隔离的故障都独立结算，B 在原 Task 继续。至少用 Local Storage 目标写入故障验证续行
+  与 OpenList 无关。覆盖手动专用和自动通用两种落库路径。另验证整批范围读取失败、配置或权限失效、取消、
+  调用仍运行、失去 claim 或落库失败时保留既有安全结果和防重发证据。
 - [ ] 100 个文件从一个目录分到三个不同目标目录，现有合法确认覆盖全部 100 项。实际请求逐项串行，
   目录读取全程为 `refresh: false`。在下一文件发请求前可读取上一文件已落库的结果，
   逐项成功计数由核验后的结果驱动。若目录读取显示目标缺失、大小不符、源仍存在，或上游读取失败，
@@ -87,10 +101,10 @@ Implementation Authorization: USER AUTHORIZED
 
 **Developer 受影响检查**
 
-- `.venv/bin/python -m unittest tests.test_openlist_storage tests.test_organizer tests.test_organizer_rollback tests.test_manual_organize_execution tests.test_manual_task_engine`
+- `.venv/bin/python -m unittest tests.test_openlist_storage tests.test_organizer tests.test_organizer_rollback tests.test_manual_organize_execution tests.test_manual_task_engine tests.test_source_directory_cleanup`
   覆盖原生请求节奏、缓存读取、逐项结果和 Files Worker 场景。
-- `.venv/bin/python -m unittest tests.test_task_scheduling tests.test_task_scheduling_fencing tests.test_direct_file_transfers`
-  覆盖 claim、取消、未知效果和普通移动回归。
+- `.venv/bin/python -m unittest tests.test_task_scheduling tests.test_task_scheduling_fencing tests.test_automation_task_admission tests.test_v2_automation_run_once tests.test_automation_authorized_execution_matrix tests.test_direct_file_transfers`
+  覆盖自动化定时及「运行一次」的 Worker 结果发布、claim、取消、未知效果和普通移动回归。
 - 从 `web/` 运行 `npm run build`，再运行
   `npm run test:e2e -- --config=playwright.openlist-metadata.python.config.ts tests/e2e/openlist-metadata.python.spec.ts`。
   使用本地 OpenList 测试桩和真实 API/SQLite/Worker 验证确认到结果回读。
@@ -98,17 +112,17 @@ Implementation Authorization: USER AUTHORIZED
 
 **B 独立验收**
 
-- 在候选 SHA 上独立核对 A 实际移动后回包丢失、同一 Task 的 B 请求证据、中间路径冲突、
-  100 文件串行处理并逐项结算，以及重启防重发。用上面的 OpenList Playwright 命令验收原生页面旅程，
-  使用本地服务和隔离测试目录。
+- 在候选 SHA 上独立核对手动及自动整理共享 OpenList 等待、A 实际移动后回包丢失、跨 Storage 类型的单项故障隔离、
+  同 Task 的 B 请求、主文件和附件中间路径保护、100 文件串行逐项结算和重启防重发。用上面的 OpenList Playwright
+  命令及现有自动化入口验证页面旅程，使用本地服务和隔离测试目录。
 - 运行适用的 [T4 全量、生产构建和安全门禁](docs/development-workflow.md#shared-full-regression-commands)，
   记录实际命令、结果、当前候选 SHA 和测试环境限制。Developer 交付受影响测试，B 执行全量验收。
 
 ### 范围边界
 
-本次修复授权覆盖已确认的 Files 手动整理和同步 OpenList 同挂载原生 Move。
-OpenList 跨挂载任务轮询、普通文件操作、自动化整理、其他 Storage、旧任务修复、配置界面、发布和部署
-属于独立范围。
+等待范围为 OpenList 的同挂载原生 Move／Rename。续行范围为手动、自动及其现有合法继续入口的整理批次，
+适用于各 Storage 的单文件局部故障。普通文件操作若调用同一 OpenList 原生移动接口，验收其与适配器等待兼容，
+沿用其独立的转移和结果发布机制。OpenList 跨挂载任务轮询、旧任务修复、配置界面、发布和部署属于独立范围。
 
 ### B 独立复核
 
@@ -123,11 +137,10 @@ B 复跑了 351 项受影响 Python 测试、现有 OpenList 真实 Python/SQLit
 按早期返修流程，T4 全量门禁和其余验收场景留待修正后的候选。本地复现脚本及日志在
 `.git/validation-evidence/77251cea/b-review/`。
 
-- **B-01 · P1。** 用真实 API/Worker/SQLite 和临时 Local Storage 在确认两项整理后注入 A 的目标写入超时。
-  Base 只尝试 A，候选还尝试 B 的写入并实际移走 B。两版的 A 都保留「效果未确认」。将关闭本次变更占用、
-  继续兄弟项的例外限定到已确认的 Files OpenList 同挂载原生移动。使用当前调用返回且同一项结果在有效 claim
-  下落库的证据，保留其他 Storage、操作和调用失败原有的安全收尾。验收时对照 `local-scope-base.log`、
-  `local-scope-candidate.log`，并用真实 Worker 和 OpenList 测试桩覆盖移动前超时、移动后回包丢失两种情况。
+- **B-01 · P1。** 以用户补充确认的范围为准。上轮把 Local Storage 的 B 成功继续当作越界，此项判定撤回。
+  `local-scope-base.log`、`local-scope-candidate.log` 记录了候选通过手动落库让 B 继续的行为，保留为回归场景。
+  返修补齐自动整理由共享结果发布到下一项的链路，并核对手动与自动的逐文件阶段及异常收尾。
+  用真实 Worker 和 OpenList 测试桩覆盖移动前超时、移动后回包丢失，同时验证非 OpenList 的单项故障隔离。
 - **B-02 · P1。** OpenList 已确认移动，改名超时时，测试桩中原名停在目标目录。现有结果仅报
   `OpenList move failed: timeout`，没有移动已回包的步骤和中间位置。将错误阶段、已回包的移动及可核对的
   中间位置写入已有结果证据，保持改名效果未确认。用现有 Task 详情核对落库和重开后的证据，并断言超时后
