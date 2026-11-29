@@ -3150,6 +3150,15 @@ button.mf-grid-button {
   overflow-x: auto;
 }
 
+.mf-files-grid-scroll {
+  /* The grid body owns the same bounded viewport below the fixed toolbar and
+     the page-level select-all; the footer stays outside the scroll. */
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
 .mf-files-table thead th {
   position: sticky;
   top: 0;

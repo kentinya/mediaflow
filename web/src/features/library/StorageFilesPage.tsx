@@ -950,70 +950,77 @@ function GridView({
   return (
     <>
       <FilesGridSelectAll allChecked={allChecked} onToggleAll={onToggleAll} />
-      <ul className="mf-files-grid">
-        {rows.map((row) => (
-          <li
-            key={row.path}
-            className={
-              row.checked ? "mf-grid-cell is-selected" : "mf-grid-cell"
-            }
-            tabIndex={0}
-            data-row-menu={row.path}
-            aria-label={`文件条目 ${identityAccessibleName(row.name)}`}
-            onClick={(event) => {
-              if (
-                row.isDirectory &&
-                row.traversable &&
-                !(event.target as Element).closest("input, button, a")
-              ) {
-                onOpenPath(row.path);
+      <ScrollRegion
+        className="mf-files-grid-scroll"
+        axis="y"
+        label="文件网格，可纵向滚动"
+      >
+        <ul className="mf-files-grid">
+          {rows.map((row) => (
+            <li
+              key={row.path}
+              className={
+                row.checked ? "mf-grid-cell is-selected" : "mf-grid-cell"
               }
-            }}
-            onContextMenu={(event) => onOpenMenu(row, event)}
-            onKeyDown={(event) => {
-              if (
-                event.key === "ContextMenu" ||
-                (event.shiftKey && event.key === "F10") ||
-                (event.key === "Enter" && event.target === event.currentTarget)
-              ) {
-                onOpenMenu(row, event);
-              }
-            }}
-          >
-            <input
-              type="checkbox"
-              className="mf-grid-select"
-              aria-label={"选择 " + identityAccessibleName(row.name)}
-              checked={row.checked}
-              onChange={() => onToggle(row.path)}
-            />
-            {row.isDirectory && row.traversable ? (
-              <button
-                type="button"
-                className="mf-grid-button"
-                onClick={() => onOpenPath(row.path)}
-              >
-                <span className="mf-grid-icon" aria-hidden="true">
-                  📁
+              tabIndex={0}
+              data-row-menu={row.path}
+              aria-label={`文件条目 ${identityAccessibleName(row.name)}`}
+              onClick={(event) => {
+                if (
+                  row.isDirectory &&
+                  row.traversable &&
+                  !(event.target as Element).closest("input, button, a")
+                ) {
+                  onOpenPath(row.path);
+                }
+              }}
+              onContextMenu={(event) => onOpenMenu(row, event)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "ContextMenu" ||
+                  (event.shiftKey && event.key === "F10") ||
+                  (event.key === "Enter" &&
+                    event.target === event.currentTarget)
+                ) {
+                  onOpenMenu(row, event);
+                }
+              }}
+            >
+              <input
+                type="checkbox"
+                className="mf-grid-select"
+                aria-label={"选择 " + identityAccessibleName(row.name)}
+                checked={row.checked}
+                onChange={() => onToggle(row.path)}
+              />
+              {row.isDirectory && row.traversable ? (
+                <button
+                  type="button"
+                  className="mf-grid-button"
+                  onClick={() => onOpenPath(row.path)}
+                >
+                  <span className="mf-grid-icon" aria-hidden="true">
+                    📁
+                  </span>
+                  <span className="mf-grid-name">
+                    <IdentityLabel value={row.name} />
+                  </span>
+                </button>
+              ) : (
+                <span className="mf-grid-button">
+                  <span className="mf-grid-icon" aria-hidden="true">
+                    🎞
+                  </span>
+                  <span className="mf-grid-name">
+                    <IdentityLabel value={row.name} />
+                  </span>
                 </span>
-                <span className="mf-grid-name">
-                  <IdentityLabel value={row.name} />
-                </span>
-              </button>
-            ) : (
-              <span className="mf-grid-button">
-                <span className="mf-grid-icon" aria-hidden="true">
-                  🎞
-                </span>
-                <span className="mf-grid-name">
-                  <IdentityLabel value={row.name} />
-                </span>
-              </span>
-            )}
-            {renderMenu(row)}
-          </li>
-        ))}
-      </ul>
+              )}
+              {renderMenu(row)}
+            </li>
+          ))}
+        </ul>
+      </ScrollRegion>
     </>
   );
 }

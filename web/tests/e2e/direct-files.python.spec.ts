@@ -1357,6 +1357,162 @@ test("MediaLibrary Files reaches every item of a large directory Delete", async 
 });
 
 /**
+ * A long directory stays reachable through its own grid viewport, the short
+ * directory above it has no rail, and the narrow footer remains outside the
+ * bounded body.
+ */
+async function gridViewportJourney(
+  page: Page,
+  kind: "resource" | "media",
+): Promise<void> {
+  const transferPosts: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      request.url().endsWith("/files/transfers")
+    ) {
+      transferPosts.push(request.url());
+    }
+  });
+
+  await openFiles(page, kind);
+  await page.setViewportSize({ width: 1024, height: 600 });
+  const prefix = kind === "resource" ? "Resource" : "Media";
+  const folder = `Browser-Bulk-${prefix}-Directory`;
+  await page.getByRole("button", { name: folder, exact: true }).click();
+
+  const grid = page.locator(".mf-files-grid-scroll");
+  await expect(grid).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: "选择 bulk-000.txt" }),
+  ).toBeVisible();
+  expect(
+    await grid.evaluate((element) => element.scrollHeight),
+  ).toBeGreaterThan(await grid.evaluate((element) => element.clientHeight));
+
+  // Keyboard focus inside the grid scrolls that same body.
+  const firstCard = page.getByLabel("文件条目 bulk-000.txt", { exact: true });
+  await firstCard.focus();
+  await page.keyboard.press("PageDown");
+  await expect
+    .poll(() => grid.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+  await grid.evaluate((element) => element.scrollTo(0, 0));
+
+  // The wheel moves the real grid body, not the page behind it, and the last
+  // card of this bounded page stays selectable.
+  const pageScroll = await page.evaluate(() => window.scrollY);
+  await grid.hover({ position: { x: 40, y: 40 } });
+  await page.mouse.wheel(0, 5000);
+  await expect
+    .poll(() => grid.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(pageScroll);
+  const lastFile = "bulk-049.txt";
+  const lastCard = page.getByLabel(`文件条目 ${lastFile}`, { exact: true });
+  await expect(lastCard).toBeInViewport();
+  await lastCard.getByRole("checkbox").check();
+  const gridScroll = await grid.evaluate((element) => element.scrollTop);
+
+  const footer = page.locator("footer.mf-files-footer");
+  const copy = footer.getByRole("button", { name: "复制", exact: true });
+  await expect(copy).toBeEnabled();
+  await copy.click();
+  const dialog = page.getByRole("dialog", { name: "复制到…" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(copy).toBeFocused();
+  expect(await grid.evaluate((element) => element.scrollTop)).toBe(gridScroll);
+  expect(transferPosts).toHaveLength(0);
+
+  // The table keeps its existing bounded viewport over the same 50 rows.
+  await page.getByRole("button", { name: "列表视图" }).click();
+  const table = page.locator(".mf-files-table-scroll");
+  await expect(table).toBeVisible();
+  expect(
+    await table.evaluate((element) => element.scrollHeight),
+  ).toBeGreaterThan(await table.evaluate((element) => element.clientHeight));
+  await table.hover({ position: { x: 40, y: 40 } });
+  await page.mouse.wheel(0, 5000);
+  await expect
+    .poll(() => table.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+  await expect(
+    page.getByRole("row", { name: `文件条目 ${lastFile}` }),
+  ).toBeInViewport();
+
+  // A short directory at 1440x900 does not create an unnecessary rail.
+  await page
+    .getByRole("button", {
+      name: kind === "resource" ? "返回资源库根目录" : "返回媒体库根目录",
+    })
+    .click();
+  await page
+    .getByRole("button", {
+      name: `Browser-Recursive-${prefix}-Directory`,
+      exact: true,
+    })
+    .click();
+  await page.getByRole("button", { name: "网格视图" }).click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const shortGrid = page.locator(".mf-files-grid-scroll");
+  await expect(shortGrid).toBeVisible();
+  await expect
+    .poll(() =>
+      shortGrid.evaluate(
+        (element) => element.scrollHeight <= element.clientHeight,
+      ),
+    )
+    .toBe(true);
+  await expect(
+    page
+      .locator(".mf-files-pane > .mf-scroll-frame")
+      .filter({ has: shortGrid })
+      .locator(".mf-scroll-cue-y"),
+  ).toHaveAttribute("data-available", "false");
+
+  // At 390x560 the pane grows with its content, so the footer is reachable by
+  // the page scroll and its Copy entry returns focus on Escape.
+  await page.setViewportSize({ width: 390, height: 560 });
+  const item = page.getByRole("checkbox", { name: "选择 child.txt" });
+  await item.check();
+  const narrowFooter = page.locator("footer.mf-files-footer");
+  await narrowFooter.scrollIntoViewIfNeeded();
+  await expect(narrowFooter).toBeInViewport();
+  const narrowCopy = narrowFooter.getByRole("button", {
+    name: "复制",
+    exact: true,
+  });
+  await expect(narrowCopy).toBeEnabled();
+  await narrowCopy.click();
+  const narrowDialog = page.getByRole("dialog", { name: "复制到…" });
+  await expect(narrowDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(narrowDialog).toHaveCount(0);
+  await expect(narrowCopy).toBeFocused();
+  const narrowBox = await narrowCopy.boundingBox();
+  expect(narrowBox).not.toBeNull();
+  expect(narrowBox!.y).toBeGreaterThanOrEqual(0);
+  expect(narrowBox!.y + narrowBox!.height).toBeLessThanOrEqual(560);
+  expect(transferPosts).toHaveLength(0);
+}
+
+test("ResourceLibrary Files keeps a long grid and its footer inside one viewport", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await gridViewportJourney(page, "resource");
+});
+
+test("MediaLibrary Files keeps a long grid and its footer inside one viewport", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await gridViewportJourney(page, "media");
+});
+
+/**
  * A cancelled folder Move keeps its recorded known effects locally.
  *
  * The harness gates the real Storage move so the transfer reaches the shared
