@@ -183,3 +183,32 @@ Ruff 检查及治理检查均通过。候选 `web/` 差异为空。下列四个�
   任务结果 API 核对阶段和未知效果。浏览器用例复验既有页面行为。
   [OpenList 适配器](mediaflow/infrastructure/openlist_storage.py) ·
   [结果说明](mediaflow/application/failure_explanation.py)
+
+### B 独立复核 · 第二次返修候选
+
+```text
+Reviewed: be93c69259b515425d34525081042d79ac8130c9..4a32cad8aff86a03b2d3ce48fb06641a62f83212
+Decision: FIX REQUIRED
+Next: SAME TASK FIX LOOP
+```
+
+上轮四项独立复现通过。自动整理在等待期间撤权会停止改名，Local 目标写入后异常会保留未知效果和目标路径，
+只改名和组合改名超时均记录了原生改名阶段。121 项直接受影响的 Python 测试、现有 OpenList 真实浏览器用例、
+Web 构建及 Python 静态检查通过。候选 `web/` 差异为空。四项新复现留在
+`.git/validation-evidence/4a32cad8/b-review/`。T4 全量验收以修正后候选为准。
+
+- **B-04 · P1，手动入口。** Files 经真实确认进入 Worker 后，首个 OpenList 原生移动回包。此时接受取消，
+  或替换当前 claim 的令牌与代数，随后仍观察到新发出的改名请求。失去 claim 的复现还显示原 Worker 无法发布
+  该次结果。让手动执行在尚未发出的原生改名及补偿移动前复用 claim、取消和 Storage 锁检查。仍可在有效
+  claim 下落库时，保留已回包的移动及中间路径。失去 claim 时沿用既有围栏和防重发，保留待核对证据。
+  用真实 Files 确认、Worker 和 SQLite 复现两项控制，断言后续原生请求数为零。
+  [手动执行](mediaflow/application/manual_organize_execution.py) ·
+  [OpenList 适配器](mediaflow/infrastructure/openlist_storage.py)
+- **B-05 · P1，来源清理阶段。** 原 Task 自动整理已验证 A 的主文件移动，随后清理两个获授权的文件。
+  第一个删除回包，第二个实际删除后模拟回包超时，A 的清理为部分完成，效果却记录为 `verified_complete`，
+  缺少未确认删除的路径。第二个删除若抛出意外异常，A 的记录丢失主文件成功、目标路径及清理证据，
+  效果写为 `none`。两个场景下独立 B 都继续成功，Base 也可复现证据问题。在来源清理的单项边界记录
+  已确认删除和仍未确认的删除路径，保留主文件已核验及目标证据，让后续路径保护消费未知清理效果。
+  覆盖手动和自动 Worker，验证与未知清理路径重叠的项受保护，独立 B 在原 Task 继续，重开后证据仍可读。
+  [OrganizerExecutor](mediaflow/application/organizer.py) ·
+  [路径保护](mediaflow/application/mutation_paths.py)
