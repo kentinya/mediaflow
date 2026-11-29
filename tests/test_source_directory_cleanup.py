@@ -16,12 +16,14 @@ from mediaflow.domain.organizer import (
     DirectoryCleanupMode,
     DirectoryCleanupPolicy,
     DirectoryCleanupStatus,
+    ExecutionEffectCertainty,
     ExecutionStatus,
     OrganizePlan,
     PlanOperation,
     PlanStatus,
     StorageLocation,
 )
+from mediaflow.domain.storage import StorageError, StorageErrorCode
 from mediaflow.infrastructure.local_storage import LocalStorage
 from mediaflow.infrastructure.openlist_storage import (
     OpenListClientEntry,
@@ -231,6 +233,107 @@ class SourceDirectoryCleanupTests(unittest.TestCase):
                         "another item's unverified effect covers this directory",
                         result.cleanup_steps[0].reason,
                     )
+
+    def test_unconfirmed_cleanup_delete_keeps_the_primary_and_its_exact_path(self) -> None:
+        """One cleanup deletion without a definitive answer is that path's effect.
+
+        The media Move is already verified and its destination stays; the known
+        earlier deletion stays recorded, and the exact path of the unanswered
+        deletion is an unverified cleanup effect instead of a whole-item loss.
+        """
+
+        failures = {
+            "lost_reply": lambda path: StorageError(
+                StorageErrorCode.TIMEOUT, "delete", path, "fixture lost delete reply"
+            ),
+            "unexpected": lambda _path: ValueError("fixture decoder failed after cleanup delete"),
+        }
+        for label, factory in failures.items():
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:
+                source = Path(directory, "source/movie/Movie.mkv")
+                source.parent.mkdir(parents=True)
+                source.write_bytes(b"media")
+                for name in (".DS_Store", "Thumbs.db"):
+                    Path(source.parent, name).write_bytes(b"ignored")
+
+                class CleanupStorage(LocalStorage):
+                    def delete(self, path: str) -> None:
+                        super().delete(path)
+                        if path.endswith("Thumbs.db"):
+                            raise factory(path)
+
+                result = OrganizerExecutor().execute(
+                    plan(
+                        cleanup=DirectoryCleanupPolicy(
+                            DirectoryCleanupMode.IGNORABLE,
+                            ignore_patterns=(".DS_Store", "Thumbs.db"),
+                        )
+                    ),
+                    {"local": CleanupStorage("local", directory)},
+                    execute=True,
+                )
+                self.assertEqual(result.status, ExecutionStatus.PARTIAL)
+                self.assertTrue(result.primary_completed)
+                self.assertTrue(Path(directory, result.resolved_destination).is_file())
+                self.assertEqual(
+                    result.effect_certainty, ExecutionEffectCertainty.ATTEMPTED_UNVERIFIED
+                )
+                self.assertIn(
+                    "unverified_cleanup_path:source/movie/Thumbs.db", result.uncertain_effects
+                )
+                self.assertEqual(result.cleanup_status, DirectoryCleanupStatus.PARTIAL)
+                self.assertEqual(
+                    [
+                        ("DELETE_IGNORED_FILE", "source/movie/.DS_Store", True),
+                        ("DELETE_IGNORED_FILE", "source/movie/Thumbs.db", False),
+                    ],
+                    [(step.action, step.path, step.success) for step in result.cleanup_steps],
+                )
+                self.assertFalse(Path(directory, "source/movie/Thumbs.db").exists())
+                self.assertTrue(Path(directory, "source/movie").is_dir())
+
+    def test_definitive_cleanup_delete_refusal_is_not_an_unverified_path(self) -> None:
+        """A provider refusal proves that path was not removed.
+
+        The same cleanup keeps its known deletion and reports the refused one as
+        a failed step, but no path becomes an unknown cleanup effect merely
+        because a definitive permission error was returned.
+        """
+
+        class RefusingStorage(LocalStorage):
+            def delete(self, path: str) -> None:
+                if path.endswith("Thumbs.db"):
+                    raise StorageError(
+                        StorageErrorCode.PERMISSION_DENIED, "delete", path, "fixture refusal"
+                    )
+                super().delete(path)
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory, "source/movie/Movie.mkv")
+            source.parent.mkdir(parents=True)
+            source.write_bytes(b"media")
+            for name in (".DS_Store", "Thumbs.db"):
+                Path(source.parent, name).write_bytes(b"ignored")
+            result = OrganizerExecutor().execute(
+                plan(
+                    cleanup=DirectoryCleanupPolicy(
+                        DirectoryCleanupMode.IGNORABLE,
+                        ignore_patterns=(".DS_Store", "Thumbs.db"),
+                    )
+                ),
+                {"local": RefusingStorage("local", directory)},
+                execute=True,
+            )
+            self.assertEqual(result.status, ExecutionStatus.PARTIAL)
+            self.assertEqual(result.effect_certainty, ExecutionEffectCertainty.VERIFIED_COMPLETE)
+            self.assertFalse(
+                any(
+                    value.startswith("unverified_cleanup_path:")
+                    for value in result.uncertain_effects
+                )
+            )
+            self.assertEqual(result.cleanup_status, DirectoryCleanupStatus.PARTIAL)
+            self.assertTrue(Path(directory, "source/movie/Thumbs.db").exists())
 
     def test_copy_and_dryrun_never_cleanup(self) -> None:
         for operation, execute in ((PlanOperation.COPY, True), (PlanOperation.MOVE, False)):

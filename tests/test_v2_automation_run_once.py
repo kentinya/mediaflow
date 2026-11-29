@@ -1142,6 +1142,102 @@ class RunOnceApiTests(unittest.TestCase):
                 self.assertEqual(failed.destination_path, kept[failed.source_path].destination_path)
                 self.assertIn("mutation_outcome", kept[failed.source_path].uncertain_effects)
 
+    def test_unconfirmed_cleanup_delete_keeps_primary_and_withholds_later_cleanup(self):
+        """A lost cleanup reply never hides the verified Move or its destination.
+
+        The first source's media Move is verified; its second ignored sibling
+        deletion is really applied but its reply is lost.  That exact path stays
+        recorded on the item's own Result, a later sibling still organizes its
+        independent source, and that sibling's source-directory cleanup never
+        writes into the directory the unknown deletion covers.  Reopening the
+        database keeps the recorded cleanup evidence.
+        """
+
+        self.media("ZMovies/Sub/One.2001.mkv")
+        self.media("ZMovies/Two.2002.mkv")
+        for name in ("first.tmp", "second.tmp"):
+            (self.source_root / "ZMovies" / "Sub" / name).write_text(name)
+
+        def configure(document):
+            for policy in document["organizePolicies"]:
+                policy["sourceDirectoryCleanup"] = {
+                    "mode": "ignorable",
+                    "ignorePatterns": ["*.tmp"],
+                    "maxEntries": 20,
+                    "maxParentDirectories": 2,
+                }
+
+        self.change_document = configure
+        with self.journey(item_limit=10) as value:
+            status, admitted = self.admit(value)
+            self.assertEqual(202, status, admitted)
+            task_id = admitted["taskId"]
+            original = value.source.delete
+            deleted: list[str] = []
+
+            def delete(path):
+                original(path)
+                deleted.append(path)
+                if path == "ZMovies/Sub/second.tmp":
+                    raise StorageError(
+                        StorageErrorCode.TIMEOUT,
+                        "delete",
+                        path,
+                        "fixture lost delete reply",
+                    )
+
+            with patch.object(value.source, "delete", side_effect=delete):
+                result = self.execute(value)
+            self.assertIsNotNone(result)
+            self.assertEqual("completed", result.status.value, result.error)
+            results = {entry.source_path: entry for entry in value.repository.list_results(task_id)}
+            first = results["ZMovies/Sub/One.2001.mkv"]
+            later = results["ZMovies/Two.2002.mkv"]
+            self.assertEqual("partial", first.status)
+            self.assertTrue(first.primary_completed)
+            self.assertTrue(first.destination_path)
+            self.assertTrue((self.target_root / first.destination_path).is_file())
+            self.assertEqual("attempted_unverified", first.effect_certainty)
+            self.assertEqual("partial", first.cleanup_status)
+            self.assertIn("DELETE_IGNORED_FILE", first.completed_operations)
+            self.assertIn("unverified_cleanup_path:ZMovies/Sub/second.tmp", first.uncertain_effects)
+            self.assertFalse((self.source_root / "ZMovies/Sub/One.2001.mkv").exists())
+            self.assertFalse((self.source_root / "ZMovies/Sub/second.tmp").exists())
+            self.assertEqual(
+                ["ZMovies/Sub/first.tmp", "ZMovies/Sub/second.tmp"],
+                [path for path in deleted if path.endswith(".tmp")],
+            )
+            # The independent sibling completes its own verified Move; only its
+            # cleanup is withheld from the earlier unknown deletion's directory.
+            self.assertEqual("success", later.status)
+            self.assertEqual("verified_complete", later.effect_certainty)
+            self.assertEqual("stopped", later.cleanup_status)
+            self.assertTrue((self.target_root / later.destination_path).is_file())
+            self.assertFalse((self.source_root / "ZMovies/Two.2002.mkv").exists())
+            self.assertTrue((self.source_root / "ZMovies/Sub").is_dir())
+            state = value.repository.get_task_scheduling(task_id)
+            self.assertIsNone(state.mutation_state)
+            status, detail = self.request(value, "GET", f"/api/operations/tasks/{task_id}")
+            self.assertEqual(200, status, detail)
+            published = {entry["source_path"]: entry for entry in detail["results"]}[
+                "ZMovies/Sub/One.2001.mkv"
+            ]
+            self.assertIn(
+                "unverified_cleanup_path:ZMovies/Sub/second.tmp",
+                published["uncertain_effects"],
+            )
+            self.assertTrue(published["primary_completed"])
+            with SQLiteTaskRepository(str(self.root / "runtime.sqlite3")) as reopened:
+                kept = {entry.source_path: entry for entry in reopened.list_results(task_id)}
+                self.assertEqual(
+                    ("attempted_unverified", first.uncertain_effects),
+                    (
+                        kept["ZMovies/Sub/One.2001.mkv"].effect_certainty,
+                        kept["ZMovies/Sub/One.2001.mkv"].uncertain_effects,
+                    ),
+                )
+                self.assertTrue(kept["ZMovies/Sub/One.2001.mkv"].primary_completed)
+
     def test_scheduled_prestart_failure_is_a_complete_read_only_record(self):
         # A healthy empty scope completes as real no-work, while a missing
         # source scope fails the Worker preflight before any formal Task is

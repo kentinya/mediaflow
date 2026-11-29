@@ -64,6 +64,10 @@ def result_mutation_paths(result: PersistentResultRecord) -> tuple[PathKey, ...]
     values: set[PathKey] = set()
     if result.source_path:
         values.add((result.source_storage_id, result.source_path))
+    # A source cleanup's unconfirmed deletion keeps that exact path protected
+    # even after a restart, because the Result is the durable evidence.
+    for path in unverified_cleanup_paths(result.uncertain_effects):
+        values.add((result.source_storage_id, path))
     if result.destination_storage_id is not None and result.destination_path:
         values.add((result.destination_storage_id, result.destination_path))
     for attachment in result.attachment_results:
@@ -115,6 +119,22 @@ def result_mutation_paths(result: PersistentResultRecord) -> tuple[PathKey, ...]
 #: Effect certainties whose last recorded attempt may have reached Storage
 #: without proving its final state.
 UNPROVED_EFFECT_CERTAINTIES = frozenset({"attempted_unverified", "unknown"})
+
+#: One exact source-Storage path whose admitted delete ended without proof.
+UNVERIFIED_CLEANUP_PATH_PREFIX = "unverified_cleanup_path:"
+
+
+def unverified_cleanup_paths(uncertain_effects: Sequence[object]) -> tuple[str, ...]:
+    """The exact cleanup paths one Result recorded as unproved deletions."""
+
+    values: list[str] = []
+    for value in uncertain_effects or ():
+        if not isinstance(value, str) or not value.startswith(UNVERIFIED_CLEANUP_PATH_PREFIX):
+            continue
+        path = value[len(UNVERIFIED_CLEANUP_PATH_PREFIX) :]
+        if path and path not in values:
+            values.append(path)
+    return tuple(values)
 
 
 def unproved_mutation_paths(

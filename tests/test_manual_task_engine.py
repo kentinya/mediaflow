@@ -31,14 +31,17 @@ from mediaflow.domain.metadata import (
     MetadataErrorCode,
 )
 from mediaflow.domain.organizer import ExecutionEffectCertainty, ExecutionResult, ExecutionStatus
+from mediaflow.domain.storage import StorageError, StorageErrorCode
 from mediaflow.domain.task_persistence import (
     ConfirmationStatus,
     PersistentTaskStatus,
     TaskItemStatus,
 )
 from mediaflow.domain.task_scheduling import TaskMachineStage, TaskQueueState
+from mediaflow.infrastructure.openlist_storage import OpenListStorage, OpenListStorageConfig
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 from tests.test_media_discovery import _DiscoveryFixture
+from tests.test_openlist_storage import FakeOpenListClient
 
 REQUEST_ID = "11111111-1111-4111-8111-111111111111"
 
@@ -717,7 +720,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
         self.assertEqual(200, status, preview)
         return preview
 
-    def _execute(self, value, task_id, preview, item_ids, *, steps=8):
+    def _execute(self, value, task_id, preview, item_ids, *, steps=8, allow_source_cleanup=False):
         status, admitted = self.request(
             value,
             f"/api/operations/organize/previews/{preview['previewId']}/execute",
@@ -727,7 +730,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
                 "itemIds": list(item_ids),
                 "expectedIntentVersion": preview["intentVersion"],
                 "allowOverwrite": False,
-                "allowSourceCleanup": False,
+                "allowSourceCleanup": allow_source_cleanup,
             },
         )
         self.assertIn(status, (200, 202), admitted)
@@ -3089,6 +3092,393 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             self.assertEqual("none", refused_results[0].effect_certainty)
             self.assertEqual("FAILED", refused_results[0].status)
 
+    # -- OpenList native request pace on the Files channel -------------------
+
+    def _openlist_files_batch(self, control, verify):
+        """Admit, confirm and run one Files file on a same-mount OpenList source.
+
+        The adapter paces its acknowledged native Move before the rename, so the
+        injected ``control`` runs exactly between the two requests of the same
+        file; the returned values are the real Task, the native request log and
+        the settle waits that really happened.
+        """
+
+        client = FakeOpenListClient()
+        client.entries["/Downloads/Movies"] = client.entry("Movies", True)
+        client.entries["/Downloads/Movies/One.2001.mkv"] = client.entry("One.2001.mkv", size=512)
+        seen: list[float] = []
+        state: dict[str, object] = {}
+
+        def pause(seconds):
+            seen.append(seconds)
+            if len(seen) == 1:
+                control(state)
+
+        storage = OpenListStorage(
+            OpenListStorageConfig(
+                "source",
+                "OpenList",
+                "https://openlist.invalid",
+                "fixture",
+                root_path="/Downloads",
+            ),
+            client,
+            sleep=pause,
+        )
+        provider = SyntheticMetadataProvider(
+            (
+                MediaCandidate(
+                    "tmdb",
+                    "201",
+                    MediaType.MOVIE,
+                    "One",
+                    year=2001,
+                    genres=("Animation",),
+                    countries=("JP",),
+                ),
+            )
+        )
+        original_document = self.document
+
+        def document(**kwargs):
+            value = original_document(**kwargs)
+            # One same-mount MediaLibrary makes the planned Move a chained
+            # native move plus rename, exactly like the reported field setup.
+            for library in value["mediaLibraries"]:
+                library["storageId"] = "source"
+            value["recognitionRules"].insert(
+                0,
+                {
+                    "id": "openlist-files-fixture",
+                    "name": "OpenList Files fixture",
+                    "priority": 500,
+                    "score": 100,
+                    "stopOnMatch": True,
+                    "condition": {"field": "extension", "operator": "in", "value": ["mkv"]},
+                    "outputRecognitionType": "A",
+                },
+            )
+            return value
+
+        with (
+            mock.patch.object(self, "document", document),
+            self.journey(provider=provider, source_storage=storage, task_scheduling=True) as value,
+        ):
+            state["value"] = value
+            status, admitted = self._admit(value, ["Movies/One.2001.mkv"])
+            self.assertEqual(202, status, admitted)
+            task_id = state["task_id"] = admitted["organizeTaskId"]
+            discovery = self._drive(value, task_id)
+            status, preview = self.request(
+                value, f"/api/operations/organize/previews/{discovery.preview_id}"
+            )
+            self.assertEqual(200, status, preview)
+            ready = [item["itemId"] for item in preview["items"] if item["status"] == "previewed"]
+            self.assertEqual(1, len(ready), preview)
+            status, execution = self.request(
+                value,
+                f"/api/operations/organize/previews/{discovery.preview_id}/execute",
+                "POST",
+                {
+                    "confirmation": True,
+                    "itemIds": ready,
+                    "expectedIntentVersion": preview["intentVersion"],
+                    "allowOverwrite": False,
+                    "allowSourceCleanup": False,
+                },
+            )
+            self.assertIn(status, (200, 202), execution)
+            value.task_engine.run_next()
+            native = [call for call in client.calls if call[0] in {"move", "rename"}]
+            verify(value, task_id, native, seen, client)
+
+    def test_files_cancel_during_the_openlist_settle_wait_stops_the_rename(self) -> None:
+        """An accepted Files cancel is the last word for the not-yet-sent rename.
+
+        The native Move of the only confirmed file has already been
+        acknowledged when the operator's cancel arrives during the adapter's
+        settle wait.  No rename and no compensating request follows, and the
+        Item's own Result keeps the acknowledged Move and its intermediate
+        location as an unverified effect.
+        """
+
+        def cancel(state):
+            value, task_id = state["value"], state["task_id"]
+            task = value.repository.get_task(task_id)
+            status, reply = self.request(
+                value,
+                f"/api/tasks/{task_id}/cancel",
+                "POST",
+                {"expectedUpdatedAt": task.updated_at.isoformat()},
+            )
+            self.assertEqual(200, status, reply)
+
+        self._openlist_files_batch(cancel, self._assert_cancelled_mid_wait)
+
+    def _assert_cancelled_mid_wait(self, value, task_id, native, seen, client):
+        self.assertEqual(["move"], [call[0] for call in native], native)
+        self.assertEqual([0.5], seen)
+        task = value.repository.get_task(task_id)
+        self.assertIs(task.status, PersistentTaskStatus.CANCELLED, task.error)
+        rows = value.repository.list_results(task_id)
+        self.assertEqual(1, len(rows), rows)
+        row = rows[0]
+        self.assertEqual("Movies/One.2001.mkv", row.source_path)
+        self.assertEqual("PARTIAL", row.status)
+        self.assertEqual("attempted_unverified", row.effect_certainty)
+        self.assertIn("MOVE", row.completed_operations)
+        self.assertIn("mutation_stage:rename", row.uncertain_effects)
+        self.assertTrue(
+            any(
+                marker.startswith("intermediate_path:") and marker.endswith("/One.2001.mkv")
+                for marker in row.uncertain_effects
+            ),
+            row.uncertain_effects,
+        )
+        # The acknowledged Move stays where it really is; the rename never ran.
+        self.assertIn(
+            "/Downloads/Organized/Movies/Movies/Anime/One (2001) [tmdbid-201]/One.2001.mkv",
+            client.entries,
+        )
+        state = value.repository.get_task_scheduling(task_id)
+        self.assertIs(state.queue_state, TaskQueueState.SETTLED)
+        self.assertEqual(0, value.repository.count_scheduled_capacity_use())
+
+    def test_files_lost_claim_during_the_openlist_settle_wait_stops_the_rename(self) -> None:
+        """A replaced claim never sends the next native request of the file.
+
+        The Worker's own claim is replaced during the settle wait after the
+        acknowledged Move.  The rename and any compensation are refused before
+        they are sent, nothing claims success, and the attempt's in-flight
+        boundary keeps the Task non-replayable for inspection.
+        """
+
+        def lose_claim(state):
+            value, task_id = state["value"], state["task_id"]
+            with value.repository._lock:
+                value.repository._connection.execute(
+                    "UPDATE task_scheduling SET claim_token='successor', "
+                    "claim_generation=claim_generation+1 WHERE task_id=?",
+                    (task_id,),
+                )
+                value.repository._connection.commit()
+
+        self._openlist_files_batch(lose_claim, self._assert_lost_claim_mid_wait)
+
+    def _assert_lost_claim_mid_wait(self, value, task_id, native, seen, _client):
+        self.assertEqual(["move"], [call[0] for call in native], native)
+        self.assertEqual([0.5], seen)
+        task = value.repository.get_task(task_id)
+        self.assertIs(task.status, PersistentTaskStatus.RUNNING, task.error)
+        self.assertEqual((), value.repository.list_results(task_id))
+        state = value.repository.get_task_scheduling(task_id)
+        self.assertTrue(state.mutation_in_flight)
+        self.assertEqual("successor", state.claim_token)
+        executions = value.repository.list_manual_executions_for_task(task_id)
+        self.assertEqual(1, len(executions))
+        self.assertEqual(ManualExecutionItemStatus.RUNNING, executions[0].items[0].status)
+        # Neither this Worker nor a later pass repeats the refused request.
+        for _ in range(3):
+            value.task_engine.run_next()
+        self.assertEqual(["move"], [call[0] for call in native], native)
+        self.assertEqual((), value.repository.list_results(task_id))
+
+    # -- One source cleanup's unconfirmed deletion stays durable --------------
+
+    def test_unconfirmed_cleanup_delete_keeps_primary_and_protects_the_later_cleanup(
+        self,
+    ) -> None:
+        """A lost cleanup delete reply never hides the verified primary Move.
+
+        The first confirmed file's media Move is verified; its second ignored
+        sibling deletion is really applied but its reply is lost.  That exact
+        path stays recorded and the same Task's later, independently confirmed
+        file still organizes its own source, while its source-directory cleanup
+        is withheld from the directory the unknown deletion covers.
+        """
+
+        self.media("ZMovies/Sub/One.2001.mkv")
+        self.media("ZMovies/Two.2002.mkv")
+        for name in ("first.tmp", "second.tmp"):
+            (self.source_root / "ZMovies" / "Sub" / name).write_text(name)
+        provider = SyntheticMetadataProvider(
+            tuple(
+                MediaCandidate(
+                    "tmdb",
+                    str(201 + index),
+                    MediaType.MOVIE,
+                    title,
+                    year=2001 + index,
+                    genres=("Animation",),
+                    countries=("JP",),
+                )
+                for index, title in enumerate(("One", "Two"))
+            )
+        )
+        original_document = self.document
+
+        def document(**kwargs):
+            value = original_document(**kwargs)
+            for policy in value["organizePolicies"]:
+                policy["sourceDirectoryCleanup"] = {
+                    "mode": "ignorable",
+                    "ignorePatterns": ["*.tmp"],
+                    "maxEntries": 20,
+                    "maxParentDirectories": 2,
+                }
+            return value
+
+        with (
+            mock.patch.object(self, "document", document),
+            self.journey(provider=provider, task_scheduling=True) as value,
+        ):
+            status, admitted = self._admit(
+                value, ["ZMovies/Sub/One.2001.mkv", "ZMovies/Two.2002.mkv"]
+            )
+            self.assertEqual(202, status, admitted)
+            task_id = admitted["organizeTaskId"]
+            discovery = self._drive(value, task_id)
+            preview, ready = self._ready_summary(
+                value,
+                task_id,
+                discovery,
+                ["ZMovies/Sub/One.2001.mkv", "ZMovies/Two.2002.mkv"],
+            )
+            self.assertEqual(2, len(ready), preview)
+            items = {item.source_path: item for item in value.repository.list_items(task_id)}
+            first_item = next(
+                entry["itemId"]
+                for entry in preview["items"]
+                if entry["source"]["path"] == "ZMovies/Sub/One.2001.mkv"
+            )
+            second_item = next(
+                entry["itemId"]
+                for entry in preview["items"]
+                if entry["source"]["path"] == "ZMovies/Two.2002.mkv"
+            )
+            original_delete = value.source.delete
+            deleted: list[str] = []
+
+            def delete(path):
+                original_delete(path)
+                deleted.append(path)
+                if path == "ZMovies/Sub/second.tmp":
+                    raise StorageError(
+                        StorageErrorCode.TIMEOUT,
+                        "delete",
+                        path,
+                        "fixture lost delete reply",
+                    )
+
+            with mock.patch.object(value.source, "delete", side_effect=delete):
+                task = self._execute(
+                    value,
+                    task_id,
+                    preview,
+                    [first_item],
+                    steps=6,
+                    allow_source_cleanup=True,
+                )
+                self.assertIs(task.status, PersistentTaskStatus.RUNNING, task.error)
+                rows = {row.source_path: row for row in value.repository.list_results(task_id)}
+                first = rows["ZMovies/Sub/One.2001.mkv"]
+                self.assertEqual("PARTIAL", first.status)
+                self.assertTrue(first.primary_completed)
+                self.assertEqual("attempted_unverified", first.effect_certainty)
+                self.assertEqual("partial", first.cleanup_status)
+                self.assertIn("DELETE_IGNORED_FILE", first.completed_operations)
+                self.assertIn(
+                    "unverified_cleanup_path:ZMovies/Sub/second.tmp",
+                    first.uncertain_effects,
+                )
+                self.assertTrue(first.destination_path)
+                self.assertTrue((self.target_root / first.destination_path).is_file())
+                self.assertFalse((self.source_root / "ZMovies/Sub/One.2001.mkv").exists())
+                self.assertFalse((self.source_root / "ZMovies/Sub/second.tmp").exists())
+                self.assertEqual(
+                    ["ZMovies/Sub/first.tmp", "ZMovies/Sub/second.tmp"],
+                    [path for path in deleted if path.endswith(".tmp")],
+                )
+                self.assertTrue((self.source_root / "ZMovies/Sub").is_dir())
+
+                # The untouched sibling keeps its own prepared source and is
+                # re-analyzed and confirmed on this same Task.
+                sibling = items["ZMovies/Two.2002.mkv"]
+                status, detail = self.request(
+                    value, f"/api/tasks/{task_id}/items/{sibling.item_id}/recovery"
+                )
+                self.assertEqual(200, status, detail)
+                status, continued = self.request(
+                    value,
+                    f"/api/tasks/{task_id}/items/{sibling.item_id}/recovery/continue",
+                    "POST",
+                    {"expectedCheckpointVersion": detail["checkpoint"]["checkpoint_version"]},
+                )
+                self.assertEqual(202, status, continued)
+                self._drive(value, task_id)
+                status, detail = self.request(
+                    value, f"/api/tasks/{task_id}/items/{sibling.item_id}/recovery"
+                )
+                self.assertEqual(200, status, detail)
+                self._native_confirm(
+                    value,
+                    detail["manualRecoveryPreparation"],
+                    [second_item],
+                    allow_source_cleanup=True,
+                )
+                for _ in range(8):
+                    value.task_engine.run_next()
+
+            rows = {row.source_path: row for row in value.repository.list_results(task_id)}
+            later = rows["ZMovies/Two.2002.mkv"]
+            self.assertEqual("SUCCESS", later.status)
+            self.assertEqual("verified_complete", later.effect_certainty)
+            self.assertEqual("stopped", later.cleanup_status)
+            self.assertTrue((self.target_root / later.destination_path).is_file())
+            self.assertFalse((self.source_root / "ZMovies/Two.2002.mkv").exists())
+            # The unknown deletion's directory is never cleaned afterwards.
+            self.assertEqual(
+                ["ZMovies/Sub/first.tmp", "ZMovies/Sub/second.tmp"],
+                [path for path in deleted if path.endswith(".tmp")],
+            )
+            self.assertTrue((self.source_root / "ZMovies/Sub").is_dir())
+            effects = [
+                effect
+                for execution in value.repository.list_manual_executions_for_task(task_id)
+                for item in execution.items
+                if item.source is not None and item.source.path == "ZMovies/Two.2002.mkv"
+                for effect in item.effects
+            ]
+            self.assertTrue(
+                any(
+                    effect.action == "STOP_DIRECTORY"
+                    and "unverified effect covers" in str(effect.details.get("reason", ""))
+                    for effect in effects
+                ),
+                effects,
+            )
+            task = value.repository.get_task(task_id)
+            self.assertIs(task.status, PersistentTaskStatus.COMPLETED, task.error)
+            status, detail = self.request(value, f"/api/operations/tasks/{task_id}")
+            self.assertEqual(200, status, detail)
+            published = {entry["source_path"]: entry for entry in detail["results"]}[
+                "ZMovies/Sub/One.2001.mkv"
+            ]
+            self.assertIn(
+                "unverified_cleanup_path:ZMovies/Sub/second.tmp",
+                published["uncertain_effects"],
+            )
+            self.assertTrue(published["primary_completed"])
+            with SQLiteTaskRepository(self.database) as reopened:
+                kept = {row.source_path: row for row in reopened.list_results(task_id)}
+                self.assertEqual(
+                    ("attempted_unverified", first.uncertain_effects),
+                    (
+                        kept["ZMovies/Sub/One.2001.mkv"].effect_certainty,
+                        kept["ZMovies/Sub/One.2001.mkv"].uncertain_effects,
+                    ),
+                )
+
     def test_files_movie_localized_detail_reaches_summary_within_two_requests(self) -> None:
         """A Files movie gets its localized title from the one detail request.
 
@@ -3247,7 +3637,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
 
     # -- Exact native confirmation, history and per-item scope ----------------
 
-    def _native_confirm(self, value, preparation, ready, *, expect=202):
+    def _native_confirm(self, value, preparation, ready, *, expect=202, allow_source_cleanup=False):
         status, preview = self.request(
             value,
             f"/api/operations/organize/previews/{preparation['preview_id']}",
@@ -3263,7 +3653,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
                 "confirmation": True,
                 "expectedIntentVersion": preview["intentVersion"],
                 "allowOverwrite": False,
-                "allowSourceCleanup": False,
+                "allowSourceCleanup": allow_source_cleanup,
             },
         )
         self.assertEqual(expect, status, reply)

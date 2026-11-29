@@ -95,6 +95,10 @@ class _CleanupOutcome:
     status: DirectoryCleanupStatus
     steps: tuple[DirectoryCleanupStep, ...] = ()
     error: str | None = None
+    #: Admitted deletion requests of this one cleanup that ended without a
+    #: definitive answer.  Each path may or may not still exist, so the caller
+    #: records them as unknown effects and protects them from any later request.
+    unverified_paths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -662,6 +666,30 @@ class OrganizerExecutor:
             protected_paths=cleanup_protected_paths,
         )
         completed.extend(step.action for step in cleanup.steps if step.success)
+        if cleanup.unverified_paths:
+            # One admitted deletion of this cleanup ended without a definitive
+            # answer.  The primary Move stays verified and its destination is
+            # kept, while the unknown deletions stay recorded as exact paths a
+            # later item may neither write to nor clean through.
+            return self._result(
+                plan,
+                ExecutionStatus.PARTIAL,
+                started,
+                plan_id,
+                tuple(created),
+                tuple(completed),
+                errors=(cleanup.error or "source directory cleanup left an unconfirmed deletion",),
+                resolved_destination=display_destination,
+                cleanup_status=cleanup.status,
+                cleanup_steps=cleanup.steps,
+                effect_certainty=ExecutionEffectCertainty.ATTEMPTED_UNVERIFIED,
+                uncertain_effects=(
+                    "cleanup_mutation_outcome",
+                    *(f"unverified_cleanup_path:{path}" for path in cleanup.unverified_paths),
+                ),
+                primary_completed=True,
+                attachment_results=attachment_results,
+            )
         if cleanup.status is DirectoryCleanupStatus.REFUSED:
             return self._result(
                 plan,
@@ -2232,7 +2260,27 @@ class OrganizerExecutor:
                         self._check_mutation_authority(
                             plan, "CLEANUP_DELETE_IGNORED_FILE", mutation_authority
                         )
-                        storage.delete(posixpath.join(candidate, entry.name))
+                        try:
+                            storage.delete(posixpath.join(candidate, entry.name))
+                        except MutationAuthorityRefused:
+                            raise
+                        except Exception as error:  # noqa: BLE001 - settle this one path
+                            if not _cleanup_delete_outcome_unknown(error):
+                                raise
+                            steps.append(
+                                DirectoryCleanupStep(
+                                    "DELETE_IGNORED_FILE",
+                                    entry.path,
+                                    False,
+                                    "delete reply was not definitive; inspect this path",
+                                )
+                            )
+                            return _CleanupOutcome(
+                                self._cleanup_failure_status(steps),
+                                tuple(steps),
+                                _bounded_error(error),
+                                (entry.path,),
+                            )
                         steps.append(DirectoryCleanupStep("DELETE_IGNORED_FILE", entry.path, True))
                 try:
                     leftover = tuple(storage.list(candidate))
@@ -2274,7 +2322,27 @@ class OrganizerExecutor:
                         )
                     )
                 else:
-                    storage.delete(candidate)
+                    try:
+                        storage.delete(candidate)
+                    except MutationAuthorityRefused:
+                        raise
+                    except Exception as error:  # noqa: BLE001 - settle this one path
+                        if not _cleanup_delete_outcome_unknown(error):
+                            raise
+                        steps.append(
+                            DirectoryCleanupStep(
+                                "DELETE_EMPTY_DIRECTORY",
+                                candidate,
+                                False,
+                                "delete reply was not definitive; inspect this path",
+                            )
+                        )
+                        return _CleanupOutcome(
+                            self._cleanup_failure_status(steps),
+                            tuple(steps),
+                            _bounded_error(error),
+                            (candidate,),
+                        )
                     steps.append(DirectoryCleanupStep("DELETE_EMPTY_DIRECTORY", candidate, True))
                 candidate = posixpath.dirname(candidate)
         except MutationAuthorityRefused as error:
@@ -2289,6 +2357,16 @@ class OrganizerExecutor:
             # all-or-nothing result and never an automatic replay.
             status = DirectoryCleanupStatus.PARTIAL if steps else DirectoryCleanupStatus.FAILED
             return _CleanupOutcome(status, tuple(steps), _bounded_error(error))
+        except Exception as error:  # noqa: BLE001 - one cleanup scope, still settled
+            # A Storage adapter that raised outside its declared error type has
+            # still only touched this one cleanup scope: keep the primary Move,
+            # its verified destination and every known cleanup step, and record
+            # the cleanup as failed instead of losing the whole item outcome.
+            return _CleanupOutcome(
+                self._cleanup_failure_status(steps),
+                tuple(steps),
+                _bounded_error(error),
+            )
         return _CleanupOutcome(
             DirectoryCleanupStatus.SUCCESS if steps else DirectoryCleanupStatus.NOT_APPLICABLE,
             tuple(steps),
@@ -3095,6 +3173,29 @@ def _execution_log_category(result: ExecutionResult) -> str | None:
     ):
         return "denied_capability"
     return "storage_failure"
+
+
+def _cleanup_delete_outcome_unknown(error: Exception) -> bool:
+    """Whether one failed cleanup delete may still have taken effect.
+
+    A definitive provider refusal (a permission, existence or path rejection)
+    proves nothing was removed.  A lost reply, a broken connection or any error
+    the adapter did not classify as a declared Storage failure leaves the exact
+    path unproved, so it is recorded instead of being retried or probed.
+    """
+
+    if not isinstance(error, StorageError):
+        return True
+    if error.unverified_effect:
+        return True
+    return error.code in {
+        StorageErrorCode.TIMEOUT,
+        StorageErrorCode.CONNECTION_LOST,
+        StorageErrorCode.CONNECTION_FAILED,
+        StorageErrorCode.RATE_LIMITED,
+        StorageErrorCode.IO_ERROR,
+        StorageErrorCode.UNKNOWN,
+    }
 
 
 def _cleanup_touches_unproved_path(candidate: str, protected: tuple[str, ...]) -> bool:

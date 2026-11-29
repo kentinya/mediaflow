@@ -22,6 +22,8 @@ from uuid import uuid4
 from mediaflow.application.mutation_paths import (
     mutation_paths_conflict,
     plan_mutation_paths,
+    result_mutation_paths,
+    unverified_cleanup_paths,
 )
 from mediaflow.application.organizer import OrganizerExecutor
 from mediaflow.application.processing_checkpoint import ProcessingCheckpointService
@@ -2476,7 +2478,7 @@ class ManualOrganizeExecutionService:
                     code="claim_lost",
                     next_action="inspect the durable execution; automatic replay is refused",
                 )
-            unproved = self._unproved_paths(execution, exclude_item_id=item.item_id)
+            unproved = self._unproved_paths(execution, exclude=item)
             try:
                 self._validate_plan_authority(
                     preview_item.plan, authority.allow_overwrite, authority.allow_source_cleanup
@@ -2532,9 +2534,76 @@ class ManualOrganizeExecutionService:
                 locks,
                 storages,
                 protected_paths=unproved,
+                heartbeat=heartbeat,
                 task_context=task_context,
             )
         return self.get(execution.execution_id)
+
+    def _live_mutation_authority(
+        self,
+        execution: ManualExecution,
+        locks: Sequence[tuple[str, str]],
+        *,
+        heartbeat: Callable[[], bool] | None,
+        task_context=None,
+    ) -> Callable[[OrganizePlan, str], None]:
+        """Recheck live ownership and control before one native request.
+
+        The same confirmed batch is a human-authorized work list, not a blanket
+        permission for every later native request: a cancel accepted or a claim
+        replaced during an adapter's settle wait must stop the next request of
+        the file whose earlier request already returned.  The executor turns a
+        refusal into that item's own outcome, so an acknowledged earlier step
+        keeps its evidence while nothing new is written.
+        """
+
+        def check(_plan: OrganizePlan, _boundary: str) -> None:
+            if heartbeat is not None and not heartbeat():
+                raise ManualExecutionError(
+                    "the Processing Worker lease was lost before the next mutation",
+                    code="claim_lost",
+                    next_action=(
+                        "inspect the durable TaskItem and the actual Storage state; "
+                        "automatic replay is refused"
+                    ),
+                )
+            if task_context is not None:
+                scheduling, claim = task_context
+                state = scheduling.state(claim.task_id)
+                if state is None:
+                    raise ManualExecutionError(
+                        "the Task control state could not be read before the next mutation",
+                        code="execution_unavailable",
+                        next_action="restore the runtime Task repository, then inspect the item",
+                    )
+                if state.control_request is not None:
+                    raise ManualExecutionError(
+                        "an accepted Task control stopped the next mutation",
+                        code="execution_stopped",
+                        next_action=(
+                            "inspect the completed item results; unfinished items were not replayed"
+                        ),
+                    )
+                if (
+                    state.claim_token != claim.claim_token
+                    or state.claim_generation != claim.generation
+                ):
+                    raise ManualExecutionError(
+                        "the Processing Worker claim was replaced before the next mutation",
+                        code="claim_lost",
+                        next_action=(
+                            "inspect the durable TaskItem and the actual Storage state; "
+                            "automatic replay is refused"
+                        ),
+                    )
+            if not self._locks_owned(execution.task_id, locks):
+                raise ManualExecutionError(
+                    "the exact Storage fence was lost before the next mutation",
+                    code="concurrent_execution",
+                    next_action="inspect the durable Task and request a fresh Preview",
+                )
+
+        return check
 
     def _publish_pre_mutation_failure(
         self,
@@ -2580,6 +2649,7 @@ class ManualOrganizeExecutionService:
         storages,
         *,
         protected_paths: Sequence[tuple[str, str]] = (),
+        heartbeat: Callable[[], bool] | None = None,
         task_context=None,
     ) -> ManualExecution:
         """Publish the running boundary, run OrganizerExecutor once, then record it."""
@@ -2632,7 +2702,18 @@ class ManualOrganizeExecutionService:
                 now=now,
             )
         result = (
-            self._execute_plan(plan, storages, protected_paths=protected_paths)
+            self._execute_plan(
+                plan,
+                storages,
+                protected_paths=protected_paths,
+                # A confirmed Files pass keeps exactly the same live boundary as
+                # the scheduled one: the claim, an accepted control and the
+                # exact Storage fences are rechecked immediately before every
+                # native request the executor has not sent yet.
+                mutation_authority=self._live_mutation_authority(
+                    execution, locks, heartbeat=heartbeat, task_context=task_context
+                ),
+            )
             if self._locks_owned(execution.task_id, locks)
             else ExecutionResult(
                 ExecutionStatus.FAILED,
@@ -3926,19 +4007,30 @@ class ManualOrganizeExecutionService:
         return plan_mutation_paths(plan)
 
     def _unproved_paths(
-        self, execution: ManualExecution, *, exclude_item_id: str | None = None
+        self, execution: ManualExecution, *, exclude: ManualExecutionItem | None = None
     ) -> tuple[tuple[str, str], ...]:
-        """Paths whose last recorded effect of this execution is unverified.
+        """Paths whose last recorded effect of this Task is unverified.
 
         Only an item that actually reached a Storage mutation and recorded its
         own Result can hold an unproved effect; a never-started sibling has
         none, and the item currently being decided is excluded so its own
-        recorded history stays with the item-level replay protection.
+        recorded history stays with the item-level replay protection.  The
+        durable Results of the whole Task participate, so an unknown cleanup
+        deletion recorded by an earlier confirmed subset keeps protecting later
+        confirmed files after a restart.
         """
 
+        excluded_ids = {
+            value
+            for value in (
+                getattr(exclude, "item_id", None),
+                getattr(exclude, "task_item_id", None),
+            )
+            if value
+        }
         values: set[tuple[str, str]] = set()
         for item in execution.items:
-            if item.item_id == exclude_item_id:
+            if item.item_id in excluded_ids:
                 continue
             if item.effect_certainty not in _UNPROVED_EFFECT_CERTAINTIES:
                 continue
@@ -3949,6 +4041,20 @@ class ManualOrganizeExecutionService:
             except ManualExecutionError:
                 continue
             values.update(self._mutation_paths(plan))
+            # One cleanup deletion of this item may still be in place; the
+            # exact path stays protected from later writes and cleanup.
+            values.update(
+                (plan.source_storage_id, path)
+                for path in unverified_cleanup_paths(item.uncertain_effects)
+            )
+        reader = getattr(self._repository, "list_results", None)
+        if callable(reader):
+            for result in reader(execution.task_id):
+                if result.item_id in excluded_ids:
+                    continue
+                if result.effect_certainty not in _UNPROVED_EFFECT_CERTAINTIES:
+                    continue
+                values.update(result_mutation_paths(result))
         return tuple(sorted(values))
 
     @staticmethod
@@ -4344,7 +4450,7 @@ class ManualOrganizeExecutionService:
         )
         return self.get(execution.execution_id)
 
-    def _execute_plan(self, plan, storages, *, protected_paths=()):
+    def _execute_plan(self, plan, storages, *, protected_paths=(), mutation_authority=None):
         cleanup_paths = tuple(
             path for storage_id, path in protected_paths if storage_id == plan.source_storage_id
         )
@@ -4360,6 +4466,7 @@ class ManualOrganizeExecutionService:
                 if plan.destination_location
                 else plan.target,
                 resolved_destination=plan.target,
+                mutation_authority=mutation_authority,
                 cleanup_protected_paths=cleanup_paths,
             )
         except Exception:
