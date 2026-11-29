@@ -575,6 +575,7 @@ class OrganizerExecutor:
                 display_destination,
                 mutation_authority,
                 unverified_effect=getattr(error, "unverified_effect", False),
+                intermediate_path=getattr(error, "intermediate_path", None),
             )
         # Once verified, the primary is never rolled back or replayed for a sidecar failure.
         attachment_results = self._execute_attachments(
@@ -2460,12 +2461,17 @@ class OrganizerExecutor:
         display_destination: str,
         mutation_authority: MutationAuthority | None,
         unverified_effect: bool = False,
+        intermediate_path: str | None = None,
     ) -> ExecutionResult:
         if unverified_effect:
             # The provider never confirmed this call, so the object may already
             # be at its new location.  Probing it or compensating it would be a
             # second native request on the same unproved object; the unknown
-            # effect and the known steps are recorded instead.
+            # effect, the known steps and the acknowledged intermediate
+            # location are recorded instead.
+            uncertain_effects = ("mutation_outcome",)
+            if intermediate_path:
+                uncertain_effects += (f"intermediate_path:{intermediate_path}",)
             return self._result(
                 plan,
                 ExecutionStatus.PARTIAL if completed else ExecutionStatus.FAILED,
@@ -2477,7 +2483,7 @@ class OrganizerExecutor:
                 resolved_destination=display_destination,
                 rollback_status=RollbackStatus.NOT_NEEDED,
                 effect_certainty=ExecutionEffectCertainty.ATTEMPTED_UNVERIFIED,
-                uncertain_effects=("mutation_outcome",),
+                uncertain_effects=uncertain_effects,
             )
         if not plan.rollback_policy.enabled:
             certainty = (

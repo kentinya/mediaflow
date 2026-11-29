@@ -254,7 +254,10 @@ class OrganizerRollbackTest(unittest.TestCase):
         self.assertEqual(ExecutionStatus.PARTIAL, result.status)
         self.assertEqual(("MOVE",), result.completed_operations)
         self.assertEqual("attempted_unverified", result.effect_certainty.value)
-        self.assertEqual(("mutation_outcome",), result.uncertain_effects)
+        self.assertEqual(
+            ("mutation_outcome", "intermediate_path:Movies/Animation/Film/source.mkv"),
+            result.uncertain_effects,
+        )
         self.assertEqual(RollbackStatus.NOT_NEEDED, result.rollback_status)
         self.assertEqual([0.5], sleeps)
         self.assertTrue(
