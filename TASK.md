@@ -4,7 +4,7 @@
 Task ID: PATCH-20261129-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: cf8631c5e701591c39107a8e54ce61d059500b7b
 Difficulty: High
 Test Level: T3
@@ -175,3 +175,32 @@ Python/SQLite 浏览器原套件中，正常筛选与续载、跨窗口前后浏
    `npm run test:e2e -- --config=playwright.python.explore.config.ts tests/e2e/explore.python.spec.ts --grep 'PATCH-20261129-1'`。
    接着执行 `npm run test -- run src/features/explore/ExplorePage.test.tsx` 和 `npm run typecheck`，在仓库根目录执行
    `git diff --check`。提交本 Task 的修正和实际结果，转回 `READY FOR B REVIEW`。
+
+### Developer 返修交接 · 2026-11-29
+
+```text
+Fix checkpoint: Task candidate on main (parent 5139caff)
+Root cause: ExplorePage never separated a completed edge read from its
+viewport adoption. While page 6 waited in the cache for recycled rows,
+awaitingAdoption kept `hold` and the edge guard closed, and the
+requestedEdge guard keyed the last request by the unchanged target page.
+```
+
+- `ExplorePage` 现在按当前窗口首尾选择相邻批次。已完成但未接入的批次保留在既有分页缓存中，
+  不再占用另一方向的续载入口；同一页只由在途、失败态或待接入态去重。`hold` 只表示详情弹层，
+  自动滚动、键盘入口与按钮入口在待接入期间继续可用。未接入批次同时进入现有 16 页 LRU，
+  4 批显示窗口与单请求约束不变。
+- 新增 `PATCH-20261129-1 releases a completed later batch so the earlier edge still reads`。
+  从 `续载长列表` 第 2–5 批窗口慢读第 6 批，在返回前移到窗口内仍可见的行，核对第 6 批已 HTTP 200
+  但仍未接入；键盘聚焦「加载较早作品」并回车后从缓存找回第 1 批，原作品视口偏移与焦点稳定；
+  再向下按尾端恢复第 5、6 批，网络请求保持 `[1,2,3,4,5,6]`。
+- 返修前红测：同一新场景对 `9e8858d0` 预构建产物运行，在第 6 批返回后
+  「加载较早作品」仍为 `aria-disabled="true"`，场景失败；修正候选通过。
+- `web/`：`npm run build` 通过（仍有 Vite 大包体告警）；
+  `npm run test:e2e -- --config=playwright.python.explore.config.ts tests/e2e/explore.python.spec.ts --grep 'PATCH-20261129-1'`
+  为 7 项通过。本机 4187 端口被既有预览服务占用，实际用同一脚本/场景在 4188 的全新临时
+  SQLite、假 TMDB 传输和本地海报上执行；仓库内配置与场景未改端口。B 在干净环境按原命令复核。
+- `web/`：三文件 Vitest 74 项通过；`npm run typecheck`、变更文件 ESLint/Prettier、
+  深链与页面切换两个受影响场景 2 项通过。仓库根 `git diff --check`、治理检查通过。
+- 剩余风险：本 Task 只按受影响范围验证，未执行完整 Explore 浏览器套件或全量 Web 回归；
+  由 B 独立验收。批次待接入期间仍受现有 5 分钟 gcTime 约束，超时后按原页重读，属既有缓存淘汰语义。

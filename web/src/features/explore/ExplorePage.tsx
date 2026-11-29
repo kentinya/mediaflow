@@ -104,9 +104,7 @@ function ExploreWorkspace() {
   const resultsRef = useRef<HTMLDivElement | null>(null);
   const exploreRegionRef = useRef<HTMLElement | null>(null);
   const pendingPositionRef = useRef<PendingExplorePosition | null>(null);
-  const requestedEdge = useRef<{ context: string; target: number } | null>(
-    null,
-  );
+  const requestedEdge = useRef<{ context: string; page: number } | null>(null);
 
   const browseFilters: ExploreBrowseFilters = useMemo(
     () => ({
@@ -152,27 +150,6 @@ function ExploreWorkspace() {
   // authority recovery as well; an upstream credential failure does not.
   useAuthorizedReadAuthorityRecovery(optionsQuery);
 
-  // Bounded Explore caches: the active list context/page is always the
-  // freshest retained entry; idle entries outlive only five minutes (query
-  // gcTime), contexts stay ≤16 and list pages stay ≤16 in total.
-  useEffect(() => {
-    retainExploreContext(queryClient, activeListContext);
-    retainExplorePage(queryClient, activeListContext, targetPage);
-    if (optionsQuery.data !== undefined) {
-      retainExploreContext(queryClient, optionsContextId(mediaType));
-    }
-    if (detailTarget !== null) {
-      retainExploreContext(queryClient, EXPLORE_DETAIL_CONTEXT);
-    }
-  }, [
-    queryClient,
-    activeListContext,
-    targetPage,
-    optionsQuery.data,
-    mediaType,
-    detailTarget,
-  ]);
-
   const windowContext =
     activeKeyword === null
       ? `${browseContext}|${browseGeneration}`
@@ -193,6 +170,36 @@ function ExploreWorkspace() {
   );
   const shown = mode === "browse" ? browseWindow : searchWindow;
   const hasResults = shown.pages.length > 0;
+  const awaitingAdoption =
+    activeQuery.data !== undefined && activeQuery.data !== shown.adopted;
+
+  // Bounded Explore caches: the active list context/page is always the
+  // freshest retained entry; idle entries outlive only five minutes (query
+  // gcTime), contexts stay ≤16 and list pages stay ≤16 in total. A completed
+  // edge read that the viewport cannot adopt yet is the operator's next batch
+  // in that direction, so it stays bounded but retained too.
+  useEffect(() => {
+    retainExploreContext(queryClient, activeListContext);
+    if (awaitingAdoption && activeQuery.data !== undefined) {
+      retainExplorePage(queryClient, activeListContext, activeQuery.data.page);
+    }
+    retainExplorePage(queryClient, activeListContext, targetPage);
+    if (optionsQuery.data !== undefined) {
+      retainExploreContext(queryClient, optionsContextId(mediaType));
+    }
+    if (detailTarget !== null) {
+      retainExploreContext(queryClient, EXPLORE_DETAIL_CONTEXT);
+    }
+  }, [
+    queryClient,
+    activeListContext,
+    activeQuery.data,
+    awaitingAdoption,
+    targetPage,
+    optionsQuery.data,
+    mediaType,
+    detailTarget,
+  ]);
 
   useLayoutEffect(() => {
     const pending = pendingPositionRef.current;
@@ -239,8 +246,6 @@ function ExploreWorkspace() {
   const firstLoadError =
     activeQuery.isError && !hasResults ? activeQuery.error : null;
   const targetReadFailed = activeQuery.isError && hasResults;
-  const awaitingAdoption =
-    activeQuery.data !== undefined && activeQuery.data !== shown.adopted;
   const failedDirection = targetReadFailed
     ? targetPage < (firstPage?.page ?? 1)
       ? "earlier"
@@ -256,20 +261,25 @@ function ExploreWorkspace() {
       detailTarget !== null ||
       targetInFlight ||
       targetReadFailed ||
-      awaitingAdoption ||
       (direction === "earlier" ? !hasEarlier : !hasLater)
     )
       return;
+    // The window, not the last requested target, decides the adjacent batch:
+    // after a completed later read waits in the cache while the reader moves
+    // up, the earlier edge must still be able to choose the batch above the
+    // current window. The same target is already in flight, failed, or ready
+    // to adopt, so it is never requested twice.
     const page =
       direction === "earlier"
         ? (firstPage?.page ?? 1) - 1
         : (lastBatch?.page ?? 0) + 1;
+    if (page === targetPage) return;
     if (
       requestedEdge.current?.context === windowContext &&
-      requestedEdge.current.target === targetPage
+      requestedEdge.current.page === page
     )
       return;
-    requestedEdge.current = { context: windowContext, target: targetPage };
+    requestedEdge.current = { context: windowContext, page };
     if (mode === "browse") setBrowsePage(page);
     else setSearchPage(page);
   };
@@ -718,7 +728,7 @@ function ExploreWorkspace() {
           items={items}
           loading={loading}
           busy={targetInFlight}
-          hold={detailTarget !== null || awaitingAdoption}
+          hold={detailTarget !== null}
           paused={shown.paused}
           failed={failedDirection}
           hasEarlier={hasEarlier}

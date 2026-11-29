@@ -1003,6 +1003,135 @@ test("PATCH-20261129-1 caps the live window, reads backwards and restores the se
   await expect(page.getByText(/搜索模式/)).toHaveCount(0);
 });
 
+test("PATCH-20261129-1 releases a completed later batch so the earlier edge still reads", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 850 });
+  const searchPages: number[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith("/api/explore/search")) {
+      searchPages.push(Number(url.searchParams.get("page")));
+    }
+  });
+  await connect(page);
+  const cards = page.locator(".mf-explore-grid button");
+  const search = page.getByLabel("作品名搜索");
+  await search.fill("续载长列表");
+  await search.evaluate((input: HTMLInputElement) =>
+    input.form?.requestSubmit(),
+  );
+  await expect(cards).toHaveCount(20);
+  await expect(page.getByText(/搜索模式.*续载长列表/)).toBeVisible();
+
+  // Read pages 2–4, then slow-read page 5 and page 6: the live window is
+  // pages 2–5 and page 1 has left it while the sixth batch is in flight.
+  for (let pageNumber = 2; pageNumber <= 4; pageNumber++) {
+    await scrollToExploreEnd(page);
+    await expect(
+      page.locator(
+        `[data-explore-work="tmdb-movie-${800000 + (pageNumber - 1) * 20}"]`,
+      ),
+    ).toBeAttached();
+  }
+
+  try {
+    await setFailure(page, "slow_page_2");
+    const sixthBatch = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname.endsWith("/api/explore/search") &&
+        url.searchParams.get("page") === "6" &&
+        response.status() === 200
+      );
+    });
+    await scrollToExploreEnd(page);
+    await expect(
+      page.locator('[data-explore-work="tmdb-movie-800080"]'),
+    ).toBeAttached();
+    await expect(
+      page.locator('[data-explore-work="tmdb-movie-800000"]'),
+    ).toHaveCount(0);
+
+    // Start the sixth batch from its own edge entry (page 5 stays adopted),
+    // then return into the window before the slow response arrives.
+    const later = page.getByRole("button", { name: "加载更多" });
+    await later.evaluate((button) =>
+      (button as HTMLElement).focus({ preventScroll: true }),
+    );
+    await later.press("Enter");
+    await expect(page.getByText("正在加载更多作品…")).toBeVisible();
+
+    // Move into the live window while the sixth batch is in flight: the
+    // second row of page 2 stays visible (so adopting page 6 would recycle a
+    // row the reader can still see), while the earlier edge stays above the
+    // viewport so only its keyboard entry can choose the batch above.
+    await page.evaluate(() => {
+      const card = document.querySelector<HTMLElement>(
+        '[data-explore-work="tmdb-movie-800025"]',
+      );
+      if (!card) throw new Error("the live window is missing its first rows");
+      window.scrollTo(
+        0,
+        card.getBoundingClientRect().top + window.scrollY - 100,
+      );
+    });
+    expect((await sixthBatch).status()).toBe(200);
+
+    // The returned page 6 waits in the bounded page cache: the window still
+    // shows pages 2–5 unchanged, and the earlier edge is usable again.
+    await expect(
+      page.locator('[data-explore-work="tmdb-movie-800000"]'),
+    ).toHaveCount(0);
+    const earlier = page.getByRole("button", {
+      name: "加载较早作品",
+      includeHidden: true,
+    });
+    await expect(earlier).toHaveAttribute("aria-disabled", "false");
+    await earlier.evaluate((button) =>
+      (button as HTMLElement).focus({ preventScroll: true }),
+    );
+    const anchorTop = await page
+      .locator('[data-explore-work="tmdb-movie-800025"]')
+      .evaluate((card) => card.getBoundingClientRect().top);
+    await expect(earlier).toBeFocused();
+    await earlier.press("Enter");
+
+    // The earlier batch is read from its own cache, prepended to the same
+    // window, and the work that was being read keeps its viewport offset.
+    await expect(
+      page.locator('[data-explore-work="tmdb-movie-800000"]'),
+    ).toBeAttached();
+    await expect(earlier).toHaveCount(0);
+    await expect(cards.first()).toBeFocused();
+    await expect
+      .poll(() =>
+        page
+          .locator('[data-explore-work="tmdb-movie-800025"]')
+          .evaluate((card) => card.getBoundingClientRect().top),
+      )
+      .toBeCloseTo(anchorTop, 0);
+
+    // The six batches stay reachable: earlier content is read from cache,
+    // then the tail continues to the already-returned sixth batch.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(
+      page.locator('[data-explore-work="tmdb-movie-800000"]'),
+    ).toBeInViewport();
+    await scrollToExploreEnd(page);
+    await expect(
+      page.locator('[data-explore-work="tmdb-movie-800080"]'),
+    ).toBeAttached();
+    await scrollToExploreEnd(page);
+    await expect(
+      page.locator('[data-explore-work="tmdb-movie-800100"]'),
+    ).toBeAttached();
+    expect(searchPages).toEqual([1, 2, 3, 4, 5, 6]);
+  } finally {
+    await setFailure(page, "none");
+  }
+});
+
 test("PATCH-20261129-1 slow and failed batches keep successful cards and retry alone", async ({
   page,
 }) => {
