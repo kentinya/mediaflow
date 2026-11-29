@@ -661,9 +661,27 @@ export function RulesWorkspacePage({
     return value;
   });
   const previousSection = useRef<Section>(section);
+  // Same-key reads cannot overlap in TanStack Query, but an older response
+  // may still settle after a newer one if a transport ignores cancellation.
+  // The generation guard keeps that late snapshot from replacing the current
+  // Active read.
+  const inventoryReadGeneration = useRef(0);
   const query = useQuery({
     queryKey: ["rules-workspace", token],
-    queryFn: () => fetchRulesInventory(token),
+    queryFn: async () => {
+      const generation = inventoryReadGeneration.current + 1;
+      inventoryReadGeneration.current = generation;
+      const next = await fetchRulesInventory(token);
+      if (generation !== inventoryReadGeneration.current) {
+        return (
+          queryClient.getQueryData<RulesWorkspaceModel>([
+            "rules-workspace",
+            token,
+          ]) ?? next
+        );
+      }
+      return next;
+    },
     enabled: token !== null,
     retry: false,
     // Another session can publish a new Active at any time. While this page is
