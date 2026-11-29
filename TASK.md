@@ -1,20 +1,119 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task PATCH-20261129-4 — 表单取消时独立确认放弃修改
+
+用户已授权激活本独立修复。Developer 按本 Task 实施并完成受影响检查，提交候选后交 B 独立复核。
+[独立小修流程](docs/development-workflow.md#31-independent-minor-bugs)
 
 ```text
-Last Task: PATCH-20261129-3 — 按 NFO 类型合并作品与单集标题
+Task ID: PATCH-20261129-4
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Reviewed: 19c87829d27dc1d1d78e510bd9731a0ef377ec51..ae8a708048dd994389c2ee85c5ebceea855a0605
-Decision: PASS
-Authorized bug acceptance complete: YES
-Next: NO ACTIVE IMPLEMENTATION TASK
+Status: PLANNED
+Task Base: 111b79a408d9a516e3561590e00f259920cc9a7c
+Difficulty: High
+Test Level: T3
+Planner / Reviewer: B
+Implementation Authorization: USER AUTHORIZED
 ```
 
-- B 在隔离的 Task Base 上复现同名单集 NFO 用「试播集」搜索并进入元数据纠正。候选通过 Files API、
-  Worker 和临时 SQLite 的 7 个场景。搜索「无耻之徒」后匹配美版 `34307`，按集号确认 S01E01「试播集」，
-  摘要可提交确认。季列表缺失第 1 集时，原文件保留元数据纠正入口。源、目标目录及正式整理结果均保持分析前状态。
-- 同一旅程覆盖 `showtitle` 优先级、缺失和空白回退、`tvshow.nfo` 的作品标题，以及结构超限回退。
-  NFO、文件名解析、元数据、整理摘要和元数据恢复的五个 Python 套件共 106 项通过。治理检查、变更文件的
-  Ruff 与编译检查、`git diff --check` 均通过。
-- 复验使用本地 TMDB 响应桩。首次检查可确认摘要时，测试夹具的固定时钟使 Worker 心跳过期。校准夹具时钟后
-  相同断言通过。脚本与日志见 `.git/validation-evidence/ae8a7080/b-review/`，实施范围见 `29d213fd:TASK.md`。
+激活前 `main` 与 `origin/main` 同指上述 Base，工作区仅有本 Task 草案，暂存区干净，治理检查通过。
+上一独立任务的验收记录见 `87b0091b:TASK.md`。
+
+### 目标与现有行为
+
+用户修改弹卡后请求关闭。原卡退出后弹出独立确认卡，背景保持在原清单或目录。默认聚焦「继续编辑」，
+返回同一表单、步骤、草稿和编辑位置。「放弃并关闭」只丢弃本次未提交的输入，再次打开按正常入口读取原有已保存值。
+无改动时直接关闭。使用现有表单和紧凑确认卡样式，以本地离线稿
+`MediaFlow-表单取消确认-真实弹卡离线稿-v4.html` 的 53 个场景为评审参考。
+该文件的 SHA-256 为 `0784018ff740701e046d98ca6adda5fde05e685a3d84d927c4d49327d2f9727f`，
+下表定义实施入口及覆盖边界。
+
+在隔离 Base 上用构建产物和项目本地测试 API 复现。改动后点击「取消」，新建自动化和添加识别类型
+在原卡内出现提示，原卡仍可见。添加存储、添加资源库和媒体库新建文件夹则直接关闭，未提供保留草稿的选择。
+代码核对发现四处独立的卡内提示或接线（自动化、规则、Webhook、逐文件修正），其他表单的合法关闭路径
+直接交给退出动画或页面关闭回调。共用弹卡已有动效、背景锁定及键盘能力。
+[共享弹卡](web/src/shared/ui/modal-card.tsx) · [自动化退出](web/src/features/operations/automation-card-shell.tsx) ·
+[规则卡](web/src/features/rules/RulesObjectCard.tsx) · [Webhook 退出](web/src/features/operations/notification-card.tsx) ·
+[逐文件修正](web/src/features/operations/ManualOrganizeDialog.tsx)
+
+| 页面 | 入口和验证变体 | 实施接线位置 |
+| --- | --- | --- |
+| 自动化 | 新建、编辑。覆盖同一清单中的打开和已有的路由关闭入口 | [新建](web/src/features/operations/AutomationCreateDialog.tsx) · [编辑](web/src/features/operations/AutomationEditDialog.tsx) |
+| 整理规则 | 识别类型、识别规则、类型策略、元数据策略、命名规则、分类规则、整理策略的添加、编辑、复制共 21 个入口。覆盖规则设置与测试区切换、同一条目的深链和原清单筛选 | [规则卡](web/src/features/rules/RulesObjectCard.tsx) |
+| 存储管理 | 添加、编辑各步骤及「更多 → 复制」。连接字段涵盖本地、SMB、OpenList、AWS S3、Cloudflare R2、S3 兼容，复验从只读检查返回后继续同一草稿 | [向导](web/src/features/storage/StorageEditDrawer.tsx) · [复制](web/src/features/storage/StorageManagementPage.tsx) |
+| 文件和媒体库 | 两页各自的添加库、编辑库和存储位置步骤。各自的新建文件夹、新建文本文件、重命名、文本编辑、复制到、移动到。包含菜单与可用的批量入口，以及创建文本成功后进入同一文本编辑器 | [文件](web/src/features/library/StorageFilesPage.tsx) · [媒体库](web/src/features/library/MediaLibraryFilesPage.tsx) · [文件表单](web/src/features/library/FileCommandDialogs.tsx) · [传输](web/src/features/library/TransferDialog.tsx) |
+| 通知 | 新建、编辑 Webhook。覆盖变更字段与进行中的签名测试或保存反馈 | [Webhook 编辑](web/src/features/operations/NotificationEditorPage.tsx) |
+| 整理弹卡 | 原文件的逐项修正草稿，含从文件进入和任务中心「继续整理」复用的同一张卡。保持文件身份及已保存的决定 | [整理弹卡](web/src/features/operations/ManualOrganizeDialog.tsx) · [任务中心入口](web/src/features/operations/OrganizeContinuationCard.tsx) |
+
+依据 `REQ-WEB-003–005`、`REQ-NOTIFY-001`、`V2-FILES-003`、`V2-MEDIALIB-002/003`、
+`V2-UX-007/008/011/013`、`V2-RULES-010/011`、`V2-OPS-018–020`。相关 Slice 是已验收的参照。
+[需求](docs/requirements.md) · [V2 需求](docs/v2-requirements.md) ·
+[产品旅程](docs/product-experience.md#common-file-maintenance) · [规则架构](docs/architecture.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)
+
+### 实施步骤
+
+1. 复用现有弹卡、退出动效和焦点管理。实现由原表单拥有草稿的两段切换，原卡退出且从可见和可访问层移除后，
+   由同一层控制显示独立确认卡。选择继续时反向切换。切换期间背景保持滚动锁定，重复操作只产生一次决定，
+   支持 reduced-motion 和卸载清理。共用逻辑只接收退出意图和回调，表单的业务状态与路由仍由各入口掌管。
+2. 在已有脏状态的四类入口替换卡内提示。对存储、库配置和文件维护表单，以权威初始值或当前已保存值
+   对比用户可编辑内容。传输覆盖目标库、目标目录和冲突方案。等待回填、字段格式化、仅浏览步骤或区块、
+   后台刷新等不算用户修改。用户把值改回基线时按无改动处理。按具体表单选择一句说明，准确说明放弃的是哪份草稿。
+3. 将实际可用的「取消／关闭」、右上角关闭、Escape、已支持的遮罩关闭和已有的路由拦截接到同一退出决定。
+   确认卡的关闭或 Escape 按「继续编辑」处理。拦截导航后，继续编辑撤销该次导航，放弃才放行原意图一次。
+   恢复原对象、步骤、栏目、滚动、编辑焦点和适用的文本光标或选区。最终关闭把焦点交还原入口或已有的后备焦点。
+4. 让在途提交和已有只读核对优先于草稿决定。提交失败且已知未写入时可保留并继续修改。
+   发布或文件命令结果未知时，保留准确的原请求身份和原有核对入口。已受理传输的「取消任务」
+   继续是单独的显式业务命令。整理草稿只丢弃未提交决定，已保存选择、任务 pin、已受理工作和结果继续原有流程。
+
+### 验收
+
+- [ ] 按入口表逐项验证。无改动、加载回填后未编辑、改回基线均直接关闭。有改动时两张卡依次交接，
+  连续观察中间帧，验证原表单顶部没有提示、两张卡没有同时可见或同时接受键盘输入，也没有焦点短暂跳到背景。
+- [ ] 「继续编辑」保留输入、非法但可修正的输入、草稿验证反馈和合法滚动位置。步进验收覆盖存储连接/高级设置、
+  两种库的存储位置、Rules 分类内部规则、两页文件传输的目标与冲突选择、长文本选区以及整理的两个独立文件草稿。
+  「放弃并关闭」之后从实际入口重开，核对原值且不同条目的草稿不会互相串用。
+- [ ] 核对已有取消入口、键盘 Tab 和 Shift+Tab、Escape、已有遮罩关闭、路由 Back/Forward、深链及入口消失后的焦点。
+  在确认时重复触发关闭/后退，只允许一个决定。继续编辑回到原地址，放弃放行被保留的合法导航一次。
+  桌面、390px 窄屏和矮视口覆盖两种主题、长内容、正常动画与 reduced-motion。
+- [ ] 捕获请求并核对状态。打开、继续、放弃不提交保存、文件命令、签名测试或任务取消。
+  模拟在途请求、明确拒绝、失效的 Active 或源文件证据、回包未知及确认期间迟到的读取结果。
+  核对旧保护、可修正输入、精确核对及无自动重发，复验既有成功保存、正常传输和整理交接。
+
+### 测试与交接
+
+**Developer** 在现有套件中增加分参数的入口检查和独立卡片交接测试，先固定基线差异，再执行新增与直接受影响检查。
+从 `web/` 执行以下命令。对实际改动的测试、TSX、样式补跑对应文件的 ESLint 和 Prettier 检查。
+
+```sh
+npm run typecheck
+npm run test -- run src/shared/ui/modal-card.test.tsx src/features/rules/RulesWorkspacePage.test.tsx src/features/storage/StorageManagementPage.test.tsx
+npm run test -- run src/features/library/StorageFilesPage.test.tsx src/features/library/MediaLibraryFilesPage.test.tsx src/features/operations/AutomationCreateDialog.test.tsx src/features/operations/AutomationLifecyclePage.test.tsx src/features/operations/NotificationRouter.test.tsx src/features/operations/ManualOrganizeDialog.test.tsx
+npm run build
+npm run test:e2e -- tests/e2e/automation.spec.ts tests/e2e/rules-identity.spec.ts tests/e2e/storage-management.spec.ts tests/e2e/library-files.spec.ts tests/e2e/medialib-commands.spec.ts tests/e2e/medialib-transfers.spec.ts tests/e2e/notifications.spec.ts tests/e2e/manual-organize.spec.ts -g '放弃未保存'
+```
+
+上面的浏览器命令用 `放弃未保存` 举例筛选新增用例，交接时记录实际筛选表达式及命中用例，验证真实入口和请求计数。
+交接前从仓库根执行
+`python3 scripts/check_governance.py` 与 `git diff --check`，记录实际命令和结果、候选 SHA 及剩余风险，
+随后交 B 独立复核。
+
+**B** 对 Base 到候选 SHA 核对全部入口，独立复现原卡内提示与直接丢弃两类基线故障。
+共享弹卡退出和键盘路径影响多个已有页面，因此 B 运行完整 Web 检查、Node 浏览器回归及以下原生链路，
+并保存关键中间帧、桌面/窄屏截图和请求证据。原生链路使用生产前端构建、临时 SQLite 和测试存储，
+以下命令在 `web/` 串行执行，避免共用端口和 trace 清理。
+[测试分工和全量命令](docs/development-workflow.md#6-test-levels)
+
+```sh
+npm run typecheck && npm run lint && npm run format:check
+npm run test -- run
+npm run build
+npm run test:e2e
+npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-create-dialog.python.spec.ts
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts tests/e2e/manual-organize-dialog.python.spec.ts --workers=1
+npm run test:e2e -- --config=playwright.direct-files.python.config.ts tests/e2e/direct-files.python.spec.ts --workers=1
+```
+
+### 范围边界
+
+本 Task 限于 Web 表单退出及其测试。系统设置页内编辑、任务中心内嵌修正、只读详情、删除确认、进行中工作
+和结果核对继续使用各自的退出规则。沿用现有表单字段、路由、保存与核对契约、服务端权限、审计和持久化。
+已有整页刷新/关闭标签页的原生保护继续由既有规则处理，独立确认卡用于应用内退出。
