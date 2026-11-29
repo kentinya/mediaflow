@@ -1047,9 +1047,15 @@ old items can execute from that summary. Old results and completed/uncertain eff
 the [source-history journey](#current--new-organizing-after-failedpartial-history-slice47).
 
 Each new organizing request identifies its live source again under its pinned query type, without
-automatically copying a historical Provider ID/type into the new choice. History remains factual;
-normal NFO/external-ID lookup and Provider caching retain their existing behavior. A new ambiguity
-requires a choice for that request.
+automatically copying a historical Provider ID/type into the new choice. Analysis reads current
+local NFO evidence and uses the configured Provider cache. A new ambiguity requires a choice for
+that request.
+
+If the matching `.nfo` for `无耻之徒.2011.S01E01.mkv` has `<title>试播集</title>`, MediaFlow
+uses `<showtitle>` for the series search when it has a value. Otherwise it uses the series name
+parsed from the filename or directory, `无耻之徒` in this example. After matching the series,
+MediaFlow verifies S01E01 against the Provider’s episode list. See the
+[NFO rules in the processing pipeline](architecture.md#processing-pipeline).
 
 For a file such as `黑袍纠察队.2024.S04E01.mkv`, automatic title search checks which work contains
 the requested season and episode, including works that premiered before 2024. When a season is

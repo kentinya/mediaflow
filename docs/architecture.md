@@ -899,6 +899,13 @@ rejects DTD/ENTITY and oversized XML, normalizes movie/show/season/episode and P
 evidence, and retains conflicts with filename evidence. NFO neither generates files nor creates a
 verified metadata identity by itself.
 
+In `movie` and `tvshow` NFO, `title` and `originaltitle` supply work-title evidence for search.
+In `episodedetails` NFO, a nonempty `showtitle` supplies the series title. With a missing or blank
+`showtitle`, the series title comes from the filename or directories. Episode `title` and
+`originaltitle` are recorded only as local episode evidence. Metadata identification verifies the TV
+work through the configured Provider and uses the requested season and episode numbers to confirm
+the episode and obtain its title.
+
 ## Storage abstraction
 
 The domain `Storage` port covers list, stat, exists, read, write, create directory, move, copy,
@@ -1469,12 +1476,12 @@ Transport, authentication and rate-limit errors retain technical failure handlin
 
 New manual intents initialize without historical metadata identities. Source-grounded typed evidence
 and candidates may be offered as `allowedMetadataIdentities`, but become analysis input only after
-an explicit save for the current item. Number-only history cannot supply a typed candidate. Existing
-NFO/external-ID lookup and Provider caching remain unchanged. In the same Task, saved review/correction
-or intent choices feed the shared analysis with their own type; exact summary generation consumes
-its persisted, source/pin-bound identity without querying the Provider again or creating a duplicate
-review. These paths retain version checks, source authority, immutable pins and explicit execution;
-no schema change or historical backfill is involved. See the
+an explicit save for the current item. Number-only history cannot supply a typed candidate. New
+analysis reads local NFO evidence and uses the configured Provider cache for lookup. In the same
+Task, saved review/correction or intent choices feed the shared analysis with their own type.
+Exact summary generation consumes its persisted, source/pin-bound identity without querying the
+Provider again or creating a duplicate review. These paths retain version checks, source authority,
+immutable pins and explicit execution. No schema change or historical backfill is involved. See the
 [manual journey](product-experience.md#manual-organize) and
 [configuration fields](configuration.md#metadata-query-type-and-saved-identity).
 
