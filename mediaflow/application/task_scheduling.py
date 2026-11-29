@@ -926,12 +926,11 @@ class TaskSchedulingService:
         """Publish this attempt's item outcome, Result and evidence atomically.
 
         The Result is identified by the exact TaskItem attempt, so a later
-        attempt can never replace an earlier recorded outcome.  The repository
-        re-derives whether an in-flight mutation boundary may be cleared from
-        the persisted target and this Result's certainty/uncertain-effect
-        evidence: only ``none`` or ``verified_complete`` with no uncertain
-        effects clears it, so an unknown/attempted-unverified outcome stays
-        inspectable and non-replayable.
+        attempt can never replace an earlier recorded outcome.  Publishing the
+        marked attempt's own Result ends its Task-wide occupancy while keeping
+        the exact certainty, known steps and item-level non-replay evidence;
+        another item's publication never clears it, and an accepted control
+        preserves the old safe-close behavior.
         """
 
         current = self._now(now)

@@ -20,6 +20,10 @@ from mediaflow.application.failure_explanation import (
     sanitize_execution_errors,
 )
 from mediaflow.application.library_pipeline import MediaLibraryResolver
+from mediaflow.application.mutation_paths import (
+    mutation_paths_conflict,
+    plan_mutation_paths,
+)
 from mediaflow.application.organizer import OrganizePlanner, OrganizerExecutor
 from mediaflow.application.scan_filters import (
     ObservedSource,
@@ -702,12 +706,49 @@ class MediaOrganizerService:
                     self._record(item, tracked_item, persist_evidence=False)
                 return item
             plan = replacement
+            protected_paths: tuple[tuple[str, str], ...] = ()
             if execute and tracked_item is not None and self._task_coordinator is not None:
+                reader = getattr(self._task_coordinator, "protected_mutation_paths", None)
+                if callable(reader):
+                    protected_paths = tuple(reader(exclude_item_id=tracked_item.item_id))
+                if plan.operation in {
+                    PlanOperation.MOVE,
+                    PlanOperation.COPY,
+                    PlanOperation.LINK,
+                } and mutation_paths_conflict(plan_mutation_paths(plan), protected_paths):
+                    # An earlier item of this same Task left an unverified effect
+                    # on one of these exact paths.  This item is recorded as its
+                    # own zero-mutation failure and the operator inspects the
+                    # earlier Result instead of a second blind request.
+                    return self._failed(
+                        source,
+                        strategy,
+                        FailureExplanation(
+                            category="uncertain_effect",
+                            message=(
+                                "path protection: an earlier item of this Task left an "
+                                "unverified effect on one of these exact Storage paths"
+                            ),
+                            durable_state=(
+                                "TaskItem and Result are durable; no Storage mutation was recorded"
+                            ),
+                            side_effects="none",
+                            retry_safe=False,
+                            next_action=(
+                                "inspect the earlier item's Result and the actual Storage "
+                                "state before requesting this file again"
+                            ),
+                        ),
+                        tracked_item,
+                        retry_events,
+                        plan=plan,
+                        stage="storage",
+                    )
                 # A kernel-managed Task records the durable effect boundary
                 # immediately before the shared Executor starts.  An interrupted
                 # dispatch then stays non-replayable until this same owner
-                # publishes the item's verified outcome; the generic manual
-                # coordinator has no such boundary and keeps its behavior.
+                # publishes the item's outcome; the publication ends that
+                # occupancy while its recorded paths keep overlapping work out.
                 begin_mutation = getattr(self._task_coordinator, "begin_mutation", None)
                 if callable(begin_mutation):
                     begin_mutation(
@@ -716,6 +757,9 @@ class MediaOrganizerService:
                         if hasattr(plan.operation, "value")
                         else str(plan.operation),
                     )
+            cleanup_protected_paths = tuple(
+                path for storage_id, path in protected_paths if storage_id == plan.source_storage_id
+            )
             execution = self._executor.execute(
                 plan,
                 self._storages,
@@ -726,6 +770,7 @@ class MediaOrganizerService:
                     if plan.destination_location
                     else plan.target
                 ),
+                cleanup_protected_paths=cleanup_protected_paths,
             )
             failure = None
             if execution.errors or execution.status in {

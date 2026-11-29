@@ -20,6 +20,7 @@ import copy
 import io
 import json
 import os
+import posixpath
 import re
 import shutil
 import tempfile
@@ -39,11 +40,18 @@ from mediaflow.domain.media_discovery import DiscoveryBudgets
 from mediaflow.domain.security import ApiRole
 from mediaflow.domain.storage import StorageError, StorageErrorCode
 from mediaflow.infrastructure.local_storage import LocalStorage
+from mediaflow.infrastructure.openlist_storage import (
+    OpenListClientError,
+    OpenListClientErrorKind,
+    OpenListStorage,
+    OpenListStorageConfig,
+)
 from mediaflow.infrastructure.sqlite_configuration_management import SQLiteConfigurationRepository
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 from mediaflow.interfaces.service_api import MediaFlowApi
 from tests.account_fixtures import AccountSessions
 from tests.task_engine_test_helpers import claim_and_run
+from tests.test_openlist_storage import FakeOpenListClient
 
 ADMIN_TOKEN = "automation-run-once-admin"
 OPERATOR_TOKEN = "automation-run-once-operator"
@@ -663,6 +671,230 @@ class RunOnceApiTests(unittest.TestCase):
         if task is None:
             return None
         return _task_run_view(task, captured)
+
+    def test_openlist_lost_rename_continues_independent_automation_siblings(self):
+        """An automatic batch settles the failed file and still moves siblings.
+
+        The first One file really moved under its target directory, then its
+        native rename answer was lost.  Its own Result records the acknowledged
+        Move and the rename stage; the Task's mutation occupancy ends with that
+        publication.  The independent Two file runs under the same automatic
+        authority, while another One file resolving to the same target is
+        refused before any native request.
+        """
+
+        class _LostOneRename(FakeOpenListClient):
+            def rename(self, path, name, *, overwrite):
+                self.calls.append(("rename", path, name, overwrite))
+                if path.endswith("/One.2001.mkv") and "/Organized/" in path:
+                    raise OpenListClientError(OpenListClientErrorKind.TIMEOUT)
+                return super().rename(path, name, overwrite=overwrite)
+
+        client = _LostOneRename()
+        sleeps: list[float] = []
+        for path in ("/Downloads/Movies", "/Downloads/Other"):
+            client.entries[path] = client.entry(path.rsplit("/", 1)[1], True)
+        for path in (
+            "/Downloads/Movies/One.2001.mkv",
+            "/Downloads/Movies/Two.2002.mkv",
+            "/Downloads/Other/One.2001.mkv",
+        ):
+            client.entries[path] = client.entry(path.rsplit("/", 1)[1], size=512)
+        openlist = OpenListStorage(
+            OpenListStorageConfig(
+                "source",
+                "OpenList source and target",
+                "https://openlist.invalid",
+                "synthetic",
+                root_path="/Downloads",
+            ),
+            client,
+            sleep=sleeps.append,
+        )
+        recording = _RecordingStorage(openlist)
+
+        def same_storage(document):
+            # The ResourceLibrary and MediaLibrary share one Storage, so the
+            # OrganizerExecutor uses the provider's same-mount native Move.
+            for library in document["mediaLibraries"]:
+                library["storageId"] = "source"
+
+        self.change_document = same_storage
+        with self.journey(item_limit=10) as value:
+            value.source = recording
+            value.target = recording
+            status, admitted = self.admit(value)
+            self.assertEqual(202, status, admitted)
+            task_id = admitted["taskId"]
+            result = self.execute(value)
+            self.assertIsNotNone(result)
+            self.assertEqual("completed", result.status.value, result.error)
+
+            results = {entry.source_path: entry for entry in value.repository.list_results(task_id)}
+            failed = next(
+                entry
+                for entry in results.values()
+                if entry.effect_certainty == "attempted_unverified"
+            )
+            refused = next(
+                entry
+                for entry in results.values()
+                if entry.effect_certainty == "none" and entry.status == "failed"
+            )
+            independent = results["Movies/Two.2002.mkv"]
+            self.assertIn("MOVE", failed.completed_operations)
+            self.assertEqual("verified_complete", independent.effect_certainty)
+            self.assertNotEqual(failed.source_path, refused.source_path)
+            self.assertTrue(failed.source_path.endswith("One.2001.mkv"))
+            self.assertTrue(refused.source_path.endswith("One.2001.mkv"))
+            self.assertIn("path protection", refused.error or "")
+
+            intermediate = posixpath.join(
+                posixpath.dirname(failed.destination_path), posixpath.basename(failed.source_path)
+            )
+            self.assertIn(f"/Downloads/{intermediate}", client.entries)
+            self.assertNotIn(f"/Downloads/{failed.destination_path}", client.entries)
+            self.assertIn(f"/Downloads/{independent.destination_path}", client.entries)
+            self.assertIn(f"/Downloads/{refused.source_path}", client.entries)
+            self.assertEqual(3, len([call for call in client.calls if call[0] == "move"]))
+            self.assertEqual(2, len([call for call in client.calls if call[0] == "rename"]))
+            self.assertFalse(
+                any(
+                    call[0] in {"move", "rename"} and call[1] == f"/Downloads/{refused.source_path}"
+                    for call in client.calls
+                )
+            )
+            # One acknowledged move before the lost rename, then the two
+            # acknowledged requests of the independent sibling.
+            self.assertEqual([0.5, 0.5, 0.5], sleeps)
+            state = value.repository.get_task_scheduling(task_id)
+            self.assertIsNone(state.mutation_state)
+            self.assertEqual("settled", state.queue_state.value)
+            self.assertEqual(0, value.repository.count_scheduled_capacity_use())
+
+    def test_scheduled_openlist_automation_paces_each_item_before_the_next(self):
+        """A due occurrence uses the same native waiting rule as Run once."""
+
+        client = FakeOpenListClient()
+        client.entries["/Downloads/Movies"] = client.entry("Movies", True)
+        for path in ("/Downloads/Movies/One.2001.mkv", "/Downloads/Movies/Two.2002.mkv"):
+            client.entries[path] = client.entry(path.rsplit("/", 1)[1], size=512)
+        sleeps: list[float] = []
+        openlist = OpenListStorage(
+            OpenListStorageConfig(
+                "source",
+                "OpenList source and target",
+                "https://openlist.invalid",
+                "synthetic",
+                root_path="/Downloads",
+            ),
+            client,
+            sleep=sleeps.append,
+        )
+        recording = _RecordingStorage(openlist)
+
+        def same_storage(document):
+            for library in document["mediaLibraries"]:
+                library["storageId"] = "source"
+
+        self.change_document = same_storage
+        definitions = [
+            {
+                "id": "nightly",
+                "name": "Nightly",
+                "resourceLibraryId": "library",
+                "mode": "automatic-organization",
+                "intervalSeconds": 3600,
+                "itemLimit": 10,
+                "enabled": True,
+            }
+        ]
+        with self.journey(definitions=definitions, item_limit=10) as value:
+            value.source = recording
+            value.target = recording
+            emitted = self.scheduled(value).tick(self.clock.now)
+            self.assertEqual(1, len(emitted))
+            result = self.execute(value)
+            self.assertIsNotNone(result)
+            self.assertEqual("completed", result.status.value, result.error)
+            results = {
+                entry.source_path: entry
+                for entry in value.repository.list_results(emitted[0].task_id)
+            }
+            self.assertEqual(2, len(results))
+            self.assertTrue(
+                all(entry.effect_certainty == "verified_complete" for entry in results.values())
+            )
+            # Each combined move/rename makes two acknowledged native requests,
+            # and the first item's waits happen before the second item starts.
+            self.assertEqual([0.5, 0.5, 0.5, 0.5], sleeps)
+            self.assertEqual(4, len([call for call in client.calls if call[0] == "move"]))
+            first_move = next(
+                index
+                for index, call in enumerate(client.calls)
+                if call[0] == "move" and call[1] == "/Downloads/Movies/One.2001.mkv"
+            )
+            second_move = next(
+                index
+                for index, call in enumerate(client.calls)
+                if call[0] == "move" and call[1] == "/Downloads/Movies/Two.2002.mkv"
+            )
+            self.assertLess(first_move, second_move)
+
+    def test_local_target_write_failure_does_not_hold_independent_automation_items(self):
+        """A non-OpenList single-file failure is settled and does not stop siblings."""
+
+        self.media("Movies/One.2001.mkv")
+        self.media("Movies/Two.2002.mkv")
+        self.media("Other/One.2001.mkv")
+        with self.journey(item_limit=10) as value:
+            status, admitted = self.admit(value)
+            self.assertEqual(202, status, admitted)
+            task_id = admitted["taskId"]
+            original = value.target.write
+            attempts: list[str] = []
+
+            def write(path, data, *, overwrite=False):
+                attempts.append(path)
+                if "One (2001)" in path:
+                    raise StorageError(
+                        StorageErrorCode.TIMEOUT,
+                        "write",
+                        path,
+                        "injected local target write failure",
+                    )
+                return original(path, data, overwrite=overwrite)
+
+            with patch.object(value.target, "write", side_effect=write):
+                result = self.execute(value)
+            self.assertIsNotNone(result)
+            self.assertEqual("completed", result.status.value, result.error)
+            results = {entry.source_path: entry for entry in value.repository.list_results(task_id)}
+            failed = next(
+                entry
+                for entry in results.values()
+                if entry.effect_certainty == "attempted_unverified"
+            )
+            refused = next(
+                entry
+                for entry in results.values()
+                if entry.effect_certainty == "none" and entry.status == "failed"
+            )
+            independent = results["Movies/Two.2002.mkv"]
+            self.assertEqual("verified_complete", independent.effect_certainty)
+            self.assertTrue(failed.source_path.endswith("One.2001.mkv"))
+            self.assertTrue(refused.source_path.endswith("One.2001.mkv"))
+            self.assertNotEqual(failed.source_path, refused.source_path)
+            self.assertIn("path protection", refused.error or "")
+            self.assertEqual(
+                [failed.destination_path],
+                [path for path in attempts if "One (2001)" in path],
+            )
+            self.assertFalse((self.source_root / "Movies/Two.2002.mkv").exists())
+            self.assertTrue((self.source_root / failed.source_path).exists())
+            self.assertTrue((self.source_root / refused.source_path).exists())
+            self.assertTrue((self.target_root / independent.destination_path).exists())
+            self.assertFalse((self.target_root / failed.destination_path).exists())
 
     def test_scheduled_prestart_failure_is_a_complete_read_only_record(self):
         # A healthy empty scope completes as real no-work, while a missing

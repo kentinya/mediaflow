@@ -303,6 +303,7 @@ class OpenListStorageTests(unittest.TestCase):
                 "openlist", "OpenList", "https://example.invalid", "secret", "/Downloads"
             ),
             client,
+            sleep=lambda _: None,
         )
         storage.create_directory("target")
         storage.write("original.mkv", b"movie")
@@ -340,6 +341,7 @@ class OpenListStorageTests(unittest.TestCase):
                 "openlist", "OpenList", "https://example.invalid", "secret", "/Downloads"
             ),
             client,
+            sleep=lambda _: None,
         )
         storage.create_directory("target")
         storage.write("original.mkv", b"movie")
@@ -351,15 +353,14 @@ class OpenListStorageTests(unittest.TestCase):
         self.assertTrue(storage.exists("target/original.mkv"))
         self.assertFalse(storage.exists("target/renamed.mkv"))
 
-    def test_confirmed_batch_settles_both_native_requests_before_verification(self) -> None:
+    def test_each_native_request_settles_before_verification(self) -> None:
         sleeps: list[float] = []
         storage = OpenListStorage(self.config, self.client, sleep=sleeps.append)
         storage.create_directory("target")
         storage.write("original.mkv", b"movie")
         before = len(self.client.calls)
-        with storage.mutation_settlement():
-            storage.move("original.mkv", "target/renamed.mkv")
-            self.assertTrue(storage.exists("target/renamed.mkv"))
+        storage.move("original.mkv", "target/renamed.mkv")
+        self.assertTrue(storage.exists("target/renamed.mkv"))
         self.assertEqual(
             [
                 ("move", "/Downloads/original.mkv", "/Downloads/target/original.mkv", False),
@@ -374,14 +375,13 @@ class OpenListStorageTests(unittest.TestCase):
         )
         self.assertEqual([0.5, 0.5], sleeps)
 
-    def test_confirmed_batch_waits_once_for_one_native_request(self) -> None:
+    def test_one_native_request_waits_once(self) -> None:
         sleeps: list[float] = []
         storage = OpenListStorage(self.config, self.client, sleep=sleeps.append)
         storage.create_directory("target")
         storage.write("original.mkv", b"movie")
-        with storage.mutation_settlement():
-            storage.move("original.mkv", "target/original.mkv")
-            storage.move("target/original.mkv", "target/renamed.mkv")
+        storage.move("original.mkv", "target/original.mkv")
+        storage.move("target/original.mkv", "target/renamed.mkv")
         self.assertEqual(
             [
                 ("move", "/Downloads/original.mkv", "/Downloads/target/original.mkv", False),
@@ -415,9 +415,8 @@ class OpenListStorageTests(unittest.TestCase):
         storage.create_directory("target")
         storage.write("original.mkv", b"movie")
         before = len(client.calls)
-        with storage.mutation_settlement():
-            with self.assertRaises(StorageError) as raised:
-                storage.move("original.mkv", "target/renamed.mkv")
+        with self.assertRaises(StorageError) as raised:
+            storage.move("original.mkv", "target/renamed.mkv")
         self.assertEqual(StorageErrorCode.TIMEOUT, raised.exception.code)
         self.assertTrue(raised.exception.unverified_effect)
         # The file really moved but its acknowledgement was lost: no rename, no
@@ -447,16 +446,21 @@ class OpenListStorageTests(unittest.TestCase):
         storage.create_directory("target")
         storage.write("original.mkv", b"movie")
         before = len(client.calls)
-        with storage.mutation_settlement():
-            with self.assertRaises(StorageError) as raised:
-                storage.move("original.mkv", "target/renamed.mkv")
+        with self.assertRaises(StorageError) as raised:
+            storage.move("original.mkv", "target/renamed.mkv")
         self.assertEqual(StorageErrorCode.CONNECTION_LOST, raised.exception.code)
         self.assertTrue(raised.exception.unverified_effect)
+        self.assertEqual(("MOVE",), raised.exception.known_steps)
+        self.assertEqual("rename", raised.exception.mutation_stage)
+        self.assertEqual("target/original.mkv", raised.exception.intermediate_path)
+        self.assertIn("target/original.mkv", str(raised.exception))
+        # The provider acknowledged the Move: the current item never renames,
+        # compensates or probes the same unproved object after the lost answer.
         mutation_calls = [call for call in client.calls[before:] if call[0] != "close"]
         self.assertEqual(["move", "rename"], [call[0] for call in mutation_calls])
         self.assertTrue(storage.exists("target/renamed.mkv"))
 
-    def test_move_outside_the_confirmed_batch_keeps_its_rollback(self) -> None:
+    def test_a_definitive_rename_failure_keeps_its_rollback(self) -> None:
         class DeniedRenameClient(FakeOpenListClient):
             def rename(self, path: str, name: str, *, overwrite: bool) -> None:
                 self.calls.append(("rename", path, name, overwrite))
@@ -468,6 +472,7 @@ class OpenListStorageTests(unittest.TestCase):
                 "openlist", "OpenList", "https://example.invalid", "secret", "/Downloads"
             ),
             client,
+            sleep=lambda _: None,
         )
         storage.create_directory("target")
         storage.write("original.mkv", b"movie")
@@ -850,7 +855,8 @@ class HttpOpenListStorageTests(unittest.TestCase):
                 root_path=root_path,
                 page_size=page_size,
                 max_retries=0,
-            )
+            ),
+            sleep=lambda _: None,
         )
 
     def assert_code(self, code: StorageErrorCode, call) -> StorageError:

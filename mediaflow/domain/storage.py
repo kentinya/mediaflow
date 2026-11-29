@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -63,6 +62,9 @@ class StorageError(Exception):
         *,
         cause: BaseException | None = None,
         unverified_effect: bool = False,
+        known_steps: tuple[str, ...] = (),
+        mutation_stage: str | None = None,
+        intermediate_path: str | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
@@ -74,6 +76,12 @@ class StorageError(Exception):
         # unknown effect instead of probing or compensating for it with another
         # provider request.
         self.unverified_effect = unverified_effect
+        # Durable evidence a multi-request provider mutation already
+        # acknowledged before a later request failed: the completed steps and
+        # the intermediate Storage-relative location its object may occupy.
+        self.known_steps = known_steps
+        self.mutation_stage = mutation_stage
+        self.intermediate_path = intermediate_path
 
 
 @dataclass(frozen=True)
@@ -141,17 +149,3 @@ class Storage(Protocol):
     def delete(self, path: str) -> None: ...
     def hard_link(self, source: str, target: str) -> None: ...
     def soft_link(self, source: str, target: str) -> None: ...
-
-
-class MutationSettlingStorage(Protocol):
-    """Optional Storage capability for one already confirmed manual batch.
-
-    Some providers run a same-mount move as several native requests whose
-    directory listing lags behind the acknowledged change.  Inside this scope
-    such a provider paces those requests and reports a lost native response as
-    an unverified effect; outside it the adapter keeps its ordinary behavior.
-    The scope is opened by the confirmed manual execution around exactly one
-    plan, never by a general Storage caller.
-    """
-
-    def mutation_settlement(self) -> AbstractContextManager[None]: ...

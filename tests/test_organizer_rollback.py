@@ -20,6 +20,13 @@ from mediaflow.domain.organizer import (
 from mediaflow.domain.recognition import RecognitionResult, RecognitionType, RecognitionTypePolicy
 from mediaflow.domain.storage import StorageError, StorageErrorCode
 from mediaflow.infrastructure.local_storage import LocalStorage
+from mediaflow.infrastructure.openlist_storage import (
+    OpenListClientError,
+    OpenListClientErrorKind,
+    OpenListStorage,
+    OpenListStorageConfig,
+)
+from tests.test_openlist_storage import FakeOpenListClient
 
 
 class _Delegate:
@@ -211,6 +218,115 @@ class OrganizerRollbackTest(unittest.TestCase):
             # lost answer.
             self.assertEqual([], storage.follow_ups)
             self.assertTrue(Path(root, plan.target).exists())
+
+    def test_openlist_lost_rename_records_the_acknowledged_move_and_intermediate(self):
+        """A lost rename answer keeps the Move it acknowledged and its location.
+
+        The provider moved the source under the target directory, then the
+        rename request ended without an answer.  The Result keeps the known Move
+        step, the rename failure stage and the exact intermediate location; no
+        probe, second Move or rollback follows on the same unproved object.
+        """
+
+        class _LostRename(FakeOpenListClient):
+            def rename(self, path, name, *, overwrite):
+                self.calls.append(("rename", path, name, overwrite))
+                raise OpenListClientError(OpenListClientErrorKind.TIMEOUT)
+
+        client = _LostRename()
+        client.entries["/Downloads/source.mkv"] = client.entry("source.mkv", size=5)
+        plan = self._plan(OrganizeOperationType.MOVE)
+        for parent in (
+            "/Downloads/Movies",
+            "/Downloads/Movies/Animation",
+            "/Downloads/Movies/Animation/Film",
+        ):
+            client.entries[parent] = client.entry(parent.rsplit("/", 1)[1], directory=True)
+        sleeps: list[float] = []
+        storage = OpenListStorage(
+            OpenListStorageConfig(
+                "local", "OpenList", "https://openlist.invalid", "synthetic", root_path="/Downloads"
+            ),
+            client,
+            sleep=sleeps.append,
+        )
+        result = OrganizerExecutor().execute(plan, {"local": storage}, execute=True)
+        self.assertEqual(ExecutionStatus.PARTIAL, result.status)
+        self.assertEqual(("MOVE",), result.completed_operations)
+        self.assertEqual("attempted_unverified", result.effect_certainty.value)
+        self.assertEqual(("mutation_outcome",), result.uncertain_effects)
+        self.assertEqual(RollbackStatus.NOT_NEEDED, result.rollback_status)
+        self.assertEqual([0.5], sleeps)
+        self.assertTrue(
+            any(
+                "rename failed: timeout" in error and "Movies/Animation/Film/source.mkv" in error
+                for error in result.errors
+            ),
+            result.errors,
+        )
+        self.assertEqual(
+            ["move", "rename"],
+            [call[0] for call in client.calls if call[0] in {"move", "rename"}],
+        )
+        # The lost rename is the final provider request for this item: no probe,
+        # compensation or verification read follows it.
+        self.assertEqual(
+            len(client.calls) - 1,
+            max(index for index, call in enumerate(client.calls) if call[0] == "rename"),
+        )
+        self.assertIn("/Downloads/Movies/Animation/Film/source.mkv", client.entries)
+
+    def test_openlist_lost_attachment_rename_keeps_its_own_known_move(self):
+        """A subtitle Move acknowledged before its lost rename stays independent."""
+
+        class _LostAttachmentRename(FakeOpenListClient):
+            def rename(self, path, name, *, overwrite):
+                self.calls.append(("rename", path, name, overwrite))
+                if path.endswith("/first.srt"):
+                    raise OpenListClientError(OpenListClientErrorKind.TIMEOUT)
+                return super().rename(path, name, overwrite=overwrite)
+
+        client = _LostAttachmentRename()
+        for name in ("source.mkv", "first.srt", "second.srt"):
+            client.entries[f"/Downloads/{name}"] = client.entry(name, size=5)
+        plan = self._with_attachments(self._plan(OrganizeOperationType.MOVE))
+        for parent in (
+            "/Downloads/Movies",
+            "/Downloads/Movies/Animation",
+            "/Downloads/Movies/Animation/Film",
+        ):
+            client.entries[parent] = client.entry(parent.rsplit("/", 1)[1], directory=True)
+        storage = OpenListStorage(
+            OpenListStorageConfig(
+                "local", "OpenList", "https://openlist.invalid", "synthetic", root_path="/Downloads"
+            ),
+            client,
+            sleep=lambda _: None,
+        )
+        result = OrganizerExecutor().execute(plan, {"local": storage}, execute=True)
+        self.assertEqual(ExecutionStatus.PARTIAL, result.status)
+        self.assertTrue(result.primary_completed)
+        self.assertEqual("attempted_unverified", result.effect_certainty.value)
+        first, second = result.attachment_results
+        self.assertEqual("failed", first["status"])
+        self.assertEqual("attempted_unverified", first["effect_certainty"])
+        self.assertEqual(["ATTACHMENT:subtitle:first.srt:MOVE"], first["completed_operations"])
+        self.assertEqual("not_executed", second["status"])
+        self.assertIn("/Downloads/Movies/Animation/Film/first.srt", client.entries)
+        attachment_calls = [
+            call
+            for call in client.calls
+            if call[0] in {"move", "rename"} and call[1].endswith(("source.mkv", "first.srt"))
+        ]
+        self.assertEqual(
+            ["move", "rename", "move", "move", "rename"],
+            [call[0] for call in attachment_calls],
+        )
+        # The subtitle's lost rename is the final request of this item.
+        self.assertEqual(
+            len(client.calls) - 1,
+            max(index for index, call in enumerate(client.calls) if call[0] == "rename"),
+        )
 
     def test_same_storage_move_is_restored_after_post_move_failure(self):
         with tempfile.TemporaryDirectory() as root:

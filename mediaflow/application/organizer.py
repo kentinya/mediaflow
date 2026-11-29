@@ -560,6 +560,9 @@ class OrganizerExecutor:
                 mutation_authority,
             )
         except (StorageError, RuntimeError, OSError) as error:
+            # A provider that acknowledged an earlier native request of this
+            # same file records that known step beside its unknown final effect.
+            completed.extend(getattr(error, "known_steps", ()))
             return self._failure_result(
                 plan,
                 started,
@@ -755,6 +758,9 @@ class OrganizerExecutor:
                 certainty = "attempted_unverified" if attempted else "none"
                 if isinstance(error, PartialExecutionError):
                     steps = tuple(f"{marker}:{step}" for step in error.completed)
+                    completed.extend(steps)
+                elif isinstance(error, StorageError) and error.known_steps:
+                    steps = tuple(f"{marker}:{step}" for step in error.known_steps)
                     completed.extend(steps)
                 stopped = attempted
             destinations.add(

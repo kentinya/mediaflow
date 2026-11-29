@@ -32,7 +32,9 @@ from mediaflow.domain.manual_organize_preview import (
 )
 from mediaflow.domain.metadata import MediaCandidate, MediaType
 from mediaflow.domain.organizer import (
+    AttachmentPlan,
     AttachmentPolicy,
+    AttachmentType,
     ConflictStrategy,
     DirectoryCleanupMode,
     DirectoryCleanupPolicy,
@@ -40,7 +42,10 @@ from mediaflow.domain.organizer import (
     ExecutionResult,
     ExecutionStatus,
     OrganizeOperationType,
+    OrganizePlan,
+    PlanOperation,
     RollbackPolicy,
+    StorageLocation,
 )
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.domain.task_persistence import (
@@ -1620,6 +1625,50 @@ class CurrentSourceManualOrganizeTests(unittest.TestCase):
                 )
         finally:
             fixture.cleanup()
+
+    def test_unproved_paths_include_an_attempted_attachment_intermediate(self):
+        """A same-Storage subtitle Move protects where its old name still sits.
+
+        The attachment's final name and source are not enough: until the native
+        rename settles, the source basename may exist under the target
+        directory.  A later sibling or source cleanup on that exact location is
+        a conflict, while an unrelated attachment path is not.
+        """
+
+        plan = OrganizePlan(
+            "source",
+            "source",
+            "One.2001.mkv",
+            "Movies/One (2001)/One (2001).mkv",
+            "C",
+            "A",
+            "A",
+            "A",
+            operation=PlanOperation.MOVE,
+            attachment_plans=(
+                AttachmentPlan(
+                    StorageLocation("source", "One.2001.en.srt"),
+                    StorageLocation("source", "Movies/One (2001)/One (2001).en.srt"),
+                    AttachmentType.SUBTITLE,
+                    PlanOperation.MOVE,
+                ),
+            ),
+        )
+        paths = ManualOrganizeExecutionService._mutation_paths(plan)
+        self.assertIn(("source", "Movies/One (2001)/One.2001.en.srt"), paths)
+        self.assertTrue(
+            ManualOrganizeExecutionService._path_conflict(
+                (("source", "Movies/One (2001)/One.2001.en.srt"),), paths
+            )
+        )
+        self.assertTrue(
+            ManualOrganizeExecutionService._path_conflict((("source", "One.2001.en.srt"),), paths)
+        )
+        self.assertFalse(
+            ManualOrganizeExecutionService._path_conflict(
+                (("source", "Movies/Two (2002)/Two.srt"),), paths
+            )
+        )
 
     def test_uncertain_failure_records_effects_and_refuses_replay(self):
         fixture = self._fixture()

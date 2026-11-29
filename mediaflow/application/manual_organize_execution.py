@@ -14,12 +14,15 @@ import json
 import posixpath
 import re
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote, urlencode
 from uuid import uuid4
 
+from mediaflow.application.mutation_paths import (
+    mutation_paths_conflict,
+    plan_mutation_paths,
+)
 from mediaflow.application.organizer import OrganizerExecutor
 from mediaflow.application.processing_checkpoint import ProcessingCheckpointService
 from mediaflow.domain.manual_execution import (
@@ -3916,35 +3919,11 @@ class ManualOrganizeExecutionService:
         )
         return tuple(sorted(values))
 
-    @classmethod
-    def _mutation_paths(cls, plan: OrganizePlan) -> tuple[tuple[str, str], ...]:
-        """Every exact Storage path one plan's mutation may touch.
+    @staticmethod
+    def _mutation_paths(plan: OrganizePlan) -> tuple[tuple[str, str], ...]:
+        """Every exact Storage path one plan's mutation may touch."""
 
-        Besides the planned source, target and attachment paths this includes
-        the transitional location of a same-Storage Move that also renames: the
-        provider chains that Move as one native move plus one native rename, so
-        the source name may still exist under the target directory until the
-        rename settles.
-        """
-
-        values = set(cls._plan_locks(plan))
-        if plan.operation is PlanOperation.MOVE and plan.source_storage_id == (
-            plan.target_storage_id
-        ):
-            source_path = plan.source_location.path if plan.source_location else plan.source
-            target_path = (
-                plan.destination_location.path if plan.destination_location else plan.target
-            )
-            source_name = posixpath.basename(source_path)
-            target_parent = posixpath.dirname(target_path)
-            if (
-                source_name
-                and target_parent
-                and source_name != posixpath.basename(target_path)
-                and posixpath.dirname(source_path) != target_parent
-            ):
-                values.add((plan.target_storage_id, posixpath.join(target_parent, source_name)))
-        return tuple(sorted(values))
+        return plan_mutation_paths(plan)
 
     def _unproved_paths(
         self, execution: ManualExecution, *, exclude_item_id: str | None = None
@@ -3978,12 +3957,7 @@ class ManualOrganizeExecutionService:
     ) -> bool:
         """Whether any exact path overlaps a protected one in the same Storage."""
 
-        return any(
-            storage_id == other_storage
-            and (path == other or path.startswith(f"{other}/") or other.startswith(f"{path}/"))
-            for storage_id, path in paths
-            for other_storage, other in protected
-        )
+        return mutation_paths_conflict(paths, protected)
 
     def _locks_owned(self, task_id: str, locks: Sequence[tuple[str, str]]) -> bool:
         checker = getattr(self._repository, "lock_owned", None)
@@ -4375,20 +4349,19 @@ class ManualOrganizeExecutionService:
             path for storage_id, path in protected_paths if storage_id == plan.source_storage_id
         )
         try:
-            with self._mutation_settlement(plan, storages):
-                return self._executor.execute(
-                    plan,
-                    storages,
-                    execute=True,
-                    source_storage_path=plan.source_location.path
-                    if plan.source_location
-                    else plan.source,
-                    destination_storage_path=plan.destination_location.path
-                    if plan.destination_location
-                    else plan.target,
-                    resolved_destination=plan.target,
-                    cleanup_protected_paths=cleanup_paths,
-                )
+            return self._executor.execute(
+                plan,
+                storages,
+                execute=True,
+                source_storage_path=plan.source_location.path
+                if plan.source_location
+                else plan.source,
+                destination_storage_path=plan.destination_location.path
+                if plan.destination_location
+                else plan.target,
+                resolved_destination=plan.target,
+                cleanup_protected_paths=cleanup_paths,
+            )
         except Exception:
             # An executor exception after admission is not safe to classify as
             # retryable: the invocation may have crossed the mutation boundary.
@@ -4405,31 +4378,6 @@ class ManualOrganizeExecutionService:
                 effect_certainty=ExecutionEffectCertainty.UNKNOWN,
                 uncertain_effects=("executor_invocation",),
             )
-
-    @staticmethod
-    @contextmanager
-    def _mutation_settlement(plan, storages):
-        """Open each plan Storage's settling scope for exactly this item.
-
-        Only a confirmed manual batch needs it: providers whose same-mount Move
-        is a chain of native requests pace those requests and report a lost
-        response as an unverified effect only inside this scope.
-        """
-
-        ids = {
-            plan.source_storage_id,
-            plan.target_storage_id,
-            *(value.source.storage_id for value in plan.attachment_plans),
-            *(value.destination.storage_id for value in plan.attachment_plans),
-        }
-        with ExitStack() as stack:
-            reader = getattr(storages, "get", None)
-            for storage_id in sorted(ids):
-                storage = reader(storage_id) if callable(reader) else None
-                opener = getattr(storage, "mutation_settlement", None)
-                if callable(opener):
-                    stack.enter_context(opener())
-            yield
 
     @staticmethod
     def _item_status(status):

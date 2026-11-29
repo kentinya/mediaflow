@@ -10,6 +10,7 @@ from mediaflow.application.media_organizer import (
     MediaOrganizerItemResult,
     incomplete_scope_failure,
 )
+from mediaflow.application.mutation_paths import unproved_mutation_paths
 from mediaflow.application.task_flow_settlement import (
     TaskFlowSettlementInputs,
     settle_task_flow,
@@ -1170,8 +1171,9 @@ class KernelTaskCoordinator(PersistentTaskCoordinator):
         """Publish the item, Result and evidence under the live claim fence.
 
         The Result identity is the exact TaskItem attempt, so a later attempt
-        can never replace this outcome and an unproved effect keeps its
-        non-replayable mutation boundary.
+        can never replace this outcome.  Publishing this attempt's own Result
+        ends its Task-wide occupancy while its certainty, known steps and
+        item-level non-replay evidence remain durable.
         """
 
         self._keepalive()
@@ -1190,8 +1192,8 @@ class KernelTaskCoordinator(PersistentTaskCoordinator):
         """Record the durable effect boundary immediately before Storage work.
 
         The marker is claim-fenced and written once per item attempt.  From
-        here an interrupted dispatch can never be replayed; only this owner's
-        verified item Result can clear it.
+        here an interrupted dispatch can never be replayed; publishing this
+        attempt's own Result ends the occupancy.
         """
 
         self._keepalive()
@@ -1200,6 +1202,16 @@ class KernelTaskCoordinator(PersistentTaskCoordinator):
             item,
             action,
             now=self._clock(),
+        )
+
+    def protected_mutation_paths(
+        self, *, exclude_item_id: str | None = None
+    ) -> tuple[tuple[str, str], ...]:
+        """Exact paths an earlier unproved Result of this Task may still hold."""
+
+        return unproved_mutation_paths(
+            self.repository.list_results(self._claim.task_id),
+            exclude_item_id=exclude_item_id,
         )
 
     def record_evidence(self, evidence: PipelineEvidence) -> None:

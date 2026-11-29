@@ -19083,8 +19083,9 @@ class SQLiteTaskRepository:
         after timeout, lease expiry or restart, until the same owner publishes
         the affected item's outcome.  A Task that already carries an unverified
         boundary is never given a second one, so an unresolved effect cannot be
-        overwritten by the next attempt; only publishing the marked attempt's
-        own Result ends that occupancy.
+        overwritten by the next attempt.  Publishing the marked attempt's own
+        Result ends that occupancy; a different item still passes its own
+        replay checks before it may enter a mutation.
         """
 
         if not isinstance(fence, TaskClaimFence):
@@ -19156,13 +19157,13 @@ class SQLiteTaskRepository:
         Ownership, Task/item identity, the attempt generation and the optional
         in-flight mutation all resolve in this one transaction: a Worker that
         lost its claim writes nothing, a Result can never be re-pointed at
-        another Task/item, an earlier attempt's Result is never replaced, and
-        the affected item's *verified* outcome is the only way the mutation
-        boundary is cleared.  ``clear_mutation`` is only the caller's hint; the
-        durable decision is re-derived here from the persisted mutation target
-        and the Result's certainty/uncertain-effects evidence, so passing
-        ``True`` (or merely publishing the same item ID) can never erase an
-        unknown/attempted-unverified effect.
+        another Task/item, and an earlier attempt's Result is never replaced.
+        ``clear_mutation`` is only the caller's hint.  The marked attempt's own
+        durable Result proves its call returned, so it ends that attempt's
+        Task-wide occupancy in this same transaction while the Result keeps its
+        observed certainty and known steps.  Another item's publication never
+        clears the boundary, and an accepted control preserves the old
+        safe-close behavior.
         """
 
         if not isinstance(fence, TaskClaimFence):
@@ -19264,6 +19265,23 @@ class SQLiteTaskRepository:
                         WHERE task_id=? AND mutation_item_id=?""",
                         (fence.now.isoformat(), fence.task_id, item.item_id),
                     )
+                elif state is not None and state.mutation_item_id == item.item_id:
+                    # The marked attempt's own Result is now durable in this
+                    # same transaction, so its OrganizerExecutor call has
+                    # demonstrably returned and the attempt is over.  Its
+                    # exact certainty, known steps and non-replay evidence stay
+                    # recorded; an independent sibling of the same Task may
+                    # now enter its own mutation, while the recorded paths keep
+                    # overlapping work out.  An accepted control preserves the
+                    # old safe-close behavior.
+                    if state.control_request is None:
+                        self._connection.execute(
+                            """UPDATE task_scheduling
+                            SET mutation_state=NULL, mutation_item_id=NULL,
+                                mutation_action=NULL, updated_at=?
+                            WHERE task_id=? AND mutation_item_id=?""",
+                            (fence.now.isoformat(), fence.task_id, item.item_id),
+                        )
             except BaseException:
                 self._connection.rollback()
                 raise

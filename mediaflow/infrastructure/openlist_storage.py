@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import posixpath
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -187,7 +187,6 @@ class OpenListStorage:
         self._client = client or HttpOpenListClient(config)
         self._semaphore = threading.BoundedSemaphore(config.max_concurrency)
         self._sleep = sleep
-        self._settling = 0
 
     @property
     def storage_id(self) -> str:
@@ -331,57 +330,77 @@ class OpenListStorage:
 
     def move(self, source: str, target: str, *, overwrite: bool = False) -> None:
         self._ensure_writable("move", source)
-        _, remote_source = self._paths(source, "move")
-        _, remote_target = self._paths(target, "move")
-        lost_response = False
+        logical_source, remote_source = self._paths(source, "move")
+        logical_target, remote_target = self._paths(target, "move")
+        lost_stage: str | None = None
+        moved = False
+        intermediate: str | None = None
 
-        def settle() -> None:
-            if self._settling:
-                self._sleep(MUTATION_SETTLE_SECONDS)
-
-        def native(call: Callable[[], None]) -> None:
+        def native(call: Callable[[], None], stage: str) -> None:
             """Run one native request and pace the next one of the same file."""
 
-            nonlocal lost_response
+            nonlocal lost_stage
             try:
                 call()
             except OpenListClientError as error:
-                lost_response = bool(self._settling) and error.kind in _LOST_NATIVE_OUTCOMES
+                if error.kind in _LOST_NATIVE_OUTCOMES:
+                    lost_stage = stage
                 raise
-            settle()
+            # One acknowledged same-mount native request becomes visible to
+            # OpenList's directory cache before the next request of this file
+            # and before OrganizerExecutor's verification read.
+            self._sleep(MUTATION_SETTLE_SECONDS)
 
         def operation() -> None:
-            nonlocal lost_response
+            nonlocal moved, intermediate
             source_path = PurePosixPath(remote_source)
             target_path = PurePosixPath(remote_target)
             changes_directory_and_name = (
                 source_path.parent != target_path.parent and source_path.name != target_path.name
             )
             if not changes_directory_and_name:
-                native(lambda: self._client.move(remote_source, remote_target, overwrite=overwrite))
+                native(
+                    lambda: self._client.move(remote_source, remote_target, overwrite=overwrite),
+                    "move",
+                )
+                moved = True
                 return
-            intermediate = str(target_path.parent / source_path.name)
+            remote_intermediate = str(target_path.parent / source_path.name)
+            intermediate = posixpath.join(
+                posixpath.dirname(logical_target), posixpath.basename(logical_source)
+            )
             # OpenList's move endpoint preserves the basename, while rename changes
             # only the basename. Chain those native server-side operations so a
             # same-storage MOVE never streams the media through this process.
             # Never overwrite an unrelated intermediate file: overwrite applies
             # only to the requested final target.
-            native(lambda: self._client.move(remote_source, intermediate, overwrite=False))
+            native(
+                lambda: self._client.move(remote_source, remote_intermediate, overwrite=False),
+                "move",
+            )
+            moved = True
             try:
                 native(
-                    lambda: self._client.rename(intermediate, target_path.name, overwrite=overwrite)
+                    lambda: self._client.rename(
+                        remote_intermediate, target_path.name, overwrite=overwrite
+                    ),
+                    "rename",
                 )
             except OpenListClientError as rename_error:
-                if lost_response:
+                if lost_stage is not None:
                     # The rename may already have happened.  Neither a rollback
                     # nor any other native request of this file is safe now.
                     raise
                 try:
-                    self._client.move(intermediate, remote_source, overwrite=False)
+                    native(
+                        lambda: self._client.move(
+                            remote_intermediate, remote_source, overwrite=False
+                        ),
+                        "rollback",
+                    )
                 except OpenListClientError as rollback_error:
                     # The compensating Move ended without an answer too, so the
                     # file may sit at the intermediate or back at its source.
-                    lost_response = bool(self._settling)
                     raise OpenListClientError(
                         OpenListClientErrorKind.IO_ERROR, cause=rollback_error
                     ) from rename_error
@@ -394,26 +413,29 @@ class OpenListStorage:
                 operation,
             )
         except StorageError as error:
-            if not lost_response:
+            if lost_stage is None:
                 raise
+            known_steps = ("MOVE",) if moved else ()
+            intermediate_path = intermediate if moved else None
+            label = {
+                "move": "move",
+                "rename": "rename",
+                "rollback": "move rollback",
+            }[lost_stage]
+            message = f"OpenList {label} failed: {error.code.value}"
+            if intermediate_path is not None:
+                message += f"; move acknowledged; inspect intermediate {intermediate_path}"
             raise StorageError(
                 error.code,
                 error.operation,
                 error.path,
-                str(error),
+                message,
                 cause=error.cause,
                 unverified_effect=True,
+                known_steps=known_steps,
+                mutation_stage=lost_stage,
+                intermediate_path=intermediate_path,
             ) from error
-
-    @contextmanager
-    def mutation_settlement(self) -> Iterator[None]:
-        """Pace this Storage's native mutations for one confirmed manual batch."""
-
-        self._settling += 1
-        try:
-            yield
-        finally:
-            self._settling -= 1
 
     def copy(self, source: str, target: str, *, overwrite: bool = False) -> None:
         self._ensure_writable("copy", source)

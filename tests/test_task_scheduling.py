@@ -496,7 +496,7 @@ class CapacityTransitionTests(SchedulingKernelTestCase):
             )
         state = self.repository.get_task_scheduling(claim.task_id)
         self.assertEqual(TaskQueueState.CLAIMED, state.queue_state)
-        self.assertTrue(state.mutation_in_flight)
+        self.assertFalse(state.mutation_in_flight)
         self.assertEqual(1, service.capacity_use())
         self.assertIs(
             self.repository.get_item(failed.item_id).status,
@@ -534,7 +534,7 @@ class CapacityTransitionTests(SchedulingKernelTestCase):
             ),
             now=NOW + timedelta(seconds=4),
         )
-        self.assertTrue(self.repository.get_task_scheduling(claim.task_id).mutation_in_flight)
+        self.assertFalse(self.repository.get_task_scheduling(claim.task_id).mutation_in_flight)
         handoff = self.repository.hand_off_superseded_source_owner(
             storage_id=superseded.storage_id,
             source_path=superseded.source_path,
@@ -900,7 +900,7 @@ class CapacityTransitionTests(SchedulingKernelTestCase):
         self.assertIs(stored.status, TaskItemStatus.SUCCESS)
         self.assertEqual(self.repository.list_results(item.task_id), recorded)
 
-    def test_an_uncertain_outcome_keeps_the_mutation_boundary_and_is_never_replayed(self) -> None:
+    def test_an_uncertain_outcome_ends_its_occupancy_but_is_never_replayed(self) -> None:
         service = self.service()
         admission = _admit(service)
         claim = self.claimed(service)
@@ -924,9 +924,10 @@ class CapacityTransitionTests(SchedulingKernelTestCase):
             now=NOW + timedelta(seconds=4),
         )
         state = self.repository.get_task_scheduling(admission.task.task_id)
-        self.assertEqual(state.mutation_state, TASK_MUTATION_IN_FLIGHT)
-        self.assertEqual(state.mutation_item_id, item.item_id)
+        self.assertIsNone(state.mutation_state)
+        self.assertIsNone(state.mutation_item_id)
 
+        # The exact uncertain item itself is never started or mutated again.
         with self.assertRaises(TaskSchedulingError):
             service.begin_item(
                 claim,
@@ -943,8 +944,6 @@ class CapacityTransitionTests(SchedulingKernelTestCase):
                 "move",
                 now=NOW + timedelta(seconds=5),
             )
-        # Even a live claim cannot start a fresh attempt over the persisted
-        # uncertain Result; the refusal does not depend on the lease expiring.
         with self.assertRaises(TaskSchedulingError):
             self.repository.upsert_scheduled_item(
                 claim.fence(NOW + timedelta(seconds=5)),
@@ -958,23 +957,30 @@ class CapacityTransitionTests(SchedulingKernelTestCase):
                 stage=TaskItemPublication.START,
             )
 
-        # Timeout, a lost lease and a restart are not proof that the effect did
-        # not happen: the uncertain boundary survives all of them.
+        # An independent sibling of the same Task may still enter its own
+        # mutation under the same live claim; the earlier Result stays exact.
+        sibling = service.begin_item(
+            claim,
+            storage_id=item.storage_id,
+            resource_library_id=item.resource_library_id,
+            source_path="媒体/电影/B.mkv",
+            source_display="媒体/电影/B.mkv",
+            now=NOW + timedelta(seconds=5),
+        )
+        service.begin_mutation(claim, sibling, "move", now=NOW + timedelta(seconds=6))
+        self.assertEqual(
+            self.repository.get_task_scheduling(claim.task_id).mutation_item_id,
+            sibling.item_id,
+        )
+
+        # Timeout, a lost lease and a restart do not rewrite the uncertain
+        # Result or the item-level non-replay evidence.
         later = NOW + timedelta(minutes=5)
         self.repository.heartbeat_worker("worker-1", later)
         self.assertIsNone(
             self.service(repository=self.reopen()).claim_next(worker_id="worker-1", now=later)
         )
         restarted = self.service()
-        persisted = restarted.state(admission.task.task_id)
-        self.assertEqual(persisted.mutation_state, TASK_MUTATION_IN_FLIGHT)
-        with self.assertRaises(TaskControlRejected):
-            restarted.requeue(
-                admission.task.task_id,
-                expected_snapshot_id="snapshot-1",
-                expected_snapshot_digest="digest-1",
-                now=later,
-            )
         with self.assertRaises(TaskSchedulingError):
             restarted.begin_item(
                 claim,
