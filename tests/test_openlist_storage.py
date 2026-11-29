@@ -396,6 +396,36 @@ class OpenListStorageTests(unittest.TestCase):
         )
         self.assertEqual([0.5, 0.5], sleeps)
 
+    def test_same_directory_rename_timeout_records_the_real_native_stage(self) -> None:
+        """The Http client routes this shape through /api/fs/rename, not move."""
+
+        import httpx
+
+        endpoints: list[str] = []
+
+        def handle(request):
+            endpoints.append(request.url.path)
+            raise httpx.ReadTimeout("synthetic", request=request)
+
+        client = HttpOpenListClient(self.config)
+        self.addCleanup(client.close)
+        client._client.close()
+        with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+            client._client = http
+            storage = OpenListStorage(
+                self.config,
+                client,
+                sleep=lambda _: self.fail("a timeout must not settle"),
+            )
+            with self.assertRaises(StorageError) as raised:
+                storage.move("original.mkv", "renamed.mkv")
+        self.assertEqual(["/api/fs/rename"], endpoints)
+        self.assertEqual(StorageErrorCode.TIMEOUT, raised.exception.code)
+        self.assertEqual("rename", raised.exception.mutation_stage)
+        self.assertEqual((), raised.exception.known_steps)
+        self.assertIsNone(raised.exception.intermediate_path)
+        self.assertIn("OpenList rename failed: timeout", str(raised.exception))
+
     def test_lost_move_response_skips_rename_and_keeps_the_effect_unverified(self) -> None:
         class LostMoveClient(FakeOpenListClient):
             def move(self, source: str, target: str, *, overwrite: bool) -> None:
@@ -459,6 +489,61 @@ class OpenListStorageTests(unittest.TestCase):
         mutation_calls = [call for call in client.calls[before:] if call[0] != "close"]
         self.assertEqual(["move", "rename"], [call[0] for call in mutation_calls])
         self.assertTrue(storage.exists("target/renamed.mkv"))
+
+    def test_guard_refuses_the_rename_after_the_move_was_acknowledged(self) -> None:
+        from mediaflow.domain.storage import StorageMutationRefused, storage_mutation_guard
+
+        storage = OpenListStorage(self.config, self.client, sleep=lambda _: None)
+        storage.create_directory("target")
+        storage.write("original.mkv", b"movie")
+        before = len(self.client.calls)
+
+        def guard(stage: str) -> None:
+            if stage == "rename":
+                raise RuntimeError("live authority was revoked")
+
+        with self.assertRaises(StorageMutationRefused) as raised:
+            with storage_mutation_guard(guard):
+                storage.move("original.mkv", "target/renamed.mkv")
+        self.assertEqual("rename", raised.exception.stage)
+        self.assertEqual(("MOVE",), raised.exception.known_steps)
+        self.assertEqual("target/original.mkv", raised.exception.intermediate_path)
+        self.assertEqual(
+            ["move"],
+            [call[0] for call in self.client.calls[before:] if call[0] in {"move", "rename"}],
+        )
+        self.assertTrue(storage.exists("target/original.mkv"))
+        self.assertFalse(storage.exists("target/renamed.mkv"))
+
+    def test_guard_refuses_the_compensating_move_after_a_definitive_rename_failure(self) -> None:
+        from mediaflow.domain.storage import StorageMutationRefused, storage_mutation_guard
+
+        class DeniedRenameClient(FakeOpenListClient):
+            def rename(self, path: str, name: str, *, overwrite: bool) -> None:
+                self.calls.append(("rename", path, name, overwrite))
+                raise OpenListClientError(OpenListClientErrorKind.PERMISSION_DENIED)
+
+        client = DeniedRenameClient()
+        storage = OpenListStorage(self.config, client, sleep=lambda _: None)
+        storage.create_directory("target")
+        storage.write("original.mkv", b"movie")
+        before = len(client.calls)
+
+        def guard(stage: str) -> None:
+            if stage == "rollback":
+                raise RuntimeError("execution control stopped the compensation")
+
+        with self.assertRaises(StorageMutationRefused) as raised:
+            with storage_mutation_guard(guard):
+                storage.move("original.mkv", "target/renamed.mkv")
+        self.assertEqual("rollback", raised.exception.stage)
+        self.assertEqual(("MOVE",), raised.exception.known_steps)
+        self.assertEqual("target/original.mkv", raised.exception.intermediate_path)
+        self.assertEqual(
+            ["move", "rename"],
+            [call[0] for call in client.calls[before:] if call[0] in {"move", "rename"}],
+        )
+        self.assertTrue(storage.exists("target/original.mkv"))
 
     def test_a_definitive_rename_failure_keeps_its_rollback(self) -> None:
         class DeniedRenameClient(FakeOpenListClient):

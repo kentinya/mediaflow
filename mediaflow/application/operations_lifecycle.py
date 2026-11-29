@@ -1117,6 +1117,8 @@ def _attachment_results_operator(value: object) -> list[dict[str, object]]:
                 "completed_operations": _bounded_text_list(
                     item.get("completed_operations"), limit=4096, maximum=64
                 ),
+                "mutation_stage": _bounded_evidence_text(item.get("mutation_stage"), limit=64),
+                "intermediate_path": _bounded_manual_source_path(item.get("intermediate_path")),
                 "next_action": _bounded_evidence_text(item.get("next_action"), limit=512),
             }
         )

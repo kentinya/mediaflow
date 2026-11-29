@@ -583,6 +583,7 @@ class RunOnceApiTests(unittest.TestCase):
         provider_registry = MetadataProviderRegistry((provider,))
         service = self._run_once_service(value, lambda ids: provider_registry)
         scheduling = TaskSchedulingService(value.repository, capacity=100)
+        value.scheduling = scheduling
         worker_id = f"run-once-test-{len(value.repository.list_tasks())}"
         value.repository.register_worker(
             worker_id,
@@ -841,6 +842,188 @@ class RunOnceApiTests(unittest.TestCase):
             )
             self.assertLess(first_move, second_move)
 
+    def _openlist_same_storage(self, pause):
+        client = FakeOpenListClient()
+        client.entries["/Downloads/Movies"] = client.entry("Movies", True)
+        client.entries["/Downloads/Movies/One.2001.mkv"] = client.entry("One.2001.mkv", size=512)
+        storage = OpenListStorage(
+            OpenListStorageConfig(
+                "source",
+                "OpenList source and target",
+                "https://openlist.invalid",
+                "synthetic",
+                root_path="/Downloads",
+            ),
+            client,
+            sleep=pause,
+        )
+        return _RecordingStorage(storage), client
+
+    @staticmethod
+    def _same_storage_document(document):
+        for library in document["mediaLibraries"]:
+            library["storageId"] = "source"
+
+    def _run_openlist_mid_wait_case(self, trigger, action):
+        """One accepted control or permission change during the first settle wait."""
+
+        from mediaflow.domain.automation import (
+            AutomationTaskDefinition,
+            SchedulerConfigurationSnapshot,
+        )
+
+        sleeps: list[float] = []
+        state: dict[str, object] = {}
+        task_holder: dict[str, str] = {}
+
+        def pause(seconds):
+            sleeps.append(seconds)
+            if len(sleeps) == 1:
+                action(state, task_holder, sleeps)
+
+        storage, client = self._openlist_same_storage(pause)
+        self.change_document = self._same_storage_document
+        definitions = [
+            {
+                "id": "nightly",
+                "name": "Nightly",
+                "resourceLibraryId": "library",
+                "mode": "automatic-organization",
+                "intervalSeconds": 3600,
+                "itemLimit": 10,
+                "enabled": True,
+            }
+        ]
+        with self.journey(definitions=definitions, item_limit=10) as value:
+            value.source = storage
+            value.target = storage
+            state["value"] = value
+            if trigger == "scheduled":
+                from mediaflow.application.automation import IntervalScheduler
+
+                active = value.managed.active()
+                definitions_value = tuple(
+                    AutomationTaskDefinition.from_document(item)
+                    for item in active.document["automationTaskDefinitions"]
+                )
+                resources = tuple(
+                    item["id"]
+                    for item in active.document["resourceLibraries"]
+                    if isinstance(item, dict) and item.get("id")
+                )
+                scheduler = IntervalScheduler(
+                    value.repository,
+                    configuration_snapshot_resolver=lambda: SchedulerConfigurationSnapshot(
+                        active.revision_id,
+                        active.digest,
+                        100,
+                        definitions_value,
+                        active.version,
+                        resources,
+                        resources,
+                    ),
+                )
+                emitted = scheduler.tick(self.clock.now)
+                self.assertEqual(1, len(emitted))
+                task_holder["task_id"] = emitted[0].task_id
+                # The fixture Active is published by the trusted local
+                # boundary.  Re-bind the same real authority to the account
+                # principal so revoking that account's permission during the
+                # native wait proves the per-mutation check.
+                from mediaflow.application.automation_execution_authority import (
+                    AutomationExecutionAuthority,
+                )
+
+                original = value.api._automation_execution_authority
+                value.api._automation_execution_authority = AutomationExecutionAuthority(
+                    value.repository,
+                    permission_authority=original._permission_authority,
+                    publication_principal_resolver=lambda _task, _definition: "admin",
+                    live_definition_resolver=original._live_definition_resolver,
+                    live_intent_checker=original._live_intent_checker,
+                )
+            else:
+                status, admitted = self.admit(value)
+                self.assertEqual(202, status, admitted)
+                task_holder["task_id"] = admitted["taskId"]
+            result = self.execute(value)
+            task_id = task_holder["task_id"]
+            native = [call for call in client.calls if call[0] in {"move", "rename"}]
+            self.assertEqual(["move"], [call[0] for call in native], client.calls)
+            self.assertIn(native[0][2], client.entries)
+            self.assertEqual([0.5], sleeps)
+            rows = {result.source_path: result for result in value.repository.list_results(task_id)}
+            row = rows.get("Movies/One.2001.mkv")
+            if row is not None:
+                self.assertIn("MOVE", row.completed_operations, rows)
+                self.assertEqual("attempted_unverified", row.effect_certainty, row)
+                self.assertIn("mutation_stage:rename", row.uncertain_effects, row)
+                self.assertTrue(
+                    any(
+                        marker.startswith("intermediate_path:") and marker.endswith("/One.2001.mkv")
+                        for marker in row.uncertain_effects
+                    ),
+                    row,
+                )
+            return result, row, client, sleeps
+
+    def _revoke_admin(self, state, task_holder, sleeps):
+        self.accounts.set_roles("admin", (ApiRole.VIEWER,))
+
+    @staticmethod
+    def _cancel_task(state, task_holder, sleeps):
+        from mediaflow.domain.task_scheduling import TaskControl
+
+        value = state["value"]
+        value.scheduling.request_control(
+            task_holder["task_id"], TaskControl.CANCEL, now=value.clock.now
+        )
+
+    @staticmethod
+    def _lose_claim(state, task_holder, sleeps):
+        value = state["value"]
+        with value.repository._lock:
+            value.repository._connection.execute(
+                "UPDATE task_scheduling SET claim_token='successor', "
+                "claim_generation=claim_generation+1 WHERE task_id=?",
+                (task_holder["task_id"],),
+            )
+            value.repository._connection.commit()
+
+    def _assert_mid_wait_stopped(self, trigger, action, *, result_expected=True, row_expected=True):
+        result, row, client, sleeps = self._run_openlist_mid_wait_case(trigger, action)
+        if result_expected:
+            self.assertIsNotNone(result)
+        else:
+            self.assertIsNone(result)
+        if row_expected:
+            self.assertIsNotNone(row)
+            self.assertEqual("attempted_unverified", row.effect_certainty)
+        else:
+            self.assertIsNone(row)
+
+    def test_openlist_permission_loss_during_run_once_wait_stops_the_rename(self):
+        self._assert_mid_wait_stopped("run_once", self._revoke_admin, row_expected=True)
+
+    def test_openlist_permission_loss_during_scheduled_wait_stops_the_rename(self):
+        self._assert_mid_wait_stopped("scheduled", self._revoke_admin, row_expected=True)
+
+    def test_openlist_cancel_during_run_once_wait_stops_the_rename(self):
+        self._assert_mid_wait_stopped("run_once", self._cancel_task, row_expected=True)
+
+    def test_openlist_cancel_during_scheduled_wait_stops_the_rename(self):
+        self._assert_mid_wait_stopped("scheduled", self._cancel_task, row_expected=True)
+
+    def test_openlist_lost_claim_during_run_once_wait_stops_the_rename(self):
+        self._assert_mid_wait_stopped(
+            "run_once", self._lose_claim, result_expected=False, row_expected=False
+        )
+
+    def test_openlist_lost_claim_during_scheduled_wait_stops_the_rename(self):
+        self._assert_mid_wait_stopped(
+            "scheduled", self._lose_claim, result_expected=False, row_expected=False
+        )
+
     def test_local_target_write_failure_does_not_hold_independent_automation_items(self):
         """A non-OpenList single-file failure is settled and does not stop siblings."""
 
@@ -895,6 +1078,69 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertTrue((self.source_root / refused.source_path).exists())
             self.assertTrue((self.target_root / independent.destination_path).exists())
             self.assertFalse((self.target_root / failed.destination_path).exists())
+
+    def test_local_target_write_then_exception_keeps_the_unknown_effect_and_paths(self):
+        """A real target write followed by an exception stays an unknown effect.
+
+        One file's bytes really reached the Local target before an unexpected
+        exception ended its Executor call.  Its Result keeps the original plan
+        target and the unverified effect, a same-target sibling is refused
+        before any mutation by that exact path evidence, and the independent
+        sibling still completes in the same Task.  Reopening the database keeps
+        the recorded evidence.
+        """
+
+        self.media("Movies/One.2001.mkv")
+        self.media("Movies/Two.2002.mkv")
+        self.media("Other/One.2001.mkv")
+        with self.journey(item_limit=10) as value:
+            status, admitted = self.admit(value)
+            self.assertEqual(202, status, admitted)
+            task_id = admitted["taskId"]
+            original = value.target.write
+            writes: list[str] = []
+
+            def write(path, data, *, overwrite=False):
+                original(path, data, overwrite=overwrite)
+                writes.append(path)
+                if "One (2001)" in path:
+                    raise ValueError("synthetic failure after target write")
+
+            with patch.object(value.target, "write", side_effect=write):
+                result = self.execute(value)
+            self.assertIsNotNone(result)
+            self.assertEqual("completed", result.status.value, result.error)
+            results = {entry.source_path: entry for entry in value.repository.list_results(task_id)}
+            failed = next(
+                entry
+                for entry in results.values()
+                if entry.effect_certainty == "attempted_unverified"
+            )
+            refused = next(
+                entry
+                for entry in results.values()
+                if entry.effect_certainty == "none" and entry.status == "failed"
+            )
+            independent = results["Movies/Two.2002.mkv"]
+            self.assertIn("One (2001)", failed.destination_path or "")
+            self.assertEqual(writes[0], failed.destination_path)
+            self.assertTrue((self.target_root / failed.destination_path).is_file())
+            self.assertTrue((self.source_root / failed.source_path).exists())
+            self.assertTrue(failed.source_path.endswith("One.2001.mkv"))
+            self.assertTrue(refused.source_path.endswith("One.2001.mkv"))
+            self.assertNotEqual(failed.source_path, refused.source_path)
+            self.assertIn("path protection", refused.error or "")
+            self.assertIn("mutation_outcome", failed.uncertain_effects)
+            self.assertEqual("verified_complete", independent.effect_certainty)
+            self.assertFalse((self.source_root / "Movies/Two.2002.mkv").exists())
+            self.assertTrue((self.target_root / independent.destination_path).is_file())
+            state = value.repository.get_task_scheduling(task_id)
+            self.assertIsNone(state.mutation_state)
+            with SQLiteTaskRepository(str(self.root / "runtime.sqlite3")) as reopened:
+                kept = {entry.source_path: entry for entry in reopened.list_results(task_id)}
+                self.assertEqual("attempted_unverified", kept[failed.source_path].effect_certainty)
+                self.assertEqual(failed.destination_path, kept[failed.source_path].destination_path)
+                self.assertIn("mutation_outcome", kept[failed.source_path].uncertain_effects)
 
     def test_scheduled_prestart_failure_is_a_complete_read_only_record(self):
         # A healthy empty scope completes as real no-work, while a missing

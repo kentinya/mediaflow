@@ -255,7 +255,11 @@ class OrganizerRollbackTest(unittest.TestCase):
         self.assertEqual(("MOVE",), result.completed_operations)
         self.assertEqual("attempted_unverified", result.effect_certainty.value)
         self.assertEqual(
-            ("mutation_outcome", "intermediate_path:Movies/Animation/Film/source.mkv"),
+            (
+                "mutation_outcome",
+                "mutation_stage:rename",
+                "intermediate_path:Movies/Animation/Film/source.mkv",
+            ),
             result.uncertain_effects,
         )
         self.assertEqual(RollbackStatus.NOT_NEEDED, result.rollback_status)
@@ -278,6 +282,44 @@ class OrganizerRollbackTest(unittest.TestCase):
             max(index for index, call in enumerate(client.calls) if call[0] == "rename"),
         )
         self.assertIn("/Downloads/Movies/Animation/Film/source.mkv", client.entries)
+
+    def test_openlist_lost_rename_only_records_the_rename_stage(self):
+        """A same-directory rename uses /api/fs/rename and never claims a Move."""
+
+        class _LostRenameOnly(FakeOpenListClient):
+            def move(self, source, target, *, overwrite):
+                self.calls.append(("move", source, target, overwrite))
+                raise OpenListClientError(OpenListClientErrorKind.TIMEOUT)
+
+        client = _LostRenameOnly()
+        client.entries["/Downloads/Movies"] = client.entry("Movies", directory=True)
+        client.entries["/Downloads/Movies/One.2001.mkv"] = client.entry("One.2001.mkv", size=5)
+        storage = OpenListStorage(
+            OpenListStorageConfig(
+                "local",
+                "OpenList",
+                "https://openlist.invalid",
+                "synthetic",
+                root_path="/Downloads",
+            ),
+            client,
+            sleep=lambda _: self.fail("a timeout must not settle"),
+        )
+        plan = replace(
+            self._plan(OrganizeOperationType.MOVE),
+            source="Movies/One.2001.mkv",
+            target="Movies/One (2001).mkv",
+            source_location=StorageLocation("local", "Movies/One.2001.mkv"),
+            destination_location=StorageLocation("local", "Movies/One (2001).mkv"),
+            media_library_root="",
+            relative_destination="",
+        )
+        result = OrganizerExecutor().execute(plan, {"local": storage}, execute=True)
+        self.assertEqual(ExecutionStatus.FAILED, result.status)
+        self.assertEqual((), result.completed_operations)
+        self.assertEqual("attempted_unverified", result.effect_certainty.value)
+        self.assertEqual(("mutation_outcome", "mutation_stage:rename"), result.uncertain_effects)
+        self.assertEqual([], [call for call in client.calls if call[0] == "rename"])
 
     def test_openlist_lost_attachment_rename_keeps_its_own_known_move(self):
         """A subtitle Move acknowledged before its lost rename stays independent."""
@@ -314,6 +356,8 @@ class OrganizerRollbackTest(unittest.TestCase):
         self.assertEqual("failed", first["status"])
         self.assertEqual("attempted_unverified", first["effect_certainty"])
         self.assertEqual(["ATTACHMENT:subtitle:first.srt:MOVE"], first["completed_operations"])
+        self.assertEqual("rename", first["mutation_stage"])
+        self.assertEqual("Movies/Animation/Film/first.srt", first["intermediate_path"])
         self.assertEqual("not_executed", second["status"])
         self.assertIn("/Downloads/Movies/Animation/Film/first.srt", client.entries)
         attachment_calls = [

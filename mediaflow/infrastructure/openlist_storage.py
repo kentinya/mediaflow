@@ -17,8 +17,10 @@ from mediaflow.domain.storage import (
     StorageEntryType,
     StorageError,
     StorageErrorCode,
+    StorageMutationRefused,
     StoragePage,
     WriteSource,
+    check_storage_mutation_guard,
     has_absolute_or_uri_prefix,
 )
 
@@ -335,11 +337,19 @@ class OpenListStorage:
         lost_stage: str | None = None
         moved = False
         intermediate: str | None = None
+        refused_stage: str | None = None
+        refused_cause: BaseException | None = None
 
         def native(call: Callable[[], None], stage: str) -> None:
-            """Run one native request and pace the next one of the same file."""
+            """Check, run and pace one native request of this same file."""
 
-            nonlocal lost_stage
+            nonlocal lost_stage, refused_stage, refused_cause
+            try:
+                check_storage_mutation_guard(stage)
+            except Exception as error:
+                refused_stage = stage
+                refused_cause = error
+                raise
             try:
                 call()
             except OpenListClientError as error:
@@ -359,9 +369,18 @@ class OpenListStorage:
                 source_path.parent != target_path.parent and source_path.name != target_path.name
             )
             if not changes_directory_and_name:
+                # OpenList's own move endpoint routes a same-directory rename
+                # through /api/fs/rename, so the recorded stage matches the
+                # native request that actually ran.
+                stage = (
+                    "rename"
+                    if source_path.parent == target_path.parent
+                    and source_path.name != target_path.name
+                    else "move"
+                )
                 native(
                     lambda: self._client.move(remote_source, remote_target, overwrite=overwrite),
-                    "move",
+                    stage,
                 )
                 moved = True
                 return
@@ -435,6 +454,15 @@ class OpenListStorage:
                 known_steps=known_steps,
                 mutation_stage=lost_stage,
                 intermediate_path=intermediate_path,
+            ) from error
+        except Exception as error:
+            if refused_stage is None:
+                raise
+            raise StorageMutationRefused(
+                refused_stage,
+                refused_cause or error,
+                known_steps=("MOVE",) if moved else (),
+                intermediate_path=intermediate if moved else None,
             ) from error
 
     def copy(self, source: str, target: str, *, overwrite: bool = False) -> None:

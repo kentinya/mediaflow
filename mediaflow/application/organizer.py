@@ -45,6 +45,8 @@ from mediaflow.domain.storage import (
     StorageEntryType,
     StorageError,
     StorageErrorCode,
+    StorageMutationRefused,
+    storage_mutation_guard,
 )
 
 
@@ -545,6 +547,27 @@ class OrganizerExecutor:
                 error,
                 display_destination,
             )
+        except StorageMutationRefused as error:
+            # A live execution-control or authority check refused a native
+            # request that had not been sent yet.  An earlier acknowledged Move
+            # of the same file stays recorded, but no probe, compensation or
+            # verification request follows it.
+            completed.extend(error.known_steps)
+            return self._failure_result(
+                plan,
+                started,
+                plan_id,
+                created,
+                completed,
+                effects,
+                mutation_attempted,
+                str(error),
+                display_destination,
+                mutation_authority,
+                unverified_effect=True,
+                intermediate_path=error.intermediate_path,
+                mutation_stage=error.stage,
+            )
         except PartialExecutionError as error:
             completed.extend(error.completed)
             return self._failure_result(
@@ -576,6 +599,27 @@ class OrganizerExecutor:
                 mutation_authority,
                 unverified_effect=getattr(error, "unverified_effect", False),
                 intermediate_path=getattr(error, "intermediate_path", None),
+                mutation_stage=getattr(error, "mutation_stage", None),
+            )
+        # The provider boundary was already crossed for this attempt.  An
+        # unexpected exception from a Storage call is an unknown effect, not a
+        # pre-mutation failure: keep the plan, the known steps and the exact
+        # paths so the item is settled truthfully instead of losing them.
+        except Exception as error:
+            if not mutation_attempted:
+                raise
+            return self._failure_result(
+                plan,
+                started,
+                plan_id,
+                created,
+                completed,
+                effects,
+                mutation_attempted,
+                str(error),
+                display_destination,
+                mutation_authority,
+                unverified_effect=True,
             )
         # Once verified, the primary is never rolled back or replayed for a sidecar failure.
         attachment_results = self._execute_attachments(
@@ -698,6 +742,8 @@ class OrganizerExecutor:
             marker = f"ATTACHMENT:{attachment.attachment_type.value}:{attachment.source.path}"
             attempted = False
             steps = ()
+            mutation_stage: str | None = None
+            intermediate_path: str | None = None
             reason = attachment.blocked_reason
             status, certainty = "not_executed", "none"
             try:
@@ -753,16 +799,35 @@ class OrganizerExecutor:
                 completed.extend(steps)
                 status = "failed" if steps else "not_executed"
                 certainty = "verified_complete" if steps else "none"
+            except StorageMutationRefused as error:
+                stopped = True
+                reason = "authority_refused"
+                steps = tuple(f"{marker}:{step}" for step in error.known_steps)
+                completed.extend(steps)
+                status = "failed" if attempted else "not_executed"
+                certainty = "attempted_unverified" if attempted else "none"
+                mutation_stage = error.stage
+                intermediate_path = error.intermediate_path
             except (StorageError, RuntimeError, OSError, KeyError) as error:
                 reason = "verification_failed" if attempted else "storage_unavailable"
                 status = "failed" if attempted else "not_executed"
                 certainty = "attempted_unverified" if attempted else "none"
+                mutation_stage = getattr(error, "mutation_stage", None)
+                intermediate_path = getattr(error, "intermediate_path", None)
                 if isinstance(error, PartialExecutionError):
                     steps = tuple(f"{marker}:{step}" for step in error.completed)
                     completed.extend(steps)
                 elif isinstance(error, StorageError) and error.known_steps:
                     steps = tuple(f"{marker}:{step}" for step in error.known_steps)
                     completed.extend(steps)
+                stopped = attempted
+            except Exception:
+                # The attachment call crossed its own mutation boundary before
+                # raising.  Keep it as an independent unknown effect instead of
+                # letting the primary Result lose every attachment identity.
+                reason = "verification_failed" if attempted else "storage_unavailable"
+                status = "failed" if attempted else "not_executed"
+                certainty = "attempted_unverified" if attempted else "none"
                 stopped = attempted
             destinations.add(
                 (attachment.destination.storage_id, attachment.destination.path.casefold())
@@ -775,6 +840,8 @@ class OrganizerExecutor:
                     reason=reason,
                     certainty=certainty,
                     completed=steps,
+                    mutation_stage=mutation_stage,
+                    intermediate_path=intermediate_path,
                 )
             )
         return tuple(results)
@@ -1334,7 +1401,28 @@ class OrganizerExecutor:
                         errors=(_authority_error(error),),
                     )
             try:
-                source_storage.move(source, target, overwrite=False)
+                with storage_mutation_guard(
+                    lambda stage: self._check_mutation_authority(
+                        plan, f"DIRECT:{stage.upper()}", mutation_authority
+                    )
+                ):
+                    source_storage.move(source, target, overwrite=False)
+            except StorageMutationRefused as error:
+                return self._direct_result(
+                    PlanOperation.MOVE,
+                    source,
+                    target,
+                    started,
+                    ExecutionStatus.PARTIAL if error.known_steps else ExecutionStatus.FAILED,
+                    completed=error.known_steps,
+                    errors=(str(error),),
+                    effect_certainty=(
+                        ExecutionEffectCertainty.ATTEMPTED_UNVERIFIED
+                        if error.known_steps
+                        else ExecutionEffectCertainty.NONE
+                    ),
+                    uncertain_effects=("mutation_outcome",) if error.known_steps else (),
+                )
             except (StorageError, RuntimeError, OSError) as error:
                 return self._direct_result(
                     PlanOperation.MOVE,
@@ -2264,10 +2352,25 @@ class OrganizerExecutor:
     ) -> None:
         prefix = "ATTACHMENT" if marker.startswith("ATTACHMENT:") else "PRIMARY"
         same_storage = source is target
+
+        def guarded(call: Callable[[], None]) -> None:
+            """Recheck live authority before every native request of this mutation."""
+
+            with storage_mutation_guard(
+                lambda stage: self._check_mutation_authority(
+                    plan, f"{prefix}:{stage.upper()}", mutation_authority
+                )
+            ):
+                call()
+
         if plan.operation is PlanOperation.MOVE:
             if same_storage:
                 self._check_mutation_authority(plan, f"{prefix}:MOVE", mutation_authority)
-                source.move(storage_source, storage_target, overwrite=plan.overwrite_authorized)
+                guarded(
+                    lambda: source.move(
+                        storage_source, storage_target, overwrite=plan.overwrite_authorized
+                    )
+                )
             else:
                 self._check_mutation_authority(
                     plan, f"{prefix}:CROSS_STORAGE_WRITE", mutation_authority
@@ -2284,16 +2387,22 @@ class OrganizerExecutor:
                     self._check_mutation_authority(
                         plan, f"{prefix}:CROSS_STORAGE_DELETE_SOURCE", mutation_authority
                     )
-                    source.delete(storage_source)
+                    guarded(lambda: source.delete(storage_source))
                 except MutationAuthorityRefused as error:
                     error.verified_effects = ("COPY",)
+                    raise
+                except StorageMutationRefused:
                     raise
                 except (StorageError, RuntimeError, OSError) as error:
                     raise PartialExecutionError(str(error), ("COPY",)) from error
         elif plan.operation is PlanOperation.COPY:
             if same_storage:
                 self._check_mutation_authority(plan, f"{prefix}:COPY", mutation_authority)
-                source.copy(storage_source, storage_target, overwrite=plan.overwrite_authorized)
+                guarded(
+                    lambda source=source: source.copy(
+                        storage_source, storage_target, overwrite=plan.overwrite_authorized
+                    )
+                )
             else:
                 self._check_mutation_authority(
                     plan, f"{prefix}:CROSS_STORAGE_WRITE", mutation_authority
@@ -2308,9 +2417,9 @@ class OrganizerExecutor:
             )
             self._check_mutation_authority(plan, f"{prefix}:{operation}", mutation_authority)
             if plan.link_operation is OrganizeOperationType.SOFT_LINK:
-                source.soft_link(storage_source, storage_target)
+                guarded(lambda: source.soft_link(storage_source, storage_target))
             else:
-                source.hard_link(storage_source, storage_target)
+                guarded(lambda: source.hard_link(storage_source, storage_target))
         else:
             raise RuntimeError(f"operation {plan.operation.value} is not executable")
 
@@ -2462,14 +2571,17 @@ class OrganizerExecutor:
         mutation_authority: MutationAuthority | None,
         unverified_effect: bool = False,
         intermediate_path: str | None = None,
+        mutation_stage: str | None = None,
     ) -> ExecutionResult:
         if unverified_effect:
             # The provider never confirmed this call, so the object may already
             # be at its new location.  Probing it or compensating it would be a
             # second native request on the same unproved object; the unknown
-            # effect, the known steps and the acknowledged intermediate
-            # location are recorded instead.
+            # effect, the known steps, the exact native failure stage and the
+            # acknowledged intermediate location are recorded instead.
             uncertain_effects = ("mutation_outcome",)
+            if mutation_stage:
+                uncertain_effects += (f"mutation_stage:{mutation_stage}",)
             if intermediate_path:
                 uncertain_effects += (f"intermediate_path:{intermediate_path}",)
             return self._result(
@@ -2502,7 +2614,8 @@ class OrganizerExecutor:
                 resolved_destination=display_destination,
                 rollback_status=RollbackStatus.DISABLED,
                 effect_certainty=certainty,
-                uncertain_effects=("mutation_outcome",) if mutation_attempted else (),
+                uncertain_effects=(("mutation_outcome",) if mutation_attempted else ())
+                + ((f"mutation_stage:{mutation_stage}",) if mutation_stage else ()),
             )
         if not effects:
             certainty = (
@@ -2521,7 +2634,8 @@ class OrganizerExecutor:
                 resolved_destination=display_destination,
                 rollback_status=RollbackStatus.NOT_NEEDED,
                 effect_certainty=certainty,
-                uncertain_effects=("mutation_outcome",) if mutation_attempted else (),
+                uncertain_effects=(("mutation_outcome",) if mutation_attempted else ())
+                + ((f"mutation_stage:{mutation_stage}",) if mutation_stage else ()),
             )
         steps = self._rollback(
             effects,
@@ -2551,7 +2665,12 @@ class OrganizerExecutor:
                 if rollback_ok
                 else ExecutionEffectCertainty.ATTEMPTED_UNVERIFIED
             ),
-            uncertain_effects=() if rollback_ok else ("mutation_outcome",),
+            uncertain_effects=(
+                ()
+                if rollback_ok
+                else ("mutation_outcome",)
+                + ((f"mutation_stage:{mutation_stage}",) if mutation_stage else ())
+            ),
         )
 
     def _rollback(

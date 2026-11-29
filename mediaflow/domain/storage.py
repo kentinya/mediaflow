@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -84,6 +86,30 @@ class StorageError(Exception):
         self.intermediate_path = intermediate_path
 
 
+class StorageMutationRefused(Exception):
+    """A guard refused one native mutation before its request was sent.
+
+    A multi-request provider mutation may have already acknowledged an earlier
+    request of the same file.  ``known_steps`` and ``intermediate_path`` keep
+    that evidence so the caller records it instead of probing or compensating
+    with another native request.
+    """
+
+    def __init__(
+        self,
+        stage: str,
+        cause: BaseException | None = None,
+        *,
+        known_steps: tuple[str, ...] = (),
+        intermediate_path: str | None = None,
+    ) -> None:
+        super().__init__(f"Storage mutation refused before {stage}")
+        self.stage = stage
+        self.cause = cause
+        self.known_steps = known_steps
+        self.intermediate_path = intermediate_path
+
+
 @dataclass(frozen=True)
 class StorageCapabilities:
     can_move: bool = False
@@ -91,6 +117,30 @@ class StorageCapabilities:
     can_delete: bool = False
     can_hard_link: bool = False
     can_soft_link: bool = False
+
+
+StorageMutationGuard = Callable[[str], None]
+_MUTATION_GUARDS: ContextVar[tuple[StorageMutationGuard, ...]] = ContextVar(
+    "storage_mutation_guards", default=()
+)
+
+
+@contextmanager
+def storage_mutation_guard(guard: StorageMutationGuard) -> Iterator[None]:
+    """Install one live check for every native request inside this scope."""
+
+    token = _MUTATION_GUARDS.set((*_MUTATION_GUARDS.get(), guard))
+    try:
+        yield
+    finally:
+        _MUTATION_GUARDS.reset(token)
+
+
+def check_storage_mutation_guard(stage: str) -> None:
+    """Run every installed guard immediately before one native request."""
+
+    for guard in _MUTATION_GUARDS.get():
+        guard(stage)
 
 
 @dataclass(frozen=True)

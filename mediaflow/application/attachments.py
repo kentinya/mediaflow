@@ -207,6 +207,8 @@ def attachment_result_document(
     reason: str | None = None,
     certainty: str = "none",
     completed: tuple[str, ...] = (),
+    mutation_stage: str | None = None,
+    intermediate_path: str | None = None,
 ) -> dict[str, object]:
     """Display evidence only; this never grants attachment or primary replay authority."""
     action = {
@@ -250,5 +252,7 @@ def attachment_result_document(
         "reason": reason,
         "effect_certainty": certainty,
         "completed_operations": list(completed),
+        "mutation_stage": mutation_stage,
+        "intermediate_path": intermediate_path,
         "next_action": next_action,
     }

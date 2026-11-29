@@ -635,6 +635,11 @@ class MediaOrganizerService:
                     attachment_policy,
                 )
                 plan = AttachmentPlanner().plan(plan, file_set, resolved_library.storage)
+            protected_paths: tuple[tuple[str, str], ...] = ()
+            if execute and tracked_item is not None and self._task_coordinator is not None:
+                reader = getattr(self._task_coordinator, "protected_mutation_paths", None)
+                if callable(reader):
+                    protected_paths = tuple(reader(exclude_item_id=tracked_item.item_id))
             resolver = ConflictResolver()
             decision = self._conflict_decisions.get((resource_library.storage_id, storage_path))
             replacement = None
@@ -657,6 +662,16 @@ class MediaOrganizerService:
                     plan, type_policy.organize_policy, resolved_library.storage
                 )
             if replacement is None:
+                refused = self._protected_path_refusal(
+                    source,
+                    strategy,
+                    tracked_item,
+                    retry_events,
+                    plan,
+                    protected_paths,
+                )
+                if refused is not None:
+                    return refused
                 if self._persist_failure_explanations and any(
                     conflict.type is ConflictType.UNKNOWN for conflict in plan.conflicts
                 ):
@@ -706,44 +721,17 @@ class MediaOrganizerService:
                     self._record(item, tracked_item, persist_evidence=False)
                 return item
             plan = replacement
-            protected_paths: tuple[tuple[str, str], ...] = ()
+            refused = self._protected_path_refusal(
+                source,
+                strategy,
+                tracked_item,
+                retry_events,
+                plan,
+                protected_paths,
+            )
+            if refused is not None:
+                return refused
             if execute and tracked_item is not None and self._task_coordinator is not None:
-                reader = getattr(self._task_coordinator, "protected_mutation_paths", None)
-                if callable(reader):
-                    protected_paths = tuple(reader(exclude_item_id=tracked_item.item_id))
-                if plan.operation in {
-                    PlanOperation.MOVE,
-                    PlanOperation.COPY,
-                    PlanOperation.LINK,
-                } and mutation_paths_conflict(plan_mutation_paths(plan), protected_paths):
-                    # An earlier item of this same Task left an unverified effect
-                    # on one of these exact paths.  This item is recorded as its
-                    # own zero-mutation failure and the operator inspects the
-                    # earlier Result instead of a second blind request.
-                    return self._failed(
-                        source,
-                        strategy,
-                        FailureExplanation(
-                            category="uncertain_effect",
-                            message=(
-                                "path protection: an earlier item of this Task left an "
-                                "unverified effect on one of these exact Storage paths"
-                            ),
-                            durable_state=(
-                                "TaskItem and Result are durable; no Storage mutation was recorded"
-                            ),
-                            side_effects="none",
-                            retry_safe=False,
-                            next_action=(
-                                "inspect the earlier item's Result and the actual Storage "
-                                "state before requesting this file again"
-                            ),
-                        ),
-                        tracked_item,
-                        retry_events,
-                        plan=plan,
-                        stage="storage",
-                    )
                 # A kernel-managed Task records the durable effect boundary
                 # immediately before the shared Executor starts.  An interrupted
                 # dispatch then stays non-replayable until this same owner
@@ -1639,6 +1627,50 @@ class MediaOrganizerService:
                 file.stable_since,
             )
         return result
+
+    def _protected_path_refusal(
+        self,
+        source: str,
+        strategy,
+        tracked_item,
+        retry_events,
+        plan: OrganizePlan,
+        protected_paths: tuple[tuple[str, str], ...],
+    ):
+        """Refuse this item before its own mutation targets an unproved path."""
+
+        if plan.operation not in {
+            PlanOperation.MOVE,
+            PlanOperation.COPY,
+            PlanOperation.LINK,
+        } or not mutation_paths_conflict(plan_mutation_paths(plan), protected_paths):
+            return None
+        # An earlier item of this same Task left an unverified effect on one of
+        # these exact paths.  This item is recorded as its own zero-mutation
+        # failure and the operator inspects the earlier Result instead of a
+        # second blind request.
+        return self._failed(
+            source,
+            strategy,
+            FailureExplanation(
+                category="uncertain_effect",
+                message=(
+                    "path protection: an earlier item of this Task left an "
+                    "unverified effect on one of these exact Storage paths"
+                ),
+                durable_state=("TaskItem and Result are durable; no Storage mutation was recorded"),
+                side_effects="none",
+                retry_safe=False,
+                next_action=(
+                    "inspect the earlier item's Result and the actual Storage "
+                    "state before requesting this file again"
+                ),
+            ),
+            tracked_item,
+            retry_events,
+            plan=plan,
+            stage="storage",
+        )
 
     def _failed(
         self,

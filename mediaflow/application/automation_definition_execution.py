@@ -32,7 +32,11 @@ from mediaflow.domain.automation import (
     AutomationTaskRunMode,
 )
 from mediaflow.domain.library import ResourceLibrary, ScanMode
-from mediaflow.domain.storage import StorageError, StorageErrorCode
+from mediaflow.domain.storage import (
+    StorageError,
+    StorageErrorCode,
+    storage_mutation_guard,
+)
 from mediaflow.domain.task_persistence import PersistentTask, PersistentTaskStatus
 
 StorageFactory = Callable[..., dict[str, object]]
@@ -412,11 +416,20 @@ class DefinitionScopedExecutionService:
         if self._history_factory is None:
             raise RuntimeError("definition-scoped history factory is unavailable")
         storages = self._storage_factory(external=dict(source_storages))
+
+        def workflow_stop() -> bool:
+            return bool(cancellation_check() or coordinator.cancellation_observed(task.task_id))
+
         if heartbeat is not None:
             # A long Storage listing/stat is ordinary work, not a dead owner.
             # Every adapter call renews the Task and Worker before it starts and
-            # after it returns; a real loss of ownership stops the next call.
-            storages = {key: _HeartbeatStorage(value, heartbeat) for key, value in storages.items()}
+            # after it returns; each native request of one multi-step mutation
+            # also renews ownership and rechecks the accepted execution control.
+            boundary = _native_mutation_boundary(heartbeat, workflow_stop)
+            storages = {
+                key: _HeartbeatStorage(value, heartbeat, mutation_boundary_check=boundary)
+                for key, value in storages.items()
+            }
         if resource.storage_id not in storages:
             raise RuntimeError("definition-scoped source Storage is unavailable")
         provider_ids = tuple(
@@ -440,9 +453,6 @@ class DefinitionScopedExecutionService:
         display_root = resource.root_path
         if scoped_root_scope := _relative_scope(resource.root_path, scope_root):
             display_root = posixpath.join(display_root, scoped_root_scope)
-
-        def workflow_stop() -> bool:
-            return bool(cancellation_check() or coordinator.cancellation_observed(task.task_id))
 
         from mediaflow.application.automation_execution_intent import BoundedScopeReader
 
@@ -581,8 +591,24 @@ class DefinitionScopedExecutionService:
         if self._history_factory is None:
             raise RuntimeError("direct organize history factory is unavailable")
         storages = self._storage_factory(external={})
+        coordinator = KernelTaskCoordinator(
+            self._repository,
+            self._repository,
+            scheduling,
+            claim,
+            clock=clock,
+            heartbeat=heartbeat,
+        )
+
+        def workflow_stop() -> bool:
+            return bool(cancellation_check() or coordinator.cancellation_observed(task.task_id))
+
         if heartbeat is not None:
-            storages = {key: _HeartbeatStorage(value, heartbeat) for key, value in storages.items()}
+            boundary = _native_mutation_boundary(heartbeat, workflow_stop)
+            storages = {
+                key: _HeartbeatStorage(value, heartbeat, mutation_boundary_check=boundary)
+                for key, value in storages.items()
+            }
         provider_ids = tuple(
             dict.fromkeys(
                 policy.provider_id
@@ -598,18 +624,6 @@ class DefinitionScopedExecutionService:
             providers,
             storages=storages,
         )
-        coordinator = KernelTaskCoordinator(
-            self._repository,
-            self._repository,
-            scheduling,
-            claim,
-            clock=clock,
-            heartbeat=heartbeat,
-        )
-
-        def workflow_stop() -> bool:
-            return bool(cancellation_check() or coordinator.cancellation_observed(task.task_id))
-
         service = MediaOrganizerService(
             strategy,
             StorageScanner(storages, logger=self._logger),
@@ -823,9 +837,16 @@ class _HeartbeatProvider:
 class _HeartbeatStorage:
     """Renew Task ownership around every real Storage adapter call."""
 
-    def __init__(self, value, heartbeat: Callable[[], bool]) -> None:
+    def __init__(
+        self,
+        value,
+        heartbeat: Callable[[], bool],
+        *,
+        mutation_boundary_check: Callable[[], None] | None = None,
+    ) -> None:
         self._value = value
         self._heartbeat = heartbeat
+        self._mutation_boundary_check = mutation_boundary_check
 
     def __getattr__(self, name: str):
         value = getattr(self._value, name)
@@ -834,11 +855,32 @@ class _HeartbeatStorage:
 
         def call(*args, **kwargs):
             _heartbeat_call(self._heartbeat)
-            result = value(*args, **kwargs)
+            if self._mutation_boundary_check is None:
+                result = value(*args, **kwargs)
+            else:
+                with storage_mutation_guard(lambda _stage: self._mutation_boundary_check()):
+                    result = value(*args, **kwargs)
             _heartbeat_call(self._heartbeat)
             return result
 
         return call
+
+
+def _native_mutation_boundary(
+    heartbeat: Callable[[], bool], workflow_stop: Callable[[], bool]
+) -> Callable[[], None]:
+    """Recheck ownership and accepted control before one native request."""
+
+    def check() -> None:
+        _heartbeat_call(heartbeat)
+        if workflow_stop():
+            raise _NativeMutationStopped("the Task control stopped the next native mutation")
+
+    return check
+
+
+class _NativeMutationStopped(RuntimeError):
+    """An accepted control or lost ownership stopped a not-yet-sent request."""
 
 
 __all__ = ["DefinitionScopedExecutionService"]
