@@ -957,7 +957,9 @@ describe("RulesWorkspacePage", () => {
     expect(
       screen.getAllByRole("button", { name: "添加识别规则" })[0],
     ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "类型策略" }));
+    // Type bindings live on the merged overview; the pre-existing family
+    // address is an alias rather than a second narrower page.
+    await user.click(screen.getByRole("button", { name: "概览" }));
     expect(screen.getByText(/类型策略需要已有的识别类型/)).toBeVisible();
     expect(
       screen.getAllByRole("button", { name: "添加类型策略" })[0],
@@ -1386,6 +1388,75 @@ describe("RulesWorkspacePage section state", () => {
   });
 });
 
+describe("RulesWorkspacePage merged type-binding overview", () => {
+  it("keeps the real overview behind Add and returns to the same filtered list", async () => {
+    stubRules();
+    authStore.setToken("rules-token");
+    renderApp("/rules");
+    await screen.findByRole("heading", { name: "规则概览" });
+    const user = userEvent.setup();
+    const search = screen.getByRole("searchbox", {
+      name: "搜索识别类型名称",
+    });
+    await user.type(search, "type-C");
+    expect(screen.getByRole("row", { name: /type-C/ })).toBeVisible();
+    const add = screen.getByRole("button", { name: "添加类型策略" });
+    await user.click(add);
+    const dialog = await screen.findByRole("dialog", {
+      name: "添加类型策略",
+    });
+    // The same merged overview remains the card background: counts and the
+    // current filter are not replaced by a narrower family page.
+    expect(screen.getByRole("heading", { name: "规则概览" })).toBeVisible();
+    expect(screen.getByText("策略数量与启用概况")).toBeVisible();
+    expect(
+      screen.getByRole("searchbox", { name: "搜索识别类型名称" }),
+    ).toHaveValue("type-C");
+    await user.click(
+      within(dialog).getByRole("button", { name: "关闭规则表单" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("heading", { name: "规则概览" })).toBeVisible();
+    expect(
+      screen.getByRole("searchbox", { name: "搜索识别类型名称" }),
+    ).toHaveValue("type-C");
+    expect(add).toHaveFocus();
+  });
+
+  it("treats the old type-binding address and edit entry as the merged overview", async () => {
+    stubRules();
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=typeBindings");
+    await screen.findByRole("heading", { name: "规则概览" });
+    expect(screen.getByRole("heading", { name: "类型策略" })).toBeVisible();
+    expect(screen.getByRole("row", { name: /type-C/ })).toBeVisible();
+    cleanup();
+    renderApp("/rules/edit/typeBindings/type-C");
+    await screen.findByRole("heading", { name: "规则概览" });
+    expect(
+      await screen.findByRole("dialog", { name: /类型策略/ }),
+    ).toBeVisible();
+  });
+
+  it("renders the name, slash and ID in the real row content", async () => {
+    stubRules();
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=classificationPolicies");
+    await screen.findByRole("heading", { name: "分类规则" });
+    const row = screen.getByRole("row", { name: /Movie classification/ });
+    const identity = row.querySelector(".mf-rules-identity") as HTMLElement;
+    expect(identity.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      "Movie classification / A",
+    );
+    expect(
+      identity
+        .querySelector(".mf-rules-identity-separator")
+        ?.textContent?.trim(),
+    ).toBe("/");
+    expect(identity.querySelector("code")?.textContent).toBe("A");
+  });
+});
+
 describe("RulesWorkspacePage reference-aligned workspace", () => {
   it("renders the eight navigation cards in reference order with the active card marked", async () => {
     stubRules();
@@ -1397,7 +1468,8 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     const cards = within(nav)
       .getAllByRole("button")
       .map((button) => button.textContent);
-    // Overview plus the seven families, in the reference card order.
+    // The old type-binding card remains reachable, but it points at the same
+    // merged overview instead of a narrower duplicate page.
     expect(cards).toEqual([
       "概览规则总体情况",
       "类型策略策略绑定",
@@ -1554,9 +1626,17 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
       within(subdialog).getByRole("button", { name: "空白规则" }),
     ).toBeVisible();
     await user.click(within(subdialog).getByRole("button", { name: "添加" }));
-    expect(
-      within(subdialog).queryByRole("dialog", { name: "添加规则" }),
-    ).toBeNull();
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole("dialog", { name: "添加规则" }),
+      ).toBeNull(),
+    );
+    // The compact list stays the default surface. The row's explicit edit
+    // opens the same complete destination editor that the sub-dialog exposed.
+    expect(within(dialog).getByRole("row", { name: /规则 1/ })).toBeVisible();
+    await user.click(
+      within(dialog).getByRole("button", { name: "编辑规则 1" }),
+    );
     expect(await within(dialog).findByLabelText("目标媒体库")).toBeVisible();
     expect(within(dialog).getByLabelText("相对路径")).toBeVisible();
     // The compact list stays a compact inventory beside the editor.
@@ -1585,15 +1665,23 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
       name: "添加规则",
     });
     await user.click(within(subdialog).getByRole("button", { name: "添加" }));
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole("dialog", { name: "添加规则" }),
+      ).toBeNull(),
+    );
     await user.type(within(dialog).getByLabelText(/^ID/), "proof-policy");
     await user.type(within(dialog).getByLabelText(/^名称/), "证明分类策略");
+    await user.click(
+      within(dialog).getByRole("button", { name: "编辑规则 1" }),
+    );
     const path = await within(dialog).findByLabelText("相对路径");
     // An unsafe relative path is a real field error the backend authority
     // rejects; `..` is not a safe relative name segment.
     await user.clear(path);
     await user.type(path, "..");
-    // Closing the inner editor keeps the compact list as the default surface.
-    await user.click(within(dialog).getByRole("button", { name: "完成" }));
+    // Applying keeps the compact list as the default surface.
+    await user.click(within(dialog).getByRole("button", { name: "应用" }));
     expect(within(dialog).queryByLabelText("相对路径")).toBeNull();
 
     const mutatingBefore = calls.filter((call) => call.method !== "GET").length;
@@ -1705,8 +1793,9 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     await user.click(within(again).getByRole("button", { name: "添加" }));
 
     const table = within(dialog).getByRole("table");
-    // Header + nine saved rows + the open inline editor row.
-    expect(within(table).getAllByRole("row")).toHaveLength(11);
+    // Header + nine saved rows; adding closes the candidate card and leaves
+    // the compact list as the default surface.
+    expect(within(table).getAllByRole("row")).toHaveLength(10);
     expect(
       table.querySelectorAll("tbody tr:not(.mf-rules-inline-editor-row)"),
     ).toHaveLength(9);
@@ -1754,10 +1843,18 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
       name: "添加规则",
     });
     await user.click(within(subdialog).getByRole("button", { name: "添加" }));
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole("dialog", { name: "添加规则" }),
+      ).toBeNull(),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "编辑规则 1" }),
+    );
     const path = await within(dialog).findByLabelText("相对路径");
     await user.clear(path);
     await user.type(path, "..");
-    await user.click(within(dialog).getByRole("button", { name: "完成" }));
+    await user.click(within(dialog).getByRole("button", { name: "应用" }));
 
     const mutatingBefore = calls.filter((call) => call.method !== "GET").length;
     await user.click(within(dialog).getByRole("button", { name: "保存" }));

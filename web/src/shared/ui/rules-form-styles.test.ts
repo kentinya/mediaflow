@@ -176,11 +176,15 @@ describe("Rules workspace readability CSS", () => {
     expect(outer).toContain("width: min(760px, 100%)");
   });
 
-  it("uses fixed table columns for aligned headers and rows", () => {
+  it("uses fixed table columns with room for name and ID on one line", () => {
     const table = declarationsFor(".mf-rules-table").join("\n");
     expect(table).toContain("table-layout: fixed");
+    expect(table).toContain("min-width: 1080px");
     expect(
       declarationsFor(".mf-rules-table th:nth-child(1)").join("\n"),
-    ).toContain("width: 23%");
+    ).toContain("width: 36%");
+    const identity = declarationsFor(".mf-rules-identity").join("\n");
+    expect(identity).toContain("flex-wrap: nowrap");
+    expect(identity).toContain("min-width: 0");
   });
 });

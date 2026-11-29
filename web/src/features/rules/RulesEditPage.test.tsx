@@ -312,7 +312,7 @@ describe("RulesEditPage classification save recovery", () => {
     const path = await screen.findByLabelText("相对路径");
     await user.clear(path);
     await user.type(path, "..");
-    await user.click(screen.getByRole("button", { name: "完成" }));
+    await user.click(screen.getByRole("button", { name: "应用" }));
     expect(screen.queryByLabelText("相对路径")).toBeNull();
 
     const mutatingBefore = calls.filter((call) => call.method !== "GET").length;

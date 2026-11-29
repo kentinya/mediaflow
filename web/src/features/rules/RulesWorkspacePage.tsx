@@ -81,7 +81,23 @@ export function readRulesSection(
   search: Record<string, unknown> | null | undefined,
 ): Section {
   const value = search?.["section"];
+  // The pre-existing type-binding address is an alias of the merged overview:
+  // the real count summary and the binding list are one page, so a deep link
+  // can never strand the operator on a narrower duplicate inventory.
+  if (value === "typeBindings") return "overview";
   return isRuleFamily(value) ? value : "overview";
+}
+
+/**
+ * The card family carried by a dialog URL. The merged overview's only list is
+ * type bindings, so both `?section=typeBindings&dialog=create` and the older
+ * `?section=typeBindings` entries open the same subject above the overview.
+ */
+export function readRulesDialogFamily(
+  search: Record<string, unknown> | null | undefined,
+): string | null {
+  const value = search?.["section"];
+  return isRuleFamily(value) ? value : null;
 }
 
 /** The bounded URL state for one rules section; Overview carries none. */
@@ -131,7 +147,11 @@ function FamilyNavigation({
           aria-label={LABELS[family]}
           aria-describedby={`mf-rules-card-${family}-desc`}
           aria-current={section === family ? "page" : undefined}
-          onClick={() => onSelect(family)}
+          // The old binding card opens the same merged overview; it never
+          // strands the operator on a narrower type-binding-only page.
+          onClick={() =>
+            onSelect(family === "typeBindings" ? "overview" : family)
+          }
         >
           <Icon name={RULE_FAMILY_ICONS[family]} />
           <span className="mf-rules-card-name">{LABELS[family]}</span>
@@ -545,6 +565,12 @@ function Inventory({
               <td>
                 <span className="mf-rules-identity">
                   <strong>{item.name}</strong>
+                  <span
+                    className="mf-rules-identity-separator"
+                    aria-hidden="true"
+                  >
+                    {" / "}
+                  </span>
                   <code title={`ID ${item.id}`}>{item.id}</code>
                 </span>
                 {item.description ? <small>{item.description}</small> : null}
@@ -575,6 +601,7 @@ function Inventory({
                     <button
                       type="button"
                       data-edit-entry={item.id}
+                      data-rules-list-entry={`edit:${item.id}`}
                       onClick={() => onEdit(family as RuleFormFamily, item.id)}
                     >
                       编辑
@@ -583,6 +610,7 @@ function Inventory({
                   {canManage && actions.copy ? (
                     <button
                       type="button"
+                      data-rules-list-entry={`copy:${item.id}`}
                       onClick={() => onCopy(family as RuleFormFamily, item.id)}
                     >
                       复制
@@ -646,7 +674,15 @@ export function RulesWorkspacePage({
   // shown. Malformed input resolves to the read-only Overview; a direct edit
   // entry backgrounds the matching family.
   const section: Section =
-    editSession !== null ? editSession.family : readRulesSection(searchParams);
+    editSession !== null
+      ? editSession.family === "typeBindings"
+        ? "overview"
+        : editSession.family
+      : readRulesSection(searchParams);
+  const dialogFamily =
+    editSession !== null
+      ? editSession.family
+      : readRulesDialogFamily(searchParams);
   // The inventory's own presentation survives the one route change an Edit
   // card makes, so the return lands on the exact rows the operator left.
   const remembered = peekRulesList();
@@ -717,6 +753,13 @@ export function RulesWorkspacePage({
     query.data === undefined && !query.isError,
   );
 
+  // The one open card subject, strictly bounded by mode + family + ID.
+  const dialogSession: RulesCardSession | null =
+    editSession ??
+    (dialogFamily === null
+      ? null
+      : readRulesDialogSession(searchParams, dialogFamily));
+
   // Restore the remembered scroll before the first paint of this inventory
   // instance, and — only when a plain list return consumes the memory — hand
   // focus back to the exact row entry that opened the card.
@@ -730,16 +773,36 @@ export function RulesWorkspacePage({
         // A DOM-only test environment may not implement scrolling.
       }
     }
-    if (editSession !== null) return;
+    if (
+      editSession !== null ||
+      searchParams["dialog"] === "create" ||
+      searchParams["dialog"] === "copy"
+    )
+      return;
     clearRulesList();
-    if (snapshot.focusObjectId === null) return;
+    const focusEntry = snapshot.focusEntry ?? null;
+    const focusObjectId = snapshot.focusObjectId;
+    if (focusEntry === null && focusObjectId === null) return;
     const timer = window.setTimeout(() => {
-      const entries =
-        document.querySelectorAll<HTMLElement>("[data-edit-entry]");
-      for (const entry of Array.from(entries)) {
-        if (entry.getAttribute("data-edit-entry") === snapshot.focusObjectId) {
-          entry.focus({ preventScroll: true });
-          return;
+      if (focusEntry !== null) {
+        const entries = document.querySelectorAll<HTMLElement>(
+          "[data-rules-list-entry]",
+        );
+        for (const entry of Array.from(entries)) {
+          if (entry.getAttribute("data-rules-list-entry") === focusEntry) {
+            entry.focus({ preventScroll: true });
+            return;
+          }
+        }
+      }
+      if (focusObjectId !== null) {
+        const entries =
+          document.querySelectorAll<HTMLElement>("[data-edit-entry]");
+        for (const entry of Array.from(entries)) {
+          if (entry.getAttribute("data-edit-entry") === focusObjectId) {
+            entry.focus({ preventScroll: true });
+            return;
+          }
         }
       }
       document
@@ -750,6 +813,33 @@ export function RulesWorkspacePage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Add/Copy close within the same list instance, so the mount-only restore
+  // above never runs for them. The remembered exact entry still gets focus
+  // back once the card is gone; a return from the Edit route consumed it in
+  // the layout effect above.
+  useEffect(() => {
+    if (dialogSession !== null) return;
+    const snapshot = peekRulesList();
+    const focusEntry = snapshot?.focusEntry ?? null;
+    if (snapshot === null || focusEntry === null) return;
+    clearRulesList();
+    const timer = window.setTimeout(() => {
+      const entries = document.querySelectorAll<HTMLElement>(
+        "[data-rules-list-entry]",
+      );
+      for (const entry of Array.from(entries)) {
+        if (entry.getAttribute("data-rules-list-entry") === focusEntry) {
+          entry.focus({ preventScroll: true });
+          return;
+        }
+      }
+      document
+        .getElementById("rules-family-title")
+        ?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [dialogSession]);
+
   // Leaving a family discards only the *keyword* scope: the correctable draft
   // for that family stays in its own session store, so the next explicit
   // Add/Edit restores it.
@@ -759,10 +849,6 @@ export function RulesWorkspacePage({
     setSearch("");
   }, [section, setSearch]);
 
-  // The one open card subject, strictly bounded by mode + family + ID.
-  const dialogSession: RulesCardSession | null =
-    editSession ?? readRulesDialogSession(searchParams, section);
-
   // Leaving a family is a navigation, never a silent discard: an open card's
   // own blocker owns the Continue/Discard decision, and whatever the operator
   // typed stays in the correctable session draft for that exact family.
@@ -770,6 +856,7 @@ export function RulesWorkspacePage({
   const goToSection = (next: Section) => {
     setPending(null);
     setNotice(null);
+    clearRulesList();
     // A section switch is a workspace navigation, never a discard: the open
     // card for the leaving family closes only in the sense that the route
     // changes, and its correctable draft stays in the session store. The
@@ -782,8 +869,24 @@ export function RulesWorkspacePage({
     }).finally(endSectionNavigation);
   };
 
+  // The list's own filter, scroll and exact invoking control survive every
+  // Add/Copy/Edit card, including the merged overview's type-binding entries.
+  const rememberListPosition = (
+    focusEntry: string,
+    focusObjectId: string | null,
+  ) => {
+    rememberRulesList({
+      keyword: search,
+      state: enabled,
+      scrollY: typeof window === "undefined" ? 0 : window.scrollY,
+      focusObjectId,
+      focusEntry,
+    });
+  };
+
   const openCreate = (family: RuleFormFamily) => {
     setNotice(null);
+    rememberListPosition("add", null);
     void navigate({
       to: "/rules",
       search: rulesDialogSearch({ mode: "create", family }),
@@ -793,6 +896,7 @@ export function RulesWorkspacePage({
 
   const openCopy = (family: RuleFormFamily, sourceId: string) => {
     setNotice(null);
+    rememberListPosition(`copy:${sourceId}`, null);
     void navigate({
       to: "/rules",
       search: rulesDialogSearch({ mode: "copy", family, sourceId }),
@@ -802,12 +906,7 @@ export function RulesWorkspacePage({
 
   const openEdit = (family: RuleFormFamily, objectId: string) => {
     setNotice(null);
-    rememberRulesList({
-      keyword: search,
-      state: enabled,
-      scrollY: typeof window === "undefined" ? 0 : window.scrollY,
-      focusObjectId: objectId,
-    });
+    rememberListPosition(`edit:${objectId}`, objectId);
     void navigate({
       to: "/rules/edit/$family/$objectId",
       params: { family, objectId },
@@ -815,11 +914,14 @@ export function RulesWorkspacePage({
     });
   };
 
-  /** Every close route returns to the exact family list the card came from. */
+  /** Every close route returns to the exact list the card came from. */
   const closeCard = () => {
     void navigate({
       to: "/rules",
-      search: rulesSectionSearch(dialogSession?.family ?? section),
+      search:
+        section === "overview"
+          ? undefined
+          : rulesSectionSearch(dialogSession?.family ?? section),
       replace: true,
       resetScroll: false,
     });
@@ -968,6 +1070,7 @@ export function RulesWorkspacePage({
                     <button
                       type="button"
                       className="mf-button mf-button-primary mf-rules-add"
+                      data-rules-list-entry="add"
                       onClick={() => openCreate(inventoryFamily)}
                     >
                       <span aria-hidden="true">+</span> 添加

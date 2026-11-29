@@ -71,6 +71,9 @@ test.describe("Rules workspace experience (real Python)", () => {
     await expect(
       page.getByRole("columnheader", { name: "名称 / ID" }),
     ).toBeVisible();
+    await expect(page.locator(".mf-rules-identity").first()).toContainText(
+      " / ",
+    );
     await expect(page.getByRole("heading", { name: "配置缺口" })).toHaveCount(
       0,
     );
@@ -83,6 +86,69 @@ test.describe("Rules workspace experience (real Python)", () => {
     await expect(page.getByRole("row", { name: /type-A/ })).toHaveCount(0);
     await search.fill("");
     await expect(page.getByRole("row", { name: /type-A/ })).toBeVisible();
+
+    // The old binding Add is the same merged page: opening it keeps the real
+    // count summary and the filtered binding list behind the card.
+    await search.fill("type-C");
+    await page.getByRole("button", { name: "添加类型策略" }).click();
+    const bindingDialog = page.getByRole("dialog", { name: "添加类型策略" });
+    await expect(
+      page.getByRole("heading", { name: "规则概览", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("策略数量与启用概况")).toBeVisible();
+    await expect(
+      page.getByRole("searchbox", { name: "搜索识别类型名称" }),
+    ).toHaveValue("type-C");
+    await bindingDialog.getByRole("button", { name: "关闭规则表单" }).click();
+    await expect(bindingDialog).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "规则概览", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("searchbox", { name: "搜索识别类型名称" }),
+    ).toHaveValue("type-C");
+    await search.fill("");
+  });
+
+  test("name, slash and ID stay on one line at desktop and narrow viewports", async ({
+    page,
+  }) => {
+    await connectOn(page, "/rules");
+    const families = [
+      "",
+      "?section=recognitionTypes",
+      "?section=recognitionRules",
+      "?section=metadataPolicies",
+      "?section=namingPolicies",
+      "?section=classificationPolicies",
+      "?section=organizePolicies",
+    ];
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 390, height: 520 },
+      { width: 390, height: 300 },
+    ]) {
+      await page.setViewportSize(viewport);
+      for (const search of families) {
+        await page.goto(`/rules${search}`);
+        await expect(
+          page.getByRole("heading", { name: "整理规则", exact: true }),
+        ).toBeVisible();
+        const identity = page.locator(".mf-rules-identity").first();
+        await expect(identity).toContainText(" / ");
+        const tops = await identity.evaluate((element) => {
+          const name = element.querySelector("strong");
+          const id = element.querySelector("code");
+          if (name === null || id === null) return null;
+          return {
+            name: name.getBoundingClientRect().top,
+            id: id.getBoundingClientRect().top,
+          };
+        });
+        expect(tops).not.toBeNull();
+        expect(Math.abs((tops?.name ?? 0) - (tops?.id ?? 0))).toBeLessThan(2);
+      }
+    }
   });
 
   test("recognition type sends its former single test to the complete published check", async ({
@@ -209,17 +275,46 @@ test.describe("Rules workspace experience (real Python)", () => {
     expect(subdialogBox?.height ?? 0).toBeLessThan(outerBox?.height ?? 0);
     await expect(subdialog.locator("[data-preset]")).toHaveCount(9);
     await subdialog.getByRole("button", { name: "国漫" }).click();
+    // The candidate card is editable before it is added.
+    await expect(subdialog.getByLabel("规则名称")).toHaveValue("国漫");
+    await expect(subdialog.getByLabel("优先级")).toHaveValue("120");
+    expect(
+      await subdialog.locator("input, select, textarea").count(),
+    ).toBeGreaterThanOrEqual(15);
+    await subdialog.getByRole("button", { name: "纪录片" }).click();
+    const mediaColours = await subdialog
+      .locator('.mf-rules-chip-field[data-tone="media"] .mf-rules-chip')
+      .evaluateAll((chips) =>
+        chips.map((chip) => {
+          const style = getComputedStyle(chip);
+          return {
+            value: chip.getAttribute("data-value"),
+            selected: chip.getAttribute("data-selected"),
+            color: style.color,
+            background: style.backgroundColor,
+          };
+        }),
+      );
+    const movieColour = mediaColours.find((item) => item.value === "movie");
+    const tvColour = mediaColours.find((item) => item.value === "tv");
+    expect(movieColour?.selected).toBe("true");
+    expect(tvColour?.selected).toBe("true");
+    expect(movieColour?.color).not.toBe(tvColour?.color);
+    expect(movieColour?.background).not.toBe(tvColour?.background);
+    await subdialog.getByRole("button", { name: "国漫" }).click();
     await subdialog
       .getByRole("button", { name: "添加并继续", exact: true })
       .click();
     await expect(subdialog.getByText(/可继续添加/)).toBeVisible();
     await subdialog.getByRole("button", { name: "动画电影" }).click();
     await subdialog.getByRole("button", { name: "添加", exact: true }).click();
+    await expect(subdialog).toHaveCount(0);
 
-    // The inline editor sits with the added rule and keeps one media-type
-    // multi-select with the template conditions.
+    // The compact list receives both rules; the explicit row edit exposes the
+    // same complete editor and its one media-type multi-select.
     await expect(dialog.getByRole("row", { name: /国漫/ })).toBeVisible();
     await expect(dialog.getByRole("row", { name: /动画电影/ })).toBeVisible();
+    await dialog.getByRole("button", { name: "编辑规则 2" }).click();
     const editor = dialog.getByRole("group", { name: "规则编辑 2" });
     await expect(editor.getByRole("checkbox", { name: /电影/ })).toBeChecked();
     await expect(
@@ -234,9 +329,15 @@ test.describe("Rules workspace experience (real Python)", () => {
     await editor.getByLabel("相对路径").fill("");
     await editor.getByRole("button", { name: "浏览目录" }).click();
     const picker = editor.getByRole("group", { name: "选择目标目录" });
-    await expect(
-      picker.getByRole("button", { name: "选择库根" }),
-    ).toBeVisible();
+    // The root is an explicit browse starting point, not a confirmable target.
+    await picker.getByRole("button", { name: "库根" }).click();
+    await expect(picker.getByText(/库根只是浏览起点/)).toBeVisible();
+    await expect(picker.getByRole("button", { name: "选择库根" })).toHaveCount(
+      0,
+    );
+    await picker.getByRole("button", { name: "取消" }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(editor.getByLabel("相对路径")).toHaveValue("");
     await discardOpenCard(page);
   });
 });

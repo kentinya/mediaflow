@@ -17517,22 +17517,22 @@ html[data-appearance-scheme]
    the same header/row alignment instead of letting one cell resize the table. */
 .mf-rules-table {
   table-layout: fixed;
-  min-width: 840px;
+  min-width: 1080px;
 }
 .mf-rules-table th:nth-child(1) {
-  width: 23%;
+  width: 36%;
 }
 .mf-rules-table th:nth-child(2) {
-  width: 27%;
+  width: 24%;
 }
 .mf-rules-table th:nth-child(3) {
-  width: 11%;
+  width: 10%;
 }
 .mf-rules-table th:nth-child(4) {
-  width: 12%;
+  width: 10%;
 }
 .mf-rules-table th:nth-child(5) {
-  width: 27%;
+  width: 20%;
 }
 .mf-rules-table td {
   overflow-wrap: anywhere;
@@ -17545,11 +17545,22 @@ html[data-appearance-scheme]
 }
 .mf-rules-identity {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
-  gap: 4px 10px;
+  gap: 6px;
+  min-width: 0;
+}
+.mf-rules-identity strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mf-rules-identity-separator {
+  flex: 0 0 auto;
+  color: var(--theme-muted);
 }
 .mf-rules-identity code {
+  flex: 0 0 auto;
+  max-width: 55%;
   padding: 1px 6px;
   border: 1px solid var(--theme-edge);
   border-radius: 5px;
@@ -17777,6 +17788,20 @@ html[data-appearance-scheme]
   background: color-mix(in srgb, #1d6fd8 14%, var(--theme-panel));
   color: #1d6fd8;
 }
+/* Movie and TV are two independently selected values, so they keep distinct
+   foreground/background pairs even when both are checked (e.g. Documentary). */
+.mf-rules-chip-field[data-tone="media"]
+  .mf-rules-chip[data-value="movie"][data-selected="true"] {
+  border-color: #1d6fd8;
+  background: color-mix(in srgb, #1d6fd8 14%, var(--theme-panel));
+  color: #1d6fd8;
+}
+.mf-rules-chip-field[data-tone="media"]
+  .mf-rules-chip[data-value="tv"][data-selected="true"] {
+  border-color: #0d7a62;
+  background: color-mix(in srgb, #0d7a62 16%, var(--theme-panel));
+  color: #0b6b56;
+}
 .mf-rules-chip-field[data-tone="genre"] .mf-rules-chip[data-selected="true"] {
   border-color: #7a45c9;
   background: color-mix(in srgb, #7a45c9 14%, var(--theme-panel));
@@ -17930,6 +17955,7 @@ html[data-appearance-scheme]
   position: absolute;
   inset: 0;
   background: rgba(11, 22, 44, 0.42);
+  animation: mf-automation-create-fade-in 200ms ease-out both;
 }
 .mf-rules-subdialog {
   position: relative;
@@ -17943,6 +17969,24 @@ html[data-appearance-scheme]
   background: var(--theme-panel);
   box-shadow: 0 18px 48px
     color-mix(in srgb, var(--theme-primary) 26%, transparent);
+  animation: mf-automation-create-enter 220ms cubic-bezier(0.22, 1, 0.36, 1)
+    both;
+}
+.mf-rules-subdialog-layer.mf-modal-layer-exiting .mf-rules-subdialog-backdrop {
+  animation: mf-automation-create-fade-out 160ms ease-in both;
+}
+.mf-rules-subdialog-layer.mf-modal-layer-exiting .mf-rules-subdialog {
+  animation: mf-automation-create-exit 160ms ease-in both;
+}
+.mf-rules-subdialog-body-frame {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.mf-rules-subdialog-body-frame > .mf-rules-subdialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .mf-rules-subdialog-head {
   display: flex;
@@ -18021,7 +18065,7 @@ html[data-appearance-scheme]
 
 @media (max-width: 720px) {
   .mf-rules-table {
-    min-width: 760px;
+    min-width: 1040px;
   }
   .mf-rules-subdialog-layer {
     padding: 8px;
@@ -18049,7 +18093,10 @@ html[data-appearance-scheme]
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mf-rules-subdialog {
+  .mf-rules-subdialog,
+  .mf-rules-subdialog-backdrop,
+  .mf-rules-subdialog-layer.mf-modal-layer-exiting .mf-rules-subdialog-backdrop,
+  .mf-rules-subdialog-layer.mf-modal-layer-exiting .mf-rules-subdialog {
     animation: none;
   }
 }

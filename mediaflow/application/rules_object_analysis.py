@@ -29,7 +29,7 @@ from __future__ import annotations
 import copy
 import os
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from mediaflow.application.classification import (
     ClassificationPolicyRegistry,
@@ -72,6 +72,7 @@ from mediaflow.domain.metadata import (
     MetadataErrorCode,
     MetadataIdentificationStatus,
     MetadataPolicy,
+    RetryPolicy,
 )
 from mediaflow.domain.naming import NamingError
 from mediaflow.domain.organizer import OrganizePolicy
@@ -949,15 +950,30 @@ class RulesObjectAnalysisService:
                 "",
             )
         )
+        # The probe is one bounded, fresh request: exactly one search page and
+        # no automatic retry. The candidate's timeout/language/region remain in
+        # effect, while its broader query fan-out is not part of a connectivity
+        # check and must not be reported as one request.
+        probe_policy = replace(
+            policy,
+            max_search_pages=1,
+            max_provider_requests=1,
+            retry_policy=RetryPolicy(0),
+        )
+        document["probeLimits"] = {
+            "searchPages": 1,
+            "providerRequests": 1,
+            "retryCount": 0,
+        }
         try:
             # One fresh request: a cached answer would prove nothing about the
             # live connection the operator just asked to test. A TV-only
             # policy probes its actual search endpoint; the other query types
             # use the movie search the connectivity check needs.
             if policy.query_type is MediaQueryType.TV:
-                provider.search_tv(probe, policy, force_refresh=True)
+                provider.search_tv(probe, probe_policy, force_refresh=True)
             else:
-                provider.search_movie(probe, policy, force_refresh=True)
+                provider.search_movie(probe, probe_policy, force_refresh=True)
         except MetadataError as error:
             category = _metadata_error_category(error.code)
             document["failureCategory"] = category
@@ -993,7 +1009,7 @@ class RulesObjectAnalysisService:
             "valid",
             "连通性测试通过:Provider 已返回有界响应",
             result=document,
-            message="本次探测按候选策略的 Provider、语言、区域、超时与重试设置发起了一次新请求",
+            message="本次探测按候选 Provider、语言、区域与超时发起一次新请求，不重试",
             next_action="查询指定媒体以验证真实识别结果;连通成功不代表标题一定可匹配",
             provider_calls=1,
         )
@@ -1030,6 +1046,13 @@ class RulesObjectAnalysisService:
         query = sample.get("title") or sample.get("path")
         if not isinstance(query, str) or not query.strip() or len(query) > 512:
             raise ValueError("live metadata test requires a bounded title or path sample")
+        sample_year = sample.get("year")
+        if sample_year is not None and (
+            isinstance(sample_year, bool)
+            or not isinstance(sample_year, int)
+            or not 1888 <= sample_year <= 2100
+        ):
+            raise ValueError("live metadata sample year must be an integer from 1888 to 2100")
         factory = self._objects._metadata_provider_registry_factory
         if factory is None:
             return AnalysisResult(
@@ -1101,8 +1124,9 @@ class RulesObjectAnalysisService:
             recognition_type, "metadata-live-test", 1.0, RecognitionStatus.MATCHED
         )
         try:
+            identify_kwargs = {} if sample_year is None else {"search_year": sample_year}
             result = MetadataIdentificationService(registry, CandidateMatcher()).identify(
-                recognition, parsed, policy
+                recognition, parsed, policy, **identify_kwargs
             )
         except Exception as error:  # Provider/transport failure stays bounded
             document["failureCategory"] = "provider_error"
@@ -1120,6 +1144,10 @@ class RulesObjectAnalysisService:
         identity = result.identity
         document["status"] = result.status.value
         document["query"] = _bounded(result.query, 512)
+        document["submittedQuery"] = {
+            "title": _bounded(query.strip(), 512),
+            "year": sample_year,
+        }
         document["identity"] = (
             {
                 "provider": _bounded(identity.provider, 96),

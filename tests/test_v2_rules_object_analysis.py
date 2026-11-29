@@ -43,6 +43,7 @@ class RecordingProvider:
 
     def __init__(self, *, fail: bool = False, identity: MediaIdentity | None = None) -> None:
         self.calls: list[str] = []
+        self.search_queries: list[object] = []
         self.fail = fail
         self.identity = identity
 
@@ -52,6 +53,7 @@ class RecordingProvider:
             "603",
             MediaType.MOVIE,
             "The Matrix",
+            year=1999,
             original_title="The Matrix",
             release_date="1999-03-31",
             genres=("Action",),
@@ -61,17 +63,30 @@ class RecordingProvider:
 
     def search_movie(self, query, policy=None, **kwargs):
         self.calls.append(f"search_movie:{query}")
+        self.search_queries.append(query)
         if self.fail:
             raise RuntimeError("provider transport failure")
         return (self._candidate(),)
 
     def search_tv(self, query, policy=None, **kwargs):
         self.calls.append(f"search_tv:{query}")
+        self.search_queries.append(query)
         return ()
 
     def get_movie(self, provider_id, policy=None, **kwargs):
         self.calls.append(f"get_movie:{provider_id}")
-        return self._candidate()
+        return self.identity or MediaIdentity(
+            "tmdb",
+            "603",
+            MediaType.MOVIE,
+            "The Matrix",
+            original_title="The Matrix",
+            year=1999,
+            release_date="1999-03-31",
+            genres=("Action",),
+            countries=("US",),
+            languages=("en",),
+        )
 
     def get_tv(self, provider_id, policy=None, **kwargs):
         self.calls.append(f"get_tv:{provider_id}")
@@ -677,18 +692,137 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         before = harness.configuration.active()
         status, body = self.analyze(
             "metadataPolicies",
-            self.edit_candidate("metadataPolicies", "A"),
+            self.edit_candidate(
+                "metadataPolicies",
+                "A",
+                maxSearchPages=3,
+                maxProviderRequests=1,
+                retryCount=0,
+                mediaQueryType="movie",
+            ),
             diagnostic="connectivity",
         )
         self.assertEqual(status, 200)
         self.assertEqual(body["outcome"], "valid")
         self.assertEqual(body["result"]["mode"], "connectivity")
         self.assertEqual(body["result"]["diagnostic"], "connectivity")
+        self.assertEqual(
+            body["result"]["probeLimits"],
+            {
+                "searchPages": 1,
+                "providerRequests": 1,
+                "retryCount": 0,
+            },
+        )
         self.assertTrue(body["result"]["verified"])
         self.assertEqual(body["providerCalls"], 1)
         self.assertEqual(len(provider.calls), 1)
         self.assertTrue(provider.calls[0].startswith("search_movie:"))
         self.assert_no_activation(before)
+
+    def test_connectivity_probe_uses_one_tmdb_page_despite_a_wider_candidate_budget(self) -> None:
+        from mediaflow.application.metadata import MetadataProviderRegistry
+        from mediaflow.infrastructure.tmdb import TMDBClient, TMDBConfig, TMDBProvider
+
+        class PageTransport:
+            def __init__(self) -> None:
+                self.calls: list[tuple] = []
+
+            def request(self, method, url, *, params, headers, timeout):
+                self.calls.append((method, url, dict(params), headers, timeout))
+                return type(
+                    "Response",
+                    (),
+                    {
+                        "status_code": 200,
+                        "headers": {},
+                        "json": lambda self: {
+                            "total_pages": 3,
+                            "results": [
+                                {
+                                    "id": 603,
+                                    "title": "The Matrix",
+                                    "original_title": "The Matrix",
+                                    "release_date": "1999-03-31",
+                                }
+                            ],
+                        },
+                    },
+                )()
+
+        transport = PageTransport()
+        provider = TMDBProvider(TMDBClient(TMDBConfig("probe-token"), transport))
+        registry = MetadataProviderRegistry((provider,))
+        self.harness.api._configuration_objects._metadata_provider_registry_factory = lambda ids: (
+            registry
+        )
+        status, body = self.analyze(
+            "metadataPolicies",
+            self.edit_candidate(
+                "metadataPolicies",
+                "A",
+                maxSearchPages=3,
+                maxProviderRequests=1,
+                retryCount=0,
+                mediaQueryType="movie",
+            ),
+            diagnostic="connectivity",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body["outcome"], "valid")
+        self.assertEqual([call[2]["page"] for call in transport.calls], [1])
+        self.assertEqual(body["providerCalls"], 1)
+
+    def test_connectivity_real_tmdb_transport_distinguishes_failure_categories(self) -> None:
+        from mediaflow.application.metadata import MetadataProviderRegistry
+        from mediaflow.infrastructure.tmdb import TMDBClient, TMDBConfig, TMDBProvider
+
+        class Transport:
+            def __init__(self, response) -> None:
+                self.response = response
+                self.calls = 0
+
+            def request(self, method, url, *, params, headers, timeout):
+                self.calls += 1
+                if isinstance(self.response, Exception):
+                    raise self.response
+                return self.response
+
+        class Response:
+            def __init__(self, status: int) -> None:
+                self.status_code = status
+                self.headers = {}
+
+            def json(self):
+                return {}
+
+        cases = (
+            (Response(401), "provider_authentication"),
+            (Response(429), "provider_rate_limited"),
+            (TimeoutError(), "provider_timeout"),
+        )
+        for response, category in cases:
+            with self.subTest(category=category):
+                transport = Transport(response)
+                provider = TMDBProvider(
+                    TMDBClient(TMDBConfig("probe-token", retry_count=0), transport)
+                )
+                registry = MetadataProviderRegistry((provider,))
+                self.harness.api._configuration_objects._metadata_provider_registry_factory = (
+                    lambda ids, r=registry: r
+                )
+                status, body = self.analyze(
+                    "metadataPolicies",
+                    self.edit_candidate(
+                        "metadataPolicies", "A", retryCount=0, mediaQueryType="movie"
+                    ),
+                    diagnostic="connectivity",
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(body["outcome"], "failed")
+                self.assertEqual(body["failureCategory"], category)
+                self.assertEqual(transport.calls, 1)
+                self.assertIn("nextAction", body)
 
     def test_connectivity_distinguishes_authentication_timeout_and_rate_limit(self) -> None:
         from mediaflow.domain.metadata import MetadataError, MetadataErrorCode
@@ -745,7 +879,33 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         self.assertTrue(body["result"]["candidates"])
         self.assertEqual(body["result"]["candidates"][0]["title"], "The Matrix")
         self.assertEqual(body["providerCalls"], 1)
+        self.assertEqual(provider.search_queries[-1].year, 1999)
+        self.assertEqual(body["result"]["submittedQuery"], {"title": "The Matrix", "year": 1999})
         self.assert_no_activation(before)
+
+    def test_query_diagnostic_sends_the_submitted_year_to_provider_and_scoring(self) -> None:
+        provider = RecordingProvider()
+        registry = type("Registry", (), {"resolve": lambda self, pid: provider})()
+        self.harness.api._configuration_objects._metadata_provider_registry_factory = lambda ids: (
+            registry
+        )
+        for year in (1999, 2024):
+            with self.subTest(year=year):
+                status, body = self.analyze(
+                    "metadataPolicies",
+                    self.edit_candidate("metadataPolicies", "A"),
+                    sample={"title": "The Matrix", "year": year},
+                    diagnostic="query",
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(provider.search_queries[-1].year, year)
+                self.assertEqual(body["result"]["submittedQuery"]["year"], year)
+                # Candidate scoring received the same submitted year: the
+                # provider candidate carries 1999, so only the 1999 request can
+                # score an exact year.
+                candidates = body["result"].get("candidates") or []
+                if candidates:
+                    self.assertEqual(candidates[0]["exactYear"], year == 1999, year)
 
     def test_query_diagnostic_reports_no_result_as_normal_outcome(self) -> None:
         class EmptyProvider(RecordingProvider):

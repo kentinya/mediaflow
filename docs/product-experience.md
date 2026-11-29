@@ -843,8 +843,9 @@ safety semantics remain.
   object and read failure stay stable and distinct; stale cached authority cannot enable Save,
   and late reads cannot populate a different object's form. Overview shows the real Active counts
   and enabled summary above the complete type-binding inventory with its search, state filter and
-  Add/Copy/Edit; all seven lists use aligned columns with name/ID on one row, copyable long values
-  and searchable short Chinese summaries. There is no routine refresh control: entry, a successful
+  Add/Copy/Edit; the old type-binding card/address opens that same merged overview, and all seven
+  lists use aligned columns with name/ID on one row, copyable long values and searchable short
+  Chinese summaries. There is no routine refresh control: entry, a successful
   publication and an Active change observed while visible reread the same exact Active, preserving
   the open form, filters and scroll; a failed background reread labels the old snapshot as not
   current and offers a bounded reread. Late old responses cannot replace a newer read.
@@ -853,16 +854,17 @@ safety semantics remain.
   matching and request limits. Naming separates movie/TV templates, centralizes variable help,
   supports long templates and highlights supported placeholders inside the editable template by
   field group while preserving native selection, IME, multiline and raw saved values. Classification
-  separates the internal list from one inline rule editor that expands next to the chosen row; its
-  Add-rule button opens a smaller sub-dialog with a blank rule, the eight templates and Add/Add and
-  continue, updating only the outer draft until the outer Save. Media type is one movie/TV
+  separates the internal list from one inline rule editor that expands next to the chosen row with
+  explicit cancel/apply; its Add-rule button opens a smaller sub-dialog whose editable candidate
+  starts blank or from the eight templates and offers Add/Add and continue, updating only the outer
+  draft until the outer Save. Media type is one movie/TV
   multi-select compatible with `mediaType`, `mediaTypes` and the existing `mediaType` precedence;
   genre, country, language, custom keyword and numeric conditions remain editable and coloured, and
   ordering/priority/matching/stop/carry-over semantics are the existing domain ones. The target uses
-  the existing read-only directory browse within the selected MediaLibrary for its root or an
-  existing subdirectory, or a validated manual relative directory; switching libraries isolates
-  pending directory reads and revalidates the path, and no browse, cancel or rule save creates a
-  directory or media file. Organize groups operation/conflict, attachments, duplicate detection and
+  the existing read-only directory browse within the selected MediaLibrary, starting at its root
+  but confirming only an existing in-library relative directory, or a validated manual relative
+  directory; switching libraries isolates pending directory reads and revalidates the path, cancel
+  keeps the prior target, and no browse, cancel or rule save creates a directory or media file. Organize groups operation/conflict, attachments, duplicate detection and
   rollback/cleanup, explains units and destructive effects without promising universal rollback.
   Existing fields, hidden values and explicit legacy destination conversion remain available; no
   domain defaults or new semantics.
@@ -870,11 +872,13 @@ safety semantics remain.
   button size preserved across selection and content, preserving form/sample/result state on
   switching. Recognition Rules, Naming and Classification keep their exact-candidate local tests;
   Binding and Organize are settings-only. Metadata offers two independent diagnostics: 测试连通性
-  makes one fresh bounded Provider probe and separates missing configuration, authentication,
-  timeout and rate limiting; 查询指定媒体 takes a title and optional year and uses the policy's
-  query type, language, region and matching rules to separate found, no result, candidates needing
-  confirmation and technical failure. Each result has its own area, relevant settings changes mark
-  it stale, and a late reply for one diagnostic never overwrites the other. Only explicit action
+  makes one fresh bounded single-page Provider probe without automatic retry and separates missing
+  configuration, authentication, timeout and rate limiting; 查询指定媒体 takes a title and optional
+  year, applies the effective year to Provider lookup and candidate scoring through the policy's
+  query type, language, region and matching rules, and separates found, no result, candidates
+  needing confirmation and technical failure. Each result has its own area, remains bound to its
+  submitted title/year/policy, relevant settings or sample changes mark it stale, and a late reply
+  for one diagnostic never overwrites the other. Only explicit action
   submits; opening or switching a card calls no Provider. Offline local tests call no Provider or
   media Storage. Default output leads with conclusion, actual rendered name/destination or
   condition/reference/effect evidence, failure and corrective next action. Technical

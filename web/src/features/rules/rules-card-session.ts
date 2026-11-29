@@ -77,16 +77,16 @@ export function rulesCardDraftKey(session: RulesCardSession): string {
  */
 export function readRulesDialogSession(
   search: Record<string, unknown> | null | undefined,
-  section: string,
+  family: string,
 ): RulesCardSession | null {
   if (search === null || search === undefined) return null;
   const dialog = search["dialog"];
   if (dialog !== "create" && dialog !== "copy") return null;
-  if (!isFormFamily(section)) return null;
-  if (dialog === "create") return { mode: "create", family: section };
+  if (!isFormFamily(family)) return null;
+  if (dialog === "create") return { mode: "create", family };
   const source = search["source"];
   if (typeof source !== "string" || !isRulesObjectId(source)) return null;
-  return { mode: "copy", family: section, sourceId: source };
+  return { mode: "copy", family, sourceId: source };
 }
 
 /** The bounded search string that opens one Create/Copy card. */
@@ -143,6 +143,8 @@ export interface RulesListMemory {
   readonly state: "all" | "enabled" | "disabled";
   readonly scrollY: number;
   readonly focusObjectId: string | null;
+  /** The exact list control to receive focus after an Add/Copy/Save return. */
+  readonly focusEntry?: string | null;
 }
 
 let rulesListMemory: RulesListMemory | null = null;

@@ -434,6 +434,67 @@ describe("Rules object-scoped local test", () => {
     });
   });
 
+  it("binds a metadata query result to the submitted title/year and marks an edited sample stale", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      stubRulesRoutes((body) => {
+        bodies.push(body);
+        return new Response(
+          JSON.stringify(
+            analysisPayload({
+              family: "metadataPolicies",
+              objectId: "C",
+              outcome: "valid",
+              conclusion: "查询找到并确认了媒体身份",
+              result: {
+                mode: "query",
+                diagnostic: "query",
+                status: "matched",
+                submittedQuery: { title: "The Matrix", year: 1999 },
+                identity: {
+                  title: "The Matrix",
+                  year: 1999,
+                  mediaType: "movie",
+                },
+              },
+            }),
+          ),
+        );
+      }),
+    );
+    authStore.setToken("rules-token");
+    renderApp("/rules/edit/metadataPolicies/C");
+    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await screen.findByRole("heading", { name: "元数据诊断" });
+    const user = userEvent.setup();
+    fireEvent.change(screen.getByLabelText("媒体名称"), {
+      target: { value: "The Matrix" },
+    });
+    fireEvent.change(screen.getByLabelText("年份（可选）"), {
+      target: { value: "1999" },
+    });
+    await user.click(screen.getByRole("button", { name: "查询指定媒体" }));
+    await screen.findByText(/已找到并确认/);
+    expect(bodies.at(-1)).toMatchObject({
+      diagnostic: "query",
+      sample: { title: "The Matrix", year: 1999 },
+    });
+    expect(screen.getByText(/查询条件：The Matrix（1999）/)).toBeVisible();
+    // The displayed result belongs to the submitted sample, not to a later
+    // edit that has not been queried.
+    fireEvent.change(screen.getByLabelText("年份（可选）"), {
+      target: { value: "2024" },
+    });
+    expect(
+      screen.getByText(
+        /设置或查询条件已变化：下面的结果是按变化前的候选产生的/,
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(/查询条件：The Matrix（1999）/)).toBeVisible();
+    expect(bodies).toHaveLength(1);
+  });
+
   it("redirects the RecognitionType single-test position to the published complete check", async () => {
     const urls: string[] = [];
     vi.stubGlobal(
@@ -553,7 +614,9 @@ describe("Rules object-scoped local test", () => {
     fireEvent.change(language, { target: { value: "zh-CN" } });
     await user.click(screen.getByRole("tab", { name: "单项测试" }));
     expect(
-      screen.getAllByText(/设置已变化：下面的结果是按变化前的候选产生的/),
+      screen.getAllByText(
+        /设置(?:或查询条件)?已变化：下面的结果是按变化前的候选产生的/,
+      ),
     ).toHaveLength(2);
     expect(screen.getByText(/连通性测试通过/)).toBeVisible();
     expect(screen.getByText(/已找到并确认/)).toBeVisible();

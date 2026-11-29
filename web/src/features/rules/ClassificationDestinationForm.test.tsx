@@ -363,6 +363,21 @@ describe("classification destination authoring", () => {
     // configuration save traveled.
     expect(calls.every((call) => call.method === "GET")).toBe(true);
 
+    // The library root is a browse starting point, never a final target: it
+    // offers no confirm control, and cancel keeps the previous target.
+    await user.click(screen.getByRole("button", { name: "浏览目录" }));
+    const rooted = await screen.findByRole("group", { name: "选择目标目录" });
+    await user.click(
+      within(rooted).getAllByRole("button", { name: "库根" })[0]!,
+    );
+    expect(await within(rooted).findByText(/库根只是浏览起点/)).toBeVisible();
+    expect(
+      within(rooted).queryByRole("button", { name: "选择库根" }),
+    ).toBeNull();
+    await user.click(within(rooted).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("group", { name: "选择目标目录" })).toBeNull();
+    expect(screen.getByLabelText("相对路径")).toHaveValue("电影/华语");
+
     // A library switch closes the old listing and revalidates the kept path in
     // the new library; the failure is stated without silently changing input.
     await user.selectOptions(screen.getByLabelText("目标媒体库"), "tv");
@@ -375,7 +390,7 @@ describe("classification destination authoring", () => {
     // and never reaches a mutating request.
     const path = screen.getByLabelText("相对路径");
     fireEvent.change(path, { target: { value: "../escape" } });
-    await user.click(screen.getByRole("button", { name: "完成" }));
+    await user.click(screen.getByRole("button", { name: "应用" }));
     const mutatingBefore = calls.filter((call) => call.method !== "GET").length;
     await user.click(screen.getByRole("button", { name: "保存" }));
     expect(
@@ -388,6 +403,72 @@ describe("classification destination authoring", () => {
     expect(calls.filter((call) => call.method !== "GET").length).toBe(
       mutatingBefore,
     );
+  });
+
+  it("edits a template candidate inside the smaller card and applies or cancels inline changes", async () => {
+    const saves: Record<string, unknown>[] = [];
+    stubFetch(REVISED_POLICY, saves);
+    authStore.setToken("rules-token");
+    renderApp("/rules/edit/classificationPolicies/class-a");
+    await screen.findByRole("dialog", {
+      name: "编辑分类规则 · Movie classification",
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "添加规则" }));
+    const subdialog = await screen.findByRole("dialog", { name: "添加规则" });
+    await user.click(within(subdialog).getByRole("button", { name: "国漫" }));
+
+    // The candidate card is a real editable rule, not only a template picker.
+    expect(within(subdialog).getByLabelText("规则名称")).toHaveValue("国漫");
+    expect(within(subdialog).getByLabelText("优先级")).toHaveValue(120);
+    expect(
+      subdialog.querySelectorAll("input, select, textarea").length,
+    ).toBeGreaterThanOrEqual(15);
+    // Documentary prefills both media options; each selected option keeps its
+    // own value identity so the two cannot collapse into one colour.
+    await user.click(within(subdialog).getByRole("button", { name: "纪录片" }));
+    const movie = within(subdialog)
+      .getByRole("checkbox", { name: /电影/ })
+      .closest("label") as HTMLElement;
+    const tv = within(subdialog)
+      .getByRole("checkbox", { name: /剧集/ })
+      .closest("label") as HTMLElement;
+    expect(movie).toHaveAttribute("data-value", "movie");
+    expect(tv).toHaveAttribute("data-value", "tv");
+    expect(movie).toHaveAttribute("data-selected", "true");
+    expect(tv).toHaveAttribute("data-selected", "true");
+    await user.click(
+      within(subdialog).getByRole("button", { name: /动画电影/ }),
+    );
+    const name = within(subdialog).getByLabelText("规则名称");
+    await user.clear(name);
+    await user.type(name, "自定义动画电影");
+    await user.click(within(subdialog).getByRole("button", { name: "添加" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "添加规则" })).toBeNull(),
+    );
+    expect(screen.getByRole("row", { name: /自定义动画电影/ })).toBeVisible();
+
+    // Inline cancel restores the outer draft value; apply keeps the edit.
+    await user.click(screen.getByRole("button", { name: "编辑规则 2" }));
+    const inlineName = screen.getByLabelText("规则名称");
+    await user.clear(inlineName);
+    await user.type(inlineName, "不应保留");
+    await user.click(
+      within(screen.getByRole("group", { name: "规则编辑 2" })).getByRole(
+        "button",
+        { name: "取消" },
+      ),
+    );
+    expect(screen.queryByText("不应保留")).toBeNull();
+    expect(screen.getByText("自定义动画电影")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "编辑规则 2" }));
+    const appliedName = screen.getByLabelText("规则名称");
+    await user.clear(appliedName);
+    await user.type(appliedName, "已应用动画电影");
+    await user.click(screen.getByRole("button", { name: "应用" }));
+    expect(screen.getByText("已应用动画电影")).toBeVisible();
   });
 
   it("preserves the historical destination on an unrelated edit", async () => {

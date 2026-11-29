@@ -35,6 +35,9 @@ interface Props {
 interface CompletedResult {
   readonly requestId: number;
   readonly settingsKey: string;
+  readonly sampleKey?: string;
+  readonly submittedTitle?: string;
+  readonly submittedYear?: number | null;
   readonly model: RulesAnalysisModel;
 }
 
@@ -66,6 +69,17 @@ function settingsKey(values: Readonly<Record<string, RuleFormValue>>): string {
   return JSON.stringify(
     SETTINGS_FIELDS.map((field) => [field, values[field] ?? null]),
   );
+}
+
+/** The exact submitted query inputs, kept separate from the policy settings. */
+function queryKey(title: string, year: number | null): string {
+  return JSON.stringify([title.trim(), year]);
+}
+
+function parseYear(value: string): number | null {
+  if (value.trim() === "") return null;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) ? parsed : null;
 }
 
 function record(value: unknown): Readonly<Record<string, unknown>> | null {
@@ -115,11 +129,18 @@ const CONNECTIVITY_FAILURE_LABELS: Readonly<Record<string, string>> = {
   provider_error: "Provider 技术失败",
 };
 
-function StaleNote({ stale }: { readonly stale: boolean }) {
+function StaleNote({
+  stale,
+  sample = false,
+}: {
+  readonly stale: boolean;
+  readonly sample?: boolean;
+}) {
   if (!stale) return null;
   return (
     <p className="mf-rules-test-stale" role="status">
-      设置已变化：下面的结果是按变化前的候选产生的，已过期，请重新测试。
+      {sample ? "设置或查询条件已变化" : "设置已变化"}
+      ：下面的结果是按变化前的候选产生的，已过期，请重新测试。
     </p>
   );
 }
@@ -226,6 +247,9 @@ export function MetadataDiagnostics({
       kind: "done",
       requestId,
       settingsKey: currentSettingsKey,
+      sampleKey: queryKey(boundedTitle, boundedYear ?? null),
+      submittedTitle: boundedTitle,
+      submittedYear: boundedYear ?? null,
       model: response.model,
     });
   };
@@ -235,8 +259,11 @@ export function MetadataDiagnostics({
   const connectionStale =
     connectionResult !== null &&
     connectionResult.settingsKey !== currentSettingsKey;
+  const currentQueryKey = queryKey(title, parseYear(year));
   const queryStale =
-    queryResult !== null && queryResult.settingsKey !== currentSettingsKey;
+    queryResult !== null &&
+    (queryResult.settingsKey !== currentSettingsKey ||
+      queryResult.sampleKey !== currentQueryKey);
 
   const connectionBody = (() => {
     if (connection.kind === "running")
@@ -306,6 +333,13 @@ export function MetadataDiagnostics({
             ? `：${model.conclusion}`
             : ""}
         </p>
+        <p className="mf-rules-test-evidence">
+          查询条件：{queryResult.submittedTitle ?? "-"}
+          {queryResult.submittedYear === null ||
+          queryResult.submittedYear === undefined
+            ? ""
+            : `（${queryResult.submittedYear}）`}
+        </p>
         {identity ? (
           <p className="mf-rules-test-evidence">
             识别身份：{text(identity.title) ?? "-"}
@@ -332,7 +366,7 @@ export function MetadataDiagnostics({
         {model.nextAction ? (
           <p className="mf-rules-test-evidence">下一步：{model.nextAction}</p>
         ) : null}
-        <StaleNote stale={queryStale} />
+        <StaleNote stale={queryStale} sample />
       </div>
     );
   })();

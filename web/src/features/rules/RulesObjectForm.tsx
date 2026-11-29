@@ -32,6 +32,10 @@ import {
   type MediaLibraryFilesFailure,
 } from "../../shared/api/api-client";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
+import {
+  MODAL_CARD_EXIT_MS,
+  prefersReducedMotion,
+} from "../../shared/ui/modal-card";
 
 export type FormValues = Record<string, RuleFormValue>;
 
@@ -1379,6 +1383,15 @@ function readRules(values: FormValues): readonly RuleRow[] {
     : [];
 }
 
+function conditionsOfRule(rule: RuleRow): Record<string, unknown> {
+  const conditions = rule.conditions;
+  return conditions &&
+    typeof conditions === "object" &&
+    !Array.isArray(conditions)
+    ? { ...(conditions as Record<string, unknown>) }
+    : {};
+}
+
 const CONDITION_LABELS: Readonly<Record<string, string>> = {
   mediaType: "媒体类型",
   mediaTypes: "媒体类型",
@@ -1741,6 +1754,7 @@ function MultiValueChips({
             <label
               key={option.value}
               className="mf-rules-chip"
+              data-value={option.value}
               data-selected={checked ? "true" : undefined}
             >
               <input
@@ -1784,7 +1798,12 @@ function MultiValueChips({
               addCustom();
             }}
           />
-          <button type="button" disabled={disabled} onClick={addCustom}>
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label={`添加${label}值`}
+            onClick={addCustom}
+          >
             添加
           </button>
         </div>
@@ -1812,7 +1831,6 @@ function DestinationEditor({
   libraries,
   result,
   disabled,
-  pathIssue,
   mediaLibraryError,
   pathError,
   onLibraryChange,
@@ -1822,7 +1840,6 @@ function DestinationEditor({
   readonly libraries: readonly MediaLibraryReference[];
   readonly result: Readonly<Record<string, unknown>>;
   readonly disabled: boolean;
-  readonly pathIssue: string | null;
   readonly mediaLibraryError?: string;
   readonly pathError?: string;
   readonly onLibraryChange: (libraryId: string) => void;
@@ -1840,14 +1857,52 @@ function DestinationEditor({
   const [model, setModel] = useState<MediaLibraryFilesModel | null>(null);
   const [failure, setFailure] = useState<MediaLibraryFilesFailure | null>(null);
   const [loading, setLoading] = useState(false);
+  const [pathIssue, setPathIssue] = useState<string | null>(null);
   const requestRef = useRef(0);
   const mountedRef = useRef(true);
+  const pathRef = useRef(path);
+  useEffect(() => {
+    pathRef.current = path;
+  }, [path]);
+  const previousLibrary = useRef(libraryId);
   useEffect(
     () => () => {
       mountedRef.current = false;
     },
     [],
   );
+  // A library switch fences the old listing first, then revalidates the kept
+  // relative path against the new library. The input is never silently changed.
+  useEffect(() => {
+    if (previousLibrary.current === libraryId) return;
+    previousLibrary.current = libraryId;
+    requestRef.current += 1;
+    setOpen(false);
+    setModel(null);
+    setFailure(null);
+    setPathIssue(null);
+    const keptPath = pathRef.current;
+    if (libraryId === "" || keptPath === "") return;
+    const requestId = requestRef.current + 1;
+    requestRef.current = requestId;
+    void fetchMediaLibraryFiles(token, {
+      mediaLibraryId: libraryId,
+      path: keptPath,
+    }).then((response) => {
+      if (!mountedRef.current || requestRef.current !== requestId) return;
+      if (!response.ok) {
+        setPathIssue(
+          `当前相对路径在新选择的媒体库中不可用：${mediaLibraryFailureCopy(response.failure)}。请重新选择目录或修正路径。`,
+        );
+        return;
+      }
+      if (response.model.path !== keptPath) {
+        setPathIssue(
+          "当前相对路径不在该媒体库的范围内，请重新选择该库内的目录。",
+        );
+      }
+    });
+  }, [libraryId, token]);
 
   const load = async (relativePath: string, cursor: string | null = null) => {
     if (libraryId === "") return;
@@ -1896,6 +1951,11 @@ function DestinationEditor({
   };
 
   const choose = (relativePath: string) => {
+    if (relativePath === "") {
+      setPathIssue("库根只是浏览起点；请进入或选择库内子目录后再确认。");
+      return;
+    }
+    setPathIssue(null);
     onPathChange(
       relativePath
         .split("/")
@@ -1940,6 +2000,7 @@ function DestinationEditor({
               aria-invalid={pathError ? true : undefined}
               onChange={(event) => {
                 const raw = event.target.value;
+                setPathIssue(null);
                 onPathChange(
                   raw === "" ? [] : raw.split("/").map((part) => part.trim()),
                 );
@@ -2029,13 +2090,19 @@ function DestinationEditor({
                 ))}
               </div>
               <div className="mf-actions mf-rules-directory-actions">
-                <button
-                  type="button"
-                  className="mf-button mf-button-primary"
-                  onClick={() => choose(model.path)}
-                >
-                  {model.path === "" ? "选择库根" : "选择当前目录"}
-                </button>
+                {model.path === "" ? (
+                  <span className="mf-rules-field-hint" role="status">
+                    库根只是浏览起点；请进入或选择库内子目录后再确认。
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="mf-button mf-button-primary"
+                    onClick={() => choose(model.path)}
+                  >
+                    选择当前目录
+                  </button>
+                )}
                 {model.path !== "" ? (
                   <button
                     type="button"
@@ -2051,6 +2118,13 @@ function DestinationEditor({
                     上一级
                   </button>
                 ) : null}
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  onClick={() => setOpen(false)}
+                >
+                  取消
+                </button>
               </div>
               <ScrollRegion
                 className="mf-rules-directory-list"
@@ -2098,6 +2172,303 @@ function DestinationEditor({
   );
 }
 
+/** One rule's complete editable fields, shared by inline edit and the smaller
+ * Add-rule candidate card. Every mutation updates the caller's draft only;
+ * nothing here publishes or touches Storage. */
+function ClassificationRuleEditor({
+  rule,
+  libraries,
+  token,
+  disabled,
+  issues,
+  issuePrefix,
+  onChange,
+}: {
+  readonly rule: RuleRow;
+  readonly libraries: readonly MediaLibraryReference[];
+  readonly token: string;
+  readonly disabled: boolean;
+  readonly issues: ReadonlyMap<string, string>;
+  readonly issuePrefix: string;
+  readonly onChange: (mutate: (rule: RuleRow) => RuleRow) => void;
+}) {
+  const resultOf = (item: RuleRow): Record<string, unknown> => {
+    const result = item.result;
+    return result && typeof result === "object" && !Array.isArray(result)
+      ? { ...(result as Record<string, unknown>) }
+      : {};
+  };
+  const conditionsOf = (item: RuleRow): Record<string, unknown> => {
+    const conditions = item.conditions;
+    return conditions &&
+      typeof conditions === "object" &&
+      !Array.isArray(conditions)
+      ? { ...(conditions as Record<string, unknown>) }
+      : {};
+  };
+  const issue = (field: string): string | undefined =>
+    issuePrefix === "" ? undefined : issues.get(`${issuePrefix}.${field}`);
+  const conditionIssue = (field: string): string | undefined => {
+    const value = issue(`conditions.${field}`);
+    return value;
+  };
+  const updateCondition = (
+    field: string,
+    value: unknown,
+    mutate: (conditions: Record<string, unknown>) => Record<string, unknown> = (
+      conditions,
+    ) => ({ ...conditions, [field]: value }),
+  ) =>
+    onChange((item) => ({
+      ...item,
+      conditions: mutate(conditionsOf(item)),
+    }));
+  return (
+    <>
+      <div className="mf-rules-rule-grid">
+        <label>
+          规则 ID
+          <input
+            type="text"
+            value={typeof rule.id === "string" ? rule.id : ""}
+            disabled={disabled}
+            onChange={(event) =>
+              onChange((item) => ({ ...item, id: event.target.value }))
+            }
+          />
+        </label>
+        <label>
+          规则名称
+          <input
+            type="text"
+            value={typeof rule.name === "string" ? rule.name : ""}
+            disabled={disabled}
+            onChange={(event) =>
+              onChange((item) => ({ ...item, name: event.target.value }))
+            }
+          />
+        </label>
+        <label>
+          规则描述
+          <input
+            type="text"
+            value={typeof rule.description === "string" ? rule.description : ""}
+            disabled={disabled}
+            onChange={(event) =>
+              onChange((item) => ({ ...item, description: event.target.value }))
+            }
+          />
+        </label>
+        <label>
+          优先级
+          <input
+            type="number"
+            value={typeof rule.priority === "number" ? rule.priority : 0}
+            disabled={disabled}
+            onChange={(event) =>
+              onChange((item) => ({
+                ...item,
+                priority: Number(event.target.value),
+              }))
+            }
+          />
+        </label>
+        <label>
+          置信度
+          <input
+            type="number"
+            min="0"
+            max="100"
+            value={typeof rule.confidence === "number" ? rule.confidence : ""}
+            disabled={disabled}
+            onChange={(event) =>
+              onChange((item) => ({
+                ...item,
+                confidence:
+                  event.target.value === "" ? null : Number(event.target.value),
+              }))
+            }
+          />
+        </label>
+        <label className="mf-rules-flag mf-rules-flag-inline">
+          <input
+            type="checkbox"
+            checked={rule.enabled !== false}
+            disabled={disabled}
+            onChange={(event) =>
+              onChange((item) => ({ ...item, enabled: event.target.checked }))
+            }
+          />
+          <span>启用规则</span>
+        </label>
+      </div>
+      <h4 className="mf-rules-subhead">匹配条件</h4>
+      <MultiValueChips
+        label="媒体类型"
+        tone="media"
+        values={mediaTypesOf(conditionsOf(rule))}
+        options={MEDIA_TYPE_OPTIONS}
+        allowCustom={false}
+        disabled={disabled}
+        error={conditionIssue("mediaType")}
+        onChange={(next) =>
+          updateCondition("mediaType", next, (conditions) =>
+            writeMediaTypes(conditions, next),
+          )
+        }
+      />
+      <div className="mf-rules-chip-grid">
+        <MultiValueChips
+          label="题材"
+          tone="genre"
+          values={listOf(conditionsOf(rule).genres)}
+          options={GENRE_OPTIONS}
+          allowCustom
+          disabled={disabled}
+          error={conditionIssue("genres")}
+          onChange={(next) => updateCondition("genres", next)}
+        />
+        <MultiValueChips
+          label="国家 / 地区"
+          tone="country"
+          values={listOf(conditionsOf(rule).countries)}
+          options={COUNTRY_OPTIONS}
+          allowCustom
+          disabled={disabled}
+          error={conditionIssue("countries")}
+          onChange={(next) => updateCondition("countries", next)}
+        />
+        <MultiValueChips
+          label="语言"
+          tone="language"
+          values={listOf(conditionsOf(rule).languages)}
+          options={LANGUAGE_OPTIONS}
+          allowCustom
+          disabled={disabled}
+          error={conditionIssue("languages")}
+          onChange={(next) => updateCondition("languages", next)}
+        />
+        <MultiValueChips
+          label="关键词"
+          tone="keyword"
+          values={listOf(conditionsOf(rule).keywords)}
+          options={[]}
+          allowCustom
+          disabled={disabled}
+          error={conditionIssue("keywords")}
+          onChange={(next) => updateCondition("keywords", next)}
+        />
+      </div>
+      <div className="mf-rules-rule-grid">
+        {(["yearMin", "yearMax", "canonicalYear"] as const).map((field) => (
+          <label key={field}>
+            {CONDITION_LABELS[field] ?? field}
+            <input
+              type="number"
+              value={
+                typeof conditionsOf(rule)[field] === "number"
+                  ? String(conditionsOf(rule)[field])
+                  : ""
+              }
+              disabled={disabled}
+              aria-invalid={conditionIssue(field) ? true : undefined}
+              onChange={(event) =>
+                onChange((item) => {
+                  const conditions = conditionsOf(item);
+                  const next = { ...conditions };
+                  if (event.target.value === "") delete next[field];
+                  else next[field] = Number(event.target.value);
+                  return { ...item, conditions: next };
+                })
+              }
+            />
+          </label>
+        ))}
+      </div>
+      <h4 className="mf-rules-subhead">目标位置</h4>
+      <DestinationEditor
+        token={token}
+        libraries={libraries}
+        result={resultOf(rule)}
+        disabled={disabled}
+        mediaLibraryError={issue("mediaLibraryId")}
+        pathError={issue("path")}
+        onLibraryChange={(libraryId) =>
+          onChange((item) => ({
+            ...item,
+            result: { ...resultOf(item), mediaLibraryId: libraryId },
+          }))
+        }
+        onPathChange={(path) =>
+          onChange((item) => ({
+            ...item,
+            result: { ...resultOf(item), path },
+          }))
+        }
+      />
+      {Array.from(issues.entries())
+        .filter(
+          ([key]) =>
+            issuePrefix !== "" && key.startsWith(`${issuePrefix}.conditions.`),
+        )
+        .map(([key, message]) => (
+          <p className="mf-rules-field-error" role="alert" key={key}>
+            {message}
+          </p>
+        ))}
+    </>
+  );
+}
+
+function buildClassificationRule(
+  presetId: string,
+  rules: readonly RuleRow[],
+  libraries: readonly MediaLibraryReference[],
+  preferredLibrary: string,
+): RuleRow | null {
+  const template = TEMPLATES.find((item) => item.id === presetId) ?? null;
+  if (presetId !== "blank" && template === null) return null;
+  const baseId = template?.id ?? `rule-${rules.length + 1}`;
+  const id = makeUniqueRuleId(baseId, rules);
+  const libraryId = template
+    ? resolveTemplateLibrary(template, libraries, preferredLibrary)
+    : preferredLibrary;
+  return template
+    ? {
+        id,
+        name: template.name,
+        priority: template.priority,
+        confidence: 100,
+        description: "",
+        enabled: true,
+        conditions: {
+          mediaType: [...template.mediaTypes],
+          ...template.conditions,
+        },
+        result: {
+          mediaLibraryId: libraryId,
+          path: template.path.split("/").filter((part) => part !== ""),
+        },
+      }
+    : {
+        id,
+        name: `规则 ${rules.length + 1}`,
+        priority: (rules.length + 1) * 10,
+        confidence: 100,
+        description: "",
+        enabled: true,
+        conditions: { mediaType: [] },
+        result: {
+          mediaLibraryId: libraryId,
+          path: libraryId === "" ? [] : ["未分类"],
+        },
+      };
+}
+
+function cloneRule(rule: RuleRow): RuleRow {
+  return JSON.parse(JSON.stringify(rule)) as RuleRow;
+}
+
 function ClassificationRules({
   authority,
   values,
@@ -2121,22 +2492,51 @@ function ClassificationRules({
   const addButtonRef = useRef<HTMLButtonElement | null>(null);
   const subdialogRef = useRef<HTMLDivElement | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogClosing, setDialogClosing] = useState(false);
   const [preset, setPreset] = useState<string>("blank");
+  const [candidate, setCandidate] = useState<RuleRow | null>(null);
   const [dialogNotice, setDialogNotice] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
-  const [pathIssue, setPathIssue] = useState<string | null>(null);
-  const pathRequest = useRef(0);
+  const [openBaseline, setOpenBaseline] = useState<RuleRow | null>(null);
+  const dialogTimer = useRef<number | null>(null);
+  const noIssues = new Map<string, string>();
   const mountedRef = useRef(true);
   useEffect(
     () => () => {
       mountedRef.current = false;
+      if (dialogTimer.current !== null)
+        window.clearTimeout(dialogTimer.current);
       onSubdialogChange(false);
     },
     [onSubdialogChange],
   );
 
+  const resultOf = (rule: RuleRow): Record<string, unknown> => {
+    const result = rule.result;
+    return result && typeof result === "object" && !Array.isArray(result)
+      ? { ...(result as Record<string, unknown>) }
+      : {};
+  };
+
+  const preferredLibrary = (() => {
+    if (candidate !== null) {
+      const current = resultOf(candidate).mediaLibraryId;
+      if (typeof current === "string" && current !== "") return current;
+    }
+    if (openIndex !== null) {
+      const current = resultOf(rules[openIndex]).mediaLibraryId;
+      if (typeof current === "string" && current !== "") return current;
+    }
+    for (const rule of rules) {
+      const value = resultOf(rule).mediaLibraryId;
+      if (typeof value === "string" && value !== "") return value;
+    }
+    return "";
+  })();
+
   const openRuleEditor = (index: number) => {
     pendingFocus.current = true;
+    setOpenBaseline(cloneRule(rules[index]));
     setOpenIndex(index);
     setFocusRequest((value) => value + 1);
   };
@@ -2158,33 +2558,6 @@ function ClassificationRules({
     );
   };
 
-  const resultOf = (rule: RuleRow): Record<string, unknown> => {
-    const result = rule.result;
-    return result && typeof result === "object" && !Array.isArray(result)
-      ? { ...(result as Record<string, unknown>) }
-      : {};
-  };
-  const conditionsOf = (rule: RuleRow): Record<string, unknown> => {
-    const conditions = rule.conditions;
-    return conditions &&
-      typeof conditions === "object" &&
-      !Array.isArray(conditions)
-      ? { ...(conditions as Record<string, unknown>) }
-      : {};
-  };
-
-  const preferredLibrary = (() => {
-    if (openIndex !== null) {
-      const current = resultOf(rules[openIndex]).mediaLibraryId;
-      if (typeof current === "string" && current !== "") return current;
-    }
-    for (const rule of rules) {
-      const value = resultOf(rule).mediaLibraryId;
-      if (typeof value === "string" && value !== "") return value;
-    }
-    return "";
-  })();
-
   const move = (index: number, delta: number) => {
     const next = [...rules];
     const target = index + delta;
@@ -2199,75 +2572,96 @@ function ClassificationRules({
   const remove = (index: number) => {
     write(rules.filter((_, position) => position !== index));
     setOpenIndex(null);
+    setOpenBaseline(null);
+  };
+
+  const cancelRuleEditor = () => {
+    if (openIndex !== null && openBaseline !== null) {
+      write(
+        rules.map((rule, position) =>
+          position === openIndex ? cloneRule(openBaseline) : rule,
+        ),
+      );
+    }
+    setOpenIndex(null);
+    setOpenBaseline(null);
+  };
+
+  const applyRuleEditor = () => {
+    setOpenIndex(null);
+    setOpenBaseline(null);
   };
 
   const openAddDialog = () => {
     setPreset("blank");
+    setCandidate(
+      buildClassificationRule("blank", rules, libraries, preferredLibrary),
+    );
     setDialogError(null);
     setDialogNotice(null);
+    setDialogClosing(false);
     setDialogOpen(true);
     onSubdialogChange(true);
   };
 
-  const closeAddDialog = () => {
+  const finishCloseAddDialog = () => {
     setDialogOpen(false);
+    setDialogClosing(false);
     setDialogError(null);
     setDialogNotice(null);
+    setCandidate(null);
     onSubdialogChange(false);
     window.setTimeout(() => addButtonRef.current?.focus(), 0);
   };
 
+  const closeAddDialog = () => {
+    if (dialogClosing) return;
+    if (prefersReducedMotion()) {
+      finishCloseAddDialog();
+      return;
+    }
+    setDialogClosing(true);
+    dialogTimer.current = window.setTimeout(() => {
+      dialogTimer.current = null;
+      finishCloseAddDialog();
+    }, MODAL_CARD_EXIT_MS);
+  };
+
+  const choosePreset = (nextPreset: string) => {
+    setPreset(nextPreset);
+    setCandidate(
+      buildClassificationRule(nextPreset, rules, libraries, preferredLibrary),
+    );
+    setDialogError(null);
+    setDialogNotice(null);
+  };
+
   const addRule = (keepOpen: boolean) => {
-    const template = TEMPLATES.find((item) => item.id === preset) ?? null;
-    if (preset !== "blank" && template === null) {
+    if (candidate === null) {
       setDialogError("请选择一种创建方式");
       return;
     }
-    const baseId = template?.id ?? `rule-${rules.length + 1}`;
-    const id = makeUniqueRuleId(baseId, rules);
-    const libraryId = template
-      ? resolveTemplateLibrary(template, libraries, preferredLibrary)
-      : preferredLibrary;
-    const next: RuleRow = template
-      ? {
-          id,
-          name: template.name,
-          priority: template.priority,
-          confidence: 100,
-          description: "",
-          enabled: true,
-          conditions: {
-            mediaType: [...template.mediaTypes],
-            ...template.conditions,
-          },
-          result: {
-            mediaLibraryId: libraryId,
-            path: template.path.split("/").filter((part) => part !== ""),
-          },
-        }
-      : {
-          id,
-          name: `规则 ${rules.length + 1}`,
-          priority: (rules.length + 1) * 10,
-          confidence: 100,
-          description: "",
-          enabled: true,
-          conditions: { mediaType: [] },
-          result: {
-            mediaLibraryId: libraryId,
-            path: libraryId === "" ? [] : ["未分类"],
-          },
-        };
-    write([...rules, next]);
-    // The new rule starts in its inline editor so the operator can adjust the
-    // prefilled conditions and target in the outer draft, but nothing is
-    // published until the outer Save.
-    openRuleEditor(rules.length);
+    const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
+    if (id === "") {
+      setDialogError("规则 ID 不能为空");
+      return;
+    }
+    if (rules.some((rule) => String(rule.id) === id)) {
+      setDialogError("规则 ID 已存在；请修改后再添加");
+      return;
+    }
+    const next = cloneRule(candidate);
+    next.id = id;
+    const newRules = [...rules, next];
+    write(newRules);
+    const label =
+      typeof next.name === "string" && next.name !== "" ? next.name : id;
     if (keepOpen) {
-      setPreset("blank");
-      setDialogNotice(
-        `已添加「${template?.name ?? "空白规则"}」到外层草稿，可继续添加。`,
+      setDialogNotice(`已添加「${label}」到外层草稿，可继续添加。`);
+      setCandidate(
+        buildClassificationRule(preset, newRules, libraries, preferredLibrary),
       );
+      setDialogError(null);
       window.setTimeout(() => {
         subdialogRef.current
           ?.querySelector<HTMLElement>("[data-preset]")
@@ -2275,6 +2669,7 @@ function ClassificationRules({
       }, 0);
       return;
     }
+    setDialogNotice(`已添加「${label}」到外层草稿；外层保存后才发布。`);
     closeAddDialog();
   };
 
@@ -2305,56 +2700,12 @@ function ClassificationRules({
 
   const openRule = openIndex !== null ? rules[openIndex] : undefined;
   const selectedTemplate = TEMPLATES.find((item) => item.id === preset) ?? null;
-  const selectedTemplateLibrary = selectedTemplate
-    ? resolveTemplateLibrary(selectedTemplate, libraries, preferredLibrary)
-    : "";
-
-  const openRuleResult = openIndex !== null ? resultOf(rules[openIndex]) : null;
-  const openRulePath =
-    openRuleResult !== null && Array.isArray(openRuleResult.path)
-      ? openRuleResult.path.join("/")
-      : typeof openRuleResult?.path === "string"
-        ? openRuleResult.path
+  const candidateLibrary =
+    candidate === null
+      ? ""
+      : typeof resultOf(candidate).mediaLibraryId === "string"
+        ? (resultOf(candidate).mediaLibraryId as string)
         : "";
-
-  /**
-   * Switching the target library first invalidates every directory response
-   * that belonged to the previous one, then revalidates the kept relative path
-   * inside the newly selected library. A failed revalidation is stated and the
-   * input stays correctable; nothing is created or moved.
-   */
-  const changeLibrary = (libraryId: string) => {
-    if (openIndex === null) return;
-    pathRequest.current += 1;
-    setPathIssue(null);
-    patch(openIndex, (item) => ({
-      ...item,
-      result: {
-        ...resultOf(item),
-        mediaLibraryId: libraryId,
-      },
-    }));
-    if (libraryId === "" || openRulePath === "") return;
-    const requestId = pathRequest.current + 1;
-    pathRequest.current = requestId;
-    void fetchMediaLibraryFiles(token, {
-      mediaLibraryId: libraryId,
-      path: openRulePath,
-    }).then((response) => {
-      if (!mountedRef.current || pathRequest.current !== requestId) return;
-      if (!response.ok) {
-        setPathIssue(
-          `当前相对路径在新选择的媒体库中不可用：${mediaLibraryFailureCopy(response.failure)}。请重新选择目录或修正路径。`,
-        );
-        return;
-      }
-      if (response.model.path !== openRulePath) {
-        setPathIssue(
-          "当前相对路径不在该媒体库的范围内，请重新选择该库内的目录。",
-        );
-      }
-    });
-  };
 
   return (
     <div className="mf-rules-nested">
@@ -2455,7 +2806,7 @@ function ClassificationRules({
                         <span className="mf-rules-row-error"> 待修正</span>
                       ) : null}
                     </td>
-                    <td>{conditionSummary(conditionsOf(rule))}</td>
+                    <td>{conditionSummary(conditionsOfRule(rule))}</td>
                     <td>{destinationSummary(resultOf(rule), libraries)}</td>
                     <td>
                       <div className="mf-rules-actions">
@@ -2466,7 +2817,7 @@ function ClassificationRules({
                           aria-expanded={openIndex === index}
                           onClick={() =>
                             openIndex === index
-                              ? setOpenIndex(null)
+                              ? cancelRuleEditor()
                               : openRuleEditor(index)
                           }
                         >
@@ -2510,308 +2861,29 @@ function ClassificationRules({
                           tabIndex={-1}
                           data-rule-editor={index}
                         >
-                          <div className="mf-rules-rule-grid">
-                            <label>
-                              规则 ID
-                              <input
-                                type="text"
-                                value={
-                                  typeof openRule.id === "string"
-                                    ? openRule.id
-                                    : ""
-                                }
-                                disabled={disabled}
-                                onChange={(event) =>
-                                  patch(openIndex, (item) => ({
-                                    ...item,
-                                    id: event.target.value,
-                                  }))
-                                }
-                              />
-                            </label>
-                            <label>
-                              规则名称
-                              <input
-                                type="text"
-                                value={
-                                  typeof openRule.name === "string"
-                                    ? openRule.name
-                                    : ""
-                                }
-                                disabled={disabled}
-                                onChange={(event) =>
-                                  patch(openIndex, (item) => ({
-                                    ...item,
-                                    name: event.target.value,
-                                  }))
-                                }
-                              />
-                            </label>
-                            <label>
-                              规则描述
-                              <input
-                                type="text"
-                                value={
-                                  typeof openRule.description === "string"
-                                    ? openRule.description
-                                    : ""
-                                }
-                                disabled={disabled}
-                                onChange={(event) =>
-                                  patch(openIndex, (item) => ({
-                                    ...item,
-                                    description: event.target.value,
-                                  }))
-                                }
-                              />
-                            </label>
-                            <label>
-                              优先级
-                              <input
-                                type="number"
-                                value={
-                                  typeof openRule.priority === "number"
-                                    ? openRule.priority
-                                    : 0
-                                }
-                                disabled={disabled}
-                                onChange={(event) =>
-                                  patch(openIndex, (item) => ({
-                                    ...item,
-                                    priority: Number(event.target.value),
-                                  }))
-                                }
-                              />
-                            </label>
-                            <label>
-                              置信度
-                              <input
-                                type="number"
-                                min="0"
-                                max="100"
-                                value={
-                                  typeof openRule.confidence === "number"
-                                    ? openRule.confidence
-                                    : ""
-                                }
-                                disabled={disabled}
-                                onChange={(event) =>
-                                  patch(openIndex, (item) => ({
-                                    ...item,
-                                    confidence:
-                                      event.target.value === ""
-                                        ? null
-                                        : Number(event.target.value),
-                                  }))
-                                }
-                              />
-                            </label>
-                            <label className="mf-rules-flag mf-rules-flag-inline">
-                              <input
-                                type="checkbox"
-                                checked={openRule.enabled !== false}
-                                disabled={disabled}
-                                onChange={(event) =>
-                                  patch(openIndex, (item) => ({
-                                    ...item,
-                                    enabled: event.target.checked,
-                                  }))
-                                }
-                              />
-                              <span>启用规则</span>
-                            </label>
-                          </div>
-                          <h4 className="mf-rules-subhead">匹配条件</h4>
-                          <MultiValueChips
-                            label="媒体类型"
-                            tone="media"
-                            values={mediaTypesOf(conditionsOf(openRule))}
-                            options={MEDIA_TYPE_OPTIONS}
-                            allowCustom={false}
-                            disabled={disabled}
-                            error={issues.get(
-                              `rules[${openIndex}].conditions.mediaType`,
-                            )}
-                            onChange={(next) =>
-                              patch(openIndex, (item) => ({
-                                ...item,
-                                conditions: writeMediaTypes(
-                                  conditionsOf(item),
-                                  next,
-                                ),
-                              }))
-                            }
-                          />
-                          <div className="mf-rules-chip-grid">
-                            <MultiValueChips
-                              label="题材"
-                              tone="genre"
-                              values={listOf(conditionsOf(openRule).genres)}
-                              options={GENRE_OPTIONS}
-                              allowCustom
-                              disabled={disabled}
-                              error={issues.get(
-                                `rules[${openIndex}].conditions.genres`,
-                              )}
-                              onChange={(next) =>
-                                patch(openIndex, (item) => ({
-                                  ...item,
-                                  conditions: {
-                                    ...conditionsOf(item),
-                                    genres: next,
-                                  },
-                                }))
-                              }
-                            />
-                            <MultiValueChips
-                              label="国家 / 地区"
-                              tone="country"
-                              values={listOf(conditionsOf(openRule).countries)}
-                              options={COUNTRY_OPTIONS}
-                              allowCustom
-                              disabled={disabled}
-                              error={issues.get(
-                                `rules[${openIndex}].conditions.countries`,
-                              )}
-                              onChange={(next) =>
-                                patch(openIndex, (item) => ({
-                                  ...item,
-                                  conditions: {
-                                    ...conditionsOf(item),
-                                    countries: next,
-                                  },
-                                }))
-                              }
-                            />
-                            <MultiValueChips
-                              label="语言"
-                              tone="language"
-                              values={listOf(conditionsOf(openRule).languages)}
-                              options={LANGUAGE_OPTIONS}
-                              allowCustom
-                              disabled={disabled}
-                              error={issues.get(
-                                `rules[${openIndex}].conditions.languages`,
-                              )}
-                              onChange={(next) =>
-                                patch(openIndex, (item) => ({
-                                  ...item,
-                                  conditions: {
-                                    ...conditionsOf(item),
-                                    languages: next,
-                                  },
-                                }))
-                              }
-                            />
-                            <MultiValueChips
-                              label="关键词"
-                              tone="keyword"
-                              values={listOf(conditionsOf(openRule).keywords)}
-                              options={[]}
-                              allowCustom
-                              disabled={disabled}
-                              error={issues.get(
-                                `rules[${openIndex}].conditions.keywords`,
-                              )}
-                              onChange={(next) =>
-                                patch(openIndex, (item) => ({
-                                  ...item,
-                                  conditions: {
-                                    ...conditionsOf(item),
-                                    keywords: next,
-                                  },
-                                }))
-                              }
-                            />
-                          </div>
-                          <div className="mf-rules-rule-grid">
-                            {(
-                              ["yearMin", "yearMax", "canonicalYear"] as const
-                            ).map((field) => (
-                              <label key={field}>
-                                {CONDITION_LABELS[field] ?? field}
-                                <input
-                                  type="number"
-                                  value={
-                                    typeof conditionsOf(openRule)[field] ===
-                                    "number"
-                                      ? String(conditionsOf(openRule)[field])
-                                      : ""
-                                  }
-                                  disabled={disabled}
-                                  aria-invalid={
-                                    issues.has(
-                                      `rules[${openIndex}].conditions.${field}`,
-                                    )
-                                      ? true
-                                      : undefined
-                                  }
-                                  onChange={(event) =>
-                                    patch(openIndex, (item) => {
-                                      const conditions = conditionsOf(item);
-                                      const next = { ...conditions };
-                                      if (event.target.value === "")
-                                        delete next[field];
-                                      else
-                                        next[field] = Number(
-                                          event.target.value,
-                                        );
-                                      return { ...item, conditions: next };
-                                    })
-                                  }
-                                />
-                              </label>
-                            ))}
-                          </div>
-                          <h4 className="mf-rules-subhead">目标位置</h4>
-                          <DestinationEditor
-                            key={
-                              typeof resultOf(openRule).mediaLibraryId ===
-                              "string"
-                                ? (resultOf(openRule).mediaLibraryId as string)
-                                : ""
-                            }
-                            token={token}
+                          <ClassificationRuleEditor
+                            rule={openRule}
                             libraries={libraries}
-                            result={resultOf(openRule)}
+                            token={token}
                             disabled={disabled}
-                            pathIssue={pathIssue}
-                            mediaLibraryError={issues.get(
-                              `rules[${openIndex}].mediaLibraryId`,
-                            )}
-                            pathError={issues.get(`rules[${openIndex}].path`)}
-                            onLibraryChange={changeLibrary}
-                            onPathChange={(path) => {
-                              setPathIssue(null);
-                              patch(openIndex, (item) => ({
-                                ...item,
-                                result: {
-                                  ...resultOf(item),
-                                  path,
-                                },
-                              }));
-                            }}
+                            issues={issues}
+                            issuePrefix={`rules[${index}]`}
+                            onChange={(mutate) => patch(index, mutate)}
                           />
-                          {Array.from(issues.entries())
-                            .filter(([key]) =>
-                              key.startsWith(`rules[${openIndex}].conditions.`),
-                            )
-                            .map(([key, message]) => (
-                              <p
-                                className="mf-rules-field-error"
-                                role="alert"
-                                key={key}
-                              >
-                                {message}
-                              </p>
-                            ))}
                           <div className="mf-actions">
                             <button
                               type="button"
                               className="mf-button mf-button-secondary"
-                              onClick={() => setOpenIndex(null)}
+                              onClick={cancelRuleEditor}
                             >
-                              完成
+                              取消
+                            </button>
+                            <button
+                              type="button"
+                              className="mf-button mf-button-primary"
+                              onClick={applyRuleEditor}
+                            >
+                              应用
                             </button>
                           </div>
                         </div>
@@ -2824,9 +2896,9 @@ function ClassificationRules({
           </table>
         </ScrollRegion>
       )}
-      {dialogOpen ? (
+      {dialogOpen && candidate !== null ? (
         <div
-          className="mf-rules-subdialog-layer"
+          className={`mf-rules-subdialog-layer${dialogClosing ? " mf-modal-layer-exiting" : ""}`}
           role="presentation"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closeAddDialog();
@@ -2850,7 +2922,7 @@ function ClassificationRules({
               if (event.key !== "Tab") return;
               const focusables = Array.from(
                 subdialogRef.current?.querySelectorAll<HTMLElement>(
-                  'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+                  'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
                 ) ?? [],
               ).filter((element) => element.offsetParent !== null);
               if (focusables.length === 0) return;
@@ -2872,7 +2944,9 @@ function ClassificationRules({
             <header className="mf-rules-subdialog-head">
               <div>
                 <h3 id="mf-rules-add-rule-title">添加规则</h3>
-                <p>选择创建方式；本次添加只更新外层草稿，外层保存后才发布。</p>
+                <p>
+                  选择创建方式并直接调整候选；本次添加只更新外层草稿，外层保存后才发布。
+                </p>
               </div>
               <button
                 type="button"
@@ -2882,7 +2956,13 @@ function ClassificationRules({
                 ×
               </button>
             </header>
-            <div className="mf-rules-subdialog-body">
+            <ScrollRegion
+              className="mf-rules-subdialog-body"
+              frameClassName="mf-rules-subdialog-body-frame"
+              axis="y"
+              label="添加规则表单，可滚动"
+              focusable
+            >
               <p className="mf-rules-field-hint">创建方式</p>
               <div className="mf-rules-template-set">
                 <button
@@ -2891,7 +2971,7 @@ function ClassificationRules({
                   className="mf-rules-preset"
                   aria-pressed={preset === "blank"}
                   aria-label="空白规则"
-                  onClick={() => setPreset("blank")}
+                  onClick={() => choosePreset("blank")}
                 >
                   <strong>空白规则</strong>
                   <small>自行填写条件和目录</small>
@@ -2904,7 +2984,7 @@ function ClassificationRules({
                     className="mf-rules-preset"
                     aria-pressed={preset === template.id}
                     aria-label={template.name}
-                    onClick={() => setPreset(template.id)}
+                    onClick={() => choosePreset(template.id)}
                   >
                     <strong>{template.name}</strong>
                     <small>{template.summary}</small>
@@ -2913,11 +2993,24 @@ function ClassificationRules({
               </div>
               {selectedTemplate ? (
                 <p className="mf-rules-field-hint" role="status">
-                  {selectedTemplateLibrary
-                    ? `建议目标：${libraries.find((item) => item.id === selectedTemplateLibrary)?.name ?? selectedTemplateLibrary} / ${selectedTemplate.path}`
+                  {candidateLibrary
+                    ? `建议目标：${libraries.find((item) => item.id === candidateLibrary)?.name ?? candidateLibrary} / ${selectedTemplate.path}`
                     : "当前没有唯一可确定的建议媒体库；添加后请在规则中明确选择目标媒体库。"}
                 </p>
               ) : null}
+              <ClassificationRuleEditor
+                rule={candidate}
+                libraries={libraries}
+                token={token}
+                disabled={disabled}
+                issues={noIssues}
+                issuePrefix=""
+                onChange={(mutate) =>
+                  setCandidate((current) =>
+                    current === null ? current : mutate(current),
+                  )
+                }
+              />
               {dialogError ? (
                 <p className="mf-rules-field-error" role="alert">
                   {dialogError}
@@ -2928,7 +3021,7 @@ function ClassificationRules({
                   {dialogNotice}
                 </p>
               ) : null}
-            </div>
+            </ScrollRegion>
             <footer className="mf-rules-subdialog-footer">
               <button
                 type="button"
@@ -2941,7 +3034,7 @@ function ClassificationRules({
                 type="button"
                 className="mf-button mf-button-secondary"
                 onClick={() => addRule(true)}
-                disabled={disabled}
+                disabled={disabled || dialogClosing}
               >
                 添加并继续
               </button>
@@ -2949,7 +3042,7 @@ function ClassificationRules({
                 type="button"
                 className="mf-button mf-button-primary"
                 onClick={() => addRule(false)}
-                disabled={disabled}
+                disabled={disabled || dialogClosing}
               >
                 添加
               </button>
