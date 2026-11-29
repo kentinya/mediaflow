@@ -85,6 +85,7 @@ class NfoParser:
 
         title = self._text(root, "title")
         original_title = self._text(root, "originaltitle") or self._text(root, "original_title")
+        show_title = self._text(root, "showtitle") if media_type is NfoMediaType.EPISODE else None
         year = self._year(root)
         season = self._number(root, "season")
         episodes = self._episodes(root)
@@ -93,6 +94,7 @@ class NfoParser:
             media_type=media_type,
             title=title,
             original_title=original_title,
+            show_title=show_title,
             year=year,
             season=season,
             episode=episodes[0] if episodes else None,
@@ -253,28 +255,64 @@ def merge_nfo(parsed: ParseResult, nfo: NfoParseResult, nfo_path: str | None = N
     alternatives = list(parsed.alternative_title_candidates)
     evidence = list(parsed.evidence)
     title = parsed.title_candidate
-    if nfo.title:
-        if title and _comparable(title) != _comparable(nfo.title):
-            warnings.append(
-                ParseWarning(
-                    ParseWarningCode.CONFLICTING_NFO_TITLE, "NFO and filename/path titles conflict"
+    original_title = parsed.original_title_candidate
+    if nfo.media_type is NfoMediaType.EPISODE:
+        # An episodedetails <title>/<originaltitle> describe this one episode.
+        # Only <showtitle> is work-title evidence; without it the filename or
+        # directory already carries the work title and stays authoritative.
+        if nfo.show_title:
+            if title and _comparable(title) != _comparable(nfo.show_title):
+                warnings.append(
+                    ParseWarning(
+                        ParseWarningCode.CONFLICTING_NFO_TITLE,
+                        "NFO and filename/path titles conflict",
+                    )
+                )
+                alternatives.append(title)
+            title = nfo.show_title
+            evidence.append(
+                ParseEvidence("title_candidate", title, EvidenceSource.NFO, EvidenceConfidence.HIGH)
+            )
+        if nfo.title:
+            evidence.append(
+                ParseEvidence(
+                    "episode_title", nfo.title, EvidenceSource.NFO, EvidenceConfidence.HIGH
                 )
             )
-            alternatives.append(title)
-        title = nfo.title
-        evidence.append(
-            ParseEvidence("title_candidate", title, EvidenceSource.NFO, EvidenceConfidence.HIGH)
-        )
-    if nfo.original_title and _comparable(nfo.original_title) != _comparable(title):
-        alternatives.append(nfo.original_title)
-        evidence.append(
-            ParseEvidence(
-                "original_title_candidate",
-                nfo.original_title,
-                EvidenceSource.NFO,
-                EvidenceConfidence.HIGH,
+        if nfo.original_title:
+            evidence.append(
+                ParseEvidence(
+                    "episode_original_title",
+                    nfo.original_title,
+                    EvidenceSource.NFO,
+                    EvidenceConfidence.HIGH,
+                )
             )
-        )
+    else:
+        if nfo.title:
+            if title and _comparable(title) != _comparable(nfo.title):
+                warnings.append(
+                    ParseWarning(
+                        ParseWarningCode.CONFLICTING_NFO_TITLE,
+                        "NFO and filename/path titles conflict",
+                    )
+                )
+                alternatives.append(title)
+            title = nfo.title
+            evidence.append(
+                ParseEvidence("title_candidate", title, EvidenceSource.NFO, EvidenceConfidence.HIGH)
+            )
+        if nfo.original_title and _comparable(nfo.original_title) != _comparable(title):
+            alternatives.append(nfo.original_title)
+            evidence.append(
+                ParseEvidence(
+                    "original_title_candidate",
+                    nfo.original_title,
+                    EvidenceSource.NFO,
+                    EvidenceConfidence.HIGH,
+                )
+            )
+        original_title = nfo.original_title or original_title
     year = _merge_number(
         parsed.year, nfo.year, ParseWarningCode.CONFLICTING_NFO_YEAR, "year", warnings, evidence
     )
@@ -310,7 +348,7 @@ def merge_nfo(parsed: ParseResult, nfo: NfoParseResult, nfo_path: str | None = N
         alternative_title_candidates=tuple(
             dict.fromkeys(value for value in alternatives if value and value != title)
         ),
-        original_title_candidate=nfo.original_title or parsed.original_title_candidate,
+        original_title_candidate=original_title,
         year=year,
         season=season,
         episode=episodes[0] if episodes else parsed.episode,

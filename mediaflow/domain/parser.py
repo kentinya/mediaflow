@@ -99,6 +99,7 @@ class NfoParseResult:
     media_type: NfoMediaType
     title: str | None = None
     original_title: str | None = None
+    show_title: str | None = None
     year: int | None = None
     season: int | None = None
     episode: int | None = None

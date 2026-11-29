@@ -33,6 +33,7 @@ from mediaflow.domain.storage import (
     StorageErrorCode,
 )
 from mediaflow.infrastructure.strategy_configuration import smoke_strategy_configuration
+from mediaflow.infrastructure.tmdb import TMDBClient, TMDBConfig, TMDBProvider
 
 
 def file_context(filename: str = "Wrong.Title.1999.mkv") -> FileContext:
@@ -111,6 +112,46 @@ class ReadOnlyMemoryStorage:
         self._mutation("soft_link")
 
 
+class TMDBFakeResponse:
+    def __init__(self, payload) -> None:
+        self.status_code = 200
+        self.payload = payload
+        self.headers = {}
+
+    def json(self):
+        return self.payload
+
+
+class TMDBFakeTransport:
+    def __init__(self, payloads) -> None:
+        self.payloads = list(payloads)
+        self.calls = []
+
+    def request(self, method, url, *, params, headers, timeout):
+        self.calls.append((method, url, params, headers, timeout))
+        return TMDBFakeResponse(self.payloads.pop(0))
+
+
+def tmdb_provider(payloads) -> tuple[TMDBProvider, TMDBFakeTransport]:
+    transport = TMDBFakeTransport(payloads)
+    provider = TMDBProvider(TMDBClient(TMDBConfig("test-token", retry_count=0), transport))
+    return provider, transport
+
+
+def episode_context(filename: str, directories: tuple[str, ...] = ("downloads",)) -> FileContext:
+    parent = "/".join(directories)
+    path = "/".join((*directories, filename))
+    return FileContext(
+        "source",
+        "tv",
+        path,
+        filename,
+        directories,
+        filename.rsplit(".", 1)[-1].lower(),
+        parent,
+    )
+
+
 class NfoParserTests(unittest.TestCase):
     def test_movie_fields_and_ids_are_normalized(self) -> None:
         result = NfoParser().parse("""
@@ -137,6 +178,27 @@ class NfoParserTests(unittest.TestCase):
         self.assertEqual(tv.media_type, NfoMediaType.TVSHOW)
         self.assertEqual(episode.media_type, NfoMediaType.EPISODE)
         self.assertEqual((episode.season, episode.episode, episode.episodes), (0, 1, (1, 3)))
+
+    def test_episode_show_title_is_normalized_limited_and_episode_only(self) -> None:
+        parser = NfoParser()
+        episode = parser.parse(
+            "<episodedetails><showtitle>  无耻之徒\u3000 </showtitle>"
+            "<title>试播集</title><originaltitle>Pilot</originaltitle>"
+            "<season>1</season><episode>1</episode></episodedetails>"
+        )
+        self.assertEqual(
+            (episode.show_title, episode.title, episode.original_title),
+            ("无耻之徒", "试播集", "Pilot"),
+        )
+        self.assertIsNone(
+            parser.parse("<episodedetails><showtitle>   </showtitle></episodedetails>").show_title
+        )
+        self.assertIsNone(parser.parse("<movie><showtitle>Ignored</showtitle></movie>").show_title)
+        with self.assertRaises(NfoParserError) as raised:
+            NfoParser(NfoParserOptions(maximum_text_length=3)).parse(
+                "<episodedetails><showtitle>long</showtitle></episodedetails>"
+            )
+        self.assertEqual(raised.exception.code, NfoErrorCode.INVALID_VALUE)
 
     def test_default_and_non_default_unique_ids_are_deterministic(self) -> None:
         result = NfoParser().parse(
@@ -198,6 +260,7 @@ class NfoParserTests(unittest.TestCase):
         )
         merged = merge_nfo(parsed, nfo, "incoming/Wrong.Title.1999.2160p.WEB-DL.nfo")
         self.assertEqual((merged.title_candidate, merged.year), ("Correct Title", 2025))
+        self.assertEqual(merged.original_title_candidate, "原题")
         self.assertEqual((merged.resolution_tag, merged.source_tag), ("2160p", "WEB-DL"))
         self.assertIn("Wrong Title", merged.alternative_title_candidates)
         self.assertIn("原题", merged.alternative_title_candidates)
@@ -326,6 +389,293 @@ class NfoParserTests(unittest.TestCase):
         )
         self.assertEqual(result.metadata.status, MetadataIdentificationStatus.MATCHED)
         self.assertEqual(result.metadata.identity.provider_id, "7")
+
+
+class NfoEpisodeMergeTests(unittest.TestCase):
+    @staticmethod
+    def nfo_fields(parsed):
+        return {
+            (item.field, item.value)
+            for item in parsed.evidence
+            if item.source is EvidenceSource.NFO
+        }
+
+    def assert_episode_titles_are_evidence(self, parsed):
+        fields = self.nfo_fields(parsed)
+        self.assertIn(("episode_title", "试播集"), fields)
+        self.assertIn(("episode_original_title", "Pilot"), fields)
+        self.assertNotIn("试播集", parsed.alternative_title_candidates)
+        self.assertNotIn("Pilot", parsed.alternative_title_candidates)
+        self.assertIsNone(parsed.original_title_candidate)
+
+    def test_blank_show_title_falls_back_to_filename_and_directory_titles(self) -> None:
+        nfo = NfoParser().parse(
+            "<episodedetails><showtitle> \u3000 </showtitle><title>试播集</title>"
+            "<originaltitle>Pilot</originaltitle><season>1</season><episode>1</episode>"
+            "</episodedetails>"
+        )
+        by_filename = merge_nfo(
+            MediaParserService().parse(episode_context("无耻之徒.2011.S01E01.mkv")),
+            nfo,
+            "incoming/无耻之徒.2011.S01E01.nfo",
+        )
+        self.assertEqual(by_filename.title_candidate, "无耻之徒")
+        self.assertNotIn("title_candidate", {field for field, _ in self.nfo_fields(by_filename)})
+        self.assertNotIn(
+            ParseWarningCode.CONFLICTING_NFO_TITLE,
+            {item.code for item in by_filename.warnings},
+        )
+        self.assert_episode_titles_are_evidence(by_filename)
+
+        by_directory = merge_nfo(
+            MediaParserService().parse(
+                episode_context("S01E01.mkv", ("downloads", "Show Name", "Season 1"))
+            ),
+            nfo,
+            "incoming/S01E01.nfo",
+        )
+        self.assertEqual(by_directory.title_candidate, "Show Name")
+        self.assertNotIn(
+            ParseWarningCode.CONFLICTING_NFO_TITLE,
+            {item.code for item in by_directory.warnings},
+        )
+        self.assert_episode_titles_are_evidence(by_directory)
+
+    def test_explicit_show_title_replaces_the_filename_work_title(self) -> None:
+        parsed = MediaParserService().parse(episode_context("Wrong.Show.S01E01.mkv"))
+        merged = merge_nfo(
+            parsed,
+            NfoParser().parse(
+                "<episodedetails><showtitle>Correct Show</showtitle><title>试播集</title>"
+                "<originaltitle>Pilot</originaltitle><season>1</season><episode>1</episode>"
+                "</episodedetails>"
+            ),
+            "incoming/Wrong.Show.S01E01.nfo",
+        )
+        self.assertEqual(merged.title_candidate, "Correct Show")
+        self.assertIn("Wrong Show", merged.alternative_title_candidates)
+        self.assertIn(
+            ParseWarningCode.CONFLICTING_NFO_TITLE,
+            {item.code for item in merged.warnings},
+        )
+        self.assertIn(("title_candidate", "Correct Show"), self.nfo_fields(merged))
+        self.assert_episode_titles_are_evidence(merged)
+
+
+class NfoTvAnalysisTests(unittest.TestCase):
+    @staticmethod
+    def runner(provider, files):
+        storage = ReadOnlyMemoryStorage(files)
+        runner = strategy_runner_from_configuration(
+            smoke_strategy_configuration(),
+            MetadataProviderRegistry((provider,)),
+            storages={"source": storage},
+        )
+        return runner, storage
+
+    @staticmethod
+    def mutation_calls(storage) -> int:
+        return sum(calls for name, calls in storage.calls.items() if name not in {"list", "read"})
+
+    def test_episode_nfo_searches_the_show_and_selects_the_verified_episode(self) -> None:
+        provider, transport = tmdb_provider(
+            (
+                {
+                    "total_pages": 1,
+                    "results": [
+                        {
+                            "id": 34307,
+                            "name": "无耻之徒",
+                            "original_name": "Shameless",
+                            "first_air_date": "2011-01-09",
+                            "origin_country": ["US"],
+                        }
+                    ],
+                },
+                {
+                    "id": 34307,
+                    "name": "无耻之徒",
+                    "original_name": "Shameless",
+                    "first_air_date": "2011-01-09",
+                    "origin_country": ["US"],
+                    "genres": [{"id": 18, "name": "Drama"}],
+                },
+                {
+                    "name": "第 1 季",
+                    "season_number": 1,
+                    "episodes": [
+                        {"episode_number": 2, "name": "第二集"},
+                        {"episode_number": 1, "name": "试播集"},
+                    ],
+                },
+            )
+        )
+        runner, storage = self.runner(
+            provider,
+            {
+                "incoming/无耻之徒.2011.S01E01.nfo": (
+                    b"<episodedetails><showtitle>\xe6\x97\xa0\xe8\x80\xbb\xe4\xb9\x8b\xe5\xbe\x92</showtitle>"
+                    b"<title>\xe8\xaf\x95\xe6\x92\xad\xe9\x9b\x86</title>"
+                    b"<originaltitle>Pilot</originaltitle><season>1</season><episode>1</episode>"
+                    b"</episodedetails>"
+                )
+            },
+        )
+        result = runner.run_path(
+            "/B/downloads/无耻之徒.2011.S01E01.mkv",
+            live_metadata=True,
+            resource_library_id="B",
+            storage_id="source",
+            storage_path="incoming/无耻之徒.2011.S01E01.mkv",
+        )
+        self.assertEqual(result.metadata.status, MetadataIdentificationStatus.MATCHED)
+        identity = result.metadata.identity
+        self.assertEqual(identity.title, "无耻之徒")
+        self.assertEqual(identity.provider_id, "34307")
+        self.assertEqual(
+            (identity.season, identity.episode, identity.episodes, identity.episode_title),
+            (1, 1, (1,), "试播集"),
+        )
+        self.assertEqual(identity.countries, ("US",))
+        self.assertEqual(result.parsed.title_candidate, "无耻之徒")
+        self.assertEqual(result.parsed.alternative_title_candidates, ())
+        self.assertIsNone(result.parsed.original_title_candidate)
+        self.assertIn(("episode_title", "试播集"), NfoEpisodeMergeTests.nfo_fields(result.parsed))
+        self.assertIn(
+            ("episode_original_title", "Pilot"), NfoEpisodeMergeTests.nfo_fields(result.parsed)
+        )
+        paths = [call[1].removeprefix("https://api.themoviedb.org/3/") for call in transport.calls]
+        self.assertEqual(paths, ["search/tv", "tv/34307", "tv/34307/season/1"])
+        search_params = transport.calls[0][2]
+        self.assertEqual(search_params["query"], "无耻之徒")
+        self.assertEqual(search_params["first_air_date_year"], 2011)
+        self.assertEqual(self.mutation_calls(storage), 0)
+
+    def test_tvshow_nfo_title_replaces_the_filename_and_is_the_tv_search(self) -> None:
+        provider, transport = tmdb_provider(
+            (
+                {
+                    "total_pages": 1,
+                    "results": [
+                        {
+                            "id": 999,
+                            "name": "Correct Show",
+                            "original_name": "Correct Show",
+                            "first_air_date": "2011-01-09",
+                        }
+                    ],
+                },
+                {
+                    "id": 999,
+                    "name": "Correct Show",
+                    "original_name": "Correct Show",
+                    "first_air_date": "2011-01-09",
+                },
+                {
+                    "name": "Season 1",
+                    "season_number": 1,
+                    "episodes": [{"episode_number": 1, "name": "Pilot"}],
+                },
+            )
+        )
+        runner, storage = self.runner(
+            provider,
+            {"incoming/tvshow.nfo": b"<tvshow><title>Correct Show</title></tvshow>"},
+        )
+        result = runner.run_path(
+            "/B/downloads/Wrong.Show.2011.S01E01.mkv",
+            live_metadata=True,
+            resource_library_id="B",
+            storage_id="source",
+            storage_path="incoming/Wrong.Show.2011.S01E01.mkv",
+        )
+        self.assertEqual(result.parsed.title_candidate, "Correct Show")
+        self.assertIn("Wrong Show", result.parsed.alternative_title_candidates)
+        self.assertIn(
+            ParseWarningCode.CONFLICTING_NFO_TITLE,
+            {item.code for item in result.parsed.warnings},
+        )
+        self.assertEqual(result.metadata.status, MetadataIdentificationStatus.MATCHED)
+        self.assertEqual(result.metadata.identity.provider_id, "999")
+        self.assertEqual(result.metadata.identity.episode_title, "Pilot")
+        self.assertEqual(transport.calls[0][2]["query"], "Correct Show")
+        self.assertEqual(self.mutation_calls(storage), 0)
+
+    def test_missing_nfo_episode_is_a_mismatch_from_the_provider_season(self) -> None:
+        provider, transport = tmdb_provider(
+            (
+                {
+                    "total_pages": 1,
+                    "results": [
+                        {
+                            "id": 77,
+                            "name": "Show",
+                            "original_name": "Show",
+                            "first_air_date": "2011-01-09",
+                        }
+                    ],
+                },
+                {
+                    "id": 77,
+                    "name": "Show",
+                    "original_name": "Show",
+                    "first_air_date": "2011-01-09",
+                },
+                {
+                    "name": "Season 1",
+                    "season_number": 1,
+                    "episodes": [{"episode_number": 2, "name": "Two"}],
+                },
+            )
+        )
+        runner, storage = self.runner(
+            provider,
+            {
+                "incoming/Show.2011.S01E01.nfo": (
+                    b"<episodedetails><showtitle>Show</showtitle><title>Pilot</title>"
+                    b"<season>1</season><episode>1</episode></episodedetails>"
+                )
+            },
+        )
+        result = runner.run_path(
+            "/B/downloads/Show.2011.S01E01.mkv",
+            live_metadata=True,
+            resource_library_id="B",
+            storage_id="source",
+            storage_path="incoming/Show.2011.S01E01.mkv",
+        )
+        self.assertEqual(result.metadata.status, MetadataIdentificationStatus.METADATA_MISMATCH)
+        reasons = " ".join(result.metadata.match.reasons)
+        self.assertIn("missing episode(s) 1", reasons)
+        self.assertEqual(transport.calls[-1][1].rsplit("/", 1)[-1], "1")
+        self.assertEqual(self.mutation_calls(storage), 0)
+
+    def test_rejected_episode_nfo_keeps_the_local_title_and_never_mutates(self) -> None:
+        storage = ReadOnlyMemoryStorage(
+            {
+                "incoming/Bad.Show.2011.S01E01.nfo": (
+                    b"<!DOCTYPE episodedetails><episodedetails><showtitle>Ignored</showtitle>"
+                    b"<title>Pilot</title><season>1</season><episode>1</episode>"
+                    b"</episodedetails>"
+                )
+            }
+        )
+        runner = strategy_runner_from_configuration(
+            smoke_strategy_configuration(), storages={"source": storage}
+        )
+        result = runner.run_path(
+            "/B/downloads/Bad.Show.2011.S01E01.mkv",
+            resource_library_id="B",
+            storage_id="source",
+            storage_path="incoming/Bad.Show.2011.S01E01.mkv",
+        )
+        self.assertEqual(result.parsed.title_candidate, "Bad Show")
+        self.assertIn(
+            ParseWarningCode.INVALID_NFO,
+            {item.code for item in result.parsed.warnings},
+        )
+        self.assertIsNone(result.parsed.nfo_media_type)
+        self.assertEqual(self.mutation_calls(storage), 0)
 
 
 if __name__ == "__main__":
