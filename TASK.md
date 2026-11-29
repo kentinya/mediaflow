@@ -1,19 +1,106 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task PATCH-20261130-1 — 整理规则页体验修复
+
+用户确认按独立修复处理并明确要求激活。Developer 可按本 Task 开始实施，完成受影响的检查后提交候选交 B 独立复核。
+[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)
 
 ```text
-Last Task: PATCH-20261129-4 — 表单取消时独立确认放弃修改
+Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Reviewed: 111b79a408d9a516e3561590e00f259920cc9a7c..74cc3ef428f308657005847b3ad639693402009e
-Decision: PASS
-Authorized bug acceptance complete: YES
-Next: NO ACTIVE IMPLEMENTATION TASK
+Status: PLANNED
+Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
+Difficulty: High
+Test Level: T4
+Planner / Reviewer: B
+Implementation Authorization: USER AUTHORIZED
 ```
 
-原独立任务的验收、测试与视口测量见固定记录。
-[原验收记录](https://github.com/kentinya/mediaflow/blob/067082de80436795937ceaf7970855ad5fcbd5b9/TASK.md)
+### 启用范围与基线
 
-用户随后授权直接移除确认卡说明正文。当前卡片只显示标题、关闭控件和决定按钮，实测 390 × 200 时两个决定仍可达。
-受影响的 418 项 Web 测试及 16 项浏览器场景通过。
-[后续实现](https://github.com/kentinya/mediaflow/commit/3c2f46d2e66630faa816ca0852f6eeebacf3c005) ·
-[当前操作旅程](docs/product-experience.md#current--form-discard-confirmation)
+按工作流第 3 节核定为已验收整理规则工作台的有界体验修复。用户确认的方案替换 `V2-RULES-001/006/009/011/012` 中关于概览和绑定的位置、手动刷新、单项测试入口、元数据诊断拆分及完整检查入口的呈现约定。绑定仍按原权限进行四策略管理，完整检查仍可显式运行在真实 Active。分类模板负责预填既有字段，选路径复用已授权的目录读取，Provider 诊断沿用已选 Provider、请求约束和既有权限。保留 `V2-RULES-008` 所需的可操作依赖反馈和恢复，在对应失败、空态及表单位置呈现。
+
+本 Task 以此范围及下列验收表核对候选。交付验收时同步现行旅程和条款中被替换的呈现措辞。Slice 54 的验收历史及当前 Slice 60、Roadmap 和 Progress 保留。
+[开发流程](docs/development-workflow.md#3-state-machines) · [V2 整理规则验收条款](docs/v2-requirements.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)
+
+启用前 `main` 与 `origin/main` 同指 Task Base，工作区仅有本 Task 规划稿，暂存区干净，治理预检通过。`PLANNED` 表示正式启用并等待 Developer 开始，实际实施时进入 `IN PROGRESS`。上一独立任务验收与后续修正保留于 Git。
+[上一独立任务验收](https://github.com/kentinya/mediaflow/blob/067082de80436795937ceaf7970855ad5fcbd5b9/TASK.md) · [表单确认旅程](docs/product-experience.md#current--form-discard-confirmation)
+
+### 目标与复现基线
+
+管理员从「整理规则」查看生效策略、进入相应表单、快速维护分类条件，再执行所需诊断并保存。现有清单把名称和 ID 分行，列宽随内容变化，摘要有英文技术值。设置和测试切换时按钮尺寸不一致。命名输入用普通文本显示变量。分类编辑区统一渲染于列表下方，并列显示 `mediaType` 和 `mediaTypes`，相对路径依赖手填。元数据原有测试将离线检查和显式在线查询放在同一个流程，完整策略检查单独位于概览。
+[规则工作台](web/src/features/rules/RulesWorkspacePage.tsx) · [规则表单卡](web/src/features/rules/RulesObjectCard.tsx) · [规则表单](web/src/features/rules/RulesObjectForm.tsx) · [摘要与发布服务](mediaflow/application/configuration_objects.py) · [诊断服务](mediaflow/application/rules_object_analysis.py)
+
+界面以 Task Base 的实际页面为基线。页内列表和添加、编辑、复制卡片采用定稿内容，所有原有受支持的字段、默认行为和隐藏值都须可往返。滚动条、遮罩、开合动画、窄屏、键盘焦点和放弃修改确认复用现有组件。定稿样例仅用于验收界面和交互，数据验收使用真实配置或隔离测试夹具。
+[整理规则使用旅程](docs/product-experience.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed) · [滚动区域](web/src/shared/ui/scroll-area.tsx) · [弹窗卡片](web/src/shared/ui/modal-card.tsx) · [表单离开确认](web/src/shared/ui/form-exit.tsx)
+
+定稿固定副本位于本地 `.git/validation-evidence/0726a860/PATCH-20261130-1-approved-design/MediaFlow-整理规则-离线设计稿.html`。
+SHA-256 `ce3b620eaefb2db0de391029c4ec0a193aad0091d6012f04c4b338a45ac93d67`。
+
+### 实施范围与顺序
+
+1. **概览、七个清单与自动更新。** 概览上方显示真实策略数量及启用概况，下方承接类型策略（策略绑定）的完整清单、搜索、状态筛选及添加、编辑、复制。原入口和编辑深链仍到达对应列表或卡片。移除原概览中独立的流程关系、缺口引导及完整检查区，保留配置不可用、权限不足和空列表所需反馈。七个清单统一列对齐，同行显示「名称 / ID」，长值可读、可复制，摘要使用简短中文且可搜索。删除日常刷新按钮。进入、发布成功、页面可见期间出现新 Active 时自动读取，由现有读取与发布权威提供版本。背景读取保持表单、筛选和滚动位置，丢弃晚到的旧响应。读取失败时标明旧数据和恢复入口，旧数据不得显示为当前 Active。保存状态未知时沿用核实发布结果的入口，避免自动重提。
+2. **卡片与诊断。** 覆盖绑定、识别类型、识别规则、元数据、命名、分类、整理策略七个族的添加、编辑、复制。保留双入口的卡片使用相同的「设置／单项测试」尺寸约束，选中态和内容高度均不改变按钮宽高。绑定、整理策略仅保留设置。识别类型原单项测试位置改为唯一的 Web「完整策略检查」入口，针对已发布的精确 Active 运行真实识别竞争、策略绑定和规划，注明未保存的表单内容未参与，在线元数据调用须由用户另行触发。识别规则、命名和分类保留既有本对象测试。
+3. **元数据诊断。** 将原单项测试换为「测试连通性」和「查询指定媒体」。前者对当前候选配置对应的 Provider 发出一次新的有界连通性探测，分辨缺配置、鉴权、超时与限流。后者输入标题和可选年份，按该策略的查询类型、语言、区域及匹配规则查询，分别反馈找到、无结果、需确认的候选和技术失败。两种诊断独立触发、独立显示结果，相关设置变化时标记结果过期，晚到响应不得覆盖另一项或新打开的卡片。复用 Provider 接口、已有请求约束和凭据脱敏，保留现有 API/CLI、DryRun 和自动化预检调用者。
+4. **命名模板。** 电影和剧集的六个模板输入内高亮受支持的占位字段，按字段组区分颜色，普通字面内容保留原输入样式。带格式的占位符（例如 `{season:02}`）完整高亮。维持可读对比度以及文本编辑、选区、复制粘贴、中文输入法、多行和长模板行为。保存、预览和已存内容使用原始模板值及现有渲染语义。
+5. **分类规则内部编辑。** 点击某条规则的编辑按钮，表单紧跟该行展开。添加规则打开小于外层卡片的子弹窗，提供空白规则、下表八种模板和「添加并继续」。本次添加或编辑先更新外层草稿，确认外层保存后发布。媒体类型只显示一个电影／剧集多选项，兼容 `mediaType`、`mediaTypes` 及两者共存时 `mediaType` 优先的现有匹配语义。类型、地区、语言勾选及适用的类型标签可多选，用颜色和文字区分，保留既有自定义值、自由关键词及数值条件。排序、优先级、命中、停继和回退语义延续。
+6. **分类目标路径。** 在已选媒体库内复用现有只读目录浏览，支持选择库根或现有子目录，也允许填写通过既有校验的新相对目录。切换媒体库时隔离目录请求并重新校验路径，拒绝越界路径、无权库和无效目录。应用发布负责精确版本校验。选择目录、取消或保存规则期间均不创建目录或执行媒体文件操作。
+
+相关约束为 `UX-001/002/004`、`REQ-META-003–010`、`REQ-NAME-001–005`、`REQ-CLASS-001–005`、`V2-RULES-001/006/008–012`。
+[产品需求](docs/requirements.md) · [V2 需求](docs/v2-requirements.md) · [架构合同](docs/architecture.md) · [只读目录服务](mediaflow/application/storage_browser.py)
+
+### 分类规则模板
+
+模板按下表顺序呈现。条件、名称、优先级和路径可改，连续使用同一模板能产生不同规则 ID。定稿中的电影库、剧集库和归档库分别对应下表建议。自动预选需有可用的真实目标，沿用用户已选目标或唯一可确定的匹配，其他情况明确提示选择。
+
+| 模板 | 媒体类型 | 预填匹配条件 | 优先级 | 建议媒体库 | 相对路径 |
+| --- | --- | --- | ---: | --- | --- |
+| 动画电影 | 电影 | 类型 Animation | 110 | 电影库 | 动画电影 |
+| 国产剧 | 剧集 | 地区 CN | 100 | 剧集库 | 国产剧 |
+| 国漫 | 剧集 | 地区 CN，类型 Animation | 120 | 剧集库 | 国漫 |
+| 华语电影 | 电影 | 地区 CN、HK、TW | 90 | 电影库 | 华语电影 |
+| 纪录片 | 电影、剧集 | 类型 Documentary | 130 | 归档库 | 纪录片 |
+| 欧美剧 | 剧集 | 地区 US、GB、FR | 70 | 剧集库 | 欧美剧 |
+| 日韩剧 | 剧集 | 地区 JP、KR | 90 | 剧集库 | 日韩剧 |
+| 外语电影 | 电影 | 语言 en、ja、ko、fr | 50 | 电影库 | 外语电影 |
+
+### 验收页面与通过条件
+
+| 页面或入口 | 可观察的通过条件 |
+| --- | --- |
+| 整理规则 → 概览，七族清单 | 实际 Active 数量与绑定清单一致。七个清单表头和行在短、长、中英文值下对齐。「名称 / ID」同行，中文摘要可搜索。正常页没有刷新按钮和旧概览区。成功发布后、另一会话发布后以及页面重新可见时，自动更新至真实 Active，筛选、滚动和编辑草稿保留。加载、空、不可用、无权和暂时读失败分别可辨，失败后能安全恢复。 |
+| 七族清单 → 添加、编辑、复制（21 个入口） | 逐一打开，检查设置字段、旧数据及旧编辑深链。所有保留的双入口共享同一宽高规格，实测记录点击设置和点击测试前后尺寸。卡片用现有滚动指示、动画、关闭和放弃确认，桌面 1440×900、窄屏 390×520、短屏 390×300 均可到达底部控件。用深浅主题、键盘及减弱动画分别核对。 |
+| 命名规则 → 设置／单项测试 | 六个模板区分别可见变量高亮，普通文本和格式修饰符正确显示，修改并保存后原始字符串准确读回。用电影、单集、多集及长模板跑现有预览并对比结果。 |
+| 分类规则 → 设置 → 添加规则、行内编辑、目标目录 | 编辑第一、中间和最后一条时就地展开。子卡片清楚小于外层，可连续添加全部八种模板。兼容旧字段与自定义值，多选可撤回。选择库根、子目录或合法手输路径，切库或取消后原状态正确，越界、无权和读失败明确可恢复。关闭带草稿的子卡片或外层卡片时，焦点、草稿和确认行为与当前交互一致。 |
+| 分类规则 → 单项测试 → 保存 → 同一清单读回 | 在剧集分类草稿同时添加国产剧与国漫，国产动画命中国漫、国产非动画剧命中国产剧。电影和剧集的纪录片均匹配。外层保存前 Active 无新增规则，保存成功后列表与重新打开的表单反映同一已发布版本。并发版本冲突保留草稿、指出生效版本，保存未知时可核实且不会重复提交。 |
+| 元数据策略 → 测试连通性／查询指定媒体 | 打开或切换卡片时无 Provider 请求。用隔离 Provider 验证连通成功、鉴权失败、超时及 429。用已知电影和剧集验证有结果、无结果和歧义，查询按当前策略执行。交叉关闭、编辑和切换两项测试时，结果仍归属其原候选或标记过期。 |
+| 识别类型 → 完整策略检查，其他测试入口 | 原识别类型单项测试位置可执行精确 Active 检查。真实竞争选中类型 C，复用 A 命名和分类仍输出类型 C。过期结果可辨，未保存候选无法混入，测试及预览全程零 Storage 写入。绑定、整理策略中无原测试入口，识别规则、命名、分类各自测试可用。 |
+
+### 测试与交接
+
+采用 T4，覆盖并发发布后的精确 Active 读回、Storage 目录访问权限及显式 Provider 测试边界。
+
+**Developer 运行直接受影响的测试。** 根目录运行下列 Python 测试。Provider 测试用 mock 或本地服务，Storage 测试用临时目录。断言目录选择和诊断零写入、C 复用 A 时保留 C、旧分类配置可往返、冲突和未知发布结果安全，测试结果精确归属请求。
+
+```sh
+.venv/bin/python -m unittest tests.test_v2_rules_workspace tests.test_v2_rules_workspace_commands tests.test_v2_rules_workspace_previews tests.test_v2_rules_object_analysis tests.test_classification_destination_contract tests.test_configuration_classification tests.test_naming tests.test_storage_browser tests.test_metadata
+```
+
+在 `web/` 运行下列现有用例及其中新增的定向回归。复用现有真实应用 harness，增加 `web/tests/e2e/rules-workspace.python.spec.ts`，将其排除于假的 API 浏览器套件。开发阶段运行新加或直接受影响的真实应用场景。浏览器聚焦清单、卡片、自动更新、路径选择、诊断与保存读回。变更文件运行适用的格式、Lint、类型检查。根目录运行 `git diff --check` 和 `python3 scripts/check_governance.py`。交接提交 SHA、实测结果和未决问题。
+
+```sh
+npm run test -- run src/features/rules/ src/entities/rules/ src/shared/api/rules-workspace-api.test.ts src/shared/ui/rules-form-styles.test.ts
+npm run build
+npm run test:e2e -- tests/e2e/rules-readiness.spec.ts tests/e2e/rules-identity.spec.ts
+```
+
+**B 独立验收。** 复核 `Task Base..候选 SHA`，运行 T4 的适用完整回归与安全、构建及生产制品校验。用独立 Python 进程、临时 SQLite 和本地 Storage/Provider 夹具驱动生产 Web 构建，复现另一会话发布时的自动更新、精确 Active、分类草稿保存读回、只读目录权限和两项元数据诊断。在 `web/` 构建后单独运行下列真实应用测试。逐项检查验收表、21 个卡片入口、按钮测量及三种视口，保存候选绑定的日志、截图与结果。按独立修复流程记录 `PASS` 或 `FIX REQUIRED`，包括实际测试结果和关闭指针。
+
+```sh
+npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/rules-workspace.python.spec.ts
+```
+
+[T4 共享完整验收](docs/development-workflow.md#shared-full-regression-commands)
+
+### 边界
+
+保留既有 RBAC、发布原子性、配置快照绑定、策略计算语义和输出路径构成。诊断、目录浏览和自动更新不创建任务、不授予执行权限、不写入媒体。此 Task 限于整理规则及其直接复用的读取、权限和诊断接口。系统设置、自动化、媒资整理执行器、现有外部调用契约及闭合 Slice 历史均在范围外。
