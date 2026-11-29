@@ -66,7 +66,9 @@ test("Files listing is live-Storage bounded evidence with a safe directory conte
   // deep link mounts Files inside the requested library and its Movies
   // directory, served from live Storage.
   await expect(page.getByRole("table")).toBeVisible();
-  await expect(page.getByText("路径: /", { exact: true })).toBeVisible();
+  await expect(
+    page.locator(".mf-library-root-summary").getByText("/", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("cell", { name: "Avatar (2009)" }).first(),
   ).toBeVisible();

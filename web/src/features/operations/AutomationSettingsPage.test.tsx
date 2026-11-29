@@ -1351,7 +1351,7 @@ describe("Automation engine settings surface", () => {
     });
   });
 
-  it("renders a stopped/overridden consumer as not adopted with its next action", async () => {
+  it("renders a stopped/overridden consumer as not adopted with Chinese next action", async () => {
     recordingFetch((call) => {
       if (call.url.includes("/operations/automation/settings")) {
         const document = settingsDocument();
@@ -1360,9 +1360,18 @@ describe("Automation engine settings surface", () => {
           field: "automation.workerPollSeconds",
           publishedValue: 2,
           adopted: false,
-          instanceCount: 2,
+          instanceCount: 3,
           instances: [
-            instance("override", { instanceId: "worker-override" }),
+            instance("override", {
+              instanceId: "worker-override-cli",
+              overrideSource: "cli",
+              effectiveValue: 4,
+            }),
+            instance("override", {
+              instanceId: "worker-override-deployment",
+              overrideSource: "deployment",
+              effectiveValue: 6,
+            }),
             instance("stopped", { instanceId: "worker-stopped" }),
           ],
         };
@@ -1385,12 +1394,23 @@ describe("Automation engine settings surface", () => {
       name: "Worker 轮询采用情况",
     });
     expect(
-      within(workerAdoption).getByText("使用部署/命令行覆盖值"),
-    ).toBeTruthy();
+      within(workerAdoption).getAllByText("使用部署/命令行覆盖值").length,
+    ).toBe(2);
     expect(within(workerAdoption).getByText("进程已停止")).toBeTruthy();
     expect(within(workerAdoption).queryByText("已采用当前发布值")).toBeNull();
+    expect(within(workerAdoption).queryByText(/next action for/)).toBeNull();
     expect(
-      within(workerAdoption).getByText("next action for override"),
+      within(workerAdoption).getByText(
+        "当前使用命令行覆盖值，移除启动参数覆盖并重启该服务后即可采用发布值。",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(workerAdoption).getByText(
+        "当前使用部署覆盖值，移除部署配置覆盖并重启该服务后即可采用发布值。",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(workerAdoption).getByText("启动执行服务后再查看。"),
     ).toBeTruthy();
   });
 
@@ -2731,16 +2751,94 @@ describe("Automation engine settings surface", () => {
       within(workerAdoption).getByText(/当前没有该服务的存活实例/),
     ).toBeTruthy();
     expect(
-      within(workerAdoption).getByText(
+      within(workerAdoption).queryByText(
         /no live worker instance has a fresh heartbeat/,
       ),
-    ).toBeTruthy();
+    ).toBeNull();
+    expect(within(workerAdoption).getByText("未检测到运行实例")).toBeTruthy();
     // The retained identity is offered as diagnosis only.
     expect(
       within(workerAdoption).getAllByText(/历史注册/).length,
     ).toBeGreaterThan(0);
     expect(
       within(workerAdoption).queryByText(/该服务的全部当前实例/),
+    ).toBeNull();
+  });
+
+  it("shows Chinese start guidance without raw English nextAction when no consumer is registered", async () => {
+    recordingFetch((call) => {
+      if (call.url.includes("/operations/automation/settings")) {
+        return jsonResponse(
+          settingsDocument({
+            consumers: {
+              worker: {
+                service: "worker",
+                field: "automation.workerPollSeconds",
+                publishedValue: 2,
+                adopted: false,
+                instanceCount: 0,
+                historyCount: 0,
+                history: [],
+                instances: [],
+                durableState: "no_consumer_registered",
+                nextAction:
+                  "no worker process has registered; start it so it registers and adopts the published value",
+              },
+              scheduler: {
+                service: "scheduler",
+                field: "automation.schedulerPollSeconds",
+                publishedValue: 5,
+                adopted: false,
+                instanceCount: 0,
+                historyCount: 0,
+                history: [],
+                instances: [],
+                durableState: "no_consumer_registered",
+                nextAction:
+                  "no scheduler process has registered; start it so it registers and adopts the published value",
+              },
+              api: (settingsDocument()["consumers"] as Json)["api"],
+            },
+          }),
+        );
+      }
+      if (call.url.includes("/operations/automation/task-definitions")) {
+        return jsonResponse(automationInventory());
+      }
+      if (call.url.includes("/operations/automation/metrics")) {
+        return jsonResponse({ available: false });
+      }
+      if (call.url.includes("/operations/automation/records")) {
+        return jsonResponse({ items: [], total: 0 });
+      }
+      return undefined;
+    });
+    await connect("/configuration");
+
+    const workerAdoption = await screen.findByRole("region", {
+      name: "Worker 轮询采用情况",
+    });
+    const schedulerAdoption = screen.getByRole("region", {
+      name: "调度器轮询采用情况",
+    });
+    expect(within(workerAdoption).getByText("未检测到运行实例")).toBeTruthy();
+    expect(
+      within(workerAdoption).getByText("启动执行服务后再查看。"),
+    ).toBeTruthy();
+    expect(
+      within(workerAdoption).queryByText(/no worker process has registered/),
+    ).toBeNull();
+
+    expect(
+      within(schedulerAdoption).getByText("未检测到运行实例"),
+    ).toBeTruthy();
+    expect(
+      within(schedulerAdoption).getByText("启动调度器后再查看。"),
+    ).toBeTruthy();
+    expect(
+      within(schedulerAdoption).queryByText(
+        /no scheduler process has registered/,
+      ),
     ).toBeNull();
   });
 

@@ -302,11 +302,40 @@ const RUNTIME_STATUS_NOTES: Readonly<Record<string, string>> = {
   unreported: "稍后再查看服务报告。",
   override: "核对启动参数或部署配置。",
   stale: "检查服务运行状态和数据库连接。",
-  stopped: "启动该服务后再查看。",
-  stopped_unreported: "启动该服务后再查看。",
   unavailable: "检查服务与共享数据库的连接，再刷新页面。",
-  schema_incompatible: "检查服务是否与当前 MediaFlow 版本一致。",
+  schema_incompatible: "检查服务是否与当前 MediaFlow 版本一致，升级后重启。",
 };
+
+function runtimeServiceStartNote(service: string): string {
+  if (service === "worker") return "启动执行服务后再查看。";
+  if (service === "scheduler") return "启动调度器后再查看。";
+  return "启动该服务后再查看。";
+}
+
+function runtimeNextAction(
+  status: ConsumerAdoptionView["instances"][number]["status"],
+  service: string,
+  overrideSource: string | null,
+  durableState: string,
+): string | null {
+  if (status === "adopted") return null;
+  if (status === "stopped" || status === "stopped_unreported") {
+    return runtimeServiceStartNote(service);
+  }
+  if (status === "override") {
+    if (overrideSource === "cli") {
+      return "当前使用命令行覆盖值，移除启动参数覆盖并重启该服务后即可采用发布值。";
+    }
+    if (overrideSource === "deployment") {
+      return "当前使用部署覆盖值，移除部署配置覆盖并重启该服务后即可采用发布值。";
+    }
+    return RUNTIME_STATUS_NOTES.override;
+  }
+  if (status === "stale" && durableState === "consumer_heartbeat_stale") {
+    return "服务心跳过期，请检查进程状态或重启该服务。";
+  }
+  return RUNTIME_STATUS_NOTES[status] ?? null;
+}
 
 function serviceField(service: string): string | null {
   if (service === "api") return "automation.maximumActiveJobs";
@@ -373,39 +402,38 @@ function RuntimeService({
   } else if (instances.length === 0) {
     if (consumer.durableState === "no_consumer_registered") {
       state = "未检测到运行实例";
-      note =
-        consumer.service === "worker"
-          ? "启动执行服务后再查看。"
-          : "启动调度器后再查看。";
+      note = runtimeServiceStartNote(consumer.service);
     } else if (consumer.durableState === "no_current_consumer") {
       state = "未检测到运行实例";
       note =
-        consumer.explanation ??
-        "当前没有该服务的存活实例(心跳新鲜的进程),因此没有进程能报告采用情况,也不存在整体采用。请确认该服务正在运行并能访问共享数据库。";
+        "当前没有该服务的存活实例，请确认该服务正在运行并能连接共享数据库。";
     } else {
       state = "状态暂不可读";
       note =
-        consumer.explanation ??
-        "当前没有取得该服务的采用证据,请检查服务与共享数据库的连接后刷新。";
+        "当前没有取得该服务的采用证据，请检查服务与共享数据库的连接后刷新。";
     }
   } else if (statuses.size === 1) {
     const status = instances[0].status;
     state = ADOPTION_STATUS_LABELS[status];
-    note = RUNTIME_STATUS_NOTES[status] ?? null;
+    const overrideSources = new Set(
+      instances.map((instance) => instance.overrideSource),
+    );
+    const sharedOverride =
+      overrideSources.size === 1 ? instances[0].overrideSource : null;
+    const durableStates = new Set(
+      instances.map((instance) => instance.durableState),
+    );
+    const sharedDurableState =
+      durableStates.size === 1 ? instances[0].durableState : "";
+    note = runtimeNextAction(
+      status,
+      consumer.service,
+      sharedOverride,
+      sharedDurableState,
+    );
   } else {
     state = confirmed > 0 ? "部分已生效" : "各实例状态不同";
     note = `${confirmed} / ${consumer.instanceCount} 个实例已确认，展开查看其余实例。`;
-  }
-  if (
-    !consumer.adopted &&
-    !local &&
-    consumer.nextAction !== "" &&
-    consumer.nextAction !== "none"
-  ) {
-    note =
-      note === null
-        ? consumer.nextAction
-        : `${note} 下一步:${consumer.nextAction}`;
   }
   return (
     <section
@@ -452,6 +480,12 @@ function RuntimeService({
                   statuses.size === 1 && instance.status !== "adopted"
                     ? ""
                     : ADOPTION_STATUS_LABELS[instance.status];
+                const guidance = runtimeNextAction(
+                  instance.status,
+                  consumer.service,
+                  instance.overrideSource,
+                  instance.durableState,
+                );
                 return (
                   <li key={instance.instanceId}>
                     <code>{instance.instanceId}</code>
@@ -464,11 +498,7 @@ function RuntimeService({
                       )}
                       <span>{`实际使用 ${withUnit(instance.effectiveValue)}${override === null ? "" : ` · ${override}`}`}</span>
                     </p>
-                    {instance.status !== "adopted" &&
-                    instance.nextAction !== "" &&
-                    instance.nextAction !== "none" ? (
-                      <p>{instance.nextAction}</p>
-                    ) : null}
+                    {guidance === null ? null : <p>{guidance}</p>}
                     <details>
                       <summary>实例诊断</summary>
                       <dl>

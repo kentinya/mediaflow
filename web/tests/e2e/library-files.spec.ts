@@ -281,7 +281,9 @@ test("Files success state presents the reference composition with live Storage r
   await expect(
     strip.getByRole("button", { name: "source", exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("路径: /")).toBeVisible();
+  await expect(
+    page.locator(".mf-library-root-summary").getByText("/", { exact: true }),
+  ).toBeVisible();
   // No in-page directory tree: the released width holds the file pane only.
   await expect(page.getByRole("heading", { name: "目录" })).toHaveCount(0);
   await expect(page.getByRole("table")).toBeVisible();
@@ -1005,7 +1007,11 @@ test("ResourceLibrary Save keeps the old Active on failure and retries once safe
       .locator(".mf-library-card-select")
       .filter({ hasText: "E2E New Library" }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("路径: /media/new")).toBeVisible();
+  await expect(
+    page
+      .locator(".mf-library-root-summary")
+      .getByText("/media/new", { exact: true }),
+  ).toBeVisible();
 
   const savePosts = apiRequests.filter(
     (request) =>
@@ -1311,7 +1317,11 @@ test("card strip fills the width, overflow popover promotes the selection", asyn
       .locator(".mf-library-strip")
       .getByRole("button", { name: "资源库D", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("路径: /library-d")).toBeVisible();
+  await expect(
+    page
+      .locator(".mf-library-root-summary")
+      .getByText("/library-d", { exact: true }),
+  ).toBeVisible();
 });
 
 test("create folder and rename complete through the direct command dialogs", async ({
@@ -1445,7 +1455,11 @@ test("referenced ResourceLibrary removal stays blocked with bounded evidence", a
     .locator(".mf-library-strip")
     .getByRole("button", { name: "source", exact: true })
     .click();
-  await expect(page.getByText("路径: /media/incoming")).toBeVisible();
+  await expect(
+    page
+      .locator(".mf-library-root-summary")
+      .getByText("/media/incoming", { exact: true }),
+  ).toBeVisible();
   const writes: string[] = [];
   page.on("request", (request) => {
     if (
@@ -1483,7 +1497,11 @@ test("referenced ResourceLibrary removal stays blocked with bounded evidence", a
   expect(writes).toEqual([]);
   await page.goBack();
   await expect(page).toHaveURL(/\/resourcelib\/files/);
-  await expect(page.getByText("路径: /media/incoming")).toBeVisible();
+  await expect(
+    page
+      .locator(".mf-library-root-summary")
+      .getByText("/media/incoming", { exact: true }),
+  ).toBeVisible();
 });
 
 test("automation-only ResourceLibrary references open the current Automation management entry", async ({
@@ -1495,7 +1513,11 @@ test("automation-only ResourceLibrary references open the current Automation man
     .locator(".mf-library-strip")
     .getByRole("button", { name: "source", exact: true })
     .click();
-  await expect(page.getByText("路径: /media/incoming")).toBeVisible();
+  await expect(
+    page
+      .locator(".mf-library-root-summary")
+      .getByText("/media/incoming", { exact: true }),
+  ).toBeVisible();
   const writes: string[] = [];
   page.on("request", (request) => {
     if (
@@ -1536,7 +1558,11 @@ test("automation-only ResourceLibrary references open the current Automation man
 
   await page.goBack();
   await expect(page).toHaveURL(/\/resourcelib\/files/);
-  await expect(page.getByText("路径: /media/incoming")).toBeVisible();
+  await expect(
+    page
+      .locator(".mf-library-root-summary")
+      .getByText("/media/incoming", { exact: true }),
+  ).toBeVisible();
 });
 
 test("mixed ResourceLibrary references expose both current management entries", async ({
@@ -1548,7 +1574,11 @@ test("mixed ResourceLibrary references expose both current management entries", 
     .locator(".mf-library-strip")
     .getByRole("button", { name: "source", exact: true })
     .click();
-  await expect(page.getByText("路径: /media/incoming")).toBeVisible();
+  await expect(
+    page
+      .locator(".mf-library-root-summary")
+      .getByText("/media/incoming", { exact: true }),
+  ).toBeVisible();
   const writes: string[] = [];
   page.on("request", (request) => {
     if (
@@ -1579,7 +1609,11 @@ test("mixed ResourceLibrary references expose both current management entries", 
   await expect(page.getByRole("row", { name: /movie-library/ })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/resourcelib\/files/);
-  await expect(page.getByText("路径: /media/incoming")).toBeVisible();
+  await expect(
+    page
+      .locator(".mf-library-root-summary")
+      .getByText("/media/incoming", { exact: true }),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "资源库操作 source" }).click();
   await page.getByRole("menuitem", { name: "删除资源库" }).click();
@@ -1597,7 +1631,11 @@ test("mixed ResourceLibrary references expose both current management entries", 
 
   await page.goBack();
   await expect(page).toHaveURL(/\/resourcelib\/files/);
-  await expect(page.getByText("路径: /media/incoming")).toBeVisible();
+  await expect(
+    page
+      .locator(".mf-library-root-summary")
+      .getByText("/media/incoming", { exact: true }),
+  ).toBeVisible();
 });
 
 test("a stale removal confirmation keeps the dialog open with a re-review action", async ({

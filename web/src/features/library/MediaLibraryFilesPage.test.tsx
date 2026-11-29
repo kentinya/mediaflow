@@ -182,9 +182,19 @@ describe("MediaLibrary Files journey", () => {
     ).toBeVisible();
     // Cards carry identity only; the shared context carries enabled state and
     // the exact configured root, without exposing Storage facts.
-    expect(await screen.findByText("已启用")).toBeVisible();
-    expect(screen.getByText("路径: /Movies")).toBeVisible();
-    expect(screen.queryByText("路径: /TV Shows")).toBeNull();
+    const summary = (await screen.findByText("已启用")).closest(
+      ".mf-library-root-summary",
+    ) as HTMLElement | null;
+    expect(summary).not.toBeNull();
+    expect(within(summary!).getByText("路径")).toBeVisible();
+    expect(within(summary!).getByText("/Movies")).toBeVisible();
+    expect(within(summary!).getByText("状态")).toBeVisible();
+    expect(within(summary!).getByText("已启用")).toBeVisible();
+    const terms = Array.from(summary!.querySelectorAll("dt")).map(
+      (term) => term.textContent,
+    );
+    expect(terms).toEqual(["路径", "状态"]);
+    expect(screen.queryByText("/TV Shows")).toBeNull();
     expect(screen.queryByText("存储: 115 Storage")).toBeNull();
     expect(screen.queryByText("存储: Quark Storage")).toBeNull();
     expect(screen.queryByText(/个文件/)).toBeNull();
@@ -914,7 +924,7 @@ describe("MediaLibrary Files journey", () => {
     expect(
       await screen.findByRole("row", { name: "文件条目 电影" }),
     ).toBeVisible();
-    expect(screen.getByText("路径: /TV Shows")).toBeVisible();
+    expect(screen.getByText("/TV Shows")).toBeVisible();
 
     await act(async () => {
       resolveFolder(

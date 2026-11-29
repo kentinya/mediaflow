@@ -269,6 +269,10 @@ export function LibraryCardStrip({
   const menuLabel = actionLabel ?? "资源库";
   const menuRemoveLabel = removeLabel ?? "删除资源库";
   const menuEditLabel = editLabel ?? "编辑资源库";
+  const selectedLibrary = libraries.find(
+    (library) => library.id === selectedLibraryId,
+  );
+  const enabled = selectedLibrary?.enabled ?? true;
   const { containerRef, visibleCount } = useVisibleCardCount();
   const [moreOpen, setMoreOpen] = useState(false);
   const [overflowQuery, setOverflowQuery] = useState("");
@@ -408,10 +412,24 @@ export function LibraryCardStrip({
           </div>
         )}
       </div>
-      <p className="mf-library-root-summary">
-        <span className="mf-library-enabled">已启用</span>
-        <span>路径: {rootPath === "" ? "/" : "/" + rootPath}</span>
-      </p>
+      <dl className="mf-library-root-summary">
+        <div>
+          <dt>路径</dt>
+          <dd>
+            <code>{rootPath === "" ? "/" : "/" + rootPath}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>状态</dt>
+          <dd>
+            <span
+              className={enabled ? "mf-library-enabled" : "mf-library-disabled"}
+            >
+              {enabled ? "已启用" : "已停用"}
+            </span>
+          </dd>
+        </div>
+      </dl>
     </div>
   );
 }

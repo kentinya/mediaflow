@@ -4423,7 +4423,9 @@ test("Task55.1 mixed ResourceLibrary references open their current management en
   await expect(page).toHaveURL(
     /\/resourcelib\/files\?resourceLibraryId=source$/,
   );
-  await expect(page.getByText("路径: /", { exact: true })).toBeVisible();
+  await expect(
+    page.locator(".mf-library-root-summary").getByText("/", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "资源库操作 Unified media source" }),
   ).toBeVisible();
@@ -4455,7 +4457,9 @@ test("Task55.1 mixed ResourceLibrary references open their current management en
   await expect(page).toHaveURL(
     /\/resourcelib\/files\?resourceLibraryId=source$/,
   );
-  await expect(page.getByText("路径: /", { exact: true })).toBeVisible();
+  await expect(
+    page.locator(".mf-library-root-summary").getByText("/", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "资源库操作 Unified media source" }),
   ).toBeVisible();

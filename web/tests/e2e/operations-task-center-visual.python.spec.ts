@@ -390,6 +390,74 @@ test("capture the four task-center views and the problem-file states", async ({
   await page.unroute("**/api/operations/runs*");
 });
 
+test("[Task60.5] titled pages keep one 10px title card inset and the same right action edge", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await submitSignIn(page, accountForToken(TOKEN));
+  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+
+  const titles = [
+    ["文件", "Files"],
+    ["媒体库", "Library"],
+    ["存储管理", "Storage management"],
+    ["自动化", "Automation"],
+    ["任务中心", "任务中心"],
+  ] as const;
+  const readHeader = async (title: string, sidebarLabel: string) => {
+    await openSidebarLink(page, sidebarLabel);
+    await expect(
+      page.getByRole("heading", { name: title, exact: true }),
+    ).toBeVisible();
+    return page.locator(".mf-page-header").evaluate((header) => {
+      const titleElement = header.querySelector("h1, h2");
+      const actions = header.querySelector(".mf-page-header-actions");
+      if (titleElement === null) {
+        throw new Error("page header has no title");
+      }
+      const headerRect = header.getBoundingClientRect();
+      const titleRect = titleElement.getBoundingClientRect();
+      const actionRect = actions?.getBoundingClientRect() ?? null;
+      return {
+        titleTopGap: Math.round(titleRect.top - headerRect.top),
+        titleLeftGap: Math.round(titleRect.left - headerRect.left),
+        actionBottomGap:
+          actionRect === null
+            ? null
+            : Math.round(headerRect.bottom - actionRect.bottom),
+        actionRightGap:
+          actionRect === null
+            ? null
+            : Math.round(headerRect.right - actionRect.right),
+        pageWidth: document.documentElement.scrollWidth,
+      };
+    });
+  };
+
+  for (const scheme of ["light", "dark"] as const) {
+    await selectScheme(page, scheme);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const [title, sidebarLabel] of titles) {
+      const metrics = await readHeader(title, sidebarLabel);
+      expect(metrics.titleTopGap).toBe(10);
+      expect(metrics.titleLeftGap).toBe(15);
+      if (metrics.actionRightGap !== null) {
+        expect(metrics.actionRightGap).toBe(15);
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 560 });
+    for (const [title, sidebarLabel] of titles) {
+      const metrics = await readHeader(title, sidebarLabel);
+      expect(metrics.titleTopGap).toBe(10);
+      expect(metrics.titleLeftGap).toBe(15);
+      if (metrics.actionBottomGap !== null) {
+        expect(metrics.actionBottomGap).toBe(10);
+      }
+      expect(metrics.pageWidth).toBeLessThanOrEqual(390);
+    }
+  }
+});
+
 test("[Task60.4] a finished task-center page keeps one bottom inset without an empty scroll", async ({
   page,
   request,

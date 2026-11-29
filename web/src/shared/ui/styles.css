@@ -4179,12 +4179,38 @@ button.mf-grid-button {
   background: var(--theme-panel);
 }
 
+.mf-library-root-summary > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.mf-library-root-summary dt {
+  color: var(--theme-muted);
+  font-weight: 500;
+}
+
+.mf-library-root-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .mf-library-enabled {
   color: var(--theme-ok);
   white-space: nowrap;
   padding: 2px 8px;
   border-radius: 99px;
   background: var(--theme-ok-bg, var(--theme-field));
+}
+
+.mf-library-disabled {
+  color: var(--theme-muted);
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--theme-field);
 }
 
 /* ------------------------------------------------------------------ */
@@ -14797,9 +14823,9 @@ html[data-appearance-scheme]
   border-block: 1px solid var(--theme-edge);
   background: var(--theme-panel);
 }
-/* Files keeps its established header height: the reading band adds the
-   surface, not extra page height that would turn a short page into an empty
-   scroll. The title's line box already supplies its vertical inset. */
+/* Files keeps its established reading band. Task60.5's shared title card owns
+   the block inset and all four edges; this rule only paints the themed
+   surface behind the earlier border-block contract. */
 html[data-appearance-scheme] .mf-files-header {
   border-block: 1px solid var(--theme-edge);
   background: var(--theme-panel);
@@ -16842,24 +16868,10 @@ html[data-appearance-scheme]
   padding: 9px 14px;
 }
 
+/* The legacy Files rule must not override the shared title card's 9px block
+   inset (10px including its border) or its 390px action placement. */
 html[data-appearance-scheme] .mf-files-page .mf-files-header {
-  height: auto;
-  min-height: 62px;
   margin-bottom: 16px;
-  padding-block: 0;
-}
-
-/* The MediaLibrary/Files title card owns no block inset: its page already ends
-   exactly at the 1440x900 viewport, so any extra block padding becomes an
-   empty document scroll. The task center therefore takes the same vertical
-   metric (1px border + the 36px title line box) instead of growing that
-   shared card, and both titles start on the same y. */
-html[data-appearance-scheme] .mf-operations-inventory > .mf-dashboard-head {
-  padding-block: 0;
-}
-
-html[data-appearance-scheme] .mf-files-page .mf-files-header-actions {
-  padding-top: 0;
 }
 
 /* A scroll thumb must never reserve page width or shift a card edge.  Native
