@@ -1243,6 +1243,12 @@ eligible files are unselected by default and reviewed on the current zero-change
 admitted siblings are not replayed. Ended plans have no history/reopen view; the exact original
 Task and its file evidence remain readable.
 
+If an OpenList move times out, the affected file appears as `效果未确认` in the original Task.
+Authorized files on independent paths can continue in that Task after their checks pass and
+count as successful after verification. Open the affected file's result and check the actual
+source and destination before deciding on any further action. A file can remain under its
+original name in the destination directory if Move reached OpenList before the timeout.
+
 Task detail shows flow and actual progress first, followed by independent file results and
 expandable file rows. The ended list and detail count confirmed, partial and failed file outcomes
 from the same formal-result basis; uncertain effects and missing records are not successes or

@@ -926,8 +926,17 @@ and the provider's cache.
 
 `open_read()` obtains `raw_url` from `/api/fs/get` and streams the content. Same-Storage native
 Move／Rename keeps the existing source/conflict checks and target-size/source-absence verification.
-NFO, Hash and streamed transfers continue to use the explicit content-read path. This is the
-CURRENT adapter contract accepted in PATCH-20261108-3.
+NFO, Hash and streamed transfers continue to use the explicit content-read path.
+
+For a same-mount native Move／Rename, the OpenList adapter waits 0.5 seconds after each successful
+native response. When both directory and name change, Move runs first, then Rename. A single
+native Move or Rename waits once. Manual and automatic organizing, including Run once, share this
+adapter behavior. The executor verifies the outcome using cached directory reads. After a Move
+timeout, it records the attempt as unverified and ends that file before Rename or final
+verification. The current Worker must durably settle the attempt before an authorized sibling
+with disjoint paths and passing checks can run in the same Task. The original, target and
+intermediate paths and any affected attachment or cleanup paths retain their unverified-effect
+protection. [PATCH-20261129-2 acceptance](https://github.com/kentinya/mediaflow/blob/299417b4c7edd583410d790b861c1183c307bc9a/TASK.md)
 
 ### Storage and path semantics
 
