@@ -23,7 +23,7 @@ Implementation Authorization: USER AUTHORIZED
 用户明确了两项范围。OpenList 同挂载原生移动的等待由 OpenList 适配器负责，覆盖手动整理和自动整理。
 逐文件技术失败后的安全续行覆盖各整理入口、Storage 和单项阶段。Files 沿用准备和确认，自动化沿用定时
 计划及「运行一次」的授权，原 Task 内分别保留主文件与附件的执行证据。现有核验继续以目录缓存读取检查
-目标存在、大小相符且源消失。原 Task 详情展示逐项结果、失败阶段、已知效果及适用的下一步。
+目标存在、大小相符且源消失。后端逐项结果保留失败阶段和已知效果，原 Task 详情沿用现有结果、证据及恢复入口。
 适用 `REQ-STO-002`、`REQ-ORG-007/008/010/012`、`V2-OPS-019/021`、`V2-AUTO-010/011/015` 和 `V2-TASK-012–014`。
 [Requirements](docs/requirements.md) · [V2 Requirements](docs/v2-requirements.md) ·
 [手动整理与任务详情](docs/product-experience.md#current--files-organize-overview-and-task-center-slice59-pass--closed) ·
@@ -74,6 +74,8 @@ Implementation Authorization: USER AUTHORIZED
 执行中仍显示「正在整理文件」。每个文件的结果落库后，页面通过现有轮询更新处理进度和成功数。
 文件 A 移动超时时，其结果沿用「效果未确认」。路径独立的文件 B 在原 Task 继续执行，核验成功并落库后
 计入成功数。重新打开任务详情，仍可从现有入口查看各文件的结果、证据及下一步。
+移动或改名的具体失败阶段由后端记录，通过持久化结果和现有任务结果 API 验收。浏览器用例复验原有
+「效果未确认」、证据回读和进度更新，沿用现有页面字段、文案和交互。
 
 ### 验收条件
 
@@ -177,7 +179,7 @@ Ruff 检查及治理检查均通过。候选 `web/` 差异为空。下列四个�
   [Task 协调器](mediaflow/application/task_runtime.py)
 - **B-02 仍未通过 · P1。** 只改名时实际调用 `/api/fs/rename`，超时却标记为 `move`。自动整理的组合
   移动后改名超时已保留移动和中间路径，持久结果仍只有泛化的效果未确认信息。按实际原生请求标记失败阶段，
-  将受控的失败阶段保留到现有逐项结果和附件证据。覆盖只改名和组合改名超时，核对原 Task 详情回读，
-  同时维持未知效果及现有页面契约。
+  将受控的失败阶段保留到后端逐项结果和附件证据。覆盖只改名和组合改名超时，通过持久化结果及现有
+  任务结果 API 核对阶段和未知效果。浏览器用例复验既有页面行为。
   [OpenList 适配器](mediaflow/infrastructure/openlist_storage.py) ·
   [结果说明](mediaflow/application/failure_explanation.py)
