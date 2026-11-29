@@ -7,7 +7,7 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
@@ -115,3 +115,26 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/ru
 ### 边界
 
 保留既有 RBAC、发布原子性、配置快照绑定、策略计算语义和输出路径构成。诊断、目录浏览和自动更新不创建任务、不授予执行权限、不写入媒体。此 Task 限于整理规则及其直接复用的读取、权限和诊断接口。系统设置、自动化、媒资整理执行器、现有外部调用契约及闭合 Slice 历史均在范围外。
+
+### B 复核 · FIX REQUIRED
+
+```text
+Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..646ea043ee4ed7452cc0f9393d9c2e8a30ab5579
+Handoff: f796f64141e0afa098e2562df5616effa8e16926
+Decision: FIX REQUIRED
+Authorized bug acceptance complete: NO
+Next: SAME TASK FIX LOOP
+```
+
+交接提交与候选之间只改 `TASK.md`。B 从候选源码构建生产 Web，通过临时 SQLite 的真实 Python 应用验证。
+`npm run build` 和 Task 指定的真实浏览器用例 5 项通过。另在 1440×900、390×520、390×300 分别打开七族添加、编辑、复制共 21 个入口。
+所有 15 个双入口卡片的设置和测试在切换前、切换后、切回均为 112×36 CSS 像素，另 6 个卡片仅显示设置。
+补测发现以下验收阻塞。T4 完整回归、生产制品校验和未覆盖的验收旅程由 B 在修正候选上执行。
+
+1. **合并概览并保留绑定卡片的返回位置。** 生产构建仍有独立「类型策略」页面。从概览点「添加类型策略」，背景立即跳到 `?section=typeBindings&dialog=create`，策略数量区消失，关闭后停在独立清单。令旧绑定入口指向合并页。添加、编辑、复制及原编辑深链都以同一个概览为背景，关闭或保存后回到原绑定清单，保留筛选、滚动和焦点。补测三个入口和旧地址。
+2. **落实清单行的「名称 / ID」。** 三种视口下七族样例均只有分开的名称和 ID 元素，行内缺少 `/`，分类与窄屏命名样例仍整段换行。把分隔符放进实际行内容，并在横向滚动区域中给常见长值保留同行空间。补测所有七族的实际行文本和长值布局，保留完整值可读、可复制。
+3. **按定稿补齐分类子卡和路径交互。** 在相同视口选「国漫」，候选子卡没有任何表单输入，定稿子卡有 15 个输入控件，可直接调整规则、匹配条件和目标目录后再添加。恢复子卡内编辑及连续添加、行内编辑的取消和应用。子卡复用现有滚动指示与开合动效。选「纪录片」时电影和剧集两个已选项的前景、背景色完全相同，需按选项区分。真实浏览中「选择库根」清空路径并关闭选择器，随后保存被前端校验拒绝且未发发布请求。按现行非空相对路径校验及定稿，把库根明确作为浏览起点，仅确认有效的库内相对目录，保留取消和旧目标。回归模板可修改、同组多选颜色、实际目录选择、保存读回及零媒体写入。
+4. **让两项元数据诊断遵守实际输入和请求预算。** API 补测分别提交同一标题的 1999 与 2024，两次调用的 Provider 均收到 `year=None`。查询诊断须把有效年份传入 Provider 与候选评分，结果绑定提交时的标题、年份和策略，编辑采样后应标为过期。连通性探测使用 TMDB 适配器和隔离传输，`maxProviderRequests=1`、`maxSearchPages=3`、`retryCount=0` 时实际请求第 1、2、3 页，结果仍称一次。探测应只发一次有界的全新请求，按真实行为记录证据并区分限流、超时和鉴权。用两组年份及多页响应补足真实传输回归。
+
+本地证据在 `.git/validation-evidence/646ea043ee4ed7452cc0f9393d9c2e8a30ab5579/B-review/`。
+`real-rules.log`、`card-size-matrix.log`、`native-overview-and-design.log`、`browser-repro.log`、`metadata-year-proof.log`、`metadata-probe-proof.log` 和同目录截图记录了执行结果。
