@@ -11,16 +11,14 @@
  * leave and reopen.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useBlocker } from "@tanstack/react-router";
 import { Button } from "../../shared/ui/Button";
-import { useBodyScrollLock } from "../../shared/ui/modal-card";
+import {
+  useBodyScrollLock,
+  useModalCardExit,
+} from "../../shared/ui/modal-card";
+import { useFormExitHandoff } from "../../shared/ui/form-exit";
 
 export const AUTOMATION_CARD_EXIT_MS = 160;
 
@@ -49,9 +47,8 @@ export interface AutomationCardExitOptions {
   readonly hasUnsavedInput: () => boolean;
   /** The operator committed the discard choice: clear dialog-owned input. */
   readonly onDiscardCommitted?: () => void;
-  /** The field focus returns to when the discard choice is cancelled. */
-  readonly firstFieldId: string;
-  readonly discardContinueId: string;
+  /** The exact draft this form would discard. */
+  readonly discardDetail: string;
   /** Where focus returns when the original invoker is gone (list entry). */
   readonly focusReturnId: string;
 }
@@ -59,7 +56,16 @@ export interface AutomationCardExitOptions {
 export interface AutomationCardExit {
   readonly layerRef: RefObject<HTMLDivElement | null>;
   readonly closing: boolean;
+  /** Alias kept for hosts that name the confirmation by its old prompt role. */
   readonly discardPromptOpen: boolean;
+  readonly confirmVisible: boolean;
+  readonly confirmActive: boolean;
+  readonly confirmExiting: boolean;
+  readonly formExiting: boolean;
+  readonly formHidden: boolean;
+  readonly formInert: boolean;
+  readonly formActive: boolean;
+  readonly discardDetail: string;
   /** The route/browser-back blocker is currently holding a navigation. */
   readonly routeBlocked: boolean;
   readonly attemptClose: () => void;
@@ -79,8 +85,9 @@ export interface AutomationCardExit {
 
 /**
  * Exit, discard-choice and navigation protection shared by both card entries.
- * The blocked route/browser-back navigation shows the same pinned decision as
- * the close button; a confirmed outcome releases the block with the result.
+ * The blocked route/browser-back navigation opens the same independent
+ * confirmation as the close button; a confirmed discard releases the block
+ * with the result, while continuing withdraws it.
  */
 export function useAutomationCardExit(
   options: AutomationCardExitOptions,
@@ -92,11 +99,8 @@ export function useAutomationCardExit(
   );
   const bypassBlockerRef = useRef(false);
   const blockersResetRef = useRef<(() => void) | null>(null);
-  const discardReturnFocusRef = useRef<HTMLElement | null>(null);
-  const lastFieldFocusRef = useRef<HTMLElement | null>(null);
-  const exitTimerRef = useRef<number | null>(null);
-  const [closing, setClosing] = useState(false);
-  const [discardArmed, setDiscardArmed] = useState(false);
+  const retainedNavigationRef = useRef(false);
+  const exit = useModalCardExit();
 
   const blocker = useBlocker({
     shouldBlockFn: () => !bypassBlockerRef.current && shouldBlockLeave(),
@@ -106,57 +110,81 @@ export function useAutomationCardExit(
     blockersResetRef.current =
       blocker.status === "blocked" ? blocker.reset : null;
   }, [blocker]);
+  const blockerRef = useRef(blocker);
+  useEffect(() => {
+    blockerRef.current = blocker;
+  });
+
+  const handoff = useFormExitHandoff({
+    isDirty: hasUnsavedInput,
+    isBusy: isSubmitting,
+    formRef: layerRef,
+    onDiscard: () => {
+      // Discarding is the one explicit decision; release the held navigation
+      // with the same one-shot bypass before the retained intent runs.
+      bypassBlockerRef.current = true;
+      options.onDiscardCommitted?.();
+    },
+    onContinue: () => {
+      retainedNavigationRef.current = false;
+      const current = blockerRef.current;
+      if (current.status === "blocked") current.reset();
+    },
+    exit: (intent, kind) => {
+      bypassBlockerRef.current = true;
+      if (kind === "clean") {
+        exit.beginClose(intent);
+        return;
+      }
+      // The form already played the shared exit before the confirmation.
+      intent();
+    },
+  });
+  const interactiveRef = useRef(handoff.formActive);
+  useEffect(() => {
+    interactiveRef.current = handoff.formActive;
+  }, [handoff.formActive]);
 
   const beginExit = (after: (() => void) | null) => {
-    if (closing) return;
-    setClosing(true);
-    const finish = () => {
-      if (after !== null) after();
-      else onClose();
-    };
-    if (prefersReducedMotion()) {
-      finish();
-      return;
-    }
-    exitTimerRef.current = window.setTimeout(finish, AUTOMATION_CARD_EXIT_MS);
+    exit.beginClose(after ?? onClose);
   };
 
   const commitClose = () => {
     if (isSubmitting()) return;
-    setDiscardArmed(false);
-    options.onDiscardCommitted?.();
-    discardReturnFocusRef.current = null;
-    bypassBlockerRef.current = true;
-    if (blocker.status === "blocked") {
-      const proceed = blocker.proceed;
-      beginExit(() => proceed());
-      return;
-    }
-    beginExit(onClose);
+    handoff.discardAndExit();
   };
 
   const attemptClose = () => {
-    if (isSubmitting() || closing) return;
-    if (discardArmed) {
-      // A second close gesture while the choice is open keeps the input and
-      // returns to the field the operator was editing.
-      cancelDiscard();
-      return;
-    }
-    if (blocker.status === "blocked") {
-      setDiscardArmed(true);
-      return;
-    }
-    if (hasUnsavedInput()) {
-      setDiscardArmed(true);
-      return;
-    }
-    commitClose();
+    if (isSubmitting() || exit.closing || !handoff.formActive) return;
+    const blocked = blocker.status === "blocked";
+    retainedNavigationRef.current = blocked;
+    handoff.requestExit(blocked ? () => blocker.proceed() : onClose);
   };
   const attemptCloseRef = useRef(attemptClose);
   useEffect(() => {
     attemptCloseRef.current = attemptClose;
   });
+
+  // Browser Back / route navigation is the same close gesture: it opens the
+  // independent confirmation and only the explicit discard releases it.
+  useEffect(() => {
+    if (blocker.status !== "blocked" || !handoff.formActive) return;
+    retainedNavigationRef.current = true;
+    handoff.requestExit(() => blocker.proceed());
+  }, [blocker, handoff, handoff.formActive, handoff.requestExit]);
+
+  // A later Back while the confirmation is already open is the same single
+  // decision, not a second navigation: drop it unless it is the navigation
+  // this confirmation is holding.
+  useEffect(() => {
+    if (
+      handoff.confirmVisible &&
+      blocker.status === "blocked" &&
+      !retainedNavigationRef.current
+    ) {
+      blocker.reset();
+    }
+  }, [blocker, handoff.confirmVisible]);
 
   function releaseBlockedNavigation() {
     const reset = blockersResetRef.current;
@@ -164,45 +192,10 @@ export function useAutomationCardExit(
     if (reset !== null) reset();
   }
 
-  function cancelDiscard() {
-    setDiscardArmed(false);
-    if (blocker.status === "blocked") blocker.reset();
-    const previous = discardReturnFocusRef.current;
-    discardReturnFocusRef.current = null;
-    window.requestAnimationFrame(() => {
-      if (previous !== null && document.contains(previous)) {
-        previous.focus();
-        return;
-      }
-      document.getElementById(options.firstFieldId)?.focus();
-    });
-  }
-
-  const discardPromptOpen =
-    !isSubmitting() && (discardArmed || blocker.status === "blocked");
-
-  // The discard choice is always visible and focusable: it is rendered above
-  // the scrolling fields, the safe "keep editing" action receives focus, and
-  // cancelling restores the exact field the operator was editing.
-  useEffect(() => {
-    if (!discardPromptOpen) return;
-    const active = document.activeElement;
-    // Prefer the last field the operator edited, so both the close button and
-    // a backdrop click return to the same input rather than a dismissed button.
-    discardReturnFocusRef.current =
-      lastFieldFocusRef.current ??
-      (active instanceof HTMLElement && active !== document.body
-        ? active
-        : null);
-    const timer = window.requestAnimationFrame(() => {
-      document.getElementById(options.discardContinueId)?.focus();
-    });
-    return () => window.cancelAnimationFrame(timer);
-  }, [discardPromptOpen, options.discardContinueId]);
-
-  // Escape, Tab trapping and the first focus belong to the card. The invoker
-  // is captured at mount; focus returns to it when the card unmounts, or to
-  // the fallback list entry after a route-level open/close.
+  // Escape, Tab trapping and the first focus belong to the card. The
+  // independent confirmation owns them while the form is suspended. The
+  // invoker is captured at mount; focus returns to it when the card unmounts,
+  // or to the fallback list entry after a route-level open/close.
   useEffect(() => {
     const layer = layerRef.current;
     const focusables = () =>
@@ -212,6 +205,7 @@ export function useAutomationCardExit(
         ) ?? [],
       ).filter((element) => element.offsetParent !== null);
     const handleKey = (event: KeyboardEvent) => {
+      if (!interactiveRef.current) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -238,19 +232,8 @@ export function useAutomationCardExit(
       }
     };
     document.addEventListener("keydown", handleKey, true);
-    const handleFocusIn = (event: FocusEvent) => {
-      const target = event.target;
-      if (
-        target instanceof HTMLElement &&
-        ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)
-      ) {
-        lastFieldFocusRef.current = target;
-      }
-    };
-    layer?.addEventListener("focusin", handleFocusIn);
     return () => {
       document.removeEventListener("keydown", handleKey, true);
-      layer?.removeEventListener("focusin", handleFocusIn);
     };
   }, []);
 
@@ -258,7 +241,9 @@ export function useAutomationCardExit(
   // interaction stop, and the sibling list surface is inert. The shared lock
   // also reserves the measured scrollbar gutter, so hiding the scrollbar never
   // widens/reflows the background list. Cleanup restores exactly the previous
-  // state so an interrupted close cannot leave a lock or padding behind.
+  // state so an interrupted close cannot leave a lock or padding behind. The
+  // suspended form stays mounted behind the confirmation, so this lock spans
+  // both cards and releases only when the journey really ends.
   useBodyScrollLock();
 
   useEffect(() => {
@@ -280,9 +265,6 @@ export function useAutomationCardExit(
 
   useEffect(
     () => () => {
-      if (exitTimerRef.current !== null) {
-        window.clearTimeout(exitTimerRef.current);
-      }
       const invoker = invokerRef.current;
       if (invoker instanceof HTMLElement && document.contains(invoker)) {
         // Never scroll while handing focus back: the list's preserved scroll
@@ -301,22 +283,26 @@ export function useAutomationCardExit(
   );
 
   const resetExit = () => {
-    if (exitTimerRef.current !== null) {
-      window.clearTimeout(exitTimerRef.current);
-      exitTimerRef.current = null;
-    }
-    setClosing(false);
-    setDiscardArmed(false);
+    exit.reset();
+    handoff.reset();
   };
 
   return {
     layerRef,
-    closing,
-    discardPromptOpen,
+    closing: exit.closing,
+    discardPromptOpen: handoff.confirmVisible,
+    confirmVisible: handoff.confirmVisible,
+    confirmActive: handoff.confirmActive,
+    confirmExiting: handoff.confirmExiting,
+    formExiting: handoff.formExiting,
+    formHidden: handoff.formHidden,
+    formInert: handoff.formInert,
+    formActive: handoff.formActive,
+    discardDetail: options.discardDetail,
     routeBlocked: blocker.status === "blocked",
     attemptClose,
     commitClose,
-    cancelDiscard,
+    cancelDiscard: handoff.continueEditing,
     beginExit,
     resetExit,
     releaseBlockedNavigation,
@@ -334,6 +320,8 @@ export interface AutomationCardShellProps {
   readonly closeLabel: string;
   readonly closeDisabled: boolean;
   readonly onRequestClose: () => void;
+  readonly hidden?: boolean;
+  readonly inert?: boolean;
   readonly children: ReactNode;
 }
 
@@ -348,11 +336,15 @@ export function AutomationCardShell({
   closeLabel,
   closeDisabled,
   onRequestClose,
+  hidden = false,
+  inert = false,
   children,
 }: AutomationCardShellProps) {
   return (
     <div
       ref={layerRef}
+      hidden={hidden}
+      inert={inert ? true : undefined}
       className={
         closing
           ? "mf-automation-create-layer mf-automation-create-layer-exiting"

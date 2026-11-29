@@ -143,6 +143,47 @@ describe("AddResourceLibraryDrawer", () => {
     });
   });
 
+  it("hands an edited Add card to the independent confirmation", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderDrawer(
+      <AddResourceLibraryDrawer
+        open
+        storages={storages}
+        onClose={onClose}
+        onSave={vi.fn()}
+        saving={false}
+        saveError={null}
+      />,
+    );
+    const name = await screen.findByLabelText("名称 *");
+    await user.type(name, "保留的库名");
+    await user.click(screen.getByRole("button", { name: "取消" }));
+
+    const confirmation = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
+    expect(screen.queryByRole("dialog", { name: "添加资源库" })).toBeNull();
+    expect(
+      within(confirmation).getByText(/将丢弃本次填写的资源库配置/),
+    ).toBeVisible();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(
+      within(confirmation).getByRole("button", { name: "继续编辑" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("dialog", { name: "添加资源库" })).toBeVisible(),
+    );
+    expect(screen.getByLabelText("名称 *")).toHaveValue("保留的库名");
+
+    // Changing the value back to the baseline makes the next close clean.
+    await user.clear(screen.getByLabelText("名称 *"));
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
   it("keeps step validation ordered and submits the bounded candidate once", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn<(candidate: SaveResourceLibraryOptions) => void>();

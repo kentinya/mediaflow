@@ -1051,6 +1051,10 @@ test.describe("Storage management", () => {
     // Refreshing the authority re-reads the current Active, then re-opening
     // the form binds to the new identity and the same intent publishes.
     await drawer.getByRole("button", { name: "取消" }).click();
+    await page
+      .getByRole("alertdialog", { name: "放弃未保存的修改？" })
+      .getByRole("button", { name: "放弃并关闭" })
+      .click();
     await editRow(page, "NAS 媒体").click();
     const refreshed = storageDrawer(page, "nas-media");
     await refreshed.getByLabel("名称 *").fill("刷新后编辑");
@@ -1282,6 +1286,10 @@ test.describe("Storage management", () => {
     });
 
     await drawer.getByRole("button", { name: "关闭添加存储" }).click();
+    await page
+      .getByRole("alertdialog", { name: "放弃未保存的修改？" })
+      .getByRole("button", { name: "放弃并关闭" })
+      .click();
     await expect(storageDrawer(page)).toHaveCount(0);
   });
 

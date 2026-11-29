@@ -31,6 +31,10 @@ import {
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
+import {
+  FormDiscardConfirmation,
+  useFormExitHandoff,
+} from "../../shared/ui/form-exit";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   authorityIdentity,
@@ -294,7 +298,6 @@ export function RulesObjectCard({
   const [panel, setPanel] = useState<"settings" | "test">("settings");
   const [verify, setVerify] = useState<VerifyPanelState | null>(null);
   const [frozenState, setFrozenState] = useState<FrozenSubmit | null>(null);
-  const [discardArmed, setDiscardArmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const dirtyRef = useRef(dirty);
@@ -552,6 +555,7 @@ export function RulesObjectCard({
   // --- route/browser-back protection: a Back gesture receives exactly the
   // blocked-navigation decision the close button makes.
   const bypassBlockerRef = useRef(false);
+  const retainedNavigationRef = useRef(false);
   const blocker = useBlocker({
     shouldBlockFn: () =>
       !bypassBlockerRef.current &&
@@ -567,6 +571,7 @@ export function RulesObjectCard({
     blockerRef.current = blocker;
   });
   const exit = useModalCardExit();
+  const formLayerRef = useRef<HTMLDivElement | null>(null);
 
   /** Release the route blocker before this card performs its own navigate. */
   const releaseBlocker = () => {
@@ -580,63 +585,47 @@ export function RulesObjectCard({
   };
 
   /**
-   * The safe side of the discard choice: withdraw the prompt and cancel any
-   * held browser Back (restoring this card's own address/history position)
-   * while keeping the input, its read pairing and the open subject intact.
+   * The safe side of the discard decision: withdraw the confirmation and
+   * cancel any held browser Back (restoring this card's own address/history
+   * position) while keeping the input, its read pairing and the open subject.
    */
-  const continueEditing = () => {
-    setDiscardArmed(false);
-    const current = blockerRef.current;
-    if (current.status === "blocked") current.reset();
-    window.requestAnimationFrame(() => {
-      card.layerRef.current
-        ?.querySelector<HTMLElement>(".mf-modal-close")
-        ?.focus({ preventScroll: true });
-    });
-  };
-
-  const commitClose = () => {
-    if (savingRef.current) return;
-    const currentBlocker = blockerRef.current;
-    if (dirtyRef.current) {
+  const handoff = useFormExitHandoff({
+    isDirty: () => dirtyRef.current,
+    isBusy: () => savingRef.current,
+    formRef: formLayerRef,
+    onDiscard: () => {
       // Discard is one explicit decision: the correctable input is forgotten
-      // exactly once, here — a repeated close gesture never discards.
+      // exactly once, and the retained navigation resumes under a one-shot
+      // bypass instead of being re-blocked by the now-stale draft.
       clearDraft();
       setDirty(false);
-    }
-    setDiscardArmed(false);
-    if (currentBlocker.status === "blocked") {
-      // The blocked Back resumes as the close: the operator's own navigation
-      // destination is honoured rather than replaced.
       bypassBlockerRef.current = true;
-      const proceed = currentBlocker.proceed;
-      exit.beginClose(() => proceed());
-      return;
-    }
-    releaseBlocker();
-    exit.beginClose(onClose);
-  };
+    },
+    onContinue: () => {
+      retainedNavigationRef.current = false;
+      const current = blockerRef.current;
+      if (current.status === "blocked") current.reset();
+    },
+    exit: (intent, kind) => {
+      bypassBlockerRef.current = true;
+      if (kind === "clean") {
+        exit.beginClose(intent);
+        return;
+      }
+      // The form already played the shared exit before the confirmation.
+      intent();
+    },
+  });
 
-  const attemptClose = () => {
-    if (savingRef.current || exit.closing) return;
-    if (discardArmed || blockerRef.current.status === "blocked") {
-      // A repeated close gesture while the choice is open keeps the input and
-      // returns to the card; two closes are never an implicit discard.
-      setDiscardArmed(false);
-      if (blockerRef.current.status === "blocked") blockerRef.current.reset();
-      return;
-    }
-    if (dirtyRef.current) {
-      setDiscardArmed(true);
-      return;
-    }
-    commitClose();
-  };
-
+  const attemptCloseRef = useRef<() => void>(() => {});
   const card = useModalLayer({
-    onEscape: attemptClose,
-    escapeDisabled: () => savingRef.current,
+    onEscape: () => attemptCloseRef.current(),
+    escapeDisabled: () => savingRef.current || !handoff.formActive,
+    active: handoff.formActive,
     fallbackFocusId: "rules-family-title",
+  });
+  useEffect(() => {
+    formLayerRef.current = card.layerRef.current;
   });
 
   // Keyboard entry lands inside the card: the close control is the stable
@@ -648,19 +637,35 @@ export function RulesObjectCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const discardPromptOpen =
-    !savingLocked && (discardArmed || blocker.status === "blocked");
-
-  // The safe close decision pins focus on "continue editing" while open.
+  const attemptClose = () => {
+    if (savingRef.current || exit.closing || !handoff.formActive) return;
+    const current = blockerRef.current;
+    retainedNavigationRef.current = current.status === "blocked";
+    handoff.requestExit(
+      current.status === "blocked" ? () => current.proceed() : onClose,
+    );
+  };
   useEffect(() => {
-    if (!discardPromptOpen) return;
-    const timer = window.requestAnimationFrame(() => {
-      document
-        .getElementById("mf-rules-discard-continue")
-        ?.focus({ preventScroll: true });
-    });
-    return () => window.cancelAnimationFrame(timer);
-  }, [discardPromptOpen]);
+    attemptCloseRef.current = attemptClose;
+  });
+
+  // A route/browser Back that the blocker holds opens exactly the same
+  // independent confirmation as the close controls.
+  useEffect(() => {
+    if (blocker.status !== "blocked" || !handoff.formActive) return;
+    retainedNavigationRef.current = true;
+    handoff.requestExit(() => blocker.proceed());
+  }, [blocker, handoff, handoff.formActive, handoff.requestExit]);
+
+  useEffect(() => {
+    if (
+      handoff.confirmVisible &&
+      blocker.status === "blocked" &&
+      !retainedNavigationRef.current
+    ) {
+      blocker.reset();
+    }
+  }, [blocker, handoff.confirmVisible]);
 
   const change = (field: string, value: RuleFormValue) => {
     if (values === null) return;
@@ -1331,34 +1336,6 @@ export function RulesObjectCard({
         frameClassName="mf-rules-card-scroll-frame"
         axis="both"
       >
-        {discardPromptOpen ? (
-          <div
-            className="mf-rules-discard"
-            role="alertdialog"
-            aria-labelledby="mf-rules-discard-question"
-            aria-describedby="mf-rules-discard-detail"
-          >
-            <p id="mf-rules-discard-question">
-              表单中有未保存的输入;关闭会放弃这些修改。
-            </p>
-            <p id="mf-rules-discard-detail" className="mf-rules-discard-hint">
-              放弃后本次输入不会继续保留;继续编辑则一切保持不变。
-            </p>
-            <div className="mf-actions">
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                id="mf-rules-discard-continue"
-                onClick={continueEditing}
-              >
-                继续编辑
-              </button>
-              <button type="button" className="mf-button" onClick={commitClose}>
-                放弃并关闭
-              </button>
-            </div>
-          </div>
-        ) : null}
         {verifyState !== null ? verifyPanel(verifyState) : null}
         {state.kind === "invalid" ? (
           <div className="mf-rules-save-invalid" role="alert">
@@ -1468,32 +1445,47 @@ export function RulesObjectCard({
   }
 
   return (
-    <ModalCardShell
-      layerRef={card.layerRef}
-      closing={exit.closing}
-      busy={savingLocked}
-      title={title}
-      titleId="mf-rules-card-title"
-      accessibleName={title}
-      description={description}
-      closeLabel="关闭规则表单"
-      closeDisabled={savingLocked || exit.closing}
-      onRequestClose={attemptClose}
-      size="form"
-      cardClassName={`mf-rules-form-card${
-        session.family === "recognitionRules" ||
-        session.family === "classificationPolicies"
-          ? " mf-rules-form-card-complex"
-          : ""
-      }`}
-      bodyClassName="mf-rules-card-body"
-      footer={footer}
-    >
-      {content ?? (
-        <div className="mf-modal-card-status" role="status">
-          <p>正在准备表单...</p>
-        </div>
+    <>
+      <ModalCardShell
+        layerRef={card.layerRef}
+        closing={exit.closing || handoff.formExiting}
+        hidden={handoff.formHidden}
+        inert={handoff.formInert}
+        busy={savingLocked}
+        title={title}
+        titleId="mf-rules-card-title"
+        accessibleName={title}
+        description={description}
+        closeLabel="关闭规则表单"
+        closeDisabled={savingLocked || exit.closing}
+        onRequestClose={attemptClose}
+        size="form"
+        cardClassName={`mf-rules-form-card${
+          session.family === "recognitionRules" ||
+          session.family === "classificationPolicies"
+            ? " mf-rules-form-card-complex"
+            : ""
+        }`}
+        bodyClassName="mf-rules-card-body"
+        footer={footer}
+      >
+        {content ?? (
+          <div className="mf-modal-card-status" role="status">
+            <p>正在准备表单...</p>
+          </div>
+        )}
+      </ModalCardShell>
+      {handoff.confirmVisible && (
+        <FormDiscardConfirmation
+          active={handoff.confirmActive}
+          exiting={handoff.confirmExiting}
+          detail="将丢弃本次对当前规则对象的未保存输入；已发布的 Active 配置和其他规则对象不会改变。"
+          continueLabel="继续编辑"
+          discardLabel="放弃并关闭"
+          onContinue={handoff.continueEditing}
+          onDiscard={handoff.discardAndExit}
+        />
       )}
-    </ModalCardShell>
+    </>
   );
 }

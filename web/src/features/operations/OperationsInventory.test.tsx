@@ -5541,11 +5541,13 @@ describe("PATCH-20261113-3 task-center hosted preparation", () => {
     router.history.push("/resourcelib/files");
     const prompt = await screen.findByRole("alertdialog");
     expect(
-      within(prompt).getByText(/有尚未保存的逐文件修正草稿/),
+      within(prompt).getByText(/将丢弃本次未提交的逐文件修正草稿/),
     ).toBeVisible();
     await user.click(within(prompt).getByRole("button", { name: "继续编辑" }));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(screen.getByRole("dialog", { name: "整理所选文件" })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(
+      await screen.findByRole("dialog", { name: "整理所选文件" }),
+    ).toBeVisible();
     expect(router.state.location.pathname).toBe("/operations");
     expect(
       new URLSearchParams(router.history.location.search).get("dialog"),

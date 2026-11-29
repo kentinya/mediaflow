@@ -83,7 +83,7 @@ export function useBodyScrollLock(): void {
  */
 export const MODAL_CARD_EXIT_MS = 160;
 
-function prefersReducedMotion(): boolean {
+export function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
@@ -101,6 +101,8 @@ export interface ModalCardExit {
    * completion.
    */
   readonly beginClose: (close: () => void) => void;
+  /** Withdraw an exit that belongs to an abandoned card context. */
+  readonly reset: () => void;
 }
 
 /**
@@ -122,6 +124,14 @@ export function useModalCardExit(): ModalCardExit {
     },
     [],
   );
+  const reset = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    closingRef.current = false;
+    setClosing(false);
+  }, []);
   const beginClose = useCallback((close: () => void) => {
     if (closingRef.current) return;
     closingRef.current = true;
@@ -138,7 +148,7 @@ export function useModalCardExit(): ModalCardExit {
     }
     timerRef.current = window.setTimeout(finish, MODAL_CARD_EXIT_MS);
   }, []);
-  return { closing, beginClose };
+  return { closing, beginClose, reset };
 }
 
 export interface ModalLayerOptions {
@@ -160,6 +170,12 @@ export interface ModalLayerOptions {
    * close two cards at once. Scroll lock stays reference-counted independently.
    */
   readonly active?: boolean;
+  /**
+   * Whether unmount returns focus to the control that opened the layer. The
+   * independent discard confirmation disables this: its owner decides whether
+   * focus returns to the form or to the invoking list entry.
+   */
+  readonly returnFocus?: boolean;
 }
 
 export interface ModalLayer {
@@ -276,7 +292,7 @@ export function useModalLayer(options: ModalLayerOptions): ModalLayer {
     () => () => {
       // A suspended lower layer must not steal focus from the stacked card
       // that is still open when its own owner is replaced.
-      if (!activeRef.current) return;
+      if (!activeRef.current || options.returnFocus === false) return;
       const invoker = invokerRef.current;
       if (
         invoker !== null &&
@@ -340,6 +356,14 @@ export interface ModalCardShellProps {
   readonly closeButtonId?: string;
   readonly closeDisabled: boolean;
   readonly onRequestClose: () => void;
+  /** Shell role; a destructive confirmation is an alert dialog. */
+  readonly role?: "dialog" | "alertdialog";
+  /**
+   * A form suspended under the independent discard confirmation stays mounted
+   * to own its draft, but is removed from sight and the accessibility tree.
+   */
+  readonly hidden?: boolean;
+  readonly inert?: boolean;
   /** `form` matches the Automation create/edit geometry; `detail` is calmer. */
   readonly size?: "form" | "detail";
   readonly cardClassName?: string;
@@ -376,6 +400,9 @@ export function ModalCardShell({
   closeButtonId,
   closeDisabled,
   onRequestClose,
+  role = "dialog",
+  hidden = false,
+  inert = false,
   size = "form",
   cardClassName,
   bodyClassName,
@@ -389,6 +416,8 @@ export function ModalCardShell({
     <div
       ref={layerRef}
       className={`mf-modal-layer${closing ? " mf-modal-layer-exiting" : skipEntrance ? " mf-modal-layer-handoff" : ""}`}
+      hidden={hidden}
+      inert={inert ? true : undefined}
       onMouseDown={(event) => {
         // The owner decides whether leaving is allowed right now (for example
         // a Storage command already in flight). Backdrop and layer-edge
@@ -415,7 +444,7 @@ export function ModalCardShell({
         ]
           .filter((value) => value !== "")
           .join(" ")}
-        role="dialog"
+        role={role}
         aria-modal="true"
         aria-label={accessibleName}
         aria-labelledby={accessibleName === undefined ? titleId : undefined}

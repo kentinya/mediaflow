@@ -2299,6 +2299,7 @@ describe("ManualOrganizeDialog", () => {
     await user.click(
       within(failedPrompt).getByRole("button", { name: "继续编辑" }),
     );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.getByLabelText("搜索标题")).toHaveValue("DialogRename");
 
     // The durable decision succeeds but the Worker analysis request does not.
@@ -2472,11 +2473,11 @@ describe("ManualOrganizeDialog", () => {
     await user.click(screen.getByRole("button", { name: "关闭整理弹窗" }));
     const prompt = await screen.findByRole("alertdialog");
     expect(
-      within(prompt).getByText("有尚未保存的逐文件修正草稿。"),
+      within(prompt).getByText(/将丢弃本次未提交的逐文件修正草稿/),
     ).toBeVisible();
     expect(backend.calls.choicePosts).toHaveLength(0);
     await user.click(within(prompt).getByRole("button", { name: "继续编辑" }));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.getByRole("dialog", { name: "整理所选文件" })).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "关闭整理弹窗" }));
@@ -2539,7 +2540,7 @@ describe("ManualOrganizeDialog", () => {
     await user.click(
       within(escapePrompt).getByRole("button", { name: "继续编辑" }),
     );
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(card()).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "关闭整理弹窗" }));
@@ -2547,17 +2548,20 @@ describe("ManualOrganizeDialog", () => {
     await user.click(
       within(closePrompt).getByRole("button", { name: "继续编辑" }),
     );
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 
     // The first card entry owns one in-app history destination, so this is
     // the same browser-back path an operator can take from the Files page.
     backend.router.history.push("/resourcelib/files");
     backend.router.history.back();
     const backPrompt = await screen.findByRole("alertdialog");
-    expect(card()).toBeVisible();
+    expect(
+      within(backPrompt).getByText(/将丢弃本次未提交的逐文件修正草稿/),
+    ).toBeVisible();
     await user.click(
       within(backPrompt).getByRole("button", { name: "继续编辑" }),
     );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 
     // The untouched sibling was browse-only; returning to the first file
     // restores exactly the unsaved title and year.

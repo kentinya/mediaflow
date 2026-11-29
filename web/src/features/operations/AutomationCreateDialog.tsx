@@ -34,10 +34,10 @@ import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import {
-  AutomationCardDiscardPrompt,
   AutomationCardShell,
   useAutomationCardExit,
 } from "./automation-card-shell";
+import { FormDiscardConfirmation } from "../../shared/ui/form-exit";
 import { AutomationDefinitionFormFields } from "./AutomationDefinitionFormFields";
 import {
   buildCandidateFromPublicationForm,
@@ -93,7 +93,6 @@ type CommandError =
   | { readonly kind: "reconcile-unknown"; readonly code: string | null };
 
 const COMMAND_ERROR_ID = "automation-create-command-error";
-const DISCARD_CONTINUE_ID = "automation-create-discard-continue";
 
 /** The one field that owns the current schedule choice when it is rejected. */
 function scheduleFieldId(schedule: CreateScheduleKind): string {
@@ -261,8 +260,8 @@ export function AutomationCreateDialog({
     isSubmitting: () => submittingRef.current,
     hasUnsavedInput: () => dirty && pendingPublication === null,
     onDiscardCommitted: () => setDirty(false),
-    firstFieldId: "automation-create-name",
-    discardContinueId: DISCARD_CONTINUE_ID,
+    discardDetail:
+      "将丢弃本次填写但尚未创建的自动化定义；已保存的自动化配置和任务都不会改变。",
     focusReturnId: "automation-create-entry",
   });
 
@@ -349,11 +348,7 @@ export function AutomationCreateDialog({
     });
   }
 
-  const { attemptClose, commitClose, cancelDiscard, beginExit } = card;
-
-  // Any pending leave - a close gesture, a blocked route or a blocked browser
-  // back - shows the same pinned decision and moves focus to the safe action.
-  const discardPromptOpen = card.discardPromptOpen;
+  const { attemptClose, beginExit } = card;
 
   useEffect(() => {
     if (form === null) return;
@@ -678,317 +673,323 @@ export function AutomationCreateDialog({
   const hasAttention =
     submitting ||
     pendingPublication !== null ||
-    discardPromptOpen ||
     commandError !== null ||
     notice !== null ||
     (showIssues && validationIssues.length > 0);
 
   return (
-    <AutomationCardShell
-      layerRef={card.layerRef}
-      closing={card.closing}
-      busy={submitting || reconciling}
-      title="新建自动化任务"
-      titleId="automation-create-title"
-      description="设置来源、运行时间与启用状态；创建本身不会扫描、整理或运行媒体文件。"
-      closeLabel="关闭新建自动化任务"
-      closeDisabled={submitting || card.closing}
-      onRequestClose={attemptClose}
-    >
-      {authorityFailed !== null && (
-        <div className="mf-automation-create-alert" role="alert">
-          <strong>无法读取创建权限</strong>
-          <p>
-            {authorityFailed.status === 401
-              ? "登录已失效，请重新登录后再创建。"
-              : authorityFailed.status === 403
-                ? "当前身份没有读取或创建自动化任务的权限。"
-                : `读取当前配置失败（${authorityFailed.code}）。请刷新后重试；没有提交任何修改。`}
-          </p>
-        </div>
-      )}
-      {hasAttention && (
-        <div
-          className="mf-automation-create-attention"
-          data-automation-create-attention="true"
-        >
-          {submitting && (
-            <div className="mf-automation-create-pending" role="status">
-              <strong>正在创建…</strong>
-              <p>
-                创建命令已提交，正在等待后端确认。请稍候；系统不会自动重发。
-              </p>
-              {submitBlocked && (
+    <>
+      <AutomationCardShell
+        layerRef={card.layerRef}
+        closing={card.closing || card.formExiting}
+        hidden={card.formHidden}
+        inert={card.formInert}
+        busy={submitting || reconciling}
+        title="新建自动化任务"
+        titleId="automation-create-title"
+        description="设置来源、运行时间与启用状态；创建本身不会扫描、整理或运行媒体文件。"
+        closeLabel="关闭新建自动化任务"
+        closeDisabled={submitting || card.closing}
+        onRequestClose={attemptClose}
+      >
+        {authorityFailed !== null && (
+          <div className="mf-automation-create-alert" role="alert">
+            <strong>无法读取创建权限</strong>
+            <p>
+              {authorityFailed.status === 401
+                ? "登录已失效，请重新登录后再创建。"
+                : authorityFailed.status === 403
+                  ? "当前身份没有读取或创建自动化任务的权限。"
+                  : `读取当前配置失败（${authorityFailed.code}）。请刷新后重试；没有提交任何修改。`}
+            </p>
+          </div>
+        )}
+        {hasAttention && (
+          <div
+            className="mf-automation-create-attention"
+            data-automation-create-attention="true"
+          >
+            {submitting && (
+              <div className="mf-automation-create-pending" role="status">
+                <strong>正在创建…</strong>
                 <p>
-                  已暂时阻止离开本页；收到结果后会在这里显示并解除这一限制。
+                  创建命令已提交，正在等待后端确认。请稍候；系统不会自动重发。
                 </p>
-              )}
-            </div>
-          )}
-          {pendingPublication !== null && !submitting && (
-            <div className="mf-automation-create-pending" role="status">
-              <strong>上次创建结果待核对</strong>
-              <p>
-                创建命令可能已经生效。系统不会自动重发；请使用底部的“核对本次创建”读取真实持久结果。
-                关闭后再次打开会继续保留这次命令身份。
-              </p>
-            </div>
-          )}
-          {discardPromptOpen && (
-            <AutomationCardDiscardPrompt
-              questionId="automation-create-discard-question"
-              detailId="automation-create-discard-detail"
-              continueId={DISCARD_CONTINUE_ID}
-              question="表单中有未保存的输入；关闭会丢弃这些修改。"
-              detail="选择「继续填写」保留当前输入并回到原字段；选择「放弃修改」返回自动化列表。"
-              onContinue={cancelDiscard}
-              onDiscard={commitClose}
-            />
-          )}
-          {commandError !== null && commandErrorCopy !== null && (
-            <div
-              className="mf-automation-create-alert"
-              id={COMMAND_ERROR_ID}
-              role="alert"
-              tabIndex={-1}
-            >
-              <strong>{commandErrorCopy.title}</strong>
-              <p>{commandErrorCopy.body}</p>
-              {commandError.kind === "rejected" && (
-                <p className="mf-automation-create-hint">
-                  后端返回码：{commandError.code}（仅用于诊断）
-                </p>
-              )}
-              {commandError.kind === "reconcile-unknown" &&
-                commandError.code !== null && (
-                  <p className="mf-automation-create-hint">
-                    核对返回：{commandError.code}
+                {submitBlocked && (
+                  <p>
+                    已暂时阻止离开本页；收到结果后会在这里显示并解除这一限制。
                   </p>
                 )}
-              {scheduleRejected && form !== null && (
-                <div className="mf-actions">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      window.requestAnimationFrame(() => {
-                        document
-                          .getElementById(scheduleFieldId(form.schedule))
-                          ?.focus();
-                      });
-                    }}
-                  >
-                    检查时间计划
-                  </Button>
-                </div>
-              )}
-              {commandError.kind === "conflict" &&
-                commandError.code !== "automation_definition_duplicate" && (
-                  <div className="mf-actions">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={rechecking || card.closing}
-                      onClick={() => {
-                        void recheckAuthority();
-                      }}
-                    >
-                      {rechecking ? "重新核对中…" : "重新核对当前配置"}
-                    </Button>
-                  </div>
-                )}
-              {commandError.kind === "conflict" &&
-                commandError.code === "automation_definition_duplicate" && (
-                  <div className="mf-actions">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={regenerateId}
-                    >
-                      重新生成内部 ID
-                    </Button>
-                  </div>
-                )}
-            </div>
-          )}
-          {notice !== null && (
-            <p className="mf-automation-create-notice" role="status">
-              {notice}
-            </p>
-          )}
-          {showIssues &&
-            validationIssues.length > 0 &&
-            commandError === null && (
-              <div className="mf-automation-create-alert" role="alert">
-                <strong>有 {validationIssues.length} 处输入需要修正</strong>
-                <ul>
-                  {validationIssues.map((issue) => (
-                    <li key={`${issue.fieldId}:${issue.message}`}>
-                      {issue.label}：{issue.message}
-                    </li>
-                  ))}
-                </ul>
               </div>
             )}
-        </div>
-      )}
-
-      {form !== null && authorityModel !== null && (
-        <form
-          className="mf-automation-create-form"
-          onSubmit={handleSubmit}
-          noValidate
-        >
-          <ScrollRegion className="mf-automation-create-scroll" axis="y">
-            <AutomationDefinitionFormFields
-              mode="create"
-              form={form}
-              authority={authorityModel}
-              issues={validationIssues}
-              showIssues={showIssues}
-              scheduleRejected={scheduleRejected}
-              onPatch={updateFields}
-              onScheduleKind={updateSchedule}
-            />
-
-            <details
-              className="mf-automation-create-diagnostics"
-              ref={diagnosticsRef}
-            >
-              <summary>诊断信息（内部 ID 与发布机制）</summary>
-              <dl>
-                <dt>内部 ID</dt>
-                <dd>
-                  <code id="automation-create-id" tabIndex={-1}>
-                    {form.id.length > 0 ? form.id : "未生成"}
-                  </code>{" "}
-                  {pendingPublication === null && (
+            {pendingPublication !== null && !submitting && (
+              <div className="mf-automation-create-pending" role="status">
+                <strong>上次创建结果待核对</strong>
+                <p>
+                  创建命令可能已经生效。系统不会自动重发；请使用底部的“核对本次创建”读取真实持久结果。
+                  关闭后再次打开会继续保留这次命令身份。
+                </p>
+              </div>
+            )}
+            {commandError !== null && commandErrorCopy !== null && (
+              <div
+                className="mf-automation-create-alert"
+                id={COMMAND_ERROR_ID}
+                role="alert"
+                tabIndex={-1}
+              >
+                <strong>{commandErrorCopy.title}</strong>
+                <p>{commandErrorCopy.body}</p>
+                {commandError.kind === "rejected" && (
+                  <p className="mf-automation-create-hint">
+                    后端返回码：{commandError.code}（仅用于诊断）
+                  </p>
+                )}
+                {commandError.kind === "reconcile-unknown" &&
+                  commandError.code !== null && (
+                    <p className="mf-automation-create-hint">
+                      核对返回：{commandError.code}
+                    </p>
+                  )}
+                {scheduleRejected && form !== null && (
+                  <div className="mf-actions">
                     <Button
                       type="button"
                       variant="secondary"
-                      disabled={submitting || card.closing}
-                      onClick={regenerateId}
+                      onClick={() => {
+                        window.requestAnimationFrame(() => {
+                          document
+                            .getElementById(scheduleFieldId(form.schedule))
+                            ?.focus();
+                        });
+                      }}
                     >
-                      重新生成 ID
+                      检查时间计划
                     </Button>
+                  </div>
+                )}
+                {commandError.kind === "conflict" &&
+                  commandError.code !== "automation_definition_duplicate" && (
+                    <div className="mf-actions">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={rechecking || card.closing}
+                        onClick={() => {
+                          void recheckAuthority();
+                        }}
+                      >
+                        {rechecking ? "重新核对中…" : "重新核对当前配置"}
+                      </Button>
+                    </div>
                   )}
-                </dd>
-                <dt>创建依据的 Active</dt>
-                <dd>
-                  <code>{observedAuthority?.revisionId ?? "尚未读取"}</code>
-                  {observedAuthority !== null && (
-                    <>
-                      {" "}
-                      · 版本 {observedAuthority.version} · digest{" "}
-                      <code className="mf-automation-create-digest">
-                        {observedAuthority.digest}
-                      </code>
-                    </>
+                {commandError.kind === "conflict" &&
+                  commandError.code === "automation_definition_duplicate" && (
+                    <div className="mf-actions">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={regenerateId}
+                      >
+                        重新生成内部 ID
+                      </Button>
+                    </div>
                   )}
-                </dd>
-                <dt>发布机制</dt>
-                <dd>
-                  一次明确创建直接提交经过后端校验的候选并原子发布；不创建
-                  Draft，不运行任务。选择“启用定时计划”后，同一次创建会按共享的发布链路完成启用。
-                </dd>
-              </dl>
-            </details>
-          </ScrollRegion>
-
-          <footer className="mf-automation-create-footer">
-            <div className="mf-automation-create-footer-note">
-              {createDisabledReason !== null && (
-                <span role="status">{createDisabledReason}</span>
+              </div>
+            )}
+            {notice !== null && (
+              <p className="mf-automation-create-notice" role="status">
+                {notice}
+              </p>
+            )}
+            {showIssues &&
+              validationIssues.length > 0 &&
+              commandError === null && (
+                <div className="mf-automation-create-alert" role="alert">
+                  <strong>有 {validationIssues.length} 处输入需要修正</strong>
+                  <ul>
+                    {validationIssues.map((issue) => (
+                      <li key={`${issue.fieldId}:${issue.message}`}>
+                        {issue.label}：{issue.message}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
-              {createDisabledReason === null && pendingPublication === null && (
-                <span>
-                  {form.enabled
-                    ? "将创建并启用：保存后按计划定时运行；运行一次请在任务列表发起。"
-                    : "创建后未启用，可在列表中启用或运行一次。"}
-                </span>
-              )}
-            </div>
-            <div className="mf-actions">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={inFlight || card.closing}
-                onClick={attemptClose}
-              >
-                {pendingPublication !== null && !submitting ? "关闭" : "取消"}
-              </Button>
-              {submitting ? (
-                <Button
-                  type="button"
-                  data-automation-create-primary="true"
-                  disabled
-                >
-                  创建中…
-                </Button>
-              ) : pendingPublication !== null ? (
-                <Button
-                  type="button"
-                  data-automation-create-primary="true"
-                  disabled={
-                    reconciling || card.closing || !principalIdentity.resolved
-                  }
-                  onClick={reconcile}
-                >
-                  {reconciling ? "核对中…" : "核对本次创建"}
-                </Button>
-              ) : (
-                <Button
-                  type="submit"
-                  data-automation-create-primary="true"
-                  disabled={
-                    createDisabledReason !== null || submitting || card.closing
-                  }
-                >
-                  {form.enabled ? "创建并启用" : "创建任务"}
-                </Button>
-              )}
-            </div>
-          </footer>
-        </form>
-      )}
+          </div>
+        )}
 
-      {form === null && authorityFailed === null && (
-        <div className="mf-automation-create-loading" role="status">
-          <p>
-            {authorityModel === null || authorityQuery.isFetching
-              ? "正在读取当前配置与创建权限…"
-              : !principalIdentity.resolved
-                ? principalIdentity.reason === "loading"
-                  ? "正在确认当前登录身份…"
-                  : "当前登录身份暂不可用。为避免未决结果归属不明，暂时不能创建；你仍可关闭此卡片。"
-                : "正在准备创建表单…"}
-          </p>
-          {(authorityModel === null ||
-            authorityQuery.isFetching ||
-            (!principalIdentity.resolved &&
-              principalIdentity.reason === "loading")) && (
-            <>
-              <span className="mf-automation-create-loading-line" />
-              <span className="mf-automation-create-loading-line" />
-              <span className="mf-automation-create-loading-line" />
-              <span className="mf-automation-create-loading-line" />
-            </>
-          )}
-        </div>
-      )}
-
-      {form === null && (
-        <div className="mf-automation-create-footer">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={card.closing}
-            onClick={attemptClose}
+        {form !== null && authorityModel !== null && (
+          <form
+            className="mf-automation-create-form"
+            onSubmit={handleSubmit}
+            noValidate
           >
-            关闭
-          </Button>
-        </div>
+            <ScrollRegion className="mf-automation-create-scroll" axis="y">
+              <AutomationDefinitionFormFields
+                mode="create"
+                form={form}
+                authority={authorityModel}
+                issues={validationIssues}
+                showIssues={showIssues}
+                scheduleRejected={scheduleRejected}
+                onPatch={updateFields}
+                onScheduleKind={updateSchedule}
+              />
+
+              <details
+                className="mf-automation-create-diagnostics"
+                ref={diagnosticsRef}
+              >
+                <summary>诊断信息（内部 ID 与发布机制）</summary>
+                <dl>
+                  <dt>内部 ID</dt>
+                  <dd>
+                    <code id="automation-create-id" tabIndex={-1}>
+                      {form.id.length > 0 ? form.id : "未生成"}
+                    </code>{" "}
+                    {pendingPublication === null && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={submitting || card.closing}
+                        onClick={regenerateId}
+                      >
+                        重新生成 ID
+                      </Button>
+                    )}
+                  </dd>
+                  <dt>创建依据的 Active</dt>
+                  <dd>
+                    <code>{observedAuthority?.revisionId ?? "尚未读取"}</code>
+                    {observedAuthority !== null && (
+                      <>
+                        {" "}
+                        · 版本 {observedAuthority.version} · digest{" "}
+                        <code className="mf-automation-create-digest">
+                          {observedAuthority.digest}
+                        </code>
+                      </>
+                    )}
+                  </dd>
+                  <dt>发布机制</dt>
+                  <dd>
+                    一次明确创建直接提交经过后端校验的候选并原子发布；不创建
+                    Draft，不运行任务。选择“启用定时计划”后，同一次创建会按共享的发布链路完成启用。
+                  </dd>
+                </dl>
+              </details>
+            </ScrollRegion>
+
+            <footer className="mf-automation-create-footer">
+              <div className="mf-automation-create-footer-note">
+                {createDisabledReason !== null && (
+                  <span role="status">{createDisabledReason}</span>
+                )}
+                {createDisabledReason === null &&
+                  pendingPublication === null && (
+                    <span>
+                      {form.enabled
+                        ? "将创建并启用：保存后按计划定时运行；运行一次请在任务列表发起。"
+                        : "创建后未启用，可在列表中启用或运行一次。"}
+                    </span>
+                  )}
+              </div>
+              <div className="mf-actions">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={inFlight || card.closing}
+                  onClick={attemptClose}
+                >
+                  {pendingPublication !== null && !submitting ? "关闭" : "取消"}
+                </Button>
+                {submitting ? (
+                  <Button
+                    type="button"
+                    data-automation-create-primary="true"
+                    disabled
+                  >
+                    创建中…
+                  </Button>
+                ) : pendingPublication !== null ? (
+                  <Button
+                    type="button"
+                    data-automation-create-primary="true"
+                    disabled={
+                      reconciling || card.closing || !principalIdentity.resolved
+                    }
+                    onClick={reconcile}
+                  >
+                    {reconciling ? "核对中…" : "核对本次创建"}
+                  </Button>
+                ) : (
+                  <Button
+                    type="submit"
+                    data-automation-create-primary="true"
+                    disabled={
+                      createDisabledReason !== null ||
+                      submitting ||
+                      card.closing
+                    }
+                  >
+                    {form.enabled ? "创建并启用" : "创建任务"}
+                  </Button>
+                )}
+              </div>
+            </footer>
+          </form>
+        )}
+
+        {form === null && authorityFailed === null && (
+          <div className="mf-automation-create-loading" role="status">
+            <p>
+              {authorityModel === null || authorityQuery.isFetching
+                ? "正在读取当前配置与创建权限…"
+                : !principalIdentity.resolved
+                  ? principalIdentity.reason === "loading"
+                    ? "正在确认当前登录身份…"
+                    : "当前登录身份暂不可用。为避免未决结果归属不明，暂时不能创建；你仍可关闭此卡片。"
+                  : "正在准备创建表单…"}
+            </p>
+            {(authorityModel === null ||
+              authorityQuery.isFetching ||
+              (!principalIdentity.resolved &&
+                principalIdentity.reason === "loading")) && (
+              <>
+                <span className="mf-automation-create-loading-line" />
+                <span className="mf-automation-create-loading-line" />
+                <span className="mf-automation-create-loading-line" />
+                <span className="mf-automation-create-loading-line" />
+              </>
+            )}
+          </div>
+        )}
+
+        {form === null && (
+          <div className="mf-automation-create-footer">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={card.closing}
+              onClick={attemptClose}
+            >
+              关闭
+            </Button>
+          </div>
+        )}
+      </AutomationCardShell>
+      {card.confirmVisible && (
+        <FormDiscardConfirmation
+          active={card.confirmActive}
+          exiting={card.confirmExiting}
+          detail={card.discardDetail}
+          continueLabel="继续填写"
+          discardLabel="放弃修改"
+          onContinue={card.cancelDiscard}
+          onDiscard={card.commitClose}
+        />
       )}
-    </AutomationCardShell>
+    </>
   );
 }

@@ -574,31 +574,40 @@ describe("AutomationCreateDialog", () => {
     await userEvent.type(name, "未保存任务");
     expect(name).toHaveFocus();
 
-    // Escape from the top of the form surfaces the same visible choice.
+    // Escape from the top of the form hands the draft to an independent card.
     await userEvent.keyboard("{Escape}");
-    const question = screen.getByText(
-      "表单中有未保存的输入；关闭会丢弃这些修改。",
-    );
-    // The choice is not buried at the end of the scrolling field area.
-    expect(question.closest(".mf-automation-create-scroll")).toBeNull();
+    const confirmation = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
     expect(
-      question.closest("[data-automation-create-attention]"),
-    ).not.toBeNull();
-    const keepEditing = screen.getByRole("button", { name: "继续填写" });
+      within(confirmation).getByText(/将丢弃本次填写但尚未创建的自动化定义/),
+    ).toBeVisible();
+    // The original form is no longer visible or interactive.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByDisplayValue("未保存任务")).not.toBeVisible();
+    const keepEditing = within(confirmation).getByRole("button", {
+      name: "继续填写",
+    });
     await waitFor(() => expect(keepEditing).toHaveFocus());
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByDisplayValue("未保存任务")).toBeVisible();
 
     // Continuing returns to the exact field and keeps the input.
     await userEvent.click(keepEditing);
-    expect(screen.queryByText(/关闭会丢弃这些修改/)).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByDisplayValue("未保存任务")).toBeVisible(),
+    );
     await waitFor(() =>
       expect(screen.getByLabelText(/任务名称/)).toHaveFocus(),
     );
 
     // A second close gesture after re-arming discards only on the explicit choice.
     await userEvent.click(screen.getByRole("button", { name: "取消" }));
-    await userEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+    const secondConfirmation = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
+    await userEvent.click(
+      within(secondConfirmation).getByRole("button", { name: "放弃修改" }),
+    );
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
@@ -751,17 +760,24 @@ describe("AutomationCreateDialog", () => {
     await expectReady();
     await userEvent.type(screen.getByLabelText(/任务名称/), "未保存任务");
     await userEvent.click(screen.getByRole("button", { name: "取消" }));
-    expect(
-      screen.getByText("表单中有未保存的输入；关闭会丢弃这些修改。"),
-    ).toBeVisible();
+    const confirmation = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
     expect(onClose).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole("button", { name: "继续填写" }));
-    expect(screen.queryByText(/关闭会丢弃这些修改/)).toBeNull();
+    await userEvent.click(
+      within(confirmation).getByRole("button", { name: "继续填写" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.getByDisplayValue("未保存任务")).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "取消" }));
-    await userEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+    const discard = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
+    await userEvent.click(
+      within(discard).getByRole("button", { name: "放弃修改" }),
+    );
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
   it("creates and enables through one submission when the choice is explicit", async () => {

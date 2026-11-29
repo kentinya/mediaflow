@@ -61,7 +61,9 @@ async function expectCloseChoiceVisible(page: Page): Promise<void> {
   await expect(continueButton).toBeVisible();
   await expect(continueButton).toBeInViewport();
   const button = await continueButton.boundingBox();
-  const dialog = await page.getByRole("dialog").boundingBox();
+  const dialog = await page
+    .getByRole("alertdialog", { name: "放弃未保存的修改？" })
+    .boundingBox();
   expect(button).not.toBeNull();
   expect(dialog).not.toBeNull();
   const choice = button as {

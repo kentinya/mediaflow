@@ -250,7 +250,7 @@ test.describe("Rules object identity", () => {
     // typed, so there is no discard choice and no write.
     await copyDrawer.getByRole("button", { name: "关闭规则表单" }).click();
     await expect(copyDrawer).toHaveCount(0);
-    await expect(page.getByText(/表单中有未保存的输入/)).toHaveCount(0);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
     // Disable from the list publishes an explicit successor.
     await page

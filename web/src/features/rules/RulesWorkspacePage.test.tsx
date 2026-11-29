@@ -273,7 +273,10 @@ describe("RulesWorkspacePage", () => {
       expectedDigest: expect.any(String),
     });
     // A known-success closes the drawer and refetches the Active inventory.
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
     expect(
       calls.filter(
         (call) => call.url.includes(inventoryPath) && call.method === "GET",
@@ -478,10 +481,16 @@ describe("RulesWorkspacePage", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "关闭规则表单" }),
     );
+    const frozenDiscard = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
     await user.click(
-      within(dialog).getByRole("button", { name: "放弃并关闭" }),
+      within(frozenDiscard).getByRole("button", { name: "放弃并关闭" }),
     );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
     await user.click(screen.getByRole("button", { name: "添加识别类型" }));
     const reopened = await screen.findByRole("dialog", {
       name: "添加识别类型",
@@ -507,31 +516,57 @@ describe("RulesWorkspacePage", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "关闭规则表单" }),
     );
-    // The first close attempt only warns: input is still there, card open.
-    expect(await screen.findByText(/表单中有未保存的输入/)).toBeVisible();
+    // The original form is removed from sight and accessibility; only the
+    // independent confirmation can receive the next decision.
+    const confirmation = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(within(dialog).getByLabelText(/^ID/)).toHaveValue("keep-me");
-    // A repeated close gesture is never an implicit discard: it withdraws the
-    // choice and keeps everything.
+    // Its close control is the safe side: returning keeps everything intact.
     await user.click(
-      within(dialog).getByRole("button", { name: "关闭规则表单" }),
+      within(confirmation).getByRole("button", {
+        name: "关闭提示并继续编辑",
+      }),
     );
-    expect(screen.queryByText(/表单中有未保存的输入/)).toBeNull();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "添加识别类型" }),
+      ).toBeVisible(),
+    );
     expect(within(dialog).getByLabelText(/^ID/)).toHaveValue("keep-me");
+
     // Explicit continue returns to the fields, input intact.
     await user.click(
       within(dialog).getByRole("button", { name: "关闭规则表单" }),
     );
-    await user.click(within(dialog).getByRole("button", { name: "继续编辑" }));
-    expect(screen.queryByText(/表单中有未保存的输入/)).toBeNull();
+    const continuePrompt = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
+    await user.click(
+      within(continuePrompt).getByRole("button", { name: "继续编辑" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "添加识别类型" }),
+      ).toBeVisible(),
+    );
     expect(within(dialog).getByLabelText(/^ID/)).toHaveValue("keep-me");
+
     // Only an explicit discard forgets the candidate.
     await user.click(
       within(dialog).getByRole("button", { name: "关闭规则表单" }),
     );
+    const discardPrompt = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
     await user.click(
-      within(dialog).getByRole("button", { name: "放弃并关闭" }),
+      within(discardPrompt).getByRole("button", { name: "放弃并关闭" }),
     );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
     await user.click(screen.getByRole("button", { name: "添加识别类型" }));
     const empty = await screen.findByRole("dialog", { name: "添加识别类型" });
     expect(within(empty).getByLabelText(/^ID/)).toHaveValue("");
@@ -577,7 +612,10 @@ describe("RulesWorkspacePage", () => {
     // Cancel returns to the exact family list behind the card with the same
     // filter, and the shell still contributes no extra row above it.
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
     expect(router.state.location.pathname).toBe("/rules");
     expect(router.state.location.search).toEqual({
       section: "recognitionTypes",
@@ -856,7 +894,10 @@ describe("RulesWorkspacePage", () => {
     expect(dialog.querySelector(".mf-modal-close")).toHaveFocus();
     // Cancel plays the shared coordinated exit before the card unmounts.
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
     await user.click(screen.getByRole("button", { name: "概览" }));
     await user.click(screen.getByRole("button", { name: "识别类型" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -1285,7 +1326,10 @@ describe("RulesWorkspacePage section state", () => {
     await user.type(within(dialog).getByLabelText(/^ID/), "movie");
     // The tab leaves the editing context; the input is not silently lost.
     await user.click(screen.getByRole("button", { name: "元数据策略" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
     expect(screen.getByText(/仍有未保存的输入保存在本次会话中/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "识别类型" }));
     await user.click(screen.getByRole("button", { name: "添加识别类型" }));
@@ -1532,7 +1576,10 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
       ).toBeGreaterThan(0),
     );
     // The corrected candidate reached the server and published.
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
   });
 
   it("states the same refusal on the copy surface of a Classification policy", async () => {
@@ -1755,7 +1802,10 @@ describe("RulesWorkspacePage mode-scoped correctable drafts", () => {
     await copyUser.click(
       within(copyDialog).getByRole("button", { name: "取消" }),
     );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
 
     // The same object's Edit draft survived the Copy journey untouched.
     const editRowAgain = await screen.findByRole("row", { name: /Special/ });
@@ -1770,10 +1820,16 @@ describe("RulesWorkspacePage mode-scoped correctable drafts", () => {
     await copyUser.click(
       within(editAgain).getByRole("button", { name: "取消" }),
     );
+    const editDiscard = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
     await copyUser.click(
-      within(editAgain).getByRole("button", { name: "放弃并关闭" }),
+      within(editDiscard).getByRole("button", { name: "放弃并关闭" }),
     );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
 
     // Create is its own mode: its input survives its own refresh. While that
     // Create draft exists, the Edit card still reads the pristine object —
@@ -1805,7 +1861,10 @@ describe("RulesWorkspacePage mode-scoped correctable drafts", () => {
     await reopen.click(
       within(reopenedEdit).getByRole("button", { name: "取消" }),
     );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
 
     await reopen.click(screen.getByRole("button", { name: "添加识别类型" }));
     const reopenedCreate = await screen.findByRole("dialog", {
@@ -1819,11 +1878,16 @@ describe("RulesWorkspacePage mode-scoped correctable drafts", () => {
     await reopen.click(
       within(reopenedCreate).getByRole("button", { name: "取消" }),
     );
-    expect(await screen.findByText(/表单中有未保存的输入/)).toBeVisible();
+    const restoredDiscard = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
     await reopen.click(
-      within(reopenedCreate).getByRole("button", { name: "放弃并关闭" }),
+      within(restoredDiscard).getByRole("button", { name: "放弃并关闭" }),
     );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
   });
 
   it("Continuing a blocked browser Back cancels the leave and keeps the exact card address", async () => {
@@ -1849,17 +1913,19 @@ describe("RulesWorkspacePage mode-scoped correctable drafts", () => {
       to: "/rules",
       search: { section: "recognitionTypes" },
     });
-    expect(await screen.findByText(/表单中有未保存的输入/)).toBeVisible();
+    const backPrompt = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
     expect(router.state.location.pathname).toBe(
       "/rules/edit/recognitionTypes/C",
     );
 
     // 继续编辑 cancels the held navigation itself: the prompt withdraws, the
     // card, the address, the read pairing and the input all stay put.
-    await user.click(within(dialog).getByRole("button", { name: "继续编辑" }));
-    await waitFor(() =>
-      expect(screen.queryByText(/表单中有未保存的输入/)).toBeNull(),
+    await user.click(
+      within(backPrompt).getByRole("button", { name: "继续编辑" }),
     );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(
       screen.getByRole("dialog", { name: "编辑识别类型 · Special" }),
     ).toBeVisible();
@@ -1875,13 +1941,18 @@ describe("RulesWorkspacePage mode-scoped correctable drafts", () => {
       to: "/rules",
       search: { section: "recognitionTypes" },
     });
-    expect(await screen.findByText(/表单中有未保存的输入/)).toBeVisible();
+    const leavePrompt = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
     // …and only an explicit discard honours the leave, returning to the
     // originating family list.
     await user.click(
-      within(dialog).getByRole("button", { name: "放弃并关闭" }),
+      within(leavePrompt).getByRole("button", { name: "放弃并关闭" }),
     );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
     await waitFor(() => expect(router.state.location.pathname).toBe("/rules"));
     expect(router.state.location.search).toEqual({
       section: "recognitionTypes",

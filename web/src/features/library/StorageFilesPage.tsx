@@ -23,6 +23,11 @@ import {
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import {
+  FormDiscardConfirmation,
+  useFormExitHandoff,
+} from "../../shared/ui/form-exit";
+import { sameFormValue } from "../../shared/ui/form-values";
+import {
   FilesBreadcrumbs,
   IdentityLabel,
   identityAccessibleName,
@@ -1744,10 +1749,59 @@ function FilesHeader({
   );
 }
 
+interface ResourceLibraryDraft {
+  readonly name: string;
+  readonly resourceId: string;
+  readonly storageId: string;
+  readonly rootPath: string;
+  readonly enabled: boolean;
+  readonly includeRulesText: string;
+  readonly excludeRulesText: string;
+  readonly minimumAgeSeconds: string;
+  readonly modifiedThresholdSeconds: string;
+  readonly stableSizeDurationSeconds: string;
+}
+
+function resourceLibraryDraft(
+  initial: SaveResourceLibraryOptions | undefined,
+  storageId: string,
+): ResourceLibraryDraft {
+  const rulesText = (
+    rules: SaveResourceLibraryOptions["includeRules"] | undefined,
+  ) =>
+    rules === undefined
+      ? ""
+      : rules
+          .map((rule) =>
+            typeof rule === "string"
+              ? rule
+              : `${rule.kind ?? "glob"}:${rule.pattern}`,
+          )
+          .join("\n");
+  return {
+    name: initial?.name ?? "",
+    resourceId: initial?.resourceLibraryId ?? "",
+    storageId: initial?.storageId ?? storageId,
+    rootPath: initial?.storagePath ?? "media/incoming",
+    enabled: initial?.enabled ?? true,
+    includeRulesText: rulesText(initial?.includeRules),
+    excludeRulesText: rulesText(initial?.excludeRules),
+    minimumAgeSeconds: String(initial?.stability?.minimumAgeSeconds ?? 0),
+    modifiedThresholdSeconds: String(
+      initial?.stability?.modifiedThresholdSeconds ?? 0,
+    ),
+    stableSizeDurationSeconds: String(
+      initial?.stability?.stableSizeDurationSeconds ?? 0,
+    ),
+  };
+}
+
 interface AddResourceLibraryDrawerProps {
   readonly open: boolean;
   readonly storages: readonly SystemStorage[];
   readonly onClose: () => void;
+  /** Final owner close after the shared exit already played (discard path). */
+  readonly onClosed?: () => void;
   readonly onSave: (candidate: SaveResourceLibraryOptions) => void;
   readonly saving: boolean;
   readonly saveError: string | null;
@@ -1788,6 +1842,7 @@ export function AddResourceLibraryDrawer(props: AddResourceLibraryDrawerProps) {
 function ResourceLibraryConfigCard({
   storages,
   onClose,
+  onClosed,
   onSave,
   saving,
   saveError,
@@ -1805,60 +1860,31 @@ function ResourceLibraryConfigCard({
   verified = null,
   verifiedNotice = null,
 }: AddResourceLibraryDrawerProps) {
-  const card = useModalLayer({
-    onEscape: onClose,
-    escapeDisabled: () => saving || closing,
-  });
-  const requestClose = () => {
-    if (saving || closing) return;
-    onClose();
-  };
   const firstFieldRef = useRef<HTMLInputElement | null>(null);
+  const formLayerRef = useRef<HTMLDivElement | null>(null);
+  const attemptCloseRef = useRef<() => void>(() => {});
+  const initialDraft = resourceLibraryDraft(initial, storages[0]?.id ?? "");
   const [step, setStep] = useState(1);
-  const [name, setName] = useState(initial?.name ?? "");
-  const [resourceId, setResourceId] = useState(
-    initial?.resourceLibraryId ?? "",
-  );
-  const [storageId, setStorageId] = useState(
-    initial?.storageId ?? storages[0]?.id ?? "",
-  );
-  const [rootPath, setRootPath] = useState(
-    initial?.storagePath ?? "media/incoming",
-  );
-  const [enabled, setEnabled] = useState(initial?.enabled ?? true);
-  // The optional include/exclude/stability policy. It is edited as exact text
-  // and published only when the operator supplies it, so a legacy edit that
-  // leaves these fields untouched keeps the exact admitted policy.
+  const [baseline, setBaseline] = useState<ResourceLibraryDraft>(initialDraft);
+  const [name, setName] = useState(initialDraft.name);
+  const [resourceId, setResourceId] = useState(initialDraft.resourceId);
+  const [storageId, setStorageId] = useState(initialDraft.storageId);
+  const [rootPath, setRootPath] = useState(initialDraft.rootPath);
+  const [enabled, setEnabled] = useState(initialDraft.enabled);
   const [includeRulesText, setIncludeRulesText] = useState(
-    initial?.includeRules === undefined
-      ? ""
-      : initial.includeRules
-          .map((rule) =>
-            typeof rule === "string"
-              ? rule
-              : `${rule.kind ?? "glob"}:${rule.pattern}`,
-          )
-          .join("\n"),
+    initialDraft.includeRulesText,
   );
   const [excludeRulesText, setExcludeRulesText] = useState(
-    initial?.excludeRules === undefined
-      ? ""
-      : initial.excludeRules
-          .map((rule) =>
-            typeof rule === "string"
-              ? rule
-              : `${rule.kind ?? "glob"}:${rule.pattern}`,
-          )
-          .join("\n"),
+    initialDraft.excludeRulesText,
   );
   const [minimumAgeSeconds, setMinimumAgeSeconds] = useState(
-    String(initial?.stability?.minimumAgeSeconds ?? 0),
+    initialDraft.minimumAgeSeconds,
   );
   const [modifiedThresholdSeconds, setModifiedThresholdSeconds] = useState(
-    String(initial?.stability?.modifiedThresholdSeconds ?? 0),
+    initialDraft.modifiedThresholdSeconds,
   );
   const [stableSizeDurationSeconds, setStableSizeDurationSeconds] = useState(
-    String(initial?.stability?.stableSizeDurationSeconds ?? 0),
+    initialDraft.stableSizeDurationSeconds,
   );
   const [validationError, setValidationError] = useState<string | null>(null);
   // The explicit Edit read arrives after the card has opened in its reading
@@ -1870,46 +1896,92 @@ function ResourceLibraryConfigCard({
       return;
     }
     seededProjectionRef.current = initial;
-    setName(initial.name);
-    setResourceId(initial.resourceLibraryId);
-    setStorageId(initial.storageId);
-    setRootPath(initial.storagePath);
-    setEnabled(initial.enabled);
-    setIncludeRulesText(
-      initial.includeRules === undefined
-        ? ""
-        : initial.includeRules
-            .map((rule) =>
-              typeof rule === "string"
-                ? rule
-                : `${rule.kind ?? "glob"}:${rule.pattern}`,
-            )
-            .join("\n"),
-    );
-    setExcludeRulesText(
-      initial.excludeRules === undefined
-        ? ""
-        : initial.excludeRules
-            .map((rule) =>
-              typeof rule === "string"
-                ? rule
-                : `${rule.kind ?? "glob"}:${rule.pattern}`,
-            )
-            .join("\n"),
-    );
-    setMinimumAgeSeconds(String(initial.stability?.minimumAgeSeconds ?? 0));
-    setModifiedThresholdSeconds(
-      String(initial.stability?.modifiedThresholdSeconds ?? 0),
-    );
-    setStableSizeDurationSeconds(
-      String(initial.stability?.stableSizeDurationSeconds ?? 0),
-    );
+    const seeded = resourceLibraryDraft(initial, storages[0]?.id ?? "");
+    setBaseline(seeded);
+    setName(seeded.name);
+    setResourceId(seeded.resourceId);
+    setStorageId(seeded.storageId);
+    setRootPath(seeded.rootPath);
+    setEnabled(seeded.enabled);
+    setIncludeRulesText(seeded.includeRulesText);
+    setExcludeRulesText(seeded.excludeRulesText);
+    setMinimumAgeSeconds(seeded.minimumAgeSeconds);
+    setModifiedThresholdSeconds(seeded.modifiedThresholdSeconds);
+    setStableSizeDurationSeconds(seeded.stableSizeDurationSeconds);
     setValidationError(null);
     setStep(1);
-  }, [initial]);
+  }, [initial, storages]);
   const selectedStorageId = storages.some((storage) => storage.id === storageId)
     ? storageId
     : (storages[0]?.id ?? "");
+  const baselineStorageId =
+    baseline.storageId !== "" ? baseline.storageId : (storages[0]?.id ?? "");
+  const currentDraft: ResourceLibraryDraft = {
+    name,
+    resourceId,
+    storageId: selectedStorageId,
+    rootPath,
+    enabled,
+    includeRulesText,
+    excludeRulesText,
+    minimumAgeSeconds,
+    modifiedThresholdSeconds,
+    stableSizeDurationSeconds,
+  };
+  const applyDraft = (draft: ResourceLibraryDraft) => {
+    setName(draft.name);
+    setResourceId(draft.resourceId);
+    setStorageId(draft.storageId);
+    setRootPath(draft.rootPath);
+    setEnabled(draft.enabled);
+    setIncludeRulesText(draft.includeRulesText);
+    setExcludeRulesText(draft.excludeRulesText);
+    setMinimumAgeSeconds(draft.minimumAgeSeconds);
+    setModifiedThresholdSeconds(draft.modifiedThresholdSeconds);
+    setStableSizeDurationSeconds(draft.stableSizeDurationSeconds);
+    setValidationError(null);
+    setStep(1);
+  };
+  const handoff = useFormExitHandoff({
+    isDirty: () =>
+      recovery === null &&
+      verified === null &&
+      !saving &&
+      !sameFormValue(currentDraft, {
+        ...baseline,
+        storageId: baselineStorageId,
+      }),
+    isBusy: () => saving,
+    formRef: formLayerRef,
+    onDiscard: () => applyDraft({ ...baseline, storageId: baselineStorageId }),
+    exit: (_intent, kind) => {
+      if (kind === "clean") {
+        onClose();
+        return;
+      }
+      if (onClosed !== undefined) onClosed();
+      else onClose();
+    },
+  });
+  const card = useModalLayer({
+    onEscape: () => attemptCloseRef.current(),
+    escapeDisabled: () => saving || closing || !handoff.formActive,
+    active: handoff.formActive,
+  });
+  useEffect(() => {
+    formLayerRef.current = card.layerRef.current;
+  });
+  const requestClose = () => {
+    if (saving || closing || !handoff.formActive) return;
+    if (verified !== null) {
+      onClose();
+      return;
+    }
+    handoff.requestExit(onClose);
+  };
+  useEffect(() => {
+    attemptCloseRef.current = requestClose;
+  });
 
   // A pending explicit Edit read keeps its stable card; the form exists only
   // once the exact projection has arrived, so late/cached data can never seed a
@@ -2380,75 +2452,93 @@ function ResourceLibraryConfigCard({
       </ScrollRegion>
     </div>
   );
-  return (
-    <ModalCardShell
-      layerRef={card.layerRef}
-      closing={closing}
-      busy={saving || reading || verifying}
-      title={title}
-      titleId="mf-library-config-title"
-      accessibleName={title}
-      description={
+  const confirmation = handoff.confirmVisible ? (
+    <FormDiscardConfirmation
+      active={handoff.confirmActive}
+      exiting={handoff.confirmExiting}
+      detail={
         editing
-          ? "编辑只提交当前读到的精确 Active 配置；被拒绝时旧 Active 与 Storage 内容均保持不变。"
-          : "保存会验证并激活完整的 ResourceLibrary 配置；被拒绝时候选配置不会发布，Storage 内容不受影响。"
+          ? "将丢弃本次对资源库配置的未保存修改；已保存的库、Storage 内容和文件都不会改变。"
+          : "将丢弃本次填写的资源库配置；没有创建任何资源库，现有配置和 Storage 内容也不会改变。"
       }
-      closeLabel={editing ? "关闭编辑资源库" : "关闭添加资源库"}
-      closeDisabled={saving || closing}
-      onRequestClose={requestClose}
-      size="form"
-      footer={
-        verified !== null ? (
-          <button
-            type="button"
-            className="mf-button mf-button-primary"
-            onClick={requestClose}
-            disabled={closing}
-          >
-            关闭
-          </button>
-        ) : (
-          <>
+      onContinue={handoff.continueEditing}
+      onDiscard={handoff.discardAndExit}
+    />
+  ) : null;
+  return (
+    <>
+      <ModalCardShell
+        layerRef={card.layerRef}
+        closing={closing || handoff.formExiting}
+        hidden={handoff.formHidden}
+        inert={handoff.formInert}
+        busy={saving || reading || verifying}
+        title={title}
+        titleId="mf-library-config-title"
+        accessibleName={title}
+        description={
+          editing
+            ? "编辑只提交当前读到的精确 Active 配置；被拒绝时旧 Active 与 Storage 内容均保持不变。"
+            : "保存会验证并激活完整的 ResourceLibrary 配置；被拒绝时候选配置不会发布，Storage 内容不受影响。"
+        }
+        closeLabel={editing ? "关闭编辑资源库" : "关闭添加资源库"}
+        closeDisabled={saving || closing}
+        onRequestClose={requestClose}
+        size="form"
+        footer={
+          verified !== null ? (
             <button
               type="button"
-              className="mf-button mf-button-secondary"
+              className="mf-button mf-button-primary"
               onClick={requestClose}
-              disabled={saving || closing}
+              disabled={closing}
             >
-              取消
+              关闭
             </button>
-            {formReady &&
-              (step < 3 ? (
-                <button
-                  type="button"
-                  className="mf-button mf-button-primary"
-                  onClick={goNext}
-                  disabled={saving}
-                >
-                  下一步
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="mf-button mf-button-primary"
-                  onClick={save}
-                  disabled={saving || recovery !== null}
-                  aria-busy={saving}
-                  title={
-                    recovery === null
-                      ? undefined
-                      : "请先核对当前配置，再决定是否保存"
-                  }
-                >
-                  {saving ? "保存中…" : editing ? "保存并激活" : "保存"}
-                </button>
-              ))}
-          </>
-        )
-      }
-    >
-      {cardBody}
-    </ModalCardShell>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                onClick={requestClose}
+                disabled={saving || closing}
+              >
+                取消
+              </button>
+              {formReady &&
+                (step < 3 ? (
+                  <button
+                    type="button"
+                    className="mf-button mf-button-primary"
+                    onClick={goNext}
+                    disabled={saving}
+                  >
+                    下一步
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="mf-button mf-button-primary"
+                    onClick={save}
+                    disabled={saving || recovery !== null}
+                    aria-busy={saving}
+                    title={
+                      recovery === null
+                        ? undefined
+                        : "请先核对当前配置，再决定是否保存"
+                    }
+                  >
+                    {saving ? "保存中…" : editing ? "保存并激活" : "保存"}
+                  </button>
+                ))}
+            </>
+          )
+        }
+      >
+        {cardBody}
+      </ModalCardShell>
+      {confirmation}
+    </>
   );
 }
 
@@ -4219,6 +4309,7 @@ export function StorageFilesPage() {
             editTargetId === null ? eligibleStorages : (editStorages ?? [])
           }
           onClose={beginDrawerClose}
+          onClosed={closeDrawer}
           onSave={(candidate) => {
             setSaveError(null);
             resetRecoveryPresentation();

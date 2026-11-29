@@ -602,12 +602,15 @@ test("unsaved automation input holds the current page until the operator discard
   // surface; the page transition must not present the requested page as
   // already switched.
   await page.goBack().catch(() => null);
-  const choice = page.getByRole("alertdialog", { name: /未保存的输入/ });
+  const choice = page.getByRole("alertdialog", {
+    name: /放弃未保存的修改/,
+  });
   await expect(choice).toBeVisible();
+  // The original form is removed from sight and accessibility while the
+  // independent confirmation owns the decision.
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
-  ).toBeVisible();
-  await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的页面切换");
+  ).toBeHidden();
   await expect(automationSurface).toHaveCount(1);
   await expect(page.locator("[data-main-page]")).toHaveCount(1);
   expect(currentPath(page)).not.toBe("/storage");

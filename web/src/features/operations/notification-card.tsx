@@ -13,14 +13,17 @@
  * - a deliberate navigation after a known command result bypasses the guard.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useBlocker } from "@tanstack/react-router";
-import { Button } from "../../shared/ui/Button";
 import {
   ModalCardShell,
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
+import {
+  FormDiscardConfirmation,
+  useFormExitHandoff,
+} from "../../shared/ui/form-exit";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 
 export const NOTIFICATION_DISCARD_CONTINUE_ID =
@@ -37,6 +40,8 @@ export interface NotificationCardGuardOptions {
   readonly onDiscard: () => void;
   readonly firstFieldId: string;
   readonly fallbackFocusId?: string;
+  /** The exact Webhook draft this form would discard. */
+  readonly discardDetail?: string;
 }
 
 export type NotificationLeavePromptMode = "busy" | "discard" | "clean";
@@ -46,6 +51,12 @@ export interface NotificationCardGuard {
   readonly closing: boolean;
   readonly discardPromptOpen: boolean;
   readonly promptMode: NotificationLeavePromptMode;
+  readonly confirmActive: boolean;
+  readonly confirmExiting: boolean;
+  readonly formHidden: boolean;
+  readonly formInert: boolean;
+  readonly formExiting: boolean;
+  readonly discardDetail: string;
   readonly attemptClose: () => void;
   readonly commitDiscard: () => void;
   readonly cancelDiscard: () => void;
@@ -65,75 +76,94 @@ export function useNotificationCardGuard(
     stateRef.current = { busy, dirty };
   }, [busy, dirty]);
   const bypassRef = useRef(false);
-  const [discardArmed, setDiscardArmed] = useState(false);
-  const { closing, beginClose } = useModalCardExit();
+  const retainedNavigationRef = useRef(false);
+  const exit = useModalCardExit();
+  const formLayerRef = useRef<HTMLDivElement | null>(null);
 
   const blocker = useBlocker({
     shouldBlockFn: () =>
       !bypassRef.current && (stateRef.current.busy || stateRef.current.dirty),
     withResolver: true,
   });
-  const blockerStatus = blocker.status;
+  const blockerRef = useRef(blocker);
+  useEffect(() => {
+    blockerRef.current = blocker;
+  });
 
-  const commitClose = () => {
-    if (stateRef.current.busy) return;
-    setDiscardArmed(false);
-    onDiscard();
-    bypassRef.current = true;
-    if (blockerStatus === "blocked") {
-      const proceed = blocker.proceed;
-      beginClose(() => proceed());
-      return;
-    }
-    beginClose(onClose);
-  };
+  const handoff = useFormExitHandoff({
+    isDirty: () => stateRef.current.dirty,
+    isBusy: () => stateRef.current.busy,
+    formRef: formLayerRef,
+    onDiscard: () => {
+      bypassRef.current = true;
+      onDiscard();
+    },
+    onContinue: () => {
+      retainedNavigationRef.current = false;
+      const current = blockerRef.current;
+      if (current.status === "blocked") current.reset();
+    },
+    exit: (intent, kind) => {
+      bypassRef.current = true;
+      if (kind === "clean") {
+        exit.beginClose(intent);
+        return;
+      }
+      intent();
+    },
+  });
+
+  const attemptCloseRef = useRef<() => void>(() => {});
+  const { layerRef } = useModalLayer({
+    onEscape: () => attemptCloseRef.current(),
+    escapeDisabled: () => stateRef.current.busy || !handoff.formActive,
+    active: handoff.formActive,
+    fallbackFocusId: options.fallbackFocusId,
+  });
+  useEffect(() => {
+    formLayerRef.current = layerRef.current;
+  });
 
   const attemptClose = () => {
-    if (stateRef.current.busy || closing) return;
-    if (discardArmed) {
-      cancelDiscard();
-      return;
-    }
-    if (blockerStatus === "blocked" || stateRef.current.dirty) {
-      setDiscardArmed(true);
-      return;
-    }
-    commitClose();
+    if (stateRef.current.busy || exit.closing || !handoff.formActive) return;
+    const current = blockerRef.current;
+    retainedNavigationRef.current = current.status === "blocked";
+    handoff.requestExit(
+      current.status === "blocked" ? () => current.proceed() : onClose,
+    );
   };
+  useEffect(() => {
+    attemptCloseRef.current = attemptClose;
+  });
 
-  const cancelDiscard = () => {
-    setDiscardArmed(false);
-    if (blockerStatus === "blocked") blocker.reset();
-    window.requestAnimationFrame(() => {
-      document.getElementById(options.firstFieldId)?.focus();
-    });
-  };
+  // A held route/browser Back reaches the same independent confirmation.
+  useEffect(() => {
+    if (blocker.status !== "blocked" || !handoff.formActive) return;
+    retainedNavigationRef.current = true;
+    handoff.requestExit(() => blocker.proceed());
+  }, [blocker, handoff, handoff.formActive, handoff.requestExit]);
+
+  useEffect(() => {
+    if (
+      handoff.confirmVisible &&
+      blocker.status === "blocked" &&
+      !retainedNavigationRef.current
+    ) {
+      blocker.reset();
+    }
+  }, [blocker, handoff.confirmVisible]);
 
   const guardNavigation = (navigate: () => void) => {
     bypassRef.current = true;
     navigate();
   };
 
-  const { layerRef } = useModalLayer({
-    onEscape: () => attemptClose(),
-    escapeDisabled: () => stateRef.current.busy,
-    fallbackFocusId: options.fallbackFocusId,
-  });
-
-  const promptOpen = discardArmed || blockerStatus === "blocked";
+  const promptOpen = handoff.confirmVisible;
   const promptMode: NotificationLeavePromptMode = busy
     ? "busy"
     : dirty
       ? "discard"
       : "clean";
-
-  useEffect(() => {
-    if (!promptOpen) return;
-    const timer = window.requestAnimationFrame(() => {
-      document.getElementById(NOTIFICATION_DISCARD_CONTINUE_ID)?.focus();
-    });
-    return () => window.cancelAnimationFrame(timer);
-  }, [promptOpen]);
 
   useEffect(() => {
     if (!busy && !dirty) return;
@@ -147,66 +177,44 @@ export function useNotificationCardGuard(
 
   return {
     layerRef,
-    closing,
+    closing: exit.closing,
     discardPromptOpen: promptOpen,
     promptMode,
+    confirmActive: handoff.confirmActive,
+    confirmExiting: handoff.confirmExiting,
+    formHidden: handoff.formHidden,
+    formInert: handoff.formInert,
+    formExiting: handoff.formExiting,
+    discardDetail:
+      options.discardDetail ??
+      "将丢弃本次未保存的 Webhook 输入；当前生效配置不会被修改。",
     attemptClose,
-    commitDiscard: commitClose,
-    cancelDiscard,
+    commitDiscard: handoff.discardAndExit,
+    cancelDiscard: handoff.continueEditing,
     guardNavigation,
   };
 }
 
-export interface NotificationDiscardPromptProps {
-  readonly mode: NotificationLeavePromptMode;
-  readonly onContinue: () => void;
-  readonly onDiscard: () => void;
-}
-
-/** The one explicit continue/discard decision shared by every exit path. */
-export function NotificationDiscardPrompt({
-  mode,
-  onContinue,
-  onDiscard,
-}: NotificationDiscardPromptProps) {
-  const busy = mode === "busy";
-  const clean = mode === "clean";
+/**
+ * The independent discard confirmation shared by the Webhook editor pages.
+ * A card that is not dirty never mounts it.
+ */
+export function NotificationDiscardConfirmation({
+  guard,
+}: {
+  readonly guard: NotificationCardGuard;
+}) {
+  if (!guard.discardPromptOpen) return null;
   return (
-    <div
-      className="mf-notification-discard"
-      role="alertdialog"
-      aria-labelledby="notification-discard-question"
-      aria-describedby="notification-discard-detail"
-    >
-      <p id="notification-discard-question">
-        {busy ? "当前操作仍在进行" : clean ? "操作已经完成" : "有未保存的修改"}
-      </p>
-      <p id="notification-discard-detail">
-        {busy
-          ? "在操作完成前不能离开。请等待结果；结果会保留在卡片中。"
-          : clean
-            ? "没有未保存的输入。可以离开，也可以继续查看当前卡片。"
-            : "离开会丢弃本次尚未保存的输入。当前生效配置不会被修改。"}
-      </p>
-      <div className="mf-actions">
-        <Button
-          type="button"
-          variant="secondary"
-          id={NOTIFICATION_DISCARD_CONTINUE_ID}
-          onClick={onContinue}
-        >
-          {busy ? "继续等待" : clean ? "继续查看" : "继续编辑"}
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={busy}
-          onClick={onDiscard}
-        >
-          {clean ? "离开" : "放弃并离开"}
-        </Button>
-      </div>
-    </div>
+    <FormDiscardConfirmation
+      active={guard.confirmActive}
+      exiting={guard.confirmExiting}
+      detail={guard.discardDetail}
+      continueLabel="继续编辑"
+      discardLabel="放弃并离开"
+      onContinue={guard.cancelDiscard}
+      onDiscard={guard.commitDiscard}
+    />
   );
 }
 
@@ -219,6 +227,8 @@ export interface NotificationCardProps {
   readonly description?: ReactNode;
   readonly closeDisabled: boolean;
   readonly onRequestClose: () => void;
+  readonly hidden?: boolean;
+  readonly inert?: boolean;
   readonly size?: "form" | "detail";
   readonly footer?: ReactNode;
   readonly children: ReactNode;
@@ -234,6 +244,8 @@ export function NotificationCard({
   description,
   closeDisabled,
   onRequestClose,
+  hidden = false,
+  inert = false,
   size = "detail",
   footer,
   children,
@@ -249,6 +261,8 @@ export function NotificationCard({
       closeLabel="关闭通知卡片"
       closeDisabled={closeDisabled}
       onRequestClose={onRequestClose}
+      hidden={hidden}
+      inert={inert}
       size={size}
       bodyClassName="mf-notification-card-body"
       footer={footer}

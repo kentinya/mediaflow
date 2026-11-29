@@ -2600,9 +2600,9 @@ test("Task59.1 AC-02 mixed Files decisions cover recognition, metadata, search, 
   });
   // The existing top entry still asks before dropping the unsaved draft.
   await card.getByRole("button", { name: "关闭整理弹窗" }).click();
-  const draftPrompt = card.getByRole("alertdialog");
+  const draftPrompt = page.getByRole("alertdialog");
   await expect(
-    draftPrompt.getByText("有尚未保存的逐文件修正草稿。"),
+    draftPrompt.getByText(/将丢弃本次未提交的逐文件修正草稿/),
   ).toBeVisible();
   await draftPrompt.getByRole("button", { name: "继续编辑" }).click();
   await expect(draftPrompt).toHaveCount(0);
@@ -3450,13 +3450,13 @@ test("Task59.1 a missing metadata candidate is corrected on the current file and
   // yet.  Leaving through the ordinary close pins the existing discard choice;
   // continuing keeps the operator's title and year instead of losing them.
   await card.getByRole("button", { name: "关闭整理弹窗" }).click();
-  const discardPrompt = card.getByRole("alertdialog");
+  const discardPrompt = page.getByRole("alertdialog");
   await expect(
-    discardPrompt.getByText("有尚未保存的逐文件修正草稿。"),
+    discardPrompt.getByText(/将丢弃本次未提交的逐文件修正草稿/),
   ).toBeVisible();
-  await expect(card).toBeVisible();
+  await expect(discardPrompt).toBeVisible();
   await discardPrompt.getByRole("button", { name: "继续编辑" }).click();
-  await expect(card.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(title).toHaveValue("DialogRename");
   await expect(year).toHaveValue("2024");
   // Closing and returning to editing changed no durable decision and executed
@@ -3834,11 +3834,13 @@ test("Task59.1 keeps the exact admitted preparation across a cancelled browser B
   // admitted preparation and the operator's own unsaved choice; it saves,
   // analyzes and executes nothing.
   await page.goBack();
-  const prompt = card.getByRole("alertdialog");
+  const prompt = page.getByRole("alertdialog");
   await expect(prompt).toBeVisible();
-  await expect(prompt.getByText("有尚未保存的逐文件修正草稿。")).toBeVisible();
+  await expect(
+    prompt.getByText(/将丢弃本次未提交的逐文件修正草稿/),
+  ).toBeVisible();
   await prompt.getByRole("button", { name: "继续编辑" }).click();
-  await expect(card.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`organizeDiscovery=${discoveryId}`));
   await expect(chosen).toBeChecked();
   await expect(card).toBeVisible();

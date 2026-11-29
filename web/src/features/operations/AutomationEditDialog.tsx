@@ -26,7 +26,7 @@
  * poses as the present saved state and never receives a new baseline.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import { usePrincipalIdentity } from "./principal-identity-query";
@@ -51,10 +51,10 @@ import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
-  AutomationCardDiscardPrompt,
   AutomationCardShell,
   useAutomationCardExit,
 } from "./automation-card-shell";
+import { FormDiscardConfirmation } from "../../shared/ui/form-exit";
 import { AutomationDefinitionFormFields } from "./AutomationDefinitionFormFields";
 import {
   buildCandidateFromPublicationForm,
@@ -75,7 +75,6 @@ import {
 } from "./automation-publication-session";
 
 const COMMAND_ERROR_ID = "automation-edit-command-error";
-const DISCARD_CONTINUE_ID = "automation-edit-discard-continue";
 
 type FormState = AutomationCreateForm;
 
@@ -602,12 +601,28 @@ export function AutomationEditDialog({
       setDirty(false);
       setFormEntry(null);
     },
-    firstFieldId: "automation-create-name",
-    discardContinueId: DISCARD_CONTINUE_ID,
+    discardDetail:
+      "将丢弃本次对自动化定义的未保存修改；当前已发布的配置和已有任务都不会改变。",
     focusReturnId: "automation-create-entry",
   });
-  const { attemptClose, commitClose, cancelDiscard, beginExit } = card;
-  const discardPromptOpen = card.discardPromptOpen;
+  const { attemptClose, beginExit } = card;
+  const confirmation: ReactNode = card.confirmVisible ? (
+    <FormDiscardConfirmation
+      active={card.confirmActive}
+      exiting={card.confirmExiting}
+      detail={card.discardDetail}
+      continueLabel="继续填写"
+      discardLabel="放弃修改"
+      onContinue={card.cancelDiscard}
+      onDiscard={card.commitClose}
+    />
+  ) : null;
+  const withConfirmation = (shell: ReactNode): ReactNode => (
+    <>
+      {shell}
+      {confirmation}
+    </>
+  );
 
   // A definition navigation keeps this card instance mounted under a new
   // context: the exit state of the abandoned context must not disable the
@@ -642,10 +657,12 @@ export function AutomationEditDialog({
         // The authority read's availability comes first: without it no command
         // can be fenced, so no form is offered even when a definition read.
         if (data !== undefined && !data.ok) {
-          return (
+          return withConfirmation(
             <AutomationCardShell
               layerRef={card.layerRef}
-              closing={card.closing}
+              closing={card.closing || card.formExiting}
+              hidden={card.formHidden}
+              inert={card.formInert}
               busy={false}
               title="自动化编辑暂不可用"
               titleId="automation-edit-title"
@@ -674,7 +691,7 @@ export function AutomationEditDialog({
                   />
                 </div>
               </StatusBanner>
-            </AutomationCardShell>
+            </AutomationCardShell>,
           );
         }
         if (
@@ -683,10 +700,12 @@ export function AutomationEditDialog({
           authorityModel === null
         ) {
           if (editing && editFailed) {
-            return (
+            return withConfirmation(
               <AutomationCardShell
                 layerRef={card.layerRef}
-                closing={card.closing}
+                closing={card.closing || card.formExiting}
+                hidden={card.formHidden}
+                inert={card.formInert}
                 busy={false}
                 title="无法打开编辑"
                 titleId="automation-edit-title"
@@ -719,13 +738,15 @@ export function AutomationEditDialog({
                     />
                   </div>
                 </StatusBanner>
-              </AutomationCardShell>
+              </AutomationCardShell>,
             );
           }
-          return (
+          return withConfirmation(
             <AutomationCardShell
               layerRef={card.layerRef}
-              closing={card.closing}
+              closing={card.closing || card.formExiting}
+              hidden={card.formHidden}
+              inert={card.formInert}
               busy={false}
               title="正在读取自动化编辑"
               titleId="automation-edit-title"
@@ -743,7 +764,7 @@ export function AutomationEditDialog({
                 <span className="mf-automation-create-loading-line" />
                 <span className="mf-automation-create-loading-line" />
               </div>
-            </AutomationCardShell>
+            </AutomationCardShell>,
           );
         }
         const validationIssues = validateCreateForm(
@@ -828,10 +849,12 @@ export function AutomationEditDialog({
           removalQuery.data !== undefined && removalQuery.data.ok
             ? removalQuery.data.model
             : null;
-        return (
+        return withConfirmation(
           <AutomationCardShell
             layerRef={card.layerRef}
-            closing={card.closing}
+            closing={card.closing || card.formExiting}
+            hidden={card.formHidden}
+            inert={card.formInert}
             busy={busy}
             title="编辑自动化任务"
             titleId="automation-edit-title"
@@ -861,17 +884,6 @@ export function AutomationEditDialog({
               className="mf-automation-create-attention"
               data-automation-edit-attention="true"
             >
-              {discardPromptOpen && (
-                <AutomationCardDiscardPrompt
-                  questionId="automation-edit-discard-question"
-                  detailId="automation-edit-discard-detail"
-                  continueId={DISCARD_CONTINUE_ID}
-                  question="表单中有未保存的输入；关闭会丢弃这些修改。"
-                  detail="选择「继续填写」保留当前输入并回到原字段；选择「放弃修改」返回自动化列表。"
-                  onContinue={cancelDiscard}
-                  onDiscard={commitClose}
-                />
-              )}
               {notice !== null && (
                 <p className="mf-automation-create-notice" role="status">
                   {notice}
@@ -1126,7 +1138,7 @@ export function AutomationEditDialog({
                 </div>
               </footer>
             </form>
-          </AutomationCardShell>
+          </AutomationCardShell>,
         );
       }}
     </AuthorizedReadBoundary>

@@ -2287,7 +2287,6 @@ describe("Storage centered cards and More menu", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
     const form = within(await openAddDrawer());
-    await userEvent.type(form.getByLabelText("名称 *"), "退出中的草稿");
 
     await userEvent.click(form.getByRole("button", { name: "取消" }));
     const card = screen.getByRole("dialog", { name: "添加存储" });
@@ -2296,9 +2295,8 @@ describe("Storage centered cards and More menu", () => {
         "mf-modal-layer-exiting",
       ),
     );
-    // The exit keeps the retained input visible and disables the commands;
-    // cancel during the exit is already running and cannot restart it.
-    expect(form.getByLabelText("名称 *")).toHaveValue("退出中的草稿");
+    // An untouched Add form closes directly through the shared exit; there is
+    // no draft decision to answer.
     expect(form.getByRole("button", { name: "取消" })).toBeDisabled();
 
     await waitFor(() =>
@@ -2307,6 +2305,37 @@ describe("Storage centered cards and More menu", () => {
     expect(document.activeElement?.getAttribute("id")).toBe(
       "mf-add-storage-button",
     );
+    expect(commandCalls(fetchMock, "POST")).toHaveLength(0);
+  });
+
+  it("hands an edited Add card to the independent confirmation", async () => {
+    const fetchMock = stubWorkspace({});
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+    const form = within(await openAddDrawer());
+    const name = form.getByLabelText("名称 *");
+    await userEvent.type(name, "保留的存储名");
+    await userEvent.click(form.getByRole("button", { name: "取消" }));
+
+    const confirmation = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
+    expect(
+      within(confirmation).getByText(/将丢弃本次填写的存储配置/),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "添加存储" })).toBeNull();
+
+    await userEvent.click(
+      within(confirmation).getByRole("button", { name: "继续编辑" }),
+    );
+    const reopenedForm = within(
+      await screen.findByRole("dialog", { name: "添加存储" }),
+    );
+    expect(reopenedForm.getByLabelText("名称 *")).toHaveValue("保留的存储名");
+
+    await userEvent.clear(reopenedForm.getByLabelText("名称 *"));
+    await userEvent.click(reopenedForm.getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(commandCalls(fetchMock, "POST")).toHaveLength(0);
   });
 

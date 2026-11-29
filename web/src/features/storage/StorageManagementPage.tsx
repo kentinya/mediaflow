@@ -37,6 +37,11 @@ import {
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import {
+  FormDiscardConfirmation,
+  useFormExitHandoff,
+} from "../../shared/ui/form-exit";
+import { sameFormValue } from "../../shared/ui/form-values";
+import {
   PROVIDER_ROOT_LABEL,
   STORAGE_FAMILIES,
   type StorageCheckResultModel,
@@ -801,6 +806,194 @@ function CheckEvidencePanel({
         </p>
       )}
     </section>
+  );
+}
+
+function StorageCopyVerificationCard({
+  onVerify,
+  onClose,
+}: {
+  readonly onVerify: () => void;
+  readonly onClose: () => void;
+}) {
+  const layer = useModalLayer({ onEscape: onClose });
+  return (
+    <ModalCardShell
+      layerRef={layer.layerRef}
+      closing={false}
+      busy={false}
+      title="需要核实当前 Active"
+      titleId="mf-storage-copy-verify-title"
+      description="操作结果未能确认,系统不会自动重放。请先读取当前 Active 清单,再从当前对象重新发起操作。"
+      closeLabel="关闭核实提示"
+      closeDisabled={false}
+      onRequestClose={onClose}
+      size="detail"
+      footer={
+        <>
+          <button
+            type="button"
+            className="mf-button mf-button-primary"
+            onClick={onVerify}
+          >
+            核实当前状态
+          </button>
+          <button
+            type="button"
+            className="mf-button mf-button-secondary"
+            onClick={onClose}
+          >
+            关闭
+          </button>
+        </>
+      }
+    >
+      <p>
+        当前读取尚未确认原操作结果。系统不会自动重放;请核对后从当前对象重新发起。
+      </p>
+    </ModalCardShell>
+  );
+}
+
+function StorageCopyCard({
+  sourceName,
+  newId,
+  name,
+  needsReview,
+  submitting,
+  onNewId,
+  onName,
+  onSave,
+  onReview,
+  onClose,
+}: {
+  readonly sourceName: string;
+  readonly newId: string;
+  readonly name: string;
+  readonly needsReview: boolean;
+  readonly submitting: boolean;
+  readonly onNewId: (value: string) => void;
+  readonly onName: (value: string) => void;
+  readonly onSave: () => Promise<void> | void;
+  readonly onReview: () => Promise<void> | void;
+  readonly onClose: () => void;
+}) {
+  const baselineRef = useRef({ newId, name });
+  const formLayerRef = useRef<HTMLDivElement | null>(null);
+  const attemptCloseRef = useRef<() => void>(() => {});
+  const [busy, setBusy] = useState(false);
+  const handoff = useFormExitHandoff({
+    isDirty: () => !sameFormValue({ newId, name }, baselineRef.current),
+    isBusy: () => busy || submitting,
+    formRef: formLayerRef,
+    onDiscard: () => {
+      onNewId(baselineRef.current.newId);
+      onName(baselineRef.current.name);
+    },
+    exit: () => onClose(),
+  });
+  const card = useModalLayer({
+    onEscape: () => attemptCloseRef.current(),
+    escapeDisabled: () => busy || submitting || !handoff.formActive,
+    active: handoff.formActive,
+  });
+  useEffect(() => {
+    formLayerRef.current = card.layerRef.current;
+  });
+  const requestClose = () => {
+    if (busy || submitting || !handoff.formActive) return;
+    handoff.requestExit(onClose);
+  };
+  useEffect(() => {
+    attemptCloseRef.current = requestClose;
+  });
+  const run = async (action: () => Promise<void> | void) => {
+    setBusy(true);
+    try {
+      await action();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <ModalCardShell
+        layerRef={card.layerRef}
+        closing={handoff.formExiting}
+        hidden={handoff.formHidden}
+        inert={handoff.formInert}
+        busy={busy || submitting}
+        title={`复制存储“${sourceName}”`}
+        titleId="mf-storage-copy-title"
+        accessibleName="复制存储"
+        description="复制配置,不会复制物理文件。启用状态、只读意图和已批准的引用将按当前 Active 保留。"
+        closeLabel="关闭复制存储"
+        closeDisabled={busy || submitting}
+        onRequestClose={requestClose}
+        size="detail"
+        footer={
+          <>
+            <button
+              type="button"
+              className="mf-button mf-button-primary"
+              onClick={() => void run(onSave)}
+              disabled={busy || needsReview}
+            >
+              保存复制
+            </button>
+            {needsReview && (
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                onClick={() => void run(onReview)}
+                disabled={busy}
+              >
+                刷新并审核复制源
+              </button>
+            )}
+            <button
+              type="button"
+              className="mf-button mf-button-secondary"
+              onClick={requestClose}
+              disabled={busy}
+            >
+              取消
+            </button>
+          </>
+        }
+      >
+        {needsReview && (
+          <StatusBanner variant="error" title="复制源已变化">
+            <p>已保留新存储 ID 和名称。请刷新并审核当前复制源后,再明确保存。</p>
+          </StatusBanner>
+        )}
+        <label>
+          新存储 ID
+          <input
+            value={newId}
+            disabled={busy}
+            onChange={(event) => onNewId(event.target.value)}
+          />
+        </label>
+        <label>
+          新存储名称
+          <input
+            value={name}
+            disabled={busy}
+            onChange={(event) => onName(event.target.value)}
+          />
+        </label>
+      </ModalCardShell>
+      {handoff.confirmVisible && (
+        <FormDiscardConfirmation
+          active={handoff.confirmActive}
+          exiting={handoff.confirmExiting}
+          detail="将丢弃本次复制使用的新存储 ID 和名称；没有复制任何存储配置或物理文件。"
+          onContinue={handoff.continueEditing}
+          onDiscard={handoff.discardAndExit}
+        />
+      )}
+    </>
   );
 }
 
@@ -2119,126 +2312,36 @@ export function StorageManagementPage() {
                   </div>
                 </StatusBanner>
               )}
-              {lifecycle !== null && (
-                <div
-                  className="mf-files-drawer"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label={
-                    lifecycle.action === "copy" ? "复制存储" : "操作结果核实"
-                  }
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      event.preventDefault();
-                      closeLifecycle();
+              {lifecycle !== null &&
+                (lifecycle.action === "copy" && !lifecycle.unknown ? (
+                  <StorageCopyCard
+                    sourceName={lifecycle.item.name}
+                    newId={lifecycle.newId}
+                    name={lifecycle.name}
+                    needsReview={lifecycle.needsReview}
+                    submitting={lifecycleBusy}
+                    onNewId={(value) =>
+                      setLifecycle(
+                        (current) => current && { ...current, newId: value },
+                      )
                     }
-                  }}
-                >
-                  {lifecycle.action === "copy" && !lifecycle.unknown ? (
-                    <>
-                      <h2>复制存储“{lifecycle.item.name}”</h2>
-                      <p>
-                        复制配置,不会复制物理文件。启用状态、只读意图和已批准的引用将按当前
-                        Active 保留。
-                      </p>
-                      {lifecycle.needsReview && (
-                        <StatusBanner variant="error" title="复制源已变化">
-                          <p>
-                            已保留新存储 ID
-                            和名称。请刷新并审核当前复制源后,再明确保存。
-                          </p>
-                        </StatusBanner>
-                      )}
-                      <label>
-                        新存储 ID
-                        <input
-                          value={lifecycle.newId}
-                          onChange={(event) =>
-                            setLifecycle(
-                              (current) =>
-                                current && {
-                                  ...current,
-                                  newId: event.target.value,
-                                },
-                            )
-                          }
-                        />
-                      </label>
-                      <label>
-                        新存储名称
-                        <input
-                          value={lifecycle.name}
-                          onChange={(event) =>
-                            setLifecycle(
-                              (current) =>
-                                current && {
-                                  ...current,
-                                  name: event.target.value,
-                                },
-                            )
-                          }
-                        />
-                      </label>
-                      <div className="mf-actions">
-                        <button
-                          type="button"
-                          className="mf-button mf-button-primary"
-                          onClick={() => {
-                            void submitCopy();
-                          }}
-                          disabled={lifecycle.needsReview}
-                        >
-                          保存复制
-                        </button>
-                        {lifecycle.needsReview && (
-                          <button
-                            type="button"
-                            className="mf-button mf-button-secondary"
-                            onClick={() => {
-                              void reviewCopy();
-                            }}
-                          >
-                            刷新并审核复制源
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="mf-button mf-button-secondary"
-                          onClick={closeLifecycle}
-                        >
-                          取消
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <h2>需要核实当前 Active</h2>
-                      <p>
-                        操作结果未能确认,系统不会自动重放。请先读取当前 Active
-                        清单,再从当前对象重新发起操作。
-                      </p>
-                      <div className="mf-actions">
-                        <button
-                          type="button"
-                          className="mf-button mf-button-primary"
-                          onClick={() => {
-                            void verifyLifecycle();
-                          }}
-                        >
-                          核实当前状态
-                        </button>
-                        <button
-                          type="button"
-                          className="mf-button mf-button-secondary"
-                          onClick={closeLifecycle}
-                        >
-                          关闭
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
+                    onName={(value) =>
+                      setLifecycle(
+                        (current) => current && { ...current, name: value },
+                      )
+                    }
+                    onSave={submitCopy}
+                    onReview={reviewCopy}
+                    onClose={closeLifecycle}
+                  />
+                ) : lifecycle.action === "copy" ? (
+                  <StorageCopyVerificationCard
+                    onVerify={() => {
+                      void verifyLifecycle();
+                    }}
+                    onClose={closeLifecycle}
+                  />
+                ) : null)}
               <ProviderCards
                 families={data.families}
                 selected={familyFilter}
@@ -2340,6 +2443,7 @@ export function StorageManagementPage() {
                   }}
                   onRetryRead={retryDrawerRead}
                   onClose={beginDrawerExit}
+                  onClosed={closeDrawer}
                   closing={editExit.closing}
                   onSave={submitDrawer}
                 />

@@ -1500,7 +1500,7 @@ test("the row edit entry opens the same card over the list and protects unsaved 
   await page.getByLabel(/任务名称/).fill("未保存的编辑名称");
   await page.keyboard.press("Escape");
   await expect(
-    page.getByRole("alertdialog", { name: /未保存的输入/ }),
+    page.getByRole("alertdialog", { name: /放弃未保存的修改/ }),
   ).toBeVisible();
   await page.getByRole("button", { name: "继续填写" }).click();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的编辑名称");
@@ -1650,7 +1650,7 @@ test("the edit card fits a narrow viewport and stays keyboard operable", async (
   await page.getByLabel(/任务名称/).fill("窄屏编辑");
   await page.keyboard.press("Escape");
   await expect(
-    page.getByRole("alertdialog", { name: /未保存的输入/ }),
+    page.getByRole("alertdialog", { name: /放弃未保存的修改/ }),
   ).toBeVisible();
   await page.getByRole("button", { name: "放弃修改" }).click();
   await expect(

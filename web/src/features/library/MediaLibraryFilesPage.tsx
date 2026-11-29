@@ -18,6 +18,11 @@ import {
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
+import {
+  FormDiscardConfirmation,
+  useFormExitHandoff,
+} from "../../shared/ui/form-exit";
+import { sameFormValue } from "../../shared/ui/form-values";
 import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { useReadReveal } from "../../shared/ui/read-reveal";
@@ -1424,6 +1429,8 @@ interface AddMediaLibraryDrawerProps {
   readonly open: boolean;
   readonly storages: readonly SystemStorage[];
   readonly onClose: () => void;
+  /** Final owner close after the shared exit already played (discard path). */
+  readonly onClosed?: () => void;
   readonly onSave: (candidate: SaveMediaLibraryOptions) => void;
   readonly saving: boolean;
   readonly saveError: string | null;
@@ -1464,6 +1471,7 @@ export function AddMediaLibraryDrawer(props: AddMediaLibraryDrawerProps) {
 function MediaLibraryConfigCard({
   storages,
   onClose,
+  onClosed,
   onSave,
   saving,
   saveError,
@@ -1481,43 +1489,108 @@ function MediaLibraryConfigCard({
   verified = null,
   verifiedNotice = null,
 }: AddMediaLibraryDrawerProps) {
-  const card = useModalLayer({
-    onEscape: onClose,
-    escapeDisabled: () => saving || closing,
-  });
-  const requestClose = () => {
-    if (saving || closing) return;
-    onClose();
-  };
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const formLayerRef = useRef<HTMLDivElement | null>(null);
+  const attemptCloseRef = useRef<() => void>(() => {});
+  const firstStorageId = initial?.storageId ?? storages[0]?.id ?? "";
   const [step, setStep] = useState(1);
+  const [baseline, setBaseline] = useState(() => ({
+    name: initial?.name ?? "",
+    mediaLibraryId: initial?.mediaLibraryId ?? "",
+    storageId: firstStorageId,
+    rootPath: initial?.rootPath ?? "media",
+    enabled: initial?.enabled ?? true,
+  }));
   const [name, setName] = useState(initial?.name ?? "");
   const [mediaLibraryId, setMediaLibraryId] = useState(
     initial?.mediaLibraryId ?? "",
   );
-  const [storageId, setStorageId] = useState(
-    initial?.storageId ?? storages[0]?.id ?? "",
-  );
+  const [storageId, setStorageId] = useState(firstStorageId);
   const [rootPath, setRootPath] = useState(initial?.rootPath ?? "media");
   const [enabled, setEnabled] = useState(initial?.enabled ?? true);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const nameInputRef = useRef<HTMLInputElement | null>(null);
   const seededProjectionRef = useRef(initial);
   useEffect(() => {
     if (initial === undefined || seededProjectionRef.current === initial) {
       return;
     }
     seededProjectionRef.current = initial;
-    setName(initial.name);
-    setMediaLibraryId(initial.mediaLibraryId);
-    setStorageId(initial.storageId);
-    setRootPath(initial.rootPath);
-    setEnabled(initial.enabled);
+    const seeded = {
+      name: initial.name,
+      mediaLibraryId: initial.mediaLibraryId,
+      storageId: initial.storageId,
+      rootPath: initial.rootPath,
+      enabled: initial.enabled,
+    };
+    setBaseline(seeded);
+    setName(seeded.name);
+    setMediaLibraryId(seeded.mediaLibraryId);
+    setStorageId(seeded.storageId);
+    setRootPath(seeded.rootPath);
+    setEnabled(seeded.enabled);
     setValidationError(null);
     setStep(1);
   }, [initial]);
   const selectedStorageId = storages.some((storage) => storage.id === storageId)
     ? storageId
     : (storages[0]?.id ?? "");
+  const baselineStorageId =
+    baseline.storageId !== "" ? baseline.storageId : (storages[0]?.id ?? "");
+  const currentDraft = {
+    name,
+    mediaLibraryId,
+    storageId: selectedStorageId,
+    rootPath,
+    enabled,
+  };
+  const handoff = useFormExitHandoff({
+    isDirty: () =>
+      recovery === null &&
+      verified === null &&
+      !saving &&
+      !sameFormValue(currentDraft, {
+        ...baseline,
+        storageId: baselineStorageId,
+      }),
+    isBusy: () => saving,
+    formRef: formLayerRef,
+    onDiscard: () => {
+      setName(baseline.name);
+      setMediaLibraryId(baseline.mediaLibraryId);
+      setStorageId(baselineStorageId);
+      setRootPath(baseline.rootPath);
+      setEnabled(baseline.enabled);
+      setValidationError(null);
+      setStep(1);
+    },
+    exit: (_intent, kind) => {
+      if (kind === "clean") {
+        onClose();
+        return;
+      }
+      if (onClosed !== undefined) onClosed();
+      else onClose();
+    },
+  });
+  const card = useModalLayer({
+    onEscape: () => attemptCloseRef.current(),
+    escapeDisabled: () => saving || closing || !handoff.formActive,
+    active: handoff.formActive,
+  });
+  useEffect(() => {
+    formLayerRef.current = card.layerRef.current;
+  });
+  const requestClose = () => {
+    if (saving || closing || !handoff.formActive) return;
+    if (verified !== null) {
+      onClose();
+      return;
+    }
+    handoff.requestExit(onClose);
+  };
+  useEffect(() => {
+    attemptCloseRef.current = requestClose;
+  });
 
   // A pending explicit Edit read keeps the stable card. Focus moves to the
   // close control until editable content is ready, then to the first field.
@@ -1846,75 +1919,93 @@ function MediaLibraryConfigCard({
       </ScrollRegion>
     </div>
   );
-  return (
-    <ModalCardShell
-      layerRef={card.layerRef}
-      closing={closing}
-      busy={saving || reading || verifying}
-      title={title}
-      titleId="mf-media-library-config-title"
-      accessibleName={title}
-      description={
+  const confirmation = handoff.confirmVisible ? (
+    <FormDiscardConfirmation
+      active={handoff.confirmActive}
+      exiting={handoff.confirmExiting}
+      detail={
         editing
-          ? "编辑只提交当前读到的精确 Active 配置；被拒绝时旧 Active 与 Storage 内容均保持不变。"
-          : "保存会验证并激活完整的 MediaLibrary 配置；被拒绝时候选配置不会发布，Storage 内容不受影响。"
+          ? "将丢弃本次对媒体库配置的未保存修改；已保存的库、Storage 内容和文件都不会改变。"
+          : "将丢弃本次填写的媒体库配置；没有创建任何媒体库，现有配置和 Storage 内容也不会改变。"
       }
-      closeLabel={editing ? "关闭编辑媒体库" : "关闭添加媒体库"}
-      closeDisabled={saving || closing}
-      onRequestClose={requestClose}
-      size="form"
-      footer={
-        verified !== null ? (
-          <button
-            type="button"
-            className="mf-button mf-button-primary"
-            onClick={requestClose}
-            disabled={closing}
-          >
-            关闭
-          </button>
-        ) : (
-          <>
+      onContinue={handoff.continueEditing}
+      onDiscard={handoff.discardAndExit}
+    />
+  ) : null;
+  return (
+    <>
+      <ModalCardShell
+        layerRef={card.layerRef}
+        closing={closing || handoff.formExiting}
+        hidden={handoff.formHidden}
+        inert={handoff.formInert}
+        busy={saving || reading || verifying}
+        title={title}
+        titleId="mf-media-library-config-title"
+        accessibleName={title}
+        description={
+          editing
+            ? "编辑只提交当前读到的精确 Active 配置；被拒绝时旧 Active 与 Storage 内容均保持不变。"
+            : "保存会验证并激活完整的 MediaLibrary 配置；被拒绝时候选配置不会发布，Storage 内容不受影响。"
+        }
+        closeLabel={editing ? "关闭编辑媒体库" : "关闭添加媒体库"}
+        closeDisabled={saving || closing}
+        onRequestClose={requestClose}
+        size="form"
+        footer={
+          verified !== null ? (
             <button
               type="button"
-              className="mf-button mf-button-secondary"
+              className="mf-button mf-button-primary"
               onClick={requestClose}
-              disabled={saving || closing}
+              disabled={closing}
             >
-              取消
+              关闭
             </button>
-            {formReady &&
-              (step < 3 ? (
-                <button
-                  type="button"
-                  className="mf-button mf-button-primary"
-                  onClick={goNext}
-                  disabled={saving}
-                >
-                  下一步
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="mf-button mf-button-primary"
-                  onClick={save}
-                  disabled={saving || recovery !== null}
-                  aria-busy={saving}
-                  title={
-                    recovery === null
-                      ? undefined
-                      : "请先核对当前配置，再决定是否保存"
-                  }
-                >
-                  {saving ? "保存中…" : editing ? "保存并激活" : "保存"}
-                </button>
-              ))}
-          </>
-        )
-      }
-    >
-      {cardBody}
-    </ModalCardShell>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                onClick={requestClose}
+                disabled={saving || closing}
+              >
+                取消
+              </button>
+              {formReady &&
+                (step < 3 ? (
+                  <button
+                    type="button"
+                    className="mf-button mf-button-primary"
+                    onClick={goNext}
+                    disabled={saving}
+                  >
+                    下一步
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="mf-button mf-button-primary"
+                    onClick={save}
+                    disabled={saving || recovery !== null}
+                    aria-busy={saving}
+                    title={
+                      recovery === null
+                        ? undefined
+                        : "请先核对当前配置，再决定是否保存"
+                    }
+                  >
+                    {saving ? "保存中…" : editing ? "保存并激活" : "保存"}
+                  </button>
+                ))}
+            </>
+          )
+        }
+      >
+        {cardBody}
+      </ModalCardShell>
+      {confirmation}
+    </>
   );
 }
 
@@ -3966,6 +4057,7 @@ export function MediaLibraryFilesPage() {
             editTargetId === null ? eligibleStorages : (editStorages ?? [])
           }
           onClose={beginDrawerClose}
+          onClosed={closeDrawer}
           onSave={(candidate) => {
             setSaveError(null);
             resetRecoveryPresentation();

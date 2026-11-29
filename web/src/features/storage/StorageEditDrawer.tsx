@@ -21,10 +21,15 @@
  * treated as a state-verification problem and never replays automatically.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../../shared/ui/Icons";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { ModalCardShell, useModalLayer } from "../../shared/ui/modal-card";
+import {
+  FormDiscardConfirmation,
+  useFormExitHandoff,
+} from "../../shared/ui/form-exit";
+import { sameFormValue } from "../../shared/ui/form-values";
 import {
   STORAGE_PROVIDER_PRESENTATION,
   STORAGE_TYPES,
@@ -95,6 +100,8 @@ interface Props {
   readonly onVerify: () => void;
   readonly onRetryRead: () => void;
   readonly onClose: () => void;
+  /** Final owner close after the shared exit already played (discard path). */
+  readonly onClosed?: () => void;
   readonly onSave: (candidate: StorageSaveCandidate) => void;
 }
 
@@ -182,20 +189,57 @@ export function StorageEditCard({
   onVerify,
   onRetryRead,
   onClose,
+  onClosed,
   onSave,
 }: Props) {
   const [step, setStep] = useState(1);
   const [values, setValues] = useState(content.values);
+  const [baseline, setBaseline] = useState<StorageDrawerContent>(content);
   const [fieldErrors, setFieldErrors] = useState<
     Readonly<Record<string, string>>
   >({});
   const firstFieldRef = useRef<HTMLInputElement | null>(null);
+  const formLayerRef = useRef<HTMLDivElement | null>(null);
+  const attemptCloseRef = useRef<() => void>(() => {});
+  const handoff = useFormExitHandoff({
+    isDirty: () =>
+      !saving &&
+      !awaitingVerification &&
+      !sameFormValue(values, baseline.values),
+    isBusy: () => saving,
+    formRef: formLayerRef,
+    onDiscard: () => {
+      setValues(baseline.values);
+      setStep(1);
+      setFieldErrors({});
+    },
+    exit: (_intent, kind) => {
+      if (kind === "clean") {
+        onClose();
+        return;
+      }
+      // The form already played the shared exit before the confirmation.
+      if (onClosed !== undefined) onClosed();
+      else onClose();
+    },
+  });
   const card = useModalLayer({
-    onEscape: onClose,
-    escapeDisabled: () => saving,
+    onEscape: () => attemptCloseRef.current(),
+    escapeDisabled: () => saving || !handoff.formActive,
+    active: handoff.formActive,
     fallbackFocusId: editing
       ? `mf-edit-storage-${content.values.id}`
       : "mf-add-storage-button",
+  });
+  useEffect(() => {
+    formLayerRef.current = card.layerRef.current;
+  });
+  const attemptClose = () => {
+    if (saving || closing || !handoff.formActive) return;
+    handoff.requestExit(onClose);
+  };
+  useEffect(() => {
+    attemptCloseRef.current = attemptClose;
   });
   // Edit renders loading/error states before any editable value exists; Add
   // opens its local form immediately so harmless input is never blocked by a
@@ -210,6 +254,7 @@ export function StorageEditCard({
   }>({ open, content });
   if (seededFor.open !== open || seededFor.content !== content) {
     setSeededFor({ open, content });
+    setBaseline(content);
     setValues(content.values);
     setStep(1);
     setFieldErrors({});
@@ -335,11 +380,33 @@ export function StorageEditCard({
       : `${hint};部署环境变量 ${entry.env}:${state}`;
   };
 
+  const confirmation = handoff.confirmVisible ? (
+    <FormDiscardConfirmation
+      active={handoff.confirmActive}
+      exiting={handoff.confirmExiting}
+      detail={
+        editing
+          ? "将丢弃本次对存储配置的未保存修改；已保存的存储、物理文件和引用都不会改变。"
+          : "将丢弃本次填写的存储配置；没有创建任何存储，现有存储和物理文件也不会改变。"
+      }
+      onContinue={handoff.continueEditing}
+      onDiscard={handoff.discardAndExit}
+    />
+  ) : null;
+  const withConfirmation = (shell: ReactNode) => (
+    <>
+      {shell}
+      {confirmation}
+    </>
+  );
+
   if (editing && !formReady) {
-    return (
+    return withConfirmation(
       <ModalCardShell
         layerRef={card.layerRef}
-        closing={closing}
+        closing={closing || handoff.formExiting}
+        hidden={handoff.formHidden}
+        inert={handoff.formInert}
         busy={reading}
         title={reading ? "编辑存储" : "无法编辑存储"}
         titleId="mf-storage-edit-title"
@@ -351,7 +418,7 @@ export function StorageEditCard({
         }
         closeLabel="关闭编辑存储"
         closeDisabled={saving || closing}
-        onRequestClose={onClose}
+        onRequestClose={attemptClose}
         size="form"
       >
         <div
@@ -389,22 +456,24 @@ export function StorageEditCard({
             </button>
           </div>
         </div>
-      </ModalCardShell>
+      </ModalCardShell>,
     );
   }
 
-  return (
+  return withConfirmation(
     <ModalCardShell
       layerRef={card.layerRef}
-      closing={closing}
+      closing={closing || handoff.formExiting}
+      hidden={handoff.formHidden}
+      inert={handoff.formInert}
       busy={saving}
       title={editing ? "编辑存储" : "添加存储"}
       titleId="mf-storage-edit-title"
       accessibleName={editing ? `编辑存储 ${content.values.id}` : "添加存储"}
       description="保存会验证并激活完整配置；失败时旧 Active 与 Storage 内容均保持不变。"
       closeLabel={editing ? "关闭编辑存储" : "关闭添加存储"}
-      closeDisabled={saving || closing}
-      onRequestClose={onClose}
+      closeDisabled={saving || closing || handoff.formExiting}
+      onRequestClose={attemptClose}
       size="form"
       cardClassName="mf-storage-drawer"
       footer={
@@ -412,8 +481,8 @@ export function StorageEditCard({
           <button
             type="button"
             className="mf-button mf-button-secondary"
-            onClick={onClose}
-            disabled={saving || closing}
+            onClick={attemptClose}
+            disabled={saving || closing || handoff.formExiting}
           >
             取消
           </button>
@@ -776,6 +845,6 @@ export function StorageEditCard({
           )}
         </ScrollRegion>
       </div>
-    </ModalCardShell>
+    </ModalCardShell>,
   );
 }

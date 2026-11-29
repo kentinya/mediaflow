@@ -287,6 +287,12 @@ export function TransferDialog({
   const submitGuard = useRef(false);
   const working = submitting || impactPending;
   const terminalNotified = useRef<string | null>(null);
+  const draftDirty =
+    admittedTaskId === null &&
+    submitted === null &&
+    (destinationLibraryId !== currentLibraryId ||
+      destinationPath !== "" ||
+      conflictMode !== "fail");
 
   // The destination browser belongs to this transfer's own kind: a media
   // transfer browses MediaLibrary roots through the media cache, a resource
@@ -494,18 +500,26 @@ export function TransferDialog({
       title={title}
       onClose={onClose}
       busy={submitting}
+      dirty={draftDirty}
+      discardDetail="将丢弃本次选择的传输目标与冲突方案；没有传输任何文件，来源与目标均未改变。"
+      onDiscard={() => {
+        setDestinationLibraryId(currentLibraryId);
+        setDestinationPath("");
+        setConflictMode("fail");
+        setActionError(null);
+      }}
       scrollBody
       // Admission replaces the picker with the progress in this same card; the
       // durable identity hands keyboard focus to the progress body so Page
       // Down, the rails and the stored outcome all stay reachable.
       bodyFocusKey={admittedTaskId}
-      footer={
+      footer={(requestClose) => (
         <>
           {terminal && admittedTaskId !== null ? (
             <button
               type="button"
               className="mf-button mf-button-primary"
-              onClick={onClose}
+              onClick={requestClose}
             >
               关闭
             </button>
@@ -513,7 +527,7 @@ export function TransferDialog({
             <button
               type="button"
               className="mf-button mf-button-secondary"
-              onClick={onClose}
+              onClick={requestClose}
             >
               后台跟踪
             </button>
@@ -522,7 +536,7 @@ export function TransferDialog({
               <button
                 type="button"
                 className="mf-button mf-button-secondary"
-                onClick={onClose}
+                onClick={requestClose}
                 disabled={working}
               >
                 取消
@@ -545,7 +559,7 @@ export function TransferDialog({
             </>
           )}
         </>
-      }
+      )}
     >
       {done ? (
         <>

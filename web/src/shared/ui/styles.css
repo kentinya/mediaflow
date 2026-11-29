@@ -4277,6 +4277,20 @@ button.mf-grid-button {
   padding: 24px;
 }
 
+.mf-dialog-overlay[hidden] {
+  display: none !important;
+}
+
+.mf-dialog-overlay.mf-form-exiting .mf-dialog {
+  animation: mf-automation-create-exit 160ms ease-in both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-dialog-overlay.mf-form-exiting .mf-dialog {
+    animation: none;
+  }
+}
+
 .mf-dialog {
   width: min(520px, 100%);
   max-height: min(84vh, 720px);
@@ -9267,9 +9281,45 @@ tr[aria-selected="true"] {
   width: min(680px, 100%);
 }
 
+.mf-modal-layer[hidden],
+.mf-automation-create-layer[hidden] {
+  display: none !important;
+}
+
 .mf-modal-layer-handoff > .mf-modal-backdrop,
 .mf-modal-layer-handoff > .mf-modal-card {
   animation: none;
+}
+
+/* The discarded-form confirmation is a compact decision card, not a second
+   form: it keeps the shared card/backdrop geometry and never grows with the
+   suspended form behind it. */
+.mf-form-exit-confirmation {
+  width: min(520px, 100%);
+  height: auto;
+  max-height: min(88dvh, 420px);
+}
+
+.mf-form-exit-confirmation-body {
+  padding-top: 0;
+}
+
+.mf-form-exit-confirmation-effect {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.mf-form-exit-confirmation .mf-modal-footer {
+  padding-top: 8px;
+}
+
+@media (max-width: 420px) {
+  .mf-form-exit-confirmation {
+    height: auto;
+    max-height: calc(100dvh - 8px);
+  }
 }
 
 .mf-modal-layer-exiting .mf-modal-backdrop {

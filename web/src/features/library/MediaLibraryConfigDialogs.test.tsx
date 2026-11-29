@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactElement } from "react";
@@ -87,6 +93,45 @@ afterEach(() => {
 });
 
 describe("AddMediaLibraryDrawer", () => {
+  it("hands an edited Add card to the independent confirmation", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderWithQuery(
+      <AddMediaLibraryDrawer
+        open
+        storages={storages}
+        onClose={onClose}
+        onSave={vi.fn()}
+        saving={false}
+        saveError={null}
+      />,
+    );
+    const name = await screen.findByLabelText("名称 *");
+    await user.type(name, "保留的媒体库名");
+    await user.click(screen.getByRole("button", { name: "取消" }));
+
+    const confirmation = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
+    expect(screen.queryByRole("dialog", { name: "添加媒体库" })).toBeNull();
+    expect(
+      within(confirmation).getByText(/将丢弃本次填写的媒体库配置/),
+    ).toBeVisible();
+
+    await user.click(
+      within(confirmation).getByRole("button", { name: "继续编辑" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("dialog", { name: "添加媒体库" })).toBeVisible(),
+    );
+    expect(screen.getByLabelText("名称 *")).toHaveValue("保留的媒体库名");
+
+    await user.clear(screen.getByLabelText("名称 *"));
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
   it("prefills edit values, locks the ID and uses save-and-activate", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn<(candidate: SaveMediaLibraryOptions) => void>();

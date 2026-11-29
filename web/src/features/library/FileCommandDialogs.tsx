@@ -2,6 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { useModalLayer } from "../../shared/ui/modal-card";
 import {
+  FormDiscardConfirmation,
+  useFormExitHandoff,
+} from "../../shared/ui/form-exit";
+import {
   MAX_TEXT_BYTES,
   isTextFileName,
   type DeleteImpactModel,
@@ -25,11 +29,14 @@ export function ModalDialog({
   wide = false,
   scrollBody = false,
   bodyFocusKey,
+  dirty = false,
+  discardDetail = "将丢弃本次未保存的输入；没有提交任何命令。",
+  onDiscard,
 }: {
   readonly title: string;
   readonly onClose: () => void;
   readonly children: ReactNode;
-  readonly footer: ReactNode;
+  readonly footer: ReactNode | ((requestClose: () => void) => ReactNode);
   readonly busy?: boolean;
   /**
    * Render the wider dialog variant.
@@ -55,13 +62,46 @@ export function ModalDialog({
    * with a value still starts its reading column at a reachable stop.
    */
   readonly bodyFocusKey?: string | null;
+  /** Whether editable content differs from the exact value that seeded it. */
+  readonly dirty?: boolean;
+  /** The exact draft this dialog would discard. */
+  readonly discardDetail?: string;
+  /** Reset the dialog-owned draft when the discard choice is committed. */
+  readonly onDiscard?: () => void;
 }) {
+  const formLayerRef = useRef<HTMLDivElement | null>(null);
+  const attemptCloseRef = useRef<() => void>(() => {});
+  const handoff = useFormExitHandoff({
+    isDirty: () => dirty === true,
+    isBusy: () => busy === true,
+    formRef: formLayerRef,
+    onDiscard: () => onDiscard?.(),
+    exit: (_intent, kind) => {
+      if (kind === "clean") {
+        onClose();
+        return;
+      }
+      // The dialog already played the shared exit before the confirmation.
+      onClose();
+    },
+  });
   // The shared layer owns the scroll lock, background inertness, the Tab loop,
   // Escape gating and focus return. The dialog keeps its own fixed card shell,
   // and its body scroll region stays a keyboard reachable stop.
   const { layerRef } = useModalLayer({
-    onEscape: onClose,
-    escapeDisabled: () => busy === true,
+    onEscape: () => attemptCloseRef.current(),
+    escapeDisabled: () => busy === true || !handoff.formActive,
+    active: handoff.formActive,
+  });
+  useEffect(() => {
+    formLayerRef.current = layerRef.current;
+  });
+  const requestClose = () => {
+    if (busy === true || !handoff.formActive) return;
+    handoff.requestExit(onClose);
+  };
+  useEffect(() => {
+    attemptCloseRef.current = requestClose;
   });
   const bodyRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -76,49 +116,67 @@ export function ModalDialog({
     if (bodyFocusKey === undefined || bodyFocusKey === null) return;
     bodyRef.current?.focus({ preventScroll: true });
   }, [bodyFocusKey]);
+  const footerContent =
+    typeof footer === "function" ? footer(requestClose) : footer;
   return (
-    <div className="mf-dialog-overlay" ref={layerRef}>
+    <>
       <div
-        className={[
-          "mf-dialog",
-          wide ? "mf-dialog-wide" : "",
-          scrollBody ? "mf-dialog-fixed" : "",
-        ]
-          .filter((value) => value !== "")
-          .join(" ")}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
+        className={`mf-dialog-overlay${handoff.formExiting ? " mf-form-exiting" : ""}`}
+        ref={layerRef}
+        hidden={handoff.formHidden}
+        inert={handoff.formInert ? true : undefined}
       >
-        <div className="mf-dialog-header">
-          <h3>{title}</h3>
-          <button
-            type="button"
-            className="mf-dialog-close"
-            aria-label={"关闭" + title}
-            disabled={busy}
-            onClick={onClose}
-          >
-            ×
-          </button>
+        <div
+          className={[
+            "mf-dialog",
+            wide ? "mf-dialog-wide" : "",
+            scrollBody ? "mf-dialog-fixed" : "",
+          ]
+            .filter((value) => value !== "")
+            .join(" ")}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+        >
+          <div className="mf-dialog-header">
+            <h3>{title}</h3>
+            <button
+              type="button"
+              className="mf-dialog-close"
+              aria-label={"关闭" + title}
+              disabled={busy || handoff.formExiting}
+              onClick={requestClose}
+            >
+              ×
+            </button>
+          </div>
+          {scrollBody ? (
+            <ScrollRegion
+              className="mf-dialog-body mf-dialog-scroll-body"
+              frameClassName="mf-dialog-scroll-frame"
+              axis="y"
+              label="弹窗正文"
+              focusable
+              viewportRef={bodyRef}
+            >
+              {children}
+            </ScrollRegion>
+          ) : (
+            <div className="mf-dialog-body">{children}</div>
+          )}
+          <div className="mf-dialog-footer">{footerContent}</div>
         </div>
-        {scrollBody ? (
-          <ScrollRegion
-            className="mf-dialog-body mf-dialog-scroll-body"
-            frameClassName="mf-dialog-scroll-frame"
-            axis="y"
-            label="弹窗正文"
-            focusable
-            viewportRef={bodyRef}
-          >
-            {children}
-          </ScrollRegion>
-        ) : (
-          <div className="mf-dialog-body">{children}</div>
-        )}
-        <div className="mf-dialog-footer">{footer}</div>
       </div>
-    </div>
+      {handoff.confirmVisible && (
+        <FormDiscardConfirmation
+          active={handoff.confirmActive}
+          exiting={handoff.confirmExiting}
+          detail={discardDetail}
+          onContinue={handoff.continueEditing}
+          onDiscard={handoff.discardAndExit}
+        />
+      )}
+    </>
   );
 }
 
@@ -192,12 +250,22 @@ export function NamePromptDialog({
       title={title}
       onClose={onClose}
       busy={busy}
-      footer={
+      dirty={name !== initialValue}
+      discardDetail={
+        kind === "rename"
+          ? "将丢弃本次填写的新名称；原文件名称和内容保持不变。"
+          : "将丢弃本次填写的名称；没有创建任何文件夹或文本文件。"
+      }
+      onDiscard={() => {
+        setName(initialValue);
+        setValidationError(null);
+      }}
+      footer={(requestClose) => (
         <>
           <button
             type="button"
             className="mf-button mf-button-secondary"
-            onClick={onClose}
+            onClick={requestClose}
             disabled={busy}
           >
             取消
@@ -212,7 +280,7 @@ export function NamePromptDialog({
             {busy ? "提交中…" : kind === "rename" ? "重命名" : "创建"}
           </button>
         </>
-      }
+      )}
     >
       {(validationError !== null || error !== null) && (
         <p className="mf-dialog-error" role="alert">
@@ -301,6 +369,8 @@ export function TextEditorDialog({
     }
   }, [digest, state.document]);
   const edited = content ?? "";
+  const loadedContent = state.document?.content ?? "";
+  const dirty = content !== null && content !== loadedContent;
   const oversized = new TextEncoder().encode(edited).length > MAX_TEXT_BYTES;
   const title = "编辑文本 — " + fileName;
   const reload = () => {
@@ -323,12 +393,19 @@ export function TextEditorDialog({
       title={title}
       onClose={onClose}
       busy={saving}
-      footer={
+      dirty={dirty}
+      discardDetail="将丢弃本次未保存的文本修改；文件内容和服务器上的版本保持不变。"
+      onDiscard={() => {
+        setContent(loadedContent);
+        setDraftBackup(null);
+        setDiscardRequested(false);
+      }}
+      footer={(requestClose) => (
         <>
           <button
             type="button"
             className="mf-button mf-button-secondary"
-            onClick={onClose}
+            onClick={requestClose}
             disabled={saving}
           >
             关闭
@@ -364,7 +441,7 @@ export function TextEditorDialog({
             {saving ? "保存中…" : "保存"}
           </button>
         </>
-      }
+      )}
     >
       {state.loading && <p className="mf-dialog-hint">正在读取文本内容…</p>}
       {state.loadError !== null && (

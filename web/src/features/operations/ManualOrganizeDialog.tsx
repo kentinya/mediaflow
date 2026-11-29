@@ -74,6 +74,10 @@ import {
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
+import {
+  FormDiscardConfirmation,
+  useFormExitHandoff,
+} from "../../shared/ui/form-exit";
 import { mediaLibraryListQueryOptions } from "../library/media-library-query";
 import { systemStatusQueryOptions } from "../library/system-status-query";
 import {
@@ -1372,7 +1376,6 @@ export function ManualOrganizeDialog({
     readonly message: string;
     readonly stale: boolean;
   } | null>(null);
-  const [discardArmed, setDiscardArmed] = useState(false);
   /** Releasing the route blocker for the one deliberate task-center handoff. */
   const handoffBypassRef = useRef(false);
   const handoffDoneRef = useRef(false);
@@ -2951,12 +2954,76 @@ export function ManualOrganizeDialog({
   const hasUnsavedDrafts =
     Object.keys(drafts).length > 0 || hasUnsavedDecisionDrafts;
 
+  const { closing, beginClose } = useModalCardExit();
+  const formLayerRef = useRef<HTMLDivElement | null>(null);
+  const confirmingRef = useRef(false);
+  const retainedNavigationRef = useRef(false);
+  const dirtyRef = useRef(hasUnsavedDrafts);
+  const closeLockedRef = useRef(closeLocked);
+  useEffect(() => {
+    dirtyRef.current = hasUnsavedDrafts;
+    closeLockedRef.current = closeLocked;
+  });
+
   const blocker = useBlocker({
     shouldBlockFn: () =>
       !handoffBypassRef.current &&
-      (closeLocked || hasUnsavedDrafts || discardArmed),
+      (closeLockedRef.current || dirtyRef.current || confirmingRef.current),
     withResolver: true,
   });
+  const blockerRef = useRef(blocker);
+  useEffect(() => {
+    blockerRef.current = blocker;
+  });
+
+  const handoff = useFormExitHandoff({
+    isDirty: () => dirtyRef.current,
+    isBusy: () => closeLockedRef.current,
+    formRef: formLayerRef,
+    onDiscard: () => {
+      // Discard is one explicit decision for these local correction drafts.
+      // Saved choices, the Task pin, admitted work and results stay untouched.
+      setDrafts({});
+      setDecisionDrafts({});
+      handoffBypassRef.current = true;
+    },
+    onContinue: () => {
+      const current = blockerRef.current;
+      if (current.status === "blocked") current.reset();
+      retainedNavigationRef.current = false;
+    },
+    exit: (intent, kind) => {
+      handoffBypassRef.current = true;
+      if (kind === "clean") {
+        beginClose(intent);
+        return;
+      }
+      // The form already played the shared exit before the confirmation.
+      intent();
+    },
+  });
+  useEffect(() => {
+    confirmingRef.current = handoff.confirmVisible;
+  }, [handoff.confirmVisible]);
+
+  // A route/browser Back that the blocker holds pins the same independent
+  // confirmation; only its explicit discard releases the retained navigation.
+  useEffect(() => {
+    if (blocker.status !== "blocked" || !handoff.formActive) return;
+    retainedNavigationRef.current = true;
+    handoff.requestExit(() => blocker.proceed());
+  }, [blocker, handoff, handoff.formActive, handoff.requestExit]);
+
+  useEffect(() => {
+    if (
+      handoff.confirmVisible &&
+      blocker.status === "blocked" &&
+      !retainedNavigationRef.current
+    ) {
+      blocker.reset();
+    }
+  }, [blocker, handoff.confirmVisible]);
+
   // The unknown-response reconciliation and an in-flight commit are durable
   // facts the operator must keep: drop the blocked navigation, never the
   // reconciliation. Once the journey is safe again the block releases without
@@ -2964,46 +3031,36 @@ export function ManualOrganizeDialog({
   useEffect(() => {
     if (
       blocker.status === "blocked" &&
+      !handoff.confirmVisible &&
       !closeLocked &&
-      !hasUnsavedDrafts &&
-      !discardArmed
+      !hasUnsavedDrafts
     ) {
       blocker.reset();
     }
-  }, [blocker, closeLocked, hasUnsavedDrafts, discardArmed]);
-  /** A back gesture blocked by unsaved drafts pins the very same choice. */
-  const discardPromptOpen =
-    discardArmed ||
-    (blocker.status === "blocked" && hasUnsavedDrafts && !closeLocked);
-
-  const { closing, beginClose } = useModalCardExit();
+  }, [blocker, closeLocked, hasUnsavedDrafts, handoff.confirmVisible]);
 
   const attemptClose = () => {
-    if (closeLocked || closing) return;
-    if (hasUnsavedDrafts) {
-      setDiscardArmed(true);
-      return;
-    }
-    beginClose(onClose);
+    if (closeLocked || closing || !handoff.formActive) return;
+    const current = blockerRef.current;
+    retainedNavigationRef.current = current.status === "blocked";
+    handoff.requestExit(
+      current.status === "blocked" ? () => current.proceed() : onClose,
+    );
   };
+  /** An accepted explicit business command closes the card without a draft
+      decision; it is not a discard gesture. */
   const commitClose = () => {
-    setDiscardArmed(false);
-    // The operator explicitly discarded the unsaved drafts: the deliberate
-    // leave must not be blocked again by the now-stale draft guard.  A route
-    // host's `onClose` is a real navigation, so the same one-shot bypass the
-    // task handoff uses is required here too.
     handoffBypassRef.current = true;
-    if (blocker.status === "blocked") {
-      const proceed = blocker.proceed;
-      beginClose(() => proceed());
-      return;
-    }
     beginClose(onClose);
   };
   const layer = useModalLayer({
     onEscape: attemptClose,
-    escapeDisabled: () => closeLocked,
+    escapeDisabled: () => closeLocked || !handoff.formActive,
+    active: handoff.formActive,
     fallbackFocusId,
+  });
+  useEffect(() => {
+    formLayerRef.current = layer.layerRef.current;
   });
 
   // ---- polling while a durable Worker stage still runs ----------------
@@ -7253,93 +7310,77 @@ export function ManualOrganizeDialog({
     );
 
   return (
-    <ModalCardShell
-      layerRef={layer.layerRef}
-      closing={closing}
-      busy={closeLocked}
-      title={pageTitle}
-      titleId={titleId}
-      description={
-        filesHost &&
-        !organizeFlowEnded &&
-        (!firstPlanPreparationView || analysisReadbackFile !== null) &&
-        !handoffPending
-          ? "每次复核一个主文件及其关联附件。分析与翻页不会修改文件。确认后可在任务中心查看结果。"
-          : null
-      }
-      closeLabel="关闭整理弹窗"
-      closeDisabled={closeLocked}
-      onRequestClose={attemptClose}
-      size="detail"
-      bodyClassName="mf-modal-body-scroll mf-organize-dialog-body"
-      cardClassName="mf-organize-dialog"
-      footer={
-        handoffPending ? (
-          <>
-            <span className="mf-modal-footer-spacer" />
-            <Button type="button" disabled>
-              {openingTaskDetail ? "正在打开任务详情…" : "正在提交…"}
-            </Button>
-          </>
-        ) : (
-          footer
-        )
-      }
-      footerClassName={
-        filesDecisionFooter
-          ? "mf-organize-files-decision-footer mf-organize-reanalysis-footer"
-          : undefined
-      }
-    >
-      {!handoffPending && taskReadNotice}
-      {!handoffPending && discardPromptOpen ? (
-        <div
-          className="mf-organize-discard"
-          role="alertdialog"
-          aria-labelledby="mf-organize-discard-title"
-          aria-describedby="mf-organize-discard-detail"
-        >
-          <p id="mf-organize-discard-title">有尚未保存的逐文件修正草稿。</p>
-          <p className="mf-dashboard-meta" id="mf-organize-discard-detail">
-            关闭会丢弃未保存的草稿;已保存的选择和已准入的整理不受影响,
-            可在任务中心的对应任务中继续本次整理。
-          </p>
-          <div className="mf-actions">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setDiscardArmed(false);
-                if (blocker.status === "blocked") blocker.reset();
-              }}
-            >
-              继续编辑
-            </Button>
-            <Button type="button" onClick={commitClose}>
-              {blocker.status === "blocked"
-                ? "放弃草稿并离开"
-                : "放弃草稿并关闭"}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      <div
-        ref={stageRef}
-        className="mf-organize-stage"
-        role="group"
-        aria-label="整理内容"
-        tabIndex={-1}
+    <>
+      <ModalCardShell
+        layerRef={layer.layerRef}
+        closing={closing || handoff.formExiting}
+        hidden={handoff.formHidden}
+        inert={handoff.formInert}
+        busy={closeLocked}
+        title={pageTitle}
+        titleId={titleId}
+        description={
+          filesHost &&
+          !organizeFlowEnded &&
+          (!firstPlanPreparationView || analysisReadbackFile !== null) &&
+          !handoffPending
+            ? "每次复核一个主文件及其关联附件。分析与翻页不会修改文件。确认后可在任务中心查看结果。"
+            : null
+        }
+        closeLabel="关闭整理弹窗"
+        closeDisabled={closeLocked}
+        onRequestClose={attemptClose}
+        size="detail"
+        bodyClassName="mf-modal-body-scroll mf-organize-dialog-body"
+        cardClassName="mf-organize-dialog"
+        footer={
+          handoffPending ? (
+            <>
+              <span className="mf-modal-footer-spacer" />
+              <Button type="button" disabled>
+                {openingTaskDetail ? "正在打开任务详情…" : "正在提交…"}
+              </Button>
+            </>
+          ) : (
+            footer
+          )
+        }
+        footerClassName={
+          filesDecisionFooter
+            ? "mf-organize-files-decision-footer mf-organize-reanalysis-footer"
+            : undefined
+        }
       >
-        {handoffPending ? (
-          <p className="mf-organize-handoff mf-dashboard-meta" role="status">
-            <span className="mf-organize-busy-dot" aria-hidden="true" />
-            {openingTaskDetail ? "正在打开任务详情…" : "正在提交整理…"}
-          </p>
-        ) : (
-          renderBody()
-        )}
-      </div>
-    </ModalCardShell>
+        {!handoffPending && taskReadNotice}
+        <div
+          ref={stageRef}
+          className="mf-organize-stage"
+          role="group"
+          aria-label="整理内容"
+          tabIndex={-1}
+        >
+          {handoffPending ? (
+            <p className="mf-organize-handoff mf-dashboard-meta" role="status">
+              <span className="mf-organize-busy-dot" aria-hidden="true" />
+              {openingTaskDetail ? "正在打开任务详情…" : "正在提交整理…"}
+            </p>
+          ) : (
+            renderBody()
+          )}
+        </div>
+      </ModalCardShell>
+      {handoff.confirmVisible && (
+        <FormDiscardConfirmation
+          active={handoff.confirmActive}
+          exiting={handoff.confirmExiting}
+          detail="将丢弃本次未提交的逐文件修正草稿；已保存的决定、任务 pin、已受理的整理和已有结果都不会改变。"
+          continueLabel="继续编辑"
+          discardLabel="放弃草稿并关闭"
+          onContinue={handoff.continueEditing}
+          onDiscard={handoff.discardAndExit}
+        />
+      )}
+    </>
   );
 }
 
