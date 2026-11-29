@@ -4,7 +4,7 @@
 Task ID: PATCH-20261129-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: cf8631c5e701591c39107a8e54ce61d059500b7b
 Difficulty: High
 Test Level: T3
@@ -204,3 +204,31 @@ requestedEdge guard keyed the last request by the unchanged target page.
   深链与页面切换两个受影响场景 2 项通过。仓库根 `git diff --check`、治理检查通过。
 - 剩余风险：本 Task 只按受影响范围验证，未执行完整 Explore 浏览器套件或全量 Web 回归；
   由 B 独立验收。批次待接入期间仍受现有 5 分钟 gcTime 约束，超时后按原页重读，属既有缓存淘汰语义。
+
+### B 独立复核 · 2026-11-29 · 第 2 轮
+
+```text
+Reviewed: cf8631c5e701591c39107a8e54ce61d059500b7b..7cb205f38f3b53976a6f973682c56954705177e5
+Decision: FIX REQUIRED
+Authorized bug acceptance complete: NO
+Next: SAME TASK FIX LOOP
+```
+
+- **B-01 已修复。** 登录后搜索「续载长列表」，第五批看完、第六批慢读时转向上滚，第一批自动接回。
+  再上滚即可看到首批，随后向下能找回第六批。键盘复测也通过，原作品位置和焦点稳定，六批各请求一次。
+- **B-02 · 完整 Explore 回归门禁。** 搜索「午夜法庭」遇到上游 500，数据源恢复后点击「Refresh」，
+  页面显示原关键词和六张结果海报。仓库里的浏览器测试仍查找本 Task 已移除的「已应用」摘要，
+  首次简化筛选的提交 `9e8858d0` 漏改了这条断言。独立复测用当前关键词和实际作品卡片验证恢复，单项通过。
+- Web 构建、类型、Lint、格式、74 项 Vitest 和 2 项深链／切换场景通过。真实 Python Explore 浏览器全套
+  23 项通过、1 项失败，失败项为 B-02。原日志、trace 和两次独立复测位于
+  `.git/validation-evidence/7cb205f3/b-review/`。同视口视觉对照待 B 收尾。
+
+### Developer 返修指导 · B-02
+
+1. 在 `web/tests/e2e/explore.python.spec.ts` 的 `an upstream 500 on search stays bounded and explicit retry recovers`
+   场景保留现有 500、无媒体或任务效果提示和刷新操作。更新这条测试的恢复断言，确认搜索状态包含
+   `当前关键词「午夜法庭」`，并且「午夜法庭 (2007)」作品按钮可见。
+2. 在 `web/` 执行 `npm run build`，再执行
+   `npm run test:e2e -- --config=playwright.python.explore.config.ts tests/e2e/explore.python.spec.ts --grep 'an upstream 500 on search'`。
+   执行变更文件格式检查和根目录 `git diff --check`，提交修正与实际结果，转回 `READY FOR B REVIEW`。
+   完整浏览器回归与收尾验收由 B 执行。
