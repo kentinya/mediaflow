@@ -391,19 +391,21 @@ test.describe("Rules object identity", () => {
         .click();
       await expect(confirmation).toHaveCount(0);
       await expect(drawer).toBeVisible();
-      expect(
-        await name.evaluate((element) => ({
-          value: (element as HTMLInputElement).value,
-          start: (element as HTMLInputElement).selectionStart,
-          end: (element as HTMLInputElement).selectionEnd,
-          focused: element === document.activeElement,
-        })),
-      ).toEqual({
-        value: "窄屏规则对象",
-        start: 1,
-        end: 3,
-        focused: true,
-      });
+      await expect
+        .poll(() =>
+          name.evaluate((element) => ({
+            value: (element as HTMLInputElement).value,
+            start: (element as HTMLInputElement).selectionStart,
+            end: (element as HTMLInputElement).selectionEnd,
+            focused: element === document.activeElement,
+          })),
+        )
+        .toEqual({
+          value: "窄屏规则对象",
+          start: 1,
+          end: 3,
+          focused: true,
+        });
 
       await drawer.getByRole("button", { name: "取消", exact: true }).click();
       await expect(confirmation).toBeVisible();

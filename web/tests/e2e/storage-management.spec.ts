@@ -1350,19 +1350,21 @@ test.describe("Storage management", () => {
     await expect(
       drawer.getByRole("button", { name: /2\s*连接配置/ }).locator(".."),
     ).toHaveClass(/is-active/);
-    expect(
-      await root.evaluate((element) => ({
-        value: (element as HTMLInputElement).value,
-        start: (element as HTMLInputElement).selectionStart,
-        end: (element as HTMLInputElement).selectionEnd,
-        focused: element === document.activeElement,
-      })),
-    ).toEqual({
-      value: "/media/keyboard",
-      start: 1,
-      end: 4,
-      focused: true,
-    });
+    await expect
+      .poll(() =>
+        root.evaluate((element) => ({
+          value: (element as HTMLInputElement).value,
+          start: (element as HTMLInputElement).selectionStart,
+          end: (element as HTMLInputElement).selectionEnd,
+          focused: element === document.activeElement,
+        })),
+      )
+      .toEqual({
+        value: "/media/keyboard",
+        start: 1,
+        end: 4,
+        focused: true,
+      });
 
     // Only the explicit discard action closes the card and returns focus to
     // the invoking Add button; nothing was saved.
@@ -1391,8 +1393,11 @@ test.describe("Storage management", () => {
   for (const scenario of [
     { scheme: "light", width: 390, height: 844 },
     { scheme: "dark", width: 390, height: 520 },
+    // A viewport that truly cannot fit the compact body is the constrained
+    // case: the body scrolls while both footer decisions stay in the card.
+    { scheme: "light", width: 390, height: 200 },
   ] as const) {
-    test(`PATCH-20261129-4 放弃未保存 keeps the Storage decision card content-sized (${scenario.scheme} ${scenario.width}x${scenario.height})`, async ({
+    test(`PATCH-20261129-4 放弃未保存 keeps the Storage decision card compact and reachable (${scenario.scheme} ${scenario.width}x${scenario.height})`, async ({
       page,
     }) => {
       await resetStorage(page);
@@ -1447,19 +1452,21 @@ test.describe("Storage management", () => {
       await expect(
         drawer.getByRole("button", { name: /2\s*连接配置/ }).locator(".."),
       ).toHaveClass(/is-active/);
-      expect(
-        await root.evaluate((element) => ({
-          value: (element as HTMLInputElement).value,
-          start: (element as HTMLInputElement).selectionStart,
-          end: (element as HTMLInputElement).selectionEnd,
-          focused: element === document.activeElement,
-        })),
-      ).toEqual({
-        value: "/media/narrow-confirm",
-        start: 2,
-        end: 6,
-        focused: true,
-      });
+      await expect
+        .poll(() =>
+          root.evaluate((element) => ({
+            value: (element as HTMLInputElement).value,
+            start: (element as HTMLInputElement).selectionStart,
+            end: (element as HTMLInputElement).selectionEnd,
+            focused: element === document.activeElement,
+          })),
+        )
+        .toEqual({
+          value: "/media/narrow-confirm",
+          start: 2,
+          end: 6,
+          focused: true,
+        });
 
       // Reopen the same decision and discard explicitly; the entry returns to
       // focus and the draft never becomes a save command.

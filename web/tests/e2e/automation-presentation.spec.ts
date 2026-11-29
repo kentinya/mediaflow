@@ -320,15 +320,20 @@ test("PATCH-20261129-4 放弃未保存 keeps focus and the background isolated t
   ).toBeFocused();
 
   // Continuing keeps the confirmation in charge until the original card is
-  // ready again, then restores the exact field and draft.
-  await discard.getByRole("button", { name: "继续编辑", exact: true }).click();
-  const duringReturn = await page.evaluate(
-    () =>
+  // ready again, then restores the exact field and draft. Click and sample in
+  // one frame so a loaded CDP round-trip cannot outlast the 160ms handoff.
+  const continueButton = discard.getByRole("button", {
+    name: "继续编辑",
+    exact: true,
+  });
+  const duringReturn = await continueButton.evaluate(
+    (button) =>
       new Promise<{
         confirmation: boolean;
         focus: string;
         backgroundInert: boolean;
       }>((resolve) => {
+        (button as HTMLElement).click();
         requestAnimationFrame(() => {
           const alert = document.querySelector("[role=alertdialog]");
           const active = document.activeElement;
@@ -411,19 +416,21 @@ for (const scheme of ["light", "dark"] as const) {
       .click();
     await expect(confirmation).toHaveCount(0);
     await expect(form).toBeVisible();
-    expect(
-      await name.evaluate((element) => ({
-        value: (element as HTMLInputElement).value,
-        start: (element as HTMLInputElement).selectionStart,
-        end: (element as HTMLInputElement).selectionEnd,
-        focused: element === document.activeElement,
-      })),
-    ).toEqual({
-      value: "窄屏自动化草稿",
-      start: 1,
-      end: 3,
-      focused: true,
-    });
+    await expect
+      .poll(() =>
+        name.evaluate((element) => ({
+          value: (element as HTMLInputElement).value,
+          start: (element as HTMLInputElement).selectionStart,
+          end: (element as HTMLInputElement).selectionEnd,
+          focused: element === document.activeElement,
+        })),
+      )
+      .toEqual({
+        value: "窄屏自动化草稿",
+        start: 1,
+        end: 3,
+        focused: true,
+      });
 
     await form.getByRole("button", { name: "取消", exact: true }).click();
     await expect(confirmation).toBeVisible();

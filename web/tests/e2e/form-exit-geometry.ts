@@ -47,7 +47,11 @@ export interface DecisionCardGeometry {
   }[];
   readonly viewport: { readonly width: number; readonly height: number };
   readonly pageWidth: number;
-  readonly bodyOverflowY: string | null;
+  readonly body: {
+    readonly scrollHeight: number;
+    readonly clientHeight: number;
+    readonly overflowY: string;
+  } | null;
 }
 
 /**
@@ -108,15 +112,31 @@ export async function expectContentSizedDecisionCard(
         buttons,
         viewport: { width: window.innerWidth, height: window.innerHeight },
         pageWidth: document.documentElement.scrollWidth,
-        bodyOverflowY: body === null ? null : getComputedStyle(body).overflowY,
+        body:
+          body === null
+            ? null
+            : {
+                scrollHeight: body.scrollHeight,
+                clientHeight: body.clientHeight,
+                overflowY: getComputedStyle(body).overflowY,
+              },
       };
     },
   );
 
   expect(measured.viewport.height).toBe(viewportHeight);
   // Content-height, not the full-height generic mobile card (844 -> 836 or
-  // 520 -> 512 before this correction).
-  expect(measured.card.height).toBeLessThan(viewportHeight * 0.65);
+  // 520 -> 512 before this correction). When the viewport truly cannot fit
+  // the compact body, the card is capped and the body scrolls instead.
+  if (viewportHeight < 260) {
+    expect(measured.card.height).toBeLessThanOrEqual(viewportHeight - 7);
+    expect(measured.body).not.toBeNull();
+    expect(measured.body?.scrollHeight ?? 0).toBeGreaterThan(
+      measured.body?.clientHeight ?? 0,
+    );
+  } else {
+    expect(measured.card.height).toBeLessThan(viewportHeight * 0.65);
+  }
   expect(measured.card.top).toBeGreaterThan(0);
   expect(measured.card.bottom).toBeLessThan(measured.viewport.height);
   expect(
@@ -127,7 +147,7 @@ export async function expectContentSizedDecisionCard(
   expect(measured.pageWidth).toBeLessThanOrEqual(measured.viewport.width);
   // When a truly shorter viewport constrains the card, the body is the one
   // bounded scroll region, so the footer decisions stay reachable.
-  expect(measured.bodyOverflowY).toBe("auto");
+  expect(measured.body?.overflowY).toBe("auto");
   expect(measured.buttons).toHaveLength(2);
   for (const button of measured.buttons) {
     expect(button.top).toBeGreaterThanOrEqual(measured.card.top);
