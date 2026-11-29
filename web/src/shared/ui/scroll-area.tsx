@@ -321,6 +321,11 @@ export interface ScrollRegionProps {
   readonly focusable?: boolean;
   /** Semantic role for a named group such as an Explore filter row. */
   readonly role?: AriaRole;
+  /**
+   * Adopt an owner's ref for the real scrolling viewport, so the owner can
+   * move keyboard focus to its reading column without querying the DOM.
+   */
+  readonly viewportRef?: RefObject<HTMLDivElement | null>;
   /** Expose a read that is still loading on the scrolling group itself. */
   readonly busy?: boolean;
   /**
@@ -344,10 +349,12 @@ function ScrollRegionViewport({
   label,
   focusable = false,
   role,
+  viewportRef: ownerViewportRef,
   busy,
   scrollMemoryKey,
 }: ScrollRegionProps) {
-  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const ownViewportRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = ownerViewportRef ?? ownViewportRef;
   const remembered =
     scrollMemoryKey === undefined
       ? undefined
@@ -381,7 +388,7 @@ function ScrollRegionViewport({
     };
     element.addEventListener("scroll", remember, { passive: true });
     return () => element.removeEventListener("scroll", remember);
-  }, [scrollMemoryKey]);
+  }, [scrollMemoryKey, viewportRef]);
   const classes = ["mf-scroll-frame", frameClassName ?? ""]
     .filter((value) => value !== "")
     .join(" ");

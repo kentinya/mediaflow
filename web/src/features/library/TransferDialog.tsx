@@ -495,6 +495,10 @@ export function TransferDialog({
       onClose={onClose}
       busy={submitting}
       scrollBody
+      // Admission replaces the picker with the progress in this same card; the
+      // durable identity hands keyboard focus to the progress body so Page
+      // Down, the rails and the stored outcome all stay reachable.
+      bodyFocusKey={admittedTaskId}
       footer={
         <>
           {terminal && admittedTaskId !== null ? (

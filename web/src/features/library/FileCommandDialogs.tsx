@@ -24,6 +24,7 @@ export function ModalDialog({
   busy,
   wide = false,
   scrollBody = false,
+  bodyFocusKey,
 }: {
   readonly title: string;
   readonly onClose: () => void;
@@ -46,6 +47,14 @@ export function ModalDialog({
    * that replaces the picker in this same dialog.
    */
   readonly scrollBody?: boolean;
+  /**
+   * Adopt keyboard focus on the scrolling body whenever this value becomes a
+   * defined string. A picker replaced by its durable progress names that
+   * progress identity here so the operator keeps scrolling and reading the
+   * new body instead of landing outside the card; a dialog that simply mounts
+   * with a value still starts its reading column at a reachable stop.
+   */
+  readonly bodyFocusKey?: string | null;
 }) {
   // The shared layer owns the scroll lock, background inertness, the Tab loop,
   // Escape gating and focus return. The dialog keeps its own fixed card shell,
@@ -54,6 +63,7 @@ export function ModalDialog({
     onEscape: onClose,
     escapeDisabled: () => busy === true,
   });
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     // Focus the first control once per dialog mount. Re-renders, including a
     // busy flip or the transfer progress replacing the picker, must not move
@@ -62,6 +72,10 @@ export function ModalDialog({
       ?.querySelector<HTMLElement>("input, textarea, button")
       ?.focus();
   }, [layerRef]);
+  useEffect(() => {
+    if (bodyFocusKey === undefined || bodyFocusKey === null) return;
+    bodyRef.current?.focus({ preventScroll: true });
+  }, [bodyFocusKey]);
   return (
     <div className="mf-dialog-overlay" ref={layerRef}>
       <div
@@ -95,6 +109,7 @@ export function ModalDialog({
             axis="y"
             label="弹窗正文"
             focusable
+            viewportRef={bodyRef}
           >
             {children}
           </ScrollRegion>
