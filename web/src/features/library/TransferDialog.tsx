@@ -499,7 +499,7 @@ export function TransferDialog({
     <ModalDialog
       title={title}
       onClose={onClose}
-      busy={submitting}
+      busy={working}
       dirty={draftDirty}
       discardDetail="将丢弃本次选择的传输目标与冲突方案；没有传输任何文件，来源与目标均未改变。"
       onDiscard={() => {
