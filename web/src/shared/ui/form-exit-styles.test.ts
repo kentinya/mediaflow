@@ -43,10 +43,4 @@ describe("Form exit confirmation CSS", () => {
       /max-height:/,
     );
   });
-
-  it("makes the body the bounded scroll region for a shorter viewport", () => {
-    expect(
-      ruleBody(".mf-form-exit-confirmation .mf-form-exit-confirmation-body {"),
-    ).toMatch(/overflow-y:\s*auto/);
-  });
 });

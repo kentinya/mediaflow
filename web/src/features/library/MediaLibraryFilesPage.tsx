@@ -1925,11 +1925,6 @@ function MediaLibraryConfigCard({
       exiting={handoff.confirmExiting}
       continueLabel={handoff.continueLabel}
       discardLabel={handoff.discardLabel}
-      detail={
-        editing
-          ? "将丢弃本次对媒体库配置的未保存修改；已保存的库、Storage 内容和文件都不会改变。"
-          : "将丢弃本次填写的媒体库配置；没有创建任何媒体库，现有配置和 Storage 内容也不会改变。"
-      }
       onContinue={handoff.continueEditing}
       onDiscard={handoff.discardAndExit}
     />

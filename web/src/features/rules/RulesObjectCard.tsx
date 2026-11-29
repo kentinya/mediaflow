@@ -1478,7 +1478,6 @@ export function RulesObjectCard({
         <FormDiscardConfirmation
           active={handoff.confirmActive}
           exiting={handoff.confirmExiting}
-          detail="将丢弃本次对当前规则对象的未保存输入；已发布的 Active 配置和其他规则对象不会改变。"
           continueLabel={handoff.continueLabel}
           discardLabel={handoff.discardLabel}
           onContinue={handoff.continueEditing}

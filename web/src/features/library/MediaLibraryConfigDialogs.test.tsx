@@ -114,9 +114,7 @@ describe("AddMediaLibraryDrawer", () => {
       name: "放弃未保存的修改？",
     });
     expect(screen.queryByRole("dialog", { name: "添加媒体库" })).toBeNull();
-    expect(
-      within(confirmation).getByText(/将丢弃本次填写的媒体库配置/),
-    ).toBeVisible();
+    expect(confirmation.querySelector("p, .mf-modal-body")).toBeNull();
 
     await user.click(
       within(confirmation).getByRole("button", { name: "继续编辑" }),

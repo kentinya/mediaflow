@@ -2601,9 +2601,7 @@ test("Task59.1 AC-02 mixed Files decisions cover recognition, metadata, search, 
   // The existing top entry still asks before dropping the unsaved draft.
   await card.getByRole("button", { name: "关闭整理弹窗" }).click();
   const draftPrompt = page.getByRole("alertdialog");
-  await expect(
-    draftPrompt.getByText(/将丢弃本次未提交的逐文件修正草稿/),
-  ).toBeVisible();
+  await expect(draftPrompt.locator("p, .mf-modal-body")).toHaveCount(0);
   await draftPrompt
     .getByRole("button", { name: "继续编辑", exact: true })
     .click();
@@ -3453,9 +3451,7 @@ test("Task59.1 a missing metadata candidate is corrected on the current file and
   // continuing keeps the operator's title and year instead of losing them.
   await card.getByRole("button", { name: "关闭整理弹窗" }).click();
   const discardPrompt = page.getByRole("alertdialog");
-  await expect(
-    discardPrompt.getByText(/将丢弃本次未提交的逐文件修正草稿/),
-  ).toBeVisible();
+  await expect(discardPrompt.locator("p, .mf-modal-body")).toHaveCount(0);
   await expect(discardPrompt).toBeVisible();
   await discardPrompt
     .getByRole("button", { name: "继续编辑", exact: true })
@@ -3840,9 +3836,7 @@ test("Task59.1 keeps the exact admitted preparation across a cancelled browser B
   await page.goBack();
   const prompt = page.getByRole("alertdialog");
   await expect(prompt).toBeVisible();
-  await expect(
-    prompt.getByText(/将丢弃本次未提交的逐文件修正草稿/),
-  ).toBeVisible();
+  await expect(prompt.locator("p, .mf-modal-body")).toHaveCount(0);
   await prompt.getByRole("button", { name: "继续编辑", exact: true }).click();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`organizeDiscovery=${discoveryId}`));

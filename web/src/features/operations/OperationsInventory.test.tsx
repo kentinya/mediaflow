@@ -5540,9 +5540,7 @@ describe("PATCH-20261113-3 task-center hosted preparation", () => {
     // through its popstate path) must not silently drop the draft.
     router.history.push("/resourcelib/files");
     const prompt = await screen.findByRole("alertdialog");
-    expect(
-      within(prompt).getByText(/将丢弃本次未提交的逐文件修正草稿/),
-    ).toBeVisible();
+    expect(prompt.querySelector("p, .mf-modal-body")).toBeNull();
     await user.click(within(prompt).getByRole("button", { name: "继续编辑" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(

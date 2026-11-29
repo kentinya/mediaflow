@@ -30,7 +30,6 @@ export function ModalDialog({
   scrollBody = false,
   bodyFocusKey,
   dirty = false,
-  discardDetail = "将丢弃本次未保存的输入；没有提交任何命令。",
   onDiscard,
 }: {
   readonly title: string;
@@ -64,8 +63,6 @@ export function ModalDialog({
   readonly bodyFocusKey?: string | null;
   /** Whether editable content differs from the exact value that seeded it. */
   readonly dirty?: boolean;
-  /** The exact draft this dialog would discard. */
-  readonly discardDetail?: string;
   /** Reset the dialog-owned draft when the discard choice is committed. */
   readonly onDiscard?: () => void;
 }) {
@@ -171,7 +168,6 @@ export function ModalDialog({
         <FormDiscardConfirmation
           active={handoff.confirmActive}
           exiting={handoff.confirmExiting}
-          detail={discardDetail}
           continueLabel={handoff.continueLabel}
           discardLabel={handoff.discardLabel}
           onContinue={handoff.continueEditing}
@@ -253,11 +249,6 @@ export function NamePromptDialog({
       onClose={onClose}
       busy={busy}
       dirty={name !== initialValue}
-      discardDetail={
-        kind === "rename"
-          ? "将丢弃本次填写的新名称；原文件名称和内容保持不变。"
-          : "将丢弃本次填写的名称；没有创建任何文件夹或文本文件。"
-      }
       onDiscard={() => {
         setName(initialValue);
         setValidationError(null);
@@ -396,7 +387,6 @@ export function TextEditorDialog({
       onClose={onClose}
       busy={saving}
       dirty={dirty}
-      discardDetail="将丢弃本次未保存的文本修改；文件内容和服务器上的版本保持不变。"
       onDiscard={() => {
         setContent(loadedContent);
         setDraftBackup(null);

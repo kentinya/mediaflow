@@ -18,7 +18,6 @@ import {
   useId,
   useRef,
   useState,
-  type ReactNode,
   type RefObject,
 } from "react";
 import { useBlocker, useRouter } from "@tanstack/react-router";
@@ -541,8 +540,6 @@ export interface FormDiscardConfirmationProps {
   /** The visible confirmation card is still the topmost active layer. */
   readonly active: boolean;
   readonly exiting: boolean;
-  /** One form-specific sentence naming the draft that will be lost. */
-  readonly detail: ReactNode;
   readonly continueLabel?: string;
   readonly discardLabel?: string;
   readonly onContinue: () => void;
@@ -556,7 +553,6 @@ export interface FormDiscardConfirmationProps {
 export function FormDiscardConfirmation({
   active,
   exiting,
-  detail,
   continueLabel = "继续编辑",
   discardLabel = "放弃并关闭",
   onContinue,
@@ -587,14 +583,12 @@ export function FormDiscardConfirmation({
       role="alertdialog"
       title="放弃未保存的修改？"
       titleId={titleId}
-      accessibleName="放弃未保存的修改？"
-      description={detail}
+      description={null}
       closeLabel="关闭提示并继续编辑"
       closeDisabled={false}
       onRequestClose={onContinue}
       size="detail"
       cardClassName="mf-form-exit-confirmation"
-      bodyClassName="mf-form-exit-confirmation-body"
       footer={
         <>
           <Button
@@ -616,10 +610,6 @@ export function FormDiscardConfirmation({
           </button>
         </>
       }
-    >
-      <p className="mf-form-exit-confirmation-effect">
-        卡片会在你作出选择后继续;打开、继续和放弃都不会提交保存、发布、签名测试或任务命令。
-      </p>
-    </ModalCardShell>
+    />
   );
 }

@@ -49,8 +49,6 @@ export interface AutomationCardExitOptions {
   readonly hasUnsavedInput: () => boolean;
   /** The operator committed the discard choice: clear dialog-owned input. */
   readonly onDiscardCommitted?: () => void;
-  /** The exact draft this form would discard. */
-  readonly discardDetail: string;
   /** Where focus returns when the original invoker is gone (list entry). */
   readonly focusReturnId: string;
 }
@@ -69,7 +67,6 @@ export interface AutomationCardExit {
   readonly formActive: boolean;
   readonly continueLabel: string;
   readonly discardLabel: string;
-  readonly discardDetail: string;
   /** The route/browser-back blocker is currently holding a navigation. */
   readonly routeBlocked: boolean;
   readonly attemptClose: () => void;
@@ -280,7 +277,6 @@ export function useAutomationCardExit(
     formHidden: handoff.formHidden,
     formInert: handoff.formInert,
     formActive: handoff.formActive,
-    discardDetail: options.discardDetail,
     routeBlocked: navigation.busyBlocked || navigation.hasRetained,
     continueLabel: handoff.continueLabel,
     discardLabel: handoff.discardLabel,

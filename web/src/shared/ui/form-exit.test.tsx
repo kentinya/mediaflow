@@ -66,7 +66,6 @@ function HandoffHarness({
         <FormDiscardConfirmation
           active={handoff.confirmActive}
           exiting={handoff.confirmExiting}
-          detail="将丢弃本次填写的名称；没有创建任何文件。"
           continueLabel={handoff.continueLabel}
           discardLabel={handoff.discardLabel}
           onContinue={handoff.continueEditing}
@@ -139,7 +138,6 @@ function LayerHandoffHarness({
         <FormDiscardConfirmation
           active={handoff.confirmActive}
           exiting={handoff.confirmExiting}
-          detail="将丢弃本次填写的名称。"
           continueLabel={handoff.continueLabel}
           discardLabel={handoff.discardLabel}
           onContinue={handoff.continueEditing}

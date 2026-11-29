@@ -401,7 +401,7 @@ export interface ModalCardShellProps {
    * no other card supplies one, so their geometry and lifecycle are unchanged.
    */
   readonly layerBackground?: ReactNode;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
   readonly footer?: ReactNode;
   /** Extra footer classes for hosts that group their own footer actions. */
   readonly footerClassName?: string;
@@ -433,6 +433,8 @@ export function ModalCardShell({
   footer,
   footerClassName,
 }: ModalCardShellProps) {
+  const scrollBody =
+    bodyScroll || bodyClassName?.split(" ").includes("mf-modal-body-scroll");
   return (
     <div
       ref={layerRef}
@@ -495,8 +497,7 @@ export function ModalCardShell({
             ×
           </button>
         </header>
-        {bodyScroll ||
-        bodyClassName?.split(" ").includes("mf-modal-body-scroll") ? (
+        {children === undefined ? null : scrollBody ? (
           <ScrollRegion
             className={`mf-modal-body ${bodyClassName}`}
             frameClassName="mf-modal-body-frame"

@@ -1393,8 +1393,7 @@ test.describe("Storage management", () => {
   for (const scenario of [
     { scheme: "light", width: 390, height: 844 },
     { scheme: "dark", width: 390, height: 520 },
-    // A viewport that truly cannot fit the compact body is the constrained
-    // case: the body scrolls while both footer decisions stay in the card.
+    // Both decisions must fit even in a short viewport.
     { scheme: "light", width: 390, height: 200 },
   ] as const) {
     test(`PATCH-20261129-4 放弃未保存 keeps the Storage decision card compact and reachable (${scenario.scheme} ${scenario.width}x${scenario.height})`, async ({

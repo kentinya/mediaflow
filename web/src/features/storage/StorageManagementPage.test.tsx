@@ -2321,8 +2321,9 @@ describe("Storage centered cards and More menu", () => {
       name: "放弃未保存的修改？",
     });
     expect(
-      within(confirmation).getByText(/将丢弃本次填写的存储配置/),
+      within(confirmation).getByRole("heading", { name: "放弃未保存的修改？" }),
     ).toBeVisible();
+    expect(confirmation.querySelector("p, .mf-modal-body")).toBeNull();
     expect(screen.queryByRole("dialog", { name: "添加存储" })).toBeNull();
 
     await userEvent.click(

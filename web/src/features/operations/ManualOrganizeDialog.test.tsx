@@ -2472,9 +2472,7 @@ describe("ManualOrganizeDialog", () => {
     // silently cancelled or executed.
     await user.click(screen.getByRole("button", { name: "关闭整理弹窗" }));
     const prompt = await screen.findByRole("alertdialog");
-    expect(
-      within(prompt).getByText(/将丢弃本次未提交的逐文件修正草稿/),
-    ).toBeVisible();
+    expect(prompt.querySelector("p, .mf-modal-body")).toBeNull();
     expect(backend.calls.choicePosts).toHaveLength(0);
     await user.click(within(prompt).getByRole("button", { name: "继续编辑" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -2555,9 +2553,7 @@ describe("ManualOrganizeDialog", () => {
     backend.router.history.push("/resourcelib/files");
     backend.router.history.back();
     const backPrompt = await screen.findByRole("alertdialog");
-    expect(
-      within(backPrompt).getByText(/将丢弃本次未提交的逐文件修正草稿/),
-    ).toBeVisible();
+    expect(backPrompt.querySelector("p, .mf-modal-body")).toBeNull();
     await user.click(
       within(backPrompt).getByRole("button", { name: "继续编辑" }),
     );

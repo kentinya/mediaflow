@@ -40,8 +40,6 @@ export interface NotificationCardGuardOptions {
   readonly onDiscard: () => void;
   readonly firstFieldId: string;
   readonly fallbackFocusId?: string;
-  /** The exact Webhook draft this form would discard. */
-  readonly discardDetail?: string;
 }
 
 export type NotificationLeavePromptMode = "busy" | "discard" | "clean";
@@ -58,7 +56,6 @@ export interface NotificationCardGuard {
   readonly formExiting: boolean;
   readonly continueLabel: string;
   readonly discardLabel: string;
-  readonly discardDetail: string;
   readonly attemptClose: () => void;
   readonly commitDiscard: () => void;
   readonly cancelDiscard: () => void;
@@ -173,9 +170,6 @@ export function useNotificationCardGuard(
     formExiting: handoff.formExiting,
     continueLabel: handoff.continueLabel,
     discardLabel: handoff.discardLabel,
-    discardDetail:
-      options.discardDetail ??
-      "将丢弃本次未保存的 Webhook 输入；当前生效配置不会被修改。",
     attemptClose,
     commitDiscard: handoff.discardAndExit,
     cancelDiscard: handoff.continueEditing,
@@ -197,7 +191,6 @@ export function NotificationDiscardConfirmation({
     <FormDiscardConfirmation
       active={guard.confirmActive}
       exiting={guard.confirmExiting}
-      detail={guard.discardDetail}
       continueLabel={guard.continueLabel}
       discardLabel={guard.discardLabel}
       onContinue={guard.cancelDiscard}

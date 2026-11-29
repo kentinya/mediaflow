@@ -9310,19 +9310,6 @@ tr[aria-selected="true"] {
   max-height: min(88dvh, 420px);
 }
 
-.mf-form-exit-confirmation .mf-form-exit-confirmation-body {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-top: 0;
-}
-
-.mf-form-exit-confirmation-effect {
-  margin: 0;
-  color: var(--theme-muted);
-  font-size: 13px;
-  line-height: 20px;
-}
-
 .mf-form-exit-confirmation .mf-modal-footer {
   padding-top: 8px;
 }

@@ -579,9 +579,7 @@ describe("AutomationCreateDialog", () => {
     const confirmation = await screen.findByRole("alertdialog", {
       name: "放弃未保存的修改？",
     });
-    expect(
-      within(confirmation).getByText(/将丢弃本次填写但尚未创建的自动化定义/),
-    ).toBeVisible();
+    expect(confirmation.querySelector("p, .mf-modal-body")).toBeNull();
     // The original form is no longer visible or interactive.
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByDisplayValue("未保存任务")).not.toBeVisible();

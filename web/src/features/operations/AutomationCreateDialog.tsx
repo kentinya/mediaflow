@@ -262,8 +262,6 @@ export function AutomationCreateDialog({
     isSubmitting: () => submittingRef.current,
     hasUnsavedInput: () => dirty && pendingPublication === null,
     onDiscardCommitted: () => setDirty(false),
-    discardDetail:
-      "将丢弃本次填写但尚未创建的自动化定义；已保存的自动化配置和任务都不会改变。",
     focusReturnId: "automation-create-entry",
   });
 
@@ -988,7 +986,6 @@ export function AutomationCreateDialog({
         <FormDiscardConfirmation
           active={card.confirmActive}
           exiting={card.confirmExiting}
-          detail={card.discardDetail}
           continueLabel={card.continueLabel}
           discardLabel={card.discardLabel}
           onContinue={card.cancelDiscard}

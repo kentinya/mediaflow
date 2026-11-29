@@ -25,11 +25,11 @@ describe("File command dialogs discard handoff", () => {
     await user.type(input, "new.txt");
     await user.click(screen.getByRole("button", { name: "取消" }));
 
-    await screen.findByRole("alertdialog", {
+    const confirmation = await screen.findByRole("alertdialog", {
       name: "放弃未保存的修改？",
     });
     expect(screen.queryByRole("dialog", { name: "重命名" })).toBeNull();
-    expect(screen.getByText(/将丢弃本次填写的新名称/)).toBeVisible();
+    expect(confirmation.querySelector("p, .mf-modal-body")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "继续编辑" }));
     await waitFor(() =>

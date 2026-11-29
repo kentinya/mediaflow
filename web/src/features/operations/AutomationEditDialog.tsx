@@ -609,8 +609,6 @@ export function AutomationEditDialog({
       setDirty(false);
       setFormEntry(null);
     },
-    discardDetail:
-      "将丢弃本次对自动化定义的未保存修改；当前已发布的配置和已有任务都不会改变。",
     focusReturnId: "automation-create-entry",
   });
   const { attemptClose, beginExit } = card;
@@ -618,7 +616,6 @@ export function AutomationEditDialog({
     <FormDiscardConfirmation
       active={card.confirmActive}
       exiting={card.confirmExiting}
-      detail={card.discardDetail}
       continueLabel={card.continueLabel}
       discardLabel={card.discardLabel}
       onContinue={card.cancelDiscard}

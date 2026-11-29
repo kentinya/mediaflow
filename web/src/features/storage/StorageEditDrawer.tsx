@@ -384,11 +384,6 @@ export function StorageEditCard({
     <FormDiscardConfirmation
       active={handoff.confirmActive}
       exiting={handoff.confirmExiting}
-      detail={
-        editing
-          ? "将丢弃本次对存储配置的未保存修改；已保存的存储、物理文件和引用都不会改变。"
-          : "将丢弃本次填写的存储配置；没有创建任何存储，现有存储和物理文件也不会改变。"
-      }
       continueLabel={handoff.continueLabel}
       discardLabel={handoff.discardLabel}
       onContinue={handoff.continueEditing}

@@ -164,9 +164,7 @@ describe("AddResourceLibraryDrawer", () => {
       name: "放弃未保存的修改？",
     });
     expect(screen.queryByRole("dialog", { name: "添加资源库" })).toBeNull();
-    expect(
-      within(confirmation).getByText(/将丢弃本次填写的资源库配置/),
-    ).toBeVisible();
+    expect(confirmation.querySelector("p, .mf-modal-body")).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
 
     await user.click(

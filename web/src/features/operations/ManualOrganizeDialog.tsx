@@ -7376,7 +7376,6 @@ export function ManualOrganizeDialog({
           exiting={handoff.confirmExiting}
           continueLabel={handoff.continueLabel}
           discardLabel={handoff.discardLabel}
-          detail="将丢弃本次未提交的逐文件修正草稿；已保存的决定、任务 pin、已受理的整理和已有结果都不会改变。"
           onContinue={handoff.continueEditing}
           onDiscard={handoff.discardAndExit}
         />

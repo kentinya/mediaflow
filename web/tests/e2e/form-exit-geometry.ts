@@ -47,11 +47,6 @@ export interface DecisionCardGeometry {
   }[];
   readonly viewport: { readonly width: number; readonly height: number };
   readonly pageWidth: number;
-  readonly body: {
-    readonly scrollHeight: number;
-    readonly clientHeight: number;
-    readonly overflowY: string;
-  } | null;
 }
 
 /**
@@ -67,6 +62,7 @@ export async function expectContentSizedDecisionCard(
     name: "放弃未保存的修改？",
   });
   await expect(confirmation).toBeVisible();
+  await expect(confirmation.locator("p, .mf-modal-body")).toHaveCount(0);
   // The original form stays mounted to own its draft, but is hidden and inert.
   await expect(
     page.locator(
@@ -100,7 +96,6 @@ export async function expectContentSizedDecisionCard(
           right: box.right,
         };
       });
-      const body = element.querySelector(".mf-form-exit-confirmation-body");
       return {
         card: {
           top: card.top,
@@ -112,28 +107,16 @@ export async function expectContentSizedDecisionCard(
         buttons,
         viewport: { width: window.innerWidth, height: window.innerHeight },
         pageWidth: document.documentElement.scrollWidth,
-        body:
-          body === null
-            ? null
-            : {
-                scrollHeight: body.scrollHeight,
-                clientHeight: body.clientHeight,
-                overflowY: getComputedStyle(body).overflowY,
-              },
       };
     },
   );
 
   expect(measured.viewport.height).toBe(viewportHeight);
   // Content-height, not the full-height generic mobile card (844 -> 836 or
-  // 520 -> 512 before this correction). When the viewport truly cannot fit
-  // the compact body, the card is capped and the body scrolls instead.
+  // 520 -> 512 before this correction). The short viewport still needs room
+  // for the title and both decisions.
   if (viewportHeight < 260) {
     expect(measured.card.height).toBeLessThanOrEqual(viewportHeight - 7);
-    expect(measured.body).not.toBeNull();
-    expect(measured.body?.scrollHeight ?? 0).toBeGreaterThan(
-      measured.body?.clientHeight ?? 0,
-    );
   } else {
     expect(measured.card.height).toBeLessThan(viewportHeight * 0.65);
   }
@@ -145,9 +128,6 @@ export async function expectContentSizedDecisionCard(
   expect(measured.card.left).toBeGreaterThanOrEqual(0);
   expect(measured.card.right).toBeLessThanOrEqual(measured.viewport.width);
   expect(measured.pageWidth).toBeLessThanOrEqual(measured.viewport.width);
-  // When a truly shorter viewport constrains the card, the body is the one
-  // bounded scroll region, so the footer decisions stay reachable.
-  expect(measured.body?.overflowY).toBe("auto");
   expect(measured.buttons).toHaveLength(2);
   for (const button of measured.buttons) {
     expect(button.top).toBeGreaterThanOrEqual(measured.card.top);
