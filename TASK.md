@@ -4,13 +4,13 @@
 Task ID: 60.5
 Task Type: SLICE
 Parent Slice: 60
-Status: PLANNED
+Status: FIX REQUIRED
 Task Base: 9cf7923b7cbc99d23460b2cf9c5366284a964051
 Slice Outcomes: RO-3 / AC-04
 Difficulty: Medium
 Test Level: T3
 Planner / Reviewer: B
-Next Action: DEVELOPER IMPLEMENTATION
+Next Action: DEVELOPER FIX AND RESUBMIT
 ```
 
 根据用户授权与 A 的验收决定，B 启用本修正 Task。Task 60.4 的 B 复核和原交接包见
@@ -160,3 +160,31 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/au
 
 复核遵循 T3 分工及当前 Slice 的最终门禁。开发轮次与复核轮次分别预留测试时间，按用户要求少于当轮总时间
 的一半，轮内未完成的门禁继续保留为待验收。[开发流程](docs/development-workflow.md#6-test-levels)
+
+### B 复核 — FIX REQUIRED
+
+审查范围为 `9cf7923b7cbc99d23460b2cf9c5366284a964051..dbccc7f7b7878fa5a771cf2ae49af2b05bd7e4ba`。
+候选生产构建由独立 Python／SQLite 测试实例提供。以下三项留在 Task 60.5 返修。
+
+1. **AC1 首屏标题区。** 从侧栏看完自动化，再打开文件、媒体库、存储管理或任务中心，标题贴住卡片上沿。
+   实测四页标题离上沿 1 px，自动化和离线稿为 10 px。390 px 时，文件、媒体库与存储管理的标题操作
+   离卡片底边也只有 1 px，离线稿为 10 px。修正 `.mf-files-page .mf-files-header` 和任务中心
+   `.mf-operations-inventory > .mf-dashboard-head` 的旧纵向间距，让新 `PageHeader` 负责间距。
+   用浅色和深色在 1440×900、390 px 重验四页与自动化，复验任务中心「已结束 → 全部任务 → 已结束」的宽度与短列表滚动。
+2. **AC1 文件和媒体库的选中库摘要。** 从侧栏进入两页并切库，路径随选中库更新，但首屏仍先出现单独的
+   「已启用」徽章，再显示「路径: …」。定稿先显示「路径」与实际值，再显示「状态」与状态值，两组在同一张摘要中。
+   在共享 `LibraryCardStrip` 渲染这两组标签和值，沿用当前可浏览库的来源。通过真实切库验证摘要跟随选中库，
+   并在 390 px 核对两组自然换行和路径可读。
+3. **AC1、AC3 运行设置的下一步。** 在未启动执行服务和调度器的实例上，从侧栏打开「系统设置 → 运行设置」。
+   两行中文启动提示后又显示英文，例如 `no worker process has registered; start it so it registers and adopts the published value`。
+   `RuntimeService` 将已有的接口 `nextAction` 拼接到新提示中，实例展开也直接输出接口动作文本。
+   按运行设置定稿，用已有的采用状态、当前实例和覆盖来源给出一句对应的中文下一步。分别核对默认状态卡和实例展开，
+   保留发布值、实际使用值及折叠的诊断事实。补运行设置现有测试对无运行实例提示和展开指导的断言，并复跑保存、真实服务采用和历史用例。
+
+本轮已通过治理、空白差异、前端类型、构建、lint 和格式检查。真实运行设置 4 项用例通过，覆盖发布与生效区分、保存、
+常驻服务采用与替换后的历史。文件和媒体库跨存储移动、重新打开操作状态 4 项用例通过。390×560 下实测两个页面的
+复制与移动弹窗，正文可滚，遮罩和正文顶端滚动时背景位置及宽度稳定，Escape 恢复焦点和选中项，取消前无写请求。
+本轮浏览器截图和日志位于本地 `.git/validation-evidence/dbccc7f7/task60.5-b/`。
+
+完整的表单与配置编辑滚动、长路径首次横滑、自动化目录列表、触控和键盘、任务中心切换及其余 T3 门禁，
+待返修候选继续按 AC1–AC3 复核。
