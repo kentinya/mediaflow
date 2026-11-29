@@ -9301,14 +9301,18 @@ tr[aria-selected="true"] {
 
 /* The discarded-form confirmation is a compact decision card, not a second
    form: it keeps the shared card/backdrop geometry and never grows with the
-   suspended form behind it. */
-.mf-form-exit-confirmation {
+   suspended form behind it. The two-class selector deliberately outranks the
+   generic mobile `.mf-modal-card` height below, which otherwise stretches the
+   card to the full viewport at the 390px breakpoint. */
+.mf-modal-card.mf-form-exit-confirmation {
   width: min(520px, 100%);
   height: auto;
   max-height: min(88dvh, 420px);
 }
 
-.mf-form-exit-confirmation-body {
+.mf-form-exit-confirmation .mf-form-exit-confirmation-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding-top: 0;
 }
 
@@ -9324,7 +9328,7 @@ tr[aria-selected="true"] {
 }
 
 @media (max-width: 420px) {
-  .mf-form-exit-confirmation {
+  .mf-modal-card.mf-form-exit-confirmation {
     height: auto;
     max-height: calc(100dvh - 8px);
   }

@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import {
+  expectContentSizedDecisionCard,
+  selectStoredScheme,
+} from "./form-exit-geometry";
 
 /**
  * Rules object-identity browser journey for Slice 41, Task 41.6.
@@ -345,4 +349,68 @@ test.describe("Rules object identity", () => {
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "确认移除" })).toHaveCount(0);
   });
+
+  for (const scheme of ["light", "dark"] as const) {
+    test(`PATCH-20261129-4 放弃未保存 keeps the Rules decision card content-sized at 390x520 (${scheme})`, async ({
+      page,
+    }) => {
+      await resetRules(page, "?empty=1");
+      await page.setViewportSize({ width: 390, height: 520 });
+      await selectStoredScheme(page, scheme);
+      const traffic = recordApiTraffic(page);
+      await page.goto("/rules?section=recognitionTypes");
+      await connectAs(page);
+      await expect(
+        page.getByRole("heading", { name: "识别类型", exact: true }),
+      ).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-appearance-scheme",
+        scheme,
+      );
+
+      const trigger = page
+        .getByText("尚无识别类型配置")
+        .locator("xpath=ancestor::div[1]")
+        .getByRole("button", { name: "添加识别类型" });
+      await trigger.click();
+      const drawer = page.getByRole("dialog", { name: "添加识别类型" });
+      await expect(drawer).toBeVisible();
+      const name = drawer.getByLabel(/^名称/);
+      await name.fill("窄屏规则对象");
+      await name.evaluate((element) =>
+        (element as HTMLInputElement).setSelectionRange(1, 3),
+      );
+      await drawer.getByRole("button", { name: "取消", exact: true }).click();
+
+      const confirmation = await expectContentSizedDecisionCard(page, 520);
+      await expect(
+        confirmation.getByRole("button", { name: "继续编辑", exact: true }),
+      ).toBeFocused();
+      await confirmation
+        .getByRole("button", { name: "继续编辑", exact: true })
+        .click();
+      await expect(confirmation).toHaveCount(0);
+      await expect(drawer).toBeVisible();
+      expect(
+        await name.evaluate((element) => ({
+          value: (element as HTMLInputElement).value,
+          start: (element as HTMLInputElement).selectionStart,
+          end: (element as HTMLInputElement).selectionEnd,
+          focused: element === document.activeElement,
+        })),
+      ).toEqual({
+        value: "窄屏规则对象",
+        start: 1,
+        end: 3,
+        focused: true,
+      });
+
+      await drawer.getByRole("button", { name: "取消", exact: true }).click();
+      await expect(confirmation).toBeVisible();
+      await confirmation.getByRole("button", { name: "放弃并关闭" }).click();
+      await expect(drawer).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      expect(traffic.filter((entry) => !entry.startsWith("GET "))).toEqual([]);
+    });
+  }
 });

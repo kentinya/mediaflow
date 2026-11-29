@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 import { readFileSync } from "node:fs";
+import {
+  expectContentSizedDecisionCard,
+  selectStoredScheme,
+} from "./form-exit-geometry";
 
 const prestartRecords = JSON.parse(
   readFileSync(
@@ -362,6 +366,73 @@ test("PATCH-20261129-4 放弃未保存 keeps focus and the background isolated t
   await expect(entry).toBeFocused();
   expect(writes).toEqual([]);
 });
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`PATCH-20261129-4 放弃未保存 keeps the Automation decision card content-sized at 390x520 (${scheme})`, async ({
+    page,
+  }) => {
+    await page.request.post("/__test__/reset-automation");
+    await page.setViewportSize({ width: 390, height: 520 });
+    await selectStoredScheme(page, scheme);
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (
+        request.url().includes("/api/") &&
+        !request.url().includes("/api/auth/") &&
+        request.method() !== "GET"
+      ) {
+        writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
+      }
+    });
+    await page.goto("/operations/automation");
+    await submitSignIn(page, accountForToken("e2e-viewer-token"));
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-appearance-scheme",
+      scheme,
+    );
+
+    const entry = page.getByRole("link", { name: "新建自动化任务" });
+    await entry.click();
+    const form = page.getByRole("dialog");
+    const name = form.getByLabel(/任务名称/);
+    await expect(name).toBeVisible();
+    await name.fill("窄屏自动化草稿");
+    await name.evaluate((element) =>
+      (element as HTMLInputElement).setSelectionRange(1, 3),
+    );
+    await form.getByRole("button", { name: "取消", exact: true }).click();
+
+    const confirmation = await expectContentSizedDecisionCard(page, 520);
+    await expect(
+      confirmation.getByRole("button", { name: "继续编辑", exact: true }),
+    ).toBeFocused();
+    await confirmation
+      .getByRole("button", { name: "继续编辑", exact: true })
+      .click();
+    await expect(confirmation).toHaveCount(0);
+    await expect(form).toBeVisible();
+    expect(
+      await name.evaluate((element) => ({
+        value: (element as HTMLInputElement).value,
+        start: (element as HTMLInputElement).selectionStart,
+        end: (element as HTMLInputElement).selectionEnd,
+        focused: element === document.activeElement,
+      })),
+    ).toEqual({
+      value: "窄屏自动化草稿",
+      start: 1,
+      end: 3,
+      focused: true,
+    });
+
+    await form.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(confirmation).toBeVisible();
+    await confirmation.getByRole("button", { name: "放弃并关闭" }).click();
+    await expect(form).toHaveCount(0);
+    await expect(entry).toBeFocused();
+    expect(writes).toEqual([]);
+  });
+}
 
 async function openCreateFromStorage(page: Page) {
   await page.request.post("/__test__/reset-automation");

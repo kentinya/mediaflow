@@ -1,5 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import {
+  expectContentSizedDecisionCard,
+  selectStoredScheme,
+} from "./form-exit-geometry";
 
 /**
  * Built-artifact browser proof for the V2 Storage management journey
@@ -1305,7 +1309,8 @@ test.describe("Storage management", () => {
     await connect(page);
     await openStorageManagement(page);
 
-    // Keyboard-only: reach Add, walk the rail, then Escape back to the row action.
+    // Keyboard-only: reach Add, walk the rail, then use the shared close
+    // decision without leaving the keyboard.
     await page.getByRole("button", { name: "+ 添加存储" }).focus();
     await page.keyboard.press("Enter");
     const drawer = storageDrawer(page);
@@ -1317,10 +1322,62 @@ test.describe("Storage management", () => {
     await drawer.getByLabel("名称 *").fill("键盘新增");
     await drawer.getByLabel("存储 ID *").fill("keyboard-add");
     await drawer.getByRole("button", { name: "下一步" }).click();
-    await drawer.getByLabel("根路径 *").fill("/media/keyboard");
-    // Escape dismisses without saving and restores the invoker focus.
+    const root = drawer.getByLabel("根路径 *");
+    await root.fill("/media/keyboard");
+    await root.evaluate((element) =>
+      (element as HTMLInputElement).setSelectionRange(1, 4),
+    );
+
+    // The first Escape only reaches the independent decision card; focus
+    // stays there instead of jumping back to the invoking row action.
+    const confirmation = page.getByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
     await page.keyboard.press("Escape");
-    await expect(storageDrawer(page)).toHaveCount(0);
+    await expect(confirmation).toBeVisible();
+    await expect(
+      confirmation.getByRole("button", { name: "继续编辑", exact: true }),
+    ).toBeFocused();
+    await expect(
+      page.getByRole("button", { name: "+ 添加存储" }),
+    ).not.toBeFocused();
+
+    // Escape on the decision card means Continue: the same step, draft field
+    // and text selection return without any save.
+    await page.keyboard.press("Escape");
+    await expect(confirmation).toHaveCount(0);
+    await expect(drawer).toBeVisible();
+    await expect(
+      drawer.getByRole("button", { name: /2\s*连接配置/ }).locator(".."),
+    ).toHaveClass(/is-active/);
+    expect(
+      await root.evaluate((element) => ({
+        value: (element as HTMLInputElement).value,
+        start: (element as HTMLInputElement).selectionStart,
+        end: (element as HTMLInputElement).selectionEnd,
+        focused: element === document.activeElement,
+      })),
+    ).toEqual({
+      value: "/media/keyboard",
+      start: 1,
+      end: 4,
+      focused: true,
+    });
+
+    // Only the explicit discard action closes the card and returns focus to
+    // the invoking Add button; nothing was saved.
+    await page.keyboard.press("Escape");
+    await expect(confirmation).toBeVisible();
+    await expect(
+      confirmation.getByRole("button", { name: "继续编辑", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Tab");
+    const discard = confirmation.getByRole("button", {
+      name: "放弃并关闭",
+    });
+    await expect(discard).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(drawer).toHaveCount(0);
     await expect
       .poll(() =>
         page.evaluate(() => document.activeElement?.getAttribute("id") ?? ""),
@@ -1330,4 +1387,88 @@ test.describe("Storage management", () => {
       page.getByRole("row").filter({ hasText: "keyboard-add" }),
     ).toHaveCount(0);
   });
+
+  for (const scenario of [
+    { scheme: "light", width: 390, height: 844 },
+    { scheme: "dark", width: 390, height: 520 },
+  ] as const) {
+    test(`PATCH-20261129-4 放弃未保存 keeps the Storage decision card content-sized (${scenario.scheme} ${scenario.width}x${scenario.height})`, async ({
+      page,
+    }) => {
+      await resetStorage(page);
+      await page.setViewportSize({
+        width: scenario.width,
+        height: scenario.height,
+      });
+      await selectStoredScheme(page, scenario.scheme);
+      const writes: string[] = [];
+      page.on("request", (request) => {
+        if (
+          request.url().includes("/api/") &&
+          !request.url().includes("/api/auth/") &&
+          request.method() !== "GET"
+        ) {
+          writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
+        }
+      });
+
+      await connect(page);
+      await openStorageManagement(page);
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-appearance-scheme",
+        scenario.scheme,
+      );
+      const trigger = page.getByRole("button", { name: "+ 添加存储" });
+      await trigger.click();
+      const drawer = storageDrawer(page);
+      await expect(drawer).toBeVisible();
+      await drawer.getByLabel("名称 *").fill("窄屏确认");
+      await drawer.getByLabel("存储 ID *").fill("narrow-confirm");
+      await drawer.getByRole("button", { name: "下一步" }).click();
+      const root = drawer.getByLabel("根路径 *");
+      await root.fill("/media/narrow-confirm");
+      await root.evaluate((element) =>
+        (element as HTMLInputElement).setSelectionRange(2, 6),
+      );
+      await drawer.getByRole("button", { name: "取消", exact: true }).click();
+
+      const confirmation = await expectContentSizedDecisionCard(
+        page,
+        scenario.height,
+      );
+      await expect(
+        confirmation.getByRole("button", { name: "继续编辑", exact: true }),
+      ).toBeFocused();
+      await confirmation
+        .getByRole("button", { name: "继续编辑", exact: true })
+        .click();
+      await expect(confirmation).toHaveCount(0);
+      await expect(drawer).toBeVisible();
+      await expect(
+        drawer.getByRole("button", { name: /2\s*连接配置/ }).locator(".."),
+      ).toHaveClass(/is-active/);
+      expect(
+        await root.evaluate((element) => ({
+          value: (element as HTMLInputElement).value,
+          start: (element as HTMLInputElement).selectionStart,
+          end: (element as HTMLInputElement).selectionEnd,
+          focused: element === document.activeElement,
+        })),
+      ).toEqual({
+        value: "/media/narrow-confirm",
+        start: 2,
+        end: 6,
+        focused: true,
+      });
+
+      // Reopen the same decision and discard explicitly; the entry returns to
+      // focus and the draft never becomes a save command.
+      await drawer.getByRole("button", { name: "取消", exact: true }).click();
+      await expect(confirmation).toBeVisible();
+      await confirmation.getByRole("button", { name: "放弃并关闭" }).click();
+      await expect(drawer).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      expect(writes).toEqual([]);
+    });
+  }
 });

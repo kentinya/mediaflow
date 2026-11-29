@@ -608,32 +608,54 @@ test("keeps the close choice reachable from every close entry", async ({
   await page.getByRole("button", { name: "关闭新建自动化任务" }).click();
   await expectCloseChoiceVisible(page);
   await page.getByRole("button", { name: "继续编辑", exact: true }).click();
+  await expect(
+    page.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的关闭实验");
   await expect(page.getByLabel(/任务名称/)).toBeFocused();
-  await expect(
-    page.getByRole("button", { name: "继续编辑", exact: true }),
-  ).toHaveCount(0);
 
   await page.keyboard.press("Escape");
   await expectCloseChoiceVisible(page);
   await page.getByRole("button", { name: "继续编辑", exact: true }).click();
+  // Wait for the original card to own the layer again before the backdrop
+  // coordinate is used; during the handoff the confirmation still owns it.
+  await expect(
+    page.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的关闭实验");
+  await expect(page.getByLabel(/任务名称/)).toBeFocused();
 
   await page.mouse.click(8, 8);
   await expectCloseChoiceVisible(page);
   await page.getByRole("button", { name: "继续编辑", exact: true }).click();
+  await expect(
+    page.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的关闭实验");
+  await expect(page.getByLabel(/任务名称/)).toBeFocused();
 
   // A browser back is blocked by the same decision instead of unmounting the
-  // card; continuing keeps the exact route and input.
+  // card; the suspended form is hidden while the confirmation owns the layer,
+  // and continuing keeps the exact route and input.
   await page.goBack().catch(() => null);
   await expectCloseChoiceVisible(page);
+  await expect(
+    page.locator(".mf-automation-create-layer[hidden][inert]"),
+  ).toHaveCount(1);
   await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的关闭实验");
   await page.getByRole("button", { name: "继续编辑", exact: true }).click();
+  await expect(
+    page.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/operations\/automation\/lifecycle/);
+  await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的关闭实验");
+  await expect(page.getByLabel(/任务名称/)).toBeFocused();
 
   // Discarding returns to the original list context with the create entry
   // focused, and nothing was published.
