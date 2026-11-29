@@ -4,7 +4,7 @@
 Task ID: PATCH-20261129-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: cf8631c5e701591c39107a8e54ce61d059500b7b
 Difficulty: High
 Test Level: T3
@@ -142,3 +142,44 @@ MoviePilot Frontend `8ee86f71845d6ac0ab61f4474d4cc7206682e00f`。正式验收用
 - 治理检查、Harness 文件 Ruff 检查和 `git diff --check` 通过。本机截图在
   `.git/validation-evidence/PATCH-20261129-1/developer/`。
 - B 独立验收继续按上述计划执行，包含 MoviePilot 与候选的同视口动态对照及 CURRENT 叙述核对。
+
+### B 独立复核 · 2026-11-29
+
+```text
+Reviewed: cf8631c5e701591c39107a8e54ce61d059500b7b..9e8858d0c86b287df9e735800e5b0d54f321d97a
+Decision: FIX REQUIRED
+Authorized bug acceptance complete: NO
+Next: SAME TASK FIX LOOP
+```
+
+完整检查了该范围内的 Web 实现、样式、浏览器回归和测试数据。构建成功，仍有大包体告警。
+Python/SQLite 浏览器原套件中，正常筛选与续载、跨窗口前后浏览、慢读和原批次重试共 3 项通过。
+从真实登录、搜索和滚动入口额外复现以下两项阻塞。修正后按原 T3 计划完成复核，包括完整 Explore
+浏览器套件及同视口动态对照。本机日志和截图位于 `.git/validation-evidence/9e8858d0/standalone-b/`。
+
+- **B-01 · P1 · AC-3/4。** 登录后搜索「续载长列表」，连续向下浏览到第五批。在第六批慢读时，向上滚动到
+  当前窗口的顶部找先前的作品。第六批返回 HTTP 200，屏幕仍停在第二至第五批。继续向上及用 Tab 聚焦
+  「加载较早作品」后按 Enter，都找不回第一批。只有先回尾部让第六批加入，再向上滚动，才能继续回看。
+  浏览窗口为保留眼前作品暂缓接入第六批，但这份已返回的数据仍占住了续载入口。见 `direction.log` 和
+  `earlier-blocked.png`。
+- **B-02 · P1 · AC-3 / V2-EXPLORE-007。** 登录后浏览热门电影，看到首批 20 张卡片，向下续载时数据源
+  拒绝服务配置的凭据。账号和原卡片仍在。响应已说明需要在服务端修复凭据，但尾部只显示「可重试本批」。
+  用户照提示重试无法解决凭据问题，也得不到真正可执行的下一步。恢复数据源后原按钮可补回第二批。
+  见 `recovery.log`。
+
+### Developer 返修指导
+
+1. 在 `ExplorePage`、`use-explore-window` 和 `ExplorePosterGrid` 中把网络请求完成与批次接入视口分开。
+   视口仍在被回收的行时，把已成功的目标批次留在现有查询缓存，解除已完成的读取对另一方向的占用。
+   以上滚或「加载较早作品」选择当前窗口前一批，保住眼前作品的位置。随后下滚时按当前尾端选择相邻批次，
+   匹配已读的批次时使用现有缓存。验收时从窗口第二至第五批，在第六批慢读中转向回看，确认能直接找回第一批，
+   再向下能继续至第六批。滚动和键盘均可继续，视口和焦点稳定，同时维持单请求、4 批显示和 16 页缓存。
+2. 用 `ExplorePage` 已收到的 `ExploreApiError` 给续载失败提供原因和下一步，沿用首次读取的脱敏提示。
+   凭据错误在尾部提示联系部署维护者，修复服务端凭据并重启服务后再重读本批。保留已加载卡片和当前会话。
+   临时服务失败仍可原位重读失败批次。用现有 `upstream_auth` 与 `page_500` 从真实滚动入口对照两种反馈，
+   恢复后核对只重读失败批次。
+3. 在现有 `explore.python.spec.ts` 中补上述用户路径，复用「续载长列表」、`slow_page_2` 和失败开关。
+   新场景标题带 `PATCH-20261129-1`。在 `web/` 先执行 `npm run build`，再执行
+   `npm run test:e2e -- --config=playwright.python.explore.config.ts tests/e2e/explore.python.spec.ts --grep 'PATCH-20261129-1|provider credential rejection'`。
+   接着执行 `npm run test -- run src/features/explore/ExplorePage.test.tsx` 和 `npm run typecheck`，在仓库根目录执行
+   `git diff --check`。提交本 Task 的修正和实际结果，转回 `READY FOR B REVIEW`。
