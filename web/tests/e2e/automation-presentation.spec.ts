@@ -31,16 +31,8 @@ for (const width of [1536, 390]) {
     await expect(
       main.getByText(/统计范围：|统计时区：|skipped files/),
     ).toHaveCount(0);
-    const titleStyle = await title.evaluate((el) => {
-      const style = getComputedStyle(el);
-      return {
-        size: style.fontSize,
-        weight: style.fontWeight,
-        top: el.getBoundingClientRect().top,
-      };
-    });
-    expect(titleStyle.size).toBe("30px");
-    expect(titleStyle.weight).toBe("700");
+    await expect(title).toHaveCSS("font-size", width === 390 ? "24px" : "30px");
+    await expect(title).toHaveCSS("font-weight", "700");
     const search = main.getByRole("searchbox", { name: "搜索", exact: true });
     await expect(search).toBeVisible();
     expect(

@@ -120,11 +120,15 @@ async function deleteOverInsecureLanHttp(
         Array.isArray(body.paths) &&
         body.paths.includes(filename)
       ) {
+        const request = route.request();
+        const upstream = new URL(request.url());
+        const host = upstream.host;
+        // The browser maps this host to loopback. Playwright's HTTP client
+        // connects directly, so route to the fixture and preserve the host.
+        upstream.hostname = "127.0.0.1";
         const admitted = await route.fetch({
-          url: route
-            .request()
-            .url()
-            .replace("mediaflow.review.test", "127.0.0.1"),
+          url: upstream.toString(),
+          headers: { ...(await request.allHeaders()), host },
         });
         expect(admitted.status()).toBe(202);
         await route.abort("failed");

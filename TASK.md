@@ -23,3 +23,13 @@ Next: NO ACTIVE IMPLEMENTATION TASK
   测试转发跨源导致的 Delete 403 失败。三个断言在 Task Base 复现相同结果，纳入回归记录。
 - 日志、浏览器截图及独立复现脚本在 `.git/validation-evidence/b3fb226f/b-review/`。
   完整合同与返修记录见 `b3fb226f:TASK.md`。
+
+### 浏览器回归后续
+
+- 自动化页面的标题断言按现有响应式样式检查，1536px 视口为 30px，390px 视口为 24px，保留字重和溢出检查。
+  [自动化浏览器用例](web/tests/e2e/automation-presentation.spec.ts)
+- 资源库与媒体库的删除用例在测试转发中保留浏览器请求的 Host，验证真实 API 按同源规则接受原请求。
+  用例在 API 返回 202 后丢弃回包，再验证页面读回原任务、只提交一次删除请求。
+  [Files 浏览器用例](web/tests/e2e/direct-files.python.spec.ts)
+- 自动化浏览器用例 3 项、Files 真实浏览器用例 30 项、会话写入同源检查 1 项通过。
+  原三项失败均通过复跑。本机日志见 `.git/validation-evidence/25cb062c/browser-fixes/`。
