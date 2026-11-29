@@ -667,6 +667,7 @@ are reconciled from durable identity before another explicit attempt; reads neve
 
 - **Goal/entry:** change runtime behavior through Settings/Configuration or focused business forms.
   Open `运行设置`, `常规设置`, `API 令牌` or `配置工具` from the top of `系统设置`.
+  Use `外观设置` for [browser-local appearance](#web-entry-and-local-appearance).
   First setup and recovery appear when needed. Rule counts, command readiness and snapshot
   details are available under `配置工具` → `诊断`.
 - **State:** management bootstrap provides setup and recovery. Current Active and historical published
@@ -1522,7 +1523,7 @@ Old-task/Job conversion and cross-version upgrade/rollback remain outside curren
 
 ## V2 Operator Web
 
-The shared responsive light shell provides persistent navigation, identity/connection controls,
+The shared responsive shell offers cinema dark and translucent light, persistent navigation, identity controls,
 safe deep links and bounded return context. The top bar provides only the account control.
 Use the page-level search in Explore, Rules inventories and Automation. Open `通知` from the sidebar
 to manage Webhooks and view delivery records.
@@ -1533,6 +1534,30 @@ Show loading/empty/success/transport/malformed/unauthorized/forbidden/unavailabl
 Refresh/list/navigation create no work or media mutation. Explicit Explore reads may contact the
 Provider for bounded metadata/artwork. Other status/list/navigation reads remain Provider-free.
 Python serves the only current Web entry at `/` and binds durable database account identity.
+
+### Web entry and local appearance
+
+At the root, wait for the session check to resolve. Sign in to reach Explore, or continue to the
+original allowed page after a session expires. On a fresh instance, use the host-issued one-time
+code to create the administrator and continue to System Settings for business setup. For a forgotten
+password, obtain a reset code from the host, set the new password and return to sign-in. When a
+submission reply is lost, use the offered status check for that attempt.
+
+Open `系统设置 → 外观设置` and choose a theme and a scene. The default is `影院深色` with `雪山星空`.
+`通透浅色` and the `极光蓝湾`, `暮色海岸` and `无图纯色` scenes are also available. Choose a local
+JPG, PNG or WebP up to 15 MiB to add one background. Changes apply immediately, including when
+business configuration cannot be read. Switch to a preset and reselect the retained image later.
+Use `恢复默认` to restore the default combination and remove that retained image. Saved appearance
+stays in this browser at the same site and is visible when signed out. After a rejected file,
+choose a supported or smaller one. If saving fails, the page explains that a refresh can restore
+the previous choice.
+
+Across the nine sidebar workspaces, use the title card for the page description and primary actions.
+Scrollable areas covered by the shared design keep their width when the thin thumb appears. With
+overflow, a vertical thumb shows during scrolling and fades at rest. A horizontal thumb stays visible
+until the first effective horizontal scroll and fades after that and subsequent scrolling. Tracks
+are transparent and fit content has no thumb. In Files and MediaLibrary, Copy and Move keep the
+background list in place while the dialog body scrolls. Closing returns to the originating button.
 
 ### Task Center integration
 

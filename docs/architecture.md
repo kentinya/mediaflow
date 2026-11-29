@@ -1988,6 +1988,20 @@ The browser holds no session secret: the server sets an HttpOnly session cookie,
 read-only response confirms the current account before the browser uses recovery hints that
 survive a page reload. The hints carry context only.
 
+The appearance provider above the router owns one versioned `localStorage` record per browser
+profile and origin. It contains the theme, scene and at most one retained image. The provider
+supplies Entry and the application shell, and authenticated `/configuration?panel=appearance`
+is the editing surface. The continuation allowlist admits that fixed panel. Business configuration
+and appearance have separate read and write paths.
+
+Presets use licensed, same-origin build assets. The browser decodes local JPG, PNG and WebP up to
+15 MiB and checks the decoded size against 40 million pixels. It scales retained images to a
+1920 px maximum edge and caps the encoded JPEG string at 1,250,000 characters. The renderer paints
+the bytes to canvas under the existing CSP. Selection and persistence stay in the browser and
+late image results respect the latest selection. Scroll indicators overlay native scroll
+containers as presentation. The transfer modal confines scroll to the dialog and restores the
+background viewport on close.
+
 The fixed `python -m mediaflow.resident_entry api` entry serves through the Waitress WSGI adapter.
 Inside the image the listener port is fixed at the container port 8080; Compose publishes the host
 port onto that port and the API healthcheck requests the same port. The mounted deployment

@@ -175,10 +175,15 @@ restart-only values; another snapshot's values cannot be labelled consumed.
 ## System Settings Web
 
 Open `系统设置` (`/configuration`) from the sidebar or a business page's setup/recovery
-link. Choose `运行设置`, `常规设置`, `API 令牌` or `配置工具` at the top of the page.
-First setup and recovery appear when needed. Runtime settings distinguish published values from
-actual process adoption and let you expand instance details. Open `配置工具` → `诊断` for command
-readiness, rule-family counts, the current snapshot and runtime adoption evidence.
+link. Choose `运行设置`, `常规设置`, `外观设置`, `API 令牌` or `配置工具` at the top of the page.
+First setup and recovery appear when needed. In `运行设置`, the `运行参数生效状态` card shows
+published values, values currently used and adoption status side by side. Expand instance details
+for more evidence. Open `配置工具 → 诊断` for command readiness, rule-family counts, the current
+snapshot and runtime adoption evidence.
+
+`外观设置` applies themes and backgrounds immediately to this browser. It is available to a signed-in
+administrator while business configuration is unavailable. Changes are stored as browser preferences
+and show on the sign-in page after sign-out. [Appearance journey](product-experience.md#web-entry-and-local-appearance)
 
 Settings reads the latest published values on entry, tab return, reconnect and after application.
 It updates untouched fields and keeps edits in progress. A field changed by another operator is

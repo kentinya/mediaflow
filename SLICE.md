@@ -4,14 +4,14 @@
 Slice ID: 60
 Name: Unified Web Entry and Site Appearance
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: READY FOR A REVIEW
+Status: PASS / CLOSED
 Base SHA: 4ad87c3e04accf724b609ff5644cd685c7cb33a3
 Implementation Head: c8c5ce2f66fb7ed3b8008fe40c2bb87a43f06dac
 Working Branch: main
 Development Authorization: NO ACTIVE IMPLEMENTATION TASK
 Risk: Medium
 Target Test Level: T3
-Next Action: A FINAL REVIEW
+Next Action: A SELECTS THE NEXT LARGE SLICE
 ```
 
 ## 用户目标、授权与基线
@@ -26,10 +26,12 @@ Next Action: A FINAL REVIEW
 `a1231bb378c05c1240fdd07c9456221b40413df5:TASK.md`。Task 60.3 已由 B 验收，记录在
 `7e2809f275e37323b31273fd90b3b27b52d948b9:TASK.md`。Task 60.4 已由 B 验收，复核和原终审交接记录在
 `9cf7923b7cbc99d23460b2cf9c5366284a964051:TASK.md`。用户指定后续修正纳入 Task 60.5，并授权本轮由 B 兼行
-A 的范围裁定和启用职责。Task 60.5 已由 B 验收。[Task 复核及 Slice 终审交接](TASK.md)
+A 的范围裁定和启用职责。Task 60.5 已由 B 验收，记录保存在
+`607183e979d40aca5ebd6264b8a5a2037b413f71:TASK.md`。
 规划前 `main` 位于上述 Base；Slice 激活前位于
 `126cd759a858f1073afc2b9220b70a3b78a6ebb7`，工作区和暂存区干净、工作区及 Git 可写，
-治理检查通过。两者之间仅有规划与引用文档改动，保留原业务 Base。[Slice 59 仍为最后已验收 Slice](docs/progress.md#latest-accepted-closure--slice-59)。
+治理检查通过。两者之间仅有规划与引用文档改动，保留原业务 Base。当时最后验收的是
+[Slice 59](docs/progress.md#latest-accepted-closure--slice-59)。
 
 采用定稿《MediaFlow-全站主题离线稿.html》，SHA-256
 `d7266535c8b5fe0f0c022a3e52b429249dbe78d528b3a42a02e9311125d59a05`，
@@ -50,14 +52,14 @@ A 的范围裁定和启用职责。Task 60.5 已由 B 验收。[Task 复核及 S
   [首次业务配置](docs/product-experience.md#first-time-setup)、
   [系统设置](docs/product-experience.md#configuration-lifecycle) 和
   [Web 权威边界](docs/architecture.md#api-and-operator-web) 按已验收实现保留。
-  当前 Entry 和 Shell 使用共享浅色样式；现有设置分区是「运行设置、常规设置、API 令牌、配置工具」，
+  Base 的 Entry 和 Shell 使用共享浅色样式；当时的设置分区是「运行设置、常规设置、API 令牌、配置工具」，
   分区呈现依赖配置状态读取。Base 不具备可切换的全站主题或背景偏好。
 - 受影响表面：[入口](web/src/features/entry/EntryPage.tsx)、
   [会话与回跳](web/src/shared/auth/AuthBoundary.tsx)、
   [账号菜单](web/src/shared/auth/AuthControls.tsx)、
   [应用框架](web/src/shared/ui/AppShell.tsx)及[样式](web/src/shared/ui/styles.css)、
   [系统设置](web/src/features/configuration/ConfigurationPage.tsx)。
-  下文为 TARGET；未验收不写成 CURRENT。
+  下文为已验收结果。
 
 ## Required Outcomes and Surfaces
 
@@ -123,18 +125,18 @@ A 的范围裁定和启用职责。Task 60.5 已由 B 验收。[Task 复核及 S
 
 ## Acceptance Criteria
 
-- [ ] **AC-01 / RO-1，原生认证。** 用真实 Python/SQLite 空实例建号，核对主机领码、无效或
+- [x] **AC-01 / RO-1，原生认证。** 用真实 Python/SQLite 空实例建号，核对主机领码、无效或
   已用码、首次业务配置入口；从已有实例走错密码→正确登录→探索→退出；覆盖忘记密码、会话
   检查不可用及重试、有效会话刷新、过期带参深链回跳和 401/403 的区别。复验认证回包丢失
   和较晚完成的原请求，确认只读取原状态，不重复提交或重放业务操作。
-- [ ] **AC-02 / RO-2，外观完整旅程。** 未认证不能编辑。认证后从真实系统设置进入，核对
+- [x] **AC-02 / RO-2，外观完整旅程。** 未认证不能编辑。认证后从真实系统设置进入，核对
   两种主题、全部预设、合规本地图片和恢复默认。用同一浏览器验证返回登录首页、刷新和重开，
   另一个独立浏览器上下文仍见默认。用无 Active 和配置状态读取失败验证外观可用且业务限制
   保留；设置分区往返不丢原编辑和返回上下文。断言外观操作不产生业务请求、上传或外部访问。
-- [ ] **AC-03 / RO-2，失败和竞态。** 覆盖取消、错误格式、超限、损坏、尺寸超限、存储被禁、
+- [x] **AC-03 / RO-2，失败和竞态。** 覆盖取消、错误格式、超限、损坏、尺寸超限、存储被禁、
   保存失败和旧记录或图像不可读。验证状态反馈、保留或诚实回退、重选、重置及慢解码或恢复
   与后续用户选择交错。业务安全头原样，生产 Web 无新增 CSP 违规和浏览器持久化凭证。
-- [ ] **AC-04 / RO-1/3，真实页面和视觉交接。** 定稿逐屏对照登录、建号、重置、错误/等待、
+- [x] **AC-04 / RO-1/3，真实页面和视觉交接。** 定稿逐屏对照登录、建号、重置、错误/等待、
   过期回跳、外观设置和退出；检视九个主页面及有代表性的真实表格、菜单、弹层、选择和错误反馈。
   两种主题在桌面和 390 px 下验证，另覆盖认证/外观矮窗和键盘全程。对比重点文本的 WCAG AA
   对比度，以及选中、焦点、危险与禁用状态；背景不影响操作。核对页面及弹层进出、刷新/局部
@@ -160,13 +162,13 @@ A 的范围裁定和启用职责。Task 60.5 已由 B 验收。[Task 复核及 S
 检查实际发布形式能随生产构建提供内置素材，而非仅 Vite 开发服务器可用。使用临时数据库和
 合成图片，不使用生产凭证、媒体或服务。若发现需要调整安全契约，先按工作流重评范围和等级。
 
-原 B 交接包保存在 `9cf7923b7cbc99d23460b2cf9c5366284a964051:TASK.md`。Task 60.5 通过 B 复核，
-本轮终审验据随交接包提交。下一步由 A 终审。[B Closure Packet](TASK.md#slice-60-closure-packet)
+原 B 交接包保存在 `9cf7923b7cbc99d23460b2cf9c5366284a964051:TASK.md`。最终 B 交接包补充
+了 Task 60.5 及同一候选的门禁、真实浏览器和镜像证据，保存在 `607183e979d40aca5ebd6264b8a5a2037b413f71:TASK.md`。
 
-## A 验收修正 — FIX REQUIRED
+## A 首次验收 — 历史返修记录
 
-待修正的实现候选为 `290c15d27d98156950bfae57854a002f5cc64402`，核对所用代码与 Task 60.5 Base 一致。
-以下是用户确认的 RO-3 / AC-04 验收修正。Task 60.1–60.4 的 B 结论继续作为交接依据。
+首次验收对候选 `290c15d27d98156950bfae57854a002f5cc64402` 给出 **FIX REQUIRED**。以下是用户
+确认的 RO-3 / AC-04 修正，已由 Task 60.5 完成。Task 60.1–60.4 的 B 结论为最终交接依据。
 
 - 从侧栏依次打开「文件」「自动化」「系统设置」可看到相邻页面的标题内边距和操作摆放不同，设置选中项
   仍用色块。通知和系统设置的标题缺少离线稿中的说明。按定稿修正九页各自首屏。
@@ -179,9 +181,41 @@ A 的范围裁定和启用职责。Task 60.5 已由 B 验收。[Task 复核及 S
   原生滚动条。同一窗口的「自动化 → 新建自动化任务」正文已有随滚动显隐的细滑块。媒体库、存储、规则
   和设置配置内容也发现相同缺口，按表单清单统一修正。补充离线稿中，操作状态弹窗的两层竖向滚动合为一层，
   自动化目录列表替换原生滚动条样式，长路径栏统一横向滑块显隐，复制和移动的弹窗正文接入同一滚动样式并锁定
-  背景。在窄屏从两种库的底部选择栏打开弹窗，滚动遮罩或在正文边界继续滚动都可复现背景列表移动。[Task 60.5](TASK.md)
+  背景。在窄屏从两种库的底部选择栏打开弹窗，滚动遮罩或在正文边界继续滚动都可复现背景列表移动。
 
 本轮首屏定稿 SHA-256 为 `ec573f246e99f2ed01aec04832b937588ca4e4792102eedbb7f612886ae0e4cb`，
 补充滚动稿锁定背景的版本 SHA-256 为 `5659dfa60236c532467d2b8b53016786579db9414670f7915664114a41b8a4da`，
 运行设置离线稿 SHA-256 为 `000e929c36bebcf10bf55e8b201b80d66b3204f3da3c30cae6e48e77a937d492`。
 固定副本均在本机 `.git/validation-evidence/slice60-approved-offline-design/`。
+
+## A Final Review — PASS / CLOSED
+
+2026-11-29，用户明确授权此前执行 B 复核的同一助手担任 A。A 重新审查完整范围
+`4ad87c3e04accf724b609ff5644cd685c7cb33a3..c8c5ce2f66fb7ed3b8008fe40c2bb87a43f06dac`
+的 107 个文件及 B 交接证据。Task 60.1–60.5 的结果满足四项验收，无阻塞项。
+
+- **AC-01。** 在候选生产构建和真实 Python/SQLite 上重跑 16 项认证场景。首次从主机领码建号后
+  到系统设置，日常登录后到探索，过期后恢复带参页面。密码重置撤销旧会话，回复丢失或晚完成时
+  可核对原提交。认证、会话和权限边界沿用现行后端。
+- **AC-02/03。** 重跑 5 项真实设置浏览器场景，覆盖主题与本机图片、刷新、退出、独立浏览器、
+  配置读取失败、窄屏令牌和规则页背景。沿用 B 对本地图片拒绝、保存失败和选择竞态的证据。
+  核对生产镜像 HTTP 验据，入口、JS、CSS 与 3 幅同源 SVG 均返回 200，CSP 与 Base 相同。
+  内置背景采用 `web/public/appearance/NOTICE.md` 中记录的项目原创 SVG。
+- **AC-04。** 核对四份定稿摘要，抽查真实入口及设置截图，复查 B 的九页双主题、桌面与窄屏对照。
+  运行设置从同一张卡片读到发布值、实际使用和状态，4 项真实服务浏览器场景通过。从两种库
+  的长网格滚到最后一项可直接点中，2 项真实测试通过。在 390×560 下逐一打开两种库的复制
+  和移动，4 次触控复验均保持背景原位，关闭后恢复焦点。按定稿保留横向细滑块的首次常驻，
+  实际横滑后淡出，竖向滑动时才显示。原滚动验据覆盖无溢出、长路径、配置内容和表单。
+
+最终 B 候选 Web 单元 341 项、Web 与原生认证浏览器 132 项、任务中心视觉 6 项通过。早期
+Python 全量 2335 项通过、7 项可选跳过，wheel 安装烟测及 Docker 发布安全烟测通过。
+B 原始完整套件中的两项丢删除回包与一项自动化写入观察断言在各自 Task Base 同样复现。
+前者是测试转发使用不同源触发 403，后者把登录写入算进业务观察。候选普通删除与调整观察
+起点后的创建旅程通过。早期 Web 套件失败、复跑、复用范围和完整原始结果见 B 交接记录。
+
+A 首次筛选认证跳过了空库建号前置用例，按完整顺序重跑 16 项通过。首次运行设置命令把假
+API 用例放到了真实站的测试配置下，按各自配置复跑后 4 项真实服务和 1 项假 API 用例通过。
+本机验据位于 `.git/validation-evidence/c8c5ce2f/slice60-a/` 和
+`.git/validation-evidence/c8c5ce2f/task60.5-b/`。
+
+下拉控件重设计、单独报告的切页按钮闪淡，以及合同所列其他增强与部署，沿用已确认的延期范围。

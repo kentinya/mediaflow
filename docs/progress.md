@@ -8,10 +8,20 @@ workflow authority. Closure rules live only in
 
 ## Current development pointer
 
-[Slice 60](../SLICE.md) is **ACTIVE**. See the [current Task](../TASK.md) for planning and implementation authorization.
-Slice 59 remains the latest accepted closure.
+[Slice 60](../SLICE.md) is **PASS / CLOSED**. A selects the next large Slice. [Current Task status](../TASK.md)
 
-## Latest accepted closure — Slice 59
+## Latest accepted closure — Slice 60
+
+Web entry and the nine workspaces share two themes and four backgrounds. Authenticated System
+Settings manages browser-local preferences, separates published settings from actual service use,
+and gives issued API tokens their own card. Approved scrolling behavior covers the specified forms
+and dialogs. Copy and Move preserve background position on both library pages. The user authorized
+the same assistant to do the B review and A Final Review. The final B Closure Packet is at
+`607183e979d40aca5ebd6264b8a5a2037b413f71:TASK.md`. [A Final Review](../SLICE.md#a-final-review--pass--closed)
+
+<a name="latest-accepted-closure--slice-59"></a>
+
+## Prior accepted closure — Slice 59
 
 Files keeps the original directory through exact confirmation and result handoff. Task Center unifies
 four-type recovery under Attention and opens inline evidence for the original file. The ended list and
@@ -104,6 +114,7 @@ backfilled or guessed; consult Git and the legacy archive for their detailed lin
 
 | Slice | Status | Base | Implementation Head | Final Audit | Delivered | Deferred |
 |---|---|---|---|---|---|---|
+| 60 — Unified Web Entry and Site Appearance | PASS / CLOSED | `4ad87c3e04accf724b609ff5644cd685c7cb33a3` | `c8c5ce2f66fb7ed3b8008fe40c2bb87a43f06dac` | A Final Review on 2026-11-29 with user-authorized B-to-A role exception | Real Chinese Web entry, browser-local themes and backgrounds, nine first screens, settings clarity and scrolling on specified surfaces | Dropdown redesign, isolated page-switch button fade, other appearance and workflow enhancements, production rollout |
 | 59 — Files Manual Organize Journey and Task Center | PASS / CLOSED | `212acdef5d97c14a01353b22c103d44b911d6147` | `608f7e37f5fadcae9afd83e045b1b336bdb426b8` | Independent A Final Review on 2026-11-28 | Real two-step preparation and same-dialog review, aligned Task Center/details, direct same-Task recovery and consistent formal file results | Unrelated library/Automation/settings pages, generic recovery, engine redesign, production rollout |
 | 58 — Complete Retirement of the General CLI | PASS / CLOSED | `5b2e0de4ac1c9d79e3618cef82d420ae302401e7` | `5415534a38bb8e23ea64a7fd2929c9e6a59a2cad` | Independent A Final Review on 2026-11-24 | Fixed four-service startup, host account codes, offline SQLite recovery with usable Active and pins, CLI and schema 11 switch retired, current work and audit retained | Media backup, cross-version migration and restore, Web backup management, new authentication and production deployment. A and B reports record evidence limits. |
 | 57 — Single Web Administrator and Scoped API Tokens | PASS / CLOSED | `ad7f29a1cc6d73ce17106b513f4b763cfd0c22ab` | `5d2f215fb7afaceeae677877fdb4990fc6815077` | Independent A Final Review on 2026-11-22 | Empty-store setup, Web login and recovery, scoped integration tokens, same-version restart and scheduled stop with existing effects retained | Web multi-user management, external identity, Passkey/MFA, cross-version upgrade and production rollout. Validation limits are recorded in the A and B reports. |

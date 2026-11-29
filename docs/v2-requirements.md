@@ -30,6 +30,30 @@ earlier CLI delivery and retirement proofs describe their accepted checkpoints.
 
 [Deployment](deployment.md) · [Offline restore](release.md#offline-restore-procedure)
 
+## CURRENT — Unified Web entry and appearance (Slice 60 PASS / CLOSED)
+
+`V2-UX-004/012` apply to Entry and the nine sidebar destinations in both cinema dark and translucent
+light. Sign-in, first administrator setup, password reset and session continuation follow
+`V2-AUTH-003–005/007–009` and `V2-ROUTE-001/004`. Their visible states and recovery use concise
+operator-facing instructions. Ordinary actions return to their resting state after activation
+while preserving visible keyboard focus and meaningful selected, busy and disabled states.
+
+Authenticated System Settings offers two themes, four presets and one retained local JPG, PNG or
+WebP. Appearance takes effect immediately and is scoped to the browser profile and origin.
+Refresh, browser reopening and sign-out reuse successfully stored preferences. Reset restores the defaults
+and removes the retained picture. Show honest feedback for rejected input, unavailable persistence
+and image recovery. An older read or decode cannot replace a newer background choice.
+
+The nine first screens share heading, explanation and action placement. Specified panels and
+forms share scroll geometry and overlay indicators across viewport sizes. Vertical indicators
+appear during movement and fade at rest. For actual horizontal overflow a thin indicator stays
+visible until the first effective horizontal movement, then uses the same fade behavior. Tracks
+are transparent. Copy and Move scroll their own bodies and preserve the underlying list position.
+Runtime settings show published values and confirmed use separately under `V2-TASK-011` and
+`V2-AUTO-008`.
+
+[Operator journey](product-experience.md#web-entry-and-local-appearance)
+
 ## CURRENT — Single Web administrator and scoped API tokens (Slice57 PASS / CLOSED)
 
 2026-11-22 验收的 `V2-AUTH-004/005/007–009` 取代 V2 的 `V2-AUTH-001/002`，并更新
@@ -355,7 +379,7 @@ current behavior.
 
 | ID | Requirement | Acceptance meaning |
 |---|---|---|
-| V2-UX-004 | Shared V2 actions are readable and usable throughout the light shell, especially Entry. | Primary/secondary/danger/link/icon and dialog actions preserve readable normal/hover/focus/busy/disabled states and keyboard names/focus. Enabled text meets AA contrast; directly related Entry field colors support the same readable journey. Existing auth, semantics and duplicate-submit guards remain; no new identity/theme product. |
+| V2-UX-004 | Shared V2 actions are readable and usable across both themes, including Entry. | Primary, secondary, danger, link, icon and dialog actions preserve readable normal, hover, focus, busy and disabled states and keyboard names and focus. Enabled text meets AA contrast. Entry fields meet the same readability requirement. Existing authentication, action semantics and duplicate-submit guards apply. |
 | V2-OPS-014 | Task Center's eight views, counts, filters and selected detail concern admitted organizing work and its legitimate organizing continuations only. | Backend scopes the complete authorized population before grouping/counting/paging, preserving admission/pre-start organizing failures and one stable Task per work. Ordinary-file/notification/unrelated work and analysis-only preparation do not enter center lists/counts/recovery or legacy-list/deep-link loopholes. Remove global Worker/resident-status, discovery and manual-operation blocks and their exclusive landing reads; retain factual failure/readiness evidence and the four-type recovery selected by V2-OPS-016. |
 | V2-OPS-015 | New file-selection-based manual organizing starts only from ResourceLibrary Files. | Remove center creation CTAs and independent source-selection flow. Explicit Files submission admits organizing work before business readiness under V2-OPS-017, with discovery/analysis, exact summary and separate selected execution confirmation inside the task. Exact task/preparation/unknown-request readback remains accessible after close/reload/reconnect from the Files submission and eligible Task Center continuation. Under V2-OPS-019's current presentation, ended Task details show results/evidence without a preparation section or history/restart buttons. Eligible continuation uses the selected Task's in-place organizer above its preserved Task Center list/detail; the retired standalone receiving page and generic creation addresses return ordinary not-found. MediaLibrary is not a source; definition-bound Automation execution intent follows V2-AUTO-010/011 without a new generic file picker. |
 | V2-OPS-016 | Task Center Attention and pending-task statistics cover only current Recognition, Metadata, Classification and Conflict problems; Failure Recovery is removed. | Keep All/Running/Attention/Ended and four type lists. Pending task total is the distinct union of the four types and their required human decision/analysis/confirmation steps; queued/running alone is not attention. Genuine resolution clears the exact problem; new business blockers change type, while solely technical failures leave attention. Under V2-TASK-012–014, recovered-completion display requires both durably completed Task flow and exact linked recovery proving every necessary file effect; a failed flow remains failed regardless of file success. Preserve original failed-attempt history. Other terminal failures appear only in All/Ended and factual detail/results/logs/export, with real status/reason/effects but no separate failure statistics or generic recovery guidance/actions, including old deep links. Provider/network faults are not Metadata decisions. Mixed tasks count only current four-type problems, without false success, history rewriting or completed/uncertain replay. Administrative API recovery and native Automation readiness/authorization remain outside this presentation change. |

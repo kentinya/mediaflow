@@ -45,15 +45,15 @@ only in [the development workflow](development-workflow.md).
 | 57 — Single Web Administrator and Scoped API Tokens | Start from an empty database, set up one Web administrator, keep login across navigation, issue scoped API tokens for integrations, and retire configuration-owned credentials | PASS / CLOSED | Accepted Slice56, direct configuration publication and baseline `ad7f29a1cc6d73ce17106b513f4b763cfd0c22ab` |
 | 58 — Complete Retirement of the General CLI | Remove the general CLI and configuration schema 11 support. Keep four service launches, first administrator setup, password recovery and offline SQLite backup and restore | PASS / CLOSED | Accepted Slice57 and baseline `5b2e0de4ac1c9d79e3618cef82d420ae302401e7` |
 | 59 — Files Manual Organize Journey and Task Center | Follow the approved design for preparation, Files review and confirmation, and Task Center list and detail. Show preparation steps from actual state and open grouped problem files for direct same-task recovery | PASS / CLOSED | Accepted Slice 58 and baseline `212acdef5d97c14a01353b22c103d44b911d6147`; independent A Final Review on 2026-11-28 through `608f7e37f5fadcae9afd83e045b1b336bdb426b8` |
-| 60 — Unified Web Entry and Site Appearance | Redesign the full Web authentication journey and unify the real site with browser-local themes and backgrounds, configurable only from authenticated System Settings | ACTIVE | Accepted Slice 59, existing Slice 56–58 Web/authentication contracts and the approved offline design |
+| 60 — Unified Web Entry and Site Appearance | Unify Web authentication and nine workspaces with browser-local appearance. Align first screens, specified scrolling surfaces and System Settings with the approved designs. | PASS / CLOSED | Accepted Slice 59 and subsequent baseline `4ad87c3e04accf724b609ff5644cd685c7cb33a3`. A Final Review on 2026-11-29 through `c8c5ce2f66fb7ed3b8008fe40c2bb87a43f06dac`. |
 
 ## Current boundary
 
-[Slice 60](../SLICE.md) is **ACTIVE**. See the [current Task](../TASK.md) for planning and implementation authorization.
+[Slice 60](../SLICE.md) is **PASS / CLOSED**. A selects the next large Slice. [Current Task status](../TASK.md)
 
 ## Accepted boundary references
 
-Latest acceptance is recorded in the [Slice 59 closure ledger entry](progress.md#latest-accepted-closure--slice-59).
+Latest acceptance is recorded in the [Slice 60 closure ledger entry](progress.md#latest-accepted-closure--slice-60).
 [Progress](progress.md#closure-ledger) keeps every recorded original Base, accepted implementation
 Head, delivery and deferral; its [fixed report references](progress.md#prior-acceptance-references)
 retain prior closure, B packets, failures and validation limits. [Release](release.md) owns release
