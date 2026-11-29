@@ -4,14 +4,14 @@
 Slice ID: 60
 Name: Unified Web Entry and Site Appearance
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: FIX REQUIRED
+Status: READY FOR A REVIEW
 Base SHA: 4ad87c3e04accf724b609ff5644cd685c7cb33a3
-Implementation Head: 290c15d27d98156950bfae57854a002f5cc64402
+Implementation Head: c8c5ce2f66fb7ed3b8008fe40c2bb87a43f06dac
 Working Branch: main
-Development Authorization: TASK 60.5 IMPLEMENTATION AUTHORIZED
+Development Authorization: NO ACTIVE IMPLEMENTATION TASK
 Risk: Medium
 Target Test Level: T3
-Next Action: IMPLEMENT TASK 60.5
+Next Action: A FINAL REVIEW
 ```
 
 ## 用户目标、授权与基线
@@ -26,7 +26,7 @@ Next Action: IMPLEMENT TASK 60.5
 `a1231bb378c05c1240fdd07c9456221b40413df5:TASK.md`。Task 60.3 已由 B 验收，记录在
 `7e2809f275e37323b31273fd90b3b27b52d948b9:TASK.md`。Task 60.4 已由 B 验收，复核和原终审交接记录在
 `9cf7923b7cbc99d23460b2cf9c5366284a964051:TASK.md`。用户指定后续修正纳入 Task 60.5，并授权本轮由 B 兼行
-A 的范围裁定和启用职责。[当前 Task](TASK.md)
+A 的范围裁定和启用职责。Task 60.5 已由 B 验收。[Task 复核及 Slice 终审交接](TASK.md)
 规划前 `main` 位于上述 Base；Slice 激活前位于
 `126cd759a858f1073afc2b9220b70a3b78a6ebb7`，工作区和暂存区干净、工作区及 Git 可写，
 治理检查通过。两者之间仅有规划与引用文档改动，保留原业务 Base。[Slice 59 仍为最后已验收 Slice](docs/progress.md#latest-accepted-closure--slice-59)。
@@ -160,8 +160,8 @@ A 的范围裁定和启用职责。[当前 Task](TASK.md)
 检查实际发布形式能随生产构建提供内置素材，而非仅 Vite 开发服务器可用。使用临时数据库和
 合成图片，不使用生产凭证、媒体或服务。若发现需要调整安全契约，先按工作流重评范围和等级。
 
-原 B 交接包保存在 `9cf7923b7cbc99d23460b2cf9c5366284a964051:TASK.md`。Task 60.5 通过 B 复核并补齐
-受影响的 Slice 终审验据后，重新送 A 终审。
+原 B 交接包保存在 `9cf7923b7cbc99d23460b2cf9c5366284a964051:TASK.md`。Task 60.5 通过 B 复核，
+本轮终审验据随交接包提交。下一步由 A 终审。[B Closure Packet](TASK.md#slice-60-closure-packet)
 
 ## A 验收修正 — FIX REQUIRED
 
