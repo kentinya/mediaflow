@@ -149,3 +149,35 @@ B 复跑了 351 项受影响 Python 测试、现有 OpenList 真实 Python/SQLit
   路径保护只包含字幕源和最终名 `Film.srt`，对仍可能占用的 `first.srt` 判定为无冲突。把已尝试附件的
   中间位置纳入同一保护范围，核对后续重叠项和涉及该路径的来源清理均无法写入，路径独立的项可以继续。
   保持附件结果独立，并用现有页面完成逐项回读。复现见 `openlist-effects.log`。
+
+### B 独立复核 · 返修候选
+
+```text
+Reviewed: be93c69259b515425d34525081042d79ac8130c9..2a6adecfd6c211c7ef2caac39025da68d2239e35
+Decision: FIX REQUIRED
+Next: SAME TASK FIX LOOP
+```
+
+B 独立复跑 413 项受影响 Python 测试，现有 OpenList 浏览器用例 1 项、Web 构建、变更 Python 文件
+Ruff 检查及治理检查均通过。候选 `web/` 差异为空。下列四个故障注入用例复现了三个阻塞问题，
+按照早期返修流程，T4 全量门禁和剩余验收场景在下一候选执行。复现脚本和日志位于
+`.git/validation-evidence/2a6adecf/b-review/`。
+
+- **B-04 · P1。** 「运行一次」在移动回包后的 0.5 秒内撤销执行权限，当前项仍发出改名请求并记为成功。
+  在每个尚未发送的原生变更请求前复用现有实时授权和执行控制检查，覆盖改名及可能发出的补偿移动。
+  检查拒绝时保留首个移动已回包的证据及中间路径，继续保护本项。测试覆盖定时和「运行一次」，
+  在首个等待期间分别撤销权限、接受取消及失去 claim，断言其后原生变更数为零。
+  [OpenList 适配器](mediaflow/infrastructure/openlist_storage.py) ·
+  [OrganizerExecutor](mediaflow/application/organizer.py)
+- **B-05 · P1。** 自动整理在 Local Storage 实际写入目标后抛出异常，A 的持久结果为 `none`，目标路径为空，
+  执行占用已解除。区分进入 Executor 前的失败与进入变更边界后返回的未知效果。后者用原计划保留相关路径、
+  已知步骤和防重发证据，随单项结果在有效 claim 下结算。测试覆盖真实写入后异常、同路径项受保护及
+  独立 B 在原 Task 继续，并在重开后检查持久证据。Base 也可复现。
+  [共享整理流程](mediaflow/application/media_organizer.py) ·
+  [Task 协调器](mediaflow/application/task_runtime.py)
+- **B-02 仍未通过 · P1。** 只改名时实际调用 `/api/fs/rename`，超时却标记为 `move`。自动整理的组合
+  移动后改名超时已保留移动和中间路径，持久结果仍只有泛化的效果未确认信息。按实际原生请求标记失败阶段，
+  将受控的失败阶段保留到现有逐项结果和附件证据。覆盖只改名和组合改名超时，核对原 Task 详情回读，
+  同时维持未知效果及现有页面契约。
+  [OpenList 适配器](mediaflow/infrastructure/openlist_storage.py) ·
+  [结果说明](mediaflow/application/failure_explanation.py)
