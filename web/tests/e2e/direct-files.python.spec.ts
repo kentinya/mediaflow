@@ -452,6 +452,11 @@ async function crossStorageMoveThroughNativePage(
   await dialog.getByRole("button", { name: "移动", exact: true }).click();
   const progress = page.getByRole("dialog", { name: "移动进度" });
   await expect(progress).toBeVisible();
+  // Admission hands keyboard focus to the progress body in this same card, so
+  // the operator keeps reading and scrolling the real transfer result.
+  await expect(
+    progress.getByRole("region", { name: "弹窗正文" }),
+  ).toBeFocused();
   await expect(progress.getByText(/传输已确认并排队等待执行/)).toBeVisible();
   await expect.poll(() => submissions.length).toBe(1);
 

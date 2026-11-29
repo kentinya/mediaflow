@@ -176,9 +176,13 @@ test("a media move is previewed with its exact impact and conflict choice before
   const [post] = await transferPosts(page);
   expect(post.operation).toBe("move");
   expect(post.conflictMode).toBe("skip");
+  const moveProgress = page.getByRole("dialog", { name: "移动进度" });
+  await expect(moveProgress.getByText(/传输完成/)).toBeVisible();
+  // The admitted Move replaces the picker in the same card and keeps the
+  // keyboard inside it by focusing the progress body.
   await expect(
-    page.getByRole("dialog", { name: "移动进度" }).getByText(/传输完成/),
-  ).toBeVisible();
+    moveProgress.getByRole("region", { name: "弹窗正文" }),
+  ).toBeFocused();
 });
 
 test("a refused media admission changes nothing and keeps the entered context correctable", async ({

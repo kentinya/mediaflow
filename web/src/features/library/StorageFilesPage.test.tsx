@@ -3671,6 +3671,11 @@ describe("Files entry state and ResourceLibrary strip", () => {
     const resultDialog = await screen.findByRole("dialog", {
       name: "移动进度",
     });
+    // The admitted Move keeps keyboard focus in the same card by handing it to
+    // the progress body.
+    expect(
+      within(resultDialog).getByRole("region", { name: "弹窗正文" }),
+    ).toHaveFocus();
     await waitFor(() =>
       expect(within(resultDialog).getByText("逐项结果")).toBeVisible(),
     );
@@ -3855,9 +3860,15 @@ describe("Files entry state and ResourceLibrary strip", () => {
     // The admission returns the queued identity immediately; the dialog then
     // follows the durable projection to the terminal state (the projection
     // mock answers the polling read).
+    const progressDialog = await screen.findByRole("dialog", {
+      name: "复制进度",
+    });
+    expect(progressDialog).toBeVisible();
+    // The confirmed Copy hands keyboard focus to the progress body so the next
+    // Page Down scrolls the result instead of the page behind the card.
     expect(
-      await screen.findByRole("dialog", { name: "复制进度" }),
-    ).toBeVisible();
+      within(progressDialog).getByRole("region", { name: "弹窗正文" }),
+    ).toHaveFocus();
     await waitFor(() => expect(screen.getByText("已传输")).toBeVisible());
     await user.click(
       within(screen.getByRole("dialog", { name: "复制进度" })).getByRole(

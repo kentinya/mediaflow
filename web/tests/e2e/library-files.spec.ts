@@ -2026,6 +2026,71 @@ test("copy dialog keeps keyboard focus inside and returns it to the files select
   ).toBeChecked();
 });
 
+test("copy progress hands keyboard focus to its scrolling body and returns it on close", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 560 });
+  const submissions: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      request.url().includes("/files/transfers") &&
+      !request.url().includes("impact")
+    ) {
+      submissions.push(request.url());
+    }
+  });
+  await openFiles(page);
+  for (const name of ["选择 Movies", "选择 readme.txt", "选择 sample.mkv"]) {
+    await page.getByRole("checkbox", { name }).check();
+  }
+  const trigger = page.getByRole("button", { name: "复制", exact: true });
+  await expect(trigger).toBeEnabled();
+  await trigger.scrollIntoViewIfNeeded();
+  await trigger.focus();
+  const backgroundScroll = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press("Enter");
+
+  const picker = page.getByRole("dialog", { name: "复制到…" });
+  await expect(picker).toBeVisible();
+  const submit = picker.getByRole("button", { name: "复制", exact: true });
+  await submit.focus();
+  await page.keyboard.press("Enter");
+
+  // Admission replaces the picker with the progress in this same card and
+  // hands keyboard focus to the progress body: Page Down reads the result
+  // instead of the page behind the modal.
+  const progress = page.getByRole("dialog", { name: "复制进度" });
+  await expect(progress).toBeVisible({ timeout: 5_000 });
+  const body = progress.getByRole("region", { name: "弹窗正文" });
+  await expect(body).toBeFocused();
+  await expect(progress.getByText(/传输完成 3 项/)).toBeVisible({
+    timeout: 10_000,
+  });
+  expect(
+    await body.evaluate((element) => element.scrollHeight),
+  ).toBeGreaterThan(await body.evaluate((element) => element.clientHeight));
+  expect(await body.evaluate((element) => element.scrollTop)).toBe(0);
+  await page.keyboard.press("PageDown");
+  await expect
+    .poll(() => body.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+  await expect(body).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(backgroundScroll);
+
+  // Closing restores the invoking selection-bar control without moving the
+  // list behind it, and the single admission is never replayed.
+  await page.keyboard.press("Escape");
+  await expect(progress).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(backgroundScroll);
+  const box = await trigger.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(560);
+  expect(submissions).toHaveLength(1);
+});
+
 test("Delete in one browser context does not change another context's Copy journey", async ({
   browser,
 }) => {
@@ -2141,6 +2206,11 @@ test("move exposes the compound cross-storage truth and per-item outcomes", asyn
   // fake Worker drives it to the terminal partial aggregate.
   const moveProgress = page.getByRole("dialog", { name: "移动进度" });
   await expect(moveProgress).toBeVisible({ timeout: 5_000 });
+  // A Move admitted from the picker hands keyboard focus to its progress body
+  // in the same card.
+  await expect(
+    moveProgress.getByRole("region", { name: "弹窗正文" }),
+  ).toBeFocused();
   await expect(moveProgress.getByText(/传输部分完成/)).toBeVisible({
     timeout: 10_000,
   });

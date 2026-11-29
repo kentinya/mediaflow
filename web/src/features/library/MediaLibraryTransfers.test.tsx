@@ -450,9 +450,17 @@ describe("MediaLibrary bounded Copy/Move transfer", () => {
     );
     // The dialog follows the durable identity instead of resubmitting.
     const dialog = await screen.findByRole("dialog", { name: "复制进度" });
+    // Admission hands the picker's keyboard focus to the progress body in the
+    // same card: the operator's next Page Down reads the result instead of
+    // leaving the dialog.
+    const progressBody = within(dialog).getByRole("region", {
+      name: "弹窗正文",
+    });
+    expect(progressBody).toHaveFocus();
     await waitFor(() =>
       expect(within(dialog).getByText(/传输完成/)).toBeVisible(),
     );
+    expect(progressBody).toHaveFocus();
     expect(stub.transferPosts).toHaveLength(1);
     expect(stub.projectionReads).toEqual(["task-media-transfer-1"]);
     // Replacing the picker with the durable progress keeps the same layer
