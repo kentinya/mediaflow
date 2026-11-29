@@ -7,7 +7,7 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
@@ -100,6 +100,16 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/ru
 ```
 
 [T4 共享完整验收](docs/development-workflow.md#shared-full-regression-commands)
+
+
+### Developer 交接
+
+实现提交 `a722aa74`（Base `0726a860daa4e4c3a8c1f9983e198bc5b595ac54`），本交接文档提交紧随其后；未推送、未发布、未自签 PASS。
+
+- **范围与行为：** 概览改为真实数量/启用概况 + 类型策略完整清单（搜索、状态筛选、添加/编辑/复制）；七个清单固定列宽、名称/ID 同行、后端摘要改为可搜索的中文。移除常驻刷新，进入、发布成功、页面可见/重新可见及 5 秒可见期轮询读取同一精确 Active；后台读取失败显示“上次成功读取的快照，不是当前 Active”及重新读取入口。识别类型单项测试位置改为唯一的已发布 Active 完整策略检查；绑定、整理策略仅设置；元数据替换为独立“测试连通性/查询指定媒体”；命名模板在原 textarea 内按字段组高亮占位符；分类规则行内编辑、较小添加规则子弹窗（空白 + 8 模板 + 添加并继续）、单一电影/剧集多选、彩色多值条件、只读媒体库目录浏览与切库路径复核。
+- **验证（实际运行）：** 根目录 `.venv/bin/python -m unittest tests.test_v2_rules_workspace tests.test_v2_rules_workspace_commands tests.test_v2_rules_workspace_previews tests.test_v2_rules_object_analysis tests.test_classification_destination_contract tests.test_configuration_classification tests.test_naming tests.test_storage_browser tests.test_metadata tests.test_v2_settings_rule_readiness` — 318 项通过。`web/` 的 `npm run typecheck`、`npm run lint -- --quiet`、`npm run format:check`、`npm run build` 通过；规则相关 Vitest 9 个文件 147 项通过。`npm run test:e2e -- tests/e2e/rules-readiness.spec.ts tests/e2e/rules-identity.spec.ts` — 20 项通过；`npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/rules-workspace.python.spec.ts` — 5 项真实 Python/生产构建场景通过（概览/清单、完整策略入口与按钮实测、元数据无自动 Provider、命名高亮、分类子弹窗/模板/行内编辑/目录浏览）。`python3 scripts/check_governance.py`、`git diff --check`、`ruff check`、`ruff format --check` 通过。
+- **测试调整：** 原 RecognitionType 对象局部测试、绑定/整理策略对象测试和概览缺口/独立完整检查断言已按本 Task 替换为当前入口；其余对象测试、保存/并发/未知结果与目录校验覆盖保留。测试中一次合并运行出现规则身份几何用例单次失败，单独及随后合并重跑均通过；未通过增加重试或弱化断言处理。
+- **未决/风险：** 分类目标仍遵守既有输出路径构成，保存要求非空安全相对路径；目录浏览可选择库根作为起点，但最终目标还需库内相对目录，界面已明确提示。自动读取为可见期 5 秒轮询，无用户可调间隔。真实 Python 断言不实际点击 Provider 诊断（无外部凭据），鉴权/超时/限流分类由隔离 fake Provider 单测覆盖。`RulesObjectTestPanel` 的旧 Metadata/绑定分支保留为未渲染代码，产品入口已替换；B 可决定是否要求同 Task 清理。
 
 ### 边界
 
