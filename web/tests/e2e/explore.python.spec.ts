@@ -417,7 +417,10 @@ test("an upstream 500 on search stays bounded and explicit retry recovers", asyn
 
   await setFailure(page, "none");
   await page.getByRole("button", { name: "Refresh" }).click();
-  await expect(page.getByText(/搜索「午夜法庭」/)).toBeVisible();
+  await expect(page.getByText(/当前关键词「午夜法庭」/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "午夜法庭 (2007)" }),
+  ).toBeVisible();
 });
 
 test("the retired dashboard address is a client not-found and the whole journey is side-effect free", async ({

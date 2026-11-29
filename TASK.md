@@ -4,7 +4,7 @@
 Task ID: PATCH-20261129-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: cf8631c5e701591c39107a8e54ce61d059500b7b
 Difficulty: High
 Test Level: T3
@@ -232,3 +232,14 @@ Next: SAME TASK FIX LOOP
    `npm run test:e2e -- --config=playwright.python.explore.config.ts tests/e2e/explore.python.spec.ts --grep 'an upstream 500 on search'`。
    执行变更文件格式检查和根目录 `git diff --check`，提交修正与实际结果，转回 `READY FOR B REVIEW`。
    完整浏览器回归与收尾验收由 B 执行。
+
+### Developer 返修交接 · B-02
+
+- `an upstream 500 on search stays bounded and explicit retry recovers` 保留原有 500 失败状态、
+  「没有产生任何媒体或任务效果」和显式 Refresh；恢复断言改为检查搜索状态含
+  `当前关键词「午夜法庭」`，并确认「午夜法庭 (2007)」作品按钮可见。未改生产代码。
+- `web/`：`npm run build` 通过（仍有 Vite 大包体告警）；
+  `npm run test:e2e -- --config=playwright.python.explore.config.ts tests/e2e/explore.python.spec.ts --grep 'an upstream 500 on search'`
+  1 项通过（2.5s）。变更文件 Prettier 检查与仓库根 `git diff --check` 通过。
+- 本机 4187 原有临时预览进程已停止，上述浏览器命令使用配置内的全新 Python harness、临时
+  SQLite、假 TMDB 传输和本地海报执行。完整 Explore 浏览器回归与收尾验收由 B 执行。
