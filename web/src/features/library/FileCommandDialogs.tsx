@@ -144,7 +144,7 @@ export function ModalDialog({
               type="button"
               className="mf-dialog-close"
               aria-label={"关闭" + title}
-              disabled={busy || handoff.formExiting}
+              disabled={busy}
               onClick={requestClose}
             >
               ×
@@ -172,6 +172,8 @@ export function ModalDialog({
           active={handoff.confirmActive}
           exiting={handoff.confirmExiting}
           detail={discardDetail}
+          continueLabel={handoff.continueLabel}
+          discardLabel={handoff.discardLabel}
           onContinue={handoff.continueEditing}
           onDiscard={handoff.discardAndExit}
         />

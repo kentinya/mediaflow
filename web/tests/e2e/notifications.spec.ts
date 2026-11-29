@@ -59,7 +59,7 @@ async function closeCard(page: Page) {
     name: /未保存|操作仍在进行/,
   });
   if ((await discard.count()) > 0) {
-    await discard.getByRole("button", { name: "放弃并离开" }).click();
+    await discard.getByRole("button", { name: "放弃并关闭" }).click();
   }
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }

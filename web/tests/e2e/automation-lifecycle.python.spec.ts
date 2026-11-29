@@ -1502,12 +1502,12 @@ test("the row edit entry opens the same card over the list and protects unsaved 
   await expect(
     page.getByRole("alertdialog", { name: /放弃未保存的修改/ }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "继续填写" }).click();
+  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的编辑名称");
 
   // Discarding returns to the preserved list context; nothing was published.
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "放弃修改" }).click();
+  await page.getByRole("button", { name: "放弃并关闭" }).click();
   await expect(page).toHaveURL(/\/operations\/automation\?.*sort=name/);
   await expect(
     page.getByRole("heading", { name: "编辑自动化任务" }),
@@ -1652,7 +1652,7 @@ test("the edit card fits a narrow viewport and stays keyboard operable", async (
   await expect(
     page.getByRole("alertdialog", { name: /放弃未保存的修改/ }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "放弃修改" }).click();
+  await page.getByRole("button", { name: "放弃并关闭" }).click();
   await expect(
     page.getByRole("heading", { name: "编辑自动化任务" }),
   ).toHaveCount(0);

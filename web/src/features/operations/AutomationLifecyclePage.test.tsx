@@ -281,6 +281,42 @@ describe("AutomationLifecyclePage", () => {
     expect(calls.filter((call) => call.method !== "GET")).toHaveLength(3);
   });
 
+  it("closes an edit without a prompt when its fields return to the loaded values", async () => {
+    recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") return principalResponse();
+      if (
+        call.url.endsWith("/automation/definitions") &&
+        call.method === "GET"
+      ) {
+        return jsonResponse(formAuthority());
+      }
+      if (call.url.endsWith("/nightly/removal-impact"))
+        return jsonResponse(removalImpact());
+      if (
+        call.url.endsWith("/automation/definitions/nightly") &&
+        call.method === "GET"
+      ) {
+        return jsonResponse(editProjection());
+      }
+      return undefined;
+    });
+    await connect();
+    renderApp("/operations/automation/lifecycle/nightly");
+    await screen.findByRole("heading", { name: "编辑自动化任务" });
+    const name = screen.getByLabelText(/任务名称/) as HTMLInputElement;
+    const baseline = name.value;
+    await userEvent.type(name, "临时");
+    await userEvent.clear(name);
+    await userEvent.type(name, baseline);
+    await userEvent.click(screen.getByRole("button", { name: "取消" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "编辑自动化任务" }),
+      ).toBeNull(),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
   it("retains typing made while Save is pending and advances only its confirmed fence", async () => {
     let active = ACTIVE;
     let saved = definition();
@@ -730,7 +766,7 @@ describe("AutomationLifecyclePage", () => {
       params: { definitionId: "nightly-copy" },
     });
     await screen.findByRole("alertdialog");
-    await userEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+    await userEvent.click(screen.getByRole("button", { name: "放弃并离开" }));
     await waitFor(() =>
       expect(
         calls.some(

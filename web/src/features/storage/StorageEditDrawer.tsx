@@ -389,6 +389,8 @@ export function StorageEditCard({
           ? "将丢弃本次对存储配置的未保存修改；已保存的存储、物理文件和引用都不会改变。"
           : "将丢弃本次填写的存储配置；没有创建任何存储，现有存储和物理文件也不会改变。"
       }
+      continueLabel={handoff.continueLabel}
+      discardLabel={handoff.discardLabel}
       onContinue={handoff.continueEditing}
       onDiscard={handoff.discardAndExit}
     />
@@ -472,7 +474,7 @@ export function StorageEditCard({
       accessibleName={editing ? `编辑存储 ${content.values.id}` : "添加存储"}
       description="保存会验证并激活完整配置；失败时旧 Active 与 Storage 内容均保持不变。"
       closeLabel={editing ? "关闭编辑存储" : "关闭添加存储"}
-      closeDisabled={saving || closing || handoff.formExiting}
+      closeDisabled={saving || closing}
       onRequestClose={attemptClose}
       size="form"
       cardClassName="mf-storage-drawer"
@@ -482,7 +484,7 @@ export function StorageEditCard({
             type="button"
             className="mf-button mf-button-secondary"
             onClick={attemptClose}
-            disabled={saving || closing || handoff.formExiting}
+            disabled={saving || closing}
           >
             取消
           </button>

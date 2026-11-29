@@ -615,7 +615,7 @@ test("unsaved automation input holds the current page until the operator discard
   await expect(page.locator("[data-main-page]")).toHaveCount(1);
   expect(currentPath(page)).not.toBe("/storage");
 
-  await choice.getByRole("button", { name: "继续填写" }).click();
+  await choice.getByRole("button", { name: "继续编辑", exact: true }).click();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的页面切换");
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
@@ -628,7 +628,7 @@ test("unsaved automation input holds the current page until the operator discard
   // ordinary single main-page transition.
   await page.getByRole("button", { name: "取消" }).click();
   await expect(choice).toBeVisible();
-  await choice.getByRole("button", { name: "放弃修改" }).click();
+  await choice.getByRole("button", { name: "放弃并关闭" }).click();
   await expect(page).toHaveURL(/\/operations\/automation$/);
   await expect(
     page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),

@@ -989,6 +989,8 @@ function StorageCopyCard({
           active={handoff.confirmActive}
           exiting={handoff.confirmExiting}
           detail="将丢弃本次复制使用的新存储 ID 和名称；没有复制任何存储配置或物理文件。"
+          continueLabel={handoff.continueLabel}
+          discardLabel={handoff.discardLabel}
           onContinue={handoff.continueEditing}
           onDiscard={handoff.discardAndExit}
         />

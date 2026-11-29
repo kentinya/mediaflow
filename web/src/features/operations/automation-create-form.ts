@@ -11,6 +11,7 @@
  */
 
 import { AUTOMATION_AUTOMATIC_ORGANIZATION_MODE } from "../../entities/operations/automation";
+import { sameFormValue } from "../../shared/ui/form-values";
 import type {
   AutomationDefinitionFormAuthorityModel,
   AutomationResourceLibraryOption,
@@ -49,6 +50,23 @@ export interface CreateFormIssue {
   readonly fieldId: string;
   readonly label: string;
   readonly message: string;
+}
+
+/**
+ * Whether the operator-editable fields still match the baseline that seeded
+ * the card. The generated/immutable definition identity is not editable input;
+ * its own command remains governed by the fence and retained-command rules.
+ */
+export function sameAutomationDraft(
+  left: AutomationCreateForm | null,
+  right: AutomationCreateForm | null,
+): boolean {
+  if (left === null || right === null) return left === right;
+  const leftFields: Record<string, unknown> = { ...left };
+  const rightFields: Record<string, unknown> = { ...right };
+  delete leftFields.id;
+  delete rightFields.id;
+  return sameFormValue(leftFields, rightFields);
 }
 
 /** The backend's identifier grammar and bounded field lengths. */

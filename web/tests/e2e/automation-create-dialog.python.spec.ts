@@ -57,7 +57,10 @@ function recordApiCalls(page: Page): { method: string; path: string }[] {
 }
 
 async function expectCloseChoiceVisible(page: Page): Promise<void> {
-  const continueButton = page.getByRole("button", { name: "继续填写" });
+  const continueButton = page.getByRole("button", {
+    name: "继续编辑",
+    exact: true,
+  });
   await expect(continueButton).toBeVisible();
   await expect(continueButton).toBeInViewport();
   const button = await continueButton.boundingBox();
@@ -347,7 +350,7 @@ test("restores the filtered list position after discarding typed input", async (
   await page.getByLabel(/任务名称/).fill("保留列表位置放弃");
   await page.getByRole("button", { name: "取消" }).click();
   await expectCloseChoiceVisible(page);
-  await page.getByRole("button", { name: "放弃修改" }).click();
+  await page.getByRole("button", { name: "放弃并关闭" }).click();
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
@@ -580,7 +583,7 @@ test("fits narrow screens, reduced motion and keyboard focus", async ({
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(narrowOverflow).toBeLessThanOrEqual(0);
-  await page.getByRole("button", { name: "放弃修改" }).click();
+  await page.getByRole("button", { name: "放弃并关闭" }).click();
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
@@ -604,19 +607,21 @@ test("keeps the close choice reachable from every close entry", async ({
   // fully inside the card, with focus on the safe action.
   await page.getByRole("button", { name: "关闭新建自动化任务" }).click();
   await expectCloseChoiceVisible(page);
-  await page.getByRole("button", { name: "继续填写" }).click();
+  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的关闭实验");
   await expect(page.getByLabel(/任务名称/)).toBeFocused();
-  await expect(page.getByRole("button", { name: "继续填写" })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "继续编辑", exact: true }),
+  ).toHaveCount(0);
 
   await page.keyboard.press("Escape");
   await expectCloseChoiceVisible(page);
-  await page.getByRole("button", { name: "继续填写" }).click();
+  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的关闭实验");
 
   await page.mouse.click(8, 8);
   await expectCloseChoiceVisible(page);
-  await page.getByRole("button", { name: "继续填写" }).click();
+  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的关闭实验");
 
   // A browser back is blocked by the same decision instead of unmounting the
@@ -624,7 +629,7 @@ test("keeps the close choice reachable from every close entry", async ({
   await page.goBack().catch(() => null);
   await expectCloseChoiceVisible(page);
   await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的关闭实验");
-  await page.getByRole("button", { name: "继续填写" }).click();
+  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toBeVisible();
@@ -634,7 +639,7 @@ test("keeps the close choice reachable from every close entry", async ({
   // focused, and nothing was published.
   await page.getByRole("button", { name: "取消" }).click();
   await expectCloseChoiceVisible(page);
-  await page.getByRole("button", { name: "放弃修改" }).click();
+  await page.getByRole("button", { name: "放弃并关闭" }).click();
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
@@ -686,7 +691,9 @@ test("keeps one in-flight create state and blocks leaving until the real result"
     0,
   );
   await expect(page.getByText("上次创建结果待核对")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "继续填写" })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "继续编辑", exact: true }),
+  ).toHaveCount(0);
 
   // Escape, the close button and a browser back cannot abandon the command
   // while its result is still unknown to the page.

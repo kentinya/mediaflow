@@ -237,3 +237,128 @@ test("PATCH-20261107-1 removes the header refresh entry without skipping the cre
     path: testInfo.outputPath("patch-automation-create.png"),
   });
 });
+
+test("PATCH-20261129-4 放弃未保存 keeps focus and the background isolated through both form-card handoffs", async ({
+  page,
+}) => {
+  await page.request.post("/__test__/reset-automation");
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.url().includes("/api/") &&
+      !request.url().includes("/api/auth/") &&
+      request.method() !== "GET"
+    ) {
+      writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    }
+  });
+  await page.goto("/operations/automation");
+  await submitSignIn(page, accountForToken("e2e-viewer-token"));
+  const entry = page.getByRole("link", { name: "新建自动化任务" });
+  await entry.click();
+  const form = page.getByRole("dialog");
+  const name = form.getByLabel(/任务名称/);
+  await expect(name).toBeVisible();
+  await name.fill("未保存的交接焦点");
+  await name.focus();
+  await entry.evaluate((element) => {
+    (window as unknown as { __exitEntry: Element }).__exitEntry = element;
+  });
+
+  // The original card keeps the keyboard and the inert background while its
+  // own exit plays; the confirmation is not visible yet.
+  const duringFormExit = await form
+    .getByRole("button", { name: "取消", exact: true })
+    .evaluate(
+      (button) =>
+        new Promise<{
+          confirmation: boolean;
+          focus: string;
+          backgroundInert: boolean;
+        }>((resolve) => {
+          (button as HTMLElement).click();
+          requestAnimationFrame(() => {
+            const active = document.activeElement;
+            const background = (window as unknown as { __exitEntry: Element })
+              .__exitEntry;
+            resolve({
+              confirmation:
+                document.querySelector("[role=alertdialog]") !== null,
+              focus:
+                active === document.body
+                  ? "BODY"
+                  : formContains(active)
+                    ? "FORM"
+                    : active?.tagName === "BUTTON"
+                      ? "BUTTON"
+                      : (active?.textContent?.trim().slice(0, 40) ?? ""),
+              backgroundInert: background.closest("[inert]") !== null,
+            });
+            function formContains(node: Element | null): boolean {
+              return (
+                node !== null &&
+                document.querySelector("[role=dialog]")?.contains(node) === true
+              );
+            }
+          });
+        }),
+    );
+  expect(duringFormExit.confirmation).toBe(false);
+  expect(duringFormExit.backgroundInert).toBe(true);
+  expect(duringFormExit.focus).toBe("FORM");
+
+  const discard = page.getByRole("alertdialog", {
+    name: "放弃未保存的修改？",
+  });
+  await expect(discard).toBeVisible();
+  await expect(
+    discard.getByRole("button", { name: "继续编辑", exact: true }),
+  ).toBeFocused();
+
+  // Continuing keeps the confirmation in charge until the original card is
+  // ready again, then restores the exact field and draft.
+  await discard.getByRole("button", { name: "继续编辑", exact: true }).click();
+  const duringReturn = await page.evaluate(
+    () =>
+      new Promise<{
+        confirmation: boolean;
+        focus: string;
+        backgroundInert: boolean;
+      }>((resolve) => {
+        requestAnimationFrame(() => {
+          const alert = document.querySelector("[role=alertdialog]");
+          const active = document.activeElement;
+          const background = (window as unknown as { __exitEntry: Element })
+            .__exitEntry;
+          resolve({
+            confirmation: alert !== null,
+            focus:
+              active === document.body
+                ? "BODY"
+                : alert?.contains(active)
+                  ? "CONFIRM"
+                  : (active?.tagName ?? ""),
+            backgroundInert: background.closest("[inert]") !== null,
+          });
+        });
+      }),
+  );
+  expect(duringReturn.confirmation).toBe(true);
+  expect(duringReturn.focus).toBe("CONFIRM");
+  expect(duringReturn.backgroundInert).toBe(true);
+  await expect(form).toBeVisible();
+  await expect(name).toHaveValue("未保存的交接焦点");
+  await expect(name).toBeFocused();
+
+  // The ordinary in-app choice uses the close vocabulary; discarding returns
+  // focus to the exact create entry and submits nothing.
+  await form.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(discard).toBeVisible();
+  await expect(
+    discard.getByRole("button", { name: "放弃并关闭" }),
+  ).toBeVisible();
+  await discard.getByRole("button", { name: "放弃并关闭" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(entry).toBeFocused();
+  expect(writes).toEqual([]);
+});

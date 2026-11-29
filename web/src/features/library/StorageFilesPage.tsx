@@ -2456,6 +2456,8 @@ function ResourceLibraryConfigCard({
     <FormDiscardConfirmation
       active={handoff.confirmActive}
       exiting={handoff.confirmExiting}
+      continueLabel={handoff.continueLabel}
+      discardLabel={handoff.discardLabel}
       detail={
         editing
           ? "将丢弃本次对资源库配置的未保存修改；已保存的库、Storage 内容和文件都不会改变。"

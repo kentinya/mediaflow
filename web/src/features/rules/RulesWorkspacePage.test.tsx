@@ -572,6 +572,46 @@ describe("RulesWorkspacePage", () => {
     expect(within(empty).getByLabelText(/^ID/)).toHaveValue("");
   });
 
+  it("treats Add, Edit and Copy fields returned to their loaded values as unchanged", async () => {
+    stubRules();
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=recognitionTypes");
+    await screen.findByRole("navigation", { name: "规则分类" });
+    const user = userEvent.setup();
+
+    const revertAndClose = async (dialog: HTMLElement) => {
+      const name = within(dialog).getByLabelText(/^名称/) as HTMLInputElement;
+      const baseline = name.value;
+      await user.type(name, "临时");
+      await user.clear(name);
+      if (baseline !== "") await user.type(name, baseline);
+      await user.click(within(dialog).getByRole("button", { name: "取消" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+      });
+    };
+
+    await user.click(screen.getByRole("button", { name: "添加识别类型" }));
+    await revertAndClose(
+      await screen.findByRole("dialog", { name: "添加识别类型" }),
+    );
+
+    const editRow = await screen.findByRole("row", { name: /Special/ });
+    await user.click(within(editRow).getByRole("button", { name: "编辑" }));
+    await revertAndClose(
+      await screen.findByRole("dialog", {
+        name: "编辑识别类型 · Special",
+      }),
+    );
+
+    const copyRow = await screen.findByRole("row", { name: /Special/ });
+    await user.click(within(copyRow).getByRole("button", { name: "复制" }));
+    await revertAndClose(
+      await screen.findByRole("dialog", { name: "复制识别类型" }),
+    );
+  });
+
   it("edit opens the same card over its family inventory with an immutable ID", async () => {
     const { calls } = stubRules();
     authStore.setToken("rules-token");
@@ -1947,7 +1987,7 @@ describe("RulesWorkspacePage mode-scoped correctable drafts", () => {
     // …and only an explicit discard honours the leave, returning to the
     // originating family list.
     await user.click(
-      within(leavePrompt).getByRole("button", { name: "放弃并关闭" }),
+      within(leavePrompt).getByRole("button", { name: "放弃并离开" }),
     );
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();

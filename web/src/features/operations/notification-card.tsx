@@ -56,6 +56,8 @@ export interface NotificationCardGuard {
   readonly formHidden: boolean;
   readonly formInert: boolean;
   readonly formExiting: boolean;
+  readonly continueLabel: string;
+  readonly discardLabel: string;
   readonly discardDetail: string;
   readonly attemptClose: () => void;
   readonly commitDiscard: () => void;
@@ -130,6 +132,7 @@ export function useNotificationCardGuard(
     retainedNavigationRef.current = current.status === "blocked";
     handoff.requestExit(
       current.status === "blocked" ? () => current.proceed() : onClose,
+      current.status === "blocked" ? "navigate" : "close",
     );
   };
   useEffect(() => {
@@ -140,7 +143,7 @@ export function useNotificationCardGuard(
   useEffect(() => {
     if (blocker.status !== "blocked" || !handoff.formActive) return;
     retainedNavigationRef.current = true;
-    handoff.requestExit(() => blocker.proceed());
+    handoff.requestExit(() => blocker.proceed(), "navigate");
   }, [blocker, handoff, handoff.formActive, handoff.requestExit]);
 
   useEffect(() => {
@@ -185,6 +188,8 @@ export function useNotificationCardGuard(
     formHidden: handoff.formHidden,
     formInert: handoff.formInert,
     formExiting: handoff.formExiting,
+    continueLabel: handoff.continueLabel,
+    discardLabel: handoff.discardLabel,
     discardDetail:
       options.discardDetail ??
       "将丢弃本次未保存的 Webhook 输入；当前生效配置不会被修改。",
@@ -210,8 +215,8 @@ export function NotificationDiscardConfirmation({
       active={guard.confirmActive}
       exiting={guard.confirmExiting}
       detail={guard.discardDetail}
-      continueLabel="继续编辑"
-      discardLabel="放弃并离开"
+      continueLabel={guard.continueLabel}
+      discardLabel={guard.discardLabel}
       onContinue={guard.cancelDiscard}
       onDiscard={guard.commitDiscard}
     />

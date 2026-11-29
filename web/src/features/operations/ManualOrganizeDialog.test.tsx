@@ -2483,7 +2483,7 @@ describe("ManualOrganizeDialog", () => {
     await user.click(screen.getByRole("button", { name: "关闭整理弹窗" }));
     const secondPrompt = await screen.findByRole("alertdialog");
     await user.click(
-      within(secondPrompt).getByRole("button", { name: "放弃草稿并关闭" }),
+      within(secondPrompt).getByRole("button", { name: "放弃并关闭" }),
     );
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "整理所选文件" })).toBeNull(),
@@ -2585,7 +2585,7 @@ describe("ManualOrganizeDialog", () => {
     const discardPrompt = await screen.findByRole("alertdialog");
     await user.click(
       within(discardPrompt).getByRole("button", {
-        name: "放弃草稿并关闭",
+        name: "放弃并关闭",
       }),
     );
     await waitFor(() =>

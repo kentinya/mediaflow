@@ -63,6 +63,7 @@ import {
   createFormFromPublication,
   editFormFromDefinition,
   publicationFormFromCreateForm,
+  sameAutomationDraft,
   scheduleKindPatch,
   validateCreateForm,
   type AutomationCreateForm,
@@ -101,6 +102,8 @@ interface CandidateAuthority {
 interface FormEntry {
   readonly key: FormContextKey;
   readonly form: FormState;
+  /** The saved/loaded fields this editable draft is measured against. */
+  readonly baseline: FormState;
   readonly authority: CandidateAuthority;
 }
 
@@ -332,7 +335,12 @@ export function AutomationEditDialog({
           Object.assign(merged, { [field]: published[field] });
         }
       }
-      return { key, form: merged, authority: nextAuthority };
+      return {
+        key,
+        form: merged,
+        baseline: published,
+        authority: nextAuthority,
+      };
     });
     queryClient.setQueryData(
       ["operations.automation-lifecycle-authority"],
@@ -611,8 +619,8 @@ export function AutomationEditDialog({
       active={card.confirmActive}
       exiting={card.confirmExiting}
       detail={card.discardDetail}
-      continueLabel="继续填写"
-      discardLabel="放弃修改"
+      continueLabel={card.continueLabel}
+      discardLabel={card.discardLabel}
       onContinue={card.cancelDiscard}
       onDiscard={card.commitClose}
     />
@@ -777,9 +785,15 @@ export function AutomationEditDialog({
           error !== null &&
           error.includes("automation_definition_invalid_field");
         const update = (patch: Partial<FormState>) => {
+          const next = { ...currentForm, ...patch };
+          const baseline =
+            formEntry !== null && formEntry.key === formContextKey
+              ? formEntry.baseline
+              : currentForm;
           setFormEntry({
             key: formContextKey,
-            form: { ...currentForm, ...patch },
+            form: next,
+            baseline,
             authority:
               candidateAuthority ??
               ({
@@ -788,7 +802,7 @@ export function AutomationEditDialog({
                 digest: "",
               } as CandidateAuthority),
           });
-          setDirty(true);
+          setDirty(!sameAutomationDraft(next, baseline));
           setNotice(null);
         };
         // Deliberate re-adoption: replace the stale retained candidate with the
@@ -829,12 +843,14 @@ export function AutomationEditDialog({
                 return;
               }
               const projection = fresh.model;
+              const adoptedForm = editFormFromDefinition(
+                projection.definition,
+                browserZone.timeZone,
+              );
               setFormEntry({
                 key: formContextKey,
-                form: editFormFromDefinition(
-                  projection.definition,
-                  browserZone.timeZone,
-                ),
+                form: adoptedForm,
+                baseline: adoptedForm,
                 authority: {
                   revisionId: projection.active.revisionId,
                   version: projection.active.revisionSequence,

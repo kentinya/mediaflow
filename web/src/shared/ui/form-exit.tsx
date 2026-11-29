@@ -38,6 +38,12 @@ export type FormExitPhase =
   | "confirm-exiting-discard"
   | "closed";
 
+/**
+ * The ordinary close keeps the form's own vocabulary; a held route/browser
+ * navigation names the leave it would release instead.
+ */
+export type FormExitIntentKind = "close" | "navigate";
+
 export interface FormExitHandoffOptions {
   /** Fresh "this form still owns changed input" decision. */
   readonly isDirty: () => boolean;
@@ -66,7 +72,10 @@ export interface FormExitHandoff {
   readonly confirmVisible: boolean;
   readonly confirmActive: boolean;
   readonly confirmExiting: boolean;
-  readonly requestExit: (intent: () => void) => void;
+  readonly requestExit: (intent: () => void, kind?: FormExitIntentKind) => void;
+  /** Labels for the decision card that matches the retained intent. */
+  readonly continueLabel: string;
+  readonly discardLabel: string;
   readonly continueEditing: () => void;
   readonly discardAndExit: () => void;
   /** A new subject in the same card instance must not inherit an old exit. */
@@ -141,6 +150,7 @@ export function useFormExitHandoff(
   options: FormExitHandoffOptions,
 ): FormExitHandoff {
   const [phase, setPhase] = useState<FormExitPhase>("form");
+  const [intentKind, setIntentKind] = useState<FormExitIntentKind>("close");
   const phaseRef = useRef<FormExitPhase>("form");
   const timerRef = useRef<number | null>(null);
   const intentRef = useRef<(() => void) | null>(null);
@@ -246,7 +256,33 @@ export function useFormExitHandoff(
     }
   };
 
-  const requestExit = (intent: () => void) => {
+  // While either card plays its short exit it still owns the layer's keyboard
+  // trap and background isolation. Input is frozen for that transition so a
+  // keystroke cannot reach a form that is already leaving. Tab and Escape stay
+  // available to the card that owns the trap.
+  const transitionActive =
+    phase === "form-exiting" ||
+    phase === "confirm-exiting-return" ||
+    phase === "confirm-exiting-discard";
+  useEffect(() => {
+    if (!transitionActive) return undefined;
+    const freezeInput = (event: KeyboardEvent) => {
+      if (event.key === "Tab" || event.key === "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    document.addEventListener("keydown", freezeInput, true);
+    document.addEventListener("keyup", freezeInput, true);
+    return () => {
+      document.removeEventListener("keydown", freezeInput, true);
+      document.removeEventListener("keyup", freezeInput, true);
+    };
+  }, [transitionActive]);
+
+  const requestExit = (
+    intent: () => void,
+    kind: FormExitIntentKind = "close",
+  ) => {
     if (phaseRef.current !== "form") return;
     const current = optionsRef.current;
     if (current.isBusy?.() === true) return;
@@ -256,6 +292,7 @@ export function useFormExitHandoff(
     }
     captureFormState();
     intentRef.current = intent;
+    setIntentKind(kind);
     setPhaseValue("form-exiting");
     afterTransition(() => setPhaseValue("confirming"));
   };
@@ -286,26 +323,39 @@ export function useFormExitHandoff(
     clearTimer();
     intentRef.current = null;
     capturedRef.current = null;
+    setIntentKind("close");
     setPhaseValue("form");
   };
 
   return {
     phase,
-    formActive: phase === "form",
+    // The original card keeps the layer while its own exit plays; the
+    // confirmation then takes over until it is fully gone. There is always
+    // exactly one card owning the trap, background and focus.
+    formActive: phase === "form" || phase === "form-exiting",
     formExiting: phase === "form-exiting",
     formHidden:
       phase === "confirming" ||
       phase === "confirm-exiting-return" ||
       phase === "confirm-exiting-discard" ||
       phase === "closed",
-    formInert: phase !== "form",
+    formInert:
+      phase === "confirming" ||
+      phase === "confirm-exiting-return" ||
+      phase === "confirm-exiting-discard" ||
+      phase === "closed",
     confirmVisible:
       phase === "confirming" ||
       phase === "confirm-exiting-return" ||
       phase === "confirm-exiting-discard",
-    confirmActive: phase === "confirming",
+    confirmActive:
+      phase === "confirming" ||
+      phase === "confirm-exiting-return" ||
+      phase === "confirm-exiting-discard",
     confirmExiting:
       phase === "confirm-exiting-return" || phase === "confirm-exiting-discard",
+    continueLabel: "继续编辑",
+    discardLabel: intentKind === "navigate" ? "放弃并离开" : "放弃并关闭",
     requestExit,
     continueEditing,
     discardAndExit,
@@ -366,7 +416,7 @@ export function FormDiscardConfirmation({
       accessibleName="放弃未保存的修改？"
       description={detail}
       closeLabel="关闭提示并继续编辑"
-      closeDisabled={exiting}
+      closeDisabled={false}
       onRequestClose={onContinue}
       size="detail"
       cardClassName="mf-form-exit-confirmation"
@@ -378,7 +428,6 @@ export function FormDiscardConfirmation({
             variant="secondary"
             id={continueId}
             autoFocus
-            disabled={exiting}
             onClick={onContinue}
           >
             {continueLabel}
@@ -387,7 +436,6 @@ export function FormDiscardConfirmation({
             type="button"
             className="mf-button mf-button-danger"
             id={discardId}
-            disabled={exiting}
             onClick={onDiscard}
           >
             {discardLabel}

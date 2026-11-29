@@ -1291,6 +1291,10 @@ test.describe("Storage management", () => {
       .getByRole("button", { name: "放弃并关闭" })
       .click();
     await expect(storageDrawer(page)).toHaveCount(0);
+    // Discarding restores the invoking entry exactly once, like a clean close.
+    await expect(
+      page.getByRole("button", { name: "+ 添加存储" }),
+    ).toBeFocused();
   });
 
   test("keyboard focus round trip through the step rail and drawer", async ({

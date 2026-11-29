@@ -46,6 +46,7 @@ import {
   createFormFromPublication,
   initialCreateForm,
   newAutomationDefinitionId,
+  sameAutomationDraft,
   publicationFormFromCreateForm,
   scheduleKindPatch,
   validateCreateForm,
@@ -221,6 +222,7 @@ export function AutomationCreateDialog({
   const submittingRef = useRef(false);
   const previewGeneration = useRef(0);
   const initializedRef = useRef(false);
+  const baselineFormRef = useRef<AutomationCreateForm | null>(null);
 
   const [form, setForm] = useState<AutomationCreateForm | null>(null);
   const [observedAuthority, setObservedAuthority] =
@@ -299,9 +301,12 @@ export function AutomationCreateDialog({
     queueMicrotask(() => {
       if (!mountedRef.current) return;
       if (pendingPublication !== null) {
-        setForm(
-          createFormFromPublication(pendingPublication, browserZone.timeZone),
+        const restored = createFormFromPublication(
+          pendingPublication,
+          browserZone.timeZone,
         );
+        baselineFormRef.current = restored;
+        setForm(restored);
         setObservedAuthority(pendingPublication.authority);
         return;
       }
@@ -309,12 +314,12 @@ export function AutomationCreateDialog({
       if (id === null) {
         setIdGenerationFailed(true);
       }
-      setForm(
-        initialCreateForm({
-          id: id ?? "",
-          timeZone: browserZone.timeZone,
-        }),
-      );
+      const initial = initialCreateForm({
+        id: id ?? "",
+        timeZone: browserZone.timeZone,
+      });
+      baselineFormRef.current = initial;
+      setForm(initial);
       setObservedAuthority(activeAuthority(authorityModel));
     });
   }, [
@@ -362,10 +367,10 @@ export function AutomationCreateDialog({
   }, [form === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function updateFields(patch: Partial<AutomationCreateForm>) {
-    setForm((current) =>
-      current === null ? current : { ...current, ...patch },
-    );
-    setDirty(true);
+    if (form === null) return;
+    const next = { ...form, ...patch };
+    setForm(next);
+    setDirty(!sameAutomationDraft(next, baselineFormRef.current));
     setNotice(null);
     setCommandError((current) =>
       current !== null &&
@@ -984,8 +989,8 @@ export function AutomationCreateDialog({
           active={card.confirmActive}
           exiting={card.confirmExiting}
           detail={card.discardDetail}
-          continueLabel="继续填写"
-          discardLabel="放弃修改"
+          continueLabel={card.continueLabel}
+          discardLabel={card.discardLabel}
           onContinue={card.cancelDiscard}
           onDiscard={card.commitClose}
         />

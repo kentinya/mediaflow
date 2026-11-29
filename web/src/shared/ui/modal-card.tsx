@@ -289,48 +289,69 @@ export function useModalLayer(options: ModalLayerOptions): ModalLayer {
   }, [active]);
 
   useEffect(
-    () => () => {
-      // A suspended lower layer must not steal focus from the stacked card
-      // that is still open when its own owner is replaced.
-      if (!activeRef.current || options.returnFocus === false) return;
-      const invoker = invokerRef.current;
-      if (
-        invoker !== null &&
-        invoker.element instanceof HTMLElement &&
-        invoker.element !== document.body &&
-        document.contains(invoker.element)
-      ) {
-        invoker.element.focus({ preventScroll: true });
-        return;
-      }
-      // A background re-render can replace the invoking control while this
-      // layer stays open: a temporarily failed then recovered detail read
-      // recreates its exact entry. The captured stable id still names that
-      // same control, so the return lands on it instead of the generic
-      // fallback.
-      const replacement =
-        invoker?.id == null ? null : document.getElementById(invoker.id);
-      if (replacement instanceof HTMLElement) {
-        replacement.focus({ preventScroll: true });
-        return;
-      }
-      // The owner's live list may have replaced or removed the invoking row.
-      // Use its nearest still-mounted control before the generic fallback.
-      const nearby = fallbackFocusRef.current?.();
-      if (
-        nearby !== null &&
-        nearby !== undefined &&
-        nearby.isConnected &&
-        nearby.closest("[inert]") === null
-      ) {
-        nearby.focus({ preventScroll: true });
-        return;
-      }
-      if (options.fallbackFocusId !== undefined) {
-        document
-          .getElementById(options.fallbackFocusId)
-          ?.focus({ preventScroll: true });
-      }
+    () => {
+      const restoreFocus = () => {
+        const invoker = invokerRef.current;
+        if (
+          invoker !== null &&
+          invoker.element instanceof HTMLElement &&
+          invoker.element !== document.body &&
+          document.contains(invoker.element)
+        ) {
+          invoker.element.focus({ preventScroll: true });
+          return;
+        }
+        // A background re-render can replace the invoking control while this
+        // layer stays open: a temporarily failed then recovered detail read
+        // recreates its exact entry. The captured stable id still names that
+        // same control, so the return lands on it instead of the generic
+        // fallback.
+        const replacement =
+          invoker?.id == null ? null : document.getElementById(invoker.id);
+        if (replacement instanceof HTMLElement) {
+          replacement.focus({ preventScroll: true });
+          return;
+        }
+        // The owner's live list may have replaced or removed the invoking row.
+        // Use its nearest still-mounted control before the generic fallback.
+        const nearby = fallbackFocusRef.current?.();
+        if (
+          nearby !== null &&
+          nearby !== undefined &&
+          nearby.isConnected &&
+          nearby.closest("[inert]") === null
+        ) {
+          nearby.focus({ preventScroll: true });
+          return;
+        }
+        if (options.fallbackFocusId !== undefined) {
+          document
+            .getElementById(options.fallbackFocusId)
+            ?.focus({ preventScroll: true });
+        }
+      };
+      return () => {
+        if (options.returnFocus === false) return;
+        if (activeRef.current) {
+          restoreFocus();
+          return;
+        }
+        // A suspended lower layer must not steal focus from the stacked card
+        // that is still open when its own owner is replaced. The exit frame
+        // decides after the commit: a discard confirmation that is also leaving
+        // is gone by then, while a genuinely stacked card still owns focus.
+        window.requestAnimationFrame(() => {
+          const focused = document.activeElement;
+          const stackedLayer =
+            focused instanceof Element
+              ? focused.closest<HTMLElement>("[data-modal-card]")
+              : null;
+          if (stackedLayer !== null && stackedLayer.isConnected) {
+            return;
+          }
+          restoreFocus();
+        });
+      };
     },
     // The layer's own mount/unmount is the focus-return lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps

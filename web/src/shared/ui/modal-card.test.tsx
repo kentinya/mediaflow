@@ -3,6 +3,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   act,
 } from "@testing-library/react";
 import { useRef } from "react";
@@ -278,10 +279,11 @@ function ExitHarness({ onClose }: { readonly onClose: () => void }) {
   );
 }
 
-function FocusReturnLayer() {
+function FocusReturnLayer({ active = true }: { readonly active?: boolean }) {
   const layer = useModalLayer({
     onEscape: () => undefined,
     fallbackFocusId: "fallback-control",
+    active,
   });
   return (
     <ModalCardShell
@@ -343,6 +345,23 @@ describe("useModalLayer focus return", () => {
     layer.unmount();
     // The current exact entry takes the focus instead of the generic fallback.
     expect(document.activeElement).toBe(recovered);
+  });
+
+  it("restores the invoking entry after a suspended form finishes the discard journey", async () => {
+    const background = render(<BackgroundEntry recovered={false} />);
+    const original = screen.getByRole("button", { name: "继续整理" });
+    original.focus();
+
+    const layer = render(<FocusReturnLayer active />);
+    // The discard confirmation suspends the form layer; focus has already
+    // left the form when the owner finally unmounts the whole journey.
+    layer.rerender(<FocusReturnLayer active={false} />);
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    layer.unmount();
+    expect(background.container.isConnected).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(original));
   });
 });
 

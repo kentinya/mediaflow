@@ -6217,7 +6217,7 @@ test("PATCH-20261113-3 initial manual preparation remains reachable in place fro
   await expect(
     discard.getByText(/将丢弃本次未提交的逐文件修正草稿/),
   ).toBeVisible();
-  await discard.getByRole("button", { name: "放弃草稿并关闭" }).click();
+  await discard.getByRole("button", { name: "放弃并关闭" }).click();
   await expect(reviewDialog).toHaveCount(0);
   // Closing restores the same Task, tab, filter, list column and the exact
   // continuation entry that opened the card, even though the recovered read

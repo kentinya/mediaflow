@@ -65,6 +65,8 @@ export interface AutomationCardExit {
   readonly formHidden: boolean;
   readonly formInert: boolean;
   readonly formActive: boolean;
+  readonly continueLabel: string;
+  readonly discardLabel: string;
   readonly discardDetail: string;
   /** The route/browser-back blocker is currently holding a navigation. */
   readonly routeBlocked: boolean;
@@ -158,7 +160,10 @@ export function useAutomationCardExit(
     if (isSubmitting() || exit.closing || !handoff.formActive) return;
     const blocked = blocker.status === "blocked";
     retainedNavigationRef.current = blocked;
-    handoff.requestExit(blocked ? () => blocker.proceed() : onClose);
+    handoff.requestExit(
+      blocked ? () => blocker.proceed() : onClose,
+      blocked ? "navigate" : "close",
+    );
   };
   const attemptCloseRef = useRef(attemptClose);
   useEffect(() => {
@@ -170,7 +175,7 @@ export function useAutomationCardExit(
   useEffect(() => {
     if (blocker.status !== "blocked" || !handoff.formActive) return;
     retainedNavigationRef.current = true;
-    handoff.requestExit(() => blocker.proceed());
+    handoff.requestExit(() => blocker.proceed(), "navigate");
   }, [blocker, handoff, handoff.formActive, handoff.requestExit]);
 
   // A later Back while the confirmation is already open is the same single
@@ -300,6 +305,8 @@ export function useAutomationCardExit(
     formActive: handoff.formActive,
     discardDetail: options.discardDetail,
     routeBlocked: blocker.status === "blocked",
+    continueLabel: handoff.continueLabel,
+    discardLabel: handoff.discardLabel,
     attemptClose,
     commitClose,
     cancelDiscard: handoff.continueEditing,
@@ -410,8 +417,8 @@ export function AutomationCardDiscardPrompt({
   continueId,
   question,
   detail,
-  continueLabel = "继续填写",
-  discardLabel = "放弃修改",
+  continueLabel = "继续编辑",
+  discardLabel = "放弃并关闭",
   onContinue,
   onDiscard,
 }: AutomationCardDiscardPromptProps) {

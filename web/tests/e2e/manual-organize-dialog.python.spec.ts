@@ -2604,7 +2604,9 @@ test("Task59.1 AC-02 mixed Files decisions cover recognition, metadata, search, 
   await expect(
     draftPrompt.getByText(/将丢弃本次未提交的逐文件修正草稿/),
   ).toBeVisible();
-  await draftPrompt.getByRole("button", { name: "继续编辑" }).click();
+  await draftPrompt
+    .getByRole("button", { name: "继续编辑", exact: true })
+    .click();
   await expect(draftPrompt).toHaveCount(0);
   await expect(card.getByLabel("搜索标题")).toHaveValue("CorrectedSearch");
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -3455,7 +3457,9 @@ test("Task59.1 a missing metadata candidate is corrected on the current file and
     discardPrompt.getByText(/将丢弃本次未提交的逐文件修正草稿/),
   ).toBeVisible();
   await expect(discardPrompt).toBeVisible();
-  await discardPrompt.getByRole("button", { name: "继续编辑" }).click();
+  await discardPrompt
+    .getByRole("button", { name: "继续编辑", exact: true })
+    .click();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(title).toHaveValue("DialogRename");
   await expect(year).toHaveValue("2024");
@@ -3839,7 +3843,7 @@ test("Task59.1 keeps the exact admitted preparation across a cancelled browser B
   await expect(
     prompt.getByText(/将丢弃本次未提交的逐文件修正草稿/),
   ).toBeVisible();
-  await prompt.getByRole("button", { name: "继续编辑" }).click();
+  await prompt.getByRole("button", { name: "继续编辑", exact: true }).click();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`organizeDiscovery=${discoveryId}`));
   await expect(chosen).toBeChecked();

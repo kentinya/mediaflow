@@ -586,7 +586,7 @@ describe("AutomationCreateDialog", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByDisplayValue("未保存任务")).not.toBeVisible();
     const keepEditing = within(confirmation).getByRole("button", {
-      name: "继续填写",
+      name: "继续编辑",
     });
     await waitFor(() => expect(keepEditing).toHaveFocus());
     expect(onClose).not.toHaveBeenCalled();
@@ -606,7 +606,7 @@ describe("AutomationCreateDialog", () => {
       name: "放弃未保存的修改？",
     });
     await userEvent.click(
-      within(secondConfirmation).getByRole("button", { name: "放弃修改" }),
+      within(secondConfirmation).getByRole("button", { name: "放弃并关闭" }),
     );
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
@@ -766,7 +766,7 @@ describe("AutomationCreateDialog", () => {
     expect(onClose).not.toHaveBeenCalled();
 
     await userEvent.click(
-      within(confirmation).getByRole("button", { name: "继续填写" }),
+      within(confirmation).getByRole("button", { name: "继续编辑" }),
     );
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.getByDisplayValue("未保存任务")).toBeVisible();
@@ -776,10 +776,31 @@ describe("AutomationCreateDialog", () => {
       name: "放弃未保存的修改？",
     });
     await userEvent.click(
-      within(discard).getByRole("button", { name: "放弃修改" }),
+      within(discard).getByRole("button", { name: "放弃并关闭" }),
     );
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
+  it("closes without a discard decision when the name returns to its loaded value", async () => {
+    recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") return jsonResponse(principal());
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "GET"
+      ) {
+        return jsonResponse(authority());
+      }
+      return undefined;
+    });
+    const { onClose } = renderDialog();
+    await expectReady();
+    const name = screen.getByLabelText(/任务名称/);
+    await userEvent.type(name, "临时名称");
+    await userEvent.clear(name);
+    await userEvent.click(screen.getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
   it("creates and enables through one submission when the choice is explicit", async () => {
     const calls = recordingFetch((call) => {
       if (call.url === "/api/auth/principal") return jsonResponse(principal());

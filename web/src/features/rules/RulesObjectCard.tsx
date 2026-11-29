@@ -643,6 +643,7 @@ export function RulesObjectCard({
     retainedNavigationRef.current = current.status === "blocked";
     handoff.requestExit(
       current.status === "blocked" ? () => current.proceed() : onClose,
+      current.status === "blocked" ? "navigate" : "close",
     );
   };
   useEffect(() => {
@@ -654,7 +655,7 @@ export function RulesObjectCard({
   useEffect(() => {
     if (blocker.status !== "blocked" || !handoff.formActive) return;
     retainedNavigationRef.current = true;
-    handoff.requestExit(() => blocker.proceed());
+    handoff.requestExit(() => blocker.proceed(), "navigate");
   }, [blocker, handoff, handoff.formActive, handoff.requestExit]);
 
   useEffect(() => {
@@ -670,18 +671,34 @@ export function RulesObjectCard({
   const change = (field: string, value: RuleFormValue) => {
     if (values === null) return;
     const next = { ...values, [field]: value };
+    const seededValues =
+      projection !== null &&
+      projection.ok &&
+      projection.values !== null &&
+      pairedBaseline !== null &&
+      sameReadIdentity(pairedBaseline, projection.baseline)
+        ? projection.values
+        : null;
+    // Returning every editable field to the exact values this card loaded is
+    // not a draft, even if the operator typed on the way there.
+    const matchesBaseline =
+      seededValues !== null && sameCandidate(next, seededValues);
     setValues(next);
-    setDirty(true);
+    setDirty(!matchesBaseline);
     if (principalRef.current !== null) {
-      // The draft always records the read its content pairs with, so a later
-      // reopen can compare instead of guessing.
-      writeRuleDraft(
-        principalRef.current,
-        session.family,
-        draftKey,
-        next as Record<string, RuleFormValue>,
-        pairedBaseline,
-      );
+      if (matchesBaseline) {
+        clearRuleDraft(principalRef.current, session.family, draftKey);
+      } else {
+        // The draft always records the read its content pairs with, so a later
+        // reopen can compare instead of guessing.
+        writeRuleDraft(
+          principalRef.current,
+          session.family,
+          draftKey,
+          next as Record<string, RuleFormValue>,
+          pairedBaseline,
+        );
+      }
     }
     setIssues((current) => {
       // A nested change rewrites the whole `rules` array, so every issue that
@@ -1480,8 +1497,8 @@ export function RulesObjectCard({
           active={handoff.confirmActive}
           exiting={handoff.confirmExiting}
           detail="将丢弃本次对当前规则对象的未保存输入；已发布的 Active 配置和其他规则对象不会改变。"
-          continueLabel="继续编辑"
-          discardLabel="放弃并关闭"
+          continueLabel={handoff.continueLabel}
+          discardLabel={handoff.discardLabel}
           onContinue={handoff.continueEditing}
           onDiscard={handoff.discardAndExit}
         />

@@ -4281,6 +4281,10 @@ button.mf-grid-button {
   display: none !important;
 }
 
+.mf-dialog-overlay.mf-form-exiting {
+  pointer-events: none;
+}
+
 .mf-dialog-overlay.mf-form-exiting .mf-dialog {
   animation: mf-automation-create-exit 160ms ease-in both;
 }
@@ -8433,6 +8437,10 @@ tr[aria-selected="true"] {
     both;
 }
 
+.mf-automation-create-layer-exiting {
+  pointer-events: none;
+}
+
 .mf-automation-create-layer-exiting .mf-automation-create-backdrop {
   animation: mf-automation-create-fade-out 160ms ease-in both;
 }
@@ -9320,6 +9328,10 @@ tr[aria-selected="true"] {
     height: auto;
     max-height: calc(100dvh - 8px);
   }
+}
+
+.mf-modal-layer-exiting {
+  pointer-events: none;
 }
 
 .mf-modal-layer-exiting .mf-modal-backdrop {
