@@ -1984,8 +1984,20 @@ describe("RulesWorkspacePage mode-scoped correctable drafts", () => {
     const leavePrompt = await screen.findByRole("alertdialog", {
       name: "放弃未保存的修改？",
     });
-    // …and only an explicit discard honours the leave, returning to the
-    // originating family list.
+    // A second attempted leave while this confirmation is already open is
+    // dropped at the form address; it must not replace the first destination.
+    void router.navigate({ to: "/storage" });
+    await new Promise((resolve) => window.setTimeout(resolve, 20));
+    expect(router.state.location.pathname).toBe(
+      "/rules/edit/recognitionTypes/C",
+    );
+    expect(
+      within(
+        screen.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
+      ).getByRole("button", { name: "放弃并离开" }),
+    ).toBeVisible();
+    // …and only an explicit discard honours the first leave, returning to the
+    // originating family list rather than the later attempt.
     await user.click(
       within(leavePrompt).getByRole("button", { name: "放弃并离开" }),
     );

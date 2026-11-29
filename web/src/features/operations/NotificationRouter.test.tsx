@@ -341,6 +341,39 @@ describe("V2 Notification direct publication", () => {
     expect(calls.some((call) => call.url.includes("/successor"))).toBe(false);
   });
 
+  it("keeps the first attempted leave when another navigation arrives during confirmation", async () => {
+    const { calls } = recordingFetch();
+    authStore.setToken(TOKEN);
+    const { router } = renderApp("/operations/notifications/webhooks/new");
+    const view = within(await dialog());
+    await userEvent.clear(await view.findByLabelText("标识符"));
+    await userEvent.type(view.getByLabelText("标识符"), "draft-webhook");
+
+    void router.navigate({ to: "/operations/notifications" });
+    const confirmation = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
+    expect(router.state.location.pathname).toBe(
+      "/operations/notifications/webhooks/new",
+    );
+
+    // A later leave while the decision is open is cancelled at the form
+    // address; it never replaces the first destination.
+    void router.navigate({ to: "/storage" });
+    await new Promise((resolve) => window.setTimeout(resolve, 20));
+    expect(router.state.location.pathname).toBe(
+      "/operations/notifications/webhooks/new",
+    );
+
+    await userEvent.click(
+      within(confirmation).getByRole("button", { name: "放弃并离开" }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/operations/notifications"),
+    );
+    expect(calls.some((call) => call.method !== "GET")).toBe(false);
+  });
+
   it("applies the Active form and never posts draft or activation routes", async () => {
     const { calls } = recordingFetch((call) => {
       if (

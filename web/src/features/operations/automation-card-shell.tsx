@@ -12,13 +12,15 @@
  */
 
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
-import { useBlocker } from "@tanstack/react-router";
 import { Button } from "../../shared/ui/Button";
 import {
   useBodyScrollLock,
   useModalCardExit,
 } from "../../shared/ui/modal-card";
-import { useFormExitHandoff } from "../../shared/ui/form-exit";
+import {
+  useFormExitHandoff,
+  useRetainedFormNavigation,
+} from "../../shared/ui/form-exit";
 
 export const AUTOMATION_CARD_EXIT_MS = 160;
 
@@ -100,21 +102,11 @@ export function useAutomationCardExit(
     typeof document === "undefined" ? null : document.activeElement,
   );
   const bypassBlockerRef = useRef(false);
-  const blockersResetRef = useRef<(() => void) | null>(null);
-  const retainedNavigationRef = useRef(false);
   const exit = useModalCardExit();
 
-  const blocker = useBlocker({
-    shouldBlockFn: () => !bypassBlockerRef.current && shouldBlockLeave(),
-    withResolver: true,
-  });
-  useEffect(() => {
-    blockersResetRef.current =
-      blocker.status === "blocked" ? blocker.reset : null;
-  }, [blocker]);
-  const blockerRef = useRef(blocker);
-  useEffect(() => {
-    blockerRef.current = blocker;
+  const navigation = useRetainedFormNavigation({
+    shouldBlock: () => !bypassBlockerRef.current && shouldBlockLeave(),
+    isBusy: isSubmitting,
   });
 
   const handoff = useFormExitHandoff({
@@ -122,16 +114,12 @@ export function useAutomationCardExit(
     isBusy: isSubmitting,
     formRef: layerRef,
     onDiscard: () => {
-      // Discarding is the one explicit decision; release the held navigation
-      // with the same one-shot bypass before the retained intent runs.
+      // Discarding is the one explicit decision; the retained destination is
+      // released by the exit intent under a one-shot bypass.
       bypassBlockerRef.current = true;
       options.onDiscardCommitted?.();
     },
-    onContinue: () => {
-      retainedNavigationRef.current = false;
-      const current = blockerRef.current;
-      if (current.status === "blocked") current.reset();
-    },
+    onContinue: navigation.clear,
     exit: (intent, kind) => {
       bypassBlockerRef.current = true;
       if (kind === "clean") {
@@ -158,43 +146,32 @@ export function useAutomationCardExit(
 
   const attemptClose = () => {
     if (isSubmitting() || exit.closing || !handoff.formActive) return;
-    const blocked = blocker.status === "blocked";
-    retainedNavigationRef.current = blocked;
-    handoff.requestExit(
-      blocked ? () => blocker.proceed() : onClose,
-      blocked ? "navigate" : "close",
-    );
+    handoff.requestExit(onClose, "close");
   };
   const attemptCloseRef = useRef(attemptClose);
   useEffect(() => {
     attemptCloseRef.current = attemptClose;
   });
 
-  // Browser Back / route navigation is the same close gesture: it opens the
-  // independent confirmation and only the explicit discard releases it.
+  // The first blocked route/browser navigation becomes the confirmation's
+  // retained exit. It is captured once, the browser returns to the form
+  // address, and later Back/Forward attempts are cancelled without replacing
+  // that first destination. A command in flight drops the attempt and keeps
+  // the existing leave protection visible until its real outcome arrives.
   useEffect(() => {
-    if (blocker.status !== "blocked" || !handoff.formActive) return;
-    retainedNavigationRef.current = true;
-    handoff.requestExit(() => blocker.proceed(), "navigate");
-  }, [blocker, handoff, handoff.formActive, handoff.requestExit]);
-
-  // A later Back while the confirmation is already open is the same single
-  // decision, not a second navigation: drop it unless it is the navigation
-  // this confirmation is holding.
-  useEffect(() => {
-    if (
-      handoff.confirmVisible &&
-      blocker.status === "blocked" &&
-      !retainedNavigationRef.current
-    ) {
-      blocker.reset();
+    if (!navigation.blocked) return;
+    if (!handoff.formActive) {
+      navigation.resetBlocked();
+      return;
     }
-  }, [blocker, handoff.confirmVisible]);
+    if (navigation.retain()) {
+      handoff.requestExit(() => navigation.release(), "navigate");
+    }
+  }, [handoff, navigation]);
 
   function releaseBlockedNavigation() {
-    const reset = blockersResetRef.current;
-    blockersResetRef.current = null;
-    if (reset !== null) reset();
+    navigation.resetBlocked();
+    navigation.clearBusyBlocked();
   }
 
   // Escape, Tab trapping and the first focus belong to the card. The
@@ -304,7 +281,7 @@ export function useAutomationCardExit(
     formInert: handoff.formInert,
     formActive: handoff.formActive,
     discardDetail: options.discardDetail,
-    routeBlocked: blocker.status === "blocked",
+    routeBlocked: navigation.busyBlocked || navigation.hasRetained,
     continueLabel: handoff.continueLabel,
     discardLabel: handoff.discardLabel,
     attemptClose,

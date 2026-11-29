@@ -13,6 +13,7 @@
  */
 
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -20,6 +21,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { useBlocker, useRouter } from "@tanstack/react-router";
 import { Button } from "./Button";
 import {
   MODAL_CARD_EXIT_MS,
@@ -29,6 +31,178 @@ import {
 } from "./modal-card";
 
 export const FORM_EXIT_HANDOFF_MS = MODAL_CARD_EXIT_MS;
+
+/** One retained in-app/browser navigation waiting for the explicit decision. */
+export type RetainedFormNavigationAction =
+  "PUSH" | "REPLACE" | "BACK" | "FORWARD" | "GO";
+
+export interface RetainedFormNavigation {
+  /** A route/browser navigation is currently held by the resolver. */
+  readonly blocked: boolean;
+  /** The first destination is held for the open confirmation. */
+  readonly hasRetained: boolean;
+  /** A command in flight dropped a navigation; keep the protection visible. */
+  readonly busyBlocked: boolean;
+  /**
+   * Capture the first blocked destination and send the browser back to the
+   * form address. Returns whether this started a new hold.
+   */
+  readonly retain: () => boolean;
+  /** Withdraw the hold without navigating anywhere. */
+  readonly clear: () => void;
+  /** Cancel the current blocked navigation only. */
+  readonly resetBlocked: () => void;
+  /** Clear the in-flight leave protection after the real command outcome. */
+  readonly clearBusyBlocked: () => void;
+  /** Allow and perform the retained destination exactly once. */
+  readonly release: () => void;
+}
+
+interface RetainedNavigationTarget {
+  readonly action: RetainedFormNavigationAction;
+  readonly fullPath: string;
+  readonly params: Readonly<Record<string, string>>;
+  readonly search: Readonly<Record<string, unknown>>;
+  readonly indexDelta: number | null;
+}
+
+interface UseRetainedFormNavigationOptions {
+  readonly shouldBlock: () => boolean;
+  /** A command in flight always wins; its navigation is dropped, not held. */
+  readonly isBusy?: () => boolean;
+}
+
+/**
+ * The one navigation decision shared by the form cards.
+ *
+ * A blocked browser Back already moved the document URL. The first attempt is
+ * captured, then resolved as a block so history returns to the form address;
+ * later Back/Forward attempts while the confirmation is open are simply
+ * cancelled. Only an explicit discard performs the captured destination, so a
+ * second browser gesture can never replace the first one.
+ *
+ * The route/entry still owns its draft, address and command state. This hook
+ * only holds the navigation and restores the form's history position.
+ */
+export function useRetainedFormNavigation(
+  options: UseRetainedFormNavigationOptions,
+): RetainedFormNavigation {
+  const router = useRouter();
+  const optionsRef = useRef(options);
+  useEffect(() => {
+    optionsRef.current = options;
+  });
+
+  const shouldBlock = useCallback(() => optionsRef.current.shouldBlock(), []);
+  const blocker = useBlocker({
+    shouldBlockFn: shouldBlock,
+    withResolver: true,
+  });
+  const blockerRef = useRef(blocker);
+  useEffect(() => {
+    blockerRef.current = blocker;
+  });
+
+  const targetRef = useRef<RetainedNavigationTarget | null>(null);
+  const [hasRetained, setHasRetained] = useState(false);
+  const [busyBlocked, setBusyBlocked] = useState(false);
+
+  const resetBlocked = useCallback(() => {
+    const current = blockerRef.current;
+    if (current.status === "blocked") current.reset();
+  }, []);
+
+  const retain = useCallback((): boolean => {
+    const current = blockerRef.current;
+    if (current.status !== "blocked") return false;
+    if (optionsRef.current.isBusy?.() === true) {
+      // The command's outcome decides when leaving can be offered again. The
+      // attempt itself is dropped instead of becoming a stale later exit.
+      setBusyBlocked(true);
+      current.reset();
+      return false;
+    }
+
+    let opened = false;
+    if (targetRef.current === null) {
+      const next = current.next;
+      const action = current.action as RetainedFormNavigationAction;
+      let indexDelta: number | null = null;
+      if (action === "BACK" || action === "FORWARD" || action === "GO") {
+        // A blocked history traversal has already moved the document to the
+        // next entry; its state still names that exact index until the block
+        // resolves and the address returns to the form.
+        const currentIndex = router.history.location.state?.__TSR_index;
+        const state = window.history.state as {
+          readonly __TSR_index?: unknown;
+        } | null;
+        const targetIndex = state?.__TSR_index;
+        if (
+          typeof currentIndex === "number" &&
+          typeof targetIndex === "number" &&
+          targetIndex !== currentIndex &&
+          window.location.pathname === next.pathname
+        ) {
+          indexDelta = targetIndex - currentIndex;
+        }
+      }
+      targetRef.current = {
+        action,
+        fullPath: next.fullPath,
+        params: next.params as Readonly<Record<string, string>>,
+        search: next.search as Readonly<Record<string, unknown>>,
+        indexDelta,
+      };
+      setHasRetained(true);
+      opened = true;
+    }
+    // Return the document to the form address while the decision is open. A
+    // later Back/Forward is resolved and rolled back the same way and never
+    // changes the destination captured above.
+    current.reset();
+    return opened;
+  }, [router]);
+
+  const clear = useCallback(() => {
+    targetRef.current = null;
+    setHasRetained(false);
+    resetBlocked();
+  }, [resetBlocked]);
+
+  const clearBusyBlocked = useCallback(() => setBusyBlocked(false), []);
+
+  const release = useCallback(() => {
+    const target = targetRef.current;
+    targetRef.current = null;
+    setHasRetained(false);
+    if (target === null) return;
+    if (target.indexDelta !== null) {
+      // The entry still exists at the form's own position; move to it rather
+      // than pushing a duplicate route. The explicit decision owns this one
+      // navigation, so the now-discarded draft cannot block it again.
+      router.history.go(target.indexDelta, { ignoreBlocker: true });
+      return;
+    }
+    void router.navigate({
+      to: target.fullPath,
+      params: target.params,
+      search: target.search,
+      replace: target.action === "REPLACE",
+      ignoreBlocker: true,
+    } as never);
+  }, [router]);
+
+  return {
+    blocked: blocker.status === "blocked",
+    hasRetained,
+    busyBlocked,
+    retain,
+    clear,
+    resetBlocked,
+    clearBusyBlocked,
+    release,
+  };
+}
 
 export type FormExitPhase =
   | "form"

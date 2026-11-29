@@ -14,7 +14,6 @@
  */
 
 import { useEffect, useRef, type ReactNode } from "react";
-import { useBlocker } from "@tanstack/react-router";
 import {
   ModalCardShell,
   useModalCardExit,
@@ -23,6 +22,7 @@ import {
 import {
   FormDiscardConfirmation,
   useFormExitHandoff,
+  useRetainedFormNavigation,
 } from "../../shared/ui/form-exit";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 
@@ -78,18 +78,13 @@ export function useNotificationCardGuard(
     stateRef.current = { busy, dirty };
   }, [busy, dirty]);
   const bypassRef = useRef(false);
-  const retainedNavigationRef = useRef(false);
   const exit = useModalCardExit();
   const formLayerRef = useRef<HTMLDivElement | null>(null);
 
-  const blocker = useBlocker({
-    shouldBlockFn: () =>
+  const navigation = useRetainedFormNavigation({
+    shouldBlock: () =>
       !bypassRef.current && (stateRef.current.busy || stateRef.current.dirty),
-    withResolver: true,
-  });
-  const blockerRef = useRef(blocker);
-  useEffect(() => {
-    blockerRef.current = blocker;
+    isBusy: () => stateRef.current.busy,
   });
 
   const handoff = useFormExitHandoff({
@@ -100,11 +95,7 @@ export function useNotificationCardGuard(
       bypassRef.current = true;
       onDiscard();
     },
-    onContinue: () => {
-      retainedNavigationRef.current = false;
-      const current = blockerRef.current;
-      if (current.status === "blocked") current.reset();
-    },
+    onContinue: navigation.clear,
     exit: (intent, kind) => {
       bypassRef.current = true;
       if (kind === "clean") {
@@ -128,36 +119,28 @@ export function useNotificationCardGuard(
 
   const attemptClose = () => {
     if (stateRef.current.busy || exit.closing || !handoff.formActive) return;
-    const current = blockerRef.current;
-    retainedNavigationRef.current = current.status === "blocked";
-    handoff.requestExit(
-      current.status === "blocked" ? () => current.proceed() : onClose,
-      current.status === "blocked" ? "navigate" : "close",
-    );
+    handoff.requestExit(onClose, "close");
   };
   useEffect(() => {
     attemptCloseRef.current = attemptClose;
   });
 
-  // A held route/browser Back reaches the same independent confirmation.
+  // The first blocked navigation owns the confirmation's exact destination;
+  // any later Back/Forward while it is open is cancelled, never substituted.
   useEffect(() => {
-    if (blocker.status !== "blocked" || !handoff.formActive) return;
-    retainedNavigationRef.current = true;
-    handoff.requestExit(() => blocker.proceed(), "navigate");
-  }, [blocker, handoff, handoff.formActive, handoff.requestExit]);
-
-  useEffect(() => {
-    if (
-      handoff.confirmVisible &&
-      blocker.status === "blocked" &&
-      !retainedNavigationRef.current
-    ) {
-      blocker.reset();
+    if (!navigation.blocked) return;
+    if (!handoff.formActive) {
+      navigation.resetBlocked();
+      return;
     }
-  }, [blocker, handoff.confirmVisible]);
+    if (navigation.retain()) {
+      handoff.requestExit(() => navigation.release(), "navigate");
+    }
+  }, [handoff, navigation]);
 
   const guardNavigation = (navigate: () => void) => {
     bypassRef.current = true;
+    navigation.clear();
     navigate();
   };
 

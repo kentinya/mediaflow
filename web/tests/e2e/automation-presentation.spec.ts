@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 import { readFileSync } from "node:fs";
 
@@ -362,3 +362,104 @@ test("PATCH-20261129-4 放弃未保存 keeps focus and the background isolated t
   await expect(entry).toBeFocused();
   expect(writes).toEqual([]);
 });
+
+async function openCreateFromStorage(page: Page) {
+  await page.request.post("/__test__/reset-automation");
+  await page.request.post("/__test__/reset-storage");
+  await page.goto("/storage");
+  await submitSignIn(page, accountForToken("e2e-viewer-token"));
+  await expect(page).toHaveURL(/\/storage$/);
+  await expect(page.getByRole("heading", { name: "存储管理" })).toBeVisible();
+  await page.getByRole("link", { name: "Automation", exact: true }).click();
+  await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
+  await expect(
+    page.getByRole("heading", { name: "自动化", exact: true }),
+  ).toBeVisible();
+  const listUrl = page.url();
+  const listIndex = await page.evaluate(
+    () =>
+      (window.history.state as { __TSR_index?: number } | null)?.__TSR_index ??
+      null,
+  );
+  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  const form = page.getByRole("dialog");
+  await expect(
+    form.getByRole("heading", { name: "新建自动化任务", exact: true }),
+  ).toBeVisible();
+  const createUrl = page.url();
+  const createIndex = await page.evaluate(
+    () =>
+      (window.history.state as { __TSR_index?: number } | null)?.__TSR_index ??
+      null,
+  );
+  await form.getByLabel(/任务名称/).fill("重复历史草稿");
+  return { form, listUrl, createUrl, listIndex, createIndex };
+}
+
+for (const [extra, decision] of [
+  ["back", "discard"],
+  ["back", "continue"],
+  ["forward", "discard"],
+  ["forward", "continue"],
+] as const) {
+  test(`PATCH-20261129-4 放弃未保存 keeps the first held destination after a second ${extra} and ${decision}`, async ({
+    page,
+  }) => {
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (
+        request.url().includes("/api/") &&
+        !request.url().includes("/api/auth/") &&
+        request.method() !== "GET"
+      ) {
+        writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
+      }
+    });
+    const { form, listUrl, createUrl, listIndex, createIndex } =
+      await openCreateFromStorage(page);
+
+    // The first browser Back is the retained destination. The blocker sends
+    // the document back to the form address while the decision is open, so a
+    // later history gesture cannot silently change that destination.
+    await page.evaluate(() => window.history.back());
+    const confirmation = page.getByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
+    await expect(confirmation).toBeVisible();
+    await expect(page).toHaveURL(createUrl);
+    await page.evaluate((direction) => window.history[direction](), extra);
+    await page.waitForTimeout(120);
+    await expect(page).toHaveURL(createUrl);
+    await expect(confirmation).toBeVisible();
+
+    if (decision === "discard") {
+      await confirmation.getByRole("button", { name: "放弃并离开" }).click();
+      await expect(page).toHaveURL(listUrl);
+      // The first Back entry itself is released, not duplicated by a push.
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (window.history.state as { __TSR_index?: number } | null)
+                ?.__TSR_index ?? null,
+          ),
+        )
+        .toBe(listIndex);
+      await expect(
+        page.getByRole("heading", { name: "自动化", exact: true }),
+      ).toBeVisible();
+      await expect(form).toHaveCount(0);
+    } else {
+      await confirmation
+        .getByRole("button", { name: "继续编辑", exact: true })
+        .click();
+      await expect(page).toHaveURL(createUrl);
+      expect(createIndex).toBe(
+        listIndex === null ? null : (listIndex as number) + 1,
+      );
+      await expect(form).toBeVisible();
+      await expect(form.getByLabel(/任务名称/)).toHaveValue("重复历史草稿");
+    }
+    expect(writes).toEqual([]);
+  });
+}

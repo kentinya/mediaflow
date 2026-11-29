@@ -25,7 +25,6 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useBlocker } from "@tanstack/react-router";
 import {
   ModalCardShell,
   useModalCardExit,
@@ -34,6 +33,7 @@ import {
 import {
   FormDiscardConfirmation,
   useFormExitHandoff,
+  useRetainedFormNavigation,
 } from "../../shared/ui/form-exit";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
@@ -555,20 +555,15 @@ export function RulesObjectCard({
   // --- route/browser-back protection: a Back gesture receives exactly the
   // blocked-navigation decision the close button makes.
   const bypassBlockerRef = useRef(false);
-  const retainedNavigationRef = useRef(false);
-  const blocker = useBlocker({
-    shouldBlockFn: () =>
+  const navigation = useRetainedFormNavigation({
+    shouldBlock: () =>
       !bypassBlockerRef.current &&
       // The workspace's own section-tab switch is not a close gesture: its
       // draft stays in the session store. Every real close — button, cancel,
       // backdrop, Escape and browser Back — still reaches the decision below.
       !sectionNavigationInProgress() &&
       (savingRef.current || dirtyRef.current),
-    withResolver: true,
-  });
-  const blockerRef = useRef(blocker);
-  useEffect(() => {
-    blockerRef.current = blocker;
+    isBusy: () => savingRef.current,
   });
   const exit = useModalCardExit();
   const formLayerRef = useRef<HTMLDivElement | null>(null);
@@ -576,8 +571,8 @@ export function RulesObjectCard({
   /** Release the route blocker before this card performs its own navigate. */
   const releaseBlocker = () => {
     bypassBlockerRef.current = true;
-    const current = blockerRef.current;
-    if (current.status === "blocked") current.reset();
+    navigation.resetBlocked();
+    navigation.clearBusyBlocked();
   };
 
   const clearDraft = () => {
@@ -601,11 +596,7 @@ export function RulesObjectCard({
       setDirty(false);
       bypassBlockerRef.current = true;
     },
-    onContinue: () => {
-      retainedNavigationRef.current = false;
-      const current = blockerRef.current;
-      if (current.status === "blocked") current.reset();
-    },
+    onContinue: navigation.clear,
     exit: (intent, kind) => {
       bypassBlockerRef.current = true;
       if (kind === "clean") {
@@ -639,34 +630,25 @@ export function RulesObjectCard({
 
   const attemptClose = () => {
     if (savingRef.current || exit.closing || !handoff.formActive) return;
-    const current = blockerRef.current;
-    retainedNavigationRef.current = current.status === "blocked";
-    handoff.requestExit(
-      current.status === "blocked" ? () => current.proceed() : onClose,
-      current.status === "blocked" ? "navigate" : "close",
-    );
+    handoff.requestExit(onClose, "close");
   };
   useEffect(() => {
     attemptCloseRef.current = attemptClose;
   });
 
-  // A route/browser Back that the blocker holds opens exactly the same
-  // independent confirmation as the close controls.
+  // The first blocked route/browser navigation opens the independent
+  // confirmation with its exact destination. Later Back/Forward attempts are
+  // cancelled while the confirmation is open, so none can replace it.
   useEffect(() => {
-    if (blocker.status !== "blocked" || !handoff.formActive) return;
-    retainedNavigationRef.current = true;
-    handoff.requestExit(() => blocker.proceed(), "navigate");
-  }, [blocker, handoff, handoff.formActive, handoff.requestExit]);
-
-  useEffect(() => {
-    if (
-      handoff.confirmVisible &&
-      blocker.status === "blocked" &&
-      !retainedNavigationRef.current
-    ) {
-      blocker.reset();
+    if (!navigation.blocked) return;
+    if (!handoff.formActive) {
+      navigation.resetBlocked();
+      return;
     }
-  }, [blocker, handoff.confirmVisible]);
+    if (navigation.retain()) {
+      handoff.requestExit(() => navigation.release(), "navigate");
+    }
+  }, [handoff, navigation]);
 
   const change = (field: string, value: RuleFormValue) => {
     if (values === null) return;
