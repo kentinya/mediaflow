@@ -234,10 +234,13 @@ Failed reference-impact evidence blocks removal; navigation/tests do not publish
 [Form discard confirmation](product-experience.md#current--form-discard-confirmation)
 
 Family-local tests validate only the exact non-Active object and necessary inputs/references using
-production engines. Only Overview offers the complete-flow check of published Active; unsaved
-card candidates are never silently substituted into it. Offline tests call no Provider/media
-Storage, explicit live Metadata uses the configured Provider, and neither grants execution or
-publication. [Product Experience](product-experience.md#object-scoped-tests-and-complete-flow-checks)
+production engines where applicable; Binding and Organize are settings-only. RecognitionType's
+former single-test position is the sole complete-strategy check of published Active; unsaved card
+candidates are never silently substituted into it. Overview carries real counts and the type-binding
+inventory, not a separate complete-check block. Metadata offers independent connectivity and
+named-media query diagnostics. Offline tests call no Provider/media Storage, explicit live
+Metadata uses the configured Provider, and neither grants execution or publication.
+[Product Experience](product-experience.md#object-scoped-tests-and-complete-flow-checks)
 defines each test's input/result/recovery; C remains C under A policy reuse. Save still checks the
 whole successor and applicable evidence, not merely local success.
 

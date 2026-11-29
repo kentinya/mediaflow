@@ -62,6 +62,8 @@ import {
   type FormValues,
 } from "./RulesObjectForm";
 import { RulesObjectTestPanel } from "./RulesObjectTestPanel";
+import { RulesCompleteFlowCheck } from "./RulesCompleteFlowCheck";
+import { MetadataDiagnostics } from "./MetadataDiagnostics";
 import {
   RULE_DRAWER_LABELS,
   clearRuleDraft,
@@ -137,6 +139,17 @@ function isStaleAuthorityCode(code: string): boolean {
     code === "configuration_version_conflict" ||
     code === "configuration_conflict"
   );
+}
+
+/** The inventory identity shape the complete-flow entry observes. */
+function observedActiveOf(
+  authority: RuleFormAuthority,
+): { readonly version: number; readonly sequence: number } | null {
+  const version = authority.active.version;
+  const sequence = authority.active.revisionSequence;
+  return typeof version === "number" && typeof sequence === "number"
+    ? { version, sequence }
+    : null;
 }
 
 function modeLabel(mode: RulesCardSession["mode"]): string {
@@ -295,7 +308,17 @@ export function RulesObjectCard({
   const [dirty, setDirty] = useState(false);
   const [state, setState] = useState<SaveState>({ kind: "idle" });
   const [issues, setIssues] = useState<ReadonlyMap<string, string>>(new Map());
+  // Binding and organize policies have exactly one surface: their settings.
+  // The remaining families keep the existing object-local test entry, except
+  // Metadata (two independent diagnostics) and RecognitionType (the one Web
+  // complete-strategy check entry).
+  const hasTestPanel =
+    session.family !== "typeBindings" && session.family !== "organizePolicies";
   const [panel, setPanel] = useState<"settings" | "test">("settings");
+  // The classification add-rule sub-dialog is smaller than this card and owns
+  // its own Escape/Tab; the outer card suspends Escape while it is open.
+  const [subdialogOpen, setSubdialogOpen] = useState(false);
+  const subdialogOpenRef = useRef(false);
   const [verify, setVerify] = useState<VerifyPanelState | null>(null);
   const [frozenState, setFrozenState] = useState<FrozenSubmit | null>(null);
   const [saving, setSaving] = useState(false);
@@ -308,6 +331,7 @@ export function RulesObjectCard({
     dirtyRef.current = dirty;
     valuesRef.current = values;
     principalRef.current = principalId;
+    subdialogOpenRef.current = subdialogOpen;
   });
   // The retained unknown record is read from its external session store on
   // every render (never into state), so close/reopen/refresh always shows the
@@ -611,7 +635,8 @@ export function RulesObjectCard({
   const attemptCloseRef = useRef<() => void>(() => {});
   const card = useModalLayer({
     onEscape: () => attemptCloseRef.current(),
-    escapeDisabled: () => savingRef.current || !handoff.formActive,
+    escapeDisabled: () =>
+      savingRef.current || !handoff.formActive || subdialogOpenRef.current,
     active: handoff.formActive,
     fallbackFocusId: "rules-family-title",
   });
@@ -1373,37 +1398,39 @@ export function RulesObjectCard({
               : "当前身份无法确认,保存已暂停以避免重复发布;请刷新页面重试。"}
           </p>
         ) : null}
-        <div
-          className="mf-rules-card-tabs"
-          role="tablist"
-          aria-label="卡片区域"
-        >
-          <button
-            type="button"
-            role="tab"
-            id="mf-rules-tab-settings"
-            aria-selected={panel === "settings"}
-            aria-controls="mf-rules-panel-settings"
-            onClick={() => setPanel("settings")}
+        {hasTestPanel ? (
+          <div
+            className="mf-rules-card-tabs"
+            role="tablist"
+            aria-label="卡片区域"
           >
-            设置
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="mf-rules-tab-test"
-            aria-selected={panel === "test"}
-            aria-controls="mf-rules-panel-test"
-            onClick={() => setPanel("test")}
-          >
-            单项测试
-          </button>
-        </div>
+            <button
+              type="button"
+              role="tab"
+              id="mf-rules-tab-settings"
+              aria-selected={panel === "settings"}
+              aria-controls="mf-rules-panel-settings"
+              onClick={() => setPanel("settings")}
+            >
+              设置
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="mf-rules-tab-test"
+              aria-selected={panel === "test"}
+              aria-controls="mf-rules-panel-test"
+              onClick={() => setPanel("test")}
+            >
+              单项测试
+            </button>
+          </div>
+        ) : null}
         <div
-          role="tabpanel"
+          role={hasTestPanel ? "tabpanel" : undefined}
           id="mf-rules-panel-settings"
-          aria-labelledby="mf-rules-tab-settings"
-          hidden={panel !== "settings"}
+          aria-labelledby={hasTestPanel ? "mf-rules-tab-settings" : undefined}
+          hidden={hasTestPanel && panel !== "settings"}
         >
           <RulesObjectForm
             family={session.family}
@@ -1412,33 +1439,66 @@ export function RulesObjectCard({
             issues={issues}
             editing={session.mode === "edit"}
             disabled={savingLocked}
+            token={token ?? ""}
+            onSubdialogChange={setSubdialogOpen}
             onChange={change}
           />
         </div>
         {/* Both areas stay mounted so switching preserves fields, samples and
             evidence; only visibility changes. */}
-        <div
-          role="tabpanel"
-          id="mf-rules-panel-test"
-          aria-labelledby="mf-rules-tab-test"
-          hidden={panel !== "test"}
-        >
-          <RulesObjectTestPanel
-            token={token ?? ""}
-            family={session.family}
-            objectId={session.mode === "edit" ? session.objectId : null}
-            authority={authority}
-            values={values}
-            // The Active the current input pairs with: adopting or explicitly
-            // re-checking moves it, making earlier local evidence stale without
-            // running anything automatically (B54-06 / RO-2).
-            publicationEpoch={pairedBaseline?.expectedVersion ?? 0}
-          />
-          <p className="mf-rules-test-scope-note">
-            单项测试只检查当前未保存的候选与必要样本;完整流程检查只在「概览」的完整流程
-            检查 中进行,它读取已发布的 Active,未保存的候选不会被代入。
-          </p>
-        </div>
+        {hasTestPanel ? (
+          <div
+            role="tabpanel"
+            id="mf-rules-panel-test"
+            aria-labelledby="mf-rules-tab-test"
+            hidden={panel !== "test"}
+          >
+            {session.family === "recognitionTypes" ? (
+              <>
+                <RulesCompleteFlowCheck
+                  token={token ?? ""}
+                  observedActive={observedActiveOf(authority)}
+                />
+                <p className="mf-rules-test-scope-note">
+                  完整策略检查针对已发布的精确 Active
+                  运行真实识别竞争、策略绑定和整理规划；
+                  本表单中未保存的内容不参与。检查默认使用离线合成身份，在线元数据调用必须
+                  在检查内另行显式触发，且全程不写入 Storage。
+                </p>
+              </>
+            ) : session.family === "metadataPolicies" ? (
+              <>
+                <MetadataDiagnostics
+                  token={token ?? ""}
+                  authority={authority}
+                  values={values}
+                  objectId={session.mode === "edit" ? session.objectId : null}
+                />
+                <p className="mf-rules-test-scope-note">
+                  两项诊断都使用当前未保存的候选设置，各自独立触发并独立显示结果。
+                  结果不改变 Active，也不构成保存或执行授权。
+                </p>
+              </>
+            ) : (
+              <>
+                <RulesObjectTestPanel
+                  token={token ?? ""}
+                  family={session.family}
+                  objectId={session.mode === "edit" ? session.objectId : null}
+                  authority={authority}
+                  values={values}
+                  // The Active the current input pairs with: adopting or explicitly
+                  // re-checking moves it, making earlier local evidence stale without
+                  // running anything automatically (B54-06 / RO-2).
+                  publicationEpoch={pairedBaseline?.expectedVersion ?? 0}
+                />
+                <p className="mf-rules-test-scope-note">
+                  单项测试只检查当前未保存的候选与必要样本；结果不改变 Active。
+                </p>
+              </>
+            )}
+          </div>
+        ) : null}
       </ScrollRegion>
     );
   }

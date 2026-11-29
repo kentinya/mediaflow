@@ -254,6 +254,8 @@ describe("Rules object-scoped local test", () => {
           });
         if (url.includes("/inventory"))
           return new Response(JSON.stringify(rulesPayload));
+        if (url.includes("/objects/"))
+          return new Response(JSON.stringify(editProjectionPayload));
         return new Response(JSON.stringify({ error: { code: "not_found" } }), {
           status: 404,
         });
@@ -359,7 +361,7 @@ describe("Rules object-scoped local test", () => {
     expect(screen.queryByLabelText("允许实时元数据测试")).toBeNull();
   });
 
-  it("offers the explicit live Provider option for the MetadataPolicy family", async () => {
+  it("offers two independent Metadata diagnostics without an automatic Provider call", async () => {
     const bodies: Record<string, unknown>[] = [];
     vi.stubGlobal(
       "fetch",
@@ -369,19 +371,30 @@ describe("Rules object-scoped local test", () => {
           JSON.stringify(
             analysisPayload({
               family: "metadataPolicies",
-              result: {
-                policyId: "C",
-                mode: "offline",
-                verified: false,
-                queryType: "movie",
-                effectiveSettings: { providerId: "tmdb" },
-                credentialReadiness: {
-                  providerId: "tmdb",
-                  fields: [{ field: "TMDB_ACCESS_TOKEN", state: "SET" }],
-                },
-              },
+              objectId: "C",
               outcome: "valid",
-              conclusion: "元数据策略本地配置有效(离线,未调用 Provider)",
+              conclusion:
+                body.diagnostic === "connectivity"
+                  ? "连通性测试通过"
+                  : "查询找到并确认了媒体身份",
+              result: {
+                mode: body.diagnostic,
+                diagnostic: body.diagnostic,
+                verified: true,
+                status: "matched",
+                identity: {
+                  title: "The Matrix",
+                  year: 1999,
+                  mediaType: "movie",
+                },
+                candidates: [
+                  {
+                    title: "The Matrix",
+                    year: 1999,
+                    score: 100,
+                  },
+                ],
+              },
             }),
           ),
         );
@@ -390,34 +403,49 @@ describe("Rules object-scoped local test", () => {
     authStore.setToken("rules-token");
     renderApp("/rules/edit/metadataPolicies/C");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
-    await screen.findByRole("heading", { name: "测试与预览" });
-    expect(screen.getByLabelText("允许实时元数据测试")).not.toBeChecked();
+    await screen.findByRole("heading", { name: "元数据诊断" });
+    // Opening the card and switching to this area performs no Provider call.
+    expect(bodies).toHaveLength(0);
+    expect(screen.queryByLabelText("允许实时元数据测试")).toBeNull();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "测试该元数据策略" }));
-    await screen.findByText(/未调用 Provider/);
-    expect(bodies[0]?.liveMetadata).toBe(false);
-    expect(bodies[0]?.sample).toBeNull();
-    expect(screen.queryByLabelText("测试样本标题")).toBeNull();
-    expect(screen.getByText("TMDB_ACCESS_TOKEN: SET")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "测试连通性" }));
+    await screen.findByText(/连通性测试通过/);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({
+      diagnostic: "connectivity",
+      sample: null,
+      liveMetadata: false,
+    });
+    // The query diagnostic is a separate explicit action with its own inputs
+    // and its own result; it never reuses the connectivity result.
+    fireEvent.change(screen.getByLabelText("媒体名称"), {
+      target: { value: "The Matrix" },
+    });
+    fireEvent.change(screen.getByLabelText("年份（可选）"), {
+      target: { value: "1999" },
+    });
+    await user.click(screen.getByRole("button", { name: "查询指定媒体" }));
+    await screen.findByText(/已找到并确认/);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toMatchObject({
+      diagnostic: "query",
+      sample: { title: "The Matrix", year: 1999 },
+      liveMetadata: false,
+    });
   });
 
-  it("tests a RecognitionType definition without a path and opts into associated rules explicitly", async () => {
-    const bodies: Record<string, unknown>[] = [];
+  it("redirects the RecognitionType single-test position to the published complete check", async () => {
+    const urls: string[] = [];
     vi.stubGlobal(
       "fetch",
-      stubRulesRoutes((body) => {
-        bodies.push(body);
+      stubRulesRoutes((_body, url) => {
+        urls.push(url);
         return new Response(
           JSON.stringify(
             analysisPayload({
-              family: "recognitionTypes",
-              applicability: "optional",
+              family: "recognitionRules",
               outcome: "valid",
-              conclusion: "类型定义有效;可选关联规则试识别未运行",
-              result: {
-                definition: { id: "C", name: "Special" },
-                associatedRules: [],
-              },
+              conclusion: "完整流程检查通过:已生成完整整理计划",
             }),
           ),
         );
@@ -426,20 +454,109 @@ describe("Rules object-scoped local test", () => {
     authStore.setToken("rules-token");
     renderApp("/rules/edit/recognitionTypes/C");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
-    await screen.findByRole("heading", { name: "测试与预览" });
-    expect(screen.queryByLabelText("测试合成路径")).toBeNull();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "测试该识别类型" }));
-    await screen.findByText(/类型定义有效/);
-    expect(bodies[0]?.sample).toBeNull();
+    expect(
+      await screen.findByRole("heading", { name: "完整流程检查" }),
+    ).toBeVisible();
+    // The former object-local type test is gone; the only entry here is the
+    // complete published-Active check.
+    expect(screen.queryByRole("button", { name: "测试该识别类型" })).toBeNull();
+    expect(urls.filter((url) => url.includes("/analysis/"))).toHaveLength(0);
+  });
 
-    await user.click(screen.getByLabelText("试识别关联规则"));
-    expect(screen.getByLabelText("测试合成路径")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "测试该识别类型" }));
-    await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]?.sample).toMatchObject({
-      path: "电影/Example.Movie.2024.mkv",
-    });
+  it("marks changed metadata settings stale and keeps both diagnostic results independent", async () => {
+    const pending: {
+      connectivity?: (response: Response) => void;
+      query?: (response: Response) => void;
+    } = {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/form-authority"))
+          return new Response(JSON.stringify(formAuthorityPayload));
+        if (url.includes("/objects/"))
+          return new Response(JSON.stringify(editProjectionPayload));
+        if (url.includes("/inventory"))
+          return new Response(JSON.stringify(rulesPayload));
+        if (url.includes("/analysis/")) {
+          const body = JSON.parse(String(init?.body)) as Record<
+            string,
+            unknown
+          >;
+          return new Promise<Response>((resolve) => {
+            if (body.diagnostic === "connectivity")
+              pending.connectivity = resolve;
+            else pending.query = resolve;
+          });
+        }
+        return new Response(JSON.stringify({ error: { code: "not_found" } }), {
+          status: 404,
+        });
+      }),
+    );
+    authStore.setToken("rules-token");
+    renderApp("/rules/edit/metadataPolicies/C");
+    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await screen.findByRole("heading", { name: "元数据诊断" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "测试连通性" }));
+    await waitFor(() => expect(pending.connectivity).toBeTypeOf("function"));
+    await user.type(screen.getByLabelText("媒体名称"), "The Matrix");
+    await user.click(screen.getByRole("button", { name: "查询指定媒体" }));
+    await waitFor(() => expect(pending.query).toBeTypeOf("function"));
+    // The query answer arrives first; the still-pending connectivity answer
+    // may not replace or clear it.
+    pending.query?.(
+      new Response(
+        JSON.stringify(
+          analysisPayload({
+            family: "metadataPolicies",
+            outcome: "valid",
+            conclusion: "查询找到并确认了媒体身份",
+            result: {
+              diagnostic: "query",
+              status: "matched",
+              identity: {
+                title: "The Matrix",
+                year: 1999,
+                mediaType: "movie",
+              },
+              candidates: [{ title: "The Matrix", year: 1999, score: 100 }],
+            },
+          }),
+        ),
+      ),
+    );
+    expect(await screen.findByText(/已找到并确认/)).toBeVisible();
+    pending.connectivity?.(
+      new Response(
+        JSON.stringify(
+          analysisPayload({
+            family: "metadataPolicies",
+            outcome: "valid",
+            conclusion: "连通性测试通过:Provider 已返回有界响应",
+            result: {
+              diagnostic: "connectivity",
+              verified: true,
+            },
+          }),
+        ),
+      ),
+    );
+    expect(await screen.findByText(/连通性测试通过/)).toBeVisible();
+    expect(screen.getByText(/已找到并确认/)).toBeVisible();
+
+    // Changing a relevant request setting marks both results stale while the
+    // evidence stays visible for comparison.
+    await user.click(screen.getByRole("tab", { name: "设置" }));
+    const language = screen.getByLabelText("语言");
+    fireEvent.change(language, { target: { value: "zh-CN" } });
+    await user.click(screen.getByRole("tab", { name: "单项测试" }));
+    expect(
+      screen.getAllByText(/设置已变化：下面的结果是按变化前的候选产生的/),
+    ).toHaveLength(2);
+    expect(screen.getByText(/连通性测试通过/)).toBeVisible();
+    expect(screen.getByText(/已找到并确认/)).toBeVisible();
   });
 
   it("submits typed TV episode and filename-tag fields for NamingPolicy", async () => {
@@ -491,93 +608,43 @@ describe("Rules object-scoped local test", () => {
     });
   });
 
-  it("requires no sample input for a definition or reference check", async () => {
-    const bodies: Record<string, unknown>[] = [];
+  it("keeps the type binding settings-only without a single-item test entry", async () => {
     vi.stubGlobal(
       "fetch",
-      stubRulesRoutes((body) => {
-        bodies.push(body);
-        return new Response(
-          JSON.stringify(
-            analysisPayload({
-              family: "typeBindings",
-              result: {
-                recognitionType: "C",
-                recognitionTypeIdentity: "C",
-                recognitionTypeEnabled: true,
-                enabled: true,
-                resolvedPolicies: {
-                  metadataPolicy: { id: "C", resolved: true, enabled: true },
-                  namingPolicy: { id: "A", resolved: true, enabled: true },
-                  classificationPolicy: {
-                    id: "A",
-                    resolved: true,
-                    enabled: true,
-                  },
-                  organizePolicy: { id: "A", resolved: true, enabled: true },
-                },
-                duplicateEnabledBindings: [],
-              },
-              outcome: "valid",
-              conclusion: "绑定有效:类型、启用唯一性与四项策略引用均可解析",
-            }),
-          ),
-        );
-      }),
+      stubRulesRoutes(() => new Response(JSON.stringify(analysisPayload()))),
     );
     authStore.setToken("rules-token");
     renderApp("/rules/edit/typeBindings/type-c");
-    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
-    await screen.findByRole("heading", { name: "测试与预览" });
-    expect(screen.queryByLabelText("测试合成路径")).toBeNull();
-    expect(screen.queryByLabelText("测试样本标题")).toBeNull();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "检查该类型策略" }));
-    await screen.findByText(/绑定有效/);
-    expect(bodies[0]?.sample).toBeNull();
-    expect(screen.getByText(/身份保持:C/)).toBeVisible();
+    const dialog = await screen.findByRole("dialog", {
+      name: /编辑类型策略/,
+    });
+    expect(within(dialog).queryByRole("tab", { name: "单项测试" })).toBeNull();
+    expect(
+      within(dialog).queryByRole("button", { name: "检查该类型策略" }),
+    ).toBeNull();
+    expect(within(dialog).getByLabelText("识别类型")).toBeVisible();
   });
 
-  it("labels the physical readiness of an OrganizePolicy explanation as unchecked", async () => {
+  it("keeps OrganizePolicy settings-only with no single-item test entry", async () => {
     vi.stubGlobal(
       "fetch",
-      stubRulesRoutes(
-        () =>
-          new Response(
-            JSON.stringify(
-              analysisPayload({
-                family: "organizePolicies",
-                result: {
-                  policyId: "C",
-                  operation: "move",
-                  conflictStrategy: "manual",
-                  overwriteAuthorized: false,
-                  deleteAuthorized: false,
-                  requiredStorageCapabilities: ["move"],
-                  warnings: [],
-                  physicalReadiness: "未检查",
-                  executionReadiness: "未检查",
-                },
-                outcome: "valid",
-                conclusion: "整理策略定义有效",
-              }),
-            ),
-          ),
-      ),
+      stubRulesRoutes(() => new Response(JSON.stringify(analysisPayload()))),
     );
     authStore.setToken("rules-token");
     renderApp("/rules/edit/organizePolicies/C");
-    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
-    await screen.findByRole("heading", { name: "测试与预览" });
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "解释该整理策略" }));
-    await screen.findByText("整理策略定义有效");
-    expect(screen.getAllByText("未检查").length).toBeGreaterThanOrEqual(2);
+    const dialog = await screen.findByRole("dialog", {
+      name: /编辑整理策略/,
+    });
+    expect(within(dialog).queryByRole("tab", { name: "单项测试" })).toBeNull();
+    expect(
+      within(dialog).queryByRole("button", { name: "解释该整理策略" }),
+    ).toBeNull();
+    expect(within(dialog).getByLabelText("整理操作")).toBeVisible();
   });
 });
 
 describe("Rules complete-flow check", () => {
-  it("stays a single read-only inventory request until explicitly opened", async () => {
+  it("runs no complete-flow request until the operator explicitly opens the check", async () => {
     const urls: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -586,6 +653,8 @@ describe("Rules complete-flow check", () => {
         urls.push(url);
         if (url.endsWith("/form-authority"))
           return new Response(JSON.stringify(formAuthorityPayload));
+        if (url.includes("/objects/"))
+          return new Response(JSON.stringify(editProjectionPayload));
         if (url.includes("/inventory"))
           return new Response(JSON.stringify(rulesPayload));
         return new Response(JSON.stringify({ error: { code: "not_found" } }), {
@@ -594,20 +663,20 @@ describe("Rules complete-flow check", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules");
-    expect(await screen.findByText("完整流程检查")).toBeVisible();
-    // Landing on Overview reads the inventory only.
-    expect(urls.filter((url) => url.includes("/inventory"))).toHaveLength(1);
-    expect(urls.filter((url) => url.includes("form-authority"))).toHaveLength(
-      0,
-    );
+    renderApp("/rules/edit/recognitionTypes/C");
+    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    expect(
+      await screen.findByRole("heading", { name: "完整流程检查" }),
+    ).toBeVisible();
+    // Switching to the check area performs no complete-flow request and does
+    // not rerun the inventory read.
     expect(urls.filter((url) => url.includes("complete-flow"))).toHaveLength(0);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "打开完整流程检查" }));
     await waitFor(() =>
       expect(
         urls.filter((url) => url.includes("form-authority")).length,
-      ).toBeGreaterThan(0),
+      ).toBeGreaterThan(1),
     );
     expect(urls.filter((url) => url.includes("complete-flow"))).toHaveLength(0);
   });
@@ -622,6 +691,8 @@ describe("Rules complete-flow check", () => {
           return new Response(JSON.stringify(formAuthorityPayload));
         if (url.includes("/inventory"))
           return new Response(JSON.stringify(rulesPayload));
+        if (url.includes("/objects/"))
+          return new Response(JSON.stringify(editProjectionPayload));
         if (url.endsWith("/complete-flow")) {
           bodies.push(
             JSON.parse(String(init?.body)) as Record<string, unknown>,
@@ -673,8 +744,9 @@ describe("Rules complete-flow check", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules");
-    await screen.findByText("完整流程检查");
+    renderApp("/rules/edit/recognitionTypes/C");
+    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await screen.findByRole("heading", { name: "完整流程检查" });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "打开完整流程检查" }));
     await screen.findByLabelText("完整流程来源资源库");
@@ -688,8 +760,8 @@ describe("Rules complete-flow check", () => {
   });
 
   it("keeps the submitted evidence but marks input and refreshed Active changes stale", async () => {
-    let inventoryVersion = 1;
-    let inventorySequence = 1;
+    const inventoryVersion = 1;
+    const inventorySequence = 1;
     let authorityReads = 0;
     let flowCalls = 0;
     vi.stubGlobal(
@@ -727,6 +799,17 @@ describe("Rules complete-flow check", () => {
                 status: "ACTIVE",
                 version: inventoryVersion,
                 sequence: inventorySequence,
+              },
+            }),
+          );
+        if (url.includes("/objects/"))
+          return new Response(
+            JSON.stringify({
+              ...editProjectionPayload,
+              active: {
+                ...formAuthorityPayload.active,
+                version: inventoryVersion,
+                revisionSequence: inventorySequence,
               },
             }),
           );
@@ -770,8 +853,9 @@ describe("Rules complete-flow check", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules");
-    await screen.findByText("完整流程检查");
+    renderApp("/rules/edit/recognitionTypes/C");
+    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await screen.findByRole("heading", { name: "完整流程检查" });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "打开完整流程检查" }));
     await screen.findByLabelText("完整流程来源资源库");
@@ -798,28 +882,21 @@ describe("Rules complete-flow check", () => {
     );
     expect(screen.getByText("电影/Example.Movie.2024.mkv")).toBeVisible();
 
+    const readsBeforeRefresh = authorityReads;
     await user.click(screen.getByRole("button", { name: "刷新当前 Active" }));
-    await waitFor(() => expect(authorityReads).toBe(2));
+    await waitFor(() => expect(authorityReads).toBe(readsBeforeRefresh + 1));
     expect(flowCalls).toBe(1);
     expect(screen.getByLabelText("完整流程来源资源库")).toHaveValue(
       "source-alt",
     );
-    inventoryVersion = 2;
-    inventorySequence = 2;
-    await user.click(screen.getByRole("button", { name: "刷新" }));
-    expect(
-      await screen.findByText(/Overview 已观察到更新的 Active/),
-    ).toBeVisible();
     expect(screen.getByLabelText("完整流程合成路径")).toHaveValue(
       "does-not-match-any-rule.mkv",
     );
-    expect(flowCalls).toBe(1);
-    await user.click(screen.getByRole("button", { name: "刷新当前 Active" }));
-    await waitFor(() => expect(authorityReads).toBe(3));
-    expect(flowCalls).toBe(1);
-    expect(screen.getByLabelText("完整流程来源资源库")).toHaveValue(
-      "source-alt",
-    );
+    // The refreshed authority makes the earlier submission stale without
+    // replaying it.
+    expect(
+      (await screen.findAllByText(/过期结果|该结果已过期/)).length,
+    ).toBeGreaterThan(0);
     await user.click(
       screen.getByRole("button", { name: "显式重新运行完整流程检查" }),
     );
@@ -837,6 +914,8 @@ describe("Rules complete-flow check", () => {
           return new Response(JSON.stringify(formAuthorityPayload));
         if (url.includes("/inventory"))
           return new Response(JSON.stringify(rulesPayload));
+        if (url.includes("/objects/"))
+          return new Response(JSON.stringify(editProjectionPayload));
         if (url.endsWith("/complete-flow")) {
           flowCalls += 1;
           return new Promise<Response>((resolve) => {
@@ -849,8 +928,9 @@ describe("Rules complete-flow check", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules");
-    await screen.findByText("完整流程检查");
+    renderApp("/rules/edit/recognitionTypes/C");
+    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await screen.findByRole("heading", { name: "完整流程检查" });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "打开完整流程检查" }));
     await screen.findByLabelText("完整流程来源资源库");
@@ -906,6 +986,8 @@ describe("Rules complete-flow check", () => {
           return new Response(JSON.stringify(formAuthorityPayload));
         if (url.includes("/inventory"))
           return new Response(JSON.stringify(rulesPayload));
+        if (url.includes("/objects/"))
+          return new Response(JSON.stringify(editProjectionPayload));
         if (url.endsWith("/complete-flow"))
           return new Response(
             JSON.stringify(
@@ -934,8 +1016,9 @@ describe("Rules complete-flow check", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules");
-    await screen.findByText("完整流程检查");
+    renderApp("/rules/edit/recognitionTypes/C");
+    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await screen.findByRole("heading", { name: "完整流程检查" });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "打开完整流程检查" }));
     await screen.findByLabelText("完整流程来源资源库");

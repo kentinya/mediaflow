@@ -26,13 +26,11 @@ import {
   RULE_FAMILY_DEPENDENCY_GUIDANCE,
   RULE_FAMILY_INVENTORY_DESCRIPTIONS,
   RULE_FAMILY_LABELS as LABELS,
-  RULE_FAMILY_ONBOARDING_ORDER,
   RULE_FAMILY_SEARCH,
   RULES_OVERVIEW_CARD_DESCRIPTION,
   RULES_OVERVIEW_LABEL,
   RULES_WORKSPACE_TITLE,
   RULES_WORKSPACE_DESCRIPTION,
-  ruleRelationshipLabel,
   type RuleFamily,
   type RuleInventoryItem,
   type RulesWorkspaceModel,
@@ -43,7 +41,6 @@ import {
   ruleImpactFailureCopy,
   type RuleFormFamily,
 } from "../../entities/rules/rules-form";
-import { RulesCompleteFlowCheck } from "./RulesCompleteFlowCheck";
 import { RulesObjectCard } from "./RulesObjectCard";
 import { usePrincipalIdentity } from "../operations/principal-identity-query";
 import {
@@ -60,7 +57,6 @@ import {
 import { settingsReturnSearch } from "../../shared/navigation/settings-return";
 import { hasRuleDraft } from "./rules-workspace-labels";
 import { Icon } from "../../shared/ui/Icons";
-import { Button } from "../../shared/ui/Button";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 
@@ -202,96 +198,26 @@ function Availability({
 }
 
 /**
- * Readiness gaps become navigation: each gap is bound to the family the backend
- * named, so an operator reaches the affected inventory instead of reading a
- * dead-end message. The action is a pure section link and writes nothing.
+ * The overview's real policy inventory: the exact Active counts and enabled
+ * totals. The type-binding list below this summary is the same typed inventory
+ * used by its own section, so the overview can never present a second, derived
+ * notion of what is configured.
  */
-function ReadinessGaps({ model }: { readonly model: RulesWorkspaceModel }) {
-  if (model.readiness.gaps.length === 0) return null;
-  return (
-    <div className="mf-rules-gaps">
-      <h3>配置缺口</h3>
-      <ul>
-        {model.readiness.gaps.map((gap) => (
-          <li key={gap.family}>
-            <strong>{LABELS[gap.family]}</strong>:{gap.message} {gap.nextAction}{" "}
-            <Link
-              className="mf-rules-gap-action"
-              to="/rules"
-              search={rulesSectionSearch(gap.family)}
-              aria-label={`查看${LABELS[gap.family]}`}
-            >
-              查看{LABELS[gap.family]}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/**
- * The dependency-aware path through an empty or partial Active.
- *
- * It only walks families that already exist in the backend readiness model and
- * links the ones that still have no Active object. No default business object is
- * generated and no example is presented as Active truth.
- */
-function OnboardingPath({ model }: { readonly model: RulesWorkspaceModel }) {
-  const missing = RULE_FAMILY_ONBOARDING_ORDER.filter(
-    (family) => model.overview.counts[family] === 0,
-  );
-  if (missing.length === 0) return null;
-  return (
-    <div className="mf-rules-onboarding">
-      <h3>按依赖顺序补齐</h3>
-      <p>
-        Active
-        已激活但尚未配置完整;以下分类当前没有对象,按依赖顺序逐个补齐即可,系统不会生成默认对象。
-      </p>
-      <ol>
-        {missing.map((family) => (
-          <li key={family}>
-            <Link
-              to="/rules"
-              search={rulesSectionSearch(family)}
-              aria-label={`查看${LABELS[family]}`}
-            >
-              {LABELS[family]}
-            </Link>
-            <span>{RULE_FAMILY_DEPENDENCY_GUIDANCE[family]}</span>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-function Overview({
-  model,
-  token,
-}: {
-  readonly model: RulesWorkspaceModel;
-  readonly token: string;
-}) {
+function OverviewCounts({ model }: { readonly model: RulesWorkspaceModel }) {
   return (
     <section
       className="mf-rules-overview"
       aria-labelledby="rules-overview-title"
     >
       <div>
-        <h2 id="rules-overview-title">规则关系概览</h2>
+        <h2 id="rules-overview-title">规则概览</h2>
         <p>
-          识别规则确定媒体类型，类型策略关联后续策略；复用策略不改变识别类型。
+          以下数量来自当前 Active
+          的实际配置；类型策略下方的清单可直接维护绑定关系。
         </p>
       </div>
-      <ol className="mf-rules-flow" aria-label="规则处理关系">
-        {model.overview.relationship.map((item) => (
-          <li key={item}>{ruleRelationshipLabel(item)}</li>
-        ))}
-      </ol>
       <section aria-labelledby="rules-counts-title">
-        <h3 id="rules-counts-title">数量概况</h3>
+        <h3 id="rules-counts-title">策略数量与启用概况</h3>
         <div className="mf-rules-summary-grid">
           {RULE_FAMILIES.map((family) => (
             <article key={family}>
@@ -310,9 +236,6 @@ function Overview({
           ))}
         </div>
       </section>
-      <ReadinessGaps model={model} />
-      <OnboardingPath model={model} />
-      <RulesCompleteFlowCheck token={token} observedActive={model.active} />
     </section>
   );
 }
@@ -362,7 +285,7 @@ function Inventory({
   readonly canManage: boolean;
   readonly onAdd: (family: RuleFormFamily) => void;
   readonly onCopy: (family: RuleFormFamily, objectId: string) => void;
-  readonly onEdit: (objectId: string) => void;
+  readonly onEdit: (family: RuleFormFamily, objectId: string) => void;
   readonly pending: PendingListCommand | null;
   readonly setPending: Dispatch<SetStateAction<PendingListCommand | null>>;
   readonly onCommanded: (message: string) => void;
@@ -620,8 +543,10 @@ function Inventory({
           {items.map((item) => (
             <tr key={item.id} tabIndex={0}>
               <td>
-                <strong>{item.name}</strong>
-                <code>{item.id}</code>
+                <span className="mf-rules-identity">
+                  <strong>{item.name}</strong>
+                  <code title={`ID ${item.id}`}>{item.id}</code>
+                </span>
                 {item.description ? <small>{item.description}</small> : null}
               </td>
               <td>
@@ -650,7 +575,7 @@ function Inventory({
                     <button
                       type="button"
                       data-edit-entry={item.id}
-                      onClick={() => onEdit(item.id)}
+                      onClick={() => onEdit(family as RuleFormFamily, item.id)}
                     >
                       编辑
                     </button>
@@ -741,7 +666,32 @@ export function RulesWorkspacePage({
     queryFn: () => fetchRulesInventory(token),
     enabled: token !== null,
     retry: false,
+    // Another session can publish a new Active at any time. While this page is
+    // visible it rereads the inventory; the form, filters and scroll position
+    // survive because the read updates the same query data in place.
+    refetchOnWindowFocus: true,
+    refetchInterval: () =>
+      typeof document !== "undefined" && document.visibilityState === "visible"
+        ? 5000
+        : false,
   });
+  // Becoming visible again is a real automatic-entry signal, not a one-off
+  // mount read: the operator returns to find the actual current Active.
+  const refetchInventory = query.refetch;
+  useEffect(() => {
+    if (token === null || typeof document === "undefined") return;
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refetchInventory();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [token, refetchInventory]);
+  // A background reread can fail while an earlier exact Active is still in
+  // hand. That old snapshot is never presented as the current Active: it is
+  // labelled with a retry entry and the latest successful read, while the
+  // inventory itself stays readable.
+  const staleRead = query.isError && query.data !== undefined;
+  const boundaryQuery = staleRead ? { ...query, isError: false } : query;
   // Slice52 RO-3: the header above is the stable chrome; the Active-rules
   // status line inside it appears only when the inventory read is genuinely
   // slow, so a fast or cached return starts directly on the workspace body.
@@ -832,7 +782,7 @@ export function RulesWorkspacePage({
     });
   };
 
-  const openEdit = (objectId: string) => {
+  const openEdit = (family: RuleFormFamily, objectId: string) => {
     setNotice(null);
     rememberRulesList({
       keyword: search,
@@ -842,7 +792,7 @@ export function RulesWorkspacePage({
     });
     void navigate({
       to: "/rules/edit/$family/$objectId",
-      params: { family: section, objectId },
+      params: { family, objectId },
       resetScroll: false,
     });
   };
@@ -898,23 +848,39 @@ export function RulesWorkspacePage({
           {notice}
         </p>
       )}
-      <AuthorizedReadBoundary query={query} unavailableTitle="整理规则暂不可用">
-        {({ data, isPending, isFetching, refresh }) => {
+      {staleRead && (
+        <div className="mf-rules-save-unknown" role="alert">
+          <p>
+            最近一次自动读取失败，当前显示的是上次成功读取的规则快照，它不是当前
+            Active，不能作为生效依据。
+          </p>
+          <p className="mf-rules-durable">
+            读取失败不会改变配置，也不会重放任何保存。确认服务可用后重新读取即可回到
+            当前 Active。
+          </p>
+          <div className="mf-actions">
+            <button
+              type="button"
+              className="mf-button mf-button-primary"
+              onClick={() => void query.refetch()}
+              disabled={query.isFetching}
+            >
+              {query.isFetching ? "重新读取中..." : "重新读取当前 Active"}
+            </button>
+          </div>
+        </div>
+      )}
+      <AuthorizedReadBoundary
+        query={boundaryQuery}
+        unavailableTitle="整理规则暂不可用"
+      >
+        {({ data, isPending }) => {
           const header = (
             <PageHeader
               className="mf-rules-header"
               title={RULES_WORKSPACE_TITLE}
               headingLevel={1}
               description={RULES_WORKSPACE_DESCRIPTION}
-              actions={
-                <Button
-                  variant="secondary"
-                  onClick={refresh}
-                  disabled={isFetching}
-                >
-                  {isFetching ? "刷新中…" : "刷新"}
-                </Button>
-              }
             />
           );
           if (isPending || data === undefined)
@@ -936,27 +902,21 @@ export function RulesWorkspacePage({
                 <Availability model={data} section={section} />
               </>
             );
-          const family = section === "overview" ? null : section;
-          const items =
-            family === null
-              ? []
-              : data.sections[family].filter((item) => {
-                  const needle = search.trim().toLocaleLowerCase();
-                  const matchesText =
-                    !needle ||
-                    [
-                      item.id,
-                      item.name,
-                      item.description ?? "",
-                      item.summary,
-                    ].some((value) =>
-                      value.toLocaleLowerCase().includes(needle),
-                    );
-                  const matchesState =
-                    enabled === "all" ||
-                    item.enabled === (enabled === "enabled");
-                  return matchesText && matchesState;
-                });
+          // The overview owns the real type-binding inventory: counts first,
+          // then the same searchable/filterable list and its add/edit/copy.
+          const inventoryFamily: RuleFormFamily =
+            section === "overview" ? "typeBindings" : section;
+          const items = data.sections[inventoryFamily].filter((item) => {
+            const needle = search.trim().toLocaleLowerCase();
+            const matchesText =
+              !needle ||
+              [item.id, item.name, item.description ?? "", item.summary].some(
+                (value) => value.toLocaleLowerCase().includes(needle),
+              );
+            const matchesState =
+              enabled === "all" || item.enabled === (enabled === "enabled");
+            return matchesText && matchesState;
+          });
           return (
             <>
               {header}
@@ -968,73 +928,79 @@ export function RulesWorkspacePage({
                   。再次打开对应的添加或编辑表单即可继续修正。
                 </p>
               )}
-              {section === "overview" ? (
-                <Overview model={data} token={token ?? ""} />
-              ) : (
-                <section
-                  className="mf-rules-family"
-                  aria-labelledby="rules-family-title"
-                >
-                  <div className="mf-rules-family-head">
-                    <h2 id="rules-family-title" tabIndex={-1}>
-                      {LABELS[section]}
-                    </h2>
-                    <p>{RULE_FAMILY_INVENTORY_DESCRIPTIONS[section]}</p>
-                  </div>
-                  <div className="mf-rules-family-actions">
-                    {data.canManage && isFormFamily(section) ? (
-                      <button
-                        type="button"
-                        className="mf-button mf-button-primary mf-rules-add"
-                        onClick={() => openCreate(section as RuleFormFamily)}
+              {section === "overview" ? <OverviewCounts model={data} /> : null}
+              <section
+                className="mf-rules-family"
+                aria-labelledby="rules-family-title"
+              >
+                <div className="mf-rules-family-head">
+                  <h2 id="rules-family-title" tabIndex={-1}>
+                    {section === "overview"
+                      ? LABELS.typeBindings
+                      : LABELS[section]}
+                  </h2>
+                  <p>
+                    {section === "overview"
+                      ? "为每个识别类型绑定对应的元数据、命名、分类和整理策略"
+                      : RULE_FAMILY_INVENTORY_DESCRIPTIONS[section]}
+                  </p>
+                </div>
+                <div className="mf-rules-family-actions">
+                  {data.canManage ? (
+                    <button
+                      type="button"
+                      className="mf-button mf-button-primary mf-rules-add"
+                      onClick={() => openCreate(inventoryFamily)}
+                    >
+                      <span aria-hidden="true">+</span> 添加
+                      {LABELS[inventoryFamily]}
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="mf-rules-family-filters">
+                    <span className="mf-rules-search">
+                      <Icon name="search" />
+                      <input
+                        type="search"
+                        aria-label={RULE_FAMILY_SEARCH[inventoryFamily].label}
+                        placeholder={
+                          RULE_FAMILY_SEARCH[inventoryFamily].placeholder
+                        }
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                      />
+                    </span>
+                    <span className="mf-rules-state-filter">
+                      <Icon name="list" />
+                      <select
+                        aria-label="状态"
+                        value={enabled}
+                        onChange={(event) =>
+                          setEnabled(event.target.value as typeof enabled)
+                        }
                       >
-                        <span aria-hidden="true">+</span> 添加{LABELS[section]}
-                      </button>
-                    ) : (
-                      <span />
-                    )}
-                    <div className="mf-rules-family-filters">
-                      <span className="mf-rules-search">
-                        <Icon name="search" />
-                        <input
-                          type="search"
-                          aria-label={RULE_FAMILY_SEARCH[section].label}
-                          placeholder={RULE_FAMILY_SEARCH[section].placeholder}
-                          value={search}
-                          onChange={(event) => setSearch(event.target.value)}
-                        />
-                      </span>
-                      <span className="mf-rules-state-filter">
-                        <Icon name="list" />
-                        <select
-                          aria-label="状态"
-                          value={enabled}
-                          onChange={(event) =>
-                            setEnabled(event.target.value as typeof enabled)
-                          }
-                        >
-                          <option value="all">全部</option>
-                          <option value="enabled">已启用</option>
-                          <option value="disabled">已停用</option>
-                        </select>
-                      </span>
-                    </div>
+                        <option value="all">全部</option>
+                        <option value="enabled">已启用</option>
+                        <option value="disabled">已停用</option>
+                      </select>
+                    </span>
                   </div>
-                  <Inventory
-                    family={section}
-                    items={items}
-                    totalInFamily={data.sections[section].length}
-                    model={data}
-                    canManage={data.canManage}
-                    onAdd={openCreate}
-                    onCopy={openCopy}
-                    onEdit={openEdit}
-                    pending={pending}
-                    setPending={setPending}
-                    onCommanded={handleCommanded}
-                  />
-                </section>
-              )}
+                </div>
+                <Inventory
+                  family={inventoryFamily}
+                  items={items}
+                  totalInFamily={data.sections[inventoryFamily].length}
+                  model={data}
+                  canManage={data.canManage}
+                  onAdd={openCreate}
+                  onCopy={openCopy}
+                  onEdit={openEdit}
+                  pending={pending}
+                  setPending={setPending}
+                  onCommanded={handleCommanded}
+                />
+              </section>
               {dialogSession !== null ? (
                 <RulesObjectCard
                   key={rulesCardSubject(dialogSession)}

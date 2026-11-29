@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import quote
 
 from mediaflow.application.configuration_objects import ConfigurationObjectService
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
@@ -91,6 +92,41 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         encoded = json.dumps(body).lower()
         for forbidden in ("digest", "revisionid", "token", "password", "authorization", "audit"):
             self.assertNotIn(forbidden, encoded)
+
+    def test_summaries_use_searchable_operator_language(self) -> None:
+        status, body = request(self.api)
+        self.assertEqual(status, 200)
+        for family, items in body["sections"].items():
+            for item in items:
+                summary = item["summary"]
+                self.assertIsInstance(summary, str)
+                for english in (
+                    "priority ",
+                    "score ",
+                    "templates",
+                    "classification rules",
+                    "conflict ",
+                    "Metadata:",
+                    "Naming:",
+                    "Classification:",
+                    "Organize:",
+                ):
+                    self.assertNotIn(english, summary, (family, item["id"], summary))
+        # The same stored summary is part of the searchable text, so an
+        # operator-facing Chinese phrase reaches the real rows.
+        status, chinese = request(self.api, query=f"q={quote('元数据')}")
+        self.assertEqual(status, 200)
+        self.assertGreater(
+            len(chinese["sections"]["typeBindings"]),
+            0,
+            "type-binding summaries should be searchable in Chinese",
+        )
+        status, chinese = request(self.api, query=f"q={quote('条分类规则')}")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            len(chinese["sections"]["classificationPolicies"]),
+            len(body["sections"]["classificationPolicies"]),
+        )
 
     def test_search_filter_queries_are_allowlisted_and_reads_have_no_configuration_side_effect(
         self,

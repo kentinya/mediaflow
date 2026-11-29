@@ -15947,10 +15947,15 @@ class MediaFlowApi:
             "candidate",
             "sample",
             "liveMetadata",
+            "diagnostic",
         }
         document = self._document(environ)
         if set(document) != allowed:
-            raise ValueError("rules object analysis contains unsupported or missing fields")
+            # `diagnostic` is optional for existing API/CLI/DryRun callers; the
+            # historical six-field envelope keeps working unchanged.
+            if set(document) != allowed - {"diagnostic"}:
+                raise ValueError("rules object analysis contains unsupported or missing fields")
+            document = {**document, "diagnostic": None}
         revision_id = document["expectedRevisionId"]
         version = document["expectedVersion"]
         digest = document["expectedDigest"]
@@ -15975,6 +15980,12 @@ class MediaFlowApi:
         live_metadata = document["liveMetadata"]
         if not isinstance(live_metadata, bool):
             raise ValueError("liveMetadata must be a boolean")
+        diagnostic = document["diagnostic"]
+        if diagnostic is not None:
+            if diagnostic not in {"connectivity", "query"}:
+                raise ValueError("diagnostic must be connectivity, query or null")
+            if family != "metadataPolicies":
+                raise ValueError("diagnostic is only available for the MetadataPolicy test")
         # A live Provider test is the only analysis that may construct a Provider,
         # and only for the MetadataPolicy family.
         if live_metadata and family != "metadataPolicies":
@@ -15995,6 +16006,7 @@ class MediaFlowApi:
                 object_id=candidate["objectId"],
                 sample=sample,
                 live_metadata=live_metadata,
+                diagnostic=diagnostic,
             )
             response_document = result.document()
             response_document["revisionId"] = staged.revision_id

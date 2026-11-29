@@ -147,3 +147,40 @@ describe("Rules workspace scene CSS", () => {
     }
   });
 });
+
+describe("Rules workspace readability CSS", () => {
+  it("keeps both card tabs at one fixed hit area in every state", () => {
+    const tabs = declarationsFor(".mf-rules-card-tabs button").join("\n");
+    expect(tabs).toContain("width: 112px");
+    expect(tabs).toContain("min-width: 112px");
+    expect(tabs).toContain("height: 36px");
+    expect(tabs).toContain("flex: 0 0 auto");
+  });
+
+  it("aligns the template mirror and the real textarea box", () => {
+    for (const selector of [".mf-template-mirror", ".mf-template-input"]) {
+      const declarations = declarationsFor(selector).join("\n");
+      expect(declarations).toContain("padding: 10px 12px");
+      expect(declarations).toContain("line-height: 21px");
+      expect(declarations).toContain("white-space: pre-wrap");
+    }
+    const input = declarationsFor(".mf-template-input").join("\n");
+    expect(input).toContain("color: transparent");
+    expect(input).toContain("caret-color: var(--theme-ink)");
+  });
+
+  it("keeps the classification add-rule card smaller than the outer card", () => {
+    const subdialog = declarationsFor(".mf-rules-subdialog").join("\n");
+    expect(subdialog).toContain("width: min(560px, 100%)");
+    const outer = declarationsFor(".mf-rules-form-card").join("\n");
+    expect(outer).toContain("width: min(760px, 100%)");
+  });
+
+  it("uses fixed table columns for aligned headers and rows", () => {
+    const table = declarationsFor(".mf-rules-table").join("\n");
+    expect(table).toContain("table-layout: fixed");
+    expect(
+      declarationsFor(".mf-rules-table th:nth-child(1)").join("\n"),
+    ).toContain("width: 23%");
+  });
+});

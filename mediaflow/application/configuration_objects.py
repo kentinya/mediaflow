@@ -7385,43 +7385,73 @@ class ConfigurationObjectService:
 
     @classmethod
     def _rules_summary(cls, family: str, item: Mapping[str, object]) -> str:
+        """One short operator-language summary for a list row.
+
+        The summary is searchable in the same inventory request, so it uses the
+        same business vocabulary as the form labels instead of exposing raw
+        enum/technical spellings to the operator.
+        """
+
         if family == "typeBindings":
             return " · ".join(
-                f"{label}: {cls._rules_text(item.get(field), 64)}"
+                f"{label} {cls._rules_text(item.get(field), 64)}"
                 for label, field in (
-                    ("Metadata", "metadataPolicy"),
-                    ("Naming", "namingPolicy"),
-                    ("Classification", "classificationPolicy"),
-                    ("Organize", "organizePolicy"),
+                    ("元数据", "metadataPolicy"),
+                    ("命名", "namingPolicy"),
+                    ("分类", "classificationPolicy"),
+                    ("整理", "organizePolicy"),
                 )
             )
         if family == "recognitionRules":
             return (
-                f"→ {cls._rules_text(item.get('outputRecognitionType'), 64)} · "
-                f"priority {item.get('priority', 0)} · score {item.get('score', 0)}"
+                f"输出 {cls._rules_text(item.get('outputRecognitionType'), 64)} · "
+                f"优先级 {item.get('priority', 0)} · 得分 {item.get('score', 0)}"
             )
         if family == "metadataPolicies":
+            query_type = cls._rules_text(item.get("mediaQueryType") or "auto", 32)
             return " · ".join(
                 value
                 for value in (
                     cls._rules_text(item.get("providerId"), 64),
-                    cls._rules_text(item.get("mediaQueryType"), 32),
+                    {
+                        "auto": "电影或剧集",
+                        "movie": "电影",
+                        "tv": "剧集",
+                        "none": "不查询",
+                    }.get(query_type, query_type),
                     cls._rules_text(item.get("language"), 32),
                     cls._rules_text(item.get("region"), 32),
                 )
                 if value
             )
         if family == "namingPolicies":
-            return f"{cls._rules_text(item.get('mediaTypeMode') or 'shared', 32)} templates"
+            mode = cls._rules_text(item.get("mediaTypeMode") or "auto", 32)
+            return {
+                "auto": "按媒体类型使用模板",
+                "movie": "电影模板",
+                "tv": "剧集模板",
+                "shared": "通用模板",
+            }.get(mode, f"{mode} 模板")
         if family == "classificationPolicies":
             rules = item.get("rules", [])
-            return f"{len(rules) if isinstance(rules, list) else 0} classification rules"
+            return f"{len(rules) if isinstance(rules, list) else 0} 条分类规则"
         if family == "organizePolicies":
-            return (
-                f"{cls._rules_text(item.get('operation') or 'MOVE', 32)} · "
-                f"conflict {cls._rules_text(item.get('conflictStrategy') or 'manual', 32)}"
-            )
-        return cls._rules_text(item.get("description") or "Recognition type", 240)
+            operation = cls._rules_text(item.get("operation") or "MOVE", 32).upper()
+            conflict = cls._rules_text(item.get("conflictStrategy") or "manual", 32)
+            operation_label = {
+                "MOVE": "移动",
+                "COPY": "复制",
+                "HARD_LINK": "硬链接",
+                "SOFT_LINK": "软链接",
+            }.get(operation, operation)
+            conflict_label = {
+                "manual": "手动处理",
+                "skip": "跳过",
+                "rename": "自动改名",
+                "overwrite": "覆盖",
+            }.get(conflict, conflict)
+            return f"{operation_label} · 冲突时{conflict_label}"
+        return cls._rules_text(item.get("description") or "识别类型", 240)
 
     @classmethod
     def _rules_reference_counts(cls, document: Mapping[str, object]) -> dict[tuple[str, str], int]:

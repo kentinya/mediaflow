@@ -9,7 +9,13 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authStore } from "../../shared/api/auth-store";
 import { renderApp } from "../../../tests/utils";
@@ -127,6 +133,67 @@ function stubFetch(object: unknown, saves: Record<string, unknown>[]): void {
   );
 }
 
+function directoryEntry(name: string, path: string): Record<string, unknown> {
+  return {
+    name,
+    path,
+    type: "directory",
+    size: 0,
+    modifiedAt: "2026-01-01T00:00:00+00:00",
+    isDirectory: true,
+    isSymlink: false,
+    traversable: true,
+    selectable: true,
+  };
+}
+
+function filesPayload(
+  path: string,
+  entries: readonly Record<string, unknown>[],
+): Record<string, unknown> {
+  const segments = path === "" ? [] : path.split("/");
+  return {
+    revisionId: "rev-1",
+    configuration: {
+      authority: "MANAGED",
+      revisionId: "rev-1",
+      version: 1,
+      digest: "d".repeat(64),
+    },
+    mediaLibrary: {
+      id: "movies",
+      name: "Movies",
+      enabled: true,
+      rootPath: "Media",
+      storage: {
+        id: "local-1",
+        name: "Local media",
+        type: "local",
+        readOnly: false,
+      },
+    },
+    storageId: "local-1",
+    storageName: "Local media",
+    storageType: "local",
+    path,
+    breadcrumbs: [
+      { name: "库根", path: "", isRoot: true },
+      ...segments.map((segment, index) => ({
+        name: segment,
+        path: segments.slice(0, index + 1).join("/"),
+        isRoot: false,
+      })),
+    ],
+    entries,
+    limit: 50,
+    nextCursor: null,
+    hasNext: false,
+    exhausted: true,
+    sideEffects: "none",
+    retrySafe: true,
+  };
+}
+
 describe("classification destination authoring", () => {
   it("authors the revised contract without a library name or category output", async () => {
     const saves: Record<string, unknown>[] = [];
@@ -199,6 +266,128 @@ describe("classification destination authoring", () => {
     // published target is unchanged and the retired key is gone.
     expect(result.library).toBeUndefined();
     expect(result.path).toEqual(["Movies", "电影", "华语"]);
+  });
+
+  it("browses existing directories read-only, isolates library switches and rejects unsafe paths", async () => {
+    const calls: { method: string; url: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        calls.push({ method, url });
+        if (url.endsWith("/auth/principal"))
+          return new Response(
+            JSON.stringify({ principal_id: "rules-principal-a" }),
+          );
+        if (url.endsWith("/inventory"))
+          return new Response(JSON.stringify(rulesPayload));
+        if (url.endsWith("/form-authority"))
+          return new Response(JSON.stringify(formAuthorityPayload));
+        if (url.includes("/api/media-libraries/movies/files")) {
+          const path =
+            new URL(url, "http://localhost").searchParams.get("path") ?? "";
+          return new Response(
+            JSON.stringify(
+              filesPayload(
+                path,
+                path === ""
+                  ? [directoryEntry("电影", "电影")]
+                  : path === "电影"
+                    ? [directoryEntry("华语", "电影/华语")]
+                    : [],
+              ),
+            ),
+          );
+        }
+        if (url.includes("/api/media-libraries/tv/files")) {
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: "storage_browser_not_found",
+                message: "directory not found",
+                details: { category: "not_found" },
+              },
+            }),
+            { status: 404 },
+          );
+        }
+        if (
+          url.includes("/objects/classificationPolicies/") &&
+          method !== "PUT"
+        )
+          return new Response(JSON.stringify(editPayload(REVISED_POLICY)));
+        if (url.includes("/objects/") && method === "PUT") {
+          return new Response(
+            JSON.stringify({
+              status: "active",
+              revisionId: "22222222-2222-4222-8222-222222222222",
+              version: 2,
+              digest: "c".repeat(64),
+              active: {
+                revisionId: "22222222-2222-4222-8222-222222222222",
+                version: 2,
+                digest: "c".repeat(64),
+              },
+              message: "published",
+              nextAction: "none",
+            }),
+          );
+        }
+        return new Response(JSON.stringify({ error: { code: "not_found" } }), {
+          status: 404,
+        });
+      }),
+    );
+    authStore.setToken("rules-token");
+    renderApp("/rules/edit/classificationPolicies/class-a");
+    await screen.findByRole("dialog", {
+      name: "编辑分类规则 · Movie classification",
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "编辑规则 1" }));
+
+    await user.click(screen.getByRole("button", { name: "浏览目录" }));
+    // Root listing only offers real directories.
+    const picker = await screen.findByRole("group", {
+      name: "选择目标目录",
+    });
+    expect(within(picker).getByRole("button", { name: "电影" })).toBeVisible();
+    await user.click(within(picker).getByRole("button", { name: "电影" }));
+    await screen.findByRole("button", { name: "华语" });
+    await user.click(screen.getByRole("button", { name: "华语" }));
+    await screen.findByRole("button", { name: "选择当前目录" });
+    await user.click(screen.getByRole("button", { name: "选择当前目录" }));
+    expect(screen.getByLabelText("相对路径")).toHaveValue("电影/华语");
+    // Choosing a directory is a read-only draft change: no media operation or
+    // configuration save traveled.
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+
+    // A library switch closes the old listing and revalidates the kept path in
+    // the new library; the failure is stated without silently changing input.
+    await user.selectOptions(screen.getByLabelText("目标媒体库"), "tv");
+    expect(
+      await screen.findByText(/当前相对路径在新选择的媒体库中不可用/),
+    ).toBeVisible();
+    expect(screen.queryByRole("group", { name: "选择目标目录" })).toBeNull();
+
+    // An out-of-root manual path is refused by the ordinary field validation
+    // and never reaches a mutating request.
+    const path = screen.getByLabelText("相对路径");
+    fireEvent.change(path, { target: { value: "../escape" } });
+    await user.click(screen.getByRole("button", { name: "完成" }));
+    const mutatingBefore = calls.filter((call) => call.method !== "GET").length;
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    expect(
+      (
+        await screen.findAllByText(
+          /相对路径只能由 1 到 32 个安全的非空名称段组成/,
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(calls.filter((call) => call.method !== "GET").length).toBe(
+      mutatingBefore,
+    );
   });
 
   it("preserves the historical destination on an unrelated edit", async () => {

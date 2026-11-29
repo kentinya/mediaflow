@@ -128,17 +128,17 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         sample: object | None = None,
         live_metadata: bool = False,
         authority: dict[str, object] | None = None,
+        diagnostic: str | None = None,
     ):
-        return self.harness.request(
-            "POST",
-            f"{ANALYSIS}/{family}",
-            {
-                **(authority or self.authority()),
-                "candidate": candidate,
-                "sample": sample,
-                "liveMetadata": live_metadata,
-            },
-        )
+        body = {
+            **(authority or self.authority()),
+            "candidate": candidate,
+            "sample": sample,
+            "liveMetadata": live_metadata,
+        }
+        if diagnostic is not None:
+            body["diagnostic"] = diagnostic
+        return self.harness.request("POST", f"{ANALYSIS}/{family}", body)
 
     def assert_no_activation(self, before) -> None:
         """Prove this request published no successor Active and kept the prior one."""
@@ -666,6 +666,118 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         self.assertEqual(body["failureCategory"], "provider_not_configured")
         self.assertIn("nextAction", body)
         self.assert_no_activation(before)
+
+    def test_connectivity_diagnostic_probes_one_fresh_provider_request(self) -> None:
+        provider = RecordingProvider()
+        registry = type("Registry", (), {"resolve": lambda self, pid: provider})()
+        harness = self.harness
+        harness.api._configuration_objects._metadata_provider_registry_factory = lambda ids: (
+            registry
+        )
+        before = harness.configuration.active()
+        status, body = self.analyze(
+            "metadataPolicies",
+            self.edit_candidate("metadataPolicies", "A"),
+            diagnostic="connectivity",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body["outcome"], "valid")
+        self.assertEqual(body["result"]["mode"], "connectivity")
+        self.assertEqual(body["result"]["diagnostic"], "connectivity")
+        self.assertTrue(body["result"]["verified"])
+        self.assertEqual(body["providerCalls"], 1)
+        self.assertEqual(len(provider.calls), 1)
+        self.assertTrue(provider.calls[0].startswith("search_movie:"))
+        self.assert_no_activation(before)
+
+    def test_connectivity_distinguishes_authentication_timeout_and_rate_limit(self) -> None:
+        from mediaflow.domain.metadata import MetadataError, MetadataErrorCode
+
+        class FailingProvider(RecordingProvider):
+            def __init__(self, code):
+                super().__init__()
+                self.code = code
+
+            def search_movie(self, query, policy=None, **kwargs):
+                self.calls.append("search_movie")
+                raise MetadataError(self.code, "bounded provider failure")
+
+        cases = (
+            (MetadataErrorCode.AUTHENTICATION_FAILED, "provider_authentication"),
+            (MetadataErrorCode.TIMEOUT, "provider_timeout"),
+            (MetadataErrorCode.RATE_LIMITED, "provider_rate_limited"),
+        )
+        for code, category in cases:
+            provider = FailingProvider(code)
+            registry = type("Registry", (), {"resolve": lambda self, pid, p=provider: p})()
+            self.harness.api._configuration_objects._metadata_provider_registry_factory = (
+                lambda ids, r=registry: r
+            )
+            status, body = self.analyze(
+                "metadataPolicies",
+                self.edit_candidate("metadataPolicies", "A"),
+                diagnostic="connectivity",
+            )
+            self.assertEqual(status, 200, code)
+            self.assertEqual(body["outcome"], "failed")
+            self.assertEqual(body["failureCategory"], category)
+            self.assertIn("nextAction", body)
+            self.assert_no_activation(self.harness.configuration.active())
+        self.assert_no_activation(self.harness.configuration.active())
+
+    def test_query_diagnostic_uses_policy_query_type_and_reports_candidates(self) -> None:
+        provider = RecordingProvider()
+        registry = type("Registry", (), {"resolve": lambda self, pid: provider})()
+        self.harness.api._configuration_objects._metadata_provider_registry_factory = lambda ids: (
+            registry
+        )
+        before = self.harness.configuration.active()
+        status, body = self.analyze(
+            "metadataPolicies",
+            self.edit_candidate("metadataPolicies", "A"),
+            sample={"title": "The Matrix", "year": 1999},
+            diagnostic="query",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body["outcome"], "valid")
+        self.assertEqual(body["result"]["diagnostic"], "query")
+        self.assertIn(body["result"]["status"], {"matched", "need_confirm"})
+        self.assertTrue(body["result"]["candidates"])
+        self.assertEqual(body["result"]["candidates"][0]["title"], "The Matrix")
+        self.assertEqual(body["providerCalls"], 1)
+        self.assert_no_activation(before)
+
+    def test_query_diagnostic_reports_no_result_as_normal_outcome(self) -> None:
+        class EmptyProvider(RecordingProvider):
+            def search_movie(self, query, policy=None, **kwargs):
+                self.calls.append("search_movie")
+                return ()
+
+        provider = EmptyProvider()
+        registry = type("Registry", (), {"resolve": lambda self, pid: provider})()
+        self.harness.api._configuration_objects._metadata_provider_registry_factory = lambda ids: (
+            registry
+        )
+        status, body = self.analyze(
+            "metadataPolicies",
+            self.edit_candidate("metadataPolicies", "A"),
+            sample={"title": "No Such Work", "year": 1999},
+            diagnostic="query",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body["outcome"], "not_matched")
+        self.assertEqual(body["result"]["status"], "not_found")
+        self.assertEqual(body["providerCalls"], 1)
+        self.assertEqual(body["failureCategory"], None)
+
+    def test_diagnostic_is_rejected_for_non_metadata_families(self) -> None:
+        status, body = self.analyze(
+            "namingPolicies",
+            self.edit_candidate("namingPolicies", "A"),
+            sample={"title": "X", "mediaType": "movie", "extension": "mkv"},
+            diagnostic="query",
+        )
+        self.assertEqual(status, 400)
 
     def test_naming_renders_typed_movie_and_tv_samples_independently(self) -> None:
         before = self.harness.configuration.active()

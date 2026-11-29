@@ -68,6 +68,8 @@ from mediaflow.domain.metadata import (
     MediaIdentity,
     MediaQueryType,
     MediaType,
+    MetadataError,
+    MetadataErrorCode,
     MetadataIdentificationStatus,
     MetadataPolicy,
 )
@@ -214,6 +216,57 @@ def _bounded(value: object, maximum: int = MAX_ANALYSIS_TEXT) -> str | None:
     return text[:maximum]
 
 
+def _metadata_error_category(code: MetadataErrorCode) -> str:
+    if code in {
+        MetadataErrorCode.AUTHENTICATION_FAILED,
+        MetadataErrorCode.PERMISSION_DENIED,
+        MetadataErrorCode.INVALID_REQUEST,
+    }:
+        return "provider_authentication"
+    if code is MetadataErrorCode.TIMEOUT:
+        return "provider_timeout"
+    if code is MetadataErrorCode.RATE_LIMITED:
+        return "provider_rate_limited"
+    if code is MetadataErrorCode.MALFORMED_RESPONSE:
+        return "provider_malformed_response"
+    if code in {
+        MetadataErrorCode.CONNECTION_FAILED,
+        MetadataErrorCode.PROVIDER_UNAVAILABLE,
+    }:
+        return "provider_unavailable"
+    return "provider_error"
+
+
+def _metadata_error_conclusion(code: MetadataErrorCode) -> str:
+    if code in {
+        MetadataErrorCode.AUTHENTICATION_FAILED,
+        MetadataErrorCode.PERMISSION_DENIED,
+        MetadataErrorCode.INVALID_REQUEST,
+    }:
+        return "连通性测试失败:Provider 鉴权或请求被拒绝"
+    if code is MetadataErrorCode.TIMEOUT:
+        return "连通性测试失败:Provider 请求超时"
+    if code is MetadataErrorCode.RATE_LIMITED:
+        return "连通性测试失败:Provider 正在限流"
+    if code is MetadataErrorCode.CONNECTION_FAILED:
+        return "连通性测试失败:无法连接 Provider"
+    return "连通性测试失败:Provider 返回技术错误"
+
+
+def _metadata_error_next_action(code: MetadataErrorCode) -> str:
+    if code in {
+        MetadataErrorCode.AUTHENTICATION_FAILED,
+        MetadataErrorCode.PERMISSION_DENIED,
+        MetadataErrorCode.INVALID_REQUEST,
+    }:
+        return "核对部署环境中的 Provider 凭据与权限,然后显式重新测试连通性"
+    if code is MetadataErrorCode.TIMEOUT:
+        return "检查网络与 Provider 超时设置,然后显式重新测试连通性"
+    if code is MetadataErrorCode.RATE_LIMITED:
+        return "等待限流窗口结束后显式重新测试连通性"
+    return "检查 Provider 可用性与网络,然后显式重新测试连通性"
+
+
 class RulesObjectAnalysisService:
     """Object-scoped analysis over one exact configuration context."""
 
@@ -237,6 +290,7 @@ class RulesObjectAnalysisService:
         object_id: str | None,
         sample: Mapping[str, object] | None = None,
         live_metadata: bool = False,
+        diagnostic: str | None = None,
     ) -> AnalysisResult:
         """Analyse exactly one submitted object of ``family`` from one exact revision.
 
@@ -275,6 +329,7 @@ class RulesObjectAnalysisService:
                     resolved_object_id,
                     sample,
                     live_metadata=live_metadata,
+                    diagnostic=diagnostic,
                 )
             if family == "namingPolicies":
                 return self._analyze_naming_policy(revision, stored, resolved_object_id, sample)
@@ -772,6 +827,7 @@ class RulesObjectAnalysisService:
         sample: Mapping[str, object] | None,
         *,
         live_metadata: bool,
+        diagnostic: str | None = None,
     ) -> AnalysisResult:
         if stored is None:
             raise ValueError("MetadataPolicy candidate is missing")
@@ -790,10 +846,22 @@ class RulesObjectAnalysisService:
             "policyId": policy.policy_id,
             "effectiveSettings": settings,
             "credentialReadiness": readiness,
-            "mode": "live" if live_metadata else "offline",
+            "mode": (
+                diagnostic
+                if diagnostic in {"connectivity", "query"}
+                else "live"
+                if live_metadata
+                else "offline"
+            ),
             "queryType": policy.query_type.value,
             "verified": False,
         }
+        if diagnostic == "connectivity":
+            return self._probe_metadata_connectivity(policy, object_id, document)
+        if diagnostic == "query":
+            if sample is None:
+                raise ValueError("metadata query diagnostic requires a bounded sample")
+            return self._run_live_metadata(revision, policy, stored, object_id, sample, document)
         if not live_metadata:
             # Offline success proves local configuration only: it does not prove
             # credentials, connectivity or an identified movie/show.
@@ -810,6 +878,125 @@ class RulesObjectAnalysisService:
                 next_action=("如需真实识别,请显式启用实时测试;离线成功不构成 Provider 成功"),
             )
         return self._run_live_metadata(revision, policy, stored, object_id, sample, document)
+
+    def _probe_metadata_connectivity(
+        self,
+        policy: MetadataPolicy,
+        object_id: str | None,
+        document: dict[str, object],
+    ) -> AnalysisResult:
+        """One bounded, explicit connectivity probe against the candidate Provider.
+
+        The probe issues a single fresh search using the candidate policy's own
+        language/region/timeout/retry constraints and a fixed harmless title. It
+        distinguishes configuration, authentication, timeout, rate limiting and
+        transport failure; a zero-result search is still a healthy connection.
+        """
+
+        document["diagnostic"] = "connectivity"
+        document["mode"] = "connectivity"
+        factory = self._objects._metadata_provider_registry_factory
+        if factory is None:
+            document["failureCategory"] = "provider_not_configured"
+            return AnalysisResult(
+                "metadataPolicies",
+                object_id,
+                "failed",
+                "连通性测试失败:未配置 Provider",
+                result=document,
+                message="本服务未配置可构造的 Metadata Provider",
+                next_action="配置被引用的 Provider,然后显式重新测试连通性",
+                failure_category="provider_not_configured",
+                provider_calls=0,
+            )
+        try:
+            registry = factory((str(policy.provider_id),))
+            provider = registry.resolve(str(policy.provider_id))
+        except MetadataProviderBootstrapError as error:
+            document["failureCategory"] = error.category
+            return AnalysisResult(
+                "metadataPolicies",
+                object_id,
+                "failed",
+                "连通性测试失败:Provider 配置或凭据不可用",
+                result=document,
+                message=_bounded(error.message, 384),
+                next_action=_bounded(error.next_action, 384),
+                failure_category=error.category,
+                provider_calls=0,
+            )
+        except Exception as error:
+            document["failureCategory"] = "provider_unavailable"
+            return AnalysisResult(
+                "metadataPolicies",
+                object_id,
+                "failed",
+                "连通性测试失败:Provider 不可用",
+                result=document,
+                message=_bounded(f"{type(error).__name__}", 384),
+                next_action="检查被引用 Provider 的部署配置与凭据,然后显式重新测试连通性",
+                failure_category="provider_unavailable",
+                provider_calls=0,
+            )
+        probe = MediaParserService().parse(
+            FileContext(
+                "offline-preview",
+                "offline-preview",
+                "MediaFlow.Connectivity.Probe",
+                "MediaFlow.Connectivity.Probe",
+                (),
+                "mkv",
+                "",
+            )
+        )
+        try:
+            # One fresh request: a cached answer would prove nothing about the
+            # live connection the operator just asked to test. A TV-only
+            # policy probes its actual search endpoint; the other query types
+            # use the movie search the connectivity check needs.
+            if policy.query_type is MediaQueryType.TV:
+                provider.search_tv(probe, policy, force_refresh=True)
+            else:
+                provider.search_movie(probe, policy, force_refresh=True)
+        except MetadataError as error:
+            category = _metadata_error_category(error.code)
+            document["failureCategory"] = category
+            document["errorCode"] = error.code.value
+            return AnalysisResult(
+                "metadataPolicies",
+                object_id,
+                "failed",
+                _metadata_error_conclusion(error.code),
+                result=document,
+                message=_bounded(error, 384),
+                next_action=_metadata_error_next_action(error.code),
+                failure_category=category,
+                provider_calls=1,
+            )
+        except Exception as error:
+            document["failureCategory"] = "provider_error"
+            return AnalysisResult(
+                "metadataPolicies",
+                object_id,
+                "failed",
+                "连通性测试失败:Provider 返回技术错误",
+                result=document,
+                message=_bounded(f"{type(error).__name__}", 384),
+                next_action="检查 Provider 可用性与凭据,然后显式重新测试连通性",
+                failure_category="provider_error",
+                provider_calls=1,
+            )
+        document["verified"] = True
+        return AnalysisResult(
+            "metadataPolicies",
+            object_id,
+            "valid",
+            "连通性测试通过:Provider 已返回有界响应",
+            result=document,
+            message="本次探测按候选策略的 Provider、语言、区域、超时与重试设置发起了一次新请求",
+            next_action="查询指定媒体以验证真实识别结果;连通成功不代表标题一定可匹配",
+            provider_calls=1,
+        )
 
     def _metadata_credential_readiness(self, provider_id: str) -> dict[str, object]:
         return {
@@ -944,13 +1131,48 @@ class RulesObjectAnalysisService:
             if identity
             else None
         )
+        candidates: list[dict[str, object]] = []
+        if result.match is not None:
+            for scored in result.match.candidate_scores[:5]:
+                candidate = scored.candidate
+                candidates.append(
+                    {
+                        "providerId": _bounded(candidate.provider_id, 128),
+                        "mediaType": candidate.media_type.value,
+                        "title": _bounded(candidate.title, 512),
+                        "year": candidate.canonical_year,
+                        "score": round(scored.total_score, 2),
+                        "exactTitle": scored.exact_title,
+                        "exactYear": scored.exact_year,
+                    }
+                )
+            document["candidateCount"] = len(result.match.candidate_scores)
+            document["candidates"] = candidates
+            document["reasons"] = [_bounded(reason, 240) for reason in result.match.reasons[:8]]
         document["verified"] = identity is not None
+        if document.get("mode") == "query":
+            document["diagnostic"] = "query"
         failed = result.status is MetadataIdentificationStatus.PROVIDER_ERROR
+        status = result.status.value
+        conclusion = {
+            "matched": "查询找到并确认了媒体身份",
+            "need_confirm": "查询找到候选,但需要人工确认",
+            "ambiguous": "查询找到多个相近候选,无法唯一确认",
+            "not_found": "查询没有找到匹配的媒体",
+            "metadata_mismatch": "查询找到条目,但媒体信息与输入不一致",
+            "provider_error": "查询遇到 Provider 技术失败",
+        }.get(status, f"查询完成:{status}")
+        if document.get("mode") == "query" and status in {"need_confirm", "ambiguous"}:
+            conclusion = f"{conclusion};请核对候选后再决定是否采用"
         return AnalysisResult(
             "metadataPolicies",
             object_id,
-            "failed" if failed else "valid",
-            ("实时元数据测试技术失败" if failed else f"实时元数据测试完成:{result.status.value}"),
+            "failed"
+            if failed
+            else "not_matched"
+            if status in {"not_found", "metadata_mismatch"}
+            else "valid",
+            conclusion,
             result=document,
             message=(
                 _bounded(getattr(result.error, "code", "provider_error"), 128)

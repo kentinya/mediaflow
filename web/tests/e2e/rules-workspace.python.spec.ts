@@ -1,0 +1,242 @@
+import { expect, test, type Page } from "@playwright/test";
+import { accountForToken, submitSignIn } from "./auth";
+
+/**
+ * Real-Python browser proof for the revised organizing-rules experience
+ * (PATCH-20261130-1).
+ *
+ * Runs against `playwright.python.automation.config.ts`, which serves the built
+ * Web artifact through the production `MediaFlowApi` over one temporary SQLite
+ * runtime database and the checked example Active configuration. There is no
+ * production media, credential or external Provider involved.
+ *
+ * Proven journey: the overview carries the real count summary and the same
+ * searchable type-binding inventory; the seven inventories keep their typed
+ * fields; RecognitionType redirects its single-test position to the complete
+ * published-Active check; MetadataPolicy offers two independent diagnostics
+ * that perform no Provider call until explicitly triggered; naming templates
+ * highlight placeholders inside the real editor; and the classification
+ * internal editor adds the eight templates through its smaller sub-dialog,
+ * keeps inline editing next to the row and browses real directory roots without
+ * creating anything.
+ */
+
+const ADMIN_TOKEN = "harness-admin-token";
+
+async function connectOn(page: Page, path: string): Promise<void> {
+  await page.goto(path);
+  await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+  await expect(
+    page.getByRole("heading", { name: "整理规则", exact: true }),
+  ).toBeVisible();
+}
+
+function recordApiCalls(
+  page: Page,
+): { readonly method: string; readonly path: string }[] {
+  const calls: { method: string; path: string }[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/")) {
+      calls.push({ method: request.method(), path: url.pathname });
+    }
+  });
+  return calls;
+}
+
+async function discardOpenCard(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "关闭规则表单" }).click();
+  const confirmation = page.getByRole("alertdialog", {
+    name: "放弃未保存的修改？",
+  });
+  if (await confirmation.count()) {
+    await confirmation
+      .getByRole("button", { name: "放弃并关闭", exact: true })
+      .click();
+  }
+}
+
+test.describe("Rules workspace experience (real Python)", () => {
+  test("overview counts and the searchable type-binding list share the real Active", async ({
+    page,
+  }) => {
+    await connectOn(page, "/rules");
+    await expect(
+      page.getByRole("heading", { name: "规则概览", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("策略数量与启用概况")).toBeVisible();
+    // The real example Active publishes three type bindings.
+    await expect(page.getByRole("row", { name: /type-A/ })).toBeVisible();
+    await expect(page.getByRole("row", { name: /type-C/ })).toBeVisible();
+    await expect(
+      page.getByRole("columnheader", { name: "名称 / ID" }),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "配置缺口" })).toHaveCount(
+      0,
+    );
+    // No routine manual refresh control remains.
+    await expect(page.getByRole("button", { name: /^刷新/ })).toHaveCount(0);
+
+    const search = page.getByRole("searchbox", { name: "搜索识别类型名称" });
+    await search.fill("type-C");
+    await expect(page.getByRole("row", { name: /type-C/ })).toBeVisible();
+    await expect(page.getByRole("row", { name: /type-A/ })).toHaveCount(0);
+    await search.fill("");
+    await expect(page.getByRole("row", { name: /type-A/ })).toBeVisible();
+  });
+
+  test("recognition type sends its former single test to the complete published check", async ({
+    page,
+  }) => {
+    const calls = recordApiCalls(page);
+    await connectOn(page, "/rules?section=recognitionTypes");
+    await expect(page.getByRole("row", { name: /Normal Movie/ })).toBeVisible();
+    await page.getByRole("button", { name: "添加识别类型" }).click();
+    const dialog = page.getByRole("dialog", { name: "添加识别类型" });
+    await dialog.getByLabel(/^ID/).fill("harness-ui-type");
+    await dialog.getByLabel(/^名称/).fill("界面证明类型");
+    // Both tabs keep one measured hit area across the selection change.
+    const settingsTab = dialog.getByRole("tab", { name: "设置" });
+    const testTab = dialog.getByRole("tab", { name: "单项测试" });
+    // Wait for the card entrance animation to settle before measuring.
+    await expect
+      .poll(async () => (await settingsTab.boundingBox())?.width)
+      .toBe(112);
+    const before = await settingsTab.boundingBox();
+    const testBefore = await testTab.boundingBox();
+    expect(before?.width).toBe(testBefore?.width);
+    expect(before?.height).toBe(testBefore?.height);
+    await testTab.click();
+    const settingsAfter = await settingsTab.boundingBox();
+    const testAfter = await testTab.boundingBox();
+    expect(settingsAfter?.width).toBe(before?.width);
+    expect(settingsAfter?.height).toBe(before?.height);
+    expect(testAfter?.width).toBe(testBefore?.width);
+    expect(testAfter?.height).toBe(testBefore?.height);
+    await expect(
+      dialog.getByRole("heading", { name: "完整流程检查" }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "测试该识别类型" }),
+    ).toHaveCount(0);
+    // Opening the check reads the form authority only; the complete-flow
+    // command runs only through its explicit button.
+    await dialog.getByRole("button", { name: "打开完整流程检查" }).click();
+    await expect(dialog.getByLabel("完整流程来源资源库")).toBeVisible();
+    expect(
+      calls.filter((entry) => entry.path.endsWith("/complete-flow")),
+    ).toHaveLength(0);
+    expect(
+      calls.filter(
+        (entry) =>
+          !entry.path.startsWith("/api/auth/") && entry.method !== "GET",
+      ),
+    ).toHaveLength(0);
+    await discardOpenCard(page);
+  });
+
+  test("metadata policies expose two independent diagnostics without an automatic Provider call", async ({
+    page,
+  }) => {
+    const calls = recordApiCalls(page);
+    await connectOn(page, "/rules?section=metadataPolicies");
+    await page.getByRole("button", { name: "添加元数据策略" }).click();
+    const dialog = page.getByRole("dialog", { name: "添加元数据策略" });
+    await dialog.getByRole("tab", { name: "单项测试" }).click();
+    await expect(
+      dialog.getByRole("heading", { name: "元数据诊断" }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "测试连通性" }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "查询指定媒体" }),
+    ).toBeVisible();
+    // Opening the card, switching to the test area and filling the query input
+    // perform no Provider probe.
+    await dialog.getByLabel("媒体名称").fill("The Matrix");
+    expect(
+      calls.filter((entry) => entry.path.includes("/analysis/")),
+    ).toHaveLength(0);
+    await discardOpenCard(page);
+  });
+
+  test("naming templates highlight placeholders in the real editor", async ({
+    page,
+  }) => {
+    await connectOn(page, "/rules?section=namingPolicies");
+    await page.getByRole("button", { name: "添加命名规则" }).click();
+    const dialog = page.getByRole("dialog", { name: "添加命名规则" });
+    const field = dialog.getByLabel("单集文件名模板");
+    await expect(field).toHaveValue(
+      "{title} - S{season:02}E{episode:02} - {episode_title}.{ext}",
+    );
+    const editor = field.locator(
+      "xpath=ancestor::div[contains(@class,'mf-template-editor')]",
+    );
+    const tokens = editor.locator("mark.mf-template-token");
+    await expect(tokens).toHaveText([
+      "{title}",
+      "{season:02}",
+      "{episode:02}",
+      "{episode_title}",
+      "{ext}",
+    ]);
+    await expect(tokens.nth(1)).toHaveAttribute("data-tone", "number");
+    // The real textarea remains editable; literal text and raw template value
+    // are preserved exactly.
+    const edited = "{title} [{season:02}] 字面 text.{ext}";
+    await field.fill(edited);
+    await expect(field).toHaveValue(edited);
+    await expect(editor.locator(".mf-template-mirror")).toHaveText(edited);
+    await discardOpenCard(page);
+  });
+
+  test("classification adds templates through the smaller dialog, edits inline and browses directories read-only", async ({
+    page,
+  }) => {
+    await connectOn(page, "/rules?section=classificationPolicies");
+    await page.getByRole("button", { name: "添加分类规则" }).click();
+    const dialog = page.getByRole("dialog", { name: "添加分类规则" });
+    await dialog.getByLabel(/^ID/).fill("harness-classification");
+    await dialog.getByLabel(/^名称/).fill("界面分类策略");
+    await dialog.getByRole("button", { name: "添加规则" }).click();
+
+    const subdialog = dialog.getByRole("dialog", { name: "添加规则" });
+    const outerBox = await dialog.boundingBox();
+    const subdialogBox = await subdialog.boundingBox();
+    expect(subdialogBox?.width ?? 0).toBeLessThan(outerBox?.width ?? 0);
+    expect(subdialogBox?.height ?? 0).toBeLessThan(outerBox?.height ?? 0);
+    await expect(subdialog.locator("[data-preset]")).toHaveCount(9);
+    await subdialog.getByRole("button", { name: "国漫" }).click();
+    await subdialog
+      .getByRole("button", { name: "添加并继续", exact: true })
+      .click();
+    await expect(subdialog.getByText(/可继续添加/)).toBeVisible();
+    await subdialog.getByRole("button", { name: "动画电影" }).click();
+    await subdialog.getByRole("button", { name: "添加", exact: true }).click();
+
+    // The inline editor sits with the added rule and keeps one media-type
+    // multi-select with the template conditions.
+    await expect(dialog.getByRole("row", { name: /国漫/ })).toBeVisible();
+    await expect(dialog.getByRole("row", { name: /动画电影/ })).toBeVisible();
+    const editor = dialog.getByRole("group", { name: "规则编辑 2" });
+    await expect(editor.getByRole("checkbox", { name: /电影/ })).toBeChecked();
+    await expect(
+      editor.getByRole("checkbox", { name: /剧集/ }),
+    ).not.toBeChecked();
+
+    // The destination browser reads the real configured MediaLibrary root and
+    // offers the root selection without creating a directory. Switching the
+    // library revalidates the kept path; clearing it and browsing the root
+    // proves the isolated real read.
+    await editor.getByLabel("目标媒体库").selectOption("movies");
+    await editor.getByLabel("相对路径").fill("");
+    await editor.getByRole("button", { name: "浏览目录" }).click();
+    const picker = editor.getByRole("group", { name: "选择目标目录" });
+    await expect(
+      picker.getByRole("button", { name: "选择库根" }),
+    ).toBeVisible();
+    await discardOpenCard(page);
+  });
+});

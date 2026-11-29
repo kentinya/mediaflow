@@ -1133,30 +1133,36 @@ The shared Web panel keeps one current run. Main checks and result-local reruns 
 pending, success and failure; only the matching run identity may settle that result. Currentness
 still binds the submitted candidate/sample/Active, so late evidence cannot become current again.
 
-RecognitionType definition needs no sample or downstream binding. Optional associated-rule
-analysis uses only its bounded relevant set; absent rules are inapplicable. RecognitionRule reuses
-production Parser/condition evaluation, reports bounded expected/actual condition truth including
-non-match, and stops before downstream policy resolution. It does not force a type or claim that
-one rule wins global competition. Binding analysis checks its type, uniqueness and four references.
-Offline Metadata checks its own settings without Provider construction or credentials; explicit
-live testing uses that candidate policy through the Provider port. Typed Naming and Classification
-samples reuse the pure production engines; Classification validates its own destination references.
-Organize explains effects, permissions and required capabilities without fabricating observed
-physical readiness. Local offline analysis performs zero Provider and media Storage I/O.
+RecognitionRule reuses production Parser/condition evaluation, reports bounded expected/actual
+condition truth including non-match, and stops before downstream policy resolution. It does not
+force a type or claim that one rule wins global competition. Binding validity (type, uniqueness and
+four references) is checked by Save; there is no separate object test. Metadata has two independent
+explicit diagnostics: a fresh bounded connectivity probe and a title/year query using the policy's
+query type, language, region and matching rules. Typed Naming and Classification samples reuse the
+pure production engines; Classification validates its own destination references. Organize explains
+effects, permissions and required capabilities inside its settings without fabricating observed
+physical readiness; it has no separate object test. Local offline analysis performs zero Provider
+and media Storage I/O.
 
-Rules Overview's separately labelled `完整流程检查` uses the exact current Active and the shared
-complete pipeline, including real recognition competition and policy resolution. It reports
-missing prerequisites and labels supplied offline synthetic identity; explicit live Metadata
-intent remains separate. Necessary destination observations are bounded read-only Storage calls.
+RecognitionType's former single-test position is the sole Web `完整策略检查` entry. It uses the
+exact current Active and the shared complete pipeline, including real recognition competition and
+policy resolution. It reports missing prerequisites and labels supplied offline synthetic identity;
+explicit live Metadata intent remains separate. Overview carries real counts and the type-binding
+inventory, not a separate complete-check block. Binding and Organize are settings-only; Metadata
+offers two independent diagnostics. Necessary destination observations are bounded read-only
+Storage calls.
 Save still independently validates the whole successor and applicable publication evidence before
 atomic activation. Local evidence grants neither publication nor execution. Historical full-test
 API behavior/evidence, immutable snapshots and admitted Task/Automation pins retain their
 original scope. No alternate domain evaluator, runtime authority or Storage mutator is introduced.
 
-The Rules workspace owns its content title/description and read-only refresh; its shared topbar
-contains the account control. Overview has no inventory search; each of the seven
-inventories keeps one local search and its existing state filter. Normal refresh retains the
-current section, filters and unsaved form input. The shared authorized-read boundary still owns
+The Rules workspace owns its content title/description without a routine manual refresh; its shared
+topbar contains the account control. Overview shows real counts/enabled totals above the complete
+type-binding inventory with its search, state filter and Add/Copy/Edit; each of the seven inventories
+keeps one local search and existing state filter. Entry, a successful publication and an Active
+change observed while the page is visible reread the same exact Active and retain the current
+section, filters, scroll and unsaved form input; a failed background read labels the prior snapshot
+as not current and offers a bounded reread. The shared authorized-read boundary still owns
 authentication and read failures; it does not present cached data as a successful refresh.
 Normal workspace chrome omits the Active sequence and Settings handoff; exact Active publication
 checks remain authoritative, diagnostics stay in Settings, and unavailable configuration retains

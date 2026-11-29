@@ -115,7 +115,7 @@
             "impact": "referenced",
             "incoming": 2
           },
-          "summary": "5 classification rules"
+          "summary": "5 条分类规则"
         },
         {
           "description": "",
@@ -126,7 +126,7 @@
             "impact": "referenced",
             "incoming": 1
           },
-          "summary": "1 classification rules"
+          "summary": "1 条分类规则"
         }
       ],
       "metadataPolicies": [
@@ -139,7 +139,7 @@
             "impact": "referenced",
             "incoming": 1
           },
-          "summary": "tmdb · movie · zh-CN · CN"
+          "summary": "tmdb · 电影 · zh-CN · CN"
         },
         {
           "description": "",
@@ -150,7 +150,7 @@
             "impact": "referenced",
             "incoming": 1
           },
-          "summary": "tmdb · tv · zh-CN · CN"
+          "summary": "tmdb · 剧集 · zh-CN · CN"
         },
         {
           "description": "",
@@ -161,7 +161,7 @@
             "impact": "referenced",
             "incoming": 1
           },
-          "summary": "tmdb · movie · zh-CN · CN"
+          "summary": "tmdb · 电影 · zh-CN · CN"
         }
       ],
       "namingPolicies": [
@@ -174,7 +174,7 @@
             "impact": "referenced",
             "incoming": 2
           },
-          "summary": "movie templates"
+          "summary": "电影模板"
         },
         {
           "description": "",
@@ -185,7 +185,7 @@
             "impact": "referenced",
             "incoming": 1
           },
-          "summary": "tv templates"
+          "summary": "剧集模板"
         }
       ],
       "organizePolicies": [
@@ -198,7 +198,7 @@
             "impact": "referenced",
             "incoming": 2
           },
-          "summary": "MOVE · conflict manual"
+          "summary": "移动 · 冲突时手动处理"
         },
         {
           "description": "",
@@ -209,7 +209,7 @@
             "impact": "referenced",
             "incoming": 1
           },
-          "summary": "MOVE · conflict manual"
+          "summary": "移动 · 冲突时手动处理"
         }
       ],
       "recognitionRules": [
@@ -222,7 +222,7 @@
             "impact": "unreferenced",
             "incoming": 0
           },
-          "summary": "→ A · priority 100 · score 100"
+          "summary": "输出 A · 优先级 100 · 得分 100"
         },
         {
           "description": "",
@@ -233,7 +233,7 @@
             "impact": "unreferenced",
             "incoming": 0
           },
-          "summary": "→ C · priority 100 · score 100"
+          "summary": "输出 C · 优先级 100 · 得分 100"
         },
         {
           "description": "",
@@ -244,7 +244,7 @@
             "impact": "unreferenced",
             "incoming": 0
           },
-          "summary": "→ B · priority 100 · score 100"
+          "summary": "输出 B · 优先级 100 · 得分 100"
         }
       ],
       "recognitionTypes": [
@@ -299,7 +299,7 @@
             "impact": "unreferenced",
             "incoming": 0
           },
-          "summary": "Metadata: A · Naming: A · Classification: A · Organize: A"
+          "summary": "元数据 A · 命名 A · 分类 A · 整理 A"
         },
         {
           "description": "",
@@ -317,7 +317,7 @@
             "impact": "unreferenced",
             "incoming": 0
           },
-          "summary": "Metadata: B · Naming: B · Classification: B · Organize: B"
+          "summary": "元数据 B · 命名 B · 分类 B · 整理 B"
         },
         {
           "description": "",
@@ -335,7 +335,7 @@
             "impact": "unreferenced",
             "incoming": 0
           },
-          "summary": "Metadata: C · Naming: A · Classification: A · Organize: A"
+          "summary": "元数据 C · 命名 A · 分类 A · 整理 A"
         }
       ]
     }

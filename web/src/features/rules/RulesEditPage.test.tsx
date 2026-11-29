@@ -1,12 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authStore } from "../../shared/api/auth-store";
 import { renderApp } from "../../../tests/utils";
@@ -58,7 +51,7 @@ function localAnalysisPayload(
 }
 
 describe("RulesEditPage edit card", () => {
-  it("opens the edit card local test with typed controls and no complete-chain preview", async () => {
+  it("opens the edit card with settings and the published complete strategy check", async () => {
     const requests: { method: string; url: string }[] = [];
     vi.stubGlobal(
       "fetch",
@@ -90,103 +83,23 @@ describe("RulesEditPage edit card", () => {
     const idField = within(dialog).getByLabelText(/^ID/) as HTMLInputElement;
     expect(idField.value).toBe("C");
     expect(idField.readOnly).toBe(true);
-    // The legacy complete-chain preview area and its entry buttons are gone
-    // from the edit surface (Slice54 RO-3); only the two local areas remain.
-    for (const name of [
-      "完整链路预览",
-      "测试识别策略",
-      "预览分类",
-      "预览命名",
-      "解释整理权限",
-    ]) {
-      expect(within(dialog).queryByText(name)).toBeNull();
-      expect(within(dialog).queryByRole("button", { name })).toBeNull();
-    }
-    expect(within(dialog).getByRole("tab", { name: "设置" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    // The retired local type test is replaced by the one complete published
+    // Active check; settings keep every editable field.
     await userEvent.click(
       within(dialog).getByRole("tab", { name: "单项测试" }),
     );
     expect(
-      await within(dialog).findByRole("heading", { name: "测试与预览" }),
+      await within(dialog).findByRole("heading", { name: "完整流程检查" }),
     ).toBeVisible();
-    // The identification sample stays typed and explicit; the association is
-    // an opt-in and nothing runs on open, switch or opt-in.
-    expect(within(dialog).getByLabelText("试识别关联规则")).toBeVisible();
-    expect(within(dialog).queryByLabelText("测试合成路径")).toBeNull();
-    await userEvent.click(within(dialog).getByLabelText("试识别关联规则"));
-    expect(within(dialog).getByLabelText("测试合成路径")).toBeVisible();
     expect(
-      requests.every(
-        (entry) =>
-          entry.method === "GET" &&
-          (entry.url.endsWith("/auth/principal") ||
-            entry.url.endsWith("/form-authority") ||
-            entry.url.endsWith("/inventory") ||
-            entry.url.includes("/objects/recognitionTypes/C")),
-      ),
-    ).toBe(true);
-  });
-  it("keeps a late local-test result stale after the form changes across areas", async () => {
-    let resolveAnalysis: ((response: Response) => void) | undefined;
-    const pending = new Promise<Response>((resolve) => {
-      resolveAnalysis = resolve;
-    });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.endsWith("/auth/principal"))
-          return new Response(
-            JSON.stringify({ principal_id: "rules-principal-a" }),
-          );
-        if (url.endsWith("/form-authority"))
-          return new Response(JSON.stringify(formAuthorityPayload));
-        if (url.endsWith("/inventory"))
-          return new Response(JSON.stringify(rulesPayload));
-        if (url.includes("/objects/recognitionTypes/C"))
-          return new Response(JSON.stringify(editProjectionPayload));
-        if (url.includes("/analysis/")) return pending;
-        return new Response(JSON.stringify({ error: { code: "not_found" } }), {
-          status: 404,
-        });
-      }),
-    );
-    authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
-    const dialog = await screen.findByRole("dialog", {
-      name: "编辑识别类型 · Special",
-    });
-    await userEvent.click(
-      within(dialog).getByRole("tab", { name: "单项测试" }),
-    );
-    await within(dialog).findByRole("heading", { name: "测试与预览" });
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "测试该识别类型" }),
-    );
-    expect(
-      await within(dialog).findByText(/正在测试提交时的未保存对象/),
-    ).toBeVisible();
-    // Edit the form in the other area of the same card while the run is in
-    // flight; both areas stay mounted, so the result survives the switch.
+      within(dialog).queryByRole("button", { name: "测试该识别类型" }),
+    ).toBeNull();
+    // Switching back preserves the form and does not submit anything.
     await userEvent.click(within(dialog).getByRole("tab", { name: "设置" }));
-    fireEvent.change(within(dialog).getByLabelText(/^名称/), {
-      target: { value: "Changed while pending" },
-    });
-    await userEvent.click(
-      within(dialog).getByRole("tab", { name: "单项测试" }),
-    );
-    await act(async () => {
-      resolveAnalysis?.(new Response(JSON.stringify(localAnalysisPayload({}))));
-      await pending;
-    });
-    expect(await within(dialog).findByText(/该结果已过期/)).toBeVisible();
-    expect(
-      within(dialog).getByRole("button", { name: "用当前输入重新运行此项" }),
-    ).toBeEnabled();
+    expect(within(dialog).getByLabelText(/^名称/)).toHaveValue("Special");
+    expect(requests.every((request) => request.method === "GET")).toBe(true);
   });
+
   it("renders classification decisions as readable local-test explanations", async () => {
     const bodies: Record<string, unknown>[] = [];
     vi.stubGlobal(
@@ -302,66 +215,6 @@ describe("RulesEditPage edit card", () => {
           typeof body.liveMetadata === "boolean" && body.liveMetadata === false,
       ),
     ).toBe(true);
-  });
-  it("shows typed sample validation recovery and reruns after correction", async () => {
-    const bodies: Record<string, unknown>[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        if (url.endsWith("/auth/principal"))
-          return new Response(
-            JSON.stringify({ principal_id: "rules-principal-a" }),
-          );
-        if (url.endsWith("/form-authority"))
-          return new Response(JSON.stringify(formAuthorityPayload));
-        if (url.endsWith("/inventory"))
-          return new Response(JSON.stringify(rulesPayload));
-        if (url.includes("/objects/recognitionTypes/C"))
-          return new Response(JSON.stringify(editProjectionPayload));
-        if (url.includes("/analysis/")) {
-          bodies.push(
-            JSON.parse(String(init?.body)) as Record<string, unknown>,
-          );
-          return new Response(JSON.stringify(localAnalysisPayload({})));
-        }
-        return new Response(JSON.stringify({ error: { code: "not_found" } }), {
-          status: 404,
-        });
-      }),
-    );
-    authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
-    const dialog = await screen.findByRole("dialog", {
-      name: "编辑识别类型 · Special",
-    });
-    await userEvent.click(
-      within(dialog).getByRole("tab", { name: "单项测试" }),
-    );
-    await within(dialog).findByRole("heading", { name: "测试与预览" });
-    await userEvent.click(within(dialog).getByLabelText("试识别关联规则"));
-    // A bounded invalid sample is refused before any request travels.
-    fireEvent.change(within(dialog).getByLabelText("测试合成路径"), {
-      target: { value: "" },
-    });
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "测试该识别类型" }),
-    );
-    expect(
-      await within(dialog).findByText(/需要一个不超过 4096 个字符的合成路径/),
-    ).toBeVisible();
-    expect(bodies).toHaveLength(0);
-    // Correcting the input in place re-runs explicitly with the fixed sample.
-    fireEvent.change(within(dialog).getByLabelText("测试合成路径"), {
-      target: { value: "电影/The Matrix (2000).mkv" },
-    });
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "用当前输入重新运行此项" }),
-    );
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]?.sample).toMatchObject({
-      path: "电影/The Matrix (2000).mkv",
-    });
   });
 });
 
@@ -902,29 +755,19 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     expect(within(dialog).getByLabelText(/^描述/)).toHaveValue("乙的新说明");
     expect(harness.puts).toHaveLength(1);
 
-    // …and adopting applies that one verified context to the local test.
-    await user.click(within(dialog).getByRole("tab", { name: "单项测试" }));
-    await user.click(
-      within(dialog).getByRole("button", { name: "测试该识别类型" }),
-    );
-    await waitFor(() => expect(harness.analyses).toHaveLength(1));
-    expect(harness.analyses[0]).toMatchObject({
-      expectedVersion: 2,
-      expectedRevisionId: v2Active.revisionId,
-      values: expect.objectContaining({
-        id: "C",
-        description: "乙的新说明",
-      }),
-    });
-    expect(await within(dialog).findByText(/本地检查通过/)).toBeVisible();
-    expect(within(dialog).queryByText(/测试未完成/)).toBeNull();
-    // The verified context also re-enables one explicit Save on v2 without
-    // any automatic re-submission in between.
+    // Adopting applies the verified v2 value and baseline together; it does
+    // not automatically run any check or Save.
     expect(within(dialog).getByRole("button", { name: "保存" })).toBeEnabled();
     expect(harness.puts).toHaveLength(1);
+    expect(harness.analyses).toHaveLength(0);
+    await user.click(within(dialog).getByRole("tab", { name: "单项测试" }));
+    expect(
+      await within(dialog).findByRole("heading", { name: "完整流程检查" }),
+    ).toBeVisible();
+    expect(harness.analyses).toHaveLength(0);
   });
 
-  it("re-checks the kept input onto v2, marks older evidence stale and reruns with the re-checked context", async () => {
+  it("re-checks the kept input onto v2 and publishes once with that context", async () => {
     const harness = stubConflictJourney();
     authStore.setToken("rules-token");
     renderApp("/rules/edit/recognitionTypes/C");
@@ -933,19 +776,9 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     });
     const user = userEvent.setup();
 
-    // A local test first travels with the v1 identity and concludes.
-    await user.click(within(dialog).getByRole("tab", { name: "单项测试" }));
-    await user.click(
-      within(dialog).getByRole("button", { name: "测试该识别类型" }),
-    );
-    await waitFor(() => expect(harness.analyses).toHaveLength(1));
-    expect(harness.analyses[0].expectedVersion).toBe(1);
-    expect(await within(dialog).findByText(/本地检查通过/)).toBeVisible();
-
     // 乙 publishes v2; 甲's equally-sized Save with the v1 baseline is refused.
     harness.state.projection = v2Projection;
     harness.state.authority = v2Authority;
-    await user.click(within(dialog).getByRole("tab", { name: "设置" }));
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(harness.puts).toHaveLength(1));
     expect(
@@ -963,33 +796,9 @@ describe("RulesEditPage single-item test after a second administrator publishes 
       expect(within(dialog).queryByTestId("rules-verify-panel")).toBeNull(),
     );
 
-    // The candidate is unchanged; only the re-checked Active context moved,
-    // which is exactly what invalidates the earlier evidence.
+    // The candidate is unchanged; only the re-checked Active context moved.
     expect(within(dialog).getByRole("button", { name: "保存" })).toBeEnabled();
-    await user.click(within(dialog).getByRole("tab", { name: "单项测试" }));
-    expect(await within(dialog).findByText(/该结果已过期/)).toBeVisible();
-
-    await user.click(
-      within(dialog).getByRole("button", { name: "用当前输入重新运行此项" }),
-    );
-    await waitFor(() => expect(harness.analyses).toHaveLength(2));
-    expect(harness.analyses[1]).toMatchObject({
-      expectedVersion: 2,
-      expectedRevisionId: v2Active.revisionId,
-      values: expect.objectContaining({
-        id: "C",
-        description: "Special handling",
-      }),
-    });
-    // The rerun replaces the one current result instead of stacking a second
-    // copy of the same conclusion; the submitted identity is the re-checked v2.
-    await waitFor(() =>
-      expect(within(dialog).getAllByText(/本地检查通过/)).toHaveLength(1),
-    );
-
-    // Save and test share the explicitly re-checked identity: the kept input
-    // publishes once on the v2 baseline and the card closes with the result.
-    await user.click(within(dialog).getByRole("tab", { name: "设置" }));
+    expect(harness.analyses).toHaveLength(0);
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(harness.puts).toHaveLength(2));
     const published = harness.puts[1] as {
@@ -998,7 +807,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     };
     expect(published.expectedVersion).toBe(2);
     expect(published.object.description).toBe("Special handling");
-    expect(harness.analyses).toHaveLength(2);
+    expect(harness.analyses).toHaveLength(0);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await screen.findByText(/已发布为新的 Active/)).toBeVisible();
   });

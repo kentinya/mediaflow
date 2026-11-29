@@ -29,6 +29,7 @@ scope and delivery state remain in root contracts, [Roadmap](roadmap.md) and [Pr
 
 | Authorized amendment | Superseded V1 meaning / retained boundary |
 |---|---|
+| `PATCH-20261130-1` — CURRENT | Rules overview/list presentation, automatic Active reread, Metadata diagnostics, naming highlighting, classification internal editing and the complete-strategy-check entry follow the authorized standalone correction. `V2-RULES-001/006/009/011/012` retain their IDs with updated current wording; Slice54 acceptance history, publication, RBAC, pins, C→A identity and non-replay remain. [Current V2 requirements](v2-requirements.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed) |
 | `PATCH-20261129-4` — CURRENT | V2 form exits use a shared independent confirmation for unsaved changes. The card shows the decision in its title and buttons. Explicit submission and in-flight protection continue to apply. [V2 form discard requirements](v2-requirements.md#current--form-discard-confirmation) |
 | 2026-11-29, `PATCH-20261129-1` — CURRENT | V2 Explore uses a compact integer rating slider, the existing language catalog and continuous browsing in a bounded grid. This updates the Web presentation under `V2-EXPLORE-003–006/013/015`. [Current Explore requirements](v2-requirements.md#current--v2-explore-homepage-slice51-pass--closed) |
 | 2026-11-29, `V2-UX-004/012` — CURRENT / Slice 60 PASS / CLOSED | Entry and the nine Web workspaces share two themes and browser-local backgrounds. The accepted presentation covers readable controls, unified first screens and scrolling. Appearance is managed from authenticated System Settings. Existing identity, publication, authority and effect rules still apply. [V2 Web appearance requirements](v2-requirements.md#current--unified-web-entry-and-appearance-slice-60-pass--closed) |
@@ -103,9 +104,13 @@ CURRENT；完整 B Closure Packet 保留于 `edef2b9dfb3726f8aca6b4d7c4a7ae233f9
 本机时区及权限/执行语义不变。独立修正的审查指针见 [TASK.md](../TASK.md)，不改写原 Slice
 的接受事实或冻结 V1 定义。
 
-整理规则的已接受展示修正归入 `V2-RULES-001`：内容区页头负责标题、说明和刷新，概览无清单
-搜索，七类清单各保留一个本地搜索及状态筛选；八分类卡片和清单内部设计保留。正常态不常驻
-配置序号/设置工具行；Settings 诊断、异常恢复及精确 Active/权限/发布语义保持。
+整理规则的当前展示由 `V2-RULES-001/006/009/011/012` 与 `PATCH-20261130-1` 定义：内容区页头负责
+标题、说明，不常驻刷新按钮；概览显示真实数量与启用概况，并承接类型策略清单、搜索、状态筛选及
+添加/编辑/复制。进入、发布成功及页面可见期间观察到新 Active 时自动重读同一精确 Active，保留
+表单草稿、筛选和滚动；后台读取失败标明旧快照不是当前 Active。七类清单统一列对齐、名称/ID 同行、
+长值可读可复制，摘要为可搜索的简短中文。八分类卡片和清单内部设计保留。单项测试按对象适用性
+呈现：识别类型位置为唯一的已发布 Active 完整策略检查，元数据为两项独立诊断，绑定与整理策略
+仅保留设置；Settings 诊断、异常恢复及精确 Active/权限/发布语义保持。
 现行验收定义见 [V2 Requirements](v2-requirements.md)，完整旅程见
 [Recognition and rules](product-experience.md#recognition-and-rules)。
 
@@ -857,8 +862,9 @@ CURRENT；未明确列出的后续目标不得描述为已实现。
   的指纹仍绑定。Rename / Delete 元数据校验不读取选中文件内容；批量/长 Delete 持久化独立结果，
   未知变更不自动重放。文本编辑保留有界内容摘要；跨 Storage Move 仍为 Copy→摘要验证→Delete。
 - Rules 八区导航、当前区搜索、完整列表及显式 Add/Copy/Edit 卡片保留一次 checked Save。
-  默认测试仅分析当前候选及必要依赖；Overview 单独完整流程检查。离线局部测试零 Provider / Storage
-  I/O，结果不替代全图发布、完整规划或执行授权。
+  识别类型、识别规则、命名和分类按对象适用性提供本对象测试；绑定与整理策略仅保留设置。
+  识别类型位置提供唯一的已发布 Active 完整策略检查，离线局部测试零 Provider / Storage I/O，
+  结果不替代全图发布、完整规划或执行授权。
 - 新分类使用 MediaLibrary + 安全 `path`，不追加库显示名/ID；旧 `library/path` 显式转换并保留原路径，
   历史快照、Preview、Task 和授权继续沿用其原语义。
 - 两类库的 list/grid 长名称、空白和路径身份保持精确；完整名称可查看，面包屑有界滚动、工具栏重排。

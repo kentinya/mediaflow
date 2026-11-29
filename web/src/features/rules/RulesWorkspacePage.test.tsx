@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authStore } from "../../shared/api/auth-store";
 import { rulesPayload } from "../../entities/rules/rules-workspace.test";
@@ -108,7 +114,7 @@ describe("RulesWorkspacePage", () => {
     },
   );
 
-  it("keeps the content header during loading and guards a delayed refresh without losing filters", async () => {
+  it("keeps filters and content while an automatic reread is delayed", async () => {
     const { mock, calls } = stubRules();
     let release: ((response: Response) => void) | undefined;
     const base = mock.getMockImplementation()!;
@@ -131,7 +137,9 @@ describe("RulesWorkspacePage", () => {
     expect(screen.getAllByRole("heading", { name: "整理规则" })).toHaveLength(
       1,
     );
-    expect(screen.getByRole("button", { name: "刷新中…" })).toBeDisabled();
+    // There is no routine manual refresh control: entry, publication and
+    // becoming visible reread the same inventory.
+    expect(screen.queryByRole("button", { name: /刷新/ })).toBeNull();
     release?.(new Response(JSON.stringify(rulesPayload)));
     mock.mockImplementation(base);
     await screen.findByRole("heading", { name: "识别类型" });
@@ -141,16 +149,19 @@ describe("RulesWorkspacePage", () => {
       screen.getByRole("combobox", { name: "状态" }),
       "enabled",
     );
+    // A background reread starts when the page becomes visible again.
     holdInventory();
-    await user.click(screen.getByRole("button", { name: "刷新" }));
-    const busy = screen.getByRole("button", { name: "刷新中…" });
-    expect(busy).toBeDisabled();
-    const count = mock.mock.calls.length;
-    await user.click(busy);
-    expect(mock).toHaveBeenCalledTimes(count);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(release).toBeDefined());
     release?.(new Response(JSON.stringify(rulesPayload)));
     mock.mockImplementation(base);
-    await screen.findByRole("button", { name: "刷新" });
+    await waitFor(() =>
+      expect(
+        mock.mock.calls.filter(([input]) =>
+          String(input).includes(inventoryPath),
+        ),
+      ).toHaveLength(2),
+    );
     expect(screen.getByRole("searchbox")).toHaveValue("Special");
     expect(screen.getByRole("combobox", { name: "状态" })).toHaveValue(
       "enabled",
@@ -171,7 +182,7 @@ describe("RulesWorkspacePage", () => {
     expect(
       screen.getByRole("link", { name: "Organizing rules" }),
     ).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("heading", { name: "规则关系概览" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "规则概览" })).toBeVisible();
     // Page entry is a pure read (inventory + principal identity): no card,
     // no form, no command.
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -181,7 +192,63 @@ describe("RulesWorkspacePage", () => {
     ).toHaveLength(1);
   });
 
-  it("row selection, search, filter, tab change and refresh never open an editor or write", async () => {
+  it("labels a failed background read as an old snapshot and recovers without presenting it as current", async () => {
+    let fail = false;
+    let inventoryReads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/auth/principal"))
+          return new Response(
+            JSON.stringify({ principal_id: "rules-principal-a" }),
+          );
+        if (url.includes(inventoryPath)) {
+          inventoryReads += 1;
+          if (fail)
+            return new Response(
+              JSON.stringify({
+                error: { code: "unavailable", message: "temporarily down" },
+              }),
+              { status: 503 },
+            );
+          return new Response(JSON.stringify(rulesPayload));
+        }
+        return new Response(JSON.stringify({ error: { code: "not_found" } }), {
+          status: 404,
+        });
+      }),
+    );
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=recognitionTypes");
+    await screen.findByRole("row", { name: /Special/ });
+    const user = userEvent.setup();
+    await user.type(
+      screen.getByRole("searchbox", { name: "搜索类型名称或描述" }),
+      "Special",
+    );
+    fail = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await screen.findByText(/当前显示的是上次成功读取的规则快照/);
+    expect(screen.getByText(/它不是当前/)).toBeVisible();
+    // The old rows remain available for reading but carry the stale label.
+    expect(screen.getByRole("row", { name: /Special/ })).toBeVisible();
+    expect(screen.getByRole("searchbox")).toHaveValue("Special");
+    expect(inventoryReads).toBeGreaterThanOrEqual(2);
+
+    fail = false;
+    await user.click(
+      screen.getByRole("button", { name: "重新读取当前 Active" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/当前显示的是上次成功读取的规则快照/),
+      ).toBeNull(),
+    );
+    expect(screen.getByRole("row", { name: /Special/ })).toBeVisible();
+  });
+
+  it("row selection, search, filter and an automatic reread never open an editor or write", async () => {
     const { calls } = stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules");
@@ -210,7 +277,7 @@ describe("RulesWorkspacePage", () => {
       screen.getByRole("combobox", { name: "状态" }),
       "all",
     );
-    await user.click(screen.getByRole("button", { name: "刷新" }));
+    document.dispatchEvent(new Event("visibilitychange"));
     await waitFor(() =>
       expect(
         calls.filter((call) => call.url.includes(inventoryPath)),
@@ -287,12 +354,11 @@ describe("RulesWorkspacePage", () => {
     ).toBeVisible();
   });
 
-  it("tests the exact create candidate locally without publishing it", async () => {
+  it("recognition type offers the complete published-Active check, not a local candidate test", async () => {
     const { calls } = stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules");
     await screen.findByRole("navigation", { name: "规则分类" });
-    expect(screen.getByRole("heading", { name: "整理规则" })).toBeVisible();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "识别类型" }));
     await user.click(screen.getByRole("button", { name: "添加识别类型" }));
@@ -301,39 +367,27 @@ describe("RulesWorkspacePage", () => {
     const name = within(dialog).getByLabelText(/^名称/);
     await user.clear(name);
     await user.type(name, "Movie Candidate");
-    // Settings and the object-local test are two areas of one card; only the
-    // explicit test submits, and it carries the exact unsaved candidate.
     await user.click(within(dialog).getByRole("tab", { name: "单项测试" }));
+    expect(
+      within(dialog).getByRole("heading", { name: "完整流程检查" }),
+    ).toBeVisible();
+    expect(
+      within(dialog).queryByRole("button", { name: "测试该识别类型" }),
+    ).toBeNull();
+    // Opening the complete check reads the form authority; the unsaved form
+    // candidate is never submitted as a policy input.
     await user.click(
-      within(dialog).getByRole("button", { name: "测试该识别类型" }),
+      within(dialog).getByRole("button", { name: "打开完整流程检查" }),
     );
     await waitFor(() =>
       expect(
-        calls.some(
-          (call) =>
-            call.method === "POST" &&
-            call.url.includes("/analysis/recognitionTypes"),
-        ),
-      ).toBe(true),
+        calls.filter((call) => call.url.includes("/form-authority")),
+      ).toHaveLength(2),
     );
-    const analysis = calls.find((call) =>
-      call.url.includes("/analysis/recognitionTypes"),
-    );
-    expect(analysis?.body).toMatchObject({
-      candidate: {
-        family: "recognitionTypes",
-        objectId: null,
-        values: { id: "movie", name: "Movie Candidate" },
-      },
-    });
-    // The local check never publishes the candidate: no Save command travels.
     expect(
-      calls.some(
-        (call) =>
-          call.method === "POST" &&
-          call.url.endsWith("/operations/rules/objects/recognitionTypes"),
-      ),
+      calls.some((call) => call.url.includes("/analysis/recognitionTypes")),
     ).toBe(false);
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
   });
 
   it("a rejected save keeps the prior Active message and the correctable input", async () => {
@@ -1154,7 +1208,7 @@ describe("RulesWorkspacePage section state", () => {
     const { calls } = stubRules();
     authStore.setToken("rules-token");
     const { router } = renderApp("/rules");
-    await screen.findByRole("heading", { name: "规则关系概览" });
+    await screen.findByRole("heading", { name: "规则概览" });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "命名规则" }));
     await screen.findByRole("heading", { name: "命名规则" });
@@ -1164,20 +1218,20 @@ describe("RulesWorkspacePage section state", () => {
 
     // Back returns to the Overview; Forward returns to the same family.
     await router.navigate({ to: "/rules" });
-    await screen.findByRole("heading", { name: "规则关系概览" });
+    await screen.findByRole("heading", { name: "规则概览" });
     await router.history.back();
     expect(
       await screen.findByRole("heading", { name: "命名规则" }),
     ).toBeVisible();
     await router.history.forward();
     expect(
-      await screen.findByRole("heading", { name: "规则关系概览" }),
+      await screen.findByRole("heading", { name: "规则概览" }),
     ).toBeVisible();
 
     // A refresh re-reads the same inventory; it never falls back to Overview.
     const reads = calls.length;
     await router.invalidate();
-    await screen.findByRole("heading", { name: "规则关系概览" });
+    await screen.findByRole("heading", { name: "规则概览" });
     expect(router.state.location.search).toEqual({});
     expect(calls.length).toBeGreaterThanOrEqual(reads);
   });
@@ -1196,7 +1250,7 @@ describe("RulesWorkspacePage section state", () => {
       cleanup();
       renderApp(`/rules${search}`);
       expect(
-        await screen.findByRole("heading", { name: "规则关系概览" }),
+        await screen.findByRole("heading", { name: "规则概览" }),
       ).toBeVisible();
       // The invalid value never becomes authority, is never echoed and never
       // triggers a write.
@@ -1216,38 +1270,38 @@ describe("RulesWorkspacePage section state", () => {
     expect(document.body.textContent).not.toContain("secret");
   });
 
-  it("turns a backend readiness gap into a direct action on the affected family", async () => {
-    const { calls } = stubRules({
-      inventory: {
-        ...rulesPayload,
-        readiness: {
-          state: "PARTIAL",
-          gaps: [
-            {
-              family: "typeBindings",
-              message: "识别类型 C 没有被任何已启用绑定引用。",
-              nextAction: "启用或创建对应的类型策略。",
-            },
-          ],
-        },
-      },
-    });
+  it("summarizes real Active counts and keeps the type-binding list on the overview", async () => {
+    const { calls } = stubRules();
     authStore.setToken("rules-token");
-    const { router } = renderApp("/rules");
-    await screen.findByRole("heading", { name: "规则关系概览" });
-    const user = userEvent.setup();
-    const action = await screen.findByRole("link", { name: "查看类型策略" });
-    expect(action).toHaveAttribute("href", "/rules?section=typeBindings");
-    await user.click(action);
+    renderApp("/rules");
+    await screen.findByRole("heading", { name: "规则概览" });
+    // Counts come from the same real Active projection as the typed list.
+    expect(screen.getByText("策略数量与启用概况")).toBeVisible();
     expect(
-      await screen.findByRole("heading", { name: "类型策略" }),
-    ).toBeVisible();
-    expect(router.state.location.search).toEqual({ section: "typeBindings" });
-    // Reaching the affected inventory is navigation only.
+      screen.getByRole("link", { name: "查看类型策略清单" }),
+    ).toHaveAttribute("href", "/rules?section=typeBindings");
+    expect(screen.getByRole("row", { name: /type-C/ })).toBeVisible();
+    // The former relationship/gap/complete-flow blocks are not a second
+    // overview on this page.
+    expect(screen.queryByRole("heading", { name: "配置缺口" })).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "按依赖顺序补齐" }),
+    ).toBeNull();
+    expect(screen.queryByRole("heading", { name: "完整流程检查" })).toBeNull();
+    // The overview's filter/add controls operate on the type-binding family.
+    const user = userEvent.setup();
+    await user.type(
+      screen.getByRole("searchbox", { name: "搜索识别类型名称" }),
+      "C",
+    );
+    expect(screen.getByRole("row", { name: /type-C/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "添加类型策略" }));
+    const dialog = await screen.findByRole("dialog", { name: "添加类型策略" });
+    expect(within(dialog).getByLabelText("识别类型")).toBeVisible();
     expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
-  it("walks the dependency order through an empty Active without generating objects", async () => {
+  it("keeps dependency guidance inside an empty family without invented objects", async () => {
     const empty = Object.fromEntries(
       Object.keys(rulesPayload.sections).map((key) => [key, []]),
     );
@@ -1268,77 +1322,29 @@ describe("RulesWorkspacePage section state", () => {
       },
     });
     authStore.setToken("rules-token");
-    renderApp("/rules");
-    await screen.findByRole("heading", { name: "规则关系概览" });
-    const path = screen.getByRole("heading", { name: "按依赖顺序补齐" });
-    expect(path).toBeVisible();
-    const section = path.closest("div") as HTMLElement;
-    // Every family is offered in dependency order, starting from the one that
-    // has no prerequisite.
-    expect(
-      within(section)
-        .getAllByRole("link")
-        .map((link) => link.textContent),
-    ).toEqual([
-      "识别类型",
-      "识别规则",
-      "元数据策略",
-      "命名规则",
-      "分类规则",
-      "整理策略",
-      "类型策略",
-    ]);
-    // Guidance explains the prerequisite instead of inventing an example.
-    expect(
-      within(section).getByText(/识别规则必须引用已存在的识别类型/),
-    ).toBeVisible();
-    expect(within(section).getByText(/系统不会生成默认对象/)).toBeVisible();
+    renderApp("/rules?section=recognitionRules");
+    await screen.findByRole("heading", { name: "尚无识别规则配置" });
+    // The actionable dependency explanation stays at the empty family it
+    // belongs to; no default object or example is generated.
+    expect(screen.getByText(/识别规则必须引用已存在的识别类型/)).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("keeps the gap action and family entries keyboard reachable", async () => {
-    const { calls } = stubRules({
-      inventory: {
-        ...rulesPayload,
-        readiness: {
-          state: "PARTIAL",
-          gaps: [
-            {
-              family: "recognitionTypes",
-              message: "没有可用的识别类型。",
-              nextAction: "创建识别类型。",
-            },
-          ],
-        },
-      },
-    });
+  it("keeps family navigation keyboard reachable without a gap guide", async () => {
+    const { calls } = stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules");
-    await screen.findByRole("heading", { name: "规则关系概览" });
+    await screen.findByRole("heading", { name: "规则概览" });
     const user = userEvent.setup();
-    // The gap action is a real link, so it is reachable and activatable by
-    // keyboard alone; focusing it never opens an editor.
-    // testing-library matches the accessible name exactly by default, so this
-    // resolves to the gap action and not the Overview summary entry.
-    const gap = screen.getByRole("link", { name: "查看识别类型" });
-    gap.focus();
-    expect(gap).toHaveFocus();
+    const nav = screen.getByRole("navigation", { name: "规则分类" });
+    const typeEntry = within(nav).getByRole("button", { name: "识别类型" });
+    typeEntry.focus();
+    expect(typeEntry).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(
       await screen.findByRole("heading", { name: "识别类型" }),
     ).toBeVisible();
     expect(screen.queryByRole("dialog")).toBeNull();
-    // Returning to the Overview keeps every family entry reachable the same
-    // way, with no pointer interaction required.
-    await user.click(screen.getByRole("button", { name: "概览" }));
-    const summary = await screen.findByRole("link", {
-      name: "查看命名规则清单",
-    });
-    summary.focus();
-    expect(summary).toHaveFocus();
-    await user.keyboard("{Enter}");
-    expect(
-      await screen.findByRole("heading", { name: "命名规则" }),
-    ).toBeVisible();
     expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
@@ -1538,8 +1544,19 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     // With no internal rule yet, the compact list is a truthful empty state and
     // no expanded editor is present.
     expect(within(dialog).queryByLabelText("目标媒体库")).toBeNull();
-    // Only the explicit inner create opens a rule editor with the full fields.
+    // The explicit inner create opens a smaller sub-dialog, not a rule editor
+    // directly; the compact list stays visible behind it.
     await user.click(innerAdd);
+    const subdialog = await within(dialog).findByRole("dialog", {
+      name: "添加规则",
+    });
+    expect(
+      within(subdialog).getByRole("button", { name: "空白规则" }),
+    ).toBeVisible();
+    await user.click(within(subdialog).getByRole("button", { name: "添加" }));
+    expect(
+      within(subdialog).queryByRole("dialog", { name: "添加规则" }),
+    ).toBeNull();
     expect(await within(dialog).findByLabelText("目标媒体库")).toBeVisible();
     expect(within(dialog).getByLabelText("相对路径")).toBeVisible();
     // The compact list stays a compact inventory beside the editor.
@@ -1564,6 +1581,10 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     const dialog = await screen.findByRole("dialog", { name: "添加分类规则" });
 
     await user.click(within(dialog).getByRole("button", { name: "添加规则" }));
+    const subdialog = await within(dialog).findByRole("dialog", {
+      name: "添加规则",
+    });
+    await user.click(within(subdialog).getByRole("button", { name: "添加" }));
     await user.type(within(dialog).getByLabelText(/^ID/), "proof-policy");
     await user.type(within(dialog).getByLabelText(/^名称/), "证明分类策略");
     const path = await within(dialog).findByLabelText("相对路径");
@@ -1600,12 +1621,17 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "修正规则 1" }),
     );
+    // The correction route opens the same rule and moves focus onto its first
+    // retained field error (the still-empty target library); the retained path
+    // is visible for correction as well.
     const reopened = await within(dialog).findByLabelText("相对路径");
     expect(reopened).toHaveValue("..");
-    // The correction route carries focus onto the exact retained input.
-    expect(reopened).toHaveFocus();
-    await user.clear(reopened);
-    await user.type(reopened, "电影/华语");
+    const library = within(dialog).getByLabelText("目标媒体库");
+    expect(library).toHaveFocus();
+    await user.selectOptions(library, "movies");
+    const revalidatedPath = await within(dialog).findByLabelText("相对路径");
+    await user.clear(revalidatedPath);
+    await user.type(revalidatedPath, "电影/华语");
     // The refusal summary retires once the input it described was corrected.
     expect(within(dialog).queryByText(/有 1 条内部规则未通过校验/)).toBeNull();
 
@@ -1622,6 +1648,98 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     });
   });
 
+  it("adds all eight templates through the smaller dialog and publishes canonical conditions", async () => {
+    const { calls } = stubRules({
+      authority: {
+        ...formAuthorityPayload,
+        mediaLibraries: [
+          ...formAuthorityPayload.mediaLibraries,
+          {
+            id: "archive",
+            name: "归档库",
+            enabled: true,
+            storageId: "media-target",
+            rootPath: "/Media/Archive",
+          },
+        ],
+      },
+    });
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=classificationPolicies");
+    await screen.findByRole("heading", { name: "分类规则" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "添加分类规则" }));
+    const dialog = await screen.findByRole("dialog", { name: "添加分类规则" });
+    await user.type(within(dialog).getByLabelText(/^ID/), "templates-policy");
+    await user.type(within(dialog).getByLabelText(/^名称/), "模板策略");
+    await user.click(within(dialog).getByRole("button", { name: "添加规则" }));
+    const subdialog = await within(dialog).findByRole("dialog", {
+      name: "添加规则",
+    });
+    const presets = subdialog.querySelectorAll("[data-preset]");
+    expect(presets).toHaveLength(9);
+    const names = [
+      "动画电影",
+      "国产剧",
+      "国漫",
+      "华语电影",
+      "纪录片",
+      "欧美剧",
+      "日韩剧",
+      "外语电影",
+    ];
+    for (const name of names) {
+      await user.click(within(subdialog).getByRole("button", { name }));
+      await user.click(
+        within(subdialog).getByRole("button", { name: "添加并继续" }),
+      );
+      expect(within(subdialog).getByText(/可继续添加/)).toBeVisible();
+    }
+    await user.click(within(subdialog).getByRole("button", { name: "取消" }));
+    // Repeating one template later must still produce a different stable ID.
+    await user.click(within(dialog).getByRole("button", { name: "添加规则" }));
+    const again = await within(dialog).findByRole("dialog", {
+      name: "添加规则",
+    });
+    await user.click(within(again).getByRole("button", { name: "国漫" }));
+    await user.click(within(again).getByRole("button", { name: "添加" }));
+
+    const table = within(dialog).getByRole("table");
+    // Header + nine saved rows + the open inline editor row.
+    expect(within(table).getAllByRole("row")).toHaveLength(11);
+    expect(
+      table.querySelectorAll("tbody tr:not(.mf-rules-inline-editor-row)"),
+    ).toHaveLength(9);
+    for (const name of names) {
+      expect(within(table).getAllByText(name).length).toBeGreaterThan(0);
+    }
+    // Canonical media types are a single multi-select (no legacy mediaTypes
+    // key is introduced by the editor).
+    expect(within(dialog).getAllByLabelText("媒体类型").length).toBeGreaterThan(
+      0,
+    );
+
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(calls.some((call) => call.method === "POST")).toBe(true),
+    );
+    const save = calls.find((call) => call.method === "POST");
+    const submitted = save?.body as {
+      object?: { rules?: readonly Record<string, unknown>[] };
+    };
+    const rules = submitted.object?.rules ?? [];
+    expect(rules).toHaveLength(9);
+    expect(new Set(rules.map((rule) => rule.id)).size).toBe(9);
+    for (const rule of rules) {
+      const conditions = rule.conditions as Record<string, unknown>;
+      expect(Array.isArray(conditions.mediaType)).toBe(true);
+      expect(conditions.mediaTypes).toBeUndefined();
+      const result = rule.result as Record<string, unknown>;
+      expect(typeof result.mediaLibraryId).toBe("string");
+      expect(result.mediaLibraryId).not.toBe("");
+    }
+  });
+
   it("states the same refusal on the copy surface of a Classification policy", async () => {
     const { calls } = stubRules();
     authStore.setToken("rules-token");
@@ -1632,6 +1750,10 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     await user.click(screen.getAllByRole("button", { name: "复制" })[0]!);
     const dialog = await screen.findByRole("dialog", { name: /复制分类规则/ });
     await user.click(within(dialog).getByRole("button", { name: "添加规则" }));
+    const subdialog = await within(dialog).findByRole("dialog", {
+      name: "添加规则",
+    });
+    await user.click(within(subdialog).getByRole("button", { name: "添加" }));
     const path = await within(dialog).findByLabelText("相对路径");
     await user.clear(path);
     await user.type(path, "..");
@@ -1715,6 +1837,61 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
     expect(
       within(dialog).getByRole("checkbox", { name: /匹配后停止继续识别/ }),
     ).toBeVisible();
+  });
+
+  it("highlights naming placeholders inside the real editable template", async () => {
+    const { calls } = stubRules();
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=namingPolicies");
+    await screen.findByRole("heading", { name: "命名规则" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "添加命名规则" }));
+    const dialog = await screen.findByRole("dialog", { name: "添加命名规则" });
+    const field = within(dialog).getByLabelText(
+      "单集文件名模板",
+    ) as HTMLTextAreaElement;
+    expect(field.value).toBe(
+      "{title} - S{season:02}E{episode:02} - {episode_title}.{ext}",
+    );
+    const editor = field.closest(".mf-template-editor") as HTMLElement;
+    const mirror = editor.querySelector(".mf-template-mirror") as HTMLElement;
+    expect(mirror.textContent).toBe(field.value);
+    const tokens = Array.from(
+      mirror.querySelectorAll<HTMLElement>("mark.mf-template-token"),
+    );
+    // Formatted placeholders are highlighted as one complete token.
+    expect(tokens.map((token) => token.textContent)).toEqual([
+      "{title}",
+      "{season:02}",
+      "{episode:02}",
+      "{episode_title}",
+      "{ext}",
+    ]);
+    expect(tokens[1]?.dataset.tone).toBe("number");
+    expect(tokens[0]?.dataset.tone).toBe("identity");
+    // Literal text keeps the ordinary input style; raw template text is what
+    // the textarea edits and what the form submits.
+    const edited = "{title} [{season:02}] 字面 text.{ext}";
+    fireEvent.change(field, { target: { value: edited } });
+    expect(field).toHaveValue(edited);
+    expect(mirror.textContent).toBe(edited);
+    // IME composition shows the native textarea text and hides the mirror.
+    fireEvent.compositionStart(field);
+    expect(mirror.dataset.hidden).toBe("true");
+    fireEvent.compositionEnd(field);
+    expect(mirror.dataset.hidden).toBeUndefined();
+
+    await user.type(within(dialog).getByLabelText(/^ID/), "naming-highlight");
+    await user.type(within(dialog).getByLabelText(/^名称/), "高亮命名");
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(calls.some((call) => call.method === "POST")).toBe(true),
+    );
+    const save = calls.find((call) => call.method === "POST");
+    expect(
+      (save?.body as { object?: Record<string, unknown> }).object
+        ?.episodeFilenameTemplate,
+    ).toBe(edited);
   });
 
   it("Naming keeps the actual Movie/TV template families and variable hints", async () => {

@@ -118,38 +118,41 @@ test.describe("Rules readiness and Settings handoff", () => {
     // Navigating to the Overview and back is real history, and the section tab
     // is a link-level control that never opens the editor.
     await page.getByRole("button", { name: "概览" }).click();
-    await expect(
-      page.getByRole("heading", { name: "规则关系概览" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "规则概览" })).toBeVisible();
     await page.goBack();
     await expect(
       page.getByRole("heading", { name: "识别类型", exact: true }),
     ).toBeVisible();
     await page.goForward();
-    await expect(
-      page.getByRole("heading", { name: "规则关系概览" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "规则概览" })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
-  test("a readiness gap leads to the affected family and malformed input stays safe", async ({
+  test("the overview shows real counts and the type-binding list, and malformed input stays safe", async ({
     page,
   }) => {
-    await resetRules(page, "?gaps=typeBindings");
+    await resetRules(page);
     await openRules(page);
 
-    // The backend-named gap is actionable: it opens that exact family.
-    await expect(page.getByRole("heading", { name: "配置缺口" })).toBeVisible();
-    const gapAction = page.getByRole("link", {
-      name: "查看类型策略",
-      exact: true,
-    });
-    await expect(gapAction).toBeVisible();
-    await gapAction.click();
+    // Real Active counts and the complete type-binding inventory live on the
+    // overview; there is no separate gap guide.
     await expect(
-      page.getByRole("heading", { name: "类型策略", exact: true }),
+      page.getByRole("heading", { name: "规则概览", exact: true }),
     ).toBeVisible();
-    expect(page.url()).toContain("section=typeBindings");
+    await expect(page.getByText("策略数量与启用概况")).toBeVisible();
+    await expect(
+      page.getByRole("columnheader", { name: "名称 / ID" }),
+    ).toBeVisible();
+    await expect(page.getByRole("row", { name: /type-A/ })).toBeVisible();
+    await expect(page.getByRole("row", { name: /type-C/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "配置缺口" })).toHaveCount(
+      0,
+    );
+    await page
+      .getByRole("searchbox", { name: "搜索识别类型名称" })
+      .fill("type-C");
+    await expect(page.getByRole("row", { name: /type-C/ })).toBeVisible();
+    await expect(page.getByRole("row", { name: /type-A/ })).toHaveCount(0);
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
     // Malformed, path-like and credential-like section values are refused: the
@@ -169,7 +172,7 @@ test.describe("Rules readiness and Settings handoff", () => {
       await page.goto(`/rules?section=${hostile}`);
       await connectAs(page);
       await expect(
-        page.getByRole("heading", { name: "规则关系概览" }),
+        page.getByRole("heading", { name: "规则概览" }),
       ).toBeVisible();
       expect(page.url()).not.toContain("Bearer");
       expect(page.url()).not.toContain("sha256");
@@ -179,24 +182,27 @@ test.describe("Rules readiness and Settings handoff", () => {
     }
   });
 
-  test("an empty Active offers the dependency path without inventing objects", async ({
+  test("an empty Active keeps dependency guidance inside the empty family without inventing objects", async ({
     page,
   }) => {
     await resetRules(page, "?empty=1");
-    await openRules(page);
+    await openRules(page, "?section=recognitionRules");
     await expect(
-      page.getByRole("heading", { name: "按依赖顺序补齐" }),
+      page.getByRole("heading", { name: "尚无识别规则配置" }),
     ).toBeVisible();
-    // The first dependency has no prerequisite and is offered first.
-    const first = page
-      .getByRole("heading", { name: "按依赖顺序补齐" })
-      .locator("xpath=following-sibling::ol[1]/li[1]");
-    await expect(first.getByRole("link", { name: "识别类型" })).toBeVisible();
-    await expect(page.getByText(/系统不会生成默认对象/)).toBeVisible();
+    await expect(
+      page.getByText(/识别规则必须引用已存在的识别类型/),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/系统不会生成默认对象|访问本页不会创建/),
+    ).toBeVisible();
     // Every family is empty: no row is presented as an Active object.
     await expect(page.getByRole("row", { name: /Normal Movie/ })).toHaveCount(
       0,
     );
+    await expect(
+      page.getByRole("heading", { name: "按依赖顺序补齐" }),
+    ).toHaveCount(0);
   });
 
   test("Settings shows the same Active readiness and links each family", async ({
@@ -362,15 +368,14 @@ test.describe("Rules readiness and Settings handoff", () => {
   test("the readiness journey performs no write on any surface", async ({
     page,
   }) => {
-    await resetRules(page, "?gaps=typeBindings");
+    await resetRules(page);
     const traffic = recordApiTraffic(page);
     await openRules(page, "?section=recognitionTypes");
     await page.getByRole("button", { name: "概览" }).click();
-    await page.getByRole("link", { name: "查看类型策略", exact: true }).click();
+    await page.getByRole("link", { name: "查看类型策略清单" }).click();
     await expect(
       page.getByRole("heading", { name: "类型策略", exact: true }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "刷新", exact: true }).click();
     await openSettings(page);
     await openDiagnostics(page);
     await page.getByRole("link", { name: "查看识别类型" }).click();
@@ -403,7 +408,7 @@ test.describe("Rules readiness and Settings handoff", () => {
 });
 
 test.describe("Rules reference-aligned workspace presentation", () => {
-  test("the content header owns refresh while local search and eight cards retain their behavior", async ({
+  test("the content header has no refresh while local search and eight cards retain their behavior", async ({
     page,
   }) => {
     await resetRules(page);
@@ -427,9 +432,7 @@ test.describe("Rules reference-aligned workspace presentation", () => {
     await expect(
       page.getByText("管理识别类型、规则和整理策略。"),
     ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "刷新", exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: /^刷新/ })).toHaveCount(0);
     await expect(page.locator(".mf-rules-diagnostics")).toHaveCount(0);
     await expect(
       page.getByRole("link", { name: "前往系统设置", exact: true }),
@@ -476,10 +479,12 @@ test.describe("Rules reference-aligned workspace presentation", () => {
     await expect(page.getByRole("row", { name: /TV/ })).toBeVisible();
 
     await nav.getByRole("button", { name: "概览" }).click();
+    await expect(page.getByRole("heading", { name: "规则概览" })).toBeVisible();
+    // The overview owns the same searchable type-binding inventory.
     await expect(
-      page.getByRole("heading", { name: "规则关系概览" }),
+      page.getByRole("searchbox", { name: "搜索识别类型名称" }),
     ).toBeVisible();
-    await expect(page.getByRole("searchbox")).toHaveCount(0);
+    await expect(page.getByRole("row", { name: /type-C/ })).toBeVisible();
 
     // The whole presentation journey issued reads only.
     expect(traffic.filter((entry) => !entry.startsWith("GET "))).toEqual([]);
