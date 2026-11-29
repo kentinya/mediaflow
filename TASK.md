@@ -7,7 +7,7 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
@@ -102,16 +102,6 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/ru
 [T4 共享完整验收](docs/development-workflow.md#shared-full-regression-commands)
 
 
-### Developer 交接
-
-源码提交 `a722aa74` 与 `646ea043`（Base `0726a860daa4e4c3a8c1f9983e198bc5b595ac54`），B 以 Task Base..候选 HEAD 复核；未推送、未发布、未自签 PASS。
-
-- **范围与行为：** 概览改为真实数量/启用概况 + 类型策略完整清单（搜索、状态筛选、添加/编辑/复制）；七个清单固定列宽、名称/ID 同行、后端摘要改为可搜索的中文。移除常驻刷新，进入、发布成功、页面可见/重新可见及 5 秒可见期轮询读取同一精确 Active；后台读取失败显示“上次成功读取的快照，不是当前 Active”及重新读取入口。识别类型单项测试位置改为唯一的已发布 Active 完整策略检查；绑定、整理策略仅设置；元数据替换为独立“测试连通性/查询指定媒体”；命名模板在原 textarea 内按字段组高亮占位符；分类规则行内编辑、较小添加规则子弹窗（空白 + 8 模板 + 添加并继续）、单一电影/剧集多选、彩色多值条件、只读媒体库目录浏览与切库路径复核。
-- **补充：** `646ea043` 在实现提交后增加了同键读取的代际防护，防止不可取消的旧传输响应覆盖较新的精确 Active 读取；随后规则页 70 项聚焦 Vitest 通过。
-- **验证（实际运行）：** 根目录 `.venv/bin/python -m unittest tests.test_v2_rules_workspace tests.test_v2_rules_workspace_commands tests.test_v2_rules_workspace_previews tests.test_v2_rules_object_analysis tests.test_classification_destination_contract tests.test_configuration_classification tests.test_naming tests.test_storage_browser tests.test_metadata tests.test_v2_settings_rule_readiness` — 318 项通过。`web/` 的 `npm run typecheck`、`npm run lint -- --quiet`、`npm run format:check`、`npm run build` 通过；规则相关 Vitest 9 个文件 147 项通过。`npm run test:e2e -- tests/e2e/rules-readiness.spec.ts tests/e2e/rules-identity.spec.ts` — 20 项通过；`npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/rules-workspace.python.spec.ts` — 5 项真实 Python/生产构建场景通过（概览/清单、完整策略入口与按钮实测、元数据无自动 Provider、命名高亮、分类子弹窗/模板/行内编辑/目录浏览）。`python3 scripts/check_governance.py`、`git diff --check`、`ruff check`、`ruff format --check` 通过。
-- **测试调整：** 原 RecognitionType 对象局部测试、绑定/整理策略对象测试和概览缺口/独立完整检查断言已按本 Task 替换为当前入口；其余对象测试、保存/并发/未知结果与目录校验覆盖保留。测试中一次合并运行出现规则身份几何用例单次失败，单独及随后合并重跑均通过；未通过增加重试或弱化断言处理。
-- **未决/风险：** 分类目标仍遵守既有输出路径构成，保存要求非空安全相对路径；目录浏览可选择库根作为起点，但最终目标还需库内相对目录，界面已明确提示。自动读取为可见期 5 秒轮询，无用户可调间隔。真实 Python 断言不实际点击 Provider 诊断（无外部凭据），鉴权/超时/限流分类由隔离 fake Provider 单测覆盖。`RulesObjectTestPanel` 的旧 Metadata/绑定分支保留为未渲染代码，产品入口已替换；B 可决定是否要求同 Task 清理。
-
 ### 边界
 
 保留既有 RBAC、发布原子性、配置快照绑定、策略计算语义和输出路径构成。诊断、目录浏览和自动更新不创建任务、不授予执行权限、不写入媒体。此 Task 限于整理规则及其直接复用的读取、权限和诊断接口。系统设置、自动化、媒资整理执行器、现有外部调用契约及闭合 Slice 历史均在范围外。
@@ -138,3 +128,16 @@ Next: SAME TASK FIX LOOP
 
 本地证据在 `.git/validation-evidence/646ea043ee4ed7452cc0f9393d9c2e8a30ab5579/B-review/`。
 `real-rules.log`、`card-size-matrix.log`、`native-overview-and-design.log`、`browser-repro.log`、`metadata-year-proof.log`、`metadata-probe-proof.log` 和同目录截图记录了执行结果。
+
+### Developer 交接 · 修正轮
+
+源码提交 `6d60f071`、`7036bcee`（Task Base `0726a860daa4e4c3a8c1f9983e198bc5b595ac54`）；B 以 Task Base..候选 HEAD 复核。未推送、未发布、未自签 PASS。
+
+- **概览与绑定返回。** `section=typeBindings` 及旧绑定卡片/深链统一呈现合并概览：真实数量、启用概况与绑定清单为同一背景；添加、复制、编辑卡片不再跳到独立清单。关闭/保存回到原清单，保留筛选、滚动与精确入口焦点；补测添加背景、旧地址和编辑深链。概览数量链接中绑定项也回到同一合并页。
+- **清单行身份。** 「名称 / ID」分隔符进入实际行内容；固定列宽调整为 1080px 表格、首列 36%，姓名/分隔符/ID 不换行，ID 可横向滚动读取，长值仍完整可复制。真实 Python 构建在 1440×900、390×520、390×300 对七类清单实测首行名称与 ID 顶部相差小于 2px。
+- **分类候选卡片。** 添加规则子弹窗复用完整规则编辑器（>=15 个输入），空白或八模板直接预填后可改规则、条件与目标目录；添加/添加并继续更新外层草稿，连续添加会生成不同 ID。行内编辑新增取消/应用；有未添加修改时关闭子卡先确认放弃，继续编辑保留输入。电影/剧集选中项使用不同前景/背景色（真实浏览器实测颜色不同）。目录浏览以库根为起点，根目录不提供最终确认，只确认库内相对目录；取消保留旧目标，切库隔离旧请求并复核路径，全程零媒体写入。
+- **元数据诊断。** 查询诊断把提交年份传入 Provider 查询、候选评分与结果身份，返回 `submittedQuery`（标题/年份）；样本变化使该结果过期。连通性探测固定单页、单请求、不重试，并返回 `probeLimits`；真实 TMDB 适配器 + 隔离传输覆盖鉴权、限流、超时及 1999/2024 年份与多页响应。前端仍只在显式按钮触发，两个结果独立、晚到响应不覆盖。
+- **验证（实际运行）。** 根目录 `.venv/bin/python -m unittest tests.test_v2_rules_workspace tests.test_v2_rules_workspace_commands tests.test_v2_rules_workspace_previews tests.test_v2_rules_object_analysis tests.test_classification_destination_contract tests.test_configuration_classification tests.test_naming tests.test_storage_browser tests.test_metadata` — 310 项通过。`web/` 的 `npm run test -- run src/features/rules/ src/entities/rules/ src/shared/api/rules-workspace-api.test.ts src/shared/ui/rules-form-styles.test.ts` — 9 个文件 153 项通过；`npm run typecheck`、`npm run lint -- --quiet`、`npm run format:check`、`npm run build` 通过。`npm run test:e2e -- tests/e2e/rules-readiness.spec.ts tests/e2e/rules-identity.spec.ts` — 20 项通过；`npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/rules-workspace.python.spec.ts` — 6 项真实 Python/生产构建场景通过（概览合并背景、三视口行身份、完整策略入口、元数据无自动 Provider、命名高亮、分类候选/连续添加/行内取消应用/根目录起点/目录浏览）。`ruff check`、`ruff format --check`（改动 Python 文件）、`python3 scripts/check_governance.py`、`git diff --check` 通过。
+- **测试调整与新增。** 保留任务既有覆盖，更新因当前入口变化而失效的导航、分类 Add 后行内展开、根目录确认及「完成」文案断言；新增合并概览背景/焦点、旧绑定地址与编辑深链、行文本分隔符、候选编辑与取消/应用、候选放弃确认、电影/剧集色差、根目录起点、年份绑定与样本过期、真实 TMDB 单页探测和失败分类测试。未通过删断言、重试或弱化超时处理失败。
+- **文档。** 同步 `V2-RULES-001/006/011` 与现行整理规则旅程：旧绑定入口指向合并概览、名称/ID 同行、候选卡片可编辑与取消/应用、库根仅浏览起点、查询年份进入 Provider/评分且样本变化过期、连通性仅一次单页请求。
+- **未决/风险。** 真实 Python 场景未直接点击 Provider 诊断（环境无外部凭据）；年份、单页与鉴权/超时/限流由隔离 TMDB 传输及应用/API 测试覆盖，B 可在独立临时夹具上复验。三视口、21 个卡片入口、深浅主题及完整 T4 回归仍由 B 在候选上执行。既有未渲染旧分支未在本轮四项阻塞内扩展处理。
