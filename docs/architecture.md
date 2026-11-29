@@ -11,6 +11,17 @@ The sections below state the current component contracts; original acceptance id
 and unchanged deferrals remain in Progress and immutable Git checkpoints.
 Detailed former delivery notes remain at `865ebdce47b0b323064fd8e05fbfaa54546e6269:docs/architecture.md`.
 
+## CURRENT — Form discard confirmation
+
+The form owns its draft and command state. The shared exit handoff keeps the form mounted to
+retain input and removes it from the visible and accessible layers before the confirmation
+takes focus. The confirmation uses the shared modal shell with a heading, close control and
+footer actions. Continuing restores the form, focus, text selection and scroll where applicable.
+For protected navigation, the first destination stays held until the user discards or continues.
+Business submission guards and request reconciliation stay with the owning form.
+
+[Shared handoff](../web/src/shared/ui/form-exit.tsx) · [Operator journey](product-experience.md#current--form-discard-confirmation)
+
 ## CURRENT — Service startup and SQLite recovery (Slice 58 PASS / CLOSED)
 
 `resident_entry` assembles the four fixed roles, using the same application authority for Web,

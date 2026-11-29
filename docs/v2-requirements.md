@@ -8,6 +8,21 @@ in [`requirements.md`](requirements.md). Slice-specific architecture and proof d
 remain in [`SLICE.md`](../SLICE.md) and the architecture document; this file records only durable
 product and authority boundaries.
 
+## CURRENT — Form discard confirmation
+
+For Automation create and edit, Rules add, edit and copy, Storage add, edit and copy, library
+configuration and file maintenance in Files and MediaLibrary, Webhook create and edit, and
+per-file corrections in manual organizing, a dirty form leaves the visible layer before the
+independent confirmation appears. An unchanged form closes directly.
+
+The compact confirmation displays the title and decision buttons, with a close control.
+Continuing restores the same form, draft and editing context. Explicit discard clears only the
+local unsubmitted draft and completes the original close or retained navigation once. The
+confirmation actions issue zero business writes. Existing in-flight submission protection and
+reconciliation of uncertain results still apply.
+
+[Operator journey](product-experience.md#current--form-discard-confirmation)
+
 ## CURRENT — Fixed service and host maintenance entries (Slice 58 PASS / CLOSED)
 
 Daily work uses the Web at `/`, the existing scoped `/api/*`, or Automation. The general

@@ -223,14 +223,15 @@ Settings remains available. Authentication/read errors retain the shared read-on
 
 Add/Copy/Edit opens a centered card above the originating inventory; existing edit links, refresh
 and reconnection reopen the exact object with immutable edit ID. Settings and object-local tests
-have separate areas, preserving their inputs and evidence. Unsaved close offers Continue editing
-or explicit Discard; in-flight Save blocks unsafe exits and duplicate submission. One checked Save
+have separate areas, preserving their inputs and evidence. A dirty form uses the independent exit
+confirmation. In-flight Save blocks unsafe exits and duplicate submission. One checked Save
 publishes the focused successor and returns to the list with the known publication fact, preserving
 unrelated hidden configuration and prior Active/input on known failure. A failed list read
 does not undo publication. Unknown publication retains the exact submitted request through close,
 reopen and refresh; explicitly verify current state before another submission. Adopt current values
 or retain input after recheck pairs that choice with its verified Active context; no automatic replay.
 Failed reference-impact evidence blocks removal; navigation/tests do not publish.
+[Form discard confirmation](product-experience.md#current--form-discard-confirmation)
 
 Family-local tests validate only the exact non-Active object and necessary inputs/references using
 production engines. Only Overview offers the complete-flow check of published Active; unsaved

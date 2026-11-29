@@ -109,6 +109,14 @@ remain in [Progress](progress.md) and their Git Contracts; they are not addition
 Files owns new manual selection and ordinary-file progress; Task Center owns admitted organizing
 progress and four business recovery types; Automation owns saved-definition scheduled/one-run intent.
 
+## CURRENT — Form discard confirmation
+
+自动化、整理规则、存储管理、文件、媒体库、Webhook 和整理弹卡沿用独立退出确认。
+无改动时直接关闭。有未保存修改时，原表单先退出，再居中弹出紧凑确认卡。
+卡片只有「放弃未保存的修改？」、右上角关闭和两个操作按钮。「继续编辑」、点右上角关闭、点遮罩或按 Escape
+都会返回原表单及草稿，并恢复编辑位置。「放弃并关闭」丢弃本次草稿并关闭表单。拦截导航时，该按钮显示为
+「放弃并离开」，确认后前往原目的地。处理中的提交和已有的结果核对仍按各自流程处理。
+
 ## CURRENT — Slice52 experience refinement (Slice52 PASS / CLOSED)
 
 [Slice52](https://github.com/kentinya/mediaflow/blob/19a458eb6c1a6afb8693d2757755487a58213a4f/SLICE.md#closure-packet-and-a-final-review) 于 2026-11-08 经独立 A 终审
@@ -388,11 +396,12 @@ it does not replace Slice49's acceptance or introduce another lifecycle command.
   current readback. Reopening that definition permits another edit/enable change against the confirmed publication.
   A late response never erases later input. Peer changes retain input and require explicit reread;
   an unknown edit retains its exact submitted candidate for `核对本次发布`, without reposting.
-- **Exit and return:** unchanged input closes directly; unsaved changes expose visible continue/discard
-  choices. During submission, repeated commands and accidental departure are prevented. An ended
+- **Exit and return:** unchanged input closes directly. Unsaved changes use the shared independent
+  confirmation. During submission, repeated commands and accidental departure are prevented. An ended
   unknown response can leave/reopen with the retained reconciliation context. Cancel/discard/success
   preserve valid list filters, page, scroll and entry focus; filtered-out successes are explained.
   Ordinary deep-link/reload/login continuations reach the same form with a safe default list return.
+  [Form discard confirmation](#current--form-discard-confirmation)
 - **Copy state/action:** click `复制` beside the saved row's `编辑`; it copies saved source values,
   independently of unsaved editor input. Stay on the list and retain filters, page, scroll and focus.
   Show busy feedback for that source; each explicit new attempt replaces its previous result.
@@ -1388,10 +1397,11 @@ rate follow accepted48, and creation/editing/list Run once follow accepted49 abo
   the enabled definition atomically with checked scheduled intent. Neither starts immediate work.
   The limit bounds the complete source scope; overflow requires narrowing, never automatic batching
   or first-N execution.
-- **Create feedback/return:** unchanged input closes directly; edited input offers visible
-  `继续填写 / 放弃修改`. Cancellation, discard and success preserve the list's filters, page, scroll
-  and entry focus. Success refreshes authoritative rows/statistics and explains when the new row is
-  outside the current results. While submitting, `创建中…` blocks duplicate creation, premature
+- **Create feedback/return:** unchanged input closes directly. Edited input opens the independent
+  `放弃未保存的修改？` card with `继续编辑` and `放弃并关闭`. Cancellation, discard and success
+  preserve the list's filters, page, scroll and entry focus. Success refreshes authoritative rows
+  and statistics and explains when the new row is outside the current results. While submitting,
+  `创建中…` blocks duplicate creation, premature
   reconciliation and accidental navigation. Rejection preserves correctable input; a peer conflict
   requires an explicit recheck before a new create. An unknown response retains the original
   principal/ID/candidate/base identity across close/reopen/reload and offers only `核对本次创建`,
