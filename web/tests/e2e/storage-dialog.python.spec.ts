@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import {
+  expectRailAboveForm,
+  expectRailBesideForm,
+} from "./centered-card-layout";
 
 /**
  * Focused real-Python browser proof for the Storage centered cards
@@ -153,6 +157,48 @@ test("views, adds and edits through centered cards with exact readback", async (
   const reopened = card(page, `编辑存储 ${storageId}`);
   await expect(reopened.getByLabel("名称 *")).toHaveValue("浏览器存储卡已编辑");
   await reopened.getByRole("button", { name: "取消" }).click();
+});
+
+test("keeps Add and Edit rail and one form viewport aligned at both widths", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openStorage(page);
+
+  const addTrigger = page.getByRole("button", { name: "+ 添加存储" });
+  await addTrigger.click();
+  const add = card(page, "添加存储");
+  await expect(add.getByLabel("名称 *")).toBeVisible();
+  await expectRailBesideForm(add);
+  await add.getByRole("button", { name: "取消" }).click();
+  await expect(add).toHaveCount(0);
+  await expect(addTrigger).toBeFocused();
+
+  // Edit reads the durable fixture and keeps the same geometry; the narrow
+  // card stacks the rail directly above that body.
+  const editTrigger = page.getByRole("button", { name: "编辑 Source" });
+  await editTrigger.click();
+  const edit = card(page, "编辑存储 source-storage");
+  await expect(edit.getByLabel("名称 *")).toHaveValue("Source");
+  await expectRailBesideForm(edit);
+
+  // The step rail switches the same measured body and back.
+  await edit.getByRole("button", { name: "下一步" }).click();
+  await expect(edit.getByLabel("根路径 *")).toBeVisible();
+  await expectRailBesideForm(edit);
+  await edit.getByRole("button", { name: /1\s*基本信息/ }).click();
+  await expect(edit.getByLabel("名称 *")).toHaveValue("Source");
+
+  await page.setViewportSize({ width: 390, height: 560 });
+  await expectRailAboveForm(edit);
+  await edit.getByRole("button", { name: "下一步" }).click();
+  await expect(edit.getByLabel("根路径 *")).toBeVisible();
+  await expectRailAboveForm(edit);
+  await edit.getByRole("button", { name: /1\s*基本信息/ }).click();
+  await expect(edit.getByLabel("名称 *")).toHaveValue("Source");
+  await edit.getByRole("button", { name: "取消" }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(editTrigger).toBeFocused();
 });
 
 test("keeps in-flight Add and Edit cards open on backdrop clicks", async ({

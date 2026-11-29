@@ -1,5 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import {
+  expectRailAboveForm,
+  expectRailBesideForm,
+} from "./centered-card-layout";
 
 const VIEWER_TOKEN = "e2e-viewer-token";
 const READ_ONLY_TOKEN = "e2e-readonly-token";
@@ -134,6 +138,53 @@ test("ResourceLibrary edit is prefilled, immutable-ID, recoverable and atomicall
     resourceLibraryId: "resources",
     expectedVersion: 3,
   });
+});
+
+test("ResourceLibrary Add and Edit keep the step rail and one form viewport at both widths", async ({
+  page,
+}) => {
+  await page.request.post("/__test__/reset-resource-library");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFiles(page);
+
+  const addTrigger = page.getByRole("button", { name: "+ 添加资源库" });
+  await addTrigger.click();
+  const add = page.getByRole("dialog", { name: "添加资源库" });
+  await expect(add.getByLabel("名称 *")).toBeVisible();
+  await expectRailBesideForm(add);
+  await add.getByRole("button", { name: "取消" }).click();
+  await expect(add).toHaveCount(0);
+  await expect(addTrigger).toBeFocused();
+
+  // The Edit card keeps its exact prefill on the same geometry, and the
+  // narrow card puts the rail directly above that body in reading order.
+  const menuTrigger = page.getByRole("button", {
+    name: "资源库操作 Resources",
+  });
+  await menuTrigger.click();
+  await page.getByRole("menuitem", { name: "编辑资源库" }).click();
+  const edit = page.getByRole("dialog", { name: "编辑资源库" });
+  await expect(edit.getByLabel("名称 *")).toHaveValue("Resources");
+  await expectRailBesideForm(edit);
+
+  // The real step rail moves the same measured body and back without losing
+  // the prefill.
+  await edit.getByRole("button", { name: "下一步" }).click();
+  await expect(edit.getByRole("heading", { name: "存储位置" })).toBeVisible();
+  await expectRailBesideForm(edit);
+  await edit.getByRole("button", { name: "1 基本信息" }).click();
+  await expect(edit.getByLabel("名称 *")).toHaveValue("Resources");
+
+  await page.setViewportSize({ width: 390, height: 560 });
+  await expectRailAboveForm(edit);
+  await edit.getByRole("button", { name: "下一步" }).click();
+  await expect(edit.getByRole("heading", { name: "存储位置" })).toBeVisible();
+  await expectRailAboveForm(edit);
+  await edit.getByRole("button", { name: "1 基本信息" }).click();
+  await expect(edit.getByLabel("名称 *")).toHaveValue("Resources");
+  await edit.getByRole("button", { name: "取消" }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(menuTrigger).toBeFocused();
 });
 
 test("ResourceLibrary edit projection failure is visible and never retried automatically", async ({

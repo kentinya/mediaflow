@@ -1,5 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import {
+  expectRailAboveForm,
+  expectRailBesideForm,
+} from "./centered-card-layout";
 
 /**
  * MediaLibrary page-local configuration lifecycle browser proof for Slice 38
@@ -165,6 +169,51 @@ test("MediaLibrary edit preloads exact Active values and activates one immutable
     expectedVersion: 3,
     rootPath: "Media/Edited",
   });
+});
+
+test("MediaLibrary Add and Edit keep the step rail and one form viewport at both widths", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openMediaLibrary(page);
+
+  const addTrigger = page.getByRole("button", { name: "+ 添加媒体库" });
+  await addTrigger.click();
+  const add = page.getByRole("dialog", { name: "添加媒体库" });
+  await expect(add.getByLabel("名称 *")).toBeVisible();
+  await expectRailBesideForm(add);
+  await add.getByRole("button", { name: "取消" }).click();
+  await expect(add).toHaveCount(0);
+  await expect(addTrigger).toBeFocused();
+
+  // The Edit card keeps its exact prefill, and the narrow card stacks the
+  // rail directly above the same body.
+  const menuTrigger = page.getByRole("button", {
+    name: "媒体库操作 115网盘",
+  });
+  await menuTrigger.click();
+  await page.getByRole("menuitem", { name: "编辑媒体库" }).click();
+  const edit = page.getByRole("dialog", { name: "编辑媒体库" });
+  await expect(edit.getByLabel("媒体库 ID *")).toHaveValue("movies");
+  await expectRailBesideForm(edit);
+
+  // The step rail switches the same measured body and back.
+  await edit.getByRole("button", { name: "下一步" }).click();
+  await expect(edit.getByLabel("Storage *")).toBeVisible();
+  await expectRailBesideForm(edit);
+  await edit.getByRole("button", { name: "1 基本信息" }).click();
+  await expect(edit.getByLabel("媒体库 ID *")).toHaveValue("movies");
+
+  await page.setViewportSize({ width: 390, height: 560 });
+  await expectRailAboveForm(edit);
+  await edit.getByRole("button", { name: "下一步" }).click();
+  await expect(edit.getByLabel("Storage *")).toBeVisible();
+  await expectRailAboveForm(edit);
+  await edit.getByRole("button", { name: "1 基本信息" }).click();
+  await expect(edit.getByLabel("媒体库 ID *")).toHaveValue("movies");
+  await edit.getByRole("button", { name: "取消" }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(menuTrigger).toBeFocused();
 });
 
 test("MediaLibrary edit projection failure remains visible without automatic retry", async ({
