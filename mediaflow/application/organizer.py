@@ -2,7 +2,7 @@ import fnmatch
 import hashlib
 import posixpath
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import BinaryIO
 
@@ -357,6 +357,7 @@ class OrganizerExecutor:
         destination_storage_path: str | None = None,
         resolved_destination: str | None = None,
         mutation_authority: MutationAuthority | None = None,
+        cleanup_protected_paths: Sequence[str] = (),
     ) -> ExecutionResult:
         started = time.monotonic()
         display_destination = resolved_destination or plan.target
@@ -570,6 +571,7 @@ class OrganizerExecutor:
                 str(error),
                 display_destination,
                 mutation_authority,
+                unverified_effect=getattr(error, "unverified_effect", False),
             )
         # Once verified, the primary is never rolled back or replayed for a sidecar failure.
         attachment_results = self._execute_attachments(
@@ -605,7 +607,11 @@ class OrganizerExecutor:
                 attachment_results=attachment_results,
             )
         cleanup = self._cleanup_source_directories(
-            plan, source_storage, storage_source, mutation_authority
+            plan,
+            source_storage,
+            storage_source,
+            mutation_authority,
+            protected_paths=cleanup_protected_paths,
         )
         completed.extend(step.action for step in cleanup.steps if step.success)
         if cleanup.status is DirectoryCleanupStatus.REFUSED:
@@ -2023,6 +2029,8 @@ class OrganizerExecutor:
         storage: Storage,
         storage_source: str,
         mutation_authority: MutationAuthority | None,
+        *,
+        protected_paths: Sequence[str] = (),
     ) -> _CleanupOutcome:
         """Bounded, explicitly-policy-matched source cleanup after a verified Move.
 
@@ -2038,7 +2046,9 @@ class OrganizerExecutor:
         changed type, exceeded bound or Storage error stops the not-yet-processed
         scope with a partial known-effect result.  A failure after deleting some
         matched files is a partial cleanup with exact known effects and is never
-        automatically replayed.
+        automatically replayed.  A ``protected_paths`` entry from an earlier
+        item's unverified effect stops the whole candidate directory before
+        anything inside it is deleted.
         """
 
         policy = plan.source_directory_cleanup
@@ -2048,6 +2058,9 @@ class OrganizerExecutor:
             return _CleanupOutcome(DirectoryCleanupStatus.NOT_APPLICABLE)
         source = posixpath.normpath(storage_source)
         root = posixpath.normpath(plan.source_library_root) if plan.source_library_root else ""
+        protected = tuple(
+            posixpath.normpath(value) for value in protected_paths if value and value.strip()
+        )
         if (
             source.startswith("/")
             or source in {"", ".", ".."}
@@ -2069,6 +2082,16 @@ class OrganizerExecutor:
                     return self._cleanup_stop(
                         steps, self._cleanup_failure_status(steps), "source cleanup crossed root"
                     )
+                if _cleanup_touches_unproved_path(candidate, protected):
+                    steps.append(
+                        DirectoryCleanupStep(
+                            "STOP_DIRECTORY",
+                            candidate,
+                            False,
+                            "another item's unverified effect covers this directory",
+                        )
+                    )
+                    return self._cleanup_stop(steps, DirectoryCleanupStatus.STOPPED)
                 listed = tuple(storage.list(candidate))
                 if len(listed) > policy.max_entries:
                     steps.append(
@@ -2317,12 +2340,13 @@ class OrganizerExecutor:
                 marker,
                 mutation_authority,
             )
-        except (PartialExecutionError, StorageError, RuntimeError, OSError):
-            effect = self._capture_effect(
-                plan, source, target, storage_source, storage_target, marker
-            )
-            if effect is not None:
-                effects.append(effect)
+        except (PartialExecutionError, StorageError, RuntimeError, OSError) as error:
+            if not getattr(error, "unverified_effect", False):
+                effect = self._capture_effect(
+                    plan, source, target, storage_source, storage_target, marker
+                )
+                if effect is not None:
+                    effects.append(effect)
             raise
         effect = self._capture_effect(plan, source, target, storage_source, storage_target, marker)
         if effect is None:
@@ -2429,7 +2453,26 @@ class OrganizerExecutor:
         error: str,
         display_destination: str,
         mutation_authority: MutationAuthority | None,
+        unverified_effect: bool = False,
     ) -> ExecutionResult:
+        if unverified_effect:
+            # The provider never confirmed this call, so the object may already
+            # be at its new location.  Probing it or compensating it would be a
+            # second native request on the same unproved object; the unknown
+            # effect and the known steps are recorded instead.
+            return self._result(
+                plan,
+                ExecutionStatus.PARTIAL if completed else ExecutionStatus.FAILED,
+                started,
+                plan_id,
+                tuple(created),
+                tuple(completed),
+                errors=(error,),
+                resolved_destination=display_destination,
+                rollback_status=RollbackStatus.NOT_NEEDED,
+                effect_certainty=ExecutionEffectCertainty.ATTEMPTED_UNVERIFIED,
+                uncertain_effects=("mutation_outcome",),
+            )
         if not plan.rollback_policy.enabled:
             certainty = (
                 ExecutionEffectCertainty.ATTEMPTED_UNVERIFIED
@@ -2921,6 +2964,21 @@ def _execution_log_category(result: ExecutionResult) -> str | None:
     ):
         return "denied_capability"
     return "storage_failure"
+
+
+def _cleanup_touches_unproved_path(candidate: str, protected: tuple[str, ...]) -> bool:
+    """Whether one cleanup directory overlaps a path with an unproved effect.
+
+    Cleanup deletes matched files inside ``candidate`` and then the directory
+    itself.  A protected file in, under or above that directory may be the very
+    object an earlier item's unacknowledged native request still holds, so the
+    whole candidate is stopped instead of being reasoned about entry by entry.
+    """
+
+    return any(
+        value == candidate or value.startswith(f"{candidate}/") or candidate.startswith(f"{value}/")
+        for value in protected
+    )
 
 
 def _missing_directories(storage: Storage, parent: str) -> tuple[str, ...]:

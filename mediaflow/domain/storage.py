@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -61,12 +62,18 @@ class StorageError(Exception):
         message: str,
         *,
         cause: BaseException | None = None,
+        unverified_effect: bool = False,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.operation = operation
         self.path = path
         self.cause = cause
+        # The provider call ended without a definitive answer, so the mutation
+        # may have taken effect and cannot be proved.  A caller must record the
+        # unknown effect instead of probing or compensating for it with another
+        # provider request.
+        self.unverified_effect = unverified_effect
 
 
 @dataclass(frozen=True)
@@ -134,3 +141,17 @@ class Storage(Protocol):
     def delete(self, path: str) -> None: ...
     def hard_link(self, source: str, target: str) -> None: ...
     def soft_link(self, source: str, target: str) -> None: ...
+
+
+class MutationSettlingStorage(Protocol):
+    """Optional Storage capability for one already confirmed manual batch.
+
+    Some providers run a same-mount move as several native requests whose
+    directory listing lags behind the acknowledged change.  Inside this scope
+    such a provider paces those requests and reports a lost native response as
+    an unverified effect; outside it the adapter keeps its ordinary behavior.
+    The scope is opened by the confirmed manual execution around exactly one
+    plan, never by a general Storage caller.
+    """
+
+    def mutation_settlement(self) -> AbstractContextManager[None]: ...

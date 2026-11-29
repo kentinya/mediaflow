@@ -1566,6 +1566,61 @@ class CurrentSourceManualOrganizeTests(unittest.TestCase):
         finally:
             fixture.cleanup()
 
+    def test_unproved_paths_include_the_transitional_same_storage_location(self):
+        """The protected set of one real plan covers where its name still sits.
+
+        A same-Storage Move that also renames is one native move plus one native
+        rename, so until the rename settles the source name may exist under the
+        target directory.  That exact location is part of the plan's protected
+        paths, while an ordinary same-name Move keeps exactly its two paths.
+        """
+
+        fixture = self._fixture(same_storage=True)
+        try:
+            with SQLiteTaskRepository(fixture.database) as repository:
+                intents, previews, service, _ = self._services(repository, fixture)
+                _, preview = self._intent_and_preview(intents, previews, sources=fixture.records)
+                run = service.execute(
+                    self._authorize(service, preview).authorization_id,
+                    actor="operator",
+                    confirmation=True,
+                )
+                self.assertEqual("completed", run.status.value)
+                (execution,) = repository.list_manual_executions_for_task(run.task_id)
+                plan = service._recovery_plan(execution.items[0])
+                paths = service._mutation_paths(plan)
+                self.assertEqual(plan.source_storage_id, plan.target_storage_id)
+                self.assertIn(
+                    (plan.target_storage_id, "Movies/Movies/Anime/One (2001)/One.2001.mkv"),
+                    paths,
+                )
+                self.assertIn((plan.source_storage_id, "One.2001.mkv"), paths)
+                self.assertIn(
+                    (plan.target_storage_id, "Movies/Movies/Anime/One (2001)/One (2001).mkv"),
+                    paths,
+                )
+                # A sibling on the transitional location is a conflict; a
+                # sibling on any unrelated path of the same Storage is not.
+                self.assertTrue(
+                    service._path_conflict(
+                        [
+                            (
+                                plan.target_storage_id,
+                                "Movies/Movies/Anime/One (2001)/One.2001.mkv",
+                            )
+                        ],
+                        paths,
+                    )
+                )
+                self.assertFalse(
+                    service._path_conflict(
+                        [(plan.target_storage_id, "Movies/Movies/Anime/Two (2002)/Two.mkv")],
+                        paths,
+                    )
+                )
+        finally:
+            fixture.cleanup()
+
     def test_uncertain_failure_records_effects_and_refuses_replay(self):
         fixture = self._fixture()
         try:

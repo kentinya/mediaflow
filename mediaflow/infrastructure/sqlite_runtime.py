@@ -16553,6 +16553,14 @@ class SQLiteTaskRepository:
         publication owner.  Its completion therefore requires the live claim
         fence in this same transaction and never rewrites the admitted command,
         authority, scope, limit or pin.  A legacy Task keeps its original path.
+
+        Publishing the marked attempt's own Result ends that attempt's Task-wide
+        mutation occupancy in this same transaction: the call returned and its
+        outcome is durable.  A Result that does not prove a completed effect
+        keeps the certainty, known steps and item-level non-replay evidence, and
+        the Files execution protects those exact paths for the rest of the
+        confirmed batch.  While an operator control is pending, the old
+        safe-close behavior is preserved unchanged.
         """
 
         if len(effects) > 256:
@@ -16708,6 +16716,28 @@ class SQLiteTaskRepository:
                                 task_item.item_id,
                             ),
                         )
+                    elif state is not None and state.mutation_item_id == task_item.item_id:
+                        # The marked attempt's own Result is now durable in this
+                        # same transaction, so its OrganizerExecutor call has
+                        # demonstrably returned and the attempt is over.  The
+                        # Task-wide occupancy ends here; the recorded certainty,
+                        # its known steps and the item's own non-replay evidence
+                        # keep the unproved effect, and the manual execution
+                        # protects that item's exact paths for the rest of this
+                        # confirmed batch.  An accepted control still keeps the
+                        # old safe-close behavior.
+                        if state.control_request is None:
+                            self._connection.execute(
+                                """UPDATE task_scheduling
+                                SET mutation_state=NULL, mutation_item_id=NULL,
+                                    mutation_action=NULL, updated_at=?
+                                WHERE task_id=? AND mutation_item_id=?""",
+                                (
+                                    task_fence.now.isoformat(),
+                                    task.task_id,
+                                    task_item.item_id,
+                                ),
+                            )
                 for storage_id, path in tuple(
                     sorted({(storage_id, self._lock_path(path)) for storage_id, path in locks})
                 ):
@@ -19051,9 +19081,10 @@ class SQLiteTaskRepository:
 
         From this instant the Task is not claimable and not re-queueable, even
         after timeout, lease expiry or restart, until the same owner publishes
-        the affected item's verified outcome.  A Task that already carries an
-        unverified boundary is never given a second one, so an unresolved effect
-        cannot be overwritten by the next attempt.
+        the affected item's outcome.  A Task that already carries an unverified
+        boundary is never given a second one, so an unresolved effect cannot be
+        overwritten by the next attempt; only publishing the marked attempt's
+        own Result ends that occupancy.
         """
 
         if not isinstance(fence, TaskClaimFence):

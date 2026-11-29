@@ -18,6 +18,7 @@ from mediaflow.domain.organizer import (
     StorageLocation,
 )
 from mediaflow.domain.recognition import RecognitionResult, RecognitionType, RecognitionTypePolicy
+from mediaflow.domain.storage import StorageError, StorageErrorCode
 from mediaflow.infrastructure.local_storage import LocalStorage
 
 
@@ -154,6 +155,62 @@ class OrganizerRollbackTest(unittest.TestCase):
                 result.attachment_results[0]["effect_certainty"], "attempted_unverified"
             )
             self.assertTrue(Path(root, "first.srt").exists())
+
+    def test_lost_native_answer_is_never_probed_or_compensated(self):
+        """A Move whose answer was lost keeps one unknown effect, not a rollback.
+
+        The provider reported that the request ended without a definitive
+        answer, so the file may have moved.  Probing the target or moving the
+        file back would be another native request on the same unproved object;
+        the executor records the unknown effect and the known steps instead.
+        """
+
+        class _LostNativeAnswer(_Delegate):
+            def __init__(self, delegate):
+                super().__init__(delegate)
+                self.follow_ups = []
+
+            def move(self, source, target, *, overwrite=False):
+                return self._delegate.move(source, target, overwrite=overwrite)
+
+            def exists(self, path):
+                self.follow_ups.append(("exists", path))
+                return self._delegate.exists(path)
+
+            def stat(self, path):
+                self.follow_ups.append(("stat", path))
+                return self._delegate.stat(path)
+
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "source.mkv").write_bytes(b"media")
+            storage = _LostNativeAnswer(LocalStorage("local", root))
+            plan = self._plan(OrganizeOperationType.MOVE)
+
+            def lost_native_move(source, target, *, overwrite=False):
+                Path(root, target).parent.mkdir(parents=True, exist_ok=True)
+                Path(root, source).replace(Path(root, target))
+                storage.follow_ups.clear()
+                raise StorageError(
+                    StorageErrorCode.TIMEOUT,
+                    "move",
+                    source,
+                    "OpenList move failed: timeout",
+                    unverified_effect=True,
+                )
+
+            storage.move = lost_native_move
+            result = OrganizerExecutor().execute(plan, {"local": storage}, execute=True)
+            # The already-created parent directory is the only known step.
+            self.assertEqual(ExecutionStatus.PARTIAL, result.status)
+            self.assertEqual(("CREATE_DIRECTORY",), result.completed_operations)
+            self.assertEqual("attempted_unverified", result.effect_certainty.value)
+            self.assertEqual(("mutation_outcome",), result.uncertain_effects)
+            self.assertEqual(RollbackStatus.NOT_NEEDED, result.rollback_status)
+            self.assertEqual((), result.rollback_steps)
+            # No verification read, no second Move and no rollback followed the
+            # lost answer.
+            self.assertEqual([], storage.follow_ups)
+            self.assertTrue(Path(root, plan.target).exists())
 
     def test_same_storage_move_is_restored_after_post_move_failure(self):
         with tempfile.TemporaryDirectory() as root:

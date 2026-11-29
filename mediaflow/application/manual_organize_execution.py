@@ -14,6 +14,7 @@ import json
 import posixpath
 import re
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote, urlencode
@@ -117,6 +118,15 @@ _TERMINAL_EXECUTION_STATUSES = frozenset(
 TECHNICAL_STOP_ITEM_ERROR = (
     "the organizing attempt ended on a technical stop; no result was recorded "
     "and the actual effect is unknown"
+)
+#: Effect certainties that keep their exact paths protected for the rest of one
+#: confirmed batch: the request may have reached Storage and its outcome is not
+#: proved by this process.
+_UNPROVED_EFFECT_CERTAINTIES = frozenset(
+    {
+        ExecutionEffectCertainty.ATTEMPTED_UNVERIFIED.value,
+        ExecutionEffectCertainty.UNKNOWN.value,
+    }
 )
 _CONCURRENT_PREFLIGHT_ERROR_CODES = frozenset(
     {
@@ -1830,7 +1840,9 @@ class ManualOrganizeExecutionService:
         mutation boundary, and every pending item is rechecked immediately
         before its own not-yet-performed mutation.  A recheck failure publishes
         one truthful pre-mutation failure for that item only; independent
-        siblings keep their own outcome.
+        siblings keep their own outcome, while a sibling that shares any exact
+        path with an earlier item's unverified effect is refused before its own
+        request and left for inspection.
         """
 
         execution = self.get(execution_id)
@@ -2461,6 +2473,7 @@ class ManualOrganizeExecutionService:
                     code="claim_lost",
                     next_action="inspect the durable execution; automatic replay is refused",
                 )
+            unproved = self._unproved_paths(execution, exclude_item_id=item.item_id)
             try:
                 self._validate_plan_authority(
                     preview_item.plan, authority.allow_overwrite, authority.allow_source_cleanup
@@ -2474,6 +2487,28 @@ class ManualOrganizeExecutionService:
                 )
                 continue
             locks = self._plan_locks(plan)
+            if self._path_conflict(self._mutation_paths(plan), unproved):
+                # A sibling of this same confirmed batch left an unproved effect
+                # on one of these exact paths.  Its evidence decides this item:
+                # nothing is written for it, and the operator inspects the real
+                # Storage state instead of a second blind request.
+                execution = self._publish_pre_mutation_failure(
+                    execution,
+                    item,
+                    ManualExecutionError(
+                        "an earlier item of this confirmed batch left an unverified effect "
+                        "on one of these paths",
+                        code="path_unverified",
+                        next_action=(
+                            "inspect the earlier item's Result and the actual Storage state, "
+                            "then request a fresh Preview"
+                        ),
+                    ),
+                    storages,
+                    stage="path_unverified",
+                    task_context=task_context,
+                )
+                continue
             if not self._locks_owned(execution.task_id, locks):
                 execution = self._publish_pre_mutation_failure(
                     execution,
@@ -2488,7 +2523,13 @@ class ManualOrganizeExecutionService:
                 )
                 continue
             execution = self._mutate_worker_item(
-                execution, item, plan, locks, storages, task_context=task_context
+                execution,
+                item,
+                plan,
+                locks,
+                storages,
+                protected_paths=unproved,
+                task_context=task_context,
             )
         return self.get(execution.execution_id)
 
@@ -2499,6 +2540,7 @@ class ManualOrganizeExecutionService:
         error: ManualExecutionError,
         storages,
         *,
+        stage: str = "revalidation_failed",
         task_context=None,
     ) -> ManualExecution:
         """Close one item that was rechecked and refused before any mutation."""
@@ -2520,7 +2562,8 @@ class ManualOrganizeExecutionService:
             plan,
             result,
             self._plan_locks(plan),
-            stage="revalidation_failed",
+            stage=stage,
+            next_action=getattr(error, "next_action", None),
             storages=storages,
             task_context=task_context,
         )
@@ -2533,6 +2576,7 @@ class ManualOrganizeExecutionService:
         locks: Sequence[tuple[str, str]],
         storages,
         *,
+        protected_paths: Sequence[tuple[str, str]] = (),
         task_context=None,
     ) -> ManualExecution:
         """Publish the running boundary, run OrganizerExecutor once, then record it."""
@@ -2585,7 +2629,7 @@ class ManualOrganizeExecutionService:
                 now=now,
             )
         result = (
-            self._execute_plan(plan, storages)
+            self._execute_plan(plan, storages, protected_paths=protected_paths)
             if self._locks_owned(execution.task_id, locks)
             else ExecutionResult(
                 ExecutionStatus.FAILED,
@@ -2618,6 +2662,7 @@ class ManualOrganizeExecutionService:
         locks: Sequence[tuple[str, str]],
         *,
         stage: str | None = None,
+        next_action: str | None = None,
         task_item: PersistentTaskItem | None = None,
         storages=None,
         task_context=None,
@@ -2635,7 +2680,7 @@ class ManualOrganizeExecutionService:
             completed_operations=result.completed_operations,
             uncertain_effects=result.uncertain_effects,
             error=self._result_error(result),
-            next_action=self._next_action(result),
+            next_action=next_action or self._next_action(result),
             effects=effects,
             updated_at=self._clock(),
         )
@@ -3871,6 +3916,75 @@ class ManualOrganizeExecutionService:
         )
         return tuple(sorted(values))
 
+    @classmethod
+    def _mutation_paths(cls, plan: OrganizePlan) -> tuple[tuple[str, str], ...]:
+        """Every exact Storage path one plan's mutation may touch.
+
+        Besides the planned source, target and attachment paths this includes
+        the transitional location of a same-Storage Move that also renames: the
+        provider chains that Move as one native move plus one native rename, so
+        the source name may still exist under the target directory until the
+        rename settles.
+        """
+
+        values = set(cls._plan_locks(plan))
+        if plan.operation is PlanOperation.MOVE and plan.source_storage_id == (
+            plan.target_storage_id
+        ):
+            source_path = plan.source_location.path if plan.source_location else plan.source
+            target_path = (
+                plan.destination_location.path if plan.destination_location else plan.target
+            )
+            source_name = posixpath.basename(source_path)
+            target_parent = posixpath.dirname(target_path)
+            if (
+                source_name
+                and target_parent
+                and source_name != posixpath.basename(target_path)
+                and posixpath.dirname(source_path) != target_parent
+            ):
+                values.add((plan.target_storage_id, posixpath.join(target_parent, source_name)))
+        return tuple(sorted(values))
+
+    def _unproved_paths(
+        self, execution: ManualExecution, *, exclude_item_id: str | None = None
+    ) -> tuple[tuple[str, str], ...]:
+        """Paths whose last recorded effect of this execution is unverified.
+
+        Only an item that actually reached a Storage mutation and recorded its
+        own Result can hold an unproved effect; a never-started sibling has
+        none, and the item currently being decided is excluded so its own
+        recorded history stays with the item-level replay protection.
+        """
+
+        values: set[tuple[str, str]] = set()
+        for item in execution.items:
+            if item.item_id == exclude_item_id:
+                continue
+            if item.effect_certainty not in _UNPROVED_EFFECT_CERTAINTIES:
+                continue
+            if item.result_id is None and not item.completed_operations:
+                continue
+            try:
+                plan = self._recovery_plan(item)
+            except ManualExecutionError:
+                continue
+            values.update(self._mutation_paths(plan))
+        return tuple(sorted(values))
+
+    @staticmethod
+    def _path_conflict(
+        paths: Sequence[tuple[str, str]], protected: Sequence[tuple[str, str]]
+    ) -> bool:
+        """Whether any exact path overlaps a protected one in the same Storage."""
+
+        return any(
+            storage_id == other_storage
+            and (path == other or path.startswith(f"{other}/") or other.startswith(f"{path}/"))
+            for storage_id, path in paths
+            for other_storage, other in protected
+        )
+
     def _locks_owned(self, task_id: str, locks: Sequence[tuple[str, str]]) -> bool:
         checker = getattr(self._repository, "lock_owned", None)
         if not callable(checker):
@@ -4256,20 +4370,25 @@ class ManualOrganizeExecutionService:
         )
         return self.get(execution.execution_id)
 
-    def _execute_plan(self, plan, storages):
+    def _execute_plan(self, plan, storages, *, protected_paths=()):
+        cleanup_paths = tuple(
+            path for storage_id, path in protected_paths if storage_id == plan.source_storage_id
+        )
         try:
-            return self._executor.execute(
-                plan,
-                storages,
-                execute=True,
-                source_storage_path=plan.source_location.path
-                if plan.source_location
-                else plan.source,
-                destination_storage_path=plan.destination_location.path
-                if plan.destination_location
-                else plan.target,
-                resolved_destination=plan.target,
-            )
+            with self._mutation_settlement(plan, storages):
+                return self._executor.execute(
+                    plan,
+                    storages,
+                    execute=True,
+                    source_storage_path=plan.source_location.path
+                    if plan.source_location
+                    else plan.source,
+                    destination_storage_path=plan.destination_location.path
+                    if plan.destination_location
+                    else plan.target,
+                    resolved_destination=plan.target,
+                    cleanup_protected_paths=cleanup_paths,
+                )
         except Exception:
             # An executor exception after admission is not safe to classify as
             # retryable: the invocation may have crossed the mutation boundary.
@@ -4286,6 +4405,31 @@ class ManualOrganizeExecutionService:
                 effect_certainty=ExecutionEffectCertainty.UNKNOWN,
                 uncertain_effects=("executor_invocation",),
             )
+
+    @staticmethod
+    @contextmanager
+    def _mutation_settlement(plan, storages):
+        """Open each plan Storage's settling scope for exactly this item.
+
+        Only a confirmed manual batch needs it: providers whose same-mount Move
+        is a chain of native requests pace those requests and report a lost
+        response as an unverified effect only inside this scope.
+        """
+
+        ids = {
+            plan.source_storage_id,
+            plan.target_storage_id,
+            *(value.source.storage_id for value in plan.attachment_plans),
+            *(value.destination.storage_id for value in plan.attachment_plans),
+        }
+        with ExitStack() as stack:
+            reader = getattr(storages, "get", None)
+            for storage_id in sorted(ids):
+                storage = reader(storage_id) if callable(reader) else None
+                opener = getattr(storage, "mutation_settlement", None)
+                if callable(opener):
+                    stack.enter_context(opener())
+            yield
 
     @staticmethod
     def _item_status(status):

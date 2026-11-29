@@ -30,7 +30,7 @@ from mediaflow.domain.metadata import (
     MetadataError,
     MetadataErrorCode,
 )
-from mediaflow.domain.organizer import ExecutionEffectCertainty, ExecutionStatus
+from mediaflow.domain.organizer import ExecutionEffectCertainty, ExecutionResult, ExecutionStatus
 from mediaflow.domain.task_persistence import (
     ConfirmationStatus,
     PersistentTaskStatus,
@@ -1069,7 +1069,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             executed = []
             cancellation = []
 
-            def execute_then_cancel(plan, storages):
+            def execute_then_cancel(plan, storages, **_kwargs):
                 result = original(plan, storages)
                 executed.append(plan.source)
                 if len(executed) == 1:
@@ -1225,7 +1225,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             executed = []
             cancellation = []
 
-            def execute_unknown(plan, storages):
+            def execute_unknown(plan, storages, **_kwargs):
                 result = original(plan, storages)
                 executed.append(plan.source)
                 if len(executed) == 1:
@@ -1495,7 +1495,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
 
             original = value.executions._execute_plan
 
-            def execute_then_cancel(plan, storages):
+            def execute_then_cancel(plan, storages, **_kwargs):
                 result = original(plan, storages)
                 task = value.repository.get_task(task_id)
                 code, reply = self.request(
@@ -1581,7 +1581,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
 
             original = value.executions._execute_plan
 
-            def execute_and_never_return(plan, storages):
+            def execute_and_never_return(plan, storages, **_kwargs):
                 original(plan, storages)
                 raise NeverReturned("the local call is still executing")
 
@@ -2890,6 +2890,204 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             )
             with SQLiteTaskRepository(self.database) as reopened:
                 self.assertIs(reopened.get_task(task_id).status, PersistentTaskStatus.COMPLETED)
+
+    def test_recorded_unknown_effect_lets_an_independent_sibling_finish(self) -> None:
+        """One lost acknowledgement never parks the rest of the confirmed batch.
+
+        The first item's native Move really happened but its acknowledgement was
+        lost, so its own Result records an unverified effect.  Its occupancy ends
+        with that publication, the path-independent sibling of the same
+        confirmed batch still issues its own request and is verified on the same
+        Task, and every later pass keeps the first file's evidence without
+        replaying it.
+        """
+
+        provider = self._two_file_recognition_journey()
+        with self.journey(task_scheduling=True, provider=provider) as value:
+            status, admitted = self._admit(value, ["Movies/One.2001.mkv", "Movies/Two.2002.mkv"])
+            self.assertEqual(202, status, admitted)
+            task_id = admitted["organizeTaskId"]
+            discovery = self._drive(value, task_id)
+            preview, ready = self._ready_summary(
+                value,
+                task_id,
+                discovery,
+                ["Movies/One.2001.mkv", "Movies/Two.2002.mkv"],
+            )
+            self.assertEqual(2, len(ready), preview)
+
+            original = value.executions._execute_plan
+            executed: list[str] = []
+
+            def execute_with_lost_acknowledgement(plan, storages, **kwargs):
+                result = original(plan, storages, **kwargs)
+                executed.append(plan.source)
+                if plan.source.endswith("One.2001.mkv"):
+                    return replace(
+                        result,
+                        status=ExecutionStatus.PARTIAL,
+                        errors=("the native move acknowledgement was lost",),
+                        effect_certainty=ExecutionEffectCertainty.ATTEMPTED_UNVERIFIED,
+                        uncertain_effects=("mutation_outcome",),
+                    )
+                return result
+
+            with mock.patch.object(
+                value.executions,
+                "_execute_plan",
+                side_effect=execute_with_lost_acknowledgement,
+            ):
+                self._execute(value, task_id, preview, ready)
+
+            # Both files of the one confirmation were requested, in order, and
+            # the independent sibling's own move was verified and recorded.
+            self.assertEqual(
+                ["Movies/One.2001.mkv", "Movies/Two.2002.mkv"],
+                executed,
+            )
+            items = {item.source_path: item for item in value.repository.list_items(task_id)}
+            self.assertIs(TaskItemStatus.PARTIAL, items["Movies/One.2001.mkv"].status)
+            self.assertIs(TaskItemStatus.SUCCESS, items["Movies/Two.2002.mkv"].status)
+            results = {
+                result.source_path: result for result in value.repository.list_results(task_id)
+            }
+            self.assertEqual(
+                "attempted_unverified", results["Movies/One.2001.mkv"].effect_certainty
+            )
+            self.assertIn("mutation_outcome", results["Movies/One.2001.mkv"].uncertain_effects)
+            self.assertEqual("verified_complete", results["Movies/Two.2002.mkv"].effect_certainty)
+            moved = {path.name for path in self.target_root.rglob("*.mkv")}
+            self.assertEqual({"One (2001).mkv", "Two (2002).mkv"}, moved)
+            self.assertFalse((self.source_root / "Movies/Two.2002.mkv").exists())
+
+            state = value.repository.get_task_scheduling(task_id)
+            self.assertIsNone(state.mutation_state)
+            self.assertIs(state.queue_state, TaskQueueState.SETTLED)
+            self.assertEqual(0, value.repository.count_scheduled_capacity_use())
+            status, run = self.request(value, f"/api/operations/runs/{task_id}")
+            self.assertEqual(200, status, run)
+            # The verified sibling is counted as success; the lost
+            # acknowledgement keeps its own unconfirmed disposition.
+            self.assertEqual(1, run["progress"]["dispositions"]["success"])
+            self.assertEqual(1, run["progress"]["confirmed_success"])
+            self.assertEqual(
+                {"verified_complete": 1, "attempted_unverified": 1},
+                run["progress"]["effect_counts"],
+            )
+
+            # Reopening the database and running further passes keeps the first
+            # file's recorded effect and never repeats either Storage call.
+            source_mutations = list(value.source.mutations)
+            target_mutations = list(value.target.mutations)
+            for _ in range(3):
+                value.task_engine.run_next()
+            with SQLiteTaskRepository(self.database) as reopened:
+                self.assertIs(reopened.get_task(task_id).status, PersistentTaskStatus.COMPLETED)
+                kept = {result.source_path: result for result in reopened.list_results(task_id)}
+                self.assertEqual(
+                    "attempted_unverified", kept["Movies/One.2001.mkv"].effect_certainty
+                )
+            self.assertEqual(source_mutations, list(value.source.mutations))
+            self.assertEqual(target_mutations, list(value.target.mutations))
+
+    def test_sibling_sharing_an_unverified_path_is_refused_before_any_mutation(self) -> None:
+        """A path an unproved effect may hold is never requested a second time.
+
+        Two sources of the same confirmation resolve to one exact target.  The
+        first file's Move happened without an acknowledged answer, so the second
+        file is refused at its own boundary with effect certainty ``none``: its
+        Storage call is never issued, its source stays, and the earlier
+        evidence is the only basis for the operator's next inspection.
+        """
+
+        self.media("Movies/One.2001.mkv")
+        self.media("Downloads/One.2001.mkv")
+        provider = SyntheticMetadataProvider(
+            (
+                MediaCandidate(
+                    "tmdb",
+                    "201",
+                    MediaType.MOVIE,
+                    "One",
+                    year=2001,
+                    genres=("Animation",),
+                    countries=("JP",),
+                ),
+            )
+        )
+        with self.journey(provider=provider, task_scheduling=True) as value:
+            status, admitted = self._admit(value, ["Movies/One.2001.mkv", "Downloads/One.2001.mkv"])
+            self.assertEqual(202, status, admitted)
+            task_id = admitted["organizeTaskId"]
+            discovery = self._drive(value, task_id)
+            preview, ready = self._ready_summary(
+                value,
+                task_id,
+                discovery,
+                ["Movies/One.2001.mkv", "Downloads/One.2001.mkv"],
+            )
+            self.assertEqual(2, len(ready), preview)
+
+            executed: list[str] = []
+
+            def execute_with_lost_acknowledgement(plan, storages, **kwargs):
+                # The native answer was lost before any observable effect: the
+                # request may still have reached Storage, so the item keeps an
+                # unverified effect without a claim that the file moved.
+                executed.append(plan.source)
+                return ExecutionResult(
+                    ExecutionStatus.PARTIAL,
+                    plan.operation,
+                    plan.source,
+                    plan.target,
+                    plan_id=plan.plan_id,
+                    resolved_destination=plan.target,
+                    errors=("the native move acknowledgement was lost",),
+                    effect_certainty=ExecutionEffectCertainty.ATTEMPTED_UNVERIFIED,
+                    uncertain_effects=("mutation_outcome",),
+                )
+
+            with mock.patch.object(
+                value.executions,
+                "_execute_plan",
+                side_effect=execute_with_lost_acknowledgement,
+            ):
+                self._execute(value, task_id, preview, ready, steps=4)
+
+            self.assertEqual(1, len(executed), executed)
+            executed_source = executed[0]
+            refused_source = next(
+                path
+                for path in ("Movies/One.2001.mkv", "Downloads/One.2001.mkv")
+                if path != executed_source
+            )
+            items = {item.source_path: item for item in value.repository.list_items(task_id)}
+            refused = items[refused_source]
+            self.assertIs(TaskItemStatus.FAILED, refused.status)
+            self.assertEqual("path_unverified", refused.stage)
+            self.assertIn("unverified effect", refused.error)
+            refused_items = [
+                item
+                for execution in value.repository.list_manual_executions_for_task(task_id)
+                for item in execution.items
+                if item.source is not None and item.source.path == refused_source
+            ]
+            self.assertEqual(1, len(refused_items))
+            self.assertIn("fresh Preview", refused_items[0].next_action)
+            # Neither file reached Storage: both sources are untouched and no
+            # media was written to the confirmed target.
+            self.assertTrue((self.source_root / refused_source).exists())
+            self.assertTrue((self.source_root / executed_source).exists())
+            self.assertEqual([], list(self.target_root.rglob("*.mkv")))
+            self.assertEqual([], value.target.mutations)
+            refused_results = [
+                result
+                for result in value.repository.list_results(task_id)
+                if result.source_path == refused_source
+            ]
+            self.assertEqual(1, len(refused_results))
+            self.assertEqual("none", refused_results[0].effect_certainty)
+            self.assertEqual("FAILED", refused_results[0].status)
 
     def test_files_movie_localized_detail_reaches_summary_within_two_requests(self) -> None:
         """A Files movie gets its localized title from the one detail request.

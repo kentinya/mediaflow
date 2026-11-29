@@ -1885,22 +1885,28 @@ class SupersededOwnerWithRemainingWorkTests(_SupersededHandoffFixture):
                 item["source"]["filename"]: item["itemId"] for item in preview["items"]
             }
 
-            def fail_write(path, *args, **kwargs):
+            class UnfinishedCall(BaseException):
+                """The pass is destroyed while Two's own write is still executing."""
+
+            def interrupted_write(path, *args, **kwargs):
+                if "Two" in path:
+                    raise UnfinishedCall()
                 raise StorageError(
                     StorageErrorCode.PERMISSION_DENIED, "write", path, "injected write failure"
                 )
 
-            with patch.object(value.target, "write", side_effect=fail_write):
+            with patch.object(value.target, "write", side_effect=interrupted_write):
                 # Both sources are confirmed in one execution: One's mid-write
-                # failure records its terminal uncertain outcome, and Two's
-                # own write then fails mid-mutation, leaving its unverified
-                # boundary retained — the batch's genuinely unfinished call.
-                self._execute(
-                    value,
-                    old_id,
-                    preview,
-                    [items_by_name["One.2001.mkv"], items_by_name["Two.2002.mkv"]],
-                )
+                # failure records its terminal uncertain outcome and ends its
+                # own Task-wide occupancy, then Two's write never returns —
+                # the batch's genuinely unfinished call keeps its boundary.
+                with self.assertRaises(UnfinishedCall):
+                    self._execute(
+                        value,
+                        old_id,
+                        preview,
+                        [items_by_name["One.2001.mkv"], items_by_name["Two.2002.mkv"]],
+                    )
             (old_one,) = [
                 item
                 for item in value.repository.list_items(old_id)
@@ -1934,7 +1940,10 @@ class SupersededOwnerWithRemainingWorkTests(_SupersededHandoffFixture):
             # second slot is the new Task's own queued execution).
             kept_state = value.repository.get_task_scheduling(old_id)
             self.assertEqual(TaskQueueState.CLAIMED, kept_state.queue_state)
-            self.assertIsNone(kept_state.mutation_state, "One's boundary is resolved")
+            # One's own recorded outcome closed its occupancy; the marker now
+            # names Two's genuinely unfinished call only.
+            self.assertEqual(old_two.item_id, kept_state.mutation_item_id)
+            self.assertIsNotNone(kept_state.mutation_state)
             self.assertIsNotNone(kept_state.claim_token)
             self.assertEqual(2, value.repository.count_scheduled_capacity_use())
             self.assertEqual(_new_id, self.superseded_marker(value, old_one.item_id))
@@ -2100,7 +2109,7 @@ class FinishedBatchCapacityTests(_SupersededHandoffFixture):
 
             original_execute = value.executions._execute_plan
 
-            def fail_two_without_effect(plan, storages):
+            def fail_two_without_effect(plan, storages, **_kwargs):
                 if "Two" in plan.source:
                     return ExecutionResult(
                         ExecutionStatus.FAILED,

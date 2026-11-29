@@ -194,6 +194,44 @@ class SourceDirectoryCleanupTests(unittest.TestCase):
                         any(step.action == "DELETE_IGNORED_FILE" for step in result.cleanup_steps)
                     )
 
+    def test_unproved_effect_path_keeps_the_source_cleanup_away(self) -> None:
+        for protected in ((), ("source/movie/Unproved.mkv",)):
+            with (
+                self.subTest(protected=protected),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                source = Path(directory, "source/movie/Movie.mkv")
+                source.parent.mkdir(parents=True)
+                source.write_bytes(b"media")
+                Path(source.parent, ".DS_Store").write_bytes(b"ignored")
+                result = OrganizerExecutor().execute(
+                    plan(
+                        source="source/movie/Movie.mkv",
+                        cleanup=DirectoryCleanupPolicy(
+                            DirectoryCleanupMode.IGNORABLE,
+                            ignore_patterns=(".DS_Store",),
+                        ),
+                    ),
+                    {"local": LocalStorage("local", directory)},
+                    execute=True,
+                    cleanup_protected_paths=protected,
+                )
+                # The Move itself stays a verified success either way; only the
+                # directory cleanup is withheld from the path an earlier item's
+                # unverified effect may still hold.
+                self.assertEqual(result.status, ExecutionStatus.SUCCESS)
+                self.assertEqual(
+                    result.cleanup_status,
+                    DirectoryCleanupStatus.STOPPED if protected else DirectoryCleanupStatus.SUCCESS,
+                )
+                self.assertEqual(Path(source.parent, ".DS_Store").exists(), bool(protected))
+                self.assertEqual(Path(source.parent).exists(), bool(protected))
+                if protected:
+                    self.assertEqual(
+                        "another item's unverified effect covers this directory",
+                        result.cleanup_steps[0].reason,
+                    )
+
     def test_copy_and_dryrun_never_cleanup(self) -> None:
         for operation, execute in ((PlanOperation.COPY, True), (PlanOperation.MOVE, False)):
             with (
