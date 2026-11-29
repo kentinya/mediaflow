@@ -1,6 +1,6 @@
 # MediaLibrary Page Visual Specification
 
-Status: CURRENT — accepted50 cards/tree removal/loading, retaining Slice38 business and editing
+Status: CURRENT — accepted50 cards, tree removal and loading, with Slice 60 appearance and scrolling
 Historical image only (not a current design or acceptance baseline): preserved in Git at
 `f458646d3dac280b118a511c60ec53a5d3075d67:docs/pics/媒体库页.png`.
 Desktop validation size: `1536 x 1024`
@@ -45,8 +45,8 @@ path only. Reuse the shared shell; this visual specification adds no unrelated F
 |---|---|
 | Shared shell | Existing left rail/top bar; `媒体库` active; `文件` selects ResourceLibrary Files; shared navigation/authentication. |
 | Header | `媒体库`; subtitle `选择媒体库，浏览其中的文件。媒体库用于存放已整理的媒体文件，支持文件的常规操作。`; `当前页面操作状态` immediately left of `+ 添加媒体库`, with the same button style. |
-| Card strip | Enabled libraries with name only; blue selected state and independent action menu; accessible responsive overflow shared with ResourceLibrary Files. |
-| Selected-library context | Immediately below the cards, show only `已启用` and exact configured `路径: /...`; do not repeat the name or show Storage. |
+| Card strip | Libraries by name, with a selected state and independent action menu. Responsive overflow follows ResourceLibrary Files. |
+| Selected-library context | Immediately below the cards, show the exact configured `路径` and the current `状态`. The root path is `/`. |
 | Directory navigation | No page-local tree/placeholder; folders, exact breadcrumbs and parent/root navigation retain browsing. |
 | File toolbar | Relative breadcrumbs, `刷新` and list/grid controls; the shared top bar keeps no keyword field. |
 | Selection bar | Above rows: selected count/known size and bounded batch Copy/Move/Delete; ResourceLibrary batch Organize remains available. Single-entry commands are not duplicated here. |
@@ -57,12 +57,12 @@ path only. Reuse the shared shell; this visual specification adds no unrelated F
 | Add/Edit card | Centered bounded overlay, close button, step rail, form and footer; `基本信息 → 存储位置 → 确认`. |
 
 The desktop reference has an approximately `208 px` left rail and `58 px` top bar. These guide
-composition, not pixel thresholds; its right drawer/tree geometry is superseded by Slice50. Retain
-the light canvas, white panels, cool borders, blue actions/selection and green enabled badges.
-Library cards sit above the full-width browse area; Add/Edit uses a bounded centered overlay. Narrow
-layouts retain actions, readable content and keyboard/focus behavior. Hover, focus, pressed and
-selected list/grid states change a light background without row/tile movement; selected stays
-distinguishable while hovered, and reduced-motion keeps the feedback immediate without a slide.
+composition. Library cards sit above the full-width browse area. Add/Edit uses a bounded centered
+overlay. Verify readable actions and hover, focus, pressed and selected states in both themes.
+Selected items stay distinguishable while hovered, and reduced motion keeps the feedback immediate.
+In a short window, scroll the Add/Edit and operation-status bodies and reach their last controls.
+In Copy and Move, the dialog body scrolls while the list stays in place. Closing returns to the
+original button. [Shared appearance and scroll behavior](product-experience.md#web-entry-and-local-appearance)
 Column widths and current-page order are presentation session state, not durable preferences.
 
 ## Explicit Image Overrides

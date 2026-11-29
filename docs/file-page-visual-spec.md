@@ -1,7 +1,7 @@
 # Files Page Visual Specification
 
-Status: CURRENT — accepted50 cards/tree removal/loading and current Files preparation/Task return;
-retained37/38/46 business and shell rules.
+Status: CURRENT — accepted50 cards, tree removal and loading, Files preparation and Task return,
+and Slice 60 shared appearance and scrolling.
 Current visual acceptance follows this written specification and actual desktop/narrow journeys.
 The obsolete design image is retained only in Git; it is no longer a design or acceptance baseline.
 Current route: `/resourcelib/files`; MediaLibrary has its
@@ -79,7 +79,8 @@ new confirmation; original results remain factual. Ordinary-operation status kee
 ## Shared Library Selector Presentation — 2026-09-24 A Revision
 
 Both library pages show icon/name/selection/menu only on cards: no Storage/root/count/capacity.
-Selected context shows enabled state and exact path (`/` for root), not the name again. Storage is
+Selected context has two labeled fields, `路径` and `状态`. The path is exact and uses `/` for
+the root. The state is `已启用` or `已停用` as applicable. Storage is
 available in configuration/setup/recovery, not normal browse cards/context. Disabled libraries are
 hidden with the existing Web re-enable path. These explicit overrides govern older image labels.
 
@@ -92,7 +93,7 @@ creates/moves/migrates/deletes media. Ordinary file commands remain separate.
 
 ## Scope
 
-The accepted baseline covers the replacement shared light shell, Files body/Add/Edit cards, bounded
+The accepted baseline covers the shared themes, Files body/Add/Edit cards, bounded
 live browse/selection/common maintenance and ResourceLibrary organization. No browser Upload/Download.
 Other pages' business behavior was frozen only for that historical Slice, not every later Contract.
 Shared Python API authority, exact source/pin, RBAC, capability/confinement and OrganizerExecutor-only
@@ -133,17 +134,17 @@ do not impose pixel-identical CSS geometry:
 | Main page content | Starts below the top bar within the shared content area |
 | Page title block | Upper-left of the main content: `文件` followed by the subtitle |
 | Header actions | Upper-right: `当前页面操作状态` immediately left of `+ 添加资源库`, with the same style |
-| Library selector/context | Shared card strip showing `source` by name; selected context below shows `已启用` and `路径: /media/incoming` |
+| Library selector/context | Shared card strip showing the library name, with separate labeled path and state below |
 | Directory pane | Removed by accepted Slice50; no tree or blank placeholder |
 | File pane | Full available workarea width, containing breadcrumb, toolbar and table |
 | Selection footer | Full-width strip below the directory/file work area |
 | Add/Edit library card | Centered bounded overlay with header, three-step form and reachable footer |
 
-The shared light shell has a neutral canvas, white surfaces, thin cool-gray borders, dark text and
-blue primary actions. The selected navigation item, selected library card, selected table checkbox and
-primary buttons use the same blue family. The green `已启用` state is distinct from the blue action
-color. Verify readable contrast and visual hierarchy in the actual interface;
-exact raster values are not independently pass/fail criteria.
+Verify the title card, controls, action states and selected-library fields in cinema dark and
+translucent light. Scroll the Add/Edit and operation-status bodies with their header and footer in
+view. In a long grid, scroll to the last item and use its selection control. In Copy and Move, scroll
+the dialog body and verify the underlying list stays in place and focus returns on close.
+[Shared appearance and scroll behavior](product-experience.md#web-entry-and-local-appearance)
 
 ## Visible Elements
 
@@ -153,7 +154,7 @@ The Files screenshot must show the replacement shared V2 shell in the following 
 
 1. MediaFlow brand block at the top of the left rail.
 2. Navigation items, in order:
-   `首页`, `文件`, `媒体库`, `存储管理`, `整理规则`, `自动化`, `任务中心`, `通知`, `系统设置`.
+   `探索`, `文件`, `媒体库`, `存储管理`, `整理规则`, `自动化`, `任务中心`, `通知`, `系统设置`.
 3. `文件` is the only active navigation item.
 4. No fabricated system-capacity or usage block is rendered at the bottom of the left rail.
 5. The top bar contains only the `admin` account control.
@@ -172,9 +173,7 @@ The main content shows:
 - heading `文件`;
 - subtitle `浏览资源库中的文件，选择需要整理的文件。`;
 - primary button `+ 添加资源库`;
-- selected context:
-  - green state `已启用`;
-  - `路径: /media/incoming`.
+- selected context with `路径` showing the configured path and `状态` showing the current enablement.
 
 ### Directory Navigation
 

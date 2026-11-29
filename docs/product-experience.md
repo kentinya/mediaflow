@@ -178,7 +178,7 @@ progress and four business recovery types; Automation owns saved-definition sche
 [Slice51](https://github.com/kentinya/mediaflow/blob/c0a02875e53f249f1ac7d22b9b667c6a453c87b9/SLICE.md) 于 2026-11-07 经独立 A 终审 **PASS / CLOSED**；
 `V2-EXPLORE-001–011` 和下列完整旅程为 CURRENT。探索替换原 Dashboard 首页，Dashboard
 Web／API／CLI 和专属实现全部退出，无兼容；旧 Slice 接受身份和全部延期保持。
-MoviePilot 的筛选式探索是交互参考，使用 MediaFlow 现有中文浅色 Shell／弹卡。
+MoviePilot 的筛选式探索是交互参考。探索沿用 MediaFlow 的共享导航和弹卡，适配两种主题。[现行外观](#web-entry-and-local-appearance)
 现行筛选、来源呈现及详情原位返回已包含
 [独立修正 PATCH-20261108-1 的 B 验收](https://github.com/kentinya/mediaflow/blob/6220e369b4f8b7830a8a67ae9c8a6a3fd6e81134/TASK.md)；
 页面标题删除、内容边界对齐及详情首屏阅读包含

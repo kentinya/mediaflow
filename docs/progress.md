@@ -16,8 +16,9 @@ Web entry and the nine workspaces share two themes and four backgrounds. Authent
 Settings manages browser-local preferences, separates published settings from actual service use,
 and gives issued API tokens their own card. Approved scrolling behavior covers the specified forms
 and dialogs. Copy and Move preserve background position on both library pages. The user authorized
-the same assistant to do the B review and A Final Review. The final B Closure Packet is at
-`607183e979d40aca5ebd6264b8a5a2037b413f71:TASK.md`. [A Final Review](../SLICE.md#a-final-review--pass--closed)
+the same assistant to do the B review and A Final Review.
+[Fixed A Final Review](https://github.com/kentinya/mediaflow/blob/4b71b6e4a6bd71c5361ab5632261680b47d33f11/SLICE.md#a-final-review--pass--closed) ·
+[B Closure Packet](https://github.com/kentinya/mediaflow/blob/607183e979d40aca5ebd6264b8a5a2037b413f71/TASK.md#slice-60-closure-packet)
 
 <a name="latest-accepted-closure--slice-59"></a>
 

@@ -2,6 +2,8 @@
 
 从 `/` 登录 Web，在「任务中心」查看本版本的任务和结果。脚本使用从「系统设置」签发的分权限令牌访问 `/api/*`。[登录与恢复](product-experience.md#current--single-web-administrator-and-scoped-api-tokens-slice57-pass--closed) · [脚本令牌](deployment.md#script-api-tokens)
 
+登录后可在「系统设置 → 外观设置」选择主题、本机背景或内置场景。[外观设置操作](product-experience.md#web-entry-and-local-appearance)
+
 共享顶栏只提供账户入口。通过侧栏「通知」新建 Webhook 或打开投递记录，通过「存储管理」的类型卡片和分页查找存储。[通知与投递恢复](product-experience.md#notification-definitions-and-deliveries) · [存储管理](product-experience.md#storage-management-and-root-recovery)
 
 在「系统设置」初始化空配置或直接应用修改。部署支持纯净初始化和同版本重启。启动遇到不支持的数据库时，保留原文件：需要旧数据的操作者用创建它的原版本处理，本版本改用新的空数据目录。`verify` 对完好的上一版本文件仍报告 `Integrity: OK` 与 `Usable by this version: NO`，并给出原因；这不是可切换或可恢复的状态。[系统设置](configuration.md#system-settings-web) · [部署边界](deployment.md#boundary) · [数据库维护](deployment.md#backup-and-same-version-recovery)

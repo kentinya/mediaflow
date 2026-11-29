@@ -298,9 +298,9 @@ Provider fields, validation and checked publication. No broad design-system rewr
 **Automation card stability:** treat list-to-create/edit and their close paths as overlay navigation
 that preserves background scroll and content, using the existing Router's local scroll-reset control
 or equivalent; avoid unnecessary background remounts and never reset then visibly restore the page.
-Ordinary page scroll behavior is unchanged. Keep shared scroll locking with stable scrollbar space
-or measured compensation as appropriate, without double compensation or leftover locks/offsets after
-exit. Use a responsive bounded card layout for both authority/definition loading and form content so
+Keep shared scroll locking with stable page width and restore the original viewport when the overlay
+closes. The [shared Web presentation](#api-and-operator-web) defines the current scroll indicators.
+Use a responsive bounded card layout for both authority/definition loading and form content so
 the centered card does not jump from a short shell to a tall form. Keep header/close/primary actions
 stable and long content internally scrollable; do not defer real failures behind endless animation.
 Focus must not add background scrolling. Deep links, same-definition readback, current authority,
