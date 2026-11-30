@@ -61,13 +61,13 @@ export const RULE_FAMILY_CARD_DESCRIPTIONS: Readonly<
 export const RULE_FAMILY_INVENTORY_DESCRIPTIONS: Readonly<
   Record<RuleFamily, string>
 > = {
-  typeBindings: "为每个识别类型绑定对应的元数据、命名、分类和整理策略",
-  recognitionTypes: "定义系统可识别的媒体类型，用于标识文件所属的内容类别",
-  recognitionRules: "根据文件的来源、路径、文件名等特征，识别其所属的媒体类型",
-  metadataPolicies: "配置从元数据服务获取和丰富信息的策略",
-  namingPolicies: "配置不同媒体类型的命名模板，用于生成标准的文件名和目录名",
-  classificationPolicies: "根据媒体元信息确定目标媒体库和目录的规则",
-  organizePolicies: "配置整理操作、冲突处理以及附件、去重与清理行为",
+  typeBindings: "为每个识别类型绑定元数据、命名、分类和整理策略。",
+  recognitionTypes: "定义系统可以识别的内容类别。",
+  recognitionRules: "根据文件的来源、路径和文件名识别内容类别。",
+  metadataPolicies: "管理查询类型、匹配要求和元数据服务请求。",
+  namingPolicies: "为电影和剧集配置标准目录与文件名。",
+  classificationPolicies: "按媒体信息选择目标媒体库和相对路径。",
+  organizePolicies: "设置移动、复制或链接，以及冲突和附件处理方式。",
 };
 
 /**
@@ -81,32 +81,32 @@ export const RULE_FAMILY_SEARCH: Readonly<
   Record<RuleFamily, { readonly label: string; readonly placeholder: string }>
 > = {
   typeBindings: {
-    label: "搜索识别类型名称",
-    placeholder: "搜索识别类型名称...",
+    label: "搜索名称、ID 或摘要",
+    placeholder: "搜索名称、ID 或摘要",
   },
   recognitionTypes: {
-    label: "搜索类型名称或描述",
-    placeholder: "搜索类型名称或描述...",
+    label: "搜索名称、ID 或摘要",
+    placeholder: "搜索名称、ID 或摘要",
   },
   recognitionRules: {
-    label: "搜索规则名称或描述",
-    placeholder: "搜索规则名称或描述...",
+    label: "搜索名称、ID 或摘要",
+    placeholder: "搜索名称、ID 或摘要",
   },
   metadataPolicies: {
-    label: "搜索策略名称或描述",
-    placeholder: "搜索策略名称或描述...",
+    label: "搜索名称、ID 或摘要",
+    placeholder: "搜索名称、ID 或摘要",
   },
   namingPolicies: {
-    label: "搜索规则名称或描述",
-    placeholder: "搜索规则名称或描述...",
+    label: "搜索名称、ID 或摘要",
+    placeholder: "搜索名称、ID 或摘要",
   },
   classificationPolicies: {
-    label: "搜索分类规则名称",
-    placeholder: "搜索分类规则名称...",
+    label: "搜索名称、ID 或摘要",
+    placeholder: "搜索名称、ID 或摘要",
   },
   organizePolicies: {
-    label: "搜索策略名称",
-    placeholder: "搜索策略名称...",
+    label: "搜索名称、ID 或摘要",
+    placeholder: "搜索名称、ID 或摘要",
   },
 };
 
@@ -114,7 +114,7 @@ export const RULE_FAMILY_SEARCH: Readonly<
 export const RULES_WORKSPACE_TITLE = "整理规则";
 export const RULES_WORKSPACE_DESCRIPTION = "管理识别类型、规则和整理策略。";
 export const RULES_OVERVIEW_LABEL = "概览";
-export const RULES_OVERVIEW_CARD_DESCRIPTION = "规则总体情况";
+export const RULES_OVERVIEW_CARD_DESCRIPTION = "数量与类型策略";
 
 const RELATIONSHIP_LABELS: Readonly<Record<string, string>> = {
   RecognitionRule: "识别规则",

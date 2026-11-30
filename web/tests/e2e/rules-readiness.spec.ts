@@ -118,13 +118,13 @@ test.describe("Rules readiness and Settings handoff", () => {
     // Navigating to the Overview and back is real history, and the section tab
     // is a link-level control that never opens the editor.
     await page.getByRole("button", { name: "概览" }).click();
-    await expect(page.getByRole("heading", { name: "规则概览" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "数量概况" })).toBeVisible();
     await page.goBack();
     await expect(
       page.getByRole("heading", { name: "识别类型", exact: true }),
     ).toBeVisible();
     await page.goForward();
-    await expect(page.getByRole("heading", { name: "规则概览" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "数量概况" })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
@@ -137,9 +137,12 @@ test.describe("Rules readiness and Settings handoff", () => {
     // Real Active counts and the complete type-binding inventory live on the
     // overview; there is no separate gap guide.
     await expect(
-      page.getByRole("heading", { name: "规则概览", exact: true }),
+      page.getByRole("heading", { name: "数量概况", exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("策略数量与启用概况")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "规则概览" })).toHaveCount(
+      0,
+    );
+    await expect(page.getByText("策略数量与启用概况")).toHaveCount(0);
     await expect(
       page.getByRole("columnheader", { name: "名称 / ID" }),
     ).toBeVisible();
@@ -149,7 +152,7 @@ test.describe("Rules readiness and Settings handoff", () => {
       0,
     );
     await page
-      .getByRole("searchbox", { name: "搜索识别类型名称" })
+      .getByRole("searchbox", { name: "搜索名称、ID 或摘要" })
       .fill("type-C");
     await expect(page.getByRole("row", { name: /type-C/ })).toBeVisible();
     await expect(page.getByRole("row", { name: /type-A/ })).toHaveCount(0);
@@ -172,7 +175,7 @@ test.describe("Rules readiness and Settings handoff", () => {
       await page.goto(`/rules?section=${hostile}`);
       await connectAs(page);
       await expect(
-        page.getByRole("heading", { name: "规则概览" }),
+        page.getByRole("heading", { name: "数量概况" }),
       ).toBeVisible();
       expect(page.url()).not.toContain("Bearer");
       expect(page.url()).not.toContain("sha256");
@@ -408,7 +411,7 @@ test.describe("Rules readiness and Settings handoff", () => {
 });
 
 test.describe("Rules reference-aligned workspace presentation", () => {
-  test("the content header has no refresh while local search and eight cards retain their behavior", async ({
+  test("the content header has no refresh while local search and seven cards retain their behavior", async ({
     page,
   }) => {
     await resetRules(page);
@@ -438,21 +441,21 @@ test.describe("Rules reference-aligned workspace presentation", () => {
       page.getByRole("link", { name: "前往系统设置", exact: true }),
     ).toHaveCount(0);
     const localSearch = page.getByRole("searchbox", {
-      name: "搜索类型名称或描述",
+      name: "搜索名称、ID 或摘要",
     });
     await expect(page.getByRole("searchbox")).toHaveCount(1);
 
-    // The eight reference cards keep their order, business names and descriptions.
+    // Seven top-level entries: the merged overview owns type bindings.
     const nav = page.getByRole("navigation", { name: "规则分类" });
-    await expect(nav.getByRole("button")).toHaveCount(8);
+    await expect(nav.getByRole("button")).toHaveCount(7);
     await expect(nav.getByRole("button", { name: "识别类型" })).toHaveAttribute(
       "aria-current",
       "page",
     );
-    await expect(nav.getByRole("button", { name: "类型策略" })).toBeVisible();
+    await expect(nav.getByRole("button", { name: "类型策略" })).toHaveCount(0);
     await expect(nav.getByRole("button", { name: "命名规则" })).toBeVisible();
     await expect(nav.getByRole("button", { name: "分类规则" })).toBeVisible();
-    await expect(nav.getByText("策略绑定")).toBeVisible();
+    await expect(nav.getByText("数量与类型策略")).toBeVisible();
 
     // The inventory title/description row is separate from the action row, with
     // the blue Add at the left and the keyword/state controls at the right.
@@ -463,26 +466,28 @@ test.describe("Rules reference-aligned workspace presentation", () => {
       page.getByRole("button", { name: "添加识别类型" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("searchbox", { name: "搜索类型名称或描述" }),
+      page.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
     ).toBeVisible();
-    await expect(page.getByRole("combobox", { name: "状态" })).toBeVisible();
+    await expect(
+      page.getByRole("combobox", { name: "筛选状态" }),
+    ).toBeVisible();
     // A full-width table follows with the real columns.
     await expect(page.getByRole("table")).toBeVisible();
 
     // The local keyword input filters only the current family.
     await localSearch.fill("Normal");
     await expect(
-      page.getByRole("searchbox", { name: "搜索类型名称或描述" }),
+      page.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
     ).toHaveValue("Normal");
     await expect(page.getByRole("row", { name: /Normal Movie/ })).toBeVisible();
     await localSearch.fill("");
     await expect(page.getByRole("row", { name: /TV/ })).toBeVisible();
 
     await nav.getByRole("button", { name: "概览" }).click();
-    await expect(page.getByRole("heading", { name: "规则概览" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "数量概况" })).toBeVisible();
     // The overview owns the same searchable type-binding inventory.
     await expect(
-      page.getByRole("searchbox", { name: "搜索识别类型名称" }),
+      page.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
     ).toBeVisible();
     await expect(page.getByRole("row", { name: /type-C/ })).toBeVisible();
 
@@ -522,7 +527,7 @@ test.describe("Rules reference-aligned workspace presentation", () => {
         1,
       );
       await expect(
-        page.getByRole("searchbox", { name: "搜索类型名称或描述" }),
+        page.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
       ).toBeVisible();
       const account = topbar.getByRole("button", { name: "Account menu" });
       await expect(account).toBeVisible();
@@ -595,7 +600,7 @@ test.describe("Rules reference-aligned workspace presentation", () => {
     await expect(topbar.locator('button[aria-label="通知"]')).toHaveCount(0);
   });
 
-  test("every family keeps its purpose-built Add form, applicable enable switch and pinned card actions", async ({
+  test("every family keeps its purpose-built Add form, applicable enable checkbox and pinned card actions", async ({
     page,
   }) => {
     await resetRules(page);
@@ -604,12 +609,15 @@ test.describe("Rules reference-aligned workspace presentation", () => {
     const families = [
       { label: "识别类型", switch: true, section: ["基本信息", "状态"] },
       { label: "识别规则", switch: true, section: ["基本信息", "匹配条件"] },
-      { label: "类型策略", switch: true, section: ["识别类型与策略引用"] },
       { label: "元数据策略", switch: true, section: ["元数据服务与查询类型"] },
       { label: "命名规则", switch: true, section: ["电影模板", "剧集模板"] },
       { label: "分类规则", switch: true, section: ["分类规则列表"] },
-      // OrganizePolicy owns no enable state, so no switch may be invented.
-      { label: "整理策略", switch: false, section: ["附件处理", "重复检测"] },
+      // OrganizePolicy owns no enable state, so no checkbox may be invented.
+      {
+        label: "整理策略",
+        switch: false,
+        section: ["附件处理", "重复检测与清理"],
+      },
     ] as const;
 
     for (const family of families) {
@@ -641,9 +649,12 @@ test.describe("Rules reference-aligned workspace presentation", () => {
         ).toBeVisible();
       if (family.switch)
         await expect(
-          drawer.getByRole("switch", { name: "启用" }),
+          drawer.getByRole("checkbox", { name: "启用" }),
         ).toBeVisible();
-      else await expect(drawer.getByRole("switch")).toHaveCount(0);
+      else
+        await expect(
+          drawer.getByRole("checkbox", { name: "启用" }),
+        ).toHaveCount(0);
       // The unified card title and footer stay usable while the body scrolls,
       // and the footer offers Cancel then Save at the right.
       await expect(

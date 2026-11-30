@@ -46,6 +46,7 @@ interface FieldProps {
   readonly error?: string;
   readonly required?: boolean;
   readonly disabled: boolean;
+  readonly full?: boolean;
   readonly children: ReactNode;
 }
 
@@ -56,11 +57,14 @@ function Field({
   error,
   required,
   disabled,
+  full = false,
   children,
 }: FieldProps) {
   return (
     <div
-      className={`mf-rules-field${error ? " has-error" : ""}`}
+      className={`mf-rules-field${full ? " mf-rules-field-full" : ""}${
+        error ? " has-error" : ""
+      }`}
       data-disabled={disabled || undefined}
     >
       {/* The required marker is drawn by CSS (`::after`) rather than a text
@@ -585,45 +589,45 @@ function listOf(value: unknown): readonly string[] {
 }
 
 const FIELD_LABELS: Readonly<Record<string, string>> = {
-  outputRecognitionType: "输出识别类型",
+  outputRecognitionType: "识别类型",
   recognitionType: "识别类型",
   metadataPolicy: "元数据策略",
   namingPolicy: "命名规则",
   classificationPolicy: "分类规则",
   organizePolicy: "整理策略",
   condition: "匹配条件",
-  score: "匹配分数",
-  stopOnMatch: "匹配后停止继续识别",
+  score: "得分",
+  stopOnMatch: "匹配后停止评估后续规则",
   id: "ID",
   name: "名称",
-  description: "描述",
+  description: "说明",
   enabled: "启用",
   providerId: "元数据服务",
   mediaType: "媒体类型",
   mediaQueryType: "查询类型",
   language: "语言",
   region: "地区",
-  automaticThreshold: "自动匹配阈值",
-  confirmationThreshold: "需确认阈值",
-  minimumScoreGap: "最小分差",
-  timeout: "超时 (秒)",
+  automaticThreshold: "自动接受分数",
+  confirmationThreshold: "人工确认分数",
+  minimumScoreGap: "最小候选分差",
+  timeout: "超时（秒）",
   retryCount: "重试次数",
-  maxCandidates: "最大候选数",
-  maxSearchPages: "最大搜索页数",
-  maxProviderRequests: "最大 Provider 请求数",
-  maxCandidateEnrichments: "最大候选补全数",
-  mediaTypeMode: "媒体类型模式",
+  maxCandidates: "最多候选数",
+  maxSearchPages: "最多搜索页数",
+  maxProviderRequests: "最多服务请求数",
+  maxCandidateEnrichments: "最多候选补全数",
+  mediaTypeMode: "应用方式",
   directoryTemplate: "电影目录模板",
   filenameTemplate: "电影文件名模板",
   seriesDirectoryTemplate: "剧集目录模板",
-  seasonDirectoryTemplate: "季目录模板",
+  seasonDirectoryTemplate: "季度目录模板",
   episodeFilenameTemplate: "单集文件名模板",
   multiEpisodeFileTemplate: "多集文件名模板",
-  missingVariableStrategy: "缺失变量处理策略",
-  maxComponentLength: "路径组件最大长度",
+  missingVariableStrategy: "缺失字段",
+  maxComponentLength: "目录或文件名长度上限",
   priority: "优先级",
   operation: "整理操作",
-  conflictStrategy: "冲突策略",
+  conflictStrategy: "冲突处理",
   confidence: "置信度",
   fastSampleBytes: "快速哈希采样字节数",
   fullMaxFileSize: "完整哈希最大文件字节数",
@@ -749,11 +753,12 @@ export function RulesObjectForm({
       error={issue(field)}
       required={required}
       disabled={disabled}
+      full={multiline}
     >
       {multiline ? (
         <textarea
           id={id(field)}
-          rows={3}
+          rows={2}
           value={textOf(values[field])}
           maxLength={limits.description}
           disabled={disabled}
@@ -884,29 +889,29 @@ export function RulesObjectForm({
   const enableSwitch = (hint?: string) => {
     if (!authority.families[family].supportsEnabled) return null;
     return (
-      <Field
+      <div
         key="enabled"
-        id={id("enabled")}
-        label={FIELD_LABELS.enabled}
-        hint={hint}
-        error={issue("enabled")}
-        disabled={disabled}
+        className={`mf-rules-field mf-rules-flag-field${
+          issue("enabled") ? " has-error" : ""
+        }`}
+        data-disabled={disabled || undefined}
       >
-        <span className="mf-rules-switch">
+        <label className="mf-rules-flag">
           <input
             id={id("enabled")}
             type="checkbox"
-            role="switch"
             checked={values.enabled !== false}
             disabled={disabled}
             aria-invalid={issue("enabled") ? true : undefined}
             onChange={(event) => onChange("enabled", event.target.checked)}
           />
-          <span className="mf-rules-switch-text">
-            {values.enabled !== false ? "启用" : "停用"}
-          </span>
-        </span>
-      </Field>
+          <span>{FIELD_LABELS.enabled}</span>
+        </label>
+        {issue("enabled") ? (
+          <span className="mf-rules-field-error">{issue("enabled")}</span>
+        ) : null}
+        {hint ? <small className="mf-rules-field-hint">{hint}</small> : null}
+      </div>
     );
   };
 
@@ -942,6 +947,17 @@ export function RulesObjectForm({
       <Section key="basic" title="基本信息">
         {text("id", requiredHint("id", "规则 ID 不可更改"), true)}
         {text("name", requiredHint("name"), true)}
+        {text("description", requiredHint("description"), false, true)}
+      </Section>,
+      <Section key="condition" title="匹配条件">
+        <ConditionBuilder
+          authority={authority}
+          value={values.condition}
+          disabled={disabled}
+          onChange={(next) => onChange("condition", next)}
+        />
+      </Section>,
+      <Section key="output" title="识别输出">
         <Field
           key="outputRecognitionType"
           id={id("outputRecognitionType")}
@@ -969,17 +985,8 @@ export function RulesObjectForm({
             ))}
           </select>
         </Field>
-        {enableSwitch("关闭后，该规则不参与识别")}
-      </Section>,
-      <Section
-        key="matching"
-        title="匹配优先级"
-        description="数值越大越先参与匹配;匹配分数用于同优先级下的比较。"
-      >
-        <div className="mf-rules-pair">
-          {number("priority", -1000000, 1000000, "越大越先匹配")}
-          {number("score", 0, 1000000, "同一优先级下的比较依据")}
-        </div>
+        {number("priority", -1000000, 1000000, "越大越先匹配")}
+        {number("score", 0, 1000000, "同一优先级下的比较依据")}
         <label className="mf-rules-flag">
           <input
             id={id("stopOnMatch")}
@@ -994,25 +1001,8 @@ export function RulesObjectForm({
           </small>
         </label>
       </Section>,
-      <Section
-        key="condition"
-        title="匹配条件"
-        description="设置文件需要满足的条件，支持条件组与 AND/OR/NOT 组合。"
-      >
-        <ConditionBuilder
-          authority={authority}
-          value={values.condition}
-          disabled={disabled}
-          onChange={(next) => onChange("condition", next)}
-        />
-      </Section>,
-      <Section key="note" title="说明">
-        {text(
-          "description",
-          requiredHint("description", "描述该规则匹配的文件特征"),
-          false,
-          true,
-        )}
+      <Section key="state" title="状态">
+        {enableSwitch("关闭后，该规则不参与识别")}
       </Section>,
     );
   }
@@ -1084,6 +1074,8 @@ export function RulesObjectForm({
           );
         })}
         {number("priority", -1000000, 1000000, "同一识别类型的解析顺序参考")}
+      </Section>,
+      <Section key="state" title="状态">
         {enableSwitch("关闭后该绑定不参与运行时解析")}
       </Section>,
     );
@@ -1111,51 +1103,31 @@ export function RulesObjectForm({
         })}
       </Section>,
       <Section key="locale" title="语言与地区">
-        <div className="mf-rules-pair">
-          {text("language", "例如 zh-CN")}
-          {text("region", "例如 CN")}
-        </div>
+        {text("language", "例如 zh-CN")}
+        {text("region", "例如 CN")}
       </Section>,
-      <Section
-        key="matching"
-        title="候选接受与匹配"
-        description="决定候选如何被接受为自动匹配、需要人工确认或被拒绝;单位均为分数(0–100)。"
-      >
-        <div className="mf-rules-pair">
-          {number("automaticThreshold", 0, 100, "达到该分数自动接受")}
-          {number("confirmationThreshold", 0, 100, "低于该分数直接拒绝")}
-        </div>
-        <div className="mf-rules-pair">
-          {number(
-            "minimumScoreGap",
-            0,
-            100,
-            "第一与第二候选的最小分差,单位为分数",
-          )}
-        </div>
+      <Section key="matching" title="候选接受与匹配">
+        {number("automaticThreshold", 0, 100, "达到该分数自动接受")}
+        {number("confirmationThreshold", 0, 100, "低于该分数直接拒绝")}
+        {number(
+          "minimumScoreGap",
+          0,
+          100,
+          "第一与第二候选的最小分差,单位为分数",
+        )}
       </Section>,
-      <Section
-        key="limits"
-        title="请求限制(高级)"
-        description="限制单次查询向 Provider 发起的请求数量与候补深度,避免无限放大外部请求。"
-      >
-        <div className="mf-rules-pair">
-          {number("maxCandidates", 1, 100, "返回的候选上限")}
-          {number("maxSearchPages", 1, 10, "最大搜索页数")}
-        </div>
-        <div className="mf-rules-pair">
-          {number(
-            "maxProviderRequests",
-            1,
-            100,
-            "单次查询的最大 Provider 请求数",
-          )}
-          {number("maxCandidateEnrichments", 0, 100, "最大候选补全数")}
-        </div>
-        <div className="mf-rules-pair">
-          {number("timeout", 1, 120, "单次 Provider 请求超时,单位为秒")}
-          {number("retryCount", 0, 10, "单次请求的最大重试次数")}
-        </div>
+      <Section key="limits" title="请求限制">
+        {number("timeout", 1, 120, "单次 Provider 请求超时,单位为秒")}
+        {number("retryCount", 0, 10, "单次请求的最大重试次数")}
+        {number("maxSearchPages", 1, 10, "最大搜索页数")}
+        {number("maxCandidates", 1, 100, "返回的候选上限")}
+        {number(
+          "maxProviderRequests",
+          1,
+          100,
+          "单次查询的最大 Provider 请求数",
+        )}
+        {number("maxCandidateEnrichments", 0, 100, "最大候选补全数")}
       </Section>,
       <Section key="state" title="状态">
         {enableSwitch("关闭后该元数据策略不被类型策略引用")}
@@ -1218,24 +1190,18 @@ export function RulesObjectForm({
         {text("id", requiredHint("id"), true)}
         {text("name", requiredHint("name"), true)}
         {text("description", requiredHint("description"), false, true)}
+      </Section>,
+      <Section key="apply" title="模板应用">
         {select("mediaTypeMode", authority.enums.namingMediaTypeModes, {
           auto: "自动 (按媒体类型)",
           movie: "电影模板",
           tv: "电视剧模板",
         })}
       </Section>,
-      <Section
-        key="movie"
-        title="电影模板"
-        description="目录模板与文件名模板各为一个相对组件;长模板分行可读可编辑。"
-      >
+      <Section key="movie" title="电影模板">
         {movieTemplates.map((field) => template(field, variableHint, true))}
       </Section>,
-      <Section
-        key="tv"
-        title="剧集模板"
-        description="剧集、季与单集/多集文件名分别使用各自的模板;长模板分行可读可编辑。"
-      >
+      <Section key="tv" title="剧集模板">
         {tvTemplates.map((field) => template(field, variableHint, true))}
       </Section>,
       ...(otherTemplates.length > 0
@@ -1247,16 +1213,8 @@ export function RulesObjectForm({
             </Section>,
           ]
         : []),
-      <Section
-        key="variables"
-        title="变量与缺失处理"
-        description={
-          authority.enums.numericNamingVariables.length > 0
-            ? `补零仅支持 {${authority.enums.numericNamingVariables.join(", ")}}。`
-            : undefined
-        }
-      >
-        <p className="mf-rules-variable-list">
+      <Section key="variables" title="变量与缺失处理">
+        <p className="mf-rules-variable-list mf-rules-field-full">
           可用变量:
           {authority.enums.namingVariables.map((item) => (
             <code key={item}>{`{${item}}`}</code>
@@ -1290,25 +1248,23 @@ export function RulesObjectForm({
         {text("id", requiredHint("id"), true)}
         {text("name", requiredHint("name"), true)}
         {text("description", requiredHint("description"), false, true)}
+      </Section>,
+      <Section key="rules" title="分类规则列表">
         {number("priority", -1000000, 1000000, "策略之间的解析顺序参考")}
+        <div className="mf-rules-field-full">
+          <ClassificationRules
+            authority={authority}
+            values={values}
+            issues={issues}
+            disabled={disabled}
+            token={token}
+            onChange={onChange}
+            onSubdialogChange={onSubdialogChange}
+          />
+        </div>
       </Section>,
       <Section key="state" title="状态">
         {enableSwitch("关闭后该分类规则不被类型策略引用")}
-      </Section>,
-      <Section
-        key="rules"
-        title="分类规则列表"
-        description="按优先级从高到低匹配，匹配到第一条即使用该规则。"
-      >
-        <ClassificationRules
-          authority={authority}
-          values={values}
-          issues={issues}
-          disabled={disabled}
-          token={token}
-          onChange={onChange}
-          onSubdialogChange={onSubdialogChange}
-        />
       </Section>,
     );
   }
@@ -1317,6 +1273,8 @@ export function RulesObjectForm({
     body.push(
       <Section key="basic" title="基本信息">
         {text("id", requiredHint("id"), true)}
+      </Section>,
+      <Section key="operation" title="操作与冲突">
         {select(
           "operation",
           authority.enums.organizeOperations,
@@ -2066,104 +2024,167 @@ function DestinationEditor({
       </div>
       <DestinationContractHint result={result} libraries={libraries} />
       {open ? (
-        <div
-          className="mf-rules-directory-picker"
-          role="group"
-          aria-label="选择目标目录"
-        >
-          <div className="mf-rules-directory-head">
-            <strong>
-              {library?.name ?? "媒体库"} ·{" "}
-              {browsePath === "" ? "库根" : browsePath}
-            </strong>
-            <button
-              type="button"
-              aria-label="关闭目录浏览"
-              onClick={() => setOpen(false)}
+        <div className="mf-rules-path-layer" role="presentation">
+          <div
+            className="mf-rules-path-backdrop"
+            aria-hidden="true"
+            onMouseDown={() => setOpen(false)}
+          />
+          <div
+            className="mf-rules-directory-picker mf-rules-path-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mf-rules-path-title"
+          >
+            <header className="mf-rules-subdialog-head">
+              <div>
+                <h3 id="mf-rules-path-title">选择相对目录</h3>
+                <p>
+                  {library?.name ?? "媒体库"} ·{" "}
+                  {browsePath === "" ? "库根" : browsePath}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="关闭目录选择"
+                onClick={() => setOpen(false)}
+              >
+                ×
+              </button>
+            </header>
+            <ScrollRegion
+              className="mf-rules-subdialog-body mf-rules-path-body"
+              frameClassName="mf-rules-subdialog-body-frame"
+              axis="y"
+              label="选择相对目录，可滚动"
+              focusable
             >
-              ×
-            </button>
-          </div>
-          {pathHasBoundaryWhitespace(model?.path ?? browsePath) ? (
-            <p className="mf-rules-field-hint" role="status">
-              该路径包含首尾空格；浏览与确认按 API
-              返回的原值保留，不会改名或裁掉空格。
-            </p>
-          ) : null}
-          {loading && model === null ? (
-            <p role="status">正在读取目录...</p>
-          ) : null}
-          {failure ? (
-            <div className="mf-rules-save-failure" role="alert">
-              <p>
-                {mediaLibraryFailureCopy(failure)}。当前草稿中的相对路径
-                {path === "" ? "仍为空" : `「${path}」保持不变`}。
-              </p>
-              <p className="mf-rules-durable">下一步：{failure.nextAction}</p>
-              <div className="mf-actions">
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary"
-                  onClick={() => void load(browsePath)}
-                >
-                  重新读取
-                </button>
-                {canBrowseFromRoot(failure.kind) && browsePath !== "" ? (
-                  <button
-                    type="button"
-                    className="mf-button mf-button-secondary"
-                    onClick={() => void load("")}
-                  >
-                    从库根开始浏览
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-          {model ? (
-            <>
-              <div className="mf-rules-directory-breadcrumbs">
-                <button
-                  type="button"
-                  onClick={() => void load("")}
-                  aria-current={model.path === "" ? "page" : undefined}
-                >
-                  库根
-                </button>
-                {model.breadcrumbs.map((crumb) => (
-                  <button
-                    type="button"
-                    key={crumb.path}
-                    onClick={() => void load(crumb.path)}
-                    aria-current={
-                      crumb.path === model.path ? "page" : undefined
-                    }
-                  >
-                    {visibleDirectoryName(crumb.name)}
-                  </button>
-                ))}
-              </div>
-              {model.path === "" && path !== "" ? (
+              {pathHasBoundaryWhitespace(model?.path ?? browsePath) ? (
                 <p className="mf-rules-field-hint" role="status">
-                  正在从库根继续浏览；草稿中的相对路径「{path}」保持不变，
-                  选择库内子目录后才会替换。
+                  该路径包含首尾空格；浏览与确认按 API
+                  返回的原值保留，不会改名或裁掉空格。
                 </p>
               ) : null}
-              <div className="mf-actions mf-rules-directory-actions">
-                {model.path === "" ? (
-                  <span className="mf-rules-field-hint" role="status">
-                    库根只是浏览起点；请进入或选择库内子目录后再确认。
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="mf-button mf-button-primary"
-                    onClick={() => choose(model.path)}
+              {loading && model === null ? (
+                <p role="status">正在读取目录...</p>
+              ) : null}
+              {failure ? (
+                <div className="mf-rules-save-failure" role="alert">
+                  <p>
+                    {mediaLibraryFailureCopy(failure)}。当前草稿中的相对路径
+                    {path === "" ? "仍为空" : `「${path}」保持不变`}。
+                  </p>
+                  <p className="mf-rules-durable">
+                    下一步：{failure.nextAction}
+                  </p>
+                  <div className="mf-actions">
+                    <button
+                      type="button"
+                      className="mf-button mf-button-secondary"
+                      onClick={() => void load(browsePath)}
+                    >
+                      重新读取
+                    </button>
+                    {canBrowseFromRoot(failure.kind) && browsePath !== "" ? (
+                      <button
+                        type="button"
+                        className="mf-button mf-button-secondary"
+                        onClick={() => void load("")}
+                      >
+                        从库根开始浏览
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+              {model ? (
+                <>
+                  <div className="mf-rules-directory-breadcrumbs">
+                    <button
+                      type="button"
+                      onClick={() => void load("")}
+                      aria-current={model.path === "" ? "page" : undefined}
+                    >
+                      库根
+                    </button>
+                    {model.breadcrumbs.map((crumb) => (
+                      <button
+                        type="button"
+                        key={crumb.path}
+                        onClick={() => void load(crumb.path)}
+                        aria-current={
+                          crumb.path === model.path ? "page" : undefined
+                        }
+                      >
+                        {visibleDirectoryName(crumb.name)}
+                      </button>
+                    ))}
+                  </div>
+                  {model.path === "" && path !== "" ? (
+                    <p className="mf-rules-field-hint" role="status">
+                      正在从库根继续浏览；草稿中的相对路径「{path}」保持不变，
+                      选择库内子目录后才会替换。
+                    </p>
+                  ) : null}
+                  <ScrollRegion
+                    className="mf-rules-directory-list"
+                    label="媒体库目录，可滚动"
+                    focusable
                   >
-                    选择当前目录
-                  </button>
-                )}
-                {model.path !== "" ? (
+                    {model.entries.filter(
+                      (entry) => entry.isDirectory && entry.traversable,
+                    ).length === 0 ? (
+                      <p className="mf-rules-field-hint">
+                        此目录下没有可选子目录；可直接选择当前目录。
+                      </p>
+                    ) : (
+                      <ul>
+                        {model.entries
+                          .filter(
+                            (entry) => entry.isDirectory && entry.traversable,
+                          )
+                          .map((entry) => (
+                            <li key={entry.path}>
+                              <button
+                                type="button"
+                                data-directory-path={entry.path}
+                                onClick={() => void load(entry.path)}
+                              >
+                                <span className="mf-rules-directory-name">
+                                  {visibleDirectoryName(entry.name)}
+                                </span>
+                                {hasBoundaryWhitespace(entry.name) ? (
+                                  <small className="mf-rules-directory-boundary">
+                                    首尾空格，按原值选择
+                                  </small>
+                                ) : null}
+                              </button>
+                            </li>
+                          ))}
+                      </ul>
+                    )}
+                  </ScrollRegion>
+                  {model.hasNext ? (
+                    <button
+                      type="button"
+                      className="mf-button mf-button-secondary"
+                      disabled={loading}
+                      onClick={() => void load(model.path, model.nextCursor)}
+                    >
+                      {loading ? "读取中..." : "加载更多目录"}
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+            </ScrollRegion>
+            <footer className="mf-rules-subdialog-footer">
+              {model?.path === "" ? (
+                <span className="mf-rules-field-hint" role="status">
+                  库根只是浏览起点；请进入或选择库内子目录后再确认。
+                </span>
+              ) : null}
+              {model && model.path !== "" ? (
+                <>
                   <button
                     type="button"
                     className="mf-button mf-button-secondary"
@@ -2177,63 +2198,24 @@ function DestinationEditor({
                   >
                     上一级
                   </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary"
-                  onClick={() => setOpen(false)}
-                >
-                  取消
-                </button>
-              </div>
-              <ScrollRegion
-                className="mf-rules-directory-list"
-                label="媒体库目录，可滚动"
-                focusable
-              >
-                {model.entries.filter(
-                  (entry) => entry.isDirectory && entry.traversable,
-                ).length === 0 ? (
-                  <p className="mf-rules-field-hint">
-                    此目录下没有可选子目录；可直接选择当前目录。
-                  </p>
-                ) : (
-                  <ul>
-                    {model.entries
-                      .filter((entry) => entry.isDirectory && entry.traversable)
-                      .map((entry) => (
-                        <li key={entry.path}>
-                          <button
-                            type="button"
-                            data-directory-path={entry.path}
-                            onClick={() => void load(entry.path)}
-                          >
-                            <span className="mf-rules-directory-name">
-                              {visibleDirectoryName(entry.name)}
-                            </span>
-                            {hasBoundaryWhitespace(entry.name) ? (
-                              <small className="mf-rules-directory-boundary">
-                                首尾空格，按原值选择
-                              </small>
-                            ) : null}
-                          </button>
-                        </li>
-                      ))}
-                  </ul>
-                )}
-              </ScrollRegion>
-              {model.hasNext ? (
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary"
-                  disabled={loading}
-                  onClick={() => void load(model.path, model.nextCursor)}
-                >
-                  {loading ? "读取中..." : "加载更多目录"}
-                </button>
+                  <button
+                    type="button"
+                    className="mf-button mf-button-primary"
+                    onClick={() => choose(model.path)}
+                  >
+                    选择当前目录
+                  </button>
+                </>
               ) : null}
-            </>
-          ) : null}
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                onClick={() => setOpen(false)}
+              >
+                取消
+              </button>
+            </footer>
+          </div>
         </div>
       ) : null}
     </>
@@ -2295,18 +2277,7 @@ function ClassificationRuleEditor({
     <>
       <div className="mf-rules-rule-grid">
         <label>
-          规则 ID
-          <input
-            type="text"
-            value={typeof rule.id === "string" ? rule.id : ""}
-            disabled={disabled}
-            onChange={(event) =>
-              onChange((item) => ({ ...item, id: event.target.value }))
-            }
-          />
-        </label>
-        <label>
-          规则名称
+          名称
           <input
             type="text"
             value={typeof rule.name === "string" ? rule.name : ""}
@@ -2317,13 +2288,13 @@ function ClassificationRuleEditor({
           />
         </label>
         <label>
-          规则描述
+          规则 ID
           <input
             type="text"
-            value={typeof rule.description === "string" ? rule.description : ""}
+            value={typeof rule.id === "string" ? rule.id : ""}
             disabled={disabled}
             onChange={(event) =>
-              onChange((item) => ({ ...item, description: event.target.value }))
+              onChange((item) => ({ ...item, id: event.target.value }))
             }
           />
         </label>
@@ -2358,6 +2329,17 @@ function ClassificationRuleEditor({
             }
           />
         </label>
+        <label>
+          规则描述
+          <input
+            type="text"
+            value={typeof rule.description === "string" ? rule.description : ""}
+            disabled={disabled}
+            onChange={(event) =>
+              onChange((item) => ({ ...item, description: event.target.value }))
+            }
+          />
+        </label>
         <label className="mf-rules-flag mf-rules-flag-inline">
           <input
             type="checkbox"
@@ -2367,7 +2349,7 @@ function ClassificationRuleEditor({
               onChange((item) => ({ ...item, enabled: event.target.checked }))
             }
           />
-          <span>启用规则</span>
+          <span>启用此规则</span>
         </label>
       </div>
       <h4 className="mf-rules-subhead">匹配条件</h4>
@@ -2816,6 +2798,9 @@ function ClassificationRules({
   return (
     <div className="mf-rules-nested">
       <div className="mf-rules-nested-head">
+        <span className="mf-rules-field-hint">
+          共 {rules.length} 条 · 外层保存后一起发布
+        </span>
         <button
           type="button"
           className="mf-button mf-button-primary mf-rules-inner-add"
@@ -2825,9 +2810,6 @@ function ClassificationRules({
         >
           <span aria-hidden="true">+</span> 添加规则
         </button>
-        <span className="mf-rules-field-hint">
-          共 {rules.length} 条 · 外层保存后一起发布
-        </span>
       </div>
       {issues.get("rules") ? (
         <p className="mf-rules-field-error" role="alert">
@@ -2882,11 +2864,17 @@ function ClassificationRules({
           focusable
         >
           <table className="mf-rules-table mf-rules-rules-table">
+            <colgroup>
+              <col className="priority-col" />
+              <col className="name-col" />
+              <col className="condition-col" />
+              <col className="target-col" />
+              <col className="actions-col" />
+            </colgroup>
             <thead>
               <tr>
                 <th>优先级</th>
-                <th>规则 ID</th>
-                <th>名称</th>
+                <th>名称 / ID</th>
                 <th>匹配条件</th>
                 <th>目标位置</th>
                 <th>操作</th>
@@ -2904,10 +2892,20 @@ function ClassificationRules({
                       {typeof rule.priority === "number" ? rule.priority : 0}
                     </td>
                     <td>
-                      <code>{typeof rule.id === "string" ? rule.id : ""}</code>
-                    </td>
-                    <td>
-                      {typeof rule.name === "string" ? rule.name : ""}
+                      <span className="mf-rules-identity">
+                        <strong>
+                          {typeof rule.name === "string" ? rule.name : ""}
+                        </strong>
+                        <span
+                          className="mf-rules-identity-separator"
+                          aria-hidden="true"
+                        >
+                          {" / "}
+                        </span>
+                        <code>
+                          {typeof rule.id === "string" ? rule.id : ""}
+                        </code>
+                      </span>
                       {ruleIssueCounts.has(index) ? (
                         <span className="mf-rules-row-error"> 待修正</span>
                       ) : null}
@@ -2958,7 +2956,7 @@ function ClassificationRules({
                   </tr>
                   {openIndex === index && openRule !== undefined ? (
                     <tr className="mf-rules-inline-editor-row">
-                      <td colSpan={6}>
+                      <td colSpan={5}>
                         <div
                           className="mf-rules-rule-editor"
                           role="group"
@@ -3222,19 +3220,21 @@ function OrganizeNested({
     </label>
   );
 
+  const cleanupEnabled =
+    typeof cleanup.mode === "string" && cleanup.mode !== "none";
   return (
     <>
       <Section key="attachments" title="附件处理">
         {flag("attachments", "enabled", "同时整理匹配附件")}
-        {flag("attachments", "subtitles", "字幕 (srt/ass/ssa/vtt/sub/sup)")}
-        {flag("attachments", "nfo", "NFO")}
-        {flag("attachments", "artwork", "海报/背景图")}
-        {flag("attachments", "trailers", "预告片")}
-        {flag("attachments", "otherSameStem", "同名其他文件")}
+        {flag("attachments", "subtitles", "保留字幕")}
+        {flag("attachments", "nfo", "保留 NFO")}
+        {flag("attachments", "artwork", "保留海报和背景图")}
+        {flag("attachments", "trailers", "保留预告片")}
+        {flag("attachments", "otherSameStem", "保留同名其他文件")}
       </Section>
-      <Section key="duplicate" title="重复检测">
+      <Section key="cleanup" title="重复检测与清理">
         <label>
-          模式
+          重复检测
           <select
             value={typeof duplicate.mode === "string" ? duplicate.mode : "none"}
             disabled={disabled}
@@ -3249,148 +3249,181 @@ function OrganizeNested({
             ))}
           </select>
         </label>
-        <div className="mf-rules-pair">
-          <label>
-            快速采样字节数
-            <input
-              type="number"
-              min="1"
-              value={
-                typeof duplicate.fastSampleBytes === "number"
-                  ? duplicate.fastSampleBytes
-                  : ""
-              }
-              disabled={disabled}
-              onChange={(event) =>
-                patch(
-                  "duplicateDetection",
-                  "fastSampleBytes",
-                  Number(event.target.value),
-                )
-              }
-            />
-          </label>
-          <label>
-            完整哈希最大文件字节数
-            <input
-              type="number"
-              min="1"
-              value={
-                typeof duplicate.fullMaxFileSize === "number"
-                  ? duplicate.fullMaxFileSize
-                  : ""
-              }
-              disabled={disabled}
-              onChange={(event) =>
-                patch(
-                  "duplicateDetection",
-                  "fullMaxFileSize",
-                  Number(event.target.value),
-                )
-              }
-            />
-          </label>
-        </div>
-        <label>
-          哈希块字节数
+        <label className="mf-rules-flag">
           <input
-            type="number"
-            min="1"
-            value={
-              typeof duplicate.chunkSize === "number" ? duplicate.chunkSize : ""
-            }
+            type="checkbox"
+            checked={cleanupEnabled}
             disabled={disabled}
-            onChange={(event) =>
-              patch(
-                "duplicateDetection",
-                "chunkSize",
-                Number(event.target.value),
-              )
+            aria-invalid={
+              issues.has("sourceDirectoryCleanup.mode") ? true : undefined
             }
-          />
-        </label>
-      </Section>
-      <Section key="cleanup" title="回滚与源目录清理">
-        {flag("rollback", "enabled", "失败时回滚本次整理动作")}
-        <label>
-          清理模式
-          <select
-            value={typeof cleanup.mode === "string" ? cleanup.mode : "none"}
-            disabled={disabled}
-            onChange={(event) =>
-              patch("sourceDirectoryCleanup", "mode", event.target.value)
-            }
-          >
-            {authority.enums.cleanupModes.map((mode) => (
-              <option key={mode} value={mode}>
-                {CLEANUP_MODE_LABELS[mode] ?? mode}
-              </option>
-            ))}
-          </select>
-        </label>
-        {flag("rollback", "cleanupCreatedDirectories", "清理本次创建的目录")}
-        <div className="mf-rules-pair">
-          <label>
-            最多清理父目录层数
-            <input
-              type="number"
-              min="0"
-              value={
-                typeof cleanup.maxParentDirectories === "number"
-                  ? cleanup.maxParentDirectories
-                  : ""
-              }
-              disabled={disabled}
-              onChange={(event) =>
-                patch(
-                  "sourceDirectoryCleanup",
-                  "maxParentDirectories",
-                  Number(event.target.value),
-                )
-              }
-            />
-          </label>
-          <label>
-            最多清理条目数
-            <input
-              type="number"
-              min="1"
-              value={
-                typeof cleanup.maxEntries === "number" ? cleanup.maxEntries : ""
-              }
-              disabled={disabled}
-              onChange={(event) =>
-                patch(
-                  "sourceDirectoryCleanup",
-                  "maxEntries",
-                  Number(event.target.value),
-                )
-              }
-            />
-          </label>
-        </div>
-        <label>
-          忽略模式
-          <input
-            type="text"
-            value={listOf(cleanup.ignorePatterns).join(", ")}
-            disabled={disabled}
             onChange={(event) =>
               patch(
                 "sourceDirectoryCleanup",
-                "ignorePatterns",
-                event.target.value
-                  .split(",")
-                  .map((item) => item.trim())
-                  .filter(Boolean),
+                "mode",
+                event.target.checked
+                  ? (authority.enums.cleanupModes.find(
+                      (mode) => mode !== "none",
+                    ) ?? "none")
+                  : "none",
               )
             }
           />
+          <span>整理后清理空源目录</span>
+          <small>
+            清理会删除源侧目录,属破坏性授权;只有你显式勾选并配置非 none
+            模式时才会生效,系统不会静默删除。
+          </small>
         </label>
-        <p className="mf-rules-field-hint">
-          清理会删除源侧目录,属破坏性授权;只有你显式选择非 none
-          模式时才会生效,系统不会静默删除。
-        </p>
+        <details className="mf-rules-field-full mf-rules-organize-advanced">
+          <summary>高级重复检测与清理选项</summary>
+          <div className="mf-rules-section-body">
+            <div className="mf-rules-pair">
+              <label>
+                快速采样字节数
+                <input
+                  type="number"
+                  min="1"
+                  value={
+                    typeof duplicate.fastSampleBytes === "number"
+                      ? duplicate.fastSampleBytes
+                      : ""
+                  }
+                  disabled={disabled}
+                  onChange={(event) =>
+                    patch(
+                      "duplicateDetection",
+                      "fastSampleBytes",
+                      Number(event.target.value),
+                    )
+                  }
+                />
+              </label>
+              <label>
+                完整哈希最大文件字节数
+                <input
+                  type="number"
+                  min="1"
+                  value={
+                    typeof duplicate.fullMaxFileSize === "number"
+                      ? duplicate.fullMaxFileSize
+                      : ""
+                  }
+                  disabled={disabled}
+                  onChange={(event) =>
+                    patch(
+                      "duplicateDetection",
+                      "fullMaxFileSize",
+                      Number(event.target.value),
+                    )
+                  }
+                />
+              </label>
+            </div>
+            <label>
+              哈希块字节数
+              <input
+                type="number"
+                min="1"
+                value={
+                  typeof duplicate.chunkSize === "number"
+                    ? duplicate.chunkSize
+                    : ""
+                }
+                disabled={disabled}
+                onChange={(event) =>
+                  patch(
+                    "duplicateDetection",
+                    "chunkSize",
+                    Number(event.target.value),
+                  )
+                }
+              />
+            </label>
+            {flag("rollback", "enabled", "失败时回滚本次整理动作")}
+            <label>
+              清理模式
+              <select
+                value={typeof cleanup.mode === "string" ? cleanup.mode : "none"}
+                disabled={disabled}
+                onChange={(event) =>
+                  patch("sourceDirectoryCleanup", "mode", event.target.value)
+                }
+              >
+                {authority.enums.cleanupModes.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {CLEANUP_MODE_LABELS[mode] ?? mode}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {flag(
+              "rollback",
+              "cleanupCreatedDirectories",
+              "清理本次创建的目录",
+            )}
+            <div className="mf-rules-pair">
+              <label>
+                最多清理父目录层数
+                <input
+                  type="number"
+                  min="0"
+                  value={
+                    typeof cleanup.maxParentDirectories === "number"
+                      ? cleanup.maxParentDirectories
+                      : ""
+                  }
+                  disabled={disabled}
+                  onChange={(event) =>
+                    patch(
+                      "sourceDirectoryCleanup",
+                      "maxParentDirectories",
+                      Number(event.target.value),
+                    )
+                  }
+                />
+              </label>
+              <label>
+                最多清理条目数
+                <input
+                  type="number"
+                  min="1"
+                  value={
+                    typeof cleanup.maxEntries === "number"
+                      ? cleanup.maxEntries
+                      : ""
+                  }
+                  disabled={disabled}
+                  onChange={(event) =>
+                    patch(
+                      "sourceDirectoryCleanup",
+                      "maxEntries",
+                      Number(event.target.value),
+                    )
+                  }
+                />
+              </label>
+            </div>
+            <label>
+              忽略模式
+              <input
+                type="text"
+                value={listOf(cleanup.ignorePatterns).join(", ")}
+                disabled={disabled}
+                onChange={(event) =>
+                  patch(
+                    "sourceDirectoryCleanup",
+                    "ignorePatterns",
+                    event.target.value
+                      .split(",")
+                      .map((item) => item.trim())
+                      .filter(Boolean),
+                  )
+                }
+              />
+            </label>
+          </div>
+        </details>
       </Section>
     </>
   );

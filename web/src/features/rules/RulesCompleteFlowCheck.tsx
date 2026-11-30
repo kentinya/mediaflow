@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   fetchRuleFormAuthority,
   runRulesCompleteFlow,
@@ -27,6 +27,8 @@ interface Props {
     readonly version: number;
     readonly sequence: number;
   } | null;
+  /** True only while the complete-check tab is the visible panel. */
+  readonly active?: boolean;
 }
 
 interface SubmittedRun {
@@ -187,7 +189,11 @@ function CompleteFlowEvidence({
   );
 }
 
-export function RulesCompleteFlowCheck({ token, observedActive }: Props) {
+export function RulesCompleteFlowCheck({
+  token,
+  observedActive,
+  active = true,
+}: Props) {
   // The complete-flow authority is read only when the operator deliberately
   // opens this entry, so merely landing on Rules Overview stays a single
   // read-only inventory request and never prepares or submits an analysis.
@@ -257,9 +263,16 @@ export function RulesCompleteFlowCheck({ token, observedActive }: Props) {
     }
   };
 
-  const open = async () => {
-    await readAuthority();
-  };
+  const autoOpened = useRef(false);
+  // Entering the tab performs one read-only authority read so the check
+  // inputs and the exact Active version are ready without a second click.
+  // No analysis or Provider call runs until the operator presses Run.
+  useEffect(() => {
+    if (!active || autoOpened.current) return;
+    autoOpened.current = true;
+    void readAuthority();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
 
   const refreshAuthority = async () => {
     // Keep every submitted input and the old result. A fresh authority read is
@@ -270,7 +283,7 @@ export function RulesCompleteFlowCheck({ token, observedActive }: Props) {
   const run = async () => {
     if (authority === null) {
       setError("not_opened");
-      setNextAction("请先打开完整流程检查以读取当前 Active 与来源资源库");
+      setNextAction("请等待当前 Active 与来源资源库读取完成后再运行");
       return;
     }
     if (authorityStale) {
@@ -352,11 +365,9 @@ export function RulesCompleteFlowCheck({ token, observedActive }: Props) {
         检查当前配置下的识别、元数据、命名、分类和整理计划，不执行文件整理。
       </p>
       {authority === null ? (
-        <div className="mf-actions">
-          <button type="button" onClick={() => void open()} disabled={opening}>
-            {opening ? "正在读取当前 Active..." : "打开完整流程检查"}
-          </button>
-        </div>
+        <p role="status">
+          {opening ? "正在读取当前 Active..." : "当前 Active 尚未读取完成。"}
+        </p>
       ) : null}
       {authority !== null ? (
         <div className="mf-rules-complete-flow-inputs">
@@ -384,7 +395,7 @@ export function RulesCompleteFlowCheck({ token, observedActive }: Props) {
             </select>
           </label>
           <label>
-            合成来源路径
+            合成文件路径
             <input
               aria-label="完整流程合成路径"
               value={syntheticPath}
@@ -393,7 +404,7 @@ export function RulesCompleteFlowCheck({ token, observedActive }: Props) {
             />
           </label>
           <label>
-            合成身份标题
+            合成媒体名称
             <input
               aria-label="完整流程合成身份标题"
               value={title}
@@ -403,7 +414,7 @@ export function RulesCompleteFlowCheck({ token, observedActive }: Props) {
             />
           </label>
           <label>
-            合成身份媒体类型
+            媒体类型
             <select
               aria-label="完整流程合成身份媒体类型"
               value={mediaType}
@@ -417,7 +428,7 @@ export function RulesCompleteFlowCheck({ token, observedActive }: Props) {
             </select>
           </label>
           <label>
-            合成身份年份
+            年份
             <input
               aria-label="完整流程合成身份年份"
               value={year}

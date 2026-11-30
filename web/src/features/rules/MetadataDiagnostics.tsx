@@ -376,71 +376,74 @@ export function MetadataDiagnostics({
       className="mf-rules-object-test"
       aria-labelledby="mf-rules-metadata-diagnostics-title"
     >
-      <h2 id="mf-rules-metadata-diagnostics-title">元数据诊断</h2>
+      <h2 id="mf-rules-metadata-diagnostics-title" className="mf-sr-only">
+        元数据诊断
+      </h2>
       <p>
-        两项诊断使用当前表单中尚未保存的
-        Provider、查询类型、语言、区域、阈值与请求限制； 打开卡片不会自动调用
+        诊断使用当前表单中尚未保存的服务与查询设置；打开卡片不会自动调用
         Provider。
       </p>
-      <section className="mf-rules-metadata-probe">
-        <h3>测试连通性</h3>
-        <p className="mf-rules-test-evidence">
-          对当前候选配置对应的 Provider
-          发起一次新的有界连通性探测，并区分缺少配置、鉴权失败、超时与限流。
-        </p>
-        <button
-          type="button"
-          className="mf-button mf-button-primary"
-          onClick={() => void runConnectivity()}
-          disabled={connection.kind === "running"}
-        >
-          {connection.kind === "running" ? "正在测试..." : "测试连通性"}
-        </button>
-        {connectionBody}
-      </section>
-      <section className="mf-rules-metadata-probe">
-        <h3>查询指定媒体</h3>
-        <p className="mf-rules-test-evidence">
-          按该策略的查询类型、语言、区域与匹配规则查询一部电影或剧集，并分别反馈找到、无结果、需确认的候选或技术失败。
-        </p>
-        <div className="mf-rules-object-test-inputs">
-          <label>
-            媒体名称
-            <input
-              type="text"
-              value={title}
-              maxLength={120}
-              placeholder="例如 黑客帝国"
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </label>
-          <label>
-            年份（可选）
-            <input
-              type="number"
-              min={1888}
-              max={2100}
-              value={year}
-              placeholder="例如 1999"
-              onChange={(event) => setYear(event.target.value)}
-            />
-          </label>
-        </div>
-        {inputError ? (
-          <p className="mf-rules-field-error" role="alert">
-            {inputError}
+      <div className="mf-rules-metadata-checks">
+        <section className="mf-rules-metadata-probe">
+          <h3>测试连通性</h3>
+          <p className="mf-rules-test-evidence">
+            对当前候选配置对应的 Provider
+            发起一次新的有界连通性探测，并区分缺少配置、鉴权失败、超时与限流。
           </p>
-        ) : null}
-        <button
-          type="button"
-          className="mf-button mf-button-primary"
-          onClick={() => void runQuery()}
-          disabled={query.kind === "running"}
-        >
-          {query.kind === "running" ? "正在查询..." : "查询指定媒体"}
-        </button>
-        {queryBody}
-      </section>
+          <button
+            type="button"
+            className="mf-button mf-button-primary"
+            onClick={() => void runConnectivity()}
+            disabled={connection.kind === "running"}
+          >
+            {connection.kind === "running" ? "正在测试..." : "测试连通性"}
+          </button>
+          {connectionBody}
+        </section>
+        <section className="mf-rules-metadata-probe">
+          <h3>查询指定媒体</h3>
+          <p className="mf-rules-test-evidence">
+            按该策略的查询类型、语言、区域与匹配规则查询一部电影或剧集，并分别反馈找到、无结果、需确认的候选或技术失败。
+          </p>
+          <div className="mf-rules-object-test-inputs">
+            <label>
+              媒体名称
+              <input
+                type="text"
+                value={title}
+                maxLength={120}
+                placeholder="例如 黑客帝国"
+                onChange={(event) => setTitle(event.target.value)}
+              />
+            </label>
+            <label>
+              年份（可选）
+              <input
+                type="number"
+                min={1888}
+                max={2100}
+                value={year}
+                placeholder="例如 1999"
+                onChange={(event) => setYear(event.target.value)}
+              />
+            </label>
+          </div>
+          {inputError ? (
+            <p className="mf-rules-field-error" role="alert">
+              {inputError}
+            </p>
+          ) : null}
+          <button
+            type="button"
+            className="mf-button mf-button-primary"
+            onClick={() => void runQuery()}
+            disabled={query.kind === "running"}
+          >
+            {query.kind === "running" ? "正在查询..." : "查询指定媒体"}
+          </button>
+          {queryBody}
+        </section>
+      </div>
     </section>
   );
 }

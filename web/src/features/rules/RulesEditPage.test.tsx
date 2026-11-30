@@ -86,7 +86,7 @@ describe("RulesEditPage edit card", () => {
     // The retired local type test is replaced by the one complete published
     // Active check; settings keep every editable field.
     await userEvent.click(
-      within(dialog).getByRole("tab", { name: "单项测试" }),
+      within(dialog).getByRole("tab", { name: "完整流程检查" }),
     );
     expect(
       await within(dialog).findByRole("heading", { name: "完整流程检查" }),
@@ -177,7 +177,7 @@ describe("RulesEditPage edit card", () => {
     await userEvent.click(
       within(dialog).getByRole("tab", { name: "单项测试" }),
     );
-    await within(dialog).findByRole("heading", { name: "测试与预览" });
+    await within(dialog).findByRole("heading", { name: "分类预览" });
     // The typed identity sample belongs to the card and travels with the
     // exact candidate; the evidence leads with the actual matched rule and
     // the real destination while full JSON stays in diagnostics.
@@ -532,7 +532,7 @@ describe("RulesEditPage restored-draft pairing against a newer read", () => {
     expect(within(dialog).getByLabelText(/^名称/)).toHaveValue("候选甲");
     const panel = await within(dialog).findByTestId("rules-verify-panel");
     expect(panel).toHaveTextContent("恢复的输入需要先核对当前值");
-    expect(within(dialog).getByLabelText(/^描述/)).toHaveValue(
+    expect(within(dialog).getByLabelText(/^说明/)).toHaveValue(
       "Special handling",
     );
     const save = within(dialog).getByRole("button", { name: "保存" });
@@ -547,7 +547,7 @@ describe("RulesEditPage restored-draft pairing against a newer read", () => {
       expect(within(dialog).queryByTestId("rules-verify-panel")).toBeNull(),
     );
     expect(within(dialog).getByLabelText(/^名称/)).toHaveValue("Special");
-    expect(within(dialog).getByLabelText(/^描述/)).toHaveValue("乙的新说明");
+    expect(within(dialog).getByLabelText(/^说明/)).toHaveValue("乙的新说明");
     await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(harness.puts).toHaveLength(1));
     const body = harness.puts[0] as {
@@ -752,7 +752,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     await waitFor(() =>
       expect(within(dialog).queryByTestId("rules-verify-panel")).toBeNull(),
     );
-    expect(within(dialog).getByLabelText(/^描述/)).toHaveValue("乙的新说明");
+    expect(within(dialog).getByLabelText(/^说明/)).toHaveValue("乙的新说明");
     expect(harness.puts).toHaveLength(1);
 
     // Adopting applies the verified v2 value and baseline together; it does
@@ -760,7 +760,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     expect(within(dialog).getByRole("button", { name: "保存" })).toBeEnabled();
     expect(harness.puts).toHaveLength(1);
     expect(harness.analyses).toHaveLength(0);
-    await user.click(within(dialog).getByRole("tab", { name: "单项测试" }));
+    await user.click(within(dialog).getByRole("tab", { name: "完整流程检查" }));
     expect(
       await within(dialog).findByRole("heading", { name: "完整流程检查" }),
     ).toBeVisible();
@@ -848,7 +848,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     await waitFor(() =>
       expect(within(dialog).queryByTestId("rules-verify-panel")).toBeNull(),
     );
-    expect(within(dialog).getByLabelText(/^描述/)).toHaveValue("乙的新说明");
+    expect(within(dialog).getByLabelText(/^说明/)).toHaveValue("乙的新说明");
     expect(harness.puts).toHaveLength(1);
     expect(harness.analyses).toHaveLength(0);
   });

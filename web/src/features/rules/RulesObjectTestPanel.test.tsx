@@ -125,7 +125,7 @@ describe("Rules object-scoped local test", () => {
     renderApp("/rules/edit/recognitionRules/rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
     expect(
-      await screen.findByRole("heading", { name: "测试与预览" }),
+      await screen.findByRole("heading", { name: "试识别" }),
     ).toBeVisible();
     // Opening the page performs no analysis submission.
     expect(bodies).toHaveLength(0);
@@ -218,7 +218,7 @@ describe("Rules object-scoped local test", () => {
     authStore.setToken("rules-token");
     renderApp("/rules/edit/recognitionRules/rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
-    await screen.findByRole("heading", { name: "测试与预览" });
+    await screen.findByRole("heading", { name: "试识别" });
     await userEvent.click(
       screen.getByRole("button", { name: "测试该识别规则" }),
     );
@@ -264,7 +264,7 @@ describe("Rules object-scoped local test", () => {
     authStore.setToken("rules-token");
     renderApp("/rules/edit/recognitionRules/rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
-    await screen.findByRole("heading", { name: "测试与预览" });
+    await screen.findByRole("heading", { name: "试识别" });
     await userEvent.click(
       screen.getByRole("button", { name: "测试该识别规则" }),
     );
@@ -293,7 +293,7 @@ describe("Rules object-scoped local test", () => {
     authStore.setToken("rules-token");
     renderApp("/rules/edit/recognitionRules/rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
-    await screen.findByRole("heading", { name: "测试与预览" });
+    await screen.findByRole("heading", { name: "试识别" });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "测试该识别规则" }));
     await screen.findByText(/规则在提交路径上匹配/);
@@ -336,7 +336,7 @@ describe("Rules object-scoped local test", () => {
     authStore.setToken("rules-token");
     renderApp("/rules/edit/recognitionRules/rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
-    await screen.findByRole("heading", { name: "测试与预览" });
+    await screen.findByRole("heading", { name: "试识别" });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "测试该识别规则" }));
     const alert = await screen.findByRole("alert");
@@ -357,7 +357,7 @@ describe("Rules object-scoped local test", () => {
     authStore.setToken("rules-token");
     renderApp("/rules/edit/recognitionRules/rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
-    await screen.findByRole("heading", { name: "测试与预览" });
+    await screen.findByRole("heading", { name: "试识别" });
     expect(screen.queryByLabelText("允许实时元数据测试")).toBeNull();
   });
 
@@ -514,7 +514,9 @@ describe("Rules object-scoped local test", () => {
     );
     authStore.setToken("rules-token");
     renderApp("/rules/edit/recognitionTypes/C");
-    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await userEvent.click(
+      await screen.findByRole("tab", { name: "完整流程检查" }),
+    );
     expect(
       await screen.findByRole("heading", { name: "完整流程检查" }),
     ).toBeVisible();
@@ -636,7 +638,7 @@ describe("Rules object-scoped local test", () => {
     authStore.setToken("rules-token");
     renderApp("/rules/edit/namingPolicies/B");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
-    await screen.findByRole("heading", { name: "测试与预览" });
+    await screen.findByRole("heading", { name: "命名预览" });
     const user = userEvent.setup();
     await user.selectOptions(screen.getByLabelText("测试样本媒体类型"), "tv");
     fireEvent.change(screen.getByLabelText("测试样本季"), {
@@ -727,15 +729,15 @@ describe("Rules complete-flow check", () => {
     );
     authStore.setToken("rules-token");
     renderApp("/rules/edit/recognitionTypes/C");
-    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await userEvent.click(
+      await screen.findByRole("tab", { name: "完整流程检查" }),
+    );
     expect(
       await screen.findByRole("heading", { name: "完整流程检查" }),
     ).toBeVisible();
     // Switching to the check area performs no complete-flow request and does
     // not rerun the inventory read.
     expect(urls.filter((url) => url.includes("complete-flow"))).toHaveLength(0);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "打开完整流程检查" }));
     await waitFor(() =>
       expect(
         urls.filter((url) => url.includes("form-authority")).length,
@@ -808,10 +810,11 @@ describe("Rules complete-flow check", () => {
     );
     authStore.setToken("rules-token");
     renderApp("/rules/edit/recognitionTypes/C");
-    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await userEvent.click(
+      await screen.findByRole("tab", { name: "完整流程检查" }),
+    );
     await screen.findByRole("heading", { name: "完整流程检查" });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "打开完整流程检查" }));
     await screen.findByLabelText("完整流程来源资源库");
     await user.click(screen.getByRole("button", { name: "运行完整流程检查" }));
     expect(await screen.findByText(/完整流程检查通过/)).toBeVisible();
@@ -917,10 +920,11 @@ describe("Rules complete-flow check", () => {
     );
     authStore.setToken("rules-token");
     renderApp("/rules/edit/recognitionTypes/C");
-    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await userEvent.click(
+      await screen.findByRole("tab", { name: "完整流程检查" }),
+    );
     await screen.findByRole("heading", { name: "完整流程检查" });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "打开完整流程检查" }));
     await screen.findByLabelText("完整流程来源资源库");
     await user.selectOptions(
       screen.getByLabelText("完整流程来源资源库"),
@@ -992,10 +996,11 @@ describe("Rules complete-flow check", () => {
     );
     authStore.setToken("rules-token");
     renderApp("/rules/edit/recognitionTypes/C");
-    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await userEvent.click(
+      await screen.findByRole("tab", { name: "完整流程检查" }),
+    );
     await screen.findByRole("heading", { name: "完整流程检查" });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "打开完整流程检查" }));
     await screen.findByLabelText("完整流程来源资源库");
     await user.click(screen.getByRole("button", { name: "运行完整流程检查" }));
     await waitFor(() => expect(pending.resolve).toBeTypeOf("function"));
@@ -1080,10 +1085,11 @@ describe("Rules complete-flow check", () => {
     );
     authStore.setToken("rules-token");
     renderApp("/rules/edit/recognitionTypes/C");
-    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await userEvent.click(
+      await screen.findByRole("tab", { name: "完整流程检查" }),
+    );
     await screen.findByRole("heading", { name: "完整流程检查" });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "打开完整流程检查" }));
     await screen.findByLabelText("完整流程来源资源库");
     await user.click(screen.getByRole("button", { name: "运行完整流程检查" }));
     expect(await screen.findByText("缺失阶段")).toBeVisible();

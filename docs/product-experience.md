@@ -754,11 +754,13 @@ never automatically Add again, reset the database or move media. Existing saved 
   the existing Edit address retains exact object identity and refresh/authentication recovery.
 - **Presentation:** the workspace content header contains one `整理规则` title and a short
   description, following the Task Center header hierarchy; there is no routine `刷新` control. The
-  shared topbar keeps the account control. The eight category cards and seven inventory layouts
-  retain their design. Overview shows the real total/enabled counts above the complete type-binding
-  inventory with its search, state filter and Add/Copy/Edit; it has no separate relationship, gap or
-  complete-check block. The seven lists use aligned columns, name/ID on one row, readable long values
-  and searchable short Chinese summaries. Each family keeps one local search and state filter.
+  shared topbar keeps the account control. The seven category cards (Overview plus six families;
+  type bindings are merged into Overview) and seven inventory layouts retain their design.
+  Overview shows the real total/enabled counts under `数量概况` above the complete type-binding
+  inventory with its name/ID/summary search, state filter and Add/Copy/Edit; it has no separate
+  relationship, gap or complete-check block and no duplicate overview title. The seven lists use
+  aligned reference columns and keep name/ID together in one complete, copyable identity cell with
+  searchable short Chinese summaries. Each family keeps one local search and state filter.
 - **Action:** typed lifecycle/reference impact, the applicable exact object test or policy preview and
   one `保存`. Search/filter/navigation and the automatic reread are read-only and create no Provider
   call or work. Entry, a successful publication and an Active change observed while the page is
@@ -842,10 +844,12 @@ safety semantics remain.
   and immutable. Preserve list filters/scroll/width. Permission/object loading, refusal, missing
   object and read failure stay stable and distinct; stale cached authority cannot enable Save,
   and late reads cannot populate a different object's form. Overview shows the real Active counts
-  and enabled summary above the complete type-binding inventory with its search, state filter and
-  Add/Copy/Edit; the old type-binding card/address opens that same merged overview, and all seven
-  lists use aligned columns with name/ID on one row, copyable long values and searchable short
-  Chinese summaries. There is no routine refresh control: entry, a successful
+  and enabled summary under one `数量概况` heading, without a duplicate overview title or
+  explanation, above the complete type-binding inventory with its name/ID/summary search, state
+  filter and Add/Copy/Edit; the old type-binding address opens that same merged overview, the top
+  navigation keeps seven entries (Overview plus six families), and all seven lists use aligned
+  reference columns with name/ID together in one complete, copyable identity cell and searchable
+  short Chinese summaries. There is no routine refresh control: entry, a successful
   publication and an Active change observed while visible reread the same exact Active, preserving
   the open form, filters and scroll; a failed background reread labels the old snapshot as not
   current and offers a bounded reread. Late old responses cannot replace a newer read.
@@ -873,15 +877,18 @@ safety semantics remain.
   rollback/cleanup, explains units and destructive effects without promising universal rollback.
   Existing fields, hidden values and explicit legacy destination conversion remain available; no
   domain defaults or new semantics.
-- **Local test:** settings and test have distinct card areas/views with one fixed 设置/单项测试
-  button size preserved across selection and content, preserving form/sample/result state on
-  switching. Recognition Rules, Naming and Classification keep their exact-candidate local tests;
-  Binding and Organize are settings-only. Metadata offers two independent diagnostics: 测试连通性
-  makes one fresh bounded single-page Provider probe without automatic retry and separates missing
-  configuration, authentication, timeout and rate limiting; 查询指定媒体 takes a title and optional
-  year, applies the effective year to Provider lookup and candidate scoring through the policy's
-  query type, language, region and matching rules, and separates found, no result, candidates
-  needing confirmation and technical failure. Each result has its own area, remains bound to its
+- **Local test:** settings and test have distinct card areas/views with one fixed tab size
+  preserved across selection and content (设置/完整流程检查 for RecognitionType, 设置/单项测试
+  elsewhere), preserving form/sample/result state on switching. Entering the RecognitionType
+  complete check performs only a read-only Active/authority read; the complete-flow command and any
+  online Metadata call remain separate explicit actions. Recognition Rules, Naming and
+  Classification keep their exact-candidate local tests; Binding and Organize are settings-only.
+  Metadata presents 测试连通性 and 查询指定媒体 as two independent side-by-side cards;
+  connectivity makes one fresh bounded single-page Provider probe without automatic retry and
+  separates missing configuration, authentication, timeout and rate limiting; 查询指定媒体 takes
+  a title and optional year, applies the effective year to Provider lookup and candidate scoring
+  through the policy's query type, language, region and matching rules, and separates found, no
+  result, candidates needing confirmation and technical failure. Each result has its own area, remains bound to its
   submitted title/year/policy, relevant settings or sample changes mark it stale, and a late reply
   for one diagnostic never overwrites the other. Only explicit action
   submits; opening or switching a card calls no Provider. Offline local tests call no Provider or

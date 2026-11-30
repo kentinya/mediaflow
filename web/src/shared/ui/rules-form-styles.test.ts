@@ -151,8 +151,8 @@ describe("Rules workspace scene CSS", () => {
 describe("Rules workspace readability CSS", () => {
   it("keeps both card tabs at one fixed hit area in every state", () => {
     const tabs = declarationsFor(".mf-rules-card-tabs button").join("\n");
-    expect(tabs).toContain("width: 112px");
-    expect(tabs).toContain("min-width: 112px");
+    expect(tabs).toContain("width: 128px");
+    expect(tabs).toContain("min-width: 128px");
     expect(tabs).toContain("height: 36px");
     expect(tabs).toContain("flex: 0 0 auto");
   });
@@ -171,29 +171,57 @@ describe("Rules workspace readability CSS", () => {
 
   it("keeps the classification add-rule card smaller than the outer card", () => {
     const subdialog = declarationsFor(".mf-rules-subdialog").join("\n");
-    expect(subdialog).toContain("width: min(560px, 100%)");
+    expect(subdialog).toContain("width: min(650px");
     const outer = declarationsFor(".mf-rules-form-card").join("\n");
     expect(outer).toContain("width: min(760px, 100%)");
     // At every narrow/short breakpoint the sub-dialog keeps an inset and a
     // reduced max-height, leaving the outer card boundary visible around it.
     const layer = declarationsFor(".mf-rules-subdialog-layer").join("\n");
     expect(layer).toContain("padding: 16px");
-    expect(subdialog).toContain("max-height: calc(100dvh - 32px)");
+    expect(subdialog).toContain("max-height: min(648px");
     const footer = declarationsFor(".mf-rules-subdialog-footer").join("\n");
     expect(footer).toContain("flex: 0 0 auto");
     const head = declarationsFor(".mf-rules-subdialog-head").join("\n");
     expect(head).toContain("flex: 0 0 auto");
   });
 
-  it("uses fixed table columns with room for name and ID on one line", () => {
+  it("keeps the desktop form card at the reference 720px height and two columns", () => {
+    const card = declarationsFor(".mf-modal-card.mf-rules-form-card").join(
+      "\n",
+    );
+    expect(card).toContain("height: min(720px");
+    expect(card).toContain("max-height: min(720px");
+    const sections = declarationsFor(".mf-rules-section-body").join("\n");
+    expect(sections).toContain(
+      "grid-template-columns: repeat(2, minmax(0, 1fr))",
+    );
+    const close = declarationsFor(".mf-rules-form-card .mf-modal-close").join(
+      "\n",
+    );
+    expect(close).toContain("width: 35px");
+    expect(close).toContain("height: 35px");
+    const metadata = declarationsFor(".mf-rules-metadata-checks").join("\n");
+    expect(metadata).toContain(
+      "grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr)",
+    );
+  });
+
+  it("uses fixed reference columns with a complete copyable identity", () => {
     const table = declarationsFor(".mf-rules-table").join("\n");
     expect(table).toContain("table-layout: fixed");
-    expect(table).toContain("min-width: 1080px");
+    expect(table).toContain("min-width: 825px");
     expect(
-      declarationsFor(".mf-rules-table th:nth-child(1)").join("\n"),
-    ).toContain("width: 36%");
+      declarationsFor(".mf-rules-table col.name-col").join("\n"),
+    ).toContain("width: 26%");
+    expect(
+      declarationsFor(".mf-rules-table col.actions-col").join("\n"),
+    ).toContain("width: 225px");
     const identity = declarationsFor(".mf-rules-identity").join("\n");
-    expect(identity).toContain("flex-wrap: nowrap");
+    expect(identity).toContain("flex-wrap: wrap");
     expect(identity).toContain("min-width: 0");
+    expect(identity).toContain("overflow-wrap: anywhere");
+    const code = declarationsFor(".mf-rules-identity code").join("\n");
+    expect(code).toContain("border: 0");
+    expect(code).toContain("background: transparent");
   });
 });

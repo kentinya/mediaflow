@@ -782,6 +782,14 @@ export function RulesObjectTestPanel({
   publicationEpoch = 0,
 }: Props) {
   const spec = FAMILY_ANALYSIS[family];
+  const testTitle =
+    family === "recognitionRules"
+      ? "试识别"
+      : family === "namingPolicies"
+        ? "命名预览"
+        : family === "classificationPolicies"
+          ? "分类预览"
+          : "测试与预览";
   const [identity, setIdentity] = useState<IdentitySample>(INITIAL_IDENTITY);
   const [syntheticPath, setSyntheticPath] = useState(
     "电影/Example.Movie.2024.mkv",
@@ -928,7 +936,7 @@ export function RulesObjectTestPanel({
       className="mf-rules-object-test"
       aria-labelledby="rules-object-test-title"
     >
-      <h2 id="rules-object-test-title">测试与预览</h2>
+      <h2 id="rules-object-test-title">{testTitle}</h2>
       <p>{spec.summary}</p>
       <p className="mf-rules-object-test-scope">
         测试对象:{RULE_FAMILY_LABELS[family]}
@@ -952,6 +960,15 @@ export function RulesObjectTestPanel({
           (family !== "recognitionTypes" || testAssociatedRules) ? (
             <>
               <label>
+                合成文件路径
+                <input
+                  aria-label="测试合成路径"
+                  value={syntheticPath}
+                  maxLength={4096}
+                  onChange={(event) => setSyntheticPath(event.target.value)}
+                />
+              </label>
+              <label>
                 来源资源库
                 <select
                   aria-label="测试来源资源库"
@@ -970,15 +987,6 @@ export function RulesObjectTestPanel({
                   ))}
                 </select>
               </label>
-              <label>
-                合成来源路径
-                <input
-                  aria-label="测试合成路径"
-                  value={syntheticPath}
-                  maxLength={4096}
-                  onChange={(event) => setSyntheticPath(event.target.value)}
-                />
-              </label>
             </>
           ) : spec.input === "identity" &&
             (family !== "metadataPolicies" || liveMetadata) ? (
@@ -988,33 +996,49 @@ export function RulesObjectTestPanel({
                   ? "实时测试只在明确启用后提交查询标题;离线校验不需要身份样本。"
                   : "填写当前策略会消费的合成字段;未用到的字段可以留空。"}
               </p>
-              <label>
-                {family === "metadataPolicies" ? "实时查询标题" : "样本标题"}
-                <input
-                  aria-label="测试样本标题"
-                  value={identity.title}
-                  maxLength={512}
-                  onChange={(event) =>
-                    changeIdentity("title", event.target.value)
-                  }
-                />
-              </label>
-              <label>
-                媒体类型
-                <select
-                  aria-label="测试样本媒体类型"
-                  value={identity.mediaType}
-                  onChange={(event) =>
-                    changeIdentity(
-                      "mediaType",
-                      event.target.value as "movie" | "tv",
-                    )
-                  }
-                >
-                  <option value="movie">电影</option>
-                  <option value="tv">剧集</option>
-                </select>
-              </label>
+              {family === "metadataPolicies" ? (
+                <label>
+                  实时查询标题
+                  <input
+                    aria-label="测试样本标题"
+                    value={identity.title}
+                    maxLength={512}
+                    onChange={(event) =>
+                      changeIdentity("title", event.target.value)
+                    }
+                  />
+                </label>
+              ) : (
+                <>
+                  <label>
+                    媒体类型
+                    <select
+                      aria-label="测试样本媒体类型"
+                      value={identity.mediaType}
+                      onChange={(event) =>
+                        changeIdentity(
+                          "mediaType",
+                          event.target.value as "movie" | "tv",
+                        )
+                      }
+                    >
+                      <option value="movie">电影</option>
+                      <option value="tv">剧集</option>
+                    </select>
+                  </label>
+                  <label>
+                    标题
+                    <input
+                      aria-label="测试样本标题"
+                      value={identity.title}
+                      maxLength={512}
+                      onChange={(event) =>
+                        changeIdentity("title", event.target.value)
+                      }
+                    />
+                  </label>
+                </>
+              )}
               {family === "metadataPolicies" ? null : (
                 <>
                   {family === "namingPolicies" ? (

@@ -340,7 +340,7 @@ describe("AppShell", () => {
     await screen.findByRole("heading", { name: "识别类型" });
     expect(screen.getAllByRole("searchbox")).toHaveLength(1);
     expect(
-      screen.getByRole("searchbox", { name: "搜索类型名称或描述" }),
+      screen.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
     ).toBeEnabled();
     const topbar = expectNoTopbarNotificationControl();
     expect(
@@ -396,13 +396,13 @@ describe("AppShell", () => {
     );
     renderApp("/rules");
 
-    await screen.findByRole("heading", { name: "规则概览" });
+    await screen.findByRole("heading", { name: "数量概况" });
     // The merged Overview owns exactly one local type-binding search. The
     // shared shell still provides no keyword search of its own.
     const main = screen.getByRole("main");
     const localSearches = within(main).getAllByRole("searchbox");
     expect(localSearches).toHaveLength(1);
-    expect(localSearches[0]).toHaveAccessibleName("搜索识别类型名称");
+    expect(localSearches[0]).toHaveAccessibleName("搜索名称、ID 或摘要");
     const topbar = document.querySelector<HTMLElement>(".mf-shell-topbar");
     expect(topbar).not.toBeNull();
     expect(

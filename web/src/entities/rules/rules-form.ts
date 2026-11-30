@@ -854,6 +854,8 @@ export interface RuleObjectProjection {
   readonly references: RuleReferenceImpact;
   readonly active: Readonly<Record<string, unknown>>;
   readonly nextAction: string | null;
+  /** The real source object's name on a copy projection, when the backend sends it. */
+  readonly sourceName: string | null;
 }
 
 function normalizeImpact(value: unknown): RuleReferenceImpact {
@@ -928,6 +930,15 @@ export function normalizeRuleObjectProjection(
   if (sideEffects !== "configuration_only" && sideEffects !== "none")
     throw new Error("invalid field: rulesObject.sideEffects");
   const removed = source.removed;
+  const sourceRef = source.source;
+  const sourceName =
+    sourceRef === null || sourceRef === undefined
+      ? null
+      : normalizeBoundedText(
+          readRecord(sourceRef, "rulesObject.source").name,
+          "rulesObject.source.name",
+          128,
+        );
   return {
     family,
     action,
@@ -954,6 +965,7 @@ export function normalizeRuleObjectProjection(
       "rulesObject.nextAction",
       320,
     ),
+    sourceName,
   };
 }
 

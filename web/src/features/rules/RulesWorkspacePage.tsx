@@ -139,27 +139,25 @@ function FamilyNavigation({
           {RULES_OVERVIEW_CARD_DESCRIPTION}
         </small>
       </button>
-      {RULE_FAMILIES.map((family) => (
-        <button
-          key={family}
-          type="button"
-          className={`mf-rules-card${section === family ? " is-active" : ""}`}
-          aria-label={LABELS[family]}
-          aria-describedby={`mf-rules-card-${family}-desc`}
-          aria-current={section === family ? "page" : undefined}
-          // The old binding card opens the same merged overview; it never
-          // strands the operator on a narrower type-binding-only page.
-          onClick={() =>
-            onSelect(family === "typeBindings" ? "overview" : family)
-          }
-        >
-          <Icon name={RULE_FAMILY_ICONS[family]} />
-          <span className="mf-rules-card-name">{LABELS[family]}</span>
-          <small id={`mf-rules-card-${family}-desc`}>
-            {RULE_FAMILY_CARD_DESCRIPTIONS[family]}
-          </small>
-        </button>
-      ))}
+      {RULE_FAMILIES.filter((family) => family !== "typeBindings").map(
+        (family) => (
+          <button
+            key={family}
+            type="button"
+            className={`mf-rules-card${section === family ? " is-active" : ""}`}
+            aria-label={LABELS[family]}
+            aria-describedby={`mf-rules-card-${family}-desc`}
+            aria-current={section === family ? "page" : undefined}
+            onClick={() => onSelect(family)}
+          >
+            <Icon name={RULE_FAMILY_ICONS[family]} />
+            <span className="mf-rules-card-name">{LABELS[family]}</span>
+            <small id={`mf-rules-card-${family}-desc`}>
+              {RULE_FAMILY_CARD_DESCRIPTIONS[family]}
+            </small>
+          </button>
+        ),
+      )}
     </nav>
   );
 }
@@ -225,26 +223,18 @@ function Availability({
  */
 function OverviewCounts({ model }: { readonly model: RulesWorkspaceModel }) {
   return (
-    <section
-      className="mf-rules-overview"
-      aria-labelledby="rules-overview-title"
-    >
-      <div>
-        <h2 id="rules-overview-title">规则概览</h2>
-        <p>
-          以下数量来自当前 Active
-          的实际配置；类型策略下方的清单可直接维护绑定关系。
-        </p>
-      </div>
+    <section className="mf-rules-overview">
       <section aria-labelledby="rules-counts-title">
-        <h3 id="rules-counts-title">策略数量与启用概况</h3>
+        <h3 id="rules-counts-title">数量概况</h3>
         <div className="mf-rules-summary-grid">
           {RULE_FAMILIES.map((family) => (
             <article key={family}>
               <h3>
                 <Link
                   to="/rules"
-                  search={rulesSectionSearch(family)}
+                  search={rulesSectionSearch(
+                    family === "typeBindings" ? "overview" : family,
+                  )}
                   aria-label={`查看${LABELS[family]}清单`}
                 >
                   {LABELS[family]}
@@ -550,6 +540,13 @@ function Inventory({
         </div>
       )}
       <table className="mf-rules-table">
+        <colgroup>
+          <col className="name-col" />
+          <col className="summary-col" />
+          <col className="state-col" />
+          <col className="reference-col" />
+          <col className="actions-col" />
+        </colgroup>
         <thead>
           <tr>
             <th>名称 / ID</th>
@@ -573,14 +570,8 @@ function Inventory({
                   </span>
                   <code title={`ID ${item.id}`}>{item.id}</code>
                 </span>
-                {item.description ? <small>{item.description}</small> : null}
               </td>
-              <td>
-                {item.summary}
-                {family === "typeBindings" ? (
-                  <small>识别类型保持为 {item.recognitionType}</small>
-                ) : null}
-              </td>
+              <td>{item.summary}</td>
               <td>
                 <span
                   className={
@@ -1081,7 +1072,6 @@ export function RulesWorkspacePage({
                   )}
                   <div className="mf-rules-family-filters">
                     <span className="mf-rules-search">
-                      <Icon name="search" />
                       <input
                         type="search"
                         aria-label={RULE_FAMILY_SEARCH[inventoryFamily].label}
@@ -1093,15 +1083,14 @@ export function RulesWorkspacePage({
                       />
                     </span>
                     <span className="mf-rules-state-filter">
-                      <Icon name="list" />
                       <select
-                        aria-label="状态"
+                        aria-label="筛选状态"
                         value={enabled}
                         onChange={(event) =>
                           setEnabled(event.target.value as typeof enabled)
                         }
                       >
-                        <option value="all">全部</option>
+                        <option value="all">全部状态</option>
                         <option value="enabled">已启用</option>
                         <option value="disabled">已停用</option>
                       </select>

@@ -146,7 +146,7 @@ describe("RulesWorkspacePage", () => {
     const user = userEvent.setup();
     await user.type(screen.getByRole("searchbox"), "Special");
     await user.selectOptions(
-      screen.getByRole("combobox", { name: "状态" }),
+      screen.getByRole("combobox", { name: "筛选状态" }),
       "enabled",
     );
     // A background reread starts when the page becomes visible again.
@@ -163,7 +163,7 @@ describe("RulesWorkspacePage", () => {
       ).toHaveLength(2),
     );
     expect(screen.getByRole("searchbox")).toHaveValue("Special");
-    expect(screen.getByRole("combobox", { name: "状态" })).toHaveValue(
+    expect(screen.getByRole("combobox", { name: "筛选状态" })).toHaveValue(
       "enabled",
     );
     expect(calls.every((call) => call.method === "GET")).toBe(true);
@@ -182,7 +182,7 @@ describe("RulesWorkspacePage", () => {
     expect(
       screen.getByRole("link", { name: "Organizing rules" }),
     ).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("heading", { name: "规则概览" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "数量概况" })).toBeVisible();
     // Page entry is a pure read (inventory + principal identity): no card,
     // no form, no command.
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -224,7 +224,7 @@ describe("RulesWorkspacePage", () => {
     await screen.findByRole("row", { name: /Special/ });
     const user = userEvent.setup();
     await user.type(
-      screen.getByRole("searchbox", { name: "搜索类型名称或描述" }),
+      screen.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
       "Special",
     );
     fail = true;
@@ -261,20 +261,20 @@ describe("RulesWorkspacePage", () => {
     await user.click(screen.getByRole("row", { name: /Special/ }));
     expect(screen.queryByRole("dialog")).toBeNull();
     await user.type(
-      screen.getByRole("searchbox", { name: "搜索类型名称或描述" }),
+      screen.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
       "no-match",
     );
     expect(screen.getByRole("heading", { name: "没有匹配结果" })).toBeVisible();
     await user.clear(
-      screen.getByRole("searchbox", { name: "搜索类型名称或描述" }),
+      screen.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
     );
     await user.selectOptions(
-      screen.getByRole("combobox", { name: "状态" }),
+      screen.getByRole("combobox", { name: "筛选状态" }),
       "disabled",
     );
     expect(screen.getByRole("heading", { name: "没有匹配结果" })).toBeVisible();
     await user.selectOptions(
-      screen.getByRole("combobox", { name: "状态" }),
+      screen.getByRole("combobox", { name: "筛选状态" }),
       "all",
     );
     document.dispatchEvent(new Event("visibilitychange"));
@@ -367,18 +367,15 @@ describe("RulesWorkspacePage", () => {
     const name = within(dialog).getByLabelText(/^名称/);
     await user.clear(name);
     await user.type(name, "Movie Candidate");
-    await user.click(within(dialog).getByRole("tab", { name: "单项测试" }));
+    await user.click(within(dialog).getByRole("tab", { name: "完整流程检查" }));
     expect(
       within(dialog).getByRole("heading", { name: "完整流程检查" }),
     ).toBeVisible();
     expect(
       within(dialog).queryByRole("button", { name: "测试该识别类型" }),
     ).toBeNull();
-    // Opening the complete check reads the form authority; the unsaved form
+    // Entering the complete check reads the form authority; the unsaved form
     // candidate is never submitted as a policy input.
-    await user.click(
-      within(dialog).getByRole("button", { name: "打开完整流程检查" }),
-    );
     await waitFor(() =>
       expect(
         calls.filter((call) => call.url.includes("/form-authority")),
@@ -662,7 +659,7 @@ describe("RulesWorkspacePage", () => {
     const copyRow = await screen.findByRole("row", { name: /Special/ });
     await user.click(within(copyRow).getByRole("button", { name: "复制" }));
     await revertAndClose(
-      await screen.findByRole("dialog", { name: "复制识别类型" }),
+      await screen.findByRole("dialog", { name: /^复制识别类型 · Special$/ }),
     );
   });
 
@@ -675,7 +672,7 @@ describe("RulesWorkspacePage", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "识别类型" }));
     const localSearch = screen.getByRole("searchbox", {
-      name: "搜索类型名称或描述",
+      name: "搜索名称、ID 或摘要",
     });
     await user.type(localSearch, "Spec");
     const row = await screen.findByRole("row", { name: /Special/ });
@@ -691,7 +688,7 @@ describe("RulesWorkspacePage", () => {
     expect(document.querySelector(".mf-shell-topbar input")).toBeNull();
     expect(document.querySelector(".mf-page-context")).toBeNull();
     expect(
-      screen.getByRole("searchbox", { name: "搜索类型名称或描述" }),
+      screen.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
     ).toHaveValue("Spec");
     expect(router.state.location.pathname).toBe(
       "/rules/edit/recognitionTypes/C",
@@ -716,7 +713,7 @@ describe("RulesWorkspacePage", () => {
     });
     expect(document.querySelector(".mf-page-context")).toBeNull();
     expect(
-      screen.getByRole("searchbox", { name: "搜索类型名称或描述" }),
+      screen.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
     ).toHaveValue("Spec");
   });
 
@@ -1210,7 +1207,7 @@ describe("RulesWorkspacePage section state", () => {
     const { calls } = stubRules();
     authStore.setToken("rules-token");
     const { router } = renderApp("/rules");
-    await screen.findByRole("heading", { name: "规则概览" });
+    await screen.findByRole("heading", { name: "数量概况" });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "命名规则" }));
     await screen.findByRole("heading", { name: "命名规则" });
@@ -1220,20 +1217,20 @@ describe("RulesWorkspacePage section state", () => {
 
     // Back returns to the Overview; Forward returns to the same family.
     await router.navigate({ to: "/rules" });
-    await screen.findByRole("heading", { name: "规则概览" });
+    await screen.findByRole("heading", { name: "数量概况" });
     await router.history.back();
     expect(
       await screen.findByRole("heading", { name: "命名规则" }),
     ).toBeVisible();
     await router.history.forward();
     expect(
-      await screen.findByRole("heading", { name: "规则概览" }),
+      await screen.findByRole("heading", { name: "数量概况" }),
     ).toBeVisible();
 
     // A refresh re-reads the same inventory; it never falls back to Overview.
     const reads = calls.length;
     await router.invalidate();
-    await screen.findByRole("heading", { name: "规则概览" });
+    await screen.findByRole("heading", { name: "数量概况" });
     expect(router.state.location.search).toEqual({});
     expect(calls.length).toBeGreaterThanOrEqual(reads);
   });
@@ -1252,7 +1249,7 @@ describe("RulesWorkspacePage section state", () => {
       cleanup();
       renderApp(`/rules${search}`);
       expect(
-        await screen.findByRole("heading", { name: "规则概览" }),
+        await screen.findByRole("heading", { name: "数量概况" }),
       ).toBeVisible();
       // The invalid value never becomes authority, is never echoed and never
       // triggers a write.
@@ -1276,12 +1273,12 @@ describe("RulesWorkspacePage section state", () => {
     const { calls } = stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules");
-    await screen.findByRole("heading", { name: "规则概览" });
+    await screen.findByRole("heading", { name: "数量概况" });
     // Counts come from the same real Active projection as the typed list.
-    expect(screen.getByText("策略数量与启用概况")).toBeVisible();
+    expect(screen.getByText("数量概况")).toBeVisible();
     expect(
       screen.getByRole("link", { name: "查看类型策略清单" }),
-    ).toHaveAttribute("href", "/rules?section=typeBindings");
+    ).toHaveAttribute("href", "/rules");
     expect(screen.getByRole("row", { name: /type-C/ })).toBeVisible();
     // The former relationship/gap/complete-flow blocks are not a second
     // overview on this page.
@@ -1293,7 +1290,7 @@ describe("RulesWorkspacePage section state", () => {
     // The overview's filter/add controls operate on the type-binding family.
     const user = userEvent.setup();
     await user.type(
-      screen.getByRole("searchbox", { name: "搜索识别类型名称" }),
+      screen.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
       "C",
     );
     expect(screen.getByRole("row", { name: /type-C/ })).toBeVisible();
@@ -1336,7 +1333,7 @@ describe("RulesWorkspacePage section state", () => {
     const { calls } = stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules");
-    await screen.findByRole("heading", { name: "规则概览" });
+    await screen.findByRole("heading", { name: "数量概况" });
     const user = userEvent.setup();
     const nav = screen.getByRole("navigation", { name: "规则分类" });
     const typeEntry = within(nav).getByRole("button", { name: "识别类型" });
@@ -1393,10 +1390,10 @@ describe("RulesWorkspacePage merged type-binding overview", () => {
     stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules");
-    await screen.findByRole("heading", { name: "规则概览" });
+    await screen.findByRole("heading", { name: "数量概况" });
     const user = userEvent.setup();
     const search = screen.getByRole("searchbox", {
-      name: "搜索识别类型名称",
+      name: "搜索名称、ID 或摘要",
     });
     await user.type(search, "type-C");
     expect(screen.getByRole("row", { name: /type-C/ })).toBeVisible();
@@ -1407,18 +1404,18 @@ describe("RulesWorkspacePage merged type-binding overview", () => {
     });
     // The same merged overview remains the card background: counts and the
     // current filter are not replaced by a narrower family page.
-    expect(screen.getByRole("heading", { name: "规则概览" })).toBeVisible();
-    expect(screen.getByText("策略数量与启用概况")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "数量概况" })).toBeVisible();
+    expect(screen.getByText("数量概况")).toBeVisible();
     expect(
-      screen.getByRole("searchbox", { name: "搜索识别类型名称" }),
+      screen.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
     ).toHaveValue("type-C");
     await user.click(
       within(dialog).getByRole("button", { name: "关闭规则表单" }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.getByRole("heading", { name: "规则概览" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "数量概况" })).toBeVisible();
     expect(
-      screen.getByRole("searchbox", { name: "搜索识别类型名称" }),
+      screen.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
     ).toHaveValue("type-C");
     expect(add).toHaveFocus();
   });
@@ -1427,12 +1424,12 @@ describe("RulesWorkspacePage merged type-binding overview", () => {
     stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules?section=typeBindings");
-    await screen.findByRole("heading", { name: "规则概览" });
+    await screen.findByRole("heading", { name: "数量概况" });
     expect(screen.getByRole("heading", { name: "类型策略" })).toBeVisible();
     expect(screen.getByRole("row", { name: /type-C/ })).toBeVisible();
     cleanup();
     renderApp("/rules/edit/typeBindings/type-C");
-    await screen.findByRole("heading", { name: "规则概览" });
+    await screen.findByRole("heading", { name: "数量概况" });
     expect(
       await screen.findByRole("dialog", { name: /类型策略/ }),
     ).toBeVisible();
@@ -1458,7 +1455,7 @@ describe("RulesWorkspacePage merged type-binding overview", () => {
 });
 
 describe("RulesWorkspacePage reference-aligned workspace", () => {
-  it("renders the eight navigation cards in reference order with the active card marked", async () => {
+  it("renders the seven navigation cards in reference order with the active card marked", async () => {
     stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules?section=classificationPolicies");
@@ -1468,11 +1465,9 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     const cards = within(nav)
       .getAllByRole("button")
       .map((button) => button.textContent);
-    // The old type-binding card remains reachable, but it points at the same
-    // merged overview instead of a narrower duplicate page.
+    // The merged overview owns type bindings; no eighth top-level card exists.
     expect(cards).toEqual([
-      "概览规则总体情况",
-      "类型策略策略绑定",
+      "概览数量与类型策略",
       "识别类型定义媒体类型",
       "识别规则匹配识别条件",
       "元数据策略获取元数据",
@@ -1480,6 +1475,7 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
       "分类规则确定目标目录",
       "整理策略执行操作方式",
     ]);
+    expect(within(nav).queryByRole("button", { name: "类型策略" })).toBeNull();
     // Only the current family is marked current; the others are plain navigation.
     expect(
       within(nav).getByRole("button", { name: "分类规则" }),
@@ -1497,7 +1493,7 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
 
     expect(screen.getAllByRole("searchbox")).toHaveLength(1);
     const local = screen.getByRole("searchbox", {
-      name: "搜索类型名称或描述",
+      name: "搜索名称、ID 或摘要",
     });
     const user = userEvent.setup();
     // The local input filters only the current inventory.
@@ -1561,8 +1557,8 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
 
     // The simple family is a labelled ID/name/description/enable stack.
     expect(within(dialog).getByLabelText(/^ID/).tagName).toBe("INPUT");
-    expect(within(dialog).getByLabelText(/^描述/).tagName).toBe("TEXTAREA");
-    const enable = within(dialog).getByRole("switch", { name: "启用" });
+    expect(within(dialog).getByLabelText(/^说明/).tagName).toBe("TEXTAREA");
+    const enable = within(dialog).getByRole("checkbox", { name: "启用" });
     expect(enable).toBeChecked();
     // The card uses the shared modal geometry under its own style name; the
     // eight-navigation-card class and Files drawer classes both stay out.
@@ -1596,7 +1592,7 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
       within(dialog).queryByRole("checkbox", { name: /允许覆盖目标文件/ }),
     ).toBeNull();
     // Purpose-built sections remain available rather than dropped.
-    for (const section of ["附件处理", "重复检测", "回滚与源目录清理"]) {
+    for (const section of ["附件处理", "重复检测与清理"]) {
       expect(within(dialog).getByText(section)).toBeVisible();
     }
   });
@@ -1928,11 +1924,11 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
       "not",
       "always",
     ]);
-    expect(within(dialog).getByLabelText("输出识别类型")).toBeVisible();
+    expect(within(dialog).getByLabelText("识别类型")).toBeVisible();
     expect(within(dialog).getByLabelText("优先级")).toBeVisible();
-    expect(within(dialog).getByLabelText("匹配分数")).toBeVisible();
+    expect(within(dialog).getByLabelText("得分")).toBeVisible();
     expect(
-      within(dialog).getByRole("checkbox", { name: /匹配后停止继续识别/ }),
+      within(dialog).getByRole("checkbox", { name: /匹配后停止评估后续规则/ }),
     ).toBeVisible();
   });
 
@@ -2005,12 +2001,12 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
       "电影目录模板",
       "电影文件名模板",
       "剧集目录模板",
-      "季目录模板",
+      "季度目录模板",
       "单集文件名模板",
       "多集文件名模板",
     ])
       expect(within(dialog).getByLabelText(field)).toBeVisible();
-    expect(within(dialog).getByText("缺失变量处理策略")).toBeVisible();
+    expect(within(dialog).getByText("缺失字段")).toBeVisible();
     expect(within(dialog).getByText(/可用变量/)).toBeVisible();
   });
 
@@ -2034,15 +2030,15 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
     expect(within(dialog).getByLabelText("语言")).toBeVisible();
     expect(within(dialog).getByLabelText("地区")).toBeVisible();
     for (const field of [
-      "自动匹配阈值",
-      "需确认阈值",
-      "最小分差",
-      "最大候选数",
-      "超时 (秒)",
+      "自动接受分数",
+      "人工确认分数",
+      "最小候选分差",
+      "最多候选数",
+      "超时（秒）",
       "重试次数",
-      "最大搜索页数",
-      "最大 Provider 请求数",
-      "最大候选补全数",
+      "最多搜索页数",
+      "最多服务请求数",
+      "最多候选补全数",
     ])
       expect(within(dialog).getByLabelText(field)).toBeVisible();
   });
@@ -2064,7 +2060,9 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
       "整理策略",
     ])
       expect(within(dialog).getByLabelText(field)).toBeVisible();
-    expect(within(dialog).getByRole("switch", { name: "启用" })).toBeVisible();
+    expect(
+      within(dialog).getByRole("checkbox", { name: "启用" }),
+    ).toBeVisible();
     // C stays C: the hint states downstream policy reuse cannot change identity.
     expect(
       within(dialog).getByText(/复用下游策略不会改变类型身份/),
@@ -2103,14 +2101,14 @@ describe("RulesWorkspacePage mode-scoped correctable drafts", () => {
     const copyRow = await screen.findByRole("row", { name: /Special/ });
     await copyUser.click(within(copyRow).getByRole("button", { name: "复制" }));
     const copyDialog = await screen.findByRole("dialog", {
-      name: "复制识别类型",
+      name: /^复制识别类型 · Special$/,
     });
     expect(within(copyDialog).getByLabelText(/^ID/)).toHaveValue("C-copy");
     expect(within(copyDialog).getByLabelText(/^名称/)).toHaveValue(
       "Special copy",
     );
     expect(
-      within(copyDialog).getByRole("switch", { name: "启用" }),
+      within(copyDialog).getByRole("checkbox", { name: "启用" }),
     ).not.toBeChecked();
     // A pristine Copy closes without any discard decision and writes nothing.
     await copyUser.click(

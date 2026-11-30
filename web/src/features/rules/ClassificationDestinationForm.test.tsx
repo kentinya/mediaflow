@@ -349,8 +349,8 @@ describe("classification destination authoring", () => {
 
     await user.click(screen.getByRole("button", { name: "浏览目录" }));
     // Root listing only offers real directories.
-    const picker = await screen.findByRole("group", {
-      name: "选择目标目录",
+    const picker = await screen.findByRole("dialog", {
+      name: "选择相对目录",
     });
     expect(within(picker).getByRole("button", { name: "电影" })).toBeVisible();
     await user.click(within(picker).getByRole("button", { name: "电影" }));
@@ -366,7 +366,7 @@ describe("classification destination authoring", () => {
     // The library root is a browse starting point, never a final target: it
     // offers no confirm control, and cancel keeps the previous target.
     await user.click(screen.getByRole("button", { name: "浏览目录" }));
-    const rooted = await screen.findByRole("group", { name: "选择目标目录" });
+    const rooted = await screen.findByRole("dialog", { name: "选择相对目录" });
     await user.click(
       within(rooted).getAllByRole("button", { name: "库根" })[0]!,
     );
@@ -375,7 +375,7 @@ describe("classification destination authoring", () => {
       within(rooted).queryByRole("button", { name: "选择库根" }),
     ).toBeNull();
     await user.click(within(rooted).getByRole("button", { name: "取消" }));
-    expect(screen.queryByRole("group", { name: "选择目标目录" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "选择相对目录" })).toBeNull();
     expect(screen.getByLabelText("相对路径")).toHaveValue("电影/华语");
 
     // A library switch closes the old listing and revalidates the kept path in
@@ -384,7 +384,7 @@ describe("classification destination authoring", () => {
     expect(
       await screen.findByText(/当前相对路径在新选择的媒体库中不可用/),
     ).toBeVisible();
-    expect(screen.queryByRole("group", { name: "选择目标目录" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "选择相对目录" })).toBeNull();
 
     // An out-of-root manual path is refused by the ordinary field validation
     // and never reaches a mutating request.
@@ -501,8 +501,8 @@ describe("classification destination authoring", () => {
     expect(path).toHaveValue("动画电影");
 
     await user.click(screen.getByRole("button", { name: "浏览目录" }));
-    const picker = await screen.findByRole("group", {
-      name: "选择目标目录",
+    const picker = await screen.findByRole("dialog", {
+      name: "选择相对目录",
     });
     expect(await within(picker).findByText(/目录不存在/)).toBeVisible();
     expect(path).toHaveValue("动画电影");
@@ -515,13 +515,13 @@ describe("classification destination authoring", () => {
       await within(picker).findByRole("button", { name: "Live" }),
     ).toBeVisible();
     await user.click(within(picker).getByRole("button", { name: "取消" }));
-    expect(screen.queryByRole("group", { name: "选择目标目录" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "选择相对目录" })).toBeNull();
     expect(path).toHaveValue("动画电影");
     expect(calls.every((call) => call.method === "GET")).toBe(true);
 
     await user.click(screen.getByRole("button", { name: "浏览目录" }));
-    const reopened = await screen.findByRole("group", {
-      name: "选择目标目录",
+    const reopened = await screen.findByRole("dialog", {
+      name: "选择相对目录",
     });
     await user.click(
       within(reopened).getByRole("button", { name: "从库根开始浏览" }),
@@ -622,8 +622,8 @@ describe("classification destination authoring", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "编辑规则 1" }));
     await user.click(screen.getByRole("button", { name: "浏览目录" }));
-    const picker = await screen.findByRole("group", {
-      name: "选择目标目录",
+    const picker = await screen.findByRole("dialog", {
+      name: "选择相对目录",
     });
     const plain = picker.querySelector<HTMLButtonElement>(
       '[data-directory-path="B padded folder"]',
@@ -668,7 +668,7 @@ describe("classification destination authoring", () => {
     await user.click(within(subdialog).getByRole("button", { name: "国漫" }));
 
     // The candidate card is a real editable rule, not only a template picker.
-    expect(within(subdialog).getByLabelText("规则名称")).toHaveValue("国漫");
+    expect(within(subdialog).getByLabelText("名称")).toHaveValue("国漫");
     expect(within(subdialog).getByLabelText("优先级")).toHaveValue(120);
     expect(
       subdialog.querySelectorAll("input, select, textarea").length,
@@ -689,7 +689,7 @@ describe("classification destination authoring", () => {
     await user.click(
       within(subdialog).getByRole("button", { name: /动画电影/ }),
     );
-    const name = within(subdialog).getByLabelText("规则名称");
+    const name = within(subdialog).getByLabelText("名称");
     await user.clear(name);
     await user.type(name, "自定义动画电影");
     await user.click(within(subdialog).getByRole("button", { name: "添加" }));
@@ -700,7 +700,9 @@ describe("classification destination authoring", () => {
 
     // Inline cancel restores the outer draft value; apply keeps the edit.
     await user.click(screen.getByRole("button", { name: "编辑规则 2" }));
-    const inlineName = screen.getByLabelText("规则名称");
+    const inlineName = within(
+      screen.getByRole("group", { name: /规则编辑/ }),
+    ).getByLabelText("名称");
     await user.clear(inlineName);
     await user.type(inlineName, "不应保留");
     await user.click(
@@ -713,7 +715,9 @@ describe("classification destination authoring", () => {
     expect(screen.getByText("自定义动画电影")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "编辑规则 2" }));
-    const appliedName = screen.getByLabelText("规则名称");
+    const appliedName = within(
+      screen.getByRole("group", { name: /规则编辑/ }),
+    ).getByLabelText("名称");
     await user.clear(appliedName);
     await user.type(appliedName, "已应用动画电影");
     await user.click(screen.getByRole("button", { name: "应用" }));
@@ -732,7 +736,7 @@ describe("classification destination authoring", () => {
     await user.click(screen.getByRole("button", { name: "添加规则" }));
     const subdialog = await screen.findByRole("dialog", { name: "添加规则" });
     await user.click(within(subdialog).getByRole("button", { name: "国漫" }));
-    const name = within(subdialog).getByLabelText("规则名称");
+    const name = within(subdialog).getByLabelText("名称");
     await user.clear(name);
     await user.type(name, "尚未添加的国漫");
     await user.click(within(subdialog).getByRole("button", { name: "取消" }));
@@ -742,7 +746,7 @@ describe("classification destination authoring", () => {
     await user.click(
       within(subdialog).getByRole("button", { name: "继续编辑" }),
     );
-    expect(within(subdialog).getByLabelText("规则名称")).toHaveValue(
+    expect(within(subdialog).getByLabelText("名称")).toHaveValue(
       "尚未添加的国漫",
     );
     await user.click(within(subdialog).getByRole("button", { name: "取消" }));
@@ -767,7 +771,7 @@ describe("classification destination authoring", () => {
     });
 
     const user = userEvent.setup();
-    const description = screen.getByLabelText("描述");
+    const description = screen.getByLabelText("说明");
     await user.clear(description);
     await user.type(description, "cosmetic only");
     await user.click(screen.getByRole("button", { name: "保存" }));

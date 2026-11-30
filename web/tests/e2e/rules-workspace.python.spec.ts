@@ -62,9 +62,9 @@ test.describe("Rules workspace experience (real Python)", () => {
   }) => {
     await connectOn(page, "/rules");
     await expect(
-      page.getByRole("heading", { name: "规则概览", exact: true }),
+      page.getByRole("heading", { name: "数量概况", exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("策略数量与启用概况")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "数量概况" })).toBeVisible();
     // The real example Active publishes three type bindings.
     await expect(page.getByRole("row", { name: /type-A/ })).toBeVisible();
     await expect(page.getByRole("row", { name: /type-C/ })).toBeVisible();
@@ -80,7 +80,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     // No routine manual refresh control remains.
     await expect(page.getByRole("button", { name: /^刷新/ })).toHaveCount(0);
 
-    const search = page.getByRole("searchbox", { name: "搜索识别类型名称" });
+    const search = page.getByRole("searchbox", { name: "搜索名称、ID 或摘要" });
     await search.fill("type-C");
     await expect(page.getByRole("row", { name: /type-C/ })).toBeVisible();
     await expect(page.getByRole("row", { name: /type-A/ })).toHaveCount(0);
@@ -93,24 +93,24 @@ test.describe("Rules workspace experience (real Python)", () => {
     await page.getByRole("button", { name: "添加类型策略" }).click();
     const bindingDialog = page.getByRole("dialog", { name: "添加类型策略" });
     await expect(
-      page.getByRole("heading", { name: "规则概览", exact: true }),
+      page.getByRole("heading", { name: "数量概况", exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("策略数量与启用概况")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "数量概况" })).toBeVisible();
     await expect(
-      page.getByRole("searchbox", { name: "搜索识别类型名称" }),
+      page.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
     ).toHaveValue("type-C");
     await bindingDialog.getByRole("button", { name: "关闭规则表单" }).click();
     await expect(bindingDialog).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: "规则概览", exact: true }),
+      page.getByRole("heading", { name: "数量概况", exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("searchbox", { name: "搜索识别类型名称" }),
+      page.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
     ).toHaveValue("type-C");
     await search.fill("");
   });
 
-  test("name, slash and ID stay on one line at desktop and narrow viewports", async ({
+  test("name, slash and ID stay in one complete identity cell at every viewport", async ({
     page,
   }) => {
     await connectOn(page, "/rules");
@@ -136,17 +136,28 @@ test.describe("Rules workspace experience (real Python)", () => {
         ).toBeVisible();
         const identity = page.locator(".mf-rules-identity").first();
         await expect(identity).toContainText(" / ");
-        const tops = await identity.evaluate((element) => {
+        const facts = await identity.evaluate((element) => {
           const name = element.querySelector("strong");
           const id = element.querySelector("code");
-          if (name === null || id === null) return null;
+          const cell = element.closest("td");
           return {
-            name: name.getBoundingClientRect().top,
-            id: id.getBoundingClientRect().top,
+            name: name?.textContent?.trim() ?? "",
+            id: id?.textContent?.trim() ?? "",
+            cellText: cell?.textContent?.trim() ?? "",
+            sameCell: cell !== null && cell.contains(element),
           };
         });
-        expect(tops).not.toBeNull();
-        expect(Math.abs((tops?.name ?? 0) - (tops?.id ?? 0))).toBeLessThan(2);
+        expect(facts.name.length).toBeGreaterThan(0);
+        expect(facts.id.length).toBeGreaterThan(0);
+        expect(facts.sameCell).toBe(true);
+        expect(facts.cellText).toContain(facts.name);
+        expect(facts.cellText).toContain(facts.id);
+        // The fixed table can be scrolled horizontally instead of hiding the
+        // identity behind a clipped column.
+        const frame = page.locator(".mf-rules-table-wrap").first();
+        expect(await frame.evaluate((element) => element.scrollWidth > 0)).toBe(
+          true,
+        );
       }
     }
   });
@@ -163,11 +174,11 @@ test.describe("Rules workspace experience (real Python)", () => {
     await dialog.getByLabel(/^名称/).fill("界面证明类型");
     // Both tabs keep one measured hit area across the selection change.
     const settingsTab = dialog.getByRole("tab", { name: "设置" });
-    const testTab = dialog.getByRole("tab", { name: "单项测试" });
+    const testTab = dialog.getByRole("tab", { name: "完整流程检查" });
     // Wait for the card entrance animation to settle before measuring.
     await expect
       .poll(async () => (await settingsTab.boundingBox())?.width)
-      .toBe(112);
+      .toBe(128);
     const before = await settingsTab.boundingBox();
     const testBefore = await testTab.boundingBox();
     expect(before?.width).toBe(testBefore?.width);
@@ -185,9 +196,8 @@ test.describe("Rules workspace experience (real Python)", () => {
     await expect(
       dialog.getByRole("button", { name: "测试该识别类型" }),
     ).toHaveCount(0);
-    // Opening the check reads the form authority only; the complete-flow
+    // Entering the check reads the form authority only; the complete-flow
     // command runs only through its explicit button.
-    await dialog.getByRole("button", { name: "打开完整流程检查" }).click();
     await expect(dialog.getByLabel("完整流程来源资源库")).toBeVisible();
     expect(
       calls.filter((entry) => entry.path.endsWith("/complete-flow")),
@@ -339,7 +349,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     await expect(subdialog.locator("[data-preset]")).toHaveCount(9);
     await subdialog.getByRole("button", { name: "国漫" }).click();
     // The candidate card is editable before it is added.
-    await expect(subdialog.getByLabel("规则名称")).toHaveValue("国漫");
+    await expect(subdialog.getByLabel("名称")).toHaveValue("国漫");
     await expect(subdialog.getByLabel("优先级")).toHaveValue("120");
     expect(
       await subdialog.locator("input, select, textarea").count(),
@@ -390,7 +400,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     await editor.getByLabel("目标媒体库").selectOption("movies");
     await expect(editor.getByLabel("相对路径")).toHaveValue("动画电影");
     await editor.getByRole("button", { name: "浏览目录" }).click();
-    const picker = editor.getByRole("group", { name: "选择目标目录" });
+    const picker = editor.getByRole("dialog", { name: "选择相对目录" });
     await expect(picker.getByText(/目录不存在/)).toBeVisible();
     await expect(editor.getByLabel("相对路径")).toHaveValue("动画电影");
     await picker.getByRole("button", { name: "从库根开始浏览" }).click();
@@ -408,7 +418,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     await dialog.getByRole("button", { name: "保存" }).click();
     await expect(dialog).toHaveCount(0);
     await page
-      .getByRole("searchbox", { name: "搜索分类规则名称" })
+      .getByRole("searchbox", { name: "搜索名称、ID 或摘要" })
       .fill("界面分类策略");
     const row = page.getByRole("row", { name: /界面分类策略/ });
     await expect(row).toBeVisible();

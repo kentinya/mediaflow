@@ -80,6 +80,7 @@ import {
   writeRulesUnknownSave,
   type RulesUnknownSaveRecord,
 } from "./rules-unknown-save";
+import { RULE_FAMILY_INVENTORY_DESCRIPTIONS } from "../../entities/rules/rules-workspace";
 
 export interface RulesCardProps {
   readonly session: RulesCardSession;
@@ -285,6 +286,8 @@ export function RulesObjectCard({
         readonly ok: true;
         readonly baseline: ActiveAuthorityIdentity;
         readonly name: string | null;
+        /** The real source name a Copy read reports, if any. */
+        readonly sourceName?: string | null;
         /** The exact read values that baseline was produced with. */
         readonly values: FormValues | null;
       }
@@ -438,6 +441,7 @@ export function RulesObjectCard({
                 typeof seeded.name === "string"
                   ? (seeded.name as string)
                   : null,
+              sourceName: outcome.model.sourceName,
               values: seeded,
             });
             const current = valuesRef.current;
@@ -1055,25 +1059,22 @@ export function RulesObjectCard({
   // ------------------------------------------------------------------
   // Presentation
   // ------------------------------------------------------------------
+  const observedName =
+    projection !== null && projection.ok && projection.name
+      ? String(projection.name)
+      : null;
+  const copySourceName =
+    projection !== null && projection.ok
+      ? (projection.sourceName ?? observedName)
+      : null;
   const title =
     session.mode === "edit"
-      ? `编辑${label} · ${
-          projection !== null && projection.ok && projection.name
-            ? projection.name
-            : session.objectId
-        }`
-      : `${modeLabel(session.mode)}${label}`;
-
-  const description =
-    session.mode === "edit"
-      ? `ID ${session.objectId} 不可更改;保存会用一次操作校验完整后继配置并原子激活,失败时旧 Active 与你的输入都保持不变。`
+      ? `编辑${label} · ${observedName ?? session.objectId}`
       : session.mode === "copy"
-        ? `复制自 ${session.sourceId}${
-            projection !== null && projection.ok && projection.name
-              ? `(${String(projection.name)})`
-              : ""
-          };保存时以新的稳定 ID 发布为新的 Active。`
-        : "保存会用一次操作校验完整后继配置并原子激活;失败时旧 Active 保持不变,表单输入可以修正后重试。";
+        ? `复制${label}${copySourceName !== null ? ` · ${copySourceName}` : ""}`
+        : `${modeLabel(session.mode)}${label}`;
+
+  const description = RULE_FAMILY_INVENTORY_DESCRIPTIONS[session.family];
 
   const footer = (
     <>
@@ -1422,7 +1423,9 @@ export function RulesObjectCard({
               aria-controls="mf-rules-panel-test"
               onClick={() => setPanel("test")}
             >
-              单项测试
+              {session.family === "recognitionTypes"
+                ? "完整流程检查"
+                : "单项测试"}
             </button>
           </div>
         ) : null}
@@ -1458,6 +1461,7 @@ export function RulesObjectCard({
                 <RulesCompleteFlowCheck
                   token={token ?? ""}
                   observedActive={observedActiveOf(authority)}
+                  active={panel === "test"}
                 />
                 <p className="mf-rules-test-scope-note">
                   完整策略检查针对已发布的精确 Active

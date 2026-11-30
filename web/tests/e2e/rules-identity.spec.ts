@@ -224,7 +224,9 @@ test.describe("Rules object identity", () => {
       name: "编辑识别类型 · proof+type",
     });
     await expect(editCard).toBeVisible();
-    await expect(editCard.getByText(/ID .+ 不可更改/)).toBeVisible();
+    await expect(
+      editCard.getByText("定义系统可以识别的内容类别。"),
+    ).toBeVisible();
 
     // Name-only Save: the ID stays immutable and a successor publishes; the
     // card then returns to the originating list with the publish fact.
@@ -244,7 +246,9 @@ test.describe("Rules object identity", () => {
       .getByRole("row", { name: /proof\+type/ })
       .getByRole("button", { name: "复制" })
       .click();
-    const copyDrawer = page.getByRole("dialog", { name: "复制识别类型" });
+    const copyDrawer = page.getByRole("dialog", {
+      name: /^复制识别类型 · /,
+    });
     await expect(copyDrawer).toBeVisible();
     // The copy candidate carries a distinct backend-selected ID; the source
     // object keeps its identity and the candidate is not Active until an
