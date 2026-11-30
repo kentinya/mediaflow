@@ -7,17 +7,17 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED
-Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..3aa24168281d5105f15c1979a87e72a356ff547a
+Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..c0758ec60e0c50db193a0dbbefe8c91b38befac2
 Prior PASS: 67447d3acd26186920b3f1adcadbd1270c3238d2
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: B INDEPENDENT REVIEW
+Next: DEVELOPER CORRECTION
 ```
 
 ### 打回依据
@@ -156,3 +156,14 @@ Python 全量运行 2395 项，7 项按环境配置跳过。真实 Python Rules 
 - **验证。** `web/` 聚焦 Vitest 10 文件 186 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 21 项通过（含新增焦点用例）；真实 Python `rules-workspace.python` 11 项通过（含新增三族 × 三模式 × 三视口控件边界与短屏运行用例）。根目录 `check_governance.py` PASS、`git diff --check` 无输出；直接受影响 Python `test_v2_rules_workspace` 与 `test_v2_settings_rule_readiness` 21 项通过。
 - **定向证据。** `.git/validation-evidence/c0758ec6/developer-visual/` 含三族 × 三模式 × 三视口共 27 张诊断截图、1 张 390×300 识别来源库底部截图及 `geometry.json`（每列与控制 149px、正文无横向溢出）；`rules-browser.log`、`rules-python.log` 与真实 Python 测试站启动日志同目录保留。
 - **剩余风险。** 47 状态 × 3 视口的完整并排逐屏核对与 T4 全量回归未由 Developer 执行，按分工交 B；本轮截图是直接受影响面的定向证据，不是完整并排验收。
+
+### B 复核 · 完整流程检查的窄屏控件仍重叠
+
+B 用 `c0758ec60e0c50db193a0dbbefe8c91b38befac2` 的生产构建连接真实 Python 与隔离 SQLite。交接 `0c09edb16bfbe3be150b5776ac37027366438969` 只改动 `TASK.md`。1440×900、390×520、390×300 各核对定稿的 47 个页面状态，共保留 659 对截图，并测量 108 张设置与诊断卡的正文宽度。
+
+- 上轮两项通过。识别规则、命名规则、分类规则的三种打开方式和三种视口共 27 个组合，实测输入和选择框都在所属列内。两种 390px 视口的单项测试正文可见宽与滚动宽均为 356px。空清单发起的放弃操作在浅色与深色各独立复测五次，继续编辑保留原字段和选区，放弃后每次均回到空清单发起按钮。工具栏添加及清单行编辑、复制的回位通过原生浏览器用例。
+- 剩余一项。390×520 或 390×300 进入识别类型的「完整流程检查」，添加、编辑和复制三种卡片均复现。下拉框在 160px 的列里仍占 257px，伸入右列 85px。右列的合成路径和年份输入占 188px，右缘裁切 16px，正文横向滚动宽 372px。独立的 `.mf-rules-complete-flow-inputs` 使用 `07fa36e7` 引入的双栏控件规则，仍保留控件自身最小宽度。让这组标签、输入和下拉也按列收缩，保留配对、固定页脚和原滚动行为。对三种视口、三种模式检查实际控件边界及正文滚动宽，不能只量标签。用长资源库选项重测互不重叠、可选择、可滚到末端并运行检查。继续验证首次 503 从卡内重读、草稿保留、精确 Active 和明确触发的离线或在线检查。
+
+完整流程的 503 恢复、离线题材命中 `Movies/Animation`、C 复用 A 策略后仍为 C、目录原值保存复开、双会话过期提交 409 和未知保存一次提交核对均通过。证据目录为 `.git/validation-evidence/c0758ec60e0c50db193a0dbbefe8c91b38befac2/B-review/`。逐屏报告 SHA-256 为 `3e510fda433e16d7adfecc6768d96b856cff025b707584fa6c3f523676a6a081`。
+
+Python 全量运行 2395 项，7 项按环境配置跳过。Web 全量 Playwright 316 项、真实 Python Rules E2E 11 项通过。Vitest 全量 1814 项断言通过，`ManualOrganizeDialog.test.tsx` 运行期间出现一条未捕获的 `window is not defined`，全量进程失败。该文件隔离运行 79 项通过。静态检查、生产构建、源码外 wheel 安装通过。Docker 第一次读取手动整理分析时 Worker 已到达 `prepared`，冒烟脚本期望 `analyzing` 并退出。相同镜像与原命令在新的隔离栈中通过，保留两份日志。B 对修正候选重新执行适用门禁。
