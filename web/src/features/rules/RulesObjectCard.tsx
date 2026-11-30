@@ -1463,6 +1463,7 @@ export function RulesObjectCard({
                 authority={authority}
                 values={values}
                 objectId={session.mode === "edit" ? session.objectId : null}
+                observedActive={observedActive}
               />
             ) : (
               <RulesObjectTestPanel

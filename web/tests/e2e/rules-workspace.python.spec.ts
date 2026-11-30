@@ -711,6 +711,279 @@ test.describe("Rules workspace experience (real Python)", () => {
     await discardOpenCard(page);
   });
 
+  test("metadata diagnostics recover each result from the current published Active in one card", async ({
+    page,
+    browser,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 520 });
+    const metadataBodies: Record<string, unknown>[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/analysis/metadataPolicies")) {
+        metadataBodies.push(
+          JSON.parse(request.postData() ?? "{}") as Record<string, unknown>,
+        );
+      }
+    });
+    let failInventory = false;
+    let failedInventoryReads = 0;
+    let failNextAuthorityRead = false;
+    await page.route("**/api/operations/rules/inventory", async (route) => {
+      if (failInventory) {
+        failedInventoryReads += 1;
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "service_unavailable" } }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await page.route(
+      "**/api/operations/rules/form-authority",
+      async (route) => {
+        if (failNextAuthorityRead) {
+          failNextAuthorityRead = false;
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { code: "service_unavailable" } }),
+          });
+          return;
+        }
+        await route.continue();
+      },
+    );
+
+    const openMetadataEdit = async (target: Page) => {
+      await connectOn(target, "/rules?section=metadataPolicies");
+      const row = target
+        .getByRole("row")
+        .filter({ has: target.locator('code[title="ID C"]') });
+      await expect(row).toBeVisible();
+      await row.getByRole("button", { name: "编辑", exact: true }).click();
+      const dialog = target.getByRole("dialog", {
+        name: /编辑元数据策略/,
+      });
+      await expect(dialog).toBeVisible();
+      return dialog;
+    };
+
+    const firstAuthority = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/form-authority") && response.status() === 200,
+    );
+    const dialog = await openMetadataEdit(page);
+    const originalActive = (
+      (await (await firstAuthority).json()) as {
+        active: {
+          revisionId: string;
+          version: number;
+          revisionSequence?: number;
+          digest: string;
+        };
+      }
+    ).active;
+    const originalSequence =
+      originalActive.revisionSequence ?? originalActive.version;
+    const originalStaleNote = `按提交时的 Active 版本 ${originalActive.version} 产生的，已过期`;
+    const observedRecovery = `已发布配置变化：清单已观察到更新的 Active，本卡诊断仍基于 Active 版本 ${originalActive.version}（序号 ${originalSequence}）。`;
+    await dialog.getByRole("tab", { name: "单项测试" }).click();
+    await expect(
+      dialog.getByRole("heading", { name: "元数据诊断" }),
+    ).toBeVisible();
+    await dialog.getByRole("button", { name: "测试连通性" }).click();
+    await expect(dialog.getByText(/连通性测试通过/)).toBeVisible();
+    await dialog.getByLabel("媒体名称").fill("One");
+    await dialog.getByLabel("年份（可选）").fill("2001");
+    await dialog.getByRole("button", { name: "查询指定媒体" }).click();
+    await expect(dialog.getByText(/已找到并确认/)).toBeVisible();
+    expect(metadataBodies).toHaveLength(2);
+    expect(metadataBodies[0]).toMatchObject({
+      expectedRevisionId: originalActive.revisionId,
+      expectedVersion:
+        originalActive.revisionSequence ?? originalActive.version,
+      diagnostic: "connectivity",
+      sample: null,
+    });
+    expect(metadataBodies[1]).toMatchObject({
+      expectedRevisionId: originalActive.revisionId,
+      expectedVersion:
+        originalActive.revisionSequence ?? originalActive.version,
+      diagnostic: "query",
+      sample: { title: "One", year: 2001 },
+    });
+    await dialog.getByRole("tab", { name: "设置" }).click();
+    await dialog.getByLabel(/^名称/).fill("第一会话未保存草稿");
+    await dialog.getByRole("tab", { name: "单项测试" }).click();
+
+    const secondContext = await browser.newContext();
+    try {
+      const second = await secondContext.newPage();
+      const secondDialog = await openMetadataEdit(second);
+      await secondDialog.getByLabel(/^名称/).fill("第二会话元数据策略");
+      await secondDialog.getByLabel("语言").fill("en-US");
+      await secondDialog.getByRole("button", { name: "保存" }).click();
+      await expect(secondDialog).toHaveCount(0);
+      await expect(
+        second.getByText(/已发布为新的 Active,清单与就绪状态已刷新/),
+      ).toBeVisible();
+
+      // The first session's own inventory polling observes the new published
+      // Active: both old results become evidence of their submitted version.
+      await expect(dialog.getByText(observedRecovery)).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(
+        dialog.getByRole("button", { name: "测试连通性" }),
+      ).toBeDisabled();
+      await expect(
+        dialog.getByRole("button", { name: "查询指定媒体" }),
+      ).toBeDisabled();
+      await expect(dialog.getByText(originalStaleNote)).toHaveCount(2);
+      await expect(dialog.getByLabel("媒体名称")).toHaveValue("One");
+      await expect(dialog.getByLabel("年份（可选）")).toHaveValue("2001");
+
+      const firstReread = page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/form-authority") &&
+          response.status() === 200,
+      );
+      await dialog.getByRole("button", { name: "重新读取当前 Active" }).click();
+      const activeV2 = (
+        (await (await firstReread).json()) as {
+          active: {
+            revisionId: string;
+            version: number;
+            revisionSequence?: number;
+            digest: string;
+          };
+        }
+      ).active;
+      expect(activeV2.revisionSequence ?? activeV2.version).toBeGreaterThan(
+        originalActive.revisionSequence ?? originalActive.version,
+      );
+      await expect(
+        dialog.getByRole("button", { name: "重新读取当前 Active" }),
+      ).toHaveCount(0);
+      await expect(
+        dialog.getByRole("button", { name: "测试连通性" }),
+      ).toBeEnabled();
+      await expect(dialog.getByText(originalStaleNote)).toHaveCount(2);
+      await expect(dialog.getByLabel("媒体名称")).toHaveValue("One");
+      await expect(dialog.getByLabel("年份（可选）")).toHaveValue("2001");
+
+      // The next publication is invisible to this session's inventory. The
+      // server rejects the still-paired version before any dialog recovery.
+      failInventory = true;
+      await expect
+        .poll(() => failedInventoryReads, { timeout: 15_000 })
+        .toBeGreaterThanOrEqual(2);
+      const secondDialogAgain = await openMetadataEdit(second);
+      await secondDialogAgain.getByLabel("语言").fill("ja-JP");
+      await secondDialogAgain.getByRole("button", { name: "保存" }).click();
+      await expect(secondDialogAgain).toHaveCount(0);
+      await expect(
+        second.getByText(/已发布为新的 Active,清单与就绪状态已刷新/),
+      ).toBeVisible();
+
+      const conflicted = page.waitForResponse(
+        (response) =>
+          response.url().includes("/analysis/metadataPolicies") &&
+          response.request().method() === "POST",
+      );
+      await dialog.getByRole("button", { name: "查询指定媒体" }).click();
+      expect((await conflicted).status()).toBe(409);
+      const v2Sequence = activeV2.revisionSequence ?? activeV2.version;
+      await expect(
+        dialog.getByText(
+          `已发布配置变化：服务端拒绝了旧 Active 基线，本卡诊断仍基于 Active 版本 ${activeV2.version}（序号 ${v2Sequence}）。`,
+        ),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText(/configuration_version_conflict/),
+      ).toHaveCount(0);
+      await expect(dialog.getByText(originalStaleNote)).toHaveCount(2);
+      await expect(dialog.getByLabel("媒体名称")).toHaveValue("One");
+      await expect(dialog.getByLabel("年份（可选）")).toHaveValue("2001");
+
+      const submittedBeforeReread = metadataBodies.length;
+      failNextAuthorityRead = true;
+      await dialog.getByRole("button", { name: "重新读取当前 Active" }).click();
+      await expect(
+        dialog.getByText(/重新读取当前 Active 失败：暂时无法连接配置服务/),
+      ).toBeVisible();
+      await expect(dialog.getByText(/service_unavailable/)).toHaveCount(0);
+      expect(metadataBodies).toHaveLength(submittedBeforeReread);
+      await expect(
+        dialog.getByRole("button", { name: "重新读取当前 Active" }),
+      ).toBeEnabled();
+      await expect(dialog.getByLabel("媒体名称")).toHaveValue("One");
+      await expect(dialog.getByLabel("年份（可选）")).toHaveValue("2001");
+
+      const latestAuthority = page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/form-authority") &&
+          response.status() === 200,
+      );
+      await dialog.getByRole("button", { name: "重新读取当前 Active" }).click();
+      const latestActive = (
+        (await (await latestAuthority).json()) as {
+          active: {
+            revisionId: string;
+            version: number;
+            revisionSequence?: number;
+            digest: string;
+          };
+        }
+      ).active;
+      expect(
+        latestActive.revisionSequence ?? latestActive.version,
+      ).toBeGreaterThan(activeV2.revisionSequence ?? activeV2.version);
+      await expect(
+        dialog.getByRole("button", { name: "重新读取当前 Active" }),
+      ).toHaveCount(0);
+      expect(metadataBodies).toHaveLength(submittedBeforeReread);
+      await expect(dialog.getByLabel("媒体名称")).toHaveValue("One");
+      await expect(dialog.getByLabel("年份（可选）")).toHaveValue("2001");
+      await expect(dialog.getByText(originalStaleNote)).toHaveCount(2);
+
+      const probes = dialog.locator(".mf-rules-metadata-probe");
+      await probes.nth(0).getByRole("button", { name: "测试连通性" }).click();
+      await expect(probes.nth(0).getByText(/连通性测试通过/)).toBeVisible();
+      await expect(probes.nth(0).getByText(originalStaleNote)).toHaveCount(0);
+      await expect(probes.nth(1).getByText(originalStaleNote)).toHaveCount(1);
+      await probes.nth(1).getByRole("button", { name: "查询指定媒体" }).click();
+      await expect(probes.nth(1).getByText(/已找到并确认/)).toBeVisible();
+      await expect(dialog.getByText(originalStaleNote)).toHaveCount(0);
+      expect(metadataBodies).toHaveLength(submittedBeforeReread + 2);
+      expect(metadataBodies.at(-2)).toMatchObject({
+        expectedRevisionId: latestActive.revisionId,
+        expectedVersion: latestActive.revisionSequence ?? latestActive.version,
+        expectedDigest: latestActive.digest,
+        diagnostic: "connectivity",
+        sample: null,
+      });
+      expect(metadataBodies.at(-1)).toMatchObject({
+        expectedRevisionId: latestActive.revisionId,
+        expectedVersion: latestActive.revisionSequence ?? latestActive.version,
+        expectedDigest: latestActive.digest,
+        diagnostic: "query",
+        sample: { title: "One", year: 2001 },
+      });
+      await dialog.getByRole("tab", { name: "设置" }).click();
+      await expect(dialog.getByLabel(/^名称/)).toHaveValue(
+        "第一会话未保存草稿",
+      );
+      await dialog.getByRole("tab", { name: "单项测试" }).click();
+      await expect(dialog.getByLabel("媒体名称")).toHaveValue("One");
+      await expect(dialog.getByLabel("年份（可选）")).toHaveValue("2001");
+      await discardOpenCard(page);
+    } finally {
+      await secondContext.close();
+    }
+  });
+
   for (const viewport of [
     { width: 1440, height: 900 },
     { width: 390, height: 520 },

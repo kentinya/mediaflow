@@ -7043,6 +7043,10 @@ def main(argv: list[str] | None = None) -> int:
     # The managed Webhook references this deployment environment variable.
     # It is a harness-only value and never a production credential.
     os.environ.setdefault("MEDIAFLOW_WEBHOOK_SECRET", "harness-webhook-secret")
+    # MetadataPolicy save checks the deployment credential names, while every
+    # Provider call in this harness resolves through its local synthetic test
+    # Provider. This placeholder only satisfies that readiness check.
+    os.environ.setdefault("TMDB_ACCESS_TOKEN", "harness-local-test-provider")
 
     if not (asset_root() / "index.html").is_file():
         print(

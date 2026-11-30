@@ -624,6 +624,365 @@ describe("Rules object-scoped local test", () => {
     expect(screen.getByText(/已找到并确认/)).toBeVisible();
   });
 
+  it("marks both metadata results stale when the inventory observes a newer Active and recovers without replaying a diagnostic", async () => {
+    const inventory = structuredClone(rulesPayload);
+    const authority = structuredClone(formAuthorityPayload);
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/form-authority"))
+          return new Response(JSON.stringify(authority));
+        if (url.includes("/inventory"))
+          return new Response(JSON.stringify(inventory));
+        if (url.includes("/objects/"))
+          return new Response(JSON.stringify(editProjectionPayload));
+        if (url.includes("/analysis/")) {
+          const body = JSON.parse(String(init?.body)) as Record<
+            string,
+            unknown
+          >;
+          bodies.push(body);
+          return new Response(
+            JSON.stringify(
+              analysisPayload({
+                family: "metadataPolicies",
+                objectId: "C",
+                outcome: "valid",
+                conclusion:
+                  body.diagnostic === "connectivity"
+                    ? "连通性测试通过:Provider 已返回有界响应"
+                    : "查询找到并确认了媒体身份",
+                result:
+                  body.diagnostic === "connectivity"
+                    ? { diagnostic: "connectivity", verified: true }
+                    : {
+                        diagnostic: "query",
+                        status: "matched",
+                        identity: {
+                          title: "One",
+                          year: 2001,
+                          mediaType: "movie",
+                        },
+                        candidates: [{ title: "One", year: 2001, score: 100 }],
+                      },
+              }),
+            ),
+          );
+        }
+        return new Response(JSON.stringify({ error: { code: "not_found" } }), {
+          status: 404,
+        });
+      }),
+    );
+    authStore.setToken("rules-token");
+    const { queryClient } = renderApp("/rules/edit/metadataPolicies/C");
+    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await screen.findByRole("heading", { name: "元数据诊断" });
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("媒体名称"), "One");
+    await user.type(screen.getByLabelText("年份（可选）"), "2001");
+    await user.click(screen.getByRole("button", { name: "查询指定媒体" }));
+    await screen.findByText(/已找到并确认/);
+    await user.click(screen.getByRole("button", { name: "测试连通性" }));
+    await screen.findByText(/连通性测试通过/);
+    expect(bodies).toHaveLength(2);
+    expect(bodies.map((body) => body.expectedVersion)).toEqual([1, 1]);
+
+    inventory.active.version = 2;
+    inventory.active.sequence = 2;
+    await queryClient.invalidateQueries({ queryKey: ["rules-workspace"] });
+    expect(
+      await screen.findByText(
+        /已发布配置变化：清单已观察到更新的 Active.*Active 版本 1/,
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "测试连通性" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "查询指定媒体" })).toBeDisabled();
+    expect(screen.getAllByText(/按提交时的 Active 版本 1/)).toHaveLength(2);
+    expect(screen.getByText(/查询条件：One（2001）/)).toBeVisible();
+    expect(screen.getByText(/连通性测试通过/)).toBeVisible();
+
+    authority.active = {
+      ...authority.active,
+      revisionId: "22222222-2222-4222-8222-222222222222",
+      version: 2,
+      revisionSequence: 2,
+      digest: "c".repeat(64),
+    };
+    const submittedBeforeReread = bodies.length;
+    await user.click(
+      screen.getByRole("button", { name: "重新读取当前 Active" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "重新读取当前 Active" }),
+      ).toBeNull(),
+    );
+    expect(bodies).toHaveLength(submittedBeforeReread);
+    expect(screen.getByLabelText("媒体名称")).toHaveValue("One");
+    expect(screen.getByLabelText("年份（可选）")).toHaveValue(2001);
+    expect(screen.getAllByText(/按提交时的 Active 版本 1/)).toHaveLength(2);
+
+    await user.click(screen.getByRole("button", { name: "测试连通性" }));
+    await waitFor(() => expect(bodies).toHaveLength(submittedBeforeReread + 1));
+    expect(bodies.at(-1)).toMatchObject({
+      expectedRevisionId: authority.active.revisionId,
+      expectedVersion: 2,
+      expectedDigest: authority.active.digest,
+      diagnostic: "connectivity",
+      sample: null,
+    });
+    await user.click(screen.getByRole("button", { name: "查询指定媒体" }));
+    await waitFor(() => expect(bodies).toHaveLength(submittedBeforeReread + 2));
+    expect(bodies.at(-1)).toMatchObject({
+      expectedRevisionId: authority.active.revisionId,
+      expectedVersion: 2,
+      expectedDigest: authority.active.digest,
+      diagnostic: "query",
+      sample: { title: "One", year: 2001 },
+    });
+    expect(screen.queryByText(/按提交时的 Active 版本 1/)).toBeNull();
+  });
+
+  it("shows a late old-version metadata result only as stale evidence after the inventory observes a newer Active", async () => {
+    const inventory = structuredClone(rulesPayload);
+    const authority = structuredClone(formAuthorityPayload);
+    let resolveAnalysis: ((response: Response) => void) | undefined;
+    let analysisCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/form-authority"))
+          return new Response(JSON.stringify(authority));
+        if (url.includes("/inventory"))
+          return new Response(JSON.stringify(inventory));
+        if (url.includes("/objects/"))
+          return new Response(JSON.stringify(editProjectionPayload));
+        if (url.includes("/analysis/")) {
+          analysisCalls += 1;
+          const body = JSON.parse(String(init?.body)) as Record<
+            string,
+            unknown
+          >;
+          return new Promise<Response>((resolve) => {
+            resolveAnalysis = () =>
+              resolve(
+                new Response(
+                  JSON.stringify(
+                    analysisPayload({
+                      family: "metadataPolicies",
+                      objectId: "C",
+                      outcome: "valid",
+                      conclusion:
+                        body.diagnostic === "connectivity"
+                          ? "连通性测试通过:Provider 已返回有界响应"
+                          : "查询找到并确认了媒体身份",
+                      result: { diagnostic: body.diagnostic, verified: true },
+                    }),
+                  ),
+                ),
+              );
+          });
+        }
+        return new Response(JSON.stringify({ error: { code: "not_found" } }), {
+          status: 404,
+        });
+      }),
+    );
+    authStore.setToken("rules-token");
+    const { queryClient } = renderApp("/rules/edit/metadataPolicies/C");
+    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await screen.findByRole("heading", { name: "元数据诊断" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "测试连通性" }));
+    await waitFor(() => expect(resolveAnalysis).toBeTypeOf("function"));
+    expect(analysisCalls).toBe(1);
+
+    inventory.active.version = 2;
+    inventory.active.sequence = 2;
+    await queryClient.invalidateQueries({ queryKey: ["rules-workspace"] });
+    expect(
+      await screen.findByText(
+        /已发布配置变化：清单已观察到更新的 Active.*Active 版本 1/,
+      ),
+    ).toBeVisible();
+    resolveAnalysis?.(
+      new Response(
+        JSON.stringify(
+          analysisPayload({
+            family: "metadataPolicies",
+            objectId: "C",
+            outcome: "valid",
+            conclusion: "连通性测试通过:Provider 已返回有界响应",
+            result: { diagnostic: "connectivity", verified: true },
+          }),
+        ),
+      ),
+    );
+    expect(await screen.findByText(/连通性测试通过/)).toBeVisible();
+    expect(screen.getByText(/按提交时的 Active 版本 1/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "测试连通性" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "重新读取当前 Active" }),
+    ).toBeVisible();
+    expect(analysisCalls).toBe(1);
+  });
+
+  it("recovers a server-rejected metadata baseline after a failed reread and one explicit submission per diagnostic", async () => {
+    const authority = structuredClone(formAuthorityPayload);
+    const bodies: Record<string, unknown>[] = [];
+    let rejectNext = false;
+    let failNextAuthorityRead = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/form-authority")) {
+          if (failNextAuthorityRead) {
+            failNextAuthorityRead = false;
+            return new Response(
+              JSON.stringify({ error: { code: "service_unavailable" } }),
+              { status: 503 },
+            );
+          }
+          return new Response(JSON.stringify(authority));
+        }
+        if (url.includes("/inventory"))
+          return new Response(JSON.stringify(rulesPayload));
+        if (url.includes("/objects/"))
+          return new Response(JSON.stringify(editProjectionPayload));
+        if (url.includes("/analysis/")) {
+          const body = JSON.parse(String(init?.body)) as Record<
+            string,
+            unknown
+          >;
+          bodies.push(body);
+          if (rejectNext) {
+            rejectNext = false;
+            return new Response(
+              JSON.stringify({
+                error: {
+                  code: "configuration_version_conflict",
+                  message: "Active moved",
+                  details: { nextAction: "reread the Active" },
+                },
+              }),
+              { status: 409 },
+            );
+          }
+          return new Response(
+            JSON.stringify(
+              analysisPayload({
+                family: "metadataPolicies",
+                objectId: "C",
+                outcome: "valid",
+                conclusion:
+                  body.diagnostic === "connectivity"
+                    ? "连通性测试通过:Provider 已返回有界响应"
+                    : "查询找到并确认了媒体身份",
+                result:
+                  body.diagnostic === "connectivity"
+                    ? { diagnostic: "connectivity", verified: true }
+                    : {
+                        diagnostic: "query",
+                        status: "matched",
+                        identity: {
+                          title: "One",
+                          year: 2001,
+                          mediaType: "movie",
+                        },
+                      },
+              }),
+            ),
+          );
+        }
+        return new Response(JSON.stringify({ error: { code: "not_found" } }), {
+          status: 404,
+        });
+      }),
+    );
+    authStore.setToken("rules-token");
+    renderApp("/rules/edit/metadataPolicies/C");
+    await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
+    await screen.findByRole("heading", { name: "元数据诊断" });
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("媒体名称"), "One");
+    await user.type(screen.getByLabelText("年份（可选）"), "2001");
+    await user.click(screen.getByRole("button", { name: "测试连通性" }));
+    await screen.findByText(/连通性测试通过/);
+    await user.click(screen.getByRole("button", { name: "查询指定媒体" }));
+    await screen.findByText(/已找到并确认/);
+
+    rejectNext = true;
+    await user.click(screen.getByRole("button", { name: "测试连通性" }));
+    expect(
+      await screen.findByText(
+        /已发布配置变化：服务端拒绝了旧 Active 基线.*Active 版本 1/,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/configuration_version_conflict/)).toBeNull();
+    expect(screen.queryByText(/reread the Active/)).toBeNull();
+    expect(screen.getByRole("button", { name: "测试连通性" })).toBeDisabled();
+    expect(screen.getByText(/连通性测试通过/)).toBeVisible();
+    expect(screen.getByText(/查询条件：One（2001）/)).toBeVisible();
+
+    failNextAuthorityRead = true;
+    const submittedBeforeReread = bodies.length;
+    await user.click(
+      screen.getByRole("button", { name: "重新读取当前 Active" }),
+    );
+    expect(
+      await screen.findByText(/重新读取当前 Active 失败：暂时无法连接配置服务/),
+    ).toBeVisible();
+    expect(screen.queryByText(/service_unavailable/)).toBeNull();
+    expect(bodies).toHaveLength(submittedBeforeReread);
+    expect(
+      screen.getByRole("button", { name: "重新读取当前 Active" }),
+    ).toBeEnabled();
+    expect(screen.getByLabelText("媒体名称")).toHaveValue("One");
+    expect(screen.getByLabelText("年份（可选）")).toHaveValue(2001);
+
+    authority.active = {
+      ...authority.active,
+      revisionId: "33333333-3333-4333-8333-333333333333",
+      version: 2,
+      revisionSequence: 2,
+      digest: "d".repeat(64),
+    };
+    await user.click(
+      screen.getByRole("button", { name: "重新读取当前 Active" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "重新读取当前 Active" }),
+      ).toBeNull(),
+    );
+    expect(screen.getAllByText(/按提交时的 Active 版本 1/)).toHaveLength(2);
+
+    await user.click(screen.getByRole("button", { name: "测试连通性" }));
+    await waitFor(() => expect(bodies).toHaveLength(submittedBeforeReread + 1));
+    expect(bodies.at(-1)).toMatchObject({
+      expectedRevisionId: authority.active.revisionId,
+      expectedVersion: 2,
+      expectedDigest: authority.active.digest,
+      diagnostic: "connectivity",
+    });
+    expect(screen.getAllByText(/按提交时的 Active 版本 1/)).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "查询指定媒体" }));
+    await waitFor(() => expect(bodies).toHaveLength(submittedBeforeReread + 2));
+    expect(bodies.at(-1)).toMatchObject({
+      expectedRevisionId: authority.active.revisionId,
+      expectedVersion: 2,
+      expectedDigest: authority.active.digest,
+      diagnostic: "query",
+      sample: { title: "One", year: 2001 },
+    });
+    expect(screen.queryByText(/按提交时的 Active 版本 1/)).toBeNull();
+  });
+
   it("submits typed TV episode and filename-tag fields for NamingPolicy", async () => {
     const bodies: Record<string, unknown>[] = [];
     vi.stubGlobal(
