@@ -7,17 +7,17 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED
-Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..203ded1076b8b9ff75b1e2c6e126468d42c3b0a4
+Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..3aa24168281d5105f15c1979a87e72a356ff547a
 Prior PASS: 67447d3acd26186920b3f1adcadbd1270c3238d2
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: B INDEPENDENT REVIEW
+Next: DEVELOPER CORRECTION
 ```
 
 ### 打回依据
@@ -135,3 +135,14 @@ B 对 `203ded1076b8b9ff75b1e2c6e126468d42c3b0a4` 构建生产 Web 并连接真�
 - **验证。** `web/` 聚焦 Vitest 10 文件 186 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 首次联合运行 18 项通过、2 项既知 390×520 焦点间歇失败；隔离 `rules-identity` 6 项通过，联合重跑 20 项通过。真实 Python `rules-workspace.python` 10 项通过。直接受影响 Python 44 项通过（含分类目的地契约）。根目录 `check_governance.py` PASS、`git diff --check` 无输出。
 - **定向证据。** `.git/validation-evidence/3aa24168/developer-visual/` 含两族添加/编辑/复制 × 三种视口共 18 张预览截图、两种短屏目录卡列表/确认/手输三态共 6 张截图及 `geometry.json`（实测双栏列宽、字段行坐标、目录卡列表/确认/手输框与正文滚动量）。
 - **剩余风险。** 47 状态 × 3 视口完整并排逐屏核对与 T4 全量回归未由 Developer 执行，交 B；定向截图不是完整并排验收。`rules-identity` 的 390×520 放弃未保存焦点断言仍是既知间歇失败，本轮未修改该历史用例。
+
+### B 复核 · 窄屏诊断溢出与空态焦点回归
+
+B 用 `3aa24168281d5105f15c1979a87e72a356ff547a` 的生产构建连接真实 Python 与隔离 SQLite。交接 `c531bcd94b716c7b564bc866a53d273aaa9a9a8c` 只改动 `TASK.md`。在 1440×900、390×520 和 390×300 各对照定稿核对 47 个页面状态，保留 661 对截图。已有目录在两个窄屏均可直接点击确认，带尾空格的路径经显式保存和重开仍保留原值，浏览确认期间只有 GET。命名与分类的六种诊断卡已恢复双栏配对。七个导航入口、真实只读权限、首次 503 后重读 Active、离线题材分类、双会话 409 和丢失保存响应后的单次提交核对均已补测。
+
+1. **双栏诊断的控件超出列宽。** 从识别规则、命名规则或分类规则分别打开添加、编辑、复制卡并切到「单项测试」。390×520 和 390×300 的每列宽 149px，但文本框仍取 184px，右列边框被裁切，左列控件侵入右列。识别规则的来源资源库长选项把下拉框撑到 256px，正文可见宽 356px、滚动宽 438px。`3aa24168` 的共用双栏约束了网格轨道，控件仍使用固有最小宽度。让标签与输入、下拉都按列收缩，保留定稿的配对和滚动组件。验收覆盖三族 × 三模式 × 三视口，除核对标签位置外，还要测量实际控件边界、列内不重叠、正文无意外横向滚动和长来源名称仍可选择。把常用及其他样本滚到末端，并验证可编辑、选择和运行测试。
+2. **空清单放弃编辑后焦点未能稳定回到发起按钮。** 390×520 下从空清单里的「添加识别类型」进入，编辑名称，取消并继续编辑，再取消并选「放弃并关闭」。Web 全量在浅色和深色都失败，原用例隔离也复现浅色失败。独立浏览器记录到两张卡退出后焦点停在工具栏的同名按钮。`6d60f071` 引入的 `rememberListPosition("add", null)` 把空态按钮与工具栏同名按钮共用 `add`，只有工具栏有该标识，导致共享弹卡和工作区两条焦点恢复路径可能选中不同目标。为两个入口保留可区分的实际调用者，确保退出完成后把焦点恢复到调用的按钮。用原断言复验两种主题、继续编辑后的字段与选区、放弃后确切焦点、返回滚动位置和零写入，并检查工具栏添加及清单行编辑、复制的返回焦点。
+
+Python 全量运行 2395 项，7 项按环境配置跳过。真实 Python Rules E2E 10 项通过，Web 全量 E2E 313 项通过、2 项焦点断言失败。Vitest 的 1814 项断言通过，全量进程因 `ManualOrganizeDialog.test.tsx` 运行期间一条未捕获的 `window is not defined` 返回失败。该文件隔离执行 79 项通过。静态检查、生产构建、源码外 wheel 安装和 Docker 发布安全冒烟通过。B 对修正候选重新执行适用门禁。
+
+逐屏截图、控件坐标、焦点轨迹、浏览器失败 trace 和全量日志位于 `.git/validation-evidence/3aa24168281d5105f15c1979a87e72a356ff547a/B-review/`。`逐屏核对.html` 的 SHA-256 为 `58a0a00dba6ab4e1f169e3b1d0c2210cd683bf41995fd7f083812e08ab4e4da0`。
