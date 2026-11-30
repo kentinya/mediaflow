@@ -7,17 +7,17 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED
-Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..c88360ad958659e4a968d7ddf4d7fcda3c3e3d1b
+Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..6f86e2d69a9c84be49178f5c1ec5dd37fff1f68e
 Prior PASS: 2b1efd9340c4cf06ed13ab2f297cd50d78136c88
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: B INDEPENDENT REVIEW
+Next: DEVELOPER FIX SAME TASK
 ```
 
 ## 复现与目标
@@ -95,3 +95,15 @@ B 用 `c88360ad958659e4a968d7ddf4d7fcda3c3e3d1b` 的生产构建连接真实 Pyt
 - **实际验证。** 规则相关 Vitest 9 文件 167 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 21 项通过；真实 Python/SQLite `rules-workspace.python` 最终 16 项通过。首轮该文件 15 项通过、1 项因短题材定位器同时匹配长值而失败，改精确文本定位后单用例及完整文件重跑通过。直接受影响 Python 112 项通过，仍有既有临时目录 `ResourceWarning`。根目录治理检查 PASS，`git diff --check` 无输出。
 - **定向证据。** `.git/validation-evidence/6f86e2d69a9c84be49178f5c1ec5dd37fff1f68e/developer-visual/` 保存最终构建 `index-DNLL7D6_.js` / `index-DXp6GxOJ.css` 的 60 张截图、几何记录、脚本和 `validation-summary.md`，覆盖三种视口、深浅主题、设置首屏、命名变量、完整流程正常／结果／503 失败与恢复、分类模板及长题材。`geometry.json` SHA-256 为 `67c99a4329fffea74f3681847582d9b4634ec83e8aec2c01fc8b434643732334`。长自定义值因完整换行而增高，未沿用短选项固定高度；截图中的恢复为 503，409 由真实两会话交互断言验证。
 - **剩余风险与分工。** 47 状态 × 3 视口完整并排逐屏核对及 T4 全量回归未由 Developer 执行，交 B；本轮定向证据不替代 B 验收。生产构建保留既有 chunk-size 提示，无未解决的测试失败。
+
+
+### B 复核 · 分类长值排版与恢复提示仍需修正
+
+B 复核 `0726a860daa4e4c3a8c1f9983e198bc5b595ac54..6f86e2d69a9c84be49178f5c1ec5dd37fff1f68e`。交接 `b62ecef33e21e66a3aef83ef9ec38f6205a8e694` 与候选只差 `TASK.md`。用生产构建、真实 Python 和隔离 SQLite，按 1440×900、390×520、390×300 各检查 47 个状态。三种视口共保留 584 对实站与离线定稿截图。概览合并、弹卡页签尺寸、命名模板深浅主题的三组颜色已核对。分类长值能够精确保存并在行内回读。用真实两会话证明在清单持续 503 时，完整流程收到 409，卡内第一次手动重读收到 503，下一次重读成功后才允许按最新 Active 显式运行一次。草稿与样本保留。
+
+1. **分类长值留在原列，但名称仍被过度压缩。** 在「添加分类规则 → 添加规则 → 动画电影 → 题材」输入 `Science Fiction Adventure` 或 `Post-apocalyptic Science Fiction Adventure with Animation`。两个 390px 视口下题材列为 145px，自定义名称的实际宽度约 50px。勾选标记、「自定义」字样与移除按钮在每一行占用相同空间，25 字符的样例把 Adventure 拆成两段，57 字符样例被拆成九行。中文长值一行也只容纳四字。让名称充分使用本列宽度，可将自定义标记及移除操作放到独立行或调整它们的位置。验收覆盖两种窄屏的添加及行内编辑，能自然阅读常见英文词组和中文长值，极长无空格输入仍能安全换行。保留可访问的移除按钮、表单宽度及精确读回。
+2. **完整流程冲突和重读失败重复显示同一说明。** 真实两会话在 390×520 返回 409 后，按钮下同时显示「服务端已拒绝旧 Active 基线，原检查不可继续。重新读取后才能再次运行」和「当前 Active 已变化，原完整流程检查不可继续」，其后再次说明重新读取。手动重读得到 503 时，第一段仍重复显示，挤开当前错误和恢复说明。合并为卡内一组当前状态和简短操作说明，紧邻重读按钮。保持首次读取失败、版本冲突、重读失败各自准确的文案，保留输入和草稿、禁用旧基线运行，读取成功后仅显式重跑。核对 409、503、恢复三步的真实画面和请求。
+
+已完成 Python 全量 2395 项（7 跳过）、Web Vitest 1819 项、Web Playwright 316 项、真实 Python Rules Playwright 16 项，以及生产构建、静态检查、Wheel 安装和 Docker 发布安全验收。
+
+证据位于 `.git/validation-evidence/6f86e2d69a9c84be49178f5c1ec5dd37fff1f68e/B-review/`。逐屏报告 `逐屏核对.html` SHA-256 为 `bdeb4b7e5b1254af1658f5d788339cc167068415d70c9b79dfa09d651c4afac8`，该目录同时保留 `B-long-classification-text-width.log`、`B-active-flow-recovery.log` 与截图。候选的真实浏览器预览为 `http://127.0.0.1:4192/rules`，使用构建 `index-DNLL7D6_.js` 与 `index-DXp6GxOJ.css`。
