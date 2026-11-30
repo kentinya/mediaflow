@@ -13,15 +13,23 @@ Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED
-Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..1cffbc4c0eda26083a5653adc40e6b2047ce938a
-Handoff: 1cffbc4c0eda26083a5653adc40e6b2047ce938a
+Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..5312a02b7595427a5764037903124f94183625a5
+Handoff: d37d11eb0b3ab850766ad8a31185849fdc31ac61
 Prior PASS: 2b1efd9340c4cf06ed13ab2f297cd50d78136c88
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
 Next: DEVELOPER FIX SAME TASK
 ```
 
-## 当前 B 复核 · 用户追加项待交付，诊断重读后的指引需修正
+## 当前 B 复核 · 清单自动更新会关闭待核对的移除卡
+
+在「整理规则 → 识别类型」添加一个无引用的类型，按 ID 搜索使清单只显示这一行，再点「移除 → 确认移除」。真实 Python 服务成功发布了移除，浏览器丢失响应后显示「读取当前清单核对结果」。约五秒后，后台清单读到新的 Active，弹窗和核对按钮一起消失，页面反而写着「当前 Active 配置没有发生变化」。实测只提交了一次移除请求。`ce23fa61` 中的 `RulesWorkspacePage.tsx` 在清单无匹配行时提前返回，跳过了移除卡的渲染。
+
+Developer 将移除卡与有行、空清单和搜索无结果三种列表呈现分开渲染。自动清单读取可以更新背后的搜索结果，卡片继续提供原对象的「读取当前清单核对结果」。删掉搜索空态中「当前 Active 配置没有发生变化」的判断。用现有真实 Python Rules 浏览器测试覆盖上述旅程，真实服务完成移除后只丢弃浏览器收到的响应。先等自动清单更新，再点核对，确认卡片按当前 Active 给出移除结果，搜索词保留，焦点回到可用控件，全程只有一次移除请求。使用既有受影响命令验证。
+
+B 独立核对了六族添加、编辑和复制的指定标题与五族开关，识别规则开关可用空格切换。真实 Python/SQLite 定向 Playwright 3 项通过，覆盖整理策略四列布局和状态筛选切换、常规移除取消与发布、元数据两会话重读及重新运行。生产构建通过。交接提交相对源码候选只修改 `TASK.md`。证据位于 `.git/validation-evidence/5312a02b7595427a5764037903124f94183625a5/B-review/`，见 `remove-unknown.log`、`removal-pending.png`、`removal-disappeared.png`、`native-critical.log` 和 `settings-metadata.log`。T4 全量门禁在修正候选执行。
+
+## 上一轮 B 复核 · 用户追加项与诊断重读指引
 
 从真实「整理规则」清单逐一打开六族的添加卡，仍能看到「基本信息」，支持启停的五族仍使用复选框。在识别规则选择「已停用」再打开整理策略，现有策略被筛空。切回「全部状态」后仍见「状态」列，点击策略的「移除」会在表格上方展开确认区。Developer 按下方「用户追加」完整交付设置卡、整理策略列表和七个清单的移除弹卡，使用原 Task 指定的入口与验收。
 
