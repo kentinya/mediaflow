@@ -1104,8 +1104,9 @@ the submitted object. The API enforces READ/configuration/activation permissions
 runtime preparation with atomic publication. A failure preserves prior Active and correctable input;
 unknown publication is reconciled by reading authority before another submission.
 
-The eight inventories cover Overview, type binding, types, rules and Metadata/Naming/Classification/
-Organize policies. Default is full-width inventory; explicit Add/Copy/Edit opens a centered card
+Overview hosts the type-binding inventory below the Active counts. The other six inventories cover
+recognition types, recognition rules, Metadata, Naming, Classification and Organize policies.
+Each inventory opens full-width. Explicit Add/Copy/Edit opens a centered card
 over the matching inventory. The existing Edit route retains its exact identity and read APIs.
 Search/navigation creates no Draft, Provider call or work. Forms may retain
 correctable tab-scoped values, never credentials or Active/execution authority. Unavailable impact
@@ -1195,7 +1196,8 @@ Shared Automation/library/Storage/task consumers retain accepted behavior, inclu
 original-request reconciliation and exact handoff.
 
 Object tests continue through RulesObjectAnalysisService and existing analysis routes with exact
-candidate/purpose/sample/currentness. Overview alone exposes complete-graph checking of Active.
+candidate/purpose/sample/currentness. The RecognitionType editor's complete-flow tab is the sole
+Rules Web entry for checking the complete published Active graph.
 The former form-only complete-preview component and its consumers are removed; the shared
 production pipeline, configuration checks, DryRun and preview APIs remain. No general backend/API
 cleanup is included. Structured evidence remains available
