@@ -183,3 +183,15 @@ B 复核 `0726a860daa4e4c3a8c1f9983e198bc5b595ac54..6f86e2d69a9c84be49178f5c1ec5
 - **实际验证。** 定向 Vitest 9 文件 167 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 21 项通过；真实 Python/SQLite `rules-workspace.python` 16 项通过；直接受影响 Python 112 项通过，仍有既有临时目录 `ResourceWarning`。根目录治理检查 PASS，`git diff --check` 无输出。首轮新增的 390px 行内编辑断言把宽列单行误判为必须两行，改为只约束名称宽度和可读边界后完整 Python Rules 文件重跑通过。
 - **定向证据。** `.git/validation-evidence/aa2bf5c00885a2a7a30d13c8e205200201f7cdbe/developer-visual/` 保存构建 `index-BCArlWUg.js` / `index-G4W2rrEe.css` 的 32 张截图、`geometry.json`、`flow-conflict.log`、脚本和 `validation-summary.md`，覆盖三种视口、深浅主题、命名变量、完整流程正常、分类模板与长值，以及 409／503／恢复／重跑。`geometry.json` SHA-256 为 `119c83b2c0d53b01285401ce95390bd63280f76199c414861b48473ae52f92cf`，`flow-conflict.log` SHA-256 为 `a1551e567feabd0b70196ad842e64e1557ab792c58cb54a6b672cdfb24aa2d20`。
 - **剩余风险与分工。** 47 状态 × 3 视口完整并排逐屏核对及 T4 全量回归未由 Developer 执行，交 B；定向证据不替代 B 验收。生产构建保留既有 chunk-size 提示，无未解决的测试失败。
+
+### Developer 交接 · 设置卡、整理策略列表、移除卡片与诊断指引
+
+源码候选 `5312a02b7595427a5764037903124f94183625a5`；B 以 Task Base `0726a860daa4e4c3a8c1f9983e198bc5b595ac54` 至该候选复核。未推送、未发布、未自签 PASS。
+
+- **设置卡与开关。** 六族 Add/Edit/Copy 共用 `RulesObjectForm`；按用户标题清单移除外层设置卡的可见 `legend` 及其占位，保留字段、间距、校验和高风险提示。整理策略的设计内 `附件处理` 标题保留。识别类型、识别规则、元数据策略、命名规则和分类规则的启用复选框改为项目内滑动开关外观，显示“已启用／已停用”，空格键切换，改动只进入草稿并由保存提交；`supportsEnabled=false` 的整理策略不出现开关。
+- **整理策略清单。** `RulesWorkspacePage` 对该族隐藏状态筛选，行级状态列及 `colgroup` 同步移除，只按搜索词过滤；从其他族带过来的“已停用”筛选不再筛空整理策略，搜索无结果提示调整搜索词。其余六个清单保留状态列和筛选。`docs/architecture.md`、`docs/configuration.md` 与产品旅程同步说明该差异。
+- **七个清单的移除卡片。** 行级移除确认从表格内移到统一的居中 `ModalCardShell` 卡片，显示对象名称与 ID，打开即读取真实引用影响；加载、读取失败、仍有引用和可移除分别呈现。确认按钮只在成功读到零引用证据后出现；读取失败或引用阻断时提供“重新读取引用影响”和取消。服务端拒绝在卡内说明并保留重读入口；传输／响应不确定时保留卡片并停止重放，由“读取当前清单核对结果”读取当前 Active 后判定生效或仍在。成功显示发布结果、保留原筛选和滚动，焦点移到清单可用控件；取消把焦点还给发起按钮。清单启停命令保持原入口。卡片按内容高度显示，长引用证据在限高正文内滚动，390×300 页脚可达且无横向溢出。
+- **元数据诊断指引。** 两项旧结果继续按各自提交的候选、样本和 Active 版本标为过期；重读动作只保留在卡内恢复区。重读成功后，旧结果提示“当前已读取 Active 版本 N；请点击本项诊断按钮重新运行”，两个诊断按钮可用；首轮 409、重读 503 和恢复后的指引不再重复旧措辞。扩展真实两会话用例，在读取成功但尚未重跑时断言两项结果仍过期、当前指引对应两个可用入口，并以最新 revision/version/digest 各提交一次。
+- **实际验证（最终候选）。** 规则相关 Vitest 9 文件 172 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 21 项通过；真实 Python/SQLite `rules-workspace.python` 19 项通过；直接受影响 Python 112 项通过，仍有既有临时目录 `ResourceWarning`。根目录治理检查 PASS，`git diff --check` 无输出。首轮 Python 新增用例曾暴露测试自身假设问题（行可访问名不含隐藏分隔符、比较了配置 schema `version` 而非 `revisionSequence`、切回启用族后未清空状态筛选）以及“分类规则列表”旧标题断言；修正测试后最终候选全部通过，生产代码未因这些断言回退。
+- **定向证据。** `.git/validation-evidence/5312a02b7595427a5764037903124f94183625a5/developer-visual/` 保存最终构建 `index-DJ15KCQH.js` / `index-C0flEQl0.css` 的 30 张截图、6 份逐运行 `facts.json` 和 `validation-summary.md`（SHA-256 `6a39ef914a91c8e50ff5115c924760d84cf03980d901cfb97af6e19c9d5f8501`）。覆盖 1440×900、390×520、390×300 的深浅主题、三族设置卡、整理策略四列清单和有引用移除卡；`facts.json` 记录 Add 卡无可见小标题、五族开关状态、整理策略无状态筛选、四列表头及移除卡边界。
+- **剩余风险与分工。** 47 状态 × 3 视口完整并排逐屏核对、深色长内容与全部 T4 全量门禁仍由 B 执行；本轮定向证据不替代 B 验收。生产构建保留既有 chunk-size 提示，无未解决的测试失败。
