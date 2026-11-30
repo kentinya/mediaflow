@@ -7,7 +7,7 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
@@ -164,3 +164,16 @@ Next: SAME TASK FIX LOOP
 候选结果为 Python 2,391 项中 1 项失败、7 项跳过。失败是 `TASK.md` 的测试责任标题与已有文档检查约定不符，B 已在本记录中修正标题，重跑 `tests.test_release_security` 的 8 项通过。Vitest 为 1,804 项通过、1 项失败。Web E2E 315 项、真实 Rules E2E 6 项、Python/Web 静态检查、生产构建、wheel 源码外安装和 Docker 安全检查通过。Docker 初次受本机临时目录挂载影响，改用同一镜像和共享的临时目录通过。修复候选由 B 按 T4 重新验收。
 
 日志、候选镜像和 wheel 摘要、三视口截图及本轮补测脚本位于本地 `.git/validation-evidence/7036bcee98539cc6e782db2e17d21ee1b4bdee7a/B-review/`。
+
+### Developer 交接 · 第二轮修复
+
+源码提交 `e5921ccc`（Task Base `0726a860daa4e4c3a8c1f9983e198bc5b595ac54`）；B 以 Task Base..候选 HEAD 复核。未推送、未发布、未自签 PASS。
+
+- **目录根恢复。** 目录读取失败现在保留失败请求的精确路径；对 `not_found`、`not_directory`、`invalid_path` 提供「从库根开始浏览」，读取真实库根时不清空、不替换外层草稿，取消仍保留原路径。失败提示明确当前草稿路径保持不变。真实 Python 场景从「动画电影」模板预填值进入，实际 404 后从库根进入 `Live` 并保存，重新打开同一已发布策略读回 `Live`。
+- **精确路径与边界空格。** 选择器确认改为直接使用 API 返回的路径组件，不再逐段 `trim`；同名 `B padded folder` 与 `B padded folder ` 同时存在时，行内以 `␣` 和「首尾空格，按原值选择」区分，确认、目标预览、发布与重新打开均保留尾部空格。Python 领域规范化和 rules 命令发布/读回新增同名边界空格覆盖。
+- **短屏子卡。** 720px 及以下、420px 及以下断点将子卡外层内缩提升到 16px、最大高度收至 `calc(100dvh - 32px)`，头部/底部固定，保留原有 measured scroll 指示；真实 Python 在 390×520、390×300 及减弱动效下实测子卡宽高均小于外卡，滚到表单底部后「添加」仍可操作。
+- **AppShell 回归。** 旧用例改为等待合并后的「规则概览」，断言 main 内只有唯一绑定清单本地搜索「搜索识别类型名称」，顶栏仍无搜索框；复验通过。
+- **验证（实际运行）。** 根目录 9 个 Task 指定 Python 模块：314 项通过。`web/` 规则相关 Vitest 9 个文件 155 项通过；`npm run typecheck`、`npm run lint -- --quiet`、`npm run format:check`、`npm run build` 通过。`npm run test:e2e -- tests/e2e/rules-readiness.spec.ts tests/e2e/rules-identity.spec.ts`：20 项通过。`npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/rules-workspace.python.spec.ts`：7 项真实 Python/生产构建场景通过（新增短屏子卡和预填不存在路径→库根→保存读回；原 5 项保留）。`ruff check`、`ruff format --check`（本轮 Python 文件）、`python3 scripts/check_governance.py`、`git diff --check`、`tests.test_release_security` 8 项通过。
+- **测试调整与新增。** 新增缺失模板路径根恢复、边界空格同名目录选择/预览/发布、发布后重新打开精确读回、短屏/减弱动效子卡边界，以及 AppShell 合并概览唯一本地搜索回归。未删除既有断言、未增加重试或弱化超时。
+- **文档。** 同步 `V2-RULES-011` 和现行整理规则旅程：子卡窄/短屏边界与固定底部、缺失路径从库根继续且保留草稿、确认路径按 API 字面值（含边界空格）保存。
+- **未决/风险。** 真实 Python 夹具没有同名边界空格目录，该场景由 Web 单测和 rules 命令发布/读回覆盖；B 的临时夹具可复验真实浏览与保存。21 个卡片入口、深浅主题、完整 T4 回归、生产制品和打包校验仍由 B 在候选上执行。Provider 诊断沿用上一轮已验收实现，本轮未改。
