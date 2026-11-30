@@ -7,7 +7,7 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
@@ -17,7 +17,7 @@ Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..203ded1076b8b9ff75b1e2c6e126
 Prior PASS: 67447d3acd26186920b3f1adcadbd1270c3238d2
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: DEVELOPER CORRECTION
+Next: B INDEPENDENT REVIEW
 ```
 
 ### 打回依据
@@ -125,3 +125,13 @@ B 对 `203ded1076b8b9ff75b1e2c6e126468d42c3b0a4` 构建生产 Web 并连接真�
 该候选的 Python 全量运行 2395 项，7 项配置依赖用例跳过。Vitest 1813 项、Playwright 315 项、单独运行的真实 Python Rules E2E 8 项全部通过。Python 与 Web 静态检查、生产构建、安装 wheel 后的模组加载和 Docker 发布安全冒烟均通过。新候选由 B 重新执行适用门禁。
 
 截图、脚本、点击命中、诊断字段坐标及全量日志位于 `.git/validation-evidence/203ded1076b8b9ff75b1e2c6e126468d42c3b0a4/B-review/`。`逐屏核对.html` 的 SHA-256 为 `78644012166096f163eaadf7b17604357d12afad2a26ea13a050c111f87f1c3f`。
+
+### Developer 交接 · 第五轮修复
+
+源码候选 `3aa24168`（实现与测试），候选上的 `TASK.md` 仅记录本交接。未推送、未发布、未自签 PASS。
+
+- **目录卡布局。** 目录卡正文由会被压缩的自动网格改为单列纵向流，列表、当前目录确认与手输路径各自保留布局高度；短屏下正文滚动，页脚固定。目录列表不再以零高度溢出覆盖按钮。保留既有焦点回环、Esc/取消、精确路径与安全校验。真实 Python 测试新增三个用例：390×300 普通空目录、390×300 与 390×520 首尾空格目录，均从真实入口打开目录卡，原生点击列表、确认与手输区不重叠，选中后草稿路径为精确值，目录交互期间仅 GET，显式保存后重新打开读回原值。`scripts/operations_inventory_harness.py` 仅在媒体库根下增加隔离的 `Rules Picker` 空目录夹具。
+- **命名／分类预览。** 共用说明与常用样本不再同处自动列网格。常用样本固定双栏：命名按「媒体类型／标题」「年份／季号」「集号」，分类按「媒体类型／标题」「年份／题材」「国家 / 地区／语言」；其余识别类型、多集、标签、关键词、原始标题与简介等有效字段保留在独立「其他样本字段」双栏区。三种视口的添加、编辑、复制实测均为双栏，390×300 可滚动到最后一个常用字段。
+- **验证。** `web/` 聚焦 Vitest 10 文件 186 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 首次联合运行 18 项通过、2 项既知 390×520 焦点间歇失败；隔离 `rules-identity` 6 项通过，联合重跑 20 项通过。真实 Python `rules-workspace.python` 10 项通过。直接受影响 Python 44 项通过（含分类目的地契约）。根目录 `check_governance.py` PASS、`git diff --check` 无输出。
+- **定向证据。** `.git/validation-evidence/3aa24168/developer-visual/` 含两族添加/编辑/复制 × 三种视口共 18 张预览截图、两种短屏目录卡列表/确认/手输三态共 6 张截图及 `geometry.json`（实测双栏列宽、字段行坐标、目录卡列表/确认/手输框与正文滚动量）。
+- **剩余风险。** 47 状态 × 3 视口完整并排逐屏核对与 T4 全量回归未由 Developer 执行，交 B；定向截图不是完整并排验收。`rules-identity` 的 390×520 放弃未保存焦点断言仍是既知间歇失败，本轮未修改该历史用例。
