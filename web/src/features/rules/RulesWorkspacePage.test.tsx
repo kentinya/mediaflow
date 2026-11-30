@@ -871,6 +871,193 @@ describe("RulesWorkspacePage", () => {
     ).toBe(true);
   });
 
+  it("keeps an unknown removal card when the automatic inventory clears the search result", async () => {
+    const secondType = {
+      id: "D",
+      name: "Other",
+      description: "Other type",
+      enabled: true,
+      summary: "Other type",
+      references: { incoming: 0, impact: "unreferenced" },
+    };
+    const initialInventory = {
+      ...rulesPayload,
+      sections: {
+        ...rulesPayload.sections,
+        recognitionTypes: [
+          ...rulesPayload.sections.recognitionTypes,
+          secondType,
+        ],
+      },
+    };
+    stubRules({ inventory: initialInventory });
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=recognitionTypes");
+    await screen.findByRole("heading", { name: "识别类型" });
+    const user = userEvent.setup();
+    const search = screen.getByRole("searchbox", {
+      name: "搜索名称、ID 或摘要",
+    });
+    await user.type(search, "C");
+    const row = await screen.findByRole("row", { name: /Special/ });
+    const fetchMock = vi.mocked(fetch);
+    const base = fetchMock.getMockImplementation()!;
+    let inventory: unknown = initialInventory;
+    let deleteCalls = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith(inventoryPath)) {
+        return new Response(JSON.stringify(inventory), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/objects/recognitionTypes/C/impact")) {
+        return new Response(
+          JSON.stringify({
+            ...editProjectionPayload,
+            references: {
+              total: 0,
+              items: [],
+              truncated: false,
+              removalBlocked: false,
+            },
+          }),
+          { headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (method === "DELETE") {
+        deleteCalls += 1;
+        throw new TypeError("network down");
+      }
+      return base(input, init);
+    });
+
+    await user.click(within(row).getByRole("button", { name: "移除" }));
+    const card = await screen.findByRole("dialog", {
+      name: "移除识别类型",
+    });
+    expect(within(card).getByText(/当前没有任何引用/)).toBeVisible();
+    await user.click(within(card).getByRole("button", { name: "确认移除" }));
+    expect(await within(card).findByText(/移除结果未确认/)).toBeVisible();
+    expect(deleteCalls).toBe(1);
+
+    // The server published the removal; a later background read now reports
+    // the new Active while the search still names the removed object.
+    inventory = {
+      ...initialInventory,
+      sections: {
+        ...initialInventory.sections,
+        recognitionTypes: initialInventory.sections.recognitionTypes.filter(
+          (item) => item.id !== "C",
+        ),
+      },
+    };
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(await screen.findByText("没有匹配结果")).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "移除识别类型" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "读取当前清单核对结果" }),
+    ).toBeVisible();
+    expect(search).toHaveValue("C");
+    expect(screen.queryByText(/当前 Active 配置没有发生变化/)).toBeNull();
+
+    await user.click(
+      screen.getByRole("button", { name: "读取当前清单核对结果" }),
+    );
+    expect(
+      await screen.findByText(
+        /核对当前清单：识别类型 C 已不在当前 Active，移除已生效。/,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "移除识别类型" })).toBeNull();
+    expect(search).toHaveValue("C");
+    expect(document.activeElement).toBe(
+      document.querySelector('[data-rules-list-entry="add"]'),
+    );
+    expect(deleteCalls).toBe(1);
+  });
+
+  it("keeps an unknown removal card when the automatic inventory becomes empty", async () => {
+    stubRules();
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=recognitionTypes");
+    await screen.findByRole("heading", { name: "识别类型" });
+    const user = userEvent.setup();
+    const search = screen.getByRole("searchbox", {
+      name: "搜索名称、ID 或摘要",
+    });
+    await user.type(search, "C");
+    const row = await screen.findByRole("row", { name: /Special/ });
+    const fetchMock = vi.mocked(fetch);
+    const base = fetchMock.getMockImplementation()!;
+    let inventory: unknown = rulesPayload;
+    let deleteCalls = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith(inventoryPath)) {
+        return new Response(JSON.stringify(inventory), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/objects/recognitionTypes/C/impact")) {
+        return new Response(
+          JSON.stringify({
+            ...editProjectionPayload,
+            references: {
+              total: 0,
+              items: [],
+              truncated: false,
+              removalBlocked: false,
+            },
+          }),
+          { headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (method === "DELETE") {
+        deleteCalls += 1;
+        throw new TypeError("network down");
+      }
+      return base(input, init);
+    });
+
+    await user.click(within(row).getByRole("button", { name: "移除" }));
+    const card = await screen.findByRole("dialog", {
+      name: "移除识别类型",
+    });
+    await user.click(within(card).getByRole("button", { name: "确认移除" }));
+    expect(await within(card).findByText(/移除结果未确认/)).toBeVisible();
+    expect(deleteCalls).toBe(1);
+
+    inventory = {
+      ...rulesPayload,
+      sections: { ...rulesPayload.sections, recognitionTypes: [] },
+    };
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(await screen.findByText(/尚无识别类型配置/)).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "移除识别类型" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "读取当前清单核对结果" }),
+    ).toBeVisible();
+    expect(search).toHaveValue("C");
+
+    await user.click(
+      screen.getByRole("button", { name: "读取当前清单核对结果" }),
+    );
+    expect(
+      await screen.findByText(
+        /核对当前清单：识别类型 C 已不在当前 Active，移除已生效。/,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "移除识别类型" })).toBeNull();
+    expect(search).toHaveValue("C");
+    expect(document.activeElement).toBe(
+      document.querySelector('[data-rules-list-entry="add"]'),
+    );
+    expect(deleteCalls).toBe(1);
+  });
+
   it("a failed impact read never becomes reference evidence and offers a reread", async () => {
     // B's repro: the row is stale — another administrator removed the object
     // while this inventory was open. The production impact read answers 404
@@ -1705,9 +1892,7 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     });
     await user.type(search, "no-such-organize-policy");
     expect(screen.getByRole("heading", { name: "没有匹配结果" })).toBeVisible();
-    expect(
-      screen.getByText("调整搜索词;当前 Active 配置没有发生变化。"),
-    ).toBeVisible();
+    expect(screen.getByText("调整搜索词。")).toBeVisible();
     await user.clear(search);
     expect(
       screen.getByRole("row", { name: /MOVE · conflict manual/ }),

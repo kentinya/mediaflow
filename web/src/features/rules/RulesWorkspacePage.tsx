@@ -695,45 +695,68 @@ function Inventory({
     }
   };
 
+  // The removal card is its own layer, not part of whichever list
+  // presentation happens to be behind it. A background inventory reread can
+  // legitimately turn the current rows into an empty inventory or an empty
+  // search result; an open verification card still has to outlive that
+  // update and keep offering its durable-state check.
+  const removalCard =
+    pending?.kind === "remove" ? (
+      <RemoveObjectCard
+        pending={pending}
+        busy={busy}
+        failure={failure}
+        onCancel={() => {
+          setFailure(null);
+          setPending(null);
+        }}
+        onConfirm={() => void runCommand(pending)}
+        onReread={() => requestRemove(pending.objectId, pending.objectName)}
+        onVerify={() => void verifyRemoval(pending)}
+      />
+    ) : null;
+
   if (totalInFamily === 0) {
     return (
-      <div className="mf-rules-empty">
-        <h2>尚无{LABELS[family]}配置</h2>
-        <p>
-          当前 Active 配置中未包含任何{LABELS[family]}。访问本页不会创建
-          Draft,也没有改变任何配置。
-        </p>
-        <p>{RULE_FAMILY_DEPENDENCY_GUIDANCE[family]}</p>
-        {authored && canManage ? (
-          <div className="mf-actions">
-            <button
-              type="button"
-              className="mf-button mf-button-primary"
-              data-rules-list-entry="add:empty"
-              onClick={() => onAdd(family as RuleFormFamily, "add:empty")}
-            >
-              添加{LABELS[family]}
-            </button>
-          </div>
-        ) : (
+      <>
+        <div className="mf-rules-empty">
+          <h2>尚无{LABELS[family]}配置</h2>
           <p>
-            {actions.blocker ??
-              "当前身份只能查看;创建与修改需要配置管理与激活权限。"}
+            当前 Active 配置中未包含任何{LABELS[family]}。访问本页不会创建
+            Draft,也没有改变任何配置。
           </p>
-        )}
-      </div>
+          <p>{RULE_FAMILY_DEPENDENCY_GUIDANCE[family]}</p>
+          {authored && canManage ? (
+            <div className="mf-actions">
+              <button
+                type="button"
+                className="mf-button mf-button-primary"
+                data-rules-list-entry="add:empty"
+                onClick={() => onAdd(family as RuleFormFamily, "add:empty")}
+              >
+                添加{LABELS[family]}
+              </button>
+            </div>
+          ) : (
+            <p>
+              {actions.blocker ??
+                "当前身份只能查看;创建与修改需要配置管理与激活权限。"}
+            </p>
+          )}
+        </div>
+        {removalCard}
+      </>
     );
   }
   if (items.length === 0) {
     return (
-      <div className="mf-rules-empty">
-        <h2>没有匹配结果</h2>
-        <p>
-          {showState
-            ? "调整搜索或状态筛选;当前 Active 配置没有发生变化。"
-            : "调整搜索词;当前 Active 配置没有发生变化。"}
-        </p>
-      </div>
+      <>
+        <div className="mf-rules-empty">
+          <h2>没有匹配结果</h2>
+          <p>{showState ? "调整搜索或状态筛选。" : "调整搜索词。"}</p>
+        </div>
+        {removalCard}
+      </>
     );
   }
   return (
@@ -878,20 +901,7 @@ function Inventory({
           </tbody>
         </table>
       </ScrollRegion>
-      {pending?.kind === "remove" ? (
-        <RemoveObjectCard
-          pending={pending}
-          busy={busy}
-          failure={failure}
-          onCancel={() => {
-            setFailure(null);
-            setPending(null);
-          }}
-          onConfirm={() => void runCommand(pending)}
-          onReread={() => requestRemove(pending.objectId, pending.objectName)}
-          onVerify={() => void verifyRemoval(pending)}
-        />
-      ) : null}
+      {removalCard}
     </>
   );
 }

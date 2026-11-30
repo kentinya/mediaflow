@@ -224,9 +224,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     await expect(
       page.getByRole("heading", { name: "没有匹配结果" }),
     ).toBeVisible();
-    await expect(
-      page.getByText("调整搜索词;当前 Active 配置没有发生变化。"),
-    ).toBeVisible();
+    await expect(page.getByText("调整搜索词。")).toBeVisible();
     await search.fill("");
     await expect(organizeRow).toBeVisible();
 
@@ -281,6 +279,85 @@ test.describe("Rules workspace experience (real Python)", () => {
     await expect(
       page.getByRole("button", { name: "添加识别类型" }).first(),
     ).toBeFocused();
+  });
+
+  test("an unknown removal survives the automatic inventory update and verifies from the current Active", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 520 });
+    const calls = recordApiCalls(page);
+    await connectOn(page, "/rules?section=recognitionTypes");
+    await page.getByRole("button", { name: "添加识别类型" }).click();
+    const addCard = page.getByRole("dialog", { name: "添加识别类型" });
+    await addCard.getByLabel(/^ID/).fill("patch-remove-verify");
+    await addCard.getByLabel(/^名称/).fill("待核对移除类型");
+    await addCard.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      page.getByText(/已发布为新的 Active|新的 Active 已发布/).first(),
+    ).toBeVisible();
+
+    const search = page.getByRole("searchbox", {
+      name: "搜索名称、ID 或摘要",
+    });
+    await search.fill("patch-remove-verify");
+    const row = page.getByRole("row", { name: /patch-remove-verify/ });
+    await expect(row).toBeVisible();
+
+    let deleteRequests = 0;
+    let upstreamStatus = 0;
+    await page.route(
+      "**/api/operations/rules/objects/recognitionTypes/patch-remove-verify",
+      async (route) => {
+        if (route.request().method() !== "DELETE") {
+          await route.continue();
+          return;
+        }
+        deleteRequests += 1;
+        // Let the real service publish the removal, then drop the response as
+        // a browser-side transport failure would.
+        const response = await route.fetch();
+        upstreamStatus = response.status();
+        await route.abort("failed");
+      },
+    );
+
+    await row.getByRole("button", { name: "移除" }).click();
+    const card = page.getByRole("dialog", { name: "移除识别类型" });
+    await expect(card.getByText(/当前没有任何引用/)).toBeVisible();
+    await card.getByRole("button", { name: "确认移除" }).click();
+    await expect(card.getByText(/移除结果未确认/)).toBeVisible();
+    await expect(
+      card.getByRole("button", { name: "读取当前清单核对结果" }),
+    ).toBeVisible();
+    expect(deleteRequests).toBe(1);
+    expect(upstreamStatus).toBe(200);
+
+    // Wait for the page's own background inventory reread to observe the new
+    // Active. The card must outlive that update and keep the durable-state
+    // check, while the operator's search remains exactly as typed.
+    await expect(page.getByText("没有匹配结果")).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(card).toBeVisible();
+    await expect(
+      card.getByRole("button", { name: "读取当前清单核对结果" }),
+    ).toBeVisible();
+    await expect(search).toHaveValue("patch-remove-verify");
+    await expect(page.getByText("当前 Active 配置没有发生变化")).toHaveCount(0);
+
+    await card.getByRole("button", { name: "读取当前清单核对结果" }).click();
+    await expect(card).toHaveCount(0);
+    await expect(
+      page.getByText(
+        /核对当前清单：识别类型 patch-remove-verify 已不在当前 Active，移除已生效。/,
+      ),
+    ).toBeVisible();
+    await expect(search).toHaveValue("patch-remove-verify");
+    await expect(
+      page.getByRole("button", { name: "添加识别类型" }).first(),
+    ).toBeFocused();
+    expect(deleteRequests).toBe(1);
+    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
   });
 
   test("recognition type sends its former single test to the complete published check", async ({
