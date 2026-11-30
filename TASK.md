@@ -7,17 +7,17 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED
-Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..a257052c98287988ed809d59d28558ed43d5d648
+Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..c88360ad958659e4a968d7ddf4d7fcda3c3e3d1b
 Prior PASS: 2b1efd9340c4cf06ed13ab2f297cd50d78136c88
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: B INDEPENDENT REVIEW
+Next: DEVELOPER CORRECTION
 ```
 
 ## 复现与目标
@@ -72,3 +72,15 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/ru
 - **最终验证。** `web/` 聚焦 Vitest 9 文件 166 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 21 项通过；真实 Python/SQLite `rules-workspace.python` 14 项通过。直接受影响 Python `test_v2_rules_workspace` + `test_v2_rules_object_analysis` 112 项通过，输出仍有既有临时目录 `ResourceWarning`。根目录治理检查 PASS，`git diff --check` 无输出。
 - **定向证据。** `.git/validation-evidence/c88360ad/developer-visual/` 保存最终构建 `index-wNEGpcCd.js` / `index-DsxENIXb.css` 的 54 张截图、几何记录、脚本及 `validation-summary.md`。覆盖三种视口、深浅主题、设置首屏、命名变量、完整流程正常/结果/失败/恢复、分类模板和匹配条件。`geometry.json` SHA-256 为 `f39b5de72c535c0e5ba0ec76cca035526b363c613dd1c8a279dbeb6e75820f54`。
 - **剩余风险与分工。** 47 状态 × 3 视口完整并排逐屏核对及 T4 全量回归未由 Developer 执行，交 B；本轮为真实入口的定向证据，不替代 B 验收。生产构建保留既有 chunk-size 提示，无未解决的测试失败。
+
+### B 复核 · 定稿配色、长选项与冲突恢复仍需修复
+
+B 用 `c88360ad958659e4a968d7ddf4d7fcda3c3e3d1b` 的生产构建连接真实 Python 与隔离 SQLite。交接 `a7810de8` 与源码候选仅有 `TASK.md` 差异。1440×900、390×520、390×300 各对照定稿核对 47 个状态，共保留 581 对截图。常态的重复文案已减少，页签回到贴近表头的位置且恢复未选中淡边框。命名变量在输入框内真实可见。完整流程首个输入框在桌面 y=344、390×520 y=270，与定稿一致，常态只显示主题主按钮。分类的常用选项已显示中文、颜色和选中态。
+
+1. **命名变量的颜色分组仍与定稿不同。** 在命名规则的单集文件名模板同时输入普通、季集和技术变量。`{episode_title}` 实站为蓝色，定稿为季集紫色。`{provider}`、`{provider_id}`、`{release_group}` 和 `{ext}` 实站为蓝色，定稿为技术绿色。尤其默认电影／剧集模板中的 `{ext}` 可以直接并排辨认。按定稿调整既有可用变量的分组，保护 `{title}`、`{year}` 的蓝色及现有原值、镜像和输入行为。补测实际可见颜色，在深浅两种主题分别核对默认模板和混合样本。
+2. **分类匹配项仍有版式差异，长值会越列。** 定稿的第一组两栏为媒体类型与题材，随后为国家／地区与语言。实站的媒体类型独占第一行，题材与国家／地区在后面并列。在「添加规则 → 动画电影 → 题材」输入 `Science Fiction Adventure`，390×520 与 390×300 的 145px 题材栏内，实际选项宽约 242px 并侵入国家／地区栏。输入 `Post-apocalyptic Science Fiction Adventure with Animation` 后正文可见宽 334px、滚动宽 455px。后者可真实保存并在行内编辑读回。按定稿组合匹配字段，使短选项保持紧凑，长自定义值及已存长值约束在自己的列内，文本和移除按钮都可读、可用。补测两种窄屏的添加子卡与行内编辑，覆盖多选、自定义、键盘操作、取消和读回。
+3. **完整流程收到服务端版本冲突时没有卡内恢复入口。** 两个真实浏览器会话。第一会话打开「完整流程检查」保留输入，随后让其规则清单后台读返回 503。第二会话保存真实 Active 新版本。第一会话显式运行时后台正确返回 `409 configuration_version_conflict`，卡片显示原始错误及英文重读指引，只有运行按钮。当前刷新入口只看清单是否已观察到新版本，遗漏服务端已明确拒绝旧基线的状态。把这类冲突也转成同一卡内的中文读取指引与恢复按钮，明确标记原检查不可继续。重读须保留输入和草稿，成功后才能由用户再次运行。补测清单连续读取失败、恢复入口留在卡内、使用最新精确 Active 的单次显式重跑，以及现有首次 503 恢复。
+
+规则相关 Vitest 166 项、真实 Python Rules E2E 14 项和直接受影响 Python 112 项通过。生产构建、Web 静态检查、Python 质量与治理检查通过。上述阻塞已复现，T4 全量门禁在修正候选上执行。
+
+证据目录为 `.git/validation-evidence/c88360ad958659e4a968d7ddf4d7fcda3c3e3d1b/B-review/`，含 `逐屏核对.html`、配色截图、长值宽度和两会话冲突日志。逐屏报告 SHA-256 为 `1a1f0a38dddad9947723c682caee8e010498d79c534916eb990bcd34fb20392a`。
