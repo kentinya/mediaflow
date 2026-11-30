@@ -7,7 +7,7 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
@@ -17,7 +17,7 @@ Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..c88360ad958659e4a968d7ddf4d7
 Prior PASS: 2b1efd9340c4cf06ed13ab2f297cd50d78136c88
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: DEVELOPER CORRECTION
+Next: B INDEPENDENT REVIEW
 ```
 
 ## 复现与目标
@@ -84,3 +84,14 @@ B 用 `c88360ad958659e4a968d7ddf4d7fcda3c3e3d1b` 的生产构建连接真实 Pyt
 规则相关 Vitest 166 项、真实 Python Rules E2E 14 项和直接受影响 Python 112 项通过。生产构建、Web 静态检查、Python 质量与治理检查通过。上述阻塞已复现，T4 全量门禁在修正候选上执行。
 
 证据目录为 `.git/validation-evidence/c88360ad958659e4a968d7ddf4d7fcda3c3e3d1b/B-review/`，含 `逐屏核对.html`、配色截图、长值宽度和两会话冲突日志。逐屏报告 SHA-256 为 `1a1f0a38dddad9947723c682caee8e010498d79c534916eb990bcd34fb20392a`。
+
+### Developer 交接 · 定稿配色、长选项与冲突恢复
+
+源码候选 `6f86e2d69a9c84be49178f5c1ec5dd37fff1f68e`；B 以 Task Base `0726a860daa4e4c3a8c1f9983e198bc5b595ac54` 至该候选复核。未推送、未发布、未自签 PASS。
+
+- **命名变量。** 按定稿恢复三组：`title/original_title/year` 蓝色，`season/episode/episodes/episode_range/episode_title` 紫色，`provider/provider_id`、技术标签、`release_group/ext` 绿色。单元测试覆盖全部现有变量分组；真实浏览器核对默认电影／剧集模板、混合样本、输入层和镜像的计算颜色及等宽叠层，原值、多行、选区、IME、保存读回语义未改。
+- **分类长选项。** 匹配区改为媒体类型＋题材、国家／地区＋语言的双栏排列。长自定义值和已存值只在自身栏内换行，文本及至少 24×24 CSS px 的移除按钮可用。真实入口在 390×520、390×300 覆盖按钮及 Enter 添加、保存、行内读回、移除后取消；正文宽度和滚动宽度均为 334，长值不再侵入相邻栏。
+- **完整流程 409 恢复。** 服务端拒绝旧 Active 基线后独立保留重读状态，不再依赖清单是否观察到新版本。卡内显示中文指引和「重新读取当前 Active」，原运行按钮禁用；重读成功后才允许再次显式运行。真实两会话用例让第一会话清单连续 503、第二会话发布新 Active，实际收到 409 后保留 ID、名称、路径和题材完成重读，再以最新精确 Active 单次重跑成功；首次 503 恢复用例继续通过。
+- **实际验证。** 规则相关 Vitest 9 文件 167 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 21 项通过；真实 Python/SQLite `rules-workspace.python` 最终 16 项通过。首轮该文件 15 项通过、1 项因短题材定位器同时匹配长值而失败，改精确文本定位后单用例及完整文件重跑通过。直接受影响 Python 112 项通过，仍有既有临时目录 `ResourceWarning`。根目录治理检查 PASS，`git diff --check` 无输出。
+- **定向证据。** `.git/validation-evidence/6f86e2d69a9c84be49178f5c1ec5dd37fff1f68e/developer-visual/` 保存最终构建 `index-DNLL7D6_.js` / `index-DXp6GxOJ.css` 的 60 张截图、几何记录、脚本和 `validation-summary.md`，覆盖三种视口、深浅主题、设置首屏、命名变量、完整流程正常／结果／503 失败与恢复、分类模板及长题材。`geometry.json` SHA-256 为 `67c99a4329fffea74f3681847582d9b4634ec83e8aec2c01fc8b434643732334`。长自定义值因完整换行而增高，未沿用短选项固定高度；截图中的恢复为 503，409 由真实两会话交互断言验证。
+- **剩余风险与分工。** 47 状态 × 3 视口完整并排逐屏核对及 T4 全量回归未由 Developer 执行，交 B；本轮定向证据不替代 B 验收。生产构建保留既有 chunk-size 提示，无未解决的测试失败。
