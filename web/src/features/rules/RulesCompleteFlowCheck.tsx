@@ -214,6 +214,7 @@ export function RulesCompleteFlowCheck({
   const [model, setModel] = useState<RulesAnalysisModel | null>(null);
   const [submitted, setSubmitted] = useState<SubmittedRun | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [readFailed, setReadFailed] = useState(false);
   const [nextAction, setNextAction] = useState<string | null>(null);
   const [activeReadRequired, setActiveReadRequired] = useState(false);
 
@@ -246,14 +247,53 @@ export function RulesCompleteFlowCheck({
       observedActive === null ||
       observedActive.sequence > submitted.activeSequence ||
       observedActive.version > submitted.activeVersion);
+  const activeReadStatus =
+    authority !== null && (authorityReadRequired || authorityStale)
+      ? opening
+        ? {
+            message: activeReadRequired
+              ? "正在重新读取当前 Active..."
+              : "正在刷新当前 Active...",
+            instruction: "原完整流程检查在读取成功前保持不可运行。",
+          }
+        : activeReadRequired
+          ? error === "configuration_version_conflict"
+            ? {
+                message: "当前 Active 已变化，原完整流程检查不可继续。",
+                instruction:
+                  "重新读取当前 Active 后再运行；已输入内容和未保存草稿会保留。",
+              }
+            : readFailed
+              ? {
+                  message:
+                    "重新读取当前 Active 失败，原完整流程检查仍不可继续。",
+                  instruction:
+                    "请稍后再次重新读取当前 Active；已输入内容和未保存草稿会保留，读取成功后再运行。",
+                }
+              : null
+          : readFailed
+            ? {
+                message: "刷新当前 Active 失败，原完整流程检查仍基于旧版本。",
+                instruction:
+                  "请稍后再次刷新当前 Active；已输入内容和未保存草稿会保留，刷新成功后再运行。",
+              }
+            : {
+                message:
+                  "Overview 已观察到更新的 Active，原完整流程检查基于旧版本。",
+                instruction:
+                  "刷新当前 Active 后再运行；已输入内容和未保存草稿会保留。",
+              }
+      : null;
 
   const readAuthority = async () => {
     setOpening(true);
+    setReadFailed(false);
     setError(null);
     setNextAction(null);
     const response = await fetchRuleFormAuthority(token);
     setOpening(false);
     if (!response.ok) {
+      setReadFailed(true);
       setError(response.code);
       setNextAction(response.details?.nextAction ?? null);
       return;
@@ -329,6 +369,7 @@ export function RulesCompleteFlowCheck({
     const parsedYear = Number(input.year);
     const opened = authority;
     setBusy(true);
+    setReadFailed(false);
     setError(null);
     setNextAction(null);
     const response = await runRulesCompleteFlow(token, {
@@ -486,11 +527,7 @@ export function RulesCompleteFlowCheck({
               onClick={() => void refreshAuthority()}
               disabled={busy || opening}
             >
-              {opening
-                ? "正在重新读取当前 Active..."
-                : activeReadRequired && !authorityStale
-                  ? "重新读取当前 Active"
-                  : "刷新当前 Active"}
+              {authorityStale ? "刷新当前 Active" : "重新读取当前 Active"}
             </button>
           ) : null}
           <button
@@ -505,38 +542,31 @@ export function RulesCompleteFlowCheck({
                 ? "重新运行完整流程检查"
                 : "运行完整流程检查"}
           </button>
-          {authorityStale ? (
-            <p role="status">
-              Overview 已观察到更新的 Active。请刷新当前 Active 权限后显式重跑。
-            </p>
-          ) : activeReadRequired ? (
-            <p role="status">
-              服务端已拒绝旧 Active
-              基线，原检查不可继续。重新读取后才能再次运行。
-            </p>
+          {activeReadStatus ? (
+            <div className="mf-rules-complete-flow-status" role="status">
+              <p>{activeReadStatus.message}</p>
+              <p>{activeReadStatus.instruction}</p>
+            </div>
           ) : null}
         </div>
       ) : null}
-      {error ? (
+      {error &&
+      !(
+        authority !== null &&
+        (readFailed || error === "configuration_version_conflict")
+      ) ? (
         <div role="alert">
           <p>
-            {activeReadRequired
-              ? error === "configuration_version_conflict"
-                ? "当前 Active 已变化，原完整流程检查不可继续"
-                : "当前 Active 重读失败，原完整流程检查仍不可继续"
-              : authority === null
-                ? "当前 Active 读取失败"
-                : "完整流程检查未能提交"}
-            {activeReadRequired ? "。" : `: ${error}。`}
+            {authority === null
+              ? `当前 Active 读取失败: ${error}。`
+              : `完整流程检查未能提交: ${error}。`}
           </p>
           <p>
             下一步:
-            {activeReadRequired
-              ? "重新读取当前 Active；已输入内容和未保存草稿会保留，读取成功后再次运行"
-              : (nextAction ??
-                (authority === null
-                  ? "重新读取当前 Active 后再运行检查"
-                  : "刷新当前 Active 后显式重跑"))}
+            {nextAction ??
+              (authority === null
+                ? "重新读取当前 Active 后再运行检查"
+                : "刷新当前 Active 后显式重跑")}
             。
           </p>
           {authority === null ? (

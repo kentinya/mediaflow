@@ -18971,6 +18971,22 @@ html[data-appearance-scheme]
   margin-top: 4px;
 }
 
+.mf-rules-complete-flow-status {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.mf-rules-complete-flow-status > p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.mf-rules-complete-flow-status > p + p {
+  color: var(--theme-muted);
+}
+
 .mf-rules-complete-flow-inputs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -19197,6 +19213,14 @@ html[data-appearance-scheme="dark"]
   .mf-rules-chip-list
   > .mf-rules-chip[data-custom="true"] {
   box-sizing: border-box;
+  display: grid;
+  grid-template-areas:
+    "mark label"
+    "meta meta";
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 4px;
+  row-gap: 2px;
   flex: 0 1 100%;
   max-width: 100%;
   min-width: 0;
@@ -19205,18 +19229,35 @@ html[data-appearance-scheme="dark"]
   word-break: break-word;
 }
 
-.mf-rules-chip[data-custom="true"] > span {
+.mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > .mf-rules-chip[data-custom="true"]::before {
+  grid-area: mark;
+}
+
+.mf-rules-chip[data-custom="true"] > .mf-rules-chip-label {
+  grid-area: label;
   min-width: 0;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
-.mf-rules-chip[data-custom="true"] > small,
-.mf-rules-chip[data-custom="true"] > button {
+.mf-rules-chip[data-custom="true"] > .mf-rules-chip-meta {
+  grid-area: meta;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mf-rules-chip[data-custom="true"] > .mf-rules-chip-meta > small,
+.mf-rules-chip[data-custom="true"] > .mf-rules-chip-meta > button {
   flex: 0 0 auto;
 }
 
-.mf-rules-chip[data-custom="true"] > button {
+.mf-rules-chip[data-custom="true"] > .mf-rules-chip-meta > button {
   min-width: 24px;
   min-height: 24px;
 }

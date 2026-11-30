@@ -1767,16 +1767,18 @@ function MultiValueChips({
             data-selected="true"
             key={value}
           >
-            <span>{value}</span>
-            <small>自定义</small>
-            <button
-              type="button"
-              disabled={disabled}
-              aria-label={`移除${label} ${value}`}
-              onClick={() => toggle(value, false)}
-            >
-              ×
-            </button>
+            <span className="mf-rules-chip-label">{value}</span>
+            <span className="mf-rules-chip-meta">
+              <small>自定义</small>
+              <button
+                type="button"
+                disabled={disabled}
+                aria-label={`移除${label} ${value}`}
+                onClick={() => toggle(value, false)}
+              >
+                ×
+              </button>
+            </span>
           </span>
         ))}
       </div>

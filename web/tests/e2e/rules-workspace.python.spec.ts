@@ -490,6 +490,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     });
     let failInventory = false;
     let failedInventoryReads = 0;
+    let failNextAuthorityRead = false;
     await page.route("**/api/operations/rules/inventory", async (route) => {
       if (failInventory) {
         failedInventoryReads += 1;
@@ -502,6 +503,21 @@ test.describe("Rules workspace experience (real Python)", () => {
       }
       await route.continue();
     });
+    await page.route(
+      "**/api/operations/rules/form-authority",
+      async (route) => {
+        if (failNextAuthorityRead) {
+          failNextAuthorityRead = false;
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { code: "service_unavailable" } }),
+          });
+          return;
+        }
+        await route.continue();
+      },
+    );
     await connectOn(page, "/rules?section=recognitionTypes");
     await page.getByRole("button", { name: "添加识别类型" }).click();
     const dialog = page.getByRole("dialog", { name: "添加识别类型" });
@@ -564,17 +580,39 @@ test.describe("Rules workspace experience (real Python)", () => {
       expect((await rejected).status()).toBe(409);
       await expect(
         dialog.getByText(/当前 Active 已变化，原完整流程检查不可继续/),
-      ).toBeVisible();
+      ).toHaveCount(1);
       await expect(
-        dialog.getByText(/重新读取当前 Active；已输入内容和未保存草稿会保留/),
+        dialog.getByText(/重新读取当前 Active.*已输入内容和未保存草稿会保留/),
       ).toBeVisible();
       await expect(
         dialog.getByText(/configuration_version_conflict/),
       ).toHaveCount(0);
+      await expect(dialog.getByText(/服务端已拒绝旧 Active 基线/)).toHaveCount(
+        0,
+      );
       const reread = dialog.getByRole("button", {
         name: "重新读取当前 Active",
       });
       await expect(reread).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "运行完整流程检查" }),
+      ).toBeDisabled();
+
+      failNextAuthorityRead = true;
+      const failedReread = page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/form-authority") &&
+          response.status() === 503,
+      );
+      await reread.click();
+      await failedReread;
+      await expect(
+        dialog.getByText(/重新读取当前 Active 失败，原完整流程检查仍不可继续/),
+      ).toHaveCount(1);
+      await expect(
+        dialog.getByText(/当前 Active 已变化，原完整流程检查不可继续/),
+      ).toHaveCount(0);
+      await expect(dialog.getByText(/service_unavailable/)).toHaveCount(0);
       await expect(
         dialog.getByRole("button", { name: "运行完整流程检查" }),
       ).toBeDisabled();
@@ -960,13 +998,22 @@ test.describe("Rules workspace experience (real Python)", () => {
       const customBoxes = await custom.evaluateAll((chips) =>
         chips.map((chip) => {
           const chipBox = chip.getBoundingClientRect();
+          const label = chip.querySelector(".mf-rules-chip-label");
           const remove = chip.querySelector("button");
-          if (!(remove instanceof HTMLElement))
-            throw new Error("custom choice remove button is missing");
+          if (
+            !(label instanceof HTMLElement) ||
+            !(remove instanceof HTMLElement)
+          )
+            throw new Error("custom choice label or remove button is missing");
+          const labelBox = label.getBoundingClientRect();
           const removeBox = remove.getBoundingClientRect();
           return {
             left: chipBox.left,
             right: chipBox.right,
+            labelLeft: labelBox.left,
+            labelRight: labelBox.right,
+            labelWidth: labelBox.width,
+            labelHeight: labelBox.height,
             removeLeft: removeBox.left,
             removeRight: removeBox.right,
             removeWidth: removeBox.width,
@@ -981,6 +1028,10 @@ test.describe("Rules workspace experience (real Python)", () => {
         expect(chip.right).toBeLessThanOrEqual(
           (fieldBoxes[1]?.right ?? 0) + 0.5,
         );
+        // The free name owns the full column above its own custom/remove row.
+        expect(chip.labelLeft).toBeGreaterThanOrEqual(chip.left);
+        expect(chip.labelRight).toBeLessThanOrEqual(chip.right);
+        expect(chip.labelWidth).toBeGreaterThanOrEqual(100);
         expect(chip.removeLeft).toBeGreaterThanOrEqual(chip.left - 0.5);
         expect(chip.removeRight).toBeLessThanOrEqual(chip.right + 0.5);
         expect(chip.removeWidth).toBeGreaterThanOrEqual(24);

@@ -239,10 +239,23 @@ describe("Rules workspace readability CSS", () => {
     const custom = declarationsFor(
       '.mf-rules-chip-list\n  > .mf-rules-chip[data-custom="true"]',
     ).join("\n");
+    expect(custom).toContain("display: grid");
+    expect(custom).toContain("grid-template-areas");
     expect(custom).toContain("max-width: 100%");
     expect(custom).toContain("min-width: 0");
     expect(custom).toContain("white-space: normal");
     expect(custom).toContain("overflow-wrap: anywhere");
+    const customLabel = declarationsFor(
+      '.mf-rules-chip[data-custom="true"] > .mf-rules-chip-label',
+    ).join("\n");
+    expect(customLabel).toContain("grid-area: label");
+    expect(customLabel).toContain("min-width: 0");
+    expect(customLabel).toContain("overflow-wrap: anywhere");
+    const customMeta = declarationsFor(
+      '.mf-rules-chip[data-custom="true"] > .mf-rules-chip-meta',
+    ).join("\n");
+    expect(customMeta).toContain("grid-area: meta");
+    expect(customMeta).toContain("display: flex");
   });
 
   it("keeps the complete-flow sample controls inside their paired columns", () => {
@@ -263,6 +276,12 @@ describe("Rules workspace readability CSS", () => {
     expect(panel).toContain("gap: 9px");
     const heading = declarationsFor(".mf-rules-complete-flow > h3").join("\n");
     expect(heading).toContain("margin: 0");
+    const status = declarationsFor(".mf-rules-complete-flow-status").join("\n");
+    expect(status).toContain("display: grid");
+    const statusText = declarationsFor(
+      ".mf-rules-complete-flow-status > p",
+    ).join("\n");
+    expect(statusText).toContain("margin: 0");
   });
 
   it("keeps the classification add-rule card smaller than the outer card", () => {

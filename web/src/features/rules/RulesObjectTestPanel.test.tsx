@@ -879,6 +879,7 @@ describe("Rules complete-flow check", () => {
     const bodies: Record<string, unknown>[] = [];
     const latestAuthority = structuredClone(formAuthorityPayload);
     let rejectOldActive = true;
+    let failNextAuthorityRead = false;
     const base = stubRulesRoutes((body, url) => {
       if (!url.endsWith("/complete-flow"))
         return new Response(JSON.stringify({ error: { code: "not_found" } }), {
@@ -887,6 +888,7 @@ describe("Rules complete-flow check", () => {
       bodies.push(body);
       if (rejectOldActive) {
         rejectOldActive = false;
+        failNextAuthorityRead = true;
         return new Response(
           JSON.stringify({
             error: {
@@ -913,8 +915,16 @@ describe("Rules complete-flow check", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        if (String(input).endsWith("/form-authority"))
+        if (String(input).endsWith("/form-authority")) {
+          if (failNextAuthorityRead) {
+            failNextAuthorityRead = false;
+            return new Response(
+              JSON.stringify({ error: { code: "service_unavailable" } }),
+              { status: 503 },
+            );
+          }
           return new Response(JSON.stringify(latestAuthority));
+        }
         return base(input, init);
       }),
     );
@@ -938,6 +948,7 @@ describe("Rules complete-flow check", () => {
         /当前 Active 已变化，原完整流程检查不可继续/,
       ),
     ).toBeVisible();
+    expect(within(dialog).queryByText(/服务端已拒绝旧 Active 基线/)).toBeNull();
     expect(
       within(dialog).queryByText(/configuration_version_conflict/),
     ).toBeNull();
@@ -948,6 +959,24 @@ describe("Rules complete-flow check", () => {
       name: "重新读取当前 Active",
     });
     expect(reread).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", { name: "运行完整流程检查" }),
+    ).toBeDisabled();
+    await user.click(reread);
+    expect(
+      await within(dialog).findByText(
+        /重新读取当前 Active 失败，原完整流程检查仍不可继续/,
+      ),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText(
+        /已输入内容和未保存草稿会保留，读取成功后再运行/,
+      ),
+    ).toBeVisible();
+    expect(
+      within(dialog).queryByText(/当前 Active 已变化，原完整流程检查不可继续/),
+    ).toBeNull();
+    expect(within(dialog).queryByText(/service_unavailable/)).toBeNull();
     expect(
       within(dialog).getByRole("button", { name: "运行完整流程检查" }),
     ).toBeDisabled();
