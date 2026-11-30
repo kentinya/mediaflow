@@ -202,6 +202,21 @@ describe("Rules workspace readability CSS", () => {
     expect(children).toContain("flex: 0 0 auto");
   });
 
+  it("keeps the complete-flow sample controls inside their paired columns", () => {
+    const label = declarationsFor(".mf-rules-complete-flow-inputs label").join(
+      "\n",
+    );
+    expect(label).toContain("min-width: 0");
+    const controls = declarationsFor(
+      ".mf-rules-complete-flow-inputs input",
+    ).join("\n");
+    // The source select keeps its longest option's intrinsic 257px width
+    // unless the control itself is allowed to shrink to the 160px track.
+    expect(controls).toContain("width: 100%");
+    expect(controls).toContain("min-width: 0");
+    expect(controls).toContain("max-width: 100%");
+  });
+
   it("keeps the classification add-rule card smaller than the outer card", () => {
     const subdialog = declarationsFor(".mf-rules-subdialog").join("\n");
     expect(subdialog).toContain("width: min(650px");

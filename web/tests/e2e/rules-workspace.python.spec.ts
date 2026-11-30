@@ -211,6 +211,265 @@ test.describe("Rules workspace experience (real Python)", () => {
     await discardOpenCard(page);
   });
 
+  test("complete-flow sample controls stay inside their paired columns", async ({
+    page,
+  }) => {
+    const longLibraryName =
+      "跨存储连续剧与动画电影统一来源资源库 Long Resource Library Name For Narrow Layout 2026";
+    await page.route(
+      "**/api/operations/rules/form-authority",
+      async (route) => {
+        const response = await route.fetch();
+        const body = (await response.json()) as {
+          resourceLibraries?: { id?: string; name?: string }[];
+        };
+        body.resourceLibraries = (body.resourceLibraries ?? []).map(
+          (library) =>
+            library.id === "source"
+              ? { ...library, name: longLibraryName }
+              : library,
+        );
+        await route.fulfill({ response, json: body });
+      },
+    );
+    const modes = [
+      { key: "add", button: "添加识别类型" },
+      { key: "edit", button: "编辑" },
+      { key: "copy", button: "复制" },
+    ] as const;
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 390, height: 520 },
+      { width: 390, height: 300 },
+    ]) {
+      await page.setViewportSize(viewport);
+      for (const mode of modes) {
+        await connectOn(page, "/rules?section=recognitionTypes");
+        if (mode.key === "add") {
+          await page
+            .getByRole("button", { name: "添加识别类型", exact: true })
+            .click();
+        } else {
+          const row = page
+            .getByRole("row")
+            .filter({
+              has: page.getByRole("button", { name: "编辑", exact: true }),
+            })
+            .first();
+          await row
+            .getByRole("button", { name: mode.button, exact: true })
+            .click();
+        }
+        const dialog = page.getByRole("dialog").last();
+        await dialog
+          .getByRole("tab", { name: "完整流程检查", exact: true })
+          .click();
+        const sample = dialog.locator(".mf-rules-complete-flow-inputs");
+        const source = dialog.getByLabel("完整流程来源资源库", {
+          exact: true,
+        });
+        await expect(source).toBeVisible();
+        await expect(
+          source.locator("option", { hasText: longLibraryName }),
+        ).toHaveCount(1);
+        const alternate = await source
+          .locator("option")
+          .evaluateAll((nodes) =>
+            nodes
+              .map((node) => (node as HTMLOptionElement).value)
+              .find((value) => value !== "" && value !== "source"),
+          );
+        expect(alternate).toBeTruthy();
+        await source.selectOption(alternate ?? "");
+        await expect(source).toHaveValue(alternate ?? "");
+        await source.selectOption("source");
+        await expect(source).toHaveValue("source");
+        await expect(source.locator("option:checked")).toContainText(
+          longLibraryName,
+        );
+
+        const scroll = dialog.locator(".mf-rules-card-scroll");
+        await expect
+          .poll(async () =>
+            scroll.evaluate(
+              (element) => element.scrollWidth <= element.clientWidth + 1,
+            ),
+          )
+          .toBe(true);
+        expect(
+          await sample.evaluate(
+            (element) =>
+              getComputedStyle(element)
+                .gridTemplateColumns.split(" ")
+                .filter(Boolean).length,
+          ),
+        ).toBe(2);
+        const labels = sample.locator(":scope > label");
+        expect(
+          await labels.evaluateAll((nodes) =>
+            nodes.map((node) => (node.firstChild?.textContent ?? "").trim()),
+          ),
+        ).toEqual([
+          "来源资源库",
+          "合成文件路径",
+          "合成媒体名称",
+          "年份",
+          "媒体类型",
+          "题材",
+        ]);
+        const boxes = await labels.evaluateAll((nodes) =>
+          nodes.map((label) => {
+            const control = label.querySelector("input, select");
+            if (!(control instanceof HTMLElement))
+              throw new Error("complete-flow sample label has no control");
+            const labelBox = label.getBoundingClientRect();
+            const controlBox = control.getBoundingClientRect();
+            return {
+              labelLeft: labelBox.left,
+              labelRight: labelBox.right,
+              labelWidth: labelBox.width,
+              controlLeft: controlBox.left,
+              controlRight: controlBox.right,
+              controlWidth: controlBox.width,
+            };
+          }),
+        );
+        expect(boxes).toHaveLength(6);
+        for (const box of boxes) {
+          expect(box.controlLeft).toBeGreaterThanOrEqual(box.labelLeft - 0.5);
+          expect(box.controlRight).toBeLessThanOrEqual(box.labelRight + 0.5);
+          expect(box.controlWidth).toBeLessThanOrEqual(box.labelWidth + 0.5);
+        }
+        for (let index = 0; index < boxes.length; index += 2) {
+          expect(boxes[index].labelRight).toBeLessThanOrEqual(
+            boxes[index + 1].labelLeft + 0.5,
+          );
+        }
+
+        await scroll.evaluate((element) =>
+          element.scrollTo({ top: element.scrollHeight }),
+        );
+        await sample
+          .getByLabel("完整流程合成身份题材", { exact: true })
+          .selectOption("Animation");
+        const run = dialog.getByRole("button", {
+          name: "运行完整流程检查",
+          exact: true,
+        });
+        await expect(run).toBeInViewport();
+        await run.click();
+        const result = dialog.locator(".mf-rules-complete-flow-result");
+        await expect(result).toBeVisible();
+        await expect(
+          result.getByText("Movies/Animation", { exact: true }),
+        ).toBeVisible();
+        await expect(result.getByText("离线合成身份(未验证)")).toBeVisible();
+        await discardOpenCard(page);
+        await expect(
+          page.getByRole("heading", { name: "整理规则", exact: true }),
+        ).toBeVisible();
+      }
+    }
+  });
+
+  test("a failed first complete-flow read retries in the card and keeps the draft", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 300 });
+    const calls = recordApiCalls(page);
+    const completeFlowBodies: Record<string, unknown>[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/complete-flow"))
+        completeFlowBodies.push(
+          JSON.parse(request.postData() ?? "{}") as Record<string, unknown>,
+        );
+    });
+    let failNextAuthority = false;
+    await page.route(
+      "**/api/operations/rules/form-authority",
+      async (route) => {
+        if (failNextAuthority) {
+          failNextAuthority = false;
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { code: "service_unavailable" } }),
+          });
+          return;
+        }
+        await route.continue();
+      },
+    );
+    await connectOn(page, "/rules?section=recognitionTypes");
+    await page.getByRole("button", { name: "添加识别类型" }).click();
+    const dialog = page.getByRole("dialog", { name: "添加识别类型" });
+    await dialog.getByLabel(/^ID/).fill("harness-flow-draft");
+    await dialog.getByLabel(/^名称/).fill("完整流程草稿");
+    failNextAuthority = true;
+    await dialog
+      .getByRole("tab", { name: "完整流程检查", exact: true })
+      .click();
+    await expect(dialog.getByText(/当前 Active 读取失败/)).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "运行完整流程检查" }),
+    ).toHaveCount(0);
+    const retry = dialog.getByRole("button", {
+      name: "重新读取当前 Active",
+    });
+    await expect(retry).toBeVisible();
+    const authorityResponse = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/form-authority") && response.status() === 200,
+    );
+    await retry.click();
+    const active = (
+      (await (await authorityResponse).json()) as {
+        active: {
+          revisionId: string;
+          version: number;
+          revisionSequence?: number;
+        };
+      }
+    ).active;
+    await expect(dialog.getByLabel("完整流程合成路径")).toBeVisible();
+    await expect(retry).toHaveCount(0);
+    await dialog.getByRole("tab", { name: "设置", exact: true }).click();
+    await expect(dialog.getByLabel(/^ID/)).toHaveValue("harness-flow-draft");
+    await expect(dialog.getByLabel(/^名称/)).toHaveValue("完整流程草稿");
+    await dialog
+      .getByRole("tab", { name: "完整流程检查", exact: true })
+      .click();
+    await dialog
+      .getByLabel("完整流程合成身份题材", { exact: true })
+      .selectOption("Animation");
+    expect(
+      calls.filter((entry) => entry.path.endsWith("/complete-flow")),
+    ).toHaveLength(0);
+    await dialog
+      .getByRole("button", { name: "运行完整流程检查", exact: true })
+      .click();
+    const result = dialog.locator(".mf-rules-complete-flow-result");
+    await expect(result).toBeVisible();
+    await expect(
+      result.getByText("Movies/Animation", { exact: true }),
+    ).toBeVisible();
+    expect(completeFlowBodies).toHaveLength(1);
+    expect(completeFlowBodies[0]?.expectedRevisionId).toBe(active.revisionId);
+    expect(completeFlowBodies[0]?.expectedVersion).toBe(
+      active.revisionSequence ?? active.version,
+    );
+    expect(completeFlowBodies[0]?.syntheticIdentity).toMatchObject({
+      genres: ["Animation"],
+    });
+    await expect(result).toContainText(
+      `版本 ${active.version} · 序号 ${active.revisionSequence ?? active.version}`,
+    );
+    await dialog
+      .getByLabel("完整流程合成身份题材", { exact: true })
+      .selectOption("Documentary");
+    await expect(result.getByText(/过期结果/)).toBeVisible();
+  });
+
   test("metadata policies expose two independent diagnostics without an automatic Provider call", async ({
     page,
   }) => {
