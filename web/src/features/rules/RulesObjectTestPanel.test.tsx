@@ -746,6 +746,135 @@ describe("Rules complete-flow check", () => {
     expect(urls.filter((url) => url.includes("complete-flow"))).toHaveLength(0);
   });
 
+  it("offers an in-card Active retry after the first read fails and binds the genre", async () => {
+    let failNextAuthority = false;
+    let failedReads = 0;
+    let retryReads = 0;
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/form-authority")) {
+          if (retryReads > 0) retryReads += 1;
+          if (failNextAuthority) {
+            failNextAuthority = false;
+            failedReads += 1;
+            return new Response(
+              JSON.stringify({ error: { code: "service_unavailable" } }),
+              { status: 503 },
+            );
+          }
+          return new Response(JSON.stringify(formAuthorityPayload));
+        }
+        if (url.includes("/inventory"))
+          return new Response(JSON.stringify(rulesPayload));
+        if (url.includes("/objects/"))
+          return new Response(JSON.stringify(editProjectionPayload));
+        if (url.endsWith("/complete-flow")) {
+          bodies.push(
+            JSON.parse(String(init?.body)) as Record<string, unknown>,
+          );
+          return new Response(
+            JSON.stringify(
+              analysisPayload({
+                family: "recognitionRules",
+                objectId: null,
+                outcome: "valid",
+                conclusion: "完整流程检查通过:已生成完整整理计划",
+                readiness: "complete_plan_ready",
+                localOnly: false,
+                identityStatus: "synthetic_offline",
+                syntheticIdentity: true,
+                blockers: [],
+                executionAuthorityGranted: "none",
+                result: {
+                  recognition: {
+                    status: "recognized",
+                    recognitionType: "C",
+                    ruleId: "rule-c",
+                  },
+                  naming: { directory: "Anime", filename: "Example.mkv" },
+                  classification: {
+                    mediaLibraryId: "movies",
+                    relativePath: "Anime",
+                  },
+                  plan: {
+                    target: "/Movies/Anime/Example.mkv",
+                    operation: "move",
+                    status: "ready",
+                    conflicts: [],
+                  },
+                },
+              }),
+            ),
+          );
+        }
+        return new Response(JSON.stringify({ error: { code: "not_found" } }), {
+          status: 404,
+        });
+      }),
+    );
+    authStore.setToken("rules-token");
+    renderApp("/rules/edit/recognitionTypes/C");
+    const tab = await screen.findByRole("tab", { name: "完整流程检查" });
+    // Intercept only the first read-after-entry, leaving the card's own
+    // authority read intact.
+    failNextAuthority = true;
+    retryReads = 1;
+    await userEvent.click(tab);
+    await screen.findByRole("heading", { name: "完整流程检查" });
+    // The first read-only Active read fails: no run control is exposed, and
+    // the card itself owns a retry instead of asking for a page refresh.
+    expect(await screen.findByText(/当前 Active 读取失败/)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "运行完整流程检查" }),
+    ).toBeNull();
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("button", { name: "重新读取当前 Active" }),
+    );
+    expect(await screen.findByLabelText("完整流程合成路径")).toHaveValue(
+      "电影/Example.Movie.2024.mkv",
+    );
+    expect(screen.getByLabelText("完整流程合成身份标题")).toHaveValue(
+      "Example Movie",
+    );
+    expect(screen.getByLabelText("完整流程合成身份年份")).toHaveValue("2024");
+    expect(failedReads).toBe(1);
+    expect(retryReads).toBeGreaterThanOrEqual(2);
+    expect(
+      screen.queryByRole("button", { name: "重新读取当前 Active" }),
+    ).toBeNull();
+
+    // The reference genre select is part of the same submitted offline
+    // identity and invalidates the displayed result when it changes.
+    await user.selectOptions(
+      screen.getByLabelText("完整流程合成身份题材"),
+      "Animation",
+    );
+    await user.click(screen.getByRole("button", { name: "运行完整流程检查" }));
+    expect(await screen.findByText(/完整流程检查通过/)).toBeVisible();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.liveMetadata).toBe(false);
+    expect(bodies[0]?.syntheticIdentity).toMatchObject({
+      title: "Example Movie",
+      mediaType: "movie",
+      year: 2024,
+      genres: ["Animation"],
+    });
+    expect(bodies[0]?.expectedRevisionId).toBe(
+      formAuthorityPayload.active.revisionId,
+    );
+    expect(bodies[0]?.syntheticPath).toBe("电影/Example.Movie.2024.mkv");
+
+    await user.selectOptions(
+      screen.getByLabelText("完整流程合成身份题材"),
+      "Drama",
+    );
+    expect(await screen.findByText(/过期结果/)).toBeVisible();
+  });
+
   it("renders a real complete plan with its plan target and no execution authority", async () => {
     const bodies: Record<string, unknown>[] = [];
     vi.stubGlobal(

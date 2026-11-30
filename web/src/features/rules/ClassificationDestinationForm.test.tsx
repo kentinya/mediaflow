@@ -405,6 +405,98 @@ describe("classification destination authoring", () => {
     );
   });
 
+  it("keeps the directory card topmost and confirms a manual safe path", async () => {
+    const calls: { method: string; url: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        calls.push({ method, url });
+        if (url.endsWith("/auth/principal"))
+          return new Response(
+            JSON.stringify({ principal_id: "rules-principal-a" }),
+          );
+        if (url.endsWith("/inventory"))
+          return new Response(JSON.stringify(rulesPayload));
+        if (url.endsWith("/form-authority"))
+          return new Response(JSON.stringify(formAuthorityPayload));
+        if (url.includes("/api/media-libraries/movies/files")) {
+          const path =
+            new URL(url, "http://localhost").searchParams.get("path") ?? "";
+          return new Response(JSON.stringify(filesPayload(path, [])));
+        }
+        if (
+          url.includes("/objects/classificationPolicies/") &&
+          method !== "PUT"
+        )
+          return new Response(JSON.stringify(editPayload(REVISED_POLICY)));
+        return new Response(JSON.stringify({ error: { code: "not_found" } }), {
+          status: 404,
+        });
+      }),
+    );
+    authStore.setToken("rules-token");
+    renderApp("/rules/edit/classificationPolicies/class-a");
+    await screen.findByRole("dialog", {
+      name: "编辑分类规则 · Movie classification",
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "添加规则" }));
+    const child = await screen.findByRole("dialog", { name: "添加规则" });
+    const browse = within(child).getByRole("button", { name: "浏览目录" });
+
+    await user.click(browse);
+    let picker = await screen.findByRole("dialog", {
+      name: "选择相对目录",
+    });
+    // Escape from the topmost directory card closes only that card. The
+    // narrower add card keeps its draft and no discard decision is requested.
+    const root = within(picker).getByRole("button", { name: "库根" });
+    root.focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "选择相对目录" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "添加规则" })).toBeVisible();
+    expect(screen.queryByText(/放弃会丢失这些输入/)).toBeNull();
+    expect(browse).toHaveFocus();
+    expect(within(child).getByLabelText("相对路径")).toHaveValue("未分类");
+
+    // A typed, not-yet-created relative directory replaces the draft only
+    // after the explicit confirmation inside this card.
+    await user.click(browse);
+    picker = await screen.findByRole("dialog", { name: "选择相对目录" });
+    const manual = within(picker).getByLabelText("要使用的相对目录");
+    expect(manual).toHaveValue("未分类");
+    await user.clear(manual);
+    await user.type(manual, "电影/新发布");
+    await user.click(within(picker).getByRole("button", { name: "确定目录" }));
+    expect(screen.queryByRole("dialog", { name: "选择相对目录" })).toBeNull();
+    expect(within(child).getByLabelText("相对路径")).toHaveValue("电影/新发布");
+    expect(browse).toHaveFocus();
+
+    // An unsafe manual value stays in the card with a corrective message and
+    // never reaches the outer draft.
+    await user.click(browse);
+    picker = await screen.findByRole("dialog", { name: "选择相对目录" });
+    const unsafe = within(picker).getByLabelText("要使用的相对目录");
+    await user.clear(unsafe);
+    await user.type(unsafe, "../escape");
+    await user.click(within(picker).getByRole("button", { name: "确定目录" }));
+    expect(
+      await within(picker).findByText(/请填写安全的库内相对目录/),
+    ).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "选择相对目录" })).toBeVisible();
+    expect(within(child).getByLabelText("相对路径")).toHaveValue("电影/新发布");
+
+    // Cancel returns to the add card with the prior target, and browsing,
+    // confirming and cancelling issue only read requests.
+    await user.click(within(picker).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("dialog", { name: "选择相对目录" })).toBeNull();
+    expect(within(child).getByLabelText("相对路径")).toHaveValue("电影/新发布");
+    expect(browse).toHaveFocus();
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
   it("recovers a missing template path by browsing from the library root without changing the draft", async () => {
     const missingTemplate = {
       ...REVISED_POLICY,

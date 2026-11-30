@@ -331,6 +331,53 @@ test.describe("Rules workspace experience (real Python)", () => {
     await discardOpenCard(page);
   });
 
+  test("the directory card owns Escape and confirms a typed safe directory", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 300 });
+    await connectOn(page, "/rules?section=classificationPolicies");
+    await page.getByRole("button", { name: "添加分类规则" }).click();
+    const dialog = page.getByRole("dialog", { name: "添加分类规则" });
+    await dialog.getByRole("button", { name: "添加规则" }).click();
+    const subdialog = dialog.getByRole("dialog", { name: "添加规则" });
+    await subdialog.getByRole("button", { name: "动画电影" }).click();
+    // Keep a non-existent target so the picker can continue from the real
+    // library root, exactly as the reported short-screen journey does.
+    await subdialog.getByLabel("相对路径").fill("B 必须保留的目录");
+    const calls = recordApiCalls(page);
+    await subdialog.getByRole("button", { name: "浏览目录" }).click();
+    const picker = page.getByRole("dialog", { name: "选择相对目录" });
+    await expect(picker.getByText(/目录不存在/)).toBeVisible();
+    await picker.getByRole("button", { name: "从库根开始浏览" }).click();
+    const root = picker.getByRole("button", { name: "库根" });
+    await expect(root).toBeVisible();
+    await root.focus();
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(subdialog).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(subdialog.getByLabel("相对路径")).toHaveValue(
+      "B 必须保留的目录",
+    );
+    await expect(
+      subdialog.getByRole("button", { name: "浏览目录" }),
+    ).toBeFocused();
+
+    // A valid new relative directory is accepted only by the explicit
+    // in-card confirmation and stays a draft change.
+    await subdialog.getByRole("button", { name: "浏览目录" }).click();
+    await picker.getByLabel("要使用的相对目录").fill("动画电影/新目录");
+    await picker.getByRole("button", { name: "确定目录" }).click();
+    await expect(subdialog.getByLabel("相对路径")).toHaveValue(
+      "动画电影/新目录",
+    );
+    await expect(
+      subdialog.getByRole("button", { name: "浏览目录" }),
+    ).toBeFocused();
+    // Browsing, cancelling and confirming issue reads only.
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+  });
+
   test("classification adds templates through the smaller dialog, edits inline and browses directories read-only", async ({
     page,
   }) => {
@@ -400,7 +447,9 @@ test.describe("Rules workspace experience (real Python)", () => {
     await editor.getByLabel("目标媒体库").selectOption("movies");
     await expect(editor.getByLabel("相对路径")).toHaveValue("动画电影");
     await editor.getByRole("button", { name: "浏览目录" }).click();
-    const picker = editor.getByRole("dialog", { name: "选择相对目录" });
+    // The picker is a topmost layer rendered over the card, not a child of
+    // the inline editor subtree.
+    const picker = page.getByRole("dialog", { name: "选择相对目录" });
     await expect(picker.getByText(/目录不存在/)).toBeVisible();
     await expect(editor.getByLabel("相对路径")).toHaveValue("动画电影");
     await picker.getByRole("button", { name: "从库根开始浏览" }).click();

@@ -8,6 +8,7 @@ import {
   authorityIdentity,
   type RuleFormAuthority,
 } from "../../entities/rules/rules-form";
+import { GENRE_OPTIONS } from "./RulesObjectForm";
 
 /**
  * The separately labelled RO-4 complete-flow check, reached only from Rules
@@ -39,6 +40,7 @@ interface SubmittedRun {
     readonly title: string;
     readonly mediaType: "movie" | "tv";
     readonly year: string;
+    readonly genre: string;
     readonly liveMetadata: boolean;
   };
   readonly activeKey: string;
@@ -206,6 +208,7 @@ export function RulesCompleteFlowCheck({
   const [title, setTitle] = useState("Example Movie");
   const [mediaType, setMediaType] = useState<"movie" | "tv">("movie");
   const [year, setYear] = useState("2024");
+  const [genre, setGenre] = useState("");
   const [liveMetadata, setLiveMetadata] = useState(false);
   const [busy, setBusy] = useState(false);
   const [model, setModel] = useState<RulesAnalysisModel | null>(null);
@@ -219,6 +222,7 @@ export function RulesCompleteFlowCheck({
     title,
     mediaType,
     year,
+    genre,
     liveMetadata,
   };
   const currentInputKey = JSON.stringify(currentInput);
@@ -335,6 +339,7 @@ export function RulesCompleteFlowCheck({
             title: input.title.trim() || "Example Movie",
             mediaType: input.mediaType,
             ...(Number.isInteger(parsedYear) ? { year: parsedYear } : {}),
+            ...(input.genre !== "" ? { genres: [input.genre] } : {}),
           },
     });
     setBusy(false);
@@ -414,6 +419,16 @@ export function RulesCompleteFlowCheck({
             />
           </label>
           <label>
+            年份
+            <input
+              aria-label="完整流程合成身份年份"
+              value={year}
+              maxLength={4}
+              onChange={(event) => setYear(event.target.value)}
+              disabled={liveMetadata}
+            />
+          </label>
+          <label>
             媒体类型
             <select
               aria-label="完整流程合成身份媒体类型"
@@ -428,14 +443,20 @@ export function RulesCompleteFlowCheck({
             </select>
           </label>
           <label>
-            年份
-            <input
-              aria-label="完整流程合成身份年份"
-              value={year}
-              maxLength={4}
-              onChange={(event) => setYear(event.target.value)}
+            题材
+            <select
+              aria-label="完整流程合成身份题材"
+              value={genre}
+              onChange={(event) => setGenre(event.target.value)}
               disabled={liveMetadata}
-            />
+            >
+              <option value="">未指定</option>
+              {GENRE_OPTIONS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
           </label>
         </div>
       ) : null}
@@ -479,8 +500,31 @@ export function RulesCompleteFlowCheck({
       ) : null}
       {error ? (
         <div role="alert">
-          <p>完整流程检查未能提交: {error}。</p>
-          <p>下一步:{nextAction ?? "刷新当前 Active 后显式重跑"}。</p>
+          <p>
+            {authority === null
+              ? "当前 Active 读取失败"
+              : "完整流程检查未能提交"}
+            : {error}。
+          </p>
+          <p>
+            下一步:
+            {nextAction ??
+              (authority === null
+                ? "重新读取当前 Active 后再运行检查"
+                : "刷新当前 Active 后显式重跑")}
+            。
+          </p>
+          {authority === null ? (
+            <div className="mf-actions">
+              <button
+                type="button"
+                onClick={() => void readAuthority()}
+                disabled={opening}
+              >
+                {opening ? "正在重新读取当前 Active..." : "重新读取当前 Active"}
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       {model ? (
@@ -534,6 +578,9 @@ export function RulesCompleteFlowCheck({
                 <dd>
                   {submitted.input.title} · {submitted.input.mediaType} ·{" "}
                   {submitted.input.year || "未提供年份"}
+                  {submitted.input.genre
+                    ? ` · ${GENRE_OPTIONS.find((item) => item.value === submitted.input.genre)?.label ?? submitted.input.genre}`
+                    : " · 未指定题材"}
                 </dd>
                 <dt>Metadata 模式</dt>
                 <dd>

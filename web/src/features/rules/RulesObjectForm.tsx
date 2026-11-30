@@ -18,7 +18,15 @@
  * purposeful sections; nothing is dropped to match an image.
  */
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   type MediaLibraryReference,
   type RuleFormAuthority,
@@ -1447,13 +1455,14 @@ const MEDIA_TYPE_OPTIONS: readonly ChipOption[] = [
   { value: "tv", label: "剧集" },
 ];
 
-const GENRE_OPTIONS: readonly ChipOption[] = [
+export const GENRE_OPTIONS: readonly ChipOption[] = [
   { value: "Action", label: "动作" },
   { value: "Comedy", label: "喜剧" },
   { value: "Drama", label: "剧情" },
   { value: "Documentary", label: "纪录片" },
   { value: "Animation", label: "动画" },
   { value: "Science Fiction", label: "科幻" },
+  { value: "Sci-Fi & Fantasy", label: "科幻与奇幻" },
   { value: "Crime", label: "犯罪" },
   { value: "Romance", label: "爱情" },
   { value: "Thriller", label: "惊悚" },
@@ -1805,13 +1814,34 @@ function MultiValueChips({
 }
 
 /**
- * The read-only destination browser inside one classification rule.
+ * Parse one manually typed MediaLibrary-relative directory. It mirrors the
+ * persisted classification-path rule: 1–32 non-empty segments, never `.` or
+ * `..`, no absolute prefix, no backslash and no control character. Legal
+ * boundary whitespace is exact data and is preserved rather than trimmed.
+ * Returns null for an unsafe value so the picker never writes it to the draft.
+ */
+function manualRelativePath(value: string): string[] | null {
+  if (value === "" || value.startsWith("/") || value.includes("\\"))
+    return null;
+  if (/\p{Cc}/u.test(value)) return null;
+  const parts = value.split("/");
+  if (parts.length < 1 || parts.length > 32) return null;
+  if (parts.some((part) => part.trim() === "" || part === "." || part === ".."))
+    return null;
+  return parts;
+}
+
+/**
+ * The topmost directory picker inside one classification rule.
  *
  * It lists only directories below the selected MediaLibrary root through the
- * existing authorized MediaLibrary Files read. Root and subdirectory selection
- * writes the outer draft only; no directory is created and no media operation
- * is issued. A library switch increments the request generation and closes the
- * old listing, so a late response can never be applied to another library.
+ * existing authorized MediaLibrary Files read, and accepts one manually typed
+ * safe relative directory through the same confirmation. Root/subdirectory
+ * selection writes the outer draft only; no directory is created and no media
+ * operation is issued. A library switch increments the request generation and
+ * closes the old listing, so a late response can never be applied to another
+ * library. The layer is portalled so it owns focus, Tab and Escape over the
+ * whole viewport even when the containing card still has an active transform.
  */
 function DestinationEditor({
   token,
@@ -1822,6 +1852,7 @@ function DestinationEditor({
   pathError,
   onLibraryChange,
   onPathChange,
+  onOverlayChange,
 }: {
   readonly token: string;
   readonly libraries: readonly MediaLibraryReference[];
@@ -1831,6 +1862,8 @@ function DestinationEditor({
   readonly pathError?: string;
   readonly onLibraryChange: (libraryId: string) => void;
   readonly onPathChange: (path: readonly string[]) => void;
+  /** Report the picker layer so the owning card can suspend its own Escape. */
+  readonly onOverlayChange?: (open: boolean) => void;
 }) {
   const libraryId =
     typeof result.mediaLibraryId === "string" ? result.mediaLibraryId : "";
@@ -1849,19 +1882,82 @@ function DestinationEditor({
   // only when a browse is requested, so a failed template/typed path can
   // continue from the library root while the outer draft keeps its value.
   const [browsePath, setBrowsePath] = useState(path);
+  // The manual field is seeded from the target currently in the rule draft and
+  // only replaces that draft through an explicit 确定目录 decision.
+  const [manualPath, setManualPath] = useState(path);
+  const [manualIssue, setManualIssue] = useState<string | null>(null);
+  const pathCardRef = useRef<HTMLDivElement | null>(null);
+  const browseButtonRef = useRef<HTMLButtonElement | null>(null);
+  const wasOpen = useRef(false);
   const requestRef = useRef(0);
   const mountedRef = useRef(true);
   const pathRef = useRef(path);
+
+  const closePicker = () => {
+    setOpen(false);
+    onOverlayChange?.(false);
+  };
+
+  useEffect(() => {
+    if (open) {
+      wasOpen.current = true;
+      // The topmost layer owns focus as soon as it is visible.
+      const card = pathCardRef.current;
+      (
+        card?.querySelector<HTMLElement>("button:not(:disabled)") ?? card
+      )?.focus({ preventScroll: true });
+      return;
+    }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    // Esc or 取消 returns to the control that opened the picker; the outer
+    // draft and the narrower add card are untouched.
+    browseButtonRef.current?.focus({ preventScroll: true });
+  }, [open]);
+
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+      onOverlayChange?.(false);
+    },
+    [onOverlayChange],
+  );
+
+  const pickerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closePicker();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const card = pathCardRef.current;
+    if (card === null) return;
+    const focusables = Array.from(
+      card.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((element) => element.offsetParent !== null);
+    if (focusables.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || !card.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || !card.contains(active))) {
+      event.preventDefault();
+      first.focus();
+    }
+    event.stopPropagation();
+  };
   useEffect(() => {
     pathRef.current = path;
   }, [path]);
   const previousLibrary = useRef(libraryId);
-  useEffect(
-    () => () => {
-      mountedRef.current = false;
-    },
-    [],
-  );
   // A library switch fences the old listing first, then revalidates the kept
   // relative path against the new library. The input is never silently changed.
   useEffect(() => {
@@ -1869,9 +1965,11 @@ function DestinationEditor({
     previousLibrary.current = libraryId;
     requestRef.current += 1;
     setOpen(false);
+    onOverlayChange?.(false);
     setModel(null);
     setFailure(null);
     setPathIssue(null);
+    setManualIssue(null);
     const keptPath = pathRef.current;
     if (libraryId === "" || keptPath === "") return;
     const requestId = requestRef.current + 1;
@@ -1893,7 +1991,7 @@ function DestinationEditor({
         );
       }
     });
-  }, [libraryId, token]);
+  }, [libraryId, token, onOverlayChange]);
 
   const load = async (relativePath: string, cursor: string | null = null) => {
     if (libraryId === "") return;
@@ -1938,7 +2036,11 @@ function DestinationEditor({
   };
 
   const openPicker = () => {
+    setManualPath(path);
+    setManualIssue(null);
+    setPathIssue(null);
     setOpen(true);
+    onOverlayChange?.(true);
     void load(path);
   };
 
@@ -1953,7 +2055,21 @@ function DestinationEditor({
     // replace a real directory (for example `B padded folder `) with a
     // different sibling that happens to share the trimmed name.
     onPathChange(relativePath.split("/"));
-    setOpen(false);
+    closePicker();
+  };
+
+  const confirmManualPath = () => {
+    const parts = manualRelativePath(manualPath);
+    if (parts === null) {
+      setManualIssue(
+        "请填写安全的库内相对目录：1 到 32 个非空名称段，不能是 . 或 ..，也不支持反斜杠。",
+      );
+      return;
+    }
+    setManualIssue(null);
+    setPathIssue(null);
+    onPathChange(parts);
+    closePicker();
   };
 
   return (
@@ -2002,6 +2118,7 @@ function DestinationEditor({
               className="mf-button mf-button-secondary"
               aria-label="浏览目录"
               disabled={disabled || libraryId === ""}
+              ref={browseButtonRef}
               onClick={openPicker}
             >
               浏览目录
@@ -2023,201 +2140,236 @@ function DestinationEditor({
         </label>
       </div>
       <DestinationContractHint result={result} libraries={libraries} />
-      {open ? (
-        <div className="mf-rules-path-layer" role="presentation">
-          <div
-            className="mf-rules-path-backdrop"
-            aria-hidden="true"
-            onMouseDown={() => setOpen(false)}
-          />
-          <div
-            className="mf-rules-directory-picker mf-rules-path-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="mf-rules-path-title"
-          >
-            <header className="mf-rules-subdialog-head">
-              <div>
-                <h3 id="mf-rules-path-title">选择相对目录</h3>
-                <p>
-                  {library?.name ?? "媒体库"} ·{" "}
-                  {browsePath === "" ? "库根" : browsePath}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="关闭目录选择"
-                onClick={() => setOpen(false)}
-              >
-                ×
-              </button>
-            </header>
-            <ScrollRegion
-              className="mf-rules-subdialog-body mf-rules-path-body"
-              frameClassName="mf-rules-subdialog-body-frame"
-              axis="y"
-              label="选择相对目录，可滚动"
-              focusable
+      {open && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="mf-rules-path-layer"
+              role="presentation"
+              onKeyDown={pickerKeyDown}
             >
-              {pathHasBoundaryWhitespace(model?.path ?? browsePath) ? (
-                <p className="mf-rules-field-hint" role="status">
-                  该路径包含首尾空格；浏览与确认按 API
-                  返回的原值保留，不会改名或裁掉空格。
-                </p>
-              ) : null}
-              {loading && model === null ? (
-                <p role="status">正在读取目录...</p>
-              ) : null}
-              {failure ? (
-                <div className="mf-rules-save-failure" role="alert">
-                  <p>
-                    {mediaLibraryFailureCopy(failure)}。当前草稿中的相对路径
-                    {path === "" ? "仍为空" : `「${path}」保持不变`}。
-                  </p>
-                  <p className="mf-rules-durable">
-                    下一步：{failure.nextAction}
-                  </p>
-                  <div className="mf-actions">
-                    <button
-                      type="button"
-                      className="mf-button mf-button-secondary"
-                      onClick={() => void load(browsePath)}
-                    >
-                      重新读取
-                    </button>
-                    {canBrowseFromRoot(failure.kind) && browsePath !== "" ? (
-                      <button
-                        type="button"
-                        className="mf-button mf-button-secondary"
-                        onClick={() => void load("")}
-                      >
-                        从库根开始浏览
-                      </button>
-                    ) : null}
+              <div
+                className="mf-rules-path-backdrop"
+                aria-hidden="true"
+                onMouseDown={closePicker}
+              />
+              <div
+                className="mf-rules-directory-picker mf-rules-path-card"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="mf-rules-path-title"
+                ref={pathCardRef}
+                tabIndex={-1}
+              >
+                <header className="mf-rules-subdialog-head">
+                  <div>
+                    <h3 id="mf-rules-path-title">选择相对目录</h3>
+                    <p>
+                      {library?.name ?? "媒体库"} ·{" "}
+                      {browsePath === "" ? "库根" : browsePath}
+                    </p>
                   </div>
-                </div>
-              ) : null}
-              {model ? (
-                <>
-                  <div className="mf-rules-directory-breadcrumbs">
-                    <button
-                      type="button"
-                      onClick={() => void load("")}
-                      aria-current={model.path === "" ? "page" : undefined}
-                    >
-                      库根
-                    </button>
-                    {model.breadcrumbs.map((crumb) => (
-                      <button
-                        type="button"
-                        key={crumb.path}
-                        onClick={() => void load(crumb.path)}
-                        aria-current={
-                          crumb.path === model.path ? "page" : undefined
-                        }
-                      >
-                        {visibleDirectoryName(crumb.name)}
-                      </button>
-                    ))}
-                  </div>
-                  {model.path === "" && path !== "" ? (
+                  <button
+                    type="button"
+                    aria-label="关闭目录选择"
+                    onClick={closePicker}
+                  >
+                    ×
+                  </button>
+                </header>
+                <ScrollRegion
+                  className="mf-rules-subdialog-body mf-rules-path-body"
+                  frameClassName="mf-rules-subdialog-body-frame"
+                  axis="y"
+                  label="选择相对目录，可滚动"
+                  focusable
+                >
+                  {pathHasBoundaryWhitespace(model?.path ?? browsePath) ? (
                     <p className="mf-rules-field-hint" role="status">
-                      正在从库根继续浏览；草稿中的相对路径「{path}」保持不变，
-                      选择库内子目录后才会替换。
+                      该路径包含首尾空格；浏览、手输与确认按原值保留，不会改名或裁掉空格。
                     </p>
                   ) : null}
-                  <ScrollRegion
-                    className="mf-rules-directory-list"
-                    label="媒体库目录，可滚动"
-                    focusable
-                  >
-                    {model.entries.filter(
-                      (entry) => entry.isDirectory && entry.traversable,
-                    ).length === 0 ? (
-                      <p className="mf-rules-field-hint">
-                        此目录下没有可选子目录；可直接选择当前目录。
-                      </p>
-                    ) : (
-                      <ul>
-                        {model.entries
-                          .filter(
-                            (entry) => entry.isDirectory && entry.traversable,
-                          )
-                          .map((entry) => (
-                            <li key={entry.path}>
-                              <button
-                                type="button"
-                                data-directory-path={entry.path}
-                                onClick={() => void load(entry.path)}
-                              >
-                                <span className="mf-rules-directory-name">
-                                  {visibleDirectoryName(entry.name)}
-                                </span>
-                                {hasBoundaryWhitespace(entry.name) ? (
-                                  <small className="mf-rules-directory-boundary">
-                                    首尾空格，按原值选择
-                                  </small>
-                                ) : null}
-                              </button>
-                            </li>
-                          ))}
-                      </ul>
-                    )}
-                  </ScrollRegion>
-                  {model.hasNext ? (
-                    <button
-                      type="button"
-                      className="mf-button mf-button-secondary"
-                      disabled={loading}
-                      onClick={() => void load(model.path, model.nextCursor)}
-                    >
-                      {loading ? "读取中..." : "加载更多目录"}
-                    </button>
+                  {loading && model === null ? (
+                    <p role="status">正在读取目录...</p>
                   ) : null}
-                </>
-              ) : null}
-            </ScrollRegion>
-            <footer className="mf-rules-subdialog-footer">
-              {model?.path === "" ? (
-                <span className="mf-rules-field-hint" role="status">
-                  库根只是浏览起点；请进入或选择库内子目录后再确认。
-                </span>
-              ) : null}
-              {model && model.path !== "" ? (
-                <>
+                  {failure ? (
+                    <div className="mf-rules-save-failure" role="alert">
+                      <p>
+                        {mediaLibraryFailureCopy(failure)}。当前草稿中的相对路径
+                        {path === "" ? "仍为空" : `「${path}」保持不变`}。
+                      </p>
+                      <p className="mf-rules-durable">
+                        下一步：{failure.nextAction}
+                      </p>
+                      <div className="mf-actions">
+                        <button
+                          type="button"
+                          className="mf-button mf-button-secondary"
+                          onClick={() => void load(browsePath)}
+                        >
+                          重新读取
+                        </button>
+                        {canBrowseFromRoot(failure.kind) &&
+                        browsePath !== "" ? (
+                          <button
+                            type="button"
+                            className="mf-button mf-button-secondary"
+                            onClick={() => void load("")}
+                          >
+                            从库根开始浏览
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : null}
+                  {model ? (
+                    <>
+                      <div className="mf-rules-directory-breadcrumbs">
+                        <button
+                          type="button"
+                          onClick={() => void load("")}
+                          aria-current={model.path === "" ? "page" : undefined}
+                        >
+                          库根
+                        </button>
+                        {model.breadcrumbs
+                          .filter(
+                            (crumb) => !(crumb.isRoot || crumb.path === ""),
+                          )
+                          .map((crumb) => (
+                            <button
+                              type="button"
+                              key={crumb.path}
+                              onClick={() => void load(crumb.path)}
+                              aria-current={
+                                crumb.path === model.path ? "page" : undefined
+                              }
+                            >
+                              {visibleDirectoryName(crumb.name)}
+                            </button>
+                          ))}
+                      </div>
+                      {model.path === "" && path !== "" ? (
+                        <p className="mf-rules-field-hint" role="status">
+                          正在从库根继续浏览；草稿中的相对路径「{path}
+                          」保持不变， 选择库内子目录后才会替换。
+                        </p>
+                      ) : null}
+                      <ScrollRegion
+                        className="mf-rules-directory-list"
+                        label="媒体库目录，可滚动"
+                        focusable
+                      >
+                        {model.entries.filter(
+                          (entry) => entry.isDirectory && entry.traversable,
+                        ).length === 0 ? (
+                          <p className="mf-rules-field-hint">
+                            此目录下没有可选子目录；可直接选择当前目录。
+                          </p>
+                        ) : (
+                          <ul>
+                            {model.entries
+                              .filter(
+                                (entry) =>
+                                  entry.isDirectory && entry.traversable,
+                              )
+                              .map((entry) => (
+                                <li key={entry.path}>
+                                  <button
+                                    type="button"
+                                    data-directory-path={entry.path}
+                                    onClick={() => void load(entry.path)}
+                                  >
+                                    <span className="mf-rules-directory-name">
+                                      {visibleDirectoryName(entry.name)}
+                                    </span>
+                                    {hasBoundaryWhitespace(entry.name) ? (
+                                      <small className="mf-rules-directory-boundary">
+                                        首尾空格，按原值选择
+                                      </small>
+                                    ) : null}
+                                  </button>
+                                </li>
+                              ))}
+                          </ul>
+                        )}
+                      </ScrollRegion>
+                      {model.hasNext ? (
+                        <button
+                          type="button"
+                          className="mf-button mf-button-secondary"
+                          disabled={loading}
+                          onClick={() =>
+                            void load(model.path, model.nextCursor)
+                          }
+                        >
+                          {loading ? "读取中..." : "加载更多目录"}
+                        </button>
+                      ) : null}
+                      {model.path !== "" ? (
+                        <div className="mf-actions">
+                          <button
+                            type="button"
+                            className="mf-button mf-button-primary"
+                            onClick={() => choose(model.path)}
+                          >
+                            选择当前目录
+                          </button>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : null}
+                  <div className="mf-rules-path-manual">
+                    <label htmlFor="mf-rules-path-selected">
+                      要使用的相对目录
+                      <input
+                        id="mf-rules-path-selected"
+                        type="text"
+                        value={manualPath}
+                        placeholder="例如 华语电影/经典"
+                        disabled={disabled}
+                        aria-invalid={manualIssue ? true : undefined}
+                        onChange={(event) => {
+                          setManualPath(event.target.value);
+                          setManualIssue(null);
+                        }}
+                      />
+                    </label>
+                    <small className="mf-rules-field-hint">
+                      可以填写尚未建立的目录。
+                    </small>
+                    {manualIssue ? (
+                      <p className="mf-rules-field-error" role="alert">
+                        {manualIssue}
+                      </p>
+                    ) : null}
+                  </div>
+                </ScrollRegion>
+                <footer className="mf-rules-subdialog-footer">
+                  {model?.path === "" ? (
+                    <span className="mf-rules-field-hint" role="status">
+                      库根只是浏览起点；请进入或选择库内子目录后再确认。
+                    </span>
+                  ) : null}
                   <button
                     type="button"
                     className="mf-button mf-button-secondary"
-                    onClick={() => {
-                      const parent = model.path
-                        .split("/")
-                        .slice(0, -1)
-                        .join("/");
-                      void load(parent);
-                    }}
+                    onClick={closePicker}
                   >
-                    上一级
+                    取消
                   </button>
                   <button
                     type="button"
                     className="mf-button mf-button-primary"
-                    onClick={() => choose(model.path)}
+                    onClick={confirmManualPath}
                   >
-                    选择当前目录
+                    确定目录
                   </button>
-                </>
-              ) : null}
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                onClick={() => setOpen(false)}
-              >
-                取消
-              </button>
-            </footer>
-          </div>
-        </div>
-      ) : null}
+                </footer>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }
@@ -2233,6 +2385,7 @@ function ClassificationRuleEditor({
   issues,
   issuePrefix,
   onChange,
+  onOverlayChange,
 }: {
   readonly rule: RuleRow;
   readonly libraries: readonly MediaLibraryReference[];
@@ -2241,6 +2394,7 @@ function ClassificationRuleEditor({
   readonly issues: ReadonlyMap<string, string>;
   readonly issuePrefix: string;
   readonly onChange: (mutate: (rule: RuleRow) => RuleRow) => void;
+  readonly onOverlayChange?: (open: boolean) => void;
 }) {
   const resultOf = (item: RuleRow): Record<string, unknown> => {
     const result = item.result;
@@ -2443,6 +2597,7 @@ function ClassificationRuleEditor({
         disabled={disabled}
         mediaLibraryError={issue("mediaLibraryId")}
         pathError={issue("path")}
+        onOverlayChange={onOverlayChange}
         onLibraryChange={(libraryId) =>
           onChange((item) => ({
             ...item,
@@ -2553,6 +2708,9 @@ function ClassificationRules({
   const [dialogNotice, setDialogNotice] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [openBaseline, setOpenBaseline] = useState<RuleRow | null>(null);
+  // The directory picker is another topmost layer inside this card. It must
+  // suspend the outer card's Escape too, whichever editor opened it.
+  const [overlayOpen, setOverlayOpen] = useState(false);
   const dialogTimer = useRef<number | null>(null);
   const noIssues = new Map<string, string>();
   const mountedRef = useRef(true);
@@ -2565,6 +2723,9 @@ function ClassificationRules({
     },
     [onSubdialogChange],
   );
+  useEffect(() => {
+    onSubdialogChange(dialogOpen || overlayOpen);
+  }, [dialogOpen, overlayOpen, onSubdialogChange]);
 
   const resultOf = (rule: RuleRow): Record<string, unknown> => {
     const result = rule.result;
@@ -2666,7 +2827,6 @@ function ClassificationRules({
     setDialogNotice(null);
     setDialogClosing(false);
     setDialogOpen(true);
-    onSubdialogChange(true);
   };
 
   const candidateDirty =
@@ -2682,7 +2842,6 @@ function ClassificationRules({
     setConfirmDiscard(false);
     setCandidate(null);
     setCandidateBaseline(null);
-    onSubdialogChange(false);
     window.setTimeout(() => addButtonRef.current?.focus(), 0);
   };
 
@@ -2973,6 +3132,7 @@ function ClassificationRules({
                             issues={issues}
                             issuePrefix={`rules[${index}]`}
                             onChange={(mutate) => patch(index, mutate)}
+                            onOverlayChange={setOverlayOpen}
                           />
                           <div className="mf-actions">
                             <button
@@ -3109,6 +3269,7 @@ function ClassificationRules({
                 disabled={disabled}
                 issues={noIssues}
                 issuePrefix=""
+                onOverlayChange={setOverlayOpen}
                 onChange={(mutate) =>
                   setCandidate((current) =>
                     current === null ? current : mutate(current),

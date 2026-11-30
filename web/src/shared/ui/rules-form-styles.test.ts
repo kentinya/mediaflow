@@ -225,3 +225,65 @@ describe("Rules workspace readability CSS", () => {
     expect(code).toContain("background: transparent");
   });
 });
+
+describe("Rules narrow card CSS", () => {
+  /** Every top-level media block matching one query. */
+  function mediaBlocks(query: string): string[] {
+    const blocks: string[] = [];
+    let search = 0;
+    while (true) {
+      const start = css.indexOf(`@media ${query}`, search);
+      if (start === -1) break;
+      let depth = 0;
+      let index = css.indexOf("{", start);
+      const bodyStart = index;
+      for (; index < css.length; index += 1) {
+        if (css[index] === "{") depth += 1;
+        else if (css[index] === "}") {
+          depth -= 1;
+          if (depth === 0) {
+            blocks.push(css.slice(bodyStart, index + 1));
+            search = index;
+            break;
+          }
+        }
+      }
+      if (index >= css.length) throw new Error(`unclosed media block ${query}`);
+    }
+    return blocks;
+  }
+
+  /** The one media block that owns a distinctive selector. */
+  function mediaBlock(query: string, needle: string): string {
+    const block = mediaBlocks(query).find((entry) => entry.includes(needle));
+    expect(block).toBeDefined();
+    return block as string;
+  }
+
+  it("keeps the reference 16px page inset around the narrow form card", () => {
+    const mobile = mediaBlock("(max-width: 720px)", ".mf-rules-form-card");
+    expect(mobile).toContain(".mf-modal-card.mf-rules-form-card,");
+    expect(mobile).toContain(".mf-modal-card.mf-rules-form-card-complex {");
+    expect(mobile).toContain("width: min(760px, calc(100vw - 32px));");
+  });
+
+  it("keeps the reference narrow header, footer, tabs and paired fields", () => {
+    const narrow = mediaBlock("(max-width: 680px)", ".mf-rules-card-scroll");
+    expect(narrow).toContain(".mf-rules-form-card .mf-modal-header {");
+    expect(narrow).toContain("padding: 10px 11px;");
+    expect(narrow).toContain(".mf-rules-form-card .mf-modal-footer {");
+    expect(narrow).toContain("min-height: 54px;");
+    expect(narrow).toContain(".mf-rules-card-scroll {");
+    expect(narrow).toContain("padding: 12px 12px 15px;");
+    expect(narrow).toContain(".mf-rules-section-body {");
+    expect(narrow).toContain("gap: 8px;");
+    // The narrower child card still sits inside the 358px outer card.
+    expect(narrow).toContain("width: calc(100vw - 54px);");
+  });
+
+  it("never collapses the paired section fields to one column", () => {
+    const small = mediaBlock("(max-width: 560px)", ".mf-rules-table");
+    expect(small).not.toContain(".mf-rules-section-body");
+    expect(small).toContain("grid-template-columns: minmax(0, 1fr);");
+  });
+});

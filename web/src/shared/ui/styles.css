@@ -6772,6 +6772,7 @@ tr[aria-selected="true"] {
 
 .mf-rules-field {
   display: grid;
+  min-width: 0;
   gap: 6px;
 }
 
@@ -6794,6 +6795,9 @@ tr[aria-selected="true"] {
 .mf-rules-field input[type="number"],
 .mf-rules-field select,
 .mf-rules-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
   min-height: 38px;
   padding: 8px 10px;
   border: 1px solid var(--theme-edge);
@@ -17861,6 +17865,28 @@ html[data-appearance-scheme]
   flex: 0 0 auto;
   white-space: nowrap;
 }
+.mf-rules-path-manual {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+}
+.mf-rules-path-manual label {
+  display: grid;
+  gap: 4px;
+  color: var(--theme-ink);
+  font-size: 14px;
+  font-weight: 550;
+}
+.mf-rules-path-manual input {
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 6px;
+  background: var(--theme-panel);
+  color: var(--theme-ink);
+  font: inherit;
+  font-size: 14px;
+}
 .mf-rules-directory-picker {
   display: grid;
   gap: 10px;
@@ -18724,6 +18750,13 @@ html[data-appearance-scheme]
 }
 
 @media (max-width: 720px) {
+  /* The reference dialog keeps a 16px page inset at narrow widths instead of
+     filling the 4px/8px mobile layer padding. */
+  .mf-modal-card.mf-rules-form-card,
+  .mf-modal-card.mf-rules-form-card-complex {
+    width: min(760px, calc(100vw - 32px));
+  }
+
   .mf-rules-subdialog {
     width: min(520px, 100%);
     max-height: calc(100dvh - 48px);
@@ -18738,7 +18771,6 @@ html[data-appearance-scheme]
   }
 
   .mf-rules-path-card {
-    width: min(520px, 100%);
     height: calc(100dvh - 48px);
     max-height: calc(100dvh - 48px);
   }
@@ -18748,18 +18780,66 @@ html[data-appearance-scheme]
   }
 
   .mf-rules-complete-flow-inputs {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 420px) {
   .mf-rules-subdialog {
-    width: min(520px, 100%);
+    width: calc(100vw - 54px);
     max-height: calc(100dvh - 48px);
   }
 }
 
 @media (max-width: 680px) {
+  /* Reference narrow form metrics: a 12px content inset, a compact header,
+     tabs and footer, and paired fields that stay side by side. */
+  .mf-rules-form-card .mf-modal-header {
+    padding: 10px 11px;
+  }
+
+  .mf-rules-form-card .mf-modal-header h2 {
+    font-size: 18px;
+  }
+
+  .mf-rules-form-card .mf-modal-footer {
+    min-height: 54px;
+    padding: 8px 12px;
+  }
+
+  .mf-rules-card-scroll {
+    padding: 12px 12px 15px;
+    row-gap: 12px;
+  }
+
+  .mf-rules-card-tabs {
+    margin: -12px -12px 0;
+    padding: 7px 12px;
+    top: -12px;
+  }
+
+  /* The reference group heading adds 8px before its fields; a rendered
+     legend does not receive the fieldset's grid gap in Chromium. */
+  .mf-rules-section > legend {
+    margin-bottom: 8px;
+    line-height: 24px;
+  }
+
+  .mf-rules-card-tabs button {
+    width: 118px;
+    min-width: 118px;
+  }
+
+  .mf-rules-section-body {
+    gap: 8px;
+  }
+
+  /* The child add-rule card keeps the reference inset inside the outer
+     card, so narrowing the outer card never makes them the same width. */
+  .mf-rules-subdialog {
+    width: calc(100vw - 54px);
+  }
+
   .mf-rules-family-filters {
     width: 100%;
     margin-left: 0;
@@ -18774,10 +18854,6 @@ html[data-appearance-scheme]
 @media (max-width: 560px) {
   .mf-rules-table {
     min-width: 760px;
-  }
-
-  .mf-rules-section-body {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .mf-rules-rule-grid,
