@@ -7,7 +7,7 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
@@ -17,7 +17,7 @@ Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..3aa24168281d5105f15c1979a87e
 Prior PASS: 67447d3acd26186920b3f1adcadbd1270c3238d2
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: DEVELOPER CORRECTION
+Next: B INDEPENDENT REVIEW
 ```
 
 ### 打回依据
@@ -146,3 +146,13 @@ B 用 `3aa24168281d5105f15c1979a87e72a356ff547a` 的生产构建连接真实 Pyt
 Python 全量运行 2395 项，7 项按环境配置跳过。真实 Python Rules E2E 10 项通过，Web 全量 E2E 313 项通过、2 项焦点断言失败。Vitest 的 1814 项断言通过，全量进程因 `ManualOrganizeDialog.test.tsx` 运行期间一条未捕获的 `window is not defined` 返回失败。该文件隔离执行 79 项通过。静态检查、生产构建、源码外 wheel 安装和 Docker 发布安全冒烟通过。B 对修正候选重新执行适用门禁。
 
 逐屏截图、控件坐标、焦点轨迹、浏览器失败 trace 和全量日志位于 `.git/validation-evidence/3aa24168281d5105f15c1979a87e72a356ff547a/B-review/`。`逐屏核对.html` 的 SHA-256 为 `58a0a00dba6ab4e1f169e3b1d0c2210cd683bf41995fd7f083812e08ab4e4da0`。
+
+### Developer 交接 · 第六轮修复
+
+源码候选 `c0758ec60e0c50db193a0dbbefe8c91b38befac2`（实现与测试）。未推送、未发布、未自签 PASS。
+
+- **双栏诊断控件。** 共用双栏内的标签补 `min-width: 0`，文本框和下拉框改为 `width: 100% / min-width: 0 / max-width: 100%`，保持定稿配对、既有滚动与固定页脚。新增真实 Python 用例逐项打开识别、命名、分类三族的添加、编辑、复制，并在 1440×900、390×520、390×300 测量每个标签与控件的左右边界和正文滚动宽。实测 390 两档每列 149px、控件 149px、正文 `clientWidth=scrollWidth=356`；长来源库选项不再把正文撑到 438px。短屏把常用与其他样本滚到末端后仍可编辑、选择并显式运行本地测试。修复前同一用例在新构建上因正文横向溢出失败。
+- **空清单返回焦点。** 空态「添加识别类型」使用独立 `add:empty` 调用者标识，工具栏保留 `add`；共享弹卡与工作区两条恢复路径现在命中同一个真实按钮。原 390×520 浅/深主题「放弃未保存」用例连续 5 次、每次 2 项通过，继续编辑后的字段与选区、放弃后的确切焦点、返回位置和零写入保持不变。新增清单测试核对工具栏添加、行内编辑（跨编辑路由）与复制的返回焦点均落在实际调用按钮。
+- **验证。** `web/` 聚焦 Vitest 10 文件 186 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 21 项通过（含新增焦点用例）；真实 Python `rules-workspace.python` 11 项通过（含新增三族 × 三模式 × 三视口控件边界与短屏运行用例）。根目录 `check_governance.py` PASS、`git diff --check` 无输出；直接受影响 Python `test_v2_rules_workspace` 与 `test_v2_settings_rule_readiness` 21 项通过。
+- **定向证据。** `.git/validation-evidence/c0758ec6/developer-visual/` 含三族 × 三模式 × 三视口共 27 张诊断截图、1 张 390×300 识别来源库底部截图及 `geometry.json`（每列与控制 149px、正文无横向溢出）；`rules-browser.log`、`rules-python.log` 与真实 Python 测试站启动日志同目录保留。
+- **剩余风险。** 47 状态 × 3 视口的完整并排逐屏核对与 T4 全量回归未由 Developer 执行，按分工交 B；本轮截图是直接受影响面的定向证据，不是完整并排验收。
