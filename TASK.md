@@ -7,17 +7,17 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED
-Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..07fa36e71a778b87ed6267bf19a735a5fc2ec539
+Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..203ded1076b8b9ff75b1e2c6e126468d42c3b0a4
 Prior PASS: 67447d3acd26186920b3f1adcadbd1270c3238d2
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: B INDEPENDENT REVIEW
+Next: DEVELOPER CORRECTION
 ```
 
 ### 打回依据
@@ -109,3 +109,19 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/ru
 - **验证。** 候选上 `web/` 聚焦 Vitest 10 文件 185 项通过；`typecheck`、`lint`、`format:check`、`build` 通过；`rules-readiness` + `rules-identity` 20 项通过；真实 Python `rules-workspace.python` 8 项通过（含新增目录 Esc/手输确认用例）；根目录 `check_governance.py` PASS、`git diff --check` 无输出；直接受影响 Python 21 项通过。截图与几何数据见 `.git/validation-evidence/203ded10/developer-visual/`：三种视口七族添加卡首屏/底部共 42 组、目录卡失败/库根/手输确认、完整流程 503/恢复/结果；完整清单和 SHA-256 由 B 自行复核。
 - **既有间歇失败。** `rules-identity` 的「放弃未保存…390×520」焦点断言在本候选一次串行全量运行中失败、隔离/干净重跑通过；同一断言在 Task Base `9d7c97a5` 的两次同文件运行中也出现 1 次失败。按分工未修改该历史用例，B 需在完整回归中判定。
 - **剩余风险。** 47 状态 × 3 视口的完整并排逐屏核对和 T4 全量回归未由 Developer 执行，交 B；Developer 截图是直接受影响面的定向抽查，不是完整并排验收；滚动后的分类子卡、各诊断视图与剩余空/只读分支仍由 B 逐屏核对。
+
+### B 复核 · 目录确认和诊断布局仍需修复
+
+B 对 `203ded1076b8b9ff75b1e2c6e126468d42c3b0a4` 构建生产 Web 并连接真实 Python 与隔离 SQLite。交接 `3ec3619c79c014b39d6a176e1851544fead6e9b4` 仅改动 `TASK.md`。在 1440×900、390×520 和 390×300 各核对 47 个页面状态，覆盖七个清单、21 张设置卡、15 个诊断视图及四个深入视图，共保留 688 对截图。
+
+- 两种 390px 视口的外卡宽度均为 358px，ID 与名称同排，整理操作与冲突处理同排。目录卡的 Esc、Tab 回环、取消、越界拒绝和手输合法新目录通过。用键盘确认带尾空格的目录后，外层保存和重开均读回原值，浏览和确认期间只有 GET 请求。
+- 完整流程检查进入时首次读 Active 返回一次 503，卡内重读成功，返回设置可见原草稿。显式运行时使用读回的 Active 版本，离线题材 `Animation` 得到 `Movies/Animation`，C 仍使用命名 A 和分类 A，Provider 调用为零。将题材改为 `Documentary` 后原结果显示过期。
+
+以下两项在原 Task 修复。
+
+1. **窄屏点击「选择当前目录」被目录列表拦截。** 分类规则的添加子卡中，从库根打开已有空目录。390×300 下普通空目录即可复现，带尾空格的空目录在 390×300 和 390×520 均复现。短屏下目录列表外层的网格行可被压到 0px，内部列表仍占 78px，覆盖后方按钮。真实浏览器采样按钮 15 个位置，命中均落在列表或其提示上，滚动也无法消除重叠。修正目录列表及其滚动容器的布局，让目录列表、现有目录确认、手填路径各自占位。保留固定页脚、键盘回环、安全校验和相对路径原值。用真实 Python 测试补齐两种窄屏下的原生点击、选中后的草稿路径、显式保存读回与零 Storage 写入。短屏覆盖普通空目录，两种窄屏都覆盖带边界空格的目录。
+2. **命名预览和分类预览的常用样本布局仍偏离定稿。** 添加、编辑、复制的「单项测试」在 1440px 视口为三列，两种 390px 视口为一列。共用网格按可用宽度自动增加列数，把说明和额外的识别类型样本排进同一网格，导致常用输入向后错位。按定稿恢复双栏。命名依次呈现「媒体类型／标题」「年份／季号」「集号」，分类依次呈现「媒体类型／标题」「年份／题材」「国家或地区／语言」。将说明与常用字段分开，保留其他有效样本和测试执行能力。在三种视口逐一核对两族的添加、编辑、复制，验证字段配对、顺序和短屏可滚动。
+
+该候选的 Python 全量运行 2395 项，7 项配置依赖用例跳过。Vitest 1813 项、Playwright 315 项、单独运行的真实 Python Rules E2E 8 项全部通过。Python 与 Web 静态检查、生产构建、安装 wheel 后的模组加载和 Docker 发布安全冒烟均通过。新候选由 B 重新执行适用门禁。
+
+截图、脚本、点击命中、诊断字段坐标及全量日志位于 `.git/validation-evidence/203ded1076b8b9ff75b1e2c6e126468d42c3b0a4/B-review/`。`逐屏核对.html` 的 SHA-256 为 `78644012166096f163eaadf7b17604357d12afad2a26ea13a050c111f87f1c3f`。
