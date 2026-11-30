@@ -641,10 +641,10 @@ describe("Rules object-scoped local test", () => {
     await screen.findByRole("heading", { name: "命名预览" });
     const user = userEvent.setup();
     await user.selectOptions(screen.getByLabelText("测试样本媒体类型"), "tv");
-    fireEvent.change(screen.getByLabelText("测试样本季"), {
+    fireEvent.change(screen.getByLabelText("测试样本季号"), {
       target: { value: "1" },
     });
-    fireEvent.change(screen.getByLabelText("测试样本集"), {
+    fireEvent.change(screen.getByLabelText("测试样本集号"), {
       target: { value: "2" },
     });
     fireEvent.change(screen.getByLabelText("测试样本多集编号"), {

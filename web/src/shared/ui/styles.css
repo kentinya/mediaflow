@@ -700,12 +700,26 @@ body {
 
 .mf-rules-object-test-inputs {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px 14px;
   padding: 12px;
   border: 1px solid var(--theme-edge);
   border-radius: 8px;
   background: var(--theme-panel);
+}
+
+.mf-rules-object-test-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.mf-rules-object-test-extra-title {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
 }
 
 .mf-rules-object-test-inputs label {
@@ -18749,6 +18763,21 @@ html[data-appearance-scheme]
   max-height: none;
 }
 
+/* The directory card body is one column flow, not an auto-sized grid: grid
+   items with min-height: 0 can otherwise collapse the list frame to zero
+   height while the list itself keeps painting over the confirm and manual
+   path controls below it. Every child therefore keeps its own layout height
+   and the body scrolls when the short viewport cannot show them all. */
+.mf-rules-path-card .mf-rules-path-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.mf-rules-path-card .mf-rules-path-body > * {
+  flex: 0 0 auto;
+}
+
 @media (max-width: 720px) {
   /* The reference dialog keeps a 16px page inset at narrow widths instead of
      filling the 4px/8px mobile layer padding. */
@@ -18764,6 +18793,10 @@ html[data-appearance-scheme]
 
   .mf-rules-metadata-checks {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mf-rules-object-test-fields {
+    gap: 8px;
   }
 
   .mf-rules-path-layer {

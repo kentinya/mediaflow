@@ -331,6 +331,85 @@ test.describe("Rules workspace experience (real Python)", () => {
     await discardOpenCard(page);
   });
 
+  test("naming and classification previews keep their common samples in two columns", async ({
+    page,
+  }) => {
+    const families = [
+      {
+        section: "namingPolicies",
+        add: "添加命名规则",
+        heading: "命名预览",
+        labels: ["媒体类型", "标题", "年份", "季号", "集号"],
+      },
+      {
+        section: "classificationPolicies",
+        add: "添加分类规则",
+        heading: "分类预览",
+        labels: ["媒体类型", "标题", "年份", "题材", "国家 / 地区", "语言"],
+      },
+    ] as const;
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 390, height: 520 },
+      { width: 390, height: 300 },
+    ]) {
+      await page.setViewportSize(viewport);
+      for (const family of families) {
+        await connectOn(page, `/rules?section=${family.section}`);
+        await page.getByRole("button", { name: family.add }).click();
+        const dialog = page.getByRole("dialog", { name: family.add });
+        await dialog.getByRole("tab", { name: "单项测试" }).click();
+        await expect(
+          dialog.getByRole("heading", { name: family.heading }),
+        ).toBeVisible();
+        const common = dialog.locator(".mf-rules-object-test-fields").first();
+        const labels = await common
+          .locator(":scope > label")
+          .evaluateAll((nodes) =>
+            nodes.map((node) => (node.firstChild?.textContent ?? "").trim()),
+          );
+        expect(labels).toEqual(family.labels);
+        expect(
+          await common.evaluate(
+            (element) =>
+              getComputedStyle(element)
+                .gridTemplateColumns.split(" ")
+                .filter(Boolean).length,
+          ),
+        ).toBe(2);
+        const boxes = await common
+          .locator(":scope > label")
+          .evaluateAll((nodes) =>
+            nodes.map((node) => {
+              const rect = node.getBoundingClientRect();
+              return { x: rect.x, y: rect.y, width: rect.width };
+            }),
+          );
+        expect(Math.abs(boxes[0].y - boxes[1].y)).toBeLessThan(1);
+        expect(Math.abs(boxes[2].y - boxes[3].y)).toBeLessThan(1);
+        expect(boxes[2].y).toBeGreaterThan(boxes[0].y);
+        if (family.labels.length === 5) {
+          expect(boxes[4].y).toBeGreaterThan(boxes[2].y);
+        } else {
+          expect(Math.abs(boxes[4].y - boxes[5].y)).toBeLessThan(1);
+          expect(boxes[4].y).toBeGreaterThan(boxes[2].y);
+        }
+        if (viewport.height === 300) {
+          const last = common.locator(":scope > label").last();
+          const scroll = dialog.locator(".mf-rules-card-scroll");
+          expect(
+            await scroll.evaluate(
+              (element) => element.scrollHeight > element.clientHeight,
+            ),
+          ).toBe(true);
+          await last.scrollIntoViewIfNeeded();
+          await expect(last).toBeInViewport();
+        }
+        await discardOpenCard(page);
+      }
+    }
+  });
+
   test("the directory card owns Escape and confirms a typed safe directory", async ({
     page,
   }) => {
@@ -478,5 +557,106 @@ test.describe("Rules workspace experience (real Python)", () => {
     await reopened.getByRole("button", { name: "编辑规则 2" }).click();
     await expect(reopened.getByLabel("相对路径")).toHaveValue("Live");
     await discardOpenCard(page);
+  });
+
+  test("narrow directory selection keeps the list, confirmation and manual path apart", async ({
+    page,
+  }) => {
+    const cases = [
+      {
+        viewport: { width: 390, height: 300 },
+        directory: "空目录确认",
+      },
+      {
+        viewport: { width: 390, height: 300 },
+        directory: "边界空格目录 ",
+      },
+      {
+        viewport: { width: 390, height: 520 },
+        directory: "边界空格目录 ",
+      },
+    ] as const;
+    for (const [index, item] of cases.entries()) {
+      await page.setViewportSize(item.viewport);
+      await connectOn(page, "/rules?section=classificationPolicies");
+      const id = `harness-picker-${index}`;
+      const name = `目录确认 ${index + 1}`;
+      await page.getByRole("button", { name: "添加分类规则" }).click();
+      const dialog = page.getByRole("dialog", { name: "添加分类规则" });
+      await dialog.getByLabel(/^ID/).fill(id);
+      await dialog.getByLabel(/^名称/).fill(name);
+      await dialog.getByRole("button", { name: "添加规则" }).click();
+      const subdialog = dialog.getByRole("dialog", { name: "添加规则" });
+      await subdialog.getByRole("button", { name: "动画电影" }).click();
+      await subdialog.getByLabel("相对路径").fill("不存在/待确认");
+      const calls = recordApiCalls(page);
+      await subdialog.getByRole("button", { name: "浏览目录" }).click();
+      const picker = page.getByRole("dialog", { name: "选择相对目录" });
+      await expect(picker.getByText(/目录不存在/)).toBeVisible();
+      await picker.getByRole("button", { name: "从库根开始浏览" }).click();
+      await picker
+        .getByRole("button", { name: "Rules Picker", exact: true })
+        .click();
+      const entry = picker.locator(
+        `[data-directory-path="Rules Picker/${item.directory}"]`,
+      );
+      await expect(entry).toBeVisible();
+      await entry.click();
+      await expect(
+        picker.getByText("此目录下没有可选子目录；可直接选择当前目录。"),
+      ).toBeVisible();
+      // The list row, the current-directory confirmation and the manual path
+      // keep separate layout rows; the list must never paint over the button.
+      const listBox = await picker
+        .locator(".mf-rules-directory-list")
+        .boundingBox();
+      const choose = picker.getByRole("button", {
+        name: "选择当前目录",
+        exact: true,
+      });
+      const chooseBox = await choose.boundingBox();
+      const manualBox = await picker
+        .getByLabel("要使用的相对目录")
+        .boundingBox();
+      expect(listBox).not.toBeNull();
+      expect(chooseBox).not.toBeNull();
+      expect(manualBox).not.toBeNull();
+      expect(chooseBox!.y).toBeGreaterThanOrEqual(
+        listBox!.y + listBox!.height - 1,
+      );
+      expect(manualBox!.y).toBeGreaterThanOrEqual(
+        chooseBox!.y + chooseBox!.height - 1,
+      );
+      await choose.click();
+      await expect(picker).toHaveCount(0);
+      await expect(subdialog.getByLabel("相对路径")).toHaveValue(
+        `Rules Picker/${item.directory}`,
+      );
+      // Browsing, selecting and confirming read the real directory only.
+      expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+
+      await subdialog
+        .getByRole("button", { name: "添加", exact: true })
+        .click();
+      await expect(subdialog).toHaveCount(0);
+      await dialog.getByRole("button", { name: "保存" }).click();
+      await expect(dialog).toHaveCount(0);
+      // The explicit save persists the exact selected path; reopening the
+      // published Active reads it back unchanged.
+      await page
+        .getByRole("searchbox", { name: "搜索名称、ID 或摘要" })
+        .fill(name);
+      const row = page.getByRole("row", { name: new RegExp(name) });
+      await expect(row).toBeVisible();
+      await row.getByRole("button", { name: "编辑" }).click();
+      const reopened = page.getByRole("dialog", {
+        name: `编辑分类规则 · ${name}`,
+      });
+      await reopened.getByRole("button", { name: "编辑规则 1" }).click();
+      await expect(reopened.getByLabel("相对路径")).toHaveValue(
+        `Rules Picker/${item.directory}`,
+      );
+      await discardOpenCard(page);
+    }
   });
 });

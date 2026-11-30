@@ -636,6 +636,12 @@ def build_managed_fixture(
     destination_root = root / "destination"
     incoming_root = root / "incoming-source"
     (destination_root / "Movies").mkdir(parents=True, exist_ok=True)
+    # PATCH-20261130-1 directory-picker fixtures: one ordinary empty directory
+    # and one whose name carries legal boundary whitespace. Both sit under one
+    # extra root entry so unrelated root listings keep their existing shape.
+    rules_picker_root = destination_root / "Movies" / "Rules Picker"
+    (rules_picker_root / "空目录确认").mkdir(parents=True, exist_ok=True)
+    (rules_picker_root / "边界空格目录 ").mkdir(parents=True, exist_ok=True)
     source_root.mkdir(parents=True, exist_ok=True)
     (incoming_root / "Incoming").mkdir(parents=True, exist_ok=True)
     source_file = source_root / "One.2001.mkv"

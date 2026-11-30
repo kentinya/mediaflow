@@ -169,6 +169,26 @@ describe("Rules workspace readability CSS", () => {
     expect(input).toContain("caret-color: var(--theme-ink)");
   });
 
+  it("keeps preview samples paired in two columns and the directory body in normal flow", () => {
+    const samples = declarationsFor(".mf-rules-object-test-fields").join("\n");
+    expect(samples).toContain(
+      "grid-template-columns: repeat(2, minmax(0, 1fr))",
+    );
+    const frame = declarationsFor(".mf-rules-object-test-inputs").join("\n");
+    expect(frame).toContain("grid-template-columns: minmax(0, 1fr)");
+    const body = declarationsFor(
+      ".mf-rules-path-card .mf-rules-path-body",
+    ).join("\n");
+    expect(body).toContain("display: flex");
+    expect(body).toContain("flex-direction: column");
+    const children = declarationsFor(
+      ".mf-rules-path-card .mf-rules-path-body > *",
+    ).join("\n");
+    // A zero-height grid row used to let the list paint over the confirm and
+    // manual-path controls; every direct child now keeps its own height.
+    expect(children).toContain("flex: 0 0 auto");
+  });
+
   it("keeps the classification add-rule card smaller than the outer card", () => {
     const subdialog = declarationsFor(".mf-rules-subdialog").join("\n");
     expect(subdialog).toContain("width: min(650px");

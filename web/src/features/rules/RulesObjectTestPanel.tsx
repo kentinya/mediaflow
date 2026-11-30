@@ -288,13 +288,6 @@ const CLASSIFICATION_TEXT_FIELDS = [
   number,
 ])[];
 
-const CLASSIFICATION_LIST_FIELDS = [
-  ["genres", "类型"],
-  ["countries", "国家/地区"],
-  ["languages", "语言"],
-  ["keywords", "关键词"],
-] as const satisfies readonly (readonly [keyof IdentitySample, string])[];
-
 function record(value: unknown): Readonly<Record<string, unknown>> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Readonly<Record<string, unknown>>)
@@ -958,7 +951,7 @@ export function RulesObjectTestPanel({
         <div className="mf-rules-object-test-inputs">
           {spec.input === "path" &&
           (family !== "recognitionTypes" || testAssociatedRules) ? (
-            <>
+            <div className="mf-rules-object-test-fields">
               <label>
                 合成文件路径
                 <input
@@ -987,7 +980,7 @@ export function RulesObjectTestPanel({
                   ))}
                 </select>
               </label>
-            </>
+            </div>
           ) : spec.input === "identity" &&
             (family !== "metadataPolicies" || liveMetadata) ? (
             <>
@@ -1010,138 +1003,148 @@ export function RulesObjectTestPanel({
                 </label>
               ) : (
                 <>
-                  <label>
-                    媒体类型
-                    <select
-                      aria-label="测试样本媒体类型"
-                      value={identity.mediaType}
-                      onChange={(event) =>
-                        changeIdentity(
-                          "mediaType",
-                          event.target.value as "movie" | "tv",
-                        )
-                      }
-                    >
-                      <option value="movie">电影</option>
-                      <option value="tv">剧集</option>
-                    </select>
-                  </label>
-                  <label>
-                    标题
-                    <input
-                      aria-label="测试样本标题"
-                      value={identity.title}
-                      maxLength={512}
-                      onChange={(event) =>
-                        changeIdentity("title", event.target.value)
-                      }
-                    />
-                  </label>
-                </>
-              )}
-              {family === "metadataPolicies" ? null : (
-                <>
-                  {family === "namingPolicies" ? (
-                    <>
-                      <label>
-                        识别类型样本
-                        <input
-                          aria-label="测试样本识别类型"
-                          value={
-                            boundRecognitionType || identity.recognitionType
-                          }
-                          maxLength={64}
-                          onChange={(event) =>
-                            changeIdentity(
-                              "recognitionType",
-                              event.target.value,
-                            )
-                          }
-                          readOnly={Boolean(boundRecognitionType)}
-                        />
-                      </label>
-                      {(["year", "season", "episode"] as const).map((field) => (
-                        <label key={field}>
-                          {{ year: "年份", season: "季", episode: "集" }[field]}
+                  <div className="mf-rules-object-test-fields">
+                    <label>
+                      媒体类型
+                      <select
+                        aria-label="测试样本媒体类型"
+                        value={identity.mediaType}
+                        onChange={(event) =>
+                          changeIdentity(
+                            "mediaType",
+                            event.target.value as "movie" | "tv",
+                          )
+                        }
+                      >
+                        <option value="movie">电影</option>
+                        <option value="tv">剧集</option>
+                      </select>
+                    </label>
+                    <label>
+                      标题
+                      <input
+                        aria-label="测试样本标题"
+                        value={identity.title}
+                        maxLength={512}
+                        onChange={(event) =>
+                          changeIdentity("title", event.target.value)
+                        }
+                      />
+                    </label>
+                    <label>
+                      年份
+                      <input
+                        aria-label="测试样本年份"
+                        value={identity.year}
+                        maxLength={4}
+                        inputMode="numeric"
+                        onChange={(event) =>
+                          changeIdentity("year", event.target.value)
+                        }
+                      />
+                    </label>
+                    {family === "namingPolicies" ? (
+                      <>
+                        <label>
+                          季号
                           <input
-                            aria-label={`测试样本${{ year: "年份", season: "季", episode: "集" }[field]}`}
-                            value={identity[field]}
+                            aria-label="测试样本季号"
+                            value={identity.season}
                             maxLength={4}
                             inputMode="numeric"
                             onChange={(event) =>
-                              changeIdentity(field, event.target.value)
+                              changeIdentity("season", event.target.value)
                             }
                           />
                         </label>
-                      ))}
-                      <label>
-                        多集编号
-                        <input
-                          aria-label="测试样本多集编号"
-                          value={identity.episodes}
-                          placeholder="逗号分隔,如 1,2,3"
-                          onChange={(event) =>
-                            changeIdentity("episodes", event.target.value)
-                          }
-                        />
-                      </label>
-                      {NAMING_TEXT_FIELDS.map(([field, label, maxLength]) => (
-                        <label key={field}>
-                          {label}
+                        <label>
+                          集号
                           <input
-                            aria-label={`测试样本${label}`}
-                            value={identity[field]}
-                            maxLength={maxLength}
+                            aria-label="测试样本集号"
+                            value={identity.episode}
+                            maxLength={4}
+                            inputMode="numeric"
                             onChange={(event) =>
-                              changeIdentity(field, event.target.value)
+                              changeIdentity("episode", event.target.value)
                             }
                           />
                         </label>
-                      ))}
-                    </>
-                  ) : (
-                    <>
-                      <label>
-                        识别类型样本
-                        <input
-                          aria-label="测试样本识别类型"
-                          value={identity.recognitionType}
-                          maxLength={64}
-                          onChange={(event) =>
-                            changeIdentity(
-                              "recognitionType",
-                              event.target.value,
-                            )
-                          }
-                        />
-                      </label>
-                      <label>
-                        年份
-                        <input
-                          aria-label="测试样本年份"
-                          value={identity.year}
-                          maxLength={4}
-                          inputMode="numeric"
-                          onChange={(event) =>
-                            changeIdentity("year", event.target.value)
-                          }
-                        />
-                      </label>
-                      {CLASSIFICATION_LIST_FIELDS.map(([field, label]) => (
-                        <label key={field}>
-                          {label}
+                      </>
+                    ) : (
+                      <>
+                        <label>
+                          题材
                           <input
-                            aria-label={`测试样本${label}`}
-                            value={identity[field]}
+                            aria-label="测试样本题材"
+                            value={identity.genres}
                             placeholder="逗号分隔"
                             onChange={(event) =>
-                              changeIdentity(field, event.target.value)
+                              changeIdentity("genres", event.target.value)
                             }
                           />
                         </label>
-                      ))}
-                      {CLASSIFICATION_TEXT_FIELDS.map(
-                        ([field, label, maxLength]) => (
+                        <label>
+                          国家 / 地区
+                          <input
+                            aria-label="测试样本国家 / 地区"
+                            value={identity.countries}
+                            placeholder="逗号分隔"
+                            onChange={(event) =>
+                              changeIdentity("countries", event.target.value)
+                            }
+                          />
+                        </label>
+                        <label>
+                          语言
+                          <input
+                            aria-label="测试样本语言"
+                            value={identity.languages}
+                            placeholder="逗号分隔"
+                            onChange={(event) =>
+                              changeIdentity("languages", event.target.value)
+                            }
+                          />
+                        </label>
+                      </>
+                    )}
+                  </div>
+                  <h3 className="mf-rules-object-test-extra-title">
+                    其他样本字段
+                  </h3>
+                  <div className="mf-rules-object-test-fields">
+                    <label>
+                      识别类型样本
+                      <input
+                        aria-label="测试样本识别类型"
+                        value={
+                          family === "namingPolicies" && boundRecognitionType
+                            ? boundRecognitionType
+                            : identity.recognitionType
+                        }
+                        maxLength={64}
+                        onChange={(event) =>
+                          changeIdentity("recognitionType", event.target.value)
+                        }
+                        readOnly={
+                          family === "namingPolicies" &&
+                          Boolean(boundRecognitionType)
+                        }
+                      />
+                    </label>
+                    {family === "namingPolicies" ? (
+                      <>
+                        <label>
+                          多集编号
+                          <input
+                            aria-label="测试样本多集编号"
+                            value={identity.episodes}
+                            placeholder="逗号分隔,如 1,2,3"
+                            onChange={(event) =>
+                              changeIdentity("episodes", event.target.value)
+                            }
+                          />
+                        </label>
+                        {NAMING_TEXT_FIELDS.map(([field, label, maxLength]) => (
                           <label key={field}>
                             {label}
                             <input
@@ -1153,10 +1156,39 @@ export function RulesObjectTestPanel({
                               }
                             />
                           </label>
-                        ),
-                      )}
-                    </>
-                  )}
+                        ))}
+                      </>
+                    ) : (
+                      <>
+                        <label>
+                          关键词
+                          <input
+                            aria-label="测试样本关键词"
+                            value={identity.keywords}
+                            placeholder="逗号分隔"
+                            onChange={(event) =>
+                              changeIdentity("keywords", event.target.value)
+                            }
+                          />
+                        </label>
+                        {CLASSIFICATION_TEXT_FIELDS.map(
+                          ([field, label, maxLength]) => (
+                            <label key={field}>
+                              {label}
+                              <input
+                                aria-label={`测试样本${label}`}
+                                value={identity[field]}
+                                maxLength={maxLength}
+                                onChange={(event) =>
+                                  changeIdentity(field, event.target.value)
+                                }
+                              />
+                            </label>
+                          ),
+                        )}
+                      </>
+                    )}
+                  </div>
                 </>
               )}
             </>
