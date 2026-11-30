@@ -476,6 +476,177 @@ test.describe("Rules workspace experience (real Python)", () => {
     await expect(result.getByText(/过期结果/)).toBeVisible();
   });
 
+  test("a second session's Active conflict recovers in the open complete-flow card", async ({
+    page,
+    browser,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 520 });
+    const completeFlowBodies: Record<string, unknown>[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/complete-flow"))
+        completeFlowBodies.push(
+          JSON.parse(request.postData() ?? "{}") as Record<string, unknown>,
+        );
+    });
+    let failInventory = false;
+    let failedInventoryReads = 0;
+    await page.route("**/api/operations/rules/inventory", async (route) => {
+      if (failInventory) {
+        failedInventoryReads += 1;
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "service_unavailable" } }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await connectOn(page, "/rules?section=recognitionTypes");
+    await page.getByRole("button", { name: "添加识别类型" }).click();
+    const dialog = page.getByRole("dialog", { name: "添加识别类型" });
+    await dialog.getByLabel(/^ID/).fill("first-session-draft");
+    await dialog.getByLabel(/^名称/).fill("第一会话未保存草稿");
+    const firstAuthority = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/form-authority") && response.status() === 200,
+    );
+    await dialog
+      .getByRole("tab", { name: "完整流程检查", exact: true })
+      .click();
+    const originalActive = (
+      (await (await firstAuthority).json()) as {
+        active: {
+          revisionId: string;
+          version: number;
+          revisionSequence?: number;
+          digest: string;
+        };
+      }
+    ).active;
+    await dialog
+      .getByLabel("完整流程合成路径")
+      .fill("电影/两会话保留输入.2024.mkv");
+    await dialog
+      .getByLabel("完整流程合成身份题材", { exact: true })
+      .selectOption("Animation");
+    failInventory = true;
+
+    const secondContext = await browser.newContext();
+    try {
+      const second = await secondContext.newPage();
+      await connectOn(second, "/rules?section=recognitionTypes");
+      await second.getByRole("button", { name: "添加识别类型" }).click();
+      const secondDialog = second.getByRole("dialog", {
+        name: "添加识别类型",
+      });
+      await secondDialog.getByLabel(/^ID/).fill("second-session-published");
+      await secondDialog.getByLabel(/^名称/).fill("第二会话已发布版本");
+      await secondDialog.getByRole("button", { name: "保存" }).click();
+      await expect(secondDialog).toHaveCount(0);
+      await expect(
+        second.getByText(/已发布为新的 Active,清单与就绪状态已刷新/),
+      ).toBeVisible();
+
+      // The first session keeps its old observed Active because its genuine
+      // polling reads fail. The server alone reports the newer winner.
+      await expect
+        .poll(() => failedInventoryReads, { timeout: 15_000 })
+        .toBeGreaterThanOrEqual(2);
+      const rejected = page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/complete-flow") &&
+          response.request().method() === "POST",
+      );
+      await dialog
+        .getByRole("button", { name: "运行完整流程检查", exact: true })
+        .click();
+      expect((await rejected).status()).toBe(409);
+      await expect(
+        dialog.getByText(/当前 Active 已变化，原完整流程检查不可继续/),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText(/重新读取当前 Active；已输入内容和未保存草稿会保留/),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText(/configuration_version_conflict/),
+      ).toHaveCount(0);
+      const reread = dialog.getByRole("button", {
+        name: "重新读取当前 Active",
+      });
+      await expect(reread).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "运行完整流程检查" }),
+      ).toBeDisabled();
+
+      await dialog.getByRole("tab", { name: "设置", exact: true }).click();
+      await expect(dialog.getByLabel(/^ID/)).toHaveValue("first-session-draft");
+      await expect(dialog.getByLabel(/^名称/)).toHaveValue(
+        "第一会话未保存草稿",
+      );
+      await dialog
+        .getByRole("tab", { name: "完整流程检查", exact: true })
+        .click();
+      await expect(dialog.getByLabel("完整流程合成路径")).toHaveValue(
+        "电影/两会话保留输入.2024.mkv",
+      );
+
+      const latestAuthority = page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/form-authority") &&
+          response.status() === 200,
+      );
+      await reread.click();
+      const latestActive = (
+        (await (await latestAuthority).json()) as {
+          active: {
+            revisionId: string;
+            version: number;
+            revisionSequence?: number;
+            digest: string;
+          };
+        }
+      ).active;
+      expect(latestActive.version).toBeGreaterThan(originalActive.version);
+      await expect(reread).toHaveCount(0);
+      const run = dialog.getByRole("button", {
+        name: "运行完整流程检查",
+        exact: true,
+      });
+      await expect(run).toBeEnabled();
+      await expect(dialog.getByLabel("完整流程合成路径")).toHaveValue(
+        "电影/两会话保留输入.2024.mkv",
+      );
+      const completed = page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/complete-flow") &&
+          response.request().method() === "POST" &&
+          response.status() === 200,
+      );
+      await run.click();
+      await completed;
+      await expect(
+        dialog.locator(".mf-rules-complete-flow-result"),
+      ).toBeVisible();
+      expect(completeFlowBodies).toHaveLength(2);
+      expect(completeFlowBodies[0]).toMatchObject({
+        expectedRevisionId: originalActive.revisionId,
+        expectedVersion:
+          originalActive.revisionSequence ?? originalActive.version,
+      });
+      expect(completeFlowBodies[1]).toMatchObject({
+        expectedRevisionId: latestActive.revisionId,
+        expectedVersion: latestActive.revisionSequence ?? latestActive.version,
+        expectedDigest: latestActive.digest,
+        syntheticPath: "电影/两会话保留输入.2024.mkv",
+        syntheticIdentity: { genres: ["Animation"] },
+      });
+      await discardOpenCard(page);
+    } finally {
+      await secondContext.close();
+    }
+  });
+
   test("metadata policies expose two independent diagnostics without an automatic Provider call", async ({
     page,
   }) => {
@@ -520,10 +691,11 @@ test.describe("Rules workspace experience (real Python)", () => {
       );
       await expect(
         movieEditor.locator('mark[data-tone="identity"]'),
-      ).toHaveText(["{title}", "{year}", "{ext}"]);
+      ).toHaveText(["{title}", "{year}"]);
       await expect(movieEditor.locator('mark[data-tone="tech"]')).toHaveText([
         "{resolution}",
         "{video_codec}",
+        "{ext}",
       ]);
 
       const field = dialog.getByLabel("单集文件名模板");
@@ -542,6 +714,8 @@ test.describe("Rules workspace experience (real Python)", () => {
         "{ext}",
       ]);
       await expect(tokens.nth(1)).toHaveAttribute("data-tone", "number");
+      await expect(tokens.nth(3)).toHaveAttribute("data-tone", "number");
+      await expect(tokens.nth(4)).toHaveAttribute("data-tone", "tech");
       await field.focus();
       const styles = await editor.evaluate((root) => {
         const input = root.querySelector("textarea");
@@ -576,14 +750,41 @@ test.describe("Rules workspace experience (real Python)", () => {
       expect(styles.inputLineHeight).toBe(styles.mirrorLineHeight);
       expect(styles.inputPadding).toBe(styles.mirrorPadding);
       expect(styles.inputHeight).toBe(styles.mirrorHeight);
-      expect(new Set(styles.tokenColours).size).toBe(2);
+      expect(new Set(styles.tokenColours).size).toBe(3);
       expect(styles.tokenColours[0]).not.toBe(styles.mirrorColour);
+      const visibleToneColours = await editor
+        .locator("mark.mf-template-token")
+        .evaluateAll((marks) =>
+          Object.fromEntries(
+            marks.map((mark) => [
+              mark.getAttribute("data-tone"),
+              getComputedStyle(mark).color,
+            ]),
+          ),
+        );
+      expect(visibleToneColours.identity).not.toBe(visibleToneColours.number);
+      expect(visibleToneColours.number).not.toBe(visibleToneColours.tech);
+      expect(visibleToneColours.tech).not.toBe(visibleToneColours.identity);
 
       const edited =
-        "{title}\n第二行 {season:02} {episode:02}\n第三行 {resolution}\n第四行 {video_codec}\n第五行 字面 text\n第六行.{ext}";
+        "{title} {episode_title} {provider} {provider_id} {release_group}\n第二行 {season:02} {episode:02} {episode_range}\n第三行 {resolution}\n第四行 {video_codec}\n第五行 字面 text\n第六行.{ext}";
       await field.fill(edited);
       await expect(field).toHaveValue(edited);
       await expect(editor.locator(".mf-template-mirror")).toHaveText(edited);
+      await expect(editor.locator('mark[data-tone="number"]')).toContainText([
+        "{episode_title}",
+        "{season:02}",
+        "{episode:02}",
+        "{episode_range}",
+      ]);
+      await expect(editor.locator('mark[data-tone="tech"]')).toContainText([
+        "{provider}",
+        "{provider_id}",
+        "{release_group}",
+        "{resolution}",
+        "{video_codec}",
+        "{ext}",
+      ]);
       await field.evaluate((element) => {
         if (!(element instanceof HTMLTextAreaElement))
           throw new Error("naming input is not a textarea");
@@ -713,6 +914,151 @@ test.describe("Rules workspace experience (real Python)", () => {
     await reduced.getByRole("button", { name: "取消" }).click();
     await expect(reduced).toHaveCount(0);
     await discardOpenCard(page);
+  });
+
+  test("classification long custom choices stay in their own columns through add, save and inline cancel", async ({
+    page,
+  }) => {
+    const values = [
+      "Science Fiction Adventure",
+      "Post-apocalyptic Science Fiction Adventure with Animation",
+    ];
+    const assertChoiceLayout = async (
+      root: Locator,
+      scrollBody: Locator,
+    ): Promise<void> => {
+      const fields = root.locator(".mf-rules-chip-grid > .mf-rules-chip-field");
+      await expect(fields).toHaveCount(5);
+      expect(
+        await fields.evaluateAll((nodes) =>
+          nodes.map((node) => node.getAttribute("data-tone")),
+        ),
+      ).toEqual(["media", "genre", "country", "language", "keyword"]);
+      const fieldBoxes = await fields.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const box = node.getBoundingClientRect();
+          return {
+            left: box.left,
+            right: box.right,
+            top: box.top,
+            width: box.width,
+          };
+        }),
+      );
+      expect(fieldBoxes[0]?.top).toBe(fieldBoxes[1]?.top);
+      expect(fieldBoxes[2]?.top).toBe(fieldBoxes[3]?.top);
+      expect(fieldBoxes[0]?.right).toBeLessThanOrEqual(
+        (fieldBoxes[1]?.left ?? 0) + 0.5,
+      );
+      expect(fieldBoxes[2]?.right).toBeLessThanOrEqual(
+        (fieldBoxes[3]?.left ?? 0) + 0.5,
+      );
+      const custom = fields
+        .nth(1)
+        .locator('.mf-rules-chip[data-custom="true"]');
+      await expect(custom).toHaveCount(2);
+      const customBoxes = await custom.evaluateAll((chips) =>
+        chips.map((chip) => {
+          const chipBox = chip.getBoundingClientRect();
+          const remove = chip.querySelector("button");
+          if (!(remove instanceof HTMLElement))
+            throw new Error("custom choice remove button is missing");
+          const removeBox = remove.getBoundingClientRect();
+          return {
+            left: chipBox.left,
+            right: chipBox.right,
+            removeLeft: removeBox.left,
+            removeRight: removeBox.right,
+            removeWidth: removeBox.width,
+            removeHeight: removeBox.height,
+          };
+        }),
+      );
+      for (const chip of customBoxes) {
+        expect(chip.left).toBeGreaterThanOrEqual(
+          (fieldBoxes[1]?.left ?? 0) - 0.5,
+        );
+        expect(chip.right).toBeLessThanOrEqual(
+          (fieldBoxes[1]?.right ?? 0) + 0.5,
+        );
+        expect(chip.removeLeft).toBeGreaterThanOrEqual(chip.left - 0.5);
+        expect(chip.removeRight).toBeLessThanOrEqual(chip.right + 0.5);
+        expect(chip.removeWidth).toBeGreaterThanOrEqual(24);
+        expect(chip.removeHeight).toBeGreaterThanOrEqual(24);
+      }
+      expect(
+        await scrollBody.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth + 1,
+        ),
+      ).toBe(true);
+    };
+
+    for (const [index, viewport] of [
+      { width: 390, height: 520 },
+      { width: 390, height: 300 },
+    ].entries()) {
+      await page.setViewportSize(viewport);
+      await connectOn(page, "/rules?section=classificationPolicies");
+      await page.getByRole("button", { name: "添加分类规则" }).click();
+      const dialog = page.getByRole("dialog", { name: "添加分类规则" });
+      const id = `harness-long-choice-${index}`;
+      const name = `长题材选项 ${index + 1}`;
+      await dialog.getByLabel(/^ID/).fill(id);
+      await dialog.getByLabel(/^名称/).fill(name);
+      await dialog.getByRole("button", { name: "添加规则" }).click();
+      const subdialog = dialog.getByRole("dialog", { name: "添加规则" });
+      await subdialog.getByRole("button", { name: "动画电影" }).click();
+      const customInput = subdialog.getByRole("textbox", {
+        name: "添加题材值",
+      });
+      await customInput.fill(values[0]);
+      await subdialog
+        .getByRole("button", { name: "添加题材值", exact: true })
+        .click();
+      await customInput.fill(values[1]);
+      await customInput.press("Enter");
+      for (const value of values)
+        await expect(subdialog.getByText(value, { exact: true })).toBeVisible();
+      await assertChoiceLayout(
+        subdialog,
+        subdialog.locator(".mf-rules-subdialog-body"),
+      );
+      await subdialog
+        .getByRole("button", { name: "添加", exact: true })
+        .click();
+      await dialog.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+
+      await page
+        .getByRole("searchbox", { name: "搜索名称、ID 或摘要" })
+        .fill(name);
+      const row = page.getByRole("row", { name: new RegExp(name) });
+      await expect(row).toBeVisible();
+      await row.getByRole("button", { name: "编辑", exact: true }).click();
+      const reopened = page.getByRole("dialog", {
+        name: `编辑分类规则 · ${name}`,
+      });
+      await reopened.getByRole("button", { name: "编辑规则 1" }).click();
+      const editor = reopened.getByRole("group", { name: "规则编辑 1" });
+      await assertChoiceLayout(editor, editor);
+      await editor
+        .getByRole("button", { name: `移除题材 ${values[1]}`, exact: true })
+        .click();
+      await expect(
+        editor.locator('.mf-rules-chip[data-custom="true"]'),
+      ).toHaveCount(1);
+      await editor.getByRole("button", { name: "取消", exact: true }).click();
+      await reopened.getByRole("button", { name: "编辑规则 1" }).click();
+      const restored = reopened.getByRole("group", { name: "规则编辑 1" });
+      await expect(
+        restored.locator('.mf-rules-chip[data-custom="true"]'),
+      ).toHaveCount(2);
+      for (const value of values)
+        await expect(restored.getByText(value, { exact: true })).toBeVisible();
+      await assertChoiceLayout(restored, restored);
+      await restored.getByRole("button", { name: "取消", exact: true }).click();
+      await discardOpenCard(page);
+    }
   });
 
   test("naming and classification previews keep their common samples in two columns", async ({

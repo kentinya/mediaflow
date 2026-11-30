@@ -763,6 +763,13 @@ describe("classification destination authoring", () => {
     expect(within(subdialog).getByLabelText("名称")).toHaveValue("国漫");
     expect(within(subdialog).getByLabelText("优先级")).toHaveValue(120);
     expect(
+      Array.from(
+        subdialog.querySelectorAll(
+          ".mf-rules-chip-grid > .mf-rules-chip-field",
+        ),
+      ).map((field) => field.getAttribute("data-tone")),
+    ).toEqual(["media", "genre", "country", "language", "keyword"]);
+    expect(
       subdialog.querySelectorAll("input, select, textarea").length,
     ).toBeGreaterThanOrEqual(15);
     // Documentary prefills both media options; each selected option keeps its

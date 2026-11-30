@@ -115,8 +115,16 @@ function Section({
   );
 }
 
-const NUMERIC_TEMPLATE_VARIABLES = new Set(["season", "episode", "episodes"]);
+const EPISODE_TEMPLATE_VARIABLES = new Set([
+  "season",
+  "episode",
+  "episodes",
+  "episode_range",
+  "episode_title",
+]);
 const TECHNICAL_TEMPLATE_VARIABLES = new Set([
+  "provider",
+  "provider_id",
   "resolution",
   "source",
   "video_codec",
@@ -125,20 +133,17 @@ const TECHNICAL_TEMPLATE_VARIABLES = new Set([
   "audio_channels",
   "hdr",
   "version",
+  "release_group",
+  "ext",
 ]);
 const IDENTITY_TEMPLATE_VARIABLES = new Set([
   "title",
   "year",
   "original_title",
-  "episode_title",
-  "provider",
-  "provider_id",
-  "release_group",
-  "ext",
 ]);
 
 function templateVariableTone(name: string): string {
-  if (NUMERIC_TEMPLATE_VARIABLES.has(name)) return "number";
+  if (EPISODE_TEMPLATE_VARIABLES.has(name)) return "number";
   if (TECHNICAL_TEMPLATE_VARIABLES.has(name)) return "tech";
   if (IDENTITY_TEMPLATE_VARIABLES.has(name)) return "identity";
   return "other";
@@ -1756,7 +1761,12 @@ function MultiValueChips({
           );
         })}
         {customValues.map((value) => (
-          <span className="mf-rules-chip" data-selected="true" key={value}>
+          <span
+            className="mf-rules-chip"
+            data-custom="true"
+            data-selected="true"
+            key={value}
+          >
             <span>{value}</span>
             <small>自定义</small>
             <button
@@ -2499,21 +2509,21 @@ function ClassificationRuleEditor({
         </label>
       </div>
       <h4 className="mf-rules-subhead">匹配条件</h4>
-      <MultiValueChips
-        label="媒体类型"
-        tone="media"
-        values={mediaTypesOf(conditionsOf(rule))}
-        options={MEDIA_TYPE_OPTIONS}
-        allowCustom={false}
-        disabled={disabled}
-        error={conditionIssue("mediaType")}
-        onChange={(next) =>
-          updateCondition("mediaType", next, (conditions) =>
-            writeMediaTypes(conditions, next),
-          )
-        }
-      />
       <div className="mf-rules-chip-grid">
+        <MultiValueChips
+          label="媒体类型"
+          tone="media"
+          values={mediaTypesOf(conditionsOf(rule))}
+          options={MEDIA_TYPE_OPTIONS}
+          allowCustom={false}
+          disabled={disabled}
+          error={conditionIssue("mediaType")}
+          onChange={(next) =>
+            updateCondition("mediaType", next, (conditions) =>
+              writeMediaTypes(conditions, next),
+            )
+          }
+        />
         <MultiValueChips
           label="题材"
           tone="genre"

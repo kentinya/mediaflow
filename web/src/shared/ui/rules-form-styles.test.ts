@@ -236,6 +236,13 @@ describe("Rules workspace readability CSS", () => {
       '.mf-rules-chip-list\n  > .mf-rules-chip[data-selected="true"]::before',
     ).join("\n");
     expect(selected).toContain('content: "✓"');
+    const custom = declarationsFor(
+      '.mf-rules-chip-list\n  > .mf-rules-chip[data-custom="true"]',
+    ).join("\n");
+    expect(custom).toContain("max-width: 100%");
+    expect(custom).toContain("min-width: 0");
+    expect(custom).toContain("white-space: normal");
+    expect(custom).toContain("overflow-wrap: anywhere");
   });
 
   it("keeps the complete-flow sample controls inside their paired columns", () => {

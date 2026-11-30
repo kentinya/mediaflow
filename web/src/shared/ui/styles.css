@@ -19191,3 +19191,32 @@ html[data-appearance-scheme="dark"]
   .mf-rules-chip:nth-child(4n + 4) {
   --chip-tone: #ffd29b;
 }
+
+.mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > .mf-rules-chip[data-custom="true"] {
+  box-sizing: border-box;
+  flex: 0 1 100%;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mf-rules-chip[data-custom="true"] > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mf-rules-chip[data-custom="true"] > small,
+.mf-rules-chip[data-custom="true"] > button {
+  flex: 0 0 auto;
+}
+
+.mf-rules-chip[data-custom="true"] > button {
+  min-width: 24px;
+  min-height: 24px;
+}

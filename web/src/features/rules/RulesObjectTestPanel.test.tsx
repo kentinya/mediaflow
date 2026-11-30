@@ -875,6 +875,119 @@ describe("Rules complete-flow check", () => {
     expect(await screen.findByText(/过期结果/)).toBeVisible();
   });
 
+  it("recovers a server-rejected Active baseline in the card before one explicit rerun", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const latestAuthority = structuredClone(formAuthorityPayload);
+    let rejectOldActive = true;
+    const base = stubRulesRoutes((body, url) => {
+      if (!url.endsWith("/complete-flow"))
+        return new Response(JSON.stringify({ error: { code: "not_found" } }), {
+          status: 404,
+        });
+      bodies.push(body);
+      if (rejectOldActive) {
+        rejectOldActive = false;
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: "configuration_version_conflict",
+              details: { nextAction: "refresh the Active authority" },
+            },
+          }),
+          { status: 409 },
+        );
+      }
+      return new Response(
+        JSON.stringify(
+          analysisPayload({
+            objectId: null,
+            outcome: "valid",
+            conclusion: "完整流程检查通过:已生成完整整理计划",
+            readiness: "complete_plan_ready",
+            localOnly: false,
+            result: {},
+          }),
+        ),
+      );
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith("/form-authority"))
+          return new Response(JSON.stringify(latestAuthority));
+        return base(input, init);
+      }),
+    );
+    authStore.setToken("rules-token");
+    renderApp("/rules/edit/recognitionTypes/C");
+    const dialog = await screen.findByRole("dialog");
+    const user = userEvent.setup();
+    const name = within(dialog).getByLabelText(/^名称/);
+    await user.clear(name);
+    await user.type(name, "保留的未保存名称");
+    await user.click(within(dialog).getByRole("tab", { name: "完整流程检查" }));
+    const path = await within(dialog).findByLabelText("完整流程合成路径");
+    await user.clear(path);
+    await user.type(path, "电影/保留输入.2024.mkv");
+    await user.click(
+      within(dialog).getByRole("button", { name: "运行完整流程检查" }),
+    );
+
+    expect(
+      await within(dialog).findByText(
+        /当前 Active 已变化，原完整流程检查不可继续/,
+      ),
+    ).toBeVisible();
+    expect(
+      within(dialog).queryByText(/configuration_version_conflict/),
+    ).toBeNull();
+    expect(
+      within(dialog).queryByText(/refresh the Active authority/),
+    ).toBeNull();
+    const reread = within(dialog).getByRole("button", {
+      name: "重新读取当前 Active",
+    });
+    expect(reread).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", { name: "运行完整流程检查" }),
+    ).toBeDisabled();
+    await user.click(within(dialog).getByRole("tab", { name: "设置" }));
+    expect(within(dialog).getByLabelText(/^名称/)).toHaveValue(
+      "保留的未保存名称",
+    );
+    await user.click(within(dialog).getByRole("tab", { name: "完整流程检查" }));
+    expect(within(dialog).getByLabelText("完整流程合成路径")).toHaveValue(
+      "电影/保留输入.2024.mkv",
+    );
+
+    latestAuthority.active = {
+      ...latestAuthority.active,
+      revisionId: "22222222-2222-4222-8222-222222222222",
+      version: 2,
+      revisionSequence: 2,
+      digest: "c".repeat(64),
+    };
+    await user.click(reread);
+    await waitFor(() => expect(reread).not.toBeInTheDocument());
+    expect(within(dialog).getByLabelText("完整流程合成路径")).toHaveValue(
+      "电影/保留输入.2024.mkv",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "运行完整流程检查" }),
+    );
+    expect(await within(dialog).findByText(/完整流程检查通过/)).toBeVisible();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]?.expectedRevisionId).toBe(
+      formAuthorityPayload.active.revisionId,
+    );
+    expect(bodies[1]).toMatchObject({
+      expectedRevisionId: latestAuthority.active.revisionId,
+      expectedVersion: 2,
+      expectedDigest: latestAuthority.active.digest,
+      syntheticPath: "电影/保留输入.2024.mkv",
+    });
+  });
+
   it("renders a real complete plan with its plan target and no execution authority", async () => {
     const bodies: Record<string, unknown>[] = [];
     vi.stubGlobal(

@@ -215,6 +215,7 @@ export function RulesCompleteFlowCheck({
   const [submitted, setSubmitted] = useState<SubmittedRun | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nextAction, setNextAction] = useState<string | null>(null);
+  const [activeReadRequired, setActiveReadRequired] = useState(false);
 
   const currentInput = {
     resourceLibraryId,
@@ -234,6 +235,7 @@ export function RulesCompleteFlowCheck({
     (observedActive === null ||
       observedActive.sequence > activeSequence(authority.active) ||
       observedActive.version > activeVersion(authority.active));
+  const authorityReadRequired = authorityStale || activeReadRequired;
   const resultStale =
     model !== null &&
     submitted !== null &&
@@ -257,6 +259,7 @@ export function RulesCompleteFlowCheck({
       return;
     }
     setAuthority(response.model);
+    setActiveReadRequired(false);
     // Initialize the sample once. Refreshing authority must retain the
     // operator's selected source; a removed/disabled source stays visible as
     // the prior input until the operator deliberately chooses a current one.
@@ -290,9 +293,9 @@ export function RulesCompleteFlowCheck({
       setNextAction("请等待当前 Active 与来源资源库读取完成后再运行");
       return;
     }
-    if (authorityStale) {
+    if (authorityReadRequired) {
       setError("active_changed");
-      setNextAction("刷新当前 Active 权限后,再显式重新运行完整流程检查");
+      setNextAction("重新读取当前 Active 后,再显式重新运行完整流程检查");
       return;
     }
     if (!resourceLibraryId) {
@@ -356,6 +359,9 @@ export function RulesCompleteFlowCheck({
       return;
     }
     setModel(null);
+    if (response.code === "configuration_version_conflict") {
+      setActiveReadRequired(true);
+    }
     setError(response.code);
     setNextAction(response.details?.nextAction ?? null);
   };
@@ -473,21 +479,25 @@ export function RulesCompleteFlowCheck({
       ) : null}
       {authority !== null ? (
         <div className="mf-actions mf-rules-complete-flow-actions">
-          {authorityStale ? (
+          {authorityReadRequired ? (
             <button
               type="button"
               className="mf-button mf-button-secondary"
               onClick={() => void refreshAuthority()}
               disabled={busy || opening}
             >
-              {opening ? "正在刷新当前 Active..." : "刷新当前 Active"}
+              {opening
+                ? "正在重新读取当前 Active..."
+                : activeReadRequired && !authorityStale
+                  ? "重新读取当前 Active"
+                  : "刷新当前 Active"}
             </button>
           ) : null}
           <button
             type="button"
             className="mf-button mf-button-primary"
             onClick={() => void run()}
-            disabled={busy || opening || authorityStale}
+            disabled={busy || opening || authorityReadRequired}
           >
             {busy
               ? "正在运行完整流程..."
@@ -499,23 +509,34 @@ export function RulesCompleteFlowCheck({
             <p role="status">
               Overview 已观察到更新的 Active。请刷新当前 Active 权限后显式重跑。
             </p>
+          ) : activeReadRequired ? (
+            <p role="status">
+              服务端已拒绝旧 Active
+              基线，原检查不可继续。重新读取后才能再次运行。
+            </p>
           ) : null}
         </div>
       ) : null}
       {error ? (
         <div role="alert">
           <p>
-            {authority === null
-              ? "当前 Active 读取失败"
-              : "完整流程检查未能提交"}
-            : {error}。
+            {activeReadRequired
+              ? error === "configuration_version_conflict"
+                ? "当前 Active 已变化，原完整流程检查不可继续"
+                : "当前 Active 重读失败，原完整流程检查仍不可继续"
+              : authority === null
+                ? "当前 Active 读取失败"
+                : "完整流程检查未能提交"}
+            {activeReadRequired ? "。" : `: ${error}。`}
           </p>
           <p>
             下一步:
-            {nextAction ??
-              (authority === null
-                ? "重新读取当前 Active 后再运行检查"
-                : "刷新当前 Active 后显式重跑")}
+            {activeReadRequired
+              ? "重新读取当前 Active；已输入内容和未保存草稿会保留，读取成功后再次运行"
+              : (nextAction ??
+                (authority === null
+                  ? "重新读取当前 Active 后再运行检查"
+                  : "刷新当前 Active 后显式重跑"))}
             。
           </p>
           {authority === null ? (

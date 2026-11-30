@@ -2017,8 +2017,10 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
       "{episode_title}",
       "{ext}",
     ]);
-    expect(tokens[1]?.dataset.tone).toBe("number");
     expect(tokens[0]?.dataset.tone).toBe("identity");
+    expect(tokens[1]?.dataset.tone).toBe("number");
+    expect(tokens[3]?.dataset.tone).toBe("number");
+    expect(tokens[4]?.dataset.tone).toBe("tech");
     // Literal text keeps the ordinary input style; raw template text is what
     // the textarea edits and what the form submits.
     const edited = "{title} [{season:02}] 字面 text.{ext}";
@@ -2030,6 +2032,40 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
     expect(mirror.dataset.hidden).toBe("true");
     fireEvent.compositionEnd(field);
     expect(mirror.dataset.hidden).toBeUndefined();
+
+    fireEvent.change(field, {
+      target: {
+        value:
+          "{title} {original_title} {year} {season} {episode} {episodes} {episode_range} {episode_title} {provider} {provider_id} {resolution} {source} {video_codec} {audio} {audio_codec} {audio_channels} {hdr} {version} {release_group} {ext}",
+      },
+    });
+    expect(
+      Array.from(
+        mirror.querySelectorAll<HTMLElement>("mark.mf-template-token"),
+      ).map((token) => [token.textContent, token.dataset.tone]),
+    ).toEqual([
+      ["{title}", "identity"],
+      ["{original_title}", "identity"],
+      ["{year}", "identity"],
+      ["{season}", "number"],
+      ["{episode}", "number"],
+      ["{episodes}", "number"],
+      ["{episode_range}", "number"],
+      ["{episode_title}", "number"],
+      ["{provider}", "tech"],
+      ["{provider_id}", "tech"],
+      ["{resolution}", "tech"],
+      ["{source}", "tech"],
+      ["{video_codec}", "tech"],
+      ["{audio}", "tech"],
+      ["{audio_codec}", "tech"],
+      ["{audio_channels}", "tech"],
+      ["{hdr}", "tech"],
+      ["{version}", "tech"],
+      ["{release_group}", "tech"],
+      ["{ext}", "tech"],
+    ]);
+    fireEvent.change(field, { target: { value: edited } });
 
     await user.type(within(dialog).getByLabelText(/^ID/), "naming-highlight");
     await user.type(within(dialog).getByLabelText(/^名称/), "高亮命名");
