@@ -18771,8 +18771,8 @@ html[data-appearance-scheme]
   }
 
   .mf-rules-path-card {
-    height: calc(100dvh - 48px);
-    max-height: calc(100dvh - 48px);
+    height: auto;
+    max-height: min(584px, calc(100dvh - 48px));
   }
 
   .mf-rules-template-set {
@@ -18838,6 +18838,11 @@ html[data-appearance-scheme]
      card, so narrowing the outer card never makes them the same width. */
   .mf-rules-subdialog {
     width: calc(100vw - 54px);
+    max-height: min(648px, calc(100dvh - 54px));
+  }
+
+  .mf-rules-path-card {
+    max-height: min(584px, calc(100dvh - 66px));
   }
 
   .mf-rules-family-filters {
