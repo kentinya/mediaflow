@@ -1,23 +1,38 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task PATCH-20261201-1 — 整理规则卡片与新建条件
 
 ```text
-Last Task: PATCH-20261130-1 — 整理规则页体验修复
+Task ID: PATCH-20261201-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..fc20cdb33529b0100e86a5e7e4e31c7257afcb3b
-Handoff: c5732ba06495890d7441e6b3810494b9e76f8466
-Decision: PASS
-Authorized bug acceptance complete: YES
-Next: NO ACTIVE IMPLEMENTATION TASK
+Status: PLANNED
+Task Base: 9323a51677427ddbd5a41d88e6716b03c471c77f
+Difficulty: Medium
+Test Level: T4
+Planner / Reviewer: B
+Implementation Authorization: USER AUTHORIZED
 ```
 
-B 独立审查完整范围并完成 T4 验收。交接相对源码候选仅修改 `TASK.md`。原始范围、开发指导、返工和交接保留在 `c5732ba0:TASK.md`。
-[现行整理规则旅程](docs/product-experience.md#recognition-and-rules)
+本地 `main` 的 Base 为 `9323a516`，计划前工作区与暂存区均干净，治理检查通过。问题在该版本的真实 Python/SQLite 测试站复现。适用 `V2-RULES-003/004/007/010/011`，沿用整理规则现有入口、字段和发布合同。
+[整理规则完整旅程](docs/product-experience.md#recognition-and-rules)
 
-- 六类添加、编辑、复制卡片均移除了指定小标题。五类沿用资源库的滑动开关。整理策略清单只按关键词筛选，四列表头与内容对齐。七个清单共用移除确认卡，显示引用影响。390×300 浅色界面逐一打开七类确认卡，七次取消都回到发起按钮，共发送 0 次移除请求。
-- 在真实 Python 和隔离 SQLite 上，新建无引用的识别类型，按 ID 搜索并确认移除。服务端已发布但浏览器没有收到响应。清单自动更新为没有匹配结果后，确认卡继续提供「读取当前清单核对结果」。用户点击后看到移除已发布，原搜索词仍在，焦点回到添加按钮，全程只发送一次移除请求。引用拦截、读取失败恢复、只读权限、发布冲突、零媒体写入和 C 复用 A 的策略后仍为 C 的回归通过。
-- 以同一离线定稿对照生产构建，1440×900、390×520、390×300 各核对 47 个状态，保留 554 对首屏和滚动截图。重点复验命名变量颜色、分类长值与目录选取、独立元数据诊断及精确 Active 的完整流程恢复，也核对了深浅主题、低动效和焦点回位。
-- Python 全量 2395 项，2388 通过，7 项按真实存储与耐久环境条件跳过。Vitest 全量 1826 项通过。Web Playwright 全量 316 项，315 项首次通过。浅色存储卡的「继续编辑」焦点断言首次超时，用原断言单独连跑 3 次均通过。真实 Python Rules Playwright 20 项通过。
-- 治理、静态检查、生产构建、源码外 wheel 安装和 Docker 发布安全冒烟通过。Docker 首次运行时本机虚拟机无法挂载默认临时目录，改用仓库内的临时目录后以原检查通过。
+## 复现与验收
 
-日志、截图、构建产物标识和 Docker 复跑结果保存在本地 `.git/validation-evidence/fc20cdb33529b0100e86a5e7e4e31c7257afcb3b/B-review/`。
+1. 从「整理规则 → 概览」点击「添加类型策略」，再从已有行分别打开「编辑」和「复制」。三张卡仍显示「基本信息」「识别类型与策略引用」「状态」。三个入口都移除这三处小标题，继续显示 ID、名称、识别类型、四个策略选择器、优先级和启用状态。保留说明「复用下游策略不会改变识别类型」。
+2. 从「整理规则 → 识别规则 → 添加识别规则」第一次打开卡片。条件类型显示「条件组」，组合方式默认「始终匹配」，界面上没有「添加条件」。手动选择「全部条件 (AND)」才出现按钮。将新建草稿默认设为「全部条件 (AND)」，让用户打开即能添加首个条件。填好 ID、名称和输出类型后，空组提交应提示至少添加一个条件并保留输入。用户添加条件后能保存，重新编辑可读回所选组合、字段、运算符和值。单个条件和显式「始终匹配」继续可选，编辑和复制展示来源条件。
+3. 从元数据策略打开添加卡，滚到启用区。当前行挤成「启用 [开关] 已启用」。同一浏览器打开「文件 → 添加资源库」，可见资源库开关、状态文字和间距的实际样式。六个支持启停的规则族在添加、编辑、复制中使用同样紧凑、对齐的开关行，开关旁只显示一次当前状态「启用」或「停用」，说明在下一行。点击和空格都能切换，切换后保存、重开可读回，取消编辑或复制回到原清单。整理策略的卡片和清单以操作配置字段为准。
+
+## 开发指导
+
+- 在 `RulesObjectForm.tsx` 的 `typeBindings` 分支对三个 `Section` 复用已有的 `showTitle={false}`。保留字段、分组和已有说明，重点走概览的真实入口。
+- 新建识别规则读取 `rules_workspace_commands.py` 的表单默认值。在这份新建表单默认值和对应 Web 测试夹具中设置空 AND 组，复用 `ConditionBuilder` 已有的加条件操作，在现有条件组校验反馈处告诉用户如何修正。由既有命令处理精确 Active、引用校验和发布，运行时条件仍使用已有 AND、OR、NOT 和 ALWAYS 语义。
+- 通过共享表单的 `enableSwitch` 统一六族。以 `StorageFilesPage.tsx` 的资源库开关 `mf-files-toggle` 为参照。当前规则表单的通用 `.mf-rules-field > label` 盖过开关行的内联布局。调整开关行选择器及间距，让控件和状态同行居中，并保留可访问名称和键盘焦点。轻量复用已有开关样式，在两套主题和短屏实际核对文字、轨道和说明。
+- 范围为以上三处及对应测试，沿用现有列表动作、规则命令、启停合同与定稿的其余卡片结构。
+
+## 测试与交接
+
+- Developer 扩展现有 `RulesWorkspacePage.test.tsx`、`rules-workspace.python.spec.ts` 及表单默认值测试。覆盖概览三种入口、识别规则首次添加条件、空组提示、保存读回、来源为「始终匹配」的编辑或复制，以及六族开关布局和整理策略原有表单。实站在桌面与 390px 窄屏核对深浅主题和键盘，至少走一次停用保存后读回和一次取消草稿。
+- Developer 在仓库根目录运行 `.venv/bin/python -m unittest tests.test_v2_rules_workspace_commands`、`python3 scripts/check_governance.py` 和 `git diff --check`。在 `web/` 运行 `npm run test -- run src/features/rules/ src/entities/rules/ src/shared/ui/rules-form-styles.test.ts`、`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`，再用 `npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/rules-workspace.python.spec.ts` 复验真实入口。
+- B 审查完整 Base..候选。独立核对三条旅程、匹配与不匹配样例、启停草稿与已发布状态，并执行 T4 门禁。新增表单默认值会进入识别规则的发布候选，因此回归须核对精确 Active、已有规则语义及 C 复用 A 的策略后仍为 C。
+[T4 门禁](docs/development-workflow.md#shared-full-regression-commands)
+
+B 的复现日志与并排比较所用截图位于 `.git/validation-evidence/9323a51677427ddbd5a41d88e6716b03c471c77f/B-review-rules-followup/`。
