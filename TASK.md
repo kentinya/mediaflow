@@ -7,7 +7,7 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
@@ -17,7 +17,7 @@ Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..a257052c98287988ed809d59d285
 Prior PASS: 2b1efd9340c4cf06ed13ab2f297cd50d78136c88
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: DEVELOPER CORRECTION
+Next: B INDEPENDENT REVIEW
 ```
 
 ## 复现与目标
@@ -60,3 +60,15 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/ru
 ## 边界
 
 本轮修正限于整理规则弹卡的文案、布局、样式与既有诊断入口的状态呈现。已通过的七个顶部入口、合并概览、列表、规则字段与条件语义、后端接口、权限、精确 Active、原子发布、历史固定快照、目录只读与安全边界继续适用。采用定稿的呈现结构，示例数据和模拟响应仅用于对照。现有滚动指示、动效和键盘行为沿用项目组件。相关 Slice 的范围与验收记录保留。
+
+### Developer 交接 · 弹卡视觉与文案返修
+
+源码候选 `c88360ad958659e4a968d7ddf4d7fcda3c3e3d1b`；B 以 Task Base `0726a860` 至该候选复核。未推送、未发布、未自签 PASS。
+
+- **文案与页签。** 移除名称、模板及诊断区的重复常态说明；字符上限只在达到上限或校验失败后显示。变量说明集中保留，权限、危险操作、失败和恢复信息未删。设置／诊断页签恢复贴紧表头的位置、底部分隔线及未选中淡边框，切换保持原尺寸、滚动和草稿。
+- **命名变量。** 输入层恢复透明文字和背景，镜像与 textarea 使用相同等宽字体、行高、内边距及滚动。普通变量、季集变量、技术标签分别使用蓝、紫、绿；电影和剧集模板在桌面及 390px 下均核对计算样式。真实测试覆盖多行、选区、滚动同步、原值保存和重新打开读回。
+- **完整流程。** 标题与说明合并为紧凑检查区，常态仅显示主按钮「运行完整流程检查」，成功后提供明确重跑。清单观察到的精确 Active 传入检查区，只有 Active 变化才显示刷新入口；首次 503 仍在卡内重读并保留草稿。实测首输入框桌面 y=344、390px y=270，与定稿坐标一致；离线题材、结果过期和在线 Provider 显式确认语义未改。
+- **分类子规则。** 恢复「创建方式、基本信息、匹配条件、目标位置」分组。普通选项只显示短中文，使用紧凑彩色勾选样式并隐藏原生复选框外观；无障碍名称固定，键盘焦点、空格选中和取消已验证。所有实测选项高 28px，两种窄屏正文 `clientWidth=scrollWidth=334`，无横向溢出。八模板、添加并继续、行内编辑、目录确认及外层保存沿用原真实入口。
+- **最终验证。** `web/` 聚焦 Vitest 9 文件 166 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 21 项通过；真实 Python/SQLite `rules-workspace.python` 14 项通过。直接受影响 Python `test_v2_rules_workspace` + `test_v2_rules_object_analysis` 112 项通过，输出仍有既有临时目录 `ResourceWarning`。根目录治理检查 PASS，`git diff --check` 无输出。
+- **定向证据。** `.git/validation-evidence/c88360ad/developer-visual/` 保存最终构建 `index-wNEGpcCd.js` / `index-DsxENIXb.css` 的 54 张截图、几何记录、脚本及 `validation-summary.md`。覆盖三种视口、深浅主题、设置首屏、命名变量、完整流程正常/结果/失败/恢复、分类模板和匹配条件。`geometry.json` SHA-256 为 `f39b5de72c535c0e5ba0ec76cca035526b363c613dd1c8a279dbeb6e75820f54`。
+- **剩余风险与分工。** 47 状态 × 3 视口完整并排逐屏核对及 T4 全量回归未由 Developer 执行，交 B；本轮为真实入口的定向证据，不替代 B 验收。生产构建保留既有 chunk-size 提示，无未解决的测试失败。
