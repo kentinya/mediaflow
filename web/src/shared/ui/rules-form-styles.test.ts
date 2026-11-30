@@ -176,6 +176,19 @@ describe("Rules workspace readability CSS", () => {
     );
     const frame = declarationsFor(".mf-rules-object-test-inputs").join("\n");
     expect(frame).toContain("grid-template-columns: minmax(0, 1fr)");
+    // The paired tracks must also shrink their labels and native controls;
+    // otherwise the input's intrinsic 184px width escapes a 149px column at
+    // the two 390px viewports.
+    const label = declarationsFor(".mf-rules-object-test-inputs label").join(
+      "\n",
+    );
+    expect(label).toContain("min-width: 0");
+    const controls = declarationsFor(".mf-rules-object-test-inputs input").join(
+      "\n",
+    );
+    expect(controls).toContain("width: 100%");
+    expect(controls).toContain("min-width: 0");
+    expect(controls).toContain("max-width: 100%");
     const body = declarationsFor(
       ".mf-rules-path-card .mf-rules-path-body",
     ).join("\n");

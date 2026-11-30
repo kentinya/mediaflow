@@ -725,6 +725,7 @@ body {
 .mf-rules-object-test-inputs label {
   display: grid;
   gap: 4px;
+  min-width: 0;
   color: var(--theme-ink);
   font-size: 13px;
   font-weight: 600;
@@ -732,6 +733,9 @@ body {
 
 .mf-rules-object-test-inputs input,
 .mf-rules-object-test-inputs select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 34px;
   padding: 0 8px;
   border: 1px solid var(--theme-edge);

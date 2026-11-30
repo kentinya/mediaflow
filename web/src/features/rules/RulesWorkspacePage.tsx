@@ -293,7 +293,7 @@ function Inventory({
   readonly totalInFamily: number;
   readonly model: RulesWorkspaceModel;
   readonly canManage: boolean;
-  readonly onAdd: (family: RuleFormFamily) => void;
+  readonly onAdd: (family: RuleFormFamily, focusEntry?: string) => void;
   readonly onCopy: (family: RuleFormFamily, objectId: string) => void;
   readonly onEdit: (family: RuleFormFamily, objectId: string) => void;
   readonly pending: PendingListCommand | null;
@@ -440,7 +440,8 @@ function Inventory({
             <button
               type="button"
               className="mf-button mf-button-primary"
-              onClick={() => onAdd(family as RuleFormFamily)}
+              data-rules-list-entry="add:empty"
+              onClick={() => onAdd(family as RuleFormFamily, "add:empty")}
             >
               添加{LABELS[family]}
             </button>
@@ -875,9 +876,9 @@ export function RulesWorkspacePage({
     });
   };
 
-  const openCreate = (family: RuleFormFamily) => {
+  const openCreate = (family: RuleFormFamily, focusEntry = "add") => {
     setNotice(null);
-    rememberListPosition("add", null);
+    rememberListPosition(focusEntry, null);
     void navigate({
       to: "/rules",
       search: rulesDialogSearch({ mode: "create", family }),

@@ -410,6 +410,152 @@ test.describe("Rules workspace experience (real Python)", () => {
     }
   });
 
+  test("diagnostic controls stay inside their paired columns at every viewport", async ({
+    page,
+  }) => {
+    const families = [
+      {
+        section: "recognitionRules",
+        add: "添加识别规则",
+        action: "测试该识别规则",
+      },
+      {
+        section: "namingPolicies",
+        add: "添加命名规则",
+        action: "测试该命名规则",
+      },
+      {
+        section: "classificationPolicies",
+        add: "添加分类规则",
+        action: "测试该分类规则",
+      },
+    ] as const;
+    const openPreview = async (
+      family: (typeof families)[number],
+      mode: string,
+    ) => {
+      if (mode === "add") {
+        await page.getByRole("button", { name: family.add }).click();
+      } else {
+        const row = page
+          .getByRole("row")
+          .filter({
+            has: page.getByRole("button", { name: "编辑", exact: true }),
+          })
+          .first();
+        await row
+          .getByRole("button", {
+            name: mode === "edit" ? "编辑" : "复制",
+            exact: true,
+          })
+          .click();
+      }
+      const dialog = page.getByRole("dialog").last();
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("tab", { name: "单项测试" }).click();
+      await expect(
+        dialog.locator(".mf-rules-object-test-fields").first(),
+      ).toBeVisible();
+      return dialog;
+    };
+    const assertColumns = async (dialog: Locator) => {
+      const scroll = dialog.locator(".mf-rules-card-scroll");
+      // The card body keeps its one vertical scroll; no native control or
+      // long source-library option may widen it horizontally.
+      await expect
+        .poll(async () =>
+          scroll.evaluate(
+            (element) => element.scrollWidth <= element.clientWidth + 1,
+          ),
+        )
+        .toBe(true);
+      const groups = dialog.locator(".mf-rules-object-test-fields");
+      expect(await groups.count()).toBeGreaterThan(0);
+      for (let index = 0; index < (await groups.count()); index += 1) {
+        const controls = await groups
+          .nth(index)
+          .locator(":scope > label")
+          .evaluateAll((labels) =>
+            labels.map((label) => {
+              const control = label.querySelector("input, select");
+              if (!(control instanceof HTMLElement))
+                throw new Error("sample label has no control");
+              const labelBox = label.getBoundingClientRect();
+              const controlBox = control.getBoundingClientRect();
+              return {
+                labelLeft: labelBox.left,
+                labelRight: labelBox.right,
+                labelWidth: labelBox.width,
+                controlLeft: controlBox.left,
+                controlRight: controlBox.right,
+                controlWidth: controlBox.width,
+              };
+            }),
+          );
+        expect(controls.length).toBeGreaterThan(0);
+        for (const control of controls) {
+          // Both the label and its input/select shrink to the actual 149px
+          // track instead of keeping their 184px/256px intrinsic width.
+          expect(control.controlLeft).toBeGreaterThanOrEqual(
+            control.labelLeft - 0.5,
+          );
+          expect(control.controlRight).toBeLessThanOrEqual(
+            control.labelRight + 0.5,
+          );
+          expect(control.controlWidth).toBeLessThanOrEqual(
+            control.labelWidth + 0.5,
+          );
+        }
+      }
+    };
+
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 390, height: 520 },
+      { width: 390, height: 300 },
+    ]) {
+      await page.setViewportSize(viewport);
+      for (const family of families) {
+        await connectOn(page, `/rules?section=${family.section}`);
+        for (const mode of ["add", "edit", "copy"] as const) {
+          const dialog = await openPreview(family, mode);
+          await assertColumns(dialog);
+          const last = dialog
+            .locator(".mf-rules-object-test-fields")
+            .last()
+            .locator(":scope > label")
+            .last();
+          await last.scrollIntoViewIfNeeded();
+          await expect(last).toBeInViewport();
+          if (mode === "add" && viewport.height === 300) {
+            const control = last.locator("input, select").first();
+            if (
+              (await control.evaluate((element) => element.tagName)) ===
+              "SELECT"
+            ) {
+              await control.selectOption("source");
+              await expect(control).toHaveValue("source");
+            } else {
+              await control.fill("边界样本");
+              await expect(control).toHaveValue("边界样本");
+            }
+            const run = dialog.getByRole("button", { name: family.action });
+            await run.scrollIntoViewIfNeeded();
+            await run.click();
+            await expect(
+              dialog.locator(".mf-rules-object-test-result"),
+            ).toBeVisible();
+            await expect(dialog.getByText("本地测试结果")).toBeVisible();
+          }
+          await discardOpenCard(page);
+          await expect(
+            page.getByRole("heading", { name: "整理规则", exact: true }),
+          ).toBeVisible();
+        }
+      }
+    }
+  });
+
   test("the directory card owns Escape and confirms a typed safe directory", async ({
     page,
   }) => {

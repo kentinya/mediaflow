@@ -354,6 +354,57 @@ test.describe("Rules object identity", () => {
     await expect(page.getByRole("button", { name: "确认移除" })).toHaveCount(0);
   });
 
+  test("Add, Edit and Copy return focus to the exact invoking list control", async ({
+    page,
+  }) => {
+    await resetRules(page);
+    await page.goto("/rules?section=recognitionTypes");
+    await connectAs(page);
+    await expect(
+      page.getByRole("heading", { name: "识别类型", exact: true }),
+    ).toBeVisible();
+
+    // The toolbar Add keeps its own entry identity.
+    const toolbarAdd = page.locator('[data-rules-list-entry="add"]');
+    await toolbarAdd.click();
+    const addDrawer = page.getByRole("dialog", { name: "添加识别类型" });
+    await expect(addDrawer).toBeVisible();
+    await addDrawer.getByRole("button", { name: "关闭规则表单" }).click();
+    await expect(addDrawer).toHaveCount(0);
+    await expect(toolbarAdd).toBeFocused();
+
+    // A row Edit survives its separate route and returns to the same button.
+    const firstRow = page
+      .getByRole("row")
+      .filter({ has: page.getByRole("button", { name: "编辑", exact: true }) })
+      .first();
+    const editButton = firstRow.getByRole("button", {
+      name: "编辑",
+      exact: true,
+    });
+    await editButton.click();
+    const editDrawer = page.getByRole("dialog");
+    await expect(editDrawer).toBeVisible();
+    await editDrawer.getByRole("button", { name: "关闭规则表单" }).click();
+    await expect(editDrawer).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "识别类型", exact: true }),
+    ).toBeVisible();
+    await expect(editButton).toBeFocused();
+
+    // Copy restores its own per-row control rather than any same-text button.
+    const copyButton = firstRow.getByRole("button", {
+      name: "复制",
+      exact: true,
+    });
+    await copyButton.click();
+    const copyDrawer = page.getByRole("dialog", { name: /^复制识别类型/ });
+    await expect(copyDrawer).toBeVisible();
+    await copyDrawer.getByRole("button", { name: "关闭规则表单" }).click();
+    await expect(copyDrawer).toHaveCount(0);
+    await expect(copyButton).toBeFocused();
+  });
+
   for (const scheme of ["light", "dark"] as const) {
     test(`PATCH-20261129-4 放弃未保存 keeps the Rules decision card content-sized at 390x520 (${scheme})`, async ({
       page,
