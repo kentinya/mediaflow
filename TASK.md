@@ -7,18 +7,46 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED
-Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..6f86e2d69a9c84be49178f5c1ec5dd37fff1f68e
+Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..aa2bf5c00885a2a7a30d13c8e205200201f7cdbe
+Handoff: 32a0639787899b705c4e537c44a6401ff3f47990
 Prior PASS: 2b1efd9340c4cf06ed13ab2f297cd50d78136c88
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: B INDEPENDENT REVIEW
+Next: DEVELOPER FIX SAME TASK
 ```
+
+## 当前修正 · 元数据单项测试按当前发布版本恢复
+
+**B 决定为 FIX REQUIRED。** `aa2bf5c0..32a06397` 只有本文件差异。上轮两个阻塞已复验通过。在 390×520 与 390×300 下，分类自定义长题材可读、可保存，并可在行内准确读回。识别类型的完整流程检查在版本冲突和重读失败时各显示一组恢复提示，重读成功后保留草稿与输入，手动重跑使用新版。
+
+在「整理规则 → 元数据策略 → 编辑 → 单项测试」查询 `One`、年份 `2001`，查询成功。另一会话编辑同一策略，把语言从 `zh-CN` 改为 `en-US` 并保存。第一会话的后台清单已读到新策略，原查询结果仍显示为有效。按提示再次查询，连续两次收到版本冲突，连通性测试同样被拒绝。关闭并重新打开同一策略后，查询名称和年份为空，重新输入以后查询才成功。旧结果和当前可测试状态由此脱节，提示的「请重新查询」无法恢复。适用 `V2-RULES-006/011`。[单项测试的现行旅程](docs/product-experience.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)
+
+### 开发指导与验收
+
+1. 在 `RulesObjectCard.tsx` 向 `MetadataDiagnostics.tsx` 提供清单已观察到的 Active。让两项诊断的证据关联各自提交时的候选、样本与精确版本。清单读到新版后把旧结果标为过期；后台直接拒绝旧版本时，也进入同一个卡内恢复状态。新版被观察到后才收到的旧结果只作为过期证据显示。
+2. 当本卡的诊断基线过期，在「单项测试」内提示已发布配置变化，并提供「重新读取当前 Active」。沿用现有表单权威读取，保留表单草稿、媒体名称、年份及两项各自的历史结果。重读失败时保留入口并说明可再次读取。读取成功后由用户点击所需诊断，用新版的修订 ID、版本和摘要提交当前候选。重读只读取配置。保存仍使用表单原有的基线配对及冲突恢复。
+3. 用现有真实 Python/SQLite 浏览器用例扩展两会话旅程。先执行两项诊断，第二会话修改同一策略语言后保存，核对原结果过期。用完整流程现有的两会话方式覆盖后台清单暂时读不到新版时服务端先返回冲突，随后在卡内重读失败并恢复。检查草稿和查询样本保留，重读期间没有诊断请求，重读后的两个入口各经一次明确点击提交最新版本，结果各归原处。使用本地测试 Provider。
+
+Developer 跑新增真实入口用例和直接影响的规则测试。在 `web/` 执行以下命令，根目录执行 `python3 scripts/check_governance.py` 和 `git diff --check`。
+
+```sh
+npm run test -- run src/features/rules/RulesObjectTestPanel.test.tsx src/features/rules/RulesEditPage.test.tsx src/features/rules/RulesWorkspacePage.test.tsx
+npm run typecheck
+npm run lint
+npm run format:check
+npm run build
+npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/rules-workspace.python.spec.ts
+```
+
+B 在本候选独立运行真实 Python Rules Playwright，16 项通过。Web 静态检查、生产构建、Python 静态检查和治理检查通过。三种视口各采集了 47 个状态的对照图，共 584 对。复现新阻塞后停止全量 Python 和 Web Playwright。T4 在修正候选完成，保留原 Task 的定稿、发布、权限和零媒体写入验收。
+
+本地证据位于 `.git/validation-evidence/aa2bf5c00885a2a7a30d13c8e205200201f7cdbe/B-review/`，可查看 `metadata-active-change.log`、`metadata-old-query-result.png` 与 `metadata-query-conflict.png`。
 
 ## 复现与目标
 
