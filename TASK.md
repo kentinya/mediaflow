@@ -7,7 +7,7 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
@@ -17,7 +17,7 @@ Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..c0758ec60e0c50db193a0dbbefe8
 Prior PASS: 67447d3acd26186920b3f1adcadbd1270c3238d2
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: DEVELOPER CORRECTION
+Next: B INDEPENDENT REVIEW
 ```
 
 ### 打回依据
@@ -167,3 +167,15 @@ B 用 `c0758ec60e0c50db193a0dbbefe8c91b38befac2` 的生产构建连接真实 Pyt
 完整流程的 503 恢复、离线题材命中 `Movies/Animation`、C 复用 A 策略后仍为 C、目录原值保存复开、双会话过期提交 409 和未知保存一次提交核对均通过。证据目录为 `.git/validation-evidence/c0758ec60e0c50db193a0dbbefe8c91b38befac2/B-review/`。逐屏报告 SHA-256 为 `3e510fda433e16d7adfecc6768d96b856cff025b707584fa6c3f523676a6a081`。
 
 Python 全量运行 2395 项，7 项按环境配置跳过。Web 全量 Playwright 316 项、真实 Python Rules E2E 11 项通过。Vitest 全量 1814 项断言通过，`ManualOrganizeDialog.test.tsx` 运行期间出现一条未捕获的 `window is not defined`，全量进程失败。该文件隔离运行 79 项通过。静态检查、生产构建、源码外 wheel 安装通过。Docker 第一次读取手动整理分析时 Worker 已到达 `prepared`，冒烟脚本期望 `analyzing` 并退出。相同镜像与原命令在新的隔离栈中通过，保留两份日志。B 对修正候选重新执行适用门禁。
+
+### Developer 交接 · 第七轮修复
+
+源码候选 `a257052c`（实现与测试）；本轮 `TASK.md` 只记录交接。未推送、未发布、未自签 PASS。
+
+- **根因与修正。** `.mf-rules-complete-flow-inputs` 的标签和原生控件没有可收缩约束，来源资源库下拉按最长选项保留固有宽度：普通选项下为 257px，长名称下达到 716px，超出 160px 列并撑宽正文。为标签补 `min-width: 0`，为输入框和下拉框补 `width: 100% / min-width: 0 / max-width: 100%`。只改共用样式；双栏配对、正文纵向滚动、固定页脚和既有键盘路径未改，页面脚本与后端合同未改。
+- **新增真实入口验证。** 识别类型添加、编辑、复制三种卡片从实际入口进入「完整流程检查」；三视口 × 三模式逐项测量标签与控件边界、列内不重叠、正文 `clientWidth/scrollWidth`，把长来源名称注入真实 `form-authority` 响应后仍可选择，滚到末端后显式运行检查并得到 `Movies/Animation`。修复前同一用例在旧构建失败：1440 下控件右缘 1077 超出标签右缘 714；修复后 1440 控件宽 353、两种 390 宽 160，正文宽度分别为 758/758、356/356。
+- **首次读取失败恢复。** 390×300 下将进入检查后的第一次 `form-authority` 置为 503，断言卡内出现「重新读取当前 Active」且不暴露运行按钮；重读后显示样本输入，切回设置保留 ID/名称草稿；显式运行请求携带重读得到的精确 `revisionId` 与 `revisionSequence`，离线题材 `Animation` 返回 `Movies/Animation`，改为 `Documentary` 后结果标记过期；运行前没有完整流程请求。
+- **验证。** `web/` 聚焦 Vitest 10 文件 187 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 首次联合运行 20 项通过、1 项既知 390×520 浅色焦点间歇失败；隔离 `rules-identity` 7 项通过，联合重跑 21 项通过。真实 Python `rules-workspace.python` 13 项通过。根目录 `check_governance.py` PASS、`git diff --check` 无输出；直接受影响 Python 21 项通过。
+- **定向证据。** `.git/validation-evidence/a257052c/developer-visual/` 含三种视口 × 三种模式的首屏、末端和结果共 27 张截图及 `geometry.json`（9 组控件边界与正文宽度）；同目录 `logs/` 保存 Vitest、浏览器、真实 Python、质量门禁、治理和受影响 Python 日志。
+- **领域差异。** 本轮无新增字段映射；仍沿用此前记录的权限与字段差异。长来源名称通过真实响应的测试夹具注入，入口、卡片、保存与运行均为真实路径。
+- **剩余风险。** 47 状态 × 3 视口的完整并排逐屏核对和 T4 全量回归未由 Developer 执行，按分工交 B；定向截图不是完整并排验收。`rules-identity` 的 390×520 放弃未保存焦点断言仍为既知间歇失败，本轮未修改该历史用例。
