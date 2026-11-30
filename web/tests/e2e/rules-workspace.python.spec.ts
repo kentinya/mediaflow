@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 
 /**
@@ -258,6 +258,69 @@ test.describe("Rules workspace experience (real Python)", () => {
     await discardOpenCard(page);
   });
 
+  test("the add-rule sub-dialog stays visibly inside the outer card on short screens", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 520 });
+    await connectOn(page, "/rules?section=classificationPolicies");
+    await page.getByRole("button", { name: "添加分类规则" }).click();
+    const dialog = page.getByRole("dialog", { name: "添加分类规则" });
+    const openSubdialog = async () => {
+      await dialog.getByRole("button", { name: "添加规则" }).click();
+      const subdialog = dialog.getByRole("dialog", { name: "添加规则" });
+      await expect(subdialog).toBeVisible();
+      return subdialog;
+    };
+    const assertNestedCardAndFooter = async (subdialog: Locator) => {
+      const outerBox = await dialog.boundingBox();
+      const subdialogBox = await subdialog.boundingBox();
+      expect(subdialogBox?.width ?? 0).toBeLessThan((outerBox?.width ?? 0) - 8);
+      expect(subdialogBox?.height ?? 0).toBeLessThan(
+        (outerBox?.height ?? 0) - 8,
+      );
+      const add = subdialog.getByRole("button", {
+        name: "添加",
+        exact: true,
+      });
+      await expect(add).toBeInViewport();
+      const body = subdialog.locator(".mf-rules-subdialog-body");
+      await body.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      await expect
+        .poll(async () =>
+          body.evaluate(
+            (element) =>
+              Math.ceil(element.scrollTop + element.clientHeight) >=
+              element.scrollHeight - 1,
+          ),
+        )
+        .toBe(true);
+      await expect(add).toBeInViewport();
+    };
+
+    for (const viewport of [
+      { width: 390, height: 520 },
+      { width: 390, height: 300 },
+    ]) {
+      await page.setViewportSize(viewport);
+      const subdialog = await openSubdialog();
+      await assertNestedCardAndFooter(subdialog);
+      await subdialog.getByRole("button", { name: "取消" }).click();
+      await expect(subdialog).toHaveCount(0);
+    }
+
+    // The same boundary, fixed footer and scroll remain usable with the
+    // reduced-motion preference.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 390, height: 300 });
+    const reduced = await openSubdialog();
+    await assertNestedCardAndFooter(reduced);
+    await reduced.getByRole("button", { name: "取消" }).click();
+    await expect(reduced).toHaveCount(0);
+    await discardOpenCard(page);
+  });
+
   test("classification adds templates through the smaller dialog, edits inline and browses directories read-only", async ({
     page,
   }) => {
@@ -321,23 +384,40 @@ test.describe("Rules workspace experience (real Python)", () => {
       editor.getByRole("checkbox", { name: /剧集/ }),
     ).not.toBeChecked();
 
-    // The destination browser reads the real configured MediaLibrary root and
-    // offers the root selection without creating a directory. Switching the
-    // library revalidates the kept path; clearing it and browsing the root
-    // proves the isolated real read.
+    // The real template prefilled a directory that does not exist yet. The
+    // missing read must let the operator continue from the real library root
+    // without changing the unconfirmed draft, then confirm an actual subdir.
     await editor.getByLabel("目标媒体库").selectOption("movies");
-    await editor.getByLabel("相对路径").fill("");
+    await expect(editor.getByLabel("相对路径")).toHaveValue("动画电影");
     await editor.getByRole("button", { name: "浏览目录" }).click();
     const picker = editor.getByRole("group", { name: "选择目标目录" });
-    // The root is an explicit browse starting point, not a confirmable target.
-    await picker.getByRole("button", { name: "库根" }).click();
-    await expect(picker.getByText(/库根只是浏览起点/)).toBeVisible();
-    await expect(picker.getByRole("button", { name: "选择库根" })).toHaveCount(
-      0,
+    await expect(picker.getByText(/目录不存在/)).toBeVisible();
+    await expect(editor.getByLabel("相对路径")).toHaveValue("动画电影");
+    await picker.getByRole("button", { name: "从库根开始浏览" }).click();
+    await expect(picker.getByRole("button", { name: "Live" })).toBeVisible();
+    await picker.getByRole("button", { name: "Live" }).click();
+    await picker.getByRole("button", { name: "选择当前目录" }).click();
+    await expect(editor.getByLabel("相对路径")).toHaveValue("Live");
+    await expect(editor.getByTestId("destination-contract")).toContainText(
+      "Live",
     );
-    await picker.getByRole("button", { name: "取消" }).click();
-    await expect(picker).toHaveCount(0);
-    await expect(editor.getByLabel("相对路径")).toHaveValue("");
+    await editor.getByRole("button", { name: "应用" }).click();
+
+    // Save, then reopen through the same real list and read back the exact
+    // confirmed directory from the published Active.
+    await dialog.getByRole("button", { name: "保存" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page
+      .getByRole("searchbox", { name: "搜索分类规则名称" })
+      .fill("界面分类策略");
+    const row = page.getByRole("row", { name: /界面分类策略/ });
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "编辑" }).click();
+    const reopened = page.getByRole("dialog", {
+      name: "编辑分类规则 · 界面分类策略",
+    });
+    await reopened.getByRole("button", { name: "编辑规则 2" }).click();
+    await expect(reopened.getByLabel("相对路径")).toHaveValue("Live");
     await discardOpenCard(page);
   });
 });

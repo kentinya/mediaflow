@@ -17925,6 +17925,9 @@ html[data-appearance-scheme]
   list-style: none;
 }
 .mf-rules-directory-list button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   width: 100%;
   min-height: 30px;
   padding: 4px 8px;
@@ -17936,6 +17939,16 @@ html[data-appearance-scheme]
   font-size: 13px;
   text-align: left;
   cursor: pointer;
+}
+.mf-rules-directory-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mf-rules-directory-boundary {
+  flex: 0 0 auto;
+  color: var(--theme-muted);
+  font-size: 11px;
+  font-weight: 400;
 }
 .mf-rules-directory-list button:focus-visible,
 .mf-rules-directory-list button:hover {
@@ -17990,6 +18003,7 @@ html[data-appearance-scheme]
 }
 .mf-rules-subdialog-head {
   display: flex;
+  flex: 0 0 auto;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
@@ -18056,6 +18070,7 @@ html[data-appearance-scheme]
 }
 .mf-rules-subdialog-footer {
   display: flex;
+  flex: 0 0 auto;
   justify-content: flex-end;
   gap: 8px;
   padding: 10px 16px 14px;
@@ -18067,21 +18082,30 @@ html[data-appearance-scheme]
   .mf-rules-table {
     min-width: 1040px;
   }
+  /* Keep the smaller card visibly inside the outer card on narrow screens.
+     The outer card uses an 8px viewport inset here; the sub-dialog keeps a
+     16px inset and a matching reduced height so its own scroll/footer remain
+     usable without ever covering the outer card edge. */
   .mf-rules-subdialog-layer {
-    padding: 8px;
+    padding: 16px;
   }
   .mf-rules-subdialog {
     width: min(520px, 100%);
-    max-height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 32px);
   }
 }
 
 @media (max-width: 420px) {
+  /* The outer card occupies a 4px viewport inset at this width. A 16px
+     sub-dialog inset and 32px reduced height keep the outer boundary visible
+     at 390x520 and 390x300 while preserving the fixed footer and measured
+     scroll region. */
   .mf-rules-subdialog-layer {
-    padding: 4px;
+    padding: 16px;
   }
   .mf-rules-subdialog {
-    max-height: calc(100dvh - 8px);
+    width: min(520px, 100%);
+    max-height: calc(100dvh - 32px);
     border-radius: 10px;
   }
   .mf-rules-subdialog-footer {

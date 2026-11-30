@@ -382,7 +382,7 @@ describe("AppShell", () => {
     }
   });
 
-  it("renders Overview without a keyword search", async () => {
+  it("renders the merged Overview with only its local binding search", async () => {
     authStore.setToken("shell-test-token");
     vi.stubGlobal(
       "fetch",
@@ -396,8 +396,18 @@ describe("AppShell", () => {
     );
     renderApp("/rules");
 
-    await screen.findByRole("heading", { name: "规则关系概览" });
-    expect(screen.queryByRole("searchbox")).toBeNull();
+    await screen.findByRole("heading", { name: "规则概览" });
+    // The merged Overview owns exactly one local type-binding search. The
+    // shared shell still provides no keyword search of its own.
+    const main = screen.getByRole("main");
+    const localSearches = within(main).getAllByRole("searchbox");
+    expect(localSearches).toHaveLength(1);
+    expect(localSearches[0]).toHaveAccessibleName("搜索识别类型名称");
+    const topbar = document.querySelector<HTMLElement>(".mf-shell-topbar");
+    expect(topbar).not.toBeNull();
+    expect(
+      topbar?.querySelector('input[type="search"], [role="searchbox"]'),
+    ).toBeNull();
   });
 
   it("renders only the task center's own semantic title, without the shell location hint", async () => {

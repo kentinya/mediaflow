@@ -857,13 +857,18 @@ safety semantics remain.
   separates the internal list from one inline rule editor that expands next to the chosen row with
   explicit cancel/apply; its Add-rule button opens a smaller sub-dialog whose editable candidate
   starts blank or from the eight templates and offers Add/Add and continue, updating only the outer
-  draft until the outer Save. Media type is one movie/TV
+  draft until the outer Save. The sub-dialog stays visibly inside the outer card on narrow and short
+  viewports, keeps its fixed footer and measured body scroll, and remains usable with reduced motion.
+  Media type is one movie/TV
   multi-select compatible with `mediaType`, `mediaTypes` and the existing `mediaType` precedence;
   genre, country, language, custom keyword and numeric conditions remain editable and coloured, and
   ordering/priority/matching/stop/carry-over semantics are the existing domain ones. The target uses
   the existing read-only directory browse within the selected MediaLibrary, starting at its root
   but confirming only an existing in-library relative directory, or a validated manual relative
-  directory; switching libraries isolates pending directory reads and revalidates the path, cancel
+  directory; a missing or invalid current path can continue from the root without changing the
+  unconfirmed draft, confirming preserves the exact API-returned path components (including
+  boundary whitespace, visibly marked when siblings would otherwise look identical), switching
+  libraries isolates pending directory reads and revalidates the path, cancel
   keeps the prior target, and no browse, cancel or rule save creates a directory or media file. Organize groups operation/conflict, attachments, duplicate detection and
   rollback/cleanup, explains units and destructive effects without promising universal rollback.
   Existing fields, hidden values and explicit legacy destination conversion remain available; no

@@ -405,6 +405,255 @@ describe("classification destination authoring", () => {
     );
   });
 
+  it("recovers a missing template path by browsing from the library root without changing the draft", async () => {
+    const missingTemplate = {
+      ...REVISED_POLICY,
+      rules: [
+        {
+          ...REVISED_POLICY.rules[0],
+          result: { mediaLibraryId: "movies", path: ["动画电影"] },
+        },
+      ],
+    };
+    const calls: { method: string; url: string }[] = [];
+    const saves: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        calls.push({ method, url });
+        if (url.endsWith("/auth/principal"))
+          return new Response(
+            JSON.stringify({ principal_id: "rules-principal-a" }),
+          );
+        if (url.endsWith("/inventory"))
+          return new Response(JSON.stringify(rulesPayload));
+        if (url.endsWith("/form-authority"))
+          return new Response(JSON.stringify(formAuthorityPayload));
+        if (url.includes("/api/media-libraries/movies/files")) {
+          const path =
+            new URL(url, "http://localhost").searchParams.get("path") ?? "";
+          if (path === "动画电影")
+            return new Response(
+              JSON.stringify({
+                error: {
+                  code: "storage_browser_not_found",
+                  details: { category: "not_found" },
+                },
+              }),
+              { status: 404 },
+            );
+          return new Response(
+            JSON.stringify(
+              filesPayload(
+                path,
+                path === ""
+                  ? [directoryEntry("Live", "Live")]
+                  : path === "Live"
+                    ? [
+                        directoryEntry(
+                          "Gamma-Directory",
+                          "Live/Gamma-Directory",
+                        ),
+                      ]
+                    : [],
+              ),
+            ),
+          );
+        }
+        if (
+          url.includes("/objects/classificationPolicies/") &&
+          method !== "PUT"
+        )
+          return new Response(JSON.stringify(editPayload(missingTemplate)));
+        if (url.includes("/objects/") && method === "PUT") {
+          saves.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          return new Response(
+            JSON.stringify({
+              status: "active",
+              revisionId: "22222222-2222-4222-8222-222222222222",
+              version: 2,
+              digest: "c".repeat(64),
+              active: {
+                revisionId: "22222222-2222-4222-8222-222222222222",
+                version: 2,
+                digest: "c".repeat(64),
+              },
+              message: "published",
+              nextAction: "none",
+            }),
+          );
+        }
+        return new Response(JSON.stringify({ error: { code: "not_found" } }), {
+          status: 404,
+        });
+      }),
+    );
+    authStore.setToken("rules-token");
+    renderApp("/rules/edit/classificationPolicies/class-a");
+    await screen.findByRole("dialog", {
+      name: "编辑分类规则 · Movie classification",
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "编辑规则 1" }));
+    const path = screen.getByLabelText("相对路径");
+    expect(path).toHaveValue("动画电影");
+
+    await user.click(screen.getByRole("button", { name: "浏览目录" }));
+    const picker = await screen.findByRole("group", {
+      name: "选择目标目录",
+    });
+    expect(await within(picker).findByText(/目录不存在/)).toBeVisible();
+    expect(path).toHaveValue("动画电影");
+    // A missing prefilled template path can continue from the real root; the
+    // unconfirmed draft is kept until an actual subdirectory is chosen.
+    await user.click(
+      within(picker).getByRole("button", { name: "从库根开始浏览" }),
+    );
+    expect(
+      await within(picker).findByRole("button", { name: "Live" }),
+    ).toBeVisible();
+    await user.click(within(picker).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("group", { name: "选择目标目录" })).toBeNull();
+    expect(path).toHaveValue("动画电影");
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: "浏览目录" }));
+    const reopened = await screen.findByRole("group", {
+      name: "选择目标目录",
+    });
+    await user.click(
+      within(reopened).getByRole("button", { name: "从库根开始浏览" }),
+    );
+    await user.click(
+      await within(reopened).findByRole("button", { name: "Live" }),
+    );
+    await user.click(
+      within(reopened).getByRole("button", { name: "选择当前目录" }),
+    );
+    expect(screen.getByLabelText("相对路径")).toHaveValue("Live");
+    expect(screen.getByTestId("destination-contract")).toHaveTextContent(
+      "Live",
+    );
+
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    const submitted = saves[0]?.object as Record<string, unknown>;
+    const rules = submitted.rules as Record<string, unknown>[];
+    const result = rules[0]?.result as Record<string, unknown>;
+    expect(result.path).toEqual(["Live"]);
+  });
+
+  it("confirms the exact API directory path when boundary-whitespace siblings coexist", async () => {
+    const paddedPolicy = {
+      ...REVISED_POLICY,
+      rules: [
+        {
+          ...REVISED_POLICY.rules[0],
+          result: { mediaLibraryId: "movies", path: [] },
+        },
+      ],
+    };
+    const saves: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url.endsWith("/auth/principal"))
+          return new Response(
+            JSON.stringify({ principal_id: "rules-principal-a" }),
+          );
+        if (url.endsWith("/inventory"))
+          return new Response(JSON.stringify(rulesPayload));
+        if (url.endsWith("/form-authority"))
+          return new Response(JSON.stringify(formAuthorityPayload));
+        if (url.includes("/api/media-libraries/movies/files")) {
+          const path =
+            new URL(url, "http://localhost").searchParams.get("path") ?? "";
+          return new Response(
+            JSON.stringify(
+              filesPayload(
+                path,
+                path === ""
+                  ? [
+                      directoryEntry("B padded folder", "B padded folder"),
+                      directoryEntry("B padded folder ", "B padded folder "),
+                    ]
+                  : [],
+              ),
+            ),
+          );
+        }
+        if (
+          url.includes("/objects/classificationPolicies/") &&
+          method !== "PUT"
+        )
+          return new Response(JSON.stringify(editPayload(paddedPolicy)));
+        if (url.includes("/objects/") && method === "PUT") {
+          saves.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          return new Response(
+            JSON.stringify({
+              status: "active",
+              revisionId: "22222222-2222-4222-8222-222222222222",
+              version: 2,
+              digest: "c".repeat(64),
+              active: {
+                revisionId: "22222222-2222-4222-8222-222222222222",
+                version: 2,
+                digest: "c".repeat(64),
+              },
+              message: "published",
+              nextAction: "none",
+            }),
+          );
+        }
+        return new Response(JSON.stringify({ error: { code: "not_found" } }), {
+          status: 404,
+        });
+      }),
+    );
+    authStore.setToken("rules-token");
+    renderApp("/rules/edit/classificationPolicies/class-a");
+    await screen.findByRole("dialog", {
+      name: "编辑分类规则 · Movie classification",
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "编辑规则 1" }));
+    await user.click(screen.getByRole("button", { name: "浏览目录" }));
+    const picker = await screen.findByRole("group", {
+      name: "选择目标目录",
+    });
+    const plain = picker.querySelector<HTMLButtonElement>(
+      '[data-directory-path="B padded folder"]',
+    );
+    const padded = picker.querySelector<HTMLButtonElement>(
+      '[data-directory-path="B padded folder "]',
+    );
+    expect(plain).not.toBeNull();
+    expect(padded).not.toBeNull();
+    expect(plain?.textContent).toBe("B padded folder");
+    // The trailing space is visible in the row itself, not only in a tooltip.
+    expect(padded?.textContent).toContain("B padded folder␣");
+    expect(padded?.textContent).toContain("首尾空格，按原值选择");
+    await user.click(padded as HTMLButtonElement);
+    await user.click(
+      within(picker).getByRole("button", { name: "选择当前目录" }),
+    );
+    // Confirming preserves the exact API path, including its trailing space.
+    expect(screen.getByLabelText("相对路径")).toHaveValue("B padded folder ");
+    expect(screen.getByTestId("destination-contract")).toHaveTextContent(
+      "B padded folder ",
+    );
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    const submitted = saves[0]?.object as Record<string, unknown>;
+    const rules = submitted.rules as Record<string, unknown>[];
+    const result = rules[0]?.result as Record<string, unknown>;
+    expect(result.path).toEqual(["B padded folder "]);
+  });
+
   it("edits a template candidate inside the smaller card and applies or cancels inline changes", async () => {
     const saves: Record<string, unknown>[] = [];
     stubFetch(REVISED_POLICY, saves);

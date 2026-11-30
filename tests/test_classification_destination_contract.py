@@ -104,6 +104,17 @@ class ClassificationPathNormalizationTests(unittest.TestCase):
             normalize_classification_path("外语电影/日本/动画")[0], "外语电影/日本/动画"
         )
 
+    def test_boundary_whitespace_components_round_trip_exactly(self) -> None:
+        """A real directory's boundary spaces are identity, not formatting."""
+
+        path, segments = normalize_classification_path(["Live", "B padded folder "])
+        self.assertEqual(path, "Live/B padded folder ")
+        self.assertEqual(segments, ("Live", "B padded folder "))
+        rule = ClassificationRule("r", "R", "movies", ["Live", "B padded folder "])
+        self.assertEqual(rule.path, "Live/B padded folder ")
+        self.assertEqual(rule.category, "Live")
+        self.assertEqual(rule.subcategory, "B padded folder ")
+
     def test_unsafe_paths_are_rejected(self) -> None:
         for value in (
             "",

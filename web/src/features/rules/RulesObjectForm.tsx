@@ -1697,6 +1697,35 @@ function mediaLibraryFailureCopy(failure: MediaLibraryFilesFailure): string {
   return labels[failure.kind] ?? failure.title;
 }
 
+/** A path-bound failure may continue from the real library root. */
+function canBrowseFromRoot(kind: MediaLibraryFilesFailure["kind"]): boolean {
+  return (
+    kind === "not_found" || kind === "not_directory" || kind === "invalid_path"
+  );
+}
+
+/**
+ * Make boundary whitespace visible without changing the directory identity.
+ * The API returns the exact stored name; only this presentation substitutes a
+ * visible marker for leading/trailing whitespace so two otherwise identical
+ * rows remain distinguishable before the operator confirms one.
+ */
+function visibleDirectoryName(name: string): string {
+  const leading = /^\s+/.exec(name)?.[0].length ?? 0;
+  const trailing = /\s+$/.exec(name)?.[0].length ?? 0;
+  if (leading === 0 && trailing === 0) return name;
+  const core = name.slice(leading, name.length - trailing);
+  return `${"\u2423".repeat(leading)}${core}${"\u2423".repeat(trailing)}`;
+}
+
+function hasBoundaryWhitespace(value: string): boolean {
+  return value !== value.trim();
+}
+
+function pathHasBoundaryWhitespace(path: string): boolean {
+  return path.split("/").some((part) => hasBoundaryWhitespace(part));
+}
+
 /**
  * One multi-select chip group. Suggested values are real checkboxes; stored
  * values outside the suggestion list stay visible and removable, and free
@@ -1858,6 +1887,10 @@ function DestinationEditor({
   const [failure, setFailure] = useState<MediaLibraryFilesFailure | null>(null);
   const [loading, setLoading] = useState(false);
   const [pathIssue, setPathIssue] = useState<string | null>(null);
+  // The exact path the current listing or failed read belongs to. It changes
+  // only when a browse is requested, so a failed template/typed path can
+  // continue from the library root while the outer draft keeps its value.
+  const [browsePath, setBrowsePath] = useState(path);
   const requestRef = useRef(0);
   const mountedRef = useRef(true);
   const pathRef = useRef(path);
@@ -1908,6 +1941,7 @@ function DestinationEditor({
     if (libraryId === "") return;
     const requestId = requestRef.current + 1;
     requestRef.current = requestId;
+    setBrowsePath(relativePath);
     setLoading(true);
     setFailure(null);
     try {
@@ -1956,12 +1990,11 @@ function DestinationEditor({
       return;
     }
     setPathIssue(null);
-    onPathChange(
-      relativePath
-        .split("/")
-        .map((part) => part.trim())
-        .filter((part) => part !== ""),
-    );
+    // The API already returned the exact safe components. Keep their literal
+    // spelling, including boundary whitespace; trimming here would silently
+    // replace a real directory (for example `B padded folder `) with a
+    // different sibling that happens to share the trimmed name.
+    onPathChange(relativePath.split("/"));
     setOpen(false);
   };
 
@@ -2040,7 +2073,8 @@ function DestinationEditor({
         >
           <div className="mf-rules-directory-head">
             <strong>
-              {library?.name ?? "媒体库"} · {path === "" ? "库根" : path}
+              {library?.name ?? "媒体库"} ·{" "}
+              {browsePath === "" ? "库根" : browsePath}
             </strong>
             <button
               type="button"
@@ -2050,20 +2084,40 @@ function DestinationEditor({
               ×
             </button>
           </div>
+          {pathHasBoundaryWhitespace(model?.path ?? browsePath) ? (
+            <p className="mf-rules-field-hint" role="status">
+              该路径包含首尾空格；浏览与确认按 API
+              返回的原值保留，不会改名或裁掉空格。
+            </p>
+          ) : null}
           {loading && model === null ? (
             <p role="status">正在读取目录...</p>
           ) : null}
           {failure ? (
             <div className="mf-rules-save-failure" role="alert">
-              <p>{mediaLibraryFailureCopy(failure)}</p>
+              <p>
+                {mediaLibraryFailureCopy(failure)}。当前草稿中的相对路径
+                {path === "" ? "仍为空" : `「${path}」保持不变`}。
+              </p>
               <p className="mf-rules-durable">下一步：{failure.nextAction}</p>
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                onClick={() => void load(model?.path ?? path)}
-              >
-                重新读取
-              </button>
+              <div className="mf-actions">
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  onClick={() => void load(browsePath)}
+                >
+                  重新读取
+                </button>
+                {canBrowseFromRoot(failure.kind) && browsePath !== "" ? (
+                  <button
+                    type="button"
+                    className="mf-button mf-button-secondary"
+                    onClick={() => void load("")}
+                  >
+                    从库根开始浏览
+                  </button>
+                ) : null}
+              </div>
             </div>
           ) : null}
           {model ? (
@@ -2085,10 +2139,16 @@ function DestinationEditor({
                       crumb.path === model.path ? "page" : undefined
                     }
                   >
-                    {crumb.name}
+                    {visibleDirectoryName(crumb.name)}
                   </button>
                 ))}
               </div>
+              {model.path === "" && path !== "" ? (
+                <p className="mf-rules-field-hint" role="status">
+                  正在从库根继续浏览；草稿中的相对路径「{path}」保持不变，
+                  选择库内子目录后才会替换。
+                </p>
+              ) : null}
               <div className="mf-actions mf-rules-directory-actions">
                 {model.path === "" ? (
                   <span className="mf-rules-field-hint" role="status">
@@ -2145,9 +2205,17 @@ function DestinationEditor({
                         <li key={entry.path}>
                           <button
                             type="button"
+                            data-directory-path={entry.path}
                             onClick={() => void load(entry.path)}
                           >
-                            {entry.name}
+                            <span className="mf-rules-directory-name">
+                              {visibleDirectoryName(entry.name)}
+                            </span>
+                            {hasBoundaryWhitespace(entry.name) ? (
+                              <small className="mf-rules-directory-boundary">
+                                首尾空格，按原值选择
+                              </small>
+                            ) : null}
                           </button>
                         </li>
                       ))}

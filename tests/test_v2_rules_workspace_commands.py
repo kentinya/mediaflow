@@ -960,6 +960,28 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertEqual(preserved.digest, original.digest)
         self.assertEqual(preserved.document, original.document)
 
+    def test_boundary_whitespace_classification_path_round_trips_on_publish_and_reopen(
+        self,
+    ) -> None:
+        """A selected `B padded folder ` stays that exact directory after Save."""
+
+        candidate = copy.deepcopy(self.active_section("classificationPolicies")[0])
+        candidate["rules"][0]["result"]["path"] = ["Live", "B padded folder "]
+        self.save("classificationPolicies", candidate, object_id="A")
+
+        stored = next(
+            item for item in self.active_section("classificationPolicies") if item["id"] == "A"
+        )
+        self.assertEqual(
+            stored["rules"][0]["result"]["path"],
+            ["Live", "B padded folder "],
+        )
+        reopened = self.commands.edit_projection("classificationPolicies", "A")
+        self.assertEqual(
+            reopened["object"]["rules"][0]["result"]["path"],
+            ["Live", "B padded folder "],
+        )
+
     def test_unconfigured_provider_and_missing_library_are_visible_blockers(self) -> None:
         before = self.configuration.active()
         with self.assertRaises(RulesWorkspaceSaveError) as caught:

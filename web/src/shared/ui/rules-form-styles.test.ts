@@ -174,6 +174,15 @@ describe("Rules workspace readability CSS", () => {
     expect(subdialog).toContain("width: min(560px, 100%)");
     const outer = declarationsFor(".mf-rules-form-card").join("\n");
     expect(outer).toContain("width: min(760px, 100%)");
+    // At every narrow/short breakpoint the sub-dialog keeps an inset and a
+    // reduced max-height, leaving the outer card boundary visible around it.
+    const layer = declarationsFor(".mf-rules-subdialog-layer").join("\n");
+    expect(layer).toContain("padding: 16px");
+    expect(subdialog).toContain("max-height: calc(100dvh - 32px)");
+    const footer = declarationsFor(".mf-rules-subdialog-footer").join("\n");
+    expect(footer).toContain("flex: 0 0 auto");
+    const head = declarationsFor(".mf-rules-subdialog-head").join("\n");
+    expect(head).toContain("flex: 0 0 auto");
   });
 
   it("uses fixed table columns with room for name and ID on one line", () => {
