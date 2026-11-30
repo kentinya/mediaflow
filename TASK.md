@@ -7,7 +7,7 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
@@ -79,7 +79,7 @@ SHA-256 `ce3b620eaefb2db0de391029c4ec0a193aad0091d6012f04c4b338a45ac93d67`。
 
 采用 T4，覆盖并发发布后的精确 Active 读回、Storage 目录访问权限及显式 Provider 测试边界。
 
-**Developer 运行直接受影响的测试。** 根目录运行下列 Python 测试。Provider 测试用 mock 或本地服务，Storage 测试用临时目录。断言目录选择和诊断零写入、C 复用 A 时保留 C、旧分类配置可往返、冲突和未知发布结果安全，测试结果精确归属请求。
+**Developer — 新增／修改与直接受影响测试。** 根目录运行下列 Python 测试。Provider 测试用 mock 或本地服务，Storage 测试用临时目录。断言目录选择和诊断零写入、C 复用 A 时保留 C、旧分类配置可往返、冲突和未知发布结果安全，测试结果精确归属请求。
 
 ```sh
 .venv/bin/python -m unittest tests.test_v2_rules_workspace tests.test_v2_rules_workspace_commands tests.test_v2_rules_workspace_previews tests.test_v2_rules_object_analysis tests.test_classification_destination_contract tests.test_configuration_classification tests.test_naming tests.test_storage_browser tests.test_metadata
@@ -93,7 +93,7 @@ npm run build
 npm run test:e2e -- tests/e2e/rules-readiness.spec.ts tests/e2e/rules-identity.spec.ts
 ```
 
-**B 独立验收。** 复核 `Task Base..候选 SHA`，运行 T4 的适用完整回归与安全、构建及生产制品校验。用独立 Python 进程、临时 SQLite 和本地 Storage/Provider 夹具驱动生产 Web 构建，复现另一会话发布时的自动更新、精确 Active、分类草稿保存读回、只读目录权限和两项元数据诊断。在 `web/` 构建后单独运行下列真实应用测试。逐项检查验收表、21 个卡片入口、按钮测量及三种视口，保存候选绑定的日志、截图与结果。按独立修复流程记录 `PASS` 或 `FIX REQUIRED`，包括实际测试结果和关闭指针。
+**B — 独立验收与完整回归。** 复核 `Task Base..候选 SHA`，运行 T4 的适用完整回归与安全、构建及生产制品校验。用独立 Python 进程、临时 SQLite 和本地 Storage/Provider 夹具驱动生产 Web 构建，复现另一会话发布时的自动更新、精确 Active、分类草稿保存读回、只读目录权限和两项元数据诊断。在 `web/` 构建后单独运行下列真实应用测试。逐项检查验收表、21 个卡片入口、按钮测量及三种视口，保存候选绑定的日志、截图与结果。按独立修复流程记录 `PASS` 或 `FIX REQUIRED`，包括实际测试结果和关闭指针。
 
 ```sh
 npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/rules-workspace.python.spec.ts
@@ -141,3 +141,26 @@ Next: SAME TASK FIX LOOP
 - **测试调整与新增。** 保留任务既有覆盖，更新因当前入口变化而失效的导航、分类 Add 后行内展开、根目录确认及「完成」文案断言；新增合并概览背景/焦点、旧绑定地址与编辑深链、行文本分隔符、候选编辑与取消/应用、候选放弃确认、电影/剧集色差、根目录起点、年份绑定与样本过期、真实 TMDB 单页探测和失败分类测试。未通过删断言、重试或弱化超时处理失败。
 - **文档。** 同步 `V2-RULES-001/006/011` 与现行整理规则旅程：旧绑定入口指向合并概览、名称/ID 同行、候选卡片可编辑与取消/应用、库根仅浏览起点、查询年份进入 Provider/评分且样本变化过期、连通性仅一次单页请求。
 - **未决/风险。** 真实 Python 场景未直接点击 Provider 诊断（环境无外部凭据）；年份、单页与鉴权/超时/限流由隔离 TMDB 传输及应用/API 测试覆盖，B 可在独立临时夹具上复验。三视口、21 个卡片入口、深浅主题及完整 T4 回归仍由 B 在候选上执行。既有未渲染旧分支未在本轮四项阻塞内扩展处理。
+
+### B 复核 · 修正轮仍需修复
+
+```text
+Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..7036bcee98539cc6e782db2e17d21ee1b4bdee7a
+Handoff: 5c9bf27194591b5462802dfc0412866d21cf931f
+Decision: FIX REQUIRED
+Authorized bug acceptance complete: NO
+Next: SAME TASK FIX LOOP
+```
+
+真实应用复验通过合并概览及绑定卡片返回、七族带分隔符的同行身份、模板可编辑和电影／剧集选中色区别。三个视口各打开 21 个入口，所有保留双入口均为 112×36 CSS 像素。另一会话发布后，打开的表单保留筛选和输入，旧基线提交返回 409，未覆盖新 Active。确认国产动画、国产剧、两种媒体的纪录片命中，已有目录 `Live/Gamma-Directory` 保存后按原值读回，期间零媒体写入。实点两项元数据诊断，隔离 Provider 的连通结果为单次访问，已知电影带年份命中，改输入后旧结果过期，未知电影返回无匹配。完整流程使用已发布的 Active，类型 C 复用 A 的命名和分类策略后仍为 C，未包含表单草稿。
+
+以下内容留在同一 Task 修复。
+
+1. **目录浏览无法从不存在的模板路径回到库根。** 在「动画电影」模板保留预填路径，点击「浏览目录」发起 `动画电影` 的读取，真实 API 返回 404。当前面板只提供关闭和重新读取，后者再次读取同一路径。真实库根可访问且包含 `Live`，目前需要关闭浏览器并手动清空草稿路径才能看到它。让路径不存在或无效时可直接从库根继续浏览，保留尚未确认的原路径及取消行为。原生回归从预填值进入，使用实际子目录保存读回。
+2. **目录确认会把选中的精确路径改成同名目录。** 临时媒体库同时存在 `B padded folder` 与末尾带空格的 `B padded folder `。真实 GET 200 保留了后者的精确路径，点击「选择当前目录」却把草稿写成前者。选择器须保留 API 返回的合法路径组件字面值，并让同名可视项的边界空格可辨。补测两目录并存时选择、预览、保存和读回的一致性，保留越界拒绝。
+3. **短屏子卡和外卡一样大。** 390×300 实测两卡均为 382×292，390×520 两卡均高 512。让子卡在窄屏和短屏保持可见的外层边界，维持现有滚动指示及固定底部按钮。用正常动效和减弱动效验证滚到最后一个条件及确认按钮仍可操作。
+4. **同步 AppShell 的旧概览回归。** 全量 Vitest 的 `AppShell.test.tsx` 仍等待「规则关系概览」并要求页面无搜索框。依据本 Task 验证合并概览只含一个绑定清单本地搜索，保留顶栏没有搜索框的约束。修正后复验相应用例。
+
+候选结果为 Python 2,391 项中 1 项失败、7 项跳过。失败是 `TASK.md` 的测试责任标题与已有文档检查约定不符，B 已在本记录中修正标题，重跑 `tests.test_release_security` 的 8 项通过。Vitest 为 1,804 项通过、1 项失败。Web E2E 315 项、真实 Rules E2E 6 项、Python/Web 静态检查、生产构建、wheel 源码外安装和 Docker 安全检查通过。Docker 初次受本机临时目录挂载影响，改用同一镜像和共享的临时目录通过。修复候选由 B 按 T4 重新验收。
+
+日志、候选镜像和 wheel 摘要、三视口截图及本轮补测脚本位于本地 `.git/validation-evidence/7036bcee98539cc6e782db2e17d21ee1b4bdee7a/B-review/`。
