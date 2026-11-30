@@ -203,3 +203,14 @@ B 复核 `0726a860daa4e4c3a8c1f9983e198bc5b595ac54..6f86e2d69a9c84be49178f5c1ec5
 - **实际验证（最终候选）。** 规则相关 Vitest 9 文件 172 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 21 项通过；真实 Python/SQLite `rules-workspace.python` 19 项通过；直接受影响 Python 112 项通过，仍有既有临时目录 `ResourceWarning`。根目录治理检查 PASS，`git diff --check` 无输出。首轮 Python 新增用例曾暴露测试自身假设问题（行可访问名不含隐藏分隔符、比较了配置 schema `version` 而非 `revisionSequence`、切回启用族后未清空状态筛选）以及“分类规则列表”旧标题断言；修正测试后最终候选全部通过，生产代码未因这些断言回退。
 - **定向证据。** `.git/validation-evidence/5312a02b7595427a5764037903124f94183625a5/developer-visual/` 保存最终构建 `index-DJ15KCQH.js` / `index-C0flEQl0.css` 的 30 张截图、6 份逐运行 `facts.json` 和 `validation-summary.md`（SHA-256 `6a39ef914a91c8e50ff5115c924760d84cf03980d901cfb97af6e19c9d5f8501`）。覆盖 1440×900、390×520、390×300 的深浅主题、三族设置卡、整理策略四列清单和有引用移除卡；`facts.json` 记录 Add 卡无可见小标题、五族开关状态、整理策略无状态筛选、四列表头及移除卡边界。
 - **剩余风险与分工。** 47 状态 × 3 视口完整并排逐屏核对、深色长内容与全部 T4 全量门禁仍由 B 执行；本轮定向证据不替代 B 验收。生产构建保留既有 chunk-size 提示，无未解决的测试失败。
+
+### Developer 交接 · 移除核对卡跨越自动清单更新
+
+源码候选 `fc20cdb33529b0100e86a5e7e4e31c7257afcb3b`；B 以 Task Base `0726a860daa4e4c3a8c1f9983e198bc5b595ac54` 至该候选复核。未推送、未发布、未自签 PASS。
+
+- **移除卡独立于列表呈现。** `RulesWorkspacePage` 把同一张移除卡渲染在有行、空清单和搜索无结果三种列表呈现之外。后台自动读取读到新 Active 后，即使搜索词已不再匹配任何行，卡片及其“读取当前清单核对结果”仍保留；核对读取当前 Active 后判定生效或仍在，并沿用原卡内失败、重读和取消路径。
+- **搜索空态文案。** 搜索无结果时只提示调整搜索词或状态筛选，不再声称“当前 Active 配置没有发生变化”。
+- **真实浏览器旅程。** 扩展真实 Python/SQLite `rules-workspace.python`：添加无引用识别类型并按 ID 搜索，确认移除时用 `route.fetch` 让真实服务完成发布、再丢弃浏览器响应；等待页面自身 5 秒清单轮询观察到新 Active，卡片仍未消失；随后点击“读取当前清单核对结果”，卡片按当前 Active 判定移除已生效，搜索词保留，焦点回到清单添加按钮。全程仅一次 DELETE 请求，上游响应为 200。
+- **实际验证。** `RulesWorkspacePage.test.tsx` 69 项通过；规则相关 Vitest 9 文件 174 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 21 项通过；真实 Python/SQLite `rules-workspace.python` 20 项通过（新增旅程 6.1 秒）；直接受影响 Python 112 项通过，仍有既有临时目录 `ResourceWarning`。根目录治理检查 PASS，`git diff --check` 无输出。
+- **证据。** `.git/validation-evidence/fc20cdb33529b0100e86a5e7e4e31c7257afcb3b/developer-removal/` 保存 `validation-summary.md`、真实 Python Rules E2E、默认规则 E2E 与直接受影响 Python 单元日志；构建产物为 `index-CBL3IaQX.js` / `index-C0flEQl0.css`。
+- **剩余风险与分工。** 47 状态 × 3 视口完整并排逐屏核对及 T4 全量门禁仍由 B 执行；本轮未改视觉布局，搜索空态文案变化已由真实浏览器断言覆盖。生产构建保留既有 chunk-size 提示，无未解决的测试失败。
