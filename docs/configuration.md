@@ -214,8 +214,8 @@ the allowlisted source page and reads its current state.
 
 `/rules` reads Overview and seven family inventories from exact Active without creating drafts.
 Entering, returning to the page or reconnecting reads current configuration automatically; the
-family, keyword, state filter and unsaved input are preserved. Overview has no inventory search; each family has one local
-search and its existing state filter. Changing family clears the keyword. Overview keeps real counts,
+family, keyword, applicable state filter and unsaved input are preserved. Overview has no inventory search; each family has one local
+search, the enableable families keep their state filter, and OrganizePolicy filters by search only. Changing family clears the keyword. Overview keeps real counts,
 Chinese relationship labels, conditional dependency guidance and the separate complete-flow check.
 Version/digest diagnostics remain in Settings. When the inventory reports no Active or unavailable
 configuration, its contextual Settings link preserves the originating family; normal sidebar

@@ -1160,7 +1160,8 @@ original scope. No alternate domain evaluator, runtime authority or Storage muta
 The Rules workspace owns its content title/description without a routine manual refresh; its shared
 topbar contains the account control. Overview shows real counts/enabled totals above the complete
 type-binding inventory with its search, state filter and Add/Copy/Edit; each of the seven inventories
-keeps one local search and existing state filter. Entry, a successful publication and an Active
+keeps one local search, and the six inventories with an enable state retain the existing state filter
+while OrganizePolicy filters by search only. Entry, a successful publication and an Active
 change observed while the page is visible reread the same exact Active and retain the current
 section, filters, scroll and unsaved form input; a failed background read labels the prior snapshot
 as not current and offers a bounded reread. The shared authorized-read boundary still owns

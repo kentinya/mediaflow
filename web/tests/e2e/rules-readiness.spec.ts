@@ -607,16 +607,46 @@ test.describe("Rules reference-aligned workspace presentation", () => {
     await openRules(page);
 
     const families = [
-      { label: "识别类型", switch: true, section: ["基本信息", "状态"] },
-      { label: "识别规则", switch: true, section: ["基本信息", "匹配条件"] },
-      { label: "元数据策略", switch: true, section: ["元数据服务与查询类型"] },
-      { label: "命名规则", switch: true, section: ["电影模板", "剧集模板"] },
-      { label: "分类规则", switch: true, section: ["分类规则列表"] },
-      // OrganizePolicy owns no enable state, so no checkbox may be invented.
+      { label: "识别类型", switch: true, hidden: ["基本信息", "状态"] },
+      {
+        label: "识别规则",
+        switch: true,
+        hidden: ["基本信息", "状态", "匹配条件", "识别输出"],
+      },
+      {
+        label: "元数据策略",
+        switch: true,
+        hidden: [
+          "基本信息",
+          "状态",
+          "元数据服务与查询类型",
+          "语言与地区",
+          "候选接受与匹配",
+          "请求限制",
+        ],
+      },
+      {
+        label: "命名规则",
+        switch: true,
+        hidden: [
+          "基本信息",
+          "状态",
+          "模板应用",
+          "电影模板",
+          "剧集模板",
+          "变量与缺失处理",
+        ],
+      },
+      {
+        label: "分类规则",
+        switch: true,
+        hidden: ["基本信息", "分类规则列表", "状态"],
+      },
+      // OrganizePolicy owns no enable state, so no switch may be invented.
       {
         label: "整理策略",
         switch: false,
-        section: ["附件处理", "重复检测与清理"],
+        hidden: ["基本信息", "操作与冲突", "重复检测与清理"],
       },
     ] as const;
 
@@ -641,17 +671,26 @@ test.describe("Rules reference-aligned workspace presentation", () => {
           drawer.locator("label").filter({ hasText: "媒体类型" }),
         ).toHaveCount(0);
       }
-      // Section titles are real `legend` elements, so a same-named select
-      // option elsewhere in the form cannot satisfy (or hide) the check.
-      for (const section of family.section)
+      // The six settings cards no longer show the outer small titles; the
+      // field groups remain named for assistive technology without occupying
+      // visible heading space.
+      for (const section of family.hidden)
         await expect(
-          drawer.getByRole("group", { name: section, exact: true }),
-        ).toBeVisible();
-      if (family.switch)
-        await expect(
-          drawer.getByRole("checkbox", { name: "启用" }),
-        ).toBeVisible();
-      else
+          drawer.locator("legend", { hasText: section }),
+        ).toHaveCount(0);
+      if (family.switch) {
+        const toggle = drawer.getByRole("checkbox", { name: "启用" });
+        const toggleState = drawer.locator(".mf-rules-switch-text");
+        await expect(toggle).toBeVisible();
+        await expect(toggleState).toHaveText("已启用");
+        await toggle.focus();
+        await page.keyboard.press("Space");
+        await expect(toggle).not.toBeChecked();
+        await expect(toggleState).toHaveText("已停用");
+        await page.keyboard.press("Space");
+        await expect(toggle).toBeChecked();
+        await expect(toggleState).toHaveText("已启用");
+      } else
         await expect(
           drawer.getByRole("checkbox", { name: "启用" }),
         ).toHaveCount(0);

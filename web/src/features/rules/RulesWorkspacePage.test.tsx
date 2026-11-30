@@ -771,7 +771,8 @@ describe("RulesWorkspacePage", () => {
     await user.click(screen.getByRole("button", { name: "取消" }));
     expect(screen.queryByText(/确认停用识别类型 C/)).toBeNull();
     // Removal first reads the actual reference impact before offering anything.
-    await user.click(within(row).getByRole("button", { name: "移除" }));
+    const removeEntry = within(row).getByRole("button", { name: "移除" });
+    await user.click(removeEntry);
     await waitFor(() =>
       expect(
         calls.some(
@@ -781,10 +782,93 @@ describe("RulesWorkspacePage", () => {
         ),
       ).toBe(true),
     );
+    const removalCard = await screen.findByRole("dialog", {
+      name: "移除识别类型",
+    });
+    expect(within(removalCard).getByText(/Special · C/)).toBeVisible();
     expect(
-      await screen.findByText(/该对象仍被 2 处引用,不能移除/),
+      await within(removalCard).findByText(/该对象仍被 2 处引用[，,]不能移除/),
+    ).toBeVisible();
+    expect(
+      within(removalCard).queryByRole("button", { name: "确认移除" }),
+    ).toBeNull();
+    expect(
+      within(removalCard).getByRole("button", { name: "重新读取引用影响" }),
     ).toBeVisible();
     expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+    await user.click(within(removalCard).getByRole("button", { name: "取消" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "移除识别类型" })).toBeNull(),
+    );
+    expect(document.activeElement).toBe(removeEntry);
+  });
+
+  it("offers removal only after zero-reference evidence and verifies an unknown outcome without replay", async () => {
+    const { calls } = stubRules();
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=recognitionTypes");
+    await screen.findByRole("heading", { name: "识别类型" });
+    const user = userEvent.setup();
+    const row = await screen.findByRole("row", { name: /Special/ });
+    const fetchMock = vi.mocked(fetch);
+    const base = fetchMock.getMockImplementation()!;
+    let deleteCalls = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/objects/recognitionTypes/C/impact")) {
+        return new Response(
+          JSON.stringify({
+            ...editProjectionPayload,
+            references: {
+              total: 0,
+              items: [],
+              truncated: false,
+              removalBlocked: false,
+            },
+          }),
+          { headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (method === "DELETE") {
+        deleteCalls += 1;
+        throw new TypeError("network down");
+      }
+      return base(input, init);
+    });
+
+    await user.click(within(row).getByRole("button", { name: "移除" }));
+    const card = await screen.findByRole("dialog", {
+      name: "移除识别类型",
+    });
+    expect(within(card).getByText(/当前没有任何引用/)).toBeVisible();
+    expect(
+      Array.from(card.querySelectorAll(".mf-modal-footer button")).map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(["取消", "确认移除"]);
+
+    await user.click(within(card).getByRole("button", { name: "确认移除" }));
+    expect(await within(card).findByText(/移除结果未确认/)).toBeVisible();
+    expect(deleteCalls).toBe(1);
+    expect(within(card).queryByRole("button", { name: "确认移除" })).toBeNull();
+    await user.click(
+      within(card).getByRole("button", { name: "读取当前清单核对结果" }),
+    );
+    expect(
+      await within(card).findByText(/该对象仍在当前 Active，移除未生效/),
+    ).toBeVisible();
+    // The durable inventory check is the only follow-up read; the unknown
+    // mutation itself was never resent.
+    expect(deleteCalls).toBe(1);
+    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(0);
+    expect(
+      calls.some(
+        (call) =>
+          call.method === "GET" &&
+          call.url.endsWith("/operations/rules/inventory"),
+      ),
+    ).toBe(true);
   });
 
   it("a failed impact read never becomes reference evidence and offers a reread", async () => {
@@ -866,7 +950,7 @@ describe("RulesWorkspacePage", () => {
       ).toBe(true),
     );
     expect(
-      await screen.findByText(/该对象仍被 2 处引用,不能移除/),
+      await screen.findByText(/该对象仍被 2 处引用[，,]不能移除/),
     ).toBeVisible();
     expect(screen.queryByText(/无法读取该对象的引用影响/)).toBeNull();
   });
@@ -1586,6 +1670,63 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     ).toEqual(["名称 / ID", "摘要", "状态", "引用影响", "操作"]);
   });
 
+  it("filters OrganizePolicy by keyword only and keeps four aligned columns", async () => {
+    stubRules();
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=recognitionRules");
+    await screen.findByRole("heading", { name: "识别规则" });
+    const user = userEvent.setup();
+    // A state filter remembered from an enabled family must not hide the
+    // enable-less OrganizePolicy inventory when the operator switches to it.
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "筛选状态" }),
+      "disabled",
+    );
+    await user.click(
+      within(screen.getByRole("navigation", { name: "规则分类" })).getByRole(
+        "button",
+        { name: "整理策略" },
+      ),
+    );
+    await screen.findByRole("heading", { name: "整理策略" });
+    expect(screen.queryByRole("combobox", { name: "筛选状态" })).toBeNull();
+    expect(
+      screen.getByRole("row", { name: /MOVE · conflict manual/ }),
+    ).toBeVisible();
+    const table = screen.getByRole("table");
+    expect(table.className).toContain("mf-rules-table-organize");
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual(["名称 / ID", "摘要", "引用影响", "操作"]);
+    const search = screen.getByRole("searchbox", {
+      name: "搜索名称、ID 或摘要",
+    });
+    await user.type(search, "no-such-organize-policy");
+    expect(screen.getByRole("heading", { name: "没有匹配结果" })).toBeVisible();
+    expect(
+      screen.getByText("调整搜索词;当前 Active 配置没有发生变化。"),
+    ).toBeVisible();
+    await user.clear(search);
+    expect(
+      screen.getByRole("row", { name: /MOVE · conflict manual/ }),
+    ).toBeVisible();
+    // Returning to an enableable family restores its own status controls.
+    await user.click(
+      within(screen.getByRole("navigation", { name: "规则分类" })).getByRole(
+        "button",
+        { name: "识别规则" },
+      ),
+    );
+    await screen.findByRole("heading", { name: "识别规则" });
+    const restoredFilter = screen.getByRole("combobox", {
+      name: "筛选状态",
+    });
+    await user.selectOptions(restoredFilter, "all");
+    expect(screen.getByRole("columnheader", { name: "状态" })).toBeVisible();
+  });
+
   it("gives every family a purpose-built form with a multiline description and an applicable enable switch", async () => {
     stubRules();
     authStore.setToken("rules-token");
@@ -1600,6 +1741,19 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     expect(within(dialog).getByLabelText(/^说明/).tagName).toBe("TEXTAREA");
     const enable = within(dialog).getByRole("checkbox", { name: "启用" });
     expect(enable).toBeChecked();
+    // The outer settings card has no visible small title; the switch shows its
+    // draft state in text as well as through the track.
+    expect(within(dialog).queryByText("基本信息")).toBeNull();
+    expect(within(dialog).queryByText("状态")).toBeNull();
+    expect(dialog.querySelector("legend")).toBeNull();
+    expect(within(dialog).getByText("已启用")).toBeVisible();
+    enable.focus();
+    await user.keyboard(" ");
+    expect(enable).not.toBeChecked();
+    expect(within(dialog).getByText("已停用")).toBeVisible();
+    await user.keyboard(" ");
+    expect(enable).toBeChecked();
+    expect(within(dialog).getByText("已启用")).toBeVisible();
     // The card uses the shared modal geometry under its own style name; the
     // eight-navigation-card class and Files drawer classes both stay out.
     const card = dialog.closest(".mf-modal-card") as HTMLElement;
@@ -1631,10 +1785,16 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     expect(
       within(dialog).queryByRole("checkbox", { name: /允许覆盖目标文件/ }),
     ).toBeNull();
-    // Purpose-built sections remain available rather than dropped.
-    for (const section of ["附件处理", "重复检测与清理"]) {
-      expect(within(dialog).getByText(section)).toBeVisible();
-    }
+    // Purpose-built groups remain available; the outer card shows no small
+    // section titles. Attachment handling remains the one named group at this
+    // family's design boundary.
+    expect(within(dialog).getByText("附件处理")).toBeVisible();
+    expect(within(dialog).queryByText("重复检测与清理")).toBeNull();
+    expect(
+      Array.from(dialog.querySelectorAll("legend")).map(
+        (legend) => legend.textContent,
+      ),
+    ).toEqual(["附件处理"]);
   });
 
   it("keeps Classification's internal rules compact with an inner Add distinct from the outer Add", async () => {

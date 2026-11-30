@@ -724,6 +724,15 @@ describe("Rules object-scoped local test", () => {
     expect(screen.getByLabelText("媒体名称")).toHaveValue("One");
     expect(screen.getByLabelText("年份（可选）")).toHaveValue(2001);
     expect(screen.getAllByText(/按提交时的 Active 版本 1/)).toHaveLength(2);
+    // The one reread moved the card to Active 2. The old results remain
+    // explicitly stale and now point each diagnostic's own button, not a
+    // reread control that is already gone.
+    expect(
+      screen.getAllByText(
+        /当前已读取 Active 版本 2；请点击本项诊断按钮重新运行/,
+      ),
+    ).toHaveLength(2);
+    expect(screen.queryByText(/请重新读取当前 Active 后重新测试/)).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "测试连通性" }));
     await waitFor(() => expect(bodies).toHaveLength(submittedBeforeReread + 1));
@@ -961,6 +970,12 @@ describe("Rules object-scoped local test", () => {
       ).toBeNull(),
     );
     expect(screen.getAllByText(/按提交时的 Active 版本 1/)).toHaveLength(2);
+    expect(
+      screen.getAllByText(
+        /当前已读取 Active 版本 2；请点击本项诊断按钮重新运行/,
+      ),
+    ).toHaveLength(2);
+    expect(screen.queryByText(/请重新读取当前 Active 后重新测试/)).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "测试连通性" }));
     await waitFor(() => expect(bodies).toHaveLength(submittedBeforeReread + 1));

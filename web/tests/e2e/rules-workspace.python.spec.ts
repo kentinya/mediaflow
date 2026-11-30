@@ -162,6 +162,127 @@ test.describe("Rules workspace experience (real Python)", () => {
     }
   });
 
+  test("organize policies keep keyword-only filtering and four aligned columns", async ({
+    page,
+  }) => {
+    await connectOn(page, "/rules?section=recognitionRules");
+    // A state choice made in an enableable family must not carry over and hide
+    // the real OrganizePolicy inventory.
+    await page
+      .getByRole("combobox", { name: "筛选状态" })
+      .selectOption("disabled");
+    const nav = page.getByRole("navigation", { name: "规则分类" });
+    await nav.getByRole("button", { name: "整理策略" }).click();
+    await expect(
+      page.getByRole("heading", { name: "整理策略", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "筛选状态" })).toHaveCount(
+      0,
+    );
+    const organizeRow = page
+      .getByRole("row")
+      .filter({ has: page.locator('code[title="ID A"]') });
+    await expect(organizeRow).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "状态" })).toHaveCount(
+      0,
+    );
+
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 390, height: 520 },
+      { width: 390, height: 300 },
+    ]) {
+      await page.setViewportSize(viewport);
+      const headers = page.locator(".mf-rules-table thead th");
+      await expect(headers).toHaveCount(4);
+      await expect(headers.nth(0)).toHaveText("名称 / ID");
+      await expect(headers.nth(1)).toHaveText("摘要");
+      await expect(headers.nth(2)).toHaveText("引用影响");
+      await expect(headers.nth(3)).toHaveText("操作");
+      const firstRowCells = page
+        .locator(".mf-rules-table tbody tr")
+        .first()
+        .locator("td");
+      await expect(firstRowCells).toHaveCount(4);
+      const headerXs = await headers.evaluateAll((elements) =>
+        elements.map((element) =>
+          Math.round(element.getBoundingClientRect().x),
+        ),
+      );
+      const cellXs = await firstRowCells.evaluateAll((elements) =>
+        elements.map((element) =>
+          Math.round(element.getBoundingClientRect().x),
+        ),
+      );
+      expect(cellXs).toEqual(headerXs);
+    }
+
+    const search = page.getByRole("searchbox", {
+      name: "搜索名称、ID 或摘要",
+    });
+    await search.fill("no-such-organize-policy");
+    await expect(
+      page.getByRole("heading", { name: "没有匹配结果" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("调整搜索词;当前 Active 配置没有发生变化。"),
+    ).toBeVisible();
+    await search.fill("");
+    await expect(organizeRow).toBeVisible();
+
+    await nav.getByRole("button", { name: "识别规则" }).click();
+    await expect(
+      page.getByRole("heading", { name: "识别规则", exact: true }),
+    ).toBeVisible();
+    const restoredFilter = page.getByRole("combobox", { name: "筛选状态" });
+    await expect(restoredFilter).toBeVisible();
+    await restoredFilter.selectOption("all");
+    await expect(
+      page.getByRole("columnheader", { name: "状态" }),
+    ).toBeVisible();
+  });
+
+  test("the shared removal card reads impact, cancels to its row and publishes a removal", async ({
+    page,
+  }) => {
+    await connectOn(page, "/rules?section=recognitionTypes");
+    await page.getByRole("button", { name: "添加识别类型" }).click();
+    const addCard = page.getByRole("dialog", { name: "添加识别类型" });
+    await addCard.getByLabel(/^ID/).fill("patch-remove-probe");
+    await addCard.getByLabel(/^名称/).fill("待移除证明类型");
+    await addCard.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      page.getByText(/已发布为新的 Active|新的 Active 已发布/).first(),
+    ).toBeVisible();
+    const row = page.getByRole("row", { name: /patch-remove-probe/ });
+    await expect(row).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 300 });
+    const remove = row.getByRole("button", { name: "移除" });
+    await remove.click();
+    const card = page.getByRole("dialog", { name: "移除识别类型" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("待移除证明类型 · patch-remove-probe");
+    await expect(card.getByText(/当前没有任何引用/)).toBeVisible();
+    const confirm = card.getByRole("button", { name: "确认移除" });
+    await expect(confirm).toBeVisible();
+    await expect(card.getByRole("button", { name: "取消" })).toBeVisible();
+    await card.getByRole("button", { name: "取消" }).click();
+    await expect(card).toHaveCount(0);
+    await expect(remove).toBeFocused();
+
+    await remove.click();
+    const reopened = page.getByRole("dialog", {
+      name: "移除识别类型",
+    });
+    await reopened.getByRole("button", { name: "确认移除" }).click();
+    await expect(page.getByText(/已移除,新的 Active 已发布/)).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "添加识别类型" }).first(),
+    ).toBeFocused();
+  });
+
   test("recognition type sends its former single test to the complete published check", async ({
     page,
   }) => {
@@ -645,7 +766,11 @@ test.describe("Rules workspace experience (real Python)", () => {
           };
         }
       ).active;
-      expect(latestActive.version).toBeGreaterThan(originalActive.version);
+      expect(
+        latestActive.revisionSequence ?? latestActive.version,
+      ).toBeGreaterThan(
+        originalActive.revisionSequence ?? originalActive.version,
+      );
       await expect(reread).toHaveCount(0);
       const run = dialog.getByRole("button", {
         name: "运行完整流程检查",
@@ -869,7 +994,18 @@ test.describe("Rules workspace experience (real Python)", () => {
       await expect(
         dialog.getByRole("button", { name: "测试连通性" }),
       ).toBeEnabled();
+      await expect(
+        dialog.getByRole("button", { name: "查询指定媒体" }),
+      ).toBeEnabled();
       await expect(dialog.getByText(originalStaleNote)).toHaveCount(2);
+      // The one reread turned both old results into explicitly stale evidence
+      // whose current guidance is each diagnostic's own available button.
+      await expect(
+        dialog.getByText(/当前已读取 Active 版本 .*请点击本项诊断按钮重新运行/),
+      ).toHaveCount(2);
+      await expect(
+        dialog.getByText(/请重新读取当前 Active 后重新测试/),
+      ).toHaveCount(0);
       await expect(dialog.getByLabel("媒体名称")).toHaveValue("One");
       await expect(dialog.getByLabel("年份（可选）")).toHaveValue("2001");
 
@@ -947,12 +1083,21 @@ test.describe("Rules workspace experience (real Python)", () => {
       await expect(dialog.getByLabel("媒体名称")).toHaveValue("One");
       await expect(dialog.getByLabel("年份（可选）")).toHaveValue("2001");
       await expect(dialog.getByText(originalStaleNote)).toHaveCount(2);
+      await expect(
+        dialog.getByText(/当前已读取 Active 版本 .*请点击本项诊断按钮重新运行/),
+      ).toHaveCount(2);
+      await expect(
+        dialog.getByText(/请重新读取当前 Active 后重新测试/),
+      ).toHaveCount(0);
 
       const probes = dialog.locator(".mf-rules-metadata-probe");
       await probes.nth(0).getByRole("button", { name: "测试连通性" }).click();
       await expect(probes.nth(0).getByText(/连通性测试通过/)).toBeVisible();
       await expect(probes.nth(0).getByText(originalStaleNote)).toHaveCount(0);
       await expect(probes.nth(1).getByText(originalStaleNote)).toHaveCount(1);
+      await expect(
+        probes.nth(1).getByText(/请点击本项诊断按钮重新运行/),
+      ).toHaveCount(1);
       await probes.nth(1).getByRole("button", { name: "查询指定媒体" }).click();
       await expect(probes.nth(1).getByText(/已找到并确认/)).toBeVisible();
       await expect(dialog.getByText(originalStaleNote)).toHaveCount(0);

@@ -98,15 +98,22 @@ function Field({
 function Section({
   title,
   description,
+  showTitle = true,
   children,
 }: {
   readonly title: string;
   readonly description?: string;
+  /**
+   * The settings cards keep one field rhythm without repeating a visible
+   * section heading. Only the design's visible small title and the gap it
+   * occupied are removed; field labels and fieldset grouping remain.
+   */
+  readonly showTitle?: boolean;
   readonly children: ReactNode;
 }) {
   return (
     <fieldset className="mf-rules-section">
-      <legend>{title}</legend>
+      {showTitle ? <legend>{title}</legend> : null}
       {description ? (
         <p className="mf-rules-section-note">{description}</p>
       ) : null}
@@ -893,10 +900,13 @@ export function RulesObjectForm({
    *
    * It is rendered only for families whose backend family authority reports
    * `supportsEnabled`; OrganizePolicy has no enable state, so no switch is
-   * invented for it.
+   * invented for it. The native checkbox keeps keyboard Space/Enter behavior
+   * while the reference track and the visible state text communicate the
+   * draft value; Save remains the only command that publishes it.
    */
   const enableSwitch = (hint?: string) => {
     if (!authority.families[family].supportsEnabled) return null;
+    const enabled = values.enabled !== false;
     return (
       <div
         key="enabled"
@@ -905,16 +915,20 @@ export function RulesObjectForm({
         }`}
         data-disabled={disabled || undefined}
       >
-        <label className="mf-rules-flag">
+        <label className="mf-rules-switch">
+          <span>{FIELD_LABELS.enabled}</span>
           <input
             id={id("enabled")}
             type="checkbox"
-            checked={values.enabled !== false}
+            aria-label={FIELD_LABELS.enabled}
+            checked={enabled}
             disabled={disabled}
             aria-invalid={issue("enabled") ? true : undefined}
             onChange={(event) => onChange("enabled", event.target.checked)}
           />
-          <span>{FIELD_LABELS.enabled}</span>
+          <span className="mf-rules-switch-text" aria-live="polite">
+            {enabled ? "已启用" : "已停用"}
+          </span>
         </label>
         {issue("enabled") ? (
           <span className="mf-rules-field-error">{issue("enabled")}</span>
@@ -943,12 +957,12 @@ export function RulesObjectForm({
 
   if (family === "recognitionTypes") {
     body.push(
-      <Section key="basic" title="基本信息">
+      <Section key="basic" title="基本信息" showTitle={false}>
         {text("id", requiredHint("id"), true)}
         {text("name", requiredHint("name"), true)}
         {text("description", requiredHint("description"), false, true)}
       </Section>,
-      <Section key="state" title="状态">
+      <Section key="state" title="状态" showTitle={false}>
         {enableSwitch("关闭后，该类型将不在识别结果中使用")}
       </Section>,
     );
@@ -956,12 +970,12 @@ export function RulesObjectForm({
 
   if (family === "recognitionRules") {
     body.push(
-      <Section key="basic" title="基本信息">
+      <Section key="basic" title="基本信息" showTitle={false}>
         {text("id", requiredHint("id"), true)}
         {text("name", requiredHint("name"), true)}
         {text("description", requiredHint("description"), false, true)}
       </Section>,
-      <Section key="condition" title="匹配条件">
+      <Section key="condition" title="匹配条件" showTitle={false}>
         <ConditionBuilder
           authority={authority}
           value={values.condition}
@@ -969,7 +983,7 @@ export function RulesObjectForm({
           onChange={(next) => onChange("condition", next)}
         />
       </Section>,
-      <Section key="output" title="识别输出">
+      <Section key="output" title="识别输出" showTitle={false}>
         <Field
           key="outputRecognitionType"
           id={id("outputRecognitionType")}
@@ -1013,7 +1027,7 @@ export function RulesObjectForm({
           </small>
         </label>
       </Section>,
-      <Section key="state" title="状态">
+      <Section key="state" title="状态" showTitle={false}>
         {enableSwitch("关闭后，该规则不参与识别")}
       </Section>,
     );
@@ -1090,11 +1104,11 @@ export function RulesObjectForm({
 
   if (family === "metadataPolicies") {
     body.push(
-      <Section key="basic" title="基本信息">
+      <Section key="basic" title="基本信息" showTitle={false}>
         {text("id", requiredHint("id"), true)}
         {text("name", requiredHint("name"), true)}
       </Section>,
-      <Section key="provider" title="元数据服务与查询类型">
+      <Section key="provider" title="元数据服务与查询类型" showTitle={false}>
         {select(
           "providerId",
           authority.providers.map((item) => item.providerId),
@@ -1109,11 +1123,11 @@ export function RulesObjectForm({
           none: "不查询",
         })}
       </Section>,
-      <Section key="locale" title="语言与地区">
+      <Section key="locale" title="语言与地区" showTitle={false}>
         {text("language", "例如 zh-CN")}
         {text("region", "例如 CN")}
       </Section>,
-      <Section key="matching" title="候选接受与匹配">
+      <Section key="matching" title="候选接受与匹配" showTitle={false}>
         {number("automaticThreshold", 0, 100, "达到该分数自动接受")}
         {number("confirmationThreshold", 0, 100, "低于该分数直接拒绝")}
         {number(
@@ -1123,7 +1137,7 @@ export function RulesObjectForm({
           "第一与第二候选的最小分差,单位为分数",
         )}
       </Section>,
-      <Section key="limits" title="请求限制">
+      <Section key="limits" title="请求限制" showTitle={false}>
         {number("timeout", 1, 120, "单次 Provider 请求超时,单位为秒")}
         {number("retryCount", 0, 10, "单次请求的最大重试次数")}
         {number("maxSearchPages", 1, 10, "最大搜索页数")}
@@ -1136,7 +1150,7 @@ export function RulesObjectForm({
         )}
         {number("maxCandidateEnrichments", 0, 100, "最大候选补全数")}
       </Section>,
-      <Section key="state" title="状态">
+      <Section key="state" title="状态" showTitle={false}>
         {enableSwitch("关闭后该元数据策略不被类型策略引用")}
       </Section>,
     );
@@ -1192,32 +1206,32 @@ export function RulesObjectForm({
     // One central variable reference below; repeating the whole variable list
     // under every template made long templates unreadable (Slice54 RO-2).
     body.push(
-      <Section key="basic" title="基本信息">
+      <Section key="basic" title="基本信息" showTitle={false}>
         {text("id", requiredHint("id"), true)}
         {text("name", requiredHint("name"), true)}
         {text("description", requiredHint("description"), false, true)}
       </Section>,
-      <Section key="apply" title="模板应用">
+      <Section key="apply" title="模板应用" showTitle={false}>
         {select("mediaTypeMode", authority.enums.namingMediaTypeModes, {
           auto: "自动 (按媒体类型)",
           movie: "电影模板",
           tv: "电视剧模板",
         })}
       </Section>,
-      <Section key="movie" title="电影模板">
+      <Section key="movie" title="电影模板" showTitle={false}>
         {movieTemplates.map((field) => template(field, undefined, true))}
       </Section>,
-      <Section key="tv" title="剧集模板">
+      <Section key="tv" title="剧集模板" showTitle={false}>
         {tvTemplates.map((field) => template(field, undefined, true))}
       </Section>,
       ...(otherTemplates.length > 0
         ? [
-            <Section key="other" title="其他模板">
+            <Section key="other" title="其他模板" showTitle={false}>
               {otherTemplates.map((field) => template(field, undefined, true))}
             </Section>,
           ]
         : []),
-      <Section key="variables" title="变量与缺失处理">
+      <Section key="variables" title="变量与缺失处理" showTitle={false}>
         <p className="mf-rules-variable-list mf-rules-field-full">
           可用变量:
           {authority.enums.namingVariables.map((item) => (
@@ -1240,7 +1254,7 @@ export function RulesObjectForm({
           `允许 ${limits.maxComponentLength.minimum}–${limits.maxComponentLength.maximum} 个字符`,
         )}
       </Section>,
-      <Section key="state" title="状态">
+      <Section key="state" title="状态" showTitle={false}>
         {enableSwitch("关闭后该命名规则不被类型策略引用")}
       </Section>,
     );
@@ -1248,12 +1262,12 @@ export function RulesObjectForm({
 
   if (family === "classificationPolicies") {
     body.push(
-      <Section key="basic" title="基本信息">
+      <Section key="basic" title="基本信息" showTitle={false}>
         {text("id", requiredHint("id"), true)}
         {text("name", requiredHint("name"), true)}
         {text("description", requiredHint("description"), false, true)}
       </Section>,
-      <Section key="rules" title="分类规则列表">
+      <Section key="rules" title="分类规则列表" showTitle={false}>
         {number("priority", -1000000, 1000000, "策略之间的解析顺序参考")}
         <div className="mf-rules-field-full">
           <ClassificationRules
@@ -1267,7 +1281,7 @@ export function RulesObjectForm({
           />
         </div>
       </Section>,
-      <Section key="state" title="状态">
+      <Section key="state" title="状态" showTitle={false}>
         {enableSwitch("关闭后该分类规则不被类型策略引用")}
       </Section>,
     );
@@ -1275,10 +1289,10 @@ export function RulesObjectForm({
 
   if (family === "organizePolicies") {
     body.push(
-      <Section key="basic" title="基本信息">
+      <Section key="basic" title="基本信息" showTitle={false}>
         {text("id", requiredHint("id"), true)}
       </Section>,
-      <Section key="operation" title="操作与冲突">
+      <Section key="operation" title="操作与冲突" showTitle={false}>
         {select(
           "operation",
           authority.enums.organizeOperations,
@@ -3394,7 +3408,7 @@ function OrganizeNested({
         {flag("attachments", "trailers", "保留预告片")}
         {flag("attachments", "otherSameStem", "保留同名其他文件")}
       </Section>
-      <Section key="cleanup" title="重复检测与清理">
+      <Section key="cleanup" title="重复检测与清理" showTitle={false}>
         <label>
           重复检测
           <select

@@ -760,12 +760,14 @@ never automatically Add again, reset the database or move media. Existing saved 
   inventory with its name/ID/summary search, state filter and Add/Copy/Edit; it has no separate
   relationship, gap or complete-check block and no duplicate overview title. The seven lists use
   aligned reference columns and keep name/ID together in one complete, copyable identity cell with
-  searchable short Chinese summaries. Each family keeps one local search and state filter.
+  searchable short Chinese summaries. Each family keeps one local search; the enableable
+  families keep their state filter, while OrganizePolicy has no enable state and filters by search
+  only.
 - **Action:** typed lifecycle/reference impact, the applicable exact object test or policy preview and
   one `保存`. Search/filter/navigation and the automatic reread are read-only and create no Provider
   call or work. Entry, a successful publication and an Active change observed while the page is
-  visible reread the same exact Active and retain the current family, keyword, state filter, scroll
-  and unsaved input; changing family clears the keyword. A failed background reread labels the old
+  visible reread the same exact Active and retain the current family, keyword, applicable state
+  filter, scroll and unsaved input; changing family clears the keyword. A failed background reread labels the old
   snapshot as not current and offers a bounded recovery. Forms retain correctable tab-scoped input,
   not credentials or publication authority.
 - **Success:** focused whole-graph checked publication becomes Active for every consumer. Real rule

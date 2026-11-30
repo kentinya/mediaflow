@@ -18,6 +18,7 @@ import {
   type RulesCommandResult,
 } from "../../shared/api/api-client";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
+import { ModalCardShell, useModalLayer } from "../../shared/ui/modal-card";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   isRuleFamily,
@@ -254,6 +255,7 @@ interface PendingListCommand {
   readonly kind: "toggle" | "remove";
   readonly family: RuleFormFamily;
   readonly objectId: string;
+  readonly objectName: string;
   readonly enabled?: boolean;
   readonly impact?: {
     readonly total: number;
@@ -273,6 +275,160 @@ interface PendingListCommand {
    * or reread, never a fabricated reference claim.
    */
   readonly impactFailed?: string;
+  /**
+   * The removal command left the browser without a trustworthy outcome. The
+   * card never replays it; the operator first rereads the current inventory,
+   * which is the durable evidence of whether the object is still present.
+   */
+  readonly uncertain?: boolean;
+}
+
+/**
+ * The one centered removal confirmation shared by all seven inventories.
+ *
+ * Removal is a destructive configuration command, so the card first reads the
+ * actual reference impact and only offers the danger action after a successful
+ * zero-reference result. A failed read, a still-referenced object, a rejected
+ * command and an unknown transport outcome each keep their own truthful state;
+ * none of them turns into invented reference evidence or an automatic replay.
+ */
+function RemoveObjectCard({
+  pending,
+  busy,
+  failure,
+  onCancel,
+  onConfirm,
+  onReread,
+  onVerify,
+}: {
+  readonly pending: PendingListCommand;
+  readonly busy: boolean;
+  readonly failure: string | null;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+  readonly onReread: () => void;
+  readonly onVerify: () => void;
+}) {
+  const layer = useModalLayer({
+    onEscape: () => {
+      if (!busy) onCancel();
+    },
+    escapeDisabled: () => busy,
+    fallbackFocus: () =>
+      document.querySelector<HTMLElement>('[data-rules-list-entry="add"]') ??
+      document.querySelector<HTMLElement>(".mf-rules-search input") ??
+      document.getElementById("rules-family-title"),
+  });
+  const impact = pending.impact;
+  const ready =
+    failure === null &&
+    !pending.uncertain &&
+    pending.impactFailed === undefined &&
+    pending.loadingImpact !== true &&
+    impact !== undefined &&
+    !impact.removalBlocked;
+  const canReread =
+    !pending.uncertain &&
+    pending.loadingImpact !== true &&
+    (failure !== null ||
+      pending.impactFailed !== undefined ||
+      impact?.removalBlocked === true);
+
+  return (
+    <ModalCardShell
+      layerRef={layer.layerRef}
+      closing={false}
+      busy={busy}
+      title={`移除${LABELS[pending.family]}`}
+      titleId="mf-rules-remove-title"
+      description={`${pending.objectName} · ${pending.objectId}`}
+      closeLabel="关闭移除确认"
+      closeDisabled={busy}
+      onRequestClose={onCancel}
+      size="detail"
+      footer={
+        <>
+          {canReread ? (
+            <button
+              type="button"
+              className="mf-button mf-button-secondary"
+              onClick={onReread}
+              disabled={busy}
+            >
+              重新读取引用影响
+            </button>
+          ) : null}
+          {pending.uncertain ? (
+            <button
+              type="button"
+              className="mf-button mf-button-secondary"
+              onClick={onVerify}
+              disabled={busy}
+            >
+              {busy ? "正在核对当前清单..." : "读取当前清单核对结果"}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="mf-button mf-button-secondary"
+            onClick={onCancel}
+            disabled={busy}
+          >
+            取消
+          </button>
+          {ready ? (
+            <button
+              type="button"
+              className="mf-button mf-button-danger"
+              onClick={onConfirm}
+              disabled={busy}
+              aria-busy={busy}
+            >
+              {busy ? "移除中…" : "确认移除"}
+            </button>
+          ) : null}
+        </>
+      }
+    >
+      {failure !== null ? (
+        <p className="mf-rules-save-failure" role="alert">
+          {failure}
+        </p>
+      ) : pending.loadingImpact ? (
+        <p role="status">正在读取该对象的真实引用影响...</p>
+      ) : pending.uncertain ? (
+        <p>
+          移除结果尚未确认，系统不会自动重放。请先读取当前清单，核对这个对象是否仍在当前
+          Active，再决定下一步。
+        </p>
+      ) : pending.impactFailed !== undefined ? (
+        <p role="alert">
+          无法读取该对象的引用影响：{pending.impactFailed}
+          清单可能已过期（例如该对象已被其他管理员移除），本次未做任何修改。请重新读取引用影响，再决定是否移除。
+        </p>
+      ) : impact?.removalBlocked ? (
+        <>
+          <p role="alert">
+            该对象仍被 {impact.total} 处引用，不能移除；必须先处理：
+            {impact.items
+              .map((item) => `${item.label || item.id} (${item.section})`)
+              .join("、") || "见服务端引用证据"}
+            。
+          </p>
+          <p>
+            引用影响来自当前 Active
+            的只读读取；本次没有发送移除命令。处理依赖后，可重新读取引用影响。
+          </p>
+        </>
+      ) : impact !== undefined ? (
+        <p>
+          确认移除 {pending.objectName}（ID {pending.objectId}
+          ）？当前没有任何引用；这会发布不含该对象的新
+          Active，媒体文件不受影响。
+        </p>
+      ) : null}
+    </ModalCardShell>
+  );
 }
 
 function Inventory({
@@ -304,11 +460,32 @@ function Inventory({
   const queryClient = useQueryClient();
   const actions = model.actions[family];
   const authored = isFormFamily(family) && actions.create && actions.edit;
+  // OrganizePolicy has no enable state: its inventory is filtered by keyword
+  // only and must not carry a fabricated status column or filter.
+  const showState = family !== "organizePolicies";
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
   const refreshInventory = () =>
     queryClient.invalidateQueries({ queryKey: ["rules-workspace", token] });
+
+  /**
+   * A successful destructive command may remove the row that opened the card,
+   * so focus moves to a control that is guaranteed to remain on this list.
+   */
+  const focusListControl = () => {
+    if (typeof window === "undefined") return;
+    window.setTimeout(() => {
+      const target =
+        document.querySelector<HTMLElement>('[data-rules-list-entry="add"]') ??
+        document.querySelector<HTMLElement>(
+          '[data-rules-list-entry="add:empty"]',
+        ) ??
+        document.querySelector<HTMLElement>(".mf-rules-search input") ??
+        document.getElementById("rules-family-title");
+      target?.focus({ preventScroll: true });
+    }, 0);
+  };
 
   const runCommand = async (command: PendingListCommand) => {
     setBusy(true);
@@ -345,38 +522,82 @@ function Inventory({
             },新的 Active 已发布。`
           : `${LABELS[command.family]} ${command.objectId} 已移除,新的 Active 已发布。`,
       );
+      if (command.kind === "remove") focusListControl();
       return;
     }
     if (outcome.code === "rules_object_referenced") {
+      // The server's authoritative refusal is newer reference evidence than
+      // the card's first read: retain it in the same in-card blocked state.
       const items = outcome.details?.referenceItems ?? [];
-      setFailure(
-        `该对象仍被 ${outcome.details?.referenceItems?.length ?? 0} 处引用,无法移除:${
-          items.map((item) => `${item.label || item.id}`).join("、") ||
-          "详见引用清单"
-        }。`,
+      setPending((current: PendingListCommand | null) =>
+        current && current.kind === "remove"
+          ? {
+              ...current,
+              loadingImpact: false,
+              impact: {
+                total: outcome.details?.referenceItems?.length ?? 0,
+                removalBlocked: true,
+                items: items.map((item) => ({
+                  section: item.section,
+                  id: item.id,
+                  label: item.label,
+                })),
+              },
+              impactFailed: undefined,
+              uncertain: false,
+            }
+          : current,
       );
-      setPending(null);
       return;
     }
-    setFailure(ruleFailureCopy(outcome.code));
+    if (
+      [
+        "transport_unavailable",
+        "malformed_response",
+        "internal_error",
+        "service_unavailable",
+        "rules_persistence_failed",
+      ].includes(outcome.code)
+    ) {
+      // The mutation may or may not have happened. Keep the card open, never
+      // resend, and make the inventory read the explicit next step.
+      setPending((current: PendingListCommand | null) =>
+        current && current.kind === "remove"
+          ? { ...current, uncertain: true }
+          : current,
+      );
+      setFailure(
+        `移除结果未确认：${ruleFailureCopy(outcome.code)} 本次不会自动重放，请先读取当前清单核对结果。`,
+      );
+      return;
+    }
+    setFailure(
+      `${ruleFailureCopy(outcome.code)} 本次未自动重放；可重新读取引用影响后再决定。`,
+    );
   };
 
-  const requestToggle = (objectId: string, enabled: boolean) => {
+  const requestToggle = (
+    objectId: string,
+    objectName: string,
+    enabled: boolean,
+  ) => {
     setFailure(null);
     setPending({
       kind: "toggle",
       family: family as RuleFormFamily,
       objectId,
+      objectName,
       enabled,
     });
   };
 
-  const requestRemove = (objectId: string) => {
+  const requestRemove = (objectId: string, objectName: string) => {
     setFailure(null);
     setPending({
       kind: "remove",
       family: family as RuleFormFamily,
       objectId,
+      objectName,
       loadingImpact: true,
     });
     void fetchRuleImpact(token, family as RuleFormFamily, objectId).then(
@@ -399,6 +620,8 @@ function Inventory({
                       label: item.label,
                     })),
                   },
+                  impactFailed: undefined,
+                  uncertain: false,
                 }
               : current,
           );
@@ -412,18 +635,62 @@ function Inventory({
                   loadingImpact: false,
                   // No reference evidence exists: this is a failed read, not a
                   // successful zero-reference result. Deletion stays
-                  // unavailable and the recovery is an explicit refresh or
-                  // reread; the failure text below explains the stale
-                  // inventory instead of inventing dependents.
+                  // unavailable and the recovery is an explicit reread; the
+                  // card explains the stale inventory instead of inventing
+                  // dependents.
                   impact: undefined,
                   impactFailed: ruleImpactFailureCopy(outcome.code),
+                  uncertain: false,
                 }
               : current,
           );
-          setFailure(ruleImpactFailureCopy(outcome.code));
         }
       },
     );
+  };
+
+  /**
+   * An unknown removal outcome is verified from durable state, never replayed:
+   * the exact current inventory proves whether the object is still present.
+   */
+  const verifyRemoval = async (command: PendingListCommand) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const next = await fetchRulesInventory(token);
+      const stillPresent = next.sections[command.family].some(
+        (item) => item.id === command.objectId,
+      );
+      setBusy(false);
+      if (!stillPresent) {
+        setPending(null);
+        void refreshInventory();
+        onCommanded(
+          `核对当前清单：${LABELS[command.family]} ${command.objectId} 已不在当前 Active，移除已生效。`,
+        );
+        focusListControl();
+        return;
+      }
+      setPending((current: PendingListCommand | null) =>
+        current && current.kind === "remove"
+          ? {
+              ...current,
+              uncertain: false,
+              loadingImpact: false,
+              impact: undefined,
+              impactFailed: "核对当前清单：该对象仍在当前 Active，移除未生效。",
+            }
+          : current,
+      );
+      setFailure(
+        "核对当前清单：该对象仍在当前 Active，移除未生效；系统没有自动重放。请重新读取引用影响后，再明确决定是否再次移除。",
+      );
+    } catch {
+      setBusy(false);
+      setFailure(
+        "无法读取当前清单，移除结果仍未确认；本次没有重放移除命令，请确认服务可用后再次核对。",
+      );
+    }
   };
 
   if (totalInFamily === 0) {
@@ -459,179 +726,171 @@ function Inventory({
     return (
       <div className="mf-rules-empty">
         <h2>没有匹配结果</h2>
-        <p>调整搜索或状态筛选;当前 Active 配置没有发生变化。</p>
+        <p>
+          {showState
+            ? "调整搜索或状态筛选;当前 Active 配置没有发生变化。"
+            : "调整搜索词;当前 Active 配置没有发生变化。"}
+        </p>
       </div>
     );
   }
   return (
-    <ScrollRegion
-      className="mf-rules-table-wrap"
-      label="规则表格，可横向滚动"
-      focusable
-    >
-      {failure !== null && (
-        <p className="mf-rules-save-failure" role="alert">
-          {failure}
-        </p>
-      )}
-      {pending !== null && (
-        <div
-          className={
-            pending.kind === "remove" ? "mf-rules-discard" : "mf-rules-verified"
-          }
-          role="group"
-          aria-label={
-            pending.kind === "remove" ? "确认移除对象" : "确认启用或停用对象"
-          }
-        >
-          <p>
-            {pending.kind === "toggle"
-              ? `确认${pending.enabled ? "启用" : "停用"}${LABELS[pending.family]} ${pending.objectId}?这会发布一个新的 Active。`
-              : pending.loadingImpact
-                ? "正在读取该对象的真实引用影响..."
-                : pending.impactFailed !== undefined
-                  ? `无法读取该对象的引用影响:${pending.impactFailed} 清单可能已过期(例如该对象已被其他管理员移除),本次未做任何修改。请先刷新清单或重新读取引用影响,再决定是否移除。`
-                  : pending.impact?.removalBlocked
-                    ? `该对象仍被 ${pending.impact.total} 处引用,不能移除;必须先处理:${
-                        pending.impact.items
-                          .map(
-                            (item) =>
-                              `${item.label || item.id} (${item.section})`,
-                          )
-                          .join("、") || "见服务端引用证据"
-                      }。`
-                    : `确认移除${LABELS[pending.family]} ${pending.objectId}?当前没有任何引用;这会发布不含该对象的新 Active,媒体文件不受影响。`}
+    <>
+      <ScrollRegion
+        className="mf-rules-table-wrap"
+        label="规则表格，可横向滚动"
+        focusable
+      >
+        {failure !== null && pending?.kind !== "remove" && (
+          <p className="mf-rules-save-failure" role="alert">
+            {failure}
           </p>
-          <div className="mf-actions">
-            {pending.kind === "remove" &&
-            (pending.impact?.removalBlocked ||
-              pending.impactFailed !== undefined) ? (
-              <button
-                type="button"
-                onClick={() => {
-                  // Recovery is an explicit re-read of the current reference
-                  // evidence for the same object; it never mutates anything.
-                  setPending(null);
-                  requestRemove(pending.objectId);
-                }}
-              >
-                重新读取引用影响
-              </button>
-            ) : (
+        )}
+        {pending?.kind === "toggle" && (
+          <div
+            className="mf-rules-verified"
+            role="group"
+            aria-label="确认启用或停用对象"
+          >
+            <p>
+              {`确认${pending.enabled ? "启用" : "停用"}${LABELS[pending.family]} ${pending.objectId}?这会发布一个新的 Active。`}
+            </p>
+            <div className="mf-actions">
               <button
                 type="button"
                 className="mf-button mf-button-primary"
-                disabled={
-                  busy ||
-                  (pending.kind === "remove" && pending.loadingImpact === true)
-                }
+                disabled={busy}
                 onClick={() => void runCommand(pending)}
               >
-                {busy
-                  ? "发布中..."
-                  : pending.kind === "remove"
-                    ? "确认移除"
-                    : "确认"}
+                {busy ? "发布中..." : "确认"}
               </button>
-            )}
-            <button type="button" onClick={() => setPending(null)}>
-              取消
-            </button>
+              <button type="button" onClick={() => setPending(null)}>
+                取消
+              </button>
+            </div>
           </div>
-        </div>
-      )}
-      <table className="mf-rules-table">
-        <colgroup>
-          <col className="name-col" />
-          <col className="summary-col" />
-          <col className="state-col" />
-          <col className="reference-col" />
-          <col className="actions-col" />
-        </colgroup>
-        <thead>
-          <tr>
-            <th>名称 / ID</th>
-            <th>摘要</th>
-            <th>状态</th>
-            <th>引用影响</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item) => (
-            <tr key={item.id} tabIndex={0}>
-              <td>
-                <span className="mf-rules-identity">
-                  <strong>{item.name}</strong>
-                  <span
-                    className="mf-rules-identity-separator"
-                    aria-hidden="true"
-                  >
-                    {" / "}
-                  </span>
-                  <code title={`ID ${item.id}`}>{item.id}</code>
-                </span>
-              </td>
-              <td>{item.summary}</td>
-              <td>
-                <span
-                  className={
-                    item.enabled ? "mf-rule-enabled" : "mf-rule-disabled"
-                  }
-                >
-                  {item.enabled ? "已启用" : "已停用"}
-                </span>
-              </td>
-              <td>
-                {item.references.incoming > 0
-                  ? `${item.references.incoming} 个引用`
-                  : "暂无引用"}
-              </td>
-              <td>
-                <div className="mf-rules-actions">
-                  {canManage && authored ? (
-                    <button
-                      type="button"
-                      data-edit-entry={item.id}
-                      data-rules-list-entry={`edit:${item.id}`}
-                      onClick={() => onEdit(family as RuleFormFamily, item.id)}
-                    >
-                      编辑
-                    </button>
-                  ) : null}
-                  {canManage && actions.copy ? (
-                    <button
-                      type="button"
-                      data-rules-list-entry={`copy:${item.id}`}
-                      onClick={() => onCopy(family as RuleFormFamily, item.id)}
-                    >
-                      复制
-                    </button>
-                  ) : null}
-                  {canManage && actions.toggle ? (
-                    <button
-                      type="button"
-                      onClick={() => requestToggle(item.id, !item.enabled)}
-                    >
-                      {item.enabled ? "停用" : "启用"}
-                    </button>
-                  ) : null}
-                  {canManage && actions.remove ? (
-                    <button
-                      type="button"
-                      onClick={() => requestRemove(item.id)}
-                    >
-                      移除
-                    </button>
-                  ) : null}
-                  {!canManage ? <small>只读</small> : null}
-                </div>
-              </td>
+        )}
+        <table
+          className={
+            showState
+              ? "mf-rules-table"
+              : "mf-rules-table mf-rules-table-organize"
+          }
+        >
+          <colgroup>
+            <col className="name-col" />
+            <col className="summary-col" />
+            {showState ? <col className="state-col" /> : null}
+            <col className="reference-col" />
+            <col className="actions-col" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>名称 / ID</th>
+              <th>摘要</th>
+              {showState ? <th>状态</th> : null}
+              <th>引用影响</th>
+              <th>操作</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </ScrollRegion>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.id} tabIndex={0}>
+                <td>
+                  <span className="mf-rules-identity">
+                    <strong>{item.name}</strong>
+                    <span
+                      className="mf-rules-identity-separator"
+                      aria-hidden="true"
+                    >
+                      {" / "}
+                    </span>
+                    <code title={`ID ${item.id}`}>{item.id}</code>
+                  </span>
+                </td>
+                <td>{item.summary}</td>
+                {showState ? (
+                  <td>
+                    <span
+                      className={
+                        item.enabled ? "mf-rule-enabled" : "mf-rule-disabled"
+                      }
+                    >
+                      {item.enabled ? "已启用" : "已停用"}
+                    </span>
+                  </td>
+                ) : null}
+                <td>
+                  {item.references.incoming > 0
+                    ? `${item.references.incoming} 个引用`
+                    : "暂无引用"}
+                </td>
+                <td>
+                  <div className="mf-rules-actions">
+                    {canManage && authored ? (
+                      <button
+                        type="button"
+                        data-edit-entry={item.id}
+                        data-rules-list-entry={`edit:${item.id}`}
+                        onClick={() =>
+                          onEdit(family as RuleFormFamily, item.id)
+                        }
+                      >
+                        编辑
+                      </button>
+                    ) : null}
+                    {canManage && actions.copy ? (
+                      <button
+                        type="button"
+                        data-rules-list-entry={`copy:${item.id}`}
+                        onClick={() =>
+                          onCopy(family as RuleFormFamily, item.id)
+                        }
+                      >
+                        复制
+                      </button>
+                    ) : null}
+                    {canManage && actions.toggle ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestToggle(item.id, item.name, !item.enabled)
+                        }
+                      >
+                        {item.enabled ? "停用" : "启用"}
+                      </button>
+                    ) : null}
+                    {canManage && actions.remove ? (
+                      <button
+                        type="button"
+                        onClick={() => requestRemove(item.id, item.name)}
+                      >
+                        移除
+                      </button>
+                    ) : null}
+                    {!canManage ? <small>只读</small> : null}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollRegion>
+      {pending?.kind === "remove" ? (
+        <RemoveObjectCard
+          pending={pending}
+          busy={busy}
+          failure={failure}
+          onCancel={() => {
+            setFailure(null);
+            setPending(null);
+          }}
+          onConfirm={() => void runCommand(pending)}
+          onReread={() => requestRemove(pending.objectId, pending.objectName)}
+          onVerify={() => void verifyRemoval(pending)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -1025,8 +1284,12 @@ export function RulesWorkspacePage({
               [item.id, item.name, item.description ?? "", item.summary].some(
                 (value) => value.toLocaleLowerCase().includes(needle),
               );
+            // OrganizePolicy has no enable state: its list filters by keyword
+            // only, so a remembered state filter can never hide its real rows.
             const matchesState =
-              enabled === "all" || item.enabled === (enabled === "enabled");
+              inventoryFamily === "organizePolicies" ||
+              enabled === "all" ||
+              item.enabled === (enabled === "enabled");
             return matchesText && matchesState;
           });
           return (
@@ -1083,19 +1346,21 @@ export function RulesWorkspacePage({
                         onChange={(event) => setSearch(event.target.value)}
                       />
                     </span>
-                    <span className="mf-rules-state-filter">
-                      <select
-                        aria-label="筛选状态"
-                        value={enabled}
-                        onChange={(event) =>
-                          setEnabled(event.target.value as typeof enabled)
-                        }
-                      >
-                        <option value="all">全部状态</option>
-                        <option value="enabled">已启用</option>
-                        <option value="disabled">已停用</option>
-                      </select>
-                    </span>
+                    {inventoryFamily === "organizePolicies" ? null : (
+                      <span className="mf-rules-state-filter">
+                        <select
+                          aria-label="筛选状态"
+                          value={enabled}
+                          onChange={(event) =>
+                            setEnabled(event.target.value as typeof enabled)
+                          }
+                        >
+                          <option value="all">全部状态</option>
+                          <option value="enabled">已启用</option>
+                          <option value="disabled">已停用</option>
+                        </select>
+                      </span>
+                    )}
                   </div>
                 </div>
                 <Inventory

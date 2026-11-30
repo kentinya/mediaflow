@@ -217,16 +217,23 @@ function StaleNote({
   reason,
   sample = false,
   submittedVersion,
+  activeRereadRequired,
+  currentActiveVersion,
 }: {
   readonly reason: StaleReason;
   readonly sample?: boolean;
   readonly submittedVersion: number;
+  /** Whether the card's one recovery area still needs an Active reread. */
+  readonly activeRereadRequired: boolean;
+  readonly currentActiveVersion: number;
 }) {
   if (reason === null) return null;
   return (
     <p className="mf-rules-test-stale" role="status">
       {reason === "active"
-        ? `已发布配置变化：下面的结果是按提交时的 Active 版本 ${submittedVersion} 产生的，已过期，请重新读取当前 Active 后重新测试。`
+        ? activeRereadRequired
+          ? `已发布配置变化：下面的结果是按提交时的 Active 版本 ${submittedVersion} 产生的，已过期。`
+          : `已发布配置变化：下面的结果是按提交时的 Active 版本 ${submittedVersion} 产生的，已过期。当前已读取 Active 版本 ${currentActiveVersion}；请点击本项诊断按钮重新运行。`
         : `${
             sample ? "设置或查询条件已变化" : "设置已变化"
           }：下面的结果是按变化前的候选产生的，已过期，请重新测试。`}
@@ -521,6 +528,8 @@ export function MetadataDiagnostics({
         <StaleNote
           reason={connectionStale}
           submittedVersion={connectionResult.active.version}
+          activeRereadRequired={authorityReadRequired}
+          currentActiveVersion={currentActive.version}
         />
         <SubmittedEvidence result={connectionResult} />
       </div>
@@ -593,6 +602,8 @@ export function MetadataDiagnostics({
           reason={queryStale}
           sample
           submittedVersion={queryResult.active.version}
+          activeRereadRequired={authorityReadRequired}
+          currentActiveVersion={currentActive.version}
         />
         <SubmittedEvidence result={queryResult} />
       </div>

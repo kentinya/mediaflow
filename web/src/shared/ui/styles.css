@@ -17566,6 +17566,20 @@ html[data-appearance-scheme]
 .mf-rules-table th:nth-child(5) {
   width: 20%;
 }
+/* OrganizePolicy has no enable state, so its inventory keeps four aligned
+   columns: name/ID, summary, reference impact and actions. */
+.mf-rules-table.mf-rules-table-organize th:nth-child(1) {
+  width: 34%;
+}
+.mf-rules-table.mf-rules-table-organize th:nth-child(2) {
+  width: auto;
+}
+.mf-rules-table.mf-rules-table-organize th:nth-child(3) {
+  width: 95px;
+}
+.mf-rules-table.mf-rules-table-organize th:nth-child(4) {
+  width: 225px;
+}
 .mf-rules-table td {
   overflow-wrap: anywhere;
 }

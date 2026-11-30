@@ -206,8 +206,9 @@ describe("classification destination authoring", () => {
 
     // The default state is the compact internal-rule inventory: the rule's own
     // priority, ID/name, condition summary and selected destination, with no
-    // editor open until the explicit inner action.
-    expect(screen.getAllByText("分类规则列表").length).toBeGreaterThan(0);
+    // editor open until the explicit inner action. The outer settings card no
+    // longer repeats the list title above the table.
+    expect(screen.queryByText("分类规则列表")).toBeNull();
     expect(
       screen.getByRole("columnheader", { name: "目标位置" }),
     ).toBeVisible();
