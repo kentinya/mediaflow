@@ -13,15 +13,25 @@ Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED
-Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..aa2bf5c00885a2a7a30d13c8e205200201f7cdbe
-Handoff: 32a0639787899b705c4e537c44a6401ff3f47990
+Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..1cffbc4c0eda26083a5653adc40e6b2047ce938a
+Handoff: 1cffbc4c0eda26083a5653adc40e6b2047ce938a
 Prior PASS: 2b1efd9340c4cf06ed13ab2f297cd50d78136c88
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
 Next: DEVELOPER FIX SAME TASK
 ```
 
-## 当前修正 · 元数据单项测试按当前发布版本恢复
+## 当前 B 复核 · 用户追加项待交付，诊断重读后的指引需修正
+
+从真实「整理规则」清单逐一打开六族的添加卡，仍能看到「基本信息」，支持启停的五族仍使用复选框。在识别规则选择「已停用」再打开整理策略，现有策略被筛空。切回「全部状态」后仍见「状态」列，点击策略的「移除」会在表格上方展开确认区。Developer 按下方「用户追加」完整交付设置卡、整理策略列表和七个清单的移除弹卡，使用原 Task 指定的入口与验收。
+
+两会话的真实浏览器用例通过，确认新版可在卡内重读，草稿和样本保留，两项诊断可各自按新版重新运行。重读成功后，两个保留的旧结果仍同时提示「请重新读取当前 Active 后重新测试」，此时重读按钮已消失，诊断按钮已经可用。这条重复的错误指引来自 `1cffbc4c` 的 `MetadataDiagnostics.tsx`，它把旧结果过期和当前是否需要重读合并成同一个提示。
+
+Developer 保留两项旧结果的过期标记和提交版本，把重读动作集中到卡内恢复区。重读成功后，过期结果引导用户点击各自的诊断按钮重新运行。扩展现有两会话用例，在读取成功、尚未重跑时断言两项旧结果仍标为过期，当前指引与两个可用诊断按钮对应。
+
+B 在候选生产构建 `index-Hko9DYBF.js` / `index-DDqeXXG1.css` 上验证。生产构建通过，真实 Python/SQLite 元数据恢复 Playwright 1 项通过。实站复现记录及截图位于 `.git/validation-evidence/1cffbc4c0eda26083a5653adc40e6b2047ce938a/B-review/`，其中 `ui-journey.log` 记录追加项的实际页面，`metadata-note.log` 与 `metadata-after-reread.png` 记录读取成功后的提示。按工作流在已复现阻塞后将 T4 全量门禁留到修正候选。
+
+## 上一轮修正要求 · 元数据单项测试按当前发布版本恢复
 
 **B 决定为 FIX REQUIRED。** `aa2bf5c0..32a06397` 只有本文件差异。上轮两个阻塞已复验通过。在 390×520 与 390×300 下，分类自定义长题材可读、可保存，并可在行内准确读回。识别类型的完整流程检查在版本冲突和重读失败时各显示一组恢复提示，重读成功后保留草稿与输入，手动重跑使用新版。
 
