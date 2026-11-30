@@ -7,17 +7,17 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED
-Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..c7261efe0c9a9f6ee2f024d67aab86dee09eb115
+Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..07fa36e71a778b87ed6267bf19a735a5fc2ec539
 Prior PASS: 67447d3acd26186920b3f1adcadbd1270c3238d2
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: B INDEPENDENT REVIEW
+Next: SAME TASK FIX LOOP
 ```
 
 ### 打回依据
@@ -88,3 +88,13 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/ru
 - **领域差异。** 后端字段权限没有类型策略/元数据的 `description`，整理策略也没有 `name`/`description`；这些定稿示意字段未虚构，保留真实支持的 ID、名称、引用与设置字段。类型策略与分类策略已有的顶层 `priority` 继续保留；定稿的元数据模拟响应选择器为评审工具，未进入页面。完整差异即以上字段映射。
 - **验证。** `web/` 聚焦 Vitest 10 文件 180 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` 与 `rules-identity` 浏览器 20 项通过；真实 Python `rules-workspace.python` 7 项通过。根目录 `check_governance.py` PASS，`git diff --check` 无输出；直接受影响 Python `test_v2_rules_workspace` 与 `test_v2_settings_rule_readiness` 21 项通过。本候选的定向截图位于 `.git/validation-evidence/07fa36e7/developer-visual/`，覆盖 1440×900、390×520、390×300 的概览、清单、识别类型卡、元数据设置/诊断、分类外卡/子卡/目录卡。
 - **剩余风险。** 47 状态 × 3 视口的完整并排逐屏核对和 T4 全量回归未由 Developer 执行，按分工交 B；Developer 截图是正常入口的定向抽查，不是完整并排验收。
+
+### B 复核 · 版式修正候选仍需修复
+
+独立复核候选 `07fa36e71a778b87ed6267bf19a735a5fc2ec539`。从该候选到交接 `5aef32d27222c3f3fa8546cf50dbafd67c81b750` 的差异只有 `TASK.md`。B 构建生产 Web 并连接真实 Python 和隔离 SQLite，分别在 1440×900、390×520、390×300 复验每种各 47 个页面状态，共保留 821 对并排截图。顶部七入口已与定稿一致，概览中的绑定清单正常，桌面外卡高度实测恢复到 720 CSS 像素。生产构建、指定真实 Rules E2E 7 项和三个直接受影响的 Vitest 文件 51 项通过。以下阻塞在同一 Task 修复，T4 完整回归在修正候选上执行。
+
+1. **两种 390px 视口的外卡和字段布局仍未对齐。** 390×520 和 390×300 的定稿外卡宽 358，实站宽 382。类型策略、识别类型、识别规则、元数据、命名和分类有名称字段的卡片在定稿中保持 ID 与名称同排，候选在这两个视口拆成纵向两行。整理策略的操作与冲突字段也由并排变为上下。按定稿修正卡片两侧边距、内边距和成对字段的窄屏折行规则。保留长值和实际支持项的可读性、原有滚动行为和固定页脚。重测七族三种模式的首屏及滚动后的组布局。
+2. **分类目录卡的键盘操作串到下层，且缺少定稿的手输路径确认。** 在 390×300 打开动画电影模板，修改相对路径后进入独立目录卡，从库根继续。聚焦目录卡的「库根」后按 Esc，目录卡仍可见，下层的添加卡却弹出放弃修改提示，焦点落在下层「继续编辑」。目录卡打开期间由最上层拥有焦点、Tab 回环和 Esc。Esc 与取消仅退出目录卡、保留选目录前的草稿并把焦点交还浏览按钮。定稿还在卡内提供「要使用的相对目录」输入和「确定目录」。候选的目录卡没有输入，且在库根只剩取消。将手输与确认放回同一张目录卡，使用既有安全校验和已发布媒体库权限。核对缺失路径回库根、确认已存在目录、手输合法新目录、取消和带边界空格路径的保存读回。浏览、确认和取消期间零 Storage 写入。
+3. **完整流程检查首次读取失败后没有可操作的重读。** 在真实浏览器中只将进入「完整流程检查」后的第一次 `form-authority` 读取置为 503。候选提示刷新 Active，但界面没有重读控件，切回设置再进入检查仍无输入。保留直接进入检查的只读加载，失败后提供该卡片内的重读，恢复时显示样本输入并保留已有草稿。加载及重读只读取精确 Active，运行检查和在线 Provider 仍由明确的操作触发。定稿的离线样本包含题材，后端的合成身份已支持 `genres`。按定稿呈现该输入，并绑定到同次提交及结果过期判断。补测一次 503 后重读成功、输入保持、离线题材传递与精确 Active。
+
+并排对照、失败截图、逐屏数据、运行脚本及日志位于 `.git/validation-evidence/07fa36e71a778b87ed6267bf19a735a5fc2ec539/B-review/`。其中 `逐屏核对.html` 的 SHA-256 为 `9fb67bc6f104900a8ab7dab286e636d116e57366fdd3da8a11fda4ab32ded840`。目录键盘与首次 503 的复现见 `B-critical-journeys.log`。
