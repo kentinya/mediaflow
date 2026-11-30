@@ -167,7 +167,7 @@ Next: SAME TASK FIX LOOP
 
 ### Developer 交接 · 第二轮修复
 
-源码提交 `e5921ccc`（Task Base `0726a860daa4e4c3a8c1f9983e198bc5b595ac54`）；B 以 Task Base..候选 HEAD 复核。未推送、未发布、未自签 PASS。
+源码提交 `e5921ccc`、资料澄清 `c7261efe`（Task Base `0726a860daa4e4c3a8c1f9983e198bc5b595ac54`）；B 以 Task Base..候选 HEAD 复核。未推送、未发布、未自签 PASS。
 
 - **目录根恢复。** 目录读取失败现在保留失败请求的精确路径；对 `not_found`、`not_directory`、`invalid_path` 提供「从库根开始浏览」，读取真实库根时不清空、不替换外层草稿，取消仍保留原路径。失败提示明确当前草稿路径保持不变。真实 Python 场景从「动画电影」模板预填值进入，实际 404 后从库根进入 `Live` 并保存，重新打开同一已发布策略读回 `Live`。
 - **精确路径与边界空格。** 选择器确认改为直接使用 API 返回的路径组件，不再逐段 `trim`；同名 `B padded folder` 与 `B padded folder ` 同时存在时，行内以 `␣` 和「首尾空格，按原值选择」区分，确认、目标预览、发布与重新打开均保留尾部空格。Python 领域规范化和 rules 命令发布/读回新增同名边界空格覆盖。
