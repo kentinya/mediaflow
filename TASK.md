@@ -7,7 +7,7 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
@@ -17,7 +17,7 @@ Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..07fa36e71a778b87ed6267bf19a7
 Prior PASS: 67447d3acd26186920b3f1adcadbd1270c3238d2
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: SAME TASK FIX LOOP
+Next: B INDEPENDENT REVIEW
 ```
 
 ### 打回依据
@@ -98,3 +98,14 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/ru
 3. **完整流程检查首次读取失败后没有可操作的重读。** 在真实浏览器中只将进入「完整流程检查」后的第一次 `form-authority` 读取置为 503。候选提示刷新 Active，但界面没有重读控件，切回设置再进入检查仍无输入。保留直接进入检查的只读加载，失败后提供该卡片内的重读，恢复时显示样本输入并保留已有草稿。加载及重读只读取精确 Active，运行检查和在线 Provider 仍由明确的操作触发。定稿的离线样本包含题材，后端的合成身份已支持 `genres`。按定稿呈现该输入，并绑定到同次提交及结果过期判断。补测一次 503 后重读成功、输入保持、离线题材传递与精确 Active。
 
 并排对照、失败截图、逐屏数据、运行脚本及日志位于 `.git/validation-evidence/07fa36e71a778b87ed6267bf19a735a5fc2ec539/B-review/`。其中 `逐屏核对.html` 的 SHA-256 为 `9fb67bc6f104900a8ab7dab286e636d116e57366fdd3da8a11fda4ab32ded840`。目录键盘与首次 503 的复现见 `B-critical-journeys.log`。
+
+### Developer 交接 · 第四轮修复
+
+源码候选 `203ded1076b8b9ff75b1e2c6e126468d42c3b0a4`（实现 `57233ad5` 版式与交互，`203ded10` 对齐子卡/目录卡定稿高度）；B 以 Task Base `0726a860` 至本交接检查点独立复核。未推送、未发布、未自签 PASS。
+
+- **窄屏外卡与字段。** 三种视口实测外卡：1440×900 为 760/880×720，390×520 为 358×484，390×300 为 358×284。390 两种视口的内容内边距 12px、七族外卡双栏 162+8+162；六族外卡的 ID/名称与整理策略的操作/冲突保持成对同排。窄屏页头/页脚/页签分别按定稿 10×11、8×12/54、7×12/118×36，组标题与首字段位置对齐定稿（类型策略首字段 139 vs 定稿 140；识别规则 171 vs 172）。
+- **目录卡。** 目录卡改为顶层 portal，脱离外层卡 transform 包含块：390×520 外卡/子卡/目录卡为 358×484、336×466、318×454；390×300 为 358×284、336×268、318×256，均小于覆盖层并保留滚动与固定页脚。卡内恢复「要使用的相对目录」输入与「确定目录」，沿用既有 1–32 段安全校验并保留首尾空格原值；`库根` 恢复为唯一入口。顶层独占焦点、Tab 回环与 Esc；Esc/取消只关目录卡，草稿与子卡保留，焦点回「浏览目录」。真实浏览器复核目录失败回库根、Esc、手输「动画电影/新目录」与取消，交互期间除登录外零非 GET 请求；首尾空格原值的选择与保存读回由聚焦 Vitest 覆盖。
+- **完整流程检查。** 进入时仍只读精确 Active；首次读取失败改为「当前 Active 读取失败」并在卡内提供「重新读取当前 Active」，恢复后显示样本输入、保留草稿，完整检查与在线 Provider 仍需显式触发。按定稿加入「题材」选择并绑定 `syntheticIdentity.genres`、同次提交与结果过期判断；真实 Python 离线运行返回分类路径 `Movies/Animation`，证明题材传递。样本字段顺序改为名称/年份/媒体类型/题材并按定稿两列。
+- **验证。** 候选上 `web/` 聚焦 Vitest 10 文件 185 项通过；`typecheck`、`lint`、`format:check`、`build` 通过；`rules-readiness` + `rules-identity` 20 项通过；真实 Python `rules-workspace.python` 8 项通过（含新增目录 Esc/手输确认用例）；根目录 `check_governance.py` PASS、`git diff --check` 无输出；直接受影响 Python 21 项通过。截图与几何数据见 `.git/validation-evidence/203ded10/developer-visual/`：三种视口七族添加卡首屏/底部共 42 组、目录卡失败/库根/手输确认、完整流程 503/恢复/结果；完整清单和 SHA-256 由 B 自行复核。
+- **既有间歇失败。** `rules-identity` 的「放弃未保存…390×520」焦点断言在本候选一次串行全量运行中失败、隔离/干净重跑通过；同一断言在 Task Base `9d7c97a5` 的两次同文件运行中也出现 1 次失败。按分工未修改该历史用例，B 需在完整回归中判定。
+- **剩余风险。** 47 状态 × 3 视口的完整并排逐屏核对和 T4 全量回归未由 Developer 执行，交 B；Developer 截图是直接受影响面的定向抽查，不是完整并排验收；滚动后的分类子卡、各诊断视图与剩余空/只读分支仍由 B 逐屏核对。
