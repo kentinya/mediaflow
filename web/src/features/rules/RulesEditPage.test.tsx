@@ -89,7 +89,7 @@ describe("RulesEditPage edit card", () => {
       within(dialog).getByRole("tab", { name: "完整流程检查" }),
     );
     expect(
-      await within(dialog).findByRole("heading", { name: "完整流程检查" }),
+      await within(dialog).findByRole("heading", { name: "检查已发布配置" }),
     ).toBeVisible();
     expect(
       within(dialog).queryByRole("button", { name: "测试该识别类型" }),
@@ -762,7 +762,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     expect(harness.analyses).toHaveLength(0);
     await user.click(within(dialog).getByRole("tab", { name: "完整流程检查" }));
     expect(
-      await within(dialog).findByRole("heading", { name: "完整流程检查" }),
+      await within(dialog).findByRole("heading", { name: "检查已发布配置" }),
     ).toBeVisible();
     expect(harness.analyses).toHaveLength(0);
   });

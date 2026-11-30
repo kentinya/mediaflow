@@ -6850,10 +6850,14 @@ tr[aria-selected="true"] {
    on specificity and split the required marker or the switch state text onto
    its own row. */
 .mf-rules-section-body
-  label:not(.mf-rules-flag):not(.mf-rules-switch):not(.mf-rules-field-label),
+  label:not(.mf-rules-chip):not(.mf-rules-flag):not(.mf-rules-switch):not(
+    .mf-rules-field-label
+  ),
 .mf-rules-section-body
   fieldset
-  label:not(.mf-rules-flag):not(.mf-rules-switch):not(.mf-rules-field-label) {
+  label:not(.mf-rules-chip):not(.mf-rules-flag):not(.mf-rules-switch):not(
+    .mf-rules-field-label
+  ) {
   display: grid;
   gap: 5px;
   color: var(--theme-ink);
@@ -6862,13 +6866,19 @@ tr[aria-selected="true"] {
 }
 
 .mf-rules-section-body
-  label:not(.mf-rules-flag):not(.mf-rules-switch):not(.mf-rules-field-label)
+  label:not(.mf-rules-chip):not(.mf-rules-flag):not(.mf-rules-switch):not(
+    .mf-rules-field-label
+  )
   input,
 .mf-rules-section-body
-  label:not(.mf-rules-flag):not(.mf-rules-switch):not(.mf-rules-field-label)
+  label:not(.mf-rules-chip):not(.mf-rules-flag):not(.mf-rules-switch):not(
+    .mf-rules-field-label
+  )
   select,
 .mf-rules-section-body
-  label:not(.mf-rules-flag):not(.mf-rules-switch):not(.mf-rules-field-label)
+  label:not(.mf-rules-chip):not(.mf-rules-flag):not(.mf-rules-switch):not(
+    .mf-rules-field-label
+  )
   textarea {
   min-height: 36px;
   padding: 7px 9px;
@@ -18435,13 +18445,13 @@ html[data-appearance-scheme]
 
 .mf-rules-card-scroll {
   align-content: start;
-  gap: 18px;
+  gap: 15px;
   padding: 16px 20px 20px;
 }
 
 .mf-rules-card-tabs {
   gap: 8px;
-  margin: 0 -20px 15px;
+  margin: -16px -20px 0;
   padding: 10px 20px;
   top: -16px;
 }
@@ -18451,6 +18461,7 @@ html[data-appearance-scheme]
   min-width: 128px;
   height: 36px;
   padding: 0;
+  border-color: var(--theme-edge);
   border-radius: 18px;
   font-weight: 600;
 }
@@ -18899,8 +18910,7 @@ html[data-appearance-scheme]
   }
 
   .mf-rules-rule-grid,
-  .mf-rules-conditions,
-  .mf-rules-chip-grid {
+  .mf-rules-conditions {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -18925,7 +18935,40 @@ html[data-appearance-scheme]
    separate "open" gate; the read-only authority read happens on entry. */
 .mf-rules-complete-flow {
   display: grid;
-  gap: 14px;
+  gap: 9px;
+  padding: 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+}
+
+.mf-rules-complete-flow > h3,
+.mf-rules-complete-flow > p {
+  margin: 0;
+}
+
+.mf-rules-complete-flow > h3 {
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.mf-rules-complete-flow > p {
+  color: var(--theme-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.mf-rules-complete-flow > label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+}
+
+.mf-rules-complete-flow-actions {
+  margin-top: 4px;
 }
 
 .mf-rules-complete-flow-inputs {
@@ -18956,4 +18999,195 @@ html[data-appearance-scheme]
   color: var(--theme-ink);
   font: inherit;
   font-size: 14px;
+}
+
+/* Naming keeps its native textarea above a pixel-aligned visible mirror. */
+.mf-template-mirror,
+.mf-rules-field .mf-template-input {
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-family:
+    ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 16px;
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.mf-template-mirror {
+  background: var(--theme-panel);
+  color: var(--theme-ink);
+}
+
+.mf-rules-field .mf-template-input {
+  height: 64px;
+  min-height: 64px;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--theme-ink);
+}
+
+.mf-template-token {
+  padding: 0;
+  border-radius: 2px;
+  font: inherit;
+}
+
+.mf-template-token[data-tone="identity"] {
+  color: #1d6fd8;
+  background: color-mix(in srgb, #1d6fd8 13%, transparent);
+}
+
+.mf-template-token[data-tone="number"] {
+  color: #7a45c9;
+  background: color-mix(in srgb, #7a45c9 13%, transparent);
+}
+
+.mf-template-token[data-tone="tech"] {
+  color: #0d7a62;
+  background: color-mix(in srgb, #0d7a62 13%, transparent);
+}
+
+html[data-appearance-scheme="dark"] .mf-template-token[data-tone="identity"] {
+  color: #a8caff;
+}
+
+html[data-appearance-scheme="dark"] .mf-template-token[data-tone="number"] {
+  color: #edbeff;
+}
+
+html[data-appearance-scheme="dark"] .mf-template-token[data-tone="tech"] {
+  color: #a1e6cf;
+}
+
+.mf-template-editor[data-composing="true"] .mf-template-input {
+  color: var(--theme-ink);
+  background: var(--theme-panel);
+}
+
+/* Compact classification choices retain native checkbox semantics. */
+.mf-rules-chip-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mf-rules-section-body .mf-rules-chip-field {
+  display: block;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.mf-rules-chip-field legend {
+  margin-bottom: 7px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.mf-rules-chip-field .mf-rules-chip-list {
+  width: 100%;
+  min-width: 0;
+  gap: 6px;
+}
+
+.mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > .mf-rules-chip {
+  --chip-tone: #1d6fd8;
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--chip-tone) 45%, var(--theme-edge));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--chip-tone) 7%, var(--theme-panel));
+  color: var(--chip-tone);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.mf-rules-section-body .mf-rules-chip-field .mf-rules-chip:nth-child(4n + 2) {
+  --chip-tone: #7a45c9;
+}
+
+.mf-rules-section-body .mf-rules-chip-field .mf-rules-chip:nth-child(4n + 3) {
+  --chip-tone: #0d7a62;
+}
+
+.mf-rules-section-body .mf-rules-chip-field .mf-rules-chip:nth-child(4n + 4) {
+  --chip-tone: #a35d0b;
+}
+
+.mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > .mf-rules-chip[data-selected="true"] {
+  border-color: var(--chip-tone);
+  background: color-mix(in srgb, var(--chip-tone) 17%, var(--theme-panel));
+  color: var(--chip-tone);
+  font-weight: 650;
+}
+
+.mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > .mf-rules-chip[data-selected="true"]::before {
+  content: "✓";
+  font-weight: 700;
+}
+
+.mf-rules-chip-field .mf-rules-chip > input[type="checkbox"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  outline: 0;
+}
+
+.mf-rules-chip-field .mf-rules-chip:has(input:focus-visible) {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+}
+
+html[data-appearance-scheme="dark"]
+  .mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip {
+  --chip-tone: #a8caff;
+}
+
+html[data-appearance-scheme="dark"]
+  .mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip:nth-child(4n + 2) {
+  --chip-tone: #edbeff;
+}
+
+html[data-appearance-scheme="dark"]
+  .mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip:nth-child(4n + 3) {
+  --chip-tone: #a1e6cf;
+}
+
+html[data-appearance-scheme="dark"]
+  .mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip:nth-child(4n + 4) {
+  --chip-tone: #ffd29b;
 }

@@ -379,16 +379,11 @@ export function MetadataDiagnostics({
       <h2 id="mf-rules-metadata-diagnostics-title" className="mf-sr-only">
         元数据诊断
       </h2>
-      <p>
-        诊断使用当前表单中尚未保存的服务与查询设置；打开卡片不会自动调用
-        Provider。
-      </p>
       <div className="mf-rules-metadata-checks">
         <section className="mf-rules-metadata-probe">
           <h3>测试连通性</h3>
           <p className="mf-rules-test-evidence">
-            对当前候选配置对应的 Provider
-            发起一次新的有界连通性探测，并区分缺少配置、鉴权失败、超时与限流。
+            对当前候选 Provider 发起一次有界连通性探测。
           </p>
           <button
             type="button"
@@ -403,7 +398,7 @@ export function MetadataDiagnostics({
         <section className="mf-rules-metadata-probe">
           <h3>查询指定媒体</h3>
           <p className="mf-rules-test-evidence">
-            按该策略的查询类型、语言、区域与匹配规则查询一部电影或剧集，并分别反馈找到、无结果、需确认的候选或技术失败。
+            按当前策略查询一部电影或剧集。
           </p>
           <div className="mf-rules-object-test-inputs">
             <label>

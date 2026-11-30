@@ -354,6 +354,44 @@ describe("RulesWorkspacePage", () => {
     ).toBeVisible();
   });
 
+  it("shows the complete-flow refresh only after the inventory observes a newer Active", async () => {
+    const inventory = structuredClone(rulesPayload);
+    const authority = structuredClone(formAuthorityPayload);
+    const { calls } = stubRules({ inventory, authority });
+    authStore.setToken("rules-token");
+    const { queryClient } = renderApp("/rules?section=recognitionTypes");
+    await screen.findByRole("navigation", { name: "规则分类" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "添加识别类型" }));
+    const dialog = await screen.findByRole("dialog", { name: "添加识别类型" });
+    await user.click(within(dialog).getByRole("tab", { name: "完整流程检查" }));
+    const source = await within(dialog).findByLabelText("完整流程来源资源库");
+    expect(
+      within(dialog).queryByRole("button", { name: "刷新当前 Active" }),
+    ).toBeNull();
+
+    inventory.active.version = 2;
+    inventory.active.sequence = 2;
+    await queryClient.invalidateQueries({ queryKey: ["rules-workspace"] });
+    const refresh = await within(dialog).findByRole("button", {
+      name: "刷新当前 Active",
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "运行完整流程检查" }),
+    ).toBeDisabled();
+    authority.active.version = 2;
+    authority.active.revisionSequence = 2;
+    await user.click(refresh);
+    await waitFor(() => expect(refresh).not.toBeInTheDocument());
+    expect(source).toHaveValue("source");
+    expect(
+      within(dialog).getByRole("button", { name: "运行完整流程检查" }),
+    ).toBeEnabled();
+    expect(
+      calls.filter((call) => call.url.endsWith("/complete-flow")),
+    ).toHaveLength(0);
+  });
+
   it("recognition type offers the complete published-Active check, not a local candidate test", async () => {
     const { calls } = stubRules();
     authStore.setToken("rules-token");
@@ -369,7 +407,7 @@ describe("RulesWorkspacePage", () => {
     await user.type(name, "Movie Candidate");
     await user.click(within(dialog).getByRole("tab", { name: "完整流程检查" }));
     expect(
-      within(dialog).getByRole("heading", { name: "完整流程检查" }),
+      within(dialog).getByRole("heading", { name: "检查已发布配置" }),
     ).toBeVisible();
     expect(
       within(dialog).queryByRole("button", { name: "测试该识别类型" }),
@@ -1286,7 +1324,9 @@ describe("RulesWorkspacePage section state", () => {
     expect(
       screen.queryByRole("heading", { name: "按依赖顺序补齐" }),
     ).toBeNull();
-    expect(screen.queryByRole("heading", { name: "完整流程检查" })).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "检查已发布配置" }),
+    ).toBeNull();
     // The overview's filter/add controls operate on the type-binding family.
     const user = userEvent.setup();
     await user.type(
@@ -1932,6 +1972,23 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
     ).toBeVisible();
   });
 
+  it("shows character limits only at the limit or after validation", async () => {
+    stubRules();
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=recognitionTypes");
+    await screen.findByRole("heading", { name: "识别类型" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "添加识别类型" }));
+    const dialog = await screen.findByRole("dialog", { name: "添加识别类型" });
+    const id = within(dialog).getByLabelText(/^ID/);
+    expect(within(dialog).queryByText(/个字符/)).toBeNull();
+    fireEvent.change(id, { target: { value: "x".repeat(64) } });
+    expect(within(dialog).getByText("已达 64 个字符上限")).toBeVisible();
+    fireEvent.change(id, { target: { value: "" } });
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    expect(await within(dialog).findByText("最多 64 个字符")).toBeVisible();
+  });
+
   it("highlights naming placeholders inside the real editable template", async () => {
     const { calls } = stubRules();
     authStore.setToken("rules-token");
@@ -2065,7 +2122,7 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
     ).toBeVisible();
     // C stays C: the hint states downstream policy reuse cannot change identity.
     expect(
-      within(dialog).getByText(/复用下游策略不会改变类型身份/),
+      within(dialog).getByText(/复用下游策略不会改变识别类型/),
     ).toBeVisible();
   });
 });

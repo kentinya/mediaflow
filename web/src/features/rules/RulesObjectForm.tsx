@@ -115,12 +115,7 @@ function Section({
   );
 }
 
-const NUMERIC_TEMPLATE_VARIABLES = new Set([
-  "year",
-  "season",
-  "episode",
-  "episodes",
-]);
+const NUMERIC_TEMPLATE_VARIABLES = new Set(["season", "episode", "episodes"]);
 const TECHNICAL_TEMPLATE_VARIABLES = new Set([
   "resolution",
   "source",
@@ -133,6 +128,7 @@ const TECHNICAL_TEMPLATE_VARIABLES = new Set([
 ]);
 const IDENTITY_TEMPLATE_VARIABLES = new Set([
   "title",
+  "year",
   "original_title",
   "episode_title",
   "provider",
@@ -923,16 +919,19 @@ export function RulesObjectForm({
     );
   };
 
-  const requiredHint = (field: string, base?: string) => {
+  const requiredHint = (field: string) => {
     const limit =
       field === "name"
-        ? `最长 ${limits.name} 个字符`
+        ? limits.name
         : field === "description"
-          ? `最长 ${limits.description} 个字符`
+          ? limits.description
           : field === "id"
-            ? `最长 ${limits.objectId} 个字符`
-            : "";
-    return [base, limit].filter(Boolean).join(";");
+            ? limits.objectId
+            : null;
+    if (limit === null) return undefined;
+    if (textOf(values[field]).length >= limit)
+      return `已达 ${limit} 个字符上限`;
+    return issue(field) ? `最多 ${limit} 个字符` : undefined;
   };
 
   const body: ReactNode[] = [];
@@ -940,8 +939,8 @@ export function RulesObjectForm({
   if (family === "recognitionTypes") {
     body.push(
       <Section key="basic" title="基本信息">
-        {text("id", requiredHint("id", "用于在系统中唯一标识该识别类型"), true)}
-        {text("name", requiredHint("name", "显示在界面上的名称"), true)}
+        {text("id", requiredHint("id"), true)}
+        {text("name", requiredHint("name"), true)}
         {text("description", requiredHint("description"), false, true)}
       </Section>,
       <Section key="state" title="状态">
@@ -953,7 +952,7 @@ export function RulesObjectForm({
   if (family === "recognitionRules") {
     body.push(
       <Section key="basic" title="基本信息">
-        {text("id", requiredHint("id", "规则 ID 不可更改"), true)}
+        {text("id", requiredHint("id"), true)}
         {text("name", requiredHint("name"), true)}
         {text("description", requiredHint("description"), false, true)}
       </Section>,
@@ -1024,7 +1023,7 @@ export function RulesObjectForm({
       <Section
         key="refs"
         title="识别类型与策略引用"
-        description="一个识别类型只能有一个已启用绑定;四项下游策略都必须存在。"
+        description="复用下游策略不会改变识别类型。"
       >
         {(
           [
@@ -1050,11 +1049,6 @@ export function RulesObjectForm({
               key={field}
               id={id(field)}
               label={FIELD_LABELS[field]}
-              hint={
-                field === "recognitionType"
-                  ? "识别类型保持为它自己;复用下游策略不会改变类型身份。"
-                  : "引用当前 Active 中已存在的对象。"
-              }
               error={issue(field)}
               required
               disabled={disabled}
@@ -1192,7 +1186,6 @@ export function RulesObjectForm({
     );
     // One central variable reference below; repeating the whole variable list
     // under every template made long templates unreadable (Slice54 RO-2).
-    const variableHint = "变量列表与补零说明见「变量与缺失处理」。";
     body.push(
       <Section key="basic" title="基本信息">
         {text("id", requiredHint("id"), true)}
@@ -1207,17 +1200,15 @@ export function RulesObjectForm({
         })}
       </Section>,
       <Section key="movie" title="电影模板">
-        {movieTemplates.map((field) => template(field, variableHint, true))}
+        {movieTemplates.map((field) => template(field, undefined, true))}
       </Section>,
       <Section key="tv" title="剧集模板">
-        {tvTemplates.map((field) => template(field, variableHint, true))}
+        {tvTemplates.map((field) => template(field, undefined, true))}
       </Section>,
       ...(otherTemplates.length > 0
         ? [
-            <Section key="other" title="其他模板" description={variableHint}>
-              {otherTemplates.map((field) =>
-                template(field, variableHint, true),
-              )}
+            <Section key="other" title="其他模板">
+              {otherTemplates.map((field) => template(field, undefined, true))}
             </Section>,
           ]
         : []),
@@ -1755,12 +1746,12 @@ function MultiValueChips({
             >
               <input
                 type="checkbox"
+                aria-label={option.label}
                 checked={checked}
                 disabled={disabled}
                 onChange={(event) => toggle(option.value, event.target.checked)}
               />
               <span>{option.label}</span>
-              <small>{option.value}</small>
             </label>
           );
         })}
@@ -2429,6 +2420,7 @@ function ClassificationRuleEditor({
     }));
   return (
     <>
+      <h4 className="mf-rules-subhead">基本信息</h4>
       <div className="mf-rules-rule-grid">
         <label>
           名称
@@ -3208,9 +3200,6 @@ function ClassificationRules({
             <header className="mf-rules-subdialog-head">
               <div>
                 <h3 id="mf-rules-add-rule-title">添加规则</h3>
-                <p>
-                  选择创建方式并直接调整候选；本次添加只更新外层草稿，外层保存后才发布。
-                </p>
               </div>
               <button
                 type="button"
@@ -3227,7 +3216,7 @@ function ClassificationRules({
               label="添加规则表单，可滚动"
               focusable
             >
-              <p className="mf-rules-field-hint">创建方式</p>
+              <h4 className="mf-rules-subhead">创建方式</h4>
               <div className="mf-rules-template-set">
                 <button
                   type="button"

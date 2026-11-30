@@ -92,6 +92,11 @@ export interface RulesCardProps {
   readonly onPublished: (message: string) => void;
   /** A non-publication notice (verification decisions) for the inventory. */
   readonly onNotice: (message: string) => void;
+  /** The latest exact Active observed by the surrounding inventory. */
+  readonly observedActive: {
+    readonly version: number;
+    readonly sequence: number;
+  } | null;
 }
 
 export type SaveFailureState =
@@ -140,17 +145,6 @@ function isStaleAuthorityCode(code: string): boolean {
     code === "configuration_version_conflict" ||
     code === "configuration_conflict"
   );
-}
-
-/** The inventory identity shape the complete-flow entry observes. */
-function observedActiveOf(
-  authority: RuleFormAuthority,
-): { readonly version: number; readonly sequence: number } | null {
-  const version = authority.active.version;
-  const sequence = authority.active.revisionSequence;
-  return typeof version === "number" && typeof sequence === "number"
-    ? { version, sequence }
-    : null;
 }
 
 function modeLabel(mode: RulesCardSession["mode"]): string {
@@ -265,6 +259,7 @@ export function RulesObjectCard({
   onClose,
   onPublished,
   onNotice,
+  observedActive,
 }: RulesCardProps) {
   const token = useAuthToken();
   const principal = usePrincipalIdentity();
@@ -1457,49 +1452,30 @@ export function RulesObjectCard({
             hidden={panel !== "test"}
           >
             {session.family === "recognitionTypes" ? (
-              <>
-                <RulesCompleteFlowCheck
-                  token={token ?? ""}
-                  observedActive={observedActiveOf(authority)}
-                  active={panel === "test"}
-                />
-                <p className="mf-rules-test-scope-note">
-                  完整策略检查针对已发布的精确 Active
-                  运行真实识别竞争、策略绑定和整理规划；
-                  本表单中未保存的内容不参与。检查默认使用离线合成身份，在线元数据调用必须
-                  在检查内另行显式触发，且全程不写入 Storage。
-                </p>
-              </>
+              <RulesCompleteFlowCheck
+                token={token ?? ""}
+                observedActive={observedActive}
+                active={panel === "test"}
+              />
             ) : session.family === "metadataPolicies" ? (
-              <>
-                <MetadataDiagnostics
-                  token={token ?? ""}
-                  authority={authority}
-                  values={values}
-                  objectId={session.mode === "edit" ? session.objectId : null}
-                />
-                <p className="mf-rules-test-scope-note">
-                  两项诊断都使用当前未保存的候选设置，各自独立触发并独立显示结果。
-                  结果不改变 Active，也不构成保存或执行授权。
-                </p>
-              </>
+              <MetadataDiagnostics
+                token={token ?? ""}
+                authority={authority}
+                values={values}
+                objectId={session.mode === "edit" ? session.objectId : null}
+              />
             ) : (
-              <>
-                <RulesObjectTestPanel
-                  token={token ?? ""}
-                  family={session.family}
-                  objectId={session.mode === "edit" ? session.objectId : null}
-                  authority={authority}
-                  values={values}
-                  // The Active the current input pairs with: adopting or explicitly
-                  // re-checking moves it, making earlier local evidence stale without
-                  // running anything automatically (B54-06 / RO-2).
-                  publicationEpoch={pairedBaseline?.expectedVersion ?? 0}
-                />
-                <p className="mf-rules-test-scope-note">
-                  单项测试只检查当前未保存的候选与必要样本；结果不改变 Active。
-                </p>
-              </>
+              <RulesObjectTestPanel
+                token={token ?? ""}
+                family={session.family}
+                objectId={session.mode === "edit" ? session.objectId : null}
+                authority={authority}
+                values={values}
+                // The Active the current input pairs with: adopting or explicitly
+                // re-checking moves it, making earlier local evidence stale without
+                // running anything automatically (B54-06 / RO-2).
+                publicationEpoch={pairedBaseline?.expectedVersion ?? 0}
+              />
             )}
           </div>
         ) : null}

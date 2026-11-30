@@ -110,8 +110,10 @@ describe("Rules section label CSS", () => {
       .match(/([^{}]*\.mf-rules-section-body[^{}]*)\{/g)
       ?.join("\n");
     expect(sectionSelectors).toBeDefined();
-    expect(sectionSelectors).toContain(":not(.mf-rules-switch)");
-    expect(sectionSelectors).toContain(":not(.mf-rules-field-label)");
+    const normalized = sectionSelectors?.replace(/\s+/g, "");
+    expect(normalized).toContain(":not(.mf-rules-switch)");
+    expect(normalized).toContain(":not(.mf-rules-field-label)");
+    expect(normalized).toContain(":not(.mf-rules-chip)");
   });
 
   it("keeps the required marker inline with its own field label", () => {
@@ -155,18 +157,32 @@ describe("Rules workspace readability CSS", () => {
     expect(tabs).toContain("min-width: 128px");
     expect(tabs).toContain("height: 36px");
     expect(tabs).toContain("flex: 0 0 auto");
+    expect(tabs).toContain("border-color: var(--theme-edge)");
+    const bar = declarationsFor(".mf-rules-card-tabs").join("\n");
+    expect(bar).toContain("margin: -16px -20px 0");
   });
 
   it("aligns the template mirror and the real textarea box", () => {
     for (const selector of [".mf-template-mirror", ".mf-template-input"]) {
       const declarations = declarationsFor(selector).join("\n");
-      expect(declarations).toContain("padding: 10px 12px");
-      expect(declarations).toContain("line-height: 21px");
+      expect(declarations).toContain("padding: 8px 10px");
+      expect(declarations).toContain("line-height: 16px");
       expect(declarations).toContain("white-space: pre-wrap");
+      expect(declarations).toContain("ui-monospace");
     }
     const input = declarationsFor(".mf-template-input").join("\n");
     expect(input).toContain("color: transparent");
+    expect(input).toContain("background: transparent");
     expect(input).toContain("caret-color: var(--theme-ink)");
+    for (const [tone, colour] of [
+      ["identity", "#1d6fd8"],
+      ["number", "#7a45c9"],
+      ["tech", "#0d7a62"],
+    ]) {
+      expect(
+        declarationsFor(`.mf-template-token[data-tone="${tone}"]`).join("\n"),
+      ).toContain(`color: ${colour}`);
+    }
   });
 
   it("keeps preview samples paired in two columns and the directory body in normal flow", () => {
@@ -202,6 +218,26 @@ describe("Rules workspace readability CSS", () => {
     expect(children).toContain("flex: 0 0 auto");
   });
 
+  it("keeps classification choices compact without exposing internal values", () => {
+    const groups = declarationsFor(".mf-rules-chip-grid").join("\n");
+    expect(groups).toContain(
+      "grid-template-columns: repeat(2, minmax(0, 1fr))",
+    );
+    const chips = declarationsFor(
+      ".mf-rules-chip-list\n  > .mf-rules-chip",
+    ).join("\n");
+    expect(chips).toContain("display: inline-flex");
+    expect(chips).toContain("border-radius: 6px");
+    const input = declarationsFor(
+      '.mf-rules-chip-field .mf-rules-chip > input[type="checkbox"]',
+    ).join("\n");
+    expect(input).toContain("opacity: 0");
+    const selected = declarationsFor(
+      '.mf-rules-chip-list\n  > .mf-rules-chip[data-selected="true"]::before',
+    ).join("\n");
+    expect(selected).toContain('content: "✓"');
+  });
+
   it("keeps the complete-flow sample controls inside their paired columns", () => {
     const label = declarationsFor(".mf-rules-complete-flow-inputs label").join(
       "\n",
@@ -215,6 +251,11 @@ describe("Rules workspace readability CSS", () => {
     expect(controls).toContain("width: 100%");
     expect(controls).toContain("min-width: 0");
     expect(controls).toContain("max-width: 100%");
+    const panel = declarationsFor(".mf-rules-complete-flow").join("\n");
+    expect(panel).toContain("padding: 14px");
+    expect(panel).toContain("gap: 9px");
+    const heading = declarationsFor(".mf-rules-complete-flow > h3").join("\n");
+    expect(heading).toContain("margin: 0");
   });
 
   it("keeps the classification add-rule card smaller than the outer card", () => {

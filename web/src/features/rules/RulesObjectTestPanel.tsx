@@ -51,8 +51,7 @@ const FAMILY_ANALYSIS: Readonly<Record<RuleFormFamily, FamilyAnalysisSpec>> = {
   recognitionRules: {
     input: "path",
     action: "测试该识别规则",
-    summary:
-      "只用该规则自身的条件求值一个合成路径,显示逐条件/分组的期望、实际与真假。",
+    summary: "使用合成路径检查该规则的条件与输出类型。",
     liveMetadata: false,
   },
   typeBindings: {
@@ -72,15 +71,13 @@ const FAMILY_ANALYSIS: Readonly<Record<RuleFormFamily, FamilyAnalysisSpec>> = {
   namingPolicies: {
     input: "identity",
     action: `测试该${RULE_FAMILY_LABELS.namingPolicies}`,
-    summary:
-      "用提交的 Movie/TV 样本渲染本策略的真实模板,显示变量与缺失/不安全取值证据。",
+    summary: "使用合成样本预览当前电影或剧集模板。",
     liveMetadata: false,
   },
   classificationPolicies: {
     input: "identity",
     action: `测试该${RULE_FAMILY_LABELS.classificationPolicies}`,
-    summary:
-      "只用本策略的规则与提交的类型化身份求值,并解析引用的 MediaLibrary 与安全相对路径。",
+    summary: "使用合成样本检查匹配规则与目标路径。",
     liveMetadata: false,
   },
   organizePolicies: {
@@ -931,11 +928,6 @@ export function RulesObjectTestPanel({
     >
       <h2 id="rules-object-test-title">{testTitle}</h2>
       <p>{spec.summary}</p>
-      <p className="mf-rules-object-test-scope">
-        测试对象:{RULE_FAMILY_LABELS[family]}
-        {objectId ? ` · ${objectId}` : " · 新建/复制候选"}
-        。打开、编辑、导航、刷新或重连都不会自动提交测试。
-      </p>
       {family === "recognitionTypes" ? (
         <label>
           <input
@@ -984,11 +976,6 @@ export function RulesObjectTestPanel({
           ) : spec.input === "identity" &&
             (family !== "metadataPolicies" || liveMetadata) ? (
             <>
-              <p>
-                {family === "metadataPolicies"
-                  ? "实时测试只在明确启用后提交查询标题;离线校验不需要身份样本。"
-                  : "填写当前策略会消费的合成字段;未用到的字段可以留空。"}
-              </p>
               {family === "metadataPolicies" ? (
                 <label>
                   实时查询标题

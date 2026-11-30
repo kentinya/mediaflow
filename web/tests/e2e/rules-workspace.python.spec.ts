@@ -191,11 +191,17 @@ test.describe("Rules workspace experience (real Python)", () => {
     expect(testAfter?.width).toBe(testBefore?.width);
     expect(testAfter?.height).toBe(testBefore?.height);
     await expect(
-      dialog.getByRole("heading", { name: "完整流程检查" }),
+      dialog.getByRole("heading", { name: "检查已发布配置" }),
     ).toBeVisible();
     await expect(
       dialog.getByRole("button", { name: "测试该识别类型" }),
     ).toHaveCount(0);
+    await expect(
+      dialog.getByRole("button", { name: "刷新当前 Active" }),
+    ).toHaveCount(0);
+    await expect(
+      dialog.getByRole("button", { name: "运行完整流程检查" }),
+    ).toHaveClass(/mf-button-primary/);
     // Entering the check reads the form authority only; the complete-flow
     // command runs only through its explicit button.
     await expect(dialog.getByLabel("完整流程来源资源库")).toBeVisible();
@@ -496,36 +502,137 @@ test.describe("Rules workspace experience (real Python)", () => {
     await discardOpenCard(page);
   });
 
-  test("naming templates highlight placeholders in the real editor", async ({
-    page,
-  }) => {
-    await connectOn(page, "/rules?section=namingPolicies");
-    await page.getByRole("button", { name: "添加命名规则" }).click();
-    const dialog = page.getByRole("dialog", { name: "添加命名规则" });
-    const field = dialog.getByLabel("单集文件名模板");
-    await expect(field).toHaveValue(
-      "{title} - S{season:02}E{episode:02} - {episode_title}.{ext}",
-    );
-    const editor = field.locator(
-      "xpath=ancestor::div[contains(@class,'mf-template-editor')]",
-    );
-    const tokens = editor.locator("mark.mf-template-token");
-    await expect(tokens).toHaveText([
-      "{title}",
-      "{season:02}",
-      "{episode:02}",
-      "{episode_title}",
-      "{ext}",
-    ]);
-    await expect(tokens.nth(1)).toHaveAttribute("data-tone", "number");
-    // The real textarea remains editable; literal text and raw template value
-    // are preserved exactly.
-    const edited = "{title} [{season:02}] 字面 text.{ext}";
-    await field.fill(edited);
-    await expect(field).toHaveValue(edited);
-    await expect(editor.locator(".mf-template-mirror")).toHaveText(edited);
-    await discardOpenCard(page);
-  });
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 520 },
+  ]) {
+    test(`naming templates show aligned colour tokens at ${viewport.width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await connectOn(page, "/rules?section=namingPolicies");
+      await page.getByRole("button", { name: "添加命名规则" }).click();
+      const dialog = page.getByRole("dialog", { name: "添加命名规则" });
+      const movie = dialog.getByLabel("电影文件名模板");
+      await movie.fill("{title} ({year}) [{resolution}] [{video_codec}].{ext}");
+      const movieEditor = movie.locator(
+        "xpath=ancestor::div[contains(@class,'mf-template-editor')]",
+      );
+      await expect(
+        movieEditor.locator('mark[data-tone="identity"]'),
+      ).toHaveText(["{title}", "{year}", "{ext}"]);
+      await expect(movieEditor.locator('mark[data-tone="tech"]')).toHaveText([
+        "{resolution}",
+        "{video_codec}",
+      ]);
+
+      const field = dialog.getByLabel("单集文件名模板");
+      await expect(field).toHaveValue(
+        "{title} - S{season:02}E{episode:02} - {episode_title}.{ext}",
+      );
+      const editor = field.locator(
+        "xpath=ancestor::div[contains(@class,'mf-template-editor')]",
+      );
+      const tokens = editor.locator("mark.mf-template-token");
+      await expect(tokens).toHaveText([
+        "{title}",
+        "{season:02}",
+        "{episode:02}",
+        "{episode_title}",
+        "{ext}",
+      ]);
+      await expect(tokens.nth(1)).toHaveAttribute("data-tone", "number");
+      await field.focus();
+      const styles = await editor.evaluate((root) => {
+        const input = root.querySelector("textarea");
+        const mirror = root.querySelector(".mf-template-mirror");
+        if (
+          !(input instanceof HTMLTextAreaElement) ||
+          !(mirror instanceof HTMLElement)
+        )
+          throw new Error("naming editor layers are missing");
+        const inputStyle = getComputedStyle(input);
+        const mirrorStyle = getComputedStyle(mirror);
+        return {
+          inputColour: inputStyle.color,
+          inputBackground: inputStyle.backgroundColor,
+          inputFont: inputStyle.fontFamily,
+          mirrorFont: mirrorStyle.fontFamily,
+          inputLineHeight: inputStyle.lineHeight,
+          mirrorLineHeight: mirrorStyle.lineHeight,
+          inputPadding: inputStyle.padding,
+          mirrorPadding: mirrorStyle.padding,
+          inputHeight: input.getBoundingClientRect().height,
+          mirrorHeight: mirror.getBoundingClientRect().height,
+          mirrorColour: mirrorStyle.color,
+          tokenColours: Array.from(root.querySelectorAll("mark")).map(
+            (mark) => getComputedStyle(mark).color,
+          ),
+        };
+      });
+      expect(styles.inputColour).toBe("rgba(0, 0, 0, 0)");
+      expect(styles.inputBackground).toBe("rgba(0, 0, 0, 0)");
+      expect(styles.inputFont).toBe(styles.mirrorFont);
+      expect(styles.inputLineHeight).toBe(styles.mirrorLineHeight);
+      expect(styles.inputPadding).toBe(styles.mirrorPadding);
+      expect(styles.inputHeight).toBe(styles.mirrorHeight);
+      expect(new Set(styles.tokenColours).size).toBe(2);
+      expect(styles.tokenColours[0]).not.toBe(styles.mirrorColour);
+
+      const edited =
+        "{title}\n第二行 {season:02} {episode:02}\n第三行 {resolution}\n第四行 {video_codec}\n第五行 字面 text\n第六行.{ext}";
+      await field.fill(edited);
+      await expect(field).toHaveValue(edited);
+      await expect(editor.locator(".mf-template-mirror")).toHaveText(edited);
+      await field.evaluate((element) => {
+        if (!(element instanceof HTMLTextAreaElement))
+          throw new Error("naming input is not a textarea");
+        element.setSelectionRange(2, 8);
+        element.scrollTop = element.scrollHeight;
+      });
+      await expect
+        .poll(async () =>
+          field.evaluate((element) => {
+            if (!(element instanceof HTMLTextAreaElement))
+              throw new Error("naming input is not a textarea");
+            return element.selectionStart;
+          }),
+        )
+        .toBe(2);
+      await expect
+        .poll(async () =>
+          editor
+            .locator(".mf-template-mirror")
+            .evaluate((element) => element.scrollTop),
+        )
+        .toBe(await field.evaluate((element) => element.scrollTop));
+
+      const savedEpisode = "{title} [{season:02}] 字面 text.{ext}";
+      await field.fill(savedEpisode);
+      const name = `命名变量 ${viewport.width}`;
+      await dialog.getByLabel(/^ID/).fill(`harness-naming-${viewport.width}`);
+      await dialog.getByLabel(/^名称/).fill(name);
+      await dialog.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await page
+        .getByRole("searchbox", { name: "搜索名称、ID 或摘要" })
+        .fill(name);
+      await page
+        .getByRole("row", { name })
+        .getByRole("button", { name: "编辑", exact: true })
+        .click();
+      const reopened = page.getByRole("dialog", {
+        name: `编辑命名规则 · ${name}`,
+      });
+      await expect(reopened.getByLabel("电影文件名模板")).toHaveValue(
+        "{title} ({year}) [{resolution}] [{video_codec}].{ext}",
+      );
+      await expect(reopened.getByLabel("单集文件名模板")).toHaveValue(
+        savedEpisode,
+      );
+      await discardOpenCard(page);
+    });
+  }
 
   test("the add-rule sub-dialog stays visibly inside the outer card on short screens", async ({
     page,
@@ -574,7 +681,25 @@ test.describe("Rules workspace experience (real Python)", () => {
     ]) {
       await page.setViewportSize(viewport);
       const subdialog = await openSubdialog();
+      await subdialog.getByRole("button", { name: "动画电影" }).click();
       await assertNestedCardAndFooter(subdialog);
+      const choiceLayout = await subdialog.evaluate((card) => {
+        const body = card.querySelector(".mf-rules-subdialog-body");
+        if (!(body instanceof HTMLElement))
+          throw new Error("classification body is missing");
+        return {
+          clientWidth: body.clientWidth,
+          scrollWidth: body.scrollWidth,
+          chipHeights: Array.from(
+            card.querySelectorAll(".mf-rules-chip"),
+            (chip) => chip.getBoundingClientRect().height,
+          ),
+        };
+      });
+      expect(choiceLayout.scrollWidth).toBeLessThanOrEqual(
+        choiceLayout.clientWidth + 1,
+      );
+      expect(Math.max(...choiceLayout.chipHeights)).toBeLessThanOrEqual(32);
       await subdialog.getByRole("button", { name: "取消" }).click();
       await expect(subdialog).toHaveCount(0);
     }
@@ -878,7 +1003,32 @@ test.describe("Rules workspace experience (real Python)", () => {
     expect(subdialogBox?.width ?? 0).toBeLessThan(outerBox?.width ?? 0);
     expect(subdialogBox?.height ?? 0).toBeLessThan(outerBox?.height ?? 0);
     await expect(subdialog.locator("[data-preset]")).toHaveCount(9);
+    await expect(
+      subdialog.getByRole("heading", { name: "创建方式", exact: true }),
+    ).toBeVisible();
+    await expect(
+      subdialog.getByRole("heading", { name: "基本信息", exact: true }),
+    ).toBeVisible();
     await subdialog.getByRole("button", { name: "国漫" }).click();
+    const firstGenre = subdialog
+      .locator('.mf-rules-chip-field[data-tone="genre"] .mf-rules-chip')
+      .first();
+    await expect(firstGenre).toHaveText("动作");
+    expect(
+      await firstGenre
+        .locator('input[type="checkbox"]')
+        .evaluate((element) => getComputedStyle(element).opacity),
+    ).toBe("0");
+    const action = subdialog.getByRole("checkbox", {
+      name: "动作",
+      exact: true,
+    });
+    await action.focus();
+    await action.press("Space");
+    await expect(action).toBeChecked();
+    await expect(firstGenre).toHaveCSS("outline-style", "solid");
+    await action.press("Space");
+    await expect(action).not.toBeChecked();
     // The candidate card is editable before it is added.
     await expect(subdialog.getByLabel("名称")).toHaveValue("国漫");
     await expect(subdialog.getByLabel("优先级")).toHaveValue("120");

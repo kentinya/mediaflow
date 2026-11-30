@@ -1120,6 +1120,7 @@ export function RulesWorkspacePage({
                   onClose={closeCard}
                   onPublished={handlePublished}
                   onNotice={setNotice}
+                  observedActive={data.active}
                 />
               ) : null}
             </>

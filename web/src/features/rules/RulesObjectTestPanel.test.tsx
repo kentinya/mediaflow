@@ -518,7 +518,7 @@ describe("Rules object-scoped local test", () => {
       await screen.findByRole("tab", { name: "完整流程检查" }),
     );
     expect(
-      await screen.findByRole("heading", { name: "完整流程检查" }),
+      await screen.findByRole("heading", { name: "检查已发布配置" }),
     ).toBeVisible();
     // The former object-local type test is gone; the only entry here is the
     // complete published-Active check.
@@ -733,7 +733,7 @@ describe("Rules complete-flow check", () => {
       await screen.findByRole("tab", { name: "完整流程检查" }),
     );
     expect(
-      await screen.findByRole("heading", { name: "完整流程检查" }),
+      await screen.findByRole("heading", { name: "检查已发布配置" }),
     ).toBeVisible();
     // Switching to the check area performs no complete-flow request and does
     // not rerun the inventory read.
@@ -823,7 +823,7 @@ describe("Rules complete-flow check", () => {
     failNextAuthority = true;
     retryReads = 1;
     await userEvent.click(tab);
-    await screen.findByRole("heading", { name: "完整流程检查" });
+    await screen.findByRole("heading", { name: "检查已发布配置" });
     // The first read-only Active read fails: no run control is exposed, and
     // the card itself owns a retry instead of asking for a page refresh.
     expect(await screen.findByText(/当前 Active 读取失败/)).toBeVisible();
@@ -942,7 +942,7 @@ describe("Rules complete-flow check", () => {
     await userEvent.click(
       await screen.findByRole("tab", { name: "完整流程检查" }),
     );
-    await screen.findByRole("heading", { name: "完整流程检查" });
+    await screen.findByRole("heading", { name: "检查已发布配置" });
     const user = userEvent.setup();
     await screen.findByLabelText("完整流程来源资源库");
     await user.click(screen.getByRole("button", { name: "运行完整流程检查" }));
@@ -954,17 +954,15 @@ describe("Rules complete-flow check", () => {
     expect(bodies[0]?.syntheticIdentity).toMatchObject({ mediaType: "movie" });
   });
 
-  it("keeps the submitted evidence but marks input and refreshed Active changes stale", async () => {
+  it("keeps the submitted evidence, marks input edits stale and reruns explicitly", async () => {
     const inventoryVersion = 1;
     const inventorySequence = 1;
-    let authorityReads = 0;
     let flowCalls = 0;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.endsWith("/form-authority")) {
-          authorityReads += 1;
           return new Response(
             JSON.stringify({
               ...formAuthorityPayload,
@@ -1052,7 +1050,7 @@ describe("Rules complete-flow check", () => {
     await userEvent.click(
       await screen.findByRole("tab", { name: "完整流程检查" }),
     );
-    await screen.findByRole("heading", { name: "完整流程检查" });
+    await screen.findByRole("heading", { name: "检查已发布配置" });
     const user = userEvent.setup();
     await screen.findByLabelText("完整流程来源资源库");
     await user.selectOptions(
@@ -1078,25 +1076,16 @@ describe("Rules complete-flow check", () => {
     );
     expect(screen.getByText("电影/Example.Movie.2024.mkv")).toBeVisible();
 
-    const readsBeforeRefresh = authorityReads;
-    await user.click(screen.getByRole("button", { name: "刷新当前 Active" }));
-    await waitFor(() => expect(authorityReads).toBe(readsBeforeRefresh + 1));
-    expect(flowCalls).toBe(1);
+    expect(
+      screen.queryByRole("button", { name: "刷新当前 Active" }),
+    ).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "重新运行完整流程检查" }),
+    );
+    await waitFor(() => expect(flowCalls).toBe(2));
     expect(screen.getByLabelText("完整流程来源资源库")).toHaveValue(
       "source-alt",
     );
-    expect(screen.getByLabelText("完整流程合成路径")).toHaveValue(
-      "does-not-match-any-rule.mkv",
-    );
-    // The refreshed authority makes the earlier submission stale without
-    // replaying it.
-    expect(
-      (await screen.findAllByText(/过期结果|该结果已过期/)).length,
-    ).toBeGreaterThan(0);
-    await user.click(
-      screen.getByRole("button", { name: "显式重新运行完整流程检查" }),
-    );
-    await waitFor(() => expect(flowCalls).toBe(2));
   });
 
   it("marks a late complete-flow response stale when its sample changed in flight", async () => {
@@ -1128,7 +1117,7 @@ describe("Rules complete-flow check", () => {
     await userEvent.click(
       await screen.findByRole("tab", { name: "完整流程检查" }),
     );
-    await screen.findByRole("heading", { name: "完整流程检查" });
+    await screen.findByRole("heading", { name: "检查已发布配置" });
     const user = userEvent.setup();
     await screen.findByLabelText("完整流程来源资源库");
     await user.click(screen.getByRole("button", { name: "运行完整流程检查" }));
@@ -1217,7 +1206,7 @@ describe("Rules complete-flow check", () => {
     await userEvent.click(
       await screen.findByRole("tab", { name: "完整流程检查" }),
     );
-    await screen.findByRole("heading", { name: "完整流程检查" });
+    await screen.findByRole("heading", { name: "检查已发布配置" });
     const user = userEvent.setup();
     await screen.findByLabelText("完整流程来源资源库");
     await user.click(screen.getByRole("button", { name: "运行完整流程检查" }));

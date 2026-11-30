@@ -365,9 +365,9 @@ export function RulesCompleteFlowCheck({
       className="mf-rules-complete-flow"
       aria-labelledby="rules-complete-flow-title"
     >
-      <h3 id="rules-complete-flow-title">完整流程检查</h3>
+      <h3 id="rules-complete-flow-title">检查已发布配置</h3>
       <p>
-        检查当前配置下的识别、元数据、命名、分类和整理计划，不执行文件整理。
+        使用已发布 Active 检查识别到目标路径；未保存内容不参与，不执行文件整理。
       </p>
       {authority === null ? (
         <p role="status">
@@ -468,27 +468,31 @@ export function RulesCompleteFlowCheck({
             checked={liveMetadata}
             onChange={(event) => setLiveMetadata(event.target.checked)}
           />
-          使用实时 Metadata Provider(默认使用明确标注的离线合成身份)
+          使用实时 Metadata Provider（默认离线合成身份，运行时需再次确认）
         </label>
       ) : null}
       {authority !== null ? (
-        <div className="mf-actions">
+        <div className="mf-actions mf-rules-complete-flow-actions">
+          {authorityStale ? (
+            <button
+              type="button"
+              className="mf-button mf-button-secondary"
+              onClick={() => void refreshAuthority()}
+              disabled={busy || opening}
+            >
+              {opening ? "正在刷新当前 Active..." : "刷新当前 Active"}
+            </button>
+          ) : null}
           <button
             type="button"
-            onClick={() => void refreshAuthority()}
-            disabled={busy || opening}
-          >
-            {opening ? "正在刷新当前 Active..." : "刷新当前 Active"}
-          </button>
-          <button
-            type="button"
+            className="mf-button mf-button-primary"
             onClick={() => void run()}
             disabled={busy || opening || authorityStale}
           >
             {busy
               ? "正在运行完整流程..."
               : model
-                ? "显式重新运行完整流程检查"
+                ? "重新运行完整流程检查"
                 : "运行完整流程检查"}
           </button>
           {authorityStale ? (
@@ -561,9 +565,8 @@ export function RulesCompleteFlowCheck({
           </dl>
           {resultStale ? (
             <p role="status">
-              该结果已过期,仅代表提交时输入与 Active
-              的证据;它不表示当前输入/Active 已就绪。 请刷新当前 Active
-              权限并显式重新运行。当前输入会保留,不会自动重提。
+              该结果已过期，仅代表提交时的输入与
+              Active。当前输入已保留；确认后重新运行，不会自动重提。
             </p>
           ) : null}
           {submitted ? (
