@@ -1,22 +1,62 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task PATCH-20261130-1 — 整理规则页体验修复
+
+用户在真实测试站复看弹卡后指出五处与离线定稿的差异，并要求打回原 Task。B 撤回上次通过决定。历次修正、原始范围和完整交接见 `2fa352c8:TASK.md`，上次 T4 结果见 `2b1efd93:TASK.md`。
+[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)
 
 ```text
-Last Task: PATCH-20261130-1 — 整理规则页体验修复
+Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
+Status: FIX REQUIRED
+Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
+Difficulty: High
+Test Level: T4
+Planner / Reviewer: B
+Implementation Authorization: USER AUTHORIZED
 Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..a257052c98287988ed809d59d28558ed43d5d648
-Handoff: 2fa352c8cd47f403eb8300aff48543e8c188ae38
-Decision: PASS
-Authorized bug acceptance complete: YES
-Next: NO ACTIVE IMPLEMENTATION TASK
+Prior PASS: 2b1efd9340c4cf06ed13ab2f297cd50d78136c88
+Decision: FIX REQUIRED
+Authorized bug acceptance complete: NO
+Next: DEVELOPER CORRECTION
 ```
 
-B 独立完成 T4 验收。任务范围、历次返工和 Developer 交接保留于 `2fa352c8:TASK.md`。从源码候选到交接只有 `TASK.md` 差异。本次同步了现行要求和架构中的七入口及完整流程入口描述。
-[现行整理规则旅程](docs/product-experience.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)
+## 复现与目标
 
-- **逐屏与焦点。** 真实 Python、隔离 SQLite 和生产 Web 对照固定定稿。1440×900、390×520、390×300 各覆盖 47 个页面状态，共保留 659 对截图。108 张设置与诊断卡的正文均无横向溢出。双入口的卡片切换前后，页签均为桌面 128×36、窄屏 118×36 CSS 像素。顶部七入口，类型策略并入概览。浅色与深色的空清单退回焦点各复测五次通过，工具栏添加及清单行编辑、复制的焦点回位通过。
-- **目录与诊断。** 真实路径包含普通及尾部空格目录，短屏可原生点击确认，保存后原样读回。保留八种模板、行内编辑、命名占位标色和模板原值。元数据连通和按名称加年份查询分别执行。完整流程在三种视口和三种模式都可选择长名称来源库并显式运行，首次 503 后可在卡内重读且保留草稿。离线题材得到 `Movies/Animation`，C 使用命名 A 和分类 A 后仍为 C。在线取消无请求，显式确认才访问测试 Provider。既有完整流程回执的汇总计数仍为 0，实查测试 Provider 记录了对应调用。
-- **发布与权限。** 两会话浏览时重新读取精确 Active 并保留草稿和筛选，旧基线提交返回 409，未知提交由一次发布请求和 Active 读回核对。只读账号可读清单，诊断请求由后台返回 403。测试不授予执行权限。
-- **门禁。** Python 全量 2395 项，2388 通过，7 项按专用 OpenList、SMB、S3 和耐久环境条件跳过。Web 全量 Playwright 316 项、真实 Python Rules E2E 13 项、Vitest 全量 1815 项通过。首次并行运行中，真实 Rules 的一个几何用例到达 30 秒上限，Vitest 的一个手动整理预览等待用例失败。两套均用原命令和原断言复跑通过，Vitest 单独运行完整套件。治理、静态检查、生产构建、源码外 wheel 安装和 Docker 发布安全冒烟通过。
+B 对照同一份离线定稿，在 1440×900 和 390×520 复现五处差异。真实测试站 `http://127.0.0.1:4190/rules` 运行源码候选 `a257052c` 的生产构建。恢复前 `main` 位于 `2b1efd93`，工作区和暂存区干净，治理检查通过。
 
-本地证据目录为 `.git/validation-evidence/a257052c98287988ed809d59d28558ed43d5d648/B-review/`。逐屏报告 SHA-256 为 `bd8a06124e7cf68dbbc091228c020b330783a0a56c1a2e27af0bf3129d4db149`。
+- 定稿为 `.git/validation-evidence/0726a860/PATCH-20261130-1-approved-design/MediaFlow-整理规则-离线设计稿.html`，SHA-256 为 `ce3b620eaefb2db0de391029c4ec0a193aad0091d6012f04c4b338a45ac93d67`。
+- 本地 `.git/validation-evidence/a257052c98287988ed809d59d28558ed43d5d648/visual-followup/弹卡视觉对照.html` 含 9 对截图，左侧定稿，右侧真实测试站。SHA-256 为 `74cdca3e4141602d1a32f4a8fe0ede8c3d3c2544fc96835480ae1a0e605e80f5`。同目录保存测量记录 `inspect.log`。
+- 从规则清单进入添加、编辑或复制，能直接辨识设置分组、诊断入口和主操作。输入错误、权限变化、读取失败与发布异常仍有就地提示及恢复动作。关闭后返回原清单位置与调用按钮。
+- 适用要求为 `V2-RULES-001/006/009/010/011/012` 与 [现行产品旅程](docs/product-experience.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)。真实字段和选项由现有后端合同提供。
+
+## 本轮必修项
+
+1. **精简弹卡文案。** 按七族的添加、编辑、复制和既有诊断视图核对首屏及滚动内容。优先去掉常态下由标题、字段名或相邻提示已经表达的信息，例如名称下的同义解释、每个模板下重复的变量指引、诊断页反复说明不会自动提交。字符限制用字段约束并在输入达到限制或者触发校验时给出反馈。模板说明集中一次。保留有用的操作前提示，以及权限、已发布与未保存、危险设置、失败和恢复信息。验收应同时检查常态密度和触发异常时的可读性。
+2. **恢复设置与诊断页签的视觉层级。** 对照定稿恢复页签栏紧贴表头、统一内边距和底部分隔线，以及未选中按钮的淡边框。实测桌面页签比定稿下移约 15 CSS 像素，未选中项边框透明。各保留双入口的卡片两按钮宽高一致，状态只通过背景、边框和文字样式区分；切换时尺寸、位置、滚动与草稿保持稳定。包含识别类型的「设置／完整流程检查」和其他适用族的「设置／单项测试」。
+3. **让命名变量在输入框内实际可见。** 通用文本框样式把输入层绘成白字和接近不透明的背景，遮住已存在的彩色镜像。限定命名编辑器的样式，用定稿的蓝、紫、绿区分普通命名变量、季集变量和技术标签。对齐输入与镜像的等宽字体、行高、内边距、换行和滚动，长值编辑时也须对齐。分别查看电影和剧集模板，空闲、聚焦和输入后都能看到颜色。浏览器验收核对可见颜色和叠层，不能只检查 DOM 里的 `mark` 或 `data-tone`。保护原始模板值、选区、复制粘贴、IME 多行输入和保存读回。
+4. **重排完整流程检查的留白和按钮。** 桌面实站从页签底边到第一个输入框为 189 CSS 像素，定稿为 115。统一标题、说明和双栏输入到定稿的紧凑检查区，合并重复说明并消除浏览器默认段落外边距叠加。正常状态突出使用项目主按钮的「运行完整流程检查」，成功结果可明确重跑。读取失败、权限或 Active 变化时按状态呈现可用的读取恢复入口，避免正常状态常驻两个同级原生灰按钮。继续覆盖长来源库名称、390×300 可滚至末端、一次 503 后在卡内重读、草稿及输入保持、精确已发布 Active、结果过期，以及在线 Provider 由用户明确确认后触发。
+5. **还原分类子规则的选择区。** 复现路径为「分类规则 → 添加分类规则 → 添加规则 → 动画电影 → 匹配条件」。实站选项同时显示复选框、中文和内部值，窄屏还会堆叠成竖排。按定稿用短中文的紧凑彩色选项呈现媒体类型、题材、国家／地区、语言，选中时提供清晰的勾选与填色反馈，普通选项不重复显示内部值。保持可访问的多选语义、键盘操作和清楚的焦点。恢复「创建方式、基本信息、匹配条件、目标位置」的分组和定稿排列；年份、关键词和自定义值保持可编辑。八个模板、空白规则、添加并继续、添加、取消、行内编辑和目录确认都需真实走通。验证模板预选、自定义及旧值往返、小卡与外层的大小关系和短屏固定页脚。
+
+## 验收与交接
+
+- **Developer — 新增／修改与直接受影响测试。** 修复后以真实 Python 和隔离 SQLite 运行浏览器验收。对照同一定稿提供 1440×900、390×520、390×300 的正常与长内容截图，并核对深浅主题。截图覆盖设置首屏、命名变量、完整流程正常与恢复、分类模板和匹配条件。提交实际候选 SHA、影响测试结果及有依据的定稿差异。
+- **B — 独立验收与完整回归。** 对照同一份定稿，各视口核对 47 个页面状态，包含七个清单、21 张设置卡、15 个诊断视图和分类及完整流程的 4 个深入视图。重点复验可见颜色、文案、边线、留白、分组和主操作。结合像素测量及真实交互，复查窄屏、短屏、深浅主题、低动效、键盘回位与原滚动。功能通过、等宽和无溢出只覆盖各自对应的验收项。
+- T4 保持原验收级别。B 在新候选上运行 [共享全量门禁](docs/development-workflow.md#shared-full-regression-commands)，并复核精确 Active、发布冲突、未知提交核对、只读权限、零媒体写入，以及 C 复用 A 的下游策略后仍为 C。
+
+Developer 在 `web/` 执行以下受影响检查。先构建，再执行浏览器套件。
+
+```sh
+npm run test -- run src/features/rules/ src/entities/rules/ src/shared/ui/rules-form-styles.test.ts src/shared/api/rules-workspace-api.test.ts
+npm run typecheck
+npm run lint
+npm run format:check
+npm run build
+npm run test:e2e -- tests/e2e/rules-readiness.spec.ts tests/e2e/rules-identity.spec.ts
+npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/rules-workspace.python.spec.ts
+```
+
+根目录执行 `python3 scripts/check_governance.py` 和 `git diff --check`。若调整诊断恢复入口，补跑 `.venv/bin/python -m unittest tests.test_v2_rules_workspace tests.test_v2_rules_object_analysis`，验证精确 Active、权限、离线零 Provider 调用和真实诊断合同。
+
+## 边界
+
+本轮修正限于整理规则弹卡的文案、布局、样式与既有诊断入口的状态呈现。已通过的七个顶部入口、合并概览、列表、规则字段与条件语义、后端接口、权限、精确 Active、原子发布、历史固定快照、目录只读与安全边界继续适用。采用定稿的呈现结构，示例数据和模拟响应仅用于对照。现有滚动指示、动效和键盘行为沿用项目组件。相关 Slice 的范围与验收记录保留。
