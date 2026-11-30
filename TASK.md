@@ -7,7 +7,7 @@
 Task ID: PATCH-20261130-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54
 Difficulty: High
 Test Level: T4
@@ -17,7 +17,7 @@ Reviewed: 0726a860daa4e4c3a8c1f9983e198bc5b595ac54..6f86e2d69a9c84be49178f5c1ec5
 Prior PASS: 2b1efd9340c4cf06ed13ab2f297cd50d78136c88
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
-Next: DEVELOPER FIX SAME TASK
+Next: B INDEPENDENT REVIEW
 ```
 
 ## 复现与目标
@@ -107,3 +107,13 @@ B 复核 `0726a860daa4e4c3a8c1f9983e198bc5b595ac54..6f86e2d69a9c84be49178f5c1ec5
 已完成 Python 全量 2395 项（7 跳过）、Web Vitest 1819 项、Web Playwright 316 项、真实 Python Rules Playwright 16 项，以及生产构建、静态检查、Wheel 安装和 Docker 发布安全验收。
 
 证据位于 `.git/validation-evidence/6f86e2d69a9c84be49178f5c1ec5dd37fff1f68e/B-review/`。逐屏报告 `逐屏核对.html` SHA-256 为 `bdeb4b7e5b1254af1658f5d788339cc167068415d70c9b79dfa09d651c4afac8`，该目录同时保留 `B-long-classification-text-width.log`、`B-active-flow-recovery.log` 与截图。候选的真实浏览器预览为 `http://127.0.0.1:4192/rules`，使用构建 `index-DNLL7D6_.js` 与 `index-DXp6GxOJ.css`。
+
+### Developer 交接 · 分类长值排版与完整流程恢复提示
+
+源码候选 `aa2bf5c00885a2a7a30d13c8e205200201f7cdbe`；B 以 Task Base `0726a860daa4e4c3a8c1f9983e198bc5b595ac54` 至该候选复核。未推送、未发布、未自签 PASS。
+
+- **分类长值。** 自定义名称独占选项首行，使用整列宽度换行；「自定义」与至少 24×24 CSS px 的移除按钮移到名称下方的独立行，短选项仍保持紧凑。真实入口在 390×520、390×300 的 145px 题材列实测名称宽 112px，长样例高 32／64px，选项宽 145px，弹层正文 `clientWidth=scrollWidth=334`；1440px 下名称 269px。添加、保存、行内编辑读回、移除后取消继续走原入口。
+- **完整流程恢复。** 409、重读 503 与清单观察到的 Active 变化分别显示且只显示一组当前状态和紧邻重读按钮的简短说明；旧基线的「服务端已拒绝」段落、原始代码和英文重读指引不再重复出现。真实两会话在 390×520 让第一会话清单连续 503、第二会话发布新 Active：409 后运行禁用且草稿保留，手动重读 503 后仍禁用，再次重读成功后才允许显式运行；重跑只使用最新 revision/version/digest。
+- **实际验证。** 定向 Vitest 9 文件 167 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。`rules-readiness` + `rules-identity` 21 项通过；真实 Python/SQLite `rules-workspace.python` 16 项通过；直接受影响 Python 112 项通过，仍有既有临时目录 `ResourceWarning`。根目录治理检查 PASS，`git diff --check` 无输出。首轮新增的 390px 行内编辑断言把宽列单行误判为必须两行，改为只约束名称宽度和可读边界后完整 Python Rules 文件重跑通过。
+- **定向证据。** `.git/validation-evidence/aa2bf5c00885a2a7a30d13c8e205200201f7cdbe/developer-visual/` 保存构建 `index-BCArlWUg.js` / `index-G4W2rrEe.css` 的 32 张截图、`geometry.json`、`flow-conflict.log`、脚本和 `validation-summary.md`，覆盖三种视口、深浅主题、命名变量、完整流程正常、分类模板与长值，以及 409／503／恢复／重跑。`geometry.json` SHA-256 为 `119c83b2c0d53b01285401ce95390bd63280f76199c414861b48473ae52f92cf`，`flow-conflict.log` SHA-256 为 `a1551e567feabd0b70196ad842e64e1557ab792c58cb54a6b672cdfb24aa2d20`。
+- **剩余风险与分工。** 47 状态 × 3 视口完整并排逐屏核对及 T4 全量回归未由 Developer 执行，交 B；定向证据不替代 B 验收。生产构建保留既有 chunk-size 提示，无未解决的测试失败。
