@@ -346,6 +346,8 @@ function RemoveObjectCard({
       closeDisabled={busy}
       onRequestClose={onCancel}
       size="detail"
+      cardClassName="mf-rules-remove-card"
+      bodyClassName="mf-modal-body-scroll"
       footer={
         <>
           {canReread ? (

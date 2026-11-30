@@ -17580,6 +17580,20 @@ html[data-appearance-scheme]
 .mf-rules-table.mf-rules-table-organize th:nth-child(4) {
   width: 225px;
 }
+
+/* The shared removal confirmation is content-sized like the library removal
+   card, while long reference evidence stays inside the bounded scroll body. */
+.mf-modal-card.mf-rules-remove-card {
+  height: auto;
+  max-height: min(88dvh, 720px);
+}
+
+@media (max-width: 420px) {
+  .mf-modal-card.mf-rules-remove-card {
+    height: auto;
+    max-height: calc(100dvh - 8px);
+  }
+}
 .mf-rules-table td {
   overflow-wrap: anywhere;
 }
