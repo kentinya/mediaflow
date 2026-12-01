@@ -4,7 +4,7 @@
 Task ID: PATCH-20261201-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: 578a423932f0428807dbc887bb8568553839a64b
 Difficulty: Medium
 Test Level: T4
@@ -43,3 +43,14 @@ Implementation Authorization: USER AUTHORIZED
 [开发流程和 T4 门禁](docs/development-workflow.md#shared-full-regression-commands)
 
 Base 的现有停用与移除组件用例已通过，核对的是当前确认条。实现后按本 Task 验收确认卡。
+
+### Developer 交接 · 六个清单停用确认卡
+
+源码候选 `3b5cd7330744d284975caabde034b499d48e1e5e`；B 以 Task Base
+`578a423932f0428807dbc887bb8568553839a64b` 至该候选复核。未推送、未发布、未自签 PASS。
+
+- **真实入口与行为。** 概览类型策略及识别类型、识别规则、元数据策略、命名规则、分类规则的行内「停用」均在原清单上打开居中卡，显示对象名称、ID 和新 Active 发布说明。取消、Escape、关闭不发送修改并回到原按钮；确认沿用精确 Active 权限读取和一次现有停用发布。成功后保留搜索与筛选，原行退出时焦点到搜索框；已停用状态从清单读回。启用确认条、移除卡及只读权限入口保留。
+- **失败与核对。** 引用或发布冲突在卡内显示原因和下一步。未知结果不自动重放，只提供当前清单读取；读回已停用、仍启用或对象不存在分别给出清单状态结论，不把已停用读回写成原请求已执行的证明。空筛选结果和空清单上方仍可完成核对。
+- **实际验证。** 根目录治理检查 PASS、`git diff --check` 通过，`tests.test_v2_rules_workspace_commands` 45 项通过。`web/` 的规则组件与 API 两个测试文件最终 99 项通过，`typecheck`、`build` 通过；真实 Python/SQLite `rules-workspace.python.spec.ts` 24 项通过（2.1 分钟），新增 390×300 清单旅程覆盖取消、焦点、一次发布、筛选退场和已停用读回。构建资产为 `index-BcupQxVj.js` / `index-ac2T461h.css`。
+- **过程记录。** 首轮前端 97/99 通过，两项失败是自定义 409 测试分支未登记调用日志；类型检查同时指出 Testing Library 不支持 Playwright 的 `exact` 选项。已修正测试桩记录与选项后完整重跑上述两个文件及类型检查通过，业务断言未削弱。
+- **剩余风险与分工。** Developer 未执行全仓 T4 门禁。真实浏览器本轮执行成功旅程；引用、冲突和停用回包丢失由组件测试覆盖，B 仍需按 Task 独立复验真实发布冲突、权限、运行时读回及完整回归。生产构建保留既有 chunk-size 提示；无未解决的 Task 测试失败。
