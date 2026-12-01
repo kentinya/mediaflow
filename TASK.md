@@ -79,7 +79,9 @@ API 路由与契约、后端权限、Storage 适配器、数据库结构和其�
 
 ### 测试与交接
 
-**Developer** 更新现有 Storage 组件、API 和浏览器用例，替换手动入口断言，以真实点击、网络
+#### Developer — affected tests
+
+更新现有 Storage 组件、API 和浏览器用例，替换手动入口断言，以真实点击、网络
 请求次数和结果确认上述行为。用受控响应验证关闭、换行、并发和未知核对。保留添加、编辑、
 复制、启停、移除与合法 OpenList 根路径的回归。
 
@@ -90,7 +92,9 @@ API 路由与契约、后端权限、Storage 适配器、数据库结构和其�
   `npm run test:e2e -- --config=playwright.config.ts tests/e2e/storage-management.spec.ts`。
   交接记录候选 SHA、实际结果和发现的限制。
 
-**B** 独立审查完整 Base..候选。在 `web/` 运行
+#### B — acceptance and full regression
+
+独立审查完整 Base..候选。在 `web/` 运行
 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts`，
 用真实 Python API、临时 SQLite 和临时 Local 根验证查看、记录读回、一次检查、关闭回焦和
 添加/编辑回归。复验窄屏两种主题，核对回执丢失与 Active 并发的请求顺序。
@@ -290,3 +294,37 @@ T4 全量及安全打包门禁待修正候选通过以上复验后完成。
   打包/安全门禁,由 B 按 T4 分配;真实后端的慢检查、回执丢失与 Active 并发顺序由 B 在
   Python 验收中独立复核。未修改 API 路由、权限、Storage 适配器、数据库与添加、编辑、复制、
   启停、移除行为。
+
+## B 复核 · 产品验收通过，回归断言待同步
+
+```text
+Reviewed: 8ff06665283d8133d5e83a420a78c2029a28d6c7..a7e257c6c55d02a5585bff1ebb232b8820798c3d
+Handoff: 9f004a89
+Decision: FIX REQUIRED
+Authorized bug acceptance complete: NO
+Next: SAME TASK FIX LOOP
+```
+
+B 独立回验了退出动画期间零 POST、502 后只读核对、不安全结果在同一标签刷新后零重发、
+401 后重登、在途重开读回能力，以及双标签并发改名和移除。桌面深浅色双栏、短内容高度、
+390×520 正文滚动与关闭回焦通过，复制卡宽度为 Base 的 680 px。Local、SMB、OpenList
+和 R2 用隔离夹具验证字段及适用的检查准入。
+
+- Web 静态检查和生产构建通过。Vitest 1863 项、真实 Python 浏览器 9 项通过。
+  Web Playwright 全量 327 项中 326 项通过，1 项为下述断言。
+- Python 全量 2395 项中 2386 项通过，按环境跳过 7 项。1 项失败源于 B 规划稿的
+  测试职责标题格式，已改为模板标题，复跑通过。另一项为并行负载下的文件传输心跳断言，
+  相关 Python 代码和用例与 Base 一致，候选上隔离复跑通过。两项原始失败均已保留。
+- wheel 源码外安装、Docker 发布安全与四服务重启故障验证通过。Docker 初跑的 macOS 默认
+  临时目录无法挂载，改用 Colima 可访问的临时目录后通过。
+
+证据在 `.git/validation-evidence/a7e257c6c55d02a5585bff1ebb232b8820798c3d/b-review/`。
+
+**剩余修正 · 跨页面浏览器回归。** `web/tests/e2e/page-transition.spec.ts` 中
+「same-page card open and close never replays the main-page entry」最后仍要求所有
+非 GET/HEAD 请求为零，实测只有两次预期的
+`POST /api/operations/storage-management/storage/local-media/check`。
+保留自动化和存储的页面进场动画断言。每次打开存储卡等待该次检查确认返回，再关闭；
+断言两次查看各产生一次该检查，且没有其他命令。B 在独立副本改用此断言，使用同一候选
+构建复跑该用例通过，见 `transition-proof.log` 与 `page-transition-proof.patch`。
+提交测试修正后，B 核对范围并复验跨页面浏览器回归。
