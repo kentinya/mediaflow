@@ -780,6 +780,11 @@ function lifecycleIntentKey(
   return `${principalId}:${lifecycleTarget(action, item)}:${item.id}`;
 }
 
+function lifecycleIntentLabel(intent: PersistedLifecycleIntent): string {
+  if (intent.target === "remove") return "核对移除结果";
+  return intent.target === "enable" ? "核对启用结果" : "核对停用结果";
+}
+
 function copyIntentKey(principalId: string, sourceId: string): string {
   return `${principalId}:copy:${sourceId}`;
 }
@@ -907,7 +912,7 @@ async function availableCopyIdentity(
 
 function lifecycleBlockingReferences(
   detail: StorageDetailModel,
-  action: StorageLifecycleConfirmationAction,
+  target: StorageLifecycleTarget,
 ) {
   const references = [
     ...detail.references.resourceLibraries.map((entry) => ({
@@ -919,8 +924,11 @@ function lifecycleBlockingReferences(
       kind: "媒体库",
     })),
   ];
+  if (target === "enable") {
+    return { references, blocked: [], incomplete: false };
+  }
   const blocked =
-    action === "remove"
+    target === "remove"
       ? references
       : references.filter((entry) => entry.enabled);
   const incomplete =
@@ -963,14 +971,15 @@ function StorageLifecycleConfirmCard({
         ? `mf-more-storage-${item.id}`
         : `mf-view-storage-${item.id}`,
   });
+  const target = lifecycleTarget(action, item);
   const impact =
-    detail === null ? null : lifecycleBlockingReferences(detail, action);
+    detail === null ? null : lifecycleBlockingReferences(detail, target);
   const blocked =
     impact !== null && (impact.blocked.length > 0 || impact.incomplete);
   const title =
     action === "remove"
       ? "移除存储配置"
-      : item.enabled
+      : target === "disable"
         ? "停用存储"
         : "启用存储";
   return (
@@ -1015,14 +1024,14 @@ function StorageLifecycleConfirmCard({
                   ? "确认停用"
                   : "确认启用"}
           </button>
-          {(needsVerify || unknown) && (
+          {(needsVerify || unknown || error !== null) && (
             <button
               type="button"
               className="mf-button mf-button-secondary"
               onClick={onVerify}
               disabled={busy || reading}
             >
-              读取当前状态核对
+              {unknown || needsVerify ? "读取当前状态核对" : "重新读取"}
             </button>
           )}
           <button
@@ -1053,7 +1062,7 @@ function StorageLifecycleConfirmCard({
           <p>
             {action === "remove"
               ? "仅移除配置，不会删除磁盘或远程存储上的文件。"
-              : item.enabled
+              : target === "disable"
                 ? "停用后配置仍保留，新的库绑定和媒体操作不再使用此存储。"
                 : "启用后，此存储可重新用于新的库绑定与媒体操作。"}
           </p>
@@ -1814,6 +1823,9 @@ export function StorageManagementPage() {
   const lifecycleIntentsRef = useRef<Map<string, PersistedLifecycleIntent>>(
     new Map(),
   );
+  const [lifecycleIntentEntries, setLifecycleIntentEntries] = useState<
+    readonly PersistedLifecycleIntent[]
+  >([]);
   const [storageToast, setStorageToast] = useState<{
     readonly sequence: number;
     readonly message: string;
@@ -1826,6 +1838,19 @@ export function StorageManagementPage() {
       sequence: storageToastSequenceRef.current,
       message,
     });
+  }, []);
+
+  const rememberLifecycleIntent = useCallback(
+    (intent: PersistedLifecycleIntent) => {
+      lifecycleIntentsRef.current.set(intent.key, intent);
+      setLifecycleIntentEntries([...lifecycleIntentsRef.current.values()]);
+    },
+    [],
+  );
+
+  const forgetLifecycleIntent = useCallback((key: string) => {
+    lifecycleIntentsRef.current.delete(key);
+    setLifecycleIntentEntries([...lifecycleIntentsRef.current.values()]);
   }, []);
 
   useEffect(() => {
@@ -1862,6 +1887,13 @@ export function StorageManagementPage() {
   const rows = useMemo(
     () => (inventory === null ? [] : toRowItem(inventory)),
     [inventory],
+  );
+  const pendingLifecycleIntents = useMemo(
+    () =>
+      lifecycleIntentEntries
+        .filter((intent) => intent.principalId === token)
+        .sort((left, right) => left.key.localeCompare(right.key)),
+    [lifecycleIntentEntries, token],
   );
   // The table keeps the previous bounded read visible while a new type/page
   // read is in flight. `isPlaceholderData` is the only truthful signal that
@@ -2124,6 +2156,29 @@ export function StorageManagementPage() {
     [inventory, token, refreshInventoryAuthority],
   );
 
+  const openPersistedLifecycleIntent = useCallback(
+    (intent: PersistedLifecycleIntent, invoker: HTMLElement) => {
+      lifecycleRequestRef.current += 1;
+      lifecycleInvokerRef.current = invoker;
+      setLifecycle({
+        key: intent.key,
+        principalId: intent.principalId,
+        action: intent.action,
+        target: intent.target,
+        item: intent.item,
+        detail: intent.detail,
+        authority: intent.authority,
+        reading: false,
+        error: intent.error,
+        busy: false,
+        unknown: true,
+        needsVerify: true,
+        submittedAuthority: intent.submittedAuthority,
+      });
+    },
+    [],
+  );
+
   const openLifecycleConfirmation = useCallback(
     (
       action: StorageLifecycleConfirmationAction,
@@ -2137,21 +2192,7 @@ export function StorageManagementPage() {
       const target = lifecycleTarget(action, item);
       const pendingIntent = lifecycleIntentsRef.current.get(key);
       if (pendingIntent !== undefined) {
-        setLifecycle({
-          key,
-          principalId: token,
-          action: pendingIntent.action,
-          target: pendingIntent.target,
-          item: pendingIntent.item,
-          detail: pendingIntent.detail,
-          authority: pendingIntent.authority,
-          reading: false,
-          error: pendingIntent.error,
-          busy: false,
-          unknown: true,
-          needsVerify: true,
-          submittedAuthority: pendingIntent.submittedAuthority,
-        });
+        openPersistedLifecycleIntent(pendingIntent, invoker);
         return;
       }
       setLifecycle({
@@ -2171,7 +2212,7 @@ export function StorageManagementPage() {
       });
       void loadLifecycleConfirmation(item, requestId, key);
     },
-    [loadLifecycleConfirmation, token],
+    [loadLifecycleConfirmation, openPersistedLifecycleIntent, token],
   );
 
   const focusAfterLifecycleSuccess = useCallback(
@@ -2280,7 +2321,7 @@ export function StorageManagementPage() {
         result.details,
       );
       if (unknown) {
-        lifecycleIntentsRef.current.set(submittedIntent.key, {
+        rememberLifecycleIntent({
           key: submittedIntent.key,
           principalId: submittedIntent.principalId,
           action: submittedIntent.action,
@@ -2306,13 +2347,20 @@ export function StorageManagementPage() {
       if (!unknown) refreshInventoryAuthority();
       return;
     }
-    lifecycleIntentsRef.current.delete(submittedIntent.key);
+    forgetLifecycleIntent(submittedIntent.key);
     finishLifecycle(
       lifecycle.action === "remove"
         ? `已移除「${lifecycle.item.name}」的配置。`
         : `已${lifecycle.item.enabled ? "停用" : "启用"}「${lifecycle.item.name}」。`,
     );
-  }, [lifecycle, token, refreshInventoryAuthority, finishLifecycle]);
+  }, [
+    lifecycle,
+    token,
+    refreshInventoryAuthority,
+    finishLifecycle,
+    rememberLifecycleIntent,
+    forgetLifecycleIntent,
+  ]);
 
   const verifyLifecycle = useCallback(async () => {
     if (lifecycle === null) return;
@@ -2339,22 +2387,18 @@ export function StorageManagementPage() {
         );
         return;
       }
-      let detail: StorageDetailModel | null = null;
-      let rejected = false;
-      try {
-        detail = await fetchStorageDetail(token, currentState.item.id);
-      } catch {
-        rejected = true;
-      }
+      const projection = await fetchStorageEdit(token, currentState.item.id);
       if (!stillCurrent()) return;
       const after = await fetchStorageAuthority(token);
       if (!stillCurrent()) return;
-      const stable =
-        after.ok &&
-        sameSaveAuthority(before.model, after.model) &&
-        detail !== null &&
-        detail.activeConfiguration !== null &&
-        activeMatchesAuthority(detail.activeConfiguration, before.model);
+      const stableActive =
+        after.ok && sameSaveAuthority(before.model, after.model);
+      const projectionMatchesActive =
+        projection.ok &&
+        projection.model.activeRevisionId === before.model.expectedRevisionId &&
+        projection.model.activeRevisionSequence ===
+          before.model.expectedVersion &&
+        projection.model.activeDigest === before.model.expectedDigest;
       const changed =
         currentState.submittedAuthority !== null &&
         !sameSaveAuthority(currentState.submittedAuthority, before.model);
@@ -2373,25 +2417,96 @@ export function StorageManagementPage() {
         );
         return;
       }
+      if (!stableActive) {
+        const message =
+          "两次读取得到的当前 Active 不一致，原操作结果仍未确认；核对入口保留，不会自动重发。";
+        const persisted: PersistedLifecycleIntent = {
+          key: currentState.key,
+          principalId: currentState.principalId,
+          action: currentState.action,
+          target: currentState.target,
+          item: currentState.item,
+          detail: currentState.detail!,
+          authority: after.model,
+          submittedAuthority:
+            currentState.submittedAuthority ?? currentState.authority!,
+          error: message,
+        };
+        rememberLifecycleIntent(persisted);
+        setLifecycle((current) =>
+          current === null || current.key !== currentState.key
+            ? null
+            : {
+                ...current,
+                reading: false,
+                detail: persisted.detail,
+                authority: persisted.authority,
+                error: message,
+                needsVerify: true,
+              },
+        );
+        return;
+      }
+      if (!changed) {
+        const message =
+          "当前 Active 与提交前一致，当前目标状态尚未达到本次意图；不能据此确认原操作结果，核对入口保留，不会自动重发。";
+        const persisted: PersistedLifecycleIntent = {
+          key: currentState.key,
+          principalId: currentState.principalId,
+          action: currentState.action,
+          target: currentState.target,
+          item: currentState.item,
+          detail: currentState.detail!,
+          authority: after.model,
+          submittedAuthority:
+            currentState.submittedAuthority ?? currentState.authority!,
+          error: message,
+        };
+        rememberLifecycleIntent(persisted);
+        setLifecycle((current) =>
+          current === null || current.key !== currentState.key
+            ? null
+            : {
+                ...current,
+                reading: false,
+                detail: persisted.detail,
+                authority: persisted.authority,
+                error: message,
+                needsVerify: true,
+              },
+        );
+        return;
+      }
       if (
         currentState.action === "toggle" &&
-        stable &&
-        changed &&
-        detail !== null &&
-        detail.storage.enabled === (currentState.target === "enable")
+        projection.ok &&
+        projectionMatchesActive &&
+        projection.model.values.enabled === (currentState.target === "enable")
       ) {
-        lifecycleIntentsRef.current.delete(currentState.key);
+        forgetLifecycleIntent(currentState.key);
         finishLifecycle(
-          `已核对：「${currentState.item.name}」当前为${detail.storage.enabled ? "已启用" : "已停用"}。`,
+          `已核对：「${currentState.item.name}」当前为${projection.model.values.enabled ? "已启用" : "已停用"}。`,
+        );
+        return;
+      }
+      if (
+        currentState.action === "remove" &&
+        !projection.ok &&
+        projection.code === "storage_not_found"
+      ) {
+        forgetLifecycleIntent(currentState.key);
+        finishLifecycle(
+          `已核对：当前配置中已无「${currentState.item.name}」。`,
         );
         return;
       }
       let message: string;
-      if (!stable) {
-        message = rejected
-          ? "按精确存储 ID 的读取返回通用缺失或被拒绝，不能证明对象缺失或本次请求已完成；核对入口保留，不会自动重发。"
-          : "本次读取不能绑定到同一当前 Active，原操作结果仍未确认；核对入口保留，不会自动重发。";
-      } else if (currentState.action === "remove") {
+      if (currentState.action === "remove" && !projection.ok) {
+        message =
+          projection.code === "not_found"
+            ? "按精确存储 ID 的读取返回通用 404，不能证明对象缺失；核对入口保留，不会自动重发。"
+            : "按精确存储 ID 的对象读取失败或被拒绝，不能证明对象缺失；核对入口保留，不会自动重发。";
+      } else if (currentState.action === "remove" && projectionMatchesActive) {
         message =
           "当前同一 Active 仍包含该存储，尚不能确认原移除请求是否完成；核对入口保留，不会自动重发。";
       } else {
@@ -2404,13 +2519,13 @@ export function StorageManagementPage() {
         action: currentState.action,
         target: currentState.target,
         item: currentState.item,
-        detail: detail ?? currentState.detail!,
+        detail: currentState.detail!,
         authority: after.model,
         submittedAuthority:
           currentState.submittedAuthority ?? currentState.authority!,
         error: message,
       };
-      lifecycleIntentsRef.current.set(currentState.key, persisted);
+      rememberLifecycleIntent(persisted);
       setLifecycle((current) =>
         current === null || current.key !== currentState.key
           ? null
@@ -2426,16 +2541,10 @@ export function StorageManagementPage() {
       return;
     }
     if (!currentState.authority || !currentState.detail) {
-      setLifecycle((current) =>
-        current === null || current.key !== currentState.key
-          ? null
-          : {
-              ...current,
-              reading: false,
-              error:
-                "无法核对当前存储、引用与 Active，本次没有提交；请重新读取后再确认。",
-              needsVerify: true,
-            },
+      await loadLifecycleConfirmation(
+        currentState.item,
+        verificationId,
+        currentState.key,
       );
       return;
     }
@@ -2444,7 +2553,14 @@ export function StorageManagementPage() {
       verificationId,
       currentState.key,
     );
-  }, [lifecycle, token, finishLifecycle, loadLifecycleConfirmation]);
+  }, [
+    lifecycle,
+    token,
+    finishLifecycle,
+    loadLifecycleConfirmation,
+    rememberLifecycleIntent,
+    forgetLifecycleIntent,
+  ]);
 
   // The cards play the shared modal exit before their owner state unmounts
   // them: the close button, cancel, backdrop, layer edge, Escape and the
@@ -3149,6 +3265,40 @@ export function StorageManagementPage() {
                   onContinue={() => setAfterCursor(data.nextAfter)}
                   onReset={() => setAfterCursor(null)}
                 />
+              )}
+              {pendingLifecycleIntents.length > 0 && (
+                <StatusBanner variant="warning" title="有待核对的存储操作">
+                  <p>
+                    以下操作的写请求回执未确认，原目标与提交时的 Active
+                    已保留。只读核对不会重发请求。
+                  </p>
+                  <ul className="mf-actions">
+                    {pendingLifecycleIntents.map((intent) => (
+                      <li key={intent.key}>
+                        <span>
+                          {intent.item.name}（{intent.item.id}）·
+                          {intent.target === "remove"
+                            ? "移除"
+                            : intent.target === "enable"
+                              ? "启用"
+                              : "停用"}
+                        </span>
+                        <button
+                          type="button"
+                          className="mf-button mf-button-secondary"
+                          onClick={(event) =>
+                            openPersistedLifecycleIntent(
+                              intent,
+                              event.currentTarget,
+                            )
+                          }
+                        >
+                          {lifecycleIntentLabel(intent)}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </StatusBanner>
               )}
               {rows.length > 0 ? (
                 <InventoryTable

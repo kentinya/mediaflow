@@ -2554,21 +2554,81 @@ class ConfigurationObjectService:
                     "Storage copy candidate accepts only storageId, name, type, rootPath, "
                     "readOnly, enabled, and options"
                 )
+            submitted_id = form_candidate.get("storageId")
+            submitted_name = form_candidate.get("name")
+            submitted_type = form_candidate.get("type")
+            submitted_root_path = form_candidate.get("rootPath")
+            submitted_read_only = form_candidate.get("readOnly")
+            submitted_enabled = form_candidate.get("enabled")
             submitted = form_candidate.get("options")
+            if not isinstance(submitted_id, str) or not self._STORAGE_SAVE_ID.fullmatch(
+                submitted_id
+            ):
+                raise ValueError(
+                    "Storage copy candidate storageId must match "
+                    "[a-z0-9][a-z0-9_-] and be at most 64 characters"
+                )
+            if (
+                not isinstance(submitted_name, str)
+                or not submitted_name.strip()
+                or len(submitted_name) > 120
+                or any(ord(character) < 32 or ord(character) == 127 for character in submitted_name)
+            ):
+                raise ValueError(
+                    "Storage copy candidate name must be bounded text without control characters"
+                )
+            if (
+                not isinstance(submitted_type, str)
+                or not submitted_type.strip()
+                or len(submitted_type) > 32
+            ):
+                raise ValueError("Storage copy candidate type must be a supported provider type")
+            try:
+                submitted_provider = StorageConfigurationType(submitted_type.lower())
+            except ValueError:
+                raise ValueError(
+                    "Storage copy candidate type must be a supported provider type"
+                ) from None
+            if (
+                not isinstance(submitted_root_path, str)
+                or len(submitted_root_path) > 4096
+                or "\x00" in submitted_root_path
+            ):
+                raise ValueError("Storage copy candidate rootPath must be a safe bounded path")
+            if not isinstance(submitted_read_only, bool) or not isinstance(submitted_enabled, bool):
+                raise ValueError("Storage copy candidate readOnly and enabled must be boolean")
             if not isinstance(submitted, Mapping):
                 raise ValueError("Storage copy candidate options must be an object")
-            candidate["id"] = form_candidate["storageId"]
-            candidate["name"] = form_candidate["name"]
-            candidate["type"] = form_candidate["type"]
-            candidate["rootPath"] = form_candidate["rootPath"]
-            candidate["readOnly"] = form_candidate["readOnly"]
-            if (
-                str(source.get("type") or "").lower()
-                == str(form_candidate.get("type") or "").lower()
-            ):
+            if any(not isinstance(field, str) for field in submitted):
+                raise ValueError("Storage copy candidate option names must be strings")
+            unsupported = set(submitted).difference(
+                StorageConfigurationValidator.OPTION_FIELDS[submitted_provider]
+            )
+            if unsupported:
+                raise ValueError(
+                    f"Storage copy candidate contains unsupported option {sorted(unsupported)[0]!r}"
+                )
+            if str(source.get("type") or "").lower() == submitted_provider.value:
                 candidate["options"] = self._merged_storage_options(source, submitted)
             else:
                 candidate["options"] = copy.deepcopy(dict(submitted))
+            validated = StorageConfigurationValidator.validate(
+                ManagedStorageConfiguration(
+                    submitted_id,
+                    submitted_provider,
+                    submitted_name,
+                    submitted_root_path,
+                    submitted_read_only,
+                    submitted_enabled,
+                    copy.deepcopy(candidate["options"]),
+                )
+            )
+            candidate["id"] = validated.storage_id
+            candidate["name"] = validated.name
+            candidate["type"] = validated.storage_type.value
+            candidate["rootPath"] = validated.root_path
+            candidate["readOnly"] = validated.read_only
+            candidate["options"] = copy.deepcopy(validated.options or {})
             # New typed copies never carry runtime enablement from their source.
             candidate["enabled"] = False
         else:

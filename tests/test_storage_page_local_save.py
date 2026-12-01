@@ -1669,6 +1669,50 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual(self.source.mutations, [])
         self.assertEqual(self.target.mutations, [])
 
+    def test_typed_copy_rejects_invalid_raw_fields_before_projection(self) -> None:
+        active = self.active_identity()
+        before = self.configuration.active()
+        candidate = {
+            "storageId": "invalid-copy",
+            "name": "Invalid Copy",
+            "type": "local",
+            "rootPath": str(self.root / "source"),
+            "readOnly": True,
+            "enabled": False,
+            "options": {},
+        }
+        cases = (
+            ("invalid-empty-name", {"name": ""}),
+            ("invalid-string-enabled", {"enabled": "false"}),
+            ("invalid-null-option", {"options": {"unknownOption": None}}),
+        )
+
+        for target_id, change in cases:
+            with self.subTest(target_id=target_id):
+                status, rejected = request(
+                    self.api,
+                    f"{SAVE_ROUTE}/source-storage/copy",
+                    method="POST",
+                    body={
+                        "candidate": {
+                            **candidate,
+                            **change,
+                            "storageId": target_id,
+                        },
+                        "expectedRevisionId": active["revisionId"],
+                        "expectedVersion": active["revisionSequence"],
+                        "expectedDigest": before.digest,
+                    },
+                )
+
+                self.assertEqual(status, 400, rejected)
+                self.assertEqual(rejected["error"]["code"], "invalid_request")
+                self.assertEqual(self.configuration.active().revision_id, before.revision_id)
+                self.assertIsNone(self.storage_of(target_id))
+
+        self.assertEqual(self.source.mutations, [])
+        self.assertEqual(self.target.mutations, [])
+
     def test_remove_rejects_authority_captured_before_concurrent_edit(self) -> None:
         status, created = request(
             self.api,
