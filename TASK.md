@@ -4,7 +4,7 @@
 Task ID: PATCH-20261201-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 578a423932f0428807dbc887bb8568553839a64b
 Difficulty: Medium
 Test Level: T4
@@ -185,3 +185,19 @@ wheel 安装与 Docker 发布安全通过。Docker 首次因 Colima 无法挂载
 Authorized bug acceptance complete: NO
 Next: SAME TASK FIX LOOP
 ```
+
+## Developer 返修交接 · Web 质量门禁
+
+源码候选 `ccce8cd58272dbbe81df6f291dbe0328e05d203a`；B 以 Task Base
+`578a423932f0428807dbc887bb8568553839a64b` 至该候选复核。本轮仅修正测试源码质量门禁，
+业务实现沿用上一候选 `b1a49dde9728c6a75b9c97496e39f7f1f37fbed3`。未推送、未发布、未自签 PASS。
+
+- **修正内容。** 停用卡 Escape 用例在按键前继续等待弹卡出现，去掉未使用的 `card` 赋值；
+  取消、焦点恢复和零写入断言保持不变。使用项目 Prettier 格式化真实规则浏览器用例，
+  不改选择器、操作顺序或业务断言。
+- **实际验证。** 根目录治理检查 PASS、`git diff --check` 通过。`web/` 下 `npm run lint`、
+  `npm run format:check` 均通过；`RulesWorkspacePage.test.tsx` 87 项通过，耗时 15.01 秒。
+  测试仅有既有 jsdom `Window's scrollTo()` 未实现提示，无失败或跳过。
+- **复用与剩余风险。** 本轮没有业务行为改动，未重复执行真实浏览器旅程；上一候选的 26 项
+  真实 Python/SQLite 规则旅程及两会话冲突结果仍记录于上文。B 需在本候选独立复核并恢复
+  完整 T4 回归，Developer 未执行全仓门禁。
