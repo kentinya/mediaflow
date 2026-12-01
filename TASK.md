@@ -1,16 +1,101 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task PATCH-20261201-3 — 存储管理查看卡片与自动只读检查
+
+用户确认离线设计稿并授权激活本独立修复。Developer 可按本 Task 开始实施，完成受影响的检查后交 B 独立复核。
+[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)
 
 ```text
-Last Task: PATCH-20261201-2 — 整理规则列表停用确认卡
+Task ID: PATCH-20261201-3
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Reviewed: 578a423932f0428807dbc887bb8568553839a64b..95bf7a58563bcbfa9e745e043e0e07512c3e21d5
-Handoff: ea585363c90f140c18cf3b55c9ea931208634ee6
-Decision: PASS
-Authorized bug acceptance complete: YES
-Next: NO ACTIVE IMPLEMENTATION TASK
+Status: PLANNED
+Task Base: 8ff06665283d8133d5e83a420a78c2029a28d6c7
+Difficulty: Medium
+Test Level: T4
+Planner / Reviewer: B
+Implementation Authorization: USER AUTHORIZED
 ```
 
-六个整理规则清单的「停用」使用确认卡，支持发布读回、引用纠正和未知结果核对。
-[当前旅程](docs/product-experience.md#recognition-and-rules) ·
-[B 验收与测试结果](https://github.com/kentinya/mediaflow/blob/a671dfff5cb0df0b79e143b2d11310d173f80a73/TASK.md)
+激活前 `main` 与 `origin/main` 同指上述 Base，工作区仅有本 Task 草案，暂存区干净，
+工作区及 Git 可写，治理检查通过。上一独立任务验收见 `a671dfff:TASK.md`。
+《MediaFlow-存储管理-离线设计稿》的固定副本保存在
+`.git/validation-evidence/patch-20261201-3-approved-offline-design/`，SHA-256 为
+`7f4a8bfe89e8b464964d0c923055453503cc50d649fcdbe2eb6ccbd1b0cfb3f6`。
+
+### 目标与现状
+
+从「存储管理 → 查看」打开原清单上的居中卡片，马上看到存储配置和库引用；系统接手既有只读检查。
+当前「查看」只读取详情 GET。详情内的「连接/读取检查」和清单「更多」中的「运行只读检查」
+各有一条手动入口，共用带 Active 版本校验的检查 POST。现有检查为单个存储执行有界根目录读取，
+持久记录诊断证据。后端以 `manage_configuration` 控制检查，以 `read` 控制清单及详情。
+[Web 入口](web/src/features/storage/StorageManagementPage.tsx) ·
+[API 契约](mediaflow/interfaces/service_api.py#L16612) ·
+[现行旅程](docs/product-experience.md#storage-management-and-root-recovery)
+
+本 Task 调整既有检查在 Web 的触发点和详情呈现。适用 `REQ-STO-003–006`、`UX-001/002/004/007`
+及 `V2-UX-001–004/007/008`，保留既有精确 Active、读取边界、权限、配置发布和媒体安全语义。
+
+### 实施步骤
+
+1. 在 `StorageManagementPage.tsx` 保留共享弹层、正文滚动和关闭回焦。按定稿呈现名称、提供商和 ID，
+   将配置状态、根路径、适配器声明能力和适用的凭据就绪状态放在「基本信息」，将资源库、媒体库计数
+   和逐项引用放在「引用情况」。保留已停用的引用、真实总数、截断提示、空态和提供商根目录语义。
+   按定稿处理深浅色、窄屏及长内容。删除整个检查区块及手动控件，包括「更多」菜单中的检查项。
+2. 使用每次「查看」意图对应的新鲜详情和服务端 `actions.check.available`。详情已确认该存储、
+   启用状态和与原清单相符的 Active 后，向原检查 API 提交一次，只传精确 ID/版本所需字段。
+   配置和引用可先阅读。普通列表读取、筛选、翻页、「更多」、重渲染、查询重读和主题切换均发送零次
+   检查。没有检查权限、存储已停用、详情失败或选中项已失效时只展示适用的读取状态。
+   「重新读取」在首次详情失败后可完成原查看意图，已发送的检查仍计入这次查看。
+3. 在读取较慢或异常时使用定稿的短提示。区分连接/根目录/凭据问题、Active 变化、详情读取失败和
+   检查结果未知，提供对应的检查挂载、路径或权限、修正凭据、清单读回后重新查看、重新读取详情等
+   下一步。会话失效沿用共享认证恢复。正常检查完成时直接展示详情。以同对象、同 Active 的权威详情
+   更新能力声明，能力未知时如实呈现。使用安全中文提示，保留后端证据与现有审计。
+4. 检查在途和未知状态绑定账号、存储 ID 与 Active，在同一浏览器标签的合法会话中跨关闭/重开保留。
+   关闭时尚未发出的检查随查看意图失效；在途请求可以收尾，迟到结果不得打开弹窗或污染其他存储、
+   新版本或新会话。同项在途重开复用在途状态。遇到回执未知，重新查看先通过详情 GET 核对。
+   仅用同存储、同 Active 且较请求前更新的有效证据说明当前结论，原请求的回执仍按实际送达判断。
+   核对这次打开只做读取，旧记录、空记录或核对失败继续保留未知。服务端标记不可安全重试时也先
+   核对状态。Active 变化时读回原筛选下的清单，待下一次查看使用新版本。
+5. 同步 `docs/product-experience.md`、`docs/v2-requirements.md`、`docs/configuration.md` 和
+   `docs/deployment.md` 中受影响的 Web 操作指引，保留稳定的要求 ID。
+
+范围限于「查看」弹窗及「更多」的这一项。原清单、添加、编辑、复制、启停、移除、保存检查、
+API 路由与契约、后端权限、Storage 适配器、数据库结构和其他页面保持现行行为。离线稿的场景
+选择、主题切换控件和示例数据只用于评审。
+
+### 验收条件
+
+- [ ] 从真实清单查看 Local、SMB、OpenList、S3/R2 的代表性详情。核对字段、只读与停用状态、
+  能力未知、凭据就绪、空/截断引用和长名称/路径。深浅色桌面、390px 及矮窗下正文可滚动，
+  标题与关闭可达；键盘、Escape、关闭回焦和清单位置正常。「更多」按原顺序只提供复制、
+  启用或停用、移除配置，并通过原权限和确认流程执行。
+- [ ] 满足检查条件时，从每次查看最多发一个绑定所见 Active 的检查 POST。详情可先于检查结束显示。
+  核对启用的只读存储仍可被有权用户检查，无检查权限和已停用的存储均发零次 POST，后端直接请求
+  的拒绝边界保持有效。以测试文件、Active、任务清单和诊断记录证明只进行有界读取并记诊断证据，
+  无写入探测、媒体修改、配置发布或任务启动。
+- [ ] 覆盖检查慢、连接失败、根目录不可读、缺失凭据、详情读失败、Active 并发变化和响应丢失。
+  用户看到实际阶段和可行下一步；成功静默。关闭、快速换行、同项重开、较晚返回和切换账号或
+  Active 不串结果。模拟首次核对看到旧证据或空记录、原请求稍后落库、再次核对读回新证据，
+  验证核对期间合计零额外 POST。确认日志/界面不泄露凭据值或原始异常。
+
+### 测试与交接
+
+**Developer** 更新现有 Storage 组件、API 和浏览器用例，替换手动入口断言，以真实点击、网络
+请求次数和结果确认上述行为。用受控响应验证关闭、换行、并发和未知核对。保留添加、编辑、
+复制、启停、移除与合法 OpenList 根路径的回归。
+
+- 根目录运行 `python3 scripts/check_governance.py`、`git diff --check` 和
+  `.venv/bin/python -m unittest tests.test_v2_storage_operations tests.test_storage_page_local_save`。
+- 在 `web/` 运行 `npm run test -- run src/features/storage/StorageManagementPage.test.tsx src/shared/api/storage-management-api.test.ts src/entities/storage/storage-management.test.ts`、
+  `npm run typecheck`、`npm run build` 和
+  `npm run test:e2e -- --config=playwright.config.ts tests/e2e/storage-management.spec.ts`。
+  交接记录候选 SHA、实际结果和发现的限制。
+
+**B** 独立审查完整 Base..候选。在 `web/` 运行
+`npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts`，
+用真实 Python API、临时 SQLite 和临时 Local 根验证查看、记录读回、一次检查、关闭回焦和
+添加/编辑回归。复验窄屏两种主题，核对回执丢失与 Active 并发的请求顺序。
+自动触发会调用存储提供商并写入同修订诊断证据，按
+[T4 共享门禁](docs/development-workflow.md#shared-full-regression-commands)跑适用全量回归
+及安全、打包门禁后给出独立决策。
+
+Base 验证通过 Storage API 20 项和 Web Storage 98 项，覆盖的是现有行为。
