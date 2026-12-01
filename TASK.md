@@ -7,7 +7,7 @@
 Task ID: PATCH-20261201-3
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: 8ff06665283d8133d5e83a420a78c2029a28d6c7
 Difficulty: Medium
 Test Level: T4
@@ -99,3 +99,33 @@ API 路由与契约、后端权限、Storage 适配器、数据库结构和其�
 及安全、打包门禁后给出独立决策。
 
 Base 验证通过 Storage API 20 项和 Web Storage 98 项，覆盖的是现有行为。
+
+## Developer 交接 · 查看卡片自动只读检查
+
+源码候选 `89a6144439c47f6e99518d90d606d5751fcf9cf7`；B 以 Task Base
+`8ff06665283d8133d5e83a420a78c2029a28d6c7` 至该候选复核，其间仅有 Task 激活提交
+`5f58af96`。未推送、未发布、未自签 PASS。
+
+- **实现。** 查看卡片按定稿分为「基本信息」「引用情况」：状态/根路径/适配器能力（中文标签、
+  未知如实）/凭据引用就绪，逐项库引用含已停用、真实总数与截断提示，正文单滚动区、窄屏长内容
+  可滚、标题与关闭固定。删除卡片内整个检查区块与手动控件，「更多」仅保留复制、启停、移除。
+  新增 `storage-detail-check.ts`：每次查看读取新鲜详情，确认对象、启用状态、`actions.check.available`
+  及所见 Active 后，向原检查 API 提交至多一次只传 `expectedRevisionId/expectedVersion` 的 POST；
+  配置与引用先可读，成功静默，失败按连接/根目录/凭据/Active/未知给短提示与下一步。在途与未知
+  状态按账号、存储 ID、Active 绑定并跨关闭/重开复用；未知或 `retrySafe=false` 先通过详情 GET
+  核对同对象同 Active 且晚于请求基线的证据，旧/空/读不到均零额外 POST；Active 变化读回原筛选
+  清单。普通列表读取、筛选、翻页、「更多」、重渲染、主题切换零检查。同步四份 CURRENT 文档。
+- **实际验证。** 根目录 `python3 scripts/check_governance.py` PASS、`git diff --check` 通过、
+  `.venv/bin/python -m unittest tests.test_v2_storage_operations tests.test_storage_page_local_save`
+  45 项通过。`web/` 下 `npm run test -- run src/features/storage/StorageManagementPage.test.tsx
+  src/shared/api/storage-management-api.test.ts src/entities/storage/storage-management.test.ts`
+  106 项通过（11.1 秒）；`npm run typecheck`、改动文件 `npx eslint`、`npm run format:check`、
+  `npm run build` 通过。构建产物浏览器回归 `npm run test:e2e -- --config=playwright.config.ts
+  tests/e2e/storage-management.spec.ts` 36 项通过（31.9 秒，含丢失回执零额外 POST、Active
+  冲突读回、只读/停用零 POST、390x520 深浅色长内容滚动与截图）；真实 Python 弹卡
+  `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts`
+  9 项通过（15.5 秒）。本轮测试执行合计约 4 分钟，低于本轮约 75 分钟开发时间的 30%。
+- **剩余风险与分工。** Developer 未跑全仓 Web 套件、Python 全回归与 T4 打包/安全门禁，由 B
+  按 T4 分配执行。真实后端的慢检查、回执丢失与 Active 并发顺序需 B 在 Python 验收中独立复核；
+  截图位于 `web/test-results/`（已忽略，非持久证据），B 可复跑取得。未修改 API 路由、权限、
+  Storage 适配器、数据库与添加/编辑/复制/启停/移除行为。
