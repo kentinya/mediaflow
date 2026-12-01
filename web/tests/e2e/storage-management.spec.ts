@@ -430,6 +430,98 @@ test.describe("Storage management", () => {
     await expect(drawer).toHaveCount(0);
   });
 
+  test("detail keeps the approved desktop two-column layout and stacks when narrow", async ({
+    page,
+  }) => {
+    await resetStorage(page);
+    await connect(page);
+    await openStorageManagement(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await viewRow(page, "本地媒体").click();
+    const drawer = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await expect(drawer.getByText("基本信息")).toBeVisible();
+    await expect(drawer.getByText("引用情况")).toBeVisible();
+    const geometry = () =>
+      drawer.locator(".mf-storage-detail-grid").evaluate((grid) => {
+        const [left, right] = [...grid.children].map((child) =>
+          child.getBoundingClientRect(),
+        );
+        return {
+          sameRow: Math.abs(left.top - right.top) < 1,
+          columnGap: Math.round(right.left - left.right),
+        };
+      });
+    const desktop = await geometry();
+    expect(desktop.sameRow).toBe(true);
+    expect(desktop.columnGap).toBeGreaterThan(0);
+
+    // The narrow view stacks the two sections while the fixed header keeps
+    // the close control and the body keeps its single scroll.
+    await page.setViewportSize({ width: 390, height: 520 });
+    const narrow = await geometry();
+    expect(narrow.sameRow).toBe(false);
+    await expect(
+      drawer.getByRole("button", { name: /关闭存储详情/ }),
+    ).toBeVisible();
+
+    await drawer.getByRole("button", { name: /关闭存储详情/ }).click();
+    await expect(drawer).toHaveCount(0);
+  });
+
+  test("a proxy-hidden check receipt stays unknown and reconciles without a second POST", async ({
+    page,
+  }) => {
+    const checks: string[] = [];
+    await resetStorage(page);
+    await connect(page);
+    await openStorageManagement(page);
+    let hidReceipt = false;
+    await page.route(
+      /\/api\/operations\/storage-management\/storage\/local-media\/check$/,
+      async (route) => {
+        checks.push(route.request().postData() ?? "");
+        if (!hidReceipt) {
+          hidReceipt = true;
+          // The server runs and persists the check; the proxy replaces only
+          // its receipt with an HTML 502.
+          const upstream = await route.fetch();
+          if (!upstream.ok()) throw new Error("upstream check failed");
+          await route.fulfill({
+            status: 502,
+            contentType: "text/html",
+            body: "<p>Bad Gateway</p>",
+          });
+          return;
+        }
+        await route.continue();
+      },
+    );
+
+    await viewRow(page, "本地媒体").click();
+    const first = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await expect(first.getByText("暂未收到读取结果")).toBeVisible();
+    expect(checks).toHaveLength(1);
+    await first.getByRole("button", { name: /关闭存储详情/ }).click();
+    await expect(first).toHaveCount(0);
+
+    // Reopening reconciles through its own detail read: the persisted
+    // evidence explains the outcome and no second check is sent.
+    const secondDetail = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+          "/api/operations/storage-management/storage/local-media" &&
+        response.request().method() === "GET",
+    );
+    await viewRow(page, "本地媒体").click();
+    const second = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await secondDetail;
+    await expect(second.getByText("基本信息")).toBeVisible();
+    await expect(second.getByText("暂未收到读取结果")).toHaveCount(0);
+    await expect(second.getByRole("alert")).toHaveCount(0);
+    expect(checks).toHaveLength(1);
+  });
+
   test("each view sends one exact Active check while disabled storage stays read-only", async ({
     page,
   }) => {

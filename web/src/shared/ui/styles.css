@@ -4705,9 +4705,22 @@ button.mf-grid-button {
   flex-wrap: wrap;
 }
 
+/* The approved desktop layout keeps 基本信息 and 引用情况 side by side inside
+   the view card; narrow viewports stack them while the card header and body
+   scroll stay shared. The 1.13fr reference column mirrors the fixed offline
+   design's column ratio. */
 .mf-storage-detail-grid {
   display: grid;
   gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.13fr);
+  align-items: stretch;
+}
+
+@media (max-width: 610px) {
+  .mf-storage-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 11px;
+  }
 }
 
 .mf-storage-detail-section {
@@ -9506,7 +9519,7 @@ tr[aria-selected="true"] {
 }
 
 .mf-modal-card-detail {
-  width: min(680px, 100%);
+  width: min(784px, 100%);
 }
 
 .mf-modal-layer[hidden],

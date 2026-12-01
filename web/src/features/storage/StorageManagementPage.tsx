@@ -1798,8 +1798,12 @@ export function StorageManagementPage() {
   const detailExit = useModalCardExit();
   const editExit = useModalCardExit();
   const closeDetailCard = useCallback(() => {
+    // The close gesture immediately withdraws this View's admission for a new
+    // check: a detail that arrives while the exit animation still plays can
+    // no longer POST. An already submitted check keeps its own lifecycle.
+    detailRead.withdraw();
     detailExit.beginClose(() => setDetailIntent(null));
-  }, [detailExit]);
+  }, [detailRead, detailExit]);
 
   const closeDrawer = useCallback(() => {
     // Invalidate any in-flight Add authority / Edit projection read so a late

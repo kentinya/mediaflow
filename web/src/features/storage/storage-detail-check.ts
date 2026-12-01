@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type {
   StorageActiveIdentity,
-  StorageCheckResultModel,
+  StorageCheckEvidenceModel,
   StorageDetailModel,
 } from "../../entities/storage/storage-management";
 import { ApiReadError } from "../../shared/api/api-errors";
@@ -53,6 +53,12 @@ interface CheckAttempt {
   readonly generation: number;
   readonly phase: "running" | "unknown" | "passed" | "failed";
   readonly failureKind: CheckFailureKind | null;
+  /**
+   * The server or an unconfirmed outcome forbids a new check POST for this
+   * exact Active: a later View only reconciles through its own detail GET
+   * until newer, safe evidence for the same Active explains the outcome.
+   */
+  readonly retryBlocked: boolean;
 }
 
 interface RetainedCheckAttempt {
@@ -62,6 +68,7 @@ interface RetainedCheckAttempt {
   readonly active: StorageActiveIdentity;
   readonly baselineCheckedAt: string | null;
   readonly phase: "running" | "unknown";
+  readonly retryBlocked: boolean;
 }
 
 const RETAINED_PREFIX = "mediaflow.storage.detail-check:v1:";
@@ -126,6 +133,9 @@ function readRetained(key: string): RetainedCheckAttempt | null {
       active: record.active,
       baselineCheckedAt: record.baselineCheckedAt,
       phase: record.phase,
+      // Records written before this field existed only ever held an
+      // unresolved phase, which already blocks a new check on its own.
+      retryBlocked: record.retryBlocked === true,
     };
   } catch {
     return null;
@@ -147,6 +157,7 @@ function writeRetained(attempt: CheckAttempt): void {
       active: attempt.active,
       baselineCheckedAt: attempt.baselineCheckedAt,
       phase: attempt.phase,
+      retryBlocked: attempt.retryBlocked,
     };
     window.sessionStorage.setItem(key, JSON.stringify(retained));
   } catch {
@@ -167,7 +178,15 @@ function currentAttempt(attempt: CheckAttempt): boolean {
 
 function putAttempt(attempt: CheckAttempt): void {
   attempts.set(attempt.key, attempt);
-  if (currentAttempt(attempt)) writeRetained(attempt);
+  // A terminal record also drops a retained "running" entry written by an
+  // earlier session of the same principal: the request it described ended.
+  if (
+    currentAttempt(attempt) ||
+    attempt.phase === "passed" ||
+    attempt.phase === "failed"
+  ) {
+    writeRetained(attempt);
+  }
   notify();
 }
 
@@ -178,7 +197,27 @@ function getAttempt(
 ): CheckAttempt | null {
   const key = attemptKey(principalId, storageId, active);
   const existing = attempts.get(key);
-  if (existing !== undefined) return existing;
+  if (existing !== undefined) {
+    if (existing.principalId !== principalId) return null;
+    const generation = authStore.getGeneration();
+    if (existing.generation === generation) return existing;
+    // The record belongs to an ended session. A late result from that
+    // session is fenced out by the map identity, a still-running request can
+    // only be reconciled as unknown, and a settled conclusion carries over
+    // without inheriting the old session's ownership.
+    const owned: CheckAttempt =
+      existing.phase === "running"
+        ? {
+            ...existing,
+            generation,
+            phase: "unknown",
+            failureKind: "unknown",
+            retryBlocked: true,
+          }
+        : { ...existing, generation };
+    attempts.set(key, owned);
+    return owned;
+  }
   const retained = readRetained(key);
   if (
     retained === null ||
@@ -201,6 +240,7 @@ function getAttempt(
     generation: authStore.getGeneration(),
     phase: "unknown",
     failureKind: "unknown",
+    retryBlocked: retained.retryBlocked,
   };
   attempts.set(key, restored);
   return restored;
@@ -302,8 +342,8 @@ function attemptNotice(attempt: CheckAttempt): StorageDetailNotice | null {
   return null;
 }
 
-function resultFailureKind(result: StorageCheckResultModel): CheckFailureKind {
-  switch (result.failureCategory) {
+function resultFailureKind(failureCategory: string | null): CheckFailureKind {
+  switch (failureCategory) {
     case "timeout":
     case "connection_failed":
     case "unavailable":
@@ -322,19 +362,53 @@ function resultFailureKind(result: StorageCheckResultModel): CheckFailureKind {
   }
 }
 
-function apiFailureKind(code: string): CheckFailureKind {
-  if (code === "configuration_version_conflict") return "active";
-  if (code === "not_found" || code === "storage_not_found") return "missing";
-  if (code === "forbidden" || code === "unauthorized") return "permission";
+/**
+ * Codes whose rejection is explicit regardless of status: the server states
+ * the check was refused before it ran (version conflict, missing object,
+ * RBAC, unavailable Active), so the attempt can be concluded as rejected.
+ */
+const EXPLICIT_CHECK_REJECTIONS = new Set([
+  "configuration_version_conflict",
+  "configuration_unavailable",
+  "invalid_request",
+  "not_found",
+  "storage_not_found",
+  "forbidden",
+  "unauthorized",
+]);
+
+/**
+ * Combine the HTTP status with the trusted error code to decide whether the
+ * request was explicitly rejected. A 5xx (or transport/malformed failure)
+ * whose execution cannot be determined stays an unknown outcome: it must be
+ * reconciled by a later detail read, never re-sent on a reopened View.
+ */
+function checkOutcome(
+  status: number,
+  code: string,
+): { readonly unknown: boolean; readonly kind: CheckFailureKind } {
+  if (code === "configuration_version_conflict") {
+    return { unknown: false, kind: "active" };
+  }
+  if (code === "not_found" || code === "storage_not_found") {
+    return { unknown: false, kind: "missing" };
+  }
+  if (code === "forbidden" || code === "unauthorized") {
+    return { unknown: false, kind: "permission" };
+  }
   if (
+    status === 0 ||
+    status >= 500 ||
     code === "transport_unavailable" ||
     code === "malformed_response" ||
-    code === "service_unavailable" ||
-    code === "internal_error"
+    code === "internal_error" ||
+    code === "service_unavailable"
   ) {
-    return "unknown";
+    if (!EXPLICIT_CHECK_REJECTIONS.has(code)) {
+      return { unknown: true, kind: "unknown" };
+    }
   }
-  return "check";
+  return { unknown: false, kind: "check" };
 }
 
 function sameActive(
@@ -383,13 +457,17 @@ const INITIAL_STATE: StorageDetailReadState = {
 /**
  * Own one fresh View intent and its exact-Active automatic read check.
  * Ordinary inventory reads never call this hook's POST path. Closing before
- * the detail arrives cancels that intent; an already submitted attempt lives
- * in the principal/Storage/Active map and can be reused by a later View.
+ * the detail arrives withdraws that intent's admission for a new check while
+ * an already submitted attempt lives in the principal/Storage/Active map and
+ * can be reused by a later View.
  */
 export function useStorageDetailCheck(
   intent: StorageViewIntent | null,
   onActiveChange: () => void,
-): StorageDetailReadState & { readonly retry: () => void } {
+): StorageDetailReadState & {
+  readonly retry: () => void;
+  readonly withdraw: () => void;
+} {
   const [retryCount, setRetryCount] = useState(0);
   const requestKey =
     intent === null ? null : `${intent.intentId}:${retryCount}`;
@@ -404,6 +482,9 @@ export function useStorageDetailCheck(
   }
   const intentRef = useRef(intent);
   const activeChangeRef = useRef(onActiveChange);
+  // Set by the owner the moment a close gesture begins: this intent can no
+  // longer admit a new check even while its exit animation still plays.
+  const withdrawnRef = useRef<number | null>(null);
   useEffect(() => {
     intentRef.current = intent;
     activeChangeRef.current = onActiveChange;
@@ -426,6 +507,11 @@ export function useStorageDetailCheck(
       intentRef.current?.intentId === intent.intentId &&
       authStore.getToken() === principalId &&
       authStore.getGeneration() === generation;
+    // Admission for a new check POST: revoked the moment the operator starts
+    // closing this View, so a detail that arrives during the exit animation
+    // can never send a check the operator no longer asked for.
+    const admitsNewCheck = () =>
+      isCurrent() && withdrawnRef.current !== intent.intentId;
     const publishNotice = (notice: StorageDetailNotice | null) => {
       if (!isCurrent()) return;
       setState((previous) => ({ ...previous, notice }));
@@ -444,8 +530,8 @@ export function useStorageDetailCheck(
           principalId,
           intent.storageId,
         );
+        if (!isCurrent()) return;
         if (
-          isCurrent() &&
           refreshed.storage.id === intent.storageId &&
           sameActive(refreshed.activeConfiguration, attempt.active)
         ) {
@@ -456,7 +542,14 @@ export function useStorageDetailCheck(
             failed: false,
             failureMessage: null,
           }));
+          return;
         }
+        // The read-back discovered a successor Active (or object): keep the
+        // material this View already shows, mark its version state, tell the
+        // operator to close and re-view, and reread the original filtered
+        // inventory so the next View uses the new version.
+        publishNotice(failureNotice("active"));
+        activeChangeRef.current();
       } catch (error) {
         if (
           isCurrent() &&
@@ -473,13 +566,65 @@ export function useStorageDetailCheck(
       phase: CheckAttempt["phase"],
       failureKind: CheckFailureKind | null,
       refreshDetail: boolean,
+      patch?: {
+        readonly baselineCheckedAt?: string;
+        readonly retryBlocked?: boolean;
+        /** Conclude a request whose rejection also ended its session. */
+        readonly sessionIndependent?: boolean;
+      },
     ) => {
-      if (!currentAttempt(attempt) || attempts.get(attempt.key) !== attempt) {
-        return;
-      }
-      const next: CheckAttempt = { ...attempt, phase, failureKind };
+      // Map identity fences a late result from an ended session out of any
+      // later attempt recorded under the same key.
+      if (attempts.get(attempt.key) !== attempt) return;
+      if (!patch?.sessionIndependent && !currentAttempt(attempt)) return;
+      const next: CheckAttempt = {
+        ...attempt,
+        phase,
+        failureKind,
+        baselineCheckedAt:
+          patch?.baselineCheckedAt ?? attempt.baselineCheckedAt,
+        retryBlocked: patch?.retryBlocked ?? attempt.retryBlocked,
+      };
       putAttempt(next);
       if (refreshDetail) void refreshAuthoritativeDetail(next);
+    };
+
+    /**
+     * Explain the current conclusion from newer authoritative evidence of the
+     * same Active. Only a conclusive, safe record lifts the resend limit; a
+     * newer unsafe or still-unknown record updates the explanation while the
+     * restriction stays in force.
+     */
+    const applyEvidence = (
+      attempt: CheckAttempt,
+      evidence: StorageCheckEvidenceModel,
+    ) => {
+      const baseline = evidence.checkedAt;
+      if (evidence.status === "passed") {
+        settle(attempt, "passed", null, false, {
+          baselineCheckedAt: baseline,
+          retryBlocked: false,
+        });
+        return;
+      }
+      const kind = resultFailureKind(evidence.failureCategory);
+      if (kind === "unknown") {
+        settle(attempt, "unknown", "unknown", false, {
+          baselineCheckedAt: baseline,
+        });
+        return;
+      }
+      if (!evidence.retrySafe) {
+        settle(attempt, "failed", kind, false, {
+          baselineCheckedAt: baseline,
+          retryBlocked: true,
+        });
+        return;
+      }
+      settle(attempt, "failed", kind, false, {
+        baselineCheckedAt: baseline,
+        retryBlocked: false,
+      });
     };
 
     const runCheck = (detail: StorageDetailModel) => {
@@ -492,6 +637,7 @@ export function useStorageDetailCheck(
         generation,
         phase: "running",
         failureKind: null,
+        retryBlocked: false,
       };
       putAttempt(attempt);
       void (async () => {
@@ -502,19 +648,31 @@ export function useStorageDetailCheck(
             intent.active.revisionSequence ?? intent.active.version,
         });
         if (!result.ok) {
-          const kind = apiFailureKind(result.code);
-          if (currentAttempt(attempt) && result.code === "unauthorized") {
-            authStore.clearRejectedAuthority();
+          const outcome = checkOutcome(result.status, result.code);
+          if (outcome.unknown) {
+            // Execution cannot be determined: keep it unknown and forbid a
+            // resend until a later detail read explains it.
+            settle(attempt, "unknown", "unknown", false, {
+              retryBlocked: true,
+            });
+            return;
           }
-          if (currentAttempt(attempt) && kind === "active") {
+          if (result.code === "unauthorized") {
+            // A definitive 401 ends this request even though it also ends the
+            // session that sent it; the map-identity fence keeps it from
+            // touching any later attempt under the same key.
+            settle(attempt, "failed", outcome.kind, false, {
+              sessionIndependent: true,
+            });
+            if (currentAttempt(attempt)) {
+              authStore.clearRejectedAuthority();
+            }
+            return;
+          }
+          if (currentAttempt(attempt) && outcome.kind === "active") {
             activeChangeRef.current();
           }
-          settle(
-            attempt,
-            kind === "unknown" ? "unknown" : "failed",
-            kind,
-            false,
-          );
+          settle(attempt, "failed", outcome.kind, false);
           return;
         }
         const model = result.model;
@@ -527,13 +685,14 @@ export function useStorageDetailCheck(
           settle(attempt, "passed", null, true);
           return;
         }
-        const kind = resultFailureKind(model);
-        settle(
-          attempt,
-          !model.retrySafe || kind === "unknown" ? "unknown" : "failed",
-          kind,
-          model.retrySafe && kind !== "unknown",
-        );
+        const kind = resultFailureKind(model.failureCategory);
+        if (kind === "unknown" || !model.retrySafe) {
+          settle(attempt, "unknown", kind, false, {
+            retryBlocked: !model.retrySafe,
+          });
+          return;
+        }
+        settle(attempt, "failed", kind, true, { retryBlocked: false });
       })();
     };
 
@@ -565,37 +724,35 @@ export function useStorageDetailCheck(
           intent.storageId,
           intent.active,
         );
-        if (reusedAttempt && current !== null) {
-          if (current.phase === "unknown") {
-            if (evidenceIsNewer(detail, current)) {
-              const evidence = detail.latestCheck!;
-              settle(
-                current,
-                evidence.status === "passed" ? "passed" : "failed",
-                evidence.status === "passed"
-                  ? null
-                  : resultFailureKind({
-                      ...evidence,
-                      capabilityProbe: "not_run",
-                    }),
-                false,
-              );
-            } else {
-              publishNotice(UNKNOWN_NOTICE);
-            }
-          } else {
-            publishNotice(attemptNotice(current));
+        if (current !== null) {
+          if (current.phase === "running") {
+            publishNotice(RUNNING_NOTICE);
+            return;
           }
-          return;
+          if (current.phase === "unknown" || current.retryBlocked) {
+            // Read-only reconciliation of an unresolved or server-blocked
+            // attempt: this View's own detail read is the whole reconciliation
+            // and never admits another POST.
+            const evidence = detail.latestCheck;
+            if (evidence !== null && evidenceIsNewer(detail, current)) {
+              applyEvidence(current, evidence);
+            } else {
+              publishNotice(
+                current.phase === "unknown"
+                  ? UNKNOWN_NOTICE
+                  : attemptNotice(current),
+              );
+            }
+            return;
+          }
+          if (reusedAttempt) {
+            // The adopted attempt concluded while this View's detail read was
+            // in flight: its own result is this View's result, not a new check.
+            publishNotice(attemptNotice(current));
+            return;
+          }
         }
-        if (current?.phase === "running") {
-          publishNotice(RUNNING_NOTICE);
-          return;
-        }
-        if (current?.phase === "unknown") {
-          publishNotice(UNKNOWN_NOTICE);
-          return;
-        }
+        if (!admitsNewCheck()) return;
         runCheck(detail);
       } catch (error) {
         if (!isCurrent()) return;
@@ -632,5 +789,9 @@ export function useStorageDetailCheck(
   return {
     ...state,
     retry: () => setRetryCount((value) => value + 1),
+    withdraw: () => {
+      const current = intentRef.current;
+      if (current !== null) withdrawnRef.current = current.intentId;
+    },
   };
 }

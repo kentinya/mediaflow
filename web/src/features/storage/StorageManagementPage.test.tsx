@@ -1272,6 +1272,62 @@ describe("Storage management journey", () => {
     );
   });
 
+  it("warns and rereads the original filter when the check read-back sees a successor Active", async () => {
+    let resolveCheck: (response: Response) => void = () => {};
+    const checkResponse = new Promise<Response>((resolve) => {
+      resolveCheck = resolve;
+    });
+    let detailReads = 0;
+    let inventoryReads = 0;
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = String(input);
+      if (url.startsWith(INVENTORY_PATH)) {
+        inventoryReads += 1;
+        return jsonResponse(inventoryPayload([STORAGE_LOCAL]));
+      }
+      if (url.endsWith("/storage/local-source/check")) return checkResponse;
+      if (url.endsWith("/storage/local-source")) {
+        detailReads += 1;
+        return jsonResponse(
+          detailReads === 1
+            ? detailPayload(STORAGE_LOCAL)
+            : detailPayload(STORAGE_LOCAL, {
+                activeConfiguration: {
+                  revisionId: "rev-2",
+                  version: 4,
+                  revisionSequence: 3,
+                  status: "active",
+                },
+              }),
+        );
+      }
+      return jsonResponse({ error: { code: "not_found" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+    await screen.findByRole("heading", { name: "存储管理" });
+    await waitFor(() => expect(inventoryReads).toBeGreaterThanOrEqual(1));
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "查看 Local source" }),
+    );
+    const card = await screen.findByRole("dialog", {
+      name: "存储详情 Local source",
+    });
+    await waitFor(() => expect(storageCheckPosts(fetchMock)).toHaveLength(1));
+    const inventoryBeforeReadback = inventoryReads;
+
+    // The check completes on the old Active, but its detail read-back has
+    // already observed a successor published in between.
+    resolveCheck(jsonResponse(CHECK_PASSED));
+    await within(card).findByText("存储配置已更新");
+    await waitFor(() =>
+      expect(inventoryReads).toBeGreaterThan(inventoryBeforeReadback),
+    );
+    expect(storageCheckPosts(fetchMock)).toHaveLength(1);
+  });
+
   it("reconciles old or missing evidence without another check until newer proof arrives", async () => {
     const oldEvidence = detailEvidence("2026-12-01T08:00:00Z");
     const newEvidence = detailEvidence("2026-12-01T08:01:00Z");
@@ -1386,6 +1442,83 @@ describe("Storage management journey", () => {
       name: "存储详情 Local source",
     });
     await within(reconciled).findByText("无法读取存储根目录");
+    expect(storageCheckPosts(fetchMock)).toHaveLength(1);
+
+    // The unsafe record keeps its resend limit: reopening again only
+    // reconciles through the view's own detail read and never POSTs.
+    await userEvent.click(
+      within(reconciled).getByRole("button", { name: "关闭存储详情" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await userEvent.click(
+      screen.getByRole("button", { name: "查看 Local source" }),
+    );
+    const blocked = await screen.findByRole("dialog", {
+      name: "存储详情 Local source",
+    });
+    await within(blocked).findByText("无法读取存储根目录");
+    expect(storageCheckPosts(fetchMock)).toHaveLength(1);
+  });
+
+  it("keeps a proxy-hidden check receipt unknown and reconciles it without a second check", async () => {
+    let checked = 0;
+    let evidence: ReturnType<typeof detailEvidence> | null = null;
+    const fetchMock = stubInventory([STORAGE_LOCAL]);
+    fetchMock.mockImplementation(async (input: string) => {
+      const url = String(input);
+      if (url.startsWith(INVENTORY_PATH)) {
+        return jsonResponse(inventoryPayload([STORAGE_LOCAL]));
+      }
+      if (url.endsWith("/storage/local-source/check")) {
+        checked += 1;
+        if (checked === 1) {
+          // The server completed the check and persisted its evidence, but
+          // the proxy replaced the receipt with an HTML 502.
+          evidence = detailEvidence("2026-12-01T08:05:00Z");
+          return new Response("<p>Bad Gateway</p>", {
+            status: 502,
+            headers: { "Content-Type": "text/html" },
+          });
+        }
+        return jsonResponse(CHECK_PASSED);
+      }
+      if (url.endsWith("/storage/local-source")) {
+        // The evidence lives inside the Storage body, like the real detail
+        // document (`payload.storage.latestCheck`).
+        return jsonResponse(
+          detailPayload({ ...STORAGE_LOCAL, latestCheck: evidence }),
+        );
+      }
+      return jsonResponse({ error: { code: "not_found" } }, 404);
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    const view = async () => {
+      await userEvent.click(
+        await screen.findByRole("button", { name: "查看 Local source" }),
+      );
+      return screen.findByRole("dialog", { name: "存储详情 Local source" });
+    };
+    const close = async () => {
+      await userEvent.click(
+        screen.getByRole("button", { name: "关闭存储详情" }),
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+
+    const first = await view();
+    await within(first).findByText("暂未收到读取结果");
+    expect(storageCheckPosts(fetchMock)).toHaveLength(1);
+    await close();
+
+    // Reopening reconciles through its own detail read: the persisted
+    // evidence explains the outcome and no second check is sent.
+    const second = await view();
+    await within(second).findByText("基本信息");
+    await waitFor(() =>
+      expect(within(second).queryByText("暂未收到读取结果")).toBeNull(),
+    );
     expect(storageCheckPosts(fetchMock)).toHaveLength(1);
   });
 
@@ -2422,6 +2555,43 @@ describe("Storage centered cards and More menu", () => {
     expect(storageCheckPosts(fetchMock)).toHaveLength(0);
   });
 
+  it("withdraws the view's unsent check when the close starts before its detail arrives", async () => {
+    let resolveDetail: (response: Response) => void = () => {};
+    const detail = new Promise<Response>((resolve) => {
+      resolveDetail = resolve;
+    });
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = String(input);
+      if (url.startsWith(INVENTORY_PATH)) {
+        return jsonResponse(inventoryPayload([STORAGE_LOCAL]));
+      }
+      if (url.endsWith("/storage/local-source")) return detail;
+      return jsonResponse({ error: { code: "not_found" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "查看 Local source" }),
+    );
+    const card = await screen.findByRole("dialog", { name: "存储详情" });
+    await userEvent.click(
+      within(card).getByRole("button", { name: "关闭存储详情" }),
+    );
+    await waitFor(() =>
+      expect(card.closest(".mf-modal-layer")).toHaveClass(
+        "mf-modal-layer-exiting",
+      ),
+    );
+
+    // The real detail now arrives while the exit still plays: the close
+    // gesture already withdrew this View's admission for a new check.
+    resolveDetail(jsonResponse(detailPayload(STORAGE_LOCAL)));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(storageCheckPosts(fetchMock)).toHaveLength(0);
+  });
+
   it("reuses an in-flight check on reopen and fences its late result after close", async () => {
     let resolveCheck: (response: Response) => void = () => {};
     const checkResponse = new Promise<Response>((resolve) => {
@@ -2509,6 +2679,56 @@ describe("Storage centered cards and More menu", () => {
     expect(storageCheckPosts(fetchMock)).toHaveLength(1);
     expect(JSON.stringify(window.sessionStorage)).not.toContain(
       "mediaflow.storage.detail-check",
+    );
+  });
+
+  it("lets a definitive 401 end the old request so the same account checks again", async () => {
+    let checked = 0;
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = String(input);
+      if (url.startsWith(INVENTORY_PATH)) {
+        return jsonResponse(inventoryPayload([STORAGE_LOCAL]));
+      }
+      if (url.endsWith("/storage/local-source/check")) {
+        checked += 1;
+        if (checked === 1) {
+          return jsonResponse({ error: { code: "unauthorized" } }, 401);
+        }
+        return jsonResponse(CHECK_PASSED);
+      }
+      if (url.endsWith("/storage/local-source")) {
+        return jsonResponse(detailPayload(STORAGE_LOCAL));
+      }
+      return jsonResponse({ error: { code: "not_found" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "查看 Local source" }),
+    );
+    await waitFor(() => expect(checked).toBe(1));
+    // The rejected principal ends the session; the card leaves with it.
+    await waitFor(() => expect(authStore.isRejected()).toBe(true));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // The same account signs in again and returns to Storage through a fresh
+    // route mount (the real re-entry journey): re-opening the same storage
+    // runs a fresh check instead of inheriting the ended request's state.
+    authStore.setToken(TOKEN);
+    cleanup();
+    renderApp("/storage");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "查看 Local source" }),
+    );
+    const reopened = await screen.findByRole("dialog", {
+      name: "存储详情 Local source",
+    });
+    await waitFor(() => expect(storageCheckPosts(fetchMock)).toHaveLength(2));
+    await within(reopened).findByText("基本信息");
+    await waitFor(() =>
+      expect(within(reopened).queryByText("正在读取存储")).toBeNull(),
     );
   });
 
