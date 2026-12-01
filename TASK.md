@@ -172,3 +172,40 @@ B 在该候选上重新构建 Web，并运行 `storage-dialog.python.spec.ts`，
    上下堆叠，定稿在桌面左右并排、窄屏上下排列。把双栏和内容自适应高度限制在查看卡片，
    对照定稿的标题、根路径和引用层次。保留长内容单正文滚动，窄屏保持关闭可达。用桌面
    两种主题截图及 390 px 矮窗核对，添加/编辑和原清单布局沿用现有实现。
+
+## Developer 交接 · 查看卡片修正轮
+
+源码候选 `93e3c0d0e2f227c65d8cc2a7d4efc9e4b5d11837`;B 以 Task Base
+`8ff06665283d8133d5e83a420a78c2029a28d6c7` 至该候选复核,其间为 Task 激活
+`5f58af96`、上一候选 `89a61444`、B 的 FIX REQUIRED 记录 `b1be1a07` 与本轮实现
+`93e3c0d0`。未推送、未发布、未自签 PASS。
+
+- **实现(对应 B 修正项 1–5)。** 关闭动作即刻作废本查看意图对新检查的准入
+  (`storage-detail-check.ts` 的 `withdraw`),退出动画期间到达的详情不再发 POST,已发检查
+  照常收尾;检查拒绝结合 HTTP 状态与可信错误码判断,无法确定是否执行的 5xx/传输/格式错误
+  保留为未知,未知与 `retrySafe=false` 记录只经本查看的详情 GET 只读核对,同 Active 更晚的
+  安全证据才解除重发限制,较新的不安全或仍未知证据只更新说明,同一不安全记录反复重开
+  零额外 POST;明确 401 结束旧请求(仅受地图身份栅栏约束,防止迟到结果污染后续尝试),
+  跨会话读取或恢复的尝试重新归属会话,未确认的旧在途只能按未知核对,同账号重登与换账号
+  各自独立;检查后的详情读回发现对象已变或 Active 不同时,保留已有资料、给出「存储配置
+  已更新」提示并读回原筛选清单,旧回执不触发新版本的检查;查看卡片恢复定稿桌面双栏
+  (784px、`1fr/1.13fr`,610px 以下单列),正文单滚动、窄屏关闭可达不变。
+- **实际验证。** 根目录 `python3 scripts/check_governance.py` PASS、`git diff --check` 通过、
+  `.venv/bin/python -m unittest tests.test_v2_storage_operations tests.test_storage_page_local_save`
+  45 项通过。`web/` 下 `npm run test -- run src/features/storage/StorageManagementPage.test.tsx
+  src/shared/api/storage-management-api.test.ts src/entities/storage/storage-management.test.ts
+  src/shared/ui/rules-form-styles.test.ts` 128 项通过;`npm run typecheck`、`npm run format:check`、
+  改动文件 `npx eslint`、`npm run build` 通过。构建产物
+  `npm run test:e2e -- --config=playwright.config.ts tests/e2e/storage-management.spec.ts`
+  38 项通过(两轮,约 33 秒;新增桌面双栏/窄屏堆叠与代理 502 回执两用例);
+  真实 Python 弹卡 `npm run test:e2e -- --config=playwright.python.config.ts
+  tests/e2e/storage-dialog.python.spec.ts` 9 项通过(15.6 秒)。本轮测试执行合计约 11 分钟,
+  低于本轮约 75 分钟开发时间的 30%。
+- **剩余风险与分工。** `storage-management.spec.ts` 的 PATCH-20261129-4 决策卡焦点断言
+  (`focused`)在全量连跑时偶发失败:本候选全量 6 轮中 4 轮出现(每次视口变体不同,排除
+  本轮新增用例后仍复现)、2 轮 38/38;未修改的 Base `b1be1a07` 全量 4 轮中 1 轮同样失败、
+  3 轮通过;单跑该组用例两版均 3/3 通过。属既有偶发,与本 Task 改动无共用代码路径,
+  B 可复跑裁定。未跑全仓 Web 套件、Python 全回归与 T4 打包/安全门禁,由 B 按 T4 分配;
+  B 的六项复现脚本与桌面双栏截图需在本候选上重跑,真实后端慢检查、回执丢失与 Active
+  并发顺序由 B 在 Python 验收中独立复核。未修改 API 路由、权限、Storage 适配器、数据库
+  与添加/编辑/复制/启停/移除行为。
