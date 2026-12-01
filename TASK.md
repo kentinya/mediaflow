@@ -4,7 +4,7 @@
 Task ID: PATCH-20261201-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 578a423932f0428807dbc887bb8568553839a64b
 Difficulty: Medium
 Test Level: T4
@@ -87,6 +87,33 @@ Base 的现有停用与移除组件用例已通过，核对的是当前确认条
 3. 在现有规则浏览器用例中复验真实引用拒绝及其核对提示，再复验真实发布后回包丢失、关闭、
    从原行重开和只读核对，断言前后仅一次停用提交。保留现有窄屏成功、启用和移除回归。
    Developer 按上文受影响测试命令交接，B 对修正候选独立复核并运行完整回归。
+
+## Developer 返修交接 · B01/B02
+
+源码候选 `c1f3a47df1eef7f79ed5073c2095717f676f5c62`；B 以 Task Base
+`578a423932f0428807dbc887bb8568553839a64b` 至该候选复核。本轮源码相对上一候选
+`3b5cd7330744d284975caabde034b499d48e1e5e`。未推送、未发布、未自签 PASS。
+
+- **B01 · 引用拒绝恢复。** 已知 `rules_validation_failed` 停用拒绝后，卡片通过现有只读
+  `impact` API 读取当前 Active 的有界引用关系，显示依赖名称、ID 和可点击的
+  「整理规则 → 对应清单」编辑入口；`rules_object_referenced` 继续使用命令返回的引用证据。
+  真实 Special（C）旅程显示 `Special resource library（ID special-library）`，可进入其
+  识别规则编辑卡。读取清单仍为已启用后，原校验拒绝、依赖入口和处理指引继续保留。
+- **B02 · 未知结果关闭重开。** 未知停用按清单和对象保留原命令及失败上下文。关闭后从同一
+  原行重开仍只提供「读取当前清单核对结果」，不显示第二次「确认停用」。读回已停用或对象
+  不存在后结束；读回仍启用时保留实际观察结果，再由用户决定是否重新确认。没有自动重放。
+- **实际验证。** 根目录治理检查 PASS、`git diff --check` 通过，
+  `tests.test_v2_rules_workspace_commands` 45 项通过。`web/` 的规则组件与 API 两个测试文件
+  最终 100 项通过，`typecheck`、`build` 通过；真实 Python/SQLite
+  `rules-workspace.python.spec.ts` 26 项通过（2.1 分钟）。三条本轮重点旅程另集中运行并全部
+  通过：390px 正常停用、真实引用拒绝及编辑入口、未知结果关闭重开后只读核对且仅一次发布。
+  构建资产为 `index-Ce3jGlL5.js` / `index-ac2T461h.css`。
+- **过程记录。** 首轮组件测试 98/100 通过：一项既有引用文案断言因统一文案改动失败，另一项
+  在读回后使用了已重渲染的旧链接节点。已恢复既有引用文案并改为重新定位链接，最终完整
+  重跑通过，业务断言未削弱。
+- **剩余风险与分工。** Developer 未执行全仓 T4 门禁。真实浏览器已覆盖本轮两个阻塞和正常
+  旅程；组件测试覆盖其他冲突及移除回归。B 仍需独立复验发布冲突、权限、运行时读回并运行
+  完整回归。生产构建保留既有 chunk-size 提示；无未解决的 Task 测试失败。
 
 ```text
 Authorized bug acceptance complete: NO
