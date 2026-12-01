@@ -244,3 +244,49 @@ T4 全量及安全打包门禁待修正候选通过以上复验后完成。
    `.mf-modal-card-detail` 改宽，真实复制卡在同视口由 Base 的 680 px 变为 784 px。
    恢复共享宽度，给查看卡单独设置桌面宽度、内容自适应高度与视口上限，保留标题、关闭、
    窄屏和长正文滚动。回验查看短/长内容以及复制卡的 Base 外观。
+
+## Developer 交接 · 查看卡片修正轮2
+
+源码候选 `a7e257c6c55d02a5585bff1ebb232b8820798c3d`;B 以 Task Base
+`8ff06665283d8133d5e83a420a78c2029a28d6c7` 至该候选复核,其间为 Task 激活
+`5f58af96`、上一候选 `89a61444`、B 的 FIX REQUIRED 记录 `b1be1a07`、修正轮候选
+`93e3c0d0`、交接 `a7db2d74` 与本轮剩余修正项记录 `59b92540`。未推送、未发布、未自签 PASS。
+
+- **实现(对应 B 剩余修正项1–3)。** 修正项1:`writeRetained` 不再删除仍受重发限制的
+  结论(failed/unknown 且 `retryBlocked`),刷新后按原结论、原基线还原;查看准入新增守卫,
+  当前详情中同存储、同 Active、未过期且 `retrySafe=false` 的证据只被采纳为本查看的结论并
+  持续限制重发,直到读到同 Active 的安全新证据或明确进入其他 Active。修正项2:检查后的权威
+  读回交给当前使用同账号、同存储、同 Active 的查看,关闭后重开的卡片直接收到已证实的适配器
+  能力;读回得到精确404时在打开的卡片给出「存储已不在当前配置中」并刷新原筛选清单,关闭后
+  旧行不再可选;跨账号、跨 Active、已无打开查看时不投递,既有的会话与地图栅栏保持。修正项3:
+  共享 `.mf-modal-card-detail` 恢复 Base `min(680px,100%)`,查看卡以
+  `.mf-storage-detail-card` 单独桌面宽 `min(784px,100%)`、`height:auto` 与视口上限
+  `calc(100dvh - 48px)`(720/420px 断点对齐共享层内边距),标题、关闭固定,正文单滚动,
+  窄屏关闭可达;复制卡等其他 detail 卡回到 Base 680。触发点、权限、提示文案与四份 CURRENT
+  文档的操作指引本轮未变,修正轮1的同步继续有效。
+- **实际验证。** 根目录 `python3 scripts/check_governance.py` PASS、`git diff --check` 通过、
+  `.venv/bin/python -m unittest tests.test_v2_storage_operations tests.test_storage_page_local_save`
+  45 项通过。`web/` 下 `npm run test -- run src/features/storage/StorageManagementPage.test.tsx
+  src/shared/api/storage-management-api.test.ts src/entities/storage/storage-management.test.ts
+  src/shared/ui/rules-form-styles.test.ts` 132 项通过(含修正项1–2的4个新用例与1处保留断言);
+  `npm run typecheck`、改动文件 `npx eslint`、`npm run format:check`、`npm run build` 通过。
+  构建产物 `npm run test:e2e -- --config=playwright.config.ts
+  tests/e2e/storage-management.spec.ts` 43 项通过(41.4 秒,含5个新用例:真实 `page.reload()`
+  刷新后重开零额外 POST 并由其他 Active 解除、重开卡片收到读回能力、双标签真实移除后的
+  404 提示与清单读回、桌面784/复制680几何、1440×560 视口上限与正文滚动);真实 Python 弹卡
+  `npm run test:e2e -- --config=playwright.python.config.ts
+  tests/e2e/storage-dialog.python.spec.ts` 9 项通过(16.1 秒)。另用 B 留在
+  `b-review-2/` 的复现脚本在本候选上复跑真实 Python API + 真实 Chrome:
+  `recheck.cjs` 六场景全过(不安全证据 `replayed:false`、刷新后 `replayedAfterReload:false`
+  且 `checks:1`)、`follow-up.cjs` 的重开交接 `stillUnknown:false`、并发移除
+  `warned:true, stillListed:false`、`copy-compare.cjs` 定格测量复制卡 680;记录保存在
+  `.git/validation-evidence/a7e257c6c55d02a5585bff1ebb232b8820798c3d/developer-round2/`。
+  本轮测试与构建门禁执行合计约 9 分钟,低于本轮约 65 分钟开发时间的30%。
+- **剩余风险与分工。** 复现脚本按固定文件名输出,复跑刷新了 `b-review-2/` 下的候选与设计
+  对照截图(`candidate-*`、`approved-*`、`close-before-detail.png`、
+  `published-while-receipt-pending.png`、`unrelated-copy.png`),B 的 `.log` 与脚本未改动;
+  `follow-up.cjs` 的 copyGeometry 未禁入场动画,中途取样测得666(=680×0.979),与 B 上轮
+  768(=784×0.979)同源,以定格测量为准。Developer 未跑全仓 Web 套件、Python 全回归与 T4
+  打包/安全门禁,由 B 按 T4 分配;真实后端的慢检查、回执丢失与 Active 并发顺序由 B 在
+  Python 验收中独立复核。未修改 API 路由、权限、Storage 适配器、数据库与添加、编辑、复制、
+  启停、移除行为。
