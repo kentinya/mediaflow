@@ -5005,16 +5005,26 @@ class MediaFlowApi:
             required = {"expectedRevisionId", "expectedVersion", "expectedDigest"}
             action = parts[3]
             if action == "copy":
-                if set(document) != required | {"newStorageId", "name"}:
+                legacy_copy_fields = required | {"newStorageId", "name"}
+                candidate_copy_fields = required | {"candidate"}
+                if set(document) not in {
+                    frozenset(legacy_copy_fields),
+                    frozenset(candidate_copy_fields),
+                }:
                     raise ValueError(
-                        "Storage copy requires newStorageId, name and exact Active identity"
+                        "Storage copy accepts a complete candidate or newStorageId and name, "
+                        "with the exact Active identity"
                     )
+                copy_candidate = document.get("candidate")
+                if copy_candidate is not None and not isinstance(copy_candidate, dict):
+                    raise ValueError("Storage copy candidate must be an object")
 
                 def command(callback):
                     return self._configuration_objects.copy_storage_checked(
                         parts[2],
-                        new_storage_id=document["newStorageId"],
-                        new_name=document["name"],
+                        new_storage_id=document.get("newStorageId"),
+                        new_name=document.get("name"),
+                        form_candidate=copy_candidate,
                         actor=principal.principal_id,
                         before_publish=callback,
                         expected_revision_id=document["expectedRevisionId"],
@@ -5022,7 +5032,11 @@ class MediaFlowApi:
                         expected_digest=document["expectedDigest"],
                     )
 
-                result_id = document["newStorageId"]
+                result_id = (
+                    copy_candidate["storageId"]
+                    if copy_candidate is not None
+                    else document["newStorageId"]
+                )
             else:
                 if set(document) != required | {"enabled"}:
                     raise ValueError(

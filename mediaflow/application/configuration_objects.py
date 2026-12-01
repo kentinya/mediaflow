@@ -2513,15 +2513,23 @@ class ConfigurationObjectService:
         self,
         storage_id: str,
         *,
-        new_storage_id: str,
-        new_name: str,
+        new_storage_id: str | None = None,
+        new_name: str | None = None,
+        form_candidate: Mapping[str, object] | None = None,
         actor: str,
         expected_revision_id: str,
         expected_version: int,
         expected_digest: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
     ) -> ManagedConfigurationRevision:
-        """Publish an explicit copy of one exact Active Storage."""
+        """Publish one explicit, disabled copy of an exact Active Storage.
+
+        ``new_storage_id`` / ``new_name`` remains the compatible two-field
+        request. The typed form may instead submit one complete candidate,
+        which is validated by the same Save boundary. A source's unexposed
+        supported options survive a same-type copy; changing provider starts
+        with only the new provider's submitted options.
+        """
         active = self._require_storage_command_active(
             storage_id,
             expected_revision_id=expected_revision_id,
@@ -2531,8 +2539,44 @@ class ConfigurationObjectService:
         )
         source = self._active_storage(active, storage_id)
         candidate = copy.deepcopy(source)
-        candidate["id"] = new_storage_id
-        candidate["name"] = new_name
+        if form_candidate is not None:
+            if set(form_candidate) != {
+                "storageId",
+                "name",
+                "type",
+                "rootPath",
+                "readOnly",
+                "enabled",
+                "options",
+            }:
+                raise ValueError(
+                    "Storage copy candidate accepts only storageId, name, type, rootPath, "
+                    "readOnly, enabled, and options"
+                )
+            submitted = form_candidate.get("options")
+            if not isinstance(submitted, Mapping):
+                raise ValueError("Storage copy candidate options must be an object")
+            candidate["id"] = form_candidate["storageId"]
+            candidate["name"] = form_candidate["name"]
+            candidate["type"] = form_candidate["type"]
+            candidate["rootPath"] = form_candidate["rootPath"]
+            candidate["readOnly"] = form_candidate["readOnly"]
+            if (
+                str(source.get("type") or "").lower()
+                == str(form_candidate.get("type") or "").lower()
+            ):
+                candidate["options"] = self._merged_storage_options(source, submitted)
+            else:
+                candidate["options"] = copy.deepcopy(dict(submitted))
+        else:
+            if new_storage_id is None or new_name is None:
+                raise ValueError(
+                    "Storage copy requires newStorageId and name, or one complete candidate"
+                )
+            candidate["id"] = new_storage_id
+            candidate["name"] = new_name
+        # New copies never carry runtime enablement from their source.
+        candidate["enabled"] = False
         projected = self.storage_form_document(candidate)
         save_candidate = {
             key: projected[key]

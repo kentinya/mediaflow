@@ -103,6 +103,39 @@ async function fillLocalAdd(
   await drawer.getByRole("button", { name: "下一步" }).click();
 }
 
+async function fillCopy(drawer: Locator, id: string, name: string) {
+  await expect(drawer.getByLabel("存储 ID *")).not.toHaveValue("");
+  await drawer.getByLabel("名称 *").fill(name);
+  await drawer.getByLabel("存储 ID *").fill(id);
+  await drawer.getByRole("button", { name: "下一步" }).click();
+  await drawer.getByRole("button", { name: "下一步" }).click();
+  await expect(drawer.getByRole("checkbox", { name: /状态/ })).toBeDisabled();
+  await expect(
+    drawer.getByRole("checkbox", { name: /状态/ }),
+  ).not.toBeChecked();
+  await drawer.getByRole("button", { name: "下一步" }).click();
+}
+
+async function expectWithinViewport(page: Page, locator: Locator) {
+  const box = await locator.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  const viewport = await page.evaluate(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    )
+    .toBe(true);
+}
+
 /** Back/Next navigation keeps entered input, and only explicit Save submits. */
 async function expectStepRail(drawer: Locator) {
   await expect(
@@ -757,8 +790,14 @@ test.describe("Storage management", () => {
     await submitSignIn(second, accountForToken(VIEWER_TOKEN));
     await openStorageManagement(second);
     await second.getByLabel("更多操作 OpenList 媒体").click();
-    second.once("dialog", (dialog) => void dialog.accept());
     await second.getByRole("menuitem", { name: "移除配置" }).click();
+    const remove = second.getByRole("alertdialog", {
+      name: "移除存储配置 OpenList 媒体",
+    });
+    await expect(
+      remove.getByRole("button", { name: "确认移除" }),
+    ).toBeEnabled();
+    await remove.getByRole("button", { name: "确认移除" }).click();
     await expect(viewRow(second, "OpenList 媒体")).toHaveCount(0);
     expect(
       (
@@ -822,19 +861,19 @@ test.describe("Storage management", () => {
     await drawer.getByRole("button", { name: /关闭存储详情/ }).click();
     await expect(drawer).toHaveCount(0);
 
-    // The shared detail width is restored: the Copy card keeps its Base
-    // 680px geometry in the same viewport.
+    // Copy reuses the full Storage form geometry rather than the retired
+    // two-field detail card.
     await page.getByLabel("更多操作 本地媒体").click();
     await page.getByRole("menuitem", { name: "复制" }).click();
     const copy = page.getByRole("dialog", { name: "复制存储" });
-    await expect(copy.getByRole("button", { name: "保存复制" })).toBeVisible();
+    await expect(copy.getByLabel("存储 ID *")).toHaveValue("local-media-copy");
     await expect
       .poll(() =>
         copy.evaluate((element) =>
           Math.round(element.getBoundingClientRect().width),
         ),
       )
-      .toBe(680);
+      .toBe(760);
     await copy.getByRole("button", { name: /关闭复制存储/ }).click();
     await expect(copy).toHaveCount(0);
   });
@@ -1057,26 +1096,84 @@ test.describe("Storage management", () => {
     await row.getByLabel(/更多操作/).click();
     await row.getByRole("menuitem", { name: "复制" }).click();
     const copy = page.getByRole("dialog", { name: "复制存储" });
-    await copy.getByLabel("新存储 ID").fill("retained-stale-copy-recheck");
-    await copy.getByLabel("新存储名称").fill("Retained Stale Copy");
-    await copy.getByRole("button", { name: "保存复制" }).click();
-    await expect(page.getByText(/失败依赖: Media target/)).toBeVisible();
-    await expect(page.getByText(/原因: not_found/)).toBeVisible();
-    await expect(copy.getByLabel("新存储 ID")).toHaveValue(
-      "retained-stale-copy-recheck",
-    );
+    await fillCopy(copy, "retained-stale-copy-recheck", "Retained Stale Copy");
+    await copy.getByRole("button", { name: "保存副本" }).click();
+    await expect(copy.getByText(/存储“Media target”/)).toBeVisible();
+    await expect(copy.getByText(/失败原因: not_found/)).toBeVisible();
+    await expect(copy.getByText("retained-stale-copy-recheck")).toBeVisible();
 
     await page.evaluate(async () => {
       await fetch("/__test__/advance-storage-active", { method: "POST" });
     });
-    await copy.getByRole("button", { name: "保存复制" }).click();
-    await expect(copy.getByText(/复制源已变化/)).toBeVisible();
-    await expect(copy.getByRole("button", { name: "保存复制" })).toBeDisabled();
-    await copy.getByRole("button", { name: "刷新并审核复制源" }).click();
-    await expect(copy.getByRole("button", { name: "保存复制" })).toBeEnabled();
-    await expect(copy.getByLabel("新存储 ID")).toHaveValue(
-      "retained-stale-copy-recheck",
-    );
+    await copy.getByRole("button", { name: "保存副本" }).click();
+    await expect(copy.getByText(/复制源或当前 Active 已变化/)).toBeVisible();
+    await expect(copy.getByRole("button", { name: "保存副本" })).toBeDisabled();
+    await copy.getByRole("button", { name: "核实当前状态" }).click();
+    await expect(copy.getByText(/复制源配置未变化/)).toBeVisible();
+    await expect(copy.getByRole("button", { name: "保存副本" })).toBeEnabled();
+    await expect(copy.getByText("retained-stale-copy-recheck")).toBeVisible();
+  });
+
+  test("Copy, Disable and Remove complete from the real More menu with short success messages", async ({
+    page,
+  }) => {
+    await resetStorage(page);
+    await connect(page);
+    await openStorageManagement(page);
+
+    const smbRow = page.getByRole("row").filter({ hasText: "NAS 媒体" });
+    await smbRow.getByLabel(/更多操作/).click();
+    await smbRow.getByRole("menuitem", { name: "复制" }).click();
+    const copy = page.getByRole("dialog", { name: "复制存储" });
+    await fillCopy(copy, "nas-disabled-copy", "NAS 停用副本");
+    await copy.getByRole("button", { name: "保存副本" }).click();
+    const copyToast = page.getByText("已复制存储「NAS 停用副本」。");
+    await expect(copyToast).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 700 });
+    await expectWithinViewport(page, copyToast);
+
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" || request.method() === "DELETE") {
+        if (new URL(request.url()).pathname.startsWith("/api/storages/")) {
+          writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
+        }
+      }
+    });
+    const openListRow = page
+      .getByRole("row")
+      .filter({ hasText: "OpenList 媒体" });
+    await openListRow.getByLabel(/更多操作/).click();
+    await openListRow.getByRole("menuitem", { name: "停用" }).click();
+    const disable = page.getByRole("dialog", {
+      name: "停用存储 OpenList 媒体",
+    });
+    await expect(
+      disable.getByRole("button", { name: "确认停用" }),
+    ).toBeEnabled();
+    expect(writes).toEqual([]);
+    await disable.getByRole("button", { name: "确认停用" }).click();
+    const disableToast = page.getByText("已停用「OpenList 媒体」。");
+    await expect(disableToast).toBeVisible();
+    await expectWithinViewport(page, disableToast);
+
+    await openListRow.getByLabel(/更多操作/).click();
+    await openListRow.getByRole("menuitem", { name: "移除配置" }).click();
+    const remove = page.getByRole("alertdialog", {
+      name: "移除存储配置 OpenList 媒体",
+    });
+    await expect(
+      remove.getByRole("button", { name: "确认移除" }),
+    ).toBeEnabled();
+    expect(writes).toEqual(["POST /api/storages/openlist-media/disable"]);
+    await remove.getByRole("button", { name: "确认移除" }).click();
+    const removeToast = page.getByText("已移除「OpenList 媒体」的配置。");
+    await expect(removeToast).toBeVisible();
+    await expectWithinViewport(page, removeToast);
+    expect(writes).toEqual([
+      "POST /api/storages/openlist-media/disable",
+      "DELETE /api/storages/openlist-media",
+    ]);
   });
 
   test("setup state without an Active configuration is a truthful handoff", async ({
@@ -1187,16 +1284,15 @@ test.describe("Storage management", () => {
     await row.getByLabel(/更多操作/).click();
     await row.getByRole("menuitem", { name: "复制" }).click();
     const copy = page.getByRole("dialog", { name: "复制存储" });
-    await copy.getByLabel("新存储 ID").fill("bounded-copy");
-    await copy.getByLabel("新存储名称").fill("Bounded Copy");
+    await fillCopy(copy, "bounded-copy", "Bounded Copy");
     await page.evaluate(async () => {
       await fetch("/__test__/advance-storage-active", { method: "POST" });
     });
-    await copy.getByRole("button", { name: "保存复制" }).click();
-    await expect(copy.getByText(/复制源已变化/)).toBeVisible();
-    await copy.getByRole("button", { name: "刷新并审核复制源" }).click();
-    await expect(copy.getByRole("button", { name: "保存复制" })).toBeEnabled();
-    await expect(copy.getByLabel("新存储 ID")).toHaveValue("bounded-copy");
+    await copy.getByRole("button", { name: "保存副本" }).click();
+    await expect(copy.getByText(/复制源或当前 Active 已变化/)).toBeVisible();
+    await copy.getByRole("button", { name: "核实当前状态" }).click();
+    await expect(copy.getByRole("button", { name: "保存副本" })).toBeEnabled();
+    await expect(copy.getByText("bounded-copy")).toBeVisible();
   });
 
   test("read-only principal can inspect details without a check request", async ({

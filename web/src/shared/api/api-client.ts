@@ -6742,16 +6742,32 @@ export interface StorageLifecycleCommandOptions {
 
 export async function copyStorage(
   token: string | null,
-  options: StorageLifecycleCommandOptions & {
-    readonly newStorageId: string;
-    readonly name: string;
-  },
+  options: StorageLifecycleCommandOptions &
+    (
+      | {
+          readonly candidate: StorageSaveCandidate;
+        }
+      | {
+          readonly newStorageId: string;
+          readonly name: string;
+        }
+    ),
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationMutationResult<StorageSaveModel>> {
-  if (
-    !isSafeIdentifier(options.storageId) ||
-    !STORAGE_ID.test(options.newStorageId) ||
-    options.name.trim() === ""
+  const legacy =
+    "newStorageId" in options && "name" in options ? options : null;
+  const typed = "candidate" in options ? options : null;
+  if (!isSafeIdentifier(options.storageId)) {
+    return { ok: false, status: 400, code: "invalid_request" };
+  }
+  if (legacy !== null) {
+    if (!STORAGE_ID.test(legacy.newStorageId) || legacy.name.trim() === "") {
+      return { ok: false, status: 400, code: "invalid_request" };
+    }
+  } else if (
+    typed === null ||
+    !STORAGE_ID.test(typed.candidate.storageId) ||
+    !validateStorageCandidate(typed.candidate, false)
   ) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
@@ -6759,11 +6775,13 @@ export async function copyStorage(
     token,
     "POST",
     `${STORAGE_COMMAND_BASE}/${encodeURIComponent(options.storageId)}/copy`,
-    {
-      newStorageId: options.newStorageId,
-      name: options.name,
-      ...options.authority,
-    },
+    typed !== null
+      ? { candidate: typed.candidate, ...options.authority }
+      : {
+          newStorageId: legacy!.newStorageId,
+          name: legacy!.name,
+          ...options.authority,
+        },
     normalizeStorageSave,
     fetchImpl,
   );

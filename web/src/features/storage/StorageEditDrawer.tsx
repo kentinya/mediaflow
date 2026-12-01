@@ -79,9 +79,28 @@ export function editStorageContent(
   };
 }
 
+export function copyStorageContent(
+  model: StorageFormModel,
+): StorageDrawerContent {
+  const idBase = `${model.values.id}-copy`;
+  return {
+    values: {
+      ...model.values,
+      id: idBase.length <= 64 ? idBase : `${model.values.id.slice(0, 58)}-copy`,
+      name: `${model.values.name.slice(0, 115)}（副本）`,
+      enabled: false,
+    },
+    unexposedOptions: model.unexposedOptions,
+    secretReadiness: model.secretReadiness,
+  };
+}
+
 interface Props {
   readonly open: boolean;
   readonly editing: boolean;
+  readonly copying: boolean;
+  readonly copySourceId?: string;
+  readonly copySourceName?: string;
   readonly content: StorageDrawerContent;
   /** Persisted option values captured when the Edit form opened. */
   readonly originalOptions: Readonly<Record<string, StorageFieldValue>> | null;
@@ -97,7 +116,10 @@ interface Props {
   readonly saveError: string | null;
   /** True after an outcome the browser cannot confirm; Save blocks until verified. */
   readonly awaitingVerification: boolean;
+  readonly copySourceReview: StorageFormModel | null;
   readonly onVerify: () => void;
+  readonly onAdoptCopySource: () => void;
+  readonly onKeepCopyInput: () => void;
   readonly onRetryRead: () => void;
   readonly onClose: () => void;
   /** Final owner close after the shared exit already played (discard path). */
@@ -177,6 +199,9 @@ function OptionInput({
 export function StorageEditCard({
   open,
   editing,
+  copying,
+  copySourceId,
+  copySourceName,
   content,
   originalOptions,
   reading,
@@ -186,7 +211,10 @@ export function StorageEditCard({
   closing,
   saveError,
   awaitingVerification,
+  copySourceReview,
   onVerify,
+  onAdoptCopySource,
+  onKeepCopyInput,
   onRetryRead,
   onClose,
   onClosed,
@@ -229,7 +257,9 @@ export function StorageEditCard({
     active: handoff.formActive,
     fallbackFocusId: editing
       ? `mf-edit-storage-${content.values.id}`
-      : "mf-add-storage-button",
+      : copying
+        ? `mf-more-storage-${copySourceId ?? content.values.id}`
+        : "mf-add-storage-button",
   });
   useEffect(() => {
     formLayerRef.current = card.layerRef.current;
@@ -244,7 +274,7 @@ export function StorageEditCard({
   // Edit renders loading/error states before any editable value exists; Add
   // opens its local form immediately so harmless input is never blocked by a
   // pending authority read. The projection and its fence arrive together.
-  const formReady = !editing || (!reading && readError === null);
+  const formReady = !(editing || copying) || (!reading && readError === null);
 
   // Explicit Add/Edit opens step 1 with fresh content; a failed Save keeps the
   // entered values because the drawer state is only replaced by a new intent.
@@ -356,13 +386,15 @@ export function StorageEditCard({
     );
   };
 
-  const unsetReferences = content.secretReadiness.filter(
+  const sameProvider = values.type === content.values.type;
+  const secretReadiness = sameProvider ? content.secretReadiness : [];
+  const unsetReferences = secretReadiness.filter(
     (entry) => entry.state === "UNSET",
   );
   const connectionFields = fieldsFor(values.type, "connection");
   const advancedFields = fieldsFor(values.type, "advanced");
   const readinessByField = new Map(
-    content.secretReadiness.map((entry) => [entry.field, entry]),
+    secretReadiness.map((entry) => [entry.field, entry]),
   );
 
   /** Deployment readiness for an env-reference field, or no extra hint. */
@@ -397,7 +429,7 @@ export function StorageEditCard({
     </>
   );
 
-  if (editing && !formReady) {
+  if ((editing || copying) && !formReady) {
     return withConfirmation(
       <ModalCardShell
         layerRef={card.layerRef}
@@ -405,15 +437,23 @@ export function StorageEditCard({
         hidden={handoff.formHidden}
         inert={handoff.formInert}
         busy={reading}
-        title={reading ? "编辑存储" : "无法编辑存储"}
+        title={
+          reading
+            ? copying
+              ? "正在读取复制源"
+              : "编辑存储"
+            : copying
+              ? "无法复制存储"
+              : "无法编辑存储"
+        }
         titleId="mf-storage-edit-title"
-        accessibleName={`编辑存储 ${content.values.id}`}
+        accessibleName={copying ? "复制存储" : `编辑存储 ${content.values.id}`}
         description={
           reading
             ? "正在读取该存储的精确保存状态与当前 Active 配置。"
             : "未提交任何修改；输入没有丢失。"
         }
-        closeLabel="关闭编辑存储"
+        closeLabel={copying ? "关闭复制存储" : "关闭编辑存储"}
         closeDisabled={saving || closing}
         onRequestClose={attemptClose}
         size="form"
@@ -464,11 +504,29 @@ export function StorageEditCard({
       hidden={handoff.formHidden}
       inert={handoff.formInert}
       busy={saving}
-      title={editing ? "编辑存储" : "添加存储"}
+      title={
+        editing
+          ? "编辑存储"
+          : copying
+            ? `复制存储 · ${copySourceName ?? content.values.name}`
+            : "添加存储"
+      }
       titleId="mf-storage-edit-title"
-      accessibleName={editing ? `编辑存储 ${content.values.id}` : "添加存储"}
-      description="保存会验证并激活完整配置；失败时旧 Active 与 Storage 内容均保持不变。"
-      closeLabel={editing ? "关闭编辑存储" : "关闭添加存储"}
+      accessibleName={
+        editing
+          ? `编辑存储 ${content.values.id}`
+          : copying
+            ? "复制存储"
+            : "添加存储"
+      }
+      description={
+        copying
+          ? "已带入源存储配置；副本始终停用，不复制文件或库引用。"
+          : "保存会验证并激活完整配置；失败时旧 Active 与 Storage 内容均保持不变。"
+      }
+      closeLabel={
+        editing ? "关闭编辑存储" : copying ? "关闭复制存储" : "关闭添加存储"
+      }
       closeDisabled={saving || closing}
       onRequestClose={attemptClose}
       size="form"
@@ -519,7 +577,13 @@ export function StorageEditCard({
                     : "正在读取当前 Active 保存授权，就绪后才能保存"
               }
             >
-              {saving ? "保存中..." : editing ? "保存并激活" : "保存"}
+              {saving
+                ? "保存中..."
+                : editing
+                  ? "保存并激活"
+                  : copying
+                    ? "保存副本"
+                    : "保存"}
             </button>
           )}
         </>
@@ -584,6 +648,55 @@ export function StorageEditCard({
               >
                 核实当前状态
               </button>
+            </div>
+          )}
+          {copySourceReview !== null && (
+            <div className="mf-storage-verify" role="status">
+              <p>
+                当前复制源已变化。可核对其最新名称、类型与根路径后采用，或保留当前输入并重新绑定到最新
+                Active。
+              </p>
+              <dl className="mf-files-drawer-summary">
+                <div>
+                  <dt>当前源名称</dt>
+                  <dd>{copySourceReview.values.name}</dd>
+                </div>
+                <div>
+                  <dt>当前源类型</dt>
+                  <dd>
+                    {
+                      STORAGE_PROVIDER_PRESENTATION[
+                        copySourceReview.values.type
+                      ].label
+                    }
+                  </dd>
+                </div>
+                <div>
+                  <dt>当前源根路径</dt>
+                  <dd>
+                    {copySourceReview.values.type !== "local" &&
+                    copySourceReview.values.rootPath === ""
+                      ? "提供商根目录"
+                      : copySourceReview.values.rootPath}
+                  </dd>
+                </div>
+              </dl>
+              <div className="mf-actions">
+                <button
+                  type="button"
+                  className="mf-button mf-button-primary"
+                  onClick={onAdoptCopySource}
+                >
+                  采用当前源设置
+                </button>
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  onClick={onKeepCopyInput}
+                >
+                  保留我的输入
+                </button>
+              </div>
             </div>
           )}
           {step === 1 && (
@@ -749,7 +862,7 @@ export function StorageEditCard({
                   id="mf-storage-enabled"
                   type="checkbox"
                   checked={values.enabled}
-                  disabled={saving}
+                  disabled={saving || copying}
                   onChange={(event) =>
                     setValues((current) => ({
                       ...current,
@@ -759,7 +872,11 @@ export function StorageEditCard({
                 />
                 <span>{values.enabled ? "启用" : "停用"}</span>
               </label>
-              <small>停用后仍可管理配置,但不会被新的库绑定使用</small>
+              <small>
+                {copying
+                  ? "副本固定为停用；保存后可从编辑入口按需启用。"
+                  : "停用后仍可管理配置,但不会被新的库绑定使用"}
+              </small>
               <label className="mf-files-toggle" htmlFor="mf-storage-readonly">
                 <span>只读</span>
                 <input
@@ -812,16 +929,16 @@ export function StorageEditCard({
                   </div>
                 ))}
               </dl>
-              {content.unexposedOptions.length > 0 && (
+              {sameProvider && content.unexposedOptions.length > 0 && (
                 <p className="mf-storage-check-note">
                   表单未展示的 {content.unexposedOptions.length}{" "}
                   个受支持选项将按当前 Active 原样保留。
                 </p>
               )}
-              {content.secretReadiness.length > 0 && (
+              {secretReadiness.length > 0 && (
                 <p className="mf-storage-check-note">
                   凭据引用就绪:{" "}
-                  {content.secretReadiness
+                  {secretReadiness
                     .map((entry) => `${entry.env} (${entry.state})`)
                     .join(", ")}
                   ;凭据值不经过浏览器。

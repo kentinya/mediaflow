@@ -1812,6 +1812,7 @@ const STORAGE_SMB = {
   id: "nas-media",
   name: "NAS 媒体",
   type: "smb",
+  rootPath: "media",
   family: "smb",
   enabled: true,
   readOnly: false,
@@ -1950,9 +1951,10 @@ function errorPayload(code: string, details: Record<string, unknown> = {}) {
 function stubWorkspace(options: {
   items?: unknown[];
   canManage?: boolean;
-  editProjection?: unknown;
+  editProjection?: unknown | (() => unknown | Promise<unknown>);
   authority?: unknown;
   inventory?: unknown;
+  detail?: unknown;
   onSave?: (
     method: "POST" | "PUT" | "DELETE",
     body: Record<string, unknown>,
@@ -1971,7 +1973,11 @@ function stubWorkspace(options: {
       if (options.editProjection === null) {
         return jsonResponse(errorPayload("storage_not_found"), 404);
       }
-      return jsonResponse(options.editProjection ?? SMB_EDIT_PROJECTION);
+      const projection =
+        typeof options.editProjection === "function"
+          ? await options.editProjection()
+          : (options.editProjection ?? SMB_EDIT_PROJECTION);
+      return jsonResponse(projection);
     }
     if (url === "/api/storages" || url.startsWith("/api/storages/")) {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<
@@ -1993,19 +1999,29 @@ function stubWorkspace(options: {
           ),
       );
     }
-    return jsonResponse(detailPayload(STORAGE_LOCAL));
+    return jsonResponse(options.detail ?? detailPayload(STORAGE_LOCAL));
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
 
 describe("Storage lifecycle actions", () => {
-  it("keeps More to lifecycle actions and dismisses menu and copy with Escape", async () => {
-    const fetchMock = stubWorkspace({ items: [STORAGE_LOCAL] });
+  async function finishCopySteps(copy: HTMLElement, id: string, name: string) {
+    await userEvent.clear(within(copy).getByLabelText("存储 ID *"));
+    await userEvent.type(within(copy).getByLabelText("存储 ID *"), id);
+    await userEvent.clear(within(copy).getByLabelText("名称 *"));
+    await userEvent.type(within(copy).getByLabelText("名称 *"), name);
+    await userEvent.click(within(copy).getByRole("button", { name: "下一步" }));
+    await userEvent.click(within(copy).getByRole("button", { name: "下一步" }));
+    await userEvent.click(within(copy).getByRole("button", { name: "下一步" }));
+  }
+
+  it("opens Copy as the full four-step form over the current list", async () => {
+    const fetchMock = stubWorkspace({ items: [STORAGE_SMB] });
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    const invoker = await screen.findByLabelText("更多操作 Local source");
+    const invoker = await screen.findByLabelText("更多操作 NAS 媒体");
     await userEvent.click(invoker);
     const menu = screen.getByRole("menu");
     expect(
@@ -2033,8 +2049,21 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(invoker);
     await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
-    const idInput = within(copy).getByLabelText("新存储 ID");
-    await userEvent.click(idInput);
+    expect(await within(copy).findByLabelText("存储 ID *")).toHaveValue(
+      "nas-media-copy",
+    );
+    expect(within(copy).getByLabelText("名称 *")).toHaveValue(
+      "NAS 媒体（副本）",
+    );
+    await userEvent.click(within(copy).getByRole("button", { name: "下一步" }));
+    expect(within(copy).getByLabelText("根路径 *")).toHaveValue("media");
+    expect(within(copy).getByLabelText("主机地址")).toHaveValue("nas.example");
+    await userEvent.click(within(copy).getByRole("button", { name: "下一步" }));
+    expect(within(copy).getByRole("checkbox", { name: /状态/ })).toBeDisabled();
+    expect(
+      within(copy).getByRole("checkbox", { name: /状态/ }),
+    ).not.toBeChecked();
+    await userEvent.keyboard("{Escape}");
     await userEvent.keyboard("{Escape}");
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "复制存储" })).toBeNull(),
@@ -2043,15 +2072,76 @@ describe("Storage lifecycle actions", () => {
     expect(
       fetchMock.mock.calls.filter(
         ([url, init]) =>
-          String(url).endsWith("/api/storages") &&
-          (init as RequestInit | undefined)?.method === "POST",
+          String(url).startsWith("/api/storages") &&
+          ["POST", "PUT", "DELETE"].includes(
+            (init as RequestInit | undefined)?.method ?? "GET",
+          ),
       ),
     ).toHaveLength(0);
   });
 
-  it("shows the failing dependency and durable states for copy admission", async () => {
+  it("publishes one disabled typed copy and confirms with a short toast", async () => {
+    let submitted: Record<string, unknown> | null = null;
     const fetchMock = stubWorkspace({
-      items: [STORAGE_R2],
+      items: [STORAGE_SMB],
+      onSave: (_method, body) => {
+        submitted = body;
+        return [
+          200,
+          saveResponsePayload({
+            id: "nas-copy",
+            name: "NAS Copy",
+            enabled: false,
+          }),
+        ];
+      },
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+    await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
+    const copy = await screen.findByRole("dialog", { name: "复制存储" });
+    await finishCopySteps(copy, "nas-copy", "NAS Copy");
+    await userEvent.click(
+      within(copy).getByRole("button", { name: "保存副本" }),
+    );
+
+    await waitFor(() => expect(submitted).not.toBeNull());
+    expect(submitted).toMatchObject({
+      candidate: {
+        storageId: "nas-copy",
+        name: "NAS Copy",
+        type: "smb",
+        rootPath: "media",
+        enabled: false,
+        options: {
+          host: "nas.example",
+          share: "media",
+          usernameEnv: "MF_NAS_USER",
+          passwordEnv: "MF_NAS_PASSWORD",
+        },
+      },
+      expectedRevisionId: "rev-1",
+      expectedVersion: 2,
+      expectedDigest: "digest-1",
+    });
+    expect(await screen.findByText("已复制存储「NAS Copy」。")).toBeVisible();
+    await waitFor(
+      () => expect(screen.queryByText("已复制存储「NAS Copy」。")).toBeNull(),
+      { timeout: 5000 },
+    );
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith("/api/storages/nas-media/copy") &&
+          (init as RequestInit | undefined)?.method === "POST",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("keeps a known copy failure in the form with the affected dependency", async () => {
+    stubWorkspace({
+      items: [STORAGE_SMB],
       onSave: () => [
         409,
         errorPayload("storage_storage_check_failed", {
@@ -2066,28 +2156,25 @@ describe("Storage lifecycle actions", () => {
     });
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
+    await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
     await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
+    await finishCopySteps(copy, "nas-copy-failure", "NAS Copy Failure");
     await userEvent.click(
-      within(copy).getByRole("button", { name: "保存复制" }),
+      within(copy).getByRole("button", { name: "保存副本" }),
     );
-    expect(await screen.findByText(/失败依赖: Media target/)).toBeVisible();
-    expect(screen.getByText(/原因: not_found/)).toBeVisible();
-    expect(screen.getByText(/当前状态: active_preserved/)).toBeVisible();
-    expect(screen.getByText(/候选状态: not_published/)).toBeVisible();
+    expect(await within(copy).findByText(/存储“Media target”/)).toBeVisible();
+    expect(within(copy).getByText(/失败原因: not_found/)).toBeVisible();
+    expect(within(copy).getByText("nas-copy-failure")).toBeVisible();
     expect(
-      screen.getByText(/请修复上述依赖的挂载、权限或凭据引用/),
+      within(copy).getByText(/repair the target root, then retry/),
     ).toBeVisible();
-    expect(
-      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
-    ).toHaveLength(1);
   });
 
-  it("retains stale copy input until an explicit source review", async () => {
+  it("retains copy input across stale verification and requires an explicit Save again", async () => {
     let stale = true;
     const fetchMock = stubWorkspace({
-      items: [STORAGE_R2],
+      items: [STORAGE_SMB],
       onSave: () => {
         if (stale) {
           stale = false;
@@ -2100,64 +2187,69 @@ describe("Storage lifecycle actions", () => {
             }),
           ];
         }
-        return [200, saveResponsePayload()];
+        return [
+          200,
+          saveResponsePayload({
+            id: "retained-copy",
+            name: "Retained Copy",
+            enabled: false,
+          }),
+        ];
       },
     });
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
+    await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
     await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
-    await userEvent.clear(within(copy).getByLabelText("新存储 ID"));
-    await userEvent.type(
-      within(copy).getByLabelText("新存储 ID"),
-      "retained-stale-copy-recheck",
-    );
-    await userEvent.clear(within(copy).getByLabelText("新存储名称"));
-    await userEvent.type(
-      within(copy).getByLabelText("新存储名称"),
-      "Retained Stale Copy",
-    );
+    await finishCopySteps(copy, "retained-copy", "Retained Copy");
     await userEvent.click(
-      within(copy).getByRole("button", { name: "保存复制" }),
-    );
-    expect(await screen.findByText(/复制源已变化/)).toBeVisible();
-    expect(within(copy).getByLabelText("新存储 ID")).toHaveValue(
-      "retained-stale-copy-recheck",
-    );
-    expect(within(copy).getByLabelText("新存储名称")).toHaveValue(
-      "Retained Stale Copy",
+      within(copy).getByRole("button", { name: "保存副本" }),
     );
     expect(
-      within(copy).getByRole("button", { name: "保存复制" }),
+      await within(copy).findByText(/复制源或当前 Active 已变化/),
+    ).toBeVisible();
+    expect(
+      within(copy).getByRole("button", { name: "保存副本" }),
     ).toBeDisabled();
+    expect(within(copy).getByText("retained-copy")).toBeVisible();
     await userEvent.click(
-      within(copy).getByRole("button", { name: "刷新并审核复制源" }),
+      within(copy).getByRole("button", { name: "核实当前状态" }),
     );
+    expect(await within(copy).findByText(/复制源配置未变化/)).toBeVisible();
     expect(
-      within(copy).getByRole("button", { name: "保存复制" }),
+      within(copy).getByRole("button", { name: "保存副本" }),
     ).toBeEnabled();
-    expect(within(copy).getByLabelText("新存储 ID")).toHaveValue(
-      "retained-stale-copy-recheck",
-    );
-    expect(within(copy).getByLabelText("新存储名称")).toHaveValue(
-      "Retained Stale Copy",
-    );
     await userEvent.click(
-      within(copy).getByRole("button", { name: "保存复制" }),
-    );
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "复制存储" })).toBeNull(),
+      within(copy).getByRole("button", { name: "保存副本" }),
     );
     expect(
-      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+      await screen.findByText("已复制存储「Retained Copy」。"),
+    ).toBeVisible();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith("/copy") && init?.method === "POST",
+      ),
     ).toHaveLength(2);
   });
 
-  it("reviews a stale copy source by exact ID even when inventory is bounded", async () => {
-    const source = { ...STORAGE_R2, id: "spare", name: "Spare" };
+  it("offers adopt or keep when stale verification finds a changed copy source", async () => {
+    let reads = 0;
     const fetchMock = stubWorkspace({
-      items: [source],
+      items: [STORAGE_SMB],
+      editProjection: () => {
+        reads += 1;
+        return reads === 1
+          ? SMB_EDIT_PROJECTION
+          : {
+              ...SMB_EDIT_PROJECTION,
+              storage: {
+                ...SMB_EDIT_PROJECTION.storage,
+                rootPath: "media-updated",
+              },
+            };
+      },
       onSave: () => [
         409,
         errorPayload("storage_copy_stale", {
@@ -2168,32 +2260,211 @@ describe("Storage lifecycle actions", () => {
     });
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    await userEvent.click(await screen.findByLabelText("更多操作 Spare"));
+    await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
     await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
+    await finishCopySteps(copy, "copy-current-source", "Copy Current Source");
     await userEvent.click(
-      within(copy).getByRole("button", { name: "保存复制" }),
-    );
-    expect(await within(copy).findByText(/复制源已变化/)).toBeVisible();
-    const editCallsBefore = fetchMock.mock.calls.filter(([url]) =>
-      String(url).endsWith("/spare/edit"),
+      within(copy).getByRole("button", { name: "保存副本" }),
     );
     await userEvent.click(
-      within(copy).getByRole("button", { name: "刷新并审核复制源" }),
+      within(copy).getByRole("button", { name: "核实当前状态" }),
     );
     expect(
-      fetchMock.mock.calls.filter(([url]) =>
-        String(url).endsWith("/spare/edit"),
-      ).length,
-    ).toBeGreaterThan(editCallsBefore.length);
+      await within(copy).findByRole("button", { name: "采用当前源设置" }),
+    ).toBeVisible();
+    await userEvent.click(
+      within(copy).getByRole("button", { name: "采用当前源设置" }),
+    );
+    expect(within(copy).getByLabelText("名称 *")).toHaveValue(
+      "Copy Current Source",
+    );
+    await userEvent.click(within(copy).getByRole("button", { name: "下一步" }));
+    expect(within(copy).getByLabelText("根路径 *")).toHaveValue(
+      "media-updated",
+    );
     expect(
-      within(copy).getByRole("button", { name: "保存复制" }),
-    ).toBeEnabled();
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith("/copy") && init?.method === "POST",
+      ),
+    ).toHaveLength(1);
   });
 
-  it("rejects a row from an older Active before removal confirmation", async () => {
-    const confirm = vi.fn(() => true);
-    vi.stubGlobal("confirm", confirm);
+  it("verifies an unknown copy outcome by exact target without resubmitting", async () => {
+    let applied = false;
+    let copyPosts = 0;
+    const activeIdentity = () =>
+      applied
+        ? {
+            revisionId: "rev-2",
+            version: 4,
+            revisionSequence: 3,
+            status: "active",
+            digest: "digest-2",
+          }
+        : SMB_EDIT_PROJECTION.active;
+    const sourceProjection = () => ({
+      ...SMB_EDIT_PROJECTION,
+      active: activeIdentity(),
+    });
+    const targetProjection = () => ({
+      ...SMB_EDIT_PROJECTION,
+      storage: {
+        ...SMB_EDIT_PROJECTION.storage,
+        id: "nas-copy-unknown",
+        name: "NAS Copy Unknown",
+        enabled: false,
+      },
+      active: activeIdentity(),
+    });
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === "/api/storages" && method === "GET") {
+        return jsonResponse({
+          active: activeIdentity(),
+          sideEffects: "none",
+        });
+      }
+      if (url.endsWith("/api/storages/nas-media/edit")) {
+        return applied
+          ? jsonResponse(errorPayload("storage_not_found"), 404)
+          : jsonResponse(sourceProjection());
+      }
+      if (url.endsWith("/api/storages/nas-copy-unknown/edit")) {
+        return applied
+          ? jsonResponse(targetProjection())
+          : jsonResponse(errorPayload("storage_not_found"), 404);
+      }
+      if (url.endsWith("/api/storages/nas-media/copy") && method === "POST") {
+        copyPosts += 1;
+        applied = true;
+        return jsonResponse(errorPayload("internal_error"), 500);
+      }
+      if (url.startsWith(INVENTORY_PATH)) {
+        return jsonResponse(commandInventoryPayload([STORAGE_SMB]));
+      }
+      return jsonResponse(detailPayload(STORAGE_SMB));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
+    const copy = await screen.findByRole("dialog", { name: "复制存储" });
+    await finishCopySteps(copy, "nas-copy-unknown", "NAS Copy Unknown");
+    await userEvent.click(
+      within(copy).getByRole("button", { name: "保存副本" }),
+    );
+    expect(await within(copy).findByText(/保存结果未知/)).toBeVisible();
+    expect(
+      within(copy).getByRole("button", { name: "保存副本" }),
+    ).toBeDisabled();
+
+    await userEvent.click(
+      within(copy).getByRole("button", { name: "核实当前状态" }),
+    );
+    expect(
+      await screen.findByText("已核对：当前存储清单包含「NAS Copy Unknown」。"),
+    ).toBeVisible();
+    expect(copyPosts).toBe(1);
+  });
+
+  it("opens Stop on a centered card and sends one request only after confirmation", async () => {
+    const fetchMock = stubWorkspace({
+      items: [STORAGE_R2],
+      editProjection: {
+        ...SMB_EDIT_PROJECTION,
+        storage: {
+          ...SMB_EDIT_PROJECTION.storage,
+          id: STORAGE_R2.id,
+          name: STORAGE_R2.name,
+          type: STORAGE_R2.type,
+          rootPath: STORAGE_R2.location.rootPath,
+          readOnly: STORAGE_R2.readOnly,
+          options: {
+            bucket: "media",
+            endpoint: "https://r2.example",
+            accessKeyEnv: "MF_R2_ACCESS",
+            secretKeyEnv: "MF_R2_SECRET",
+          },
+          secretReadiness: STORAGE_R2.secretReadiness,
+        },
+      },
+      detail: detailPayload(STORAGE_R2),
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    const card = await screen.findByRole("dialog", {
+      name: "停用存储 R2 media",
+    });
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith("/api/storages/r2-media/disable") &&
+          (init as RequestInit | undefined)?.method === "POST",
+      ),
+    ).toBe(false);
+    await userEvent.click(
+      within(card).getByRole("button", { name: "确认停用" }),
+    );
+    expect(await screen.findByText("已停用「R2 media」。")).toBeVisible();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith("/api/storages/r2-media/disable") &&
+          init?.method === "POST",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("blocks disable and removal on current references without sending a command", async () => {
+    const fetchMock = stubWorkspace({ items: [STORAGE_LOCAL] });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await userEvent.click(
+      await screen.findByLabelText("更多操作 Local source"),
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    const disable = await screen.findByRole("dialog", {
+      name: "停用存储 Local source",
+    });
+    expect(await within(disable).findByText("仍有启用的库引用")).toBeVisible();
+    expect(
+      within(disable).getByRole("button", { name: "确认停用" }),
+    ).toBeDisabled();
+    await userEvent.click(
+      within(disable).getByRole("button", { name: "取消" }),
+    );
+
+    const row = await screen.findByLabelText("更多操作 Local source");
+    await userEvent.click(row);
+    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+    const remove = await screen.findByRole("alertdialog", {
+      name: "移除存储配置 Local source",
+    });
+    expect(await within(remove).findByText("仍有库引用")).toBeVisible();
+    expect(
+      within(remove).getByRole("button", { name: "确认移除" }),
+    ).toBeDisabled();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).startsWith("/api/storages/") &&
+          ["POST", "DELETE"].includes(
+            (init as RequestInit | undefined)?.method ?? "GET",
+          ),
+      ),
+    ).toBe(false);
+  });
+
+  it("rejects a row from an older Active before lifecycle confirmation", async () => {
     const fetchMock = stubWorkspace({
       items: [STORAGE_R2],
       authority: {
@@ -2202,17 +2473,19 @@ describe("Storage lifecycle actions", () => {
         revisionSequence: 3,
         digest: "digest-2",
       },
+      detail: detailPayload(STORAGE_R2),
     });
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
     await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
     await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
-
+    const remove = await screen.findByRole("alertdialog", {
+      name: "移除存储配置 R2 media",
+    });
     expect(
-      await screen.findByText(/当前 Active 已在清单显示后发生变化/),
+      await within(remove).findByText(/当前 Active 已在清单显示后发生变化/),
     ).toBeVisible();
-    expect(confirm).not.toHaveBeenCalled();
     expect(
       fetchMock.mock.calls.some(
         ([url, init]) =>
@@ -2222,49 +2495,53 @@ describe("Storage lifecycle actions", () => {
     ).toBe(false);
   });
 
-  it("keeps the displayed removal fence when Active changes during confirmation", async () => {
-    let changedDuringConfirmation = false;
-    const confirm = vi.fn(() => {
-      changedDuringConfirmation = true;
-      return true;
-    });
-    vi.stubGlobal("confirm", confirm);
+  it("keeps an unknown lifecycle result in its card and verifies by exact ID", async () => {
     const fetchMock = stubWorkspace({
       items: [STORAGE_R2],
-      onSave: (method, body) => {
-        if (method === "DELETE") {
-          expect(changedDuringConfirmation).toBe(true);
-          expect(body).toMatchObject({
-            expectedRevisionId: "rev-1",
-            expectedVersion: 2,
-            expectedDigest: "digest-1",
-          });
-          return [
-            409,
-            errorPayload("configuration_version_conflict", {
-              durableState: "active_winner_preserved",
-              nextAction: "refresh and review the changed Storage",
-            }),
-          ];
-        }
-        return [200, saveResponsePayload()];
+      editProjection: {
+        ...SMB_EDIT_PROJECTION,
+        storage: {
+          ...SMB_EDIT_PROJECTION.storage,
+          id: STORAGE_R2.id,
+          name: STORAGE_R2.name,
+          type: STORAGE_R2.type,
+          rootPath: STORAGE_R2.location.rootPath,
+          readOnly: STORAGE_R2.readOnly,
+          options: {
+            bucket: "media",
+            endpoint: "https://r2.example",
+            accessKeyEnv: "MF_R2_ACCESS",
+            secretKeyEnv: "MF_R2_SECRET",
+          },
+          secretReadiness: STORAGE_R2.secretReadiness,
+        },
       },
+      detail: detailPayload(STORAGE_R2),
+      onSave: () => [500, errorPayload("internal_error")],
     });
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
     await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
-
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("R2 media"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    const card = await screen.findByRole("dialog", {
+      name: "停用存储 R2 media",
+    });
+    await userEvent.click(
+      within(card).getByRole("button", { name: "确认停用" }),
+    );
+    expect(await within(card).findByText(/状态变更结果尚未确认/)).toBeVisible();
+    await userEvent.click(
+      within(card).getByRole("button", { name: "读取当前状态核对" }),
+    );
     expect(
-      await screen.findByText(/refresh and review the changed Storage/),
+      await within(card).findByText(/尚不能确认原请求是否已完成/),
     ).toBeVisible();
     expect(
       fetchMock.mock.calls.filter(
         ([url, init]) =>
-          String(url).endsWith("/api/storages/r2-media") &&
-          (init as RequestInit | undefined)?.method === "DELETE",
+          String(url).endsWith("/api/storages/r2-media/disable") &&
+          init?.method === "POST",
       ),
     ).toHaveLength(1);
   });
@@ -3315,53 +3592,66 @@ describe("Storage centered cards and More menu", () => {
 
 describe("Storage More command boundary", () => {
   it("marks the row busy while one explicit lifecycle command is in flight", async () => {
-    let resolveToggle: (response: Response) => void = () => {};
-    const toggle = new Promise<Response>((resolve) => {
-      resolveToggle = resolve;
+    const pending = deferredSave();
+    let togglePosts = 0;
+    stubWorkspace({
+      items: [STORAGE_R2],
+      editProjection: {
+        ...SMB_EDIT_PROJECTION,
+        storage: {
+          ...SMB_EDIT_PROJECTION.storage,
+          id: STORAGE_R2.id,
+          name: STORAGE_R2.name,
+          type: STORAGE_R2.type,
+          rootPath: STORAGE_R2.location.rootPath,
+          readOnly: STORAGE_R2.readOnly,
+          options: {
+            bucket: "media",
+            endpoint: "https://r2.example",
+            accessKeyEnv: "MF_R2_ACCESS",
+            secretKeyEnv: "MF_R2_SECRET",
+          },
+          secretReadiness: STORAGE_R2.secretReadiness,
+        },
+      },
+      detail: detailPayload(STORAGE_R2),
+      onSave: (method) => {
+        if (method === "POST") {
+          togglePosts += 1;
+          return pending.result;
+        }
+        return [200, saveResponsePayload()];
+      },
     });
-    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
-      const url = String(input);
-      const method = (init?.method ?? "GET").toUpperCase();
-      if (url === "/api/storages" && method === "GET") {
-        return jsonResponse({
-          active: SMB_EDIT_PROJECTION.active,
-          sideEffects: "none",
-        });
-      }
-      if (
-        url.endsWith("/api/storages/local-source/disable") &&
-        method === "POST"
-      ) {
-        return toggle;
-      }
-      if (url.startsWith(INVENTORY_PATH)) {
-        return jsonResponse(inventoryPayload([STORAGE_LOCAL]));
-      }
-      return jsonResponse({ error: { code: "not_found" } }, 404);
-    });
-    vi.stubGlobal("fetch", fetchMock);
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(
-      await screen.findByLabelText("更多操作 Local source"),
-    );
+    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
     await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
-    const summary = await screen.findByLabelText("更多操作 Local source");
+    const card = await screen.findByRole("dialog", {
+      name: "停用存储 R2 media",
+    });
+    const confirm = within(card).getByRole("button", { name: "确认停用" });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await userEvent.click(confirm);
+    await waitFor(() => expect(togglePosts).toBe(1));
+    const summary = await screen.findByLabelText("更多操作 R2 media");
     await waitFor(() => expect(summary).toHaveTextContent("处理中…"));
     expect(summary.closest("details")).toHaveAttribute("aria-busy", "true");
     // The menu cannot start a second command for this row while it is busy.
     await userEvent.click(summary);
     expect(screen.queryByRole("menu")).toBeNull();
 
-    resolveToggle(jsonResponse(saveResponsePayload()));
+    pending.release([
+      200,
+      saveResponsePayload({
+        id: STORAGE_R2.id,
+        name: STORAGE_R2.name,
+        type: STORAGE_R2.type,
+        enabled: false,
+      }),
+    ]);
     await waitFor(() => expect(summary).toHaveTextContent("更多"));
-    expect(
-      (fetchMock.mock.calls as unknown as [string, RequestInit][]).filter(
-        ([url, init]) =>
-          String(url).endsWith("/api/storages/local-source/disable") &&
-          init?.method === "POST",
-      ),
-    ).toHaveLength(1);
+    expect(togglePosts).toBe(1);
   });
 });

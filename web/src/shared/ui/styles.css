@@ -9905,6 +9905,71 @@ tr[aria-selected="true"] {
   color: var(--theme-muted);
 }
 
+.mf-modal-footer .mf-button.mf-storage-more-danger:not(:disabled) {
+  border-color: color-mix(in srgb, var(--theme-bad) 72%, var(--theme-edge));
+  color: var(--theme-bad);
+}
+
+.mf-storage-success-feedback {
+  position: fixed;
+  z-index: 130;
+  top: max(70px, calc(env(safe-area-inset-top) + 12px));
+  right: max(18px, env(safe-area-inset-right));
+  width: max-content;
+  max-width: min(380px, calc(100vw - 36px));
+  pointer-events: none;
+}
+
+.mf-storage-success-toast {
+  display: grid;
+  grid-template-columns: 21px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  color: var(--theme-ink);
+  background: var(--theme-panel);
+  box-shadow: 0 8px 28px rgb(12 19 40 / 25%);
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+  animation: storage-success-enter 200ms ease-out both;
+}
+
+.mf-storage-success-toast > span:first-child {
+  color: var(--theme-ok);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 21px;
+}
+
+@keyframes storage-success-enter {
+  from {
+    opacity: 0;
+    transform: translate(8px, -3px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0);
+  }
+}
+
+@media (max-width: 420px) {
+  .mf-storage-success-feedback {
+    top: max(72px, calc(env(safe-area-inset-top) + 12px));
+    right: max(12px, env(safe-area-inset-right));
+    max-width: calc(100vw - 24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-storage-success-toast {
+    animation: none;
+  }
+}
+
 /* ============================================================
    Slice 51 — Explore homepage (poster grid, filters, detail card)
    ============================================================ */

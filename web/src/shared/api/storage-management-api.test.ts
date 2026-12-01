@@ -750,8 +750,21 @@ describe("Storage lifecycle command API", () => {
           "t",
           {
             storageId: "nas-media",
-            newStorageId: "nas-copy",
-            name: "NAS Copy",
+            candidate: smbCandidate,
+            authority: storageAuthority,
+          },
+          fetchMock,
+        )
+      ).ok,
+    ).toBe(true);
+    expect(
+      (
+        await copyStorage(
+          "t",
+          {
+            storageId: "nas-media",
+            newStorageId: "nas-copy-legacy",
+            name: "NAS Copy Legacy",
             authority: storageAuthority,
           },
           fetchMock,
@@ -791,8 +804,16 @@ describe("Storage lifecycle command API", () => {
         url: "/api/storages/nas-media/copy",
         method: "POST",
         body: {
-          newStorageId: "nas-copy",
-          name: "NAS Copy",
+          candidate: smbCandidate,
+          ...storageAuthority,
+        },
+      },
+      {
+        url: "/api/storages/nas-media/copy",
+        method: "POST",
+        body: {
+          newStorageId: "nas-copy-legacy",
+          name: "NAS Copy Legacy",
           ...storageAuthority,
         },
       },

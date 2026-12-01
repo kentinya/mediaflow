@@ -1307,6 +1307,46 @@ class StoragePageLocalSaveTests(unittest.TestCase):
                 ),
             )
             self.assertEqual(status, 403, response)
+            current = self.form_identity("media-target")
+            authority = {
+                "expectedRevisionId": current["revisionId"],
+                "expectedVersion": current["revisionSequence"],
+                "expectedDigest": current["digest"],
+            }
+            for action, method, body in (
+                (
+                    "copy",
+                    "POST",
+                    {
+                        **authority,
+                        "candidate": {
+                            "storageId": f"limited-copy-{index}",
+                            "name": "Limited Copy",
+                            "type": "local",
+                            "rootPath": str(self.root / "source"),
+                            "readOnly": False,
+                            "enabled": False,
+                            "options": {},
+                        },
+                    },
+                ),
+                ("disable", "POST", {**authority, "enabled": False}),
+                ("remove", "DELETE", authority),
+            ):
+                status, response = request(
+                    limited_api,
+                    (
+                        f"{SAVE_ROUTE}/media-target/{action}"
+                        if action != "remove"
+                        else f"{SAVE_ROUTE}/media-target"
+                    ),
+                    method=method,
+                    token=f"limited-token-{index}",
+                    body=body,
+                )
+                self.assertEqual(status, 403, response)
+                self.assertEqual(response["error"]["code"], "forbidden")
+            self.assertIsNone(self.storage_of(f"limited-copy-{index}"))
         self.assertEqual(self.configuration.active().revision_id, self.active.revision_id)
 
     def test_known_failure_then_explicit_retry_publishes_once(self) -> None:
@@ -1349,7 +1389,9 @@ class StoragePageLocalSaveTests(unittest.TestCase):
             },
         )
         self.assertEqual(status, 200, copied)
-        self.assertIsNotNone(self.storage_of("lifecycle-copy"))
+        copied_storage = self.storage_of("lifecycle-copy")
+        self.assertIsNotNone(copied_storage)
+        self.assertFalse(copied_storage["enabled"])
 
         for action, enabled in (("disable", False), ("enable", True)):
             current = self.configuration.active()
@@ -1394,6 +1436,206 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         )
         self.assertEqual(status, 200, evidence)
         self.assertEqual(evidence["status"], "passed")
+        self.assertEqual(self.source.mutations, [])
+        self.assertEqual(self.target.mutations, [])
+
+    def test_typed_copy_publishes_one_disabled_candidate_and_preserves_source_options(
+        self,
+    ) -> None:
+        status, created = request(
+            self.api,
+            SAVE_ROUTE,
+            method="POST",
+            body=self.add_body(
+                storageId="smb-preserve",
+                name="SMB Copy Source",
+                type="smb",
+                rootPath="media",
+                options={
+                    "host": "nas.local",
+                    "share": "media",
+                    "domain": "WORKGROUP",
+                    "port": 445,
+                    "usernameEnv": "SMB_USER",
+                    "passwordEnv": "SMB_PASS",
+                },
+            ),
+        )
+        self.assertEqual(status, 200, created)
+        source_active = self.form_identity("smb-preserve")
+        status, copied = request(
+            self.api,
+            f"{SAVE_ROUTE}/smb-preserve/copy",
+            method="POST",
+            body={
+                "candidate": {
+                    "storageId": "smb-copy-typed",
+                    "name": "SMB Copy Typed",
+                    "type": "smb",
+                    "rootPath": "media",
+                    "readOnly": False,
+                    # A copy is disabled regardless of the submitted choice.
+                    "enabled": True,
+                    "options": {"host": "nas-copy.local", "share": "media"},
+                },
+                "expectedRevisionId": source_active["revisionId"],
+                "expectedVersion": source_active["revisionSequence"],
+                "expectedDigest": source_active["digest"],
+            },
+        )
+        self.assertEqual(status, 200, copied)
+        saved = self.storage_of("smb-copy-typed")
+        self.assertFalse(saved["enabled"])
+        self.assertEqual(saved["options"]["host"], "nas-copy.local")
+        self.assertEqual(saved["options"]["domain"], "WORKGROUP")
+        self.assertEqual(saved["options"]["port"], 445)
+        self.assertEqual(saved["options"]["usernameEnv"], "SMB_USER")
+        self.assertEqual(saved["options"]["passwordEnv"], "SMB_PASS")
+
+        status, stale = request(
+            self.api,
+            f"{SAVE_ROUTE}/smb-preserve/copy",
+            method="POST",
+            body={
+                "candidate": {
+                    "storageId": "stale-copy-target",
+                    "name": "Stale Copy Target",
+                    "type": "smb",
+                    "rootPath": "media",
+                    "readOnly": False,
+                    "enabled": False,
+                    "options": {"host": "nas.local", "share": "media"},
+                },
+                "expectedRevisionId": source_active["revisionId"],
+                "expectedVersion": source_active["revisionSequence"],
+                "expectedDigest": source_active["digest"],
+            },
+        )
+        self.assertEqual(status, 409, stale)
+        self.assertEqual(stale["error"]["code"], "storage_copy_stale")
+        self.assertIsNone(self.storage_of("stale-copy-target"))
+
+        current = self.form_identity("smb-preserve")
+        status, rejected = request(
+            self.api,
+            f"{SAVE_ROUTE}/smb-preserve/copy",
+            method="POST",
+            body={
+                "candidate": {
+                    "storageId": "smb-copy-typed",
+                    "name": "Duplicate Copy",
+                    "type": "smb",
+                    "rootPath": "media",
+                    "readOnly": False,
+                    "enabled": False,
+                    "options": {"host": "nas.local", "share": "media"},
+                },
+                "expectedRevisionId": current["revisionId"],
+                "expectedVersion": current["revisionSequence"],
+                "expectedDigest": current["digest"],
+            },
+        )
+        self.assertEqual(status, 409, rejected)
+        self.assertEqual(rejected["error"]["code"], "storage_duplicate")
+
+        status, rejected = request(
+            self.api,
+            f"{SAVE_ROUTE}/smb-preserve/copy",
+            method="POST",
+            body={
+                "candidate": {
+                    "storageId": "copy-extra-field",
+                    "name": "Copy Extra Field",
+                    "type": "smb",
+                    "rootPath": "media",
+                    "readOnly": False,
+                    "enabled": False,
+                    "options": {},
+                    "notes": "not supported",
+                },
+                "expectedRevisionId": current["revisionId"],
+                "expectedVersion": current["revisionSequence"],
+                "expectedDigest": current["digest"],
+            },
+        )
+        self.assertEqual(status, 400, rejected)
+        self.assertIsNone(self.storage_of("copy-extra-field"))
+
+        current = self.form_identity("smb-preserve")
+        status, switched = request(
+            self.api,
+            f"{SAVE_ROUTE}/smb-preserve/copy",
+            method="POST",
+            body={
+                "candidate": {
+                    "storageId": "copy-as-local",
+                    "name": "Copy As Local",
+                    "type": "local",
+                    "rootPath": str(self.root / "source"),
+                    "readOnly": True,
+                    "enabled": True,
+                    "options": {},
+                },
+                "expectedRevisionId": current["revisionId"],
+                "expectedVersion": current["revisionSequence"],
+                "expectedDigest": current["digest"],
+            },
+        )
+        self.assertEqual(status, 200, switched)
+        local_copy = self.storage_of("copy-as-local")
+        self.assertEqual(local_copy["type"], "local")
+        self.assertEqual(local_copy["options"], {})
+        self.assertFalse(local_copy["enabled"])
+        self.assertTrue(local_copy["readOnly"])
+
+        status, openlist_source = request(
+            self.api,
+            SAVE_ROUTE,
+            method="POST",
+            body=self.add_body(
+                storageId="openlist-six",
+                name="OpenList Copy Source",
+                type="openlist",
+                rootPath="",
+                readOnly=True,
+                enabled=False,
+                options={
+                    "baseUrl": "https://openlist.example",
+                    "tokenEnv": "OPENLIST_TOKEN",
+                },
+            ),
+        )
+        self.assertEqual(status, 200, openlist_source)
+        for target_id, root_path in (
+            ("openlist-empty-copy", ""),
+            ("openlist-slash-copy", "/"),
+        ):
+            source_active = self.form_identity("openlist-six")
+            status, copied_root = request(
+                self.api,
+                f"{SAVE_ROUTE}/openlist-six/copy",
+                method="POST",
+                body={
+                    "candidate": {
+                        "storageId": target_id,
+                        "name": target_id,
+                        "type": "openlist",
+                        "rootPath": root_path,
+                        "readOnly": True,
+                        "enabled": True,
+                        "options": {
+                            "baseUrl": "https://openlist.example",
+                            "tokenEnv": "OPENLIST_TOKEN",
+                        },
+                    },
+                    "expectedRevisionId": source_active["revisionId"],
+                    "expectedVersion": source_active["revisionSequence"],
+                    "expectedDigest": source_active["digest"],
+                },
+            )
+            self.assertEqual(status, 200, copied_root)
+            self.assertEqual(self.storage_of(target_id)["rootPath"], root_path)
+            self.assertFalse(self.storage_of(target_id)["enabled"])
         self.assertEqual(self.source.mutations, [])
         self.assertEqual(self.target.mutations, [])
 

@@ -8313,9 +8313,15 @@ const server = createServer(async (req, res) => {
       }
       const source = fixture[existingIndex];
       if (action === "copy") {
+        const candidate =
+          fields.candidate && typeof fields.candidate === "object"
+            ? fields.candidate
+            : null;
+        const newId = String(candidate?.storageId ?? fields.newStorageId ?? "");
+        const name = String(candidate?.name ?? fields.name ?? "");
         if (
           commandState.copyFail === "dependency" ||
-          fields.newStorageId === "retained-stale-copy-recheck"
+          newId === "retained-stale-copy-recheck"
         ) {
           commandState.copyFail = null;
           storageRejected(
@@ -8336,8 +8342,6 @@ const server = createServer(async (req, res) => {
           );
           return;
         }
-        const newId = String(fields.newStorageId ?? "");
-        const name = String(fields.name ?? "");
         if (!/^[a-z0-9][a-z0-9_-]*$/.test(newId) || name.trim() === "") {
           storageRejected(
             res,
@@ -8364,8 +8368,10 @@ const server = createServer(async (req, res) => {
         }
         const copied = {
           ...source,
+          ...(candidate ?? {}),
           id: newId,
           name,
+          enabled: false,
           references: {
             total: 0,
             items: [],
@@ -8374,7 +8380,26 @@ const server = createServer(async (req, res) => {
             mediaLibraries: 0,
             countedInBreakdown: 0,
           },
-          options: { ...(source.options ?? storageFixtureOptions(source)) },
+          options:
+            candidate !== null &&
+            candidate.type === source.type &&
+            candidate.options &&
+            typeof candidate.options === "object"
+              ? Object.fromEntries(
+                  Object.entries({
+                    ...storageFixtureOptions(source),
+                    ...candidate.options,
+                  }).filter(([, value]) => value !== null),
+                )
+              : candidate !== null &&
+                  candidate.options &&
+                  typeof candidate.options === "object"
+                ? Object.fromEntries(
+                    Object.entries(candidate.options).filter(
+                      ([, value]) => value !== null,
+                    ),
+                  )
+                : { ...(source.options ?? storageFixtureOptions(source)) },
         };
         sendJson(res, 200, storageSaveSuccess(commandState, copied));
         return;
