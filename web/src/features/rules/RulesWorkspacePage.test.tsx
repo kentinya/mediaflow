@@ -1064,6 +1064,78 @@ describe("RulesWorkspacePage", () => {
     },
   );
 
+  it("keeps named dependency recovery after a real validation refusal and inventory readback", async () => {
+    const { calls } = stubRules();
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=recognitionTypes");
+    const row = await screen.findByRole("row", { name: /Special/ });
+    const user = userEvent.setup();
+    await user.click(within(row).getByRole("button", { name: "停用" }));
+    const card = await screen.findByRole("dialog", {
+      name: "停用识别类型",
+    });
+    const fetchMock = vi.mocked(fetch);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (
+        method === "POST" &&
+        url.endsWith("/objects/recognitionTypes/C/state/disable")
+      ) {
+        calls.push({ method, url, body: undefined });
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: "rules_validation_failed",
+              details: {
+                durableState: "active_preserved",
+                sideEffects: "none",
+                nextAction:
+                  "correct the reported configuration error (ValueError: rule 'special-library' references a disabled recognition type), then save again",
+              },
+            },
+          }),
+          {
+            status: 422,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      }
+      return base(input, init);
+    });
+
+    await user.click(within(card).getByRole("button", { name: "确认停用" }));
+    expect(
+      await within(card).findByText(/完整配置校验未通过，服务端拒绝停用/),
+    ).toBeVisible();
+    const dependency = await within(card).findByRole("link", {
+      name: /整理规则 → 识别规则：编辑 Special rule（ID special）/,
+    });
+    expect(dependency).toHaveAttribute(
+      "href",
+      "/rules/edit/recognitionRules/special",
+    );
+    expect(within(card).getByText(/改指有效对象/)).toBeVisible();
+
+    await user.click(
+      within(card).getByRole("button", { name: "读取当前清单核对结果" }),
+    );
+    expect(
+      await within(card).findByText(/完整配置校验未通过.*当前仍为已启用/),
+    ).toBeVisible();
+    expect(
+      within(card).getByRole("link", {
+        name: /整理规则 → 识别规则：编辑 Special rule（ID special）/,
+      }),
+    ).toBeVisible();
+    expect(
+      calls.filter(
+        (call) => call.method === "POST" && call.url.endsWith("/state/disable"),
+      ),
+    ).toHaveLength(1);
+  });
+
   it("keeps an unknown disable above an empty filtered list and verifies without replay", async () => {
     const { calls } = stubRules();
     authStore.setToken("rules-token");
@@ -1108,12 +1180,25 @@ describe("RulesWorkspacePage", () => {
       return base(input, init);
     });
 
-    await user.click(within(row).getByRole("button", { name: "停用" }));
-    const card = await screen.findByRole("dialog", { name: "停用识别类型" });
+    const disableEntry = within(row).getByRole("button", { name: "停用" });
+    await user.click(disableEntry);
+    let card = await screen.findByRole("dialog", { name: "停用识别类型" });
     await user.click(within(card).getByRole("button", { name: "确认停用" }));
     expect(await within(card).findByText(/停用结果未确认/)).toBeVisible();
     expect(disableRequests).toBe(1);
     expect(within(card).queryByRole("button", { name: "确认停用" })).toBeNull();
+
+    await user.click(within(card).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(disableEntry).toHaveFocus();
+    await user.click(disableEntry);
+    card = await screen.findByRole("dialog", { name: "停用识别类型" });
+    expect(await within(card).findByText(/停用结果未确认/)).toBeVisible();
+    expect(
+      within(card).getByRole("button", { name: "读取当前清单核对结果" }),
+    ).toBeVisible();
+    expect(within(card).queryByRole("button", { name: "确认停用" })).toBeNull();
+    expect(disableRequests).toBe(1);
 
     document.dispatchEvent(new Event("visibilitychange"));
     expect(await screen.findByText("没有匹配结果")).toBeVisible();

@@ -314,6 +314,121 @@ test.describe("Rules workspace experience (real Python)", () => {
     await expect(search).toHaveValue("patch-disable-probe");
   });
 
+  test("a real disable validation refusal names its dependency and preserves recovery after readback", async ({
+    page,
+  }) => {
+    const calls = recordApiCalls(page);
+    await connectOn(page, "/rules?section=recognitionTypes");
+    const row = page.getByRole("row").filter({
+      has: page.locator('code[title="ID C"]'),
+    });
+    await expect(row.getByText("已启用", { exact: true })).toBeVisible();
+    await row.getByRole("button", { name: "停用", exact: true }).click();
+    const card = page.getByRole("dialog", { name: "停用识别类型" });
+    const responsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/recognitionTypes/C/state/disable"),
+    );
+    await card.getByRole("button", { name: "确认停用", exact: true }).click();
+    const response = await responsePromise;
+    expect(response.status()).toBe(422);
+    expect((await response.json()).error.code).toBe("rules_validation_failed");
+    await expect(card.getByRole("alert")).toContainText(
+      "完整配置校验未通过，服务端拒绝停用；当前 Active 保持不变。",
+    );
+    const dependency = card.getByRole("link", { name: /special-library/ });
+    await expect(dependency).toContainText("整理规则 → 识别规则");
+    await expect(dependency).toContainText("Special resource library");
+    await expect(dependency).toHaveAttribute(
+      "href",
+      "/rules/edit/recognitionRules/special-library",
+    );
+    await expect(card.getByText(/改指有效对象/)).toBeVisible();
+
+    await card
+      .getByRole("button", { name: "读取当前清单核对结果", exact: true })
+      .click();
+    await expect(card.getByRole("alert")).toContainText("当前仍为已启用");
+    await expect(card.getByRole("alert")).toContainText(
+      "完整配置校验未通过，服务端拒绝停用",
+    );
+    await expect(dependency).toBeVisible();
+    await expect(row.getByText("已启用", { exact: true })).toBeVisible();
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" && call.path.endsWith("/state/disable"),
+      ),
+    ).toHaveLength(1);
+
+    await dependency.click();
+    await expect(
+      page.getByRole("dialog", {
+        name: "编辑识别规则 · Special resource library",
+      }),
+    ).toBeVisible();
+  });
+
+  test("an unknown disable resumes reconciliation after close and reopen without a second publication", async ({
+    page,
+  }) => {
+    const calls = recordApiCalls(page);
+    await connectOn(page, "/rules?section=recognitionTypes");
+    await page.getByRole("button", { name: "添加识别类型" }).click();
+    const addCard = page.getByRole("dialog", { name: "添加识别类型" });
+    await addCard.getByLabel(/^ID/).fill("patch-disable-unknown");
+    await addCard.getByLabel(/^名称/).fill("待核对停用类型");
+    await addCard.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      page.getByText(/已发布为新的 Active|新的 Active 已发布/).first(),
+    ).toBeVisible();
+    const row = page.getByRole("row", { name: /patch-disable-unknown/ });
+    await expect(row.getByText("已启用", { exact: true })).toBeVisible();
+
+    const upstreamStatuses: number[] = [];
+    await page.route(
+      "**/api/operations/rules/objects/recognitionTypes/patch-disable-unknown/state/disable",
+      async (route) => {
+        const response = await route.fetch();
+        upstreamStatuses.push(response.status());
+        await route.abort("failed");
+      },
+    );
+    const entry = row.getByRole("button", { name: "停用", exact: true });
+    await entry.click();
+    let card = page.getByRole("dialog", { name: "停用识别类型" });
+    await card.getByRole("button", { name: "确认停用", exact: true }).click();
+    await expect(card.getByRole("alert")).toContainText("停用结果未确认");
+    await card.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(card).toHaveCount(0);
+    await expect(entry).toBeFocused();
+
+    await entry.click();
+    card = page.getByRole("dialog", { name: "停用识别类型" });
+    await expect(card.getByRole("alert")).toContainText("停用结果未确认");
+    await expect(
+      card.getByRole("button", { name: "确认停用", exact: true }),
+    ).toHaveCount(0);
+    await card
+      .getByRole("button", { name: "读取当前清单核对结果", exact: true })
+      .click();
+    await expect(card).toHaveCount(0);
+    await expect(
+      page.getByText(
+        /核对当前清单：识别类型 patch-disable-unknown 当前为已停用，无需再次提交停用。/,
+      ),
+    ).toBeVisible();
+    await expect(row.getByText("已停用", { exact: true })).toBeVisible();
+    expect(upstreamStatuses).toEqual([200]);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" && call.path.endsWith("/state/disable"),
+      ),
+    ).toHaveLength(1);
+  });
+
   test("the shared removal card reads impact, cancels to its row and publishes a removal", async ({
     page,
   }) => {

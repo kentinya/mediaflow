@@ -279,6 +279,16 @@ interface PendingListCommand {
   readonly uncertain?: boolean;
 }
 
+const REFERENCE_FAMILY_BY_SECTION: Readonly<Record<string, RuleFormFamily>> = {
+  recognitionTypes: "recognitionTypes",
+  recognitionRules: "recognitionRules",
+  recognitionTypePolicies: "typeBindings",
+  metadataPolicies: "metadataPolicies",
+  namingPolicies: "namingPolicies",
+  classificationPolicies: "classificationPolicies",
+  organizePolicies: "organizePolicies",
+};
+
 /**
  * The one centered removal confirmation shared by all seven inventories.
  *
@@ -478,7 +488,7 @@ function DisableObjectCard({
               type="button"
               className="mf-button mf-button-secondary"
               onClick={onVerify}
-              disabled={busy}
+              disabled={busy || pending.loadingImpact === true}
             >
               {verifying ? "正在核对当前清单..." : "读取当前清单核对结果"}
             </button>
@@ -496,7 +506,7 @@ function DisableObjectCard({
               type="button"
               className="mf-button mf-button-primary"
               onClick={onConfirm}
-              disabled={busy}
+              disabled={busy || pending.loadingImpact === true}
               aria-busy={busy && !verifying}
             >
               {busy && !verifying ? "发布中..." : "确认停用"}
@@ -522,6 +532,45 @@ function DisableObjectCard({
           {busy ? <p role="status">正在发布停用配置...</p> : null}
         </>
       )}
+      {pending.loadingImpact === true ? (
+        <p role="status">正在读取当前 Active 的引用关系...</p>
+      ) : null}
+      {pending.impactFailed !== undefined && failure !== null ? (
+        <p>{pending.impactFailed}</p>
+      ) : null}
+      {failure !== null &&
+      pending.impact !== undefined &&
+      pending.impact.items.length > 0 ? (
+        <div>
+          <p>
+            当前 Active
+            中有以下引用。请从对应入口编辑依赖、改指有效对象，或按实际需要停用该依赖；再次停用仍由服务端校验。
+          </p>
+          <ul>
+            {pending.impact.items.map((item) => {
+              const referenceFamily = REFERENCE_FAMILY_BY_SECTION[item.section];
+              const identity = `${item.label || item.id}（ID ${item.id}）`;
+              return (
+                <li key={`${item.section}:${item.id}`}>
+                  {referenceFamily === undefined ? (
+                    identity
+                  ) : (
+                    <Link
+                      to="/rules/edit/$family/$objectId"
+                      params={{
+                        family: referenceFamily,
+                        objectId: item.id,
+                      }}
+                    >
+                      整理规则 → {LABELS[referenceFamily]}：编辑 {identity}
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
     </ModalCardShell>
   );
 }
@@ -561,6 +610,11 @@ function Inventory({
   const [busy, setBusy] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const uncertainDisables = useRef(
+    new Map<string, { command: PendingListCommand; failure: string }>(),
+  );
+  const disableKey = (command: PendingListCommand) =>
+    `${command.family}:${command.objectId}`;
 
   const refreshInventory = () =>
     queryClient.invalidateQueries({ queryKey: ["rules-workspace", token] });
@@ -640,6 +694,9 @@ function Inventory({
           );
     setBusy(false);
     if (outcome.ok) {
+      if (command.kind === "toggle") {
+        uncertainDisables.current.delete(disableKey(command));
+      }
       setPending(null);
       if (command.kind === "toggle" && command.enabled === false) {
         refreshAndFocusToggle(command);
@@ -695,6 +752,17 @@ function Inventory({
     ) {
       // The mutation may or may not have happened. Keep the card open, never
       // resend, and make the inventory read the explicit next step.
+      const message =
+        command.kind === "toggle" && command.enabled === false
+          ? `停用结果未确认：${ruleFailureCopy(outcome.code)} 本次不会自动重放，请先读取当前清单核对结果。`
+          : `移除结果未确认：${ruleFailureCopy(outcome.code)} 本次不会自动重放，请先读取当前清单核对结果。`;
+      if (command.kind === "toggle" && command.enabled === false) {
+        const retained = { ...command, uncertain: true };
+        uncertainDisables.current.set(disableKey(command), {
+          command: retained,
+          failure: message,
+        });
+      }
       setPending((current: PendingListCommand | null) =>
         current &&
         (current.kind === "remove" ||
@@ -702,21 +770,67 @@ function Inventory({
           ? { ...current, uncertain: true }
           : current,
       );
-      setFailure(
-        command.kind === "toggle" && command.enabled === false
-          ? `停用结果未确认：${ruleFailureCopy(outcome.code)} 本次不会自动重放，请先读取当前清单核对结果。`
-          : `移除结果未确认：${ruleFailureCopy(outcome.code)} 本次不会自动重放，请先读取当前清单核对结果。`,
-      );
+      setFailure(message);
       return;
     }
     if (command.kind === "toggle" && command.enabled === false) {
       const reason =
         outcome.code === "rules_object_referenced"
           ? "该对象仍被引用，服务端拒绝停用；当前 Active 保持不变，请先处理引用关系。"
-          : ruleFailureCopy(outcome.code);
+          : outcome.code === "rules_validation_failed"
+            ? "完整配置校验未通过，服务端拒绝停用；当前 Active 保持不变。"
+            : ruleFailureCopy(outcome.code);
       setFailure(
         `${reason} 请读取当前清单核对已发布状态，再决定是否重新确认停用。`,
       );
+      if (outcome.code === "rules_object_referenced") {
+        const items = outcome.details?.referenceItems ?? [];
+        setPending((current: PendingListCommand | null) =>
+          current?.kind === "toggle" && current.objectId === command.objectId
+            ? {
+                ...current,
+                impact: {
+                  total: items.length,
+                  removalBlocked: items.length > 0,
+                  items: items.map((item) => ({ ...item })),
+                },
+              }
+            : current,
+        );
+      } else if (outcome.code === "rules_validation_failed") {
+        setPending((current: PendingListCommand | null) =>
+          current?.kind === "toggle" && current.objectId === command.objectId
+            ? { ...current, loadingImpact: true, impactFailed: undefined }
+            : current,
+        );
+        const impact = await fetchRuleImpact(
+          token,
+          command.family,
+          command.objectId,
+        );
+        setPending((current: PendingListCommand | null) =>
+          current?.kind === "toggle" && current.objectId === command.objectId
+            ? {
+                ...current,
+                loadingImpact: false,
+                impact: impact.ok
+                  ? {
+                      total: impact.model.references.total,
+                      removalBlocked: impact.model.references.removalBlocked,
+                      items: impact.model.references.items.map((item) => ({
+                        section: item.section,
+                        id: item.id,
+                        label: item.label,
+                      })),
+                    }
+                  : undefined,
+                impactFailed: impact.ok
+                  ? undefined
+                  : "引用明细读取失败；请读取当前清单，或前往对应规则清单检查引用后再决定。",
+              }
+            : current,
+        );
+      }
       return;
     }
     setFailure(
@@ -729,14 +843,18 @@ function Inventory({
     objectName: string,
     enabled: boolean,
   ) => {
-    setFailure(null);
-    setPending({
+    const command: PendingListCommand = {
       kind: "toggle",
       family: family as RuleFormFamily,
       objectId,
       objectName,
       enabled,
-    });
+    };
+    const retained = enabled
+      ? undefined
+      : uncertainDisables.current.get(disableKey(command));
+    setFailure(retained?.failure ?? null);
+    setPending(retained?.command ?? command);
   };
 
   const requestRemove = (objectId: string, objectName: string) => {
@@ -843,6 +961,7 @@ function Inventory({
 
   const verifyDisable = async (command: PendingListCommand) => {
     const wasUncertain = command.uncertain === true;
+    const previousReason = failure?.split(" 核对当前清单：")[0] ?? null;
     setBusy(true);
     setVerifying(true);
     setFailure(null);
@@ -853,6 +972,7 @@ function Inventory({
         (item) => item.id === command.objectId,
       );
       if (object === undefined || !object.enabled) {
+        uncertainDisables.current.delete(disableKey(command));
         setPending(null);
         onCommanded(
           object === undefined
@@ -862,6 +982,7 @@ function Inventory({
         focusToggleControl(command);
         return;
       }
+      uncertainDisables.current.delete(disableKey(command));
       setPending((current: PendingListCommand | null) =>
         current &&
         current.kind === "toggle" &&
@@ -870,14 +991,18 @@ function Inventory({
           ? { ...current, uncertain: false }
           : current,
       );
+      const readback = `核对当前清单：${LABELS[command.family]} ${command.objectId} 当前仍为已启用，未观察到停用结果；本次只读取清单，没有重放停用命令。请明确决定是否重新确认停用。`;
       setFailure(
-        `核对当前清单：${LABELS[command.family]} ${command.objectId} 当前仍为已启用，未观察到停用结果；本次只读取清单，没有重放停用命令。请明确决定是否重新确认停用。`,
+        previousReason === null ? readback : `${previousReason} ${readback}`,
       );
     } catch {
+      const readFailure = wasUncertain
+        ? "无法读取当前清单，停用结果仍未确认；本次没有重放停用命令，请确认服务可用后再次核对。"
+        : "无法读取当前清单；本次只尝试读取且没有重放停用命令，请确认服务可用后再次核对。";
       setFailure(
-        wasUncertain
-          ? "无法读取当前清单，停用结果仍未确认；本次没有重放停用命令，请确认服务可用后再次核对。"
-          : "无法读取当前清单；本次只尝试读取且没有重放停用命令，请确认服务可用后再次核对。",
+        previousReason === null || wasUncertain
+          ? readFailure
+          : `${previousReason} ${readFailure}`,
       );
     } finally {
       setBusy(false);
