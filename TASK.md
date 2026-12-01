@@ -7,7 +7,7 @@
 Task ID: PATCH-20261201-3
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 8ff06665283d8133d5e83a420a78c2029a28d6c7
 Difficulty: Medium
 Test Level: T4
@@ -328,3 +328,24 @@ B 独立回验了退出动画期间零 POST、502 后只读核对、不安全结
 断言两次查看各产生一次该检查，且没有其他命令。B 在独立副本改用此断言，使用同一候选
 构建复跑该用例通过，见 `transition-proof.log` 与 `page-transition-proof.patch`。
 提交测试修正后，B 核对范围并复验跨页面浏览器回归。
+
+## Developer 交接 · 跨页面浏览器回归修正
+
+源码候选 `e383bf6df526a1c7a0edc17409c1499cfddf0ef3`；B 以 Task Base
+`8ff06665283d8133d5e83a420a78c2029a28d6c7` 至该候选复核，其间在前序产品候选
+`a7e257c6c55d02a5585bff1ebb232b8820798c3d`、交接 `9f004a89` 与 B 复核记录
+`d675e519` 之后仅新增本轮测试断言修正 `e383bf6d`。未推送、未发布、未自签 PASS。
+
+- **实现。** 更新 `web/tests/e2e/page-transition.spec.ts` 中「same-page card open and
+  close never replays the main-page entry」：保留自动化与存储页面的进场动画断言，
+  每次打开「本地媒体」存储查看卡片时等待 `POST
+  /api/operations/storage-management/storage/local-media/check` 确认返回（`ok()`）后再关闭，
+  并断言两次查看合计仅发出这两次检查请求，未提交其他写命令。未修改 `web/src/`、
+  后端代码、API 契约、权限、数据库或 `config/alist.json`。
+- **实际验证。** 根目录 `python3 scripts/check_governance.py` PASS、`git diff --check` 通过。
+  `web/` 下 `npm run format:check`、`npx eslint tests/e2e/page-transition.spec.ts`、
+  `npm run typecheck` 通过；`npm run test:e2e -- --config=playwright.config.ts
+  tests/e2e/page-transition.spec.ts` 12 项全数通过（48.9 秒，使用现有 `web/dist` 构建产物）。
+  本轮检查与测试执行合计约 1.2 分钟，占本轮约 8 分钟开发时间的 15%，低于 30%。
+- **剩余风险与分工。** 本轮仅在测试层面同步既有跨页回归断言；全量 Web Playwright
+  复验与本候选的最终范围核对及 T4 验收决策仍由 B 负责。
