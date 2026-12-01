@@ -4,7 +4,7 @@
 Task ID: PATCH-20261201-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 578a423932f0428807dbc887bb8568553839a64b
 Difficulty: Medium
 Test Level: T4
@@ -162,4 +162,26 @@ Next: SAME TASK FIX LOOP
   服务端阻塞读回；未知结果关闭重开、窄屏成功、启用和移除回归同次通过。B 仍需独立复核并运行
   完整回归。
 
-Next: B REVIEW `b1a49dde9728c6a75b9c97496e39f7f1f37fbed3`
+## B 复核 · FIX REQUIRED
+
+完整审查 `578a423932f0428807dbc887bb8568553839a64b..82a05fc84ecf48d301f15870466a968c5854a61e`，
+运行候选为 `b1a49dde9728c6a75b9c97496e39f7f1f37fbed3`。从 C 的停用卡修改
+`special-library` 的输出为 A，保存后再次停用 C，原引用已解除，卡片显示剩余的
+`type-C`。丢失回包后关闭重开仍可只读核对。两个会话同时操作时，旧停用请求收到 409，
+核对保留另一会话的发布，重新确认后只读会话读到同一个新版本与已停用状态。
+
+**返修开发指导。** 修正本 Task 的两处 Web 门禁。停用卡的 Escape 测试在按键前等待弹卡出现时，
+保留 `await screen.findByRole(...)`，去掉未使用的 `card =`。用项目内 Prettier 格式化
+`tests/e2e/rules-workspace.python.spec.ts`，补跑 `npm run lint`、`npm run format:check` 和
+直接受影响的规则组件测试。保留 Escape、焦点恢复和零写入断言。
+
+**验证。** 真实整理规则浏览器 26 项、两会话停用冲突、Python 静态检查、Web 类型检查和构建、
+wheel 安装与 Docker 发布安全通过。Docker 首次因 Colima 无法挂载默认临时目录失败，改用共享
+目录后通过。ESLint 和 Prettier 失败后停止 Python、Vitest 与 Web 浏览器全量回归。本轮并行
+测试约 3 分钟，超过本轮时间的 50%。日志位于
+`.git/validation-evidence/b1a49dde9728c6a75b9c97496e39f7f1f37fbed3/B-review/`。
+
+```text
+Authorized bug acceptance complete: NO
+Next: SAME TASK FIX LOOP
+```
