@@ -7,7 +7,7 @@
 Task ID: PATCH-20261201-4
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7
 Difficulty: Medium
 Test Level: T4
@@ -119,3 +119,31 @@ V2-STO-001、V2-AUTH-003；[存储管理旅程](docs/product-experience.md#stora
   `dist/assets/index-CqumF1ao.js`。本轮验证执行约 3.5 分钟，低于本轮约 28 分钟开发时间的 30%。
 - **剩余风险与分工。** Web E2E 使用仓库本地 fake API，真实 Python/SQLite/Worker、生产 Web 截图与
   全量 T4 回归、打包和安全门禁仍需 B 独立验收。生产构建保留既有的大 chunk 警告；没有已知功能失败。
+
+## B 独立复核 — FIX REQUIRED
+
+复核 `ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..bc7f6a3331ec27a5556dc88b26a2fa520bc819a7`，
+交接 `3636e2152bf9b2f2fb9daaf460e770c47d88a807`。保持原 Base、范围与 T4。
+
+1. **P1 — 保留未知意图和只读核对。** 按账号、动作和精确目标保存在途／未知提交及其原始 Active；
+   关卡重开只能恢复核对，不能再提交。复制还需保留已提交的目标 ID 与候选；异步结果只更新原账号和意图。
+   核对必须绑定同一精确 Active；读回失败（包括不能证明对象缺失的通用 404）不得报已移除，
+   也不能仅因较早的状态或无关版本变化而放开重发。补覆盖三种操作的关闭重开、原请求晚完成、
+   核对途中关闭或切换目标、无关 Active 换版和通用 404。
+2. **P1 — 给出未占用的复制 ID。** 按精确 ID 有界检查 `-copy`、`-copy-2` 等，不限于当前清单页；
+   建议仍可修改，后端继续拒绝保存时的竞态冲突。覆盖默认 ID 已保存和被其他分页／筛选隐藏的情况。
+3. **P1 — 恢复旧 Copy API 语义并校验新候选。** 旧 `newStorageId/name` 请求沿用源启用状态，
+   仅新表单候选固定停用。先验证完整候选再读取响应目标 ID；缺字段或非法字段返回可修正的输入错误，不能误报 404，
+   也不发布任何后继。补旧/新请求和无发布断言。
+4. **P1 — 保留原启用入口。** 「启用」走原交互与权限检查，不套用停用确认卡或停用引用门槛。
+   补相邻旅程回归。
+
+**B 实测。** 治理检查、`git diff --check ff8a1ddf..3636e215` 与生产构建通过（保留既有 chunk 提示）。
+`web/` 的 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts`
+通过 9 项既有查看、添加和编辑场景；mock 浏览器用例（复制恢复、三种成功提示）通过 2 项。
+在同一生产构建上用受控 mock 响应复现：复制、停用、移除回执未知后各可重发同一请求；
+无关换版加通用 404 错报「已不在」，按 ID 读回仍为 200；成功复制后重开仍建议 `nas-media-copy`；
+点击启用先弹新确认卡。隔离 Python API 对照：Base 旧请求的副本启用，候选的副本停用；
+新请求缺 `storageId` 返回 404 `not_found`，Active 未变化。
+本机证据位于 `.git/validation-evidence/bc7f6a3331ec27a5556dc88b26a2fa520bc819a7/b-review/`。
+剩余全量、真实生命周期验收与打包/安全门禁由 B 对修正候选执行。
