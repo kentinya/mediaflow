@@ -345,9 +345,7 @@ test.describe("Rules workspace experience (real Python)", () => {
       "/rules/edit/recognitionRules/special-library",
     );
     await expect(
-      card.getByText(
-        /编辑该识别规则，将输出类型改为另一个已启用的识别类型/,
-      ),
+      card.getByText(/编辑该识别规则，将输出类型改为另一个已启用的识别类型/),
     ).toBeVisible();
     await expect(card.getByText(/停用该依赖/)).toHaveCount(0);
 
@@ -412,9 +410,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     await expect(nextCard.getByRole("alert")).toContainText(
       "完整配置校验未通过，服务端拒绝停用；当前 Active 保持不变。",
     );
-    await expect(
-      nextCard.getByRole("link", { name: /type-C/ }),
-    ).toBeVisible();
+    await expect(nextCard.getByRole("link", { name: /type-C/ })).toBeVisible();
     await expect(
       nextCard.getByRole("link", { name: /special-library/ }),
     ).toHaveCount(0);

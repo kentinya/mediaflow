@@ -786,7 +786,7 @@ describe("RulesWorkspacePage", () => {
     expect(disableEntry).toHaveFocus();
 
     await user.click(disableEntry);
-    card = await screen.findByRole("dialog", { name: "停用识别类型" });
+    await screen.findByRole("dialog", { name: "停用识别类型" });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(disableEntry).toHaveFocus();
