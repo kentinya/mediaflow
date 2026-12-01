@@ -698,6 +698,9 @@ test("same-page card open and close never replays the main-page entry", async ({
     expect(automation.every((sample) => sample.opacity === 1)).toBe(true);
   }
 
+  const checkPath =
+    "/api/operations/storage-management/storage/local-media/check";
+
   // Narrow: the shared Storage detail card opened from the real inventory.
   // It uses the shared modal layer, so the page surface must keep its stable
   // full-opacity layer before, during and after the card.
@@ -710,10 +713,16 @@ test("same-page card open and close never replays the main-page entry", async ({
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await startNavigationSampler(page);
     const view = page.getByRole("button", { name: "查看 本地媒体" });
+    const check = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === checkPath,
+    );
     await view.focus();
     await page.keyboard.press("Enter");
     const detail = page.getByRole("dialog", { name: "存储详情 本地媒体" });
     await expect(detail).toBeVisible();
+    expect((await check).ok()).toBe(true);
     await detail.getByRole("button", { name: "关闭存储详情" }).click();
     await expect(detail).toHaveCount(0);
     await page.waitForTimeout(260);
@@ -724,8 +733,9 @@ test("same-page card open and close never replays the main-page entry", async ({
     expect(storage.every((sample) => sample.opacity === 1)).toBe(true);
   }
 
-  // Opening and closing these cards never submitted a command.
-  expect(writes).toEqual([]);
+  // The two explicit Storage Views each run their bounded check.
+  // Neither card submits any other command.
+  expect(writes).toEqual([`POST ${checkPath}`, `POST ${checkPath}`]);
 });
 
 test("authentication continuation, narrow keyboard and reduced motion land on the target page", async ({
