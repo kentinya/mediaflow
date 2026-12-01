@@ -4,7 +4,7 @@
 Task ID: PATCH-20261201-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 578a423932f0428807dbc887bb8568553839a64b
 Difficulty: Medium
 Test Level: T4
@@ -201,3 +201,24 @@ Next: SAME TASK FIX LOOP
 - **复用与剩余风险。** 本轮没有业务行为改动，未重复执行真实浏览器旅程；上一候选的 26 项
   真实 Python/SQLite 规则旅程及两会话冲突结果仍记录于上文。B 需在本候选独立复核并恢复
   完整 T4 回归，Developer 未执行全仓门禁。
+
+## B 复核 · FIX REQUIRED
+
+完整审查 `578a423932f0428807dbc887bb8568553839a64b..fc102c1268dece80aeaf5466ae3ba885acd000cf`，
+运行候选为 `ccce8cd58272dbbe81df6f291dbe0328e05d203a`。ESLint、Prettier、类型检查与构建通过，
+生产资源哈希与上一候选一致。Vitest 1847 项、真实浏览器定向 4 项通过。
+
+**剩余阻塞。** 现有 Web 回归从「整理规则 → 识别类型」添加「加号对象」后打开编辑卡，
+实际标题为「编辑识别类型 · 加号对象」，用例仍等含 ID 的标题。该用例稍后点击停用，
+仍定位旧确认条上的「确认」。B 用两处实际界面定位走完同一条旅程，改名、复制、停用读回和移除通过。
+
+**开发指导。** 在 `web/tests/e2e/rules-identity.spec.ts` 同一用例中，按对象名称定位编辑卡，
+另外断言 ID 字段仍为 `proof+type`。停用时在「停用识别类型」卡片内点击「确认停用」。
+保留已有生命周期与写入断言，交接前在 `web/` 运行
+`npm run test:e2e -- tests/e2e/rules-identity.spec.ts`、`npm run lint` 和 `npm run format:check`。
+
+Web 浏览器回归 315 项通过、1 项失败，其中复用 185 项输入相同的已完成用例。
+Python 分组首次导入失败，补齐仓库导入路径后重跑。一项手动整理并发用例在并行运行中失败，
+原断言单独重跑通过。B 停止尚未完成的 Python 分组。本轮并行测试窗口约 3 分 40 秒，
+超过本轮时间的 50%。日志在
+`.git/validation-evidence/ccce8cd58272dbbe81df6f291dbe0328e05d203a/B-review/`。
