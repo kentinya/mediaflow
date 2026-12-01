@@ -760,52 +760,389 @@ describe("RulesWorkspacePage", () => {
     ).toHaveValue("Spec");
   });
 
-  it("enable/disable and remove need explicit final intent and reference impact", async () => {
+  it("disable uses a centered card, publishes once and preserves removal recovery", async () => {
     const { calls } = stubRules();
     authStore.setToken("rules-token");
-    renderApp("/rules");
-    await screen.findByRole("navigation", { name: "规则分类" });
-    expect(screen.getByRole("heading", { name: "整理规则" })).toBeVisible();
+    renderApp("/rules?section=recognitionTypes");
+    await screen.findByRole("heading", { name: "识别类型" });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "识别类型" }));
+    const search = screen.getByRole("searchbox", {
+      name: "搜索名称、ID 或摘要",
+    });
+    await user.type(search, "Spec");
+    const stateFilter = screen.getByRole("combobox", { name: "筛选状态" });
+    await user.selectOptions(stateFilter, "enabled");
     const row = await screen.findByRole("row", { name: /Special/ });
-    await user.click(within(row).getByRole("button", { name: "停用" }));
-    // The list never mutates on the first click: it confirms the one intent.
-    expect(await screen.findByText(/确认停用识别类型 C/)).toBeVisible();
-    expect(calls.some((call) => call.method === "POST")).toBe(false);
-    await user.click(screen.getByRole("button", { name: "取消" }));
-    expect(screen.queryByText(/确认停用识别类型 C/)).toBeNull();
-    // Removal first reads the actual reference impact before offering anything.
-    const removeEntry = within(row).getByRole("button", { name: "移除" });
-    await user.click(removeEntry);
-    await waitFor(() =>
-      expect(
-        calls.some(
-          (call) =>
-            call.method === "GET" &&
-            call.url.endsWith("/objects/recognitionTypes/C/impact"),
-        ),
-      ).toBe(true),
+    const disableEntry = within(row).getByRole("button", { name: "停用" });
+    calls.length = 0;
+
+    await user.click(disableEntry);
+    let card = await screen.findByRole("dialog", { name: "停用识别类型" });
+    expect(within(card).getByText("Special · C")).toBeVisible();
+    expect(within(card).getByText(/确认后会发布.*新 Active/)).toBeVisible();
+    expect(calls).toHaveLength(0);
+    await user.click(within(card).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(disableEntry).toHaveFocus();
+
+    await user.click(disableEntry);
+    card = await screen.findByRole("dialog", { name: "停用识别类型" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(disableEntry).toHaveFocus();
+    await user.click(disableEntry);
+    card = await screen.findByRole("dialog", { name: "停用识别类型" });
+    await user.click(
+      within(card).getByRole("button", { name: "关闭停用确认" }),
     );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(disableEntry).toHaveFocus();
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+
+    const fetchMock = vi.mocked(fetch);
+    const base = fetchMock.getMockImplementation()!;
+    let inventory = rulesPayload;
+    let disableRequests = 0;
+    let releaseDisable: (() => void) | undefined;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith(inventoryPath)) {
+        calls.push({ method, url });
+        return new Response(JSON.stringify(inventory), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (
+        method === "POST" &&
+        url.endsWith("/objects/recognitionTypes/C/state/disable")
+      ) {
+        disableRequests += 1;
+        await new Promise<void>((resolve) => {
+          releaseDisable = () => {
+            inventory = {
+              ...rulesPayload,
+              sections: {
+                ...rulesPayload.sections,
+                recognitionTypes: rulesPayload.sections.recognitionTypes.map(
+                  (item) =>
+                    item.id === "C" ? { ...item, enabled: false } : item,
+                ),
+              },
+            };
+            resolve();
+          };
+        });
+      }
+      return base(input, init);
+    });
+
+    await user.click(disableEntry);
+    card = await screen.findByRole("dialog", { name: "停用识别类型" });
+    await user.click(within(card).getByRole("button", { name: "确认停用" }));
+    const publishing = await within(card).findByRole("button", {
+      name: "发布中...",
+    });
+    expect(publishing).toBeDisabled();
+    expect(within(card).getByRole("status")).toHaveTextContent(
+      "正在发布停用配置...",
+    );
+    await waitFor(() => expect(releaseDisable).toBeDefined());
+    releaseDisable?.();
+    expect(
+      await screen.findByText(/识别类型 C 已停用,新的 Active 已发布。/),
+    ).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole("row", { name: /Special/ })).toBeNull(),
+    );
+    expect(disableRequests).toBe(1);
+    expect(search).toHaveValue("Spec");
+    expect(stateFilter).toHaveValue("enabled");
+    await waitFor(() => expect(search).toHaveFocus());
+    const disableCall = calls.findIndex(
+      (call) => call.method === "POST" && call.url.endsWith("/state/disable"),
+    );
+    expect(disableCall).toBeGreaterThanOrEqual(0);
+    expect(
+      calls
+        .slice(disableCall + 1)
+        .some(
+          (call) => call.method === "GET" && call.url.endsWith(inventoryPath),
+        ),
+    ).toBe(true);
+
+    await user.selectOptions(stateFilter, "disabled");
+    const disabledRow = await screen.findByRole("row", { name: /Special/ });
+    expect(within(disabledRow).getByText("已停用")).toBeVisible();
+    expect(search).toHaveValue("Spec");
+    const removeEntry = within(disabledRow).getByRole("button", {
+      name: "移除",
+    });
+    await user.click(removeEntry);
     const removalCard = await screen.findByRole("dialog", {
       name: "移除识别类型",
     });
-    expect(within(removalCard).getByText(/Special · C/)).toBeVisible();
     expect(
       await within(removalCard).findByText(/该对象仍被 2 处引用[，,]不能移除/),
     ).toBeVisible();
-    expect(
-      within(removalCard).queryByRole("button", { name: "确认移除" }),
-    ).toBeNull();
-    expect(
-      within(removalCard).getByRole("button", { name: "重新读取引用影响" }),
-    ).toBeVisible();
     expect(calls.some((call) => call.method === "DELETE")).toBe(false);
     await user.click(within(removalCard).getByRole("button", { name: "取消" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "移除识别类型" })).toBeNull(),
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(removeEntry).toHaveFocus();
+  });
+
+  it.each([
+    ["overview", "类型策略", "type-C"],
+    ["recognitionTypes", "识别类型", "C"],
+    ["recognitionRules", "识别规则", "special"],
+    ["metadataPolicies", "元数据策略", "C"],
+    ["namingPolicies", "命名规则", "A"],
+    ["classificationPolicies", "分类规则", "A"],
+  ])(
+    "opens the disable card from the %s inventory",
+    async (section, label, id) => {
+      const { calls } = stubRules();
+      authStore.setToken("rules-token");
+      renderApp(
+        section === "overview" ? "/rules" : `/rules?section=${section}`,
+      );
+      await screen.findByRole("heading", { name: label });
+      const row = screen.getByRole("row", { name: new RegExp(id) });
+      const entry = within(row).getByRole("button", { name: "停用" });
+      calls.length = 0;
+      const user = userEvent.setup();
+      await user.click(entry);
+      const card = await screen.findByRole("dialog", {
+        name: `停用${label}`,
+      });
+      expect(within(card).getByText(new RegExp(`· ${id}$`))).toBeVisible();
+      expect(calls).toHaveLength(0);
+      await user.click(
+        within(card).getByRole("button", { name: "关闭停用确认" }),
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(entry).toHaveFocus();
+      expect(calls.some((call) => call.method === "POST")).toBe(false);
+    },
+  );
+
+  it("keeps enable on its existing inline confirmation and publishes once", async () => {
+    const initialInventory = {
+      ...rulesPayload,
+      sections: {
+        ...rulesPayload.sections,
+        recognitionTypes: rulesPayload.sections.recognitionTypes.map(
+          (item) => ({
+            ...item,
+            enabled: false,
+          }),
+        ),
+      },
+    };
+    const { calls } = stubRules({ inventory: initialInventory });
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=recognitionTypes");
+    const row = await screen.findByRole("row", { name: /Special/ });
+    const user = userEvent.setup();
+    await user.click(within(row).getByRole("button", { name: "启用" }));
+    expect(screen.getByRole("group", { name: "确认启用对象" })).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const fetchMock = vi.mocked(fetch);
+    const base = fetchMock.getMockImplementation()!;
+    let inventory = initialInventory;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith(inventoryPath)) {
+        return new Response(JSON.stringify(inventory), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/objects/recognitionTypes/C/state/enable")) {
+        inventory = {
+          ...initialInventory,
+          sections: {
+            ...initialInventory.sections,
+            recognitionTypes: initialInventory.sections.recognitionTypes.map(
+              (item) => ({ ...item, enabled: true }),
+            ),
+          },
+        };
+      }
+      return base(input, init);
+    });
+    await user.click(screen.getByRole("button", { name: "确认" }));
+    expect(
+      await screen.findByText(/识别类型 C 已启用,新的 Active 已发布。/),
+    ).toBeVisible();
+    expect(await within(row).findByText("已启用")).toBeVisible();
+    expect(
+      calls.filter(
+        (call) => call.method === "POST" && call.url.endsWith("/state/enable"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it.each(["rules_object_referenced", "configuration_version_conflict"])(
+    "keeps a %s refusal in the disable card with a read-only next step",
+    async (code) => {
+      const { calls } = stubRules();
+      authStore.setToken("rules-token");
+      renderApp("/rules?section=recognitionTypes");
+      const row = await screen.findByRole("row", { name: /Special/ });
+      const user = userEvent.setup();
+      await user.click(within(row).getByRole("button", { name: "停用" }));
+      const card = await screen.findByRole("dialog", {
+        name: "停用识别类型",
+      });
+      const fetchMock = vi.mocked(fetch);
+      const base = fetchMock.getMockImplementation()!;
+      let disableRequests = 0;
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (
+          method === "POST" &&
+          url.endsWith("/objects/recognitionTypes/C/state/disable")
+        ) {
+          disableRequests += 1;
+          calls.push({
+            method,
+            url,
+            body:
+              typeof init?.body === "string"
+                ? JSON.parse(init.body)
+                : undefined,
+          });
+          return new Response(
+            JSON.stringify({
+              error: {
+                code,
+                details: {
+                  durableState: "active_unchanged",
+                  sideEffects: "none",
+                  nextAction: "read the current Active before another decision",
+                },
+              },
+            }),
+            {
+              status: 409,
+              headers: { "Content-Type": "application/json" },
+            },
+          );
+        }
+        return base(input, init);
+      });
+      await user.click(within(card).getByRole("button", { name: "确认停用" }));
+      expect(
+        await within(card).findByText(
+          code === "rules_object_referenced"
+            ? /仍被引用，服务端拒绝停用/
+            : /Active 已变化,本次保存未生效/,
+        ),
+      ).toBeVisible();
+      expect(
+        within(card).getByText(/读取当前清单核对已发布状态/),
+      ).toBeVisible();
+      expect(within(row).getByText("已启用")).toBeVisible();
+      expect(disableRequests).toBe(1);
+
+      await user.click(
+        within(card).getByRole("button", { name: "读取当前清单核对结果" }),
+      );
+      expect(
+        await within(card).findByText(/当前仍为已启用，未观察到停用结果/),
+      ).toBeVisible();
+      expect(within(card).getByText(/本次只读取清单，没有重放/)).toBeVisible();
+      expect(disableRequests).toBe(1);
+      expect(
+        calls.filter(
+          (call) =>
+            call.method === "POST" && call.url.endsWith("/state/disable"),
+        ),
+      ).toHaveLength(1);
+    },
+  );
+
+  it("keeps an unknown disable above an empty filtered list and verifies without replay", async () => {
+    const { calls } = stubRules();
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=recognitionTypes");
+    await screen.findByRole("heading", { name: "识别类型" });
+    const user = userEvent.setup();
+    const search = screen.getByRole("searchbox", {
+      name: "搜索名称、ID 或摘要",
+    });
+    await user.type(search, "C");
+    const stateFilter = screen.getByRole("combobox", { name: "筛选状态" });
+    await user.selectOptions(stateFilter, "enabled");
+    const row = await screen.findByRole("row", { name: /Special/ });
+    const fetchMock = vi.mocked(fetch);
+    const base = fetchMock.getMockImplementation()!;
+    let inventory = rulesPayload;
+    let disableRequests = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith(inventoryPath)) {
+        return new Response(JSON.stringify(inventory), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (
+        method === "POST" &&
+        url.endsWith("/objects/recognitionTypes/C/state/disable")
+      ) {
+        disableRequests += 1;
+        inventory = {
+          ...rulesPayload,
+          sections: {
+            ...rulesPayload.sections,
+            recognitionTypes: rulesPayload.sections.recognitionTypes.map(
+              (item) => (item.id === "C" ? { ...item, enabled: false } : item),
+            ),
+          },
+        };
+        throw new TypeError("response lost");
+      }
+      return base(input, init);
+    });
+
+    await user.click(within(row).getByRole("button", { name: "停用" }));
+    const card = await screen.findByRole("dialog", { name: "停用识别类型" });
+    await user.click(within(card).getByRole("button", { name: "确认停用" }));
+    expect(await within(card).findByText(/停用结果未确认/)).toBeVisible();
+    expect(disableRequests).toBe(1);
+    expect(within(card).queryByRole("button", { name: "确认停用" })).toBeNull();
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(await screen.findByText("没有匹配结果")).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "停用识别类型" })).toBeVisible();
+    expect(search).toHaveValue("C");
+    const authorityReads = calls.filter((call) =>
+      call.url.endsWith("/operations/rules/form-authority"),
+    ).length;
+    await user.click(
+      screen.getByRole("button", { name: "读取当前清单核对结果" }),
     );
-    expect(document.activeElement).toBe(removeEntry);
+    expect(
+      await screen.findByText(
+        /核对当前清单：识别类型 C 当前为已停用，无需再次提交停用。/,
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(disableRequests).toBe(1);
+    expect(
+      calls.filter((call) =>
+        call.url.endsWith("/operations/rules/form-authority"),
+      ),
+    ).toHaveLength(authorityReads);
+    expect(search).toHaveValue("C");
+    expect(stateFilter).toHaveValue("enabled");
+    await waitFor(() => expect(search).toHaveFocus());
+    await user.selectOptions(stateFilter, "disabled");
+    const disabledRow = await screen.findByRole("row", { name: /Special/ });
+    expect(within(disabledRow).getByText("已停用")).toBeVisible();
   });
 
   it("offers removal only after zero-reference evidence and verifies an unknown outcome without replay", async () => {

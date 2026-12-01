@@ -240,6 +240,80 @@ test.describe("Rules workspace experience (real Python)", () => {
     ).toBeVisible();
   });
 
+  test("the disable card preserves narrow-list context and reads back the published state", async ({
+    page,
+  }) => {
+    const calls = recordApiCalls(page);
+    await connectOn(page, "/rules?section=recognitionTypes");
+    await page.getByRole("button", { name: "添加识别类型" }).click();
+    const addCard = page.getByRole("dialog", { name: "添加识别类型" });
+    await addCard.getByLabel(/^ID/).fill("patch-disable-probe");
+    await addCard.getByLabel(/^名称/).fill("待停用证明类型");
+    await addCard.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      page.getByText(/已发布为新的 Active|新的 Active 已发布/).first(),
+    ).toBeVisible();
+
+    const search = page.getByRole("searchbox", {
+      name: "搜索名称、ID 或摘要",
+    });
+    await search.fill("patch-disable-probe");
+    const stateFilter = page.getByRole("combobox", { name: "筛选状态" });
+    await stateFilter.selectOption("enabled");
+    const row = page.getByRole("row", { name: /patch-disable-probe/ });
+    await expect(row).toBeVisible();
+    await expect(row.getByText("已启用", { exact: true })).toBeVisible();
+    calls.length = 0;
+
+    await page.setViewportSize({ width: 390, height: 300 });
+    const disable = row.getByRole("button", { name: "停用", exact: true });
+    await disable.click();
+    let card = page.getByRole("dialog", { name: "停用识别类型" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("待停用证明类型 · patch-disable-probe");
+    await expect(card).toContainText(
+      "确认后会发布将该对象标记为已停用的新 Active",
+    );
+    const cancel = card.getByRole("button", { name: "取消", exact: true });
+    const confirm = card.getByRole("button", {
+      name: "确认停用",
+      exact: true,
+    });
+    await expect(cancel).toBeInViewport();
+    await expect(confirm).toBeInViewport();
+    await cancel.click();
+    await expect(card).toHaveCount(0);
+    await expect(disable).toBeFocused();
+    await expect(search).toHaveValue("patch-disable-probe");
+    await expect(stateFilter).toHaveValue("enabled");
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+
+    await disable.click();
+    card = page.getByRole("dialog", { name: "停用识别类型" });
+    await card.getByRole("button", { name: "确认停用", exact: true }).click();
+    await expect(
+      page.getByText(
+        /识别类型 patch-disable-probe 已停用,新的 Active 已发布。/,
+      ),
+    ).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+    await expect(search).toHaveValue("patch-disable-probe");
+    await expect(stateFilter).toHaveValue("enabled");
+    await expect(search).toBeFocused();
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" && call.path.endsWith("/state/disable"),
+      ),
+    ).toHaveLength(1);
+
+    await stateFilter.selectOption("disabled");
+    await expect(row).toBeVisible();
+    await expect(row.getByText("已停用", { exact: true })).toBeVisible();
+    await expect(search).toHaveValue("patch-disable-probe");
+  });
+
   test("the shared removal card reads impact, cancels to its row and publishes a removal", async ({
     page,
   }) => {
