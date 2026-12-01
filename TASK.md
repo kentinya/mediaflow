@@ -4,7 +4,7 @@
 Task ID: PATCH-20261201-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 578a423932f0428807dbc887bb8568553839a64b
 Difficulty: Medium
 Test Level: T4
@@ -138,3 +138,28 @@ Base 的现有停用与移除组件用例已通过，核对的是当前确认条
 Authorized bug acceptance complete: NO
 Next: SAME TASK FIX LOOP
 ```
+
+## Developer 返修交接 · 依赖改指与真实恢复旅程
+
+源码候选 `b1a49dde9728c6a75b9c97496e39f7f1f37fbed3`；B 以 Task Base
+`578a423932f0428807dbc887bb8568553839a64b` 至该候选复核。本轮源码相对上一候选
+`c1f3a47df1eef7f79ed5073c2095717f676f5c62`。未推送、未发布、未自签 PASS。
+
+- **恢复指引。** 删除「停用该依赖」建议。识别类型的引用包含识别规则时，卡片直接提示
+  「编辑该识别规则，将输出类型改为另一个已启用的识别类型」，保留真实依赖名称、ID、编辑链接，
+  以及当前 Active 未变和再次停用由服务端校验的说明。
+- **真实恢复旅程。** 现有 Special（C）用例从停用卡进入 `special-library` 编辑卡，保持规则启用，
+  将输出类型从 C 改为 A 并真实保存。返回识别类型清单再次停用 C，服务端当前引用不再包含
+  `special-library`，仅显示仍阻塞发布的 `type-C`；没有停用识别规则或绕过其他发布校验。
+- **实际验证。** 根目录治理检查 PASS、`git diff --check` 通过；
+  `tests.test_v2_rules_workspace_commands` 45 项通过。`web/` 的规则组件与 API 两个测试文件
+  100 项通过，`typecheck`、`build` 通过；真实 Python/SQLite
+  `rules-workspace.python.spec.ts` 26 项通过（127.28 秒）。受影响测试累计约 2.5 分钟，
+  低于本轮开发时间的 30%。构建资产为 `index-Bx8FLpNW.js` / `index-ac2T461h.css`。
+- **过程记录。** 两条前端命令首次误在仓库根目录执行，因没有 `package.json` 未启动；切换到
+  Task 指定的 `web/` 后取得上述完整结果。生产构建保留既有 chunk-size 提示。
+- **剩余风险与分工。** Developer 未执行全仓 T4 门禁。真实浏览器已复验本轮引用改指及后续
+  服务端阻塞读回；未知结果关闭重开、窄屏成功、启用和移除回归同次通过。B 仍需独立复核并运行
+  完整回归。
+
+Next: B REVIEW `b1a49dde9728c6a75b9c97496e39f7f1f37fbed3`
