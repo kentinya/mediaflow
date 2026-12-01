@@ -770,6 +770,15 @@ never automatically Add again, reset the database or move media. Existing saved 
   filter, scroll and unsaved input; changing family clears the keyword. A failed background reread labels the old
   snapshot as not current and offers a bounded recovery. Forms retain correctable tab-scoped input,
   not credentials or publication authority.
+- **Disable from a list:** choose `停用` on an enabled row in the type-binding inventory or the
+  Recognition Type, Recognition Rule, Metadata, Naming, or Classification list. The centered card
+  identifies the object by name and ID. Cancelling returns focus to the row. `确认停用` submits the
+  change, then the list rereads the published state with the same search and filter. If the filter
+  hides the disabled row, focus moves to search. A reference refusal gives the published state and
+  available edit links. For a recognition rule that uses the target type, edit the rule and select
+  another enabled output type. If the publication result is unknown, choose
+  `读取当前清单核对结果` to read the current state. That action remains available when the same
+  Disable card is reopened from its row on the current list.
 - **Success:** focused whole-graph checked publication becomes Active for every consumer. Real rule
   priority/score/ambiguity/stop-on-match remains authoritative; one enabled binding per type. C keeps
   C under A Naming/Classification/Organize reuse. Save starts no work or execution authority.
@@ -855,8 +864,10 @@ safety semantics remain.
   publication and an Active change observed while visible reread the same exact Active, preserving
   the open form, filters and scroll; a failed background reread labels the old snapshot as not
   current and offers a bounded reread. Late old responses cannot replace a newer read.
-- **Settings/action:** types stay compact; recognition rules clearly connect nested conditions to
-  output type; bindings show one type and four downstream policies. Metadata separates query/locale,
+- **Settings/action:** types stay compact. A new recognition rule opens with an empty AND group.
+  Add the first condition or explicitly choose `始终匹配` before saving. Recognition rules connect
+  conditions to the output type. The compact binding card shows one type and four downstream
+  policies. The six families with an enable state share a compact switch. Metadata separates query/locale,
   matching and request limits. Naming separates movie/TV templates, centralizes variable help,
   supports long templates and highlights supported placeholders inside the editable template by
   field group while preserving native selection, IME, multiline and raw saved values. Classification
