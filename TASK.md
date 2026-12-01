@@ -1,22 +1,45 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task PATCH-20261201-2 — 整理规则列表停用确认卡
 
 ```text
-Last Task: PATCH-20261201-1 — 整理规则卡片与新建条件
+Task ID: PATCH-20261201-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Reviewed: 9323a51677427ddbd5a41d88e6716b03c471c77f..c3e1e2507139c5e2baf1cc22f35cb760f4df02c7
-Handoff: d9e4f51e28b0ccd7807db45e205d791a89bbf744
-Decision: PASS
-Authorized bug acceptance complete: YES
-Next: NO ACTIVE IMPLEMENTATION TASK
+Status: PLANNED
+Task Base: 578a423932f0428807dbc887bb8568553839a64b
+Difficulty: Medium
+Test Level: T4
+Planner / Reviewer: B
+Implementation Authorization: USER AUTHORIZED
 ```
 
-B 独立审查完整范围，交接相对源码候选只改 `TASK.md`。原 Task 范围、开发指导和两轮交接保存在 `d9e4f51e:TASK.md`。
-[整理规则完整旅程](docs/product-experience.md#recognition-and-rules)
+用户要求整理规则列表的「停用」也用弹卡。当前从「整理规则 → 识别类型」点击已启用对象行里的「停用」，确认条出现在表格区域顶部。同行的「移除」使用居中弹卡。两处入口均已在实际列表组件与现有组件测试中核对。规划前本地 `main`、工作区和暂存区干净，治理检查通过。
+[列表及现有确认条](web/src/features/rules/RulesWorkspacePage.tsx#L778) · [整理规则旅程](docs/product-experience.md#recognition-and-rules) · [规则要求](docs/v2-requirements.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)
 
-- 概览里的添加、编辑和复制类型策略卡片已去掉三处小标题，字段和复用说明均可用。新建识别规则打开即能添加条件。空 AND 组保留输入且未发保存请求，补条件后提交一次并能重开读回。单项测试分别得到匹配输出 C 和不匹配，显式「始终匹配」保存及复制读回通过。
-- 六类启停卡片的开关与资源库对齐。逐张检查了桌面和 390px 深浅主题截图。点击与空格可切换，保存停用后重开能读回，取消草稿后仍显示原保存状态。整理策略清单回归、上轮启停断言、两会话发布冲突恢复及 C 复用 A 命名和分类后仍为 C 均通过。
-- Vitest 全量 1836 项、Web Playwright 全量 316 项、真实 Python 整理规则 Playwright 23 项通过。静态检查、生产构建、源码外 wheel 安装、Docker 发布安全检查及 Worker 重启读回 Active 通过。构建仍有既有的包体积提示。
-- Python 全量 2395 项中 2387 项通过，7 项按环境条件跳过，1 项因 B 编写的 Task 测试分工标题与文档检查约定不一致而失败。B 修正活动 Task 的两个标题后，原失败项和其余发布政策与治理检查共 28 项复跑通过。此处复用其余全量结果，修正范围只有 `TASK.md`。
+## 范围与验收
 
-日志、截图与制品标识保存在本地 `.git/validation-evidence/c3e1e2507139c5e2baf1cc22f35cb760f4df02c7/B-review/`。
+- 从概览的类型策略清单，或识别类型、识别规则、元数据策略、命名规则、分类规则清单，点击已启用对象的「停用」。在原清单上打开与「移除」同样居中的确认卡，标题显示「停用」和对象类型，正文显示名称、ID 和确认后会发布新配置的说明。390px 窄屏可见「取消」和「确认停用」，支持键盘操作。
+- 打开、取消、按 Escape 或点关闭共发送零次状态修改请求。取消回到原按钮，搜索、状态筛选和列表位置保留。
+- 点「确认停用」后通过现有发布命令提交一次，发布中卡片显示进度。发布成功后读回「已停用」，保留筛选及搜索。若「已启用」筛选使原行退出清单，焦点回到该清单的搜索框等可用控件。
+- 服务端因引用或发布冲突拒绝时，卡片显示失败原因和下一步，清单显示已发布状态。提交结果未确认时，卡片提供「读取当前清单核对结果」，按实际读回的对象状态给出结论。核对动作只发送读取请求。适用 `UX-001/002/004`、`V2-UX-004` 与 `V2-RULES-002/004/007/008/010`。
+- 本 Task 的界面改动限于上述六个清单里的「停用」确认。整理策略清单仅展示其操作配置。既有「启用」和「移除」入口纳入回归。
+
+## 开发指导
+
+1. 在 `RulesWorkspacePage.tsx` 按已有 `PendingListCommand` 的目标状态接入停用卡。参考 `RemoveObjectCard` 的 `ModalCardShell`、`useModalLayer`、标题及页脚。停用卡与表格滚动区分开呈现，筛选后清单为空时也能完成当前结果核对。移除卡的引用预检用于移除，停用卡直接让用户确认本次操作。
+2. 复用 `fetchRuleActiveAuthority`、`setRuleObjectEnabled(..., false, ...)`、原发布权限和清单读回。确认成功后按原行是否仍在筛选结果中恢复焦点。只读用户沿用现有清单操作权限。
+3. 将停用的已知拒绝和结果未确认分别落在卡片内，使用停用文案。沿用当前清单读回，在未知结果时说明当前状态以及接下来可做什么。当前已停用只证明清单状态。只读核对跑通后再由用户决定是否重新确认操作。引用与冲突的判断以服务端结果为准。
+
+## 测试与交接
+
+### Developer — affected tests
+
+- 更新现有 `RulesWorkspacePage.test.tsx` 的停用和移除旅程，同一用例覆盖开卡、取消、确认、一次提交和清单读回。对停用补引用或冲突拒绝，以及提交成功但回复未送达后仅核对清单的覆盖。保留移除和只读用例。
+- 在现有 `rules-workspace.python.spec.ts` 从真实清单选择可停用的启用对象。核对窄屏取消与焦点恢复，再确认停用并验证已启用筛选下的列表及已停用状态。
+- 根目录运行 `python3 scripts/check_governance.py`、`git diff --check` 和 `.venv/bin/python -m unittest tests.test_v2_rules_workspace_commands`。在 `web/` 运行 `npm run test -- run src/features/rules/RulesWorkspacePage.test.tsx src/shared/api/rules-workspace-api.test.ts`、`npm run typecheck`、`npm run build` 和 `npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/rules-workspace.python.spec.ts`。交接记录候选提交与实际结果。测试实例由测试命令自行清理。
+
+### B — acceptance and full regression
+
+独立审查完整 Base..候选。沿实际清单复验弹卡、取消、引用拦截、发布后读回、筛选退场及结果核对。因「确认停用」会发布新的 Active，按 T4 验证发布冲突、权限与运行时读回，再跑适用的完整回归。集中运行关联门禁，测试时间少于本轮的 50%。
+[开发流程和 T4 门禁](docs/development-workflow.md#shared-full-regression-commands)
+
+Base 的现有停用与移除组件用例已通过，核对的是当前确认条。实现后按本 Task 验收确认卡。
