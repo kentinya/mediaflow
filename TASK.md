@@ -4,16 +4,31 @@
 Task ID: PATCH-20261201-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 9323a51677427ddbd5a41d88e6716b03c471c77f
 Difficulty: Medium
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED
+Reviewed: 9323a51677427ddbd5a41d88e6716b03c471c77f..b54320844da2390896c62e713b298b9982022d52
+Handoff: 7498758af1b725740e0492efc3bf91befa32e07c
+Decision: FIX REQUIRED
+Next: DEVELOPER FIX SAME TASK
 ```
 
 本地 `main` 的 Base 为 `9323a516`，计划前工作区与暂存区均干净，治理检查通过。问题在该版本的真实 Python/SQLite 测试站复现。适用 `V2-RULES-003/004/007/010/011`，沿用整理规则现有入口、字段和发布合同。
 [整理规则完整旅程](docs/product-experience.md#recognition-and-rules)
+
+## B 复核 · Web 回归仍检查旧的启停文案
+
+从「整理规则 → 识别类型 → 添加识别类型」打开卡片，开关旁显示「启用」，按空格后显示「停用」。这符合本 Task 的验收。现有 Web 回归在同一条旅程仍等待「已启用」，首次断言超时，后续停用和再次启用的断言也仍使用旧文案。
+[失败的断言](web/tests/e2e/rules-readiness.spec.ts#L685)
+
+Developer 将该用例的三个状态文案断言同步为「启用」「停用」「启用」，保留原有键盘切换和复选框状态断言。先运行 `npm run test:e2e -- tests/e2e/rules-readiness.spec.ts` 并提交实际结果。B 在新候选执行 T4 全量门禁。
+
+B 已审查完整范围。交接相对源码候选只修改 `TASK.md`。生产构建通过，真实 Python 浏览器定向 3 项和 Python 命令定向 3 项通过。独立在浏览器用新建 AND 组试识别，确认样例分别匹配并输出 C、正常不匹配。空组保存未发请求，补条件后只发一次保存且重开读回。桌面深色和 390×300 浅色的元数据开关可用空格切换，取消后重开仍显示原状态。Web 受影响用例 1 项失败，已保留日志与 trace，全量 T4 等修正候选。
+
+证据位于 `.git/validation-evidence/b54320844da2390896c62e713b298b9982022d52/B-review/`。
 
 ## 复现与验收
 
