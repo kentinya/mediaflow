@@ -279,6 +279,6 @@ Docker 安全门禁；由 B 对修正候选继续完成 T4。
   `dist/assets/index-DDB4pUlQ.css` 与 `dist/assets/index-D2o7WA0X.js`，保留既有大 chunk 警告。
   `storage-management.spec.ts` 最终 46/46 通过（44.5 秒）。首轮完整 E2E 的既有 44 项通过，新增窄屏
   2 项因测试误把 `line-height: normal` 解析为数值而失败；修正断言后两项复跑及完整 46 项均通过。
-- **验证用时。** 测试、静态检查与构建累计约 2 分 20 秒，低于本轮约 12 分钟开发时间的 30%。
+- **验证用时。** 测试、静态检查与构建累计约 2 分 20 秒，低于本轮约 11 分钟开发时间的 30%。
 - **剩余风险与分工。** Web E2E 使用仓库 fake API；真实 Python/SQLite/Worker 生命周期、真实 Provider
   默认值/清除后的复制对账、截图、全量 T4、打包与安全门禁由 B 对上述候选独立验收。没有已知功能失败。
