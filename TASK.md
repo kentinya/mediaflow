@@ -4,7 +4,7 @@
 Task ID: PATCH-20261201-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 578a423932f0428807dbc887bb8568553839a64b
 Difficulty: Medium
 Test Level: T4
@@ -222,3 +222,19 @@ Python 分组首次导入失败，补齐仓库导入路径后重跑。一项手�
 原断言单独重跑通过。B 停止尚未完成的 Python 分组。本轮并行测试窗口约 3 分 40 秒，
 超过本轮时间的 50%。日志在
 `.git/validation-evidence/ccce8cd58272dbbe81df6f291dbe0328e05d203a/B-review/`。
+
+## Developer 返修交接 · 规则身份浏览器回归
+
+源码候选 `95bf7a58563bcbfa9e745e043e0e07512c3e21d5`；B 以 Task Base
+`578a423932f0428807dbc887bb8568553839a64b` 至该候选复核。本轮仅修改
+`web/tests/e2e/rules-identity.spec.ts`，业务实现沿用上一候选。未推送、未发布、未自签 PASS。
+
+- **真实生命周期定位。** 编辑卡按对象名称「加号对象」定位，并断言不可变 ID 仍为
+  `proof+type`；行内停用后在「停用识别类型」卡内点击「确认停用」。改名、复制、发布读回、
+  移除及写入请求断言保持不变。
+- **实际验证。** 根目录治理检查 PASS、`git diff --check` 通过。`web/` 下
+  `npm run test:e2e -- tests/e2e/rules-identity.spec.ts` 7 项通过（12.4 秒），
+  `npm run lint`、`npm run format:check` 通过。首次两条 npm 命令误在仓库根目录执行，因无
+  `package.json` 未启动；切换到 `web/` 后取得上述完整结果。测试耗时低于本轮开发时间的 30%。
+- **剩余风险与分工。** Developer 未执行全仓 T4 门禁；本轮没有业务源码改动，未重复运行其他
+  浏览器或组件套件。B 需在该候选恢复完整回归并独立验收。
