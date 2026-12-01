@@ -2522,13 +2522,14 @@ class ConfigurationObjectService:
         expected_digest: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
     ) -> ManagedConfigurationRevision:
-        """Publish one explicit, disabled copy of an exact Active Storage.
+        """Publish one explicit copy of an exact Active Storage.
 
         ``new_storage_id`` / ``new_name`` remains the compatible two-field
-        request. The typed form may instead submit one complete candidate,
-        which is validated by the same Save boundary. A source's unexposed
-        supported options survive a same-type copy; changing provider starts
-        with only the new provider's submitted options.
+        request and preserves the source enabled state. The typed form may
+        instead submit one complete candidate, which is always published
+        disabled and validated by the same Save boundary. A source's unexposed
+        supported options survive a same-type typed copy; changing provider
+        starts with only the new provider's submitted options.
         """
         active = self._require_storage_command_active(
             storage_id,
@@ -2568,6 +2569,8 @@ class ConfigurationObjectService:
                 candidate["options"] = self._merged_storage_options(source, submitted)
             else:
                 candidate["options"] = copy.deepcopy(dict(submitted))
+            # New typed copies never carry runtime enablement from their source.
+            candidate["enabled"] = False
         else:
             if new_storage_id is None or new_name is None:
                 raise ValueError(
@@ -2575,8 +2578,6 @@ class ConfigurationObjectService:
                 )
             candidate["id"] = new_storage_id
             candidate["name"] = new_name
-        # New copies never carry runtime enablement from their source.
-        candidate["enabled"] = False
         projected = self.storage_form_document(candidate)
         save_candidate = {
             key: projected[key]

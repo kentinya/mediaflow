@@ -5032,11 +5032,7 @@ class MediaFlowApi:
                         expected_digest=document["expectedDigest"],
                     )
 
-                result_id = (
-                    copy_candidate["storageId"]
-                    if copy_candidate is not None
-                    else document["newStorageId"]
-                )
+                result_id = None
             else:
                 if set(document) != required | {"enabled"}:
                     raise ValueError(
@@ -5061,6 +5057,12 @@ class MediaFlowApi:
                 revision = command(
                     lambda rev: prepared.append(self._prepare_storage_binding_for_revision(rev))
                 )
+                if result_id is None:
+                    result_id = (
+                        copy_candidate["storageId"]
+                        if copy_candidate is not None
+                        else document["newStorageId"]
+                    )
                 if len(prepared) != 1:
                     raise ResourceLibrarySaveError(
                         "storage_runtime_failed",

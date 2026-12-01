@@ -2080,6 +2080,55 @@ describe("Storage lifecycle actions", () => {
     ).toHaveLength(0);
   });
 
+  it("uses an unoccupied copy ID found outside the visible inventory page", async () => {
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (
+        url.startsWith(INVENTORY_PATH) &&
+        url.includes("q=nas-media-copy-2")
+      ) {
+        return jsonResponse(commandInventoryPayload([]));
+      }
+      if (url.startsWith(INVENTORY_PATH) && url.includes("q=nas-media-copy")) {
+        return jsonResponse(
+          commandInventoryPayload([
+            { ...STORAGE_SMB, id: "nas-media-copy", name: "Hidden Copy" },
+          ]),
+        );
+      }
+      if (url.startsWith(INVENTORY_PATH)) {
+        return jsonResponse(commandInventoryPayload([STORAGE_SMB]));
+      }
+      if (url === "/api/storages" && method === "GET") {
+        return jsonResponse({
+          active: SMB_EDIT_PROJECTION.active,
+          sideEffects: "none",
+        });
+      }
+      if (url.endsWith("/api/storages/nas-media/edit")) {
+        return jsonResponse(SMB_EDIT_PROJECTION);
+      }
+      return jsonResponse(detailPayload(STORAGE_SMB));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
+    const copy = await screen.findByRole("dialog", { name: "复制存储" });
+
+    expect(await within(copy).findByLabelText("存储 ID *")).toHaveValue(
+      "nas-media-copy-2",
+    );
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes("q=nas-media-copy-2"),
+      ),
+    ).toBe(true);
+  });
+
   it("publishes one disabled typed copy and confirms with a short toast", async () => {
     let submitted: Record<string, unknown> | null = null;
     const fetchMock = stubWorkspace({
@@ -2362,9 +2411,38 @@ describe("Storage lifecycle actions", () => {
     expect(
       within(copy).getByRole("button", { name: "保存副本" }),
     ).toBeDisabled();
+    await userEvent.click(
+      within(copy).getByRole("button", { name: "关闭复制存储" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "复制存储" })).toBeNull(),
+    );
+
+    await userEvent.click(screen.getByLabelText("更多操作 NAS 媒体"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
+    const reopened = await screen.findByRole("dialog", { name: "复制存储" });
+    expect(
+      await within(reopened).findByText(/本次复制结果尚未确认/),
+    ).toBeVisible();
+    expect(within(reopened).getByLabelText("存储 ID *")).toHaveValue(
+      "nas-copy-unknown",
+    );
+    await userEvent.click(
+      within(reopened).getByRole("button", { name: "下一步" }),
+    );
+    await userEvent.click(
+      within(reopened).getByRole("button", { name: "下一步" }),
+    );
+    await userEvent.click(
+      within(reopened).getByRole("button", { name: "下一步" }),
+    );
+    expect(
+      within(reopened).getByRole("button", { name: "保存副本" }),
+    ).toBeDisabled();
+    expect(copyPosts).toBe(1);
 
     await userEvent.click(
-      within(copy).getByRole("button", { name: "核实当前状态" }),
+      within(reopened).getByRole("button", { name: "核实当前状态" }),
     );
     expect(
       await screen.findByText("已核对：当前存储清单包含「NAS Copy Unknown」。"),
@@ -2418,6 +2496,56 @@ describe("Storage lifecycle actions", () => {
       fetchMock.mock.calls.filter(
         ([url, init]) =>
           String(url).endsWith("/api/storages/r2-media/disable") &&
+          init?.method === "POST",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("restores an unknown enable intent for verification without resubmitting", async () => {
+    const disabled = {
+      ...STORAGE_R2,
+      enabled: false,
+      references: {
+        ...STORAGE_R2.references,
+        total: 0,
+        resourceLibraries: 0,
+        mediaLibraries: 0,
+      },
+    };
+    const fetchMock = stubWorkspace({
+      items: [disabled],
+      detail: detailPayload(disabled),
+      onSave: () => [500, errorPayload("internal_error")],
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "启用" }));
+    const card = await screen.findByRole("dialog", {
+      name: "启用存储 R2 media",
+    });
+    await userEvent.click(
+      within(card).getByRole("button", { name: "确认启用" }),
+    );
+    expect(await within(card).findByText(/状态变更结果尚未确认/)).toBeVisible();
+    await userEvent.click(within(card).getByRole("button", { name: "关闭" }));
+
+    await userEvent.click(screen.getByLabelText("更多操作 R2 media"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "启用" }));
+    const reopened = await screen.findByRole("dialog", {
+      name: "启用存储 R2 media",
+    });
+    expect(
+      within(reopened).getByRole("button", { name: "确认启用" }),
+    ).toBeDisabled();
+    expect(
+      within(reopened).getByRole("button", { name: "读取当前状态核对" }),
+    ).toBeVisible();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith("/api/storages/r2-media/enable") &&
           init?.method === "POST",
       ),
     ).toHaveLength(1);
@@ -2531,11 +2659,27 @@ describe("Storage lifecycle actions", () => {
       within(card).getByRole("button", { name: "确认停用" }),
     );
     expect(await within(card).findByText(/状态变更结果尚未确认/)).toBeVisible();
+    await userEvent.click(within(card).getByRole("button", { name: "关闭" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "停用存储 R2 media" }),
+      ).toBeNull(),
+    );
+    await userEvent.click(screen.getByLabelText("更多操作 R2 media"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    const reopened = await screen.findByRole("dialog", {
+      name: "停用存储 R2 media",
+    });
+    expect(
+      within(reopened).getByRole("button", { name: "确认停用" }),
+    ).toBeDisabled();
     await userEvent.click(
-      within(card).getByRole("button", { name: "读取当前状态核对" }),
+      within(reopened).getByRole("button", {
+        name: "读取当前状态核对",
+      }),
     );
     expect(
-      await within(card).findByText(/尚不能确认原请求是否已完成/),
+      await within(reopened).findByText(/当前目标状态尚未达到本次意图/),
     ).toBeVisible();
     expect(
       fetchMock.mock.calls.filter(
@@ -2544,6 +2688,70 @@ describe("Storage lifecycle actions", () => {
           init?.method === "POST",
       ),
     ).toHaveLength(1);
+  });
+
+  it("does not turn a generic 404 into confirmed removal", async () => {
+    let requestReturnedUnknown = false;
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === "/api/storages" && method === "GET") {
+        return jsonResponse({
+          active: requestReturnedUnknown
+            ? {
+                revisionId: "rev-2",
+                version: 4,
+                revisionSequence: 3,
+                status: "active",
+                digest: "digest-2",
+              }
+            : SMB_EDIT_PROJECTION.active,
+          sideEffects: "none",
+        });
+      }
+      if (url.endsWith("/api/storages/r2-media/edit")) {
+        return jsonResponse({
+          ...SMB_EDIT_PROJECTION,
+          storage: {
+            ...SMB_EDIT_PROJECTION.storage,
+            id: STORAGE_R2.id,
+            name: STORAGE_R2.name,
+            enabled: STORAGE_R2.enabled,
+          },
+        });
+      }
+      if (url.endsWith("/api/storages/r2-media") && method === "DELETE") {
+        requestReturnedUnknown = true;
+        return jsonResponse(errorPayload("internal_error"), 500);
+      }
+      if (url.endsWith("/storage/r2-media") && method === "GET") {
+        return requestReturnedUnknown
+          ? jsonResponse(errorPayload("not_found"), 404)
+          : jsonResponse(detailPayload(STORAGE_R2));
+      }
+      if (url.startsWith(INVENTORY_PATH)) {
+        return jsonResponse(commandInventoryPayload([STORAGE_R2]));
+      }
+      return jsonResponse(detailPayload(STORAGE_R2));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+    const remove = await screen.findByRole("alertdialog", {
+      name: "移除存储配置 R2 media",
+    });
+    await userEvent.click(
+      within(remove).getByRole("button", { name: "确认移除" }),
+    );
+    expect(await within(remove).findByText(/移除结果尚未确认/)).toBeVisible();
+    await userEvent.click(
+      within(remove).getByRole("button", { name: "读取当前状态核对" }),
+    );
+    expect(await within(remove).findByText(/通用缺失/)).toBeVisible();
+    expect(screen.queryByText(/已不在当前存储清单中/)).toBeNull();
   });
 });
 

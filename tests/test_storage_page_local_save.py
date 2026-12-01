@@ -1391,7 +1391,8 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual(status, 200, copied)
         copied_storage = self.storage_of("lifecycle-copy")
         self.assertIsNotNone(copied_storage)
-        self.assertFalse(copied_storage["enabled"])
+        # The two-field API keeps its Base behavior and copies enablement.
+        self.assertTrue(copied_storage["enabled"])
 
         for action, enabled in (("disable", False), ("enable", True)):
             current = self.configuration.active()
@@ -1636,6 +1637,35 @@ class StoragePageLocalSaveTests(unittest.TestCase):
             self.assertEqual(status, 200, copied_root)
             self.assertEqual(self.storage_of(target_id)["rootPath"], root_path)
             self.assertFalse(self.storage_of(target_id)["enabled"])
+        self.assertEqual(self.source.mutations, [])
+        self.assertEqual(self.target.mutations, [])
+
+    def test_typed_copy_rejects_missing_candidate_identity_before_publish(self) -> None:
+        active = self.active_identity()
+        before = self.configuration.active()
+        status, rejected = request(
+            self.api,
+            f"{SAVE_ROUTE}/source-storage/copy",
+            method="POST",
+            body={
+                "candidate": {
+                    "name": "Missing Identity",
+                    "type": "local",
+                    "rootPath": str(self.root / "source"),
+                    "readOnly": True,
+                    "enabled": False,
+                    "options": {},
+                },
+                "expectedRevisionId": active["revisionId"],
+                "expectedVersion": active["revisionSequence"],
+                "expectedDigest": before.digest,
+            },
+        )
+
+        self.assertEqual(status, 400, rejected)
+        self.assertEqual(rejected["error"]["code"], "invalid_request")
+        self.assertEqual(self.configuration.active().revision_id, before.revision_id)
+        self.assertIsNone(self.storage_of("missing-identity"))
         self.assertEqual(self.source.mutations, [])
         self.assertEqual(self.target.mutations, [])
 
