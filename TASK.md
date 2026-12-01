@@ -7,7 +7,7 @@
 Task ID: PATCH-20261201-4
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7
 Difficulty: Medium
 Test Level: T4
@@ -98,3 +98,24 @@ V2-STO-001、V2-AUTH-003；[存储管理旅程](docs/product-experience.md#stora
 
 不重做列表、查看、添加、编辑或启用旅程，不改自动化和整理规则页，不改共享通知系统或 OpenList 适配器；
 不新增 API 路由、数据库字段、运行时配置格式或物理文件操作。
+
+## Developer 交接
+
+源码候选：`ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..bc7f6a3331ec27a5556dc88b26a2fa520bc819a7`。
+实现 Head 为 `bc7f6a3331ec27a5556dc88b26a2fa520bc819a7`；未推送、未发布、未自签 PASS。
+
+- **实现。** 复制从 `More` 菜单复用四步 `StorageEditCard`，带入当前源配置并生成可修改的新 ID 和
+  `名称（副本）`；副本由后端固定停用。`POST /api/storages/{id}/copy` 继续兼容旧
+  `newStorageId/name` 请求，并接受严格字段的单次 checked 候选；同类型保留未展示的受支持源选项，
+  切换类型使用新类型选项。停用/移除改为居中确认卡，打开时读取对象、引用及精确 Active，确认后才发送
+  原 API 请求；旧 Active、来源变化、引用拒绝、未知回执和按目标 ID 的核对均留在对应卡内。三种已确认
+  成功使用右上角 4 秒短提示，不回放成功请求。
+- **实际验证。** 根目录 `python3 scripts/check_governance.py` PASS、`git diff --check` 通过；
+  `.venv/bin/python -m unittest discover -s tests -p 'test_storage_page_local_save.py'` 26 项通过；
+  `.venv/bin/python -m unittest discover -s tests -p 'test_v2_storage_operations.py'` 20 项通过。
+  `web/` 下指定 Vitest 3 个文件 124 项通过，`npm run typecheck`、指定文件 ESLint/Prettier、
+  `npm run build` 通过；`npm run test:e2e -- tests/e2e/storage-management.spec.ts` 44 项通过
+  (43.5 秒)。构建产物为 `dist/assets/index-BKiPDtQU.css` 与
+  `dist/assets/index-CqumF1ao.js`。本轮验证执行约 3.5 分钟，低于本轮约 28 分钟开发时间的 30%。
+- **剩余风险与分工。** Web E2E 使用仓库本地 fake API，真实 Python/SQLite/Worker、生产 Web 截图与
+  全量 T4 回归、打包和安全门禁仍需 B 独立验收。生产构建保留既有的大 chunk 警告；没有已知功能失败。
