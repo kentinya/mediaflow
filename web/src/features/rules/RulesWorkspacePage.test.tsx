@@ -1116,7 +1116,12 @@ describe("RulesWorkspacePage", () => {
       "href",
       "/rules/edit/recognitionRules/special",
     );
-    expect(within(card).getByText(/改指有效对象/)).toBeVisible();
+    expect(
+      within(card).getByText(
+        /编辑该识别规则，将输出类型改为另一个已启用的识别类型/,
+      ),
+    ).toBeVisible();
+    expect(within(card).queryByText(/停用该依赖/)).toBeNull();
 
     await user.click(
       within(card).getByRole("button", { name: "读取当前清单核对结果" }),

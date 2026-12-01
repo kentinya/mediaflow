@@ -344,7 +344,12 @@ test.describe("Rules workspace experience (real Python)", () => {
       "href",
       "/rules/edit/recognitionRules/special-library",
     );
-    await expect(card.getByText(/改指有效对象/)).toBeVisible();
+    await expect(
+      card.getByText(
+        /编辑该识别规则，将输出类型改为另一个已启用的识别类型/,
+      ),
+    ).toBeVisible();
+    await expect(card.getByText(/停用该依赖/)).toHaveCount(0);
 
     await card
       .getByRole("button", { name: "读取当前清单核对结果", exact: true })
@@ -363,11 +368,62 @@ test.describe("Rules workspace experience (real Python)", () => {
     ).toHaveLength(1);
 
     await dependency.click();
+    const editCard = page.getByRole("dialog", {
+      name: "编辑识别规则 · Special resource library",
+    });
+    await expect(editCard).toBeVisible();
+    const output = editCard.getByLabel("识别类型", { exact: true });
+    await expect(output).toHaveValue("C");
+    await output.selectOption("A");
     await expect(
-      page.getByRole("dialog", {
-        name: "编辑识别规则 · Special resource library",
-      }),
+      editCard.getByRole("checkbox", { name: /启用/ }),
+    ).toBeChecked();
+    const editResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" &&
+        response.url().endsWith("/recognitionRules/special-library"),
+    );
+    await editCard.getByRole("button", { name: "保存", exact: true }).click();
+    const editResponse = await editResponsePromise;
+    expect(editResponse.status()).toBe(200);
+    await expect(editCard).toHaveCount(0);
+    const ruleRow = page.getByRole("row").filter({
+      has: page.locator('code[title="ID special-library"]'),
+    });
+    await expect(ruleRow.getByText("已启用", { exact: true })).toBeVisible();
+
+    await page
+      .getByRole("navigation", { name: "规则分类" })
+      .getByRole("button", { name: "识别类型" })
+      .click();
+    await expect(row.getByText("已启用", { exact: true })).toBeVisible();
+    await row.getByRole("button", { name: "停用", exact: true }).click();
+    const nextCard = page.getByRole("dialog", { name: "停用识别类型" });
+    const nextResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/recognitionTypes/C/state/disable"),
+    );
+    await nextCard
+      .getByRole("button", { name: "确认停用", exact: true })
+      .click();
+    const nextResponse = await nextResponsePromise;
+    expect(nextResponse.status()).toBe(422);
+    await expect(nextCard.getByRole("alert")).toContainText(
+      "完整配置校验未通过，服务端拒绝停用；当前 Active 保持不变。",
+    );
+    await expect(
+      nextCard.getByRole("link", { name: /type-C/ }),
     ).toBeVisible();
+    await expect(
+      nextCard.getByRole("link", { name: /special-library/ }),
+    ).toHaveCount(0);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" && call.path.endsWith("/state/disable"),
+      ),
+    ).toHaveLength(2);
   });
 
   test("an unknown disable resumes reconciliation after close and reopen without a second publication", async ({

@@ -543,8 +543,14 @@ function DisableObjectCard({
       pending.impact.items.length > 0 ? (
         <div>
           <p>
-            当前 Active
-            中有以下引用。请从对应入口编辑依赖、改指有效对象，或按实际需要停用该依赖；再次停用仍由服务端校验。
+            当前 Active 中有以下引用。
+            {pending.family === "recognitionTypes" &&
+            pending.impact.items.some(
+              (item) => item.section === "recognitionRules",
+            )
+              ? "编辑该识别规则，将输出类型改为另一个已启用的识别类型。"
+              : "请从对应入口编辑依赖，改指另一个已启用的有效对象。"}
+            再次停用仍由服务端校验。
           </p>
           <ul>
             {pending.impact.items.map((item) => {
