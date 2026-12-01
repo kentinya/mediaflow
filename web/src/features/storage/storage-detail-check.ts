@@ -67,9 +67,21 @@ interface RetainedCheckAttempt {
   readonly storageId: string;
   readonly active: StorageActiveIdentity;
   readonly baselineCheckedAt: string | null;
-  readonly phase: "running" | "unknown";
+  readonly phase: "running" | "unknown" | "failed";
+  readonly failureKind: CheckFailureKind | null;
   readonly retryBlocked: boolean;
 }
+
+const CHECK_FAILURE_KINDS: readonly CheckFailureKind[] = [
+  "active",
+  "missing",
+  "permission",
+  "connection",
+  "root",
+  "credentials",
+  "unknown",
+  "check",
+];
 
 const RETAINED_PREFIX = "mediaflow.storage.detail-check:v1:";
 const attempts = new Map<string, CheckAttempt>();
@@ -122,10 +134,18 @@ function readRetained(key: string): RetainedCheckAttempt | null {
       !isActive(record.active) ||
       (record.baselineCheckedAt !== null &&
         typeof record.baselineCheckedAt !== "string") ||
-      (record.phase !== "running" && record.phase !== "unknown")
+      (record.phase !== "running" &&
+        record.phase !== "unknown" &&
+        record.phase !== "failed")
     ) {
       return null;
     }
+    const failureKind =
+      record.phase === "failed" &&
+      typeof record.failureKind === "string" &&
+      (CHECK_FAILURE_KINDS as readonly string[]).includes(record.failureKind)
+        ? (record.failureKind as CheckFailureKind)
+        : null;
     return {
       version: 1,
       principalId: record.principalId,
@@ -133,6 +153,7 @@ function readRetained(key: string): RetainedCheckAttempt | null {
       active: record.active,
       baselineCheckedAt: record.baselineCheckedAt,
       phase: record.phase,
+      failureKind,
       // Records written before this field existed only ever held an
       // unresolved phase, which already blocks a new check on its own.
       retryBlocked: record.retryBlocked === true,
@@ -146,7 +167,13 @@ function writeRetained(attempt: CheckAttempt): void {
   if (typeof window === "undefined") return;
   try {
     const key = retainedKey(attempt.key);
-    if (attempt.phase === "passed" || attempt.phase === "failed") {
+    // A conclusion that is still resend-blocked is not finished: it must
+    // survive a reload of this tab so a fresh page cannot admit a second
+    // check for the same account, Storage and Active.
+    const releaseResendLimit =
+      attempt.phase === "passed" ||
+      (attempt.phase === "failed" && !attempt.retryBlocked);
+    if (releaseResendLimit) {
       window.sessionStorage.removeItem(key);
       return;
     }
@@ -157,6 +184,7 @@ function writeRetained(attempt: CheckAttempt): void {
       active: attempt.active,
       baselineCheckedAt: attempt.baselineCheckedAt,
       phase: attempt.phase,
+      failureKind: attempt.failureKind,
       retryBlocked: attempt.retryBlocked,
     };
     window.sessionStorage.setItem(key, JSON.stringify(retained));
@@ -229,19 +257,34 @@ function getAttempt(
   ) {
     return null;
   }
-  // A reload cannot still own the old network request. Its submitted outcome
-  // remains unresolved and the next view reconciles it with a detail GET.
-  const restored: CheckAttempt = {
-    key,
-    principalId,
-    storageId,
-    active,
-    baselineCheckedAt: retained.baselineCheckedAt,
-    generation: authStore.getGeneration(),
-    phase: "unknown",
-    failureKind: "unknown",
-    retryBlocked: retained.retryBlocked,
-  };
+  // A reload cannot still own the old network request: an unresolved one is
+  // restored as unknown and the next view reconciles it with a detail GET.
+  // A resend-blocked conclusion carries over with its exact explanation so
+  // the fresh page keeps the same zero-resend boundary.
+  const restored: CheckAttempt =
+    retained.phase === "failed"
+      ? {
+          key,
+          principalId,
+          storageId,
+          active,
+          baselineCheckedAt: retained.baselineCheckedAt,
+          generation: authStore.getGeneration(),
+          phase: "failed",
+          failureKind: retained.failureKind,
+          retryBlocked: retained.retryBlocked,
+        }
+      : {
+          key,
+          principalId,
+          storageId,
+          active,
+          baselineCheckedAt: retained.baselineCheckedAt,
+          generation: authStore.getGeneration(),
+          phase: "unknown",
+          failureKind: "unknown",
+          retryBlocked: retained.retryBlocked,
+        };
   attempts.set(key, restored);
   return restored;
 }
@@ -525,14 +568,32 @@ export function useStorageDetailCheck(
     }
 
     const refreshAuthoritativeDetail = async (attempt: CheckAttempt) => {
+      /**
+       * The authoritative read-back belongs to whichever View is open right
+       * now for the same account, Storage and exact Active: a View reopened
+       * while the check was in flight receives the capabilities this check
+       * just proved. A View for another account, Storage or Active never
+       * sees this receipt.
+       */
+      const currentViewForAttempt = (): boolean => {
+        const current = intentRef.current;
+        return (
+          current !== null &&
+          current.principalId === principalId &&
+          current.storageId === attempt.storageId &&
+          sameActive(current.active, attempt.active) &&
+          authStore.getToken() === principalId &&
+          authStore.getGeneration() === generation
+        );
+      };
       try {
         const refreshed = await fetchStorageDetail(
           principalId,
-          intent.storageId,
+          attempt.storageId,
         );
-        if (!isCurrent()) return;
+        if (!currentViewForAttempt()) return;
         if (
-          refreshed.storage.id === intent.storageId &&
+          refreshed.storage.id === attempt.storageId &&
           sameActive(refreshed.activeConfiguration, attempt.active)
         ) {
           setState((previous) => ({
@@ -548,15 +609,32 @@ export function useStorageDetailCheck(
         // material this View already shows, mark its version state, tell the
         // operator to close and re-view, and reread the original filtered
         // inventory so the next View uses the new version.
-        publishNotice(failureNotice("active"));
+        setState((previous) => ({
+          ...previous,
+          notice: failureNotice("active"),
+        }));
         activeChangeRef.current();
       } catch (error) {
         if (
-          isCurrent() &&
           error instanceof ApiReadError &&
           error.category === "unauthorized"
         ) {
-          authStore.clearRejectedAuthority();
+          if (currentViewForAttempt()) authStore.clearRejectedAuthority();
+          return;
+        }
+        if (error instanceof ApiReadError && error.category === "rejected") {
+          // The exact object left the Active configuration while this check
+          // ran. Say it on the open View and reread the original filtered
+          // inventory so closing cannot reselect a row that no longer exists.
+          if (authStore.getToken() === principalId) {
+            activeChangeRef.current();
+          }
+          if (currentViewForAttempt()) {
+            setState((previous) => ({
+              ...previous,
+              notice: failureNotice("missing"),
+            }));
+          }
         }
       }
     };
@@ -753,6 +831,37 @@ export function useStorageDetailCheck(
           }
         }
         if (!admitsNewCheck()) return;
+        const unsafeEvidence = detail.latestCheck;
+        if (
+          unsafeEvidence !== null &&
+          unsafeEvidence.status !== "passed" &&
+          !unsafeEvidence.retrySafe &&
+          unsafeEvidence.current &&
+          !unsafeEvidence.stale &&
+          unsafeEvidence.storageId === intent.storageId &&
+          unsafeEvidence.revisionId === intent.active.revisionId &&
+          unsafeEvidence.revisionVersion === intent.active.version
+        ) {
+          // The server already holds an outcome it forbids re-running for
+          // this exact Active — for example evidence written by another tab
+          // or an earlier session. Admit no new POST: adopt that evidence as
+          // this View's conclusion, exactly like the reconciliation of an
+          // attempt this tab still owns.
+          const blocked: CheckAttempt = {
+            key: attemptKey(principalId, intent.storageId, intent.active),
+            principalId,
+            storageId: intent.storageId,
+            active: intent.active,
+            baselineCheckedAt: null,
+            generation,
+            phase: "unknown",
+            failureKind: null,
+            retryBlocked: true,
+          };
+          putAttempt(blocked);
+          applyEvidence(blocked, unsafeEvidence);
+          return;
+        }
         runCheck(detail);
       } catch (error) {
         if (!isCurrent()) return;

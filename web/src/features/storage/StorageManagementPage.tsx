@@ -957,6 +957,7 @@ function StorageDetailCard({
       closeDisabled={closing}
       onRequestClose={onClose}
       size="detail"
+      cardClassName="mf-storage-detail-card"
       bodyClassName="mf-modal-body-scroll"
       bodyLabel="存储详情正文"
     >

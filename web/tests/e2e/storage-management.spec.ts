@@ -56,6 +56,21 @@ async function openStorageManagement(page: Page) {
   await expect(page.getByRole("heading", { name: "存储管理" })).toBeVisible();
 }
 
+/**
+ * Reload this same tab: the memory-only entry token drops, so the session
+ * cookie restores the account and the Storage workspace reloads in place.
+ */
+async function reloadStorageManagement(page: Page) {
+  await page.reload();
+  const heading = page.getByRole("heading", { name: "存储管理" });
+  const signIn = page.getByRole("heading", { name: "登录" });
+  await expect(heading.or(signIn).first()).toBeVisible();
+  if (await signIn.isVisible()) {
+    await submitSignIn(page, accountForToken(VIEWER_TOKEN));
+  }
+  await expect(heading).toBeVisible();
+}
+
 /** The 查看 action for one storage row. */
 function viewRow(page: Page, name: string): Locator {
   return page.getByRole("button", { name: `查看 ${name}` });
@@ -520,6 +535,388 @@ test.describe("Storage management", () => {
     await expect(second.getByText("暂未收到读取结果")).toHaveCount(0);
     await expect(second.getByRole("alert")).toHaveCount(0);
     expect(checks).toHaveLength(1);
+  });
+
+  test("an explicitly unsafe check result keeps its resend limit across a real reload", async ({
+    page,
+  }) => {
+    const checks: string[] = [];
+    await resetStorage(page);
+    await connect(page);
+    await openStorageManagement(page);
+
+    let unsafeEvidence: Record<string, unknown> | null = null;
+    await page.route(
+      (url) =>
+        url.pathname ===
+        "/api/operations/storage-management/storage/local-media/check",
+      async (route) => {
+        checks.push(route.request().postData() ?? "");
+        if (unsafeEvidence !== null) {
+          await route.continue();
+          return;
+        }
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        const upstream = (await response.json()) as Record<string, unknown>;
+        unsafeEvidence = {
+          ...upstream,
+          status: "failed",
+          failureCategory: "read_only_violation",
+          retrySafe: false,
+          message: "guard rejected an attempted write",
+          nextAction: "repair the adapter, then re-view",
+          operations: [],
+        };
+        await route.fulfill({ response, json: unsafeEvidence });
+      },
+    );
+    await page.route(
+      (url) =>
+        url.pathname ===
+        "/api/operations/storage-management/storage/local-media",
+      async (route) => {
+        const response = await route.fetch();
+        if (unsafeEvidence === null) {
+          await route.fulfill({ response });
+          return;
+        }
+        const body = (await response.json()) as {
+          storage: { latestCheck: unknown };
+        };
+        body.storage.latestCheck = unsafeEvidence;
+        await route.fulfill({ response, json: body });
+      },
+    );
+
+    await viewRow(page, "本地媒体").click();
+    const first = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await expect(first.getByText("暂未收到读取结果")).toBeVisible();
+    expect(checks).toHaveLength(1);
+    await first.getByRole("button", { name: /关闭存储详情/ }).click();
+    await expect(first).toHaveCount(0);
+
+    // The view's own read-only reconciliation states the conclusion while
+    // the resend limit stays in force for this exact Active.
+    await viewRow(page, "本地媒体").click();
+    const second = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await expect(second.getByText("存储读取检查未完成")).toBeVisible();
+    expect(checks).toHaveLength(1);
+    await second.getByRole("button", { name: /关闭存储详情/ }).click();
+    await expect(second).toHaveCount(0);
+
+    // A real reload of this same tab: the retained restriction survives, so
+    // the same account, Storage and Active send zero additional POSTs —
+    // reopening keeps stating the same conclusion.
+    await reloadStorageManagement(page);
+    await viewRow(page, "本地媒体").click();
+    const reloaded = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await expect(reloaded.getByText("存储读取检查未完成")).toBeVisible();
+    await page.waitForTimeout(600);
+    expect(checks).toHaveLength(1);
+    await reloaded.getByRole("button", { name: /关闭存储详情/ }).click();
+    await expect(reloaded).toHaveCount(0);
+    await viewRow(page, "本地媒体").click();
+    const again = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await expect(again.getByText("存储读取检查未完成")).toBeVisible();
+    await page.waitForTimeout(600);
+    expect(checks).toHaveLength(1);
+    await again.getByRole("button", { name: /关闭存储详情/ }).click();
+    await expect(again).toHaveCount(0);
+
+    // Entering a different Active lifts the limit: the next view binds its
+    // one check to the successor version.
+    await page.request.post("/__test__/advance-storage-active");
+    await reloadStorageManagement(page);
+    await viewRow(page, "本地媒体").click();
+    await expect.poll(() => checks.length).toBe(2);
+    expect(JSON.parse(checks[1] ?? "{}")).toMatchObject({
+      expectedVersion: 3,
+    });
+  });
+
+  test("a reopened view receives the authoritative read-back of its shared check", async ({
+    page,
+  }) => {
+    let posts = 0;
+    let detailReads = 0;
+    let accepted: () => void = () => {};
+    const acceptedPromise = new Promise<void>((resolve) => {
+      accepted = resolve;
+    });
+    let release: () => void = () => {};
+    const releasePromise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await resetStorage(page);
+    await connect(page);
+    await openStorageManagement(page);
+    await page.route(
+      (url) =>
+        url.pathname ===
+        "/api/operations/storage-management/storage/local-media/check",
+      async (route) => {
+        posts += 1;
+        accepted();
+        await releasePromise;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.fulfill({ response });
+      },
+    );
+    await page.route(
+      (url) =>
+        url.pathname ===
+        "/api/operations/storage-management/storage/local-media",
+      async (route) => {
+        detailReads += 1;
+        await route.continue();
+      },
+    );
+
+    await viewRow(page, "本地媒体").click();
+    const first = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await expect(first.getByText("暂无适配器能力声明")).toBeVisible();
+    await acceptedPromise;
+    await first.getByRole("button", { name: /关闭存储详情/ }).click();
+    await expect(first).toHaveCount(0);
+
+    // The reopened card reuses the one in-flight check and still shows its
+    // own pre-check read of the authoritative detail.
+    await viewRow(page, "本地媒体").click();
+    const second = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await expect(second.getByText("暂无适配器能力声明")).toBeVisible();
+    await expect(second.getByText("正在读取存储")).toBeVisible();
+
+    release();
+
+    // The read-back of that single check reaches the card that is open now:
+    // the declared capabilities appear without a second POST.
+    await expect(second.getByText("移动", { exact: true })).toBeVisible();
+    await expect(second.getByText("暂无适配器能力声明")).toHaveCount(0);
+    await expect(second.getByText("正在读取存储")).toHaveCount(0);
+    expect(posts).toBe(1);
+    expect(detailReads).toBe(3);
+  });
+
+  test("a check read-back that finds the Storage removed warns and rereads the inventory", async ({
+    page,
+    context,
+  }) => {
+    const checks: string[] = [];
+    let inventoryReads = 0;
+    let accepted: () => void = () => {};
+    const acceptedPromise = new Promise<void>((resolve) => {
+      accepted = resolve;
+    });
+    let release: () => void = () => {};
+    const releasePromise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await resetStorage(page);
+    await connect(page);
+    await openStorageManagement(page);
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (
+        request.method() === "POST" &&
+        url.pathname.endsWith("/storage/openlist-media/check")
+      ) {
+        checks.push(url.pathname);
+      }
+      if (
+        request.method() === "GET" &&
+        url.pathname === "/api/operations/storage-management/inventory"
+      ) {
+        inventoryReads += 1;
+      }
+    });
+    await page.route(
+      (url) =>
+        url.pathname ===
+        "/api/operations/storage-management/storage/openlist-media/check",
+      async (route) => {
+        // The check completes against the object that still exists here.
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        accepted();
+        await releasePromise;
+        await route.fulfill({ response });
+      },
+    );
+
+    await viewRow(page, "OpenList 媒体").click();
+    const card = page.getByRole("dialog", { name: "存储详情 OpenList 媒体" });
+    await expect(card.getByText("基本信息")).toBeVisible();
+    await acceptedPromise;
+
+    // A second tab removes the unreferenced Storage through the real row
+    // menu while this check is in flight.
+    const second = await context.newPage();
+    await second.goto("/");
+    await submitSignIn(second, accountForToken(VIEWER_TOKEN));
+    await openStorageManagement(second);
+    await second.getByLabel("更多操作 OpenList 媒体").click();
+    second.once("dialog", (dialog) => void dialog.accept());
+    await second.getByRole("menuitem", { name: "移除配置" }).click();
+    await expect(viewRow(second, "OpenList 媒体")).toHaveCount(0);
+    expect(
+      (
+        await second.request.get(
+          "/api/operations/storage-management/storage/openlist-media",
+        )
+      ).status(),
+    ).toBe(404);
+    await second.close();
+
+    const inventoryBeforeReadback = inventoryReads;
+    const readback = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+          "/api/operations/storage-management/storage/openlist-media" &&
+        response.request().method() === "GET",
+    );
+    release();
+    expect((await readback).status()).toBe(404);
+
+    // The open card states the exact not-found and the original filtered
+    // inventory rereads, so closing cannot reselect the removed row.
+    await expect(card.getByRole("alert")).toContainText("存储已不在当前配置中");
+    await expect
+      .poll(() => inventoryReads)
+      .toBeGreaterThan(inventoryBeforeReadback);
+    await expect(viewRow(page, "OpenList 媒体")).toHaveCount(0);
+    await card.getByRole("button", { name: /关闭存储详情/ }).click();
+    await expect(card).toHaveCount(0);
+    await expect(viewRow(page, "OpenList 媒体")).toHaveCount(0);
+    expect(checks).toHaveLength(1);
+  });
+
+  test("the view card sizes to its content while shared detail cards keep the Base width", async ({
+    page,
+  }) => {
+    await resetStorage(page);
+    await connect(page);
+    await openStorageManagement(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await viewRow(page, "本地媒体").click();
+    const drawer = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await expect(drawer.getByText("基本信息")).toBeVisible();
+    await expect
+      .poll(() =>
+        drawer.evaluate((element) =>
+          Math.round(element.getBoundingClientRect().width),
+        ),
+      )
+      .toBe(784);
+    // Content-adaptive height: a short shell never keeps the fixed 88dvh
+    // (792px at this viewport) blank body.
+    const shortHeight = await drawer.evaluate((element) =>
+      Math.round(element.getBoundingClientRect().height),
+    );
+    expect(shortHeight).toBeLessThan(792);
+    await expect(
+      drawer.getByRole("button", { name: /关闭存储详情/ }),
+    ).toBeVisible();
+    await drawer.getByRole("button", { name: /关闭存储详情/ }).click();
+    await expect(drawer).toHaveCount(0);
+
+    // The shared detail width is restored: the Copy card keeps its Base
+    // 680px geometry in the same viewport.
+    await page.getByLabel("更多操作 本地媒体").click();
+    await page.getByRole("menuitem", { name: "复制" }).click();
+    const copy = page.getByRole("dialog", { name: "复制存储" });
+    await expect(copy.getByRole("button", { name: "保存复制" })).toBeVisible();
+    await expect
+      .poll(() =>
+        copy.evaluate((element) =>
+          Math.round(element.getBoundingClientRect().width),
+        ),
+      )
+      .toBe(680);
+    await copy.getByRole("button", { name: /关闭复制存储/ }).click();
+    await expect(copy).toHaveCount(0);
+  });
+
+  test("the view card caps at the viewport and scrolls its body in a short window", async ({
+    page,
+  }) => {
+    const longName = "本地媒体与长期归档存储名称用于验证矮窗换行";
+    await resetStorage(page);
+    await page.setViewportSize({ width: 1440, height: 560 });
+    await connect(page);
+    await openStorageManagement(page);
+    await page.route(
+      /\/api\/operations\/storage-management\/storage\/local-media$/,
+      async (route) => {
+        const response = await route.fetch();
+        const payload = (await response.json()) as {
+          storage: {
+            name: string;
+            references: {
+              total: number;
+              resourceLibraries: number;
+              mediaLibraries: number;
+            };
+          };
+          references: {
+            total: number;
+            truncated: boolean;
+            resourceLibraries: unknown[];
+            mediaLibraries: unknown[];
+          };
+        };
+        payload.storage.name = longName;
+        payload.storage.references.total = 12;
+        payload.storage.references.resourceLibraries = 0;
+        payload.storage.references.mediaLibraries = 12;
+        payload.references.total = 12;
+        payload.references.truncated = false;
+        payload.references.resourceLibraries = [];
+        payload.references.mediaLibraries = Array.from(
+          { length: 12 },
+          (_value, index) => ({
+            id: `ml-${index}`,
+            name: `长媒体库名称条目 ${index}`,
+            enabled: index % 2 === 0,
+            path: `library/collection/entry_${index}`,
+          }),
+        );
+        await route.fulfill({ response, json: payload });
+      },
+    );
+
+    await viewRow(page, "本地媒体").click();
+    const detail = page.getByRole("dialog", {
+      name: `存储详情 ${longName}`,
+    });
+    await expect(detail.getByText("基本信息")).toBeVisible();
+    const box = await detail.boundingBox();
+    expect(box).not.toBeNull();
+    // Capped by the viewport (100dvh - 48px layer padding), not stretched.
+    expect(box?.height ?? 9999).toBeLessThanOrEqual(560 - 48 + 2);
+    const body = detail.getByRole("region", { name: "存储详情正文" });
+    await expect
+      .poll(() =>
+        body.evaluate((element) => element.scrollHeight > element.clientHeight),
+      )
+      .toBe(true);
+    await body.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await expect
+      .poll(() => body.evaluate((element) => element.scrollTop))
+      .toBeGreaterThan(0);
+    const close = detail.getByRole("button", { name: /关闭存储详情/ });
+    await expect(close).toBeVisible();
+    const closeBox = await close.boundingBox();
+    expect((closeBox?.y ?? 9999) + (closeBox?.height ?? 0)).toBeLessThanOrEqual(
+      560,
+    );
+    await close.click();
+    await expect(detail).toHaveCount(0);
+    await expect(viewRow(page, "本地媒体")).toBeFocused();
   });
 
   test("each view sends one exact Active check while disabled storage stays read-only", async ({

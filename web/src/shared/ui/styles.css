@@ -9518,8 +9518,32 @@ tr[aria-selected="true"] {
     both;
 }
 
+/* Shared detail-card width (Base geometry): Add/Edit siblings such as the
+   Storage Copy card keep this exact width on every detail surface. */
 .mf-modal-card-detail {
+  width: min(680px, 100%);
+}
+
+/* The approved Storage view card alone is wider on desktop and sizes to its
+   own content: a short shell never shows a blank body, while the header,
+   close control and single body scroll stay shared. Growth is capped by the
+   viewport so long content scrolls inside the card instead of overflowing. */
+.mf-modal-card.mf-storage-detail-card {
   width: min(784px, 100%);
+  height: auto;
+  max-height: calc(100dvh - 48px);
+}
+
+@media (max-width: 720px) {
+  .mf-modal-card.mf-storage-detail-card {
+    max-height: calc(100dvh - 16px);
+  }
+}
+
+@media (max-width: 420px) {
+  .mf-modal-card.mf-storage-detail-card {
+    max-height: calc(100dvh - 8px);
+  }
 }
 
 .mf-modal-layer[hidden],
