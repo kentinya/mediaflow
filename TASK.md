@@ -8,7 +8,7 @@ Developer 按本 Task 修正，完成受影响验证后交 B 独立复核。
 Task ID: PATCH-20261201-4
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7
 Difficulty: Medium
 Test Level: T4
@@ -208,3 +208,26 @@ Python unittest 27+20 通过，指定 Vitest 127 通过，`storage-dialog.python
 原始日志、复现脚本和截图在本机
 `.git/validation-evidence/649461d0d745ec37cf179a921df14f06cf7b7eea/b-review/`。
 有已证实阻断，本轮未跑全量 T4 和打包/安全门禁；仍由 B 对下一修正候选执行。
+
+## Developer 返修交接 — FIX REQUIRED 第 2 轮
+
+源码候选：`ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..c5de866b951886acea1f6488371f936794162e1d`。
+实现 Head 为 `c5de866b951886acea1f6488371f936794162e1d`；未推送、未发布、未自签 PASS。
+
+- **移除核对。** 未知移除按原目标 ID 读取编辑投影，以 `storage_not_found` 区分通用 404；
+  前后两次 Active 相同且相对提交基线已变化时，只报告“当前配置中已无该存储”。
+  未核对意图在对应行消失后仍从页面级只读入口进入，确认按钮保持禁用，全程不重发 DELETE。
+- **启用核对。** 启用不再应用停用引用门槛，引用截断不影响确认启用；初始 Active/对象投影读取失败时，
+  卡内提供“重新读取”，只有读取成功后才可明确确认。取消不发送写请求。
+- **复制校验。** 严格表单候选先校验原始 ID、名称、类型、根路径、布尔字段及 Provider 选项键；
+  未知空选项、空名称和字符串布尔值均在投影、固定停用及合并前返回 400。旧
+  `newStorageId/name` 请求保持原语义，合法新候选仍发布为停用。
+- **实际验证。** 根目录治理 PASS、`git diff --check`、compileall 通过；Ruff 对两个变更 Python 文件
+  格式/静态检查通过。`test_storage_page_local_save.py` 28 项、`test_v2_storage_operations.py`
+  20 项通过。`web/` 指定 Vitest 3 个文件 130 项通过；TypeScript typecheck、变更文件
+  ESLint/Prettier 通过。`npm run build` 通过，生产产物为 `index-BKiPDtQU.css` 与
+  `index-zYPrdqw7.js`，保留既有 chunk 警告。`storage-management.spec.ts` 44/44 通过（43.5 秒）。
+  首次定向 Vitest 的 2 项失败来自测试夹具/关闭动画等待，修正后全量指定集合通过。
+- **验证用时。** 本轮全部测试、静态检查与构建约 3 分钟，低于本轮开发时间的 30%。
+- **剩余风险与分工。** fake API 浏览器回归已覆盖真实菜单入口；真实 Python/SQLite/Worker 生命周期、
+  生产 Web 截图、全量 T4、打包与安全门禁仍由 B 对上述候选独立验收。没有已知功能失败。
