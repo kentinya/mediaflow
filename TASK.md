@@ -8,7 +8,7 @@ Developer 按本 Task 修正，完成受影响验证后交 B 独立复核。
 Task ID: PATCH-20261201-4
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7
 Difficulty: Medium
 Test Level: T4
@@ -260,3 +260,25 @@ chunk 提示）；真实 Python 的相邻查看/添加/编辑浏览器测试 9 �
 本机证据位于 `.git/validation-evidence/c5de866b951886acea1f6488371f936794162e1d/b-review/`。
 本轮启动的 Python/Web 全量测试只留原始日志，不作为本候选验收通过的依据。因已证实阻断，未运行打包和
 Docker 安全门禁；由 B 对修正候选继续完成 T4。
+
+## Developer 返修交接 — FIX REQUIRED 第 3 轮
+
+源码候选：`ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..5c966b784eadd63585c6ff530b591f756903c85e`。
+实现 Head 为 `5c966b784eadd63585c6ff530b591f756903c85e`；未推送、未发布、未自签 PASS。
+
+- **并发后的状态意图。** 启停确认卡以重新读取的同一 Active 对象状态判断意图是否已满足；并发操作已达到
+  目标状态时只显示当前状态，确认按钮固定禁用，不再发布后继。启用、停用均覆盖“另一会话先完成”的重读路径。
+- **复制回执核对。** 未知复制保留源投影、目标 ID、候选与提交时 Active；源行消失后，页面级
+  `核对复制结果` 入口仍可打开原意图。核对按实际保存语义处理显式清除后的 Provider 默认值、同类型保留项、
+  未展示选项、固定停用和真实内容差异；只在目标 ID、候选与同一当前 Active 一致时报告核对结果。
+- **窄屏卡内位置。** 启停/移除卡中的当前位置允许在卡内任意换行；390/320 px 真实 More 菜单入口检查正文
+  位于卡内、无自身横向溢出并实际形成多行。
+- **实际验证。** 根目录治理 PASS、`git diff --check` 通过。`test_storage_page_local_save.py` 28 项、
+  `test_v2_storage_operations.py` 20 项通过。`web/` 指定 Vitest 3 文件 134 项通过；TypeScript typecheck、
+  变更文件 ESLint/Prettier 通过。`npm run build` 通过，生产产物为
+  `dist/assets/index-DDB4pUlQ.css` 与 `dist/assets/index-D2o7WA0X.js`，保留既有大 chunk 警告。
+  `storage-management.spec.ts` 最终 46/46 通过（44.5 秒）。首轮完整 E2E 的既有 44 项通过，新增窄屏
+  2 项因测试误把 `line-height: normal` 解析为数值而失败；修正断言后两项复跑及完整 46 项均通过。
+- **验证用时。** 测试、静态检查与构建累计约 2 分 20 秒，低于本轮约 12 分钟开发时间的 30%。
+- **剩余风险与分工。** Web E2E 使用仓库 fake API；真实 Python/SQLite/Worker 生命周期、真实 Provider
+  默认值/清除后的复制对账、截图、全量 T4、打包与安全门禁由 B 对上述候选独立验收。没有已知功能失败。
