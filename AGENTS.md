@@ -4,6 +4,8 @@ MediaFlow is an automated media library organizer. Implement only the current au
 inside a committed Slice or the workflow's independent minor-bug scope; do not implement the
 whole project or make unrelated refactors.
 
+Do not add defensive language or excessive explanations to plans, reviews, handoffs, replies, or product copy.
+
 ## Read before work
 
 Read this file, [Development Workflow](docs/development-workflow.md), committed `HEAD:SLICE.md`,
