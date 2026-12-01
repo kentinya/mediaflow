@@ -234,14 +234,14 @@ _NAMING_TEMPLATE_FIELDS = (
     "multiEpisodeFileTemplate",
 )
 
-# Display defaults for a fresh create form.  They mirror the values `_normalize` and
-# the domain models already apply when a field is omitted, so the workspace shows the
-# real backend default instead of an invented one.
+# Display defaults for a fresh create form. RecognitionRule starts with an empty AND
+# group so its first condition can be added immediately; the other values mirror the
+# normalizer and domain defaults.
 _FORM_DEFAULTS: dict[str, dict[str, object]] = {
     "recognitionRules": {
         "name": "",
         "description": "",
-        "condition": {"operator": "always", "children": []},
+        "condition": {"operator": "and", "children": []},
         "outputRecognitionType": "",
         "enabled": True,
         "priority": 0,

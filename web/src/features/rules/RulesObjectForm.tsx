@@ -463,7 +463,14 @@ function ConditionBuilder({
             <select
               disabled={disabled}
               value={String(node.operator ?? "and")}
-              onChange={(event) => set("operator", event.target.value)}
+              onChange={(event) => {
+                const operator = event.target.value;
+                onChange({
+                  ...node,
+                  operator,
+                  ...(operator === "always" ? { children: [] } : {}),
+                } as RuleFormValue);
+              }}
             >
               {authority.enums.logicalOperators.map((item) => (
                 <option key={item} value={item}>
@@ -900,7 +907,7 @@ export function RulesObjectForm({
    *
    * It is rendered only for families whose backend family authority reports
    * `supportsEnabled`; OrganizePolicy has no enable state, so no switch is
-   * invented for it. The native checkbox keeps keyboard Space/Enter behavior
+   * invented for it. The native checkbox keeps keyboard Space behavior
    * while the reference track and the visible state text communicate the
    * draft value; Save remains the only command that publishes it.
    */
@@ -916,7 +923,6 @@ export function RulesObjectForm({
         data-disabled={disabled || undefined}
       >
         <label className="mf-rules-switch">
-          <span>{FIELD_LABELS.enabled}</span>
           <input
             id={id("enabled")}
             type="checkbox"
@@ -927,7 +933,7 @@ export function RulesObjectForm({
             onChange={(event) => onChange("enabled", event.target.checked)}
           />
           <span className="mf-rules-switch-text" aria-live="polite">
-            {enabled ? "已启用" : "已停用"}
+            {enabled ? "启用" : "停用"}
           </span>
         </label>
         {issue("enabled") ? (
@@ -982,6 +988,11 @@ export function RulesObjectForm({
           disabled={disabled}
           onChange={(next) => onChange("condition", next)}
         />
+        {issue("condition") ? (
+          <p className="mf-rules-field-error mf-rules-field-full">
+            {issue("condition")}
+          </p>
+        ) : null}
       </Section>,
       <Section key="output" title="识别输出" showTitle={false}>
         <Field
@@ -1035,7 +1046,7 @@ export function RulesObjectForm({
 
   if (family === "typeBindings") {
     body.push(
-      <Section key="basic" title="基本信息">
+      <Section key="basic" title="基本信息" showTitle={false}>
         {text("id", requiredHint("id"), true)}
         {text("name", requiredHint("name"), true)}
       </Section>,
@@ -1043,6 +1054,7 @@ export function RulesObjectForm({
         key="refs"
         title="识别类型与策略引用"
         description="复用下游策略不会改变识别类型。"
+        showTitle={false}
       >
         {(
           [
@@ -1096,7 +1108,7 @@ export function RulesObjectForm({
         })}
         {number("priority", -1000000, 1000000, "同一识别类型的解析顺序参考")}
       </Section>,
-      <Section key="state" title="状态">
+      <Section key="state" title="状态" showTitle={false}>
         {enableSwitch("关闭后该绑定不参与运行时解析")}
       </Section>,
     );

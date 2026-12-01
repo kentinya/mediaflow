@@ -579,6 +579,10 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertNotIn("mediaType", families["metadataPolicies"]["fields"])
         self.assertIn("maxCandidateEnrichments", families["metadataPolicies"]["fields"])
         self.assertNotIn("mediaType", families["metadataPolicies"]["defaults"])
+        self.assertEqual(
+            families["recognitionRules"]["defaults"]["condition"],
+            {"operator": "and", "children": []},
+        )
         for template in (
             "directoryTemplate",
             "filenameTemplate",

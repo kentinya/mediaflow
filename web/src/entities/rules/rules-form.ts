@@ -567,6 +567,23 @@ export function validateRuleCandidate(
         message: `描述最长 ${limits.description} 个字符。`,
       });
   }
+  if (family === "recognitionRules") {
+    const condition = value.condition;
+    const node = condition as { operator?: unknown; children?: unknown };
+    if (
+      condition !== null &&
+      typeof condition === "object" &&
+      !Array.isArray(condition) &&
+      node.operator !== "always" &&
+      Array.isArray(node.children) &&
+      node.children.length === 0
+    ) {
+      issues.push({
+        field: "condition",
+        message: "请至少添加一个条件，或将组合方式改为「始终匹配」。",
+      });
+    }
+  }
   if (family === "metadataPolicies") {
     const provider = asText(value.providerId);
     if (!authority.providers.some((item) => item.providerId === provider)) {

@@ -2106,4 +2106,326 @@ test.describe("Rules workspace experience (real Python)", () => {
       await discardOpenCard(page);
     }
   });
+
+  test("overview type-binding Add, Edit and Copy keep fields without small section titles", async ({
+    page,
+  }) => {
+    await connectOn(page, "/rules");
+    const expectCompleteCard = async (dialog: Locator) => {
+      await expect(dialog.getByLabel(/^ID/)).toBeVisible();
+      await expect(dialog.getByLabel(/^名称/)).toBeVisible();
+      for (const label of [
+        "识别类型",
+        "元数据策略",
+        "命名规则",
+        "分类规则",
+        "整理策略",
+        "优先级",
+      ]) {
+        await expect(dialog.getByLabel(label, { exact: true })).toBeVisible();
+      }
+      await expect(
+        dialog.getByRole("checkbox", { name: "启用", exact: true }),
+      ).toBeVisible();
+      for (const title of ["基本信息", "识别类型与策略引用", "状态"]) {
+        await expect(dialog.getByText(title, { exact: true })).toHaveCount(0);
+      }
+      await expect(dialog.locator("legend")).toHaveCount(0);
+      await expect(
+        dialog.getByText("复用下游策略不会改变识别类型。", { exact: true }),
+      ).toBeVisible();
+    };
+
+    await page.getByRole("button", { name: "添加类型策略" }).click();
+    const add = page.getByRole("dialog", { name: "添加类型策略" });
+    await expectCompleteCard(add);
+    await add.getByRole("button", { name: "取消", exact: true }).click();
+
+    const row = page.getByRole("row", { name: /type-C/ });
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+    const edit = page.getByRole("dialog", {
+      name: "编辑类型策略 · type-C",
+    });
+    await expectCompleteCard(edit);
+    await edit.getByRole("button", { name: "取消", exact: true }).click();
+
+    await row.getByRole("button", { name: "复制", exact: true }).click();
+    const copy = page.getByRole("dialog", {
+      name: "复制类型策略 · type-C",
+    });
+    await expectCompleteCard(copy);
+    await copy.getByRole("button", { name: "取消", exact: true }).click();
+  });
+
+  test("a new recognition rule corrects its empty AND group and round-trips source conditions", async ({
+    page,
+  }) => {
+    let createRequests = 0;
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        new URL(request.url()).pathname.endsWith(
+          "/api/operations/rules/objects/recognitionRules",
+        )
+      ) {
+        createRequests += 1;
+      }
+    });
+    await connectOn(page, "/rules?section=recognitionRules");
+    await page.getByRole("button", { name: "添加识别规则" }).click();
+    const dialog = page.getByRole("dialog", { name: "添加识别规则" });
+    await expect(dialog.getByLabel("条件类型")).toHaveValue("logical");
+    await expect(dialog.getByLabel("组合方式")).toHaveValue("and");
+    await expect(
+      dialog.getByRole("button", { name: "+ 添加条件" }),
+    ).toBeVisible();
+    await dialog.getByLabel(/^ID/).fill("patch-condition-roundtrip");
+    await dialog.getByLabel(/^名称/).fill("界面条件规则");
+    await dialog.getByLabel("识别类型", { exact: true }).selectOption("C");
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      dialog.getByText("请至少添加一个条件，或将组合方式改为「始终匹配」。", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(createRequests).toBe(0);
+    await expect(dialog.getByLabel(/^ID/)).toHaveValue(
+      "patch-condition-roundtrip",
+    );
+    await expect(dialog.getByLabel(/^名称/)).toHaveValue("界面条件规则");
+    await expect(dialog.getByLabel("识别类型", { exact: true })).toHaveValue(
+      "C",
+    );
+
+    await dialog.getByRole("button", { name: "+ 添加条件" }).click();
+    await dialog.getByLabel("条件值", { exact: true }).fill("Roundtrip");
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(createRequests).toBe(1);
+
+    const search = page.getByRole("searchbox", {
+      name: "搜索名称、ID 或摘要",
+    });
+    await search.fill("界面条件规则");
+    const row = page.getByRole("row", { name: /界面条件规则/ });
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+    const edit = page.getByRole("dialog", {
+      name: "编辑识别规则 · 界面条件规则",
+    });
+    await expect(edit.getByLabel("组合方式")).toHaveValue("and");
+    await expect(
+      edit.getByRole("combobox", { name: "字段", exact: true }),
+    ).toHaveValue("filename");
+    await expect(
+      edit.getByRole("combobox", { name: "运算符", exact: true }),
+    ).toHaveValue("equals");
+    await expect(edit.getByLabel("条件值", { exact: true })).toHaveValue(
+      "Roundtrip",
+    );
+
+    await edit.getByLabel("组合方式").selectOption("always");
+    await expect(edit.getByRole("button", { name: "+ 添加条件" })).toHaveCount(
+      0,
+    );
+    await edit.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(edit).toHaveCount(0);
+    await row.getByRole("button", { name: "复制", exact: true }).click();
+    const copy = page.getByRole("dialog", {
+      name: "复制识别规则 · 界面条件规则",
+    });
+    await expect(copy.getByLabel("组合方式")).toHaveValue("always");
+    await expect(copy.getByRole("button", { name: "+ 添加条件" })).toHaveCount(
+      0,
+    );
+    await copy.getByLabel("条件类型").selectOption("atomic");
+    await expect(
+      copy.getByRole("combobox", { name: "字段", exact: true }),
+    ).toBeVisible();
+    await expect(
+      copy.getByRole("combobox", { name: "运算符", exact: true }),
+    ).toBeVisible();
+    await expect(copy.getByLabel("条件值", { exact: true })).toBeVisible();
+    await discardOpenCard(page);
+  });
+
+  test("six families share the Files switch geometry in all modes, themes and narrow layouts", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(180_000);
+    await connectOn(page, "/rules");
+    await page.goto("/resourcelib/files");
+    await expect(
+      page.getByRole("heading", { name: "文件", exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "+ 添加资源库", exact: true })
+      .first()
+      .click();
+    const library = page.getByRole("dialog", { name: "添加资源库" });
+    const reference = await library
+      .locator("#mf-library-enabled")
+      .evaluate((input) => {
+        const style = getComputedStyle(input);
+        const row = input.closest("label");
+        return {
+          width: style.width,
+          height: style.height,
+          gap: row === null ? "" : getComputedStyle(row).gap,
+        };
+      });
+    expect(reference).toEqual({ width: "42px", height: "24px", gap: "9px" });
+
+    const selectScheme = async (scheme: "dark" | "light") => {
+      await page.goto("/configuration?panel=appearance");
+      const choice = page.getByRole("radio", {
+        name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+      });
+      await choice.click();
+      await expect(choice).toBeChecked();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-appearance-scheme",
+        scheme,
+      );
+    };
+    const families = [
+      { path: "/rules?section=recognitionRules", add: "添加识别规则" },
+      { path: "/rules", add: "添加类型策略" },
+      { path: "/rules?section=recognitionTypes", add: "添加识别类型" },
+      { path: "/rules?section=metadataPolicies", add: "添加元数据策略" },
+      { path: "/rules?section=namingPolicies", add: "添加命名规则" },
+      { path: "/rules?section=classificationPolicies", add: "添加分类规则" },
+    ] as const;
+    const scenes = [
+      { scheme: "dark", width: 1440, height: 900 },
+      { scheme: "light", width: 1440, height: 900 },
+      { scheme: "dark", width: 390, height: 520 },
+      { scheme: "light", width: 390, height: 520 },
+    ] as const;
+
+    for (const [sceneIndex, scene] of scenes.entries()) {
+      await page.setViewportSize({ width: scene.width, height: scene.height });
+      await selectScheme(scene.scheme);
+      for (const [familyIndex, family] of families.entries()) {
+        const modes = sceneIndex === 0 ? ["add", "edit", "copy"] : ["add"];
+        for (const mode of modes) {
+          await connectOn(page, family.path);
+          if (mode === "add") {
+            await page
+              .getByRole("button", { name: family.add, exact: true })
+              .click();
+          } else {
+            const row = page
+              .getByRole("row")
+              .filter({
+                has: page.getByRole("button", { name: "编辑", exact: true }),
+              })
+              .first();
+            await row
+              .getByRole("button", {
+                name: mode === "edit" ? "编辑" : "复制",
+                exact: true,
+              })
+              .click();
+          }
+          const dialog = page.getByRole("dialog").last();
+          const input = dialog.getByRole("checkbox", {
+            name: "启用",
+            exact: true,
+          });
+          await expect(input).toBeVisible();
+          const state = dialog.locator(".mf-rules-switch-text");
+          await expect(state).toHaveCount(1);
+          await expect(state).toHaveText(mode === "copy" ? "停用" : "启用");
+          await expect(dialog.getByText("已启用", { exact: true })).toHaveCount(
+            0,
+          );
+          await expect(dialog.getByText("已停用", { exact: true })).toHaveCount(
+            0,
+          );
+          const geometry = await input.evaluate((element) => {
+            const style = getComputedStyle(element);
+            const row = element.closest("label");
+            if (row === null) throw new Error("enable switch has no label row");
+            const rowStyle = getComputedStyle(row);
+            return {
+              width: style.width,
+              height: style.height,
+              gap: rowStyle.gap,
+              display: rowStyle.display,
+              alignItems: rowStyle.alignItems,
+            };
+          });
+          expect(geometry).toEqual({
+            ...reference,
+            display: "flex",
+            alignItems: "center",
+          });
+          if (sceneIndex === 0 && familyIndex === 0 && mode === "add") {
+            await input.click();
+            await expect(input).not.toBeChecked();
+            await expect(state).toHaveText("停用");
+            await input.press("Space");
+            await expect(input).toBeChecked();
+            await expect(state).toHaveText("启用");
+          }
+          if (family.add === "添加元数据策略" && mode === "add") {
+            await input.scrollIntoViewIfNeeded();
+            await page.screenshot({
+              path: testInfo.outputPath(
+                `rules-switch-${scene.scheme}-${scene.width}.png`,
+              ),
+            });
+          }
+          await dialog
+            .getByRole("button", { name: "取消", exact: true })
+            .click();
+          await expect(dialog).toHaveCount(0);
+        }
+      }
+    }
+
+    await connectOn(page, "/rules?section=recognitionTypes");
+    await page.getByRole("button", { name: "添加识别类型" }).click();
+    const add = page.getByRole("dialog", { name: "添加识别类型" });
+    await add.getByLabel(/^ID/).fill("patch-switch-readback");
+    await add.getByLabel(/^名称/).fill("停用读回类型");
+    const enabled = add.getByRole("checkbox", { name: "启用", exact: true });
+    await enabled.focus();
+    await enabled.press("Space");
+    await expect(enabled).not.toBeChecked();
+    await add.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(add).toHaveCount(0);
+    await page
+      .getByRole("searchbox", { name: "搜索名称、ID 或摘要" })
+      .fill("patch-switch-readback");
+    const savedRow = page.getByRole("row", {
+      name: /patch-switch-readback/,
+    });
+    await savedRow.getByRole("button", { name: "编辑", exact: true }).click();
+    const reopened = page.getByRole("dialog", {
+      name: "编辑识别类型 · 停用读回类型",
+    });
+    const savedEnabled = reopened.getByRole("checkbox", {
+      name: "启用",
+      exact: true,
+    });
+    await expect(savedEnabled).not.toBeChecked();
+    await expect(reopened.locator(".mf-rules-switch-text")).toHaveText("停用");
+    await savedEnabled.click();
+    await reopened.getByRole("button", { name: "取消", exact: true }).click();
+    const discard = page.getByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
+    await discard
+      .getByRole("button", { name: "放弃并关闭", exact: true })
+      .click();
+    await savedRow.getByRole("button", { name: "编辑", exact: true }).click();
+    const cancelled = page.getByRole("dialog", {
+      name: "编辑识别类型 · 停用读回类型",
+    });
+    await expect(
+      cancelled.getByRole("checkbox", { name: "启用", exact: true }),
+    ).not.toBeChecked();
+    await cancelled.getByRole("button", { name: "取消", exact: true }).click();
+  });
 });

@@ -31,6 +31,8 @@ function stubRules(
     readonly inventory?: unknown;
     readonly inventoryStatus?: number;
     readonly authority?: unknown;
+    readonly editProjection?: unknown;
+    readonly copyProjection?: unknown;
   } = {},
 ) {
   const calls: { method: string; url: string; body?: unknown }[] = [];
@@ -67,9 +69,12 @@ function stubRules(
         failureCategory: null,
       });
     if (url.includes("/operations/rules/objects/")) {
-      if (url.endsWith("/copy")) return json(copyProjectionPayload);
-      if (url.endsWith("/impact")) return json(editProjectionPayload);
-      if (method === "GET") return json(editProjectionPayload);
+      if (url.endsWith("/copy"))
+        return json(options.copyProjection ?? copyProjectionPayload);
+      if (url.endsWith("/impact"))
+        return json(options.editProjection ?? editProjectionPayload);
+      if (method === "GET")
+        return json(options.editProjection ?? editProjectionPayload);
       return json(saveSuccessPayload);
     }
     return json({ error: { code: "not_found", message: "x" } }, 404);
@@ -1931,14 +1936,17 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     expect(within(dialog).queryByText("基本信息")).toBeNull();
     expect(within(dialog).queryByText("状态")).toBeNull();
     expect(dialog.querySelector("legend")).toBeNull();
-    expect(within(dialog).getByText("已启用")).toBeVisible();
+    expect(within(dialog).getByText("启用", { exact: true })).toBeVisible();
+    expect(within(dialog).queryByText("已启用")).toBeNull();
+    expect(dialog.querySelectorAll(".mf-rules-switch-text")).toHaveLength(1);
     enable.focus();
     await user.keyboard(" ");
     expect(enable).not.toBeChecked();
-    expect(within(dialog).getByText("已停用")).toBeVisible();
+    expect(within(dialog).getByText("停用", { exact: true })).toBeVisible();
+    expect(within(dialog).queryByText("已停用")).toBeNull();
     await user.keyboard(" ");
     expect(enable).toBeChecked();
-    expect(within(dialog).getByText("已启用")).toBeVisible();
+    expect(within(dialog).getByText("启用", { exact: true })).toBeVisible();
     // The card uses the shared modal geometry under its own style name; the
     // eight-navigation-card class and Files drawer classes both stay out.
     const card = dialog.closest(".mf-modal-card") as HTMLElement;
@@ -1980,6 +1988,31 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
         (legend) => legend.textContent,
       ),
     ).toEqual(["附件处理"]);
+  });
+
+  it.each([
+    ["recognitionRules", "添加识别规则"],
+    ["typeBindings", "添加类型策略"],
+    ["metadataPolicies", "添加元数据策略"],
+    ["namingPolicies", "添加命名规则"],
+    ["classificationPolicies", "添加分类规则"],
+  ])("%s shares the compact single-state enable row", async (family, add) => {
+    stubRules();
+    authStore.setToken("rules-token");
+    renderApp(`/rules?section=${family}`);
+    await screen.findByRole("navigation", { name: "规则分类" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: add }));
+    const dialog = await screen.findByRole("dialog", { name: add });
+    expect(
+      within(dialog).getByRole("checkbox", { name: "启用" }),
+    ).toBeChecked();
+    expect(dialog.querySelector(".mf-rules-switch-text")?.textContent).toBe(
+      "启用",
+    );
+    expect(dialog.querySelectorAll(".mf-rules-switch-text")).toHaveLength(1);
+    expect(within(dialog).queryByText("已启用")).toBeNull();
+    expect(within(dialog).queryByText("已停用")).toBeNull();
   });
 
   it("keeps Classification's internal rules compact with an inner Add distinct from the outer Add", async () => {
@@ -2289,8 +2322,8 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
     });
   }
 
-  it("Recognition Rules preserves AND/OR/NOT, paired priority/score and output type", async () => {
-    stubRules();
+  it("Recognition Rules starts with AND, corrects an empty group and saves its condition", async () => {
+    const { calls } = stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules?section=recognitionRules");
     await screen.findByRole("heading", { name: "识别规则" });
@@ -2298,23 +2331,130 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
     await user.click(screen.getByRole("button", { name: "添加识别规则" }));
     const dialog = await screen.findByRole("dialog", { name: "添加识别规则" });
 
-    // The real condition engine controls stay available.
-    expect(within(dialog).getByLabelText("条件类型")).toBeVisible();
+    expect(within(dialog).getByLabelText("条件类型")).toHaveValue("logical");
     const logical = within(dialog).getByLabelText(
       "组合方式",
     ) as HTMLSelectElement;
+    expect(logical).toHaveValue("and");
     expect(Array.from(logical.options).map((option) => option.value)).toEqual([
       "and",
       "or",
       "not",
       "always",
     ]);
-    expect(within(dialog).getByLabelText("识别类型")).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", { name: "+ 添加条件" }),
+    ).toBeVisible();
     expect(within(dialog).getByLabelText("优先级")).toBeVisible();
     expect(within(dialog).getByLabelText("得分")).toBeVisible();
     expect(
       within(dialog).getByRole("checkbox", { name: /匹配后停止评估后续规则/ }),
     ).toBeVisible();
+    await user.type(within(dialog).getByLabelText(/^ID/), "draft-rule");
+    await user.type(within(dialog).getByLabelText(/^名称/), "Draft rule");
+    await user.selectOptions(within(dialog).getByLabelText("识别类型"), "C");
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    expect(
+      await within(dialog).findByText(
+        "请至少添加一个条件，或将组合方式改为「始终匹配」。",
+        { selector: "p" },
+      ),
+    ).toBeVisible();
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    expect(within(dialog).getByLabelText(/^ID/)).toHaveValue("draft-rule");
+    expect(within(dialog).getByLabelText(/^名称/)).toHaveValue("Draft rule");
+    expect(within(dialog).getByLabelText("识别类型")).toHaveValue("C");
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "+ 添加条件" }),
+    );
+    expect(within(dialog).getByLabelText("字段")).toHaveValue("filename");
+    expect(within(dialog).getByLabelText("运算符")).toHaveValue("equals");
+    await user.type(within(dialog).getByLabelText("条件值"), "Movie");
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const command = calls.find((call) => call.method === "POST");
+    expect(command?.body).toMatchObject({
+      object: {
+        id: "draft-rule",
+        name: "Draft rule",
+        outputRecognitionType: "C",
+        condition: {
+          operator: "and",
+          children: [{ field: "filename", operator: "equals", value: "Movie" }],
+        },
+      },
+    });
+  });
+
+  it("Recognition Rule Edit and Copy preserve explicit ALWAYS and still offer atomic input", async () => {
+    const source = {
+      id: "special",
+      name: "Special rule",
+      description: "",
+      condition: { operator: "always", children: [] },
+      outputRecognitionType: "C",
+      enabled: true,
+      priority: 100,
+      score: 100,
+      stopOnMatch: false,
+    };
+    const projection = {
+      family: "recognitionRules",
+      references: {
+        total: 0,
+        items: [],
+        truncated: false,
+        removalBlocked: false,
+      },
+      active: formAuthorityPayload.active,
+      sideEffects: "none",
+    };
+    stubRules({
+      editProjection: { ...projection, object: source },
+      copyProjection: {
+        ...projection,
+        object: { ...source, id: "special-copy", name: "Special rule copy" },
+        source: { id: "special", name: "Special rule" },
+      },
+    });
+    authStore.setToken("rules-token");
+    renderApp("/rules?section=recognitionRules");
+    await screen.findByRole("heading", { name: "识别规则" });
+    const user = userEvent.setup();
+
+    const row = screen.getByRole("row", { name: /Special rule/ });
+    await user.click(within(row).getByRole("button", { name: "编辑" }));
+    const edit = await screen.findByRole("dialog", {
+      name: "编辑识别规则 · Special rule",
+    });
+    expect(within(edit).getByLabelText("组合方式")).toHaveValue("always");
+    expect(
+      within(edit).queryByRole("button", { name: "+ 添加条件" }),
+    ).toBeNull();
+    await user.click(within(edit).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(edit).not.toBeInTheDocument());
+
+    const copyRow = await screen.findByRole("row", { name: /Special rule/ });
+    await user.click(within(copyRow).getByRole("button", { name: "复制" }));
+    const copy = await screen.findByRole("dialog", {
+      name: "复制识别规则 · Special rule",
+    });
+    expect(within(copy).getByLabelText("组合方式")).toHaveValue("always");
+    expect(
+      within(copy).queryByRole("button", { name: "+ 添加条件" }),
+    ).toBeNull();
+    await user.selectOptions(within(copy).getByLabelText("条件类型"), "atomic");
+    expect(within(copy).getByLabelText("字段")).toBeVisible();
+    expect(within(copy).getByLabelText("运算符")).toBeVisible();
+    expect(within(copy).getByLabelText("条件值")).toBeVisible();
+    await user.click(within(copy).getByRole("button", { name: "取消" }));
+    const discard = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
+    await user.click(
+      within(discard).getByRole("button", { name: "放弃并关闭" }),
+    );
   });
 
   it("shows character limits only at the limit or after validation", async () => {
@@ -2481,30 +2621,144 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
       expect(within(dialog).getByLabelText(field)).toBeVisible();
   });
 
-  it("Type strategy keeps the four policy selectors, applicable enable state and required identity", async () => {
-    stubRules();
+  it("switching a non-empty group to ALWAYS clears hidden children before Save", async () => {
+    const { calls } = stubRules({
+      editProjection: {
+        family: "recognitionRules",
+        object: {
+          id: "special",
+          name: "Special rule",
+          description: "",
+          condition: {
+            operator: "and",
+            children: [
+              { field: "filename", operator: "equals", value: "Movie" },
+            ],
+          },
+          outputRecognitionType: "C",
+          enabled: true,
+          priority: 100,
+          score: 100,
+          stopOnMatch: false,
+        },
+        references: {
+          total: 0,
+          items: [],
+          truncated: false,
+          removalBlocked: false,
+        },
+        active: formAuthorityPayload.active,
+        sideEffects: "none",
+      },
+    });
     authStore.setToken("rules-token");
-    renderApp("/rules?section=typeBindings");
-    await screen.findByRole("heading", { name: "类型策略" });
+    renderApp("/rules?section=recognitionRules");
+    await screen.findByRole("heading", { name: "识别规则" });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "添加类型策略" }));
-    const dialog = await screen.findByRole("dialog", { name: "添加类型策略" });
+    const row = screen.getByRole("row", { name: /Special rule/ });
+    await user.click(within(row).getByRole("button", { name: "编辑" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "编辑识别规则 · Special rule",
+    });
+    await user.selectOptions(
+      within(dialog).getByLabelText("组合方式"),
+      "always",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const command = calls.find((call) => call.method === "PUT");
+    expect(command?.body).toMatchObject({
+      object: { condition: { operator: "always", children: [] } },
+    });
+  });
 
-    for (const field of [
-      "识别类型",
-      "元数据策略",
-      "命名规则",
-      "分类规则",
-      "整理策略",
-    ])
-      expect(within(dialog).getByLabelText(field)).toBeVisible();
-    expect(
-      within(dialog).getByRole("checkbox", { name: "启用" }),
-    ).toBeVisible();
-    // C stays C: the hint states downstream policy reuse cannot change identity.
-    expect(
-      within(dialog).getByText(/复用下游策略不会改变识别类型/),
-    ).toBeVisible();
+  it("Type strategy removes small titles in Overview Add, Edit and Copy", async () => {
+    const source = {
+      id: "type-C",
+      name: "type-C",
+      recognitionType: "C",
+      metadataPolicy: "meta-a",
+      namingPolicy: "name-a",
+      classificationPolicy: "class-a",
+      organizePolicy: "org-a",
+      enabled: true,
+      priority: 100,
+    };
+    const projection = {
+      family: "typeBindings",
+      references: {
+        total: 0,
+        items: [],
+        truncated: false,
+        removalBlocked: false,
+      },
+      active: formAuthorityPayload.active,
+      sideEffects: "none",
+    };
+    stubRules({
+      editProjection: { ...projection, object: source },
+      copyProjection: {
+        ...projection,
+        object: {
+          ...source,
+          id: "type-C-copy",
+          name: "type-C copy",
+          enabled: false,
+        },
+        source: { id: "type-C", name: "type-C" },
+      },
+    });
+    authStore.setToken("rules-token");
+    renderApp("/rules");
+    await screen.findByRole("heading", { name: "数量概况" });
+    const user = userEvent.setup();
+
+    const expectCompleteCard = (dialog: HTMLElement) => {
+      expect(within(dialog).getByLabelText(/^ID/)).toBeVisible();
+      expect(within(dialog).getByLabelText(/^名称/)).toBeVisible();
+      for (const field of [
+        "识别类型",
+        "元数据策略",
+        "命名规则",
+        "分类规则",
+        "整理策略",
+        "优先级",
+      ]) {
+        expect(within(dialog).getByLabelText(field)).toBeVisible();
+      }
+      expect(
+        within(dialog).getByRole("checkbox", { name: "启用" }),
+      ).toBeVisible();
+      for (const title of ["基本信息", "识别类型与策略引用", "状态"]) {
+        expect(within(dialog).queryByText(title, { exact: true })).toBeNull();
+      }
+      expect(dialog.querySelector("legend")).toBeNull();
+      expect(
+        within(dialog).getByText(/复用下游策略不会改变识别类型/),
+      ).toBeVisible();
+    };
+
+    await user.click(screen.getByRole("button", { name: "添加类型策略" }));
+    const add = await screen.findByRole("dialog", { name: "添加类型策略" });
+    expectCompleteCard(add);
+    await user.click(within(add).getByRole("button", { name: "取消" }));
+
+    const row = screen.getByRole("row", { name: /type-C/ });
+    await user.click(within(row).getByRole("button", { name: "编辑" }));
+    const edit = await screen.findByRole("dialog", {
+      name: "编辑类型策略 · type-C",
+    });
+    expectCompleteCard(edit);
+    await user.click(within(edit).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(edit).not.toBeInTheDocument());
+
+    const copyRow = await screen.findByRole("row", { name: /type-C/ });
+    await user.click(within(copyRow).getByRole("button", { name: "复制" }));
+    const copy = await screen.findByRole("dialog", {
+      name: "复制类型策略 · type-C",
+    });
+    expectCompleteCard(copy);
+    await user.click(within(copy).getByRole("button", { name: "取消" }));
   });
 });
 

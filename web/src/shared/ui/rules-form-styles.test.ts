@@ -81,9 +81,19 @@ describe("Rules form switch CSS", () => {
       compare(specificity(scoped), specificity(base)),
     ).toBeGreaterThanOrEqual(0);
     const scopedDeclarations = declarationsFor(scoped).join("\n");
-    expect(scopedDeclarations).toContain("width: 44px");
+    expect(scopedDeclarations).toContain("width: 42px");
     expect(scopedDeclarations).toContain("height: 24px");
     expect(scopedDeclarations).toContain("padding: 0");
+  });
+
+  it("keeps the switch row inline and aligned like the Files library switch", () => {
+    const row = declarationsFor(".mf-rules-field > label.mf-rules-switch").join(
+      "\n",
+    );
+    expect(row).toContain("display: flex");
+    expect(row).toContain("align-items: center");
+    expect(row).toContain("gap: 9px");
+    expect(row).toContain("min-height: 35px");
   });
 
   it("keeps the switch track and thumb geometrically consistent", () => {
@@ -92,12 +102,12 @@ describe("Rules form switch CSS", () => {
     const checked = declarationsFor(
       ".mf-rules-switch input:checked::after",
     ).join("\n");
-    expect(track).toContain("width: 44px");
+    expect(track).toContain("width: 42px");
     expect(track).toContain("height: 24px");
     expect(thumb).toContain("width: 18px");
-    // 3px inset + 18px thumb + 20px travel + 3px inset = 44px track, so the
+    // 3px inset + 18px thumb + 18px travel + 3px inset = 42px track, so the
     // checked thumb stays inside the track in both states.
-    expect(checked).toContain("translateX(20px)");
+    expect(checked).toContain("translateX(18px)");
   });
 });
 

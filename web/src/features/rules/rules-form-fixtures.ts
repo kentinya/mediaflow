@@ -39,7 +39,7 @@ export const formAuthorityPayload = {
       defaults: {
         name: "",
         description: "",
-        condition: { operator: "always", children: [] },
+        condition: { operator: "and", children: [] },
         outputRecognitionType: "",
         enabled: true,
         priority: 0,

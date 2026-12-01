@@ -417,10 +417,10 @@ body {
 }
 /* The enable switch is a checkbox inside `.mf-rules-field`, so the base
    checkbox sizing above would otherwise win on specificity and shrink the real
-   44x24 track until the 18px thumb left it. This scoped selector ties on
+   42x24 track until the 18px thumb left it. This scoped selector ties on
    specificity and is declared later, so the track keeps its own dimensions. */
 .mf-rules-field .mf-rules-switch input {
-  width: 44px;
+  width: 42px;
   height: 24px;
   min-height: 0;
   padding: 0;
@@ -6909,11 +6909,11 @@ tr[aria-selected="true"] {
 .mf-rules-switch {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
 }
 
 .mf-rules-switch input {
-  width: 44px;
+  width: 42px;
   height: 24px;
   margin: 0;
   appearance: none;
@@ -6941,7 +6941,7 @@ tr[aria-selected="true"] {
 }
 
 .mf-rules-switch input:checked::after {
-  transform: translateX(20px);
+  transform: translateX(18px);
 }
 
 .mf-rules-switch-text {
@@ -18635,6 +18635,17 @@ html[data-appearance-scheme]
 
 .mf-rules-flag-field {
   align-content: start;
+}
+
+.mf-rules-field > label.mf-rules-switch {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 35px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 20px;
 }
 
 /* The classification rule list is a compact five-column table with its
