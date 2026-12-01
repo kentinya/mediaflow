@@ -638,8 +638,9 @@ pinned context; those are distinct signals, not hidden failures.
   deployment configuration is also checked at startup. A published Storage root
   that is missing is reported by the checked publication (read-only Storage
   check and destination precheck) and by opening the Storage page's `查看` card, not
-  by container health. Create the directory, or drop the overlay for a
-  configuration-only deployment, then reopen the detail or retry publication.
+  by container health. Create or mount the missing directory, then retry the refused publication
+  or reopen the detail after a known, retry-safe failure. Drop the media overlay if only a
+  configuration-only deployment is intended.
 - **Inaccessible `/data`:** preflight reports the exact directory and the
   container healthcheck marks the service unhealthy. Fix UID/GID ownership or
   mount authority and retry; MediaFlow never falls back to root or another path.
@@ -661,11 +662,11 @@ pinned context; those are distinct signals, not hidden failures.
   source. The original file stays unchanged.
 - **Inaccessible published media root:** the API container stays healthy and
   `/health` keeps answering. The Storage page's `查看` journey (or the
-  authenticated storage-management check endpoint) records `status: failed`
-  with `failureCategory: permission_denied`; the current Active revision and the
-  Task list are unchanged. Fix UID/GID ownership or mount authority, then reopen
-  the detail for a new bounded read. MediaFlow never falls back to root, another path, or the
-  Docker socket.
+  authenticated storage-management check endpoint) reports the failure; API evidence uses
+  `status: failed` with `failureCategory: permission_denied`. Active and the Task list stay
+  unchanged. Fix UID/GID ownership or mount access, then reopen the detail. A known, retry-safe
+  failure allows a new bounded read; a lost or unsafe result is checked against the recorded
+  evidence instead. MediaFlow never falls back to root, another path, or the Docker socket.
 - **First administrator or sign-in required.** When `/health` reports
   `firstAdministratorRequired: true`, enter the host-issued setup code within
   15 minutes. If the response is lost, use **Check current status** and follow

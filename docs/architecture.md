@@ -935,6 +935,15 @@ own timeout, retry and streaming rules. Read-only checks use a guarded adapter v
 never inferred from capability metadata and no production adapter is assumed to support every
 operation.
 
+Storage Management detail requires `read`; the existing diagnostic POST separately requires
+`manage_configuration` and binds the Storage ID to the expected Active revision and version.
+It reads the configured root and records revision-scoped diagnostic evidence without publishing
+configuration, starting work, probing writes or mutating Storage. Web View uses the fresh
+detail's availability decision to admit the POST. If a result is unknown or unsafe to repeat,
+the browser reconciles through detail reads for the same Storage and Active; newer evidence can
+describe the current diagnostic state, not prove delivery of the original response. Checked
+publication still runs its own applicable checks.
+
 OpenList metadata and content access have separate HTTP paths. `HttpOpenListClient.stat()`
 locates the exact basename in paged `/api/fs/list` responses; `exists()` uses that metadata path.
 The configured root is checked by listing itself and uses a synthetic directory entry with size 0

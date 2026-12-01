@@ -727,30 +727,36 @@ read/check.
 ## Storage management and root recovery
 
 - **Goal/entry:** inspect or maintain configured locations through `存储管理` (`/storage`).
-- **State/action:** real provider/identity/root, enabled/read-only/readiness and library references;
-  typed add/edit/copy/enable/disable/reference-safe removal. Every View reads fresh details and,
-  after exact object/enabled/permission/Active confirmation, runs one existing bounded read-only
-  check. Configuration and references remain readable while it runs; success adds no check panel.
-  No secrets/private host paths or mutation-based capability probes.
+- **State/action:** `查看` opens a card with `基本信息` and `引用情况`: real provider, identity,
+  root, enabled/read-only/readiness, declared capabilities and library references. Fresh detail for
+  the selected Storage admits at most one bounded read-only check per View when it is enabled,
+  the account has check permission and Active still matches the list. Configuration and references
+  remain readable while it runs. Add/Edit and the More menu's Copy, Enable/Disable and reference-safe
+  Remove retain their existing actions. No secrets/private host paths or mutation-based probes.
 - **Browse:** use the provider type cards and paging. Selecting a type starts at its first page.
   When a type or page change keeps earlier rows visible during loading, the banner identifies
   them as the previous result.
   The new response supplies the matching rows, paging controls or an empty state. Select `全部类型`
   to clear the filter, add a Storage when Active has none, or retry after a read failure.
-- **Success:** checked successor publication or bounded read evidence recorded by View; supported
-  transfers keep their own library-kind/pin. No media work from configuration management.
-- **Failure/recovery:** name unavailable root/provider, stale Active, blocked reference, missing setup,
-  schema/secret/permission issues and the correction/refresh/setup action. Preserve prior Active.
-  A lost/unsafe check outcome is retained per account, Storage and Active across close/reopen. The
-  next View only reads detail evidence from the same Active newer than the request baseline; old,
-  absent or unreadable evidence stays unknown with zero additional POST. An Active change rereads
-  the current filtered inventory before a later View uses the successor. Worker waiting leads to
-  readiness diagnosis, not request resubmission or unsafe replay.
+- **Success:** the root check records evidence without a success panel. Checked configuration
+  publication is separate; neither action starts media work. Existing transfers keep their
+  library kind and pin.
+- **Failure/recovery:** retry a failed detail read from the card. For a known, retry-safe check
+  failure, correct the service or mount, path, permissions or credentials as indicated, then reopen
+  View. Reopening while a check is in flight shares that attempt. For a lost or unsafe result,
+  reopen to read newer evidence for the same Storage and Active without another POST; old, absent
+  or unreadable evidence cannot settle it. If Active changed or the item was removed, close the
+  card and let the filtered inventory update before selecting a current item. If Active is
+  missing or unusable, resolve configuration readiness in System Settings. Configuration
+  validation, permission or reference refusals preserve prior Active. Worker waiting leads to
+  readiness diagnosis, not request resubmission.
 
 OpenList `rootPath` may be empty or `/`: display `提供商根目录` and preserve the exact provider-valid
 value through Save, inventory, detail and Edit. Other providers retain their own rules. A failed
 list read after Save is a read/presentation failure, not proof of rollback: verify durable state,
 never automatically Add again, reset the database or move media. Existing saved values remain readable.
+
+[Storage View acceptance](https://github.com/kentinya/mediaflow/blob/3874cf5193cf5c979e9887a97c5cbb209594b7de/TASK.md)
 
 ## Recognition and rules
 

@@ -1265,6 +1265,9 @@ Storage ID
 - 测试写入。
 - 查看连接状态。
 
+当前 V2 Web 由「查看」自动发起适用的只读连接与根目录检查，不提供独立的手动入口，也不
+探测写入权限。适用条件和恢复见 [V2-UX-007/008](v2-requirements.md#current--v2-dialog-readability-and-navigation-experience-slice50-pass--closed)。
+
 ### **本地存储**
 
 配置：
