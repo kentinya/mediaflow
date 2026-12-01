@@ -8,7 +8,7 @@ Developer 按本 Task 修正，完成受影响验证后交 B 独立复核。
 Task ID: PATCH-20261201-4
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7
 Difficulty: Medium
 Test Level: T4
@@ -152,3 +152,29 @@ V2-STO-001、V2-AUTH-003；[存储管理旅程](docs/product-experience.md#stora
 新请求缺 `storageId` 返回 404 `not_found`，Active 未变化。
 本机证据位于 `.git/validation-evidence/bc7f6a3331ec27a5556dc88b26a2fa520bc819a7/b-review/`。
 剩余全量、真实生命周期验收与打包/安全门禁由 B 对修正候选执行。
+
+## Developer 返修交接 — 2026-12-02
+
+源码候选：`ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..649461d0d745ec37cf179a921df14f06cf7b7eea`。
+实现 Head 为 `649461d0d745ec37cf179a921df14f06cf7b7eea`；未推送、未发布、未自签 PASS。
+
+- **未知意图与核对。** 复制、启用、停用和移除按账号、动作、精确目标和原 Active 保存未确认意图；
+  关闭重开后只恢复原候选与核对入口，不重发。复制保留目标 ID、候选及源表单。异步回执按原账号、
+  关卡与意图更新。核对用前后两次 Active 读取夹住按 ID 的详情读取，要求同一 Active 且与提交基线
+  不同；普通 404、读回失败、无关换版或较早状态不确认移除/复制成功。
+- **复制 ID 与 API。** 按完整 Active 清单分页精确检查 `-copy`、`-copy-2` 等，不使用当前筛选页；
+  检查失败时不提供未验证 ID。旧 `newStorageId/name` 复制恢复源启用状态；严格表单候选固定停用。
+  新候选先进入 checked 命令校验，再读取响应目标 ID；缺字段或非法字段返回可修正的 400，
+  旧 Active 和物理 Storage 不变。启用继续使用居中确认卡和原启用 API。
+- **实际验证。** `python3 scripts/check_governance.py` PASS、`git diff --check` 通过、
+  Python compileall 通过；Ruff 对三个变更 Python 文件格式/静态检查通过。
+  `.venv/bin/python -m unittest discover -s tests -p 'test_storage_page_local_save.py'` 27 项通过；
+  `.venv/bin/python -m unittest discover -s tests -p 'test_v2_storage_operations.py'` 20 项通过。
+  `web/` 下指定 Vitest 3 个文件 127 项通过；TypeScript typecheck、变更文件 ESLint/Prettier、
+  `npm run build` 通过。生产产物为 `dist/assets/index-BKiPDtQU.css` 与
+  `dist/assets/index-CyD-61KI.js`；保留既有大 chunk 警告。
+  `npm run test:e2e -- tests/e2e/storage-management.spec.ts` 最终 44/44 通过（43.7 秒）。
+  同一套件首次完整运行时 dark/390x520 焦点断言 43/44，该单例立即复跑通过，最终源码完整复跑全部通过。
+- **验证用时。** 返工复现与最终测试命令累计约 3 分钟，低于本轮开发时间的 30%。
+- **剩余风险与分工。** 既有 Web E2E 使用仓库 fake API；真实 Python/SQLite/Worker 生命周期、生产
+  Web 截图、全量 T4、打包与安全门禁由 B 对最终候选独立验收。没有已知功能失败。
