@@ -4,7 +4,7 @@
 Task ID: PATCH-20261201-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 9323a51677427ddbd5a41d88e6716b03c471c77f
 Difficulty: Medium
 Test Level: T4
@@ -63,3 +63,13 @@ B 的复现日志与并排比较所用截图位于 `.git/validation-evidence/932
 - **最终验证。** 根目录 `tests.test_v2_rules_workspace_commands` 45 项通过；规则相关 Vitest 8 文件 171 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。真实 Python/SQLite `rules-workspace.python` 最终 23 项通过（2.1 分钟）。治理检查 PASS，聚焦 Ruff 与 `git diff --check` 通过。首轮真实浏览器 21 项通过、2 项新增用例失败；修正测试定位与 canonical 文件入口后暴露并修复上述 ALWAYS 隐藏子条件问题，最终完整文件重跑通过。
 - **定向证据。** `.git/validation-evidence/b54320844da2390896c62e713b298b9982022d52/developer/` 保存验证摘要及桌面／390px、深浅主题四张实站截图；构建为 `index-CdeuguGI.js` / `index-ac2T461h.css`。截图已逐张核对轨道、状态、说明与底部操作，所有六族及三模式另有浏览器计算样式和交互断言。
 - **剩余风险与分工。** Developer 未执行全仓 T4 门禁；B 需运行完整回归，并独立核对匹配／不匹配样例、精确 Active、引用校验及 C 复用 A 策略后仍为 C。生产构建保留既有 chunk-size 提示；无未解决的 Task 测试失败，未执行推送或发布。
+
+### Developer 交接 · 启停状态文案断言同步
+
+源码候选 `c3e1e2507139c5e2baf1cc22f35cb760f4df02c7`（父 `68fc0fef`）；B 以 Task Base
+`9323a51677427ddbd5a41d88e6716b03c471c77f` 至该候选复核。未推送、未发布、未自签 PASS。
+
+- **改动。** 仅 `web/tests/e2e/rules-readiness.spec.ts` 的 `every family keeps its purpose-built Add form…` 用例：`.mf-rules-switch-text` 的三个状态断言由「已启用／已停用／已启用」改为「启用／停用／启用」，沿用同一「整理规则 → 识别类型 → 添加识别类型」入口，键盘空格切换、`toBeChecked`／`not.toBeChecked` 与六族循环、页脚与关闭断言均未改。`toHaveText` 传字符串本就比对规范化后的完整文本，旧文案再次出现会失败。
+- **实际验证。** `web/` 运行 `npm run test:e2e -- tests/e2e/rules-readiness.spec.ts`：14 项通过（10.2 秒），含该用例；`typecheck`、`lint`、`format:check` 通过。根目录 `git diff --check` 干净，`python3 scripts/check_governance.py` 为 PASS。e2e 使用既有构建产物 `index-CdeuguGI.js`／`index-ac2T461h.css`，本轮未改 `src/`，产物与候选源码一致。
+- **过程说明。** 首轮给 `toHaveText` 附加 `{ exact: true }` 被 `typecheck` 以 TS2353 拒绝（该断言只接受 `ignoreCase`／`signal`／`timeout`／`useInnerText`），已移除后再跑上述 e2e；提交内容只有三处文案。
+- **证据与剩余风险。** `.git/validation-evidence/developer-patch-20261201-1-round2/` 保存验证摘要、e2e 日志与静态检查日志。本轮未跑真实 Python/SQLite `rules-workspace.python.spec.ts`、Vitest 全量、Python 全量、构建与打包，均由 B 在 T4 门禁执行；请 B 在修正候选上复跑该 e2e 文件并核对六族开关只出现一次当前状态。
