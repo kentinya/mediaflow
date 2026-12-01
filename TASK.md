@@ -4,7 +4,7 @@
 Task ID: PATCH-20261201-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: 9323a51677427ddbd5a41d88e6716b03c471c77f
 Difficulty: Medium
 Test Level: T4
@@ -36,3 +36,15 @@ Implementation Authorization: USER AUTHORIZED
 [T4 门禁](docs/development-workflow.md#shared-full-regression-commands)
 
 B 的复现日志与并排比较所用截图位于 `.git/validation-evidence/9323a51677427ddbd5a41d88e6716b03c471c77f/B-review-rules-followup/`。
+
+### Developer 交接 · 类型策略卡片、首个条件与启停开关
+
+源码候选 `b54320844da2390896c62e713b298b9982022d52`；B 以 Task Base
+`9323a51677427ddbd5a41d88e6716b03c471c77f` 至该候选复核。未推送、未发布、未自签 PASS。
+
+- **类型策略卡片。** 概览的添加、已有行编辑和复制共用三处 `showTitle={false}`，不再显示「基本信息」「识别类型与策略引用」「状态」。ID、名称、识别类型、四个策略选择器、优先级、启停及「复用下游策略不会改变识别类型」均保留，真实三入口已逐一核对。
+- **识别规则首个条件。** 后端表单权限与 Web 夹具的新建默认值改为空 AND 组，打开即可添加条件。AND／OR／NOT 空组在本地提示「请至少添加一个条件，或将组合方式改为『始终匹配』」，不发保存请求并保留 ID、名称和输出类型。添加条件后实际保存、重开可读回组合、字段、运算符和值；单个条件与显式 ALWAYS 继续可用，编辑和复制保留来源条件。真实浏览器还发现非空 AND 切到 ALWAYS 时隐藏子条件仍被提交的问题，现已在切换时清空，后端保存与复制读回通过；运行时条件语义未改。
+- **六族启停开关。** 共享 `enableSwitch` 只显示一次当前状态「启用／停用」，保留复选框可访问名称、说明下一行及草稿保存合同。开关行使用与文件资源库一致的 42×24 轨道、18px thumb、9px 间距和同行居中布局。桌面深色覆盖六族添加／编辑／复制，其余深浅主题与 390px 组合覆盖六族添加；整理策略仍无启停字段，原表单及清单回归通过。实际完成点击与空格切换、停用保存后读回，以及修改后取消并确认放弃、重开仍读回已保存停用值。
+- **最终验证。** 根目录 `tests.test_v2_rules_workspace_commands` 45 项通过；规则相关 Vitest 8 文件 171 项通过；`typecheck`、`lint`、`format:check`、`build` 通过。真实 Python/SQLite `rules-workspace.python` 最终 23 项通过（2.1 分钟）。治理检查 PASS，聚焦 Ruff 与 `git diff --check` 通过。首轮真实浏览器 21 项通过、2 项新增用例失败；修正测试定位与 canonical 文件入口后暴露并修复上述 ALWAYS 隐藏子条件问题，最终完整文件重跑通过。
+- **定向证据。** `.git/validation-evidence/b54320844da2390896c62e713b298b9982022d52/developer/` 保存验证摘要及桌面／390px、深浅主题四张实站截图；构建为 `index-CdeuguGI.js` / `index-ac2T461h.css`。截图已逐张核对轨道、状态、说明与底部操作，所有六族及三模式另有浏览器计算样式和交互断言。
+- **剩余风险与分工。** Developer 未执行全仓 T4 门禁；B 需运行完整回归，并独立核对匹配／不匹配样例、精确 Active、引用校验及 C 复用 A 策略后仍为 C。生产构建保留既有 chunk-size 提示；无未解决的 Task 测试失败，未执行推送或发布。
