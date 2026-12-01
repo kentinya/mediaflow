@@ -1,6 +1,7 @@
-# Task PATCH-20261201-4 — 存储管理复制、停用与移除弹卡
+# Task PATCH-20261201-4 — 存储管理复制、启用、停用与移除弹卡
 
-用户授权以离线稿 V4 为基准激活本独立修复。Developer 按本 Task 实施，完成受影响验证后交 B 独立复核。
+用户授权激活本独立修复，随后明确「启用」也改为弹卡；本 Task 改按离线稿 V5 复核。
+Developer 按本 Task 修正，完成受影响验证后交 B 独立复核。
 [独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)；不重开 Slice 39、50、60。
 
 ```text
@@ -17,17 +18,17 @@ Implementation Authorization: USER AUTHORIZED
 
 激活前 `main` 与 `origin/main` 同指上述 Base，工作区仅有本 Task 草案，暂存区干净，治理检查通过。
 上一独立修复的验收保留在 [PATCH-20261201-3](https://github.com/kentinya/mediaflow/blob/3874cf5193cf5c979e9887a97c5cbb209594b7de/TASK.md)。
-设计参考：本机 `.git/validation-evidence/patch-20261201-4-offline-design/MediaFlow-存储管理-复制停用移除-离线设计稿-V4.html`；
-SHA-256 `4bbdda314b4b490d33101f6281a92b96237923e34e428e17c398d1fa8dd001a1`。HTML 不是产品资产。
+设计参考：本机 `.git/validation-evidence/patch-20261201-4-offline-design-v5/MediaFlow-存储管理-复制启停移除-离线设计稿-V5.html`；
+SHA-256 `234ac9a060dfda7f5cd29f5662a71c2d30e809b557a0a6488d6a960d1d36ed44`。HTML 不是产品资产。
 
 ### 目标与当前缺口
 
-在 `/storage` 的「更多」菜单内，复制、停用、移除都在原列表上完成：复制走添加存储的四步表单；
-停用和移除用居中确认卡；确认成功后只在右上角短暂提示。失败、竞态或回执未知就在对应卡片处理。
+在 `/storage` 的「更多」菜单内，复制、启用、停用、移除都在原列表上完成：复制走添加存储的四步表单；
+启用、停用和移除用居中确认卡；确认成功后只在右上角短暂提示。失败、竞态或回执未知就在对应卡片处理。
 
-当前 [StorageManagementPage](web/src/features/storage/StorageManagementPage.tsx) 的复制是单独两字段卡，
-停用随菜单直接提交，移除使用 `window.confirm`；错误主要落在页级横幅，未知停用走了移除状态，
-且核对不按实际目标查证。现有 [复制命令](mediaflow/application/configuration_objects.py) 只替换源配置的 ID 和名称，
+Base 的 [StorageManagementPage](web/src/features/storage/StorageManagementPage.tsx) 用单独两字段卡复制，
+启停随菜单提交，移除使用 `window.confirm`；错误主要落在页级横幅，未知启停误走移除核对。
+Base 的 [复制命令](mediaflow/application/configuration_objects.py) 只替换源配置的 ID 和名称，
 会沿用源启用状态。常驻成功提示是旧离线稿的表现，不作为现网缺陷；本 Task 不替换添加/编辑已有的结果提示。
 
 依据：[REQ-STO-004/005](docs/requirements.md#storage-requirements)、REQ-WEB-001/004–006、REQ-API-002、
@@ -40,24 +41,25 @@ V2-STO-001、V2-AUTH-003；[存储管理旅程](docs/product-experience.md#stora
 1. **复制入口与表单。** 从所选行读取已有 `GET /api/storages/{id}/edit` 的脱敏投影，校对精确 Active。
    以复制模式复用 `StorageEditCard`（基本信息 → 连接配置 → 高级设置 → 确认）、字段校验、退出保护及响应式排版。
    预填源设置、`名称（副本）` 与可改的新 ID（有界检查 `-copy`、`-copy-2` 等，不以当前分页为唯一依据；
-   后端最终判定冲突）。停用锁定，保存后走原编辑入口启用。保持原始 OpenList 根路径值；
+   后端最终判定冲突）。复制表单锁定为停用，保存后可从副本行的「更多 → 启用」确认启用。保持原始 OpenList 根路径值；
    类型切换重置旧类型的 Provider 参数，不携带凭据值或库引用。
 2. **一次 checked Save。** 在现有 `POST /api/storages/{id}/copy` 增补严格允许的表单候选，
    旧 ID/名称请求及响应保持兼容。新模式由服务端固定副本为停用，校验源、目标及精确 Active
    （修订 ID、序号、摘要），同类型保留源未露出的受支持选项并应用显式修改或清除，
    换类型只用新类型合法选项。复用现有 `save_storage`、适用检查、原子发布、运行时绑定与脱敏审计；
    不另造发布通道。无权限、重复 ID、非法字段或检查失败时不发布，输入保留并定位修正。
-3. **停用和移除确认。** 复用现有居中卡片、确认动作及现有停用/移除 API。
-   停用保留配置且阻止启用库的引用，移除只移配置且阻止任何库引用（包括已停用的库）；
-   后端判定为准。卡内区分拒绝原因、当前状态和下一步：停用可改绑或停用对应库，
-   移除必须解除引用；不替用户改库或触碰文件。取消、Escape、遮罩关闭不提交。
+3. **启用、停用和移除确认。** 复用现有居中卡片和启停/移除 API，显示目标名称、ID 与影响。
+   启用只恢复配置的可用状态，不套用停用的引用门槛，不自动扫描、整理或改动文件；
+   仍由后端校验权限、配置及适用检查。停用保留配置且阻止启用库的引用，移除只移配置且阻止任何库引用
+   （包括已停用的库）。卡内交代拒绝原因、当前状态和下一步：启用校验失败按原因修正配置；
+   停用可改绑或停用对应库，移除必须解除引用。取消、Escape、遮罩关闭不提交。
 4. **并发与核对。** 按账号、动作和目标隔离在途/未知提交；防连点、旧响应串卡与关闭重开误发。
    Active 过期先重读，复制显示当前源差异并允许采用当前设置或保留输入，再明确保存；
-   源不存在或权限不足不提交。停用/移除重读对应对象和引用后重新确认。
-   回执未知时先按精确目标 ID 和当前 Active 读回：复制核对候选与目标，停用核对状态，
+   源不存在或权限不足不提交。启停/移除重读对应对象和适用引用；仍需操作时才重新确认。
+   回执未知时先按精确目标 ID 和同一当前 Active 读回：复制核对候选与目标，启停核对各自的目标状态，
    移除核对对象缺失；不能用有限页没找到、读回失败或一次较早的相同状态推断原请求结论。
    若只能确认当前状态，就只报告当前状态；尚不能排除原请求在途则保留核对入口，不重发。
-5. **成功反馈与返回。** 已确认成功才退出到列表并刷新当前筛选/页；使用 V4 右上角绿色勾消息，
+5. **成功反馈与返回。** 确认操作成功后退出到列表并刷新当前筛选/页；使用 V5 右上角绿色勾消息，
    约 4 秒自动消失，不占列表布局，不抢焦点。同页新消息替换旧消息并重新计时。
    列表刷新失败单独给出读回入口，不撤销或重新提交已成功操作；回焦到原行，移除后回焦到合理的邻近控件。
    最终验收后按实际结果更新当前旅程/要求，不改 Slice、Roadmap 或 Progress。
@@ -65,13 +67,14 @@ V2-STO-001、V2-AUTH-003；[存储管理旅程](docs/product-experience.md#stora
 ### 验收标准
 
 - [ ] 复制和添加的四步字段及布局一致。预填身份、连接、根路径、只读与高级设置，回退保留输入，
-  副本状态始终停用；覆盖 Local、OpenList 空根与 `/`、SMB/R2 等 Provider 特有字段、类型切换和 ID 冲突。
+  新副本保存为停用；覆盖 Local、OpenList 空根与 `/`、SMB/R2 等 Provider 特有字段、类型切换和 ID 冲突。
   仅最后保存发布一份副本；源配置、库引用、媒体文件、已有 Tasks 与 pins 不变。
-- [ ] 停用/移除对正确的行展示影响，只有确认才发送一个请求。验证无引用成功、启用引用阻止停用、
-  停用引用仍阻止移除、拒绝后可读回；服务端权限和引用判定不放松，已通过的「查看」自动只读检查不变。
+- [ ] 启用/停用/移除对正确的行展示影响，只有确认才发送一个写请求。验证已停用配置和新副本可从行菜单启用，
+  启用不受停用引用门槛阻止，校验失败时仍停用；启用引用阻止停用、停用引用仍阻止移除、拒绝后可读回。
+  服务端权限和引用判定不放松，已通过的「查看」自动只读检查不变。
 - [ ] 双会话换版、来源删除、依赖检查失败、读回失败、丢回执及原请求晚完成都可区分；
   草稿保留，失败不报成功，不从旧清单误判，不自动重发或重复发布。
-- [ ] 三种已确认成功均为右上角短消息；桌面及 390/320 px 无溢出、无列表跳动。
+- [ ] 四种已确认成功均为右上角短消息；启停刷新后状态和菜单项一致。桌面及 390/320 px 无溢出、无列表跳动。
   深/浅色、键盘回焦、忙碌和减弱动效可用；无常驻成功横幅，错误和未知反馈不自动消失。
 
 ### 验证分工
@@ -80,15 +83,16 @@ V2-STO-001、V2-AUTH-003；[存储管理旅程](docs/product-experience.md#stora
 
 - 仓库根目录：`.venv/bin/python -m unittest discover -s tests -p 'test_storage_page_local_save.py'`；
   `.venv/bin/python -m unittest discover -s tests -p 'test_v2_storage_operations.py'`。
-  覆盖旧/新复制请求、精确 Active、停用副本、权限、引用和零物理变更。
+  覆盖旧/新复制请求、精确 Active、停用副本、启用校验及拒绝后的原状态、权限、引用和零物理变更。
 - `cd web`：`npm run test -- run src/features/storage/StorageManagementPage.test.tsx src/entities/storage/storage-form.test.ts src/shared/api/storage-management-api.test.ts`；
   `npm run typecheck`；`npm run test:e2e -- tests/e2e/storage-management.spec.ts`。
-  覆盖实际入口、四步输入、确认次数、失败/晚回执和 Toast 超时；新测试加入相应现有套件。
+  覆盖实际入口、四步输入、确认次数、四种操作的关闭重开与回执核对、失败/晚回执和 Toast 超时；
+  新测试加入相应现有套件。
 - `python3 scripts/check_governance.py`、`git diff --check` 与变更文件的格式/静态检查。
 
 **B — 独立验收**
 
-- 在候选生产 Web 资产和临时 SQLite/媒体根上，从真实菜单验收全部操作及邻接的查看/添加/编辑/启用；
+- 在候选生产 Web 资产和临时 SQLite/媒体根上，从真实菜单验收复制、启用、停用、移除及邻接的查看/添加/编辑；
   `cd web && npm run build && npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts`。
   真实成功与失败查 Active/审计/零文件写入；并行会话和丢回执用受控请求复验，桌面与窄屏留图。
 - T4：按 [共享全量门禁](docs/development-workflow.md#shared-full-regression-commands) 对精确候选运行
@@ -96,7 +100,7 @@ V2-STO-001、V2-AUTH-003；[存储管理旅程](docs/product-experience.md#stora
 
 ### 不做
 
-不重做列表、查看、添加、编辑或启用旅程，不改自动化和整理规则页，不改共享通知系统或 OpenList 适配器；
+不重做列表、查看、添加或编辑旅程，不改启用 API 语义、自动化和整理规则页、共享通知系统或 OpenList 适配器；
 不新增 API 路由、数据库字段、运行时配置格式或物理文件操作。
 
 ## Developer 交接
@@ -123,20 +127,21 @@ V2-STO-001、V2-AUTH-003；[存储管理旅程](docs/product-experience.md#stora
 ## B 独立复核 — FIX REQUIRED
 
 复核 `ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..bc7f6a3331ec27a5556dc88b26a2fa520bc819a7`，
-交接 `3636e2152bf9b2f2fb9daaf460e770c47d88a807`。保持原 Base、范围与 T4。
+交接 `3636e2152bf9b2f2fb9daaf460e770c47d88a807`。原复核按 V4；按用户后续确认的 V5，
+「启用弹卡超出范围」不再成立，改按下述启用语义复验。Base 与 T4 不变。
 
 1. **P1 — 保留未知意图和只读核对。** 按账号、动作和精确目标保存在途／未知提交及其原始 Active；
    关卡重开只能恢复核对，不能再提交。复制还需保留已提交的目标 ID 与候选；异步结果只更新原账号和意图。
    核对必须绑定同一精确 Active；读回失败（包括不能证明对象缺失的通用 404）不得报已移除，
-   也不能仅因较早的状态或无关版本变化而放开重发。补覆盖三种操作的关闭重开、原请求晚完成、
+   也不能仅因较早的状态或无关版本变化而放开重发。补覆盖四种操作的关闭重开、原请求晚完成、
    核对途中关闭或切换目标、无关 Active 换版和通用 404。
 2. **P1 — 给出未占用的复制 ID。** 按精确 ID 有界检查 `-copy`、`-copy-2` 等，不限于当前清单页；
    建议仍可修改，后端继续拒绝保存时的竞态冲突。覆盖默认 ID 已保存和被其他分页／筛选隐藏的情况。
 3. **P1 — 恢复旧 Copy API 语义并校验新候选。** 旧 `newStorageId/name` 请求沿用源启用状态，
    仅新表单候选固定停用。先验证完整候选再读取响应目标 ID；缺字段或非法字段返回可修正的输入错误，不能误报 404，
    也不发布任何后继。补旧/新请求和无发布断言。
-4. **P1 — 保留原启用入口。** 「启用」走原交互与权限检查，不套用停用确认卡或停用引用门槛。
-   补相邻旅程回归。
+4. **按 V5 验收启用。** 保留居中确认卡和原启用 API，不把启用混入停用的引用判断或结果核对。
+   补从停用行及新副本进入、取消零提交、确认成功、校验失败和回执未知的覆盖。
 
 **B 实测。** 治理检查、`git diff --check ff8a1ddf..3636e215` 与生产构建通过（保留既有 chunk 提示）。
 `web/` 的 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts`
