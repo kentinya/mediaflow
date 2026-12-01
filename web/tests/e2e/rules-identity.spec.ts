@@ -221,9 +221,10 @@ test.describe("Rules object identity", () => {
       .getByRole("button", { name: "编辑" })
       .click();
     const editCard = page.getByRole("dialog", {
-      name: "编辑识别类型 · proof+type",
+      name: "编辑识别类型 · 加号对象",
     });
     await expect(editCard).toBeVisible();
+    await expect(editCard.getByLabel(/^ID/)).toHaveValue("proof+type");
     await expect(
       editCard.getByText("定义系统可以识别的内容类别。"),
     ).toBeVisible();
@@ -265,7 +266,11 @@ test.describe("Rules object identity", () => {
       .getByRole("row", { name: /proof\+type/ })
       .getByRole("button", { name: "停用" })
       .click();
-    await page.getByRole("button", { name: "确认", exact: true }).click();
+    const disableCard = page.getByRole("dialog", { name: "停用识别类型" });
+    await expect(disableCard).toBeVisible();
+    await disableCard
+      .getByRole("button", { name: "确认停用", exact: true })
+      .click();
     await expect(page.getByText(/已停用,新的 Active 已发布/)).toBeVisible();
 
     // Remove (unreferenced) publishes a successor without the object.
