@@ -8,7 +8,7 @@ Developer 按本 Task 修正，完成受影响验证后交 B 独立复核。
 Task ID: PATCH-20261201-4
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7
 Difficulty: Medium
 Test Level: T4
@@ -178,3 +178,33 @@ V2-STO-001、V2-AUTH-003；[存储管理旅程](docs/product-experience.md#stora
 - **验证用时。** 返工复现与最终测试命令累计约 3 分钟，低于本轮开发时间的 30%。
 - **剩余风险与分工。** 既有 Web E2E 使用仓库 fake API；真实 Python/SQLite/Worker 生命周期、生产
   Web 截图、全量 T4、打包与安全门禁由 B 对最终候选独立验收。没有已知功能失败。
+
+## B 返修复核 — FIX REQUIRED
+
+候选 `ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..649461d0d745ec37cf179a921df14f06cf7b7eea`，
+交接 `639ed9b6`。保持原 Base、V5 和 T4。本轮剩余阻断：
+
+1. **P1 — 已生效的移除回执丢失后无法核对。** 真实 Python API 已返回 DELETE 200，Active 序号增加一次，
+   按 ID 的编辑投影返回 `404 storage_not_found`，但卡片始终把详情读取的 404 视为不明；关闭后清单读到
+   新 Active 并移除该行，核对入口也消失。使用已有按 ID 读回区分明确的对象不存在与通用 404/权限/读回失败，
+   将明确缺失与稳定的精确 Active 对账；只报告当前已无该配置，不推断原请求的结果。
+   在未核对前给出不依赖原行存在的只读入口。补真实 DELETE 成功但丢回执、关闭后行消失仍可核对、
+   通用 404 及两次 Active 读回不一致；全程不再发 DELETE。
+2. **P1 — 非法表单候选仍可发布副本。** 缺 `storageId` 已正确返回 400，旧请求状态也已兼容；
+   但空 `name`、字符串 `enabled`、同类型复制的未知选项空值各返回 200 并推进 Active。
+   在配置投影、固定停用和合并/清除选项之前校验新候选的原始字段与 Provider 选项键。
+   仅允许合法可清除选项的 `null`；合法布尔输入仍固定保存为停用；旧请求不变。
+   补三例 400、Active 不变和目标不存在。
+3. **P1 — 启用仍误套停用引用门槛，卡内读回也不完整。** 受控读取返回截断引用且已显示的库均停用时，
+   启用卡禁用「确认启用」并声称仍有启用引用；初次投影短暂 503 时文案要求重读，却无入口。
+   明确区分启停目标，启用不以引用截断或停用条件阻止确认；为可恢复的预读失败提供有效的卡内重读，
+   读取成功并获操作确认后才提交。补启用引用截断、首次读取失败后重读与取消零提交覆盖。
+
+**B 实测。** 治理检查与候选差异空白检查、`npm run build` 通过（保留 chunk 提示）。两套受影响
+Python unittest 27+20 通过，指定 Vitest 127 通过，`storage-dialog.python.spec.ts` 9 项通过。
+在生产资产＋真实 Python/临时 SQLite 中验证正常复制（停用且下次建议 `-copy-2`）、启用、停用、移除和
+右上角提示；各操作只写一次，启用取消不写。受控浏览器中，四种未知回执关闭重开后均未再发写请求，
+无关换版加通用 404 不再误报已移除；真实移除回执丢失仍无法核对。API 独立复验确认上述非法发布。
+原始日志、复现脚本和截图在本机
+`.git/validation-evidence/649461d0d745ec37cf179a921df14f06cf7b7eea/b-review/`。
+有已证实阻断，本轮未跑全量 T4 和打包/安全门禁；仍由 B 对下一修正候选执行。
