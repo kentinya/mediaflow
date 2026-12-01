@@ -682,14 +682,14 @@ test.describe("Rules reference-aligned workspace presentation", () => {
         const toggle = drawer.getByRole("checkbox", { name: "启用" });
         const toggleState = drawer.locator(".mf-rules-switch-text");
         await expect(toggle).toBeVisible();
-        await expect(toggleState).toHaveText("已启用");
+        await expect(toggleState).toHaveText("启用");
         await toggle.focus();
         await page.keyboard.press("Space");
         await expect(toggle).not.toBeChecked();
-        await expect(toggleState).toHaveText("已停用");
+        await expect(toggleState).toHaveText("停用");
         await page.keyboard.press("Space");
         await expect(toggle).toBeChecked();
-        await expect(toggleState).toHaveText("已启用");
+        await expect(toggleState).toHaveText("启用");
       } else
         await expect(
           drawer.getByRole("checkbox", { name: "启用" }),
