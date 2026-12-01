@@ -52,7 +52,7 @@ import type {
   StorageFormModel,
   StorageSaveCandidate,
 } from "../../entities/storage/storage-form";
-import { toSaveBody } from "../../entities/storage/storage-form";
+import { storageCopyCandidateMatchesProjection } from "../../entities/storage/storage-form";
 import {
   editStorage,
   fetchStorageEdit,
@@ -122,22 +122,6 @@ function activeMatchesAuthority(
   return (
     active.revisionId === authority.expectedRevisionId &&
     (active.revisionSequence ?? active.version) === authority.expectedVersion
-  );
-}
-
-function candidateMatchesForm(
-  candidate: StorageSaveCandidate,
-  model: StorageFormModel,
-): boolean {
-  const current = toSaveBody(model.values, model.values.options);
-  return (
-    candidate.storageId === current.storageId &&
-    candidate.name === current.name &&
-    candidate.type === current.type &&
-    candidate.rootPath === current.rootPath &&
-    candidate.readOnly === current.readOnly &&
-    candidate.enabled === current.enabled &&
-    JSON.stringify(candidate.options) === JSON.stringify(current.options)
   );
 }
 
@@ -976,6 +960,10 @@ function StorageLifecycleConfirmCard({
     detail === null ? null : lifecycleBlockingReferences(detail, target);
   const blocked =
     impact !== null && (impact.blocked.length > 0 || impact.incomplete);
+  const targetReached =
+    action === "toggle" &&
+    detail !== null &&
+    detail.storage.enabled === (target === "enable");
   const title =
     action === "remove"
       ? "移除存储配置"
@@ -1012,6 +1000,7 @@ function StorageLifecycleConfirmCard({
               closing ||
               detail === null ||
               blocked ||
+              targetReached ||
               needsVerify ||
               unknown
             }
@@ -1020,9 +1009,11 @@ function StorageLifecycleConfirmCard({
               ? "提交中..."
               : action === "remove"
                 ? "确认移除"
-                : item.enabled
-                  ? "确认停用"
-                  : "确认启用"}
+                : targetReached
+                  ? "当前状态已达到"
+                  : item.enabled
+                    ? "确认停用"
+                    : "确认启用"}
           </button>
           {(needsVerify || unknown || error !== null) && (
             <button
@@ -1066,6 +1057,11 @@ function StorageLifecycleConfirmCard({
                 ? "停用后配置仍保留，新的库绑定和媒体操作不再使用此存储。"
                 : "启用后，此存储可重新用于新的库绑定与媒体操作。"}
           </p>
+          {targetReached && (
+            <p className="mf-status mf-status-success" role="status">
+              当前状态已达到本次操作意图，无需再次提交；本次只读取了当前配置。
+            </p>
+          )}
           <dl className="mf-storage-detail-facts">
             <div className="mf-storage-detail-fact">
               <dt>当前位置</dt>
@@ -1797,11 +1793,16 @@ export function StorageManagementPage() {
   const [copySourceReview, setCopySourceReview] =
     useState<StorageFormModel | null>(null);
   const lastCopySubmissionRef = useRef<{
+    readonly principalId: string;
     readonly sourceId: string;
+    readonly source: StorageFormModel;
     readonly candidate: StorageSaveCandidate;
     readonly authority: StorageSaveAuthority;
   } | null>(null);
   const copyIntentsRef = useRef<Map<string, PersistedCopyIntent>>(new Map());
+  const [copyIntentEntries, setCopyIntentEntries] = useState<
+    readonly PersistedCopyIntent[]
+  >([]);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [lifecycle, setLifecycle] = useState<{
     readonly key: string;
@@ -1838,6 +1839,16 @@ export function StorageManagementPage() {
       sequence: storageToastSequenceRef.current,
       message,
     });
+  }, []);
+
+  const rememberCopyIntent = useCallback((intent: PersistedCopyIntent) => {
+    copyIntentsRef.current.set(intent.key, intent);
+    setCopyIntentEntries([...copyIntentsRef.current.values()]);
+  }, []);
+
+  const forgetCopyIntent = useCallback((key: string) => {
+    copyIntentsRef.current.delete(key);
+    setCopyIntentEntries([...copyIntentsRef.current.values()]);
   }, []);
 
   const rememberLifecycleIntent = useCallback(
@@ -1894,6 +1905,13 @@ export function StorageManagementPage() {
         .filter((intent) => intent.principalId === token)
         .sort((left, right) => left.key.localeCompare(right.key)),
     [lifecycleIntentEntries, token],
+  );
+  const pendingCopyIntents = useMemo(
+    () =>
+      copyIntentEntries
+        .filter((intent) => intent.principalId === token)
+        .sort((left, right) => left.key.localeCompare(right.key)),
+    [copyIntentEntries, token],
   );
   // The table keeps the previous bounded read visible while a new type/page
   // read is in flight. `isPlaceholderData` is the only truthful signal that
@@ -2015,6 +2033,43 @@ export function StorageManagementPage() {
     [inventory, token, refreshInventoryAuthority],
   );
 
+  const openPersistedCopyIntent = useCallback(
+    (intent: PersistedCopyIntent, invoker: HTMLElement) => {
+      const requestId = ++drawerRequestRef.current;
+      lifecycleInvokerRef.current = invoker;
+      setDetailIntent(null);
+      lastCandidateRef.current = intent.candidate;
+      lastCopySubmissionRef.current = {
+        principalId: intent.principalId,
+        sourceId: intent.sourceId,
+        source: intent.source,
+        candidate: intent.candidate,
+        authority: intent.authority,
+      };
+      setDrawer({
+        open: true,
+        editing: false,
+        copying: true,
+        copySourceName: intent.sourceName,
+        copySource: intent.source,
+        storageId: intent.sourceId,
+        requestId,
+        reading: false,
+        readError: null,
+        content: intent.content,
+        originalOptions: intent.originalOptions,
+        expected: intent.authority,
+      });
+      setSaveError(
+        "本次复制结果尚未确认。已恢复原目标 ID 与候选；请先按当前 Active 核对，不能重新提交。",
+      );
+      setAwaitingVerification(true);
+      setVerificationKind("unknown");
+      setCopySourceReview(null);
+    },
+    [],
+  );
+
   const openCopyDrawer = useCallback(
     (item: StorageRowItem, invoker: HTMLElement) => {
       const requestId = ++drawerRequestRef.current;
@@ -2026,32 +2081,7 @@ export function StorageManagementPage() {
           ? undefined
           : copyIntentsRef.current.get(accountKey);
       if (pendingIntent !== undefined) {
-        lastCandidateRef.current = pendingIntent.candidate;
-        lastCopySubmissionRef.current = {
-          sourceId: pendingIntent.sourceId,
-          candidate: pendingIntent.candidate,
-          authority: pendingIntent.authority,
-        };
-        setDrawer({
-          open: true,
-          editing: false,
-          copying: true,
-          copySourceName: pendingIntent.sourceName,
-          copySource: pendingIntent.source,
-          storageId: pendingIntent.sourceId,
-          requestId,
-          reading: false,
-          readError: null,
-          content: pendingIntent.content,
-          originalOptions: pendingIntent.originalOptions,
-          expected: pendingIntent.authority,
-        });
-        setSaveError(
-          "本次复制结果尚未确认。已恢复原目标 ID 与候选；请先按当前 Active 核对，不能重新提交。",
-        );
-        setAwaitingVerification(true);
-        setVerificationKind("unknown");
-        setCopySourceReview(null);
+        openPersistedCopyIntent(pendingIntent, invoker);
         return;
       }
       setSaveError(null);
@@ -2153,7 +2183,7 @@ export function StorageManagementPage() {
         );
       })();
     },
-    [inventory, token, refreshInventoryAuthority],
+    [inventory, token, refreshInventoryAuthority, openPersistedCopyIntent],
   );
 
   const openPersistedLifecycleIntent = useCallback(
@@ -2797,7 +2827,7 @@ export function StorageManagementPage() {
     onSuccess: (result, variables) => {
       const copyIntent =
         variables.copying && variables.sourceId !== null
-          ? copyIntentKey(token ?? "", variables.sourceId)
+          ? copyIntentKey(variables.principalId, variables.sourceId)
           : null;
       const sameDrawer =
         drawerRequestRef.current === variables.drawerRequestId &&
@@ -2805,7 +2835,7 @@ export function StorageManagementPage() {
       if (!result.ok) {
         const failure = storageSaveFailure(result.code, result.details);
         if (!failure.unknownOutcome && copyIntent !== null) {
-          copyIntentsRef.current.delete(copyIntent);
+          forgetCopyIntent(copyIntent);
         }
         if (sameDrawer) {
           setSaveError(failure.message);
@@ -2823,10 +2853,10 @@ export function StorageManagementPage() {
         if (failure.refreshAuthoritativeState) refreshInventoryAuthority();
         return;
       }
-      if (copyIntent !== null) copyIntentsRef.current.delete(copyIntent);
+      if (copyIntent !== null) forgetCopyIntent(copyIntent);
       if (!sameDrawer) {
         refreshInventoryAuthority();
-        if (variables.copying) {
+        if (variables.copying && token === variables.principalId) {
           showStorageToast(`已复制存储「${result.model.values.name}」。`);
         }
         return;
@@ -2903,9 +2933,15 @@ export function StorageManagementPage() {
           before.model,
         );
         if (targetMatchesCurrent && activeChanged) {
-          if (candidateMatchesForm(submitted.candidate, target.model)) {
-            copyIntentsRef.current.delete(
-              copyIntentKey(token ?? "", submitted.sourceId),
+          if (
+            storageCopyCandidateMatchesProjection(
+              submitted.candidate,
+              submitted.source,
+              target.model,
+            )
+          ) {
+            forgetCopyIntent(
+              copyIntentKey(submitted.principalId, submitted.sourceId),
             );
             setAwaitingVerification(false);
             setVerificationKind(null);
@@ -3070,6 +3106,7 @@ export function StorageManagementPage() {
     beginDrawerExit,
     refreshInventoryAuthority,
     showStorageToast,
+    forgetCopyIntent,
   ]);
 
   const adoptCopySource = useCallback(() => {
@@ -3124,7 +3161,7 @@ export function StorageManagementPage() {
         drawer.copySource !== null
       ) {
         const intentKey = copyIntentKey(token ?? "", drawer.storageId);
-        copyIntentsRef.current.set(intentKey, {
+        rememberCopyIntent({
           key: intentKey,
           principalId: token ?? "",
           sourceId: drawer.storageId,
@@ -3137,7 +3174,9 @@ export function StorageManagementPage() {
           authority: drawer.expected,
         });
         lastCopySubmissionRef.current = {
+          principalId: token ?? "",
           sourceId: drawer.storageId,
+          source: drawer.copySource,
           candidate,
           authority: drawer.expected,
         };
@@ -3165,6 +3204,7 @@ export function StorageManagementPage() {
       saveMutation,
       awaitingVerification,
       token,
+      rememberCopyIntent,
     ],
   );
 
@@ -3294,6 +3334,34 @@ export function StorageManagementPage() {
                           }
                         >
                           {lifecycleIntentLabel(intent)}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </StatusBanner>
+              )}
+              {pendingCopyIntents.length > 0 && (
+                <StatusBanner variant="warning" title="有待核对的复制操作">
+                  <p>
+                    复制回执尚未确认，原目标 ID、候选与提交时的 Active
+                    已保留。入口不依赖源存储仍出现在当前清单。
+                  </p>
+                  <ul className="mf-actions">
+                    {pendingCopyIntents.map((intent) => (
+                      <li key={intent.key}>
+                        <span>
+                          {intent.sourceName}（{intent.sourceId}）→{" "}
+                          {intent.candidate.name}（{intent.candidate.storageId}
+                          ）
+                        </span>
+                        <button
+                          type="button"
+                          className="mf-button mf-button-secondary"
+                          onClick={(event) =>
+                            openPersistedCopyIntent(intent, event.currentTarget)
+                          }
+                        >
+                          核对复制结果
                         </button>
                       </li>
                     ))}

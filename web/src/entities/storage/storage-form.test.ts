@@ -9,6 +9,7 @@ import {
   isSafeRemoteRoot,
   normalizeStorageEditProjection,
   normalizeStorageSave,
+  storageCopyCandidateMatchesProjection,
   storageSummary,
   toSaveBody,
   toSaveOptions,
@@ -459,6 +460,90 @@ describe("Storage option payload", () => {
         passwordEnv: "P",
       },
     });
+  });
+
+  it("reconciles copy intent against persisted defaults and preserved options", () => {
+    const source = normalizeStorageEditProjection(
+      editProjection({
+        id: "nas-source",
+        type: "smb",
+        name: "NAS source",
+        rootPath: "media",
+        options: {
+          host: "nas.example",
+          share: "media",
+          usernameEnv: "MF_NAS_USER",
+          passwordEnv: "MF_NAS_PASSWORD",
+          connectTimeout: 30,
+          operationTimeout: 13,
+          maxConcurrency: 4,
+          pageSize: 1000,
+        },
+      }),
+    );
+    const target = normalizeStorageEditProjection(
+      editProjection({
+        id: "nas-source-copy",
+        type: "smb",
+        name: "NAS source copy",
+        rootPath: "media",
+        enabled: false,
+        options: {
+          host: "nas.example",
+          share: "media",
+          usernameEnv: "MF_NAS_USER",
+          passwordEnv: "MF_NAS_PASSWORD",
+          connectTimeout: 30,
+          operationTimeout: 60,
+          maxConcurrency: 4,
+          pageSize: 1000,
+        },
+      }),
+    );
+    const candidate = {
+      storageId: "nas-source-copy",
+      name: "NAS source copy",
+      type: "smb" as const,
+      rootPath: "media",
+      readOnly: false,
+      enabled: true,
+      options: {
+        host: "nas.example",
+        share: "media",
+        usernameEnv: "MF_NAS_USER",
+        passwordEnv: "MF_NAS_PASSWORD",
+        operationTimeout: null,
+      },
+    };
+
+    expect(
+      storageCopyCandidateMatchesProjection(candidate, source, target),
+    ).toBe(true);
+    expect(
+      storageCopyCandidateMatchesProjection(
+        candidate,
+        source,
+        normalizeStorageEditProjection(
+          editProjection({
+            id: "nas-source-copy",
+            type: "smb",
+            name: "NAS source copy",
+            rootPath: "media",
+            enabled: false,
+            options: {
+              host: "nas.example",
+              share: "media",
+              usernameEnv: "MF_NAS_USER",
+              passwordEnv: "MF_NAS_PASSWORD",
+              connectTimeout: 30,
+              operationTimeout: 61,
+              maxConcurrency: 4,
+              pageSize: 1000,
+            },
+          }),
+        ),
+      ),
+    ).toBe(false);
   });
 });
 

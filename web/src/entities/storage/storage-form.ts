@@ -635,6 +635,136 @@ export function toSaveBody(
   };
 }
 
+const STORAGE_OPTION_DEFAULTS: Readonly<
+  Partial<
+    Record<StorageProviderType, Readonly<Record<string, StorageFieldValue>>>
+  >
+> = {
+  openlist: {
+    connectTimeout: "10",
+    requestTimeout: "60",
+    maxConcurrency: "4",
+    maxRetries: "2",
+    pageSize: "100",
+  },
+  smb: {
+    port: "445",
+    connectTimeout: "30",
+    operationTimeout: "60",
+    maxConcurrency: "4",
+  },
+  s3: {
+    connectTimeout: "10",
+    requestTimeout: "60",
+    maxConcurrency: "4",
+    forcePathStyle: false,
+    maxRetries: "2",
+    pageSize: "1000",
+    multipartThreshold: "67108864",
+    multipartPartSize: "16777216",
+  },
+  r2: {
+    connectTimeout: "10",
+    requestTimeout: "60",
+    maxConcurrency: "4",
+    forcePathStyle: false,
+    maxRetries: "2",
+    pageSize: "1000",
+    multipartThreshold: "67108864",
+    multipartPartSize: "16777216",
+  },
+  "s3-compatible": {
+    connectTimeout: "10",
+    requestTimeout: "60",
+    maxConcurrency: "4",
+    forcePathStyle: false,
+    maxRetries: "2",
+    pageSize: "1000",
+    multipartThreshold: "67108864",
+    multipartPartSize: "16777216",
+  },
+};
+
+function defaultOptionValue(
+  type: StorageProviderType,
+  field: StorageFieldSpec,
+): StorageFieldValue {
+  return (
+    STORAGE_OPTION_DEFAULTS[type]?.[field.key] ??
+    (field.kind === "boolean" ? null : "")
+  );
+}
+
+/**
+ * Compare an unknown copy outcome with the object the backend actually saved.
+ *
+ * A same-provider candidate is an option patch over its source. Explicit
+ * `null` clears are validated into provider defaults, omitted options retain
+ * the source value, and supported unexposed options also survive. Typed copies
+ * always persist disabled regardless of the submitted enabled flag.
+ */
+export function storageCopyCandidateMatchesProjection(
+  candidate: StorageSaveCandidate,
+  source: StorageFormModel,
+  target: StorageFormModel,
+): boolean {
+  if (
+    candidate.storageId !== target.values.id ||
+    candidate.name !== target.values.name ||
+    candidate.type !== target.values.type ||
+    candidate.rootPath !== target.values.rootPath ||
+    candidate.readOnly !== target.values.readOnly ||
+    target.values.enabled
+  ) {
+    return false;
+  }
+
+  const sameProvider = source.values.type === candidate.type;
+  const fields = STORAGE_PROVIDER_FIELDS[candidate.type];
+  const exposed = new Set(fields.map((field) => field.key));
+  for (const field of fields) {
+    const submitted = Object.prototype.hasOwnProperty.call(
+      candidate.options,
+      field.key,
+    );
+    const current = target.values.options[field.key] ?? null;
+    let expected: StorageFieldValue;
+    if (submitted) {
+      const value = candidate.options[field.key];
+      expected =
+        value === null
+          ? defaultOptionValue(candidate.type, field)
+          : field.kind === "boolean"
+            ? typeof value === "boolean"
+              ? value
+              : null
+            : typeof value === "number"
+              ? String(value)
+              : value;
+    } else if (sameProvider) {
+      expected =
+        source.values.options[field.key] ??
+        (field.kind === "boolean" ? null : "");
+    } else {
+      expected = defaultOptionValue(candidate.type, field);
+    }
+    if (current !== expected) return false;
+  }
+
+  const expectedUnexposed = new Set(
+    sameProvider ? source.unexposedOptions : [],
+  );
+  for (const [key, value] of Object.entries(candidate.options)) {
+    if (exposed.has(key)) continue;
+    if (value === null) expectedUnexposed.delete(key);
+    else expectedUnexposed.add(key);
+  }
+  return (
+    target.unexposedOptions.length === expectedUnexposed.size &&
+    target.unexposedOptions.every((key) => expectedUnexposed.has(key))
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Response normalization
 

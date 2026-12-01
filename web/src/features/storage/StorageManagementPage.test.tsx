@@ -2450,6 +2450,133 @@ describe("Storage lifecycle actions", () => {
     expect(copyPosts).toBe(1);
   });
 
+  it("keeps lost OpenList copy reconciliation available after its source disappears", async () => {
+    const beforeActive = SMB_EDIT_PROJECTION.active;
+    const afterActive = {
+      revisionId: "rev-2",
+      version: 4,
+      revisionSequence: 3,
+      status: "active",
+      digest: "digest-2",
+    };
+    let applied = false;
+    let copyPosts = 0;
+    const sourceProjection = {
+      ...SMB_EDIT_PROJECTION,
+      storage: {
+        ...STORAGE_OPENLIST_ROOT,
+        options: {
+          baseUrl: "https://openlist.example",
+          tokenEnv: "OPENLIST_TOKEN",
+          connectTimeout: 10,
+          requestTimeout: 13,
+          maxConcurrency: 4,
+          maxRetries: 2,
+          pageSize: 100,
+        },
+      },
+    };
+    const targetProjection = () => ({
+      ...sourceProjection,
+      storage: {
+        ...sourceProjection.storage,
+        id: "openlist-copy",
+        name: "OpenList copy",
+        enabled: false,
+        options: {
+          ...sourceProjection.storage.options,
+          requestTimeout: 60,
+        },
+      },
+      active: afterActive,
+    });
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === "/api/storages" && method === "GET") {
+        return jsonResponse({
+          active: applied ? afterActive : beforeActive,
+          sideEffects: "none",
+        });
+      }
+      if (url.endsWith("/api/storages/openlist-root/edit")) {
+        return applied
+          ? jsonResponse(errorPayload("storage_not_found"), 404)
+          : jsonResponse(sourceProjection);
+      }
+      if (url.endsWith("/api/storages/openlist-copy/edit")) {
+        return applied
+          ? jsonResponse(targetProjection())
+          : jsonResponse(errorPayload("storage_not_found"), 404);
+      }
+      if (
+        url.endsWith("/api/storages/openlist-root/copy") &&
+        method === "POST"
+      ) {
+        copyPosts += 1;
+        applied = true;
+        return jsonResponse(errorPayload("internal_error"), 500);
+      }
+      if (url.startsWith(INVENTORY_PATH)) {
+        const inventory = commandInventoryPayload(
+          applied ? [] : [STORAGE_OPENLIST_ROOT],
+        ) as Record<string, unknown>;
+        return jsonResponse({
+          ...inventory,
+          active: applied ? afterActive : beforeActive,
+        });
+      }
+      return jsonResponse(
+        detailPayload(STORAGE_OPENLIST_ROOT, {
+          activeConfiguration: applied ? afterActive : beforeActive,
+        }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await userEvent.click(
+      await screen.findByLabelText("更多操作 OpenList root"),
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
+    const copy = await screen.findByRole("dialog", { name: "复制存储" });
+    await finishCopySteps(copy, "openlist-copy", "OpenList copy");
+    await userEvent.click(
+      within(copy).getByRole("button", { name: /3\s*高级设置/ }),
+    );
+    const requestTimeout = within(copy).getByLabelText(/请求超时/);
+    expect(requestTimeout).toHaveValue("13");
+    await userEvent.clear(requestTimeout);
+    await userEvent.click(
+      within(copy).getByRole("button", { name: /4\s*确认/ }),
+    );
+    await userEvent.click(
+      within(copy).getByRole("button", { name: "保存副本" }),
+    );
+    expect(await within(copy).findByText(/保存结果未知/)).toBeVisible();
+    await userEvent.click(
+      within(copy).getByRole("button", { name: "关闭复制存储" }),
+    );
+
+    expect(await screen.findByText("有待核对的复制操作")).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByLabelText("更多操作 OpenList root")).toBeNull(),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "核对复制结果" }));
+    const reopened = await screen.findByRole("dialog", { name: "复制存储" });
+    expect(within(reopened).getByLabelText("存储 ID *")).toHaveValue(
+      "openlist-copy",
+    );
+    await userEvent.click(
+      within(reopened).getByRole("button", { name: "核实当前状态" }),
+    );
+    expect(
+      await screen.findByText("已核对：当前存储清单包含「OpenList copy」。"),
+    ).toBeVisible();
+    expect(copyPosts).toBe(1);
+  });
+
   it("opens Stop on a centered card and sends one request only after confirmation", async () => {
     const fetchMock = stubWorkspace({
       items: [STORAGE_R2],
@@ -2809,6 +2936,114 @@ describe("Storage lifecycle actions", () => {
       ),
     ).toHaveLength(1);
   });
+
+  it.each([
+    { from: false, target: "enable" as const },
+    { from: true, target: "disable" as const },
+  ])(
+    "does not republish a $target after concurrent state change",
+    async ({ from, target }) => {
+      const beforeActive = SMB_EDIT_PROJECTION.active;
+      const afterActive = {
+        revisionId: "rev-2",
+        version: 4,
+        revisionSequence: 3,
+        status: "active",
+        digest: "digest-2",
+      };
+      let changed = false;
+      let posts = 0;
+      const row = { ...STORAGE_R2, enabled: from };
+      const currentRow = () => ({ ...row, enabled: changed ? !from : from });
+      const projection = () => ({
+        ...SMB_EDIT_PROJECTION,
+        storage: {
+          ...SMB_EDIT_PROJECTION.storage,
+          id: STORAGE_R2.id,
+          name: STORAGE_R2.name,
+          type: STORAGE_R2.type,
+          rootPath: STORAGE_R2.location.rootPath,
+          readOnly: STORAGE_R2.readOnly,
+          enabled: currentRow().enabled,
+          options: {
+            bucket: "media",
+            endpoint: "https://r2.example",
+            accessKeyEnv: "MF_R2_ACCESS",
+            secretKeyEnv: "MF_R2_SECRET",
+          },
+          secretReadiness: STORAGE_R2.secretReadiness,
+        },
+        active: changed ? afterActive : beforeActive,
+      });
+      const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url === "/api/storages" && method === "GET") {
+          return jsonResponse({
+            active: changed ? afterActive : beforeActive,
+            sideEffects: "none",
+          });
+        }
+        if (url.endsWith("/api/storages/r2-media/edit")) {
+          return jsonResponse(projection());
+        }
+        if (
+          url.endsWith(`/api/storages/r2-media/${target}`) &&
+          method === "POST"
+        ) {
+          posts += 1;
+          changed = true;
+          return jsonResponse(errorPayload(`storage_${target}_stale`), 409);
+        }
+        if (url.endsWith("/storage/r2-media")) {
+          return jsonResponse(
+            detailPayload(currentRow(), {
+              activeConfiguration: changed ? afterActive : beforeActive,
+            }),
+          );
+        }
+        if (url.startsWith(INVENTORY_PATH)) {
+          const inventory = commandInventoryPayload([currentRow()]) as Record<
+            string,
+            unknown
+          >;
+          return jsonResponse({
+            ...inventory,
+            active: changed ? afterActive : beforeActive,
+          });
+        }
+        return jsonResponse(detailPayload(currentRow()));
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      authStore.setToken(TOKEN);
+      renderApp("/storage");
+
+      await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
+      await userEvent.click(
+        screen.getByRole("menuitem", {
+          name: target === "enable" ? "启用" : "停用",
+        }),
+      );
+      const card = await screen.findByRole("dialog", {
+        name: `${target === "enable" ? "启用" : "停用"}存储 R2 media`,
+      });
+      await userEvent.click(
+        within(card).getByRole("button", {
+          name: target === "enable" ? "确认启用" : "确认停用",
+        }),
+      );
+      await userEvent.click(
+        within(card).getByRole("button", {
+          name: "读取当前状态核对",
+        }),
+      );
+      expect(await within(card).findByText(/无需再次提交/)).toBeVisible();
+      expect(
+        within(card).getByRole("button", { name: "当前状态已达到" }),
+      ).toBeDisabled();
+      expect(posts).toBe(1);
+    },
+  );
 
   it("reconciles a lost removal receipt after its row disappears without resending", async () => {
     const beforeActive = SMB_EDIT_PROJECTION.active;

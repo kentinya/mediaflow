@@ -1176,6 +1176,74 @@ test.describe("Storage management", () => {
     ]);
   });
 
+  for (const scenario of [
+    { scheme: "light", width: 390 },
+    { scheme: "dark", width: 320 },
+  ] as const) {
+    test(`lifecycle card wraps a long current location at ${scenario.width}px (${scenario.scheme})`, async ({
+      page,
+    }) => {
+      await resetStorage(page);
+      await page.setViewportSize({ width: scenario.width, height: 700 });
+      await selectStoredScheme(page, scenario.scheme);
+      await connect(page);
+      await openStorageManagement(page);
+      const longPath =
+        "/media/collection_without_breaks_" +
+        "nested_archive_name_".repeat(8) +
+        "final";
+      await page.route(
+        /\/api\/operations\/storage-management\/storage\/local-media$/,
+        async (route) => {
+          const response = await route.fetch();
+          const payload = (await response.json()) as {
+            storage: { location: { rootPath: string } };
+          };
+          payload.storage.location.rootPath = longPath;
+          await route.fulfill({ response, json: payload });
+        },
+      );
+
+      const row = page.getByRole("row").filter({ hasText: "本地媒体" });
+      await row.getByLabel(/更多操作/).click();
+      await row.getByRole("menuitem", { name: "移除配置" }).click();
+      const remove = page.getByRole("alertdialog", {
+        name: "移除存储配置 本地媒体",
+      });
+      await expect(remove).toBeVisible();
+      const location = remove.getByText(longPath, { exact: true });
+      await expect(location).toBeVisible();
+      const geometry = await location.evaluate((element) => {
+        const card = element.closest(".mf-modal-card");
+        if (!(card instanceof HTMLElement)) return null;
+        const value = element.getBoundingClientRect();
+        const frame = card.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        const lineHeight =
+          Number.parseFloat(style.lineHeight) ||
+          Number.parseFloat(style.fontSize);
+        return {
+          insideCard:
+            value.left >= frame.left - 2 && value.right <= frame.right + 2,
+          noOwnOverflow: element.scrollWidth <= element.clientWidth + 1,
+          wrapped: value.height > lineHeight * 1.5,
+        };
+      });
+      expect(geometry).toEqual({
+        insideCard: true,
+        noOwnOverflow: true,
+        wrapped: true,
+      });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(scenario.width);
+      await page.screenshot({
+        path: `test-results/storage-lifecycle-${scenario.scheme}-${scenario.width}.png`,
+      });
+      await remove.getByRole("button", { name: "取消" }).click();
+    });
+  }
+
   test("setup state without an Active configuration is a truthful handoff", async ({
     page,
   }) => {
