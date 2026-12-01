@@ -291,13 +291,15 @@ Dashboard API／CLI 也按用户明确要求完全退出：正常配置／合法
 
 - 目标/入口：从存储列表查看、添加、编辑，或打开某行“更多”。三个查看/表单入口均打开
   列表背景上的居中卡片，与自动化新建/编辑卡片视觉、进出效果一致。
-- 可见状态/动作：查看清晰展示状态/位置、能力、引用与检查；添加/编辑保留各 Provider
-  已有字段和值，按卡片安排分组/步骤。“更多”锚定当前行，图标/文字、行距、边界与普通/
-  危险操作清楚；复制、启停、只读检查、移除的入口/权限/确认不变。
+- 可见状态/动作：查看以“基本信息”“引用情况”展示状态/位置、能力和引用；详情确认对象、
+  启用状态、权限及所见 Active 后自动执行一次只读检查，配置和引用可先阅读。添加/编辑保留
+  各 Provider 已有字段和值，按卡片安排分组/步骤。“更多”锚定当前行，图标/文字、行距、
+  边界与普通/危险操作清楚；按原顺序仅提供复制、启停、移除，权限/确认不变。
 - 成功/退出：保存仍通过现有 checked publication，读回真实状态后返回原列表；关闭/取消
   恢复焦点，未保存输入和在途提交按已有规则保护。菜单与卡片在窄屏/键盘下可用。
 - 失败/恢复：字段校验/引用/权限/并发拒绝保留输入与旧 Active，并给出现有合法纠正；未知
-  发布先核对原命令。查看/检查/开关菜单不变更媒体，不新增发布步骤或重复确认。
+  发布先核对原命令。查看检查区分连接、根目录、凭据和 Active 变化；未知回执在重新查看时
+  仅读取详情核对原检查，不自动重发。查看/检查/开关菜单不变更媒体，不新增发布步骤或重复确认。
 
 **两种库布局与配置卡片（用户 5、6、7）：**
 
@@ -726,18 +728,24 @@ read/check.
 
 - **Goal/entry:** inspect or maintain configured locations through `存储管理` (`/storage`).
 - **State/action:** real provider/identity/root, enabled/read-only/readiness and library references;
-  typed add/edit/copy/enable/disable/reference-safe removal, or explicit Connection/Read check.
+  typed add/edit/copy/enable/disable/reference-safe removal. Every View reads fresh details and,
+  after exact object/enabled/permission/Active confirmation, runs one existing bounded read-only
+  check. Configuration and references remain readable while it runs; success adds no check panel.
   No secrets/private host paths or mutation-based capability probes.
 - **Browse:** use the provider type cards and paging. Selecting a type starts at its first page.
   When a type or page change keeps earlier rows visible during loading, the banner identifies
   them as the previous result.
   The new response supplies the matching rows, paging controls or an empty state. Select `全部类型`
   to clear the filter, add a Storage when Active has none, or retry after a read failure.
-- **Success:** checked successor publication or bounded read evidence; supported transfers keep their
-  own library-kind/pin. No media work from configuration management.
+- **Success:** checked successor publication or bounded read evidence recorded by View; supported
+  transfers keep their own library-kind/pin. No media work from configuration management.
 - **Failure/recovery:** name unavailable root/provider, stale Active, blocked reference, missing setup,
   schema/secret/permission issues and the correction/refresh/setup action. Preserve prior Active.
-  Worker waiting leads to readiness diagnosis, not request resubmission or unsafe replay.
+  A lost/unsafe check outcome is retained per account, Storage and Active across close/reopen. The
+  next View only reads detail evidence from the same Active newer than the request baseline; old,
+  absent or unreadable evidence stays unknown with zero additional POST. An Active change rereads
+  the current filtered inventory before a later View uses the successor. Worker waiting leads to
+  readiness diagnosis, not request resubmission or unsafe replay.
 
 OpenList `rootPath` may be empty or `/`: display `提供商根目录` and preserve the exact provider-valid
 value through Save, inventory, detail and Edit. Other providers retain their own rules. A failed

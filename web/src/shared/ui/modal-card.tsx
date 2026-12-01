@@ -389,6 +389,8 @@ export interface ModalCardShellProps {
   readonly size?: "form" | "detail";
   readonly cardClassName?: string;
   readonly bodyClassName?: string;
+  /** Accessible name for the card's real scrolling body. */
+  readonly bodyLabel?: string;
   /**
    * The card's own body is the scrolling reading column even when its class
    * does not opt into the shared `.mf-modal-body-scroll` geometry. This keeps
@@ -427,6 +429,7 @@ export function ModalCardShell({
   size = "form",
   cardClassName,
   bodyClassName,
+  bodyLabel,
   bodyScroll = false,
   layerBackground,
   children,
@@ -502,6 +505,9 @@ export function ModalCardShell({
             className={`mf-modal-body ${bodyClassName}`}
             frameClassName="mf-modal-body-frame"
             axis="y"
+            label={bodyLabel}
+            focusable={bodyLabel !== undefined}
+            role={bodyLabel === undefined ? undefined : "region"}
           >
             {children}
           </ScrollRegion>

@@ -72,19 +72,23 @@ test("views, adds and edits through centered cards with exact readback", async (
   });
   await openStorage(page);
 
-  // 查看 opens over the list and performs no check or mutation by itself.
+  // 查看 reads fresh details and runs one bounded read-only check.
   const viewEntry = page.getByRole("button", { name: "查看 Source" });
   await viewEntry.click();
   const detail = card(page, "存储详情 Source");
   await expect(detail).toBeVisible();
   await expect(detail.getByText("引用情况")).toBeVisible();
+  await expect(detail.getByText("基本信息", { exact: true })).toBeVisible();
   await expect(
     detail.getByRole("heading", { name: "连接/读取检查", exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
     detail.getByRole("button", { name: "运行只读检查" }),
-  ).toBeVisible();
-  expect(mutations).toEqual([]);
+  ).toHaveCount(0);
+  await expect.poll(() => mutations.length).toBe(1);
+  expect(mutations).toEqual([
+    "POST /api/operations/storage-management/storage/source-storage/check",
+  ]);
   // The background list is not narrowed and the locked scrollbar is reserved.
   await expect(page.getByRole("table")).toBeVisible();
   const paddingWhileOpen = await page.evaluate(
@@ -99,7 +103,9 @@ test("views, adds and edits through centered cards with exact readback", async (
   await expect
     .poll(() => page.evaluate(() => document.body.style.overflow))
     .toBe("");
-  expect(mutations).toEqual([]);
+  expect(mutations).toEqual([
+    "POST /api/operations/storage-management/storage/source-storage/check",
+  ]);
 
   // 添加 opens the same centered card, saves one checked successor and reads
   // the durable row back.

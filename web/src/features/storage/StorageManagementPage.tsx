@@ -2,9 +2,9 @@
  * V2 Storage management workspace (Slice 39, Tasks 39.1 and 39.2).
  *
  * Read-only view-and-diagnose journey: bounded provider summary/filter cards,
- * six-column inventory table with name above ID, inspectable detail/readiness
- * with reference breakdown, and an explicit zero-mutation Connection/Read
- * check. Task 39.2 adds the typed four-step Add/Edit drawer whose page-local
+ * six-column inventory table with name above ID, and a fresh detail whose
+ * exact-Active View intent runs one bounded Connection/Read check. Task 39.2
+ * adds the typed four-step Add/Edit drawer whose page-local
  * Save publishes one checked Active successor through the same application
  * command the API exposes. All data derives from the exact immutable Active
  * snapshot via `/api/operations/storage-management/*` and
@@ -44,7 +44,6 @@ import { sameFormValue } from "../../shared/ui/form-values";
 import {
   PROVIDER_ROOT_LABEL,
   STORAGE_FAMILIES,
-  type StorageCheckResultModel,
   type StorageDetailModel,
   type StorageFamily,
   type StorageActiveIdentity,
@@ -58,8 +57,6 @@ import type {
 } from "../../entities/storage/storage-form";
 import {
   editStorage,
-  fetchStorageCheckRun,
-  fetchStorageDetail,
   fetchStorageEdit,
   fetchStorageAuthority,
   fetchStorageInventory,
@@ -74,6 +71,11 @@ import {
   STORAGE_INVENTORY_QUERY_KEY,
   storageInventoryQueryOptions,
 } from "./storage-management-query";
+import {
+  useStorageDetailCheck,
+  type StorageDetailNotice,
+  type StorageViewIntent,
+} from "./storage-detail-check";
 import {
   StorageEditCard,
   addStorageContent,
@@ -148,33 +150,6 @@ function lifecycleFailureMessage(
       ? "请修复上述依赖的挂载、权限或凭据引用,返回本页面后再次明确提交。"
       : next;
   return `${label}未完成: ${code}。${affected}${cause}${durable}${candidate}${recovery}`;
-}
-
-/**
- * Bounded, action-oriented copy for a rejected or undelivered read-check
- * attempt. Raw protocol detail never reaches the operator; every message says
- * what remains durable and which explicit action continues.
- */
-function checkFailureMessage(code: string): string {
-  switch (code) {
-    case "configuration_version_conflict":
-      return "Active 配置已变化;请刷新存储清单,重新查看后再次运行检查。";
-    case "forbidden":
-      return "当前账号没有运行连接检查的权限。";
-    case "unauthorized":
-      return "登录状态已失效;请重新连接后再试。";
-    case "not_found":
-      return "该存储已不在当前 Active 配置中;请刷新存储清单。";
-    case "invalid_request":
-      return "检查请求参数无效;请刷新后重新查看该存储。";
-    case "transport_unavailable":
-    case "malformed_response":
-    case "service_unavailable":
-    case "internal_error":
-      return "本次检查结果未知;请先刷新核实状态,再手动重试。";
-    default:
-      return "检查未完成;请刷新核实当前状态后再手动重试。";
-  }
 }
 
 /**
@@ -452,7 +427,6 @@ function InventoryTable({
   onView,
   onEdit,
   onAction,
-  onCheck,
 }: {
   readonly items: readonly StorageRowItem[];
   readonly canManage: boolean;
@@ -464,7 +438,6 @@ function InventoryTable({
     item: StorageRowItem,
     invoker: HTMLElement,
   ) => void;
-  readonly onCheck: (item: StorageRowItem) => void;
 }) {
   return (
     <ScrollRegion
@@ -537,7 +510,6 @@ function InventoryTable({
                     canManage={canManage}
                     busy={lifecycleBusy}
                     onAction={onAction}
-                    onCheck={onCheck}
                   />
                 </div>
               </td>
@@ -554,7 +526,6 @@ function StorageMoreMenu({
   canManage,
   busy,
   onAction,
-  onCheck,
 }: {
   readonly item: StorageRowItem;
   readonly canManage: boolean;
@@ -564,7 +535,6 @@ function StorageMoreMenu({
     item: StorageRowItem,
     invoker: HTMLElement,
   ) => void;
-  readonly onCheck: (item: StorageRowItem) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<{
@@ -596,7 +566,7 @@ function StorageMoreMenu({
     if (summary === null) return undefined;
     const rect = summary.getBoundingClientRect();
     const width = 196;
-    const height = 168;
+    const height = 132;
     const left = Math.max(
       8,
       Math.min(rect.right - width, window.innerWidth - width - 8),
@@ -720,18 +690,6 @@ function StorageMoreMenu({
           <button
             type="button"
             role="menuitem"
-            disabled={!canManage || busy}
-            onClick={() => {
-              closeAndRestoreFocus();
-              onCheck(item);
-            }}
-          >
-            <Icon name="search" />
-            运行只读检查
-          </button>
-          <button
-            type="button"
-            role="menuitem"
             className="mf-storage-more-danger"
             disabled={!canManage || busy}
             onClick={() => {
@@ -746,66 +704,6 @@ function StorageMoreMenu({
         </div>
       )}
     </details>
-  );
-}
-
-/** The bounded check-evidence fields the panel renders; satisfied both by the
- * persisted detail evidence and by the explicit run result. */
-interface CheckEvidenceView {
-  readonly status: string;
-  readonly current: boolean;
-  readonly stale: boolean;
-  readonly staleReason: string | null;
-  readonly operations: readonly string[];
-  readonly attemptedOperations: readonly string[];
-  readonly failureCategory: string | null;
-  readonly message: string | null;
-  readonly nextAction: string | null;
-  readonly sideEffects: string;
-  readonly retrySafe: boolean;
-}
-
-function CheckEvidencePanel({
-  check,
-}: {
-  readonly check: CheckEvidenceView | null;
-}) {
-  if (check === null) {
-    return null;
-  }
-  const unknownOutcome =
-    check.failureCategory === "unknown" || !check.retrySafe;
-  return (
-    <section
-      className={`mf-card mf-storage-check ${
-        check.status === "passed"
-          ? "mf-storage-check-passed"
-          : "mf-storage-check-failed"
-      }`}
-      role="status"
-    >
-      <h4>连接/读取检查结果: {check.status === "passed" ? "通过" : "失败"}</h4>
-      <ul>
-        <li>证据当前性: {check.current ? "当前" : "已过期"}</li>
-        {!check.current && check.staleReason && (
-          <li>过期原因: {check.staleReason}</li>
-        )}
-        <li>已尝试操作: {check.attemptedOperations.join(", ") || "无"}</li>
-        <li>已完成读取: {check.operations.join(", ") || "无"}</li>
-        {check.failureCategory && <li>失败类别: {check.failureCategory}</li>}
-        {check.message && <li>说明: {check.message}</li>}
-        {check.nextAction && <li>下一步: {check.nextAction}</li>}
-        <li>副作用: {check.sideEffects}</li>
-      </ul>
-      <p className="mf-storage-check-note">
-        此检查仅验证连接与读取访问,未测试写入权限。
-      </p>
-      {unknownOutcome && (
-        <p className="mf-storage-check-note" role="alert">
-          结果未知或不可自动重试;请先核实当前状态,再手动重试。
-        </p>
-      )}
-    </section>
   );
 }
 
@@ -1002,15 +900,17 @@ function StorageDetailCard({
   detail,
   reading,
   failed,
-  canManage,
+  failureMessage,
+  notice,
   closing,
   onRetry,
   onClose,
 }: {
-  readonly detail: StorageDetailViewModel | null;
+  readonly detail: StorageDetailModel | null;
   readonly reading: boolean;
   readonly failed: boolean;
-  readonly canManage: boolean;
+  readonly failureMessage: string | null;
+  readonly notice: StorageDetailNotice | null;
   readonly closing: boolean;
   readonly onRetry: () => void;
   readonly onClose: () => void;
@@ -1020,9 +920,6 @@ function StorageDetailCard({
     fallbackFocusId:
       detail === null ? undefined : `mf-view-storage-${detail.storage.id}`,
   });
-  // On open and after a retry the close control is the stable focus target;
-  // ready content does not move it. Heading text can change without moving
-  // the card because every state uses the same card geometry.
   useEffect(() => {
     card.layerRef.current
       ?.querySelector<HTMLElement>(".mf-modal-close")
@@ -1038,9 +935,9 @@ function StorageDetailCard({
   const description =
     detail === null
       ? reading
-        ? "正在读取该存储的配置、引用与检查证据。"
+        ? "正在读取该存储的配置与引用。"
         : "已有配置未被本次读取修改。"
-      : `${detail.storage.id} · ${providerTypeLabel(detail.storage.type)}`;
+      : `${providerTypeLabel(detail.storage.type)} · ${detail.storage.id}`;
   return (
     <ModalCardShell
       layerRef={card.layerRef}
@@ -1061,6 +958,7 @@ function StorageDetailCard({
       onRequestClose={onClose}
       size="detail"
       bodyClassName="mf-modal-body-scroll"
+      bodyLabel="存储详情正文"
     >
       {reading ? (
         <div className="mf-modal-card-status">
@@ -1069,10 +967,7 @@ function StorageDetailCard({
       ) : failed || detail === null ? (
         <div className="mf-modal-card-status mf-modal-card-status-error">
           <div role="alert">
-            <p>
-              无法读取该存储的详情；已有配置未被本次读取修改。请确认当前 Active
-              与 API 可用后重试，或返回存储清单。
-            </p>
+            <p>{failureMessage}</p>
           </div>
           <div className="mf-actions">
             <button
@@ -1094,126 +989,184 @@ function StorageDetailCard({
           </div>
         </div>
       ) : (
-        <StorageDetailFacts detail={detail} canManage={canManage} />
+        <>
+          {notice !== null && <StorageDetailStatus notice={notice} />}
+          <StorageDetailFacts detail={detail} />
+        </>
       )}
     </ModalCardShell>
   );
 }
 
+function StorageDetailStatus({
+  notice,
+}: {
+  readonly notice: StorageDetailNotice;
+}) {
+  return (
+    <div
+      className={`mf-storage-detail-notice${notice.waiting ? "" : " is-warning"}`}
+    >
+      <span
+        className={`mf-storage-detail-notice-symbol${notice.waiting ? " is-waiting" : ""}`}
+        aria-hidden="true"
+      >
+        {notice.waiting ? "" : "!"}
+      </span>
+      <div role={notice.waiting ? "status" : "alert"}>
+        <strong>{notice.title}</strong>
+        <p>{notice.summary}</p>
+      </div>
+    </div>
+  );
+}
+
+const CAPABILITY_LABELS: Readonly<Record<string, string>> = {
+  can_move: "移动",
+  can_copy: "复制",
+  can_delete: "删除",
+  can_hard_link: "硬链接",
+  can_soft_link: "软链接",
+};
+
 function StorageDetailFacts({
   detail,
-  canManage,
 }: {
-  readonly detail: StorageDetailViewModel;
-  readonly canManage: boolean;
+  readonly detail: StorageDetailModel;
 }) {
   const storage = detail.storage;
+  const capabilities = Object.entries(storage.capabilities)
+    .filter(([, value]) => value)
+    .map(([key]) => CAPABILITY_LABELS[key] ?? key);
+  const references = [
+    ...detail.references.resourceLibraries.map((entry) => ({
+      ...entry,
+      kind: "资源库",
+    })),
+    ...detail.references.mediaLibraries.map((entry) => ({
+      ...entry,
+      kind: "媒体库",
+    })),
+  ];
+  const omitted = Math.max(0, detail.references.total - references.length);
   return (
-    <>
-      <div className="mf-storage-detail-section">
-        <h3>基本状态</h3>
-        <p>
-          <StateBadge enabled={storage.enabled} />
-          {storage.readOnly && (
-            <span className="mf-storage-readonly-tag">只读</span>
+    <div className="mf-storage-detail-grid">
+      <section
+        className="mf-storage-detail-section"
+        aria-labelledby="mf-storage-detail-facts"
+      >
+        <h3 id="mf-storage-detail-facts">基本信息</h3>
+        <dl className="mf-storage-detail-facts">
+          <div className="mf-storage-detail-fact">
+            <dt>配置状态</dt>
+            <dd className="mf-storage-detail-badges">
+              <StateBadge enabled={storage.enabled} />
+              {storage.readOnly && (
+                <span className="mf-storage-readonly-tag">只读</span>
+              )}
+            </dd>
+          </div>
+          <div className="mf-storage-detail-fact">
+            <dt>根路径 / 位置</dt>
+            <dd>
+              <code className="mf-storage-detail-path">
+                {locationLabel(storage.location)}
+              </code>
+            </dd>
+          </div>
+          <div className="mf-storage-detail-fact">
+            <dt>适配器声明能力</dt>
+            <dd>
+              {!storage.capabilitiesKnown ? (
+                "暂无适配器能力声明"
+              ) : capabilities.length === 0 ? (
+                "适配器声明无写入能力"
+              ) : (
+                <div className="mf-storage-detail-badges">
+                  {capabilities.map((capability) => (
+                    <span className="mf-storage-detail-pill" key={capability}>
+                      {capability}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </dd>
+          </div>
+          {storage.secretReadiness.length > 0 && (
+            <div className="mf-storage-detail-fact">
+              <dt>凭据引用</dt>
+              <dd>
+                <ul className="mf-storage-detail-credentials">
+                  {storage.secretReadiness.map((entry) => (
+                    <li key={entry.field}>
+                      <span>{entry.field}</span>
+                      <span
+                        className={
+                          entry.state === "SET"
+                            ? "mf-storage-credential-ready"
+                            : "mf-storage-credential-missing"
+                        }
+                      >
+                        {entry.state === "SET" ? "已就绪" : "缺失"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
           )}
-        </p>
-        <p>位置: {locationLabel(storage.location)}</p>
-        <p>
-          声明能力:{" "}
-          {storage.capabilitiesKnown
-            ? Object.entries(storage.capabilities)
-                .filter(([, value]) => value)
-                .map(([key]) => key)
-                .join(", ") || "适配器声明不支持写入操作"
-            : "当前 Active 尚无适配器能力声明;运行只读检查可读取声明。"}
-        </p>
-        {storage.secretReadiness.length > 0 && (
-          <p>
-            凭据引用就绪:{" "}
-            {storage.secretReadiness
-              .map((entry) => `${entry.field} (${entry.state})`)
-              .join(", ")}
-          </p>
-        )}
-      </div>
-      <div className="mf-storage-detail-section">
-        <h3>引用情况</h3>
-        <p>
-          资源库 {storage.references.resourceLibraries} · 媒体库{" "}
-          {storage.references.mediaLibraries} · 共计 {storage.references.total}
-          {storage.references.truncated ? "(已截断)" : ""}
-        </p>
-        {detail.references.resourceLibraries.length > 0 && (
-          <ul>
-            {detail.references.resourceLibraries.map((entry) => (
-              <li key={entry.id}>
-                资源库 {entry.name} ({entry.id}) —{" "}
-                {entry.enabled ? "已启用" : "已停用"} · 路径{" "}
-                {entry.path === "" ? "/" : `/${entry.path}`}
-              </li>
-            ))}
-          </ul>
-        )}
-        {detail.references.mediaLibraries.length > 0 && (
-          <ul>
-            {detail.references.mediaLibraries.map((entry) => (
-              <li key={entry.id}>
-                媒体库 {entry.name} ({entry.id}) —{" "}
-                {entry.enabled ? "已启用" : "已停用"} · 路径{" "}
-                {entry.path === "" ? "/" : `/${entry.path}`}
+        </dl>
+      </section>
+      <section
+        className="mf-storage-detail-section"
+        aria-labelledby="mf-storage-detail-references"
+      >
+        <div className="mf-storage-detail-section-heading">
+          <h3 id="mf-storage-detail-references">引用情况</h3>
+          <span>共 {detail.references.total} 项</span>
+        </div>
+        <dl className="mf-storage-detail-counts">
+          <div>
+            <dt>资源库</dt>
+            <dd>{storage.references.resourceLibraries}</dd>
+          </div>
+          <div>
+            <dt>媒体库</dt>
+            <dd>{storage.references.mediaLibraries}</dd>
+          </div>
+        </dl>
+        {references.length === 0 ? (
+          <p className="mf-storage-detail-empty">暂无库引用</p>
+        ) : (
+          <ul className="mf-storage-detail-references">
+            {references.map((entry) => (
+              <li key={`${entry.kind}-${entry.id}`}>
+                <div className="mf-storage-detail-reference-heading">
+                  <div>
+                    <span className="mf-storage-detail-reference-kind">
+                      {entry.kind}
+                    </span>
+                    <span className="mf-storage-detail-reference-name">
+                      {entry.name}
+                    </span>
+                  </div>
+                  <StateBadge enabled={entry.enabled} />
+                </div>
+                <code>{entry.id}</code>
+                <code className="mf-storage-detail-path">
+                  {entry.path === "" ? "/" : `/${entry.path}`}
+                </code>
               </li>
             ))}
           </ul>
         )}
         {detail.references.truncated && (
           <p className="mf-storage-ref-truncated" role="note">
-            引用列表已截断;可能还存在更多依赖项。
+            当前列出 {references.length} 项，其余 {omitted} 项未展示。
           </p>
         )}
-      </div>
-      <div className="mf-storage-detail-section">
-        <h3>连接/读取检查</h3>
-        <CheckEvidencePanel check={detail.checkResult ?? null} />
-        {detail.checkError !== null && (
-          <p className="mf-error" role="alert">
-            {detail.checkError}
-          </p>
-        )}
-        <div className="mf-storage-check-actions">
-          <button
-            type="button"
-            className="mf-button mf-button-primary"
-            disabled={
-              !canManage ||
-              !detail.actions.check.available ||
-              detail.checkRunning ||
-              detail.checkBlocked
-            }
-            title={
-              detail.checkBlocked
-                ? "请先核实当前状态再重试"
-                : detail.actions.check.available
-                  ? undefined
-                  : (detail.actions.check.reason ?? undefined)
-            }
-            onClick={detail.onRunCheck}
-          >
-            {detail.checkRunning ? "检查中..." : "运行只读检查"}
-          </button>
-          {detail.checkBlocked && (
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              onClick={detail.onVerifyCheck}
-            >
-              核实当前状态
-            </button>
-          )}
-        </div>
-        <p className="mf-storage-check-note">{detail.writeCapabilityNote}</p>
-      </div>
-    </>
+      </section>
+    </div>
   );
 }
 
@@ -1403,49 +1356,6 @@ export function storageEditLoadFailure(code: string): string {
   }
 }
 
-interface StorageDetailViewModel {
-  readonly storage: StorageDetailModel["storage"];
-  readonly references: StorageDetailModel["references"];
-  readonly latestCheck: StorageDetailModel["latestCheck"];
-  readonly activeConfiguration: StorageDetailModel["activeConfiguration"];
-  readonly actions: StorageDetailModel["actions"];
-  readonly writeCapabilityNote: string;
-  readonly checkResult: CheckEvidenceView | null;
-  readonly checkError: string | null;
-  readonly checkRunning: boolean;
-  readonly checkBlocked: boolean;
-  readonly onRunCheck: () => void;
-  readonly onVerifyCheck: () => void;
-}
-
-/** Map the normalized detail model into the drawer's view model. */
-function toDetailViewModel(
-  detail: StorageDetailModel,
-  runState: {
-    readonly running: boolean;
-    readonly result: StorageCheckResultModel | null;
-    readonly error: string | null;
-    readonly blocked: boolean;
-    readonly onRun: () => void;
-    readonly onVerify: () => void;
-  },
-): StorageDetailViewModel {
-  return {
-    storage: detail.storage,
-    references: detail.references,
-    latestCheck: detail.latestCheck,
-    activeConfiguration: detail.activeConfiguration,
-    actions: detail.actions,
-    writeCapabilityNote: detail.writeCapabilityNote,
-    checkResult: runState.result ?? detail.latestCheck,
-    checkError: runState.error,
-    checkRunning: runState.running,
-    checkBlocked: runState.blocked,
-    onRunCheck: runState.onRun,
-    onVerifyCheck: runState.onVerify,
-  };
-}
-
 /**
  * The Storage workspace's recovery state when no inventory can be read.
  *
@@ -1579,11 +1489,10 @@ export function StorageManagementPage() {
   // `?family=smb&after=local-099`) and never falsely reports that a configured
   // Storage does not exist.
   const [afterCursor, setAfterCursor] = useState<string | null>(null);
-  const [detailId, setDetailId] = useState<string | null>(null);
-  // A rejected or undelivered read-check attempt blocks another attempt until
-  // the operator explicitly verifies current state (AC: unknown result is
-  // verified before another attempt).
-  const [checkBlocked, setCheckBlocked] = useState<string | null>(null);
+  const [detailIntent, setDetailIntent] = useState<StorageViewIntent | null>(
+    null,
+  );
+  const detailIntentIdRef = useRef(0);
 
   // Add/Edit card state. The card is an operator-invoked action surface: it
   // stays closed on normal entry, reload and reconnect, and a failed Save
@@ -1667,46 +1576,6 @@ export function StorageManagementPage() {
     inventoryQuery.data === undefined && !inventoryQuery.isError,
   );
 
-  const checkMutation = useMutation({
-    mutationFn: async ({
-      storageId,
-      expectedRevisionId,
-      expectedVersion,
-    }: {
-      readonly storageId: string;
-      readonly expectedRevisionId: string;
-      readonly expectedVersion: number;
-    }) =>
-      fetchStorageCheckRun(token, {
-        storageId,
-        expectedRevisionId,
-        expectedVersion,
-      }),
-    onSuccess: (result) => {
-      if (result.ok) {
-        setCheckBlocked(null);
-      } else {
-        // A rejected or unknown outcome must be verified from durable state
-        // before another attempt; the message is bounded and actionable.
-        setCheckBlocked(checkFailureMessage(result.code));
-      }
-      // Refresh inventory/detail so latest-check evidence stays truthful.
-      void queryClient.invalidateQueries({
-        queryKey: [STORAGE_INVENTORY_QUERY_KEY],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["storage-management-detail"],
-      });
-    },
-  });
-
-  const detailQuery = useQuery({
-    queryKey: ["storage-management-detail", detailId],
-    queryFn: () => fetchStorageDetail(token, detailId ?? ""),
-    enabled: token !== null && detailId !== null,
-    retry: false,
-  });
-
   const inventory = inventoryQuery.data ?? null;
   const rows = useMemo(
     () => (inventory === null ? [] : toRowItem(inventory)),
@@ -1722,42 +1591,20 @@ export function StorageManagementPage() {
       ? "全部类型"
       : (FAMILY_LABELS[familyFilter] ?? familyFilter);
 
-  const runCheck = useCallback(
-    (storageId: string) => {
-      if (inventory === null || inventory.active === null) return;
-      if (checkBlocked !== null) return;
-      checkMutation.mutate({
-        storageId,
-        expectedRevisionId: inventory.active.revisionId,
-        expectedVersion:
-          inventory.active.revisionSequence ?? inventory.active.version,
-      });
-    },
-    [inventory, checkMutation, checkBlocked],
-  );
-
-  // Explicit verification before another attempt: refresh durable evidence
-  // from the server and only then release the retry gate.
-  const verifyCheck = useCallback(async () => {
-    if (detailId === null) return;
-    try {
-      const detail = await fetchStorageDetail(token, detailId);
-      queryClient.setQueryData(["storage-management-detail", detailId], detail);
-      setCheckBlocked(null);
-      checkMutation.reset();
-    } catch {
-      setCheckBlocked("无法核实当前状态;请确认 API 可用后再次核实。");
-    }
-  }, [detailId, token, queryClient, checkMutation]);
-
   const refreshInventoryAuthority = useCallback(() => {
     void queryClient.invalidateQueries({
       queryKey: [STORAGE_INVENTORY_QUERY_KEY],
     });
-    void queryClient.invalidateQueries({
-      queryKey: ["storage-management-detail"],
-    });
   }, [queryClient]);
+
+  const activeDetailIntent =
+    detailIntent !== null && detailIntent.principalId === token
+      ? detailIntent
+      : null;
+  const detailRead = useStorageDetailCheck(
+    activeDetailIntent,
+    refreshInventoryAuthority,
+  );
 
   const runLifecycleAction = useCallback(
     async (
@@ -1951,12 +1798,8 @@ export function StorageManagementPage() {
   const detailExit = useModalCardExit();
   const editExit = useModalCardExit();
   const closeDetailCard = useCallback(() => {
-    detailExit.beginClose(() => {
-      setDetailId(null);
-      setCheckBlocked(null);
-      checkMutation.reset();
-    });
-  }, [detailExit, checkMutation]);
+    detailExit.beginClose(() => setDetailIntent(null));
+  }, [detailExit]);
 
   const closeDrawer = useCallback(() => {
     // Invalidate any in-flight Add authority / Edit projection read so a late
@@ -2008,9 +1851,7 @@ export function StorageManagementPage() {
 
   const openAddDrawer = useCallback(() => {
     const requestId = ++drawerRequestRef.current;
-    setDetailId(null);
-    setCheckBlocked(null);
-    checkMutation.reset();
+    setDetailIntent(null);
     setEditLoadError(null);
     setSaveError(null);
     setAwaitingVerification(false);
@@ -2026,14 +1867,12 @@ export function StorageManagementPage() {
       expected: null,
     });
     void loadAddAuthority(requestId);
-  }, [checkMutation, loadAddAuthority]);
+  }, [loadAddAuthority]);
 
   const openEditDrawer = useCallback(
     (storageId: string) => {
       const requestId = ++drawerRequestRef.current;
-      setDetailId(null);
-      setCheckBlocked(null);
-      checkMutation.reset();
+      setDetailIntent(null);
       setEditLoadError(null);
       setSaveError(null);
       setAwaitingVerification(false);
@@ -2092,7 +1931,7 @@ export function StorageManagementPage() {
         );
       })();
     },
-    [checkMutation, token, refreshInventoryAuthority],
+    [token, refreshInventoryAuthority],
   );
 
   const retryDrawerRead = useCallback(() => {
@@ -2371,23 +2210,19 @@ export function StorageManagementPage() {
                   canManage={data.canManage && !saveMutation.isPending}
                   lifecycleBusy={lifecycleBusy}
                   onView={(id) => {
-                    if (id !== detailId) {
-                      setCheckBlocked(null);
-                      checkMutation.reset();
-                    }
-                    setDetailId(id);
+                    if (data.active === null || token === null) return;
+                    setDetailIntent({
+                      intentId: ++detailIntentIdRef.current,
+                      principalId: token,
+                      storageId: id,
+                      active: data.active,
+                    });
                   }}
                   onEdit={(id) => {
                     void openEditDrawer(id);
                   }}
                   onAction={(action, item, invoker) => {
                     void runLifecycleAction(action, item, invoker);
-                  }}
-                  onCheck={(item) => {
-                    setCheckBlocked(null);
-                    checkMutation.reset();
-                    setDetailId(item.id);
-                    runCheck(item.id);
                   }}
                 />
               ) : awaitingInventory ? null : (
@@ -2399,32 +2234,16 @@ export function StorageManagementPage() {
                   </p>
                 </StatusBanner>
               )}
-              {detailId !== null && (
+              {activeDetailIntent !== null && (
                 <StorageDetailCard
-                  detail={
-                    detailQuery.data === undefined
-                      ? null
-                      : toDetailViewModel(detailQuery.data, {
-                          running: checkMutation.isPending,
-                          result: checkMutation.data?.ok
-                            ? checkMutation.data.model
-                            : null,
-                          error: checkBlocked,
-                          blocked: checkBlocked !== null,
-                          onRun: () => runCheck(detailId),
-                          onVerify: verifyCheck,
-                        })
-                  }
-                  reading={
-                    detailQuery.data === undefined && !detailQuery.isError
-                  }
-                  failed={detailQuery.isError && detailQuery.data === undefined}
-                  onRetry={() => {
-                    void detailQuery.refetch();
-                  }}
+                  detail={detailRead.detail}
+                  reading={detailRead.reading}
+                  failed={detailRead.failed}
+                  failureMessage={detailRead.failureMessage}
+                  notice={detailRead.notice}
+                  onRetry={detailRead.retry}
                   onClose={closeDetailCard}
                   closing={detailExit.closing}
-                  canManage={data.canManage && !saveMutation.isPending}
                 />
               )}
               {drawer.open && (

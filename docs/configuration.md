@@ -78,9 +78,13 @@ load_runtime_configuration; load_runtime_configuration(json.load(open( \
 'config/strategy.example.json', encoding='utf-8'))); print('Configuration valid')"
 ```
 
-The read-only Storage check is the Storage page's `运行只读检查`
-(`POST /api/operations/storage-management/storage/{id}/check`), which reports each selected
-Storage's result and isolates failures per Storage without creating directories or touching media.
+The read-only Storage check runs from the Storage page's `查看` journey
+(`POST /api/operations/storage-management/storage/{id}/check`). After a fresh detail read confirms
+the selected enabled Storage, check permission and exact visible Active, each View sends at most one
+check. Details and references appear while the bounded root read runs. Disabled Storage and readers
+without check permission send no request. A lost or unsafe outcome is reconciled by a later View
+through detail evidence only, never an automatic repeat POST. The check creates no directories and
+touches no media; the same authenticated endpoint remains available for direct API diagnostics.
 The general `mediaflow` command that carried `config validate`, `storage list` and `storage check`
 is retired; there is no console script, `mediaflow.cli` or `mediaflow.final_cli` module.
 

@@ -386,6 +386,16 @@ test.describe("Storage management", () => {
   test("detail inspects references including disabled dependents", async ({
     page,
   }) => {
+    const checks: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (
+        request.method() === "POST" &&
+        url.pathname.includes("/api/operations/storage-management/storage/")
+      ) {
+        checks.push(url.pathname);
+      }
+    });
     await resetStorage(page);
     await connect(page);
     await openStorageManagement(page);
@@ -396,78 +406,74 @@ test.describe("Storage management", () => {
     });
     await expect(drawer).toBeVisible();
 
-    // Reference inspection identifies both library kinds with identity and
-    // enabled state; the disabled MediaLibrary stays visible as a blocker.
     await expect(drawer.getByText("引用情况")).toBeVisible();
-    await expect(drawer.getByText(/资源库 Sources \(source\)/)).toBeVisible();
-    await expect(drawer.getByText(/媒体库 Movies \(movies\)/)).toBeVisible();
-    await expect(drawer.getByText(/— 已停用/)).toBeVisible();
-
-    // Provider-safe location and capability/readiness facts stay truthful.
-    await expect(drawer.getByText(/位置: \/media\/incoming/)).toBeVisible();
+    await expect(drawer.getByText("Sources", { exact: true })).toBeVisible();
+    await expect(drawer.getByText("source", { exact: true })).toBeVisible();
+    await expect(drawer.getByText("Movies", { exact: true })).toBeVisible();
+    await expect(drawer.getByText("movies", { exact: true })).toBeVisible();
+    await expect(drawer.getByText("已停用", { exact: true })).toBeVisible();
     await expect(
-      drawer.getByText(
-        "当前 Active 尚无适配器能力声明;运行只读检查可读取声明。",
-      ),
+      drawer.getByText("/media/incoming", { exact: true }),
     ).toBeVisible();
-
-    // The write-capability note is always visible next to the check action.
+    await expect(drawer.getByText("移动", { exact: true })).toBeVisible();
+    expect(checks).toEqual([
+      "/api/operations/storage-management/storage/local-media/check",
+    ]);
     await expect(
-      drawer.getByText(
-        "a read check proves connection/read access only; write access is never tested by this diagnostic",
-      ),
-    ).toBeVisible();
-    // No write probe control exists in this Slice.
+      drawer.getByRole("button", { name: "运行只读检查" }),
+    ).toHaveCount(0);
     await expect(
-      drawer.getByRole("button", { name: /写入探针|write probe/i }),
+      drawer.getByRole("heading", { name: "连接/读取检查" }),
     ).toHaveCount(0);
 
-    // Escape/close restores the inventory view.
     await drawer.getByRole("button", { name: /关闭存储详情/ }).click();
     await expect(drawer).toHaveCount(0);
   });
 
-  test("explicit read check records bounded evidence and states write was not tested", async ({
+  test("each view sends one exact Active check while disabled storage stays read-only", async ({
     page,
   }) => {
+    const checks: { path: string; body: unknown }[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (
+        request.method() === "POST" &&
+        url.pathname.includes("/api/operations/storage-management/storage/")
+      ) {
+        checks.push({ path: url.pathname, body: request.postDataJSON() });
+      }
+    });
     await resetStorage(page);
     await connect(page);
     await openStorageManagement(page);
+    expect(checks).toEqual([]);
 
     await viewRow(page, "本地媒体").click();
     const drawer = page.getByRole("dialog", {
       name: "存储详情 本地媒体",
     });
-    const runButton = drawer.getByRole("button", { name: "运行只读检查" });
-    await expect(runButton).toBeEnabled();
-    await runButton.click();
+    await expect(drawer.getByText("移动", { exact: true })).toBeVisible();
+    await expect.poll(() => checks.length).toBe(1);
+    expect(checks[0]?.path).toBe(
+      "/api/operations/storage-management/storage/local-media/check",
+    );
+    expect(checks[0]?.body).toEqual({
+      expectedRevisionId: "storage-active-rev-e2e-001",
+      expectedVersion: 2,
+    });
+    await expect(drawer.getByText(/连接\/读取检查结果/)).toHaveCount(0);
 
-    const evidence = drawer.getByText(/连接\/读取检查结果/);
-    await expect(evidence).toBeVisible();
-    await expect(
-      drawer.getByText("已尝试操作: stat:root, list:root"),
-    ).toBeVisible();
-    await expect(drawer.getByText(/证据当前性: 当前/)).toBeVisible();
-    await expect(drawer.getByText(/声明能力: can_move/)).toBeVisible();
-    await expect(
-      drawer.getByText("此检查仅验证连接与读取访问,未测试写入权限。"),
-    ).toBeVisible();
-    await expect(drawer.getByText(/副作用: none/)).toBeVisible();
-
-    // Explicit repeatability: the run action stays available afterwards.
-    await expect(runButton).toBeEnabled();
-
-    // A disabled Storage withholds the check with a truthful reason.
     await drawer.getByRole("button", { name: /关闭存储详情/ }).click();
+    await expect(drawer).toHaveCount(0);
     await viewRow(page, "R2 归档").click();
     const disabledDrawer = page.getByRole("dialog", {
       name: "存储详情 R2 归档",
     });
-    const disabledRun = disabledDrawer.getByRole("button", {
-      name: "运行只读检查",
-    });
-    await expect(disabledRun).toBeDisabled();
-    await expect(disabledDrawer.getByText(/凭据引用就绪/)).toBeVisible();
+    await expect(disabledDrawer.getByText("凭据引用")).toBeVisible();
+    await expect(
+      disabledDrawer.getByText("缺失", { exact: true }),
+    ).toBeVisible();
+    expect(checks).toHaveLength(1);
   });
 
   test("read check failure is actionable and secret-free", async ({ page }) => {
@@ -479,16 +485,77 @@ test.describe("Storage management", () => {
     const drawer = page.getByRole("dialog", {
       name: "存储详情 NAS 媒体",
     });
-    await drawer.getByRole("button", { name: "运行只读检查" }).click();
-
-    await expect(drawer.getByText(/连接\/读取检查结果/)).toBeVisible();
-    await expect(drawer.getByText(/失败类别: permission_denied/)).toBeVisible();
     await expect(
-      drawer.getByText(/下一步: grant read\/list permission/),
+      drawer.getByText("无法读取存储根目录", { exact: true }),
     ).toBeVisible();
+    await expect(drawer.getByText(/请核对根路径和读取权限/)).toBeVisible();
     // Failure copy is secret-free: no credential material or raw payload.
     await expect(drawer.getByText(/MF_NAS_PASSWORD=(.*)/)).toHaveCount(0);
     await expect(drawer.getByText(/Bearer /)).toHaveCount(0);
+  });
+
+  test("lost check response is reconciled by detail reads without another POST", async ({
+    page,
+  }) => {
+    const checks: string[] = [];
+    await resetStorage(page);
+    await connect(page);
+    await openStorageManagement(page);
+    await page.route(
+      /\/api\/operations\/storage-management\/storage\/local-media\/check$/,
+      async (route) => {
+        checks.push(route.request().postData() ?? "");
+        await route.fetch();
+        await route.abort("connectionreset");
+      },
+    );
+
+    await viewRow(page, "本地媒体").click();
+    const first = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await expect(first.getByText("暂未收到读取结果")).toBeVisible();
+    expect(checks).toHaveLength(1);
+    await first.getByRole("button", { name: "关闭存储详情" }).click();
+    await expect(first).toHaveCount(0);
+
+    await viewRow(page, "本地媒体").click();
+    const reconciled = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await expect(reconciled.getByText("基本信息")).toBeVisible();
+    await expect(reconciled.getByText("暂未收到读取结果")).toHaveCount(0);
+    expect(checks).toHaveLength(1);
+  });
+
+  test("Active conflict rereads the list and the next view uses the successor", async ({
+    page,
+  }) => {
+    const versions: number[] = [];
+    let advanced = false;
+    await resetStorage(page);
+    await connect(page);
+    await openStorageManagement(page);
+    await page.route(
+      /\/api\/operations\/storage-management\/storage\/local-media\/check$/,
+      async (route) => {
+        versions.push(route.request().postDataJSON().expectedVersion);
+        if (!advanced) {
+          advanced = true;
+          await page.request.post("/__test__/advance-storage-active");
+        }
+        await route.continue();
+      },
+    );
+
+    await viewRow(page, "本地媒体").click();
+    const stale = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await expect(stale.getByText("存储配置已更新")).toBeVisible();
+    await expect.poll(() => versions.length).toBe(1);
+    await stale.getByRole("button", { name: "关闭存储详情" }).click();
+    await expect(stale).toHaveCount(0);
+
+    await viewRow(page, "本地媒体").click();
+    const current = page.getByRole("dialog", { name: "存储详情 本地媒体" });
+    await expect(current.getByText("存储配置已更新")).toHaveCount(0);
+    await expect.poll(() => versions.length).toBe(2);
+    expect(versions).toEqual([2, 3]);
   });
 
   test("copy failure names the dependency and stale copy has explicit review recovery", async ({
@@ -643,9 +710,18 @@ test.describe("Storage management", () => {
     await expect(copy.getByLabel("新存储 ID")).toHaveValue("bounded-copy");
   });
 
-  test("read-only principal can inspect evidence but cannot start a check", async ({
+  test("read-only principal can inspect details without a check request", async ({
     page,
   }) => {
+    const checks: string[] = [];
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        request.url().includes("/api/operations/storage-management/storage/")
+      ) {
+        checks.push(new URL(request.url()).pathname);
+      }
+    });
     await resetStorage(page);
     await connect(page, READ_ONLY_TOKEN);
     await openStorageManagement(page);
@@ -662,10 +738,11 @@ test.describe("Storage management", () => {
     const drawer = page.getByRole("dialog", {
       name: "存储详情 本地媒体",
     });
-    const runButton = drawer.getByRole("button", { name: "运行只读检查" });
-    await expect(runButton).toBeDisabled();
-    // The backend reason is visible instead of a dead enabled control.
-    await expect(runButton).toHaveAttribute("title", /manage_configuration/);
+    await expect(drawer.getByText("基本信息")).toBeVisible();
+    await expect(
+      drawer.getByRole("button", { name: "运行只读检查" }),
+    ).toHaveCount(0);
+    expect(checks).toEqual([]);
   });
 
   test("unauthenticated deep entry continues to the Storage management workspace", async ({
@@ -718,12 +795,113 @@ test.describe("Storage management", () => {
       name: "存储详情 本地媒体",
     });
     await expect(drawer).toBeVisible();
-    const runButton = drawer.getByRole("button", { name: "运行只读检查" });
-    await runButton.focus();
-    await expect(runButton).toBeEnabled();
+    await expect(drawer.getByText("移动", { exact: true })).toBeVisible();
+    await expect(
+      drawer.getByRole("button", { name: "运行只读检查" }),
+    ).toHaveCount(0);
+    await drawer.getByRole("button", { name: "关闭存储详情" }).focus();
     await page.keyboard.press("Enter");
-    await expect(drawer.getByText(/连接\/读取检查结果/)).toBeVisible();
+    await expect(drawer).toHaveCount(0);
+    await expect(viewRow(page, "本地媒体")).toBeFocused();
   });
+
+  for (const scheme of ["light", "dark"] as const) {
+    test(`detail keeps long content scrollable at 390x520 (${scheme})`, async ({
+      page,
+    }) => {
+      await resetStorage(page);
+      await page.setViewportSize({ width: 390, height: 520 });
+      await selectStoredScheme(page, scheme);
+      await connect(page);
+      await openStorageManagement(page);
+      const longName = "本地媒体与长期归档存储名称用于验证窄屏换行";
+      await page.route(
+        /\/api\/operations\/storage-management\/storage\/local-media$/,
+        async (route) => {
+          const response = await route.fetch();
+          const payload = (await response.json()) as {
+            storage: {
+              name: string;
+              location: { rootPath: string };
+              references: {
+                total: number;
+                mediaLibraries: number;
+                truncated: boolean;
+              };
+            };
+            references: {
+              total: number;
+              truncated: boolean;
+              resourceLibraries: unknown[];
+              mediaLibraries: unknown[];
+            };
+          };
+          payload.storage.name = longName;
+          payload.storage.location.rootPath +=
+            "/collection/long_directory_name_without_separators_for_wrapping";
+          payload.storage.references.total = 9;
+          payload.storage.references.mediaLibraries = 8;
+          payload.storage.references.truncated = true;
+          payload.references.total = 9;
+          payload.references.truncated = true;
+          payload.references.mediaLibraries = [
+            {
+              id: "long-media-library-identifier",
+              name: "纪录片与海外剧集长媒体库名称",
+              enabled: false,
+              path: "library/collection/long_directory_name_without_separators_for_wrapping",
+            },
+          ];
+          await route.fulfill({ response, json: payload });
+        },
+      );
+
+      const invoker = viewRow(page, "本地媒体");
+      await invoker.click();
+      const detail = page.getByRole("dialog", {
+        name: `存储详情 ${longName}`,
+      });
+      await expect(detail).toBeVisible();
+      await expect(detail.getByText("共 9 项")).toBeVisible();
+      await expect(
+        detail.getByText("当前列出 2 项，其余 7 项未展示。"),
+      ).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-appearance-scheme",
+        scheme,
+      );
+      const body = detail.getByRole("region", { name: "存储详情正文" });
+      await expect
+        .poll(() =>
+          body.evaluate(
+            (element) => element.scrollHeight > element.clientHeight,
+          ),
+        )
+        .toBe(true);
+      await body.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      await expect
+        .poll(() => body.evaluate((element) => element.scrollTop))
+        .toBeGreaterThan(0);
+      const close = detail.getByRole("button", { name: "关闭存储详情" });
+      await expect(close).toBeVisible();
+      const closeBox = await close.boundingBox();
+      expect(closeBox).not.toBeNull();
+      expect(closeBox?.y ?? -1).toBeGreaterThanOrEqual(0);
+      expect((closeBox?.y ?? 0) + (closeBox?.height ?? 0)).toBeLessThan(520);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(390);
+      await page.screenshot({
+        path: `test-results/storage-detail-${scheme}-390x520.png`,
+      });
+      await close.focus();
+      await page.keyboard.press("Escape");
+      await expect(detail).toHaveCount(0);
+      await expect(invoker).toBeFocused();
+    });
+  }
 
   // -------------------------------------------------------------------------
   // Task 39.2 — typed Add/Edit through the four-step drawer and checked Save.
