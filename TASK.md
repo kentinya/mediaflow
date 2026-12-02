@@ -6,7 +6,7 @@
 Task ID: PATCH-20261202-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: c5cb219bfff8ce55ce06879934af9a9e818c64d5
 Difficulty: High
 Test Level: T4
@@ -129,3 +129,14 @@ Next: B REVIEW THE FIX CANDIDATE。复核上述两项 P1、精确候选执行 T4
 - 未执行：B 所有的 T4 全量门禁、完整 Python 原生 Playwright 矩阵及双浏览器/双主题验收。
   既有仅含 `candidateId` 的待核对记录无法证明同 ID 不同草稿属于哪次请求，会安全停留为未知；
   新提交使用 `requestId` 可精确核对。本交接不声明 PASS。
+
+### B 返修复核 — FIX REQUIRED
+
+复核范围：`c5cb219bfff8ce55ce06879934af9a9e818c64d5..0a34907352423220fdde6572fc58b425ec4ef094`。
+实现 `49ca683da8ff20de48dbf573e76b592511671e4a` 后仅变更 `TASK.md`。
+
+- **上一轮两项 P1 的复现已通过。** B 实跑复制、移除和 toast 现有 Vitest 专项（3 文件、12 例），包含空证据继续待核对、随后确认原写入。真实 Python API 专项 43 例、上一轮双草稿复现 1 例通过，覆盖有请求标识的精确核对与仅副本 ID 的旧记录。治理与候选 diff 空白检查通过。
+- **P1 — 成功提示仍在悬停或聚焦时会自动关闭。** `AutomationSuccessToast.tsx:29–69` 共用一个暂停布尔值，鼠标离开即恢复计时，即使「查看本次任务」仍持有焦点；焦点离开也会在鼠标仍悬停时恢复计时。B 的两个组合交互复现均失败（预期不关闭，实测关闭一次）。独立跟踪悬停和焦点是否在提示内；任一仍存在就保持暂停，两者都离开后按剩余时长退场。保留手动关闭，补齐两个交错顺序及最终正常退场的回归。
+
+证据：`.git/validation-evidence/0a349073/b-automation-review/`（专项日志和 toast 复现）。
+Next: SAME TASK FIX LOOP。Developer 修正成功提示的暂停行为并跑受影响测试；B 对修正候选继续 T4。T4 全量门禁尚未运行。
