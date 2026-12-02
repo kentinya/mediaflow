@@ -125,7 +125,7 @@ Next: B REVIEW THE FIX CANDIDATE。复核上述两项 P1、精确候选执行 T4
 - 质量与展示：`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、
   `automation-presentation.spec.ts` 10 个用例、Ruff、治理检查和 `git diff --check` 通过。
   Vitest 仍输出既有 jsdom `window.scrollTo` 提示；构建仍有既有单包超过 500 kB 提示。
-- 本轮新增/修改测试命令报告的执行时间合计约 1 分 42 秒，低于本轮总用时的 30%。
+- 本轮新增/修改测试命令报告的执行时间合计约 2 分 10 秒，低于本轮总用时的 30%。
 - 未执行：B 所有的 T4 全量门禁、完整 Python 原生 Playwright 矩阵及双浏览器/双主题验收。
   既有仅含 `candidateId` 的待核对记录无法证明同 ID 不同草稿属于哪次请求，会安全停留为未知；
   新提交使用 `requestId` 可精确核对。本交接不声明 PASS。
