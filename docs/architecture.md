@@ -388,9 +388,15 @@ ID without request identity is ambiguous and stays unknown. The read returns the
 candidate's name from durable evidence and the current saved state separately. An empty snapshot
 never proves non-submission while the original request may still commit.
 `GET .../removal-intent` extends the existing durable command-evidence chain for read-only
-reconciliation by the same principal, source and observed Active revision. It does not alter
-the removal transaction. Run-once confirmation and inline record expansion are Web presentation;
-the admitted request, Task identity, pins and non-replay behavior are unchanged.
+reconciliation by the same principal, source and observed Active revision. Each submitted removal
+also carries a random request identity into its checked DELETE audit; reconciliation matches that
+identity when supplied. A legacy pending record without one never claims a newer identified
+submission, and another tab's command with the same principal/source/Active fence is not this
+request's result. A proved removal is ordinary success only while the exact ID is still absent;
+a re-created or unreadable current state remains a closable page notice describing the historical
+removal, current state and next action. It does not alter the removal transaction. Run-once
+confirmation and inline record expansion are Web presentation; the admitted request, Task identity,
+pins and non-replay behavior are unchanged.
 
 **Shared form and entries:** reuse the creation card's presentation, field model, directory-browser
 and schedule controls for saved-definition editing. Keep distinct create/edit IDs, exact candidates,

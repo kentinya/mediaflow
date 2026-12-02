@@ -57,6 +57,7 @@ import {
   type PendingCopyIntent,
 } from "./automation-copy-session";
 import { authStore } from "../../shared/api/auth-store";
+import { automationListQueryKey } from "./automation-query";
 
 type CopyCommandError =
   | { readonly kind: "unavailable"; readonly reason: string }
@@ -478,11 +479,17 @@ export function AutomationCopyDialog({
           result.code === "active_changed" ||
           result.code === "configuration_version_conflict"
         ) {
+          // The refused Save proves the current Active moved. Refresh the
+          // source candidate, authority and the same filtered list page so
+          // the rows stop showing the stale values this card was opened from.
           void queryClient.invalidateQueries({
             queryKey: ["operations.automation-copy-candidate", sourceId],
           });
           void queryClient.invalidateQueries({
             queryKey: ["operations.automation-lifecycle-authority"],
+          });
+          void queryClient.invalidateQueries({
+            queryKey: [automationListQueryKey],
           });
         }
         return;

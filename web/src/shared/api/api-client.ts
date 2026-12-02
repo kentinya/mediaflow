@@ -7792,6 +7792,7 @@ export async function removeAutomationDefinitionFocused(
     readonly definitionId: string;
     readonly authority: AutomationDefinitionAuthority;
     readonly reason?: string | null;
+    readonly requestId?: string;
   },
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationMutationResult<AutomationPublicationModel>> {
@@ -7800,6 +7801,9 @@ export async function removeAutomationDefinitionFocused(
   const body: Record<string, unknown> = { ...options.authority };
   if (options.reason) {
     body.reason = options.reason;
+  }
+  if (options.requestId !== undefined) {
+    body.requestId = options.requestId;
   }
   return submitAutomationDefinitionCommand(
     token,

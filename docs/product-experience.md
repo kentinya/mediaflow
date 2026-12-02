@@ -444,10 +444,15 @@ has its own list card, execution records expand in place, and ordinary success u
   previously submitted from the edit page remain reconcilable from the list after its button is removed.
 - **Removal and records:** list `移除` reads exact reference impact and removal permission, provides
   no executable confirmation when impact is unreadable or blocked, and asks once before the existing
-  checked DELETE. An unknown response retains the source, operator and observed baseline for read-only
-  reconciliation. `执行记录` has five columns and expands evidence directly beneath the clicked row;
-  the definition-cell button and row click stay synchronized, and no separate action column or
-  recovered-success claim is shown.
+  checked DELETE. Each submission retains its exact request identity together with the source,
+  operator and observed baseline for read-only reconciliation after an unknown response. Only that
+  request can prove this removal; a same-object/same-baseline rejection in another tab never claims
+  the committed one, and a legacy pending record without a request identity never claims a newer
+  identified command. A proved removal is ordinary success only while the same ID is still absent;
+  if another session re-creates it or current state is unreadable, a closable page notice states the
+  historical removal, current state and next action. `执行记录` has five columns and expands evidence
+  directly beneath the clicked row; the definition-cell button and row click stay synchronized, and
+  no separate action column or recovered-success claim is shown.
 - **Scope and result:** whole-library/subdirectory sources work for Storage root and nonempty/nested
   ResourceLibrary roots, including Chinese names/spaces. Internal path composition cannot reject a
   valid whole-library source or blame the operator. Healthy empty completion says no work. A missing

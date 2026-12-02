@@ -165,9 +165,11 @@ export function AutomationRemovalDialog({
       setCommandError(
         begin.reason === "storage-unavailable"
           ? "浏览器无法保存这次移除的核对信息，本次移除未提交。"
-          : begin.reason === "already-pending"
-            ? "这个任务已有待核对的移除结果，本次未再次提交。"
-            : "当前移除身份或配置版本不可用，本次移除未提交。",
+          : begin.reason === "request-id-unavailable"
+            ? "浏览器无法生成这次移除的请求身份，本次移除未提交。"
+            : begin.reason === "already-pending"
+              ? "这个任务已有待核对的移除结果，本次未再次提交。"
+              : "当前移除身份或配置版本不可用，本次移除未提交。",
       );
       setPending(
         readRemovalSession(principalId).pending.find(
@@ -189,6 +191,7 @@ export function AutomationRemovalDialog({
           expectedVersion: begin.intent.authority.version,
           expectedDigest: begin.intent.authority.digest,
         },
+        requestId: begin.intent.requestId,
       });
       if (authStore.getGeneration() !== generation) return;
       if (!result.ok) {
@@ -266,6 +269,9 @@ export function AutomationRemovalDialog({
       params.set("expectedRevisionId", pending.authority.revisionId);
       params.set("expectedVersion", String(pending.authority.version));
       params.set("expectedDigest", pending.authority.digest);
+      if (pending.requestId !== null) {
+        params.set("requestId", pending.requestId);
+      }
       const result = await fetchAutomationRemovalIntent(
         token,
         pending.sourceId,

@@ -348,6 +348,17 @@ async function renderConnected() {
   return within(table);
 }
 
+async function dismissResidualToast(user: ReturnType<typeof userEvent.setup>) {
+  const toast = document.querySelector<HTMLElement>(
+    ".mf-automation-success-toast",
+  );
+  if (toast !== null) {
+    await user.click(
+      within(toast).getByRole("button", { name: "关闭成功提示" }),
+    );
+  }
+}
+
 async function openRemoval(
   user: ReturnType<typeof userEvent.setup>,
   table: ReturnType<typeof within>,
@@ -413,6 +424,9 @@ describe("Automation list removal", () => {
       expectedVersion: 2,
       expectedDigest: DIGEST,
     });
+    expect(deletes[0]?.body?.requestId).toMatch(
+      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/,
+    );
     await waitFor(() =>
       expect(screen.queryByText("Nightly automation")).toBeNull(),
     );
@@ -509,6 +523,166 @@ describe("Automation list removal", () => {
         `${REMOVAL_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
       ),
     ).toBeNull();
+  });
+
+  it("does not credit a rejected tab with another request's removal", async () => {
+    const user = userEvent.setup();
+    let deleteCalls = 0;
+    const calls = recordingFetch((call) => {
+      if (
+        call.method === "DELETE" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
+      ) {
+        deleteCalls += 1;
+        return jsonResponse({ error: { code: "unavailable" } }, 503);
+      }
+      if (
+        call.method === "GET" &&
+        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`)
+      ) {
+        // Another tab's removal with the same object and Active fence
+        // committed first; this tab predicts the same absent current state.
+        return jsonResponse(
+          removalIntent({
+            sourcePresent: false,
+            currentDefinitionState: "absent",
+          }),
+        );
+      }
+      return responder()(call);
+    });
+    const table = await renderConnected();
+    await dismissResidualToast(user);
+    const dialog = await openRemoval(user, table);
+    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
+    expect(await within(dialog).findByText("移除结果待核对")).toBeVisible();
+    const stored = JSON.parse(
+      String(
+        window.sessionStorage.getItem(
+          `${REMOVAL_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
+        ),
+      ),
+    ) as { requestId: string };
+    expect(stored.requestId).toMatch(
+      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/,
+    );
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "核对这次移除" }),
+    );
+    expect(
+      await within(dialog).findByText(/本次核对还没有看到原移除记录/),
+    ).toBeVisible();
+    expect(deleteCalls).toBe(1);
+    expect(document.querySelector(".mf-automation-success-toast")).toBeNull();
+    const reconcile = calls.find(
+      (call) =>
+        call.method === "GET" &&
+        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`),
+    );
+    expect(reconcile?.url).toContain(`requestId=${stored.requestId}`);
+  });
+
+  it("keeps a proved removal with a recreated current definition on the page", async () => {
+    const user = userEvent.setup();
+    let deleteCalls = 0;
+    recordingFetch((call) => {
+      if (
+        call.method === "DELETE" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
+      ) {
+        deleteCalls += 1;
+        return jsonResponse({ error: { code: "unavailable" } }, 503);
+      }
+      if (
+        call.method === "GET" &&
+        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`)
+      ) {
+        return jsonResponse(
+          removalIntent({
+            committed: true,
+            observedCommands: 1,
+            currentDefinitionState: "present",
+            lastObserved: {
+              auditId: "audit-remove-1",
+              action: "remove",
+              occurredAt: "2026-03-15T20:00:00+00:00",
+              baseRevisionId: REVISION,
+              published: true,
+              publishedRevisionId: "revision-removed",
+            },
+          }),
+        );
+      }
+      return responder()(call);
+    });
+    const table = await renderConnected();
+    await dismissResidualToast(user);
+    const dialog = await openRemoval(user, table);
+    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
+    expect(await within(dialog).findByText("移除结果待核对")).toBeVisible();
+    await user.click(
+      within(dialog).getByRole("button", { name: "核对这次移除" }),
+    );
+    expect(
+      await screen.findByText("本次移除已发布，当前配置又存在同一内部 ID"),
+    ).toBeVisible();
+    expect(screen.getByText(/当前配置中又存在同一内部 ID/)).toBeVisible();
+    expect(document.querySelector(".mf-automation-success-toast")).toBeNull();
+    expect(deleteCalls).toBe(1);
+    await user.click(screen.getByRole("button", { name: "关闭提示" }));
+    expect(
+      screen.queryByText("本次移除已发布，当前配置又存在同一内部 ID"),
+    ).toBeNull();
+  });
+
+  it("keeps an unreadable current state as a closable page notice", async () => {
+    const user = userEvent.setup();
+    let deleteCalls = 0;
+    recordingFetch((call) => {
+      if (
+        call.method === "DELETE" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
+      ) {
+        deleteCalls += 1;
+        return jsonResponse({ error: { code: "unavailable" } }, 503);
+      }
+      if (
+        call.method === "GET" &&
+        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`)
+      ) {
+        return jsonResponse(
+          removalIntent({
+            committed: true,
+            observedCommands: 1,
+            currentDefinitionState: "unreadable",
+            lastObserved: {
+              auditId: "audit-remove-1",
+              action: "remove",
+              occurredAt: "2026-03-15T20:00:00+00:00",
+              baseRevisionId: REVISION,
+              published: true,
+              publishedRevisionId: "revision-removed",
+            },
+          }),
+        );
+      }
+      return responder()(call);
+    });
+    const table = await renderConnected();
+    await dismissResidualToast(user);
+    const dialog = await openRemoval(user, table);
+    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
+    expect(await within(dialog).findByText("移除结果待核对")).toBeVisible();
+    await user.click(
+      within(dialog).getByRole("button", { name: "核对这次移除" }),
+    );
+    expect(
+      await screen.findByText("本次移除已发布，当前状态不可读"),
+    ).toBeVisible();
+    expect(screen.getByText(/当前保存状态暂时无法读取/)).toBeVisible();
+    expect(document.querySelector(".mf-automation-success-toast")).toBeNull();
+    expect(deleteCalls).toBe(1);
   });
 
   it("keeps an empty first reconciliation pending until the original removal commits", async () => {

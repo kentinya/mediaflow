@@ -1103,6 +1103,56 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         self.assertEqual(status, 200, reopened_intent)
         self.assertTrue(reopened_intent["committed"])
 
+    def test_removal_intent_binds_the_exact_request_id(self) -> None:
+        """A rejected tab cannot claim another tab's removal from the same fence."""
+
+        self.request("POST", BASE, {**self.authority(), "object": _definition()})
+        fence = self.authority()
+        status, removed = self.request(
+            "DELETE",
+            f"{BASE}/nightly",
+            {**fence, "requestId": "remove-tab-a"},
+        )
+        self.assertEqual(status, 200, removed)
+        status, rejected = self.request(
+            "DELETE",
+            f"{BASE}/nightly",
+            {**fence, "requestId": "remove-tab-b"},
+        )
+        self.assertEqual(status, 409, rejected)
+
+        def query(request_id: str | None) -> str:
+            value = (
+                f"expectedRevisionId={fence['expectedRevisionId']}"
+                f"&expectedVersion={fence['expectedVersion']}"
+                f"&expectedDigest={fence['expectedDigest']}"
+            )
+            return value if request_id is None else f"{value}&requestId={request_id}"
+
+        status, rejected_intent = self.request(
+            "GET", f"{BASE}/nightly/removal-intent", query=query("remove-tab-b")
+        )
+        self.assertEqual(status, 200, rejected_intent)
+        self.assertFalse(rejected_intent["committed"])
+        self.assertEqual(rejected_intent["observedCommands"], 0)
+        self.assertTrue(rejected_intent["evidenceComplete"])
+
+        status, exact_intent = self.request(
+            "GET", f"{BASE}/nightly/removal-intent", query=query("remove-tab-a")
+        )
+        self.assertEqual(status, 200, exact_intent)
+        self.assertTrue(exact_intent["committed"])
+        self.assertEqual(exact_intent["lastObserved"]["requestId"], "remove-tab-a")
+
+        # A legacy pending record without a request identity never claims the
+        # identified removal submitted by another tab.
+        status, legacy_intent = self.request(
+            "GET", f"{BASE}/nightly/removal-intent", query=query(None)
+        )
+        self.assertEqual(status, 200, legacy_intent)
+        self.assertFalse(legacy_intent["committed"])
+        self.assertEqual(legacy_intent["observedCommands"], 0)
+
     def test_removal_intent_rejects_an_incomplete_observed_identity(self) -> None:
         status, body = self.request(
             "GET",

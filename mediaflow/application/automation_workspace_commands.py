@@ -683,7 +683,7 @@ class AutomationWorkspaceCommandService:
             source_present = definition_id in published_ids
             active_document = self._safe_active(active)
         if request_id is not None:
-            self._copy_request_identifier(request_id)
+            self._request_identifier(request_id, "copy intent")
         trail = self._definition_command_evidence(definition_id)
         evidence: dict[str, object] | None = None
         committed_id: str | None = None
@@ -848,14 +848,15 @@ class AutomationWorkspaceCommandService:
         expected_revision_id: str | None = None,
         expected_version: int | None = None,
         expected_digest: str | None = None,
+        request_id: str | None = None,
     ) -> dict[str, object]:
         """Reconcile one lost Automation removal from exact durable evidence.
 
         This is a read-only extension of the existing command trail. It never
         retries DELETE, and it binds a claimed removal to the same principal,
-        source identity and observed Active revision. The current Active is
-        read separately so a later recreation of the same ID is not presented
-        as the result of this command.
+        source identity, observed Active revision and submitted request identity
+        when one was recorded. The current Active is read separately so a later
+        recreation of the same ID is not presented as the result of this command.
         """
 
         self._identifier(definition_id, "removal intent")
@@ -878,6 +879,8 @@ class AutomationWorkspaceCommandService:
                 side_effects="none",
                 next_action="reload the Active Automation inventory and reconcile again",
             )
+        if request_id is not None:
+            self._request_identifier(request_id, "removal intent")
 
         current_active = None
         try:
@@ -911,6 +914,17 @@ class AutomationWorkspaceCommandService:
             command_fence = str(change.get("publishedFromRevisionId") or "")
             if expected_revision_id is not None and command_fence != expected_revision_id:
                 continue
+            command_request_id = str(change.get("requestId") or "") or None
+            if request_id is not None:
+                # Only the exact command this browser submitted may be named as
+                # this intent's outcome, even when another removal with the same
+                # principal, object and Active fence committed first.
+                if command_request_id != request_id:
+                    continue
+            elif command_request_id is not None:
+                # A legacy pending intent without a request identity never
+                # claims an identified submission from another tab.
+                continue
             observed_commands += 1
             proof = self._candidate_publication(
                 command.revision_id, definition_id, expect_absent=True
@@ -923,6 +937,7 @@ class AutomationWorkspaceCommandService:
                         "action": command.action,
                         "occurredAt": command.occurred_at,
                         "baseRevisionId": command_fence,
+                        "requestId": command_request_id,
                         "published": False,
                     }
                 continue
@@ -933,6 +948,7 @@ class AutomationWorkspaceCommandService:
                     "action": command.action,
                     "occurredAt": command.occurred_at,
                     "baseRevisionId": command_fence,
+                    "requestId": command_request_id,
                     "published": True,
                     "publishedRevisionId": proof.revision_id,
                 }
@@ -943,6 +959,7 @@ class AutomationWorkspaceCommandService:
                     "action": command.action,
                     "occurredAt": command.occurred_at,
                     "baseRevisionId": command_fence,
+                    "requestId": command_request_id,
                     "published": False,
                 }
 
@@ -1691,7 +1708,7 @@ class AutomationWorkspaceCommandService:
 
         self._identifier(definition_id, "copy")
         if request_id is not None:
-            self._copy_request_identifier(request_id)
+            self._request_identifier(request_id, "copy")
         active = self._capture_active("copy")
         self._assert_current_authority(
             active, expected_revision_id, expected_version, expected_digest
@@ -1759,6 +1776,7 @@ class AutomationWorkspaceCommandService:
         expected_digest: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
         reason: str | None = None,
+        request_id: str | None = None,
     ) -> ManagedConfigurationRevision:
         """Remove one published definition and stop its future scheduling.
 
@@ -1790,6 +1808,8 @@ class AutomationWorkspaceCommandService:
         """
 
         self._identifier(definition_id, "removal")
+        if request_id is not None:
+            self._request_identifier(request_id, "removal")
         active = self._capture_active("removal")
         self._assert_current_authority(
             active, expected_revision_id, expected_version, expected_digest
@@ -1818,6 +1838,7 @@ class AutomationWorkspaceCommandService:
                         "mode": stored.get("mode"),
                     },
                     "routeObjectId": definition_id,
+                    "requestId": request_id,
                     "publishedFromRevisionId": active.revision_id,
                 },
             )
@@ -2411,7 +2432,7 @@ class AutomationWorkspaceCommandService:
             )
         return object_id
 
-    def _copy_request_identifier(self, request_id: object) -> str:
+    def _request_identifier(self, request_id: object, stage: str) -> str:
         if (
             not isinstance(request_id, str)
             or not request_id
@@ -2420,12 +2441,12 @@ class AutomationWorkspaceCommandService:
         ):
             raise AutomationDefinitionSaveError(
                 "automation_definition_invalid_request",
-                "the Automation Copy request ID is not a safe bounded identifier",
+                "the Automation command request ID is not a safe bounded identifier",
                 status=400,
-                stage="copy intent",
+                stage=stage,
                 durable_state="active_unchanged",
                 side_effects="none",
-                next_action="reopen the current Copy card and submit one new command",
+                next_action="reopen the current Automation card and submit one new command",
             )
         return request_id
 

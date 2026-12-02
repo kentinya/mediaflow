@@ -1387,6 +1387,89 @@ test("a later authority read never pairs with an older displayed row", async ({
   expect(copy?.itemLimit).toBe(9);
 });
 
+test("a rejected tab never claims another removal with the same object and fence", async ({
+  page,
+  context,
+}) => {
+  await publishNewDefinition(page);
+  await expect(page.getByText(/已创建/)).toBeVisible();
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByText("Harness automation", { exact: true }) });
+  const other = await context.newPage();
+  await connectOn(other, "/operations/automation");
+  const otherRow = other
+    .getByRole("row")
+    .filter({ has: other.getByText("Harness automation", { exact: true }) });
+  await row.getByRole("button", { name: "移除", exact: true }).click();
+  await otherRow.getByRole("button", { name: "移除", exact: true }).click();
+  const dialog = page.getByRole("alertdialog", { name: "移除自动化任务" });
+  const otherDialog = other.getByRole("alertdialog", {
+    name: "移除自动化任务",
+  });
+  await expect(dialog.getByRole("button", { name: "确认移除" })).toBeEnabled();
+  await expect(
+    otherDialog.getByRole("button", { name: "确认移除" }),
+  ).toBeEnabled();
+
+  const isDelete = (request: { method(): string; url(): string }) =>
+    request.method() === "DELETE" &&
+    new URL(request.url()).pathname.startsWith(
+      "/api/operations/automation/definitions/",
+    );
+  let requestB: Record<string, unknown> | undefined;
+  let secondDeleteStatus = 0;
+  let secondDeletes = 0;
+  await other.route(
+    "**/api/operations/automation/definitions/*",
+    async (route) => {
+      if (!isDelete(route.request())) return route.continue();
+      secondDeletes += 1;
+      const response = await route.fetch();
+      secondDeleteStatus = response.status();
+      requestB = route.request().postDataJSON() as Record<string, unknown>;
+      await route.abort();
+    },
+  );
+  const responseA = page.waitForResponse((response) =>
+    isDelete(response.request()),
+  );
+  const lostB = other.waitForEvent("requestfailed", {
+    predicate: isDelete,
+  });
+  await dialog.getByRole("button", { name: "确认移除" }).click();
+  const removed = await responseA;
+  expect(removed.status()).toBe(200);
+  const requestA = removed.request().postDataJSON() as Record<string, unknown>;
+  await expect(page.getByText(/已移除/)).toBeVisible();
+  await otherDialog.getByRole("button", { name: "确认移除" }).click();
+  await lostB;
+  expect(secondDeletes).toBe(1);
+  expect([404, 409]).toContain(secondDeleteStatus);
+  expect(requestA?.expectedRevisionId).toBe(requestB?.expectedRevisionId);
+  expect(requestA?.requestId).toBeTruthy();
+  expect(requestB?.requestId).toBeTruthy();
+  expect(requestA?.requestId).not.toBe(requestB?.requestId);
+
+  await other.reload();
+  await other.getByRole("button", { name: "核对移除结果" }).click();
+  const intentRead = other.waitForResponse((response) =>
+    response.url().includes("/removal-intent?"),
+  );
+  await other.getByRole("button", { name: "核对这次移除" }).click();
+  const evidence = (await (await intentRead).json()) as {
+    committed?: boolean;
+    observedCommands?: number;
+    currentDefinitionState?: string;
+  };
+  expect(evidence.committed).toBe(false);
+  expect(evidence.observedCommands).toBe(0);
+  expect(evidence.currentDefinitionState).toBe("absent");
+  await expect(other.getByText(/本次核对还没有看到原移除记录/)).toBeVisible();
+  await expect(other.locator(".mf-automation-success-toast")).toHaveCount(0);
+  expect(secondDeletes).toBe(1);
+});
+
 test("a conflict refresh updates the Copy authority so the next explicit copy succeeds", async ({
   page,
   context,

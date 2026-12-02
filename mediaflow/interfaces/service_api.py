@@ -14589,12 +14589,22 @@ class MediaFlowApi:
                 self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
                 self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
                 document = self._document(environ)
-                allowed = {"expectedRevisionId", "expectedVersion", "expectedDigest", "reason"}
+                allowed = {
+                    "expectedRevisionId",
+                    "expectedVersion",
+                    "expectedDigest",
+                    "reason",
+                    "requestId",
+                }
                 if set(document).difference(allowed):
                     raise ValueError(
-                        "automation definition removal accepts the observed Active identity "
-                        "and an optional reason only"
+                        "automation definition removal accepts the observed Active identity, "
+                        "an optional request identity and an optional reason only"
                     )
+                request_id = None
+                if "requestId" in document:
+                    request_id = document.get("requestId")
+                    document = {key: value for key, value in document.items() if key != "requestId"}
                 authority = self._automation_command_envelope(
                     document, definition_id, object=False
                 )[1]
@@ -14609,6 +14619,7 @@ class MediaFlowApi:
                     authority=authority,
                     action="remove",
                     reason=reason,
+                    request_id=request_id,
                 )
             return self._error(
                 start_response, 405, "method_not_allowed", "GET, PUT or DELETE required"
@@ -14720,15 +14731,16 @@ class MediaFlowApi:
             self._require(principal, ApiPermission.READ)
             query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
             if set(query).difference(
-                {"expectedRevisionId", "expectedVersion", "expectedDigest"}
+                {"expectedRevisionId", "expectedVersion", "expectedDigest", "requestId"}
             ) or any(len(value) != 1 for value in query.values()):
                 raise ValueError(
                     "automation definition removal intent accepts the observed Active "
-                    "identity query fields at most once each"
+                    "identity and submitted request identity query fields at most once each"
                 )
             expected_revision_id = query.get("expectedRevisionId", [None])[0]
             expected_version = query.get("expectedVersion", [None])[0]
             expected_digest = query.get("expectedDigest", [None])[0]
+            request_id = query.get("requestId", [None])[0]
             if expected_version is not None:
                 try:
                     expected_version = int(expected_version)
@@ -14744,6 +14756,7 @@ class MediaFlowApi:
                     expected_revision_id=expected_revision_id,
                     expected_version=expected_version,
                     expected_digest=expected_digest,
+                    request_id=request_id,
                 ),
             )
         if len(parts) == 6 and parts[5] == "run-once":
@@ -14969,6 +14982,7 @@ class MediaFlowApi:
                             self._prepare_automation_binding_for_revision(successor)
                         ),
                         reason=reason,
+                        request_id=request_id,
                     )
                 elif action in {"enable", "disable"}:
                     revision = self._automation_workspace.set_enabled(

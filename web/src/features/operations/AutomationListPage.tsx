@@ -135,6 +135,35 @@ interface CopyCurrentStateNotice {
   readonly editDefinitionId?: string;
 }
 
+interface RemovalCurrentStateNotice {
+  readonly title: string;
+  readonly historical: string;
+  readonly current: string;
+  readonly next: string;
+}
+
+function buildRemovalCurrentStateNotice(
+  name: string | null,
+  currentDefinitionState: "present" | "absent" | "unreadable",
+): RemovalCurrentStateNotice {
+  const target = name ? `「${name}」` : "";
+  const historical = `已从持久证据确认本次移除${target}曾发布。`;
+  if (currentDefinitionState === "present") {
+    return {
+      title: "本次移除已发布，当前配置又存在同一内部 ID",
+      historical: `已从持久证据确认本次移除${target}曾发布；当前配置中又存在同一内部 ID。`,
+      current: "该 ID 当前可能由其他会话重新创建；列表显示的是当前实际状态。",
+      next: "系统不会重新发送这次移除。请核对当前任务；如仍需移除，重新读取影响后再明确确认。",
+    };
+  }
+  return {
+    title: "本次移除已发布，当前状态不可读",
+    historical,
+    current: "当前保存状态暂时无法读取，不能确认同一内部 ID 是否已重新创建。",
+    next: "系统不会重新发送这次移除。请刷新任务列表核对当前状态后再决定。",
+  };
+}
+
 function ordinaryCopiedToast(
   outcome: AutomationCopiedOutcome,
 ): Omit<AutomationSuccessToastModel, "sequence"> {
@@ -747,6 +776,14 @@ export function AutomationListPage({
   } | null>(null);
   const copyCurrentStateNotice =
     copyCurrentState?.owner === principalId ? copyCurrentState.notice : null;
+  const [removalCurrentState, setRemovalCurrentState] = useState<{
+    readonly owner: string;
+    readonly notice: RemovalCurrentStateNotice;
+  } | null>(null);
+  const removalCurrentStateNotice =
+    removalCurrentState?.owner === principalId
+      ? removalCurrentState.notice
+      : null;
   // A principal change is a hard boundary: the old principal's async responses
   // must not update or clear the new principal's Copy state.
   /* eslint-disable react-hooks/set-state-in-effect */
@@ -763,6 +800,7 @@ export function AutomationListPage({
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     setRemovalSession(readRemovalSession(principalId));
+    setRemovalCurrentState(null);
   }, [principalId, authGeneration]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -1414,14 +1452,23 @@ export function AutomationListPage({
     clearRemovalIntent(principalId, definitionId);
     setRemovalSession(readRemovalSession(principalId));
     setRemovalSource(null);
-    showSuccessToast({
-      message:
-        meta.reconciled && meta.currentDefinitionState === "present"
-          ? `已证明本次移除${name ? `「${name}」` : ""}曾发布；当前配置中又存在同一内部 ID，列表显示的是当前实际状态。`
-          : meta.reconciled && meta.currentDefinitionState === "unreadable"
-            ? `已证明本次移除${name ? `「${name}」` : ""}曾发布；当前保存状态暂时无法读取。`
-            : `已移除${name ? `「${name}」` : "自动化任务"}；后续定时运行已停止，历史和审计保留。`,
-    });
+    if (meta.reconciled && meta.currentDefinitionState !== "absent") {
+      // A proved removal whose current saved state is no longer absent is a
+      // historical fact plus a current fact. It stays readable on the page
+      // instead of disappearing with an auto-dismissed success toast.
+      setRemovalCurrentState({
+        owner: principalId ?? "",
+        notice: buildRemovalCurrentStateNotice(
+          name,
+          meta.currentDefinitionState,
+        ),
+      });
+    } else {
+      setRemovalCurrentState(null);
+      showSuccessToast({
+        message: `已移除${name ? `「${name}」` : "自动化任务"}；后续定时运行已停止，历史和审计保留。`,
+      });
+    }
     void queryClient.invalidateQueries({ queryKey: [automationListQueryKey] });
     const leavingEmptyPage =
       definitionsPage?.items.length === 1 &&
@@ -1642,6 +1689,26 @@ export function AutomationListPage({
                 type="button"
                 className="mf-button mf-button-secondary"
                 onClick={() => setCopyCurrentState(null)}
+              >
+                关闭提示
+              </button>
+            </div>
+          </StatusBanner>
+        )}
+
+        {removalCurrentStateNotice !== null && (
+          <StatusBanner
+            variant="warning"
+            title={removalCurrentStateNotice.title}
+          >
+            <p>{removalCurrentStateNotice.historical}</p>
+            <p>{removalCurrentStateNotice.current}</p>
+            <p>{removalCurrentStateNotice.next}</p>
+            <div className="mf-actions">
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                onClick={() => setRemovalCurrentState(null)}
               >
                 关闭提示
               </button>

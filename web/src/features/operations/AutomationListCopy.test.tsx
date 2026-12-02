@@ -864,6 +864,89 @@ describe("Automation list Copy", () => {
     ).toHaveLength(1);
   });
 
+  it("refreshes the same list page after a concurrent refusal", async () => {
+    const user = userEvent.setup();
+    const savedRevision = {
+      revisionId: "revision-active-2",
+      version: 4,
+      revisionSequence: 3,
+      status: "active",
+      digest: "b".repeat(64),
+    };
+    let concurrentLimit = 5;
+    let copyAttempts = 0;
+    let listReads = 0;
+    const calls = recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
+      ) {
+        copyAttempts += 1;
+        concurrentLimit = 9;
+        return jsonResponse(
+          { error: { code: "configuration_version_conflict" } },
+          409,
+        );
+      }
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/automation/definitions"
+      ) {
+        return jsonResponse(
+          formAuthority({
+            active:
+              concurrentLimit === 9 ? savedRevision : formAuthority().active,
+          }),
+        );
+      }
+      if (call.url.endsWith(`/definitions/${DEFINITION_ID}/copy-candidate`)) {
+        const base = copyCandidate();
+        return jsonResponse(
+          concurrentLimit === 9
+            ? {
+                ...base,
+                definition: {
+                  ...(base.definition as Record<string, unknown>),
+                  itemLimit: 9,
+                },
+                active: savedRevision,
+              }
+            : base,
+        );
+      }
+      if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
+        listReads += 1;
+        return jsonResponse(
+          listDocument([definitionDocument({ itemLimit: concurrentLimit })]),
+        );
+      }
+      return baseResponder()(call);
+    });
+    const { table } = await renderConnected();
+    const dialog = await openCopyCard(user, table);
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    expect(await within(dialog).findByText("复制未生效")).toBeVisible();
+    // The refused card keeps the values the operator submitted.
+    expect(within(dialog).getByLabelText(/处理上限/)).toHaveValue("12");
+    await waitFor(() => expect(listReads).toBeGreaterThan(1));
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "关闭复制自动化任务",
+      }),
+    );
+    await waitFor(() =>
+      expect(sourceRow(table).getByRole("cell", { name: "9" })).toBeVisible(),
+    );
+    expect(copyAttempts).toBe(1);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" &&
+          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
+      ),
+    ).toHaveLength(1);
+  });
+
   it("shows a proved refusal in the card without creating a persistent success", async () => {
     const user = userEvent.setup();
     const calls = recordingFetch((call) => {

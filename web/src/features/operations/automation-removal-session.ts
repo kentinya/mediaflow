@@ -2,11 +2,13 @@
  * Principal-scoped retention of one submitted Automation removal.
  *
  * A lost DELETE response may leave the definition removed. The browser
- * records the exact source, observed Active revision and display name before
- * sending the command so a reload can only reconcile that intent. No token,
- * execution grant or reusable mutation authority is stored.
+ * records the exact source, observed Active revision, display name and one
+ * request identity before sending the command so a reload can only reconcile
+ * that intent. No token, execution grant or reusable mutation authority is
+ * stored.
  */
 
+import { newRequestId } from "../../shared/api/request-id";
 import { principalIdStorageSegment } from "../../shared/auth/principal-identity";
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
 
@@ -16,6 +18,7 @@ const MAX_SOURCE_ID_LENGTH = 64;
 const MAX_REVISION_ID_LENGTH = 200;
 const MAX_DIGEST_LENGTH = 200;
 const MAX_NAME_LENGTH = 160;
+const MAX_REQUEST_ID_LENGTH = 200;
 
 export interface RemovalAuthority {
   readonly revisionId: string;
@@ -27,6 +30,8 @@ export interface PendingRemovalIntent {
   readonly sourceId: string;
   readonly sourceName: string | null;
   readonly authority: RemovalAuthority;
+  /** The exact submitted DELETE request identity; `null` for legacy entries. */
+  readonly requestId: string | null;
 }
 
 export interface RemovalSessionRead {
@@ -34,11 +39,15 @@ export interface RemovalSessionRead {
 }
 
 export type BeginRemovalResult =
-  | { readonly ok: true; readonly intent: PendingRemovalIntent }
+  | {
+      readonly ok: true;
+      readonly intent: PendingRemovalIntent & { readonly requestId: string };
+    }
   | {
       readonly ok: false;
       readonly reason:
         | "identity-unavailable"
+        | "request-id-unavailable"
         | "invalid-authority"
         | "storage-unavailable"
         | "already-pending"
@@ -70,6 +79,16 @@ function safeName(value: unknown): value is string | null {
     (typeof value === "string" &&
       value.length <= MAX_NAME_LENGTH &&
       !hasControlCharacter(value))
+  );
+}
+
+function safeRequestId(value: unknown): value is string | null {
+  if (value === null || value === undefined) return true;
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= MAX_REQUEST_ID_LENGTH &&
+    !hasControlCharacter(value)
   );
 }
 
@@ -134,7 +153,8 @@ function readIntent(raw: string | null, expectedSourceId: string) {
     !safeSourceId(sourceId) ||
     sourceId !== expectedSourceId ||
     !safeName(source.sourceName) ||
-    !safeAuthority(source.authority)
+    !safeAuthority(source.authority) ||
+    !safeRequestId(source.requestId)
   ) {
     return null;
   }
@@ -146,6 +166,7 @@ function readIntent(raw: string | null, expectedSourceId: string) {
       version: source.authority.version,
       digest: source.authority.digest,
     },
+    requestId: typeof source.requestId === "string" ? source.requestId : null,
   } satisfies PendingRemovalIntent;
 }
 
@@ -197,6 +218,10 @@ export function beginRemovalIntent(
   if (!safeName(sourceName)) {
     return { ok: false, reason: "identity-unavailable" };
   }
+  const requestId = newRequestId();
+  if (requestId === null) {
+    return { ok: false, reason: "request-id-unavailable" };
+  }
   const existing = readRemovalSession(principalId);
   if (existing.pending.some((item) => item.sourceId === sourceId)) {
     return { ok: false, reason: "already-pending" };
@@ -207,12 +232,18 @@ export function beginRemovalIntent(
   try {
     session.setItem(
       intentKey(segment, sourceId),
-      JSON.stringify({ version: 1, sourceId, sourceName, authority }),
+      JSON.stringify({
+        version: 1,
+        sourceId,
+        sourceName,
+        authority,
+        requestId,
+      }),
     );
   } catch {
     return { ok: false, reason: "storage-unavailable" };
   }
-  return { ok: true, intent: { sourceId, sourceName, authority } };
+  return { ok: true, intent: { sourceId, sourceName, authority, requestId } };
 }
 
 export function clearRemovalIntent(
