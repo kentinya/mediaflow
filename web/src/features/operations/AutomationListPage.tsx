@@ -27,7 +27,12 @@ import {
   useState,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import {
+  Link,
+  useNavigate,
+  useRouter,
+  useSearch,
+} from "@tanstack/react-router";
 import {
   AUTOMATION_RETURN_KEY,
   automationReturnSearch,
@@ -38,9 +43,9 @@ import { authStore } from "../../shared/api/auth-store";
 import {
   admitAutomationRunOnce,
   fetchAutomationCopyIntent,
-  fetchAutomationDefinitions,
   fetchAutomationFormAuthority,
   reconcileAutomationRunOnce,
+  type AutomationDefinitionsRead,
 } from "../../shared/api/api-client";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import {
@@ -498,6 +503,25 @@ function rejectedRunOnceCopy(
 
 const PENDING_RUN_ONCE_DETAIL = "任务可能已提交，请先查看提交结果。";
 
+/**
+ * Whether this inventory read says the submitted position no longer exists.
+ *
+ * The backend refuses a cursor whose boundary definition left the population
+ * with `stale_page`, and a boundary row that left without successors answers
+ * with a readable empty page under a non-empty population. Neither is the
+ * empty inventory: both mean this page was lost while the same filters remain
+ * readable at their first page.
+ */
+function pageLostResult(
+  data: AutomationDefinitionsRead | undefined,
+  cursor: string | null,
+): boolean {
+  if (data === undefined) return false;
+  if (!data.ok) return data.failure.code === "stale_page";
+  if (cursor === null || data.model.items.length > 0) return false;
+  return data.model.total > 0;
+}
+
 export function AutomationListPage({
   createDialogOpen = false,
   editDefinitionId,
@@ -510,6 +534,7 @@ export function AutomationListPage({
     typeof editDefinitionId === "string" && editDefinitionId !== "";
   const token = useAuthToken();
   const navigate = useNavigate();
+  const router = useRouter();
   // The route search is the single source of truth for the submitted tab,
   // filters, sort, time window and server page cursor, so a deep entry, a
   // reload and a reconnect always read the same population.
@@ -551,6 +576,12 @@ export function AutomationListPage({
     readonly id: string;
     readonly name: string;
   } | null>(null);
+  // A confirmed removal closes its card over a list whose page is still being
+  // decided, so the card's own exit cannot name the control the operator
+  // continues from: it returns focus to the removed row's button, which the
+  // continuing read takes away. This marker hands that return to the list
+  // render that really happened.
+  const [removalWaitingForList, setRemovalWaitingForList] = useState(false);
   const [runOnceConfirmation, setRunOnceConfirmation] =
     useState<AutomationDefinitionModel | null>(null);
   const [reconciledCreate, setReconciledCreate] = useState<{
@@ -687,6 +718,42 @@ export function AutomationListPage({
     const timer = window.setTimeout(() => setReservedScrollHeight(0), 0);
     return () => window.clearTimeout(timer);
   }, [listQuery.isFetched, reservedScrollHeight]);
+
+  // The removal's visible return lands on the list this page really renders:
+  // the same filters at a readable page when the submitted one was lost. It
+  // waits for that read's own render, keeps to this tab, and never takes focus
+  // from a control the operator has since used.
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    if (!removalWaitingForList) return;
+    if (tab !== "definitions") {
+      // The operator moved to the other tab: that is their current view.
+      setRemovalWaitingForList(false);
+      return;
+    }
+    if (!listQuery.isFetched || listQuery.isFetching) return;
+    // The submitted page is still being left: the continuation's own render
+    // decides the page the operator lands on, and focus follows that one.
+    if (pageLostResult(listQuery.data, cursor)) return;
+    setRemovalWaitingForList(false);
+    const active = document.activeElement;
+    const released =
+      active === null || active === document.body || !active.isConnected;
+    // A connected control already holds focus: that is the operator's own
+    // choice, so this return never takes it away.
+    if (!released) return;
+    document
+      .getElementById("automation-search")
+      ?.focus({ preventScroll: true });
+  }, [
+    cursor,
+    listQuery.data,
+    listQuery.isFetched,
+    listQuery.isFetching,
+    removalWaitingForList,
+    tab,
+  ]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // The list Run-once command is a submission layer only. It reuses the exact
   // definition/Active snapshot this row was read from, retains the caller's
@@ -1478,72 +1545,63 @@ export function AutomationListPage({
     });
     // The page this row was read from is not automatically the page to return
     // to: the removal changed the population the submitted cursor was minted
-    // from. Read the real current inventory and let its answer decide where
-    // the operator continues, instead of guessing from the pre-removal row
-    // count and a cursor anchored on the removed object.
-    void settleAfterRemoval();
-    // The list keeps a visible control as the return focus: search is always
-    // present, and the row entry itself may be gone with the removed row.
-    window.setTimeout(() => {
-      document
-        .getElementById("automation-search")
-        ?.focus({ preventScroll: true });
-    }, 0);
+    // from. Re-read the real current inventory through this page's own list
+    // query and let its answer decide where the operator continues, instead of
+    // guessing from the pre-removal row count and a cursor anchored on the
+    // removed object.
+    setRemovalWaitingForList(true);
+    settleAfterRemoval();
   }
 
   /**
-   * Continue the list at the position the refreshed inventory actually has.
+   * Continue the submitted page with the position the refreshed inventory has.
    *
    * A page cursor names the exact boundary definition it was minted from, so a
    * removal can invalidate the page the operator was reading even when other
-   * rows remain. The submitted page is re-read once against the backend and
-   * the result decides:
+   * rows remain. The re-read goes through this page's ordinary list query, so
+   * the result is the same bounded read the URL asks for: authorization is the
+   * shared read boundary's decision, not a raw response this handler reads.
    *
-   * - Anything but a proven empty page keeps the exact URL, rows, scroll
-   *   position and visible focus. A re-created definition of the same ID, a
-   *   page with remaining rows and an ordinary read failure all stay here.
-   * - The backend's own `stale_page` refusal, or a page that now holds no rows
-   *   while the population is still non-empty, means the submitted position no
-   *   longer exists. The list then returns to the first readable page under the
-   *   same filters and sort — never to a cursor whose boundary the removal took
-   *   away. Whole-population emptiness is not a page loss: the ordinary empty
-   *   state is the truth there.
+   * - A page that still reads keeps the exact URL, rows, scroll position and
+   *   visible focus. A re-created definition of the same ID and a page with
+   *   remaining rows belong here.
+   * - The backend's own `stale_page` refusal, or a readable page that now holds
+   *   no rows while the population is not empty, means the submitted position
+   *   no longer exists. The list then continues at the first readable page
+   *   under the same filters and sort.
+   * - A rejected (401/403) or otherwise unavailable read is the current truth
+   *   of that same list query: the shared boundary presents it and this handler
+   *   neither navigates nor presents the old rows as the answer.
+   *
+   * The answer is only applied while the route still describes this removal's
+   * own list: a tab switch, filter change or departure after the command leaves
+   * the operator's newer view untouched.
    */
-  async function settleAfterRemoval() {
-    if (token === null) {
-      void listQuery.refetch();
-      return;
-    }
+  function settleAfterRemoval() {
+    const submittedListKey = listKey;
     const generation = authStore.getGeneration();
-    const probe = await fetchAutomationDefinitions(token, {
-      q: search.trim() === "" ? null : search.trim(),
-      enabled:
-        enabledFilter === "true"
-          ? true
-          : enabledFilter === "false"
-            ? false
-            : null,
-      library: libraryFilter.trim() === "" ? null : libraryFilter.trim(),
-      sort,
-      limit: 20,
-      cursor,
+    void listQuery.refetch().then((result) => {
+      // A different account is a hard boundary: its reads own its own list.
+      if (authStore.getGeneration() !== generation) return;
+      // The route still names the exact list this removal was submitted from:
+      // the definitions tab, the same filters and the same cursor. A tab
+      // switch, a filter change or a departure is the operator's newer view,
+      // and its read is not this answer's to overwrite.
+      if (router.state.location.pathname !== "/operations/automation") return;
+      if (listSearchKey(router.state.location.search) !== submittedListKey) {
+        return;
+      }
+      // A rejected or malformed read is the shared read boundary's state; the
+      // old rows are not this read's answer and no continuation is guessed.
+      if (result.isError) return;
+      const data = result.data;
+      if (data === undefined) return;
+      if (pageLostResult(data, cursor)) {
+        // The submitted cursor's boundary left the population: continue at a
+        // page the backend serves under the same filters and sort.
+        submitSearch(definitionState(), true);
+      }
     });
-    if (authStore.getGeneration() !== generation) return;
-    const pageLost =
-      probe.ok && cursor !== null
-        ? probe.model.items.length === 0 && probe.model.total > 0
-        : !probe.ok && probe.failure.code === "stale_page";
-    if (!pageLost) {
-      // The submitted page is still readable (or its own read failure is the
-      // current truth, which the ordinary boundary reports): keep the exact
-      // URL and page position.
-      void listQuery.refetch();
-      return;
-    }
-    // This page's boundary is gone. Stay under the same filters and sort at
-    // their first readable page; that read is the ordinary one the new URL
-    // asks the backend for.
-    submitSearch(definitionState(), true);
   }
 
   function handleCreated(

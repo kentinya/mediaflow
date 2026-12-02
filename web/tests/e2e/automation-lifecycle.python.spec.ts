@@ -2053,3 +2053,179 @@ test("removing the only row of a later page returns to a readable page", async (
   expect(deletes).toBe(1);
   expect(secondPageUrl).not.toBe(page.url());
 });
+
+/**
+ * Publish one definition with the real checked edit command, reading a fresh
+ * fence before each save exactly like a separate operator save would.
+ */
+async function publishChecked(
+  page: Page,
+  candidate: Record<string, unknown>,
+  edit = false,
+): Promise<void> {
+  const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+  const authority = await (
+    await page.request.get("/api/operations/automation/definitions", {
+      headers,
+    })
+  ).json();
+  const response = await page.request.fetch(
+    edit
+      ? `/api/operations/automation/definitions/${candidate.id}`
+      : "/api/operations/automation/definitions",
+    {
+      method: edit ? "PUT" : "POST",
+      headers,
+      data: {
+        object: candidate,
+        expectedRevisionId: authority.active.revisionId,
+        expectedVersion: authority.active.revisionSequence,
+        expectedDigest: authority.active.digest,
+      },
+    },
+  );
+  expect(response.status(), await response.text()).toBe(200);
+}
+
+/**
+ * Fill page one and leave one removable definition alone on page two, then
+ * read that page through the ordinary list navigation.
+ *
+ * Returns the removable row's own name so each case submits its own removal
+ * against the same real inventory.
+ */
+async function seedTwoPages(
+  page: Page,
+): Promise<{ readonly removableName: string }> {
+  await publishNewDefinition(page);
+  const created = (await harnessState(page)).definitions.find(
+    (item) => item.id === DEFINITION_ID,
+  );
+  if (!created)
+    throw new Error("created definition missing from harness state");
+  const object = {
+    id: created.id,
+    name: created.name,
+    enabled: created.enabled,
+    resourceLibraryId: created.resourceLibraryId,
+    mode: created.mode,
+    intervalSeconds: created.intervalSeconds,
+    itemLimit: created.itemLimit,
+  };
+  await publishChecked(page, { ...object, name: "Zulu paged removal" }, true);
+  for (let index = 0; index < 20; index += 1) {
+    await publishChecked(page, {
+      ...object,
+      id: `page-fixture-${index}`,
+      name: `A Fixture ${index}`,
+    });
+  }
+  await connectOn(page, "/operations/automation");
+  await page.getByRole("button", { name: "下一页" }).click();
+  await expect(page).toHaveURL(/cursor=/);
+  await expect(
+    page
+      .getByRole("row")
+      .filter({ has: page.getByText("Zulu paged removal", { exact: true }) }),
+  ).toBeVisible();
+  return { removableName: "Zulu paged removal" };
+}
+
+test("a late removal read does not pull the operator back from the records tab", async ({
+  page,
+}) => {
+  // P1 (fix loop 7) regression on the real backend: the post-removal read
+  // belongs to the page it was submitted from. If the operator switches tab
+  // while that read is still in flight, applying its answer would throw them
+  // back onto the definitions tab they already left.
+  const { removableName } = await seedTwoPages(page);
+  let releaseRead = (): void => {};
+  const readGate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  let held = false;
+  await page.route(
+    "**/api/operations/automation/task-definitions?*",
+    async (route) => {
+      const request = route.request();
+      if (
+        held ||
+        request.method() !== "GET" ||
+        !new URL(request.url()).searchParams.has("cursor")
+      ) {
+        await route.continue();
+        return;
+      }
+      held = true;
+      // Take the real answer first, then hold it until the operator has moved.
+      const response = await route.fetch();
+      await readGate;
+      await route.fulfill({ response });
+    },
+  );
+
+  let deletes = 0;
+  page.on("request", (request) => {
+    if (request.method() === "DELETE") deletes += 1;
+  });
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByText(removableName, { exact: true }) });
+  await row.getByRole("button", { name: "移除", exact: true }).click();
+  const dialog = page.getByRole("alertdialog", { name: "移除自动化任务" });
+  const removed = page.waitForResponse(
+    (response) => response.request().method() === "DELETE",
+  );
+  await dialog.getByRole("button", { name: "确认移除" }).click();
+  expect((await removed).status()).toBe(200);
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已移除",
+  );
+
+  const recordsTab = page.getByRole("button", {
+    name: "执行记录",
+    exact: true,
+  });
+  await recordsTab.click();
+  await expect(page).toHaveURL(/tab=records/);
+  releaseRead();
+  // The held answer arrived after the operator moved: it is not this view's.
+  await expect(
+    page.getByRole("region", { name: "自动化执行记录", exact: true }),
+  ).toBeVisible();
+  await expect(recordsTab).toHaveAttribute("aria-current", "page");
+  expect(new URL(page.url()).searchParams.get("tab")).toBe("records");
+  expect(deletes).toBe(1);
+  await page.unrouteAll({ behavior: "wait" });
+});
+
+test("the removal return lands on a rendered list control", async ({
+  page,
+}) => {
+  // P1 (fix loop 7) regression on the real backend: the row button that opened
+  // the removal card is gone with the row, so the card's exit cannot be the
+  // return. Without a real list read the page keeps no focus at all; the
+  // operator continues from the control the refreshed list renders.
+  const { removableName } = await seedTwoPages(page);
+  let deletes = 0;
+  page.on("request", (request) => {
+    if (request.method() === "DELETE") deletes += 1;
+  });
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByText(removableName, { exact: true }) });
+  await row.getByRole("button", { name: "移除", exact: true }).click();
+  const dialog = page.getByRole("alertdialog", { name: "移除自动化任务" });
+  const removed = page.waitForResponse(
+    (response) => response.request().method() === "DELETE",
+  );
+  await dialog.getByRole("button", { name: "确认移除" }).click();
+  expect((await removed).status()).toBe(200);
+
+  // The list really re-read and returned to a page it can serve, and focus is
+  // on that page's always-present control.
+  const region = page.getByRole("region", { name: "自动化任务列表" });
+  await expect(region.getByText("A Fixture 0", { exact: true })).toBeVisible();
+  await expect(page.locator("#automation-search")).toBeFocused();
+  expect(deletes).toBe(1);
+});
