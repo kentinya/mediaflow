@@ -295,10 +295,11 @@ test("creates one disabled definition from the list card and keeps the list cont
   expect(created.cron).toBeNull();
   expect(state.occurrenceTotal).toBe(0);
 
-  // The newly created row is marked in the current results, not fabricated.
+  // The new row is the real read-back result: ordinary success is the page's
+  // top-right toast alone, with no row colour change or temporary badge.
   const row = page.getByRole("row").filter({ hasText: "浏览器创建任务" });
   await expect(row).toBeVisible();
-  await expect(row.getByText("刚刚创建")).toBeVisible();
+  await expect(row.getByText("刚刚创建")).toHaveCount(0);
 
   // Exactly one checked create command and the zero-mutation preview travelled;
   // no Draft, enable, run or storage command was issued.
@@ -392,7 +393,7 @@ test("restores an explicit-default list context after creating", async ({
   await expectListPositionRestored(page, path);
   const row = page.getByRole("row").filter({ hasText: "滚动位置创建任务" });
   await expect(row).toBeVisible();
-  await expect(row.getByText("刚刚创建")).toBeVisible();
+  await expect(row.getByText("刚刚创建")).toHaveCount(0);
 
   const after = await harnessState(page);
   expect(after.definitions).toHaveLength(before.definitions.length + 1);
@@ -504,8 +505,18 @@ test("retains a lost create response and reconciles after reload without resubmi
     },
   );
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(page.getByText("创建结果待核对", { exact: true })).toBeVisible();
-  await expect(page.getByText("上次创建结果待核对")).toBeVisible();
+  // One message layer reports the unknown outcome and the retained command;
+  // it floats above the footer instead of entering the form body.
+  const message = page.getByRole("group", { name: "提交反馈" });
+  await expect(
+    message.getByText("创建结果待核对", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    message.getByText(/已保留本次命令身份；关闭后再次打开仍可核对/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "核对本次创建" }),
+  ).toBeVisible();
   const createdState = await harnessState(page);
   expect(createdState.definitions).toHaveLength(1);
   const createdId = createdState.definitions[0].id;
@@ -737,6 +748,19 @@ test("keeps one in-flight create state and blocks leaving until the real result"
   await expect(
     page.getByRole("button", { name: "继续编辑", exact: true }),
   ).toHaveCount(0);
+  // The submitted create owns its exact values: the enable switch and the name
+  // field are really disabled, so a late toggle cannot change the primary words
+  // while the command still creates the submitted disabled definition.
+  await expect(page.getByLabel("启用定时计划")).toBeDisabled();
+  await expect(page.getByLabel(/任务名称/)).toBeDisabled();
+  // A forced gesture on the real disabled controls changes nothing: no late
+  // enable choice, no renamed candidate, unchanged primary words.
+  await page.getByLabel(/任务名称/).click({ force: true });
+  await page.keyboard.type("迟到的改名");
+  await expect(page.getByLabel(/任务名称/)).toHaveValue("进行中的真实创建");
+  await page.getByLabel("启用定时计划").click({ force: true });
+  await expect(page.getByLabel("启用定时计划")).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "创建任务" })).toBeDisabled();
 
   // Escape, the close button and a browser back cannot abandon the command
   // while its result is still unknown to the page.

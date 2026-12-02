@@ -8582,6 +8582,13 @@ tr[aria-selected="true"] {
 .mf-automation-workspace .mf-automation-table .mf-actions {
   margin-top: 0;
 }
+
+/* The state column carries one word: the long name, library, schedule and
+   action columns get the room instead. Narrow viewports scroll the table
+   inside its own frame rather than widening the page. */
+.mf-automation-workspace .mf-automation-state-cell {
+  white-space: nowrap;
+}
 .mf-automation-run-once-feedback {
   min-height: 18px;
   margin-top: 6px;
@@ -9452,8 +9459,42 @@ tr[aria-selected="true"] {
   }
 }
 
-.mf-automation-confirm-card {
-  max-width: 620px;
+/* The two Automation confirmations are content-sized decision cards, not
+   detail copies of the form card: they stay narrow, grow with their own
+   content and scroll only their body when the evidence is long, so the title
+   and the actions stay reachable on every viewport. */
+.mf-modal-card.mf-automation-confirm-card {
+  width: min(520px, 100%);
+  height: auto;
+  max-height: min(88dvh, 640px);
+}
+
+.mf-automation-confirm-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px 24px 16px;
+}
+
+.mf-automation-confirm-body > * {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .mf-modal-card.mf-automation-confirm-card {
+    width: 100%;
+    height: auto;
+    max-height: calc(100dvh - 16px);
+  }
+
+  .mf-automation-confirm-body {
+    padding: 10px 16px 12px;
+  }
+}
+
+@media (max-width: 420px) {
+  .mf-modal-card.mf-automation-confirm-card {
+    max-height: calc(100dvh - 8px);
+  }
 }
 
 .mf-automation-confirm-summary {
@@ -9652,6 +9693,168 @@ tr[aria-selected="true"] {
 
   .mf-automation-run-once-feedback {
     animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Automation form message layer                                      */
+/* ------------------------------------------------------------------ */
+/*
+ * The submission outcome floats above the pinned footer instead of entering
+ * the reading column: the zero-height anchor reserves no space, so showing,
+ * dismissing or replacing a message never moves a field, resizes the body or
+ * shifts the footer. Only the card's own viewport bounds it: a long message
+ * scrolls inside its own layer.
+ */
+.mf-automation-form-message-anchor {
+  position: relative;
+  z-index: 5;
+  flex: 0 0 auto;
+  height: 0;
+}
+
+.mf-automation-form-message {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  translate: -50% 0;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 28px;
+  align-items: start;
+  gap: 8px;
+  width: min(418px, calc(100% - 30px));
+  max-height: min(205px, 42dvh);
+  padding: 11px 10px 11px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid color-mix(in srgb, var(--theme-bad) 50%, var(--theme-edge));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--theme-panel) 86%, var(--theme-field));
+  box-shadow: 0 7px 25px rgb(9 15 30 / 27%);
+  animation: mf-automation-form-message-in 170ms ease-out both;
+}
+
+.mf-automation-form-message[data-tone="warning"] {
+  border-color: var(--theme-edge);
+}
+
+.mf-automation-form-message[data-tone="warning"]
+  .mf-automation-form-message-mark {
+  color: var(--theme-accent-ink);
+}
+
+.mf-automation-form-message[data-tone="info"] {
+  border-color: var(--theme-edge);
+}
+
+.mf-automation-form-message[data-tone="info"] .mf-automation-form-message-mark {
+  color: var(--theme-ok);
+}
+
+.mf-automation-form-message:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+}
+
+.mf-automation-form-message-mark {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  margin-top: 2px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--theme-bad);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mf-automation-form-message-content {
+  min-width: 0;
+}
+
+.mf-automation-form-message-content strong {
+  display: block;
+  color: var(--theme-ink);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.mf-automation-form-message-content p,
+.mf-automation-form-message-content ul {
+  margin: 4px 0 0;
+  color: var(--theme-ink);
+  font-size: 13px;
+  line-height: 1.48;
+  overflow-wrap: anywhere;
+}
+
+.mf-automation-form-message-content ul {
+  padding-left: 18px;
+}
+
+.mf-automation-form-message-content .mf-actions {
+  margin: 7px 0 0;
+}
+
+.mf-automation-form-message-content .mf-button {
+  min-height: 29px;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
+.mf-automation-form-message .mf-modal-close {
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  margin-top: -3px;
+  font-size: 20px;
+}
+
+.mf-automation-form-message-reopen {
+  position: absolute;
+  right: 24px;
+  bottom: 9px;
+  min-height: 29px;
+  padding: 3px 9px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  color: var(--theme-accent-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mf-automation-form-message-reopen:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+}
+
+@keyframes mf-automation-form-message-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-automation-form-message {
+    animation: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .mf-automation-form-message {
+    width: calc(100% - 20px);
+  }
+
+  .mf-automation-form-message-reopen {
+    right: 16px;
   }
 }
 

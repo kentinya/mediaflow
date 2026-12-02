@@ -569,7 +569,7 @@ describe("V2 Automation workspace read model", () => {
     expect(screen.getByText("27")).toBeVisible();
   });
 
-  it("marks a disabled plan as having no next execution", async () => {
+  it("keeps the state column to one word and a disabled plan without a next run", async () => {
     const page = listDocument({
       items: [
         definitionDocument({
@@ -597,11 +597,15 @@ describe("V2 Automation workspace read model", () => {
 
     await screen.findByRole("heading", { name: "自动化" });
     const row = (await screen.findByText("Nightly automation")).closest("tr")!;
+    // The state cell carries only the word: the long explanation that used to
+    // stack under it squeezed the name, library, schedule and action columns.
+    const stateCell = within(row).getAllByRole("cell")[1];
+    expect(stateCell.textContent).toBe("停用");
     expect(
-      within(row).getByText(
+      within(row).queryByText(
         "计划已停用，不会产生新的定时执行；重新启用后只受理新的执行",
       ),
-    ).toBeVisible();
+    ).toBeNull();
     expect(within(row).getByText("—")).toBeVisible();
   });
 
@@ -835,6 +839,42 @@ describe("V2 Automation workspace read model", () => {
       );
       expect(backward, JSON.stringify(calls.map((c) => c.url))).toBeTruthy();
     });
+  });
+
+  it("does not navigate when an unchanged filter field loses focus", async () => {
+    const user = userEvent.setup();
+    const { calls } = recordingFetch((call) => {
+      if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
+        return jsonResponse(listDocument());
+      }
+      if (call.url.startsWith("/api/operations/automation/records")) {
+        return jsonResponse(recordsDocument());
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp(
+      "/operations/automation?tab=definitions&sort=name",
+    );
+    const table = await screen.findByRole("table", { name: "自动化任务" });
+    const reads = calls.filter((call) =>
+      call.url.startsWith("/api/operations/automation/task-definitions?"),
+    ).length;
+    // The list already reflects these filters. Leaving the unchanged search or
+    // library field is not a filter change: no navigation and no second read.
+    await user.click(screen.getByLabelText("搜索"));
+    await user.click(screen.getByLabelText("来源库"));
+    await waitFor(() =>
+      expect(
+        calls.filter((call) =>
+          call.url.startsWith("/api/operations/automation/task-definitions?"),
+        ).length,
+      ).toBe(reads),
+    );
+    expect(
+      router.state.location.search as unknown as Record<string, unknown>,
+    ).toMatchObject({ tab: "definitions", sort: "name" });
+    expect(within(table).getByText("Nightly automation")).toBeVisible();
   });
 
   it("keeps the submitted tab, filters and page in the URL across a reload", async () => {

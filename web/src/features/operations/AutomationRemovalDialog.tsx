@@ -329,6 +329,8 @@ export function AutomationRemovalDialog({
       role="alertdialog"
       size="detail"
       cardClassName="mf-automation-confirm-card"
+      bodyClassName="mf-automation-confirm-body"
+      bodyLabel="移除确认正文"
       footerClassName="mf-automation-confirm-footer"
       footer={
         pending !== null ? (

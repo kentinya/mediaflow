@@ -264,7 +264,11 @@ export function AutomationDefinitionRow({
   readonly onEdit: (() => void) | null;
   readonly onCopy: (() => void) | null;
   readonly onRunOnce: (() => void) | null;
-  readonly onRemove: (() => void) | null;
+  /**
+   * The host receives the exact control that opened the card, so a settled list
+   * can continue from the row that took its place without guessing.
+   */
+  readonly onRemove: ((entry: HTMLElement) => void) | null;
   readonly onCheckRunOnce: (() => void) | null;
   readonly onCheckCopy: (() => void) | null;
   readonly runOnceFeedback: AutomationRunOnceRowFeedback | null;
@@ -298,15 +302,10 @@ export function AutomationDefinitionRow({
           {definition.document.sourceScope ?? "资源库根目录"}
         </p>
       </td>
-      <td>
+      <td className="mf-automation-state-cell">
         <span className="mf-status-badge">
           {definition.document.enabled ? "启用" : "停用"}
         </span>
-        {!definition.document.enabled && (
-          <p className="mf-dashboard-meta">
-            计划已停用，不会产生新的定时执行；重新启用后只受理新的执行
-          </p>
-        )}
       </td>
       <td>自动整理</td>
       <td>{definition.document.resourceLibraryId}</td>
@@ -374,7 +373,8 @@ export function AutomationDefinitionRow({
               type="button"
               id={`automation-remove-entry-${definition.document.id}`}
               className="mf-button mf-button-secondary"
-              onClick={onRemove}
+              data-automation-remove-entry={definition.document.id}
+              onClick={(event) => onRemove(event.currentTarget)}
             >
               移除
             </button>

@@ -754,6 +754,159 @@ describe("AutomationCreateDialog", () => {
     ).toHaveLength(1);
   });
 
+  it("freezes the submitted create form in flight and after a refusal re-enables correction", async () => {
+    let releaseCreate: ((response: Response) => void) | null = null;
+    const calls = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") return jsonResponse(principal());
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "GET"
+      ) {
+        return jsonResponse(authority());
+      }
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "POST"
+      ) {
+        return new Promise<Response>((resolve) => {
+          releaseCreate = resolve;
+        });
+      }
+      return undefined;
+    });
+    renderDialog();
+    await expectReady();
+    const name = screen.getByLabelText(/任务名称/) as HTMLInputElement;
+    const enable = screen.getByLabelText("启用定时计划") as HTMLInputElement;
+    await userEvent.type(name, "在途快照");
+    await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
+
+    await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
+    await waitFor(() => expect(releaseCreate).not.toBeNull());
+    // The submitted command owns these exact values: the controls are really
+    // disabled, so a later keystroke or toggle cannot be accepted and then
+    // discarded by the command that already left.
+    expect(name).toBeDisabled();
+    expect(enable).toBeDisabled();
+    expect(screen.getByLabelText(/资源库/)).toBeDisabled();
+    await userEvent.type(name, "被丢弃的输入");
+    expect(name).toHaveValue("在途快照");
+    await userEvent.click(enable);
+    expect(enable).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "创建任务" })).toBeDisabled();
+    expect(screen.queryByText("创建中…")).toBeNull();
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+
+    const resolve = releaseCreate as unknown as (response: Response) => void;
+    resolve(
+      new Response(
+        JSON.stringify({ error: { code: "automation_definition_invalid" } }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    // A proved refusal releases the command: the same submitted input stays and
+    // the operator can correct it for a deliberate next attempt.
+    await screen.findByText("创建未生效");
+    const corrected = screen.getByLabelText(/任务名称/) as HTMLInputElement;
+    expect(corrected).toBeEnabled();
+    await userEvent.clear(corrected);
+    expect(corrected).toHaveValue("");
+    await userEvent.type(corrected, "修正后的名称", { delay: null });
+    expect(corrected).toHaveValue("修正后的名称");
+    expect(screen.getByRole("button", { name: "创建任务" })).toBeEnabled();
+  });
+
+  it("floats a refused outcome above the footer instead of inserting it into the body", async () => {
+    recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") return jsonResponse(principal());
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "GET"
+      ) {
+        return jsonResponse(authority());
+      }
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "POST"
+      ) {
+        return jsonResponse(
+          { error: { code: "automation_definition_duplicate" } },
+          409,
+        );
+      }
+      return undefined;
+    });
+    renderDialog();
+    await expectReady();
+    const name = screen.getByLabelText(/任务名称/);
+    await userEvent.type(name, "重复身份任务");
+    await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
+    const scroll = document.querySelector(".mf-automation-create-scroll");
+    const footer = document.querySelector(".mf-automation-create-footer");
+    await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
+
+    const message = await screen.findByRole("group", { name: "提交反馈" });
+    expect(within(message).getByText("创建未生效")).toBeVisible();
+    // The message is its own layer between the reading column and the footer:
+    // it is not a body child, so it cannot push a field, resize the body or
+    // shift the footer.
+    expect(scroll?.contains(message)).toBe(false);
+    expect(message.parentElement?.nextElementSibling).toBe(footer);
+    expect(screen.getByLabelText(/任务名称/)).toHaveValue("重复身份任务");
+    // The message closes and keeps the exact form, input and scroll identity.
+    expect(
+      within(message).getByRole("button", { name: "重新生成内部 ID" }),
+    ).toBeVisible();
+    await userEvent.click(
+      within(message).getByRole("button", { name: "关闭提交提示" }),
+    );
+    expect(screen.queryByRole("group", { name: "提交反馈" })).toBeNull();
+    expect(document.querySelector(".mf-automation-create-scroll")).toBe(scroll);
+    expect(document.querySelector(".mf-automation-create-footer")).toBe(footer);
+    expect(screen.getByLabelText(/任务名称/)).toHaveValue("重复身份任务");
+    // Field-level validation hints are separate from the message layer.
+    expect(screen.queryByText("有 1 处输入需要修正")).toBeNull();
+  });
+
+  it("keeps a pending create decision reachable after its message is dismissed", async () => {
+    recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") return jsonResponse(principal());
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "GET"
+      ) {
+        return jsonResponse(authority());
+      }
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "POST"
+      ) {
+        return jsonResponse({ error: { code: "transport_lost" } }, 503);
+      }
+      return undefined;
+    });
+    renderDialog();
+    await expectReady();
+    await userEvent.type(screen.getByLabelText(/任务名称/), "未知结果任务");
+    await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
+    await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
+
+    const message = await screen.findByRole("group", { name: "提交反馈" });
+    expect(within(message).getByText("创建结果待核对")).toBeVisible();
+    await userEvent.click(
+      within(message).getByRole("button", { name: "关闭提交提示" }),
+    );
+    // Closing the message never releases the repeat-submit protection and
+    // never loses the read-only reconciliation entry.
+    expect(screen.queryByRole("group", { name: "提交反馈" })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "查看待处理提示" }),
+    );
+    expect(await screen.findByText("创建结果待核对")).toBeVisible();
+    expect(screen.getByRole("button", { name: "核对本次创建" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "创建任务" })).toBeNull();
+  });
+
   it("asks before discarding edited input and keeps editing when asked", async () => {
     recordingFetch((call) => {
       if (call.url === "/api/auth/principal") return jsonResponse(principal());

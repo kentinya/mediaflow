@@ -592,8 +592,10 @@ test("disabling a plan stops new and queued work with a readable reason", async 
   const row = page
     .getByRole("row")
     .filter({ has: page.getByText("Harness automation", { exact: true }) });
+  // The state cell carries the state alone; the long explanation that used to
+  // stack under it no longer squeezes the neighbouring columns.
   await expect(
-    row.getByText("计划已停用，不会产生新的定时执行；重新启用后只受理新的执行"),
+    row.getByRole("cell", { name: "停用", exact: true }),
   ).toBeVisible();
   await expect(row.getByText("—", { exact: true })).toBeVisible();
   const secondTick = await page.request.post(
@@ -854,9 +856,7 @@ test("re-enabling before the queued worker keeps the stop reason on the original
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
   await expect(page.getByText(/已保存.*当前停用/)).toBeVisible();
   await expect(
-    planRow.getByText(
-      "计划已停用，不会产生新的定时执行；重新启用后只受理新的执行",
-    ),
+    planRow.getByRole("cell", { name: "停用", exact: true }),
   ).toBeVisible();
   const disabledAgainTick = await page.request.post(
     `/__harness__/run-automation-scheduler-tick?definitionId=${encodeURIComponent(DEFINITION_ID)}`,
@@ -1084,8 +1084,13 @@ test("a committed create with a lost response reconciles after reload without a 
     void route.fetch().then(() => route.abort());
   });
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(page.getByText("创建结果待核对", { exact: true })).toBeVisible();
-  await expect(page.getByText("上次创建结果待核对")).toBeVisible();
+  const message = page.getByRole("group", { name: "提交反馈" });
+  await expect(
+    message.getByText("创建结果待核对", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    message.getByText(/已保留本次命令身份；关闭后再次打开仍可核对/),
+  ).toBeVisible();
   let state = await harnessState(page);
   expect(state.definitions).toHaveLength(1);
   DEFINITION_ID = state.definitions[0]?.id ?? "";
@@ -1148,7 +1153,7 @@ test("an in-flight Copy keeps its submitted form and only a lost result offers r
 
   const copySelectors: SubmissionSelectors = {
     field: "#automation-create-name",
-    body: ".mf-automation-create-body",
+    body: ".mf-automation-create-scroll",
   };
   await markSubmissionField(page, copySelectors);
   const beforeSubmit = await sampleSubmissionCard(page, copySelectors);
@@ -1163,6 +1168,18 @@ test("an in-flight Copy keeps its submitted form and only a lost result offers r
   expectSubmittedPresentation(beforeSubmit, inFlight);
   await expect(dialog.getByText(/复制结果待核对/)).toHaveCount(0);
   await expect(page.getByText("正在保存…", { exact: true })).toHaveCount(0);
+  // The submitted copy owns its exact values: a late keystroke is refused by
+  // the real control instead of being accepted and discarded on success.
+  await expect(dialog.getByLabel(/任务名称/)).toBeDisabled();
+  await expect(dialog.getByLabel("处理上限")).toBeDisabled();
+  await expect(dialog.getByLabel(/任务名称/)).toHaveValue(
+    "Harness automation（副本）",
+  );
+  await dialog.getByLabel(/任务名称/).click({ force: true });
+  await page.keyboard.type("迟到的改名");
+  await expect(dialog.getByLabel(/任务名称/)).toHaveValue(
+    "Harness automation（副本）",
+  );
   expect(copyBodies).toHaveLength(1);
 
   release();
@@ -2330,10 +2347,17 @@ test("the removal return lands on a rendered list control", async ({
   await dialog.getByRole("button", { name: "确认移除" }).click();
   expect((await removed).status()).toBe(200);
 
-  // The list really re-read and returned to a page it can serve, and focus is
-  // on that page's always-present control.
+  // The list really re-read and returned to a page it can serve, and focus
+  // continues on a row action that page renders: never the search field, whose
+  // blur would rewrite the unchanged filter and jump the page to the top.
   const region = page.getByRole("region", { name: "自动化任务列表" });
   await expect(region.getByText("A Fixture 0", { exact: true })).toBeVisible();
-  await expect(page.locator("#automation-search")).toBeFocused();
+  await expect(
+    region
+      .getByRole("row")
+      .filter({ has: page.getByText("A Fixture 0", { exact: true }) })
+      .locator("[data-automation-remove-entry]"),
+  ).toBeFocused();
+  await expect(page.locator("#automation-search")).not.toBeFocused();
   expect(deletes).toBe(1);
 });

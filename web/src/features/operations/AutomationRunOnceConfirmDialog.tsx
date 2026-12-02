@@ -56,6 +56,8 @@ export function AutomationRunOnceConfirmDialog({
       onRequestClose={requestClose}
       size="detail"
       cardClassName="mf-automation-confirm-card"
+      bodyClassName="mf-automation-confirm-body"
+      bodyLabel="运行一次确认正文"
       footerClassName="mf-automation-confirm-footer"
       footer={
         <>

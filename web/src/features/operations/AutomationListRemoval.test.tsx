@@ -1268,7 +1268,16 @@ describe("Automation list removal", () => {
       ),
     );
     expect(await screen.findByText("A Fixture 0")).toBeVisible();
-    await waitFor(() => expect(screen.getByLabelText("搜索")).toHaveFocus());
+    // The page the operator continues on owns the return: focus lands on a
+    // rendered row action, never on the filter field (whose blur would
+    // rewrite the unchanged search and jump the page to the top).
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("row", { name: /A Fixture 0/ })
+          .querySelector("[data-automation-remove-entry]"),
+      ).toHaveFocus(),
+    );
     expect(deleteCalls).toBe(1);
   });
 });

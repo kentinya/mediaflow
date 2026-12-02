@@ -46,8 +46,11 @@ for (const width of [1536, 390]) {
     expect(
       await search.evaluate((el) => getComputedStyle(el).outlineStyle),
     ).toBe("solid");
+    // Leaving the unchanged search field is not a filter change: the page it
+    // already reflects is not re-submitted and the operator's view stays put.
+    const urlBefore = page.url();
     await title.click();
-    await expect(page).toHaveURL(/tab=definitions/);
+    await expect(page).toHaveURL(urlBefore);
     const assertNoOverflow = async () => {
       expect(
         await page.evaluate(

@@ -497,10 +497,15 @@ describe("Automation list Copy", () => {
         itemLimit: 7,
       },
     });
+    // The real read-back decides the list feedback: this fixture's read never
+    // shows the copy, so the toast says so instead of fabricating a row.
     expect(
       await screen.findByText(
-        "已保存停用副本「Edited copy」；来源任务和运行授权保持不变。",
+        /已保存停用副本「Edited copy」；来源任务和运行授权保持不变。/,
       ),
+    ).toBeVisible();
+    expect(
+      await screen.findByText(/当前筛选或分页下不显示该任务/),
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "编辑副本" }));
     await waitFor(() =>
@@ -543,9 +548,15 @@ describe("Automation list Copy", () => {
 
     completeCopy?.(jsonResponse({ error: { code: "unavailable" } }, 503));
     // Only after the response ends unknown does the read-only reconciliation
-    // entry appear, with the form no longer offered for a repeat command.
+    // entry appear. It floats over the pinned footer; the submitted form keeps
+    // its exact node and the primary action stays closed for a repeat command.
     expect(await within(dialog).findByText("复制结果待核对")).toBeVisible();
-    expect(within(dialog).queryByRole("button", { name: "保存" })).toBeNull();
+    expect(dialog.querySelector("form")).toBe(form);
+    expect(within(dialog).getByLabelText(/任务名称/)).toBe(name);
+    expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "核对复制结果" }),
+    ).toBeVisible();
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
   });
 
@@ -881,7 +892,7 @@ describe("Automation list Copy", () => {
     expect(
       await within(dialog).findByText(/本次核对还没有看到原提交记录/),
     ).toBeVisible();
-    expect(within(dialog).queryByRole("button", { name: "保存" })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
     expect(
       calls.filter(
         (call) =>
@@ -984,6 +995,60 @@ describe("Automation list Copy", () => {
           call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
       ),
     ).toHaveLength(1);
+  });
+
+  it("reads the confirmed copy back once and reports success only in the page toast", async () => {
+    const user = userEvent.setup();
+    let listReads = 0;
+    const copies: string[] = [];
+    recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
+      ) {
+        copies.push(call.url);
+        return jsonResponse(
+          copyPublication(
+            definitionDocument({ id: COPY_ID, name: "Read back" }),
+          ),
+        );
+      }
+      if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
+        listReads += 1;
+        return jsonResponse(
+          listDocument([
+            definitionDocument(),
+            definitionDocument({
+              id: COPY_ID,
+              name: "Read back",
+              itemLimit: 9,
+            }),
+          ]),
+        );
+      }
+      return baseResponder()(call);
+    });
+    const { table } = await renderConnected();
+    const readsBeforeSubmit = listReads;
+    const dialog = await openCopyCard(user, table);
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    expect(
+      await screen.findByText(
+        "已保存停用副本「Read back」；来源任务和运行授权保持不变。",
+      ),
+    ).toBeVisible();
+    // The confirmed command triggers exactly one list read-back, and the new
+    // row is that real result: no temporary badge, colour or row-height mark.
+    await waitFor(() =>
+      expect(screen.getByText("Read back", { exact: true })).toBeVisible(),
+    );
+    await waitFor(() => expect(listReads - readsBeforeSubmit).toBe(1));
+    const copiedRow = screen
+      .getByText("Read back", { exact: true })
+      .closest("tr") as HTMLElement;
+    expect(within(copiedRow).queryByText("刚刚复制")).toBeNull();
+    expect(copiedRow.getAttribute("data-created")).toBeNull();
+    expect(copies).toHaveLength(1);
   });
 
   it("shows a proved refusal in the card without creating a persistent success", async () => {

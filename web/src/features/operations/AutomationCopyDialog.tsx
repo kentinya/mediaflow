@@ -31,6 +31,7 @@ import type {
   AutomationDefinitionFormAuthorityModel,
 } from "../../entities/operations/automation-lifecycle";
 import { Button } from "../../shared/ui/Button";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import {
@@ -39,6 +40,7 @@ import {
 } from "./automation-card-shell";
 import { FormDiscardConfirmation } from "../../shared/ui/form-exit";
 import { AutomationDefinitionFormFields } from "./AutomationDefinitionFormFields";
+import { AutomationFormMessage } from "./automation-form-message";
 import {
   buildCreateCandidate,
   browserTimeZone,
@@ -198,6 +200,10 @@ export function AutomationCopyDialog({
   const [dirty, setDirty] = useState(false);
   const [showIssues, setShowIssues] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Copy publishes one immutable command from the exact submitted form: later
+  // keystrokes are refused instead of being accepted and then discarded when
+  // the response closes the card.
+  const [submissionLocked, setSubmissionLocked] = useState(false);
   const [commandError, setCommandError] = useState<CopyCommandError | null>(
     null,
   );
@@ -439,6 +445,7 @@ export function AutomationCopyDialog({
     }
     submittingRef.current = true;
     setSubmitting(true);
+    setSubmissionLocked(true);
     setPending(begin.intent);
     const generation = authStore.getGeneration();
     try {
@@ -473,6 +480,7 @@ export function AutomationCopyDialog({
         }
         clearCopyIntent(principalId, sourceId);
         setPending(null);
+        setSubmissionLocked(false);
         setCommandError(rejectedCopy(result.status, result.code ?? null));
         if (
           result.status === 409 ||
@@ -586,47 +594,17 @@ export function AutomationCopyDialog({
             </StatusBanner>
           </div>
         )}
-        {form !== null && pendingAfterSubmit && (
-          <div className="mf-automation-create-body">
-            <StatusBanner variant="info" title="复制结果待核对">
-              <p>
-                这次复制可能已经发布。请先读取原提交的持久证据，不能重复保存同一提交。
-              </p>
-              {commandError !== null && <p>{commandError.reason}</p>}
-              <div className="mf-actions">
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary mf-automation-copy-reconcile"
-                  disabled={reconciling}
-                  onClick={() => void reconcilePending()}
-                >
-                  {reconciling ? "正在核对…" : "核对复制结果"}
-                </button>
-              </div>
-            </StatusBanner>
-          </div>
-        )}
-        {form !== null && !pendingAfterSubmit && authority !== null && (
+        {form !== null && authority !== null && (
           <form
             id="automation-copy-form"
             className="mf-automation-create-form"
             onSubmit={(event) => void submit(event)}
             noValidate
           >
-            {commandError !== null && !submitting && (
-              <div className="mf-automation-create-alert" role="alert">
-                <strong>
-                  {commandError.kind === "unknown"
-                    ? "复制结果待核对"
-                    : "复制未生效"}
-                </strong>
-                <p>{commandError.reason}</p>
-                {commandError.kind === "rejected" && <p>{commandError.next}</p>}
-              </div>
-            )}
-            <div className="mf-automation-create-body">
+            <ScrollRegion className="mf-automation-create-scroll" axis="y">
               <AutomationDefinitionFormFields
                 mode="copy"
+                locked={submissionLocked || pendingAfterSubmit}
                 form={form}
                 authority={authority}
                 issues={issues}
@@ -637,7 +615,45 @@ export function AutomationCopyDialog({
                   updateFields(scheduleKindPatch(form, kind))
                 }
               />
-            </div>
+            </ScrollRegion>
+
+            <AutomationFormMessage
+              messageKey={
+                commandError === null
+                  ? "none"
+                  : `copy:${commandError.kind}:${commandError.reason}`
+              }
+              tone={commandError?.kind === "unknown" ? "warning" : "error"}
+              title={
+                commandError?.kind === "unknown"
+                  ? "复制结果待核对"
+                  : "复制未生效"
+              }
+              actions={
+                commandError?.kind === "unknown" ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={reconciling}
+                    onClick={() => void reconcilePending()}
+                  >
+                    {reconciling ? "正在核对…" : "核对复制结果"}
+                  </Button>
+                ) : null
+              }
+              reopenable={commandError?.kind === "unknown"}
+              autoFocus={false}
+            >
+              {commandError !== null && (
+                <>
+                  <p>{commandError.reason}</p>
+                  {commandError.kind === "rejected" && (
+                    <p>{commandError.next}</p>
+                  )}
+                </>
+              )}
+            </AutomationFormMessage>
+
             <footer className="mf-automation-create-footer">
               <div className="mf-automation-create-footer-note">
                 副本固定停用，不继承运行授权。
@@ -645,19 +661,21 @@ export function AutomationCopyDialog({
               <div className="mf-actions">
                 <Button
                   type="button"
+                  variant="secondary"
                   disabled={submitting || card.closing}
                   onClick={card.attemptClose}
                 >
-                  取消
+                  {pendingAfterSubmit ? "关闭" : "取消"}
                 </Button>
                 <Button
                   type="submit"
                   variant="primary"
                   disabled={
-                    submitting ||
+                    submissionLocked ||
                     pendingAfterSubmit ||
                     !copyAvailable ||
-                    activeMismatch
+                    activeMismatch ||
+                    card.closing
                   }
                 >
                   保存
@@ -666,10 +684,11 @@ export function AutomationCopyDialog({
             </footer>
           </form>
         )}
-        {(form === null || pendingAfterSubmit) && (
+        {form === null && (
           <footer className="mf-automation-create-footer">
             <Button
               type="button"
+              variant="secondary"
               disabled={submitting || card.closing}
               onClick={card.attemptClose}
             >

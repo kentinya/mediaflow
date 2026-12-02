@@ -134,6 +134,14 @@ export interface AutomationDefinitionFormFieldsProps {
   readonly issues: readonly CreateFormIssue[];
   readonly showIssues: boolean;
   readonly scheduleRejected: boolean;
+  /**
+   * The submitted command is still the one being decided (in flight or in its
+   * success exit). Creation and Copy freeze their exact submitted fields here,
+   * so a later keystroke or toggle can never be accepted and then discarded by
+   * the command that already left. Editing keeps its fields open and retains
+   * later input as an independent draft.
+   */
+  readonly locked?: boolean;
   readonly onPatch: (patch: Partial<AutomationCreateForm>) => void;
   readonly onScheduleKind: (kind: CreateScheduleKind) => void;
 }
@@ -145,6 +153,7 @@ export function AutomationDefinitionFormFields({
   issues,
   showIssues,
   scheduleRejected,
+  locked = false,
   onPatch,
   onScheduleKind,
 }: AutomationDefinitionFormFieldsProps) {
@@ -344,6 +353,7 @@ export function AutomationDefinitionFormFields({
               id="automation-create-name"
               type="text"
               value={form.name}
+              disabled={locked}
               maxLength={authority.limits.name}
               autoComplete="off"
               aria-required="true"
@@ -379,6 +389,7 @@ export function AutomationDefinitionFormFields({
             <select
               id="automation-create-library"
               value={form.resourceLibraryId}
+              disabled={locked}
               aria-required="true"
               aria-invalid={issueFor("automation-create-library")}
               onChange={(event) => changeLibrary(event.target.value)}
@@ -415,6 +426,7 @@ export function AutomationDefinitionFormFields({
             <select
               id="automation-create-scope-mode"
               value={form.scopeMode}
+              disabled={locked}
               onChange={(event) =>
                 updateFields({
                   scopeMode:
@@ -450,6 +462,7 @@ export function AutomationDefinitionFormFields({
                   id="automation-create-scope"
                   type="text"
                   value={form.sourceScope}
+                  disabled={locked}
                   placeholder="例如：电影/华语"
                   aria-required="true"
                   aria-invalid={issueFor("automation-create-scope")}
@@ -460,6 +473,7 @@ export function AutomationDefinitionFormFields({
                 <Button
                   type="button"
                   variant="secondary"
+                  disabled={locked}
                   onClick={openDirectoryBrowser}
                 >
                   浏览目录
@@ -637,6 +651,7 @@ export function AutomationDefinitionFormFields({
             <select
               id="automation-create-schedule-kind"
               value={form.schedule}
+              disabled={locked}
               onChange={(event) =>
                 onScheduleKind(event.target.value as CreateScheduleKind)
               }
@@ -657,6 +672,7 @@ export function AutomationDefinitionFormFields({
                   type="text"
                   inputMode="decimal"
                   value={form.intervalValue}
+                  disabled={locked}
                   aria-required="true"
                   aria-invalid={issueFor("automation-create-interval")}
                   onChange={(event) =>
@@ -666,6 +682,7 @@ export function AutomationDefinitionFormFields({
                 <select
                   aria-label="间隔单位"
                   value={form.intervalUnit}
+                  disabled={locked}
                   onChange={(event) =>
                     updateFields({
                       intervalUnit: event.target.value as IntervalUnit,
@@ -705,6 +722,7 @@ export function AutomationDefinitionFormFields({
                 id="automation-create-daily-time"
                 type="time"
                 value={form.dailyTime}
+                disabled={locked}
                 aria-required="true"
                 onChange={(event) =>
                   updateFields({ dailyTime: event.target.value })
@@ -733,6 +751,7 @@ export function AutomationDefinitionFormFields({
                 <select
                   id="automation-create-weekly-day"
                   value={form.weeklyDay}
+                  disabled={locked}
                   onChange={(event) =>
                     updateFields({ weeklyDay: event.target.value })
                   }
@@ -748,6 +767,7 @@ export function AutomationDefinitionFormFields({
                 <label htmlFor="automation-create-weekly-time">运行时间</label>
                 <input
                   id="automation-create-weekly-time"
+                  disabled={locked}
                   type="time"
                   value={form.weeklyTime}
                   onChange={(event) =>
@@ -777,6 +797,7 @@ export function AutomationDefinitionFormFields({
               <label htmlFor="automation-create-cron">Cron 表达式</label>
               <input
                 id="automation-create-cron"
+                disabled={locked}
                 type="text"
                 value={form.cron}
                 placeholder="0 8 * * *"
@@ -811,6 +832,7 @@ export function AutomationDefinitionFormFields({
               <label htmlFor="automation-create-timezone">时区</label>
               <input
                 id="automation-create-timezone"
+                disabled={locked}
                 type="text"
                 value={form.timezone}
                 placeholder="Asia/Shanghai"
@@ -912,6 +934,7 @@ export function AutomationDefinitionFormFields({
               type="text"
               inputMode="numeric"
               value={form.itemLimit}
+              disabled={locked}
               aria-required="true"
               aria-invalid={issueFor("automation-create-limit")}
               onChange={(event) =>
@@ -948,7 +971,7 @@ export function AutomationDefinitionFormFields({
                 type="checkbox"
                 role="switch"
                 checked={form.enabled}
-                disabled={enablementBlocked}
+                disabled={enablementBlocked || locked}
                 onChange={(event) =>
                   updateFields({ enabled: event.target.checked })
                 }

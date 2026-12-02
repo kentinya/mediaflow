@@ -16,7 +16,14 @@
  * "no longer present" or "current state unconfirmable".
  */
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
@@ -39,6 +46,7 @@ import {
 } from "./automation-card-shell";
 import { FormDiscardConfirmation } from "../../shared/ui/form-exit";
 import { AutomationDefinitionFormFields } from "./AutomationDefinitionFormFields";
+import { AutomationFormMessage } from "./automation-form-message";
 import {
   buildCandidateFromPublicationForm,
   buildCreateCandidate,
@@ -231,6 +239,10 @@ export function AutomationCreateDialog({
   const [dirty, setDirty] = useState(false);
   const [showIssues, setShowIssues] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Creation and Copy submit one immutable command: the fields are frozen from
+  // the submit until the command's real outcome, and stay frozen through the
+  // success exit, so later typing can never be silently discarded.
+  const [submissionLocked, setSubmissionLocked] = useState(false);
   const [reconciling, setReconciling] = useState(false);
   const [commandError, setCommandError] = useState<CommandError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -498,6 +510,7 @@ export function AutomationCreateDialog({
     });
     submittingRef.current = true;
     setSubmitting(true);
+    setSubmissionLocked(true);
     setCommandError(null);
     setNotice(null);
     void createAutomationDefinitionFocused(token, {
@@ -541,6 +554,7 @@ export function AutomationCreateDialog({
       // A proved rejection releases the retained command; the input and ID stay
       // exactly as submitted so a correction never masquerades as a retry.
       setPendingPublication(null);
+      setSubmissionLocked(false);
       if (result.status === 409) {
         setCommandError({ kind: "conflict", code: result.code });
         focusCommandError();
@@ -673,12 +687,156 @@ export function AutomationCreateDialog({
     commandError === null ? null : commandErrorMessage(commandError);
   // An in-flight create keeps the card exactly as submitted: a retained
   // command is not yet an unknown result and must not be presented as one.
-  const hasAttention =
-    pendingAfterSubmit ||
-    submitBlocked ||
-    commandError !== null ||
-    notice !== null ||
-    (!submitting && showIssues && validationIssues.length > 0);
+  const commandErrorCode =
+    commandError === null || commandError.kind === "local"
+      ? null
+      : commandError.code;
+  const commandErrorDetails =
+    commandError !== null && commandError.kind === "rejected" ? (
+      <p className="mf-automation-create-hint">
+        后端返回码：{commandErrorCode}（仅用于诊断）
+      </p>
+    ) : commandError !== null &&
+      commandError.kind === "reconcile-unknown" &&
+      commandErrorCode !== null ? (
+      <p className="mf-automation-create-hint">核对返回：{commandErrorCode}</p>
+    ) : null;
+  const commandErrorActions =
+    commandError === null ? null : (
+      <>
+        {scheduleRejected && form !== null && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              window.requestAnimationFrame(() => {
+                document
+                  .getElementById(scheduleFieldId(form.schedule))
+                  ?.focus();
+              });
+            }}
+          >
+            检查时间计划
+          </Button>
+        )}
+        {commandError.kind === "conflict" &&
+          commandError.code !== "automation_definition_duplicate" && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={rechecking || card.closing}
+              onClick={() => void recheckAuthority()}
+            >
+              {rechecking ? "重新核对中…" : "重新核对当前配置"}
+            </Button>
+          )}
+        {commandError.kind === "conflict" &&
+          commandError.code === "automation_definition_duplicate" && (
+            <Button type="button" variant="secondary" onClick={regenerateId}>
+              重新生成内部 ID
+            </Button>
+          )}
+      </>
+    );
+  const validationMessage =
+    showIssues && validationIssues.length > 0 ? (
+      <ul>
+        {validationIssues.map((issue) => (
+          <li key={`${issue.fieldId}:${issue.message}`}>
+            {issue.label}：{issue.message}
+          </li>
+        ))}
+      </ul>
+    ) : null;
+  // One message state decides the layer: the live blocked-leave notice, the
+  // retained command, the command outcome, the read-back notice, or the local
+  // validation summary. Field-level validation hints stay with their fields.
+  const messageState: {
+    readonly key: string;
+    readonly tone: "error" | "warning" | "info";
+    readonly title: string;
+    readonly body: string;
+    readonly details: ReactNode;
+    readonly actions: ReactNode;
+    readonly reopenable: boolean;
+    readonly autoFocus: boolean;
+  } = submitBlocked
+    ? {
+        key: "blocked",
+        tone: "warning",
+        title: "已暂时阻止离开本页",
+        body: "创建命令仍在等待结果；收到结果后会解除这一限制并显示实际结果。",
+        details: null,
+        actions: null,
+        reopenable: false,
+        autoFocus: true,
+      }
+    : commandError !== null && commandErrorCopy !== null
+      ? {
+          key: `error:${commandError.kind}:${commandErrorCode ?? ""}`,
+          tone: pendingAfterSubmit ? "warning" : "error",
+          title: commandErrorCopy.title,
+          body: commandErrorCopy.body,
+          details: (
+            <>
+              {commandErrorDetails}
+              {pendingAfterSubmit && (
+                <p>
+                  已保留本次命令身份；关闭后再次打开仍可核对，系统不会自动重发。
+                </p>
+              )}
+            </>
+          ),
+          actions: commandErrorActions,
+          reopenable: pendingAfterSubmit,
+          autoFocus: !scheduleRejected,
+        }
+      : pendingAfterSubmit
+        ? {
+            key: `pending:${pendingPublication.definitionId}`,
+            tone: "warning",
+            title: "上次创建结果待核对",
+            body: "创建命令可能已经生效。系统不会自动重发；请使用底部的“核对本次创建”读取真实持久结果。关闭后再次打开会继续保留这次命令身份。",
+            details: null,
+            actions: null,
+            reopenable: true,
+            autoFocus: true,
+          }
+        : notice !== null
+          ? {
+              key: `notice:${notice}`,
+              tone: "info",
+              title: "创建状态",
+              body: notice,
+              details: null,
+              actions: null,
+              reopenable: false,
+              autoFocus: false,
+            }
+          : showIssues && validationIssues.length > 0
+            ? {
+                key: `issues:${validationIssues.length}:${validationIssues[0]?.fieldId ?? ""}`,
+                tone: "error",
+                title: `有 ${validationIssues.length} 处输入需要修正`,
+                body: "",
+                details: validationMessage,
+                actions: null,
+                reopenable: false,
+                autoFocus: false,
+              }
+            : {
+                key: "none",
+                tone: "info",
+                title: "",
+                body: "",
+                details: null,
+                actions: null,
+                reopenable: false,
+                autoFocus: false,
+              };
+  // The message layer needs a mounted form to float above; without one (the
+  // permission read, the loading shell) its own alert stays inline.
+  const hasMessage = messageState.key !== "none";
 
   return (
     <>
@@ -707,116 +865,6 @@ export function AutomationCreateDialog({
             </p>
           </div>
         )}
-        {hasAttention && (
-          <div
-            className="mf-automation-create-attention"
-            data-automation-create-attention="true"
-          >
-            {submitBlocked && (
-              <div className="mf-automation-create-alert" role="alert">
-                <strong>已暂时阻止离开本页</strong>
-                <p>
-                  创建命令仍在等待结果；收到结果后会解除这一限制并显示实际结果。
-                </p>
-              </div>
-            )}
-            {pendingAfterSubmit && (
-              <div className="mf-automation-create-pending" role="status">
-                <strong>上次创建结果待核对</strong>
-                <p>
-                  创建命令可能已经生效。系统不会自动重发；请使用底部的“核对本次创建”读取真实持久结果。
-                  关闭后再次打开会继续保留这次命令身份。
-                </p>
-              </div>
-            )}
-            {commandError !== null && commandErrorCopy !== null && (
-              <div
-                className="mf-automation-create-alert"
-                id={COMMAND_ERROR_ID}
-                role="alert"
-                tabIndex={-1}
-              >
-                <strong>{commandErrorCopy.title}</strong>
-                <p>{commandErrorCopy.body}</p>
-                {commandError.kind === "rejected" && (
-                  <p className="mf-automation-create-hint">
-                    后端返回码：{commandError.code}（仅用于诊断）
-                  </p>
-                )}
-                {commandError.kind === "reconcile-unknown" &&
-                  commandError.code !== null && (
-                    <p className="mf-automation-create-hint">
-                      核对返回：{commandError.code}
-                    </p>
-                  )}
-                {scheduleRejected && form !== null && (
-                  <div className="mf-actions">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => {
-                        window.requestAnimationFrame(() => {
-                          document
-                            .getElementById(scheduleFieldId(form.schedule))
-                            ?.focus();
-                        });
-                      }}
-                    >
-                      检查时间计划
-                    </Button>
-                  </div>
-                )}
-                {commandError.kind === "conflict" &&
-                  commandError.code !== "automation_definition_duplicate" && (
-                    <div className="mf-actions">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={rechecking || card.closing}
-                        onClick={() => {
-                          void recheckAuthority();
-                        }}
-                      >
-                        {rechecking ? "重新核对中…" : "重新核对当前配置"}
-                      </Button>
-                    </div>
-                  )}
-                {commandError.kind === "conflict" &&
-                  commandError.code === "automation_definition_duplicate" && (
-                    <div className="mf-actions">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={regenerateId}
-                      >
-                        重新生成内部 ID
-                      </Button>
-                    </div>
-                  )}
-              </div>
-            )}
-            {notice !== null && (
-              <p className="mf-automation-create-notice" role="status">
-                {notice}
-              </p>
-            )}
-            {!submitting &&
-              showIssues &&
-              validationIssues.length > 0 &&
-              commandError === null && (
-                <div className="mf-automation-create-alert" role="alert">
-                  <strong>有 {validationIssues.length} 处输入需要修正</strong>
-                  <ul>
-                    {validationIssues.map((issue) => (
-                      <li key={`${issue.fieldId}:${issue.message}`}>
-                        {issue.label}：{issue.message}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-          </div>
-        )}
 
         {form !== null && authorityModel !== null && (
           <form
@@ -827,6 +875,7 @@ export function AutomationCreateDialog({
             <ScrollRegion className="mf-automation-create-scroll" axis="y">
               <AutomationDefinitionFormFields
                 mode="create"
+                locked={submissionLocked}
                 form={form}
                 authority={authorityModel}
                 issues={validationIssues}
@@ -880,9 +929,27 @@ export function AutomationCreateDialog({
               </details>
             </ScrollRegion>
 
+            <AutomationFormMessage
+              messageKey={hasMessage ? messageState.key : "none"}
+              tone={messageState.tone}
+              title={messageState.title}
+              reopenable={messageState.reopenable}
+              autoFocus={messageState.autoFocus}
+              id={COMMAND_ERROR_ID}
+              attentionAttribute="create"
+              actions={messageState.actions}
+            >
+              {messageState.body.length > 0 && <p>{messageState.body}</p>}
+              {messageState.details}
+            </AutomationFormMessage>
+
             <footer className="mf-automation-create-footer">
               <div className="mf-automation-create-footer-note">
-                {createDisabledReason !== null ? (
+                {submitting || submitBlocked ? (
+                  <span role="status">
+                    创建命令正在等待结果；收到结果后会显示实际状态。
+                  </span>
+                ) : createDisabledReason !== null ? (
                   <span role="status">{createDisabledReason}</span>
                 ) : (
                   <span>
@@ -918,7 +985,7 @@ export function AutomationCreateDialog({
                     data-automation-create-primary="true"
                     disabled={
                       createDisabledReason !== null ||
-                      submitting ||
+                      submissionLocked ||
                       card.closing
                     }
                   >

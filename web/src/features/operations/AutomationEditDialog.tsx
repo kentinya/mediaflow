@@ -52,6 +52,7 @@ import {
 } from "./automation-card-shell";
 import { FormDiscardConfirmation } from "../../shared/ui/form-exit";
 import { AutomationDefinitionFormFields } from "./AutomationDefinitionFormFields";
+import { AutomationFormMessage } from "./automation-form-message";
 import {
   buildCandidateFromPublicationForm,
   buildCreateCandidate,
@@ -70,8 +71,6 @@ import {
   writePendingAutomationPublication,
   type PendingAutomationPublication,
 } from "./automation-publication-session";
-
-const COMMAND_ERROR_ID = "automation-edit-command-error";
 
 type FormState = AutomationCreateForm;
 
@@ -828,90 +827,6 @@ export function AutomationEditDialog({
             closeDisabled={busy || card.closing}
             onRequestClose={attemptClose}
           >
-            {pendingAfterSubmit && (
-              <StatusBanner variant="warning" title="发布结果待核对">
-                <p>
-                  保留了 {pendingPublication.definitionId}{" "}
-                  的本次命令身份。核对只读取审计，不会重新发布。
-                </p>
-                <Button
-                  type="button"
-                  disabled={reconcilePublication.isPending || busy}
-                  onClick={() =>
-                    reconcilePublication.mutate(pendingPublication)
-                  }
-                >
-                  核对本次发布
-                </Button>
-              </StatusBanner>
-            )}
-            <div
-              className="mf-automation-create-attention"
-              data-automation-edit-attention="true"
-            >
-              {notice !== null && (
-                <p className="mf-automation-create-notice" role="status">
-                  {notice}
-                </p>
-              )}
-              {error !== null && (
-                <div
-                  className="mf-automation-create-alert"
-                  id={COMMAND_ERROR_ID}
-                  role="alert"
-                  tabIndex={-1}
-                >
-                  <strong>命令未完成</strong>
-                  <p>{error}</p>
-                </div>
-              )}
-              {showIssues && validationIssues.length > 0 && (
-                <div className="mf-automation-create-alert" role="alert">
-                  <strong>有 {validationIssues.length} 处输入需要修正</strong>
-                  <ul>
-                    {validationIssues.map((issue) => (
-                      <li key={`${issue.fieldId}:${issue.message}`}>
-                        {issue.label}：{issue.message}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {candidateIsStale && (
-                <StatusBanner
-                  variant="error"
-                  title="未保存的修改基于较旧的配置"
-                >
-                  <p>
-                    在填写此表单后，Active
-                    配置已被其他操作更新。按旧身份提交会被拒绝；本页不会悄悄替换当前值。请先核对当前持久值，再明确采用为下一次候选，或放弃未保存的修改。
-                  </p>
-                  <div className="mf-actions">
-                    <Button type="button" onClick={adoptCurrentValues}>
-                      核对当前值并采用
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => {
-                        setFormEntry(null);
-                        setDirty(false);
-                      }}
-                    >
-                      放弃未保存的修改
-                    </Button>
-                  </div>
-                </StatusBanner>
-              )}
-              {!authorityAvailable && (
-                <StatusBanner variant="info" title="保存暂不可用">
-                  <p>
-                    无法读取确切的 Active 授权，因此暂不提供保存。请在 Active
-                    配置可用后刷新。
-                  </p>
-                </StatusBanner>
-              )}
-            </div>
             <form
               className="mf-automation-create-form"
               onSubmit={(event) => {
@@ -1007,6 +922,131 @@ export function AutomationEditDialog({
                   </dl>
                 </details>
               </ScrollRegion>
+
+              <AutomationFormMessage
+                messageKey={
+                  pendingAfterSubmit
+                    ? `pending:${pendingPublication?.definitionId ?? ""}`
+                    : candidateIsStale
+                      ? `stale:${error ?? notice ?? ""}`
+                      : error !== null
+                        ? `error:${error}`
+                        : !authorityAvailable
+                          ? "unavailable"
+                          : notice !== null
+                            ? `notice:${notice}`
+                            : showIssues && validationIssues.length > 0
+                              ? `issues:${validationIssues.length}:${validationIssues[0]?.fieldId ?? ""}`
+                              : "none"
+                }
+                tone={
+                  pendingAfterSubmit || candidateIsStale || !authorityAvailable
+                    ? "warning"
+                    : error !== null
+                      ? "error"
+                      : notice !== null
+                        ? "info"
+                        : "error"
+                }
+                title={
+                  pendingAfterSubmit
+                    ? "发布结果待核对"
+                    : candidateIsStale
+                      ? "未保存的修改基于较旧的配置"
+                      : error !== null
+                        ? "命令未完成"
+                        : !authorityAvailable
+                          ? "保存暂不可用"
+                          : notice !== null
+                            ? "保存状态"
+                            : showIssues && validationIssues.length > 0
+                              ? `有 ${validationIssues.length} 处输入需要修正`
+                              : ""
+                }
+                reopenable={pendingAfterSubmit}
+                autoFocus={pendingAfterSubmit}
+                attentionAttribute="edit"
+                actions={
+                  pendingAfterSubmit && pendingPublication !== null ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={reconcilePublication.isPending || busy}
+                      onClick={() =>
+                        reconcilePublication.mutate(pendingPublication)
+                      }
+                    >
+                      {reconcilePublication.isPending
+                        ? "核对中…"
+                        : "核对本次发布"}
+                    </Button>
+                  ) : candidateIsStale ? (
+                    <>
+                      <Button type="button" onClick={adoptCurrentValues}>
+                        核对当前值并采用
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => {
+                          setFormEntry(null);
+                          setDirty(false);
+                        }}
+                      >
+                        放弃未保存的修改
+                      </Button>
+                    </>
+                  ) : null
+                }
+              >
+                {pendingAfterSubmit && pendingPublication !== null && (
+                  <p>
+                    保留了 {pendingPublication.definitionId}{" "}
+                    的本次命令身份。核对只读取审计，不会重新发布。
+                  </p>
+                )}
+                {!pendingAfterSubmit && candidateIsStale && (
+                  <>
+                    {error !== null && <p>{error}</p>}
+                    {error === null && notice !== null && <p>{notice}</p>}
+                    <p>
+                      在填写此表单后，Active
+                      配置已被其他操作更新。按旧身份提交会被拒绝；本页不会悄悄替换当前值。请先核对当前持久值，再明确采用为下一次候选，或放弃未保存的修改。
+                    </p>
+                  </>
+                )}
+                {!pendingAfterSubmit && !candidateIsStale && error !== null && (
+                  <p>{error}</p>
+                )}
+                {!pendingAfterSubmit &&
+                  !candidateIsStale &&
+                  error === null &&
+                  !authorityAvailable && (
+                    <p>
+                      无法读取确切的 Active 授权，因此暂不提供保存。请在 Active
+                      配置可用后刷新。
+                    </p>
+                  )}
+                {!pendingAfterSubmit &&
+                  !candidateIsStale &&
+                  error === null &&
+                  authorityAvailable &&
+                  notice !== null && <p>{notice}</p>}
+                {!pendingAfterSubmit &&
+                  !candidateIsStale &&
+                  error === null &&
+                  notice === null &&
+                  showIssues &&
+                  validationIssues.length > 0 && (
+                    <ul>
+                      {validationIssues.map((issue) => (
+                        <li key={`${issue.fieldId}:${issue.message}`}>
+                          {issue.label}：{issue.message}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+              </AutomationFormMessage>
 
               <footer className="mf-automation-create-footer">
                 <div className="mf-automation-create-footer-note">
