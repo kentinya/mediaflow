@@ -6,7 +6,7 @@
 Task ID: PATCH-20261202-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: c5cb219bfff8ce55ce06879934af9a9e818c64d5
 Difficulty: High
 Test Level: T4
@@ -99,3 +99,14 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/au
 - 展示门禁：`automation-presentation.spec.ts` 10 个用例通过；真实 Python 自动化 Harness 的 6 个关键旅程通过。
 - 后端专项：`test_v2_automation_lifecycle.py` 41 个用例、`test_automation_definition_publication.py` 50 个用例通过。
 - 未执行：B 所有的 T4 全量门禁与完整原生验收矩阵；本候选不声明 Task PASS。
+
+### B 独立复核 — FIX REQUIRED
+
+复核范围：`c5cb219bfff8ce55ce06879934af9a9e818c64d5..f15831e7bb74589485fbc22c9885eda0a1a1568c`。
+
+1. **P1 — 复制／移除的未知结果过早解除。** 修正 `AutomationCopyDialog`、`AutomationListPage` 和 `AutomationRemovalDialog` 的核对逻辑：完整扫描里没有找到记录，只代表本次读取时没找到，不证明原请求未提交。只有取得原请求确定未提交的证据才允许用户重新发起；否则保留待核对状态和只读入口。补齐「首次核对早于原请求入审计 → 原请求随后发布 → 再核对得到原结果」用例，断言全过程只发送一次 POST／DELETE。
+2. **P1 — 复制核对可能把另一个草稿当作本次成功。** 可编辑复制的核对证据须绑定实际提交的原请求及冻结候选，不能只匹配操作者、来源、Active 基线和副本 ID。成功提示只能使用已核实的副本事实，不得读取重开卡片时重新生成的表单名称；历史发布与当前状态分别核对。保留旧 Copy 请求和已有待核对记录的兼容路径。补同账号双标签页、同源同基线、不同草稿的回归：A 发布成功、B 被拒但未收到响应，B 不得把 A 的副本认作本次结果。
+
+B 实跑：`python3 scripts/check_governance.py` 和 `git diff --check c5cb219b..f15831e7` 通过。两个 Vitest 复现失败：复制 POST／移除 DELETE 均期望 1 次、实测 2 次。真实 Python API／临时 SQLite 复现失败：A 返回 200、B 返回 409，随后 B 核对却得到 `committed: true`。复现脚本和日志保存在 `.git/validation-evidence/f15831e7/b-automation-review/`。
+
+Next: SAME TASK FIX LOOP。Developer 修正上述两项并运行受影响测试；B 对修正候选继续独立验收。T4 全量门禁尚未运行。
