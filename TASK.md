@@ -8,7 +8,7 @@
 Task ID: PATCH-20261201-4
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7
 Difficulty: Medium
 Test Level: T4
@@ -125,3 +125,21 @@ Next: SAME TASK FIX LOOP
   低于 30%。
 - **B 继续验收。** 真实 Python/SQLite 下启用/停用 Edit、Active／审计、单次写请求与视觉截图，以及 T4
   全量 Web/Python、打包和安全门禁尚未由 Developer 执行。没有已知功能失败。
+
+## Developer 本轮返修交接
+
+源码范围：`ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..c31b6f4334a9e5c2a204aad54280942cdbf44275`。
+本轮源码 Head 为 `c31b6f4334a9e5c2a204aad54280942cdbf44275`；未推送、未发布、未自签 PASS。
+
+- **修复。** 单一成功提示移到 `AuthorizedReadBoundary` 的读取结果切换之外，仍由原状态、原 4 秒计时器
+  和登录页面上下文管理。编辑 PUT 已确认后清单 GET 503 时，提示与只读刷新入口同时可见；点击刷新只重读
+  清单，不重发编辑。失败或未知结果仍不提示成功。
+- **回归。** 先补阻塞断言并在旧代码复现 1/1 失败，找不到即时成功提示；修复后
+  `StorageManagementPage.test.tsx` 85/85 通过（27.57 秒）。生产构建后
+  `storage-management.spec.ts` 47/47 通过（46.8 秒）。
+- **静态与产物。** TypeScript typecheck、变更文件 ESLint／Prettier、生产 Web 构建、治理检查及
+  `git diff --check` 通过；构建仅保留既有大 chunk 警告。产品旅程和 V2 要求已同步。
+- **用时。** 本轮从 10:58:51 起至源码检查点 5 分 22 秒；全部测试命令合计约 83.9 秒，占 26.1%，
+  低于 30%。测试包含旧行为失败复现和一次定向通过复跑。
+- **B 继续验收。** 真实 Python/SQLite 的保存、Active／审计、请求计数与 T4 全量门禁尚未由 Developer
+  执行。没有已知功能失败。
