@@ -6,7 +6,7 @@
 Task ID: PATCH-20261202-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: c5cb219bfff8ce55ce06879934af9a9e818c64d5
 Difficulty: High
 Test Level: T4
@@ -109,4 +109,23 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/au
 
 B 实跑：`python3 scripts/check_governance.py` 和 `git diff --check c5cb219b..f15831e7` 通过。两个 Vitest 复现失败：复制 POST／移除 DELETE 均期望 1 次、实测 2 次。真实 Python API／临时 SQLite 复现失败：A 返回 200、B 返回 409，随后 B 核对却得到 `committed: true`。复现脚本和日志保存在 `.git/validation-evidence/f15831e7/b-automation-review/`。
 
-Next: SAME TASK FIX LOOP。Developer 修正上述两项并运行受影响测试；B 对修正候选继续独立验收。T4 全量门禁尚未运行。
+Next: B REVIEW THE FIX CANDIDATE。复核上述两项 P1、精确候选执行 T4 全量门禁与完整原生验收。
+
+### Developer Fix Handoff — READY FOR B REVIEW
+
+- 源码：实现 `49ca683da8ff20de48dbf573e76b592511671e4a`，位于 Task Base
+  `c5cb219bfff8ce55ce06879934af9a9e818c64d5` 之后。工作区无未提交业务文件，未推送。
+- P1-1：复制和移除的空证据读取不再解除待核对状态；原请求随后入审计时，可再次核对得到原结果。
+- P1-2：可编辑复制在冻结候选后生成并持久保存单次 `requestId`，随 POST 进入持久命令证据；核对按
+  principal、来源、Active 基线、副本 ID 和 `requestId` 精确匹配。成功名称来自已核对候选，
+  当前保存状态单独读取。仅凭副本 ID 的旧待核对记录保持只读未知，不冒认另一草稿的发布。
+- Web 受影响回归：7 个文件 91 个用例通过。新增空证据保持及随后发布、同入口复制/移除恢复用例。
+- Python 专项：`test_v2_automation_lifecycle.py` 43 个用例、`test_automation_definition_publication.py`
+  50 个用例通过；B 的 `repro_copy_identity.py` 复现通过。
+- 质量与展示：`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、
+  `automation-presentation.spec.ts` 10 个用例、Ruff、治理检查和 `git diff --check` 通过。
+  Vitest 仍输出既有 jsdom `window.scrollTo` 提示；构建仍有既有单包超过 500 kB 提示。
+- 本轮新增/修改测试命令报告的执行时间合计约 1 分 42 秒，低于本轮总用时的 30%。
+- 未执行：B 所有的 T4 全量门禁、完整 Python 原生 Playwright 矩阵及双浏览器/双主题验收。
+  既有仅含 `candidateId` 的待核对记录无法证明同 ID 不同草稿属于哪次请求，会安全停留为未知；
+  新提交使用 `requestId` 可精确核对。本交接不声明 PASS。
