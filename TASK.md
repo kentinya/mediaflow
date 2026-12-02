@@ -219,3 +219,26 @@ B 补齐 4 个原生回归文件，测试检查点 `02530c9420c4ac9ab7becbc29226
 
 证据：`.git/validation-evidence/47389c32/b-review/`（日志、trace、截图和补充复现脚本）。
 Next: SAME TASK FIX LOOP。Developer 只修同一 Task 的三个阻塞并运行受影响专项；B 负责最终全量与验收。
+
+### Developer Fix Handoff — READY FOR B REVIEW
+
+- 源码：实现 `bb93f3b5`，位于 Task Base
+  `c5cb219bfff8ce55ce06879934af9a9e818c64d5` 之后；工作区无未提交业务文件，未推送。
+- P1-1：移除提交在冻结影响与 Active 基线后生成并持久保存单次 `requestId`，随 checked DELETE
+  进入审计；`removal-intent` 按 principal、来源、Active 基线和 `requestId` 精确匹配。同一对象、
+  同一基线的另一张卡或旧待核对记录不能冒认这次移除；旧 DELETE／核对调用仍兼容，但未带请求身份
+  的旧记录不会匹配较新的已标识提交。新增真实双标签页原生回归，核对只读且全程 1 次 DELETE。
+- P1-2：只有 `committed && currentDefinitionState === "absent"` 才使用右上角成功提示；副本 ID
+  被重新创建或当前状态不可读时改为可关闭的页内说明，分别写清历史移除、当前状态和下一步，
+  不重发请求。Web 用例覆盖 `present`、`unreadable` 与关闭入口。
+- P1-3：复制因并发变更被拒后，在同一筛选／有效分页失效并重读任务列表，同时保留原提交表单与
+  下一次明确保存；真实原生并发用例确认列表显示新值 9、新 Active 随后才可用于下一次复制。
+- Web 受影响专项：5 个交互文件 71 个用例、移除专项 8 个用例通过；`npm run typecheck`、
+  `npm run lint`、`npm run format:check`、`npm run build` 通过。构建保留既有单包超过 500 kB 提示。
+- Python 专项：`test_v2_automation_lifecycle.py` 44 个用例、`test_automation_definition_publication.py`
+  50 个用例通过；Ruff 格式／检查、治理检查和 `git diff --check` 通过。
+- 展示与真实原生：`automation-presentation.spec.ts` 10 个用例、
+  `automation-lifecycle.python.spec.ts` 24 个用例通过（含新增双卡移除归因与复制冲突列表回归）。
+- 本轮测试命令实际执行时间合计约 2 分 15 秒，低于本轮总用时的 30%。
+- 未执行：B 所有的 T4 全量门禁、完整 Python 原生 Playwright 矩阵及双主题截图；本交接不声明 PASS。
+  Legacy 移除待核对记录若只匹配到旧的无标识命令仍可核对，若只存在较新的已标识提交则安全停留为未知。
