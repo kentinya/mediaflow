@@ -9570,12 +9570,30 @@ tr[aria-selected="true"] {
   max-height: min(88dvh, 420px);
 }
 
+.mf-modal-card.mf-storage-lifecycle-confirm-card {
+  width: min(520px, 100%);
+  height: auto;
+  max-height: min(88dvh, 620px);
+}
+
+.mf-storage-lifecycle-confirm-card .mf-modal-header p,
+.mf-storage-lifecycle-confirm-card .mf-storage-detail-fact dd {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mf-storage-lifecycle-confirm-card .mf-modal-footer {
+  flex-wrap: wrap;
+  padding-top: 8px;
+}
+
 .mf-form-exit-confirmation .mf-modal-footer {
   padding-top: 8px;
 }
 
 @media (max-width: 420px) {
-  .mf-modal-card.mf-form-exit-confirmation {
+  .mf-modal-card.mf-form-exit-confirmation,
+  .mf-modal-card.mf-storage-lifecycle-confirm-card {
     height: auto;
     max-height: calc(100dvh - 8px);
   }

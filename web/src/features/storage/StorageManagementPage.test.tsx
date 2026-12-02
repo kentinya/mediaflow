@@ -2608,6 +2608,10 @@ describe("Storage lifecycle actions", () => {
     const card = await screen.findByRole("dialog", {
       name: "停用存储 R2 media",
     });
+    expect(card).toHaveClass("mf-storage-lifecycle-confirm-card");
+    expect(
+      within(card).getByRole("region", { name: "存储操作确认正文" }),
+    ).toBeVisible();
     expect(
       fetchMock.mock.calls.some(
         ([url, init]) =>
@@ -3369,6 +3373,16 @@ function dismissThroughBackdrop(card: HTMLElement) {
 }
 
 describe("Storage Add/Edit drawer", () => {
+  async function advanceEditToReview(form: HTMLElement, name?: string) {
+    if (name !== undefined) {
+      await userEvent.clear(within(form).getByLabelText("名称 *"));
+      await userEvent.type(within(form).getByLabelText("名称 *"), name);
+    }
+    await userEvent.click(within(form).getByRole("button", { name: "下一步" }));
+    await userEvent.click(within(form).getByRole("button", { name: "下一步" }));
+    await userEvent.click(within(form).getByRole("button", { name: "下一步" }));
+  }
+
   it("stays closed on normal entry and opens step 1 on explicit Add", async () => {
     stubWorkspace({});
     authStore.setToken(TOKEN);
@@ -3622,6 +3636,143 @@ describe("Storage Add/Edit drawer", () => {
       fetchMock.mock.calls as unknown as [string][]
     ).filter(([url]) => String(url).startsWith(INVENTORY_PATH));
     expect(inventoryCalls.length).toBeGreaterThan(1);
+  });
+
+  it.each([
+    {
+      enabled: true,
+      name: "启用存储已编辑",
+      message: "已保存存储「启用存储已编辑」。",
+      expires: true,
+    },
+    {
+      enabled: false,
+      name: "停用存储已编辑",
+      message: "已保存存储「停用存储已编辑」；当前仍为停用。",
+      expires: false,
+    },
+  ])(
+    "confirms an edited $enabled storage with one short toast",
+    async ({ enabled, name, message, expires }) => {
+      const savedStorage = { ...STORAGE_SMB, enabled };
+      const fetchMock = stubWorkspace({
+        items: [savedStorage],
+        editProjection: {
+          ...SMB_EDIT_PROJECTION,
+          storage: {
+            ...SMB_EDIT_PROJECTION.storage,
+            enabled,
+          },
+        },
+        onSave: () => [200, saveResponsePayload({ enabled, name })],
+      });
+      authStore.setToken(TOKEN);
+      renderApp("/storage");
+
+      const editTrigger = await screen.findByRole("button", {
+        name: "编辑 NAS 媒体",
+      });
+      await userEvent.click(editTrigger);
+      const drawer = await screen.findByRole("dialog", {
+        name: "编辑存储 nas-media",
+      });
+      await advanceEditToReview(drawer, name);
+      await userEvent.click(
+        within(drawer).getByRole("button", { name: "保存并激活" }),
+      );
+
+      const toast = await screen.findByText(message);
+      expect(toast.closest(".mf-storage-success-toast")).not.toBeNull();
+      expect(screen.queryByRole("button", { name: "知道了" })).toBeNull();
+      expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
+      await waitFor(() => expect(editTrigger).toHaveFocus());
+      if (expires) {
+        await waitFor(() => expect(screen.queryByText(message)).toBeNull(), {
+          timeout: 5_000,
+        });
+      }
+    },
+  );
+
+  it("keeps an unknown Edit outcome in the card without a success toast", async () => {
+    const fetchMock = stubWorkspace({
+      onSave: () => [500, errorPayload("internal_error")],
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "编辑 NAS 媒体" }),
+    );
+    const drawer = await screen.findByRole("dialog", {
+      name: "编辑存储 nas-media",
+    });
+    await advanceEditToReview(drawer, "未知编辑结果");
+    await userEvent.click(
+      within(drawer).getByRole("button", { name: "保存并激活" }),
+    );
+
+    expect(await within(drawer).findByText(/保存结果未知/)).toBeVisible();
+    expect(
+      within(drawer).getByRole("button", { name: "核实当前状态" }),
+    ).toBeVisible();
+    expect(screen.queryByText(/已保存存储「/)).toBeNull();
+    expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
+  });
+
+  it("retries only the list read after an Edit succeeds but its refresh fails", async () => {
+    let inventoryReads = 0;
+    let putCount = 0;
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === "/api/storages" && method === "GET") {
+        return jsonResponse({
+          active: SMB_EDIT_PROJECTION.active,
+          sideEffects: "none",
+        });
+      }
+      if (url.endsWith("/api/storages/nas-media/edit")) {
+        return jsonResponse(SMB_EDIT_PROJECTION);
+      }
+      if (url.startsWith(INVENTORY_PATH)) {
+        inventoryReads += 1;
+        if (inventoryReads === 2) {
+          return jsonResponse(errorPayload("service_unavailable"), 503);
+        }
+        return jsonResponse(commandInventoryPayload([STORAGE_SMB]));
+      }
+      if (url === "/api/storages/nas-media" && method === "PUT") {
+        putCount += 1;
+        return jsonResponse(saveResponsePayload({ name: "刷新失败后已保存" }));
+      }
+      return jsonResponse(errorPayload("not_found"), 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "编辑 NAS 媒体" }),
+    );
+    const drawer = await screen.findByRole("dialog", {
+      name: "编辑存储 nas-media",
+    });
+    await advanceEditToReview(drawer, "刷新失败后已保存");
+    await userEvent.click(
+      within(drawer).getByRole("button", { name: "保存并激活" }),
+    );
+
+    expect(await screen.findByText("存储管理不可用")).toBeVisible();
+    expect(putCount).toBe(1);
+    expect(inventoryReads).toBeGreaterThanOrEqual(2);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
+    expect(
+      await screen.findByRole("button", { name: "编辑 NAS 媒体" }),
+    ).toBeVisible();
+    expect(inventoryReads).toBeGreaterThanOrEqual(3);
+    expect(putCount).toBe(1);
   });
 
   it("keeps a failed Save correctable and never replays it automatically", async () => {

@@ -743,10 +743,11 @@ read/check.
   them as the previous result.
   The new response supplies the matching rows, paging controls or an empty state. Select `全部类型`
   to clear the filter, add a Storage when Active has none, or retry after a read failure.
-- **Success:** the root check records evidence without a success panel. Confirmed Copy, Enable,
-  Disable and Remove return to the same filtered list with a green-check message in the upper right;
-  it disappears after about four seconds without moving the list or taking focus. Checked
-  configuration publication starts no media work. Existing transfers keep their library kind and pin.
+- **Success:** the root check records evidence without a success panel. Confirmed Edit, Copy,
+  Enable, Disable and Remove return to the same filtered list with a green-check message in the
+  upper right; editing a disabled Storage says it remains disabled. The message disappears after
+  about four seconds without moving the list or taking focus. Checked configuration publication
+  starts no media work. Existing transfers keep their library kind and pin.
 - **Failure/recovery:** retry a failed detail read from the card. For a known, retry-safe check
   failure, correct the service or mount, path, permissions or credentials as indicated, then reopen
   View. Reopening while a check is in flight shares that attempt. For a lost or unsafe result,

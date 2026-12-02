@@ -1176,6 +1176,76 @@ test.describe("Storage management", () => {
     ]);
   });
 
+  test("Enable, Disable and Remove confirmation cards stay compact and centered", async ({
+    page,
+  }) => {
+    await resetStorage(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await connect(page);
+    await openStorageManagement(page);
+
+    const decisions = [
+      {
+        row: "R2 归档",
+        menuItem: "启用",
+        card: "启用存储 R2 归档",
+        role: "dialog" as const,
+      },
+      {
+        row: "OpenList 媒体",
+        menuItem: "停用",
+        card: "停用存储 OpenList 媒体",
+        role: "dialog" as const,
+      },
+      {
+        row: "R2 归档",
+        menuItem: "移除配置",
+        card: "移除存储配置 R2 归档",
+        role: "alertdialog" as const,
+      },
+    ];
+
+    for (const decision of decisions) {
+      const row = page.getByRole("row").filter({ hasText: decision.row });
+      await row.getByLabel(`更多操作 ${decision.row}`).click();
+      await row.getByRole("menuitem", { name: decision.menuItem }).click();
+      const card = page.getByRole(decision.role, { name: decision.card });
+      await expect(card).toBeVisible();
+      await expect(card.getByRole("button", { name: "取消" })).toBeEnabled();
+      await card.evaluate(async (element) => {
+        await Promise.all(
+          element
+            .getAnimations()
+            .map((animation) => animation.finished.catch(() => undefined)),
+        );
+      });
+
+      const geometry = await card.evaluate((element) => {
+        const body = element.querySelector<HTMLElement>(
+          '[role="region"][aria-label="存储操作确认正文"]',
+        );
+        const box = element.getBoundingClientRect();
+        return {
+          width: box.width,
+          height: box.height,
+          centerDelta: Math.abs(
+            box.top + box.height / 2 - window.innerHeight / 2,
+          ),
+          hasScrollingBody:
+            body instanceof HTMLElement &&
+            body.classList.contains("mf-modal-body-scroll"),
+        };
+      });
+      expect(geometry.width).toBeLessThanOrEqual(522);
+      expect(geometry.height).toBeLessThan(620);
+      expect(geometry.centerDelta).toBeLessThanOrEqual(2);
+      expect(geometry.hasScrollingBody).toBe(true);
+
+      await card.getByRole("button", { name: "取消" }).click();
+      await expect(card).toHaveCount(0);
+    }
+  });
+
   for (const scenario of [
     { scheme: "light", width: 390 },
     { scheme: "dark", width: 320 },
@@ -1190,7 +1260,7 @@ test.describe("Storage management", () => {
       await openStorageManagement(page);
       const longPath =
         "/media/collection_without_breaks_" +
-        "nested_archive_name_".repeat(8) +
+        "nested_archive_name_".repeat(40) +
         "final";
       await page.route(
         /\/api\/operations\/storage-management\/storage\/local-media$/,
@@ -1237,6 +1307,20 @@ test.describe("Storage management", () => {
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(scenario.width);
+      const body = remove.getByRole("region", {
+        name: "存储操作确认正文",
+      });
+      await expect
+        .poll(() =>
+          body.evaluate(
+            (element) => element.scrollHeight > element.clientHeight,
+          ),
+        )
+        .toBe(true);
+      await expect(
+        remove.getByRole("button", { name: "确认移除" }),
+      ).toBeVisible();
+      await expect(remove.getByRole("button", { name: "取消" })).toBeVisible();
       await page.screenshot({
         path: `test-results/storage-lifecycle-${scenario.scheme}-${scenario.width}.png`,
       });
@@ -1783,6 +1867,8 @@ test.describe("Storage management", () => {
     await expect(
       page.getByRole("row").filter({ hasText: "nas-renamed.example" }),
     ).toBeVisible();
+    await expect(page.getByText("已保存存储「NAS 媒体」。")).toBeVisible();
+    await expect(page.getByRole("button", { name: "知道了" })).toHaveCount(0);
 
     expect(puts).toHaveLength(1);
     expect(puts[0]).toMatchObject({

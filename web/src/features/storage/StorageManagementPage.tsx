@@ -984,6 +984,9 @@ function StorageLifecycleConfirmCard({
       closeDisabled={busy || closing}
       onRequestClose={onClose}
       size="detail"
+      cardClassName="mf-storage-lifecycle-confirm-card"
+      bodyClassName="mf-modal-body-scroll"
+      bodyLabel="存储操作确认正文"
       footer={
         <>
           <button
@@ -2869,6 +2872,15 @@ export function StorageManagementPage() {
       refreshInventoryAuthority();
       if (variables.copying) {
         showStorageToast(`已复制存储「${result.model.values.name}」。`);
+        return;
+      }
+      if (variables.editing) {
+        setSavedNotice(null);
+        showStorageToast(
+          result.model.values.enabled
+            ? `已保存存储「${result.model.values.name}」。`
+            : `已保存存储「${result.model.values.name}」；当前仍为停用。`,
+        );
         return;
       }
       setSavedNotice(
