@@ -1,4 +1,4 @@
-# Task PATCH-20261202-2 — 自动化弹卡提交时保持正文稳定
+# Task PATCH-20261202-2 — 自动化弹卡与任务列表稳定性
 
 用户已授权激活本独立修复。Developer 按本 Task 实施并交 B 独立复核。
 
@@ -14,10 +14,11 @@ Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED
 ```
 
-T3：只改 Web 提交呈现，同时验证真实发布和未知结果衔接。
+T3：只改自动化任务列表与弹卡的 Web 呈现/返回交互，同时验证真实发布、读回和未知核对。若需改变
+命令语义、权限、发布保证或请求互斥，先由 B 重评范围及测试级别。
 规划前 `main` 工作区和暂存区干净；激活前仅有本 Task 草案，治理检查通过。
 上一个独立修复的验收保留在 `b42edd6b:TASK.md`；不重开已验收 Task 或 Slice。
-适用 [V2-AUTO-013/014](docs/v2-requirements.md#automation-forms-and-direct-run-once--current-slice49-pass--closed)、
+适用 V2-AUTO-001/002 及 [V2-AUTO-013–015](docs/v2-requirements.md#automation-forms-and-direct-run-once--current-slice49-pass--closed)、
 V2-UX-004/013 和[当前旅程](docs/product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed)。
 
 ### 目标与现状
@@ -47,13 +48,29 @@ V2-UX-004/013 和[当前旅程](docs/product-experience.md#current--automation-f
    正文节点、相对卡片的位置和滚动保持。覆盖快／慢响应、桌面／390×520、减少动态效果、键盘提交、
    三条写请求各一次；补验真正的未知、编辑继续输入和无效／拒绝／并发冲突分支。
 
+### 同一 Task 补充：弹卡样式与列表衔接
+
+用户补充的六项问题归为两组：三张表单卡和两张确认卡协调呈现；操作前后任务列表稳定。
+仍是同一自动化页的 Web 修复，沿用原 Base、FIX REQUIRED 状态和已有返修要求。
+
+| 项 | 当前行为 / 定位 | 实施与验收 |
+|---|---|---|
+| 1. 复制与编辑样式不一致 | 两者共用字段组件，但复制用 `mf-automation-create-body` 包字段，编辑用 `ScrollRegion`；内边距、滚动和取消按钮样式不同。 | 以编辑卡为基准统一字段对齐、内边距、单一正文滚动和固定页脚；取消键样式一致。保留复制专属标题和必要说明；副本仍预填、固定停用、不继承授权，复制不是普通编辑。 |
+| 2. 状态列太挤 | 停用标签下有多行说明，挤压跟名称、资源库和操作并列的空间。 | 状态格只显示「启用」或「停用」，删去该格说明后重排列宽与对齐，优先给长名称、资源库、调度和操作留空间。窄屏在表格内横向滚动，不撑宽页面；保留其他列的信息、筛选排序及独立的失败／待核对入口。 |
+| 3. 移除及运行一次卡过大 | 两卡沿用详情卡的固定高度；1440×900 下均为 620×792，摘要约 171px 高。 | 参考整理规则移除卡，正常状态按内容收高并收窄，不撑成表单卡；长名称、路径及引用／拒绝证据在正文内滚动，标题、操作可达。保留取消默认焦点、运行二次确认、上限/来源证据、移除引用与权限检查、未知核对。 |
+| 4. 移除后点其他行回顶 | 在真实长列表下方移除后，仍在同一页，焦点落在搜索框；点击下方「运行一次」时，搜索失焦把未改变的搜索写成显式默认参数，页面从约 1312px 跳到 0，首次点击未开卡。 | 未改动的筛选值失焦不导航；移除后优先将焦点恢复到附近存留的行操作，不因回焦滚动。仍有效页留在原筛选、排序、分页和浏览位置，邻行首次点击直接开正确卡；仅服务端确认该页失效才按现有规则回可读页，旧响应不覆盖已切换的视图。 |
+| 5. 点保存／创建时卡片闪 | 基线三张卡有正文位移或替换；候选已分开在途与待核对，但新建和复制仍有上轮 B 复现的在途输入问题。 | 继续执行上节及 B 返修：按钮不换字、不转圈；原正文、滚动和退场稳定。新建／复制等待时不接受会丢掉的输入；编辑仍保留提交后输入。成功右上角提示，失败／确实未知才在卡内提示，未知只核对不重发。 |
+| 6. 新建／复制成功后列表闪 | 真实浏览器记录到两入口各发起 2 次列表 GET，新行短暂加色和徽标后再撤掉；本次样本表格未卸载或整页回顶，不把所有闪动都归因于重挂载。 | 同一条件保留现有表格与滚动位置，合并重复的成功读回触发，服务端结果返回后按当前筛选/排序就地更新，不临时清表或因成功标记改变行高列宽。普通成功只用右上角提示，不再以整行闪色和临时徽标反馈；筛选或分页看不到新行不插入假行，按真实读回说明，复制保留精确的「编辑副本」入口。读取失败、401/403、分页失效仍准确提示。 |
+
+B 基线取证：`.git/validation-evidence/patch-20261202-2-expanded/`（真实 Python／独立 SQLite／生产构建，未改用户测试站）。
+
 ### 验证计划
 
 Developer：补充在途布局与待核对区分的回归，复用真实发布用例检验失败、回读、命令计数和焦点；
 运行受影响用例和静态检查（从仓库根目录执行）：
 
 ```sh
-npm --prefix web run test -- run src/features/operations/{AutomationCreateDialog,AutomationLifecyclePage,AutomationListCopy,AutomationSuccessToast}.test.tsx
+npm --prefix web run test -- run src/features/operations/{AutomationCreateDialog,AutomationLifecyclePage,AutomationListCopy,AutomationListRemoval,AutomationListRunOnce,AutomationWorkspaceReadModel,AutomationSuccessToast}.test.tsx
 npm --prefix web run typecheck
 npm --prefix web run lint
 npm --prefix web run format:check
@@ -62,15 +79,16 @@ npm --prefix web run test:e2e -- tests/e2e/automation-presentation.spec.ts
 git diff --check
 ```
 
-B：对准确候选检查全部差异并独立复验上述门禁与在途/退场证据，再用构建后的真实站点验证
-新建、编辑、复制及失响应后的重开核对：
+B：对准确候选复验门禁与在途/退场证据。用构建后的真实站点比较 1440px、390×520、两种主题及 reduced motion，
+检查复制和编辑的字段与滚动、两张确认卡普通/长内容、长列表下方移除后连续操作（含默认 URL 与有效分页）、
+快／慢读回的列表节点与滚动、新条目可见／被筛掉、失响应后核对及请求次数。原生专项：
 
 ```sh
-npm --prefix web run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-{create-dialog,lifecycle}.python.spec.ts
+npm --prefix web run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-{create-dialog,lifecycle,run-once}.python.spec.ts
 ```
 
-不改后端、发布协议、权限、持久化、运行一次、移除或其他卡片。若需要改变提交互斥、
-未决释放或命令语义，先由 B 重新定级；不以延迟响应或关闭全局动画掩盖问题。
+不改后端、发布协议、权限、持久化、执行记录、其他页面或全局卡片样式；运行一次与移除只调整
+自动化页卡片呈现和列表交接，不改提交/核对行为。不以延迟响应或关闭全局动画掩盖问题。
 
 ### Developer Handoff — READY FOR B REVIEW
 
@@ -131,7 +149,7 @@ Decision: FIX REQUIRED
 Next: SAME TASK FIX LOOP
 ```
 
-**唯一阻塞：新建和复制在等待期间仍接受表单修改，但成功关卡会丢弃这些修改。**
+**该候选的阻塞：新建和复制在等待期间仍接受表单修改，但成功关卡会丢弃这些修改。**
 B 用 390×520 Chromium、生产 Web 和隔离的真实 Python/SQLite 实例持住写请求响应，复现了两种情况：
 复制点击「保存」后还可用键盘改名，成功关卡时只保存最早提交的名称，后续输入消失；
 新建点「创建任务」后还能启用开关，使主按钮变成「创建并启用」，实际却仍按原提交创建为停用。
