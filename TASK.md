@@ -6,7 +6,7 @@
 Task ID: PATCH-20261202-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: PLANNED
+Status: FIX REQUIRED
 Task Base: b42edd6ba11813e3c03c71e3949cbc728b0d25ee
 Difficulty: Medium
 Test Level: T3
@@ -122,3 +122,29 @@ Task Base: b42edd6ba11813e3c03c71e3949cbc728b0d25ee
 
 **未做。** 未改后端、发布协议、权限、持久化、运行一次、移除或其他卡片；未推送、未部署；未执行 B 的
 T3 验收与真实站点复核。本交接不声明 PASS。
+
+### B Review — FIX REQUIRED
+
+```text
+Reviewed: b42edd6ba11813e3c03c71e3949cbc728b0d25ee..0e9443e8d7dd2a129b7324d9ae8a6de02023bd74
+Decision: FIX REQUIRED
+Next: SAME TASK FIX LOOP
+```
+
+**唯一阻塞：新建和复制在等待期间仍接受表单修改，但成功关卡会丢弃这些修改。**
+B 用 390×520 Chromium、生产 Web 和隔离的真实 Python/SQLite 实例持住写请求响应，复现了两种情况：
+复制点击「保存」后还可用键盘改名，成功关卡时只保存最早提交的名称，后续输入消失；
+新建点「创建任务」后还能启用开关，使主按钮变成「创建并启用」，实际却仍按原提交创建为停用。
+两次都只有一个写请求，问题在 Web 卡片反馈和输入，不在发布链路。
+
+1. 新建和复制在途及普通成功退场时，保持原表单、字段值、主按钮文字、位置和滚动，
+   但不接受会被直接关卡丢弃的输入；同时阻止键盘和鼠标修改，不能只忽略状态更新。
+   编辑卡继续允许输入并保留后续草稿。拒绝后恢复修改能力，未知结果仍只允许核对原命令。
+2. 补真实页面回归：延迟复制响应时尝试改名、延迟新建响应时尝试切换启用；
+   验证提交快照、按钮文字、表单布局与请求次数稳定，成功提示以真实读回为准。
+   保留既有编辑继续输入、失败和未知路径的断言。
+
+**B 验证：** 专项 Vitest 47 例、通用 Playwright 10 例、真实 Python 自动化 Playwright 42 例、
+Web 类型／Lint／格式／生产构建及治理检查通过；额外的在途交互复现如上，仍阻塞验收。
+B 的隔离复现、截图、命令和跑测日志：
+`.git/validation-evidence/0e9443e8/b-review/`。不改 Slice、Roadmap 或 Progress。
