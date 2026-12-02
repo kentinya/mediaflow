@@ -242,3 +242,32 @@ Next: SAME TASK FIX LOOP。Developer 只修同一 Task 的三个阻塞并运行�
 - 本轮测试命令实际执行时间合计约 2 分 15 秒，低于本轮总用时的 30%。
 - 未执行：B 所有的 T4 全量门禁、完整 Python 原生 Playwright 矩阵及双主题截图；本交接不声明 PASS。
   Legacy 移除待核对记录若只匹配到旧的无标识命令仍可核对，若只存在较新的已标识提交则安全停留为未知。
+
+### B T4 返修复核 — FIX REQUIRED
+
+复核范围：`c5cb219bfff8ce55ce06879934af9a9e818c64d5..ad530a87341d72b3336a9638b0768cc347b8a2cd`。
+
+- **上一轮三项已通过。** 真实双会话的同对象移除 A 成功、B 被拒且丢回包，B 核对不冒认成功；
+  丢回包后同 ID 重建时，历史移除和当前状态仍用可关闭的页内说明；复制冲突返回列表可读到新的
+  上限 9，再操作使用新 Active。原请求均未自动重发。
+- **P1 — 移除后的分页恢复。** 真实浏览器在第二页仅一行时确认移除，DELETE 200 且右上角短提示正常，
+  但列表退到旧的上一页游标后显示不可用。实际 API 证实该游标锚定刚移除的对象，GET 返回
+  409 `stale_page`；去掉游标、保留相同筛选可读到剩余条目。另一个场景中，移除成功但响应丢失，
+  另一会话用同 ID 重建，核对得 `committed: true`、`currentDefinitionState: present`；
+  第二页仍有效且显示重建对象，却被强制切走。
+  修正 `AutomationListPage.handleRemoved`：用刷新后的真实清单决定返回位置，不根据移除前的
+  行数跳页。有效则保留原页；确认原页变空或游标失效才退到同筛选和排序下可读的页面，不再使用
+  以已移除对象为锚的游标。保留原筛选、可用的滚动位置和可见列表焦点；普通成功仍用短提示，
+  历史与当前不一致仍用可关闭的页内说明。补真实回归覆盖上述两种场景，断言剩余行／重建行、
+  分页位置及全程只一次 DELETE。
+
+**B 实跑：** Python 全量 2404 例（7 个跳过），Vitest 1895 例、通用 Playwright 333 例、
+真实 Python 自动化 Playwright 55 例通过。治理、Ruff、compileall、依赖及示例配置检查，
+Web 类型／Lint／格式／生产构建、wheel 安装冒烟与 Docker 发布安全检查通过。
+另用真实浏览器验证明暗主题、桌面与 390×520 窄窗、键盘操作及普通成功短提示；
+两项补充分页复现不通过，真实 API 已验证旧游标 409 和同筛选读回 200。
+
+证据：`.git/validation-evidence/ad530a87/b-review/`，其中
+`b-removal-empty-paged.log`、`b-removal-recreated-paged.log` 与
+`b-removal-stale-cursor-api.log` 对应本轮唯一阻塞。
+Next: SAME TASK FIX LOOP。Developer 仅修分页恢复并跑受影响测试，B 复核候选；不另开 Task。
