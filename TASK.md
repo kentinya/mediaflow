@@ -71,3 +71,54 @@ npm --prefix web run test:e2e -- --config=playwright.python.automation.config.ts
 
 不改后端、发布协议、权限、持久化、运行一次、移除或其他卡片。若需要改变提交互斥、
 未决释放或命令语义，先由 B 重新定级；不以延迟响应或关闭全局动画掩盖问题。
+
+### Developer Handoff — READY FOR B REVIEW
+
+```text
+Status: READY FOR B REVIEW
+Implementation: 85c59be6
+Task Base: b42edd6ba11813e3c03c71e3949cbc728b0d25ee
+```
+
+**改动。** `web/src/features/operations/AutomationCreateDialog.tsx`、
+`AutomationEditDialog.tsx`、`AutomationCopyDialog.tsx` 区分「请求在途」与「结果待核对」：
+
+- 提交前的原命令持久化保留不动，但只在响应对应结束后才把保留命令当成未知结果呈现。在途时卡片保持
+  提交瞬间的同一表单、正文尺寸、滚动位置与页脚结构，主按钮保留原文字并 disabled，不插入进度块、
+  不计时文案、无转圈。创建卡不再因提交插「正在创建…」（名称框曾下移约 122px）；编辑卡在途不再显示
+  「发布结果待核对」或在途「保存暂不可用」（名称框曾下移 291px、正文滚动区缩到 16px）；复制卡在途
+  不再被「复制结果待核对」整块替换。三卡的结果不明（0／5xx／malformed）仍只提供只读核对入口，不重发。
+- 真正的权限/读取失败仍显示「保存暂不可用」：编辑卡把该横幅改为依据 Active 授权可读性（`authorityAvailable`），
+  不再因保留命令而误报。
+- 离开保护保持不变；只有真正尝试离开且被拦截时，创建卡才提示「已暂时阻止离开本页」。
+- 正常成功退场不再插入卡内成功块，也不再重新启用主按钮：创建卡删除成功后的「已创建并启用。／
+  创建成功，尚未启用。」卡内提示，持久真值仍交给列表右上角提示（`onCreated` 传入发布结果），
+  清除未决命令仍然发生在成功响应里。编辑成功后键入的新输入仍留卡保留（原逻辑未改）。
+
+**测试。** 新增/更新：
+
+- Vitest：创作卡在途保持原文字与表单、无进度/待核对文案；编辑卡在途不出现两处误报横幅并保留后续输入；
+  复制卡新增「在途保留表单」用例，覆盖在途单次 POST、结果未知后才出现只读核对入口。
+- `web/tests/e2e/submission-presentation.ts`：真实入口帧采样。持有真实写请求的响应，比较提交前一帧与
+  在途帧（同一字段节点、字段相对正文偏移、正文高度、正文滚动位置、页脚 top、主按钮文字与 disabled、
+  无进度/待核对文案、注意力区无子节点），并用 rAF 逐帧记录成功退场（不插卡内成功块、按钮不重新启用、
+  文字不变）。
+- 真实 Python／SQLite + 生产构建：`automation-create-dialog.python.spec.ts` 的在途创建用例接上采样器；
+  `automation-lifecycle.python.spec.ts` 在途编辑用例先滚动正文再采样，并新增真实在途 Copy 用例（单次
+  POST、列表成功提示、无第二个副本）。
+
+**实测。** 命令与结果见 `.git/validation-evidence/patch-20261202-2-dev/runs.md`；候选 diff 摘要
+`candidate.diff`。
+
+- 专项 Vitest 4 文件 47 例通过；直接相关自动化 4 文件 56 例通过。
+- `typecheck`、`lint`、`format:check`、`build` 通过；`git diff --check` 干净；治理检查 PASS。
+- `automation-presentation.spec.ts` 10 例通过。
+- 真实 Python 自动化 `automation-{create-dialog,lifecycle}.python.spec.ts` 42 例通过。
+
+**已知失败（先于本候选）。** `playwright.python.config.ts` 下的
+`task-flow.python.spec.ts -g "a mixed file population"` 在 `publishRunOnceDefinition` 等
+`创建成功，尚未启用` 标题时失败。用 stash 在本候选的 Task Base 上复现同样失败，故不是本候选引入；
+本候选只删除了该标题所在的卡内成功块，B 复核时可按同一方式确认。
+
+**未做。** 未改后端、发布协议、权限、持久化、运行一次、移除或其他卡片；未推送、未部署；未执行 B 的
+T3 验收与真实站点复核。本交接不声明 PASS。
