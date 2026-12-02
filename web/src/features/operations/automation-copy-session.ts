@@ -32,6 +32,8 @@ export interface PendingCopyIntent {
   readonly authority: CopyAuthority;
   /** The exact generated copy ID submitted by the edited Copy card. */
   readonly candidateId: string | null;
+  /** The exact request ID included in the Copy POST body. */
+  readonly requestId: string | null;
 }
 
 export interface CopySessionRead {
@@ -70,6 +72,11 @@ function safeSourceId(value: unknown): value is string {
 }
 
 function safeCandidateId(value: unknown): value is string | null {
+  if (value === null || value === undefined) return true;
+  return safeSourceId(value);
+}
+
+function safeRequestId(value: unknown): value is string | null {
   if (value === null || value === undefined) return true;
   return safeSourceId(value);
 }
@@ -122,6 +129,7 @@ interface StoredIntent {
   readonly sourceId: string;
   readonly authority: CopyAuthority;
   readonly candidateId?: string;
+  readonly requestId?: string;
 }
 
 function readIntent(value: unknown, expectedSourceId: string) {
@@ -134,7 +142,8 @@ function readIntent(value: unknown, expectedSourceId: string) {
     !safeSourceId(sourceId) ||
     sourceId !== expectedSourceId ||
     !safeAuthority(source.authority) ||
-    !safeCandidateId(source.candidateId)
+    !safeCandidateId(source.candidateId) ||
+    !safeRequestId(source.requestId)
   ) {
     return null;
   }
@@ -147,6 +156,7 @@ function readIntent(value: unknown, expectedSourceId: string) {
     },
     candidateId:
       typeof source.candidateId === "string" ? source.candidateId : null,
+    requestId: typeof source.requestId === "string" ? source.requestId : null,
   } satisfies PendingCopyIntent;
 }
 
@@ -215,6 +225,7 @@ export function beginCopyIntent(
   sourceId: string,
   authority: CopyAuthority,
   candidateId: string | null = null,
+  requestId: string | null = null,
 ): BeginCopyResult {
   const session = storage();
   const segment = principalId === null ? null : principalSegment(principalId);
@@ -224,7 +235,7 @@ export function beginCopyIntent(
   if (!safeAuthority(authority)) {
     return { ok: false, reason: "invalid-authority" };
   }
-  if (!safeCandidateId(candidateId)) {
+  if (!safeCandidateId(candidateId) || !safeRequestId(requestId)) {
     return { ok: false, reason: "identity-unavailable" };
   }
   const existing = readCopySession(principalId);
@@ -239,13 +250,29 @@ export function beginCopyIntent(
     sourceId,
     authority,
     ...(candidateId === null ? {} : { candidateId }),
+    ...(requestId === null ? {} : { requestId }),
   };
   try {
     session.setItem(listKey(segment, sourceId), JSON.stringify(stored));
   } catch {
     return { ok: false, reason: "storage-unavailable" };
   }
-  return { ok: true, intent: { sourceId, authority, candidateId } };
+  return { ok: true, intent: { sourceId, authority, candidateId, requestId } };
+}
+
+/** One request identity generated after the Copy candidate is frozen. */
+export function newCopyRequestId(): string | null {
+  try {
+    const cryptoApi = globalThis.crypto;
+    if (typeof cryptoApi?.getRandomValues !== "function") return null;
+    const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+    const hex = Array.from(bytes, (value) =>
+      value.toString(16).padStart(2, "0"),
+    ).join("");
+    return `copy-${hex}`;
+  } catch {
+    return null;
+  }
 }
 
 /**

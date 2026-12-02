@@ -510,4 +510,71 @@ describe("Automation list removal", () => {
       ),
     ).toBeNull();
   });
+
+  it("keeps an empty first reconciliation pending until the original removal commits", async () => {
+    const user = userEvent.setup();
+    let deleteCalls = 0;
+    let removalIntentReads = 0;
+    recordingFetch((call) => {
+      if (
+        call.method === "DELETE" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
+      ) {
+        deleteCalls += 1;
+        return jsonResponse({ error: { code: "unavailable" } }, 503);
+      }
+      if (
+        call.method === "GET" &&
+        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`)
+      ) {
+        removalIntentReads += 1;
+        return removalIntentReads === 1
+          ? jsonResponse(
+              removalIntent({
+                sourcePresent: true,
+                currentDefinitionState: "present",
+                active: authority(true).active,
+              }),
+            )
+          : jsonResponse(
+              removalIntent({
+                committed: true,
+                observedCommands: 1,
+                currentDefinitionState: "absent",
+                lastObserved: {
+                  auditId: "audit-remove-late",
+                  action: "remove",
+                  occurredAt: "2026-03-15T20:00:00+00:00",
+                  baseRevisionId: REVISION,
+                  published: true,
+                  publishedRevisionId: "revision-removed",
+                },
+              }),
+            );
+      }
+      return responder()(call);
+    });
+    const table = await renderConnected();
+    const dialog = await openRemoval(user, table);
+    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
+    expect(await within(dialog).findByText("移除结果待核对")).toBeVisible();
+    await user.click(
+      within(dialog).getByRole("button", { name: "核对这次移除" }),
+    );
+    expect(
+      await within(dialog).findByText(/本次核对还没有看到原移除记录/),
+    ).toBeVisible();
+    expect(
+      within(dialog).queryByRole("button", { name: "确认移除" }),
+    ).toBeNull();
+    expect(deleteCalls).toBe(1);
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "核对这次移除" }),
+    );
+    expect(
+      await screen.findByText(/已移除「Nightly automation」/),
+    ).toBeVisible();
+    expect(deleteCalls).toBe(1);
+  });
 });

@@ -71,7 +71,6 @@ export function AutomationRemovalDialog({
   const [submitting, setSubmitting] = useState(false);
   const [checking, setChecking] = useState(false);
   const [commandError, setCommandError] = useState<string | null>(null);
-  const [released, setReleased] = useState(false);
   const [pendingOverride, setPendingOverride] = useState<{
     readonly owner: string | null;
     readonly intent: PendingRemovalIntent | null;
@@ -289,11 +288,9 @@ export function AutomationRemovalDialog({
         result.model.evidenceComplete &&
         result.model.observedCommands === 0
       ) {
-        clearRemovalIntent(principalId, pending.sourceId);
-        setPending(null);
-        setReleased(true);
-        void impactQuery.refetch();
-        void authorityQuery.refetch();
+        setCommandError(
+          "本次核对还没有看到原移除记录，但请求可能仍在处理；请保留核对入口，稍后再次核对，不要重复提交。",
+        );
         return;
       }
       setCommandError(
@@ -374,6 +371,7 @@ export function AutomationRemovalDialog({
           <p>
             这次移除可能已经发布。核对只读取原提交的持久证据，不会再次发送删除。
           </p>
+          {commandError !== null && <p>{commandError}</p>}
         </StatusBanner>
       ) : (
         <>
@@ -452,13 +450,6 @@ export function AutomationRemovalDialog({
                 </StatusBanner>
               )}
             </>
-          )}
-          {released && (
-            <StatusBanner variant="success" title="已核对：未观察到这次移除">
-              <p>
-                当前没有证明这次命令已发布。请按列表中的真实任务状态决定下一步。
-              </p>
-            </StatusBanner>
           )}
           {commandError !== null && (
             <div className="mf-automation-create-alert" role="alert">

@@ -907,7 +907,11 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         status, copied = self.request(
             "POST",
             f"{BASE}/nightly/copy",
-            {**self.authority(), "object": edited},
+            {
+                **self.authority(),
+                "object": edited,
+                "requestId": "copy-edited-intent",
+            },
         )
         self.assertEqual(status, 200, copied)
         self.assertEqual(copied["definition"]["id"], copy_id)
@@ -930,6 +934,7 @@ class AutomationLifecycleApiTests(unittest.TestCase):
                 f"&expectedVersion={candidate['active']['revisionSequence']}"
                 f"&expectedDigest={candidate['active']['digest']}"
                 f"&candidateId={copy_id}"
+                "&requestId=copy-edited-intent"
             ),
         )
         self.assertEqual(status, 200)
@@ -942,6 +947,7 @@ class AutomationLifecycleApiTests(unittest.TestCase):
             expected_version=candidate["active"]["revisionSequence"],
             expected_digest=candidate["active"]["digest"],
             candidate_id=copy_id,
+            request_id="copy-edited-intent",
         )
         self.assertFalse(other_actor["committed"])
         self.assertEqual(other_actor["observedCommands"], 0)
@@ -960,6 +966,97 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertEqual(self.managed.active().version, copied["active"]["version"])
+
+    def test_copy_intent_binds_the_exact_request_and_candidate(self) -> None:
+        """Two tabs with one generated copy ID cannot claim each other's result."""
+
+        self.request("POST", BASE, {**self.authority(), "object": _definition()})
+        fence = self.authority()
+        status, candidate = self.request("GET", f"{BASE}/nightly/copy-candidate")
+        self.assertEqual(status, 200, candidate)
+        draft_a = {**candidate["definition"], "name": "Tab A saved copy", "itemLimit": 7}
+        draft_b = {**candidate["definition"], "name": "Tab B attempted copy", "itemLimit": 8}
+        status, saved = self.request(
+            "POST",
+            f"{BASE}/nightly/copy",
+            {**fence, "object": draft_a, "requestId": "copy-tab-a"},
+        )
+        self.assertEqual(status, 200, saved)
+        status, rejected = self.request(
+            "POST",
+            f"{BASE}/nightly/copy",
+            {**fence, "object": draft_b, "requestId": "copy-tab-b"},
+        )
+        self.assertEqual(status, 409, rejected)
+
+        query = (
+            f"expectedRevisionId={fence['expectedRevisionId']}"
+            f"&expectedVersion={fence['expectedVersion']}"
+            f"&expectedDigest={fence['expectedDigest']}"
+            f"&candidateId={draft_b['id']}"
+            "&requestId=copy-tab-b"
+        )
+        status, result = self.request("GET", f"{BASE}/nightly/copy-intent", query=query)
+        self.assertEqual(status, 200, result)
+        self.assertFalse(result["committed"])
+        self.assertEqual(result["observedCommands"], 0)
+
+        candidate_only_query = (
+            f"expectedRevisionId={fence['expectedRevisionId']}"
+            f"&expectedVersion={fence['expectedVersion']}"
+            f"&expectedDigest={fence['expectedDigest']}"
+            f"&candidateId={draft_b['id']}"
+        )
+        status, ambiguous = self.request(
+            "GET", f"{BASE}/nightly/copy-intent", query=candidate_only_query
+        )
+        self.assertEqual(status, 200, ambiguous)
+        self.assertFalse(ambiguous["committed"])
+        self.assertEqual(ambiguous["observedCommands"], 0)
+
+        exact_query = (
+            f"expectedRevisionId={fence['expectedRevisionId']}"
+            f"&expectedVersion={fence['expectedVersion']}"
+            f"&expectedDigest={fence['expectedDigest']}"
+            f"&candidateId={draft_a['id']}"
+            "&requestId=copy-tab-a"
+        )
+        status, exact = self.request("GET", f"{BASE}/nightly/copy-intent", query=exact_query)
+        self.assertEqual(status, 200, exact)
+        self.assertTrue(exact["committed"])
+        self.assertEqual(exact["committedName"], "Tab A saved copy")
+        self.assertEqual(exact["currentDefinitionState"], "current")
+
+    def test_copy_intent_empty_read_remains_inconclusive(self) -> None:
+        """An empty snapshot never proves that an in-flight request cannot commit."""
+
+        self.request("POST", BASE, {**self.authority(), "object": _definition()})
+        fence = self.authority()
+        status, candidate = self.request("GET", f"{BASE}/nightly/copy-candidate")
+        self.assertEqual(status, 200, candidate)
+        candidate_definition = {**candidate["definition"], "name": "Late committed copy"}
+        query = (
+            f"expectedRevisionId={fence['expectedRevisionId']}"
+            f"&expectedVersion={fence['expectedVersion']}"
+            f"&expectedDigest={fence['expectedDigest']}"
+            f"&candidateId={candidate_definition['id']}"
+            "&requestId=copy-late-audit"
+        )
+        status, before = self.request("GET", f"{BASE}/nightly/copy-intent", query=query)
+        self.assertEqual(status, 200, before)
+        self.assertFalse(before["committed"])
+        self.assertEqual(before["observedCommands"], 0)
+
+        status, _saved = self.request(
+            "POST",
+            f"{BASE}/nightly/copy",
+            {**fence, "object": candidate_definition, "requestId": "copy-late-audit"},
+        )
+        self.assertEqual(status, 200)
+        status, after = self.request("GET", f"{BASE}/nightly/copy-intent", query=query)
+        self.assertEqual(status, 200, after)
+        self.assertTrue(after["committed"])
+        self.assertEqual(after["committedName"], "Late committed copy")
 
     def test_removal_intent_proves_the_exact_actor_and_base_revision(self) -> None:
         self.request("POST", BASE, {**self.authority(), "object": _definition()})

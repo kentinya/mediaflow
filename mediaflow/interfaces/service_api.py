@@ -14678,16 +14678,18 @@ class MediaFlowApi:
                     "expectedVersion",
                     "expectedDigest",
                     "candidateId",
+                    "requestId",
                 }
             ) or any(len(value) != 1 for value in query.values()):
                 raise ValueError(
                     "automation definition copy intent accepts the observed Active identity "
-                    "and candidate identity query fields at most once each"
+                    "and submitted request identity query fields at most once each"
                 )
             expected_revision_id = query.get("expectedRevisionId", [None])[0]
             expected_version = query.get("expectedVersion", [None])[0]
             expected_digest = query.get("expectedDigest", [None])[0]
             candidate_id = query.get("candidateId", [None])[0]
+            request_id = query.get("requestId", [None])[0]
             if expected_version is not None:
                 try:
                     expected_version = int(expected_version)
@@ -14704,6 +14706,7 @@ class MediaFlowApi:
                     expected_version=expected_version,
                     expected_digest=expected_digest,
                     candidate_id=candidate_id,
+                    request_id=request_id,
                 ),
             )
         if len(parts) == 6 and parts[5] == "removal-intent":
@@ -14794,11 +14797,15 @@ class MediaFlowApi:
             self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
             document = self._document(environ)
             candidate = None
+            request_id = None
             if parts[5] == "copy" and "object" in document:
                 candidate = document.get("object")
                 if not isinstance(candidate, dict):
                     raise ValueError("automation definition copy object must be a typed definition")
                 document = {key: value for key, value in document.items() if key != "object"}
+            if parts[5] == "copy" and "requestId" in document:
+                request_id = document.get("requestId")
+                document = {key: value for key, value in document.items() if key != "requestId"}
             authority = self._automation_command_envelope(document, definition_id, object=False)[1]
             return self._automation_definition_publish(
                 start_response,
@@ -14807,6 +14814,7 @@ class MediaFlowApi:
                 value=candidate,
                 authority=authority,
                 action=parts[5],
+                request_id=request_id,
             )
         return self._error(start_response, 404, "not_found", "route was not found")
 
@@ -14930,6 +14938,7 @@ class MediaFlowApi:
         action: str,
         reason: str | None = None,
         enabled: bool | None = None,
+        request_id: str | None = None,
     ):
         """Publish one exact focused successor and echo its durable truth."""
 
@@ -14981,6 +14990,7 @@ class MediaFlowApi:
                         expected_version=authority[1],
                         expected_digest=authority[2],
                         candidate=value,
+                        request_id=request_id,
                         before_publish=lambda successor: prepared.append(
                             self._prepare_automation_binding_for_revision(successor)
                         ),

@@ -558,8 +558,9 @@ describe("Automation list Copy", () => {
           `${LIST_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
         ),
       ),
-    ) as { candidateId: string };
+    ) as { candidateId: string; requestId: string };
     expect(stored.candidateId).toBe(COPY_ID);
+    expect(stored.requestId).toMatch(/^copy-[0-9a-f]{32}$/);
     await user.click(
       within(dialog).getByRole("button", { name: "核对复制结果" }),
     );
@@ -572,6 +573,7 @@ describe("Automation list Copy", () => {
         call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`),
     );
     expect(reconcile?.url).toContain(`candidateId=${COPY_ID}`);
+    expect(reconcile?.url).toContain(`requestId=${stored.requestId}`);
     expect(
       calls.filter(
         (call) =>
@@ -584,6 +586,74 @@ describe("Automation list Copy", () => {
         `${LIST_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
       ),
     ).toBeNull();
+  });
+
+  it("keeps an empty first reconciliation pending until the original request commits", async () => {
+    const user = userEvent.setup();
+    let copyIntentReads = 0;
+    const calls = recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
+      ) {
+        return jsonResponse({ error: { code: "unavailable" } }, 503);
+      }
+      if (
+        call.method === "GET" &&
+        call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`)
+      ) {
+        copyIntentReads += 1;
+        return copyIntentReads === 1
+          ? jsonResponse(copyIntentDocument())
+          : jsonResponse(
+              copyIntentDocument({
+                committed: true,
+                committedDefinitionId: COPY_ID,
+                committedName: "Frozen tab copy",
+                currentDefinitionState: "current",
+                observedCommands: 1,
+                lastObserved: {
+                  auditId: "audit-copy-late",
+                  action: "copy",
+                  occurredAt: "2026-03-15T20:00:00+00:00",
+                  candidateId: COPY_ID,
+                  published: true,
+                },
+              }),
+            );
+      }
+      return baseResponder()(call);
+    });
+    const { table } = await renderConnected();
+    const dialog = await openCopyCard(user, table);
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    expect(await within(dialog).findByText("复制结果待核对")).toBeVisible();
+    await user.click(
+      within(dialog).getByRole("button", { name: "核对复制结果" }),
+    );
+    expect(
+      await within(dialog).findByText(/本次核对还没有看到原提交记录/),
+    ).toBeVisible();
+    expect(within(dialog).queryByRole("button", { name: "保存" })).toBeNull();
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" &&
+          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
+      ),
+    ).toHaveLength(1);
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "核对复制结果" }),
+    );
+    expect(await screen.findByText(/Frozen tab copy/)).toBeVisible();
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" &&
+          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
+      ),
+    ).toHaveLength(1);
   });
 
   it("shows a proved refusal in the card without creating a persistent success", async () => {

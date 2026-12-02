@@ -616,6 +616,7 @@ class AutomationWorkspaceCommandService:
         expected_version: int | None = None,
         expected_digest: str | None = None,
         candidate_id: str | None = None,
+        request_id: str | None = None,
     ) -> dict[str, object]:
         """Reconcile one submitted-but-unconfirmed Copy command from durable truth.
 
@@ -644,7 +645,12 @@ class AutomationWorkspaceCommandService:
         """
 
         self._identifier(definition_id, "copy intent")
-        active = self._require_active_read("copy intent")
+        try:
+            active = self._managed.active()
+            if active is not None:
+                self._managed.verify_integrity(active)
+        except Exception:
+            active = None
         if expected_revision_id is not None:
             # The submitted intent's fence identifies the authority the lost
             # Copy was submitted against; it is intentionally the historical
@@ -668,10 +674,21 @@ class AutomationWorkspaceCommandService:
                     side_effects="none",
                     next_action="reload the Active Automation inventory and reconcile again",
                 )
-        published_ids = self._active_ids(active)
+        if active is None:
+            published_ids: set[str] | None = None
+            source_present: bool | None = None
+            active_document = None
+        else:
+            published_ids = self._active_ids(active)
+            source_present = definition_id in published_ids
+            active_document = self._safe_active(active)
+        if request_id is not None:
+            self._copy_request_identifier(request_id)
         trail = self._definition_command_evidence(definition_id)
         evidence: dict[str, object] | None = None
         committed_id: str | None = None
+        committed_name: str | None = None
+        committed_state: dict[str, object] | None = None
         observed_commands = 0
         unresolved_proof = False
         for command in trail.commands:
@@ -686,6 +703,16 @@ class AutomationWorkspaceCommandService:
             if actor is not None and command.actor != actor:
                 continue
             if candidate_id is not None and observed_candidate_id != candidate_id:
+                continue
+            if request_id is not None:
+                if str(change.get("requestId") or "") != request_id:
+                    continue
+            elif candidate_id is not None:
+                # A copy ID alone cannot identify this exact submitted card:
+                # two tabs can derive the same candidate ID and one can lose
+                # while the other publishes. Legacy requests without a
+                # request ID remain readable, but this newer frozen-ID query
+                # must not claim another request's publication.
                 continue
             observed_commands += 1
             # Bind the evidence to the submitted intent: a command is only
@@ -715,7 +742,25 @@ class AutomationWorkspaceCommandService:
                     break
                 continue
             if proof.published:
+                try:
+                    submitted = AutomationTaskDefinition.from_document(candidate)
+                except ValueError:
+                    unresolved_proof = True
+                    evidence = {
+                        "auditId": command.audit_id[:64],
+                        "action": command_action,
+                        "occurredAt": command.occurred_at,
+                        "candidateId": observed_candidate_id,
+                        "published": False,
+                    }
+                    if expected_revision_id is not None:
+                        break
+                    continue
                 committed_id = observed_candidate_id
+                committed_name = _bounded(candidate.get("name"), MAX_DEFINITION_NAME_LENGTH)
+                committed_state = self._current_definition_state_evidence(
+                    observed_candidate_id, submitted
+                )
                 evidence = {
                     "auditId": command.audit_id[:64],
                     "action": command_action,
@@ -766,16 +811,31 @@ class AutomationWorkspaceCommandService:
                 "outcome is genuinely unpublished"
             )
         else:
-            next_action = "no pending copy command was observed for this definition"
+            next_action = (
+                "this read did not observe the original command; the request may still be "
+                "in flight, so reconcile again and do not resubmit it"
+            )
+        current_state = (
+            str(committed_state["currentDefinitionState"])
+            if committed_state is not None
+            else ("unreadable" if active is None else "unknown")
+        )
         return {
             "definitionId": definition_id,
-            "sourcePresent": definition_id in published_ids,
+            "sourcePresent": source_present,
             "committed": committed_id is not None,
             "committedDefinitionId": committed_id,
+            "committedName": committed_name,
+            "currentDefinitionState": current_state
+            if committed_id is not None
+            else ("unreadable" if active is None else "unknown"),
+            "currentDefinition": (
+                committed_state.get("currentDefinition") if committed_state is not None else None
+            ),
             "lastObserved": evidence,
             "observedCommands": observed_commands,
             "evidenceComplete": evidence_complete,
-            "active": self._safe_active(active),
+            "active": active_document,
             "sideEffects": "none",
             "nextAction": next_action,
         }
@@ -904,7 +964,8 @@ class AutomationWorkspaceCommandService:
             )
         else:
             next_action = (
-                "no removal command was observed for this principal and submitted revision"
+                "this read did not observe the original removal; the request may still be "
+                "in flight, so reconcile again and do not submit DELETE again"
             )
         return {
             "definitionId": definition_id,
@@ -1623,11 +1684,14 @@ class AutomationWorkspaceCommandService:
         expected_version: int,
         expected_digest: str,
         candidate: Mapping[str, object] | None = None,
+        request_id: str | None = None,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Publish one new, disabled copy with a fresh identity and no authority."""
 
         self._identifier(definition_id, "copy")
+        if request_id is not None:
+            self._copy_request_identifier(request_id)
         active = self._capture_active("copy")
         self._assert_current_authority(
             active, expected_revision_id, expected_version, expected_digest
@@ -1681,6 +1745,7 @@ class AutomationWorkspaceCommandService:
             actor=actor,
             audit_action="copy",
             source_id=definition_id,
+            request_id=request_id,
             before_publish=before_publish,
         )
 
@@ -1897,6 +1962,7 @@ class AutomationWorkspaceCommandService:
         actor: str,
         audit_action: str,
         source_id: str | None = None,
+        request_id: str | None = None,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None,
     ) -> ManagedConfigurationRevision:
         definition_id = str(normalized.get("id"))
@@ -1922,6 +1988,7 @@ class AutomationWorkspaceCommandService:
                     "sourceObjectId": (
                         str(source_id) if audit_action == "copy" and source_id else None
                     ),
+                    "requestId": request_id,
                     "publishedFromRevisionId": active.revision_id,
                 },
             )
@@ -2343,6 +2410,24 @@ class AutomationWorkspaceCommandService:
                 ),
             )
         return object_id
+
+    def _copy_request_identifier(self, request_id: object) -> str:
+        if (
+            not isinstance(request_id, str)
+            or not request_id
+            or len(request_id) > MAX_DEFINITION_ID_LENGTH
+            or not _SAFE_DEFINITION_ID.fullmatch(request_id)
+        ):
+            raise AutomationDefinitionSaveError(
+                "automation_definition_invalid_request",
+                "the Automation Copy request ID is not a safe bounded identifier",
+                status=400,
+                stage="copy intent",
+                durable_state="active_unchanged",
+                side_effects="none",
+                next_action="reopen the current Copy card and submit one new command",
+            )
+        return request_id
 
     def _active_ids(self, active: ManagedConfigurationRevision) -> set[str]:
         return {

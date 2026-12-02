@@ -403,9 +403,12 @@ export function normalizeAutomationCopyCandidate(
  */
 export interface AutomationCopyIntentModel {
   readonly definitionId: string;
-  readonly sourcePresent: boolean;
+  readonly sourcePresent: boolean | null;
   readonly committed: boolean;
   readonly committedDefinitionId: string | null;
+  readonly committedName: string | null;
+  readonly currentDefinitionState:
+    "current" | "modified" | "present" | "absent" | "unreadable" | "unknown";
   readonly lastObserved: {
     readonly auditId: string;
     readonly action: string;
@@ -421,7 +424,7 @@ export interface AutomationCopyIntentModel {
    * the resubmission block must hold.
    */
   readonly evidenceComplete: boolean;
-  readonly active: AutomationActiveIdentityModel;
+  readonly active: AutomationActiveIdentityModel | null;
   readonly nextAction: string;
 }
 
@@ -451,9 +454,25 @@ export function normalizeAutomationCopyIntent(
   }
   return {
     definitionId: text(source, "definitionId"),
-    sourcePresent: flag(source, "sourcePresent"),
+    sourcePresent:
+      source["sourcePresent"] === null || source["sourcePresent"] === undefined
+        ? null
+        : flag(source, "sourcePresent"),
     committed: flag(source, "committed"),
     committedDefinitionId: committedId,
+    committedName: optionalText(source, "committedName"),
+    currentDefinitionState: enumOrFail(
+      source["currentDefinitionState"] ?? "unknown",
+      "currentDefinitionState",
+      [
+        "current",
+        "modified",
+        "present",
+        "absent",
+        "unreadable",
+        "unknown",
+      ] as const,
+    ),
     lastObserved:
       observed === null
         ? null
@@ -470,7 +489,10 @@ export function normalizeAutomationCopyIntent(
     // the outcome unknown, so the release action can never appear merely
     // because a field was missing from the response.
     evidenceComplete: source["evidenceComplete"] === true,
-    active: normalizeAutomationActiveIdentity(source["active"]),
+    active:
+      source["active"] === null || source["active"] === undefined
+        ? null
+        : normalizeAutomationActiveIdentity(source["active"]),
     nextAction: text(source, "nextAction"),
   };
 }

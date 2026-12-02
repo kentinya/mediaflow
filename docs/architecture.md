@@ -382,6 +382,11 @@ The user-authorized 2026-12-02 V7 correction keeps the existing Create/Edit/Copy
 commands and execution authority. The Web Copy card sends an optional typed `object` beside the
 same source/observed-Active envelope; omission retains the legacy authority-only Copy request. The
 backend requires a fresh ID, disabled state, current source reference and unchanged permissions.
+An edited Copy also sends the random request identity retained with that frozen candidate. Copy
+reconciliation matches that exact request, principal, source, observed Active and copy ID; a copy
+ID without request identity is ambiguous and stays unknown. The read returns the committed
+candidate's name from durable evidence and the current saved state separately. An empty snapshot
+never proves non-submission while the original request may still commit.
 `GET .../removal-intent` extends the existing durable command-evidence chain for read-only
 reconciliation by the same principal, source and observed Active revision. It does not alter
 the removal transaction. Run-once confirmation and inline record expansion are Web presentation;

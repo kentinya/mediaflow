@@ -1003,6 +1003,9 @@ export function AutomationListPage({
       if (pending.candidateId !== null) {
         params.set("candidateId", pending.candidateId);
       }
+      if (pending.requestId !== null) {
+        params.set("requestId", pending.requestId);
+      }
       const result = await fetchAutomationCopyIntent(
         token,
         pending.sourceId,
@@ -1020,12 +1023,6 @@ export function AutomationListPage({
       }
       const intent = result.model;
       if (intent.committed && intent.committedDefinitionId !== null) {
-        const currentPage =
-          listQuery.data?.ok === true ? listQuery.data.model : null;
-        const currentName =
-          currentPage?.items.find(
-            (item) => item.document.id === intent.committedDefinitionId,
-          )?.document.name ?? null;
         clearCopyIntent(principalId, sourceId);
         setCopySession(readCopySession(principalId));
         setCopyNotes((current) => {
@@ -1036,11 +1033,15 @@ export function AutomationListPage({
         });
         showSuccessToast(
           {
-            message: currentName
-              ? `已从持久证据确认副本「${currentName}」；来源任务保持不变。`
-              : `已从持久证据确认副本 ${intent.committedDefinitionId}；来源任务保持不变。`,
-            copyDefinitionId: intent.committedDefinitionId,
-            copyName: currentName,
+            message: intent.committedName
+              ? `已从持久证据确认本次复制发布了停用副本「${intent.committedName}」；来源任务保持不变。`
+              : `已从持久证据确认本次复制已发布；副本内部 ID 为 ${intent.committedDefinitionId}。`,
+            copyDefinitionId:
+              intent.currentDefinitionState === "absent" ||
+              intent.currentDefinitionState === "unreadable"
+                ? undefined
+                : intent.committedDefinitionId,
+            copyName: intent.committedName,
           },
           { id: intent.committedDefinitionId, label: "刚刚复制" },
         );
@@ -1052,16 +1053,11 @@ export function AutomationListPage({
         intent.evidenceComplete &&
         intent.observedCommands === 0
       ) {
-        // A complete read that observed no command is a genuine
-        // non-publication: the resubmission block can be released.
-        clearCopyIntent(principalId, sourceId);
-        setCopySession(readCopySession(principalId));
-        setCopyNotes((current) => {
-          if (current[sourceId] === undefined) return current;
-          const next = { ...current };
-          delete next[sourceId];
-          return next;
-        });
+        setCopyNotes((current) => ({
+          ...current,
+          [sourceId]:
+            "本次核对还没有看到原提交记录，但请求可能仍在处理；请保留核对入口，稍后再次核对，不要重复提交。",
+        }));
         return;
       }
       setCopyNotes((current) => ({
@@ -1302,6 +1298,14 @@ export function AutomationListPage({
     definitionId: string,
     name: string | null,
     reconciled: boolean,
+    currentDefinitionState:
+      | "present"
+      | "modified"
+      | "absent"
+      | "unreadable"
+      | "current"
+      | "unknown"
+      | null,
   ) {
     setCopySession(readCopySession(principalId));
     setCopySourceId(null);
@@ -1309,12 +1313,17 @@ export function AutomationListPage({
       {
         message: reconciled
           ? name
-            ? `已从持久证据确认停用副本「${name}」；来源任务保持不变。`
-            : `已从持久证据确认停用副本 ${definitionId}；来源任务保持不变。`
+            ? `已从持久证据确认本次复制发布了停用副本「${name}」；来源任务保持不变。`
+            : `已从持久证据确认本次复制已发布；副本内部 ID 为 ${definitionId}。`
           : name
             ? `已保存停用副本「${name}」；来源任务和运行授权保持不变。`
             : `已保存停用副本 ${definitionId}；来源任务和运行授权保持不变。`,
-        copyDefinitionId: definitionId,
+        copyDefinitionId:
+          reconciled &&
+          (currentDefinitionState === "absent" ||
+            currentDefinitionState === "unreadable")
+            ? undefined
+            : definitionId,
         copyName: name,
         sourceDefinitionId: copySourceId ?? undefined,
       },

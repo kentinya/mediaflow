@@ -7739,6 +7739,7 @@ export async function copyAutomationDefinitionFocused(
     readonly definitionId: string;
     readonly authority: AutomationDefinitionAuthority;
     readonly object?: Record<string, unknown>;
+    readonly requestId?: string;
   },
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationMutationResult<AutomationPublicationModel>> {
@@ -7751,6 +7752,9 @@ export async function copyAutomationDefinitionFocused(
     {
       ...options.authority,
       ...(options.object === undefined ? {} : { object: options.object }),
+      ...(options.requestId === undefined
+        ? {}
+        : { requestId: options.requestId }),
     },
     normalizeAutomationPublication,
     fetchImpl,

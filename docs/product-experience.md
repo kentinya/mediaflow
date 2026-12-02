@@ -420,11 +420,13 @@ has its own list card, execution records expand in place, and ordinary success u
   its cause and next action. A stale conflict refreshes both list and configuration authority;
   a row and authority from different saved versions cannot be submitted together. Reread and show
   current values, then await another explicit save. Lost/5xx/malformed responses retain the original
-  principal/source/publication baseline and generated candidate ID, and offer `核对复制结果`,
+  principal/source/publication baseline, generated candidate ID and per-submit request identity, and
+  offer `核对复制结果`,
   including after reload or when the source is filtered away. Reconcile only that command; never repost
   automatically or show an earlier success as its result. Retained legacy Copy sessions remain
-  reconcilable here. Incomplete evidence stays unknown; only complete proof of non-publication
-  releases the repeat block.
+  readable here. A name in confirmed feedback comes from the committed candidate. An empty snapshot
+  does not release the repeat block because the original request may still commit; a same-baseline
+  copy from another tab is not this request's result.
 - **Run once state/action:** click the saved row's `运行一次`; a centered card shows the saved task,
   ResourceLibrary, source scope and `min(configured limit, 100)`. `取消` initially owns focus and
   sends nothing; `确认运行` sends the one existing command. Backend analysis, planning and safety

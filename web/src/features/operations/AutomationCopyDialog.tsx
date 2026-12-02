@@ -51,6 +51,7 @@ import {
 import {
   beginCopyIntent,
   clearCopyIntent,
+  newCopyRequestId,
   readCopySession,
   type PendingCopyIntent,
 } from "./automation-copy-session";
@@ -135,6 +136,14 @@ export function AutomationCopyDialog({
     definitionId: string,
     name: string | null,
     reconciled: boolean,
+    currentDefinitionState:
+      | "present"
+      | "modified"
+      | "absent"
+      | "unreadable"
+      | "current"
+      | "unknown"
+      | null,
   ) => void;
 }) {
   const token = useAuthToken();
@@ -310,6 +319,9 @@ export function AutomationCopyDialog({
       if (pending.candidateId !== null) {
         params.set("candidateId", pending.candidateId);
       }
+      if (pending.requestId !== null) {
+        params.set("requestId", pending.requestId);
+      }
       const result = await fetchAutomationCopyIntent(
         token,
         pending.sourceId,
@@ -326,10 +338,9 @@ export function AutomationCopyDialog({
         setPending(null);
         onCopied(
           result.model.committedDefinitionId,
-          pending.candidateId === result.model.committedDefinitionId
-            ? form?.name.trim() || null
-            : null,
+          result.model.committedName,
           true,
+          result.model.currentDefinitionState,
         );
         return;
       }
@@ -339,12 +350,10 @@ export function AutomationCopyDialog({
         result.model.evidenceComplete &&
         result.model.observedCommands === 0
       ) {
-        clearCopyIntent(principalId, pending.sourceId);
-        setPending(null);
         setCommandError({
-          kind: "rejected",
-          reason: "持久证据中没有观察到这次复制命令。",
-          next: "当前没有发布副本；核对最新来源后可以重新打开复制卡。",
+          kind: "unknown",
+          reason:
+            "本次核对还没有看到原提交记录，但请求可能仍在处理；请保留核对入口，稍后再次核对，不要重复保存。",
         });
         return;
       }
@@ -395,11 +404,20 @@ export function AutomationCopyDialog({
       version: candidate.active.revisionSequence,
       digest: candidate.active.digest,
     };
+    const requestId = newCopyRequestId();
+    if (requestId === null) {
+      setCommandError({
+        kind: "unavailable",
+        reason: "浏览器无法生成这次复制的请求身份，本次复制未提交。",
+      });
+      return;
+    }
     const begin = beginCopyIntent(
       principalId,
       sourceId,
       authorityFence,
       String(object.id),
+      requestId,
     );
     if (!begin.ok) {
       setCommandError({
@@ -431,6 +449,7 @@ export function AutomationCopyDialog({
           expectedVersion: authorityFence.version,
           expectedDigest: authorityFence.digest,
         },
+        requestId,
       });
       if (authStore.getGeneration() !== generation) return;
       if (!result.ok) {
@@ -481,7 +500,7 @@ export function AutomationCopyDialog({
       clearCopyIntent(principalId, sourceId);
       setPending(null);
       setDirty(false);
-      onCopied(copied.id, copied.name, false);
+      onCopied(copied.id, copied.name, false, "present");
     } catch {
       if (authStore.getGeneration() !== generation) return;
       setPending(begin.intent);
@@ -555,6 +574,7 @@ export function AutomationCopyDialog({
               <p>
                 这次复制可能已经发布。请先读取原提交的持久证据，不能重复保存同一提交。
               </p>
+              {commandError !== null && <p>{commandError.reason}</p>}
               <div className="mf-actions">
                 <button
                   type="button"
@@ -615,7 +635,12 @@ export function AutomationCopyDialog({
                 <Button
                   type="submit"
                   variant="primary"
-                  disabled={submitting || !copyAvailable || activeMismatch}
+                  disabled={
+                    submitting ||
+                    pending !== null ||
+                    !copyAvailable ||
+                    activeMismatch
+                  }
                 >
                   {submitting ? "正在保存…" : "保存"}
                 </Button>
