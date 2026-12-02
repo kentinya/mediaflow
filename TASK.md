@@ -293,3 +293,30 @@ Next: SAME TASK FIX LOOP。Developer 仅修分页恢复并跑受影响测试，B
 `.git/validation-evidence/d602f47c/b-review/`。候选已确认有阻塞，本轮不启动剩余 T4 全量门禁。
 
 Next: SAME TASK FIX LOOP。仅修同一移除读回旅程，不另开 Task。
+
+### Developer Readback Fix Handoff — READY FOR B REVIEW
+
+- 源码：实现 `190dad34`，位于 Task Base `c5cb219bfff8ce55ce06879934af9a9e818c64d5` 之后；未推送。本轮改动仅
+  `web/src/features/operations/AutomationListPage.tsx`、
+  `web/src/features/operations/AutomationListRemoval.test.tsx` 与
+  `web/tests/e2e/automation-lifecycle.python.spec.ts`。
+- P1-1（延后读回）：移除后的只读恢复改走本页已有的列表查询（`listQuery.refetch()`），不再自行
+  `fetch`。答复只在会话 generation 未变、路径仍是 `/operations/automation`、路由搜索仍等于提交时的
+  清单身份时应用；切到「执行记录」、改筛选或离开后不再跳转，也不把旧行当作结果。
+- P1-2（401／不可读）：函数改为返回页内列表查询的结果，授权拒绝由既有
+  `AuthorizedReadBoundary` 呈现；401 走 `OperationsApiError("unauthorized")` 的既有恢复
+  （清拒绝态并给「Sign in again」），不再产生未处理异常，不把已移除的行当成读回成功。
+- P1-3（焦点）：移除弹卡的退出不再由列表抢焦点；列表在目标页真实渲染完成（`isFetched` 且非
+  `isFetching`，且该页不是即将被替换的失效页）后才把焦点放到始终存在的可见控件（搜索框），
+  用户已移到的其它控件不被抢走。
+- 三条回归（Vitest）与两条真实 Python／Playwright 回归均在上一版本实现上失败、在当前实现上通过：
+  延后读回后留在执行记录、401 走既有授权恢复且不保留旧行、返回页渲染后焦点在列表控件；
+  真实原生覆盖延后原页 GET 后切标签，以及无引用页回退后 `#automation-search` 获得焦点。
+- 受影响专项：7 个自动化交互／模型文件 90 例、`AutomationRouter`+`AutomationRunOncePage` 18 例
+  通过；`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build` 通过；
+  真实 Python 自动化 `automation-lifecycle.python.spec.ts` 27 例通过；
+  `test_v2_automation_lifecycle.py` 44 例、`test_automation_definition_publication.py` 50 例通过；
+  治理检查与 `git diff --check` 通过。构建保留既有单包超过 500 kB 提示。
+- 本轮全部验证命令实测执行时间合计约 3 分 5 秒，低于本轮总用时的 30%。
+- 未执行：B 所有的 T4 全量门禁与完整原生矩阵（其余 3 个 Python 原生 spec、双主题与宽窄截图）；
+  本轮未改 Python、API、权限或执行器，因此按 Task 只重跑受影响后端专项。本交接不声明 PASS。
