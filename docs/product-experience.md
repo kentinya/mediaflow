@@ -734,10 +734,11 @@ read/check.
   remain readable while it runs. No secrets/private host paths or mutation-based probes.
 - **More menu:** `复制` uses the Add Storage card's four steps, prefills the source settings, and
   suggests an editable unused ID. A copy saves as disabled; use its own `更多 → 启用` when ready.
-  Enable, Disable and Remove show a centered confirmation card with the selected identity and
-  impact. Cancel does not write. Enabled library references block Disable; any library reference
-  blocks Remove. Enable does not apply the Disable reference check, and Remove changes configuration
-  only, never physical files.
+  Enable, Disable and Remove show a compact centered confirmation card with the selected identity
+  and impact. Long paths and library references wrap; if the body needs more room, it scrolls
+  vertically without moving the action buttons. Cancel does not write. Enabled library references
+  block Disable; any library reference blocks Remove. Enable does not apply the Disable reference
+  check, and Remove changes configuration only, never physical files.
 - **Browse:** use the provider type cards and paging. Selecting a type starts at its first page.
   When a type or page change keeps earlier rows visible during loading, the banner identifies
   them as the previous result.
