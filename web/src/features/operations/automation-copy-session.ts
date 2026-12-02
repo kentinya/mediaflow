@@ -30,6 +30,8 @@ export interface CopyAuthority {
 export interface PendingCopyIntent {
   readonly sourceId: string;
   readonly authority: CopyAuthority;
+  /** The exact generated copy ID submitted by the edited Copy card. */
+  readonly candidateId: string | null;
 }
 
 export interface CopySessionRead {
@@ -65,6 +67,11 @@ function safeSourceId(value: unknown): value is string {
     !value.includes("\\") &&
     !hasControlCharacter(value)
   );
+}
+
+function safeCandidateId(value: unknown): value is string | null {
+  if (value === null || value === undefined) return true;
+  return safeSourceId(value);
 }
 
 function safeAuthority(value: unknown): value is CopyAuthority {
@@ -114,6 +121,7 @@ interface StoredIntent {
   readonly version: 1;
   readonly sourceId: string;
   readonly authority: CopyAuthority;
+  readonly candidateId?: string;
 }
 
 function readIntent(value: unknown, expectedSourceId: string) {
@@ -125,7 +133,8 @@ function readIntent(value: unknown, expectedSourceId: string) {
   if (
     !safeSourceId(sourceId) ||
     sourceId !== expectedSourceId ||
-    !safeAuthority(source.authority)
+    !safeAuthority(source.authority) ||
+    !safeCandidateId(source.candidateId)
   ) {
     return null;
   }
@@ -136,6 +145,8 @@ function readIntent(value: unknown, expectedSourceId: string) {
       version: source.authority.version,
       digest: source.authority.digest,
     },
+    candidateId:
+      typeof source.candidateId === "string" ? source.candidateId : null,
   } satisfies PendingCopyIntent;
 }
 
@@ -203,6 +214,7 @@ export function beginCopyIntent(
   principalId: string | null,
   sourceId: string,
   authority: CopyAuthority,
+  candidateId: string | null = null,
 ): BeginCopyResult {
   const session = storage();
   const segment = principalId === null ? null : principalSegment(principalId);
@@ -212,6 +224,9 @@ export function beginCopyIntent(
   if (!safeAuthority(authority)) {
     return { ok: false, reason: "invalid-authority" };
   }
+  if (!safeCandidateId(candidateId)) {
+    return { ok: false, reason: "identity-unavailable" };
+  }
   const existing = readCopySession(principalId);
   if (existing.pending.some((item) => item.sourceId === sourceId)) {
     return { ok: false, reason: "already-pending" };
@@ -219,13 +234,18 @@ export function beginCopyIntent(
   if (existing.pending.length >= MAX_PENDING) {
     return { ok: false, reason: "capacity" };
   }
-  const stored: StoredIntent = { version: 1, sourceId, authority };
+  const stored: StoredIntent = {
+    version: 1,
+    sourceId,
+    authority,
+    ...(candidateId === null ? {} : { candidateId }),
+  };
   try {
     session.setItem(listKey(segment, sourceId), JSON.stringify(stored));
   } catch {
     return { ok: false, reason: "storage-unavailable" };
   }
-  return { ok: true, intent: { sourceId, authority } };
+  return { ok: true, intent: { sourceId, authority, candidateId } };
 }
 
 /**

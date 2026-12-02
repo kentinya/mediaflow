@@ -1696,6 +1696,7 @@ import {
   normalizeAutomationPublication,
   normalizeAutomationPublicationReconciliation,
   normalizeAutomationRemovalImpact,
+  normalizeAutomationRemovalIntent,
   normalizeAutomationSchedulePreview,
   type AutomationDefinitionFormAuthorityModel,
   type AutomationCopyCandidateModel,
@@ -1704,6 +1705,7 @@ import {
   type AutomationPublicationModel,
   type AutomationPublicationReconciliationModel,
   type AutomationRemovalImpactModel,
+  type AutomationRemovalIntentModel,
   type AutomationSchedulePreviewModel,
 } from "../../entities/operations/automation-lifecycle";
 import {
@@ -7606,6 +7608,23 @@ export async function fetchAutomationCopyIntent(
   );
 }
 
+/** Read the exact durable outcome of one lost Automation removal command. */
+export async function fetchAutomationRemovalIntent(
+  token: string | null,
+  definitionId: string,
+  fetchImpl: FetchLike = fetch,
+  query = "",
+): Promise<AutomationMutationResult<AutomationRemovalIntentModel>> {
+  if (!isSafeIdentifier(definitionId))
+    return { ok: false, status: 400, code: "invalid_request" };
+  return fetchAutomationDocument(
+    token,
+    `${AUTOMATION_DEFINITIONS_BASE}/${encodeURIComponent(definitionId)}/removal-intent${query}`,
+    normalizeAutomationRemovalIntent,
+    fetchImpl,
+  );
+}
+
 export async function reconcileAutomationPublicationFocused(
   token: string | null,
   definitionId: string,
@@ -7719,6 +7738,7 @@ export async function copyAutomationDefinitionFocused(
   options: {
     readonly definitionId: string;
     readonly authority: AutomationDefinitionAuthority;
+    readonly object?: Record<string, unknown>;
   },
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationMutationResult<AutomationPublicationModel>> {
@@ -7728,7 +7748,10 @@ export async function copyAutomationDefinitionFocused(
     token,
     "POST",
     `${AUTOMATION_DEFINITIONS_BASE}/${encodeURIComponent(options.definitionId)}/copy`,
-    { ...options.authority },
+    {
+      ...options.authority,
+      ...(options.object === undefined ? {} : { object: options.object }),
+    },
     normalizeAutomationPublication,
     fetchImpl,
   );

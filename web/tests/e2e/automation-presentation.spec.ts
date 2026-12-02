@@ -75,12 +75,12 @@ for (const width of [1536, 390]) {
     });
     await expect(records).toBeVisible();
     const failed = records.getByRole("row").filter({ hasText: "missing" });
-    const details = failed.getByRole("button", { name: "查看详情" });
+    const details = failed.getByRole("button");
     await expect(details).toHaveAttribute("aria-expanded", "false");
     await expect(failed.getByRole("button")).toHaveCount(1);
-    await expect(records.getByRole("button", { name: "查看详情" })).toHaveCount(
-      2,
-    );
+    await expect(
+      records.locator(".mf-automation-record-row").getByRole("button"),
+    ).toHaveCount(2);
     await expect(
       records.getByRole("button", {
         name: /打开任务中心运行|打开定义设置/,
@@ -152,7 +152,8 @@ for (const width of [1536, 390]) {
     await expect(
       records.getByRole("link", { includeHidden: true }),
     ).toHaveCount(0);
-    await page.getByRole("button", { name: "收起详情" }).click();
+    await details.focus();
+    await page.keyboard.press("Enter");
     await expect(evidence).toBeHidden();
     expect(writes).toEqual([]);
 

@@ -888,6 +888,133 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertFalse(empty_intent["committed"])
 
+    def test_edited_copy_candidate_publishes_once_and_remains_disabled(self) -> None:
+        self.request("POST", BASE, {**self.authority(), "object": _definition()})
+        status, candidate = self.request("GET", f"{BASE}/nightly/copy-candidate")
+        self.assertEqual(status, 200)
+        self.assertEqual(candidate["definition"]["name"], "Automation nightly（副本）")
+        self.assertFalse(candidate["definition"]["enabled"])
+        copy_id = candidate["definition"]["id"]
+        self.assertNotEqual(copy_id, "nightly")
+        self.assertEqual(candidate["active"]["revisionId"], self.authority()["expectedRevisionId"])
+
+        edited = {
+            **candidate["definition"],
+            "name": "Nightly edited copy",
+            "itemLimit": 7,
+            "enabled": False,
+        }
+        status, copied = self.request(
+            "POST",
+            f"{BASE}/nightly/copy",
+            {**self.authority(), "object": edited},
+        )
+        self.assertEqual(status, 200, copied)
+        self.assertEqual(copied["definition"]["id"], copy_id)
+        self.assertEqual(copied["definition"]["name"], "Nightly edited copy")
+        self.assertEqual(copied["definition"]["itemLimit"], 7)
+        self.assertFalse(copied["definition"]["enabled"])
+        active_definitions = self.managed.active().document["automationTaskDefinitions"]
+        source = next(item for item in active_definitions if item["id"] == "nightly")
+        self.assertEqual(source["name"], "Automation nightly")
+        self.assertEqual(
+            [item["id"] for item in active_definitions if item["id"] == copy_id],
+            [copy_id],
+        )
+
+        status, intent = self.request(
+            "GET",
+            f"{BASE}/nightly/copy-intent",
+            query=(
+                f"expectedRevisionId={candidate['active']['revisionId']}"
+                f"&expectedVersion={candidate['active']['revisionSequence']}"
+                f"&expectedDigest={candidate['active']['digest']}"
+                f"&candidateId={copy_id}"
+            ),
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(intent["committed"])
+        self.assertEqual(intent["committedDefinitionId"], copy_id)
+        other_actor = self.api._automation_workspace.copy_intent(
+            "nightly",
+            actor="someone-else",
+            expected_revision_id=candidate["active"]["revisionId"],
+            expected_version=candidate["active"]["revisionSequence"],
+            expected_digest=candidate["active"]["digest"],
+            candidate_id=copy_id,
+        )
+        self.assertFalse(other_actor["committed"])
+        self.assertEqual(other_actor["observedCommands"], 0)
+
+        status, refused = self.request(
+            "POST",
+            f"{BASE}/nightly/copy",
+            {
+                **self.authority(),
+                "object": {
+                    **candidate["definition"],
+                    "name": "Must stay disabled",
+                    "enabled": True,
+                },
+            },
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(self.managed.active().version, copied["active"]["version"])
+
+    def test_removal_intent_proves_the_exact_actor_and_base_revision(self) -> None:
+        self.request("POST", BASE, {**self.authority(), "object": _definition()})
+        fence = self.authority()
+        status, removed = self.request("DELETE", f"{BASE}/nightly", fence)
+        self.assertEqual(status, 200, removed)
+        query = (
+            f"expectedRevisionId={fence['expectedRevisionId']}"
+            f"&expectedVersion={fence['expectedVersion']}"
+            f"&expectedDigest={fence['expectedDigest']}"
+        )
+        status, intent = self.request("GET", f"{BASE}/nightly/removal-intent", query=query)
+        self.assertEqual(status, 200, intent)
+        self.assertTrue(intent["committed"])
+        self.assertEqual(intent["currentDefinitionState"], "absent")
+        self.assertTrue(intent["evidenceComplete"])
+        self.assertIsNotNone(intent["active"])
+        self.assertTrue(intent["lastObserved"]["published"])
+
+        other_actor = self.api._automation_workspace.removal_intent(
+            "nightly",
+            actor="someone-else",
+            expected_revision_id=fence["expectedRevisionId"],
+            expected_version=fence["expectedVersion"],
+            expected_digest=fence["expectedDigest"],
+        )
+        self.assertFalse(other_actor["committed"])
+        self.assertEqual(other_actor["observedCommands"], 0)
+
+        reopened = MediaFlowApi(
+            self.runtime,
+            account_service=self.accounts.service,
+            configuration_service=self.managed,
+            bootstrap_document=self.document,
+        )
+        original = self.api
+        self.api = reopened
+        try:
+            status, reopened_intent = self.request(
+                "GET", f"{BASE}/nightly/removal-intent", query=query
+            )
+        finally:
+            self.api = original
+        self.assertEqual(status, 200, reopened_intent)
+        self.assertTrue(reopened_intent["committed"])
+
+    def test_removal_intent_rejects_an_incomplete_observed_identity(self) -> None:
+        status, body = self.request(
+            "GET",
+            f"{BASE}/nightly/removal-intent",
+            query="expectedRevisionId=revision-only",
+        )
+        self.assertEqual(status, 400, body)
+        self.assertEqual(body["error"]["code"], "automation_definition_invalid_request")
+
     def test_retained_history_ignores_an_unpublished_draft(self) -> None:
         """P1 regression: a compatible open successor Draft is never
         substituted for the removed definition's published history. The

@@ -436,7 +436,7 @@ class AutomationWorkspaceCommandService:
         stored, definition_state = self._resolve_source(active, definition_id, "copy")
         values = self._form_projection(stored)
         values["id"] = self._allocate_copy_id(definition_id, self._active_ids(active))
-        values["name"] = f"{str(stored.get('name') or definition_id)[:115]} copy"
+        values["name"] = self._copy_name(stored.get("name"), definition_id)
         values["enabled"] = False
         return {
             "definition": values,
@@ -449,6 +449,12 @@ class AutomationWorkspaceCommandService:
                 "disabled Active definition without authority"
             ),
         }
+
+    @staticmethod
+    def _copy_name(name: object, source_id: str) -> str:
+        suffix = "（副本）"
+        bounded = str(name or source_id)
+        return f"{bounded[: MAX_DEFINITION_NAME_LENGTH - len(suffix)]}{suffix}"
 
     def removal_impact(self, definition_id: str) -> dict[str, object]:
         """Bounded evidence that decides whether a removal is safe and complete."""
@@ -605,9 +611,11 @@ class AutomationWorkspaceCommandService:
         self,
         definition_id: str,
         *,
+        actor: str | None = None,
         expected_revision_id: str | None = None,
         expected_version: int | None = None,
         expected_digest: str | None = None,
+        candidate_id: str | None = None,
     ) -> dict[str, object]:
         """Reconcile one submitted-but-unconfirmed Copy command from durable truth.
 
@@ -672,8 +680,12 @@ class AutomationWorkspaceCommandService:
             candidate = change.get("after") or change.get("candidate")
             if not isinstance(candidate, dict):
                 continue
-            candidate_id = str(candidate.get("id") or "")
-            if not candidate_id or candidate_id == definition_id:
+            observed_candidate_id = str(candidate.get("id") or "")
+            if not observed_candidate_id or observed_candidate_id == definition_id:
+                continue
+            if actor is not None and command.actor != actor:
+                continue
+            if candidate_id is not None and observed_candidate_id != candidate_id:
                 continue
             observed_commands += 1
             # Bind the evidence to the submitted intent: a command is only
@@ -684,7 +696,7 @@ class AutomationWorkspaceCommandService:
             command_fence = str(change.get("publishedFromRevisionId") or "")
             if expected_revision_id is not None and command_fence != expected_revision_id:
                 continue
-            proof = self._candidate_publication(command.revision_id, candidate_id)
+            proof = self._candidate_publication(command.revision_id, observed_candidate_id)
             if not proof.available:
                 # The command is located but its own revision's publication
                 # proof could not be read from durable authority.  That is an
@@ -696,19 +708,19 @@ class AutomationWorkspaceCommandService:
                         "auditId": command.audit_id[:64],
                         "action": command_action,
                         "occurredAt": command.occurred_at,
-                        "candidateId": candidate_id,
+                        "candidateId": observed_candidate_id,
                         "published": False,
                     }
                 if expected_revision_id is not None:
                     break
                 continue
             if proof.published:
-                committed_id = candidate_id
+                committed_id = observed_candidate_id
                 evidence = {
                     "auditId": command.audit_id[:64],
                     "action": command_action,
                     "occurredAt": command.occurred_at,
-                    "candidateId": candidate_id,
+                    "candidateId": observed_candidate_id,
                     "published": True,
                     "publishedRevisionId": proof.revision_id,
                 }
@@ -722,7 +734,7 @@ class AutomationWorkspaceCommandService:
                     "auditId": command.audit_id[:64],
                     "action": command_action,
                     "occurredAt": command.occurred_at,
-                    "candidateId": candidate_id,
+                    "candidateId": observed_candidate_id,
                     "published": False,
                 }
             if expected_revision_id is not None:
@@ -768,6 +780,145 @@ class AutomationWorkspaceCommandService:
             "nextAction": next_action,
         }
 
+    def removal_intent(
+        self,
+        definition_id: str,
+        *,
+        actor: str,
+        expected_revision_id: str | None = None,
+        expected_version: int | None = None,
+        expected_digest: str | None = None,
+    ) -> dict[str, object]:
+        """Reconcile one lost Automation removal from exact durable evidence.
+
+        This is a read-only extension of the existing command trail. It never
+        retries DELETE, and it binds a claimed removal to the same principal,
+        source identity and observed Active revision. The current Active is
+        read separately so a later recreation of the same ID is not presented
+        as the result of this command.
+        """
+
+        self._identifier(definition_id, "removal intent")
+        if expected_revision_id is not None and (
+            not isinstance(expected_revision_id, str)
+            or not expected_revision_id
+            or not isinstance(expected_digest, str)
+            or not expected_digest
+            or isinstance(expected_version, bool)
+            or not isinstance(expected_version, int)
+        ):
+            raise AutomationDefinitionSaveError(
+                "automation_definition_invalid_request",
+                "the removal-intent reconciliation requires the observed Active "
+                "revision identity (expectedRevisionId, expectedVersion and "
+                "expectedDigest)",
+                status=400,
+                stage="removal intent",
+                durable_state="active_unchanged",
+                side_effects="none",
+                next_action="reload the Active Automation inventory and reconcile again",
+            )
+
+        current_active = None
+        try:
+            current_active = self._managed.active()
+            if current_active is not None:
+                self._managed.verify_integrity(current_active)
+        except Exception:
+            current_active = None
+
+        if current_active is None:
+            current_state = "unreadable"
+            source_present = None
+            active = None
+        else:
+            present_ids = self._active_ids(current_active)
+            source_present = definition_id in present_ids
+            current_state = "present" if source_present else "absent"
+            active = self._safe_active(current_active)
+
+        trail = self._definition_command_evidence(definition_id)
+        evidence: dict[str, object] | None = None
+        committed = False
+        observed_commands = 0
+        unresolved_proof = False
+        for command in trail.commands:
+            change = command.context
+            if command.action != "remove" or command.actor != actor:
+                continue
+            if str(change.get("routeObjectId") or "") != definition_id:
+                continue
+            command_fence = str(change.get("publishedFromRevisionId") or "")
+            if expected_revision_id is not None and command_fence != expected_revision_id:
+                continue
+            observed_commands += 1
+            proof = self._candidate_publication(
+                command.revision_id, definition_id, expect_absent=True
+            )
+            if not proof.available:
+                unresolved_proof = True
+                if evidence is None:
+                    evidence = {
+                        "auditId": command.audit_id[:64],
+                        "action": command.action,
+                        "occurredAt": command.occurred_at,
+                        "baseRevisionId": command_fence,
+                        "published": False,
+                    }
+                continue
+            if proof.published:
+                committed = True
+                evidence = {
+                    "auditId": command.audit_id[:64],
+                    "action": command.action,
+                    "occurredAt": command.occurred_at,
+                    "baseRevisionId": command_fence,
+                    "published": True,
+                    "publishedRevisionId": proof.revision_id,
+                }
+                break
+            if evidence is None:
+                evidence = {
+                    "auditId": command.audit_id[:64],
+                    "action": command.action,
+                    "occurredAt": command.occurred_at,
+                    "baseRevisionId": command_fence,
+                    "published": False,
+                }
+
+        evidence_complete = trail.complete and not unresolved_proof
+        if committed:
+            next_action = (
+                "this removal is proved by durable activation evidence; reload the "
+                "current Automation inventory instead of submitting DELETE again"
+            )
+        elif not evidence_complete:
+            next_action = (
+                "the removal outcome is unknown because command evidence could not be "
+                "read completely; reconcile again and do not repeat DELETE"
+            )
+        elif observed_commands > 0:
+            next_action = (
+                "the observed removal command was not published; review the current "
+                "definition and decide deliberately whether to remove it again"
+            )
+        else:
+            next_action = (
+                "no removal command was observed for this principal and submitted revision"
+            )
+        return {
+            "definitionId": definition_id,
+            "sourcePresent": source_present,
+            "committed": committed,
+            "observedCommands": observed_commands,
+            "evidenceComplete": evidence_complete,
+            "lastObserved": evidence,
+            "currentDefinitionState": current_state,
+            "active": active,
+            "sideEffects": "none",
+            "nextAction": next_action,
+        }
+
     def _definition_command_evidence(self, definition_id: str) -> _DefinitionCommandEvidence:
         """The definition's durable create/copy command audits, newest first.
 
@@ -799,7 +950,14 @@ class AutomationWorkspaceCommandService:
             # (``draft_edit``); the command identity lives in the
             # objectChange context.
             command_action = str(change.get("action"))
-            if command_action not in {"copy", "create", "edit", "enable", "disable"}:
+            if command_action not in {
+                "copy",
+                "create",
+                "edit",
+                "enable",
+                "disable",
+                "remove",
+            }:
                 return
             # Copy commands carry their source explicitly; create commands
             # have no source identity at all, so they only reconcile for a
@@ -882,7 +1040,11 @@ class AutomationWorkspaceCommandService:
         return _DefinitionCommandEvidence(tuple(deduplicated), complete)
 
     def _candidate_publication(
-        self, command_revision_id: str, candidate_id: str
+        self,
+        command_revision_id: str,
+        candidate_id: str,
+        *,
+        expect_absent: bool = False,
     ) -> _PublicationProof:
         """Whether one command's own revision provably published its candidate.
 
@@ -913,7 +1075,8 @@ class AutomationWorkspaceCommandService:
             values = self._objects._automation_definition_objects(revision.document)
         except (ValueError, KeyError):
             return _PublicationProof(None, False)
-        if not any(str(item.get("id")) == candidate_id for item in values):
+        candidate_present = any(str(item.get("id")) == candidate_id for item in values)
+        if candidate_present == expect_absent:
             # The revision is readable and provably does not contain this
             # candidate, so this command did not publish it. That is a real
             # negative answer, not unavailable evidence.
@@ -1459,6 +1622,7 @@ class AutomationWorkspaceCommandService:
         expected_revision_id: str,
         expected_version: int,
         expected_digest: str,
+        candidate: Mapping[str, object] | None = None,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Publish one new, disabled copy with a fresh identity and no authority."""
@@ -1469,10 +1633,45 @@ class AutomationWorkspaceCommandService:
             active, expected_revision_id, expected_version, expected_digest
         )
         stored, _state = self._resolve_source(active, definition_id, "copy")
-        values = self._form_projection(stored)
-        values["id"] = self._allocate_copy_id(definition_id, self._active_ids(active))
-        values["name"] = f"{str(stored.get('name') or definition_id)[:115]} copy"
-        values["enabled"] = False
+        if candidate is None:
+            values = self._form_projection(stored)
+            values["id"] = self._allocate_copy_id(definition_id, self._active_ids(active))
+            values["name"] = self._copy_name(stored.get("name"), definition_id)
+            values["enabled"] = False
+        else:
+            if not isinstance(candidate, Mapping):
+                raise self._invalid(
+                    "the Automation Task Definition copy candidate must be an object",
+                    definition_id,
+                    "compose",
+                )
+            if candidate.get("enabled") is True:
+                raise self._invalid(
+                    "a copied Automation Task Definition must remain disabled",
+                    definition_id,
+                    "compose",
+                )
+            candidate_id = candidate.get("id")
+            if not isinstance(candidate_id, str):
+                raise self._invalid(
+                    "a copied Automation Task Definition requires a new id",
+                    definition_id,
+                    "compose",
+                )
+            self._identifier(candidate_id, "copy")
+            if candidate_id == definition_id or candidate_id in self._active_ids(active):
+                raise AutomationDefinitionSaveError(
+                    "automation_definition_duplicate",
+                    "a copy requires a new identity that is not already published",
+                    status=409,
+                    definition_id=candidate_id,
+                    stage="compose",
+                    durable_state="active_unchanged",
+                    side_effects="none",
+                    next_action="review the generated copy ID and save again",
+                )
+            values = self._compose(candidate, active, None)
+            values["enabled"] = False
         normalized = self._normalize_or_reject(values, None)
         self._validate_reference(normalized, active.document, None)
         return self._publish(

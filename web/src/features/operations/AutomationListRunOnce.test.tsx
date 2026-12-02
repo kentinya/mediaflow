@@ -296,6 +296,17 @@ function row(table: ReturnType<typeof within>) {
   return table.getByRole("row", { name: /Nightly automation/ });
 }
 
+async function confirmRunOnce(
+  user: ReturnType<typeof userEvent.setup>,
+  target: ReturnType<typeof within>,
+) {
+  await user.click(target.getByRole("button", { name: "运行一次" }));
+  const dialog = await screen.findByRole("dialog", { name: "确认运行一次" });
+  expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus();
+  await user.click(within(dialog).getByRole("button", { name: "确认运行" }));
+  return dialog;
+}
+
 afterEach(() => {
   cleanup();
   authStore.clearToken();
@@ -306,6 +317,34 @@ afterEach(() => {
 });
 
 describe("Automation list Run once", () => {
+  it("confirms the saved scope and caps the displayed limit without submitting", async () => {
+    const user = userEvent.setup();
+    const calls = recordingFetch((call) =>
+      baseResponder(
+        listDocument([
+          definitionDocument({ itemLimit: 500, sourceScope: "电影" }),
+        ]),
+      )(call),
+    );
+    const { table } = await renderConnected();
+    const target = within(row(table));
+    await user.click(target.getByRole("button", { name: "运行一次" }));
+    const dialog = await screen.findByRole("dialog", { name: "确认运行一次" });
+    expect(within(dialog).getByText("电影")).toBeVisible();
+    expect(within(dialog).getByText("100 项")).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus();
+    expect(
+      calls.filter(
+        (call) => call.method === "POST" && call.url.endsWith("/run-once"),
+      ),
+    ).toHaveLength(0);
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "确认运行一次" })).toBeNull(),
+    );
+    expect(target.getByRole("button", { name: "运行一次" })).toHaveFocus();
+  });
+
   it("submits one row's exact saved revision, stays on the list, and links to its Task", async () => {
     const user = userEvent.setup();
     const pending = deferred<Response>();
@@ -316,12 +355,21 @@ describe("Automation list Run once", () => {
       return baseResponder()(call);
     });
     const { table, router } = await renderConnected();
-    const run = within(row(table)).getByRole("button", { name: "运行一次" });
-    await user.click(run);
+    const target = within(row(table));
+    await user.click(target.getByRole("button", { name: "运行一次" }));
+    const dialog = await screen.findByRole("dialog", { name: "确认运行一次" });
+    expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus();
+    expect(
+      calls.filter(
+        (call) => call.method === "POST" && call.url.endsWith("/run-once"),
+      ),
+    ).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "确认运行" }));
 
     expect(router.state.location.pathname).toBe("/operations/automation");
-    expect(run).toHaveTextContent("正在提交…");
-    expect(run).toHaveAttribute("aria-disabled", "true");
+    expect(
+      within(dialog).getByRole("button", { name: "正在提交…" }),
+    ).toBeDisabled();
     const posts = calls.filter(
       (call) => call.method === "POST" && call.url.endsWith("/run-once"),
     );
@@ -335,11 +383,13 @@ describe("Automation list Run once", () => {
     expect(posts[0]?.body?.admissionRequestId).toEqual(expect.any(String));
 
     pending.resolve(jsonResponse(runOnceDocument(), 202));
-    await waitFor(() => expect(run).toHaveTextContent("运行一次"));
-    expect(await within(row(table)).findByText("已提交")).toBeVisible();
-    expect(within(row(table)).getByText(/任务已受理，尚未完成/)).toBeVisible();
-    const link = within(row(table)).getByRole("link", { name: "查看任务" });
-    expect(link.getAttribute("href")).toContain("/operations?run=task-1");
+    expect(
+      await screen.findByText(
+        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "查看本次任务" })).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "确认运行一次" })).toBeNull();
     // The admission response ended the busy state; it did not wait for the
     // Worker and it did not navigate away.
     expect(router.state.location.pathname).toBe("/operations/automation");
@@ -348,6 +398,11 @@ describe("Automation list Run once", () => {
         (call) => call.method === "POST" && call.url.endsWith("/run-once"),
       ),
     ).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "查看本次任务" }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/operations"),
+    );
+    expect(router.state.location.search).toMatchObject({ run: "task-1" });
   });
 
   it("replaces the row's previous success when the next explicit submission is refused", async () => {
@@ -367,22 +422,24 @@ describe("Automation list Run once", () => {
     });
     const { table } = await renderConnected();
     const target = within(row(table));
-    await user.click(target.getByRole("button", { name: "运行一次" }));
-    expect(await target.findByText("已提交")).toBeVisible();
+    await confirmRunOnce(user, target);
     expect(
-      target.getByRole("link", { name: "查看任务" }).getAttribute("href"),
-    ).toContain("/operations?run=first-task");
+      await screen.findByText(
+        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
+      ),
+    ).toBeVisible();
 
     // The first success hint is still inside its display window. A second
     // explicit click must present the second attempt, never the earlier Task.
-    await user.click(target.getByRole("button", { name: "运行一次" }));
+    await confirmRunOnce(user, target);
     expect(await target.findByText("未能提交")).toBeVisible();
     expect(
       target.getByText("当前整理任务已满，本次提交未受理。"),
     ).toBeVisible();
-    expect(target.queryByText("已提交")).not.toBeInTheDocument();
     expect(
-      target.queryByRole("link", { name: "查看任务" }),
+      screen.queryByText(
+        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
+      ),
     ).not.toBeInTheDocument();
     expect(posts).toBe(2);
     expect(
@@ -420,20 +477,22 @@ describe("Automation list Run once", () => {
     });
     const { table } = await renderConnected();
     const target = within(row(table));
-    await user.click(target.getByRole("button", { name: "运行一次" }));
-    expect(await target.findByText("已提交")).toBeVisible();
+    await confirmRunOnce(user, target);
     expect(
-      target.getByRole("link", { name: "查看任务" }).getAttribute("href"),
-    ).toContain("/operations?run=first-task");
+      await screen.findByText(
+        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
+      ),
+    ).toBeVisible();
 
-    await user.click(target.getByRole("button", { name: "运行一次" }));
+    await confirmRunOnce(user, target);
     expect(await target.findByText("暂未收到回复")).toBeVisible();
     expect(
       target.getByText("任务可能已提交，请先查看提交结果。"),
     ).toBeVisible();
-    expect(target.queryByText("已提交")).not.toBeInTheDocument();
     expect(
-      target.queryByRole("link", { name: "查看任务" }),
+      screen.queryByText(
+        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
+      ),
     ).not.toBeInTheDocument();
 
     const postCalls = calls.filter(
@@ -452,10 +511,11 @@ describe("Automation list Run once", () => {
 
     // The recovery action reads the request of this click, not the older one.
     await user.click(target.getByRole("button", { name: "查看提交结果" }));
-    expect(await target.findByText("已提交")).toBeVisible();
     expect(
-      target.getByRole("link", { name: "查看任务" }).getAttribute("href"),
-    ).toContain("/operations?run=second-task");
+      await screen.findByText(
+        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
+      ),
+    ).toBeVisible();
     const reconcile = calls.find(
       (call) =>
         call.method === "GET" &&
@@ -472,7 +532,7 @@ describe("Automation list Run once", () => {
     ).toHaveLength(2);
   });
 
-  it("links the newest admission for the row and keeps other rows' feedback", async () => {
+  it("replaces the transient success with the newest admitted Task", async () => {
     const user = userEvent.setup();
     const otherId = "other-task";
     const list = listDocument([
@@ -497,30 +557,26 @@ describe("Automation list Run once", () => {
     const target = within(row(table));
     const other = within(table.getByRole("row", { name: /Other automation/ }));
 
-    await user.click(other.getByRole("button", { name: "运行一次" }));
-    expect(await other.findByText("已提交")).toBeVisible();
-
-    await user.click(target.getByRole("button", { name: "运行一次" }));
-    expect(await target.findByText("已提交")).toBeVisible();
+    await confirmRunOnce(user, other);
     expect(
-      target.getByRole("link", { name: "查看任务" }).getAttribute("href"),
-    ).toContain("/operations?run=first-task");
+      await screen.findByRole("button", { name: "查看本次任务" }),
+    ).toBeVisible();
 
-    await user.click(target.getByRole("button", { name: "运行一次" }));
+    await confirmRunOnce(user, target);
+    expect(
+      await screen.findByRole("button", { name: "查看本次任务" }),
+    ).toBeVisible();
+
+    await confirmRunOnce(user, target);
     await waitFor(() => expect(mainPosts).toBe(2));
-    await waitFor(() =>
-      expect(
-        target.getByRole("link", { name: "查看任务" }).getAttribute("href"),
-      ).toContain("/operations?run=second-task"),
-    );
     expect(
-      target.getByRole("link", { name: "查看任务" }).getAttribute("href"),
-    ).not.toContain("first-task");
-    // The other row's earlier admission is independent and still shown.
-    expect(other.getByText("已提交")).toBeVisible();
+      await screen.findByText(
+        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
+      ),
+    ).toBeVisible();
     expect(
-      other.getByRole("link", { name: "查看任务" }).getAttribute("href"),
-    ).toContain("/operations?run=other-task");
+      screen.getAllByRole("button", { name: "查看本次任务" }),
+    ).toHaveLength(1);
     expect(
       calls.filter(
         (call) => call.method === "POST" && call.url.endsWith("/run-once"),
@@ -548,9 +604,8 @@ describe("Automation list Run once", () => {
       return baseResponder()(call);
     });
     const { table } = await renderConnected();
-    await user.click(
-      within(row(table)).getByRole("button", { name: "运行一次" }),
-    );
+    const target = within(row(table));
+    await confirmRunOnce(user, target);
 
     expect(await within(row(table)).findByText("暂未收到回复")).toBeVisible();
     expect(
@@ -569,7 +624,11 @@ describe("Automation list Run once", () => {
     await user.click(
       within(row(table)).getByRole("button", { name: "查看提交结果" }),
     );
-    expect(await within(row(table)).findByText("已提交")).toBeVisible();
+    expect(
+      await screen.findByText(
+        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
+      ),
+    ).toBeVisible();
     const reconcile = calls.find(
       (call) =>
         call.method === "GET" &&
@@ -581,11 +640,7 @@ describe("Automation list Run once", () => {
         (call) => call.method === "POST" && call.url.endsWith("/run-once"),
       ),
     ).toHaveLength(1);
-    expect(
-      within(row(table))
-        .getByRole("link", { name: "查看任务" })
-        .getAttribute("href"),
-    ).toContain("/operations?run=task-reconciled");
+    expect(screen.getByRole("button", { name: "查看本次任务" })).toBeVisible();
   });
 
   it("shows a proved refusal with a safe next action and never retries it automatically", async () => {
@@ -616,18 +671,15 @@ describe("Automation list Run once", () => {
       return baseResponder()(call);
     });
     const { table } = await renderConnected();
-    await user.click(
-      within(row(table)).getByRole("button", { name: "运行一次" }),
-    );
+    const target = within(row(table));
+    await confirmRunOnce(user, target);
 
-    expect(await within(row(table)).findByText("未能提交")).toBeVisible();
+    expect(await target.findByText("未能提交")).toBeVisible();
     expect(
-      within(row(table)).getByText("保存的任务或配置已更新，本次提交未受理。"),
+      target.getByText("保存的任务或配置已更新，本次提交未受理。"),
     ).toBeVisible();
     expect(
-      within(row(table)).getByText(
-        "列表已刷新；请确认最新保存内容后再运行一次。",
-      ),
+      target.getByText("列表已刷新；请确认最新保存内容后再运行一次。"),
     ).toBeVisible();
     expect(listReads).toBeGreaterThan(1);
     expect(
@@ -641,9 +693,7 @@ describe("Automation list Run once", () => {
       ),
     ).toBeNull();
     // A new explicit request remains available after a proved refusal.
-    expect(
-      within(row(table)).getByRole("button", { name: "运行一次" }),
-    ).toBeVisible();
+    expect(target.getByRole("button", { name: "运行一次" })).toBeVisible();
   });
 
   it("keeps a hidden pending row reachable and reads only its exact request", async () => {
@@ -748,17 +798,14 @@ describe("Automation list Run once", () => {
     ]);
     const calls = recordingFetch((call) => baseResponder(list)(call));
     const { table } = await renderConnected();
-    await user.click(
-      within(row(table)).getByRole("button", { name: "运行一次" }),
-    );
+    const target = within(row(table));
+    await confirmRunOnce(user, target);
 
     expect(
-      await within(row(table)).findByText(
-        "当前保存的版本信息不可用，本次提交未发送。",
-      ),
+      await target.findByText("当前保存的版本信息不可用，本次提交未发送。"),
     ).toBeVisible();
     expect(
-      within(row(table)).getByText("刷新列表，确认任务仍已发布后再运行一次。"),
+      target.getByText("刷新列表，确认任务仍已发布后再运行一次。"),
     ).toBeVisible();
     expect(
       calls.filter(

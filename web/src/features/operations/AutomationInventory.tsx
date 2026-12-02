@@ -251,12 +251,11 @@ export function AutomationDefinitionRow({
   onEdit,
   onCopy,
   onRunOnce,
+  onRemove,
   onCheckRunOnce,
   onCheckCopy,
-  onEditCopy,
   runOnceFeedback,
   copyFeedback,
-  copyVisible = false,
   highlighted = false,
   highlightedLabel = "刚刚创建",
 }: {
@@ -265,13 +264,11 @@ export function AutomationDefinitionRow({
   readonly onEdit: (() => void) | null;
   readonly onCopy: (() => void) | null;
   readonly onRunOnce: (() => void) | null;
+  readonly onRemove: (() => void) | null;
   readonly onCheckRunOnce: (() => void) | null;
   readonly onCheckCopy: (() => void) | null;
-  readonly onEditCopy: ((definitionId: string) => void) | null;
   readonly runOnceFeedback: AutomationRunOnceRowFeedback | null;
   readonly copyFeedback: AutomationCopyRowFeedback | null;
-  /** Whether this row's created copy is on the current list page. */
-  readonly copyVisible?: boolean;
   /** Briefly mark the row just created, saved or copied by this operator. */
   readonly highlighted?: boolean;
   readonly highlightedLabel?: string;
@@ -281,7 +278,6 @@ export function AutomationDefinitionRow({
     runOnceFeedback?.state === "pending" ||
     runOnceFeedback?.state === "checking";
   const runOnceSubmitting = runOnceFeedback?.state === "submitting";
-  const copySubmitting = copyFeedback?.state === "submitting";
   const copyChecking = copyFeedback?.state === "checking";
   const copyPending = copyFeedback?.state === "pending" || copyChecking;
   return (
@@ -351,20 +347,18 @@ export function AutomationDefinitionRow({
           {onCopy !== null && (
             <button
               type="button"
+              id={`automation-copy-entry-${definition.document.id}`}
               className="mf-button mf-button-secondary"
               data-automation-copy-entry={definition.document.id}
-              aria-disabled={copySubmitting || copyPending}
-              onClick={() => {
-                if (copySubmitting || copyPending) return;
-                onCopy();
-              }}
+              onClick={onCopy}
             >
-              {copySubmitting ? "复制中…" : "复制"}
+              {copyPending ? "复制待核对" : "复制"}
             </button>
           )}
           {onRunOnce !== null && (
             <button
               type="button"
+              id={`automation-run-once-entry-${definition.document.id}`}
               className="mf-button mf-button-secondary"
               aria-disabled={runOnceSubmitting || runOncePending}
               onClick={() => {
@@ -373,6 +367,16 @@ export function AutomationDefinitionRow({
               }}
             >
               {runOnceSubmitting ? "正在提交…" : "运行一次"}
+            </button>
+          )}
+          {onRemove !== null && (
+            <button
+              type="button"
+              id={`automation-remove-entry-${definition.document.id}`}
+              className="mf-button mf-button-secondary"
+              onClick={onRemove}
+            >
+              移除
             </button>
           )}
           {runOncePending && onCheckRunOnce !== null && (
@@ -412,34 +416,6 @@ export function AutomationDefinitionRow({
               <p className="mf-dashboard-meta">
                 只读取上次复制命令的持久证据，不会再次复制。
               </p>
-            </>
-          )}
-          {copyFeedback?.state === "copied" && (
-            <>
-              <p className="mf-automation-run-once-title">
-                <span aria-hidden="true">✓ </span>
-                已复制为停用副本
-              </p>
-              <p className="mf-dashboard-meta">
-                {copyFeedback.copyName
-                  ? `副本「${copyFeedback.copyName}」使用新 ID，不继承任何执行授权。`
-                  : `副本 ${copyFeedback.copyDefinitionId} 使用新 ID，不继承任何执行授权。`}
-                {copyFeedback.reconciled
-                  ? "已从持久证据确认本次复制；没有重发命令。"
-                  : "本页已刷新真实结果；来源定义保持不变。"}
-                {copyVisible
-                  ? "副本已显示在列表中。"
-                  : "副本不在当前筛选或分页中；可通过“编辑副本”打开。"}
-              </p>
-              {onEditCopy !== null && (
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary"
-                  onClick={() => onEditCopy(copyFeedback.copyDefinitionId)}
-                >
-                  编辑副本
-                </button>
-              )}
             </>
           )}
           {copyFeedback?.state === "released" && (
@@ -574,13 +550,26 @@ export function AutomationRecordRow({
   const [expanded, setExpanded] = useState(false);
   const detailId = useId();
   const outcome = record.recordOutcome;
+  const toggle = () => setExpanded((current) => !current);
   return (
     <>
-      <tr>
+      <tr className="mf-automation-record-row" onClick={toggle}>
         <td>
-          <strong>
-            {record.definitionName ?? record.definitionId ?? "已移除的定义"}
-          </strong>
+          <button
+            type="button"
+            className="mf-automation-record-expand"
+            aria-expanded={expanded}
+            aria-controls={detailId}
+            onClick={(event) => {
+              event.stopPropagation();
+              toggle();
+            }}
+          >
+            <span>
+              {record.definitionName ?? record.definitionId ?? "已移除的定义"}
+            </span>
+            <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+          </button>
           <p className="mf-dashboard-meta">
             {record.trigger === "scheduled"
               ? "定时触发"
@@ -606,26 +595,13 @@ export function AutomationRecordRow({
             ? "—"
             : `${outcome.successItems}/${record.totalItems}`}
         </td>
-        <td>
-          <div className="mf-actions">
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              aria-expanded={expanded}
-              aria-controls={detailId}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? "收起详情" : "查看详情"}
-            </button>
-          </div>
-        </td>
       </tr>
       <tr
         hidden={!expanded}
         id={detailId}
         className="mf-automation-record-detail"
       >
-        <td colSpan={6}>
+        <td colSpan={5}>
           <div className="mf-automation-record-evidence">
             <div>
               <h3>执行结果和时间</h3>

@@ -10,10 +10,8 @@
  * arbitrary legal Cron and fractional intervals — are backfilled without being
  * rewritten into a convenience default. The enablement choice is part of the
  * same card: saving publishes the selected state through the same checked
- * publication boundary. Copy lives on the list next to 编辑; removal remains
- * this card's separate explicit lifecycle command with its own durable
- * outcome. Removal evidence and unattended-authority state come from the
- * backend projection.
+ * publication boundary. Copy and reference-safe removal have their own list
+ * cards; this card edits only the saved definition and its enabled state.
  *
  * Form state, retained input and the command target are all bound to the
  * current definition route context, and the candidate carries its own observed
@@ -34,8 +32,6 @@ import {
   reconcileAutomationPublicationFocused,
   fetchAutomationEditProjection,
   fetchAutomationFormAuthority,
-  fetchAutomationRemovalImpact,
-  removeAutomationDefinitionFocused,
   saveAutomationDefinitionFocused,
 } from "../../shared/api/api-client";
 import { automationListQueryKey } from "./automation-query";
@@ -193,7 +189,6 @@ export function AutomationEditDialog({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showIssues, setShowIssues] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const authority = authorityQuery.data;
   const editQueryResult = editQuery.data;
   const authorityModel =
@@ -548,46 +543,6 @@ export function AutomationEditDialog({
     },
   });
 
-  const removeMutation = useMutation({
-    mutationFn: (input: {
-      readonly id: string;
-      readonly authority: CandidateAuthority;
-    }) =>
-      removeAutomationDefinitionFocused(token, {
-        definitionId: input.id,
-        authority: {
-          expectedRevisionId: input.authority.revisionId,
-          expectedVersion: input.authority.version,
-          expectedDigest: input.authority.digest,
-        },
-      }),
-    retry: false,
-    onMutate: () => {
-      setError(null);
-      setNotice(null);
-      setConfirmRemove(false);
-    },
-    onSuccess: (result) => {
-      if (result.ok) {
-        card.bypassBlockerRef.current = true;
-        card.releaseBlockedNavigation();
-        beginExit(onClose);
-        return;
-      }
-      setError(
-        `移除命令被拒绝（${result.code}）。当前定义与授权状态已在上方显示。`,
-      );
-    },
-  });
-
-  const removalQuery = useQuery({
-    queryKey: ["operations.automation-lifecycle-removal", definitionId],
-    queryFn: () => fetchAutomationRemovalImpact(token, definitionId),
-    enabled: token !== null && editing,
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
-
   const currentFormRef = useRef<FormState | null>(null);
   useEffect(() => {
     currentFormRef.current = currentForm;
@@ -598,12 +553,9 @@ export function AutomationEditDialog({
     shouldBlockLeave: () =>
       (dirty && pendingPublication === null) ||
       saveMutation.isPending ||
-      reconcilePublication.isPending ||
-      removeMutation.isPending,
-    isSubmitting: () =>
-      saveMutation.isPending ||
-      removeMutation.isPending ||
       reconcilePublication.isPending,
+    isSubmitting: () =>
+      saveMutation.isPending || reconcilePublication.isPending,
     hasUnsavedInput: () => dirty && pendingPublication === null,
     onDiscardCommitted: () => {
       setDirty(false);
@@ -648,10 +600,7 @@ export function AutomationEditDialog({
     candidateAuthority !== null;
   // The command target for this route's definition-bound commands.
   const routeTargetId = definitionId;
-  const busy =
-    saveMutation.isPending ||
-    reconcilePublication.isPending ||
-    removeMutation.isPending;
+  const busy = saveMutation.isPending || reconcilePublication.isPending;
 
   return (
     <AuthorizedReadBoundary
@@ -858,10 +807,6 @@ export function AutomationEditDialog({
               setError(null);
             });
         };
-        const removal =
-          removalQuery.data !== undefined && removalQuery.data.ok
-            ? removalQuery.data.model
-            : null;
         return withConfirmation(
           <AutomationCardShell
             layerRef={card.layerRef}
@@ -1054,49 +999,6 @@ export function AutomationEditDialog({
                     )}
                   </dl>
                 </details>
-
-                <section className="mf-count-section">
-                  <h3>引用安全的移除定义</h3>
-                  {removal === null ? (
-                    <p className="mf-dashboard-meta">正在读取移除影响证据…</p>
-                  ) : (
-                    <>
-                      <p className="mf-dashboard-meta">
-                        {removal.referenceTotal} 个配置引用
-                      </p>
-                      <label htmlFor="lifecycle-confirm-removal">
-                        <input
-                          id="lifecycle-confirm-removal"
-                          type="checkbox"
-                          checked={confirmRemove}
-                          onChange={(event) =>
-                            setConfirmRemove(event.target.checked)
-                          }
-                        />{" "}
-                        我确认移除此定义；后续定时与剩余定时效果在安全边界停止；审计与历史保留
-                      </label>
-                      <div className="mf-actions">
-                        <Button
-                          type="button"
-                          disabled={
-                            !confirmRemove ||
-                            !canManage ||
-                            removeMutation.isPending
-                          }
-                          onClick={() =>
-                            candidateAuthority !== null &&
-                            removeMutation.mutate({
-                              id: routeTargetId,
-                              authority: candidateAuthority,
-                            })
-                          }
-                        >
-                          {removeMutation.isPending ? "移除中…" : "移除定义"}
-                        </Button>
-                      </div>
-                    </>
-                  )}
-                </section>
               </ScrollRegion>
 
               <footer className="mf-automation-create-footer">

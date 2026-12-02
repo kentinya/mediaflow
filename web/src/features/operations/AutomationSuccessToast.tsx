@@ -1,0 +1,106 @@
+import { useEffect, useRef, useState } from "react";
+
+export interface AutomationSuccessToastModel {
+  readonly sequence: number;
+  readonly message: string;
+  readonly taskId?: string;
+  readonly copyDefinitionId?: string;
+  readonly copyName?: string | null;
+  readonly sourceDefinitionId?: string;
+}
+
+const TOAST_DURATION_MS = 6_000;
+
+export function AutomationSuccessToast({
+  toast,
+  onClose,
+  onOpenTask,
+  onEditCopy,
+}: {
+  readonly toast: AutomationSuccessToastModel;
+  readonly onClose: () => void;
+  readonly onOpenTask: (taskId: string) => void;
+  readonly onEditCopy: (definitionId: string) => void;
+}) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const remainingRef = useRef(TOAST_DURATION_MS);
+  const deadlineRef = useRef(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (paused) return undefined;
+    deadlineRef.current = Date.now() + remainingRef.current;
+    const timer = window.setTimeout(() => {
+      onCloseRef.current();
+    }, remainingRef.current);
+    return () => window.clearTimeout(timer);
+  }, [paused, toast.sequence]);
+
+  function pause() {
+    if (paused) return;
+    remainingRef.current = Math.max(0, deadlineRef.current - Date.now());
+    setPaused(true);
+  }
+
+  function resume() {
+    setPaused(false);
+  }
+
+  return (
+    <div className="mf-automation-success-feedback">
+      <div
+        ref={rootRef}
+        className="mf-automation-success-toast"
+        role="status"
+        aria-live="polite"
+        onMouseEnter={pause}
+        onMouseLeave={resume}
+        onFocusCapture={pause}
+        onBlurCapture={(event) => {
+          const next = event.relatedTarget;
+          if (!(next instanceof Node) || !rootRef.current?.contains(next)) {
+            resume();
+          }
+        }}
+      >
+        <span className="mf-automation-success-icon" aria-hidden="true">
+          ✓
+        </span>
+        <div className="mf-automation-success-content">
+          <p>{toast.message}</p>
+          {toast.taskId !== undefined && (
+            <button
+              type="button"
+              className="mf-button mf-button-secondary"
+              onClick={() => onOpenTask(toast.taskId ?? "")}
+            >
+              查看本次任务
+            </button>
+          )}
+          {toast.copyDefinitionId !== undefined && (
+            <button
+              type="button"
+              className="mf-button mf-button-secondary"
+              onClick={() => onEditCopy(toast.copyDefinitionId ?? "")}
+            >
+              编辑副本
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          className="mf-automation-success-close"
+          aria-label="关闭成功提示"
+          onClick={onClose}
+        >
+          ×
+        </button>
+      </div>
+    </div>
+  );
+}

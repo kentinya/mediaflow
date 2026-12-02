@@ -1,12 +1,10 @@
 /**
- * Browser-level proof for the Automation list Copy command.
+ * Browser-level proof for the editable Automation list Copy card.
  *
- * These tests drive the real route/component/API-client path: the list row
- * next to 编辑 submits the existing focused Copy command for the exact saved
- * source and observed Active fence, stays on the list, proves one copy per
- * click, and reconciles an unknown response from durable evidence without
- * allocating a second copy. The backend remains the only authority; the list
- * never infers permission or a new baseline.
+ * Every case enters through the real list row and shares the create/edit form
+ * fields, validation, preview and card shell. No POST occurs until Save, and a
+ * lost response remains bound to the source, observed Active revision and
+ * generated copy ID for read-only reconciliation.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -23,7 +21,6 @@ const DIGEST = "a".repeat(64);
 const DEFINITION_ID = "auto-task";
 const COPY_ID = "auto-task-copy";
 const LIST_PREFIX = "mediaflow.operations.automation-copy-intents:";
-/** The Active sequence the retained Copy intent records as its fence. */
 const AS_ACTIVE_VERSION = 2;
 
 function jsonResponse(payload: unknown, status = 200): Response {
@@ -55,19 +52,13 @@ function recordingFetch(
             : null,
       };
       calls.push(call);
-      const response = await respond(call);
-      return response ?? jsonResponse({ error: { code: "not_found" } }, 404);
+      return (
+        (await respond(call)) ??
+        jsonResponse({ error: { code: "not_found" } }, 404)
+      );
     }),
   );
   return calls;
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
 }
 
 function action(overrides: Record<string, unknown> = {}) {
@@ -120,7 +111,7 @@ function definitionDocument(
     activeConfiguration: {
       revisionId: ACTIVE_REVISION,
       version: 3,
-      revisionSequence: 2,
+      revisionSequence: AS_ACTIVE_VERSION,
       status: "active",
     },
     actions: {
@@ -198,7 +189,7 @@ function listDocument(
     activeConfiguration: {
       revisionId: ACTIVE_REVISION,
       version: 3,
-      revisionSequence: 2,
+      revisionSequence: AS_ACTIVE_VERSION,
       status: "active",
     },
     items,
@@ -240,7 +231,7 @@ function formAuthority(overrides: Record<string, unknown> = {}) {
     active: {
       revisionId: ACTIVE_REVISION,
       version: 3,
-      revisionSequence: 2,
+      revisionSequence: AS_ACTIVE_VERSION,
       status: "active",
       digest: DIGEST,
     },
@@ -292,10 +283,29 @@ function formAuthority(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function copyCandidate(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    definition: {
+      ...definitionDocument({
+        id: COPY_ID,
+        name: "Nightly automation（副本）",
+      }),
+      ...overrides,
+    },
+    source: { id: DEFINITION_ID, name: "Nightly automation" },
+    sourceState: "active",
+    active: formAuthority().active,
+    sideEffects: "none",
+    nextAction: "review the copy candidate and save once",
+  };
+}
+
 function copyPublication(
   copy: Record<string, unknown> = definitionDocument({
     id: COPY_ID,
-    name: "Nightly automation copy",
+    name: "Nightly automation（副本）",
   }),
 ) {
   return {
@@ -322,13 +332,7 @@ function copyIntentDocument(overrides: Record<string, unknown> = {}) {
     lastObserved: null,
     observedCommands: 0,
     evidenceComplete: true,
-    active: {
-      revisionId: ACTIVE_REVISION,
-      version: 3,
-      revisionSequence: 2,
-      status: "active",
-      digest: DIGEST,
-    },
+    active: formAuthority().active,
     sideEffects: "none",
     nextAction: "no pending copy command was observed for this definition",
     ...overrides,
@@ -348,8 +352,24 @@ function baseResponder(list: Record<string, unknown> = listDocument()) {
     ) {
       return jsonResponse(formAuthority());
     }
-    if (call.url.startsWith("/api/operations/automation/task-definitions?"))
+    if (call.url.endsWith(`/definitions/${DEFINITION_ID}/copy-candidate`)) {
+      return jsonResponse(copyCandidate());
+    }
+    if (call.url.endsWith("/schedule-preview")) {
+      return jsonResponse({
+        scheduleType: "interval",
+        timezone: null,
+        intervalSeconds: 3600,
+        cron: null,
+        upcoming: [{ at: "2026-03-15T21:00:00+00:00" }],
+        notes: [],
+        zeroMutation: true,
+        sideEffects: "none",
+      });
+    }
+    if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
       return jsonResponse(list);
+    }
     return undefined;
   };
 }
@@ -361,16 +381,18 @@ async function renderConnected() {
   return { table: within(table), router };
 }
 
-function row(table: ReturnType<typeof within>) {
-  // A created copy's row also starts with the source name; the source row is
-  // the one without the copy suffix.
-  return table.getByRole("row", {
-    name: /^Nightly automation(?! copy)/,
-  });
+function sourceRow(table: ReturnType<typeof within>) {
+  return within(table.getByRole("row", { name: /Nightly automation/ }));
 }
 
-function copyEntry(table: ReturnType<typeof within>) {
-  return within(row(table)).getByRole("button", { name: "复制" });
+async function openCopyCard(
+  user: ReturnType<typeof userEvent.setup>,
+  table: ReturnType<typeof within>,
+) {
+  await user.click(sourceRow(table).getByRole("button", { name: "复制" }));
+  const dialog = await screen.findByRole("dialog", { name: "复制自动化任务" });
+  await within(dialog).findByDisplayValue("Nightly automation（副本）");
+  return dialog;
 }
 
 afterEach(() => {
@@ -383,474 +405,123 @@ afterEach(() => {
 });
 
 describe("Automation list Copy", () => {
-  it("submits one copy for the exact saved source and observed Active, stays on the list and offers the copy's edit entry", async () => {
+  it("opens the shared form and writes nothing when cancelled", async () => {
     const user = userEvent.setup();
-    const pending = deferred<Response>();
-    let items = [definitionDocument()];
+    const calls = recordingFetch((call) => baseResponder()(call));
+    const { table } = await renderConnected();
+    const dialog = await openCopyCard(user, table);
+
+    expect(
+      calls.some(
+        (call) =>
+          call.method === "POST" &&
+          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
+      ),
+    ).toBe(false);
+    expect(
+      within(dialog).getByRole("switch", { name: "启用定时计划" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).queryByRole("heading", { name: "基本信息与来源" }),
+    ).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "复制自动化任务" }),
+      ).toBeNull(),
+    );
+    expect(
+      calls.some(
+        (call) =>
+          call.method === "POST" &&
+          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
+      ),
+    ).toBe(false);
+    expect(
+      sourceRow(table).getByRole("button", { name: "复制" }),
+    ).toHaveFocus();
+  });
+
+  it("publishes one edited and disabled copy only from Save", async () => {
+    const user = userEvent.setup();
+    const editedCopy = {
+      ...definitionDocument({ id: COPY_ID, name: "Edited copy", itemLimit: 7 }),
+      ...(copyCandidate().definition as Record<string, unknown>),
+      id: COPY_ID,
+      name: "Edited copy",
+      itemLimit: 7,
+      enabled: false,
+    };
     const calls = recordingFetch((call) => {
-      if (call.method === "POST" && call.url.endsWith("/copy")) {
-        items = [
-          definitionDocument(),
-          definitionDocument({ id: COPY_ID, name: "Nightly automation copy" }),
-        ];
-        return pending.promise;
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
+      ) {
+        return jsonResponse(copyPublication(editedCopy));
       }
-      if (call.url.startsWith("/api/operations/automation/task-definitions?"))
-        return jsonResponse(listDocument(items));
       return baseResponder()(call);
     });
     const { table, router } = await renderConnected();
-    const entry = copyEntry(table);
-    await user.click(entry);
+    const dialog = await openCopyCard(user, table);
+    const name = within(dialog).getByLabelText(/任务名称/);
+    await user.clear(name);
+    await user.type(name, "Edited copy");
+    const limit = within(dialog).getByLabelText(/处理上限/);
+    await user.clear(limit);
+    await user.type(limit, "7");
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
 
-    expect(router.state.location.pathname).toBe("/operations/automation");
-    expect(entry).toHaveTextContent("复制中…");
-    expect(entry).toHaveAttribute("aria-disabled", "true");
-    // A second click while the first submission is in flight is ignored.
-    await user.click(entry);
-    const posts = calls.filter(
-      (call) => call.method === "POST" && call.url.endsWith("/copy"),
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(
+        calls.filter(
+          (call) =>
+            call.method === "POST" &&
+            call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
+        ),
+      ).toHaveLength(1),
     );
-    expect(posts).toHaveLength(1);
-    expect(posts[0]?.url).toBe(
-      `/api/operations/automation/definitions/${DEFINITION_ID}/copy`,
+    const post = calls.find(
+      (call) =>
+        call.method === "POST" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
     );
-    expect(posts[0]?.body).toMatchObject({
+    expect(post?.body).toMatchObject({
       expectedRevisionId: ACTIVE_REVISION,
-      expectedVersion: 2,
+      expectedVersion: AS_ACTIVE_VERSION,
       expectedDigest: DIGEST,
+      object: {
+        id: COPY_ID,
+        name: "Edited copy",
+        enabled: false,
+        itemLimit: 7,
+      },
     });
-
-    pending.resolve(jsonResponse(copyPublication()));
-    await waitFor(() => expect(entry).toHaveTextContent("复制"));
-    expect(within(row(table)).getByText(/已复制为停用副本/)).toBeVisible();
     expect(
-      within(row(table)).getByText(/副本「Nightly automation copy」/),
+      await screen.findByText(
+        "已保存停用副本「Edited copy」；来源任务和运行授权保持不变。",
+      ),
     ).toBeVisible();
-    // The list refreshed its real rows and marked the new copy.
-    const copyRow = table
-      .getByText("Nightly automation copy", { exact: true })
-      .closest("tr") as HTMLElement;
-    expect(within(copyRow).getByText("刚刚复制")).toBeVisible();
-    // The copy is a new disabled definition: its edit entry is the row button.
-    await user.click(within(copyRow).getByRole("button", { name: "编辑" }));
+    await user.click(screen.getByRole("button", { name: "编辑副本" }));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(
-        "/operations/automation/lifecycle/auto-task-copy",
+        `/operations/automation/lifecycle/${COPY_ID}`,
       ),
     );
-    // The source stayed on its own list context; nothing navigated on copy.
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/copy"),
-      ),
-    ).toHaveLength(1);
   });
 
-  it("replaces a previous success with the new unknown intent and reconciles the second copy", async () => {
+  it("keeps a lost response pending and reconciles the exact submitted candidate", async () => {
     const user = userEvent.setup();
-    const secondCopyId = "auto-task-copy-2";
-    let items = [definitionDocument()];
-    let posts = 0;
     const calls = recordingFetch((call) => {
-      if (call.method === "POST" && call.url.endsWith("/copy")) {
-        posts += 1;
-        if (posts === 1) {
-          items = [
-            definitionDocument(),
-            definitionDocument({
-              id: COPY_ID,
-              name: "Nightly automation copy",
-            }),
-          ];
-          return jsonResponse(copyPublication());
-        }
-        // The second command committed, but its response was lost.
-        items = [
-          ...items,
-          definitionDocument({
-            id: secondCopyId,
-            name: "Nightly automation copy 2",
-          }),
-        ];
-        throw new Error("network dropped");
-      }
       if (
-        call.url.includes(
-          `/automation/definitions/${DEFINITION_ID}/copy-intent`,
-        )
+        call.method === "POST" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
       ) {
-        return jsonResponse(
-          copyIntentDocument({
-            committed: true,
-            committedDefinitionId: secondCopyId,
-            observedCommands: 1,
-            lastObserved: {
-              auditId: "audit-2",
-              action: "copy",
-              occurredAt: "2026-01-01T00:00:01+00:00",
-              candidateId: secondCopyId,
-              published: true,
-            },
-          }),
-        );
+        return jsonResponse({ error: { code: "unavailable" } }, 503);
       }
-      if (call.url.startsWith("/api/operations/automation/task-definitions?"))
-        return jsonResponse(listDocument(items));
-      return baseResponder()(call);
-    });
-    const { table, router } = await renderConnected();
-    await user.click(copyEntry(table));
-    expect(
-      await within(row(table)).findByText(/已复制为停用副本/),
-    ).toBeVisible();
-    await waitFor(() =>
-      expect(copyEntry(table)).toHaveAttribute("aria-disabled", "false"),
-    );
-
-    await user.click(copyEntry(table));
-    expect(await within(row(table)).findByText(/复制结果待核对/)).toBeVisible();
-    // The first success must not stand in for this attempt's unknown outcome.
-    expect(within(row(table)).queryByText(/已复制为停用副本/)).toBeNull();
-    expect(
-      within(row(table)).queryByRole("button", { name: "编辑副本" }),
-    ).toBeNull();
-    await user.click(copyEntry(table));
-    const postsBeforeCheck = calls.filter(
-      (call) => call.method === "POST" && call.url.endsWith("/copy"),
-    );
-    expect(postsBeforeCheck).toHaveLength(2);
-    expect(postsBeforeCheck[1]?.body).toMatchObject({
-      expectedRevisionId: ACTIVE_REVISION,
-      expectedVersion: 2,
-      expectedDigest: DIGEST,
-    });
-
-    await user.click(
-      within(row(table)).getByRole("button", { name: "核对复制结果" }),
-    );
-    expect(
-      await within(row(table)).findByText(/auto-task-copy-2/),
-    ).toBeVisible();
-    expect(
-      within(row(table)).getByText(/已从持久证据确认本次复制/),
-    ).toBeVisible();
-    await user.click(
-      within(row(table)).getByRole("button", { name: "编辑副本" }),
-    );
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe(
-        `/operations/automation/lifecycle/${secondCopyId}`,
-      ),
-    );
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/copy"),
-      ),
-    ).toHaveLength(2);
-  });
-
-  it("does not show the previous success when a later explicit copy is refused", async () => {
-    const user = userEvent.setup();
-    let items = [definitionDocument()];
-    let posts = 0;
-    const calls = recordingFetch((call) => {
-      if (call.method === "POST" && call.url.endsWith("/copy")) {
-        posts += 1;
-        if (posts === 1) {
-          items = [
-            definitionDocument(),
-            definitionDocument({
-              id: COPY_ID,
-              name: "Nightly automation copy",
-            }),
-          ];
-          return jsonResponse(copyPublication());
-        }
-        return jsonResponse(
-          { error: { code: "configuration_version_conflict" } },
-          409,
-        );
-      }
-      if (call.url.startsWith("/api/operations/automation/task-definitions?"))
-        return jsonResponse(listDocument(items));
-      return baseResponder()(call);
-    });
-    const { table } = await renderConnected();
-    await user.click(copyEntry(table));
-    expect(
-      await within(row(table)).findByText(/已复制为停用副本/),
-    ).toBeVisible();
-    await waitFor(() =>
-      expect(copyEntry(table)).toHaveAttribute("aria-disabled", "false"),
-    );
-
-    await user.click(copyEntry(table));
-    expect(await within(row(table)).findByText("未能复制")).toBeVisible();
-    // The refused attempt must not inherit the first copy's success card.
-    expect(within(row(table)).queryByText(/已复制为停用副本/)).toBeNull();
-    expect(
-      within(row(table)).queryByRole("button", { name: "编辑副本" }),
-    ).toBeNull();
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/copy"),
-      ),
-    ).toHaveLength(2);
-    expect(
-      window.sessionStorage.getItem(
-        `${LIST_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-      ),
-    ).toBeNull();
-  });
-
-  it("reports an outdated Active and re-reads the list without replaying the copy", async () => {
-    const user = userEvent.setup();
-    let listReads = 0;
-    const calls = recordingFetch((call) => {
-      if (call.method === "POST" && call.url.endsWith("/copy")) {
-        return jsonResponse(
-          { error: { code: "configuration_version_conflict" } },
-          409,
-        );
-      }
-      if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
-        listReads += 1;
-        return jsonResponse(listDocument());
-      }
-      return baseResponder()(call);
-    });
-    const { table } = await renderConnected();
-    await user.click(copyEntry(table));
-
-    expect(await within(row(table)).findByText("未能复制")).toBeVisible();
-    expect(
-      within(row(table)).getByText(
-        "当前配置已被其他操作更新，本次复制未生效。",
-      ),
-    ).toBeVisible();
-    expect(
-      within(row(table)).getByText(
-        "列表会重新读取当前配置；请确认最新保存内容后再决定是否复制。不会自动重试。",
-      ),
-    ).toBeVisible();
-    expect(listReads).toBeGreaterThan(1);
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/copy"),
-      ),
-    ).toHaveLength(1);
-    // A proved refusal leaves no pending intent and re-offers the command.
-    expect(
-      window.sessionStorage.getItem(
-        `${LIST_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-      ),
-    ).toBeNull();
-    await waitFor(() =>
-      expect(copyEntry(table)).toHaveAttribute("aria-disabled", "false"),
-    );
-  });
-
-  it("updates the list and its Copy authority after a conflict so the next explicit copy uses the current version", async () => {
-    const user = userEvent.setup();
-    const nextActive = {
-      revisionId: "revision-active-2",
-      version: 4,
-      revisionSequence: 3,
-      status: "active",
-    };
-    const nextDigest = "b".repeat(64);
-    let current: "old" | "new" = "old";
-    let posts = 0;
-    const oldItem = definitionDocument();
-    const newItem = definitionDocument({
-      activeConfiguration: nextActive,
-      itemLimit: 9,
-    });
-    const newTask = definitionDocument({
-      id: "another-task",
-      name: "Another automation",
-    });
-    const calls = recordingFetch((call) => {
       if (
         call.method === "GET" &&
-        call.url === "/api/operations/automation/definitions"
-      ) {
-        return jsonResponse(
-          formAuthority({
-            active:
-              current === "new"
-                ? { ...nextActive, digest: nextDigest }
-                : {
-                    revisionId: ACTIVE_REVISION,
-                    version: 3,
-                    revisionSequence: 2,
-                    status: "active",
-                    digest: DIGEST,
-                  },
-          }),
-        );
-      }
-      if (call.method === "POST" && call.url.endsWith("/copy")) {
-        posts += 1;
-        if (posts === 1) {
-          // The other tab published a new Active after this list was read.
-          current = "new";
-          return jsonResponse(
-            { error: { code: "configuration_version_conflict" } },
-            409,
-          );
-        }
-        return jsonResponse(copyPublication());
-      }
-      if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
-        return jsonResponse(
-          listDocument(current === "new" ? [newItem, newTask] : [oldItem]),
-        );
-      }
-      return baseResponder()(call);
-    });
-    const { table } = await renderConnected();
-    await user.click(copyEntry(table));
-    expect(await screen.findByText("未能复制")).toBeVisible();
-    // The refreshed list shows the concurrent definition, not only the
-    // rejection text.
-    expect(await screen.findByText("Another automation")).toBeVisible();
-    const refreshedTable = within(
-      screen.getByRole("table", { name: "自动化任务" }),
-    );
-    // The refused Copy's own read-back updates both the rows and the
-    // authority the next Copy submits against, so the removed header refresh
-    // is not needed for the next explicit attempt (its request body below
-    // proves the current revision is used).
-    expect(within(row(refreshedTable)).getByText("9")).toBeVisible();
-    await user.click(
-      within(row(refreshedTable)).getByRole("button", { name: "复制" }),
-    );
-    expect(
-      await within(row(refreshedTable)).findByText(/已复制为停用副本/),
-    ).toBeVisible();
-    const postCalls = calls.filter(
-      (call) => call.method === "POST" && call.url.endsWith("/copy"),
-    );
-    expect(postCalls).toHaveLength(2);
-    expect(postCalls[0]?.body).toMatchObject({
-      expectedRevisionId: ACTIVE_REVISION,
-      expectedVersion: 2,
-      expectedDigest: DIGEST,
-    });
-    expect(postCalls[1]?.body).toMatchObject({
-      expectedRevisionId: nextActive.revisionId,
-      expectedVersion: nextActive.revisionSequence,
-      expectedDigest: nextDigest,
-    });
-  });
-
-  it("refuses to pair a row with a newer authority the row never displayed, then submits only after both reads agree", async () => {
-    const user = userEvent.setup();
-    const nextActive = {
-      revisionId: "revision-active-2",
-      version: 4,
-      revisionSequence: 3,
-      status: "active",
-    };
-    const nextDigest = "b".repeat(64);
-    const authorityRead = deferred<Response>();
-    let authorityReads = 0;
-    let current: "old" | "new" = "old";
-    let posts = 0;
-    const calls = recordingFetch((call) => {
-      if (
-        call.method === "GET" &&
-        call.url === "/api/operations/automation/definitions"
-      ) {
-        authorityReads += 1;
-        return authorityReads === 1
-          ? authorityRead.promise
-          : jsonResponse(
-              formAuthority({
-                active: { ...nextActive, digest: nextDigest },
-              }),
-            );
-      }
-      if (call.method === "POST" && call.url.endsWith("/copy")) {
-        posts += 1;
-        return jsonResponse(copyPublication());
-      }
-      if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
-        return jsonResponse(
-          listDocument(
-            current === "new"
-              ? [
-                  definitionDocument({
-                    activeConfiguration: nextActive,
-                    itemLimit: 9,
-                  }),
-                ]
-              : [definitionDocument({ itemLimit: 5 })],
-          ),
-        );
-      }
-      return baseResponder()(call);
-    });
-    const { table } = await renderConnected();
-    expect(within(row(table)).getByText("5")).toBeVisible();
-    // The authority read is still in flight; Copy is not offered yet.
-    expect(
-      within(row(table)).queryByRole("button", { name: "复制" }),
-    ).toBeNull();
-    authorityRead.resolve(
-      jsonResponse(
-        formAuthority({ active: { ...nextActive, digest: nextDigest } }),
-      ),
-    );
-    const entry = await within(row(table)).findByRole("button", {
-      name: "复制",
-    });
-    // Another tab saved a newer configuration after this list row was read.
-    current = "new";
-    await user.click(entry);
-    expect(await screen.findByText("未能复制")).toBeVisible();
-    expect(
-      screen.getByText(/列表显示的任务配置与当前保存配置不一致/),
-    ).toBeVisible();
-    expect(posts).toBe(0);
-    // The read-only recovery shows the actual saved values before any retry.
-    expect(await screen.findByText("9")).toBeVisible();
-    const refreshedTable = within(
-      screen.getByRole("table", { name: "自动化任务" }),
-    );
-    await user.click(
-      within(row(refreshedTable)).getByRole("button", { name: "复制" }),
-    );
-    expect(await screen.findByText(/已复制为停用副本/)).toBeVisible();
-    const postCalls = calls.filter(
-      (call) => call.method === "POST" && call.url.endsWith("/copy"),
-    );
-    expect(postCalls).toHaveLength(1);
-    expect(postCalls[0]?.body).toMatchObject({
-      expectedRevisionId: nextActive.revisionId,
-      expectedVersion: nextActive.revisionSequence,
-      expectedDigest: nextDigest,
-    });
-  });
-
-  it("keeps a lost Copy response unknown and reconciles the exact intent before offering a second copy", async () => {
-    const user = userEvent.setup();
-    let items = [definitionDocument()];
-    const calls = recordingFetch((call) => {
-      if (call.method === "POST" && call.url.endsWith("/copy")) {
-        // The backend committed but the response was lost.
-        items = [
-          definitionDocument(),
-          definitionDocument({ id: COPY_ID, name: "Nightly automation copy" }),
-        ];
-        throw new Error("network dropped");
-      }
-      if (
-        call.url.includes(
-          `/automation/definitions/${DEFINITION_ID}/copy-intent`,
-        )
+        call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`)
       ) {
         return jsonResponse(
           copyIntentDocument({
@@ -858,53 +529,54 @@ describe("Automation list Copy", () => {
             committedDefinitionId: COPY_ID,
             observedCommands: 1,
             lastObserved: {
-              auditId: "audit-1",
+              auditId: "audit-copy-1",
               action: "copy",
-              occurredAt: "2026-01-01T00:00:00+00:00",
+              occurredAt: "2026-03-15T20:00:00+00:00",
               candidateId: COPY_ID,
               published: true,
             },
           }),
         );
       }
-      if (call.url.startsWith("/api/operations/automation/task-definitions?"))
-        return jsonResponse(listDocument(items));
       return baseResponder()(call);
     });
-    const { table, router } = await renderConnected();
-    await user.click(copyEntry(table));
-
-    expect(await within(row(table)).findByText(/复制结果待核对/)).toBeVisible();
-    // The retained intent blocks a second submission.
-    expect(copyEntry(table)).toHaveAttribute("aria-disabled", "true");
-    expect(
-      window.sessionStorage.getItem(
-        `${LIST_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-      ),
-    ).not.toBeNull();
-
-    await user.click(
-      within(row(table)).getByRole("button", { name: "核对复制结果" }),
-    );
-    expect(
-      await within(row(table)).findByText(/已复制为停用副本/),
-    ).toBeVisible();
-    expect(
-      within(row(table)).getByText(/已从持久证据确认本次复制/),
-    ).toBeVisible();
-    const intentRead = calls.find((call) =>
-      call.url.includes(`/automation/definitions/${DEFINITION_ID}/copy-intent`),
-    );
-    expect(intentRead?.url).toContain(
-      `expectedRevisionId=${encodeURIComponent(ACTIVE_REVISION)}`,
-    );
-    expect(intentRead?.url).toContain(
-      `expectedDigest=${encodeURIComponent(DIGEST)}`,
-    );
-    // No second copy was submitted and the retained intent is cleared.
+    const { table } = await renderConnected();
+    const dialog = await openCopyCard(user, table);
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    expect(await within(dialog).findByText("复制结果待核对")).toBeVisible();
     expect(
       calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/copy"),
+        (call) =>
+          call.method === "POST" &&
+          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
+      ),
+    ).toHaveLength(1);
+
+    const stored = JSON.parse(
+      String(
+        window.sessionStorage.getItem(
+          `${LIST_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
+        ),
+      ),
+    ) as { candidateId: string };
+    expect(stored.candidateId).toBe(COPY_ID);
+    await user.click(
+      within(dialog).getByRole("button", { name: "核对复制结果" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "编辑副本" }),
+    ).toBeVisible();
+    const reconcile = calls.find(
+      (call) =>
+        call.method === "GET" &&
+        call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`),
+    );
+    expect(reconcile?.url).toContain(`candidateId=${COPY_ID}`);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" &&
+          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
       ),
     ).toHaveLength(1);
     expect(
@@ -912,188 +584,61 @@ describe("Automation list Copy", () => {
         `${LIST_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
       ),
     ).toBeNull();
-    expect(router.state.location.pathname).toBe("/operations/automation");
-    expect(
-      table.getByText("Nightly automation copy", { exact: true }),
-    ).toBeVisible();
   });
 
-  it("keeps an incomplete durable Copy evidence read unknown and never releases the block", async () => {
+  it("shows a proved refusal in the card without creating a persistent success", async () => {
     const user = userEvent.setup();
-    window.sessionStorage.setItem(
-      `mediaflow.operations.automation-copy-intents:${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-      JSON.stringify({
-        version: 1,
-        sourceId: DEFINITION_ID,
-        authority: {
-          revisionId: ACTIVE_REVISION,
-          version: AS_ACTIVE_VERSION,
-          digest: DIGEST,
-        },
-      }),
-    );
+    const calls = recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
+      ) {
+        return jsonResponse(
+          { error: { code: "configuration_version_conflict" } },
+          409,
+        );
+      }
+      return baseResponder()(call);
+    });
+    const { table } = await renderConnected();
+    const dialog = await openCopyCard(user, table);
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    expect(await within(dialog).findByText("复制未生效")).toBeVisible();
+    expect(
+      within(dialog).getByText("当前配置已被其他操作更新，本次复制未生效。"),
+    ).toBeVisible();
+    expect(screen.queryByText(/已保存停用副本/)).toBeNull();
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" &&
+          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("does not offer Copy when the backend denies the action", async () => {
     recordingFetch((call) => {
       if (
-        call.url.includes(
-          `/automation/definitions/${DEFINITION_ID}/copy-intent`,
-        )
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "GET"
       ) {
-        // Zero observed commands, but the read could not be completed: absence
-        // is not evidence of non-publication.
         return jsonResponse(
-          copyIntentDocument({
-            evidenceComplete: false,
-            nextAction:
-              "the submitted copy outcome is unknown: the durable command evidence could not be read completely",
+          formAuthority({
+            actions: { ...formAuthority().actions, copy: false },
           }),
         );
       }
       return baseResponder()(call);
     });
     const { table } = await renderConnected();
-
-    // The list's own retained intent stays readable after a reload.
-    expect(await within(row(table)).findByText(/复制结果待核对/)).toBeVisible();
-    expect(copyEntry(table)).toHaveAttribute("aria-disabled", "true");
-    await user.click(
-      within(row(table)).getByRole("button", { name: "核对复制结果" }),
-    );
-    expect(await within(row(table)).findByText(/无法完整读取/)).toBeVisible();
-    expect(within(row(table)).queryByText(/已核对：未发布副本/)).toBeNull();
-    expect(copyEntry(table)).toHaveAttribute("aria-disabled", "true");
-    expect(
-      window.sessionStorage.getItem(
-        `mediaflow.operations.automation-copy-intents:${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-      ),
-    ).not.toBeNull();
-  });
-
-  it("releases the block only for a complete, command-free Copy evidence read", async () => {
-    const user = userEvent.setup();
-    window.sessionStorage.setItem(
-      `mediaflow.operations.automation-copy-intents:${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-      JSON.stringify({
-        version: 1,
-        sourceId: DEFINITION_ID,
-        authority: {
-          revisionId: ACTIVE_REVISION,
-          version: AS_ACTIVE_VERSION,
-          digest: DIGEST,
-        },
-      }),
-    );
-    const calls = recordingFetch((call) => {
-      if (
-        call.url.includes(
-          `/automation/definitions/${DEFINITION_ID}/copy-intent`,
-        )
-      ) {
-        return jsonResponse(copyIntentDocument());
-      }
-      return baseResponder()(call);
-    });
-    const { table } = await renderConnected();
-    expect(await within(row(table)).findByText(/复制结果待核对/)).toBeVisible();
-    await user.click(
-      within(row(table)).getByRole("button", { name: "核对复制结果" }),
-    );
-    expect(
-      await within(row(table)).findByText("已核对：未发布副本"),
-    ).toBeVisible();
     await waitFor(() =>
-      expect(copyEntry(table)).toHaveAttribute("aria-disabled", "false"),
+      expect(
+        sourceRow(table).queryByRole("button", { name: "复制" }),
+      ).toBeNull(),
     );
     expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/copy"),
-      ),
-    ).toHaveLength(0);
-    expect(
-      window.sessionStorage.getItem(
-        `mediaflow.operations.automation-copy-intents:${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-      ),
-    ).toBeNull();
-  });
-
-  it("keeps a copied definition reachable when the current page does not show it", async () => {
-    const user = userEvent.setup();
-    const calls = recordingFetch((call) => {
-      if (call.method === "POST" && call.url.endsWith("/copy")) {
-        return jsonResponse(copyPublication());
-      }
-      // The refreshed page still shows only the source: the copy is outside
-      // this filter/page.
-      return baseResponder()(call);
-    });
-    const { table, router } = await renderConnected();
-    await user.click(copyEntry(table));
-
-    expect(
-      await within(row(table)).findByText(/已复制为停用副本/),
+      screen.getByText("复制暂不可用：当前身份没有配置管理或配置激活权限。"),
     ).toBeVisible();
-    expect(
-      within(row(table)).getByText(
-        /副本不在当前筛选或分页中；可通过“编辑副本”打开/,
-      ),
-    ).toBeVisible();
-    const editCopy = within(row(table)).getByRole("button", {
-      name: "编辑副本",
-    });
-    // The operator stays on the same filtered page and keeps an explicit
-    // entry to the copy that is not visible here.
-    expect(router.state.location.search).toEqual({});
-    await user.click(editCopy);
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe(
-        "/operations/automation/lifecycle/auto-task-copy",
-      ),
-    );
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/copy"),
-      ),
-    ).toHaveLength(1);
-  });
-
-  it("shows no Copy entry without backend permission and explains an unreadable authority", async () => {
-    const denied = recordingFetch((call) => {
-      if (
-        call.url === "/api/operations/automation/definitions" &&
-        call.method === "GET"
-      ) {
-        return jsonResponse(formAuthority({ actions: { copy: false } }));
-      }
-      return baseResponder()(call);
-    });
-    const first = await renderConnected();
-    expect(
-      within(row(first.table)).queryByRole("button", { name: "复制" }),
-    ).toBeNull();
-    cleanup();
-    authStore.clearToken();
-    vi.unstubAllGlobals();
-
-    const unreadable = recordingFetch((call) => {
-      if (
-        call.url === "/api/operations/automation/definitions" &&
-        call.method === "GET"
-      ) {
-        return jsonResponse({ error: { code: "unavailable" } }, 503);
-      }
-      return baseResponder()(call);
-    });
-    const second = await renderConnected();
-    expect(
-      await screen.findByText(
-        "复制暂不可用：无法读取当前配置授权；请刷新后重试。",
-      ),
-    ).toBeVisible();
-    expect(
-      within(row(second.table)).queryByRole("button", { name: "复制" }),
-    ).toBeNull();
-    // Reading the list never submits a command on its own.
-    expect(
-      [...denied, ...unreadable].some((call) => call.method !== "GET"),
-    ).toBe(false);
   });
 });

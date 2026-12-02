@@ -14480,6 +14480,7 @@ class MediaFlowApi:
         * ``POST /{id}/copy``            — one checked copy publication (disabled, no authority)
         * ``GET  /{id}/copy-candidate``  — read-only copy candidate
         * ``GET  /{id}/copy-intent``     — read-only copy reconciliation evidence
+        * ``GET  /{id}/removal-intent``  — read-only removal reconciliation evidence
         * ``POST /{id}/enable|disable``  — one checked enabled-state publication
         * ``GET  /{id}/removal-impact``  — read-only removal evidence
         * ``DELETE /{id}``               — one checked removal (revokes future authority first)
@@ -14672,15 +14673,21 @@ class MediaFlowApi:
             # later submission's copy is never named as this intent's result.
             query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
             if set(query).difference(
-                {"expectedRevisionId", "expectedVersion", "expectedDigest"}
+                {
+                    "expectedRevisionId",
+                    "expectedVersion",
+                    "expectedDigest",
+                    "candidateId",
+                }
             ) or any(len(value) != 1 for value in query.values()):
                 raise ValueError(
                     "automation definition copy intent accepts the observed Active identity "
-                    "query fields at most once each"
+                    "and candidate identity query fields at most once each"
                 )
             expected_revision_id = query.get("expectedRevisionId", [None])[0]
             expected_version = query.get("expectedVersion", [None])[0]
             expected_digest = query.get("expectedDigest", [None])[0]
+            candidate_id = query.get("candidateId", [None])[0]
             if expected_version is not None:
                 try:
                     expected_version = int(expected_version)
@@ -14692,6 +14699,45 @@ class MediaFlowApi:
                 start_response,
                 lambda: self._automation_workspace.copy_intent(
                     definition_id,
+                    actor=principal.principal_id,
+                    expected_revision_id=expected_revision_id,
+                    expected_version=expected_version,
+                    expected_digest=expected_digest,
+                    candidate_id=candidate_id,
+                ),
+            )
+        if len(parts) == 6 and parts[5] == "removal-intent":
+            if method != "GET":
+                return self._error(
+                    start_response,
+                    405,
+                    "method_not_allowed",
+                    "GET required for removal-intent reconciliation",
+                )
+            self._require(principal, ApiPermission.READ)
+            query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
+            if set(query).difference(
+                {"expectedRevisionId", "expectedVersion", "expectedDigest"}
+            ) or any(len(value) != 1 for value in query.values()):
+                raise ValueError(
+                    "automation definition removal intent accepts the observed Active "
+                    "identity query fields at most once each"
+                )
+            expected_revision_id = query.get("expectedRevisionId", [None])[0]
+            expected_version = query.get("expectedVersion", [None])[0]
+            expected_digest = query.get("expectedDigest", [None])[0]
+            if expected_version is not None:
+                try:
+                    expected_version = int(expected_version)
+                except ValueError as error:
+                    raise ValueError(
+                        "automation definition removal intent expectedVersion must be an integer"
+                    ) from error
+            return self._automation_definition_document(
+                start_response,
+                lambda: self._automation_workspace.removal_intent(
+                    definition_id,
+                    actor=principal.principal_id,
                     expected_revision_id=expected_revision_id,
                     expected_version=expected_version,
                     expected_digest=expected_digest,
@@ -14747,12 +14793,18 @@ class MediaFlowApi:
             self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
             self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
             document = self._document(environ)
+            candidate = None
+            if parts[5] == "copy" and "object" in document:
+                candidate = document.get("object")
+                if not isinstance(candidate, dict):
+                    raise ValueError("automation definition copy object must be a typed definition")
+                document = {key: value for key, value in document.items() if key != "object"}
             authority = self._automation_command_envelope(document, definition_id, object=False)[1]
             return self._automation_definition_publish(
                 start_response,
                 principal,
                 object_id=definition_id,
-                value=None,
+                value=candidate,
                 authority=authority,
                 action=parts[5],
             )
@@ -14928,6 +14980,7 @@ class MediaFlowApi:
                         expected_revision_id=authority[0],
                         expected_version=authority[1],
                         expected_digest=authority[2],
+                        candidate=value,
                         before_publish=lambda successor: prepared.append(
                             self._prepare_automation_binding_for_revision(successor)
                         ),

@@ -263,9 +263,9 @@ test("creates one disabled definition from the list card and keeps the list cont
   await expect(page.getByText(/按浏览器本地时区/)).toBeVisible();
 
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(
-    page.getByRole("heading", { name: "创建成功，尚未启用" }),
-  ).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已创建",
+  );
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
@@ -374,9 +374,9 @@ test("restores an explicit-default list context after creating", async ({
   await page.getByLabel(/任务名称/).fill("滚动位置创建任务");
   await page.getByLabel(/资源库/).selectOption("source");
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(
-    page.getByRole("heading", { name: "创建成功，尚未启用" }),
-  ).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已创建",
+  );
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
@@ -464,9 +464,9 @@ test("browses a confined directory, surfaces read failure, and submits the chose
   await expect(page.getByLabel("来源子目录")).toHaveValue("Live");
 
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(
-    page.getByRole("heading", { name: "创建成功，尚未启用" }),
-  ).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已创建",
+  );
   const state = await harnessState(page);
   expect(state.definitions).toHaveLength(1);
   expect(state.definitions[0].name).toBe("目录范围任务");
@@ -731,9 +731,9 @@ test("keeps one in-flight create state and blocks leaving until the real result"
   ).toBeVisible();
 
   (release as unknown as () => void)();
-  await expect(
-    page.getByRole("heading", { name: "创建成功，尚未启用" }),
-  ).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已创建",
+  );
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
@@ -833,9 +833,9 @@ test("explains an invalid Cron, keeps Active unchanged and creates the corrected
   // The corrected plan publishes exactly one disabled definition and no run.
   await page.unroute("**/api/operations/automation/definitions");
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(
-    page.getByRole("heading", { name: "创建成功，尚未启用" }),
-  ).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已创建",
+  );
 
   const after = await harnessState(page);
   expect(after.definitions).toHaveLength(1);
@@ -967,9 +967,9 @@ test("opens create and edit cards from a scrolled list without moving or resizin
   await page.getByLabel(/资源库/).selectOption({ index: 1 });
   await page.getByLabel("处理上限").fill("5");
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(
-    page.getByRole("heading", { name: "创建成功，尚未启用" }),
-  ).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已创建",
+  );
   await expect(page.locator(".mf-automation-create-layer")).toHaveCount(0);
 
   // Narrow the viewport only as far as needed so a real scrolled list exists.

@@ -153,7 +153,9 @@ export interface AutomationDefinitionFormAuthorityModel {
   /** The backend-advertised command availability for this principal. */
   readonly actions: {
     readonly create: boolean;
+    readonly edit: boolean;
     readonly copy: boolean;
+    readonly remove: boolean;
     readonly enable: boolean;
     readonly createEnabled: boolean;
   };
@@ -300,7 +302,9 @@ export function normalizeAutomationFormAuthority(
     actions: {
       // Fail closed: a missing or malformed action never becomes permission.
       create: actionsSource !== null && actionsSource["create"] === true,
+      edit: actionsSource !== null && actionsSource["edit"] === true,
       copy: actionsSource !== null && actionsSource["copy"] === true,
+      remove: actionsSource !== null && actionsSource["remove"] === true,
       enable: actionsSource !== null && actionsSource["enable"] === true,
       createEnabled:
         actionsSource !== null && actionsSource["createEnabled"] === true,
@@ -363,6 +367,7 @@ export interface AutomationCopyCandidateModel {
   readonly sourceId: string;
   readonly sourceName: string | null;
   readonly sourceState: "active" | "draft-only";
+  readonly active: AutomationActiveIdentityModel;
 }
 
 export function normalizeAutomationCopyCandidate(
@@ -384,6 +389,7 @@ export function normalizeAutomationCopyCandidate(
       "active",
       "draft-only",
     ] as const),
+    active: normalizeAutomationActiveIdentity(source["active"]),
   };
 }
 
@@ -476,6 +482,7 @@ export interface AutomationRemovalImpactModel {
   readonly definitionState: "active" | "draft-only";
   readonly referenceTotal: number;
   readonly authorityStatus: string;
+  readonly active: AutomationActiveIdentityModel;
 }
 
 export function normalizeAutomationRemovalImpact(
@@ -495,6 +502,68 @@ export function normalizeAutomationRemovalImpact(
     ] as const),
     referenceTotal: count(references, "total"),
     authorityStatus: text(authority, "status"),
+    active: normalizeAutomationActiveIdentity(source["active"]),
+  };
+}
+
+export interface AutomationRemovalIntentModel {
+  readonly definitionId: string;
+  readonly sourcePresent: boolean | null;
+  readonly committed: boolean;
+  readonly observedCommands: number;
+  readonly evidenceComplete: boolean;
+  readonly lastObserved: {
+    readonly auditId: string;
+    readonly action: string;
+    readonly occurredAt: string;
+    readonly baseRevisionId: string;
+    readonly published: boolean;
+    readonly publishedRevisionId: string | null;
+  } | null;
+  readonly currentDefinitionState: "present" | "absent" | "unreadable";
+  readonly active: AutomationActiveIdentityModel | null;
+  readonly nextAction: string;
+}
+
+export function normalizeAutomationRemovalIntent(
+  payload: unknown,
+): AutomationRemovalIntentModel {
+  const source = readRecord(payload, "automation_removal_intent");
+  const observed = boundedOptionalRecord(
+    source["lastObserved"],
+    "lastObserved",
+  );
+  const sourcePresent =
+    source["sourcePresent"] === null || source["sourcePresent"] === undefined
+      ? null
+      : flag(source, "sourcePresent");
+  return {
+    definitionId: text(source, "definitionId"),
+    sourcePresent,
+    committed: flag(source, "committed"),
+    observedCommands: count(source, "observedCommands"),
+    evidenceComplete: source["evidenceComplete"] === true,
+    lastObserved:
+      observed === null
+        ? null
+        : {
+            auditId: text(observed, "auditId"),
+            action: text(observed, "action"),
+            occurredAt: text(observed, "occurredAt"),
+            baseRevisionId: text(observed, "baseRevisionId"),
+            published: flag(observed, "published"),
+            publishedRevisionId: optionalText(observed, "publishedRevisionId"),
+          },
+    currentDefinitionState: enumOrFail(
+      source["currentDefinitionState"],
+      "currentDefinitionState",
+      ["present", "absent", "unreadable"] as const,
+    ),
+    active:
+      source["active"] === null || source["active"] === undefined
+        ? null
+        : normalizeAutomationActiveIdentity(source["active"]),
+    nextAction: text(source, "nextAction"),
   };
 }
 

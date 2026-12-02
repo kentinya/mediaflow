@@ -378,6 +378,15 @@ only the selected old side-detail/drawer/tree geometry.
 replacing the earlier disabled-only focused create result and navigation-only list Run once.
 Original accepted Slice boundaries and unchanged execution safety remain.
 
+The user-authorized 2026-12-02 V7 correction keeps the existing Create/Edit/Copy/Remove/Run-once
+commands and execution authority. The Web Copy card sends an optional typed `object` beside the
+same source/observed-Active envelope; omission retains the legacy authority-only Copy request. The
+backend requires a fresh ID, disabled state, current source reference and unchanged permissions.
+`GET .../removal-intent` extends the existing durable command-evidence chain for read-only
+reconciliation by the same principal, source and observed Active revision. It does not alter
+the removal transaction. Run-once confirmation and inline record expansion are Web presentation;
+the admitted request, Task identity, pins and non-replay behavior are unchanged.
+
 **Shared form and entries:** reuse the creation card's presentation, field model, directory-browser
 and schedule controls for saved-definition editing. Keep distinct create/edit IDs, exact candidates,
 observed Active versions and command identities. The existing creation and saved-definition edit
@@ -408,29 +417,34 @@ changes require explicit reread; later input is preserved. Publishing performs n
 resident Scheduler independently follows the schedule using existing pins and live authority checks.
 
 **List Copy and form controls:** the accepted [standalone UI correction](https://github.com/kentinya/mediaflow/blob/8a37d1a17526347116df528dcba0467f0fdfe766/TASK.md)
-uses the existing focused Copy command from the inventory beside Edit. The list row's
-`activeConfiguration` and form-authority read must identify the same Active revision/version/sequence;
-only that authority's digest is submitted. A mismatch or backend conflict rereads both projections
-and awaits another explicit click, without substituting a newer baseline into the original command.
-Backend command availability, source validation, publication and concurrency checks remain authoritative.
+opens the shared editable Copy card from the inventory beside Edit. The copy-candidate and
+form-authority reads must identify the same Active revision/version/sequence; only that authority's
+digest is submitted with the actual edited candidate. A mismatch or backend conflict rereads both
+projections and awaits another explicit Save, without substituting a newer baseline into the original
+command. The optional candidate is disabled and has a fresh identity; the legacy body with only the
+source/Active envelope still clones the saved source as before. Backend command availability, source
+validation, publication and concurrency checks remain authoritative.
 
 Retain bounded principal-scoped Copy context before POST: source identity and observed publication
-baseline, never credentials or execution grants. Busy/refused/copied/unknown feedback belongs to the
-current source and attempt; clear that source's previous success when a new explicit attempt starts.
+baseline, generated copy ID, never credentials or execution grants. Busy/refused/copied/unknown
+feedback belongs to the current source and attempt; clear that source's previous success when a new
+explicit attempt starts.
 Unknown outcomes reconcile exact durable Copy evidence through the existing read entry, including
 legacy edit sessions and sources outside the current page/filter. Incomplete evidence cannot release
 repeat protection. Success offers the exact disabled copy's edit entry; no forced navigation or Task
 admission. No schema, backend command or configuration store is added.
 
 Create/edit use one compact accessible enable switch; only Create/Save publishes its choice. The
-separate lifecycle toggle/copy/refresh group is removed, while reference-safe removal and retained
-unknown publication reconciliation remain. The shared shell suppresses its extra location line for
+separate lifecycle toggle/copy/refresh group is removed. Reference-safe removal opens from the list,
+reads exact impact plus the same form authority, and retains unknown reconciliation separately; the
+edit card owns no removal controls. The shared shell suppresses its extra location line for
 the list and its create/legacy-create/edit backgrounds, preserving their common layout.
 The list header also omits its standing refresh button. Local read-failure refresh controls and
 command-success invalidation/readback remain; opening a card continues the necessary authority reads.
 
 **Direct list command:** read the backend's exact saved-definition/configuration identity and action
-availability, then use the existing Run once admission and request-lookup service from the row.
+availability, then open a bounded confirmation using the existing Run once admission and
+request-lookup service. Cancellation writes nothing; confirmation sends the exact row snapshot.
 Expose any necessary bounded read identity through the existing projection rather than deriving
 authority from browser state. The edit page/card has no Run once button; the list is the ordinary
 Web command entry. Reuse the existing backend admission/request-lookup behavior and preserve
@@ -438,9 +452,15 @@ list reconciliation for pending requests previously submitted from the edit entr
 Busy/accepted/rejected/unknown UI state is scoped to the actual definition/request and
 principal, survives the required reload/reopen recovery, and never becomes another durable work
 store. One response binds one Task; double-click protection and backend idempotency cooperate.
-Keep feedback on the list; the operator explicitly opens exact Task/run readback. No other file
-selection, grant, manual pre-analysis, initial summary confirmation or browser execution engine is
-introduced; backend full analysis/planning/checks remain required.
+Keep accepted success in a non-focus-stealing toast and rejection/unknown feedback on the list; the
+operator explicitly opens exact Task/run readback. No file selection, grant, manual pre-analysis,
+post-admission gate or browser execution engine is introduced; backend full analysis/planning/checks
+remain required.
+
+Execution records stay in the existing paged read projection. Their table has five columns; the
+definition cell's native button and the summary row toggle one detail row through
+`aria-expanded`/`aria-controls`. This changes no record query, Task outcome, time source, history or
+permission.
 
 **Source composition and confinement:** validate the saved ResourceLibrary binding and optional
 definition-relative source before joining. Derive the canonical Storage-relative effective root

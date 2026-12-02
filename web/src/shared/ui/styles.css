@@ -8492,6 +8492,32 @@ tr[aria-selected="true"] {
 .mf-automation-record-detail {
   background: var(--theme-panel);
 }
+.mf-automation-record-row {
+  cursor: pointer;
+}
+.mf-automation-record-row:hover {
+  background: color-mix(in srgb, var(--theme-raise) 55%, transparent);
+}
+.mf-automation-record-expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: var(--theme-ink);
+  background: transparent;
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.mf-automation-record-expand:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 3px;
+}
 .mf-automation-settings .mf-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -8878,6 +8904,9 @@ tr[aria-selected="true"] {
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+.mf-automation-create-inline-compact {
+  flex-wrap: nowrap;
 }
 
 .mf-automation-create-inline > input {
@@ -9314,6 +9343,154 @@ tr[aria-selected="true"] {
 .mf-automation-row-created {
   background: var(--theme-ok-bg);
   animation: mf-automation-created-pulse 2.4s ease-out 1;
+}
+
+.mf-automation-success-feedback {
+  position: fixed;
+  z-index: 150;
+  top: max(70px, calc(env(safe-area-inset-top) + 12px));
+  right: max(18px, env(safe-area-inset-right));
+  width: max-content;
+  max-width: min(420px, calc(100vw - 36px));
+  pointer-events: none;
+}
+
+.mf-automation-success-toast {
+  display: grid;
+  grid-template-columns: 21px minmax(0, 1fr) 28px;
+  align-items: start;
+  gap: 10px;
+  padding: 12px 12px 12px 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  color: var(--theme-ink);
+  background: var(--theme-panel);
+  box-shadow: 0 8px 28px rgb(12 19 40 / 25%);
+  font-size: 14px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  animation: automation-success-enter 180ms ease-out both;
+}
+
+.mf-automation-success-icon {
+  color: var(--theme-ok);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 21px;
+}
+
+.mf-automation-success-content {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mf-automation-success-content p {
+  margin: 0;
+}
+
+.mf-automation-success-content .mf-button {
+  padding: 4px 9px;
+  font-size: 12.5px;
+}
+
+.mf-automation-success-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--theme-muted);
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mf-automation-success-close:hover,
+.mf-automation-success-close:focus-visible {
+  color: var(--theme-ink);
+  background: var(--theme-raise);
+}
+
+.mf-automation-success-close:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 1px;
+}
+
+@keyframes automation-success-enter {
+  from {
+    opacity: 0;
+    transform: translate(8px, -3px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0);
+  }
+}
+
+@media (max-width: 520px) {
+  .mf-automation-success-feedback {
+    top: max(72px, calc(env(safe-area-inset-top) + 12px));
+    right: max(12px, env(safe-area-inset-right));
+    max-width: calc(100vw - 24px);
+  }
+
+  .mf-automation-confirm-summary > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-automation-success-toast {
+    animation: none;
+  }
+}
+
+.mf-automation-confirm-card {
+  max-width: 620px;
+}
+
+.mf-automation-confirm-summary {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.mf-automation-confirm-summary > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.38fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 11px 13px;
+  border-bottom: 1px solid var(--theme-edge);
+}
+
+.mf-automation-confirm-summary > div:last-child {
+  border-bottom: 0;
+}
+
+.mf-automation-confirm-summary dt {
+  color: var(--theme-muted);
+}
+
+.mf-automation-confirm-summary dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--theme-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mf-automation-confirm-footer {
+  flex-wrap: wrap;
 }
 
 .mf-automation-created-badge {

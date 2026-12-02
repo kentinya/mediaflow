@@ -7,6 +7,7 @@ import {
   normalizeAutomationFormAuthority,
   normalizeAutomationPublication,
   normalizeAutomationRemovalImpact,
+  normalizeAutomationRemovalIntent,
   normalizeAutomationSchedulePreview,
 } from "./automation-lifecycle";
 
@@ -302,6 +303,13 @@ describe("normalizeAutomationCopyCandidate", () => {
     },
     source: { id: "nightly", name: "Nightly" },
     sourceState: "active",
+    active: {
+      revisionId: "revision-active",
+      version: 3,
+      revisionSequence: 2,
+      status: "active",
+      digest: "a".repeat(64),
+    },
   });
 
   it("accepts a disabled new-identity copy candidate", () => {
@@ -309,6 +317,7 @@ describe("normalizeAutomationCopyCandidate", () => {
     expect(model.definition.id).toBe("nightly-copy");
     expect(model.definition.enabled).toBe(false);
     expect(model.sourceId).toBe("nightly");
+    expect(model.active.revisionSequence).toBe(2);
   });
 
   it("refuses a copy candidate that would inherit schedule authority", () => {
@@ -359,6 +368,47 @@ describe("normalizeAutomationRemovalImpact", () => {
           digest: "d",
         },
       }),
+    ).toThrow(AutomationLifecycleNormalizationError);
+  });
+});
+
+describe("normalizeAutomationRemovalIntent", () => {
+  const payload = (overrides: Record<string, unknown> = {}) => ({
+    definitionId: "nightly",
+    sourcePresent: false,
+    committed: true,
+    observedCommands: 1,
+    evidenceComplete: true,
+    lastObserved: {
+      auditId: "audit-1",
+      action: "remove",
+      occurredAt: "2026-12-02T05:00:00+00:00",
+      baseRevisionId: "rev-1",
+      published: true,
+      publishedRevisionId: "rev-2",
+    },
+    currentDefinitionState: "absent",
+    active: null,
+    sideEffects: "none",
+    nextAction: "reload the current inventory",
+    ...overrides,
+  });
+
+  it("accepts proved removal evidence and a separately unreadable current state", () => {
+    const model = normalizeAutomationRemovalIntent(
+      payload({ sourcePresent: null, currentDefinitionState: "unreadable" }),
+    );
+    expect(model.committed).toBe(true);
+    expect(model.sourcePresent).toBeNull();
+    expect(model.currentDefinitionState).toBe("unreadable");
+    expect(model.lastObserved?.publishedRevisionId).toBe("rev-2");
+  });
+
+  it("rejects an unknown current-state marker", () => {
+    expect(() =>
+      normalizeAutomationRemovalIntent(
+        payload({ currentDefinitionState: "guessed" }),
+      ),
     ).toThrow(AutomationLifecycleNormalizationError);
   });
 });

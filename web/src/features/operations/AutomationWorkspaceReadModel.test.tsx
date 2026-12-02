@@ -621,8 +621,15 @@ describe("V2 Automation workspace read model", () => {
     const region = await screen.findByRole("region", {
       name: "自动化执行记录",
     });
-    const detail = within(region).getByRole("button", { name: "查看详情" });
+    const detail = within(region).getByRole("button", {
+      name: /Nightly automation/,
+    });
     const summaryRow = detail.closest("tr")!;
+    expect(
+      within(region)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual(["定义", "结果", "开始（本地时间）", "结束（本地时间）", "条目"]);
     expect(within(summaryRow).getAllByRole("button")).toHaveLength(1);
     expect(
       within(region).queryByRole("button", {
@@ -635,7 +642,13 @@ describe("V2 Automation workspace read model", () => {
     expect(
       within(region).getByRole("heading", { name: "失败原因", hidden: true }),
     ).not.toBeVisible();
-    await userEvent.setup().click(detail);
+    const user = userEvent.setup();
+    await user.click(summaryRow);
+    expect(detail).toHaveAttribute("aria-expanded", "true");
+    await user.click(detail);
+    expect(detail).toHaveAttribute("aria-expanded", "false");
+    detail.focus();
+    await user.keyboard("{Enter}");
     expect(detail).toHaveAttribute("aria-expanded", "true");
     expect(within(summaryRow).getByText("失败")).toBeVisible();
     expect(
@@ -706,9 +719,7 @@ describe("V2 Automation workspace read model", () => {
       .filter((row) => row.textContent?.includes("失败"));
     expect(failedRow).toHaveLength(1);
     expect(within(failedRow[0]).getByText("失败")).toBeVisible();
-    const detailToggle = within(failedRow[0]).getByRole("button", {
-      name: "查看详情",
-    });
+    const detailToggle = within(failedRow[0]).getByRole("button");
     await user.click(detailToggle);
     const failedDetail = document.getElementById(
       detailToggle.getAttribute("aria-controls")!,
@@ -945,8 +956,11 @@ describe("V2 Automation workspace read model", () => {
       const region = await screen.findByRole("region", {
         name: "自动化执行记录",
       });
-      const toggle = within(region).getByRole("button", { name: "查看详情" });
-      expect(within(toggle.closest("tr")!).getByText(label)).toBeVisible();
+      const summaryRow = within(region)
+        .getAllByRole("row")
+        .find((row) => row.classList.contains("mf-automation-record-row"))!;
+      const toggle = within(summaryRow).getByRole("button");
+      expect(within(summaryRow).getByText(label)).toBeVisible();
       await userEvent.setup().click(toggle);
       const detail = document.getElementById(
         toggle.getAttribute("aria-controls")!,

@@ -6,7 +6,7 @@
 Task ID: PATCH-20261202-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: c5cb219bfff8ce55ce06879934af9a9e818c64d5
 Difficulty: High
 Test Level: T4
@@ -91,3 +91,11 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/au
 ### 非目标
 
 不改 Scheduler、Worker、文件执行或状态／成功率规则，不增队列、数据库结构、全站提示系统或旧 Web 路由；不改整理规则、OpenList 或存储管理自身交互。不发布、不部署。已验收 Slice、Roadmap 和 Progress 保持不变。
+
+### Developer Handoff — READY FOR B REVIEW
+
+- 实施：可编辑副本卡、运行确认卡、列表移除确认与只读核对、五列执行记录就地展开、右上角短提示，以及复用原发布／运行／移除命令的兼容后端扩展。
+- Web 受影响专项：7 个交互测试文件 71 个用例、2 个模型／表单测试文件 32 个用例通过；`npm run lint`、`npm run typecheck`、`npm run build` 通过。构建保留既有单包超过 500 kB 的提示。
+- 展示门禁：`automation-presentation.spec.ts` 10 个用例通过；真实 Python 自动化 Harness 的 6 个关键旅程通过。
+- 后端专项：`test_v2_automation_lifecycle.py` 41 个用例、`test_automation_definition_publication.py` 50 个用例通过。
+- 未执行：B 所有的 T4 全量门禁与完整原生验收矩阵；本候选不声明 Task PASS。

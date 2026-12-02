@@ -93,9 +93,9 @@ async function publishDefinition(
   }
   await page.getByLabel("处理上限").fill("5");
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(
-    page.getByRole("heading", { name: "创建成功，尚未启用" }),
-  ).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已创建",
+  );
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
@@ -119,9 +119,9 @@ async function enableDefinitionFromEdit(page: Page): Promise<void> {
   await page.getByLabel("启用定时计划").check();
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
-  await expect(
-    page.getByRole("heading", { name: "已保存并启用" }),
-  ).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已保存并启用",
+  );
 }
 
 async function runOnceFromList(page: Page, name: string): Promise<string> {
@@ -130,13 +130,21 @@ async function runOnceFromList(page: Page, name: string): Promise<string> {
     page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
   ).toBeVisible();
   const row = page.getByRole("row").filter({ hasText: name });
+  const admission = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/run-once") &&
+      response.status() === 202,
+  );
   await row.getByRole("button", { name: "运行一次" }).click();
-  await expect(row.getByText("已提交")).toBeVisible();
-  const link = row.getByRole("link", { name: "查看任务" });
-  await expect(link).toBeVisible();
-  const href = await link.getAttribute("href");
-  if (!href) throw new Error("admitted list row has no Task Center link");
-  const taskId = new URL(href, page.url()).searchParams.get("run");
+  const dialog = page.getByRole("dialog", { name: "确认运行一次" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "确认运行" }).click();
+  const response = await admission;
+  const taskId = ((await response.json()) as { taskId?: string }).taskId;
+  await expect(
+    page.getByRole("button", { name: "查看本次任务" }),
+  ).toBeVisible();
   if (!taskId) throw new Error("admitted list link has no Task identity");
   expect(taskId).toMatch(/^[0-9a-f-]{36}$/);
   expect(page.url()).toContain("/operations/automation");

@@ -117,9 +117,7 @@ async function publishRunOnceDefinition(
   await expect(page.getByLabel("Run mode")).toHaveCount(0);
   await page.getByLabel("处理上限").fill("5");
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(
-    page.getByRole("heading", { name: "创建成功，尚未启用" }),
-  ).toBeVisible();
+  await expect(page.getByText(/已创建「Harness run once」/)).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
@@ -151,6 +149,20 @@ function definitionRow(page: Page, name = "Harness run once") {
   return page.getByRole("row").filter({ hasText: name });
 }
 
+async function confirmRunOnce(page: Page): Promise<void> {
+  const dialog = page.getByRole("dialog", { name: "确认运行一次" });
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "取消", exact: true }),
+  ).toBeFocused();
+  expect(
+    await page
+      .locator(".mf-automation-create-background")
+      .evaluate((element) => (element as HTMLElement).inert),
+  ).toBe(true);
+  await dialog.getByRole("button", { name: "确认运行" }).click();
+}
+
 /** One real list click; returns the exact Task identity linked by the list. */
 async function runOnceFromList(
   page: Page,
@@ -158,15 +170,22 @@ async function runOnceFromList(
 ): Promise<string> {
   await openAutomationList(page);
   const row = definitionRow(page, name);
+  const admission = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/run-once") &&
+      response.status() === 202,
+  );
   await row.getByRole("button", { name: "运行一次" }).click();
-  await expect(row.getByText("已提交")).toBeVisible();
-  const link = row.getByRole("link", { name: "查看任务" });
-  await expect(link).toBeVisible();
-  const href = await link.getAttribute("href");
-  if (!href) throw new Error("admitted list row has no Task Center link");
-  const taskId = new URL(href, page.url()).searchParams.get("run");
+  await confirmRunOnce(page);
+  const response = await admission;
+  const body = (await response.json()) as { taskId?: string };
+  const taskId = body.taskId;
   if (!taskId) throw new Error("admitted list link has no Task identity");
   expect(taskId).toMatch(/^[0-9a-f-]{36}$/);
+  await expect(
+    page.getByRole("button", { name: "查看本次任务" }),
+  ).toBeVisible();
   expect(page.url()).toContain("/operations/automation");
   return taskId;
 }
@@ -230,16 +249,36 @@ test("a disabled published definition runs once from the list without a file pic
     },
   );
   await page.keyboard.press("Enter");
-  await expect(runButton).toHaveText("正在提交…");
+  const confirmation = page.getByRole("dialog", { name: "确认运行一次" });
+  await expect(confirmation).toBeVisible();
+  await expect(
+    confirmation.getByRole("button", { name: "取消", exact: true }),
+  ).toBeFocused();
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(0);
+  const admission = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/run-once"),
+  );
+  await confirmation.getByRole("button", { name: "确认运行" }).click();
+  await expect(
+    confirmation.getByRole("button", { name: "正在提交…" }),
+  ).toBeDisabled();
   expect(page.url()).toContain("/operations/automation");
   await page.screenshot({
     path: testInfo.outputPath("list-run-once-submitting.png"),
     fullPage: true,
   });
-  await expect(row.getByText("已提交")).toBeVisible();
-  const taskLink = row.getByRole("link", { name: "查看任务" });
+  const response = await admission;
+  const admitted = (await response.json()) as { taskId?: string };
+  const id = admitted.taskId ?? "";
+  await expect(page.getByText(/运行一次已受理/)).toBeVisible();
+  const taskLink = page.getByRole("button", { name: "查看本次任务" });
   await expect(taskLink).toBeVisible();
-  await expect(row.getByText(/任务已受理，尚未完成/)).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("list-run-once-admitted.png"),
     fullPage: true,
@@ -258,9 +297,6 @@ test("a disabled published definition runs once from the list without a file pic
     ),
   ).toBe(true);
   await page.setViewportSize({ width: 1536, height: 1024 });
-  const href = await taskLink.getAttribute("href");
-  if (!href) throw new Error("admitted row has no Task Center link");
-  const id = new URL(href, page.url()).searchParams.get("run") ?? "";
   expect(id).toMatch(/[0-9a-f-]{36}/);
   await page.unroute("**/api/operations/automation/definitions/*/run-once");
 
@@ -275,10 +311,10 @@ test("a disabled published definition runs once from the list without a file pic
     page.getByRole("heading", { name: "任务中心", exact: true }),
   ).toBeVisible();
 
-  const response = await page.request.post(
+  const workerResponse = await page.request.post(
     `/__harness__/run-automation-run-once-worker?discoveryId=${id}`,
   );
-  expect(await response.json()).toMatchObject({
+  expect(await workerResponse.json()).toMatchObject({
     advanced: true,
     status: "completed",
   });
@@ -348,6 +384,7 @@ test("list feedback distinguishes a proved refusal from an unknown submission", 
   );
 
   await row.getByRole("button", { name: "运行一次" }).click();
+  await confirmRunOnce(page);
   await expect(row.getByText("未能提交")).toBeVisible();
   await expect(
     row.getByText("保存的任务或配置已更新，本次提交未受理。"),
@@ -361,6 +398,7 @@ test("list feedback distinguishes a proved refusal from an unknown submission", 
   });
 
   await row.getByRole("button", { name: "运行一次" }).click();
+  await confirmRunOnce(page);
   await expect(row.getByText("暂未收到回复")).toBeVisible();
   await expect(
     row.getByText("任务可能已提交，请先查看提交结果。"),
@@ -392,11 +430,9 @@ test("a repeated list Run once shows its own lost reply and reconciles that Task
   // the operator explicitly submits the same row again.
   const firstTask = await runOnceFromList(page);
   const row = definitionRow(page);
-  await expect(row).toHaveAttribute("data-run-once-state", "admitted");
-  await expect(row.getByRole("link", { name: "查看任务" })).toHaveAttribute(
-    "href",
-    new RegExp(firstTask),
-  );
+  await expect(
+    page.getByRole("button", { name: "查看本次任务" }),
+  ).toBeVisible();
 
   // The backend really admits the second Task; only the reply is replaced with
   // a 503 at the browser boundary, so this is the genuine lost-response entry.
@@ -421,6 +457,7 @@ test("a repeated list Run once shows its own lost reply and reconciles that Task
     },
   );
   await row.getByRole("button", { name: "运行一次" }).click();
+  await confirmRunOnce(page);
   await expect(row.getByText("暂未收到回复")).toBeVisible();
   await expect(
     row.getByText("任务可能已提交，请先查看提交结果。"),
@@ -428,8 +465,9 @@ test("a repeated list Run once shows its own lost reply and reconciles that Task
   // The previous admission no longer describes this attempt. The pending
   // sentence also contains the words "已提交", so this checks the exact title.
   await expect(row).toHaveAttribute("data-run-once-state", "pending");
-  await expect(row.getByText(/已提交$/)).toHaveCount(0);
-  await expect(row.getByRole("link", { name: "查看任务" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "查看本次任务" })).toHaveCount(
+    0,
+  );
   await expect.poll(() => secondTask).not.toBe("");
   expect(secondTask).not.toBe(firstTask);
   await page.screenshot({
@@ -454,11 +492,9 @@ test("a repeated list Run once shows its own lost reply and reconciles that Task
   // "查看提交结果" reads the exact request of this click and finds the Task
   // the backend actually admitted; it never resubmits.
   await row.getByRole("button", { name: "查看提交结果" }).click();
-  await expect(row).toHaveAttribute("data-run-once-state", "admitted");
-  await expect(row.getByRole("link", { name: "查看任务" })).toHaveAttribute(
-    "href",
-    new RegExp(secondTask),
-  );
+  await expect(
+    page.getByRole("button", { name: "查看本次任务" }),
+  ).toBeVisible();
   const state = await runOnceState(page, secondTask);
   expect(state.found).toBe(true);
   expect(state.discoveryId).toBe(secondTask);

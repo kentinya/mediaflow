@@ -132,9 +132,7 @@ async function fillCreateForm(
  */
 async function saveCreatedDefinition(page: Page): Promise<void> {
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(
-    page.getByRole("heading", { name: "创建成功，尚未启用" }),
-  ).toBeVisible();
+  await expect(page.getByText(/已创建「Harness automation」/)).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
@@ -166,9 +164,7 @@ async function saveEnabledChoice(page: Page, enabled: boolean): Promise<void> {
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
   await expect(
-    page.getByRole("heading", {
-      name: enabled ? "已保存并启用" : "已保存，当前停用",
-    }),
+    page.getByText(enabled ? /已保存并启用/ : /已保存.*当前停用/),
   ).toBeVisible();
 }
 
@@ -176,17 +172,26 @@ async function saveEnabledChoice(page: Page, enabled: boolean): Promise<void> {
  * Copy one saved definition from its list row, where Copy sits next to 编辑.
  * Returns the new copy's durable identity.
  */
+async function openCopyCard(page: Page, sourceName: string) {
+  const sourceRow = page
+    .getByRole("row")
+    .filter({ has: page.getByText(sourceName, { exact: true }) });
+  await sourceRow.getByRole("button", { name: "复制", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "复制自动化任务" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel(/任务名称/)).toHaveValue(/（副本）/);
+  return dialog;
+}
+
 async function copyDefinitionFromList(
   page: Page,
   sourceName = "Harness automation",
 ): Promise<string> {
   const before = (await harnessState(page)).definitions.map((item) => item.id);
   await connectOn(page, "/operations/automation");
-  const sourceRow = page
-    .getByRole("row")
-    .filter({ has: page.getByText(sourceName, { exact: true }) });
-  await sourceRow.getByRole("button", { name: "复制", exact: true }).click();
-  await expect(page.getByText(/已复制为停用副本/)).toBeVisible();
+  const dialog = await openCopyCard(page, sourceName);
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText(/已保存停用副本/)).toBeVisible();
   const after = (await harnessState(page)).definitions.map((item) => item.id);
   const added = after.filter((id) => !before.includes(id));
   if (added.length !== 1)
@@ -207,7 +212,24 @@ async function saveItemLimit(
   await page.getByLabel("处理上限").fill(String(itemLimit));
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
-  await expect(page.getByRole("heading", { name: /已保存/ })).toBeVisible();
+  await expect(page.getByText(/已保存/)).toBeVisible();
+}
+
+async function removeDefinitionFromList(
+  page: Page,
+  name: string,
+): Promise<void> {
+  await connectOn(page, "/operations/automation");
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByText(name, { exact: true }) });
+  await row.getByRole("button", { name: "移除", exact: true }).click();
+  const dialog = page.getByRole("alertdialog", { name: "移除自动化任务" });
+  await expect(
+    dialog.getByRole("button", { name: "取消", exact: true }),
+  ).toBeFocused();
+  await dialog.getByRole("button", { name: "确认移除" }).click();
+  await expect(page.getByText(/已移除/)).toBeVisible();
 }
 
 /** Read the exact Active fence each Copy POST submitted. */
@@ -392,9 +414,7 @@ test("edit, enable, copy and removal are separate durable commands", async ({
   await page.getByLabel(/任务名称/).fill("Harness automation renamed");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
-  await expect(
-    page.getByRole("heading", { name: "已保存，当前停用" }),
-  ).toBeVisible();
+  await expect(page.getByText(/已保存.*当前停用/)).toBeVisible();
   let state = await harnessState(page);
   expect(state.definitions[0]?.name).toBe("Harness automation renamed");
   expect(state.definitions[0]?.enabled).toBe(false);
@@ -447,12 +467,10 @@ test("edit, enable, copy and removal are separate durable commands", async ({
   ).toBe(true);
 
   // Removal requires an explicit confirmation and then stops the definition.
-  await openLifecycle(page, copyId);
-  const remove = page.getByRole("button", { name: "移除定义" });
-  await expect(remove).toBeDisabled();
-  await page.getByLabel(/我确认移除此定义/).check();
-  await remove.click();
-  await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
+  await removeDefinitionFromList(
+    page,
+    "Harness automation saved again（副本）",
+  );
   state = await harnessState(page);
   expect(state.definitions.map((item) => item.id)).toEqual([DEFINITION_ID]);
 });
@@ -482,11 +500,7 @@ test("removal stops the enabled definition, revokes historical authority and ret
   expect(state.definitions[0]?.enabled).toBe(true);
   expect(state.authority?.status).toBe("active");
 
-  await openLifecycle(page, DEFINITION_ID);
-  await expect(page.getByLabel("启用定时计划")).toBeChecked();
-  await page.getByLabel(/我确认移除此定义/).check();
-  await page.getByRole("button", { name: "移除定义" }).click();
-  await expect(page).toHaveURL(/\/operations\/automation$/);
+  await removeDefinitionFromList(page, "Harness automation");
 
   state = await harnessState(page, DEFINITION_ID);
   expect(state.definitions).toEqual([]);
@@ -780,9 +794,7 @@ test("re-enabling before the queued worker keeps the stop reason on the original
   await page.getByLabel("启用定时计划").uncheck();
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
-  await expect(
-    page.getByRole("heading", { name: "已保存，当前停用" }),
-  ).toBeVisible();
+  await expect(page.getByText(/已保存.*当前停用/)).toBeVisible();
   await expect(
     planRow.getByText(
       "计划已停用，不会产生新的定时执行；重新启用后只受理新的执行",
@@ -865,10 +877,7 @@ test("retained occurrence history stays readable after removal", async ({
 
   // After removal the exact same history route still resolves the durable
   // occurrence through historical evidence.
-  await openLifecycle(page, DEFINITION_ID);
-  await page.getByLabel(/我确认移除此定义/).check();
-  await page.getByRole("button", { name: "移除定义" }).click();
-  await expect(page).toHaveURL(/\/operations\/automation$/);
+  await removeDefinitionFromList(page, "Harness automation");
   let state = await harnessState(page, DEFINITION_ID);
   expect(state.definitions).toEqual([]);
   expect(state.occurrenceTotal).toBe(1);
@@ -1081,12 +1090,14 @@ test("a lost Copy response stays unknown across reload until reconciled from the
     page
       .getByRole("row")
       .filter({ has: page.getByText("Harness automation", { exact: true }) });
-  await sourceRow().getByRole("button", { name: "复制", exact: true }).click();
-  await expect(page.getByText(/复制结果待核对/)).toBeVisible();
-  // The retained intent blocks a second submission.
+  const dialog = await openCopyCard(page, "Harness automation");
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(dialog.getByText(/复制结果待核对/)).toBeVisible();
+  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  // The retained intent is visible as the row's blocking feedback.
   await expect(
-    sourceRow().getByRole("button", { name: "复制", exact: true }),
-  ).toHaveAttribute("aria-disabled", "true");
+    sourceRow().getByRole("button", { name: "复制待核对", exact: true }),
+  ).toBeVisible();
 
   // A real reload: the intent survives in session storage (identity +
   // observed authority only), Copy stays blocked, and reconciliation resolves
@@ -1095,13 +1106,12 @@ test("a lost Copy response stays unknown across reload until reconciled from the
   await connectOn(page, "/operations/automation");
   await expect(page.getByText(/复制结果待核对/)).toBeVisible();
   await expect(
-    sourceRow().getByRole("button", { name: "复制", exact: true }),
-  ).toHaveAttribute("aria-disabled", "true");
+    sourceRow().getByRole("button", { name: "复制待核对", exact: true }),
+  ).toBeVisible();
   await sourceRow().getByRole("button", { name: "核对复制结果" }).click();
-  await expect(page.getByText(/已从持久证据确认本次复制/)).toBeVisible();
-  await expect(page.getByText(/已复制为停用副本/)).toBeVisible();
+  await expect(page.getByText(/已从持久证据确认副本/)).toBeVisible();
   // Opening the committed copy clears the intent; no second copy was created.
-  await sourceRow().getByRole("button", { name: "编辑副本" }).click();
+  await page.getByRole("button", { name: "编辑副本" }).click();
   await expect(page).toHaveURL(/lifecycle\/.+\/?$/);
   const state = await harnessState(page);
   expect(state.definitions.map((item) => item.id).sort()).toEqual([
@@ -1128,12 +1138,9 @@ test("a committed Copy beyond the audit page boundary still reconciles after rel
   await page.route("**/copy", (route) => {
     void route.fetch().then(() => route.abort());
   });
-  const sourceRow = () =>
-    page
-      .getByRole("row")
-      .filter({ has: page.getByText("Harness automation", { exact: true }) });
-  await sourceRow().getByRole("button", { name: "复制", exact: true }).click();
-  await expect(page.getByText(/复制结果待核对/)).toBeVisible();
+  const dialog = await openCopyCard(page, "Harness automation");
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(dialog.getByText(/复制结果待核对/)).toBeVisible();
 
   // Crowd the durable command trail with real focused publications past a full
   // evidence page. This travels the same production command service the
@@ -1160,11 +1167,11 @@ test("a committed Copy beyond the audit page boundary still reconciles after rel
       .filter({ has: page.getByText("Harness automation", { exact: true }) });
   await expect(reloadedRow().getByText(/复制结果待核对/)).toBeVisible();
   await expect(
-    reloadedRow().getByRole("button", { name: "复制", exact: true }),
-  ).toHaveAttribute("aria-disabled", "true");
+    reloadedRow().getByRole("button", { name: "复制待核对", exact: true }),
+  ).toBeVisible();
   await reloadedRow().getByRole("button", { name: "核对复制结果" }).click();
-  await expect(page.getByText(/已从持久证据确认本次复制/)).toBeVisible();
-  await reloadedRow().getByRole("button", { name: "编辑副本" }).click();
+  await expect(page.getByText(/已从持久证据确认副本/)).toBeVisible();
+  await page.getByRole("button", { name: "编辑副本" }).click();
   await expect(page).toHaveURL(/lifecycle\/.+\/?$/);
 
   // The original committed identity is the one resolved, and no second copy
@@ -1183,12 +1190,9 @@ test("a second lost Copy after a successful copy shows the current unknown and r
   const before = await harnessState(page);
   const copyBodies = recordCopyBodies(page);
   await connectOn(page, "/operations/automation");
-  const sourceRow = () =>
-    page
-      .getByRole("row")
-      .filter({ has: page.getByText("Harness automation", { exact: true }) });
-  await sourceRow().getByRole("button", { name: "复制", exact: true }).click();
-  await expect(page.getByText(/已复制为停用副本/)).toBeVisible();
+  const firstDialog = await openCopyCard(page, "Harness automation");
+  await firstDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText(/已保存停用副本/)).toBeVisible();
   const afterFirst = await harnessState(page);
   const firstCopy = afterFirst.definitions
     .map((item) => item.id)
@@ -1199,13 +1203,14 @@ test("a second lost Copy after a successful copy shows the current unknown and r
   await page.route("**/copy", (route) => {
     void route.fetch().then(() => route.abort());
   });
-  await sourceRow().getByRole("button", { name: "复制", exact: true }).click();
-  await expect(page.getByText(/复制结果待核对/)).toBeVisible();
+  const secondDialog = await openCopyCard(page, "Harness automation");
+  await secondDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(secondDialog.getByText(/复制结果待核对/)).toBeVisible();
   // The earlier success must not stand in for this attempt's unknown result.
-  await expect(page.getByText(/已复制为停用副本/)).toHaveCount(0);
+  await expect(page.getByText(/已保存停用副本/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "编辑副本" })).toHaveCount(0);
-  await sourceRow().getByRole("button", { name: "核对复制结果" }).click();
-  await expect(page.getByText(/已从持久证据确认本次复制/)).toBeVisible();
+  await secondDialog.getByRole("button", { name: "核对复制结果" }).click();
+  await expect(page.getByText(/已从持久证据确认副本/)).toBeVisible();
   const afterSecond = await harnessState(page);
   const secondCopy = afterSecond.definitions
     .map((item) => item.id)
@@ -1222,7 +1227,7 @@ test("a second lost Copy after a successful copy shows the current unknown and r
   expect(copyBodies).toHaveLength(2);
   expect(copyBodies[0]?.expectedRevisionId).toBe(before.activeRevisionId);
   expect(copyBodies[1]?.expectedRevisionId).toBe(afterFirst.activeRevisionId);
-  await sourceRow().getByRole("button", { name: "编辑副本" }).click();
+  await page.getByRole("button", { name: "编辑副本" }).click();
   await expect(page).toHaveURL(
     new RegExp(`/operations/automation/lifecycle/${secondCopy}(\\?.*)?$`),
   );
@@ -1282,16 +1287,11 @@ test("a later authority read never pairs with an older displayed row", async ({
     sourceRow().getByRole("cell", { name: "5", exact: true }),
   ).toBeVisible();
 
-  await sourceRow().getByRole("button", { name: "复制", exact: true }).click();
-  await expect(
-    page.getByText(/列表显示的任务配置与当前保存配置不一致/),
-  ).toBeVisible();
+  const dialog = await openCopyCard(page, "Harness automation");
+  await expect(dialog.getByLabel("处理上限")).toHaveValue("9");
   expect(copyBodies).toHaveLength(0);
-  await expect(
-    sourceRow().getByRole("cell", { name: "9", exact: true }),
-  ).toBeVisible();
-  await sourceRow().getByRole("button", { name: "复制", exact: true }).click();
-  await expect(page.getByText(/已复制为停用副本/)).toBeVisible();
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText(/已保存停用副本/)).toBeVisible();
   expect(copyBodies).toHaveLength(1);
   expect(copyBodies[0]?.expectedRevisionId).toBe(saved.activeRevisionId);
   const afterCopy = await harnessState(page);
@@ -1314,6 +1314,7 @@ test("a conflict refresh updates the Copy authority so the next explicit copy su
     page
       .getByRole("row")
       .filter({ has: page.getByText("Harness automation", { exact: true }) });
+  const staleDialog = await openCopyCard(page, "Harness automation");
 
   const otherTab = await context.newPage();
   await saveItemLimit(otherTab, DEFINITION_ID, 9);
@@ -1321,18 +1322,20 @@ test("a conflict refresh updates the Copy authority so the next explicit copy su
   const saved = await harnessState(page);
   expect(saved.activeRevisionId).not.toBe(before.activeRevisionId);
 
-  await sourceRow().getByRole("button", { name: "复制", exact: true }).click();
-  await expect(page.getByText("未能复制")).toBeVisible();
+  await staleDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(staleDialog.getByText("复制未生效")).toBeVisible();
   expect(copyBodies).toHaveLength(1);
   expect(copyBodies[0]?.expectedRevisionId).toBe(before.activeRevisionId);
-  // The refusal's read-only refresh shows the actual saved configuration.
+  await staleDialog.getByRole("button", { name: "关闭", exact: true }).click();
   await expect(
     sourceRow().getByRole("cell", { name: "9", exact: true }),
   ).toBeVisible();
   // The refusal's read-only refresh (not a standing header entry) has already
   // updated the Copy authority for the next explicit attempt.
-  await sourceRow().getByRole("button", { name: "复制", exact: true }).click();
-  await expect(page.getByText(/已复制为停用副本/)).toBeVisible();
+  const freshDialog = await openCopyCard(page, "Harness automation");
+  await expect(freshDialog.getByLabel("处理上限")).toHaveValue("9");
+  await freshDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText(/已保存停用副本/)).toBeVisible();
   expect(copyBodies).toHaveLength(2);
   expect(copyBodies[1]?.expectedRevisionId).toBe(saved.activeRevisionId);
   const afterCopy = await harnessState(page);
@@ -1372,10 +1375,7 @@ test("retained history shows the published configuration, never an open Draft", 
   const draftBody = (await draft.json()) as { readonly draftName?: string };
   expect(draftBody.draftName).toBe("NEVER PUBLISHED browser draft");
 
-  await openLifecycle(page, DEFINITION_ID);
-  await page.getByLabel(/我确认移除此定义/).check();
-  await page.getByRole("button", { name: "移除定义" }).click();
-  await expect(page).toHaveURL(/\/operations\/automation$/);
+  await removeDefinitionFromList(page, "Harness automation");
 
   await connectOn(page, `/operations/automation/occurrences/${DEFINITION_ID}`);
   await expect(
@@ -1409,10 +1409,7 @@ test("corrupt published evidence is reported as unavailable, never a draft or ab
   expect(draftBody.draftRevisionId).toBeTruthy();
   expect(draftBody.draftName).toBe("NEVER PUBLISHED browser draft");
 
-  await openLifecycle(page, DEFINITION_ID);
-  await page.getByLabel(/我确认移除此定义/).check();
-  await page.getByRole("button", { name: "移除定义" }).click();
-  await expect(page).toHaveURL(/\/operations\/automation$/);
+  await removeDefinitionFromList(page, "Harness automation");
 
   // Intact evidence still resolves the real published occurrence history.
   await connectOn(page, `/operations/automation/occurrences/${DEFINITION_ID}`);
@@ -1524,9 +1521,6 @@ test("the row edit entry opens the same card over the list and protects unsaved 
   await page.getByLabel(/任务名称/).fill("卡片保存返回");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation\?.*sort=name/);
-  await expect(
-    page.getByRole("heading", { name: "已保存，当前停用" }),
-  ).toBeVisible();
   await expect(page.getByText(/已保存「卡片保存返回」/)).toBeVisible();
   const saved = await harnessState(page);
   expect(saved.definitions.map((item) => item.name)).toContain("卡片保存返回");
@@ -1585,9 +1579,7 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
 
   // The confirmed outcome releases the block and returns to the list.
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
-  await expect(
-    page.getByRole("heading", { name: "已保存，当前停用" }),
-  ).toBeVisible();
+  await expect(page.getByText(/已保存.*当前停用/)).toBeVisible();
   const saved = await harnessState(page);
   expect(saved.definitions[0]?.name).toBe("提交中离开");
 
@@ -1702,9 +1694,7 @@ test("re-editing right after an enabled save keeps the saved values and fence", 
   await page.getByLabel("启用定时计划").check();
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation\?.*sort=name/);
-  await expect(
-    page.getByRole("heading", { name: "已保存并启用" }),
-  ).toBeVisible();
+  await expect(page.getByText(/已保存并启用/)).toBeVisible();
   let state = await harnessState(page);
   expect(
     state.definitions.find((item) => item.id === DEFINITION_ID),
@@ -1736,9 +1726,7 @@ test("re-editing right after an enabled save keeps the saved values and fence", 
   await page.getByLabel(/任务名称/).fill("只改名称（慢读）");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation\?.*sort=name/);
-  await expect(
-    page.getByRole("heading", { name: "已保存并启用" }),
-  ).toBeVisible();
+  await expect(page.getByText(/已保存并启用/)).toBeVisible();
   state = await harnessState(page);
   expect(
     state.definitions.find((item) => item.id === DEFINITION_ID),

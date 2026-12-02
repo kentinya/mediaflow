@@ -247,12 +247,19 @@ describe("AutomationCreateDialog", () => {
     await expectReady();
 
     expect(
-      screen.getByRole("heading", { name: "基本信息与来源" }),
+      screen.getByRole("region", { name: "基本信息与来源" }),
     ).toBeVisible();
-    expect(screen.getByRole("heading", { name: "运行时间" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "运行时间" })).toBeVisible();
     expect(
-      screen.getByRole("heading", { name: "处理限制与启用状态" }),
+      screen.getByRole("region", { name: "处理限制与启用状态" }),
     ).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: "基本信息与来源" }),
+    ).toBeNull();
+    expect(screen.queryByRole("heading", { name: "运行时间" })).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "处理限制与启用状态" }),
+    ).toBeNull();
     expect(screen.getByLabelText(/处理上限/)).toHaveValue("100");
     expect(screen.getByLabelText("执行频率")).toHaveValue("interval");
     expect(screen.getByLabelText("间隔单位")).toHaveValue("hours");

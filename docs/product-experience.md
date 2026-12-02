@@ -360,9 +360,14 @@ Original Slice43/46 acceptance and all unchanged deferrals remain historical fac
 [standalone UI correction](https://github.com/kentinya/mediaflow/blob/8a37d1a17526347116df528dcba0467f0fdfe766/TASK.md) updates the current entries and feedback below;
 it does not replace Slice49's acceptance or introduce another lifecycle command.
 
+The user-authorized 2026-12-02 V7 correction refines the affected Web journey without changing
+the existing commands: Copy is an editable card, Run once has an explicit confirmation, removal
+has its own list card, execution records expand in place, and ordinary success uses a short toast.
+
 - **Goal/entry:** from `自动化 → 任务列表`, create or edit an automatic-organization definition
-  in one familiar card, explicitly choose whether its schedule is enabled, copy a saved definition
-  from the list, or click a saved row's `运行一次` to immediately submit one real organizing Task. Available row actions appear as `编辑 / 复制 / 运行一次` under backend
+  in one familiar card, explicitly choose whether its schedule is enabled, open a saved
+  definition's editable `复制` card, or open `运行一次` confirmation. Available row actions appear
+  as `编辑 / 复制 / 运行一次 / 移除` under backend
   authority. Names are plain text; the old Open/definition/editor journey is retired under Slice52.
   Browsing and closing do no work. The list, create/legacy-create and edit routes
   share one background without an extra location label or its layout shift.
@@ -391,8 +396,8 @@ it does not replace Slice49's acceptance or introduce another lifecycle command.
   After creation the operator can explicitly enable or disable the saved definition here, regardless
   of the initial choice. The edit card/page has no `运行一次` button; use the list for that action.
   Enable/disable uses the shared form switch and takes effect only on Save; the separate lifecycle
-  heading and immediate toggle/copy/refresh group are absent. Reference-safe removal retains its
-  separate impact evidence, explicit confirmation and authority.
+  heading and immediate toggle/copy/refresh group are absent. Reference-safe removal is not in this
+  card; it retains its separate list impact evidence, explicit confirmation and authority.
 - **Edit success/failure/recovery:** preserve the creation card's grouping, controls, animations,
   reduced-motion, keyboard and narrow-screen behavior. Success returns to the original list with
   current readback. Reopening that definition permits another edit/enable change against the confirmed publication.
@@ -404,31 +409,43 @@ it does not replace Slice49's acceptance or introduce another lifecycle command.
   preserve valid list filters, page, scroll and entry focus; filtered-out successes are explained.
   Ordinary deep-link/reload/login continuations reach the same form with a safe default list return.
   [Form discard confirmation](#current--form-discard-confirmation)
-- **Copy state/action:** click `复制` beside the saved row's `编辑`; it copies saved source values,
-  independently of unsaved editor input. Stay on the list and retain filters, page, scroll and focus.
-  Show busy feedback for that source; each explicit new attempt replaces its previous result.
+- **Copy state/action:** click `复制` beside the saved row's `编辑`; the shared form opens prefilled
+  from the backend copy candidate with saved source values, a fresh immutable identity, a Chinese
+  `（副本）` name and disabled state. Fields remain editable. Stay on the list and retain filters,
+  page, scroll and focus. Opening or cancelling writes nothing; one `保存` submits the actual edited,
+  disabled candidate.
 - **Copy success/failure/recovery:** show the actual new disabled copy and an `编辑副本` entry;
   explain when filters/paging hide it. The copy has a new ID and no inherited execution authority;
   the source is unchanged and no Task/media work starts. Permission/read/validation refusal gives
   its cause and next action. A stale conflict refreshes both list and configuration authority;
   a row and authority from different saved versions cannot be submitted together. Reread and show
-  current values, then await another explicit click. Lost/5xx/malformed responses retain the original
-  principal/source/publication baseline and offer `核对复制结果`, including after reload or when the
-  source is filtered away. Reconcile only that command; never repost automatically or show an earlier
-  success as its result. Retained legacy edit-copy sessions remain reconcilable here. Incomplete
-  evidence stays unknown; only complete proof of non-publication releases the repeat block.
-- **Run once state/action:** click the saved row's `运行一次` once. The row becomes busy in place;
-  no prerequisite navigation, picker, manual analysis or second initial confirmation is required;
-  backend analysis, planning and safety checks still run. Bind the exact observed published definition
-  and current-principal execution intent. Disabled definitions
+  current values, then await another explicit save. Lost/5xx/malformed responses retain the original
+  principal/source/publication baseline and generated candidate ID, and offer `核对复制结果`,
+  including after reload or when the source is filtered away. Reconcile only that command; never repost
+  automatically or show an earlier success as its result. Retained legacy Copy sessions remain
+  reconcilable here. Incomplete evidence stays unknown; only complete proof of non-publication
+  releases the repeat block.
+- **Run once state/action:** click the saved row's `运行一次`; a centered card shows the saved task,
+  ResourceLibrary, source scope and `min(configured limit, 100)`. `取消` initially owns focus and
+  sends nothing; `确认运行` sends the one existing command. Backend analysis, planning and safety
+  checks still run. The confirmation binds the exact observed published definition and current-principal
+  execution intent. A changed definition is reread for review, never silently replaced in the
+  submitted command. Disabled definitions
   can run once without enabling or changing due state; unsaved editor values are not executed.
-- **Run once success/failure/recovery:** accepted feedback keeps the list in place and identifies the
-  original Task via an explicit readback link, without claiming file success or forcing navigation.
+- **Run once success/failure/recovery:** accepted feedback keeps the list in place through a transient
+  top-right notification with an explicit `查看本次任务` entry, without claiming file success or
+  forcing navigation. Rejections and unknowns remain in the row with their safe next action.
   Double clicks cannot duplicate work. Permission/queue/stale-definition refusals offer bounded
   correction and a deliberate new command after reread. Lost/5xx/malformed responses retain the
   principal/definition/request across reload/reconnect and offer exact reconciliation in the list;
   a missing lookup is not permission to replay. Other rows keep independent feedback. Pending requests
   previously submitted from the edit page remain reconcilable from the list after its button is removed.
+- **Removal and records:** list `移除` reads exact reference impact and removal permission, provides
+  no executable confirmation when impact is unreadable or blocked, and asks once before the existing
+  checked DELETE. An unknown response retains the source, operator and observed baseline for read-only
+  reconciliation. `执行记录` has five columns and expands evidence directly beneath the clicked row;
+  the definition-cell button and row click stay synchronized, and no separate action column or
+  recovered-success claim is shown.
 - **Scope and result:** whole-library/subdirectory sources work for Storage root and nonempty/nested
   ResourceLibrary roots, including Chinese names/spaces. Internal path composition cannot reject a
   valid whole-library source or blame the operator. Healthy empty completion says no work. A missing

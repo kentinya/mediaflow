@@ -474,20 +474,18 @@ describe("AutomationLifecyclePage", () => {
     await connect();
     renderApp("/operations/automation/lifecycle/nightly");
     await screen.findByRole("heading", { name: "编辑自动化任务" });
-    await screen.findByText(/0 个配置引用/);
     const dialog = within(screen.getByRole("dialog"));
 
     // The screenshot's lifecycle group is gone: no duplicate enable/copy
     // commands and no separate refresh button in its place. Copy lives on the
-    // list next to 编辑 and removal keeps its own explicit entry.
+    // list next to 编辑 and removal has its own list card.
     expect(dialog.queryByRole("heading", { name: "生命周期操作" })).toBeNull();
     expect(dialog.queryByRole("button", { name: "启用定时计划" })).toBeNull();
     expect(dialog.queryByRole("button", { name: "停用定时计划" })).toBeNull();
     expect(dialog.queryByRole("button", { name: "复制为停用定义" })).toBeNull();
     expect(dialog.queryByRole("button", { name: "刷新" })).toBeNull();
-    expect(
-      dialog.getByRole("heading", { name: "引用安全的移除定义" }),
-    ).toBeVisible();
+    expect(dialog.queryByRole("button", { name: "移除定义" })).toBeNull();
+    expect(dialog.queryByText("引用安全的移除定义")).toBeNull();
 
     // The shared switch changes only the form choice, then the explicit Save
     // publishes it through the same checked command.
@@ -518,7 +516,7 @@ describe("AutomationLifecyclePage", () => {
     ).toBe(false);
   });
 
-  it("requires an explicit confirmation before the destructive removal", async () => {
+  it("does not retain the old destructive removal controls in the edit card", async () => {
     const calls = recordingFetch((call) => {
       if (call.url === "/api/auth/principal") {
         return principalResponse();
@@ -535,34 +533,14 @@ describe("AutomationLifecyclePage", () => {
       ) {
         return jsonResponse(editProjection());
       }
-      if (call.url.endsWith("/nightly/removal-impact")) {
-        return jsonResponse(removalImpact());
-      }
-      if (call.url.endsWith("/nightly") && call.method === "DELETE") {
-        return jsonResponse(publication("remove", null));
-      }
       return undefined;
     });
     await connect();
     renderApp("/operations/automation/lifecycle/nightly");
     await screen.findByRole("heading", { name: "编辑自动化任务" });
-    await screen.findByText(/0 个配置引用/);
-
-    // Removal requires an explicit confirmation before the destructive command.
-    const remove = screen.getByRole("button", { name: "移除定义" });
-    expect(remove).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "移除定义" })).toBeNull();
+    expect(screen.queryByLabelText(/我确认移除此定义/)).toBeNull();
     expect(calls.some((call) => call.method === "DELETE")).toBe(false);
-    await userEvent.click(screen.getByLabelText(/我确认移除此定义/));
-    await userEvent.click(remove);
-    await waitFor(() =>
-      expect(
-        calls.some(
-          (call) =>
-            call.method === "DELETE" &&
-            call.url.endsWith("/automation/definitions/nightly"),
-        ),
-      ).toBe(true),
-    );
   });
 
   it("calculates upcoming times without publishing anything", async () => {

@@ -65,7 +65,14 @@ const AUTHORITY: AutomationDefinitionFormAuthorityModel = {
   ],
   modes: ["automatic-organization"],
   scheduleTypes: ["interval", "cron"],
-  actions: { create: true, copy: true, enable: true, createEnabled: true },
+  actions: {
+    create: true,
+    edit: true,
+    copy: true,
+    remove: true,
+    enable: true,
+    createEnabled: true,
+  },
   actionReasons: { enable: null, createEnabled: null },
   limits: {
     id: 64,

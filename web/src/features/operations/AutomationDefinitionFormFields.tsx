@@ -32,7 +32,7 @@ import {
   type IntervalUnit,
 } from "./automation-create-form";
 
-export type DefinitionFormMode = "create" | "edit";
+export type DefinitionFormMode = "create" | "edit" | "copy";
 
 export type PreviewState =
   | { readonly kind: "idle" }
@@ -274,11 +274,15 @@ export function AutomationDefinitionFormFields({
   const enablementBlocked =
     mode === "create"
       ? !authority.actions.createEnabled
-      : !form.enabled && !authority.actions.enable;
+      : mode === "copy"
+        ? true
+        : !form.enabled && !authority.actions.enable;
   const enablementReason = enablementBlocked
     ? mode === "create"
       ? (authority.actionReasons?.createEnabled ?? null)
-      : (authority.actionReasons?.enable ?? null)
+      : mode === "copy"
+        ? "副本固定为停用；保存后可在编辑卡中按普通启用流程启用。"
+        : (authority.actionReasons?.enable ?? null)
     : null;
 
   function updateFields(patch: Partial<AutomationCreateForm>) {
@@ -329,9 +333,8 @@ export function AutomationDefinitionFormFields({
     <>
       <section
         className="mf-automation-create-section"
-        aria-labelledby="automation-create-basic"
+        aria-label="基本信息与来源"
       >
-        <h3 id="automation-create-basic">基本信息与来源</h3>
         <div className="mf-automation-create-grid">
           <div className="mf-automation-create-field mf-automation-create-field-full">
             <label htmlFor="automation-create-name">
@@ -617,9 +620,8 @@ export function AutomationDefinitionFormFields({
       <section
         className="mf-automation-create-section"
         id="automation-create-schedule-section"
-        aria-labelledby="automation-create-schedule"
+        aria-label="运行时间"
       >
-        <h3 id="automation-create-schedule">运行时间</h3>
         {scheduleRejected && (
           <div className="mf-automation-create-schedule-error" role="alert">
             <strong>后端拒绝了当前时间计划</strong>
@@ -649,7 +651,7 @@ export function AutomationDefinitionFormFields({
           {form.schedule === "interval" && (
             <div className="mf-automation-create-field">
               <label htmlFor="automation-create-interval">执行间隔</label>
-              <div className="mf-automation-create-inline">
+              <div className="mf-automation-create-inline mf-automation-create-inline-compact">
                 <input
                   id="automation-create-interval"
                   type="text"
@@ -900,9 +902,8 @@ export function AutomationDefinitionFormFields({
 
       <section
         className="mf-automation-create-section"
-        aria-labelledby="automation-create-limits"
+        aria-label="处理限制与启用状态"
       >
-        <h3 id="automation-create-limits">处理限制与启用状态</h3>
         <div className="mf-automation-create-grid">
           <div className="mf-automation-create-field">
             <label htmlFor="automation-create-limit">处理上限</label>
@@ -961,9 +962,11 @@ export function AutomationDefinitionFormFields({
                 ? form.enabled
                   ? "保存时将同时启用：创建成功后立即按保存的计划定时运行。"
                   : "默认停用。创建后可在任务列表或编辑中随时启用。"
-                : form.enabled
-                  ? "保存后定义保持启用，按计划定时运行。"
-                  : "保存后定义保持停用，不产生定时运行。"}
+                : mode === "copy"
+                  ? "副本固定为停用，不继承来源任务的运行授权；保存后在编辑卡中按普通流程启用。"
+                  : form.enabled
+                    ? "保存后定义保持启用，按计划定时运行。"
+                    : "保存后定义保持停用，不产生定时运行。"}
             </p>
             {enablementReason !== null && (
               <p className="mf-automation-create-field-error" role="alert">
