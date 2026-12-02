@@ -1,17 +1,95 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task PATCH-20261201-4 — 存储管理反馈与确认弹卡返修
 
-B 独立验收 **PASS**：`PATCH-20261201-4` — 存储管理复制、启用、停用与移除弹卡。
-按离线 V5 复核 `ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..5c966b784eadd63585c6ff530b591f756903c85e`；
-交接 `860e20f0`，修正验证分工标题后的完整任务见 `72bd3890:TASK.md`。原 Slice、Roadmap 和 Progress 未改。
+用户要求打回同一独立 Task：补编辑成功通知，缩小移除、停用、启用确认卡。
+按 [Development Workflow](docs/development-workflow.md#7-task-execution-and-review) 返修；
+不重开 Slice 39、50、60。
 
-- **真实验收：** 四步复制固定停用，启停/移除只在确认时提交，四种确认成功均为右上角短提示。双会话启停不重复
-  发布；真实复制和移除丢回执后，即使原行消失也可只读核对，不重发。390/320 px 长路径完整换行；同时复验
-  列表读回失败、焦点返回和提示消失。审计对应四次有效发布，原库引用、3 个既有 Task pins 和 326 项临时媒体
-  条目不变。
-- **T4：** Web 全量 Vitest 1,877 项、完整 Playwright 330 项、真实 Python 存储卡片 Playwright 9 项通过；
-  两次早期 Web 全量各有一次自动化焦点失败，保留原始日志，390 px 同一问题在原 Base 复现，定向 10 项与
-  最终整套未改测试重跑通过。Python 全量 2,398 项，7 项外部服务/耐久环境跳过；唯一失败为
-  `TASK.md` 验证分工标题，`72bd3890` 仅修正标题，受影响的发布规则 8 项、治理 20 项复跑通过。
-- **质量与产物：** Python/Web 静态检查、示例配置加载、生产构建、wheel 安装验收与 Docker 发布安全
-  smoke（含 Worker 重启）通过。保留既有 Web chunk 提示；未访问生产环境、实际远程存储或用户媒体。
-  原始日志、截图及构建摘要：`.git/validation-evidence/5c966b784eadd63585c6ff530b591f756903c85e/b-review/`（本机）。
+```text
+Task ID: PATCH-20261201-4
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: FIX REQUIRED
+Task Base: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7
+Difficulty: Medium
+Test Level: T4
+Planner / Reviewer: B
+Implementation Authorization: USER RETURNED SAME TASK FOR CORRECTION
+```
+
+返修前 `main` 位于 `68b5a36fb05b94d11334b9e7111e07ac000479bc`，工作区与暂存区干净，
+工作区和 Git 可写，治理检查通过。原范围、实现与验收记录保留在
+[交接](https://github.com/kentinya/mediaflow/blob/72bd3890/TASK.md)和
+[前次验收](https://github.com/kentinya/mediaflow/blob/68b5a36f/TASK.md)，原 Task Base 不变。
+沿用离线 V5 的确认语义与反馈样式；本轮以紧凑确认卡为准，不改四步表单。
+
+## 目标与缺口
+
+在 `/storage` 编辑现有存储，确认保存成功后回原列表，并像复制、启停、移除一样显示短暂右上角提示；
+打开「更多 → 启用／停用／移除配置」，看到紧凑的居中确认卡，不是详情页尺寸。
+B 用真实 Python/临时 SQLite 与生产 Web 资产复现：编辑启用项无成功通知，编辑停用项出现常驻
+「已保存」横幅；三张确认卡在 1440×900 均为 680×792 px。
+
+依据：[REQ-STO-004/005](docs/requirements.md#storage-requirements)、REQ-WEB-004–006、REQ-API-002、
+[V2-UX-007/008](docs/v2-requirements.md#current--v2-dialog-readability-and-navigation-experience-slice50-pass--closed)、
+V2-STO-001、[存储管理旅程](docs/product-experience.md#storage-management-and-root-recovery)和
+[checked Active](docs/architecture.md#configuration-authority-and-runtime-binding)。
+
+## 实施步骤
+
+1. 在 [StorageManagementPage](web/src/features/storage/StorageManagementPage.tsx) 将已确认成功的 Edit
+   接入现有 `showStorageToast`，例如「已保存存储『名称』。」；停用项可在同一短提示内注明「仍为停用」，
+   不生成编辑专用常驻横幅。保留 checked Save、原筛选／页、列表刷新和回焦；添加与复制不改。
+   校验拒绝、冲突或回执未知继续留在原恢复路径，不误报成功；保存已确认后若列表刷新失败，只重读列表。
+2. 给 `StorageLifecycleConfirmCard` 使用仅作用于存储启停／移除的紧凑样式，
+   参考既有放弃表单确认卡的宽度（桌面最大约 520 px），正文正常时按内容收高。
+   移动端覆盖共享详情卡的竖向拉伸；长路径、名称和 ID 可换行，正文超高时只滚动正文，
+   标题、关闭与底部操作保持可达。保留对象身份、位置、当前状态、库引用和操作影响；
+   拒绝、加载、未知、只读核对及其按钮不得因紧凑而隐藏。不要改共享弹卡默认尺寸。
+3. 补对应回归；通过后按实际结果同步当前产品旅程及 V2 要求，不改 Slice、Roadmap、Progress。
+
+## 验收标准
+
+- [ ] 从真实编辑入口保存启用项与停用项，各只发送一次写请求、读回正确行及状态。
+  成功只出现一次右上角绿色勾短提示，约 4 秒自动消失，不抢焦点、不撑开清单、不要求点「知道了」。
+  失败／未知无成功提示，保留原纠错和核对；确认成功后读表失败可单独重读，不重复提交。
+- [ ] 桌面三卡从稳定内容看不再是 680×792 px 的大卡：短内容不留大块空白，
+  居中且接近现有紧凑确认样式。390／320 px 与矮窗不横溢、不铺成全高的大空卡；
+  深浅色及键盘下，长路径与标识完整可读，长引用／错误可滚动，确认、取消和核对可达。
+  查看及添加／编辑／复制表单尺寸不变。
+- [ ] 三卡只在明确确认后提交；取消、Escape、遮罩不写。引用阻塞、权限、精确 Active、未知回执只读核对、
+  不重放及原行／邻近控件回焦保持；没有媒体文件改动或新的后台工作。
+
+## 验证分工
+
+### Developer — 新增／修改与直接受影响测试
+
+- `cd web && npm run test -- run src/features/storage/StorageManagementPage.test.tsx`：
+  补 Edit 成功提示、有效期、失败／未知，复验列表刷新失败及三卡确认、引用和核对。
+- `cd web && npm run test:e2e -- tests/e2e/storage-management.spec.ts`：
+  补三卡正常与长内容尺寸、滚动和回焦，以及编辑成功提示的真实入口测试。
+- `cd web && npm run typecheck && npm run lint && npm run format:check`；
+  仓库根目录 `python3 scripts/check_governance.py` 与 `git diff --check`。
+
+### B — acceptance and full regression
+
+- `cd web && npm run build && npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts`：
+  用真实 Python/SQLite 从行入口保存启用／停用项并查 Active 与审计，核对单次写请求和 Toast；
+  三卡桌面、390／320 px 与矮窗留图，检查长引用／路径、拒绝／核对、回焦与相邻表单。
+- T4 不变：按 [共享全量门禁](docs/development-workflow.md#shared-full-regression-commands) 对候选执行
+  适用的 Web/Python、真实浏览器、打包与安全验收；覆盖原 Task 的关键发布、并发及不重放约束。
+
+## 不做
+
+不改后端 API、配置／引用判定、发布／审计、添加／复制或查看流程、其他页面、共享弹卡和共享通知规则；
+不访问真实远程存储或用户媒体。
+
+## B Review Result
+
+```text
+Reviewed: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..5c966b784eadd63585c6ff530b591f756903c85e
+Decision: FIX REQUIRED
+Acceptance runs: 真实 Python/SQLite + 生产 Web 资产复现两项缺口；返修后的完整验收待执行。
+Task blockers: 编辑缺右上角成功提示；启用、停用与移除确认卡未按内容收紧。
+Authorized bug acceptance complete: NO
+Next: SAME TASK FIX LOOP
+```
