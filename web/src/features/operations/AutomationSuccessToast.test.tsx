@@ -1,4 +1,10 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AutomationSuccessToast } from "./AutomationSuccessToast";
 
@@ -8,30 +14,80 @@ afterEach(() => {
 });
 
 describe("AutomationSuccessToast", () => {
-  it("auto-closes after six seconds and keeps focus with the operator while paused", async () => {
+  function renderToast() {
     vi.useFakeTimers();
     const onClose = vi.fn();
     render(
-      <AutomationSuccessToast
-        toast={{
-          sequence: 1,
-          message: "已保存",
-          sourceDefinitionId: "nightly",
-        }}
-        onClose={onClose}
-        onOpenTask={() => undefined}
-        onEditCopy={() => undefined}
-      />,
+      <>
+        <button type="button">页面其他操作</button>
+        <AutomationSuccessToast
+          toast={{
+            sequence: 1,
+            message: "已保存",
+            taskId: "task-1",
+          }}
+          onClose={onClose}
+          onOpenTask={() => undefined}
+          onEditCopy={() => undefined}
+        />
+      </>,
     );
+    return {
+      toast: screen.getByRole("status"),
+      action: screen.getByRole("button", { name: "查看本次任务" }),
+      outside: screen.getByRole("button", { name: "页面其他操作" }),
+      close: screen.getByRole("button", { name: "关闭成功提示" }),
+      onClose,
+    };
+  }
 
-    const close = screen.getByRole("button", { name: "关闭成功提示" });
-    act(() => close.focus());
-    expect(close).toHaveFocus();
+  it("auto-closes after six seconds when neither hover nor focus is active", () => {
+    const { onClose } = renderToast();
+
+    act(() => vi.advanceTimersByTime(6_000));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays paused when focus remains after the pointer leaves", () => {
+    const { toast, action, outside, onClose } = renderToast();
+    act(() => vi.advanceTimersByTime(1_000));
+    fireEvent.mouseEnter(toast);
+    act(() => action.focus());
+    fireEvent.mouseLeave(toast);
+    expect(action).toHaveFocus();
+
     act(() => vi.advanceTimersByTime(6_500));
     expect(onClose).not.toHaveBeenCalled();
 
-    act(() => close.blur());
-    act(() => vi.advanceTimersByTime(6_000));
+    act(() => outside.focus());
+    act(() => vi.advanceTimersByTime(4_999));
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays paused when hover remains after focus leaves", () => {
+    const { toast, action, outside, onClose } = renderToast();
+    act(() => vi.advanceTimersByTime(1_000));
+    fireEvent.mouseEnter(toast);
+    act(() => action.focus());
+    act(() => outside.focus());
+    expect(outside).toHaveFocus();
+
+    act(() => vi.advanceTimersByTime(6_500));
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.mouseLeave(toast);
+    act(() => vi.advanceTimersByTime(4_999));
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("can be closed manually", () => {
+    const { close, onClose } = renderToast();
+
+    fireEvent.click(close);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

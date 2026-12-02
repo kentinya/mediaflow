@@ -26,6 +26,9 @@ export function AutomationSuccessToast({
   const onCloseRef = useRef(onClose);
   const remainingRef = useRef(TOAST_DURATION_MS);
   const deadlineRef = useRef(0);
+  const pointerInsideRef = useRef(false);
+  const focusInsideRef = useRef(false);
+  const pausedRef = useRef(false);
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
@@ -41,14 +44,14 @@ export function AutomationSuccessToast({
     return () => window.clearTimeout(timer);
   }, [paused, toast.sequence]);
 
-  function pause() {
-    if (paused) return;
-    remainingRef.current = Math.max(0, deadlineRef.current - Date.now());
-    setPaused(true);
-  }
-
-  function resume() {
-    setPaused(false);
+  function syncPaused() {
+    const nextPaused = pointerInsideRef.current || focusInsideRef.current;
+    if (nextPaused === pausedRef.current) return;
+    if (nextPaused) {
+      remainingRef.current = Math.max(0, deadlineRef.current - Date.now());
+    }
+    pausedRef.current = nextPaused;
+    setPaused(nextPaused);
   }
 
   return (
@@ -58,13 +61,23 @@ export function AutomationSuccessToast({
         className="mf-automation-success-toast"
         role="status"
         aria-live="polite"
-        onMouseEnter={pause}
-        onMouseLeave={resume}
-        onFocusCapture={pause}
+        onMouseEnter={() => {
+          pointerInsideRef.current = true;
+          syncPaused();
+        }}
+        onMouseLeave={() => {
+          pointerInsideRef.current = false;
+          syncPaused();
+        }}
+        onFocusCapture={() => {
+          focusInsideRef.current = true;
+          syncPaused();
+        }}
         onBlurCapture={(event) => {
           const next = event.relatedTarget;
           if (!(next instanceof Node) || !rootRef.current?.contains(next)) {
-            resume();
+            focusInsideRef.current = false;
+            syncPaused();
           }
         }}
       >
