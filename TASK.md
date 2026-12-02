@@ -8,7 +8,7 @@
 Task ID: PATCH-20261201-4
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7
 Difficulty: Medium
 Test Level: T4
@@ -46,12 +46,17 @@ V2-STO-001、[存储管理旅程](docs/product-experience.md#storage-management-
    标题、关闭与底部操作保持可达。保留对象身份、位置、当前状态、库引用和操作影响；
    拒绝、加载、未知、只读核对及其按钮不得因紧凑而隐藏。不要改共享弹卡默认尺寸。
 3. 补对应回归；通过后按实际结果同步当前产品旅程及 V2 要求，不改 Slice、Roadmap、Progress。
+4. **本轮唯一返修。** 编辑保存已确认但列表 GET 失败时，右上角提示与只读刷新入口必须同时可见。
+   将存储页提示与 inventory 成功分支解耦，继续限定在同一已认证的页面上下文内；不创建第二个提示或计时器，
+   不改变保存与刷新命令。给现有“编辑成功后刷新失败”回归补断言：即时 503 下提示仍可见并按原时限消失，
+   点击刷新只发 GET，PUT 始终只有一次。编辑失败／未知仍不提示成功。
 
 ## 验收标准
 
 - [ ] 从真实编辑入口保存启用项与停用项，各只发送一次写请求、读回正确行及状态。
   成功只出现一次右上角绿色勾短提示，约 4 秒自动消失，不抢焦点、不撑开清单、不要求点「知道了」。
-  失败／未知无成功提示，保留原纠错和核对；确认成功后读表失败可单独重读，不重复提交。
+  保存失败／未知无成功提示，保留原纠错和核对；保存已确认后读表失败不截断提示，提示与只读刷新入口同时可见，
+  刷新不重复提交。
 - [ ] 桌面三卡从稳定内容看不再是 680×792 px 的大卡：短内容不留大块空白，
   居中且接近现有紧凑确认样式。390／320 px 与矮窗不横溢、不铺成全高的大空卡；
   深浅色及键盘下，长路径与标识完整可读，长引用／错误可滚动，确认、取消和核对可达。
@@ -64,11 +69,11 @@ V2-STO-001、[存储管理旅程](docs/product-experience.md#storage-management-
 ### Developer — 新增／修改与直接受影响测试
 
 - `cd web && npm run test -- run src/features/storage/StorageManagementPage.test.tsx`：
-  补 Edit 成功提示、有效期、失败／未知，复验列表刷新失败及三卡确认、引用和核对。
-- `cd web && npm run test:e2e -- tests/e2e/storage-management.spec.ts`：
-  补三卡正常与长内容尺寸、滚动和回焦，以及编辑成功提示的真实入口测试。
-- `cd web && npm run typecheck && npm run lint && npm run format:check`；
-  仓库根目录 `python3 scripts/check_governance.py` 与 `git diff --check`。
+  补 Edit 已确认而列表 503 时的提示与只读刷新断言，复验该页成功、失败／未知和三卡回归。
+- `cd web && npm run build && npm run test:e2e -- tests/e2e/storage-management.spec.ts`：
+  复验真实入口提示与卡片尺寸、滚动和回焦。
+- `cd web && npm run typecheck`；变更文件 ESLint／Prettier；仓库根目录
+  `python3 scripts/check_governance.py` 与 `git diff --check`。
 
 ### B — acceptance and full regression
 
@@ -86,13 +91,18 @@ V2-STO-001、[存储管理旅程](docs/product-experience.md#storage-management-
 ## B Review Result
 
 ```text
-Reviewed: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..5c966b784eadd63585c6ff530b591f756903c85e
+Reviewed: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..cd02a120647fcb34d610a0df03fe8c49c77241e0
 Decision: FIX REQUIRED
-Acceptance runs: 真实 Python/SQLite + 生产 Web 资产复现两项缺口；返修后的完整验收待执行。
-Task blockers: 编辑缺右上角成功提示；启用、停用与移除确认卡未按内容收紧。
+Task blockers: 编辑 PUT 已确认，但清单 GET 503 会卸载提示并提前消失；见实施步骤 4。
 Authorized bug acceptance complete: NO
 Next: SAME TASK FIX LOOP
 ```
+
+交接 `a07de634`。生产构建和真实 Python/SQLite 存储浏览器 9 项通过。独立浏览器复验：启用项与停用项
+正常保存均只写一次、正确读回、回焦并显示可消失的提示；桌面三张确认卡为 520×301 px，320×420 下启用／
+移除为 312×343 px，取消／Escape 无写入。复现保存 PUT 200、Active 与审计已更新但列表 GET 503 时提示
+节点已不存在；手动刷新只重读清单，无第二次 PUT。完整 T4 门禁留到修正候选。
+本机日志与截图：`.git/validation-evidence/cd02a120647fcb34d610a0df03fe8c49c77241e0/b-review/`。
 
 ## Developer 返修交接
 
