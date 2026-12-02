@@ -83,7 +83,10 @@ import {
   type AutomationCreateOutcomeMeta,
 } from "./AutomationCreateDialog";
 import { AutomationEditDialog } from "./AutomationEditDialog";
-import { AutomationCopyDialog } from "./AutomationCopyDialog";
+import {
+  AutomationCopyDialog,
+  type AutomationCopiedOutcome,
+} from "./AutomationCopyDialog";
 import {
   AutomationRemovalDialog,
   type RemovalOutcomeMeta,
@@ -123,6 +126,94 @@ const RECORD_STATUS_OPTIONS = [
   ["waiting", "等待中"],
   ["unknown", "状态未知"],
 ] as const;
+
+interface CopyCurrentStateNotice {
+  readonly title: string;
+  readonly historical: string;
+  readonly current: string;
+  readonly next: string;
+  readonly editDefinitionId?: string;
+}
+
+function ordinaryCopiedToast(
+  outcome: AutomationCopiedOutcome,
+): Omit<AutomationSuccessToastModel, "sequence"> {
+  const historical = outcome.name
+    ? `已从持久证据确认本次复制发布了停用副本「${outcome.name}」`
+    : `已从持久证据确认本次复制发布了停用副本（内部 ID ${outcome.definitionId}）`;
+  const base = {
+    copyName: outcome.name,
+    sourceDefinitionId: outcome.sourceId,
+  };
+  if (!outcome.reconciled) {
+    return {
+      ...base,
+      message: outcome.name
+        ? `已保存停用副本「${outcome.name}」；来源任务和运行授权保持不变。`
+        : `已保存停用副本 ${outcome.definitionId}；来源任务和运行授权保持不变。`,
+      copyDefinitionId: outcome.definitionId,
+    };
+  }
+  return {
+    ...base,
+    message: `${historical}；当前保存状态与本次发布一致，来源任务保持不变。`,
+    copyDefinitionId: outcome.definitionId,
+  };
+}
+
+function buildCopyCurrentStateNotice(
+  outcome: AutomationCopiedOutcome,
+): CopyCurrentStateNotice {
+  const historical = outcome.name
+    ? `已从持久证据确认本次复制发布了停用副本「${outcome.name}」。`
+    : `已从持久证据确认本次复制发布了停用副本（内部 ID ${outcome.definitionId}）。`;
+  const current =
+    outcome.currentDefinition?.id === outcome.definitionId
+      ? outcome.currentDefinition
+      : null;
+  const currentSummaryMatches =
+    outcome.currentDefinition === null || current !== null;
+  if (outcome.currentDefinitionState === "modified") {
+    const currentState = current
+      ? `该副本之后已被修改，当前名称为「${current.name}」，当前${
+          current.enabled ? "已启用" : "已停用"
+        }。`
+      : "该副本之后已被修改，当前保存内容与本次发布不同。";
+    return {
+      title: "本次复制已发布，副本之后已变更",
+      historical,
+      current: currentState,
+      next: currentSummaryMatches
+        ? "系统不会重新发布这次复制。请编辑当前副本核对后再决定。"
+        : "系统不会重新发布这次复制。请刷新任务列表核对后再决定。",
+      editDefinitionId: currentSummaryMatches
+        ? outcome.definitionId
+        : undefined,
+    };
+  }
+  if (outcome.currentDefinitionState === "absent") {
+    return {
+      title: "本次复制已发布，副本当前已移除",
+      historical,
+      current: "该副本当前已不在生效配置中（可能已被移除）。",
+      next: "系统不会重新发布这次复制。请刷新任务列表核对当前状态。",
+    };
+  }
+  if (outcome.currentDefinitionState === "unreadable") {
+    return {
+      title: "本次复制已发布，当前状态不可读",
+      historical,
+      current: "当前保存状态暂时无法读取。",
+      next: "系统不会重新发布这次复制。请刷新任务列表核对后再决定下一步。",
+    };
+  }
+  return {
+    title: "本次复制已发布，当前状态未确认",
+    historical,
+    current: "当前保存状态尚未确认。",
+    next: "系统不会重新发布这次复制。请刷新任务列表核对后再决定下一步。",
+  };
+}
 
 const RECORD_TRIGGER_OPTIONS = [
   ["", "全部触发方式"],
@@ -650,6 +741,12 @@ export function AutomationListPage({
   const [copyNotes, setCopyNotes] = useState<Readonly<Record<string, string>>>(
     {},
   );
+  const [copyCurrentState, setCopyCurrentState] = useState<{
+    readonly owner: string;
+    readonly notice: CopyCurrentStateNotice;
+  } | null>(null);
+  const copyCurrentStateNotice =
+    copyCurrentState?.owner === principalId ? copyCurrentState.notice : null;
   // A principal change is a hard boundary: the old principal's async responses
   // must not update or clear the new principal's Copy state.
   /* eslint-disable react-hooks/set-state-in-effect */
@@ -1031,21 +1128,14 @@ export function AutomationListPage({
           delete next[sourceId];
           return next;
         });
-        showSuccessToast(
-          {
-            message: intent.committedName
-              ? `已从持久证据确认本次复制发布了停用副本「${intent.committedName}」；来源任务保持不变。`
-              : `已从持久证据确认本次复制已发布；副本内部 ID 为 ${intent.committedDefinitionId}。`,
-            copyDefinitionId:
-              intent.currentDefinitionState === "absent" ||
-              intent.currentDefinitionState === "unreadable"
-                ? undefined
-                : intent.committedDefinitionId,
-            copyName: intent.committedName,
-          },
-          { id: intent.committedDefinitionId, label: "刚刚复制" },
-        );
-        refreshDefinitionRead();
+        handleCopied({
+          sourceId,
+          definitionId: intent.committedDefinitionId,
+          name: intent.committedName,
+          reconciled: true,
+          currentDefinitionState: intent.currentDefinitionState,
+          currentDefinition: intent.currentDefinition,
+        });
         return;
       }
       if (
@@ -1294,41 +1384,25 @@ export function AutomationListPage({
     setRunOnceConfirmation(null);
   }
 
-  function handleCopied(
-    definitionId: string,
-    name: string | null,
-    reconciled: boolean,
-    currentDefinitionState:
-      | "present"
-      | "modified"
-      | "absent"
-      | "unreadable"
-      | "current"
-      | "unknown"
-      | null,
-  ) {
+  function handleCopied(outcome: AutomationCopiedOutcome) {
     setCopySession(readCopySession(principalId));
     setCopySourceId(null);
-    showSuccessToast(
-      {
-        message: reconciled
-          ? name
-            ? `已从持久证据确认本次复制发布了停用副本「${name}」；来源任务保持不变。`
-            : `已从持久证据确认本次复制已发布；副本内部 ID 为 ${definitionId}。`
-          : name
-            ? `已保存停用副本「${name}」；来源任务和运行授权保持不变。`
-            : `已保存停用副本 ${definitionId}；来源任务和运行授权保持不变。`,
-        copyDefinitionId:
-          reconciled &&
-          (currentDefinitionState === "absent" ||
-            currentDefinitionState === "unreadable")
-            ? undefined
-            : definitionId,
-        copyName: name,
-        sourceDefinitionId: copySourceId ?? undefined,
-      },
-      { id: definitionId, label: "刚刚复制" },
-    );
+    if (
+      !outcome.reconciled ||
+      outcome.currentDefinitionState === "current" ||
+      outcome.currentDefinitionState === "present"
+    ) {
+      setCopyCurrentState(null);
+      showSuccessToast(ordinaryCopiedToast(outcome), {
+        id: outcome.definitionId,
+        label: "刚刚复制",
+      });
+    } else if (principalId !== null) {
+      setCopyCurrentState({
+        owner: principalId,
+        notice: buildCopyCurrentStateNotice(outcome),
+      });
+    }
     refreshDefinitionRead();
   }
 
@@ -1542,6 +1616,36 @@ export function AutomationListPage({
             >
               关闭提示
             </button>
+          </StatusBanner>
+        )}
+
+        {copyCurrentStateNotice !== null && (
+          <StatusBanner variant="warning" title={copyCurrentStateNotice.title}>
+            <p>{copyCurrentStateNotice.historical}</p>
+            <p>{copyCurrentStateNotice.current}</p>
+            <p>{copyCurrentStateNotice.next}</p>
+            <div className="mf-actions">
+              {copyCurrentStateNotice.editDefinitionId !== undefined && (
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  onClick={() =>
+                    openEditDialog(
+                      copyCurrentStateNotice.editDefinitionId ?? "",
+                    )
+                  }
+                >
+                  编辑当前副本
+                </button>
+              )}
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                onClick={() => setCopyCurrentState(null)}
+              >
+                关闭提示
+              </button>
+            </div>
           </StatusBanner>
         )}
 

@@ -27,6 +27,7 @@ import {
 } from "../../shared/api/api-client";
 import type {
   AutomationCopyCandidateModel,
+  AutomationCopyIntentModel,
   AutomationDefinitionFormAuthorityModel,
 } from "../../entities/operations/automation-lifecycle";
 import { Button } from "../../shared/ui/Button";
@@ -65,6 +66,15 @@ type CopyCommandError =
       readonly next: string;
     }
   | { readonly kind: "unknown"; readonly reason: string };
+
+export interface AutomationCopiedOutcome {
+  readonly sourceId: string;
+  readonly definitionId: string;
+  readonly name: string | null;
+  readonly reconciled: boolean;
+  readonly currentDefinitionState: AutomationCopyIntentModel["currentDefinitionState"];
+  readonly currentDefinition: AutomationCopyIntentModel["currentDefinition"];
+}
 
 function sameActive(
   candidate: AutomationCopyCandidateModel | null,
@@ -132,19 +142,7 @@ export function AutomationCopyDialog({
 }: {
   readonly sourceId: string;
   readonly onClose: () => void;
-  readonly onCopied: (
-    definitionId: string,
-    name: string | null,
-    reconciled: boolean,
-    currentDefinitionState:
-      | "present"
-      | "modified"
-      | "absent"
-      | "unreadable"
-      | "current"
-      | "unknown"
-      | null,
-  ) => void;
+  readonly onCopied: (outcome: AutomationCopiedOutcome) => void;
 }) {
   const token = useAuthToken();
   const titleId = useId();
@@ -336,12 +334,14 @@ export function AutomationCopyDialog({
       ) {
         clearCopyIntent(principalId, pending.sourceId);
         setPending(null);
-        onCopied(
-          result.model.committedDefinitionId,
-          result.model.committedName,
-          true,
-          result.model.currentDefinitionState,
-        );
+        onCopied({
+          sourceId,
+          definitionId: result.model.committedDefinitionId,
+          name: result.model.committedName,
+          reconciled: true,
+          currentDefinitionState: result.model.currentDefinitionState,
+          currentDefinition: result.model.currentDefinition,
+        });
         return;
       }
       if (
@@ -500,7 +500,14 @@ export function AutomationCopyDialog({
       clearCopyIntent(principalId, sourceId);
       setPending(null);
       setDirty(false);
-      onCopied(copied.id, copied.name, false, "present");
+      onCopied({
+        sourceId,
+        definitionId: copied.id,
+        name: copied.name,
+        reconciled: false,
+        currentDefinitionState: "present",
+        currentDefinition: null,
+      });
     } catch {
       if (authStore.getGeneration() !== generation) return;
       setPending(begin.intent);

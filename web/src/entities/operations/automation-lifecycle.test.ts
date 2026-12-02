@@ -217,6 +217,11 @@ describe("normalizeAutomationCopyIntent", () => {
       committedDefinitionId: "nightly-copy",
       committedName: "Nightly copy",
       currentDefinitionState: "current",
+      currentDefinition: {
+        id: "nightly-copy",
+        name: "Nightly copy",
+        enabled: false,
+      },
       lastObserved: {
         auditId: "audit-1",
         action: "copy",
@@ -234,6 +239,11 @@ describe("normalizeAutomationCopyIntent", () => {
     expect(model.committedDefinitionId).toBe("nightly-copy");
     expect(model.committedName).toBe("Nightly copy");
     expect(model.currentDefinitionState).toBe("current");
+    expect(model.currentDefinition).toEqual({
+      id: "nightly-copy",
+      name: "Nightly copy",
+      enabled: false,
+    });
     expect(model.lastObserved?.candidateId).toBe("nightly-copy");
     expect(model.evidenceComplete).toBe(true);
   });

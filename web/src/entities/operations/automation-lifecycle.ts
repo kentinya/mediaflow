@@ -409,6 +409,11 @@ export interface AutomationCopyIntentModel {
   readonly committedName: string | null;
   readonly currentDefinitionState:
     "current" | "modified" | "present" | "absent" | "unreadable" | "unknown";
+  readonly currentDefinition: {
+    readonly id: string;
+    readonly name: string;
+    readonly enabled: boolean;
+  } | null;
   readonly lastObserved: {
     readonly auditId: string;
     readonly action: string;
@@ -446,6 +451,10 @@ export function normalizeAutomationCopyIntent(
     source["lastObserved"],
     "lastObserved",
   );
+  const currentDefinition = boundedOptionalRecord(
+    source["currentDefinition"],
+    "currentDefinition",
+  );
   const committedId = optionalText(source, "committedDefinitionId");
   if (source["committed"] === true && committedId === null) {
     // A committed reconciliation without its identity is malformed: the page
@@ -473,6 +482,14 @@ export function normalizeAutomationCopyIntent(
         "unknown",
       ] as const,
     ),
+    currentDefinition:
+      currentDefinition === null
+        ? null
+        : {
+            id: text(currentDefinition, "id"),
+            name: text(currentDefinition, "name"),
+            enabled: flag(currentDefinition, "enabled"),
+          },
     lastObserved:
       observed === null
         ? null
