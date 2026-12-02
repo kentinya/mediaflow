@@ -167,3 +167,23 @@ Next: B REVIEW THE TOAST FIX。B 对精确候选继续 T4 全量门禁与完整�
 
 证据：`.git/validation-evidence/e38ff0af/b-final/`（原始日志、基线对照、截图和真实浏览器复现脚本）。
 Next: SAME TASK FIX LOOP。Developer 修正上述 P1 及其受影响回归；B 负责余下验收与全量门禁，不另开 Task。
+
+### Developer Current-State Fix Handoff — READY FOR B REVIEW
+
+- 源码：`39b87c7983fe5914bf6b5997657e2ff1805bb51d`，位于 Task Base
+  `c5cb219bfff8ce55ce06879934af9a9e818c64d5` 之后；未推送。
+- 修正：复制核对模型保留后端已返回的当前定义摘要。当前保存状态与原发布一致时继续使用右上角
+  成功提示；已改名或启用、已移除、不可读及未确认状态改为页内持久提示，分别展示持久发布事实、
+  当前保存状态和下一步。只有同一副本仍能确认存在时提供「编辑当前副本」。
+- 两条核对入口共用处理：复制卡回调与来源行「核对复制结果」进入同一结果分流；清空本次
+  pending 后不再提供重复 POST 路径。真实路由用例覆盖当前一致、改名并启用、已移除、
+  不可读，均断言全程只有 1 次复制 POST。
+- Web 受影响专项：任务规定的 5 个文件 70 个用例通过；当前修复直接相关的 2 个文件 28 个用例
+  通过。既有 jsdom `window.scrollTo` 提示仍存在。
+- 质量与展示：`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、
+  `automation-presentation.spec.ts` 10 个用例、治理检查和 `git diff --check` 通过。构建仍保留
+  既有单包超过 500 kB 提示。
+- 本轮验证命令实际执行时间合计约 2 分 2 秒，低于本轮总用时的 30%。
+- 未执行：B 所有的 T4 全量门禁、真实 Python／临时 SQLite 原生复制核对矩阵及双主题浏览器截图；
+  本修复未修改 Python、数据库、权限、命令或执行器，因此没有重跑后端专项。既有仅含
+  `candidateId` 的待核对记录仍安全停留为未知。本交接不声明 PASS。
