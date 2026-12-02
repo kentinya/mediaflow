@@ -8,7 +8,7 @@
 Task ID: PATCH-20261201-4
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7
 Difficulty: Medium
 Test Level: T4
@@ -93,3 +93,25 @@ Task blockers: 编辑缺右上角成功提示；启用、停用与移除确认�
 Authorized bug acceptance complete: NO
 Next: SAME TASK FIX LOOP
 ```
+
+## Developer 返修交接
+
+源码候选：`ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..cd02a120647fcb34d610a0df03fe8c49c77241e0`。
+实现 Head 为 `cd02a120647fcb34d610a0df03fe8c49c77241e0`；未推送、未发布、未自签 PASS。
+
+- **编辑反馈。** 已确认成功的 Edit 只发送一次 PUT，关闭原表单并显示右上角约四秒的绿色勾短提示；
+  停用项注明“当前仍为停用”。不再生成编辑专用“已保存／知道了”常驻横幅，Add 的既有提示路径不变。
+- **确认卡。** 启用、停用、移除共用独立的 520 px 内容高度样式，正文单独滚动；共享详情卡及添加、
+  编辑、复制表单尺寸未改。长路径、对象名称和 ID 可换行，错误、核对及底部操作保持可达。
+- **当前文档。** [V2 Requirements](docs/v2-requirements.md#current--v2-dialog-readability-and-navigation-experience-slice50-pass--closed)
+  与[存储管理旅程](docs/product-experience.md#storage-management-and-root-recovery)已同步实现的编辑反馈与紧凑确认卡行为。
+- **实际验证。** `StorageManagementPage.test.tsx` 最终 85/85 通过（23.5 秒）；定向
+  `storage-management.spec.ts` 4/4 通过（5.1 秒），覆盖三卡 1440×900 尺寸、390/320 px 长路径换行及
+  正文滚动、真实编辑入口短提示。首轮 E2E 为 2/4，通过项已证明新行为，失败项因测试夹具路径超过前端
+  1024 字符边界而被规范拒绝；缩至合法超长路径后复跑 2/2、最终整套 4/4 通过。
+- **静态与产物。** TypeScript typecheck、完整 Prettier、变更文件 ESLint、生产 Web 构建、治理检查及
+  `git diff --check` 通过；构建仅保留既有大 chunk 提示。
+- **验证用时。** 最终测试执行约 101.8 秒；连同静态检查和构建约 174.9 秒，本轮截至交接约 11 分钟，
+  低于 30%。
+- **B 继续验收。** 真实 Python/SQLite 下启用/停用 Edit、Active／审计、单次写请求与视觉截图，以及 T4
+  全量 Web/Python、打包和安全门禁尚未由 Developer 执行。没有已知功能失败。
