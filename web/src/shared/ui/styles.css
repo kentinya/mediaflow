@@ -9582,6 +9582,13 @@ tr[aria-selected="true"] {
   word-break: break-word;
 }
 
+.mf-storage-lifecycle-confirm-card .mf-modal-body-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .mf-storage-lifecycle-confirm-card .mf-modal-footer {
   flex-wrap: wrap;
   padding-top: 8px;

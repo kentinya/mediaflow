@@ -1328,6 +1328,135 @@ test.describe("Storage management", () => {
     });
   }
 
+  for (const scenario of [
+    { scheme: "light", width: 390 },
+    { scheme: "dark", width: 320 },
+  ] as const) {
+    test(`blocking lifecycle references wrap at ${scenario.width}px (${scenario.scheme})`, async ({
+      page,
+    }) => {
+      await resetStorage(page);
+      await page.setViewportSize({ width: scenario.width, height: 420 });
+      await selectStoredScheme(page, scenario.scheme);
+      await connect(page);
+      await openStorageManagement(page);
+
+      const longReferenceName = "ArchiveLibraryNameWithoutSpaces".repeat(5);
+      const longReferenceId =
+        "MediaLibraryReferenceWithoutSeparators12345678901234567890";
+      const longDisabledReferenceId =
+        "MediaLibraryDisabledReferenceWithoutSeparators12345678901234";
+      await page.route(
+        /\/api\/operations\/storage-management\/storage\/local-media$/,
+        async (route) => {
+          const response = await route.fetch();
+          const payload = (await response.json()) as {
+            references: {
+              resourceLibraries: Array<{
+                id: string;
+                name: string;
+                enabled: boolean;
+                path: string;
+              }>;
+              mediaLibraries: unknown[];
+            };
+          };
+          payload.references.resourceLibraries = [
+            {
+              id: longReferenceId,
+              name: longReferenceName,
+              enabled: true,
+              path: "incoming",
+            },
+          ];
+          payload.references.mediaLibraries = [
+            {
+              id: longDisabledReferenceId,
+              name: longReferenceName,
+              enabled: false,
+              path: "Movies",
+            },
+          ];
+          await route.fulfill({ response, json: payload });
+        },
+      );
+
+      const row = page.getByRole("row").filter({ hasText: "本地媒体" });
+      const openAction = async (menuItem: "停用" | "移除配置") => {
+        await row.getByLabel(/更多操作/).click();
+        await row.getByRole("menuitem", { name: menuItem }).click();
+      };
+      const assertBlockedReferences = async (
+        card: Locator,
+        heading: "仍有启用的库引用" | "仍有库引用",
+        expectedIds: readonly string[],
+      ) => {
+        await expect(card.getByText(heading)).toBeVisible();
+        const references = card.getByRole("listitem");
+        await expect(references).toHaveCount(expectedIds.length);
+        for (const [index, expectedId] of expectedIds.entries()) {
+          const reference = references.nth(index);
+          await expect(reference).toContainText(longReferenceName);
+          await expect(reference).toContainText(expectedId);
+          const geometry = await reference.evaluate((element) => {
+            const body = element.closest<HTMLElement>(
+              '[role="region"][aria-label="存储操作确认正文"]',
+            );
+            const value = element.getBoundingClientRect();
+            const style = getComputedStyle(element);
+            const lineHeight =
+              Number.parseFloat(style.lineHeight) ||
+              Number.parseFloat(style.fontSize);
+            return {
+              bodyWidth: body?.clientWidth ?? -1,
+              bodyScrollWidth: body?.scrollWidth ?? -1,
+              wraps: value.height > lineHeight * 1.5,
+            };
+          });
+          expect(geometry.bodyScrollWidth).toBeLessThanOrEqual(
+            geometry.bodyWidth + 1,
+          );
+          expect(geometry.wraps).toBe(true);
+        }
+        const body = card.getByRole("region", {
+          name: "存储操作确认正文",
+        });
+        await expect
+          .poll(() =>
+            body.evaluate(
+              (element) => element.scrollHeight > element.clientHeight,
+            ),
+          )
+          .toBe(true);
+        await expect(
+          card.getByRole("button", {
+            name: heading === "仍有库引用" ? "确认移除" : "确认停用",
+          }),
+        ).toBeDisabled();
+        const cancel = card.getByRole("button", { name: "取消" });
+        await expect(cancel).toBeEnabled();
+        await cancel.click();
+        await expect(card).toHaveCount(0);
+      };
+
+      await openAction("停用");
+      await assertBlockedReferences(
+        page.getByRole("dialog", { name: "停用存储 本地媒体" }),
+        "仍有启用的库引用",
+        [longReferenceId],
+      );
+
+      await openAction("移除配置");
+      await assertBlockedReferences(
+        page.getByRole("alertdialog", {
+          name: "移除存储配置 本地媒体",
+        }),
+        "仍有库引用",
+        [longReferenceId, longDisabledReferenceId],
+      );
+    });
+  }
+
   test("setup state without an Active configuration is a truthful handoff", async ({
     page,
   }) => {
