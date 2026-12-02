@@ -64,7 +64,9 @@ function action(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function definition(): Record<string, unknown> {
+function definition(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
   return {
     id: DEFINITION_ID,
     name: "Nightly automation",
@@ -127,6 +129,55 @@ function definition(): Record<string, unknown> {
       copy: action({
         method: "POST",
         path: `/api/automation/task-definitions/${DEFINITION_ID}/copy`,
+      }),
+    },
+    ...overrides,
+  };
+}
+
+/**
+ * A second inventory row under this list's own contract, for the pages that
+ * only need "other rows exist". Its action paths name its own identity so the
+ * response is a real projection rather than a rename of the removed row.
+ */
+function fixture(id: string, name: string): Record<string, unknown> {
+  const base = definition();
+  return {
+    ...base,
+    id,
+    name,
+    unattendedExecutionGrant: {
+      ...(base["unattendedExecutionGrant"] as Record<string, unknown>),
+      grantId: `grant-${id}`,
+      definitionId: id,
+    },
+    actions: {
+      detail: action({
+        method: "GET",
+        path: `/api/operations/automation/task-definitions/${id}`,
+      }),
+      occurrences: action({
+        method: "GET",
+        path: `/api/operations/automation/task-definitions/${id}/occurrences`,
+      }),
+      runOnce: action({
+        method: "POST",
+        path: `/api/operations/automation/task-definitions/${id}/run-once`,
+      }),
+      grantState: action({
+        method: "GET",
+        path: `/api/automation/task-definitions/${id}/grant-state`,
+      }),
+      grant: action({
+        path: `/api/automation/task-definitions/${id}/grant`,
+        requiresConfirmation: true,
+      }),
+      revoke: action({
+        path: `/api/automation/task-definitions/${id}/revoke`,
+      }),
+      copy: action({
+        method: "POST",
+        path: `/api/automation/task-definitions/${id}/copy`,
       }),
     },
   };
@@ -370,6 +421,61 @@ async function openRemoval(
     ),
   );
   return screen.findByRole("alertdialog", { name: "移除自动化任务" });
+}
+
+/**
+ * Two server pages under one filter and sort, where page two's only row is the
+ * definition being removed.
+ *
+ * It answers like the real backend: a page cursor names the exact definition it
+ * was minted from, so any cursor whose boundary left the population is refused
+ * with `stale_page` — not only the one page-two URL this case started on. The
+ * same filters without a cursor always answer.
+ */
+function pagedResponder(options: {
+  readonly pageBoundaryPresent: () => boolean;
+  readonly pageOneItems: () => Array<Record<string, unknown>>;
+  readonly pageTwoItems: () => Array<Record<string, unknown>>;
+}): (call: Call) => Response | undefined {
+  const base = responder();
+  return (call) => {
+    if (!call.url.startsWith("/api/operations/automation/task-definitions?")) {
+      return base(call);
+    }
+    const hasCursor = new URL(call.url, "http://localhost").searchParams.has(
+      "cursor",
+    );
+    if (!hasCursor) {
+      const items = options.pageOneItems();
+      return jsonResponse({
+        ...list(items),
+        total: items.length + 1,
+        truncated: true,
+        next_cursor: "page-2",
+        previous_cursor: null,
+      });
+    }
+    if (!options.pageBoundaryPresent()) {
+      return jsonResponse(
+        {
+          error: {
+            code: "stale_page",
+            message:
+              "the definition this page cursor was minted from is no longer in the submitted population",
+          },
+        },
+        409,
+      );
+    }
+    const items = options.pageTwoItems();
+    return jsonResponse({
+      ...list(items),
+      total: items.length + 1,
+      truncated: false,
+      next_cursor: null,
+      previous_cursor: "page-1",
+    });
+  };
 }
 
 afterEach(() => {
@@ -749,6 +855,228 @@ describe("Automation list removal", () => {
     expect(
       await screen.findByText(/已移除「Nightly automation」/),
     ).toBeVisible();
+    expect(deleteCalls).toBe(1);
+  });
+
+  it("returns to a readable page under the same filters when the removal took the page boundary", async () => {
+    // P1 regression: the operator removes page two's only row, so the previous
+    // cursor the page was showing is anchored on the object just removed. The
+    // list must not submit that dead cursor; it reads the same filters again
+    // and lands on a page the backend actually serves.
+    const user = userEvent.setup();
+    let removed = false;
+    let deleteCalls = 0;
+    const calls = recordingFetch((call) => {
+      if (
+        call.method === "DELETE" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
+      ) {
+        deleteCalls += 1;
+        removed = true;
+        return jsonResponse(removalPublication());
+      }
+      return pagedResponder({
+        // The page boundary is the removed row, exactly as the backend sees it.
+        pageBoundaryPresent: () => !removed,
+        pageOneItems: () => [fixture("fixture-0", "A Fixture 0")],
+        pageTwoItems: () => (removed ? [] : [definition()]),
+      })(call);
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp(
+      "/operations/automation?tab=definitions&sort=name&cursor=page-2",
+    );
+    const table = await screen.findByRole("table", { name: "自动化任务" });
+    const dialog = await openRemoval(user, within(table));
+    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
+    expect(
+      await screen.findByText(
+        "已移除「Nightly automation」；后续定时运行已停止，历史和审计保留。",
+      ),
+    ).toBeVisible();
+
+    // The dead cursor is gone and the remaining row is really shown.
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ sort: "name" }),
+    );
+    expect(JSON.stringify(router.state.location.search)).not.toContain(
+      "page-2",
+    );
+    expect(await screen.findByText("A Fixture 0")).toBeVisible();
+    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
+    expect(deleteCalls).toBe(1);
+  });
+
+  it("moves to a readable page when the removal leaves the submitted page empty", async () => {
+    // The backend can also answer the submitted cursor with an empty page (the
+    // boundary row is gone and nothing follows it). An empty page under a
+    // non-empty population is not "no tasks": it is a position that no longer
+    // exists, so the operator is returned to a page that really has rows.
+    const user = userEvent.setup();
+    let removed = false;
+    let deleteCalls = 0;
+    const calls = recordingFetch((call) => {
+      if (
+        call.method === "DELETE" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
+      ) {
+        deleteCalls += 1;
+        removed = true;
+        return jsonResponse(removalPublication());
+      }
+      return pagedResponder({
+        // The cursor still decodes, but its page now holds nothing while 20
+        // other definitions remain in the population.
+        pageBoundaryPresent: () => true,
+        pageOneItems: () => [fixture("fixture-0", "A Fixture 0")],
+        pageTwoItems: () => (removed ? [] : [definition()]),
+      })(call);
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp(
+      "/operations/automation?tab=definitions&sort=name&cursor=page-2",
+    );
+    const table = await screen.findByRole("table", { name: "自动化任务" });
+    const dialog = await openRemoval(user, within(table));
+    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
+    expect(
+      await screen.findByText(
+        "已移除「Nightly automation」；后续定时运行已停止，历史和审计保留。",
+      ),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("region", { name: "自动化任务列表" }),
+    ).toBeVisible();
+    expect(await screen.findByText("A Fixture 0")).toBeVisible();
+    expect(JSON.stringify(router.state.location.search)).not.toContain(
+      "page-2",
+    );
+    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
+    expect(deleteCalls).toBe(1);
+  });
+
+  it("offers the same filters as the recovery for a page cursor that outlived its row", async () => {
+    // A stale cursor is also reachable without this tab's own removal: a reload
+    // of an old URL, or another session removing the boundary row. Retrying the
+    // same cursor can never succeed, so the offered recovery is the read the
+    // backend named — the same filters at a page it can serve.
+    const user = userEvent.setup();
+    const calls = recordingFetch((call) => {
+      if (
+        call.url.startsWith("/api/operations/automation/task-definitions?") &&
+        new URL(call.url, "http://localhost").searchParams.has("cursor")
+      ) {
+        return jsonResponse({ error: { code: "stale_page" } }, 409);
+      }
+      return pagedResponder({
+        pageBoundaryPresent: () => true,
+        pageOneItems: () => [fixture("fixture-0", "A Fixture 0")],
+        pageTwoItems: () => [],
+      })(call);
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp(
+      "/operations/automation?tab=definitions&sort=name&cursor=page-2",
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "读取当前可读页" }),
+    );
+    expect(await screen.findByText("A Fixture 0")).toBeVisible();
+    expect(JSON.stringify(router.state.location.search)).not.toContain(
+      "page-2",
+    );
+    expect(router.state.location.search).toMatchObject({ sort: "name" });
+    // The dead cursor was never retried as a refresh.
+    expect(
+      calls.filter(
+        (call) =>
+          call.url.startsWith("/api/operations/automation/task-definitions?") &&
+          new URL(call.url, "http://localhost").searchParams.get("cursor") ===
+            "page-2",
+      ),
+    ).toHaveLength(1);
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+  });
+
+  it("keeps the submitted page when the removed identity is re-created there", async () => {
+    // P1 regression: removal succeeded but its response was lost, and another
+    // session re-created the same internal ID. The proved removal belongs on a
+    // page notice, and page two is still a legal page — the operator must not
+    // be moved off it just because a removal happened.
+    const user = userEvent.setup();
+    let removed = false;
+    let deleteCalls = 0;
+    recordingFetch((call) => {
+      if (
+        call.method === "DELETE" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
+      ) {
+        deleteCalls += 1;
+        return jsonResponse({ error: { code: "unavailable" } }, 503);
+      }
+      if (
+        call.method === "GET" &&
+        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`)
+      ) {
+        removed = true;
+        return jsonResponse(
+          removalIntent({
+            committed: true,
+            observedCommands: 1,
+            currentDefinitionState: "present",
+            lastObserved: {
+              auditId: "audit-remove-1",
+              action: "remove",
+              occurredAt: "2026-03-15T20:00:00+00:00",
+              baseRevisionId: REVISION,
+              published: true,
+              publishedRevisionId: "revision-removed",
+            },
+          }),
+        );
+      }
+      return pagedResponder({
+        // The same internal ID was re-created, so page two's boundary exists
+        // again and its cursor is still served.
+        pageBoundaryPresent: () => true,
+        pageOneItems: () => [fixture("fixture-0", "A Fixture 0")],
+        pageTwoItems: () =>
+          removed
+            ? [fixture(DEFINITION_ID, "Nightly recreated")]
+            : [definition()],
+      })(call);
+    });
+    authStore.setToken(TOKEN);
+    const submittedUrl =
+      "/operations/automation?tab=definitions&sort=name&cursor=page-2";
+    const { router } = renderApp(submittedUrl);
+    const table = await screen.findByRole("table", { name: "自动化任务" });
+    // The previous case's success toast is still in this browser's bounded
+    // memory; it is not this case's outcome.
+    await dismissResidualToast(user);
+    const dialog = await openRemoval(user, within(table));
+    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
+    expect(await within(dialog).findByText("移除结果待核对")).toBeVisible();
+    await user.click(
+      within(dialog).getByRole("button", { name: "核对这次移除" }),
+    );
+    expect(
+      await screen.findByText("本次移除已发布，当前配置又存在同一内部 ID"),
+    ).toBeVisible();
+    expect(document.querySelector(".mf-automation-success-toast")).toBeNull();
+    // The submitted page's cursor still resolves: the page is kept, and the
+    // re-created object is what this same page really shows.
+    expect(router.state.location.search).toMatchObject({
+      tab: "definitions",
+      sort: "name",
+      cursor: "page-2",
+    });
+    const region = await screen.findByRole("region", {
+      name: "自动化任务列表",
+    });
+    await waitFor(() =>
+      expect(within(region).getByText("Nightly recreated")).toBeVisible(),
+    );
     expect(deleteCalls).toBe(1);
   });
 });

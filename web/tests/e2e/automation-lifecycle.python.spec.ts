@@ -61,6 +61,7 @@ interface HarnessState {
     readonly mode: string;
     readonly resourceLibraryId: string;
     readonly itemLimit?: number;
+    readonly intervalSeconds?: number;
   }>;
   readonly authority: { readonly status: string } | null;
   readonly occurrenceTotal: number;
@@ -1938,4 +1939,117 @@ test("re-editing right after an enabled save keeps the saved values and fence", 
   expect(writes[1]?.expectedRevisionId).toBe(fenceAfterFirstSave);
   expect(writes[2]?.expectedRevisionId).toBe(fenceAfterSecondSave);
   expect(fenceAfterFirstSave).not.toBe(fenceAfterSecondSave);
+});
+
+test("removing the only row of a later page returns to a readable page", async ({
+  page,
+}) => {
+  // P1 (fix loop 6) regression on the real backend: a page cursor names the
+  // exact definition it was minted from, so removing the row a later page
+  // started at makes that page unreadable (`stale_page`), and the previous-page
+  // cursor minted from that same row is dead too. The list must come back to a
+  // page the backend actually serves under the same filters, not to a cursor
+  // anchored on the object it just removed.
+  const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+  await publishNewDefinition(page);
+  const created = (await harnessState(page)).definitions.find(
+    (item) => item.id === DEFINITION_ID,
+  );
+  if (!created)
+    throw new Error("created definition missing from harness state");
+  const object = {
+    id: created.id,
+    name: created.name,
+    enabled: created.enabled,
+    resourceLibraryId: created.resourceLibraryId,
+    mode: created.mode,
+    intervalSeconds: created.intervalSeconds,
+    itemLimit: created.itemLimit,
+  };
+  // Rename it last in the sort order and seed the rows that must sort before
+  // it. Every publication reads its own fresh fence from the real authority,
+  // exactly like a separate operator save would.
+  const publish = async (
+    candidate: Record<string, unknown>,
+    options: { readonly edit?: boolean } = {},
+  ) => {
+    const authority = await (
+      await page.request.get("/api/operations/automation/definitions", {
+        headers,
+      })
+    ).json();
+    const url =
+      options.edit === true
+        ? `/api/operations/automation/definitions/${candidate.id}`
+        : "/api/operations/automation/definitions";
+    const response = await page.request.fetch(url, {
+      method: options.edit === true ? "PUT" : "POST",
+      headers,
+      data: {
+        object: candidate,
+        expectedRevisionId: authority.active.revisionId,
+        expectedVersion: authority.active.revisionSequence,
+        expectedDigest: authority.active.digest,
+      },
+    });
+    expect(response.status(), await response.text()).toBe(200);
+  };
+  // Rename the created definition last in the sort order through the ordinary
+  // checked edit command, then seed the rows that sort before it.
+  await publish({ ...object, name: "Zulu paged removal" }, { edit: true });
+  // Fill page one completely so the renamed definition is alone on page two.
+  for (let index = 0; index < 20; index += 1) {
+    await publish({
+      ...object,
+      id: `page-fixture-${index}`,
+      name: `A Fixture ${index}`,
+    });
+  }
+
+  await connectOn(page, "/operations/automation");
+  await page.getByRole("button", { name: "下一页" }).click();
+  await expect(page).toHaveURL(/cursor=/);
+  const secondPageUrl = page.url();
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByText("Zulu paged removal", { exact: true }) });
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "移除", exact: true }).click();
+  const dialog = page.getByRole("alertdialog", { name: "移除自动化任务" });
+  await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
+
+  let deletes = 0;
+  const completed = page.waitForResponse(
+    (response) =>
+      response.request().method() === "DELETE" &&
+      new URL(response.url()).pathname.endsWith(`/${DEFINITION_ID}`),
+  );
+  page.on("request", (request) => {
+    if (
+      request.method() === "DELETE" &&
+      new URL(request.url()).pathname.endsWith(`/${DEFINITION_ID}`)
+    ) {
+      deletes += 1;
+    }
+  });
+  await dialog.getByRole("button", { name: "确认移除" }).click();
+  expect((await completed).status()).toBe(200);
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已移除",
+  );
+
+  // The dead cursor is not submitted and no dead previous cursor replaces it:
+  // the same filters come back at a page the backend serves.
+  const region = page.getByRole("region", { name: "自动化任务列表" });
+  await expect(region.getByText("A Fixture 0", { exact: true })).toBeVisible();
+  await expect(region.getByText("Zulu paged removal")).toHaveCount(0);
+  const after = new URL(page.url());
+  expect(after.pathname).toBe("/operations/automation");
+  expect(after.searchParams.get("sort")).toBe("name");
+  // No unreadable page is left behind: the visible read really succeeded.
+  await expect(
+    page.getByRole("heading", { name: "Operations unavailable" }),
+  ).toHaveCount(0);
+  expect(deletes).toBe(1);
+  expect(secondPageUrl).not.toBe(page.url());
 });

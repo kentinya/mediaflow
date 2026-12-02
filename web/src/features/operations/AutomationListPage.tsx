@@ -38,6 +38,7 @@ import { authStore } from "../../shared/api/auth-store";
 import {
   admitAutomationRunOnce,
   fetchAutomationCopyIntent,
+  fetchAutomationDefinitions,
   fetchAutomationFormAuthority,
   reconcileAutomationRunOnce,
 } from "../../shared/api/api-client";
@@ -1469,30 +1470,80 @@ export function AutomationListPage({
         message: `已移除${name ? `「${name}」` : "自动化任务"}；后续定时运行已停止，历史和审计保留。`,
       });
     }
-    void queryClient.invalidateQueries({ queryKey: [automationListQueryKey] });
-    const leavingEmptyPage =
-      definitionsPage?.items.length === 1 &&
-      definitionsPage.items[0]?.document.id === definitionId;
-    if (
-      leavingEmptyPage &&
-      definitionsPage !== null &&
-      definitionsPage.previousCursor !== null
-    ) {
-      submitSearch(
-        definitionState({
-          cursor: definitionsPage.previousCursor,
-          dir: "previous",
-        }),
-        true,
-      );
-    } else {
-      void listQuery.refetch();
-    }
+    void queryClient.invalidateQueries({
+      queryKey: [automationListQueryKey],
+      // The submitted page is decided explicitly below; re-reading it here
+      // would be a second read of the same cursor before that decision.
+      refetchType: "none",
+    });
+    // The page this row was read from is not automatically the page to return
+    // to: the removal changed the population the submitted cursor was minted
+    // from. Read the real current inventory and let its answer decide where
+    // the operator continues, instead of guessing from the pre-removal row
+    // count and a cursor anchored on the removed object.
+    void settleAfterRemoval();
+    // The list keeps a visible control as the return focus: search is always
+    // present, and the row entry itself may be gone with the removed row.
     window.setTimeout(() => {
       document
         .getElementById("automation-search")
         ?.focus({ preventScroll: true });
     }, 0);
+  }
+
+  /**
+   * Continue the list at the position the refreshed inventory actually has.
+   *
+   * A page cursor names the exact boundary definition it was minted from, so a
+   * removal can invalidate the page the operator was reading even when other
+   * rows remain. The submitted page is re-read once against the backend and
+   * the result decides:
+   *
+   * - Anything but a proven empty page keeps the exact URL, rows, scroll
+   *   position and visible focus. A re-created definition of the same ID, a
+   *   page with remaining rows and an ordinary read failure all stay here.
+   * - The backend's own `stale_page` refusal, or a page that now holds no rows
+   *   while the population is still non-empty, means the submitted position no
+   *   longer exists. The list then returns to the first readable page under the
+   *   same filters and sort — never to a cursor whose boundary the removal took
+   *   away. Whole-population emptiness is not a page loss: the ordinary empty
+   *   state is the truth there.
+   */
+  async function settleAfterRemoval() {
+    if (token === null) {
+      void listQuery.refetch();
+      return;
+    }
+    const generation = authStore.getGeneration();
+    const probe = await fetchAutomationDefinitions(token, {
+      q: search.trim() === "" ? null : search.trim(),
+      enabled:
+        enabledFilter === "true"
+          ? true
+          : enabledFilter === "false"
+            ? false
+            : null,
+      library: libraryFilter.trim() === "" ? null : libraryFilter.trim(),
+      sort,
+      limit: 20,
+      cursor,
+    });
+    if (authStore.getGeneration() !== generation) return;
+    const pageLost =
+      probe.ok && cursor !== null
+        ? probe.model.items.length === 0 && probe.model.total > 0
+        : !probe.ok && probe.failure.code === "stale_page";
+    if (!pageLost) {
+      // The submitted page is still readable (or its own read failure is the
+      // current truth, which the ordinary boundary reports): keep the exact
+      // URL and page position.
+      void listQuery.refetch();
+      return;
+    }
+    // This page's boundary is gone. Stay under the same filters and sort at
+    // their first readable page; that read is the ordinary one the new URL
+    // asks the backend for.
+    submitSearch(definitionState(), true);
   }
 
   function handleCreated(
@@ -1768,6 +1819,18 @@ export function AutomationListPage({
                   <StatusBanner variant="error" title={data.failure.title}>
                     <p>{data.failure.nextAction}</p>
                     <div className="mf-actions">
+                      {data.failure.code === "stale_page" && (
+                        // Retrying the same cursor would be refused again, so
+                        // the recovery the operator is offered is the one the
+                        // backend named: the same filters at a readable page.
+                        <button
+                          type="button"
+                          className="mf-button mf-button-secondary"
+                          onClick={() => submitSearch(definitionState(), true)}
+                        >
+                          读取当前可读页
+                        </button>
+                      )}
                       <RefreshControl
                         label="刷新"
                         refreshingLabel="刷新中…"
@@ -1794,12 +1857,37 @@ export function AutomationListPage({
                   onSearchSubmit={(value) => {
                     setSearchDraft(value);
                     setLastSubmittedSearch(value);
+                    // Leaving the field (or Enter) with the value the list
+                    // already reflects is a route-identity write, not a filter
+                    // change: keep the page the operator is reading instead of
+                    // minting the ordinary first page. The removal return
+                    // focus lands on this field.
+                    if (value === search) {
+                      submitSearch(
+                        definitionState({
+                          q: value,
+                          cursor: cursor ?? "",
+                          dir: cursor === null ? "" : direction,
+                        }),
+                      );
+                      return;
+                    }
                     submitSearch(definitionState({ q: value }));
                   }}
                   onLibraryChange={setLibraryDraft}
                   onLibrarySubmit={(value) => {
                     setLibraryDraft(value);
                     setLastSubmittedLibrary(value);
+                    if (value === libraryFilter) {
+                      submitSearch(
+                        definitionState({
+                          library: value,
+                          cursor: cursor ?? "",
+                          dir: cursor === null ? "" : direction,
+                        }),
+                      );
+                      return;
+                    }
                     submitSearch(definitionState({ library: value }));
                   }}
                   onEnabled={(value) =>

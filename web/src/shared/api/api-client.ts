@@ -669,12 +669,22 @@ export type OperationsReadErrorCategory =
   | "unavailable"
   | "rejected"
   | "malformed"
-  | "not_found";
+  | "not_found"
+  /** A cursor-bound page whose boundary definition left the population. */
+  | "stale_page";
 
 export interface OperationsFailure {
   readonly kind: OperationsReadErrorCategory;
   readonly title: string;
   readonly nextAction: string;
+  /**
+   * The backend's own bounded error code when it names a recoverable read
+   * condition this client must not flatten. `stale_page` is the only current
+   * value: the page cursor's boundary definition left the submitted
+   * population, so the submitted cursor is unusable but the same filters are
+   * still readable.
+   */
+  readonly code?: "stale_page";
 }
 
 export type OperationsRead<T> =
@@ -710,6 +720,13 @@ const OPERATIONS_FAILURES: Readonly<
     kind: "malformed",
     title: "Response could not be understood",
     nextAction: "Reload and retry the same read.",
+  },
+  stale_page: {
+    kind: "rejected",
+    title: "This page is no longer readable",
+    nextAction:
+      "The rows this page started at changed; read the current list again with the same filters. No work, Draft or grant was created.",
+    code: "stale_page",
   },
   not_found: {
     kind: "not_found",
@@ -1527,6 +1544,25 @@ export type RunExportRead =
     };
 
 const EXPORT_CODE_TOKEN = /^[a-z][a-z0-9_]{0,47}$/;
+
+/**
+ * Whether this response is the backend's bounded stale-page refusal.
+ *
+ * The code alone is not enough: the same route answers other refusals, so the
+ * status is checked too. A body that cannot be read stays a generic read
+ * failure instead of asserting a recoverable page condition it never proved.
+ */
+async function isStalePageResponse(response: Response): Promise<boolean> {
+  if (response.status !== 409) return false;
+  try {
+    const payload = (await response.clone().json()) as {
+      error?: { code?: unknown };
+    };
+    return payload?.error?.code === "stale_page";
+  } catch {
+    return false;
+  }
+}
 
 async function exportErrorCode(response: Response): Promise<string | null> {
   try {
@@ -5266,7 +5302,16 @@ export async function fetchAutomationDefinitions(
     throw new OperationsApiError("forbidden");
   }
   if (!response.ok) {
-    return { ok: false, failure: operationsFailure("unavailable") };
+    // A stale page cursor is a bounded, recoverable read condition of its own:
+    // the submitted cursor names a boundary definition that is no longer part
+    // of this population. Reporting it as a generic unavailable runtime would
+    // send the operator to reload the runtime instead of these same filters.
+    return {
+      ok: false,
+      failure: (await isStalePageResponse(response))
+        ? operationsFailure("stale_page")
+        : operationsFailure("unavailable"),
+    };
   }
   let payload: unknown;
   try {
