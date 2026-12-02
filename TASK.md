@@ -6,7 +6,7 @@
 Task ID: PATCH-20261202-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: c5cb219bfff8ce55ce06879934af9a9e818c64d5
 Difficulty: High
 Test Level: T4
@@ -139,4 +139,18 @@ Next: B REVIEW THE FIX CANDIDATE。复核上述两项 P1、精确候选执行 T4
 - **P1 — 成功提示仍在悬停或聚焦时会自动关闭。** `AutomationSuccessToast.tsx:29–69` 共用一个暂停布尔值，鼠标离开即恢复计时，即使「查看本次任务」仍持有焦点；焦点离开也会在鼠标仍悬停时恢复计时。B 的两个组合交互复现均失败（预期不关闭，实测关闭一次）。独立跟踪悬停和焦点是否在提示内；任一仍存在就保持暂停，两者都离开后按剩余时长退场。保留手动关闭，补齐两个交错顺序及最终正常退场的回归。
 
 证据：`.git/validation-evidence/0a349073/b-automation-review/`（专项日志和 toast 复现）。
-Next: SAME TASK FIX LOOP。Developer 修正成功提示的暂停行为并跑受影响测试；B 对修正候选继续 T4。T4 全量门禁尚未运行。
+Next: B REVIEW THE TOAST FIX。B 对精确候选继续 T4 全量门禁与完整原生验收。
+
+### Developer Toast Fix Handoff — READY FOR B REVIEW
+
+- 源码：实现 `7ee2e6af72e9a6bee98a955a7525747547e4e522`，位于 Task Base
+  `c5cb219bfff8ce55ce06879934af9a9e818c64d5` 之后。仅修改
+  `AutomationSuccessToast.tsx` 及其测试；未推送。
+- 修正：hover 与 toast 内焦点分别记录；任一仍存在即暂停，两项都消失后按剩余时长继续。
+  手动关闭保留。回归覆盖焦点保留、hover 保留两种交错顺序、正常 6 秒退场及手动关闭。
+- Web 受影响回归：`AutomationSuccessToast.test.tsx` 4 例、`AutomationListRunOnce.test.tsx`
+  10 例通过。Vitest 实跑合计约 7 秒；列表用例保留既有 jsdom `window.scrollTo` 提示。
+- 质量检查：`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、
+  `git diff --check` 通过。构建保留既有单包超过 500 kB 提示。
+- 未执行：B 所有的 T4 全量门禁、完整 Python 原生 Playwright 矩阵及双主题浏览器验收。
+  既有仅含 `candidateId` 的待核对复制记录仍安全停留为未知。本交接不声明 PASS。
