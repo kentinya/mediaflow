@@ -6,7 +6,7 @@
 Task ID: PATCH-20261202-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: c5cb219bfff8ce55ce06879934af9a9e818c64d5
 Difficulty: High
 Test Level: T4
@@ -66,7 +66,7 @@ V7 的样式和交互为参考；演示场景、数据和模拟时序不进入�
 
 ### 验证计划
 
-**Developer — 受影响测试。** 在现有用例内补充上面的交互及请求计数，验证卡片取消、双击、不同对象结果、错误与原请求核对，不能只改断言文案。
+**Developer — 新增／修改与直接受影响测试。** 在现有用例内补充上面的交互及请求计数，验证卡片取消、双击、不同对象结果、错误与原请求核对，不能只改断言文案。
 
 ```sh
 # cwd: web/
@@ -80,7 +80,7 @@ npm run test:e2e -- tests/e2e/automation-presentation.spec.ts
 git diff --check
 ```
 
-**B — 独立验收。** 在精确候选上执行 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)；
+**B — 独立验收与完整回归。** 在精确候选上执行 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)；
 另用实际 Python／临时 SQLite／真实 Web 构建验证失响应后重开、别的操作者发布、引用阻塞及已启用定义移除后的历史和 Worker 边界。比对两种主题的桌面、窄屏截图与键盘操作。原生专项命令：
 
 ```sh
@@ -154,3 +154,16 @@ Next: B REVIEW THE TOAST FIX。B 对精确候选继续 T4 全量门禁与完整�
   `git diff --check` 通过。构建保留既有单包超过 500 kB 提示。
 - 未执行：B 所有的 T4 全量门禁、完整 Python 原生 Playwright 矩阵及双主题浏览器验收。
   既有仅含 `candidateId` 的待核对复制记录仍安全停留为未知。本交接不声明 PASS。
+
+### B T4 复核 — FIX REQUIRED
+
+复核范围：`c5cb219bfff8ce55ce06879934af9a9e818c64d5..e38ff0af6ce86bb4475ae52408effd55b3aff9d9`。
+
+- **已验证修正：** toast 悬停／焦点两种交错均保持暂停，两者都离开后才恢复；专项 4 例通过。真实 Python／SQLite／生产 Web 验证了明暗主题、1440px 与 390×520px、减少动态效果、间隔控件同行和键盘取消。「移除」响应丢失后刷新可确认原提交，全程 1 次 DELETE。
+- **P1 — 复制核对只显示历史发布，遗漏当前状态。** 真实浏览器复现：复制已发布但响应丢失，另一会话移除副本，刷新后从来源行核对。API 返回 `committed: true`、`currentDefinitionState: absent`；界面只显示「发布了停用副本」，没有说明副本现在已移除。修正 `AutomationListPage` 的列表核对与卡片回调：只有当前保存状态与原发布一致才走普通成功提示；已变更、已移除、不可读分别显示历史事实、当前状态及下一步，只在可确认对象存在时提供准确的编辑入口。复用两入口的结果展示；覆盖已改名／启用、已移除和当前不可读，保留原请求不重发的断言。
+- **受影响原生回归随修正补齐。** 保留验证目标，更新已被本 Task 替换的 UI 定位（创建并启用 toast、带实际任务名的创建反馈、定义列展开按钮、复制预填与核对结果）。分页证据用例要先验证原 POST 已实际发布并仅丢失响应，再推进 260 次发布；候选的「待核对」会在请求完成前出现，现有用例因此会让 260 次发布与原 POST 抢同一 Active。保留跨审计页、精确副本和每次命令写入次数断言。
+
+**B 实跑：** Python 全量 2403 例，1 个 Task 文档分工标记失败、7 跳过；B 修正标题后原发布策略 8 例通过，不改测试。Web 全量 1888 例通过；通用 E2E 317 例通过，B 补充 harness 与账号套件端口冲突导致的 1 失败、15 未执行；释放端口后原账号套件 16 例通过。真实自动化 Playwright 39 通过、15 失败。Base 对照复现了创建时误计登录 POST 和编辑放弃按钮退场时机两个问题；这两项由 B 继续区分基线与验收脚本，不列产品返工。Ruff、前端类型／lint／格式／构建、示例配置、依赖审计、wheel 安装冒烟、Docker 发布安全检查均通过；Docker 初次在宿主默认临时目录的挂载失败，改到 Docker 共享目录后通过。
+
+证据：`.git/validation-evidence/e38ff0af/b-final/`（原始日志、基线对照、截图和真实浏览器复现脚本）。
+Next: SAME TASK FIX LOOP。Developer 修正上述 P1 及其受影响回归；B 负责余下验收与全量门禁，不另开 Task。
