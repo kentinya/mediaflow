@@ -731,16 +731,22 @@ read/check.
   root, enabled/read-only/readiness, declared capabilities and library references. Fresh detail for
   the selected Storage admits at most one bounded read-only check per View when it is enabled,
   the account has check permission and Active still matches the list. Configuration and references
-  remain readable while it runs. Add/Edit and the More menu's Copy, Enable/Disable and reference-safe
-  Remove retain their existing actions. No secrets/private host paths or mutation-based probes.
+  remain readable while it runs. No secrets/private host paths or mutation-based probes.
+- **More menu:** `复制` uses the Add Storage card's four steps, prefills the source settings, and
+  suggests an editable unused ID. A copy saves as disabled; use its own `更多 → 启用` when ready.
+  Enable, Disable and Remove show a centered confirmation card with the selected identity and
+  impact. Cancel does not write. Enabled library references block Disable; any library reference
+  blocks Remove. Enable does not apply the Disable reference check, and Remove changes configuration
+  only, never physical files.
 - **Browse:** use the provider type cards and paging. Selecting a type starts at its first page.
   When a type or page change keeps earlier rows visible during loading, the banner identifies
   them as the previous result.
   The new response supplies the matching rows, paging controls or an empty state. Select `全部类型`
   to clear the filter, add a Storage when Active has none, or retry after a read failure.
-- **Success:** the root check records evidence without a success panel. Checked configuration
-  publication is separate; neither action starts media work. Existing transfers keep their
-  library kind and pin.
+- **Success:** the root check records evidence without a success panel. Confirmed Copy, Enable,
+  Disable and Remove return to the same filtered list with a green-check message in the upper right;
+  it disappears after about four seconds without moving the list or taking focus. Checked
+  configuration publication starts no media work. Existing transfers keep their library kind and pin.
 - **Failure/recovery:** retry a failed detail read from the card. For a known, retry-safe check
   failure, correct the service or mount, path, permissions or credentials as indicated, then reopen
   View. Reopening while a check is in flight shares that attempt. For a lost or unsafe result,
@@ -750,6 +756,11 @@ read/check.
   missing or unusable, resolve configuration readiness in System Settings. Configuration
   validation, permission or reference refusals preserve prior Active. Worker waiting leads to
   readiness diagnosis, not request resubmission.
+- **More-menu recovery:** after a stale rejection, reread the current object and Active; reconfirm
+  only if the intended change is still needed. After a lost response, read the exact target and
+  the same current Active without sending another write. The list keeps a readback entry even if
+  the original row is gone. Readback reports the observed current state, not the original request's
+  result. If the list refresh fails after confirmed success, retry only the list read.
 
 OpenList `rootPath` may be empty or `/`: display `提供商根目录` and preserve the exact provider-valid
 value through Save, inventory, detail and Edit. Other providers retain their own rules. A failed
