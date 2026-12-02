@@ -3723,6 +3723,7 @@ describe("Storage Add/Edit drawer", () => {
   it("retries only the list read after an Edit succeeds but its refresh fails", async () => {
     let inventoryReads = 0;
     let putCount = 0;
+    const successMessage = "已保存存储「刷新失败后已保存」。";
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
@@ -3763,10 +3764,19 @@ describe("Storage Add/Edit drawer", () => {
       within(drawer).getByRole("button", { name: "保存并激活" }),
     );
 
-    expect(await screen.findByText("存储管理不可用")).toBeVisible();
+    const toast = await screen.findByText(successMessage);
+    expect(toast.closest(".mf-storage-success-toast")).not.toBeNull();
+    const unavailable = screen.getByText("存储管理不可用");
+    const refreshButton = screen.getByRole("button", { name: "Refresh" });
+    expect(unavailable).toBeVisible();
+    expect(refreshButton).toBeVisible();
     expect(putCount).toBe(1);
     expect(inventoryReads).toBeGreaterThanOrEqual(2);
-    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(screen.queryByText(successMessage)).toBeNull(), {
+      timeout: 5_000,
+    });
+    expect(unavailable).toBeVisible();
+    await userEvent.click(refreshButton);
 
     expect(
       await screen.findByRole("button", { name: "编辑 NAS 媒体" }),

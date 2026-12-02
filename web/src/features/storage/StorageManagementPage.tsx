@@ -3454,18 +3454,18 @@ export function StorageManagementPage() {
                   onSave={submitDrawer}
                 />
               )}
-              {storageToast !== null && (
-                <div className="mf-storage-success-feedback" aria-live="polite">
-                  <div className="mf-storage-success-toast" role="status">
-                    <span aria-hidden="true">✓</span>
-                    <span>{storageToast.message}</span>
-                  </div>
-                </div>
-              )}
             </div>
           );
         }}
       </AuthorizedReadBoundary>
+      {token !== null && storageToast !== null && (
+        <div className="mf-storage-success-feedback" aria-live="polite">
+          <div className="mf-storage-success-toast" role="status">
+            <span aria-hidden="true">✓</span>
+            <span>{storageToast.message}</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -761,7 +761,8 @@ read/check.
   only if the intended change is still needed. After a lost response, read the exact target and
   the same current Active without sending another write. The list keeps a readback entry even if
   the original row is gone. Readback reports the observed current state, not the original request's
-  result. If the list refresh fails after confirmed success, retry only the list read.
+  result. If the list refresh fails after confirmed success, the upper-right success message keeps
+  its normal lifetime while the read-only refresh remains available; retry only the list read.
 
 OpenList `rootPath` may be empty or `/`: display `提供商根目录` and preserve the exact provider-valid
 value through Save, inventory, detail and Edit. Other providers retain their own rules. A failed
