@@ -8,7 +8,7 @@
 Task ID: PATCH-20261201-4
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7
 Difficulty: Medium
 Test Level: T4
@@ -133,18 +133,24 @@ wheel 及 Docker 安全 smoke 通过；最终完整 T4 留到修正候选。
 
 ## Developer 本轮返修交接
 
-源码范围：`ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..c31b6f4334a9e5c2a204aad54280942cdbf44275`。
-本轮源码 Head 为 `c31b6f4334a9e5c2a204aad54280942cdbf44275`；未推送、未发布、未自签 PASS。
+源码范围：`ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..e32c068356c1027df1beada737a73a6c1beff5a9`。
+源码 Head 为 `e32c068356c1027df1beada737a73a6c1beff5a9`；未推送、未发布、未自签 PASS。
 
-- **修复。** 单一成功提示移到 `AuthorizedReadBoundary` 的读取结果切换之外，仍由原状态、原 4 秒计时器
-  和登录页面上下文管理。编辑 PUT 已确认后清单 GET 503 时，提示与只读刷新入口同时可见；点击刷新只重读
-  清单，不重发编辑。失败或未知结果仍不提示成功。
-- **回归。** 先补阻塞断言并在旧代码复现 1/1 失败，找不到即时成功提示；修复后
-  `StorageManagementPage.test.tsx` 85/85 通过（27.57 秒）。生产构建后
-  `storage-management.spec.ts` 47/47 通过（46.8 秒）。
+- **修复。** 存储启停／移除确认卡的正文只保留纵向滚动，正文内的阻塞引用、长名称、ID 和错误文本
+  使用强制换行。规则仅命中 `mf-storage-lifecycle-confirm-card`，共享弹卡、引用判定、按钮状态和命令不变。
+- **复现。** 在真实 `/storage` 行菜单补 390×420 与 320×420 回归，使用 155 字符无空格库名及 58／60 字符
+  无空格 ID。旧实现正文可见宽 381／311 px、内容宽 1251 px；修复后停用、移除两卡的引用完整显示，
+  正文无横向溢出且产生纵向滚动，确认按钮禁用，取消可达并关闭卡片。
+- **新增／修改回归。** `StorageManagementPage.test.tsx` 85/85 通过（26.45 秒）。修复前定向
+  `storage-management.spec.ts` 2/2 均因正文 1251 px 横溢失败；修复后定向 2/2 通过（4.1 秒）。
+  实现后完整 `storage-management.spec.ts` 初次 49/49 通过（49.5 秒）；加入最终纵向滚动断言后，
+  最终完整复跑 48/49（59.9 秒），新增断言及本轮路径通过，失败项为既有
+  `PATCH-20261129-4 ... light 390x844` 的“继续编辑”后输入焦点间歇未恢复。该用例隔离复跑 1/1 通过
+  （3.2 秒），本轮未改其实现。
 - **静态与产物。** TypeScript typecheck、变更文件 ESLint／Prettier、生产 Web 构建、治理检查及
-  `git diff --check` 通过；构建仅保留既有大 chunk 警告。产品旅程和 V2 要求已同步。
-- **用时。** 本轮从 10:58:51 起至源码检查点 5 分 22 秒；全部测试命令合计约 83.9 秒，占 26.1%，
-  低于 30%。测试包含旧行为失败复现和一次定向通过复跑。
-- **B 继续验收。** 真实 Python/SQLite 的保存、Active／审计、请求计数与 T4 全量门禁尚未由 Developer
-  执行。没有已知功能失败。
+  `git diff --check` 通过；构建仅保留既有大 chunk 警告。
+- **验证用时。** 测试命令累计约 180.2 秒；从 11:09 基线文档提交至 11:27:58 源码检查点共 18 分 54 秒，
+  低于本轮 30% 限额。
+- **B 继续验收。** 真实 Python/SQLite 的 390／320 px 停用／移除阻塞、Active／审计、零写入、完整 T4
+  Web/Python、打包和安全门禁尚未由 Developer 执行。B 需在完整存储 E2E 中复核上述焦点间歇项；
+  无已知目标缺陷。
