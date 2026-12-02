@@ -520,13 +520,9 @@ export function AutomationCreateDialog({
       if (result.ok) {
         const definition = result.model.definition;
         setPendingPublication(null);
-        // The feedback reads the durable publication, never the local toggle:
-        // what was actually published enabled is what this notice says.
-        setNotice(
-          definition !== null && definition.enabled
-            ? "已创建并启用。"
-            : "创建成功，尚未启用。",
-        );
+        // The list's top-right toast carries the durable feedback. The card
+        // keeps the exact submitted presentation through its exit: no in-card
+        // success block that would push the fields after the command settles.
         setDirty(false);
         card.bypassBlockerRef.current = true;
         if (definition !== null) onCreated(definition);
@@ -649,6 +645,10 @@ export function AutomationCreateDialog({
       ? []
       : authorityModel.resourceLibraries.filter((item) => item.enabled);
   const inFlight = submitting || reconciling;
+  // A command in flight and a command whose outcome is unknown are different
+  // states: the request is still being decided versus its result may already
+  // be durable. Only the second one may be reconciled.
+  const pendingAfterSubmit = pendingPublication !== null && !submitting;
   const createDisabledReason =
     authorityModel === null
       ? "正在读取当前配置权限…"
@@ -658,27 +658,27 @@ export function AutomationCreateDialog({
           : "当前登录身份暂不可用，暂时不能创建。"
         : !authorityModel.actions.create
           ? "当前登录身份没有创建自动化任务的权限。"
-          : submitting
-            ? "正在创建，请稍候；系统不会自动重发创建命令。"
-            : pendingPublication !== null
-              ? "请先核对上次创建结果；系统不会自动重发创建命令。"
-              : idGenerationFailed
-                ? "无法生成安全的内部 ID；系统不会使用弱随机或时间戳代替。"
-                : libraryOptions.length === 0
-                  ? "没有已启用的资源库。请先在资源库设置中启用一个资源库。"
-                  : null;
+          : pendingAfterSubmit
+            ? "请先核对上次创建结果；系统不会自动重发创建命令。"
+            : idGenerationFailed
+              ? "无法生成安全的内部 ID；系统不会使用弱随机或时间戳代替。"
+              : libraryOptions.length === 0
+                ? "没有已启用的资源库。请先在资源库设置中启用一个资源库。"
+                : null;
   const scheduleRejected =
     commandError !== null &&
     commandError.kind === "rejected" &&
     commandError.code === "automation_definition_invalid_field";
   const commandErrorCopy =
     commandError === null ? null : commandErrorMessage(commandError);
+  // An in-flight create keeps the card exactly as submitted: a retained
+  // command is not yet an unknown result and must not be presented as one.
   const hasAttention =
-    submitting ||
-    pendingPublication !== null ||
+    pendingAfterSubmit ||
+    submitBlocked ||
     commandError !== null ||
     notice !== null ||
-    (showIssues && validationIssues.length > 0);
+    (!submitting && showIssues && validationIssues.length > 0);
 
   return (
     <>
@@ -712,20 +712,15 @@ export function AutomationCreateDialog({
             className="mf-automation-create-attention"
             data-automation-create-attention="true"
           >
-            {submitting && (
-              <div className="mf-automation-create-pending" role="status">
-                <strong>正在创建…</strong>
+            {submitBlocked && (
+              <div className="mf-automation-create-alert" role="alert">
+                <strong>已暂时阻止离开本页</strong>
                 <p>
-                  创建命令已提交，正在等待后端确认。请稍候；系统不会自动重发。
+                  创建命令仍在等待结果；收到结果后会解除这一限制并显示实际结果。
                 </p>
-                {submitBlocked && (
-                  <p>
-                    已暂时阻止离开本页；收到结果后会在这里显示并解除这一限制。
-                  </p>
-                )}
               </div>
             )}
-            {pendingPublication !== null && !submitting && (
+            {pendingAfterSubmit && (
               <div className="mf-automation-create-pending" role="status">
                 <strong>上次创建结果待核对</strong>
                 <p>
@@ -805,7 +800,8 @@ export function AutomationCreateDialog({
                 {notice}
               </p>
             )}
-            {showIssues &&
+            {!submitting &&
+              showIssues &&
               validationIssues.length > 0 &&
               commandError === null && (
                 <div className="mf-automation-create-alert" role="alert">
@@ -886,17 +882,15 @@ export function AutomationCreateDialog({
 
             <footer className="mf-automation-create-footer">
               <div className="mf-automation-create-footer-note">
-                {createDisabledReason !== null && (
+                {createDisabledReason !== null ? (
                   <span role="status">{createDisabledReason}</span>
+                ) : (
+                  <span>
+                    {form.enabled
+                      ? "将创建并启用：保存后按计划定时运行；运行一次请在任务列表发起。"
+                      : "创建后未启用，可在列表中启用或运行一次。"}
+                  </span>
                 )}
-                {createDisabledReason === null &&
-                  pendingPublication === null && (
-                    <span>
-                      {form.enabled
-                        ? "将创建并启用：保存后按计划定时运行；运行一次请在任务列表发起。"
-                        : "创建后未启用，可在列表中启用或运行一次。"}
-                    </span>
-                  )}
               </div>
               <div className="mf-actions">
                 <Button
@@ -905,17 +899,9 @@ export function AutomationCreateDialog({
                   disabled={inFlight || card.closing}
                   onClick={attemptClose}
                 >
-                  {pendingPublication !== null && !submitting ? "关闭" : "取消"}
+                  {pendingAfterSubmit ? "关闭" : "取消"}
                 </Button>
-                {submitting ? (
-                  <Button
-                    type="button"
-                    data-automation-create-primary="true"
-                    disabled
-                  >
-                    创建中…
-                  </Button>
-                ) : pendingPublication !== null ? (
+                {pendingAfterSubmit ? (
                   <Button
                     type="button"
                     data-automation-create-primary="true"

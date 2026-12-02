@@ -539,6 +539,10 @@ export function AutomationCopyDialog({
       form === null);
   const identityUnavailable =
     !principalIdentity.resolved && principalIdentity.reason === "unavailable";
+  // A command still waiting for its response is not yet an unknown result:
+  // only a retained intent whose request already ended opens the read-only
+  // reconciliation surface.
+  const pendingAfterSubmit = pending !== null && !submitting;
 
   return (
     <>
@@ -582,7 +586,7 @@ export function AutomationCopyDialog({
             </StatusBanner>
           </div>
         )}
-        {form !== null && pending !== null && (
+        {form !== null && pendingAfterSubmit && (
           <div className="mf-automation-create-body">
             <StatusBanner variant="info" title="复制结果待核对">
               <p>
@@ -602,14 +606,14 @@ export function AutomationCopyDialog({
             </StatusBanner>
           </div>
         )}
-        {form !== null && pending === null && authority !== null && (
+        {form !== null && !pendingAfterSubmit && authority !== null && (
           <form
             id="automation-copy-form"
             className="mf-automation-create-form"
             onSubmit={(event) => void submit(event)}
             noValidate
           >
-            {commandError !== null && (
+            {commandError !== null && !submitting && (
               <div className="mf-automation-create-alert" role="alert">
                 <strong>
                   {commandError.kind === "unknown"
@@ -651,18 +655,18 @@ export function AutomationCopyDialog({
                   variant="primary"
                   disabled={
                     submitting ||
-                    pending !== null ||
+                    pendingAfterSubmit ||
                     !copyAvailable ||
                     activeMismatch
                   }
                 >
-                  {submitting ? "正在保存…" : "保存"}
+                  保存
                 </Button>
               </div>
             </footer>
           </form>
         )}
-        {(form === null || pending !== null) && (
+        {(form === null || pendingAfterSubmit) && (
           <footer className="mf-automation-create-footer">
             <Button
               type="button"

@@ -589,8 +589,17 @@ export function AutomationEditDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formContextKey]);
 
-  const canManage =
-    pendingPublication === null &&
+  // The command target for this route's definition-bound commands.
+  const routeTargetId = definitionId;
+  const busy = saveMutation.isPending || reconcilePublication.isPending;
+  // A command in flight is not yet an unknown result: only a retained command
+  // whose save already ended may be offered for reconciliation. The reconcile
+  // read itself keeps the same banner visible.
+  const pendingAfterSubmit =
+    pendingPublication !== null && !saveMutation.isPending;
+  // The exact authority this form may compose from. A retained command keeps
+  // Save closed without pretending the Active authorization is unreadable.
+  const authorityAvailable =
     principalId !== null &&
     authorityModel !== null &&
     activeIdentity !== null &&
@@ -598,9 +607,7 @@ export function AutomationEditDialog({
     // The route's form must also carry the fence its own values were read
     // with: without that pair no command may be composed at all.
     candidateAuthority !== null;
-  // The command target for this route's definition-bound commands.
-  const routeTargetId = definitionId;
-  const busy = saveMutation.isPending || reconcilePublication.isPending;
+  const canManage = pendingPublication === null && authorityAvailable;
 
   return (
     <AuthorizedReadBoundary
@@ -821,7 +828,7 @@ export function AutomationEditDialog({
             closeDisabled={busy || card.closing}
             onRequestClose={attemptClose}
           >
-            {pendingPublication !== null && (
+            {pendingAfterSubmit && (
               <StatusBanner variant="warning" title="发布结果待核对">
                 <p>
                   保留了 {pendingPublication.definitionId}{" "}
@@ -896,7 +903,7 @@ export function AutomationEditDialog({
                   </div>
                 </StatusBanner>
               )}
-              {!canManage && (
+              {!authorityAvailable && (
                 <StatusBanner variant="info" title="保存暂不可用">
                   <p>
                     无法读取确切的 Active 授权，因此暂不提供保存。请在 Active
@@ -1003,11 +1010,7 @@ export function AutomationEditDialog({
 
               <footer className="mf-automation-create-footer">
                 <div className="mf-automation-create-footer-note">
-                  {saveMutation.isPending ? (
-                    <span role="status">
-                      正在保存，请稍候；系统不会自动重发保存命令。
-                    </span>
-                  ) : pendingPublication !== null ? (
+                  {pendingAfterSubmit ? (
                     <span role="status">
                       请先核对上次发布结果；系统不会自动重发命令。
                     </span>
@@ -1024,32 +1027,22 @@ export function AutomationEditDialog({
                     disabled={busy || card.closing}
                     onClick={attemptClose}
                   >
-                    {pendingPublication !== null && !busy ? "关闭" : "取消"}
+                    {pendingAfterSubmit ? "关闭" : "取消"}
                   </Button>
-                  {saveMutation.isPending ? (
-                    <Button
-                      type="button"
-                      data-automation-edit-primary="true"
-                      disabled
-                    >
-                      保存中…
-                    </Button>
-                  ) : (
-                    <Button
-                      type="submit"
-                      data-automation-edit-primary="true"
-                      disabled={
-                        !valid ||
-                        candidate === null ||
-                        !canManage ||
-                        saveMutation.isPending ||
-                        candidateIsStale ||
-                        card.closing
-                      }
-                    >
-                      保存
-                    </Button>
-                  )}
+                  <Button
+                    type="submit"
+                    data-automation-edit-primary="true"
+                    disabled={
+                      !valid ||
+                      candidate === null ||
+                      !canManage ||
+                      saveMutation.isPending ||
+                      candidateIsStale ||
+                      card.closing
+                    }
+                  >
+                    保存
+                  </Button>
                 </div>
               </footer>
             </form>

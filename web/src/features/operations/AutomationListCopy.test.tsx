@@ -510,6 +510,45 @@ describe("Automation list Copy", () => {
     );
   });
 
+  it("keeps the submitted copy form while Save is in flight", async () => {
+    const user = userEvent.setup();
+    let completeCopy: ((response: Response) => void) | undefined;
+    const calls = recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
+      ) {
+        return new Promise<Response>((resolve) => {
+          completeCopy = resolve;
+        });
+      }
+      return baseResponder()(call);
+    });
+    const { table } = await renderConnected();
+    const dialog = await openCopyCard(user, table);
+    const name = within(dialog).getByLabelText(/任务名称/);
+    const form = dialog.querySelector("form");
+    expect(form).not.toBeNull();
+
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(completeCopy).toBeDefined());
+    // Same form, same words: the in-flight request is not yet an unknown
+    // result and must not replace the card with a reconciliation block.
+    expect(dialog.querySelector("form")).toBe(form);
+    expect(within(dialog).getByLabelText(/任务名称/)).toBe(name);
+    expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
+    expect(within(dialog).queryByText("复制结果待核对")).toBeNull();
+    expect(within(dialog).queryByText("正在保存…")).toBeNull();
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+
+    completeCopy?.(jsonResponse({ error: { code: "unavailable" } }, 503));
+    // Only after the response ends unknown does the read-only reconciliation
+    // entry appear, with the form no longer offered for a repeat command.
+    expect(await within(dialog).findByText("复制结果待核对")).toBeVisible();
+    expect(within(dialog).queryByRole("button", { name: "保存" })).toBeNull();
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+  });
+
   it("keeps a lost response pending and reconciles the exact submitted candidate", async () => {
     const user = userEvent.setup();
     const calls = recordingFetch((call) => {

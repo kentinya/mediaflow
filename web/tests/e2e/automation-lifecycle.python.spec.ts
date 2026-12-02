@@ -1,5 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import {
+  expectQuietSuccessExit,
+  expectSubmittedPresentation,
+  markSubmissionField,
+  sampleSubmissionCard,
+  startExitSampler,
+  stopExitSampler,
+  type SubmissionSelectors,
+} from "./submission-presentation";
 
 /**
  * Real-Python browser proof for the native Automation definition lifecycle
@@ -198,6 +207,24 @@ async function copyDefinitionFromList(
   if (added.length !== 1)
     throw new Error(`expected exactly one copied definition, saw ${added}`);
   return added[0] as string;
+}
+
+/**
+ * Hold one real Copy response without changing the command: the request is
+ * still travelling, so the observed card is the product's in-flight state.
+ */
+async function holdCopyResponse(page: Page) {
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/copy", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    await gate;
+    await route.fulfill({ response });
+  });
+  return () => release?.();
 }
 
 /**
@@ -1106,6 +1133,56 @@ test("a committed create with a lost response reconciles after reload without a 
   expect(state.occurrenceTotal).toBe(occurrencesBefore);
 });
 
+test("an in-flight Copy keeps its submitted form and only a lost result offers reconciliation", async ({
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await connectOn(page, "/operations/automation");
+  const copyBodies = recordCopyBodies(page);
+  const release = await holdCopyResponse(page);
+  const sourceRow = () =>
+    page
+      .getByRole("row")
+      .filter({ has: page.getByText("Harness automation", { exact: true }) });
+  const dialog = await openCopyCard(page, "Harness automation");
+
+  const copySelectors: SubmissionSelectors = {
+    field: "#automation-create-name",
+    body: ".mf-automation-create-body",
+  };
+  await markSubmissionField(page, copySelectors);
+  const beforeSubmit = await sampleSubmissionCard(page, copySelectors);
+  expect(beforeSubmit.primaryText).toBe("保存");
+
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  // The submitted form stays mounted with its own words while the real Copy
+  // request is in flight; the reconciliation block is reserved for an outcome
+  // that is actually unknown.
+  await expect(dialog.getByRole("button", { name: "保存" })).toBeDisabled();
+  const inFlight = await sampleSubmissionCard(page, copySelectors);
+  expectSubmittedPresentation(beforeSubmit, inFlight);
+  await expect(dialog.getByText(/复制结果待核对/)).toHaveCount(0);
+  await expect(page.getByText("正在保存…", { exact: true })).toHaveCount(0);
+  expect(copyBodies).toHaveLength(1);
+
+  release();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已保存停用副本",
+  );
+  await expect(dialog).toHaveCount(0);
+  expect(copyBodies).toHaveLength(1);
+  const state = await harnessState(page);
+  expect(state.definitions.map((item) => item.id).sort()).toEqual([
+    DEFINITION_ID,
+    `${DEFINITION_ID}-copy`,
+  ]);
+  // The list still owns the saved copy entry and the source row.
+  await expect(
+    page.getByRole("button", { name: "编辑副本", exact: true }),
+  ).toBeVisible();
+  await expect(sourceRow()).toBeVisible();
+});
+
 test("a lost Copy response stays unknown across reload until reconciled from the list", async ({
   page,
 }) => {
@@ -1728,8 +1805,32 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
     },
   );
   await page.getByLabel(/任务名称/).fill("提交中离开");
+  // Scroll the card's own body so a re-render that resets reading position
+  // becomes visible in the in-flight sample.
+  await page.locator(".mf-automation-create-scroll").evaluate((element) => {
+    element.scrollTop = Math.min(
+      120,
+      element.scrollHeight - element.clientHeight,
+    );
+  });
+  const editSelectors: SubmissionSelectors = {
+    field: "#automation-create-name",
+    body: ".mf-automation-create-scroll",
+    attention: "[data-automation-edit-attention]",
+  };
+  await markSubmissionField(page, editSelectors);
+  const beforeSubmit = await sampleSubmissionCard(page, editSelectors);
+  expect(beforeSubmit.bodyScrollTop).toBeGreaterThan(0);
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByText(/正在保存，请稍候/)).toBeVisible();
+  // The in-flight card keeps the submitted presentation instead of showing
+  // progress copy, a pending-reconciliation banner or the unavailable banner.
+  await expect(page.getByRole("button", { name: "保存" })).toBeDisabled();
+  const inFlight = await sampleSubmissionCard(page, editSelectors);
+  expectSubmittedPresentation(beforeSubmit, inFlight);
+  await expect(page.getByText(/正在保存/)).toHaveCount(0);
+  await expect(page.getByText("发布结果待核对")).toHaveCount(0);
+  await expect(page.getByText("保存暂不可用")).toHaveCount(0);
+  await expect(page.getByLabel(/任务名称/)).toHaveValue("提交中离开");
   // Escape and a browser back cannot abandon the in-flight save; the close
   // gesture is disabled while the command is in flight.
   await expect(page.getByRole("button", { name: "取消" })).toBeDisabled();
@@ -1749,11 +1850,15 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
   await expect(
     page.getByRole("heading", { name: "编辑自动化任务" }),
   ).toBeVisible();
+  await startExitSampler(page);
   release?.();
 
-  // The confirmed outcome releases the block and returns to the list.
+  // The confirmed outcome releases the block and returns to the list. The
+  // exit keeps the submitted words, never re-enables the action and inserts
+  // no in-card success block.
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
   await expect(page.getByText(/已保存.*当前停用/)).toBeVisible();
+  expectQuietSuccessExit(await stopExitSampler(page), "保存");
   const saved = await harnessState(page);
   expect(saved.definitions[0]?.name).toBe("提交中离开");
 
@@ -1772,7 +1877,10 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
   await page.getByLabel(/任务名称/).fill("结果待核对名称");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByText("发布结果待核对")).toBeVisible();
-  await page.getByRole("button", { name: "关闭" }).click();
+  await page
+    .locator("[role=dialog] footer")
+    .getByRole("button", { name: "关闭", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "编辑自动化任务" }),
   ).toHaveCount(0);

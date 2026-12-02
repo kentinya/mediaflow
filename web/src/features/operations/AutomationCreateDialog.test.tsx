@@ -642,11 +642,15 @@ describe("AutomationCreateDialog", () => {
     await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
 
     await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
-    await screen.findByText("正在创建…");
-    expect(screen.getByRole("button", { name: "创建中…" })).toBeDisabled();
+    // The in-flight card keeps the submitted presentation: the primary button
+    // keeps its own words and the retained command is not yet an unknown result.
+    await waitFor(() => expect(releaseCreate).not.toBeNull());
+    expect(screen.getByRole("button", { name: "创建任务" })).toBeDisabled();
+    expect(screen.queryByText("创建中…")).toBeNull();
     expect(screen.queryByRole("button", { name: "核对本次创建" })).toBeNull();
     expect(screen.queryByText("上次创建结果待核对")).toBeNull();
     expect(screen.queryByText("创建结果待核对")).toBeNull();
+    expect(screen.queryByText(/正在创建/)).toBeNull();
 
     // Enter, a second click and a duplicate submit event cannot issue another
     // create command while the first one is still in flight.
@@ -910,7 +914,7 @@ describe("AutomationCreateDialog", () => {
     expect(creates[0].body).not.toHaveProperty("enabled");
   });
 
-  it("reports the durable enablement truth instead of the local toggle", async () => {
+  it("hands the durable enablement truth to the list instead of an in-card success block", async () => {
     recordingFetch((call) => {
       if (call.url === "/api/auth/principal") return jsonResponse(principal());
       if (
@@ -924,17 +928,19 @@ describe("AutomationCreateDialog", () => {
         call.method === "POST"
       ) {
         // The backend published the definition disabled despite the toggle:
-        // the feedback reads the durable truth, never the local choice.
+        // the list feedback reads the durable truth, never the local choice.
         return jsonResponse(publication("create"));
       }
       return undefined;
     });
-    renderDialog();
+    const { onCreated, onClose } = renderDialog();
     await expectReady();
     await userEvent.type(screen.getByLabelText(/任务名称/), "真实状态任务");
     await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
     await userEvent.click(screen.getByLabelText("启用定时计划"));
     await userEvent.click(screen.getByRole("button", { name: "创建并启用" }));
-    await screen.findByText("创建成功，尚未启用。");
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onCreated.mock.calls[0][0]).toMatchObject({ enabled: false });
   });
 });

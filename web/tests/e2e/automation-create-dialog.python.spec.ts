@@ -1,5 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import {
+  expectQuietSuccessExit,
+  expectSubmittedPresentation,
+  markSubmissionField,
+  sampleSubmissionCard,
+  startExitSampler,
+  stopExitSampler,
+  type SubmissionSelectors,
+} from "./submission-presentation";
 
 /**
  * Real-Python browser proof for the Automation creation card.
@@ -704,11 +713,23 @@ test("keeps one in-flight create state and blocks leaving until the real result"
     },
   );
 
+  const createSelectors: SubmissionSelectors = {
+    field: "#automation-create-name",
+    body: ".mf-automation-create-scroll",
+    attention: "[data-automation-create-attention]",
+  };
+  await markSubmissionField(page, createSelectors);
+  const beforeSubmit = await sampleSubmissionCard(page, createSelectors);
+
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(page.getByText("正在创建…", { exact: true })).toBeVisible();
-  const pendingButton = page.getByRole("button", { name: "创建中…" });
-  await expect(pendingButton).toBeVisible();
-  await expect(pendingButton).toBeDisabled();
+  // The submitted presentation stays: same form node, body size, scroll
+  // offset and primary words. The retained command is not an unknown result
+  // yet, so no progress copy or pending block is inserted into the card.
+  await expect(page.getByRole("button", { name: "创建任务" })).toBeDisabled();
+  const inFlight = await sampleSubmissionCard(page, createSelectors);
+  expectSubmittedPresentation(beforeSubmit, inFlight);
+  await expect(page.getByText("正在创建…", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("创建中…", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "核对本次创建" })).toHaveCount(
     0,
   );
@@ -730,6 +751,7 @@ test("keeps one in-flight create state and blocks leaving until the real result"
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toBeVisible();
 
+  await startExitSampler(page);
   (release as unknown as () => void)();
   await expect(page.locator(".mf-automation-success-toast")).toContainText(
     "已创建",
@@ -737,6 +759,9 @@ test("keeps one in-flight create state and blocks leaving until the real result"
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
+  // Every rendered exit frame keeps the submitted words and disabled action,
+  // and no in-card success block replaces the form before the toast does.
+  expectQuietSuccessExit(await stopExitSampler(page), "创建任务");
 
   const state = await harnessState(page);
   expect(state.definitions).toHaveLength(1);

@@ -352,6 +352,14 @@ describe("AutomationLifecyclePage", () => {
     await userEvent.type(name, "Submitted");
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(completeSave).toBeDefined());
+    // The in-flight card keeps the submitted presentation: same form, same Save
+    // words, no pending-reconciliation banner and no unavailable banner yet.
+    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+    expect(screen.queryByText("发布结果待核对")).toBeNull();
+    expect(screen.queryByText("保存暂不可用")).toBeNull();
+    expect(screen.queryByText(/正在保存/)).toBeNull();
+    expect(screen.queryByText("保存中…")).toBeNull();
+    expect(screen.getByLabelText(/任务名称/)).toBe(name);
     await userEvent.clear(name);
     await userEvent.type(name, "Later typing");
     saved = definition({ name: "Submitted" });
