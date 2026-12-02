@@ -79,7 +79,7 @@ V2-STO-001、V2-AUTH-003；[存储管理旅程](docs/product-experience.md#stora
 
 ### 验证分工
 
-**Developer — 受影响验证**
+**Developer — 新增／修改与直接受影响测试**
 
 - 仓库根目录：`.venv/bin/python -m unittest discover -s tests -p 'test_storage_page_local_save.py'`；
   `.venv/bin/python -m unittest discover -s tests -p 'test_v2_storage_operations.py'`。
@@ -90,7 +90,7 @@ V2-STO-001、V2-AUTH-003；[存储管理旅程](docs/product-experience.md#stora
   新测试加入相应现有套件。
 - `python3 scripts/check_governance.py`、`git diff --check` 与变更文件的格式/静态检查。
 
-**B — 独立验收**
+**B — 独立验收与完整回归**
 
 - 在候选生产 Web 资产和临时 SQLite/媒体根上，从真实菜单验收复制、启用、停用、移除及邻接的查看/添加/编辑；
   `cd web && npm run build && npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts`。
