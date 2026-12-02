@@ -245,6 +245,24 @@ function recordCopyBodies(page: Page): Array<Record<string, unknown>> {
   return bodies;
 }
 
+/**
+ * Forward the original Copy to the real API, require an actual successful
+ * publication, then lose only the response. The pending UI appears before
+ * the command settles, so it is not a barrier for a later publication.
+ */
+async function dropCopyResponse(page: Page) {
+  const isCopyPost = (request: { method(): string; url(): string }) =>
+    request.method() === "POST" && request.url().endsWith("/copy");
+  await page.route("**/copy", async (route) => {
+    if (!isCopyPost(route.request())) return route.continue();
+    const response = await route.fetch();
+    expect(response.status(), "the original Copy was published").toBe(200);
+    await route.abort();
+  });
+  const request = page.waitForEvent("requestfailed", { predicate: isCopyPost });
+  return { request };
+}
+
 test.beforeEach(async ({ page }) => {
   // Every test starts from a known definition population, reset through the
   // real managed publication boundary rather than a database edit.
@@ -376,9 +394,9 @@ test("one submission with the explicit choice creates and enables the definition
   await expect(page.getByText(/保存时将同时启用/)).toBeVisible();
   await expect(page.getByRole("button", { name: "创建并启用" })).toBeVisible();
   await page.getByRole("button", { name: "创建并启用" }).click();
-  await expect(
-    page.getByRole("heading", { name: "已创建并启用" }),
-  ).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已创建并启用「Harness automation」",
+  );
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
@@ -575,13 +593,19 @@ test("disabling a plan stops new and queued work with a readable reason", async 
 
   // The execution record shows the reason, the real effect and the next action.
   await connectOn(page, "/operations/automation?tab=records");
-  const region = page.getByRole("region", { name: "自动化执行记录" });
+  const region = page.getByRole("region", {
+    name: "自动化执行记录",
+    exact: true,
+  });
   await page.getByLabel("定义").fill(DEFINITION_ID);
   await page.getByLabel("定义").press("Enter");
   const recordRow = region
     .getByRole("row")
     .filter({ hasText: /Harness automation/ });
-  const detailToggle = recordRow.getByRole("button", { name: "查看详情" });
+  const detailToggle = recordRow.getByRole("button", {
+    name: "Harness automation",
+    exact: true,
+  });
   const detailId = await detailToggle.getAttribute("aria-controls");
   await detailToggle.click();
   const detail = page.locator(`[id="${detailId}"]`);
@@ -618,7 +642,7 @@ test("disabling a plan stops new and queued work with a readable reason", async 
   await page.getByLabel("定义").press("Enter");
   await expect(
     page
-      .getByRole("region", { name: "自动化执行记录" })
+      .getByRole("region", { name: "自动化执行记录", exact: true })
       .getByRole("cell", { name: "失败", exact: true }),
   ).toBeVisible();
 });
@@ -713,13 +737,19 @@ test("re-enabling before the queued worker keeps the stop reason on the original
   );
 
   // The execution detail renders that same reason and next action.
-  const region = page.getByRole("region", { name: "自动化执行记录" });
+  const region = page.getByRole("region", {
+    name: "自动化执行记录",
+    exact: true,
+  });
   await page.getByLabel("定义").fill(DEFINITION_ID);
   await page.getByLabel("定义").press("Enter");
   const recordRow = region
     .getByRole("row")
     .filter({ hasText: /Harness automation/ });
-  const detailToggle = recordRow.getByRole("button", { name: "查看详情" });
+  const detailToggle = recordRow.getByRole("button", {
+    name: "Harness automation",
+    exact: true,
+  });
   const detailId = await detailToggle.getAttribute("aria-controls");
   await detailToggle.click();
   const detail = page.locator(`[id="${detailId}"]`);
@@ -813,6 +843,7 @@ test("re-enabling before the queued worker keeps the stop reason on the original
   await connectOn(page, "/operations/automation?tab=records");
   const recordsRegion = page.getByRole("region", {
     name: "自动化执行记录",
+    exact: true,
   });
   await page.getByLabel("定义").fill(DEFINITION_ID);
   await page.getByLabel("定义").press("Enter");
@@ -821,7 +852,8 @@ test("re-enabling before the queued worker keeps the stop reason on the original
     .filter({ has: page.getByText("失败", { exact: true }) });
   await expect(failedRecordRow).toHaveCount(1);
   const oldDetailToggle = failedRecordRow.getByRole("button", {
-    name: "查看详情",
+    name: "Harness automation",
+    exact: true,
   });
   const oldDetailId = await oldDetailToggle.getAttribute("aria-controls");
   await oldDetailToggle.click();
@@ -922,7 +954,9 @@ test("navigating to the copy route never applies the origin's unsaved input", as
   await openLifecycle(page, copyId);
   // The copy route shows the copy's own loaded values, not the origin's
   // retained name.
-  await expect(page.getByLabel(/任务名称/)).toHaveValue(/copy/);
+  await expect(page.getByLabel(/任务名称/)).toHaveValue(
+    "Harness automation（副本）",
+  );
   await expect(page.getByLabel(/任务名称/)).not.toHaveValue(
     "Unsaved origin name",
   );
@@ -1083,15 +1117,26 @@ test("a lost Copy response stays unknown across reload until reconciled from the
 
   await connectOn(page, "/operations/automation");
   // Drop only the Copy response: the backend still executes the command.
-  await page.route("**/copy", (route) => {
-    void route.fetch().then(() => route.abort());
-  });
+  const copyBodies = recordCopyBodies(page);
+  const dropped = await dropCopyResponse(page);
   const sourceRow = () =>
     page
       .getByRole("row")
       .filter({ has: page.getByText("Harness automation", { exact: true }) });
   const dialog = await openCopyCard(page, "Harness automation");
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  const submitted = (await dropped.request).postDataJSON() as {
+    object: { id: string; name: string };
+  };
+  const copyId = submitted.object.id;
+  expect(copyId).toBe(`${DEFINITION_ID}-copy`);
+  expect((await harnessState(page)).definitions).toContainEqual(
+    expect.objectContaining({
+      id: copyId,
+      name: submitted.object.name,
+      enabled: false,
+    }),
+  );
   await expect(dialog.getByText(/复制结果待核对/)).toBeVisible();
   await dialog.getByRole("button", { name: "关闭", exact: true }).click();
   // The retained intent is visible as the row's blocking feedback.
@@ -1109,10 +1154,15 @@ test("a lost Copy response stays unknown across reload until reconciled from the
     sourceRow().getByRole("button", { name: "复制待核对", exact: true }),
   ).toBeVisible();
   await sourceRow().getByRole("button", { name: "核对复制结果" }).click();
-  await expect(page.getByText(/已从持久证据确认副本/)).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已从持久证据确认本次复制发布了停用副本",
+  );
   // Opening the committed copy clears the intent; no second copy was created.
   await page.getByRole("button", { name: "编辑副本" }).click();
-  await expect(page).toHaveURL(/lifecycle\/.+\/?$/);
+  expect(new URL(page.url()).pathname).toBe(
+    `/operations/automation/lifecycle/${copyId}`,
+  );
+  expect(copyBodies).toHaveLength(1);
   const state = await harnessState(page);
   expect(state.definitions.map((item) => item.id).sort()).toEqual([
     DEFINITION_ID,
@@ -1135,11 +1185,22 @@ test("a committed Copy beyond the audit page boundary still reconciles after rel
 
   await connectOn(page, "/operations/automation");
   // Drop only the Copy response: the backend still executes the command.
-  await page.route("**/copy", (route) => {
-    void route.fetch().then(() => route.abort());
-  });
+  const copyBodies = recordCopyBodies(page);
+  const dropped = await dropCopyResponse(page);
   const dialog = await openCopyCard(page, "Harness automation");
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  const submitted = (await dropped.request).postDataJSON() as {
+    object: { id: string; name: string };
+  };
+  const copyId = submitted.object.id;
+  expect(copyId).toBe(`${DEFINITION_ID}-copy`);
+  expect((await harnessState(page)).definitions).toContainEqual(
+    expect.objectContaining({
+      id: copyId,
+      name: submitted.object.name,
+      enabled: false,
+    }),
+  );
   await expect(dialog.getByText(/复制结果待核对/)).toBeVisible();
 
   // Crowd the durable command trail with real focused publications past a full
@@ -1148,8 +1209,12 @@ test("a committed Copy beyond the audit page boundary still reconciles after rel
   const crowd = await page.request.post(
     "/__harness__/crowd-automation-command-trail?edits=260",
   );
-  const crowdBody = (await crowd.json()) as { published?: number };
+  const crowdBody = (await crowd.json()) as {
+    published?: number;
+    target?: string;
+  };
   expect(crowdBody.published).toBe(260);
+  expect(crowdBody.target).toBe(copyId);
   const crowded = await harnessState(page);
   expect(crowded.definitions.map((item) => item.id)).toContain(
     `${DEFINITION_ID}-copy`,
@@ -1170,9 +1235,25 @@ test("a committed Copy beyond the audit page boundary still reconciles after rel
     reloadedRow().getByRole("button", { name: "复制待核对", exact: true }),
   ).toBeVisible();
   await reloadedRow().getByRole("button", { name: "核对复制结果" }).click();
-  await expect(page.getByText(/已从持久证据确认副本/)).toBeVisible();
-  await page.getByRole("button", { name: "编辑副本" }).click();
-  await expect(page).toHaveURL(/lifecycle\/.+\/?$/);
+  await expect(
+    page.getByText("本次复制已发布，副本之后已变更", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      `已从持久证据确认本次复制发布了停用副本「${submitted.object.name}」。`,
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/当前名称为「Harness crowd 259」，当前已停用/),
+  ).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toHaveCount(0);
+  await page.getByRole("button", { name: "编辑当前副本" }).click();
+  expect(new URL(page.url()).pathname).toBe(
+    `/operations/automation/lifecycle/${copyId}`,
+  );
+  await expect(page.getByLabel(/任务名称/)).toHaveValue("Harness crowd 259");
+  expect(copyBodies).toHaveLength(1);
 
   // The original committed identity is the one resolved, and no second copy
   // exists for the unresolved intent.
@@ -1200,23 +1281,27 @@ test("a second lost Copy after a successful copy shows the current unknown and r
   if (!firstCopy) throw new Error("first copy missing from harness state");
 
   // Drop only the second Copy response: the backend still commits it.
-  await page.route("**/copy", (route) => {
-    void route.fetch().then(() => route.abort());
-  });
+  const dropped = await dropCopyResponse(page);
   const secondDialog = await openCopyCard(page, "Harness automation");
   await secondDialog.getByRole("button", { name: "保存", exact: true }).click();
+  const submitted = (await dropped.request).postDataJSON() as {
+    object: { id: string; name: string };
+  };
   await expect(secondDialog.getByText(/复制结果待核对/)).toBeVisible();
   // The earlier success must not stand in for this attempt's unknown result.
   await expect(page.getByText(/已保存停用副本/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "编辑副本" })).toHaveCount(0);
   await secondDialog.getByRole("button", { name: "核对复制结果" }).click();
-  await expect(page.getByText(/已从持久证据确认副本/)).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    `已从持久证据确认本次复制发布了停用副本「${submitted.object.name}」`,
+  );
   const afterSecond = await harnessState(page);
   const secondCopy = afterSecond.definitions
     .map((item) => item.id)
     .find((id) => id !== DEFINITION_ID && id !== firstCopy);
   if (!secondCopy) throw new Error("second copy missing from harness state");
   expect(secondCopy).not.toBe(firstCopy);
+  expect(secondCopy).toBe(submitted.object.id);
   expect(
     afterSecond.definitions.find((item) => item.id === DEFINITION_ID)
       ?.itemLimit,
@@ -1323,10 +1408,14 @@ test("a conflict refresh updates the Copy authority so the next explicit copy su
   expect(saved.activeRevisionId).not.toBe(before.activeRevisionId);
 
   await staleDialog.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(staleDialog.getByText("复制未生效")).toBeVisible();
+  await expect(
+    staleDialog.getByText("复制未生效", { exact: true }),
+  ).toBeVisible();
   expect(copyBodies).toHaveLength(1);
   expect(copyBodies[0]?.expectedRevisionId).toBe(before.activeRevisionId);
-  await staleDialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await staleDialog
+    .getByRole("button", { name: "关闭复制自动化任务", exact: true })
+    .click();
   await expect(
     sourceRow().getByRole("cell", { name: "9", exact: true }),
   ).toBeVisible();
@@ -1501,6 +1590,7 @@ test("the row edit entry opens the same card over the list and protects unsaved 
   ).toBeVisible();
   await page.getByRole("button", { name: "继续编辑", exact: true }).click();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的编辑名称");
+  await expect(page.locator(".mf-form-exit-confirmation")).toHaveCount(0);
 
   // Discarding returns to the preserved list context; nothing was published.
   await page.keyboard.press("Escape");

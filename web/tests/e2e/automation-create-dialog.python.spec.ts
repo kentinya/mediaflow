@@ -237,8 +237,8 @@ test.beforeEach(async ({ page }) => {
 test("creates one disabled definition from the list card and keeps the list context", async ({
   page,
 }) => {
-  const api = recordApiCalls(page);
   await connectOn(page, "/operations/automation?sort=name");
+  const api = recordApiCalls(page);
   await page.getByRole("link", { name: "新建自动化任务" }).click();
   await openCreateCard(page);
 
@@ -934,9 +934,7 @@ test("a proved create reconciliation reports the current saved state after a pee
   await expect(
     page.getByText(/该定义之后被再次修改，当前为停用状态/),
   ).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "已创建并启用", exact: true }),
-  ).toHaveCount(0);
+  await expect(page.locator(".mf-automation-success-toast")).toHaveCount(0);
   await expect(
     page.getByText(/该定义之后被再次修改，当前为停用状态/),
   ).toBeVisible();

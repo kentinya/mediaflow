@@ -275,7 +275,7 @@ test("the records tab reports this execution only, without recovery details", as
   await connectOn(page, "/operations/automation");
   await page.getByRole("button", { name: "执行记录" }).click();
   await expect(
-    page.getByRole("region", { name: "自动化执行记录" }),
+    page.getByRole("region", { name: "自动化执行记录", exact: true }),
   ).toBeVisible();
   // The compact records surface omits the explanatory paragraph; its real
   // read-only boundary is checked through the absence of execution controls.
@@ -288,7 +288,7 @@ test("the records tab reports this execution only, without recovery details", as
   // It is a scheduled trigger, shown as such without inventing a manual run.
   await expect(
     page
-      .getByRole("region", { name: "自动化执行记录" })
+      .getByRole("region", { name: "自动化执行记录", exact: true })
       .getByRole("cell", { name: /定时触发/ })
       .first(),
   ).toBeVisible();
@@ -298,7 +298,10 @@ test("the records tab reports this execution only, without recovery details", as
   // would conflate unrelated records.
   await page.getByLabel("定义").fill(DEFINITION_ID);
   await page.getByLabel("定义").press("Enter");
-  const ownRegion = page.getByRole("region", { name: "自动化执行记录" });
+  const ownRegion = page.getByRole("region", {
+    name: "自动化执行记录",
+    exact: true,
+  });
   await expect(ownRegion.getByText(/共 1 条执行记录/)).toBeVisible();
 
   // No file-decision form, plan generation, re-analysis or execution control
@@ -315,10 +318,21 @@ test("the records tab reports this execution only, without recovery details", as
   const ownRow = ownRegion
     .getByRole("row")
     .filter({ hasText: /Records workspace|harness-workspace-definition/ });
-  const detailToggle = ownRow.getByRole("button", { name: "查看详情" });
+  const detailToggle = ownRow.getByRole("button", {
+    name: "Records workspace",
+    exact: true,
+  });
   await expect(detailToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(ownRegion.getByRole("columnheader")).toHaveText([
+    "定义",
+    "结果",
+    "开始（本地时间）",
+    "结束（本地时间）",
+    "条目",
+  ]);
   const detailId = await detailToggle.getAttribute("aria-controls");
-  await detailToggle.click();
+  await detailToggle.press("Enter");
+  await expect(detailToggle).toHaveAttribute("aria-expanded", "true");
   const ownDetails = page.locator(`[id="${detailId}"]`);
   await expect(ownDetails.getByText("本次正在等待执行")).toBeVisible();
   await expect(ownDetails.getByRole("heading")).toHaveCount(2);
@@ -328,6 +342,16 @@ test("the records tab reports this execution only, without recovery details", as
   await expect(
     ownRegion.getByRole("button", { name: "打开任务中心运行" }),
   ).toHaveCount(0);
+
+  // Keyboard and a non-button cell control the same inline detail.
+  await detailToggle.press("Space");
+  await expect(detailToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(ownDetails).toBeHidden();
+  const resultCell = ownRow.getByRole("cell").nth(1);
+  await resultCell.click();
+  await expect(ownDetails.getByText("本次正在等待执行")).toBeVisible();
+  await resultCell.click();
+  await expect(ownDetails).toBeHidden();
 
   // A non-matching definition reports an honest empty population instead of a
   // dropped row.
@@ -377,7 +401,10 @@ test("the records page traverses beyond one page and back with its own filters",
 
   await connectOn(page, "/operations/automation");
   await page.getByRole("button", { name: "执行记录" }).click();
-  const region = page.getByRole("region", { name: "自动化执行记录" });
+  const region = page.getByRole("region", {
+    name: "自动化执行记录",
+    exact: true,
+  });
   await expect(region).toBeVisible();
   await expect(region.getByText(/共 \d+ 条执行记录/)).toBeVisible();
 
@@ -421,7 +448,10 @@ test("the records page traverses beyond one page and back with its own filters",
 
   // A reload of the exact URL keeps the tab and the filter.
   await connectOn(page, page.url().replace("/", "/"));
-  const reloaded = page.getByRole("region", { name: "自动化执行记录" });
+  const reloaded = page.getByRole("region", {
+    name: "自动化执行记录",
+    exact: true,
+  });
   await expect(reloaded).toBeVisible();
   await expect(page.getByLabel("定义")).toHaveValue(DEFINITION_ID);
   await expect(page.getByLabel("结果", { exact: true })).toHaveValue(
@@ -494,7 +524,10 @@ test("a technical record preserves original results without a generic retry entr
   // state, and no local recovery control is offered.
   await connectOn(page, "/operations/automation");
   await page.getByRole("button", { name: "执行记录" }).click();
-  const region = page.getByRole("region", { name: "自动化执行记录" });
+  const region = page.getByRole("region", {
+    name: "自动化执行记录",
+    exact: true,
+  });
   await expect(region).toBeVisible();
   await page.getByLabel("定义").fill(DEFINITION_ID);
   await page.getByLabel("定义").press("Enter");
@@ -520,10 +553,13 @@ test("a technical record preserves original results without a generic retry entr
   const ownRow = region
     .getByRole("row")
     .filter({ hasText: "Handled records workspace" });
-  await ownRow.getByRole("button", { name: "查看详情" }).click();
-  const detailId = await ownRow
-    .getByRole("button", { name: "收起详情" })
-    .getAttribute("aria-controls");
+  const detailToggle = ownRow.getByRole("button", {
+    name: "Handled records workspace",
+    exact: true,
+  });
+  await detailToggle.click();
+  await expect(detailToggle).toHaveAttribute("aria-expanded", "true");
+  const detailId = await detailToggle.getAttribute("aria-controls");
   const ownDetails = page.locator(`[id="${detailId}"]`);
   // Slice 48 RO-4: the record badge reads the flow status — "已完成" — while
   // the statement and its reminder carry the independent file facts.
@@ -550,16 +586,12 @@ test("a technical record preserves original results without a generic retry entr
   const recovery = page.getByRole("region", { name: "条目证据" });
   // The failed item reads as its own factual history; the concrete reason sits
   // in the upper evidence block instead of a standing technical tutorial.
+  const result = recovery.getByRole("definition").filter({
+    has: page.getByText("处理失败", { exact: true }),
+  });
+  await expect(result.getByText("处理失败", { exact: true })).toBeVisible();
   await expect(
-    recovery
-      .getByRole("region", { name: "处理结果" })
-      .getByText("处理失败", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page
-      .getByRole("region", { name: "条目证据" })
-      .getByRole("region", { name: "需处理原因" })
-      .getByText("存储操作未完成。", { exact: true }),
+    result.getByText("存储操作未完成。", { exact: true }),
   ).toBeVisible();
   await expect(
     recovery.getByRole("button", {
@@ -651,21 +683,27 @@ test("two technical failures retain independent evidence without false resolutio
   expect(initial.handling?.affectedItems).toBe(2);
   expect(initial.handling?.resolvedItems).toBe(0);
 
-  const recordReads = recordApiCalls(page);
   // The records row publishes both original reasons and no completion claim.
   await connectOn(page, "/operations/automation");
+  const recordReads = recordApiCalls(page);
   await page.getByRole("button", { name: "执行记录" }).click();
-  const region = page.getByRole("region", { name: "自动化执行记录" });
+  const region = page.getByRole("region", {
+    name: "自动化执行记录",
+    exact: true,
+  });
   await expect(region).toBeVisible();
   await page.getByLabel("定义").fill(DEFINITION_ID);
   await page.getByLabel("定义").press("Enter");
   const ownRow = region
     .getByRole("row")
     .filter({ hasText: "Subset records workspace" });
-  await ownRow.getByRole("button", { name: "查看详情" }).click();
-  const detailId = await ownRow
-    .getByRole("button", { name: "收起详情" })
-    .getAttribute("aria-controls");
+  const detailToggle = ownRow.getByRole("button", {
+    name: "Subset records workspace",
+    exact: true,
+  });
+  await detailToggle.click();
+  await expect(detailToggle).toHaveAttribute("aria-expanded", "true");
+  const detailId = await detailToggle.getAttribute("aria-controls");
   const ownDetails = page.locator(`[id="${detailId}"]`);
   // Slice 48 RO-4: the record badge reads the flow status — "已完成" — and
   // the statement carries the independent file facts.
@@ -711,16 +749,12 @@ test("two technical failures retain independent evidence without false resolutio
   // control can hide one sibling or turn this partial run into success.
   await connectOn(page, `/operations?run=${taskId}&item=${recoverOnly}`);
   const recovery = page.getByRole("region", { name: "条目证据" });
+  const result = recovery.getByRole("definition").filter({
+    has: page.getByText("处理失败", { exact: true }),
+  });
+  await expect(result.getByText("处理失败", { exact: true })).toBeVisible();
   await expect(
-    recovery
-      .getByRole("region", { name: "处理结果" })
-      .getByText("处理失败", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page
-      .getByRole("region", { name: "条目证据" })
-      .getByRole("region", { name: "需处理原因" })
-      .getByText("存储操作未完成。", { exact: true }),
+    result.getByText("存储操作未完成。", { exact: true }),
   ).toBeVisible();
   await expect(
     recovery.getByRole("button", {

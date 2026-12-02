@@ -117,7 +117,9 @@ async function publishRunOnceDefinition(
   await expect(page.getByLabel("Run mode")).toHaveCount(0);
   await page.getByLabel("处理上限").fill("5");
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(page.getByText(/已创建「Harness run once」/)).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    `已创建「${name}」`,
+  );
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
