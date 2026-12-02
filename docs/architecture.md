@@ -944,6 +944,12 @@ the browser reconciles through detail reads for the same Storage and Active; new
 describe the current diagnostic state, not prove delivery of the original response. Checked
 publication still runs its own applicable checks.
 
+`POST /api/storages/{id}/copy` requires configuration management and activation permissions
+and the exact Active revision ID, sequence, and digest. It accepts either a complete Storage
+`candidate` or the legacy `newStorageId` and `name` fields. The backend saves a typed copy as
+disabled; the legacy form retains the source's enabled state. Both copy configuration only,
+without copying media files.
+
 OpenList metadata and content access have separate HTTP paths. `HttpOpenListClient.stat()`
 locates the exact basename in paged `/api/fs/list` responses; `exists()` uses that metadata path.
 The configured root is checked by listing itself and uses a synthetic directory entry with size 0

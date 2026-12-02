@@ -770,7 +770,8 @@ value through Save, inventory, detail and Edit. Other providers retain their own
 list read after Save is a read/presentation failure, not proof of rollback: verify durable state,
 never automatically Add again, reset the database or move media. Existing saved values remain readable.
 
-[Storage View acceptance](https://github.com/kentinya/mediaflow/blob/3874cf5193cf5c979e9887a97c5cbb209594b7de/TASK.md)
+[Storage View acceptance](https://github.com/kentinya/mediaflow/blob/3874cf5193cf5c979e9887a97c5cbb209594b7de/TASK.md) ·
+[Storage lifecycle and feedback acceptance](https://github.com/kentinya/mediaflow/blob/6219f892ec78ff40f749c093ef32e5a284ffa985/TASK.md)
 
 ## Recognition and rules
 

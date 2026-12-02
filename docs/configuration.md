@@ -371,6 +371,11 @@ The runtime loader supports these Storage types:
 | Cloudflare R2 | Runtime adapter and JSON loading | Guided form, secret references and read-only setup check |
 | Generic S3-compatible | Runtime adapter and JSON loading | Guided form, secret references and read-only setup check |
 
+In Storage Management, use `更多 → 复制` to prefill the Add Storage form. The new configuration
+is saved disabled; enable it separately when ready. Removing a configuration does not delete files.
+See [Storage management and root recovery](product-experience.md#storage-management-and-root-recovery)
+for library reference checks and how to verify a lost response.
+
 The Local examples are in the top-level `storages` array. Templates for the other providers are
 under `_examples.storages`. Replace the example hosts, endpoint or bucket as applicable and set the
 named environment variables on the service. The AWS S3 template includes `options.sessionTokenEnv`
