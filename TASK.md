@@ -1,8 +1,93 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task PATCH-20261202-1 — 自动化页弹卡、操作反馈与执行记录
 
-B 独立验收 **PASS**：`PATCH-20261201-4` — 存储管理编辑反馈与确认卡返修。
-已审范围：`ff8a1ddfbff7b7e1f867c59fa679702bf5470bc7..e32c068356c1027df1beada737a73a6c1beff5a9`。
-无后续 Task；Slice、Roadmap 和 Progress 不变。
+用户授权以离线稿 V7 激活本独立修复。Developer 按本 Task 实施，完成受影响验证后交 B 独立复核。
 
-[当前旅程](docs/product-experience.md#storage-management-and-root-recovery) ·
-[B 验收与 T4 结果](https://github.com/kentinya/mediaflow/blob/6219f892ec78ff40f749c093ef32e5a284ffa985/TASK.md)
+```text
+Task ID: PATCH-20261202-1
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: PLANNED
+Task Base: c5cb219bfff8ce55ce06879934af9a9e818c64d5
+Difficulty: High
+Test Level: T4
+Planner / Reviewer: B
+Implementation Authorization: USER AUTHORIZED
+```
+
+**A 范围裁定：完整 V7 可纳入本独立修复。** 用户授权本轮由同一助手以 A 身份作范围裁定；
+依据 [独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)，不创建或重开 Slice。
+这些改动调整现有运维操作的入口、提交时机和反馈，不新增业务能力，也不放宽发布、运行或移除授权。
+
+本 Task 的目标约定：
+
+- `V2-AUTO-002/014`：自动化 Web 列表「复制」先打开按已保存值预填的可编辑卡；点击「保存」才发布一个停用副本。原 API 调用兼容，源任务和授权不变。
+- `V2-AUTO-004/011/015`：仅替换自动化 Web 列表“行按钮直接提交、无二次确认”的交互；改为「运行一次 → 确认运行」后提交同一个受理命令。确认前不分析、不授权、不入队；不增加受理后的二次执行门槛，不改变 API／CLI、手动整理或定时运行。
+- `V2-AUTO-006`：保留一个可键盘操作的展开按钮，放在定义列；取消独立「操作」列并支持整行点击。记录证据、统计、故障恢复与读权限不变。
+
+本裁定不改写基线的 CURRENT 或历史验收；交付时按实际实现同步现行需求、产品旅程和受影响的架构说明。B 仍按 T4 独立验收。
+
+基线：规划前 `main` 与 `origin/main` 同指上述 Base，工作区和暂存区干净；激活前仅有本 Task 草案，治理检查通过。
+上一独立修复的验收保留在 [PATCH-20261201-4](https://github.com/kentinya/mediaflow/blob/6219f892ec78ff40f749c093ef32e5a284ffa985/TASK.md)。
+基线 Web 专项：下列 5 个 Vitest 文件共 71 个用例通过（有 jsdom `window.scrollTo` 提示）。
+设计参考：本机 `.git/validation-evidence/patch-20261202-1-design/MediaFlow-自动化页-离线设计稿-V7.html`，
+SHA-256 `91f16e9d38983342fe0f37511a59ad6c3076283a90b9bfc166f426d0836ec385`。
+V7 的样式和交互为参考；演示场景、数据和模拟时序不进入产品。
+
+### 目标与基线差异
+
+在「自动化」原列表内完成任务配置、单次运行和移除，并在「执行记录」原地查看同一次执行的证据。反馈不挤动列表，失败和待核对仍有明确入口。
+
+- [执行记录与最近结果](web/src/features/operations/AutomationInventory.tsx)：记录详情由「操作」列按钮控制；任务列表的「最近结果」当前已是普通状态标签，保留此行为。
+- [共用表单字段](web/src/features/operations/AutomationDefinitionFormFields.tsx)：保留三个分区的可见标题，间隔控件未按 V7 合并布局。
+- [任务列表](web/src/features/operations/AutomationListPage.tsx)：复制与运行一次由行按钮直接提交；保存使用页内成功提示，复制／运行受理另有行内或列表常驻反馈。现有“直接复制”后端只接收所见 Active 身份，不接收修改后的副本表单。
+- [编辑卡](web/src/features/operations/AutomationEditDialog.tsx)：编辑时读取移除影响，靠卡内复选框确认并发送 DELETE；没有独立的列表移除卡和这次移除未知结果的持久核对入口。
+
+适用约束：[V2-AUTO-001/002/004–006/010–016](docs/v2-requirements.md#automation-workspace-requirements--current-slice-43-pass--closed)、
+[当前旅程](docs/product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed)、
+[当前契约](docs/architecture.md#current--automation-forms-and-direct-run-once-slice49-pass--closed)；
+沿用 `V2-UX-004/013`、`V2-TASK-012–014`。T4 覆盖副本发布、移除及运行请求的权限、并发与不重复提交。
+
+### 实施步骤
+
+1. 在 `AutomationInventory` 和 `RecordsTab` 移除执行记录的「操作」列。定义格放带展开状态的原生按钮，整行点击同步展开／收起，详情就在该行下方；不改变表格语义、分页筛选、记录归属和时间／结果读法。任务列表的「最近结果」继续只显示状态。
+2. 在共用字段卡删除「基本信息与来源」「运行时间」「处理限制与启用状态」的可见标题，保留可访问分组名称；间隔数值和单位紧邻同一行。沿用字段校验、目录浏览、后端时间预览、显式启用、退出保护和深链。
+3. 复制参照整理规则：打开共享表单，从已有 `copy-candidate` 只读投影带入已保存值和新身份，名称为「原名称（副本）」并可修改，复制保存时只能停用，后续启用仍走普通编辑。只在「保存」提交一次。优先复用现有 checked Copy 发布链路；若需接收编辑后的候选，仅做兼容原请求的扩展并继续校验同一来源／所见 Active、候选身份、停用及原权限。变更审计和核对必须绑定实际提交的候选，不为省接口把它伪装成普通新建或先创建后编辑。原 Copy 接口及留存待核对请求继续有效。
+4. 运行一次打开确认卡，显示已保存的任务名、资源库、来源范围和实际单次上限（任务配置上限与现行 Run once 上限取较小值）；「取消」为默认焦点，「确认运行」才调用现有受理链路。确认用弹卡所见的定义／Active 且继续以后端为准；发生变更时重新读取并请用户复核，不自动采用新版本提交。用既有请求身份核对未知结果，受理后提供「查看本次任务」的精确入口，定时计划不变。
+5. 从列表增加「移除」，删除编辑卡里的旧移除区。复用整理规则的紧凑确认样式和自动化的 `removal-impact` / checked DELETE。影响未读到、引用阻塞或权限不满足不显示可执行确认；并发拒绝重读影响再决定。未知响应保留对象、操作者及观察基线，只核对不重发；使用确切 Active 对象读回而非当前筛选页的缺行。区分「当前已不在 Active」和「证明是本次移除」；现有 publication-intent 不支持 remove，不得拿它当作已有精确证明。在需要补证据时只扩展既有核对链，不改移除事务、权限或历史。
+6. 新建（含创建并启用）、编辑、复制、移除成功及运行受理均改为 OpenList 风格的右上角短暂提示；参考已交付的存储成功提示。仅替换普通成功反馈，保留拒绝、未知、历史发布与当前状态不同、列表读取失败等可处理提示。用服务结果及读回描述真实状态，不把未刷新或不可读当作被筛掉；保留精确任务和副本入口（副本入口可随 toast 展示）。不推广全站改造。
+
+### 验收标准
+
+- [ ] 「执行记录」只有定义、结果、开始（本地时间）、结束（本地时间）、条目五列。点同一记录展开／再点收起，键盘 Enter/Space 可操作，不挤到外页；完成、失败、等待中均保留真实证据。任务列表最近结果无下划线、无操作入口。
+- [ ] 新建／编辑／复制卡无上述三个标题；间隔数值和单位在桌面及 390px 同行且可操作。创建默认停用，显式启用为一次 checked 发布；编辑保持原身份。复制打开、取消都不写；保存只创建一个实际提交的停用副本，不改变源任务，也不继承运行授权。
+- [ ] 运行确认前无受理请求；取消、Escape 或关闭不创建任务，确认至多受理一个且不改定时；任务配置上限超过 100 时，卡片不把配置值标成实际单次上限。「查看本次任务」只打开原 Task；等待中不等于文件成功。引用阻塞／影响读取失败均不能移除；已确认移除停止后续定时及未执行的定时效果（在安全边界），不回滚已完成文件操作，记录与审计保留。
+- [ ] 正常成功返回原筛选／有效分页和滚动位置，恢复触发焦点（目标已消失时回到可见列表控件）；成功无常驻横幅、行内成功块或二次弹卡。右上角提示不抢焦点，约 6 秒退场，可手动关闭，悬停／聚焦暂停。两种主题、桌面／390px／矮窗、减少动态效果下可读，不挡必需操作。
+- [ ] 无效输入、权限拒绝、并发变化、网络中断／已提交但回复丢失分别给出真实状态和下一步。页刷新／重开后仍可核对原提交；筛选不丢核对入口，换账号不串结果。未证明前不报成功、不生成第二个副本／Task、不重复 DELETE。先前成功、别的对象或他人发布不可冒认成本次结果。保留 API 旧调用及现存待核对兼容。
+
+### 验证计划
+
+**Developer — 受影响测试。** 在现有用例内补充上面的交互及请求计数，验证卡片取消、双击、不同对象结果、错误与原请求核对，不能只改断言文案。
+
+```sh
+# cwd: web/
+npm run test -- run src/features/operations/{AutomationWorkspaceReadModel,AutomationCreateDialog,AutomationLifecyclePage,AutomationListCopy,AutomationListRunOnce}.test.tsx
+npm run typecheck
+npm run build
+npm run test:e2e -- tests/e2e/automation-presentation.spec.ts
+# cwd: repo root（涉及副本发布或移除核对的应用/API 扩展）
+.venv/bin/python -m unittest discover -s tests -p 'test_v2_automation_lifecycle.py'
+.venv/bin/python -m unittest discover -s tests -p 'test_automation_definition_publication.py'
+git diff --check
+```
+
+**B — 独立验收。** 在精确候选上执行 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)；
+另用实际 Python／临时 SQLite／真实 Web 构建验证失响应后重开、别的操作者发布、引用阻塞及已启用定义移除后的历史和 Worker 边界。比对两种主题的桌面、窄屏截图与键盘操作。原生专项命令：
+
+```sh
+# cwd: web/（使用构建好的前端）
+npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-{create-dialog,lifecycle,run-once,workspace}.python.spec.ts
+```
+
+### 非目标
+
+不改 Scheduler、Worker、文件执行或状态／成功率规则，不增队列、数据库结构、全站提示系统或旧 Web 路由；不改整理规则、OpenList 或存储管理自身交互。不发布、不部署。已验收 Slice、Roadmap 和 Progress 保持不变。
