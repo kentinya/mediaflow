@@ -7,7 +7,7 @@
 Task ID: PATCH-20261203-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: c9944f2ec186bfc3e7d285802c4baf18422c7eec
 Difficulty: Medium
 Test Level: T3
@@ -117,3 +117,37 @@ npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/
 「查看」的只读检查与「更多」启用、停用、移除的命令和卡片不重设计；仅验证不被清单改动破坏。
 不改其他页面或全局滚动规则，不打包演示数据／计时器，不重开已验收 Slice，不推送或部署。
 如需改变写入互斥、未知结果解锁、权限或 Active 语义，停止扩展并交 B 重新定级。
+
+## Developer 交接
+
+- **卡片在途。** 添加、编辑、复制的保存按钮在途保持原文、宽度和可读外观，只保留原有禁用与
+  重复提交保护；`aria-busy` 仍在卡片上。确认成功退场期间不重新放开提交。
+- **中文浮层。** 失败、待核对与复制源变化改为 `.mf-storage-save-layer`，绝对定位覆盖在表单区
+  上方，不进入滚动正文，也不占布局；确认摘要、步骤与页脚位置不变。拒绝按稳定错误码与允许的
+  `failureCategory` 映射中文原因／下一步，未知分类用中文兜底，不显示内部码或后端自由文本。
+  关闭普通提示只移除该文本，不清输入、不解除待核对保护；核对入口仍可再次打开。
+- **成功与回读。** 添加、编辑、复制各一次右上角约四秒提示；添加停用项在同一条提示说明状态，
+  已删除常驻「已保存」横幅。清单缓存键包含账号，跨账号不沿用旧页。成功只从发布后的 Active 回读，
+  不乐观插入；仅当回读的 Active 正是该写入的后继时，对应行轻微高亮一次（2.4 秒后收起）。
+  回读 400ms 内完成不出现等待行，慢读在原地说明更新，读回临时不可用（`unavailable`／`malformed`）
+  时保留同账号同页清单，明确标记未更新、仅重读该页并禁用该旧页的行操作；401/403、真实空、
+  无 Active 仍走原权威分支。已确认写入在任何分支都不重发。
+- **复制待核对。** 提交在途不再提前出现「有待核对的复制操作」，仅在确实未确认时出现；入口不依赖
+  来源行仍在清单。
+- **移除 Web 类型筛选。** 类型汇总改为不可点击、不可聚焦的数量列表，删除「全部类型」、页面
+  类型筛选状态、等待／空态文案和相关查询参数；首次进页、翻页、保存后回读都不发送 `family`
+  或 `q`。表格类型列与添加／编辑／复制类型字段保留，原分页继续浏览全部存储。清单 API 未改。
+- **文档。** 同步修正 Requirements 当前描述、Product Experience 存储旅程和 V2-UX-007 的现行细化，
+  未修改历史 Slice、Roadmap 与 Progress。
+
+**实测。** `web` 存储与 API 专项 Vitest **175** 例通过（`StorageManagementPage.test.tsx` 99 例）；
+`npm --prefix web run typecheck / lint / format:check / build` 通过；`python3 scripts/check_governance.py`
+通过；`git diff --check` 通过。构建后假 API Playwright `storage-management.spec.ts` **53** 例通过，
+真实 Python／SQLite `storage-dialog.python.spec.ts` **9** 例通过。同一场景中另用生产构建采样
+添加／编辑／复制在浅色与深色下的前／在途／失败帧：按钮原文与宽度、正文顶高、确认摘要、页脚和标题
+位置都未变化，每次一个写请求（`.git/validation-evidence/patch-20261203-1-dev/feedback-geometry.json`）。
+
+**剩余风险。** `PATCH-20261129-4 放弃未保存` 场景偶发焦点断言超时（`focused: false`）：
+Base `c9944f2e` 干净工作树用 `--repeat-each=3` 跑 9 次复现 3 次（dark 390×520 两次、
+light 390×844 一次），本候选全量运行中也出现同类偶发；未改其断言或放宽超时。
+全量回归、真实环境实景复核与最终判定由 B 执行。
