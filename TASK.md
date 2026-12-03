@@ -8,7 +8,7 @@
 Task ID: PATCH-20261203-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: c9944f2ec186bfc3e7d285802c4baf18422c7eec
 Difficulty: Medium
 Test Level: T3
@@ -23,6 +23,8 @@ Implementation Authorization: USER AUTHORIZED
 `UX-001/002/004/007/009`、`REQ-STO-004/005`、`V2-UX-007/008/015`。
 
 ## 目标
+
+「移除结果待确认」以文末最新的系统自动核对为准，替换本节及此前验收里的手动核对步骤。
 
 从「存储管理 → 某行的更多 → 启用／停用／移除配置」进入确认卡，在原位读清对象、影响及库引用。
 点击确认后不显示过程提示，卡片内容、按钮和列表都不因等待而闪动；确认成功后返回原清单，
@@ -323,3 +325,32 @@ npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/
 验证读回成功后清单仍在原位，暂停遮罩退场时也不跳；恢复退场后可从清单核对，移除写入仅一次。
 类型、Lint、格式、生产构建、治理和差异检查通过。日志在
 `.git/validation-evidence/23e71c5a/dev-lost-removal/`。未部署测试站，完整验收留给 B。
+
+## 「移除结果待确认」返修：系统自动核对
+
+开工核对：`main @ 96eac488`，工作区及暂存区干净，治理检查通过。用户明确不要手动核对。
+在独立测试站使用「移除回执测试 A → 更多 → 移除配置 → 确认移除」：移除已发布但回执丢失；
+当前原卡要求点「核实当前状态」，关卡后还要从清单点「核对移除结果」。这两步改由系统接管。
+范围只含移除回执未知；正常移除、库引用拦截、启停和表单保存反馈不改。
+
+### Developer 指导与验收
+
+1. 在 `StorageManagementPage.tsx` 收到未知移除回执时登记原目标，立即自动运行已有精确只读核对：
+   读取当前 Active、按原存储 ID 读取、再次读取同一 Active。继续区分明确的对象不存在与通用 404；
+   不把原行从清单消失或 Active 单独变化当作成功。移除请求只发一次。
+2. 原卡不加「核实当前状态」、转圈或过程文案，清单不加「核对移除结果」入口。自动核对若能确认当前
+   已无该配置，沿用右上角「已核对」短提示，不要求再确认；原卡及遮罩淡完再呈现同页清单。
+   若读失败、Active 不一致或目标仍在，只在原卡说明「移除结果尚未确认」，保留原事实和按钮位置。
+3. 用户关卡不取消系统核对，也不丢待核对记录。仍不能确认时，恢复网络或正常重新读取清单后由系统
+   再核对，不要求用户重新打开专门的卡，不轮询、不重发写入。关卡后仍可看到简短的不确定结果，
+   不在清单顶部插卡；未核对的目标若仍在，不能用同一个入口重发该次移除。同步产品旅程和 `V2-UX-008`。
+4. 在现有真实 Python／SQLite 用例里覆盖两条旅程：发布后丢回执，无额外点击自动核对成功；
+   首次核对失败，关卡后正常恢复读取，系统自动核对。用原断言守住背景清单、单次 DELETE 和右上角
+   提示。保留通用 404、Active 变化不能报成功，以及原引用单卡和正常退场回归。
+
+```sh
+npm --prefix web run test -- run src/features/storage/StorageManagementPage.test.tsx -t 'lost removal|removal verification|generic 404|unknown lifecycle|blocks disable and removal'
+npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'lifecycle feedback'
+```
+
+Developer 另跑原 Web 静态门禁；B 仍复核同一 Base..候选 Head，不重开 Slice。
