@@ -1639,13 +1639,25 @@ test.describe("Storage management", () => {
       };
       const assertBlockedReferences = async (
         card: Locator,
-        heading: "仍有启用的库引用" | "仍有库引用",
+        removing: boolean,
         expectedIds: readonly string[],
       ) => {
         const problem = card.getByRole("alert", { name: "存储操作问题" });
-        await expect(problem.getByText(heading)).toBeVisible();
-        await problem.getByRole("button", { name: "查看库引用" }).click();
+        if (removing) {
+          await expect(
+            card.getByRole("heading", { name: "仍有启用的库引用" }),
+          ).toBeVisible();
+          await expect(
+            card.getByText(/解除全部引用，包括已停用的库/),
+          ).toBeVisible();
+        } else {
+          await expect(problem.getByText("仍有启用的库引用")).toBeVisible();
+          await problem.getByRole("button", { name: "查看库引用" }).click();
+        }
         await expect(problem).toHaveCount(0);
+        const body = card.getByRole("region", {
+          name: removing ? "存储库引用" : "存储操作确认正文",
+        });
         const references = card.getByRole("listitem");
         await expect(references).toHaveCount(expectedIds.length);
         for (const [index, expectedId] of expectedIds.entries()) {
@@ -1653,9 +1665,7 @@ test.describe("Storage management", () => {
           await expect(reference).toContainText(longReferenceName);
           await expect(reference).toContainText(expectedId);
           const geometry = await reference.evaluate((element) => {
-            const body = element.closest<HTMLElement>(
-              '[role="region"][aria-label="存储操作确认正文"]',
-            );
+            const body = element.closest<HTMLElement>('[role="region"]');
             const value = element.getBoundingClientRect();
             const style = getComputedStyle(element);
             const lineHeight =
@@ -1672,9 +1682,6 @@ test.describe("Storage management", () => {
           );
           expect(geometry.wraps).toBe(true);
         }
-        const body = card.getByRole("region", {
-          name: "存储操作确认正文",
-        });
         await expect
           .poll(() =>
             body.evaluate(
@@ -1682,12 +1689,18 @@ test.describe("Storage management", () => {
             ),
           )
           .toBe(true);
-        await expect(
-          card.getByRole("button", {
-            name: heading === "仍有库引用" ? "确认移除" : "确认停用",
-          }),
-        ).toBeDisabled();
-        const cancel = card.getByRole("button", { name: "取消" });
+        if (removing) {
+          await expect(
+            card.getByRole("button", { name: "确认移除" }),
+          ).toHaveCount(0);
+        } else {
+          await expect(
+            card.getByRole("button", { name: "确认停用" }),
+          ).toBeDisabled();
+        }
+        const cancel = card.getByRole("button", {
+          name: removing ? "知道了" : "取消",
+        });
         await expect(cancel).toBeEnabled();
         await cancel.click();
         await expect(card).toHaveCount(0);
@@ -1696,16 +1709,16 @@ test.describe("Storage management", () => {
       await openAction("停用");
       await assertBlockedReferences(
         page.getByRole("dialog", { name: "停用存储 本地媒体" }),
-        "仍有启用的库引用",
+        false,
         [longReferenceId],
       );
 
       await openAction("移除配置");
       await assertBlockedReferences(
         page.getByRole("alertdialog", {
-          name: "移除存储配置 本地媒体",
+          name: "仍有启用的库引用 本地媒体",
         }),
-        "仍有库引用",
+        true,
         [longReferenceId, longDisabledReferenceId],
       );
     });

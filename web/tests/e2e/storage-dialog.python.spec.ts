@@ -585,7 +585,36 @@ test("lifecycle feedback verifies a real removal after the reply is lost", async
   ]);
 });
 
-test("lifecycle feedback finishes the backdrop fade after a real removal", async ({
+test("lifecycle feedback opens only the reference card for a real blocked removal", async ({
+  page,
+}) => {
+  await openStorage(page);
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "DELETE") writes.push(path);
+  });
+  const more = page.getByLabel("更多操作 Source");
+  await more.click();
+  await page.getByRole("menuitem", { name: "移除配置" }).click();
+  const blocked = page.getByRole("alertdialog", {
+    name: "仍有启用的库引用 Source",
+  });
+  await expect(blocked).toBeVisible();
+  await expect(page.locator(".mf-modal-layer")).toHaveCount(1);
+  await expect(blocked.getByText(/Retirement stability.*已启用/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "移除存储配置" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("button", { name: "确认移除" })).toHaveCount(0);
+  await expect(blocked.getByRole("alert")).toHaveCount(0);
+  await blocked.getByRole("button", { name: "知道了" }).click();
+  await expect(blocked).toHaveCount(0);
+  await expect(more).toBeFocused();
+  expect(writes).toEqual([]);
+});
+
+test("lifecycle feedback finishes the backdrop fade before moving the list after a real removal", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -598,9 +627,9 @@ test("lifecycle feedback finishes the backdrop fade after a real removal", async
   await card(page, "添加存储").getByRole("button", { name: "保存" }).click();
   await waitCardDetached(page);
 
-  const row = page
-    .locator(".mf-storage-table tbody tr")
-    .filter({ hasText: id });
+  const row = page.locator(".mf-storage-table tbody tr").filter({
+    has: page.locator(`[id="mf-view-storage-${id}"]`),
+  });
   await row.getByLabel(`更多操作 ${name}`).click();
   await row.getByRole("menuitem", { name: "移除配置" }).click();
   const remove = page.getByRole("alertdialog", {
@@ -641,22 +670,51 @@ test("lifecycle feedback finishes the backdrop fade after a real removal", async
         element.nextElementSibling ?? element.previousElementSibling
       )?.querySelector("[id^='mf-view-storage-']")?.id,
   );
-  await startExitSampler(page);
+  const following = page.locator(".mf-storage-table tr").filter({
+    has: page.locator(`[id="${neighbor}"]`),
+  });
+  const firstTop = (await following.boundingBox())!.y;
+  await startExitSampler(page, {
+    removedId: id,
+    followingActionId: neighbor!,
+  });
   await confirm.click();
   const toast = page.getByText(`已移除「${name}」的配置。`);
   await expect(toast).toBeVisible();
   await waitCardDetached(page);
+  expect(await actualExit.evaluate((exit) => exit.finished)).toEqual([
+    "fulfilled",
+    "fulfilled",
+  ]);
+  await expect(row).toHaveCount(0);
+  await expect
+    .poll(() => following.evaluate((element) => element.getAnimations().length))
+    .toBe(0);
+  const lastTop = (await following.boundingBox())!.y;
   const samples = await readExitSamples(page);
   await testInfo.attach("removal-exit-frames", {
     body: JSON.stringify(samples),
     contentType: "application/json",
   });
   expectExitPlayed(samples);
-  expect(await actualExit.evaluate((exit) => exit.finished)).toEqual([
-    "fulfilled",
-    "fulfilled",
-  ]);
-  await expect(row).toHaveCount(0);
+  expect(
+    samples
+      .filter((sample) => sample.exiting)
+      .every(
+        (sample) =>
+          sample.removingRowPresent === true &&
+          sample.followingRowTop === firstTop,
+      ),
+  ).toBe(true);
+  expect(lastTop).toBeLessThan(firstTop);
+  expect(
+    samples.some(
+      (sample) =>
+        sample.followingRowTop !== undefined &&
+        sample.followingRowTop > lastTop &&
+        sample.followingRowTop < firstTop,
+    ),
+  ).toBe(true);
   await expect(page.locator(`[id="${neighbor}"]`)).toBeFocused();
   await expect(toast).toBeVisible();
   expect(writes).toEqual([`/api/storages/${id}`]);
@@ -745,6 +803,8 @@ interface ExitFrameSample {
   readonly exiting: boolean;
   readonly cardOpacity: number | null;
   readonly backdropOpacity: number | null;
+  readonly removingRowPresent?: boolean;
+  readonly followingRowTop?: number;
 }
 
 interface ExitSampler {
@@ -754,17 +814,14 @@ interface ExitSampler {
 /**
  * Record real animation frames from the shared modal card and backdrop, so a
  * missing or invisible exit becomes visible instead of being hidden by a
- * settled final screenshot. The sampler observes computed opacity only; it
- * binds no millisecond, pixel or class-name product contract.
+ * settled final screenshot. Removal also observes its row and a following row.
  */
-async function startExitSampler(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const samples: {
-      at: number;
-      exiting: boolean;
-      cardOpacity: number | null;
-      backdropOpacity: number | null;
-    }[] = [];
+async function startExitSampler(
+  page: Page,
+  movement?: { removedId: string; followingActionId: string },
+): Promise<void> {
+  await page.evaluate((movement) => {
+    const samples: ExitFrameSample[] = [];
     const started = performance.now();
     const stopped = false;
     const tick = () => {
@@ -779,6 +836,18 @@ async function startExitSampler(page: Page): Promise<void> {
           card === null ? null : Number(getComputedStyle(card).opacity),
         backdropOpacity:
           backdrop === null ? null : Number(getComputedStyle(backdrop).opacity),
+        ...(movement === undefined
+          ? {}
+          : {
+              removingRowPresent:
+                document.getElementById(
+                  `mf-view-storage-${movement.removedId}`,
+                ) !== null,
+              followingRowTop: document
+                .getElementById(movement.followingActionId)
+                ?.closest("tr")
+                ?.getBoundingClientRect().top,
+            }),
       });
       if (!stopped && performance.now() - started < 1_500) {
         requestAnimationFrame(tick);
@@ -788,7 +857,7 @@ async function startExitSampler(page: Page): Promise<void> {
       samples,
     };
     requestAnimationFrame(tick);
-  });
+  }, movement);
 }
 
 async function readExitSamples(page: Page): Promise<ExitFrameSample[]> {

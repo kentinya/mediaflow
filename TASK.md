@@ -222,3 +222,32 @@ npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/
 **Developer 交接：** Vitest **14** 例、模拟 API Playwright **6** 例、真实 Python／SQLite
 Playwright **3** 例通过；类型、Lint、格式、生产构建、治理和差异检查通过。日志在
 `.git/validation-evidence/2f454096/removal-exit/`。8787 仍为 `2f454096`，B 复核未恢复。
+
+## 「移除配置」返修：引用只开一张卡，清单不在遮罩下跳行
+
+开工时 `main @ 412b8ac7`，工作区干净，治理检查通过。真实临时站从 Source 点「移除配置」，
+同一弹层同时显示移除确认和引用浮层，未发写请求。另在 1440×900 与 390×520 移除无引用配置，
+遮罩均已淡到 0 才撤，但清单回读时后续行仍在遮罩退场开头上跳 51 px。见
+`.git/validation-evidence/412b8ac7/remove-followup/probe.log` 和逐帧记录。
+
+1. 前置读取确认引用拦截时，移除只开一张引用卡，显示库名、启停及解除引用的下一步，不出现
+   确认按钮或第二层。确有启用库时标题「仍有启用的库引用」；只有停用库时用「仍有库引用」，
+   仍须解除全部引用；引用清单不完整不能放行。已发写请求后的失败与只读核对方式不变。
+2. 确认移除成功仍立刻弹右上角短提示并并行读回同页 Active；遮罩退完前保留原清单位置。
+   退出并读回后，被移除行退出清单，后续行平滑上移一次；减少动态效果时直接更新。
+   不加过程提示、等待定时器或写入，不改启停业务与共享弹层。
+3. 从 Source 有引用和临时新增无引用两条入口验收：单卡、准确引用、零写入；成功路径遮罩期间原行不跳、
+   完成后同页移除一次并回焦，原右上角提示保留。补测仅停用引用、窄屏长引用及失败后只读核对。
+
+**Developer 交接：** 生产构建和真实 Python／SQLite 下，1440×900 及 390×520 均测到原行
+留到遮罩淡完，后续行再分帧上移，列宽与滚动不变。引用只显示一张卡，未发送移除请求。
+结果见 `probe-fixed.log` 和 `fixed-frames-*.json`。
+
+```sh
+npm --prefix web run test -- run src/features/storage/StorageManagementPage.test.tsx -t 'blocks|unknown lifecycle|lost removal|removal verification|reread|older Active'
+npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts -g 'lifecycle feedback|real More menu|blocking lifecycle references|save exit before highlighting'
+npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'lifecycle feedback|immediately under reduced motion'
+```
+
+Vitest **17** 例、模拟 API Playwright **8** 例、真实 Python／SQLite Playwright **4** 例通过。
+类型、Lint、格式、生产构建、治理与差异检查通过。8787 仍为 `412b8ac7`，B 复核未恢复。

@@ -3586,12 +3586,13 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(row);
     await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
     const remove = await screen.findByRole("alertdialog", {
-      name: "移除存储配置 Local source",
+      name: "仍有启用的库引用 Local source",
     });
-    expect(await within(remove).findByText("仍有库引用")).toBeVisible();
     expect(
-      within(remove).getByRole("button", { name: "确认移除" }),
-    ).toBeDisabled();
+      within(remove).queryByRole("button", { name: "确认移除" }),
+    ).toBeNull();
+    expect(within(remove).queryByRole("alert")).toBeNull();
+    expect(within(remove).getByText(/Movies.*已停用/)).toBeVisible();
     expect(
       fetchMock.mock.calls.some(
         ([url, init]) =>
@@ -3602,6 +3603,56 @@ describe("Storage lifecycle actions", () => {
       ),
     ).toBe(false);
   });
+
+  it.each([
+    {
+      title: "仍有库引用",
+      references: {
+        total: 1,
+        truncated: false,
+        resourceLibraries: [],
+        mediaLibraries: [
+          { id: "movies", name: "Movies", enabled: false, path: "Archive" },
+        ],
+      },
+      expected: /Movies.*已停用/,
+    },
+    {
+      title: "库引用尚未核清",
+      references: {
+        total: 1,
+        truncated: true,
+        resourceLibraries: [],
+        mediaLibraries: [],
+      },
+      expected: /引用清单不完整/,
+    },
+  ])(
+    "blocks removal in one card: $title",
+    async ({ title, references, expected }) => {
+      const fetchMock = stubWorkspace({
+        items: [STORAGE_LOCAL],
+        detail: detailPayload(STORAGE_LOCAL, { references }),
+      });
+      authStore.setToken(TOKEN);
+      renderApp("/storage");
+      await userEvent.click(
+        await screen.findByLabelText("更多操作 Local source"),
+      );
+      await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+      const card = await screen.findByRole("alertdialog", {
+        name: `${title} Local source`,
+      });
+      expect(within(card).getByText(expected)).toBeVisible();
+      expect(
+        within(card).queryByRole("button", { name: "确认移除" }),
+      ).toBeNull();
+      expect(
+        within(card).getByRole("button", { name: "知道了" }),
+      ).toBeEnabled();
+      expect(commandCalls(fetchMock, "DELETE")).toHaveLength(0);
+    },
+  );
 
   it("enables despite truncated references and supports a failed preflight retry", async () => {
     const disabled = {
@@ -4202,7 +4253,7 @@ describe("Storage lifecycle actions", () => {
 
 function commandCalls(
   fetchMock: ReturnType<typeof vi.fn>,
-  method: "POST" | "PUT",
+  method: "POST" | "PUT" | "DELETE",
 ): Array<Record<string, unknown>> {
   return (fetchMock.mock.calls as unknown as [string, RequestInit][])
     .filter(

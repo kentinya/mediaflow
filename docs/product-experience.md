@@ -771,8 +771,10 @@ read/check.
   vertically without moving the action buttons. The full card opens after its facts have been read.
   While the command or a follow-up read is pending, the card and its buttons stay unchanged without
   progress text or spinners. Cancel does not write. Enabled library references
-  block Disable; any library reference blocks Remove. Enable does not apply the Disable reference
-  check, and Remove changes configuration only, never physical files.
+  block Disable; any library reference blocks Remove. A blocked Remove opens only the reference
+  card, with the library states and how to clear those references, not a removal confirmation.
+  Enable does not apply the Disable reference check. Remove changes configuration only, never
+  physical files.
 - **Browse:** the table browses the complete Active set through the bounded `继续显示更多` /
   `返回第一页` paging. There is no provider count summary above it, no type filter, no pressed
   control or keyboard stop, and no `全部类型` entry. `继续显示更多` appears only when the page
@@ -793,6 +795,9 @@ read/check.
   only if the published successor puts the row in the table, so a slow reread can still highlight
   it after the short message has gone. Successful Enable, Disable and Remove also let the
   confirmation card and backdrop finish fading before closing, without delaying the success message.
+  A confirmed removal rereads the list in parallel but keeps it still during the fade. Once
+  the card is gone and the readback confirms the row is gone, following rows move into place
+  once, or update immediately with reduced motion.
 - **List readback:** a slow Add/Edit/Copy reread states at a stable position that the list is
   updating. Enable, Disable and Remove reread the same page without a progress message. If the
   reread is temporarily unavailable, the same account and page keep their last list explicitly

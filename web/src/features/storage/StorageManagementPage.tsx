@@ -35,6 +35,7 @@ import { useReadReveal } from "../../shared/ui/read-reveal";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   ModalCardShell,
+  prefersReducedMotion,
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
@@ -502,6 +503,37 @@ function InventoryTable({
   );
 }
 
+function captureRemovalMotion(storageId: string): (() => boolean) | null {
+  const removed = document
+    .getElementById(`mf-view-storage-${storageId}`)
+    ?.closest("tr");
+  if (!removed || prefersReducedMotion()) return null;
+  const following = Array.from(
+    (removed.parentElement as HTMLTableSectionElement).rows,
+  )
+    .slice(removed.sectionRowIndex + 1)
+    .map((row) => ({ row, top: row.offsetTop }));
+  return () => {
+    if (removed.isConnected) return false;
+    if (!prefersReducedMotion()) {
+      // Read positions before starting any row animations. They are relative
+      // to the table, so scrolling while a read is pending is not a movement.
+      const shifts = following
+        .filter(({ row }) => row.isConnected)
+        .map(({ row, top }) => ({ row, delta: top - row.offsetTop }));
+      for (const { row, delta } of shifts) {
+        if (delta !== 0) {
+          row.animate?.(
+            [{ transform: `translateY(${delta}px)` }, { transform: "none" }],
+            { duration: 180, easing: "ease-out" },
+          );
+        }
+      }
+    }
+    return true;
+  };
+}
+
 function StorageMoreMenu({
   item,
   canManage,
@@ -934,13 +966,19 @@ function StorageLifecycleConfirmCard({
     detail === null ? null : lifecycleBlockingReferences(detail, target);
   const blocked =
     impact !== null && (impact.blocked.length > 0 || impact.incomplete);
+  const referenceOnly = action === "remove" && blocked && error === null;
   const targetReached =
     action === "toggle" &&
     detail !== null &&
     detail.storage.enabled === (target === "enable");
   const [reviewingReferences, setReviewingReferences] = useState(false);
-  const title =
-    action === "remove"
+  const title = referenceOnly
+    ? impact.blocked.some((entry) => entry.enabled)
+      ? "仍有启用的库引用"
+      : impact.blocked.length > 0
+        ? "仍有库引用"
+        : "库引用尚未核清"
+    : action === "remove"
       ? "移除存储配置"
       : target === "disable"
         ? "停用存储"
@@ -955,7 +993,25 @@ function StorageLifecycleConfirmCard({
   const confirmLocked =
     reading || busy || closing || needsVerify || unknown || error !== null;
   const closeLocked = busy || closing;
-  const showReferenceProblem = blocked && !reviewingReferences;
+  const showReferenceProblem =
+    blocked && !referenceOnly && !reviewingReferences;
+  const blockedReferences = blocked && (
+    <div>
+      {impact.blocked.length > 0 && (
+        <ul>
+          {impact.blocked.map((entry) => (
+            <li key={`${entry.kind}-${entry.id}`}>
+              {entry.kind}「{entry.name}」({entry.id}) ·{" "}
+              {entry.enabled ? "已启用" : "已停用"}
+            </li>
+          ))}
+        </ul>
+      )}
+      {impact.incomplete && (
+        <p>引用清单不完整；请先到对应库页面核对全部引用。</p>
+      )}
+    </div>
+  );
   return (
     <ModalCardShell
       layerRef={layer.layerRef}
@@ -974,21 +1030,23 @@ function StorageLifecycleConfirmCard({
       bodyClassName="mf-storage-operation-body"
       footer={
         <>
-          <button
-            type="button"
-            className={
-              action === "remove"
-                ? "mf-button mf-button-secondary mf-storage-more-danger"
-                : "mf-button mf-button-primary"
-            }
-            onClick={() => {
-              if (!confirmLocked) onConfirm();
-            }}
-            disabled={confirmUnavailable}
-            aria-disabled={confirmLocked || undefined}
-          >
-            {confirmLabel}
-          </button>
+          {!referenceOnly && (
+            <button
+              type="button"
+              className={
+                action === "remove"
+                  ? "mf-button mf-button-secondary mf-storage-more-danger"
+                  : "mf-button mf-button-primary"
+              }
+              onClick={() => {
+                if (!confirmLocked) onConfirm();
+              }}
+              disabled={confirmUnavailable}
+              aria-disabled={confirmLocked || undefined}
+            >
+              {confirmLabel}
+            </button>
+          )}
           <button
             type="button"
             className="mf-button mf-button-secondary"
@@ -997,7 +1055,7 @@ function StorageLifecycleConfirmCard({
             }}
             aria-disabled={closeLocked || undefined}
           >
-            取消
+            {referenceOnly ? "知道了" : "取消"}
           </button>
         </>
       }
@@ -1020,12 +1078,8 @@ function StorageLifecycleConfirmCard({
             </>
           ) : (
             <>
-              <h3>{action === "remove" ? "仍有库引用" : "仍有启用的库引用"}</h3>
-              <p>
-                {action === "remove"
-                  ? "移除前必须解除全部引用，包括已停用的库。"
-                  : "停用前请把这些库改绑到其他已启用的存储，或先停用对应库。"}
-              </p>
+              <h3>仍有启用的库引用</h3>
+              <p>停用前请把这些库改绑到其他已启用的存储，或先停用对应库。</p>
               <button
                 type="button"
                 className="mf-button mf-button-secondary"
@@ -1046,18 +1100,24 @@ function StorageLifecycleConfirmCard({
         className="mf-modal-body mf-modal-body-scroll"
         frameClassName="mf-modal-body-frame"
         axis="y"
-        label="存储操作确认正文"
+        label={referenceOnly ? "存储库引用" : "存储操作确认正文"}
         focusable
         role="region"
       >
-        <p>
-          {action === "remove"
-            ? "仅移除配置，不会删除磁盘或远程存储上的文件。"
-            : target === "disable"
-              ? "停用后配置仍保留，新的库绑定和媒体操作不再使用此存储。"
-              : "启用后，此存储可重新用于新的库绑定与媒体操作。"}
-        </p>
-        {detail !== null && (
+        {referenceOnly ? (
+          <p>
+            本次未移除配置。请先在对应库中解除全部引用，包括已停用的库，再重新发起移除。
+          </p>
+        ) : (
+          <p>
+            {action === "remove"
+              ? "仅移除配置，不会删除磁盘或远程存储上的文件。"
+              : target === "disable"
+                ? "停用后配置仍保留，新的库绑定和媒体操作不再使用此存储。"
+                : "启用后，此存储可重新用于新的库绑定与媒体操作。"}
+          </p>
+        )}
+        {!referenceOnly && detail !== null && (
           <>
             <dl className="mf-storage-detail-facts">
               <div className="mf-storage-detail-fact">
@@ -1082,25 +1142,9 @@ function StorageLifecycleConfirmCard({
                 当前状态已达到本次操作意图，无需再次提交；本次只读取了当前配置。
               </p>
             )}
-            {blocked && (
-              <div>
-                {impact.blocked.length > 0 && (
-                  <ul>
-                    {impact.blocked.map((entry) => (
-                      <li key={`${entry.kind}-${entry.id}`}>
-                        {entry.kind}「{entry.name}」({entry.id}) ·{" "}
-                        {entry.enabled ? "已启用" : "已停用"}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {impact.incomplete && (
-                  <p>引用清单不完整；请先到对应库页面核对全部引用。</p>
-                )}
-              </div>
-            )}
           </>
         )}
+        {blockedReferences}
       </ScrollRegion>
     </ModalCardShell>
   );
@@ -1844,6 +1888,17 @@ export function StorageManagementPage() {
   const lifecycleFocusAfterCloseRef = useRef<(() => void) | null>(null);
   const [confirmedLifecycleExit, setConfirmedLifecycleExit] = useState<{
     readonly complete: () => void;
+    readonly retainedPage: {
+      readonly principalId: string;
+      readonly after: string | null;
+      readonly inventory: StorageInventoryModel;
+      readonly pendingIntents: readonly PersistedLifecycleIntent[];
+    } | null;
+  } | null>(null);
+  const removalMotionRef = useRef<{
+    readonly principalId: string;
+    readonly after: string | null;
+    readonly apply: () => boolean;
   } | null>(null);
   const lifecycleIntentsRef = useRef<Map<string, PersistedLifecycleIntent>>(
     new Map(),
@@ -1954,10 +2009,29 @@ export function StorageManagementPage() {
   );
 
   const inventory = inventoryQuery.data ?? null;
+  const retainedRemovalPage = confirmedLifecycleExit?.retainedPage;
+  const heldRemovalPage =
+    retainedRemovalPage?.principalId === token &&
+    retainedRemovalPage.after === afterCursor
+      ? retainedRemovalPage
+      : null;
+  const heldInventory = heldRemovalPage?.inventory ?? null;
+  const shownInventory = heldInventory ?? inventory;
   const rows = useMemo(
-    () => (inventory === null ? [] : toRowItem(inventory)),
-    [inventory],
+    () => (shownInventory === null ? [] : toRowItem(shownInventory)),
+    [shownInventory],
   );
+  useLayoutEffect(() => {
+    const motion = removalMotionRef.current;
+    if (
+      motion !== null &&
+      (motion.principalId !== token ||
+        motion.after !== afterCursor ||
+        motion.apply())
+    ) {
+      removalMotionRef.current = null;
+    }
+  }, [rows, afterCursor, token]);
   const pendingLifecycleIntents = useMemo(
     () =>
       lifecycleIntentEntries
@@ -1965,6 +2039,8 @@ export function StorageManagementPage() {
         .sort((left, right) => left.key.localeCompare(right.key)),
     [lifecycleIntentEntries, token],
   );
+  const shownLifecycleIntents =
+    heldRemovalPage?.pendingIntents ?? pendingLifecycleIntents;
   // The table keeps the previous bounded page visible while a continuation
   // read is in flight. `isPlaceholderData` is the only truthful signal that
   // those rows belong to the previous read, so continuation and empty-state
@@ -1980,6 +2056,7 @@ export function StorageManagementPage() {
     inventoryQuery.error instanceof StorageManagementApiError &&
     (inventoryQuery.error.category === "unavailable" ||
       inventoryQuery.error.category === "malformed");
+  const shownPageFailure = retainedPageFailure && heldInventory === null;
   // A mark is bound to the exact successor Active, so it never carries onto a
   // later page or a different snapshot. It is spent on the reread result that
   // actually contains the confirmed successor, never on the write receipt: a
@@ -2456,8 +2533,27 @@ export function StorageManagementPage() {
       if (current === null) return;
       const returnFocus = lifecycleReturnFocus(current.action, current.item);
       showStorageToast(message);
-      refreshLifecycleInventory();
+      const removing = current.action === "remove";
+      const motion = removing ? captureRemovalMotion(current.item.id) : null;
+      if (motion !== null) {
+        removalMotionRef.current = {
+          principalId: current.principalId,
+          after: afterCursor,
+          apply: motion,
+        };
+      }
       setConfirmedLifecycleExit({
+        // Read back in parallel, but do not move the inert table under a
+        // fading backdrop. The real result is shown on release, not guessed.
+        retainedPage:
+          removing && inventory !== null
+            ? {
+                principalId: current.principalId,
+                after: afterCursor,
+                inventory,
+                pendingIntents: pendingLifecycleIntents,
+              }
+            : null,
         complete: () => {
           lifecycleFocusAfterCloseRef.current = returnFocus;
           setLifecycle(null);
@@ -2465,9 +2561,13 @@ export function StorageManagementPage() {
           lifecycleInvokerRef.current = null;
         },
       });
+      refreshLifecycleInventory();
     },
     [
       lifecycle,
+      inventory,
+      afterCursor,
+      pendingLifecycleIntents,
       refreshLifecycleInventory,
       showStorageToast,
       lifecycleReturnFocus,
@@ -3510,7 +3610,7 @@ export function StorageManagementPage() {
                * the data itself is never replayed as a confirmed result.
                */}
               <div className="mf-storage-readback-slot">
-                {retainedPageFailure ? (
+                {shownPageFailure ? (
                   <p className="mf-storage-readback is-stale" role="status">
                     清单未更新，显示上次结果。
                     <button
@@ -3534,9 +3634,9 @@ export function StorageManagementPage() {
               </div>
               {!awaitingInventory && (
                 <InventoryScopeNote
-                  data={data}
+                  data={heldInventory ?? data}
                   cursor={afterCursor}
-                  stale={retainedPageFailure}
+                  stale={shownPageFailure}
                   onContinue={() => {
                     abandonLifecyclePreflight();
                     discardDetailIntent();
@@ -3549,14 +3649,14 @@ export function StorageManagementPage() {
                   }}
                 />
               )}
-              {pendingLifecycleIntents.length > 0 && (
+              {shownLifecycleIntents.length > 0 && (
                 <StatusBanner variant="warning" title="有待核对的存储操作">
                   <p>
                     以下操作的写请求回执未确认，原目标与提交时的 Active
                     已保留。只读核对不会重发请求。
                   </p>
                   <ul className="mf-actions">
-                    {pendingLifecycleIntents.map((intent) => (
+                    {shownLifecycleIntents.map((intent) => (
                       <li key={intent.key}>
                         <span>
                           {intent.item.name}（{intent.item.id}）·
@@ -3615,7 +3715,7 @@ export function StorageManagementPage() {
                 <InventoryTable
                   items={rows}
                   canManage={data.canManage && !lockInventoryControls}
-                  stale={retainedPageFailure}
+                  stale={shownPageFailure}
                   busyStorageId={
                     lifecycle?.busy || lifecycle?.reading
                       ? lifecycle.item.id
@@ -3647,8 +3747,9 @@ export function StorageManagementPage() {
                     openLifecycleConfirmation(action, item, invoker);
                   }}
                 />
-              ) : awaitingInventory ||
-                retainedPageFailure ? null : data.total === 0 ? (
+              ) : awaitingInventory || retainedPageFailure ? null : (
+                  heldInventory ?? data
+                ).total === 0 ? (
                 // Only a configuration with no Storage at all offers the Add
                 // guidance. A later page emptied by its own removals keeps its
                 // return-to-first-page control instead.
