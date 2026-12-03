@@ -2504,6 +2504,116 @@ test.describe("Storage management", () => {
     expect(row).toBeVisible();
   });
 
+  for (const action of ["edit", "copy", "edit without motion"] as const) {
+    test(`storage feedback waits for the ${action} save exit before highlighting`, async ({
+      page,
+    }) => {
+      const copying = action === "copy";
+      const reducedMotion = action === "edit without motion";
+      await page.emulateMedia({
+        reducedMotion: reducedMotion ? "reduce" : "no-preference",
+      });
+      await resetStorage(page);
+      await connect(page);
+      await openStorageManagement(page);
+      const name = copying ? "平稳退场副本" : "平稳退场编辑";
+      const source = page.getByRole("row").filter({ hasText: "本地媒体" });
+      const drawer = copying
+        ? page.getByRole("dialog", { name: "复制存储" })
+        : storageDrawer(page, "local-media");
+      if (copying) {
+        await source.getByLabel(/更多操作/).click();
+        await source.getByRole("menuitem", { name: "复制" }).click();
+        await fillCopy(drawer, "smooth-copy", name);
+      } else {
+        await editRow(page, "本地媒体").click();
+        await drawer.getByLabel("名称 *").fill(name);
+        for (let step = 1; step < 4; step++) {
+          await drawer.getByRole("button", { name: "下一步" }).click();
+        }
+      }
+
+      // Keep the write pending and pause only the real CSS backdrop exit.
+      // The ready list may update, but neither an elapsed JS timer nor the
+      // card animation finishing can remove a still-opaque backdrop.
+      const paused = await page.addStyleTag({
+        content:
+          ".mf-modal-layer-exiting > .mf-modal-backdrop { animation-play-state: paused; }",
+      });
+      let releaseWrite: () => void = () => {};
+      const pending = new Promise<void>((resolve) => {
+        releaseWrite = resolve;
+      });
+      const path = copying
+        ? "/api/storages/local-media/copy"
+        : "/api/storages/local-media";
+      const method = copying ? "POST" : "PUT";
+      let writes = 0;
+      await page.route(`**${path}`, async (route) => {
+        if (route.request().method() === method) {
+          writes += 1;
+          await pending;
+        }
+        await route.continue();
+      });
+      const backgroundControls = page.locator(
+        "#mf-add-storage-button, #mf-edit-storage-local-media",
+      );
+      const background = () =>
+        backgroundControls.evaluateAll((controls) =>
+          controls.map((control) => ({
+            inert: control.closest("[inert]") !== null,
+            disabled: control.matches(":disabled"),
+            color: getComputedStyle(control).color,
+            background: getComputedStyle(control).backgroundColor,
+          })),
+        );
+      const before = await background();
+      expect(before).toHaveLength(2);
+      expect(
+        before.every((control) => control.inert && !control.disabled),
+      ).toBe(true);
+      const arrived = page.waitForRequest(
+        (request) =>
+          request.method() === method &&
+          new URL(request.url()).pathname === path,
+      );
+      await drawer
+        .getByRole("button", { name: copying ? "保存副本" : "保存并激活" })
+        .click();
+      await arrived;
+      const during = await background();
+      releaseWrite();
+      expect(during).toEqual(before);
+
+      const toast = page.getByText(
+        `已${copying ? "复制" : "保存"}存储「${name}」。`,
+      );
+      const row = page
+        .locator(".mf-storage-table tbody tr")
+        .filter({ hasText: name });
+      const backdrop = page.locator(
+        ".mf-modal-layer-exiting > .mf-modal-backdrop",
+      );
+      await expect(toast).toBeVisible();
+      await expect(row).toHaveCount(1);
+      if (!reducedMotion) {
+        // Longer than the previous 160ms timeout, while the animation is paused.
+        await page.waitForTimeout(250);
+        await expect(backdrop).toHaveCSS("opacity", "1");
+        await expect(drawer).toHaveCount(1);
+        await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
+        await paused.evaluate((style) => (style as HTMLStyleElement).remove());
+      }
+      await expect(drawer).toHaveCount(0);
+      await expect(backdrop).toHaveCount(0);
+      await expect(toast).toBeVisible();
+      await expect(row).toHaveAttribute("data-updated", "true");
+      await expect(page.locator("tr[data-updated='true']")).toHaveCount(1);
+      expect(writes).toBe(1);
+    });
+  }
+
   test("storage feedback highlights the published row after a held list reread", async ({
     page,
   }) => {

@@ -788,9 +788,10 @@ read/check.
   an edited or added disabled Storage says it is currently disabled. The message disappears after
   about four seconds without moving the list or taking focus. The list itself is refreshed from the
   published successor only: no row is inserted optimistically, and a fast reread shows no waiting
-  line. The changed row is highlighted once when the reread that carries that successor actually
-  puts it in the table, so a slow reread still highlights it after the short message has gone and a
-  readback without the row carries no mark.
+  line. Confirmed Edit and Copy let the card and backdrop finish fading before highlighting the
+  changed row; with reduced motion the card closes immediately. The highlight plays once and
+  only if the published successor puts the row in the table, so a slow reread can still highlight
+  it after the short message has gone.
 - **List readback:** a slow Add/Edit/Copy reread states at a stable position that the list is
   updating. Enable, Disable and Remove reread the same page without a progress message. If the
   reread is temporarily unavailable, the same account and page keep their last list explicitly
@@ -803,7 +804,8 @@ read/check.
 - **Save feedback:** a rejected or unconfirmed Add/Edit/Copy Save is shown as one Chinese reason
   and next step floating over the same card, so the confirmation summary, the step rail and the
   footer keep their positions. The in-flight primary action keeps its own text, width and readable
-  state and only refuses a second submission. Only allowlisted backend categories map to authored
+  state and only refuses a second submission. During Edit and Copy the background controls keep
+  their appearance and remain inactive. Only allowlisted backend categories map to authored
   reasons; unknown categories fall back to a bounded Chinese sentence. Closing an ordinary notice
   keeps the input and does not unlock Save; a pending readback entry stays reachable.
 - **Detail failure/recovery:** explain actual failures in a Chinese floating notice without moving

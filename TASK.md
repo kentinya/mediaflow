@@ -166,3 +166,33 @@ npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/
   Playwright **5** 例通过。模拟专项另跑 `-g 'read check failure|lifecycle feedback'` 验证浮层不挤
   详情及启停移除未回归；真实门禁另含 `lifecycle feedback`。类型、Lint、格式、构建、治理及差异通过。
   日志在 `.git/validation-evidence/540d345d/dev-view-feedback/`。完整验收暂停，8787 未切换。
+
+## 「编辑保存／保存副本」返修：遮罩退完再提示变化行
+
+开工时 `main @ b5081f48`，工作区与暂存区干净，治理检查通过。真实浏览器从
+「存储管理 → 编辑 → 保存并激活」和「存储管理 → 更多 → 复制 → 保存副本」各提交一次。
+滚动和表格位置未动，但遮罩还未完全淡出就被移除，变化行同时变亮；复制等待回执时，背景的
+「添加存储」也变成禁用色。复现证据在 `.git/validation-evidence/b5081f48/b-save-background/`。
+
+1. `StorageEditCard` 的编辑／复制成功退场等实际卡片和遮罩动画结束才卸载；减少动态效果时直接收卡。
+   不改共享弹层、普通关闭、放弃修改或添加存储的退场。
+2. `StorageManagementPage.tsx` 仍并行读回 Active，右上角成功短提示按回执出现，不等退场或清单；
+   只有退出完成且原账号、原页的精确发布版本已读到对应行，才高亮该行一次。迟到或失败的回读仍按现行
+   规则处理。表单覆盖期间，背景管理按钮不因编辑或复制在途而变色，背景仍不可操作。
+3. 验收从编辑和复制的实际入口走完四步：请求在途背景不变色，遮罩完全淡出，变化行不抢在退场时亮起，
+   右上角仍有成功提示，每次保存只写一次。覆盖快读、慢读、失败后原页只读恢复及减少动态效果。
+   同步现行旅程和 `V2-UX-007`；B 仍按本 Task 完整计划复核，另独立重走这两条旅程。
+
+Developer 在生产构建上暂缓真实遮罩退场动画，验证清单已读回且超过原 160 ms 定时后，遮罩仍在、
+变化行尚未高亮；恢复动画后收卡，行只高亮一次。减少动态效果、慢读和清单失败后原页重新读取
+各走现有入口验证。中间页读回测试的夹具改为返回已发布的新名称和 Active，核对恢复的是表格行。
+
+```sh
+npm --prefix web run test -- run src/features/storage/StorageManagementPage.test.tsx -t 'highlight|reread|successful close|copy'
+npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts -g 'storage feedback|copy failure|real More menu|lost copy'
+npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'views, adds and edits|immediately under reduced motion'
+```
+
+**Developer 交接：** Vitest **19** 例、模拟 API Playwright **10** 例、真实 Python／SQLite
+Playwright **2** 例通过；新增的 **3** 个退场用例另跑通过。类型、Lint、格式、生产构建、治理和差异检查
+通过。日志在 `.git/validation-evidence/b5081f48/dev-save-background/`。8787 未切换，B 复核未恢复。

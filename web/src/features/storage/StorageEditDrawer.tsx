@@ -21,7 +21,14 @@
  * treated as a state-verification problem and never replays automatically.
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Icon } from "../../shared/ui/Icons";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { ModalCardShell, useModalLayer } from "../../shared/ui/modal-card";
@@ -113,6 +120,7 @@ interface Props {
   readonly saving: boolean;
   /** The card is playing its shared exit; close gestures and commands wait. */
   readonly closing: boolean;
+  readonly confirmedSaveExit: boolean;
   readonly saveError: string | null;
   /** True after an outcome the browser cannot confirm; Save blocks until verified. */
   readonly awaitingVerification: boolean;
@@ -127,8 +135,8 @@ interface Props {
    */
   readonly onDismissSaveError: () => void;
   readonly onClose: () => void;
-  /** Final owner close after the shared exit already played (discard path). */
-  readonly onClosed?: () => void;
+  /** Final owner close after the exit played (discard or confirmed save). */
+  readonly onClosed: () => void;
   readonly onSave: (candidate: StorageSaveCandidate) => void;
 }
 
@@ -214,6 +222,7 @@ export function StorageEditCard({
   authorityReady,
   saving,
   closing,
+  confirmedSaveExit,
   saveError,
   awaitingVerification,
   copySourceReview,
@@ -253,13 +262,12 @@ export function StorageEditCard({
         return;
       }
       // The form already played the shared exit before the confirmation.
-      if (onClosed !== undefined) onClosed();
-      else onClose();
+      onClosed();
     },
   });
   const card = useModalLayer({
     onEscape: () => attemptCloseRef.current(),
-    escapeDisabled: () => saving || !handoff.formActive,
+    escapeDisabled: () => saving || closing || !handoff.formActive,
     active: handoff.formActive,
     fallbackFocusId: editing
       ? `mf-edit-storage-${content.values.id}`
@@ -267,6 +275,30 @@ export function StorageEditCard({
         ? `mf-more-storage-${copySourceId ?? content.values.id}`
         : "mf-add-storage-button",
   });
+  useLayoutEffect(() => {
+    if (!confirmedSaveExit) return;
+    const parts = card.layerRef.current!.querySelectorAll(
+      ":scope > .mf-modal-backdrop, :scope > .mf-modal-card",
+    );
+    const animations = Array.from(parts).flatMap(
+      (part) => part.getAnimations?.() ?? [],
+    );
+    if (animations.length === 0) {
+      onClosed();
+      return;
+    }
+    // Measure from the committed CSS exit, not the Save callback. Reduced
+    // motion has no animations, and switching to it also cancels these.
+    let mounted = true;
+    void Promise.allSettled(
+      animations.map((animation) => animation.finished),
+    ).then(() => {
+      if (mounted) onClosed();
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [confirmedSaveExit, card.layerRef, onClosed]);
   useEffect(() => {
     formLayerRef.current = card.layerRef.current;
   });

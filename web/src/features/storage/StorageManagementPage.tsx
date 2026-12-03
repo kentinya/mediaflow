@@ -1795,6 +1795,7 @@ export function StorageManagementPage() {
     expected: null,
   });
   const drawerRequestRef = useRef(0);
+  const [confirmedSaveExit, setConfirmedSaveExit] = useState(false);
   const lastCandidateRef = useRef<StorageSaveCandidate | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   // An outcome the browser cannot confirm (transport/malformed/internal) is a
@@ -1855,6 +1856,7 @@ export function StorageManagementPage() {
     readonly storageId: string;
     readonly revisionId: string;
     readonly after: string | null;
+    readonly principalId: string | null;
   } | null>(null);
   // A confirmed write is remembered until the reread of that exact successor
   // lands. The mark and the "updating" line therefore describe real state, not
@@ -1864,6 +1866,7 @@ export function StorageManagementPage() {
     readonly storageId: string;
     readonly revisionId: string;
     readonly after: string | null;
+    readonly principalId: string | null;
   } | null>(null);
   // The exact confirmed successor whose mark has already been spent, so one
   // published write produces one bounded beat and a later refetch of the same
@@ -1872,9 +1875,14 @@ export function StorageManagementPage() {
 
   const markUpdatedRow = useCallback(
     (storageId: string, revisionId: string) => {
-      setSavedRowRevision({ storageId, revisionId, after: afterCursor });
+      setSavedRowRevision({
+        storageId,
+        revisionId,
+        after: afterCursor,
+        principalId: token,
+      });
     },
-    [afterCursor],
+    [afterCursor, token],
   );
 
   const showStorageToast = useCallback((message: string) => {
@@ -1969,8 +1977,11 @@ export function StorageManagementPage() {
   // reread landing after the short success message still highlights that row
   // once, and a readback without the row is never marked.
   const readBackSuccessor =
+    !confirmedSaveExit &&
+    !awaitingInventory &&
     savedRowRevision !== null &&
     inventory !== null &&
+    savedRowRevision.principalId === token &&
     savedRowRevision.after === afterCursor &&
     inventory.active?.revisionId === savedRowRevision.revisionId &&
     inventory.items.some((item) => item.id === savedRowRevision.storageId);
@@ -1979,13 +1990,13 @@ export function StorageManagementPage() {
     savedRowRevision !== null &&
     spentRowMark !== savedRowRevision.revisionId
   ) {
-    // Render-phase adjustment for state derived from the settled read, so the
-    // beat starts at the result that actually contains the row.
+    // Start the beat on the settled read, after any confirmed Edit/Copy exit.
     setSpentRowMark(savedRowRevision.revisionId);
     setUpdatedRow({ ...savedRowRevision });
   }
   const revealedRowId =
     updatedRow !== null &&
+    updatedRow.principalId === token &&
     updatedRow.after === afterCursor &&
     updatedRow.revisionId === inventory?.active?.revisionId
       ? updatedRow.storageId
@@ -2001,6 +2012,7 @@ export function StorageManagementPage() {
   const showUpdateWait = useReadReveal(pendingUpdate && !silentUpdate);
   const pendingUpdateNamesWrite =
     savedRowRevision !== null &&
+    savedRowRevision.principalId === token &&
     savedRowRevision.after === afterCursor &&
     inventory?.active?.revisionId !== savedRowRevision.revisionId;
 
@@ -2765,6 +2777,7 @@ export function StorageManagementPage() {
     // response can never reopen the card or overwrite a newer intent. Focus
     // return is owned by the card's unmount (preventScroll).
     drawerRequestRef.current += 1;
+    setConfirmedSaveExit(false);
     setDrawer((current) => ({
       ...current,
       open: false,
@@ -2777,9 +2790,8 @@ export function StorageManagementPage() {
     setCopySourceReview(null);
   }, []);
 
-  // Every close gesture of the Add/Edit card (close button, cancel, backdrop,
-  // layer edge, Escape, read-failure return and the successful checked Save)
-  // plays the same exit; closeDrawer then fences late reads and clears intent.
+  // Ordinary closes and successful Add use the shared exit. Successful Edit
+  // and Copy let the card finish its rendered exit before releasing the list.
   const beginDrawerExit = useCallback(() => {
     editExit.beginClose(closeDrawer);
   }, [editExit, closeDrawer]);
@@ -3021,7 +3033,8 @@ export function StorageManagementPage() {
       setAwaitingVerification(false);
       setVerificationKind(null);
       setCopySourceReview(null);
-      beginDrawerExit();
+      if (variables.editing || variables.copying) setConfirmedSaveExit(true);
+      else beginDrawerExit();
       refreshInventoryAuthority();
       // A copy is published like any other successor: the visible row is
       // highlighted only if this page's reread actually contains it.
@@ -3132,7 +3145,7 @@ export function StorageManagementPage() {
             showStorageToast(
               `已核对：当前存储清单包含「${target.model.values.name}」。`,
             );
-            beginDrawerExit();
+            setConfirmedSaveExit(true);
             refreshInventoryAuthority();
             return;
           }
@@ -3286,7 +3299,6 @@ export function StorageManagementPage() {
     drawer.copySource,
     drawer.requestId,
     verificationKind,
-    beginDrawerExit,
     refreshInventoryAuthority,
     showStorageToast,
     forgetCopyIntent,
@@ -3398,6 +3410,12 @@ export function StorageManagementPage() {
     ],
   );
 
+  // The modal already makes the background inert. Do not repaint its
+  // management controls as disabled while an Edit or Copy is submitting.
+  const lockInventoryControls =
+    saveMutation.isPending &&
+    !(drawer.open && (drawer.editing || drawer.copying));
+
   return (
     <div className="mf-files-page mf-storage-page">
       <AuthorizedReadBoundary
@@ -3442,7 +3460,7 @@ export function StorageManagementPage() {
           return (
             <div className="mf-content-settle">
               <InventoryHeader
-                canManage={data.canManage && !saveMutation.isPending}
+                canManage={data.canManage && !lockInventoryControls}
                 available={data.available}
                 onAdd={() => {
                   abandonLifecyclePreflight();
@@ -3580,7 +3598,7 @@ export function StorageManagementPage() {
               {rows.length > 0 ? (
                 <InventoryTable
                   items={rows}
-                  canManage={data.canManage && !saveMutation.isPending}
+                  canManage={data.canManage && !lockInventoryControls}
                   stale={retainedPageFailure}
                   busyStorageId={
                     lifecycle?.busy || lifecycle?.reading
@@ -3659,7 +3677,8 @@ export function StorageManagementPage() {
                   onDismissSaveError={dismissSaveError}
                   onClose={beginDrawerExit}
                   onClosed={closeDrawer}
-                  closing={editExit.closing}
+                  closing={editExit.closing || confirmedSaveExit}
+                  confirmedSaveExit={confirmedSaveExit}
                   onSave={submitDrawer}
                 />
               )}

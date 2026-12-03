@@ -2611,7 +2611,17 @@ describe("Storage lifecycle actions", () => {
     // direction that depends on the retained response, so it waits for a read
     // again while the cursor-decided return stays usable.
     let failReads = false;
+    let saveApplied = false;
     let inventoryReads = 0;
+    const savedName = "中间页新名称";
+    const publication = saveResponsePayload({
+      id: "local-mid",
+      name: savedName,
+      type: "local",
+      rootPath: "/media/mid",
+      options: {},
+      secretReadiness: [],
+    });
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
@@ -2634,8 +2644,9 @@ describe("Storage lifecycle actions", () => {
         });
       }
       if (url === "/api/storages/local-mid" && method === "PUT") {
+        saveApplied = true;
         failReads = true;
-        return jsonResponse(saveResponsePayload({ name: "末页读回失败名称" }));
+        return jsonResponse(publication);
       }
       if (url.startsWith(INVENTORY_PATH)) {
         inventoryReads += 1;
@@ -2648,10 +2659,15 @@ describe("Storage lifecycle actions", () => {
         }
         const item =
           after === "local-3"
-            ? { ...STORAGE_BEYOND_PAGE, id: "local-mid", name: "中间页存储" }
+            ? {
+                ...STORAGE_BEYOND_PAGE,
+                id: "local-mid",
+                name: saveApplied ? savedName : "中间页存储",
+              }
             : { ...STORAGE_BEYOND_PAGE, id: "local-end", name: "末页存储" };
         return jsonResponse({
           ...(inventoryPayload([item]) as Record<string, unknown>),
+          active: saveApplied ? publication.active : SMB_EDIT_PROJECTION.active,
           total: 6,
           matched: 1,
           returned: 1,
@@ -2683,10 +2699,7 @@ describe("Storage lifecycle actions", () => {
       name: "编辑存储 local-mid",
     });
     await userEvent.clear(within(drawer).getByLabelText("名称 *"));
-    await userEvent.type(
-      within(drawer).getByLabelText("名称 *"),
-      "末页读回失败名称",
-    );
+    await userEvent.type(within(drawer).getByLabelText("名称 *"), savedName);
     await userEvent.click(
       within(drawer).getByRole("button", { name: "下一步" }),
     );
@@ -2718,7 +2731,10 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
     // Recovery rereads only that page, puts the correct row in place and
     // restores both paging directions.
-    expect(await screen.findByText("末页读回失败名称")).toBeVisible();
+    const savedRow = await within(screen.getByRole("table")).findByText(
+      savedName,
+    );
+    expect(savedRow.closest("tr")).toHaveAttribute("data-updated", "true");
     await waitFor(() =>
       expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull(),
     );
