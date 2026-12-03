@@ -7,7 +7,7 @@
 Task ID: PATCH-20261203-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: c9944f2ec186bfc3e7d285802c4baf18422c7eec
 Difficulty: Medium
 Test Level: T3
@@ -20,15 +20,15 @@ Implementation Authorization: USER AUTHORIZED
 [存储管理旅程](docs/product-experience.md#storage-management-and-root-recovery)、
 [配置权威](docs/architecture.md#configuration-authority-and-runtime-binding)、
 `UX-001/002/004/007/009`、`REQ-STO-004/005`、`V2-UX-004/007/008/015`。
-交互参考《MediaFlow-存储保存反馈-离线设计稿.html》的最后一版，SHA-256
-`230ec74091d8f3453a7e84741faeb192c741fba3d61e68a0be9a10a4de6774f6`；
-固定副本和 Base 复现位于本机 `.git/validation-evidence/c9944f2e/storage-feedback-base/`。
-离线稿用于验收保存反馈与清单回读，不作为生产实现；其中的类型筛选不再作为交付或验收依据。
+交互参考《MediaFlow-存储保存反馈-离线设计稿.html》删去数量汇总后的版本，SHA-256
+`9e5370fdb48d2b36688b1ca04d3d92129cf34132384bf5143216256255d31164`；
+固定副本为本机 `.git/validation-evidence/0ee7946c/b-storage-review/offline-reference.html`，
+Base 复现保留在 `.git/validation-evidence/c9944f2e/storage-feedback-base/`。离线稿仅作交互参考。
 
 ### 目标与 Base 缺口
 
 从「存储管理」的添加、编辑、「更多 → 复制」完成四步表单；提交时表单稳定，失败可在原卡修正或核对，
-确认成功时返回原清单。清单直接按原有分页浏览全部存储，不再按类型筛选。
+确认成功时返回原清单。标题下直接浏览全部存储，不再显示按类型筛选或类型数量汇总。
 
 - `StorageEditDrawer.tsx` 在途将三个主按钮都换成「保存中...」，导致宽度变化；失败和待核对块插入
   滚动正文。在 Base Chromium 和本地模拟 API 中，失败后确认摘要下移 65–83 px。
@@ -51,16 +51,16 @@ Implementation Authorization: USER AUTHORIZED
 3. **成功与清单回读。** 添加、编辑、复制各显示一次右上角绿色短提示，约 4 秒；添加停用项同提示
    说明状态，不插入常驻横幅。既有成功退场、焦点回归、分页上下文、表格横向位置保留。
    只从正确页、账号和已读回配置更新条目，不乐观插入数据，不整表重播动画；可见的新增／变化行
-   只轻微高亮一次。快读不闪提示；慢读在稳定位置说明更新中或当前仍在看上次结果。
+   在正确结果实际入表时轻微高亮一次。快读不闪提示；慢读在稳定位置说明更新中或当前仍在看上次结果。
    写入已确认但回读临时不可用时，保留同账号同页上次清单、明确标记未更新，仅重读该页。
    旧清单不作为可执行动作或核对成功的依据；401/403、真实空、无 Active 分支仍走原权威状态，
    不以旧清单覆盖。
-4. **移除 Web 类型筛选。** 类型汇总仅显示数量，不再是按钮或键盘停靠点；移除「全部类型」、
+4. **移除 Web 类型筛选和数量汇总。** 删除页头下方整条数量汇总，不留占位；移除「全部类型」、
    页面类型筛选状态及相关查询参数、等待／空态文案，不加替代筛选。保留表格类型列和添加／编辑／复制
-   表单的存储类型字段。以原来的有界分页浏览全部存储，保留「继续显示更多／返回第一页」；
+   表单的存储类型字段。有界分页中有下一页时可「继续显示更多」，离开第一页后可「返回第一页」；
    读回保留页与浏览位置，不新增强制回顶，尊重用户主动滚动，迟到响应不串页。清单 API 的
-   `family`／`q`、游标和返回契约不变。验收通过时同步修正 Requirements 与 Product Experience 中
-   对 Web 类型筛选的现行描述，不修改历史 Slice、Roadmap 或 Progress。
+   `family`／`q`、游标和返回契约不变。同步修正 Requirements、V2 Requirements 和 Product Experience
+   的现行描述，不修改历史 Slice、Roadmap 或 Progress。
 
 ### 验收
 
@@ -69,19 +69,20 @@ Implementation Authorization: USER AUTHORIZED
 - **失败和恢复：** 覆盖输入无效、重复 ID、只读检查（含非当前存储的依赖失败）、权限拒绝、并发冲突、
   未知回执、核对读取失败。确认拒绝时原配置和输入保持；未知回执不称作失败或已发布，核对只读，
   复制关卡重开及原来源行消失后仍有入口。核对不使用旧清单，不放开原保护。
-- **成功和清单：** 覆盖启用和停用新增、编辑、停用副本；四秒提示独立于清单读回。快速、慢读、读回失败
-  后重读均不重发写入；不因长名称挤动已有列，不因结果不在当前页就强制跳转或假造可见行。
+- **成功和清单：** 覆盖启用和停用新增、编辑、停用副本；四秒提示独立于清单读回。慢读超过提示
+  结束时，原行仍留在原位，正确新行入表时仍轻微高亮一次。快速、慢读、读回失败后重读均不重发写入；
+  不因长名称挤动已有列，不因结果不在当前页就强制跳转或假造可见行。
   无活跃配置、会话失效或权限变化时不得把旧数据显示为当前状态。
-- **无筛选与分页：** 桌面和 390×520 中类型汇总不可点击且不进入 Tab 顺序，无「全部类型」或筛选空态；
+- **无筛选与分页：** 桌面和 390×520 均无类型数量汇总、「全部类型」或筛选空态；
   首次进页、翻页、保存后回读均不发送 `family`。用超首屏上限的混合类型清单走完所有页，确认末页对象
-  仍可查看和管理；覆盖返回第一页、迟到响应、真空清单，以及已滚动的当前页回读时的纵横位置。
+  仍可查看和管理；从末页关闭详情后点「返回第一页」回到首批条目。覆盖迟到响应、配置确实为空、
+  末页对象移除后仍能返回第一页，以及已滚动的当前页回读时的纵横位置。
   Web 浏览只读，API 原有类型筛选与分页测试保留。
 
 ### 验证计划
 
-**Developer：** 增补 `StorageManagementPage.test.tsx` 和两条浏览器入口的受影响用例；
-以中文、不移位、权限、回读和命令次数断言替换旧提示断言；原 Web 类型筛选用例改验无筛选入口、
-请求不带 `family` 及全量可分页浏览；保留原 API 筛选和其他行为覆盖。
+**Developer：** 修改 `StorageManagementPage.test.tsx` 和既有浏览器用例，覆盖卡片反馈、读回和命令次数；
+Web 浏览用例验无类型汇总、请求不带 `family`、末页可返回；保留原 API 筛选和其他行为覆盖。
 从仓库根目录执行：
 
 ```sh
@@ -90,7 +91,7 @@ npm --prefix web run typecheck
 npm --prefix web run lint
 npm --prefix web run format:check
 npm --prefix web run build
-npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts -g 'storage feedback|unfiltered storage inventory|keeps the inventory position'
+npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts -g 'storage feedback|unfiltered storage inventory|legal over-limit inventory'
 npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'storage feedback'
 git diff --check
 ```
@@ -153,3 +154,32 @@ npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/
 Base `c9944f2e` 干净工作树用 `--repeat-each=3` 跑 9 次复现 3 次（dark 390×520 两次、
 light 390×844 一次），本候选全量运行中也出现同类偶发；未改其断言或放宽超时。
 全量回归、真实环境实景复核与最终判定由 B 执行。
+
+## B 独立复核 — FIX REQUIRED
+
+- 已审查 `c9944f2ec186bfc3e7d285802c4baf18422c7eec..0ee7946c338fc1f7454e83711b05d2e59160e8c3`。
+  `main` 复核前工作区与暂存区干净；Slice 60 已关闭，本 Task 无父 Slice。
+- **末页不能返回。** 桌面和 390×520 从「继续显示更多」到 105 个存储的末页，
+  查看「OpenList 后续页」再关闭详情后，清单只显示 5 行，没有「返回第一页」。
+  分页说明用「是否还有下一页」同时决定是否显示返回入口；旧的类型选择入口移除后无法页内返回。
+- **慢读后没有变化行提示。** 编辑 NAS 名称并保存一次，等成功短提示结束后放行清单读取；
+  新名称正确入表，但没有应有的行高亮。当前高亮计时从写入成功开始，晚到的清单还没显示就已过期。
+- **实测：** 生产构建、治理、完整 diff 检查通过；已有浏览器专项 5 例和 Python 清单 5 例通过。
+  两个阻塞从页面既有入口复现；日志和末页截图在本机
+  `.git/validation-evidence/0ee7946c/b-storage-review/`。完整验收留待修正后的候选。
+
+### 本轮 Developer 指导
+
+1. 在 `StorageManagementPage.tsx` 删掉 `ProviderSummary` 和专用样式，按离线稿收起整块区域，
+   保留清单回读状态位置、表格类型列和表单字段。同步调整三份要求／旅程文档中对汇总的当前描述；
+   不改清单 API 的 `families`、筛选、游标或响应。
+2. `InventoryScopeNote` 用当前游标决定是否显示「返回第一页」，用 `hasMore/nextAfter` 决定是否显示
+   「继续显示更多」。在末页（包括删除最后一个末页对象后的空页）点「返回第一页」时清游标回首批；
+   只有整个配置没有存储时才显示添加引导。改掉单测中要求末页没有「返回第一页」的断言，
+   在现有超上限浏览器用例中从末页查看、关闭、返回，并确认首批条目重新出现。
+3. 将变化行的短暂标记从「写入成功」移至「原账号、原页、已读回对应发布版本且行已入表」时消费一次。
+   成功提示仍按写回执独立显示。扩展现有保存反馈浏览器用例，拦住保存后的真实清单请求直至提示退场，
+   放行后核对新行高亮一次、清单位置稳定且原写请求只有一次。失败后点「重新读取」只发读请求；
+   保留减少动态效果分支，不重做其他反馈或核对流程。
+
+修正留在本 Task；Developer 只跑上述受影响门禁，B 复核新候选并完成原验收。
