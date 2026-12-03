@@ -369,6 +369,9 @@ has its own list card, execution records expand in place, and ordinary success u
   definition's editable `复制` card, or open `运行一次` confirmation. Available row actions appear
   as `编辑 / 复制 / 运行一次 / 移除` under backend
   authority. Names are plain text; the old Open/definition/editor journey is retired under Slice52.
+  The task list is ordered by name with server paging, without a search, filter or sort row. Old
+  task-list links ignore retired query controls and incompatible cursors. Execution-record
+  filters remain.
   Browsing and closing do no work. The list, create/legacy-create and edit routes
   share one background without an extra location label or its layout shift.
 - **Create state/action:** `新建自动化任务` opens the current list's Chinese card. Name, library,
@@ -404,25 +407,28 @@ has its own list card, execution records expand in place, and ordinary success u
   A late response never erases later input. Peer changes retain input and require explicit reread;
   an unknown edit retains its exact submitted candidate for `核对本次发布`, without reposting.
 - **Exit and return:** unchanged input closes directly. Unsaved changes use the shared independent
-  confirmation. During submission, repeated commands and accidental departure are prevented. An ended
-  unknown response can leave/reopen with the retained reconciliation context. Cancel/discard/success
-  preserve valid list filters, page, scroll and entry focus; filtered-out successes are explained.
+  confirmation. While submitting, the card keeps its fields, button words, footer and scroll position.
+  Create and Copy keep submitted values fixed while waiting or reconciling; Edit can keep later input.
+  Rejections, conflicts and outcomes to reconcile use a dismissible message above the footer.
+  A card with an outcome to reconcile can be reopened without repeating the command. Cancel/discard/success
+  preserve valid page, scroll and entry focus. Normal success closes the card and updates the list once;
+  the toast explains when that read-back page does not show the new task.
   Ordinary deep-link/reload/login continuations reach the same form with a safe default list return.
   [Form discard confirmation](#current--form-discard-confirmation)
 - **Copy state/action:** click `复制` beside the saved row's `编辑`; the shared form opens prefilled
   from the backend copy candidate with saved source values, a fresh immutable identity, a Chinese
-  `（副本）` name and disabled state. Fields remain editable. Stay on the list and retain filters,
+  `（副本）` name and disabled state. Fields remain editable before Save. Stay on the list and retain
   page, scroll and focus. Opening or cancelling writes nothing; one `保存` submits the actual edited,
   disabled candidate.
 - **Copy success/failure/recovery:** show the actual new disabled copy and an `编辑副本` entry;
-  explain when filters/paging hide it. The copy has a new ID and no inherited execution authority;
-  the source is unchanged and no Task/media work starts. Permission/read/validation refusal gives
+  explain when the read-back page does not show it. The copy has a new ID and no inherited execution
+  authority; the source is unchanged and no Task/media work starts. Permission/read/validation refusal gives
   its cause and next action. A stale conflict refreshes both list and configuration authority;
   a row and authority from different saved versions cannot be submitted together. Reread and show
   current values, then await another explicit save. Lost/5xx/malformed responses retain the original
   principal/source/publication baseline, generated candidate ID and per-submit request identity, and
   offer `核对复制结果`,
-  including after reload or when the source is filtered away. Reconcile only that command; never repost
+  including after reload or when the source is on another page. Reconcile only that command; never repost
   automatically or show an earlier success as its result. Retained legacy Copy sessions remain
   readable here. A name in confirmed feedback comes from the committed candidate. An empty snapshot
   does not release the repeat block because the original request may still commit; a same-baseline
@@ -1513,11 +1519,11 @@ rate follow accepted48, and creation/editing/list Run once follow accepted49 abo
   or first-N execution.
 - **Create feedback/return:** unchanged input closes directly. Edited input opens the independent
   `放弃未保存的修改？` card with `继续编辑` and `放弃并关闭`. Cancellation, discard and success
-  preserve the list's filters, page, scroll and entry focus. Success refreshes authoritative rows
-  and statistics and explains when the new row is outside the current results. While submitting,
-  `创建中…` blocks duplicate creation, premature
-  reconciliation and accidental navigation. Rejection preserves correctable input; a peer conflict
-  requires an explicit recheck before a new create. An unknown response retains the original
+  preserve the list's page, scroll and entry focus. Success refreshes authoritative rows and
+  statistics and explains when the new row is outside the current page. While submitting, the
+  original action stays disabled without replacing its label or moving the form.
+  Rejection preserves correctable input; a peer conflict requires an explicit recheck before a new
+  create. An unknown response retains the original
   principal/ID/candidate/base identity across close/reopen/reload and offers only `核对本次创建`,
   never an automatic repost or a replacement ID. Failures and exit choices stay visible in the card,
   with field correction and keyboard focus; narrow screens and reduced motion retain the journey.

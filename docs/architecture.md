@@ -441,7 +441,7 @@ baseline, generated copy ID, never credentials or execution grants. Busy/refused
 feedback belongs to the current source and attempt; clear that source's previous success when a new
 explicit attempt starts.
 Unknown outcomes reconcile exact durable Copy evidence through the existing read entry, including
-legacy edit sessions and sources outside the current page/filter. Incomplete evidence cannot release
+legacy edit sessions and sources outside the current page. Incomplete evidence cannot release
 repeat protection. Success offers the exact disabled copy's edit entry; no forced navigation or Task
 admission. No schema, backend command or configuration store is added.
 
@@ -450,8 +450,12 @@ separate lifecycle toggle/copy/refresh group is removed. Reference-safe removal 
 reads exact impact plus the same form authority, and retains unknown reconciliation separately; the
 edit card owns no removal controls. The shared shell suppresses its extra location line for
 the list and its create/legacy-create/edit backgrounds, preserving their common layout.
-The list header also omits its standing refresh button. Local read-failure refresh controls and
-command-success invalidation/readback remain; opening a card continues the necessary authority reads.
+The Web task list reads bounded name-ordered pages without the retired filter/sort controls.
+Its read-back uses the current list query and ignores old cursors scoped to a retired query;
+definition API query capabilities and execution-record filters remain unchanged.
+The list header omits its standing refresh button. Local read-failure refresh controls remain;
+normal create/edit/copy success reads back the current page once, and opening a card continues
+the necessary authority reads.
 
 **Direct list command:** read the backend's exact saved-definition/configuration identity and action
 availability, then open a bounded confirmation using the existing Run once admission and
