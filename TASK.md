@@ -6,7 +6,7 @@
 Task ID: PATCH-20261202-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: IN PROGRESS
+Status: READY FOR B REVIEW
 Task Base: b42edd6ba11813e3c03c71e3949cbc728b0d25ee
 Difficulty: Medium
 Test Level: T3
@@ -99,3 +99,21 @@ npm --prefix web run test:e2e -- tests/e2e/automation-presentation.spec.ts tests
 npm --prefix web run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-{create-dialog,lifecycle,run-once,workspace}.python.spec.ts
 python3 scripts/check_governance.py
 ```
+
+## Developer 交接
+
+实现检查点：`43adfed0add1acd6d31a01059b8b2794efe00242`。
+
+- 新建与编辑沿用原地址和同一个列表实例；表单退场后只显示一次成功提示、发起一次清单读回。
+  读回补充说明不重播成功提示。
+- 复制读回按名称插入真实副本。窄屏已滚动列表中，副本排在来源行前时，来源行和焦点留在原视口，
+  可继续操作；「编辑副本」仍指向本次副本。
+- 运行一次和移除保留确认正文、按钮文字及原有命令保护，确认后沿用卡片退场。移除只有未得到
+  可确认结果才显示核对；运行一次不再往背景行插入提交提示。权限、发布、真实结果和只读核对不变。
+
+**实测：** 8 个专项 Vitest 文件 112 例通过。生产构建、类型、Lint、格式、治理和 diff 检查通过。
+真实 Python／SQLite Playwright 共 17 个受影响场景通过（批次 13 例，修正测试未放行读回的门闩后
+单独复验 1 例，连续操作及失响应补验 3 例）。命令和结果位于
+`.git/validation-evidence/patch-20261202-2-feedback-dev/`。独立 B 门禁待复核。
+
+新版测试站：`http://127.0.0.1:8789/operations/automation`，使用独立测试库；8788 原站未重启。
