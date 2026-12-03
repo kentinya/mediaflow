@@ -6,7 +6,7 @@
 Task ID: PATCH-20261202-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: IN PROGRESS
+Status: READY FOR B REVIEW
 Task Base: b42edd6ba11813e3c03c71e3949cbc728b0d25ee
 Difficulty: Medium
 Test Level: T3
@@ -117,3 +117,15 @@ python3 scripts/check_governance.py
 `.git/validation-evidence/patch-20261202-2-feedback-dev/`。独立 B 门禁待复核。
 
 新版测试站：`http://127.0.0.1:8789/operations/automation`，使用独立测试库；8788 原站未重启。
+
+### 复制读回闪动返修
+
+实现检查点：`979b768832a390a06722c4c9089a83967a5bf5c6`。用户从任务列表点「复制」，改为较长的名称并保存。
+在 1440×900 的原候选上，清单读回后名称列从 192px 撑到 413px，操作列从 314px 缩到 243px；
+原行的操作按钮也随列宽横移。现在任务列表列宽只跟视口变化，名称在自己的格内换行。
+只改任务列表布局，不动排序、读回和复制命令。
+
+真实浏览器 4 例通过：桌面长名称复制、390×520 慢读回保持横向位置和来源行、减少动态效果、
+任务列表宽窄切换。生产构建、类型、Lint、格式、治理及 diff 检查通过。
+证据：`.git/validation-evidence/221b5cf1/copy-flash/`。新版测试站：
+`http://127.0.0.1:8790/operations/automation`，独立测试库；原站数据未动。
