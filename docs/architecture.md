@@ -447,7 +447,14 @@ does not release repeat protection. No execution or durable state is inferred fr
 
 Create/edit use one compact enable switch; only Create/Save publishes its choice. Removal opens
 from the list with exact impact and authority. All five entries keep the list in place until their
-card inputs are ready. The Web reads bounded batches with the definition API's `published` ordering:
+card inputs are ready. The shared Web opening feedback stays silent for one second, then shows
+a hint by the triggering control; each opening has an eight-second read deadline. Failure or
+timeout opens a close-only card, and abandoned reads cannot open stale cards. The directory picker
+uses the same feedback and deadline with the existing confined ResourceLibrary Files read; its
+first-read hint places no layout demand on the form. These Web deadlines do not change provider
+timeouts or the separate two-second write-receipt verification.
+
+The Web reads bounded batches with the definition API's `published` ordering:
 focused publication appends new identities and updates existing identities in place, so reverse
 document order puts new entries first without moving edits. The backend rejects new Create/Copy
 publications at the 10,000-definition limit. Old definition cursors are ignored by the Web;
@@ -963,6 +970,9 @@ Adapters normalize provider errors into domain Storage errors, redact credential
 own timeout, retry and streaming rules. Read-only checks use a guarded adapter view. Mutation is
 never inferred from capability metadata and no production adapter is assumed to support every
 operation.
+
+Storage Management uses the shared Web opening feedback. Sequential reads required to open one
+card share one eight-second deadline. A failed View opening does not trigger diagnostics.
 
 Storage Management detail requires `read`; the existing diagnostic POST separately requires
 `manage_configuration` and binds the Storage ID to the expected Active revision and version.

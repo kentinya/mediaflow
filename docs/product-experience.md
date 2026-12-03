@@ -390,8 +390,10 @@ has its own list card, execution records expand in place, and ordinary success u
   and restores whole-library scope without a banner. 「指定子目录 → 浏览目录」opens a compact card
   over the form after the first read. Choose a subdirectory to fill the path, choose the library
   root to return to whole-library scope after the picker closes, or cancel to leave the form
-  unchanged. A read failure stays in the picker and can be retried. Manual relative-path input
-  remains available.
+  unchanged. The first read waits silently for one second, then shows `读取中…` to the right of
+  Browse without moving or restyling the form. If a directory read fails or times out at eight
+  seconds, the pop-up shows only `读取失败` and `关闭`. Close to return to the unchanged form and
+  reopen the picker, or enter a relative path manually.
 - **Create success/failure/recovery:** one form submission completes the selected create/enable result
   in the normal success path through one atomic checked publication.
   Feedback reads `已创建，未启用` or `已创建并启用` from durable truth, refreshes the list and returns
@@ -417,10 +419,15 @@ has its own list card, execution records expand in place, and ordinary success u
   current readback. Reopening that definition permits another edit/enable change against the confirmed publication.
   A late response never erases later input. Peer changes retain input and require explicit reread;
   an unknown edit retains its exact submitted candidate for automatic verification, without reposting.
-- **Open, submit, and return:** all five entry points leave the list untouched until their opening
-  reads settle, then animate the complete card in once. A failed opening gives a short Chinese
-  notification; no loading card or placeholder opens. Cancel closes directly for unchanged input;
-  unsaved input uses the shared [discard confirmation](#current--form-discard-confirmation).
+- **Open, submit, and return:** while opening reads are pending, all five entry points stay
+  silent for the first second, then show a small `读取中…` label by the selected entry without
+  shifting the list or changing the control. The complete card animates in once its data is ready.
+  Opening reads share one eight-second deadline; repeated clicks do not restart it, and leaving
+  abandons the opening.
+  A failed or timed-out opening shows only `读取失败` and `关闭`, not an empty form, retry button
+  or toast. Close to return to the same list and reopen from the original entry.
+  Cancel closes directly for unchanged input; unsaved input uses the shared
+  [discard confirmation](#current--form-discard-confirmation).
   While submitting, the content, controls, footer and background stay in place without progress
   text or a spinner. New/Edit/Copy refusals float over the top of the card and keep the submitted
   input for correction. Successful writes show a short top-right toast; the card and backdrop
@@ -767,9 +774,15 @@ read/check.
   check permission and Active still matches the list. The check and any follow-up read do not
   display progress or shift the configuration and references. No secrets/private host paths or
   mutation-based probes.
-- **Add, Edit and Copy:** keep the list unchanged during the opening read. Open the complete form
-  in one entrance animation when its values and save authority are ready. If the read fails,
-  show a Chinese message in the upper right with the next step, without opening an empty form.
+- **Add, Edit and Copy:** open the complete form in one entrance animation when its values and
+  save authority are ready.
+- **Opening reads:** while reads are pending, View, Add, Edit, Copy, Enable, Disable and Remove
+  stay silent for the first second, then show only a small `读取中…` label by the invoked control
+  (by `更多` for menu actions). The list and buttons do not move. Sequential reads share one
+  eight-second opening deadline.
+  Repeated clicks do not restart it; leaving abandons the opening. If a read fails or times out,
+  the pop-up shows only `读取失败` and `关闭`. Close to return to the same list and reopen from the
+  original entry. No empty form, retry button, or toast appears.
 - **More menu:** `复制` uses the Add Storage card's four steps, prefills the source settings, and
   suggests an editable unused ID. A copy saves as disabled; use its own `更多 → 启用` when ready.
   Enable, Disable and Remove show a compact centered confirmation card with the selected identity
@@ -789,9 +802,9 @@ read/check.
   Storage reached on the last page is never a one-way trip, including a last page emptied by its
   own removals. Add guidance appears only when the whole configuration has no Storage. When a page
   change keeps earlier rows visible during loading, the page labels them as not yet updated. The new
-  response supplies that page's rows, paging controls or the genuine empty state. The Web surface
-  never sends the API-only `family` or `q` parameters; the provider type field remains in the
-  Add/Edit/Copy forms and the table's type column.
+  response supplies that page's rows, paging controls or the genuine empty state. Inventory
+  browsing sends neither `family` nor `q`; the Copy form may still look up a proposed ID using
+  `q`. The provider type remains in the Add/Edit/Copy forms and the table's type column.
 - **Success:** the root check records evidence without a success panel. Confirmed Add, Edit, Copy,
   Enable, Disable and Remove return to the same page with a green-check message in the upper right;
   an edited or added disabled Storage says it is currently disabled. The message disappears after
@@ -815,8 +828,7 @@ read/check.
   controls keep their content, positions and appearance without spinners or process text.
   Closing a rejection notice keeps the input and does not bypass any required reread of Active.
 - **Detail failure/recovery:** explain actual failures in a Chinese floating notice without moving
-  the facts when already loaded. The failed first read has a retry action; keep its explanation
-  visible while retrying. For a known, retry-safe check
+  the facts when already loaded. For a known, retry-safe check
   failure, correct the service or mount, path, permissions or credentials as indicated, then reopen
   View. Reopening while a check is in flight shares that attempt. For a lost or unsafe result,
   reopen to read newer evidence for the same Storage and Active without another POST; old, absent

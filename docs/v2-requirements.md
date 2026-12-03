@@ -255,7 +255,10 @@ B 最终包 `60798c3e50fdc62a6d46b6ee439e2406751ecfd3:TASK.md`。下表全部为
 
 [已验收的独立修复](https://github.com/kentinya/mediaflow/blob/9c6d283d04060f6f6f132cf1a7f8144d0328bc60/TASK.md)
 保留原验收事实，以下为更新后的 `V2-UX-007/008` 当前行为。添加、编辑、复制读齐数据和保存授权后，才用原动画打开
-完整表单；读取期间不显示空卡、过程提示或改变背景控件，读取失败时仅在右上角说明原因和下一步。
+完整表单，不开空卡。查看、添加、编辑、复制、启用、停用和移除打开前的读取，前 1 秒不提示；此后只在
+入口旁显示「读取中…」，更多菜单项提示在「更多」旁，不改按钮或列表位置。读取共用 8 秒上限，不因重复点击
+重新发起。首次读取失败或超时时，弹窗只显示「读取失败」和「关闭」，关闭后从原入口重新打开。离开页面后
+不弹出迟到结果。
 提交期间按钮的文案、样式和位置不变，无转圈或过程说明；明确拒绝和复制源变化作为中文浮层覆盖在同一卡片上方，不进入滚动正文，
 因此确认摘要、步骤和页脚位置不变。拒绝只按稳定错误码与允许的分类显示中文原因和下一步，未知分类
 使用中文兜底，不显示内部码或后端自由文本；关闭拒绝提示保留输入，仍需重新读取时不解锁保存。提交成功只从
@@ -265,7 +268,7 @@ B 最终包 `60798c3e50fdc62a6d46b6ee439e2406751ecfd3:TASK.md`。下表全部为
 回读失败与重试期间，原分页区和表格留在原位；「继续显示更多」待该页重新读回后才可用，
 「返回第一页」按当前游标保持可用。
 
-`V2-UX-008`：启用、停用、移除配置读取完成后直接打开确认卡；初次读取、提交、核对及
+`V2-UX-008`：启用、停用、移除配置读取完成后直接打开确认卡；提交、核对及
 操作后的清单回读不显示过程提示。停用或移除前读到引用拦截时只打开引用卡，不显示确认按钮。停用只列出
 启用库；移除同时列出停用库。确有启用库时标题为「仍有启用的库引用」，停用库引用仍拦截移除。
 其余确认卡及按钮保持位置、文案及可读外观，问题用中文浮层说明；核对时原提示不消失。
@@ -279,7 +282,7 @@ B 最终包 `60798c3e50fdc62a6d46b6ee439e2406751ecfd3:TASK.md`。下表全部为
 页面也核对原操作，不重发写入。稍后确认时只提示一次核对所见状态，不把未确认当作失败。
 
 「查看」读取成功时直接打开含基本信息、引用情况的完整卡；自动只读检查及回读不显示过程提示，
-实际问题用中文浮层说明且不推移正文。首次读取失败可在原卡重读，重读期间继续显示原问题。
+详情已打开后的检查问题用中文浮层说明且不推移正文，与首次读取失败区分。
 查看取消或被其他操作取代时，迟到的首次读取不打开旧卡，也不触发新检查。
 
 存储管理页不提供 Web 类型筛选：表格上方不再显示提供商类型数量汇总，也没有
@@ -319,6 +322,16 @@ changing execution authority or completed/uncertain non-replay rules.
 | V2-AUTO-013 | Creation offers explicit optional enablement, and later enable/disable remains available. | The Chinese enable control defaults off; omitted create input remains disabled and invalid truthy values cannot enable. One form submission completes the selected result in normal success, using either atomic publication or safe composition of existing checked create/enable commands. Current configuration management/activation and scheduled execution permissions, exact scoped intent, audit and publication limited to the submitted definition remain. After creation, the edit card supports explicit enable/disable regardless of the initial choice. Each rejected command preserves its prior Active; if composed steps create the definition but enablement fails/becomes unknown, show that real state, retain its ID and original intent, and reconcile the actual submitted step before further commands. No duplicate creation, blind unknown replay, silent downgrade or false full success. Copy stays disabled; publication itself admits no Task/Run once, and Scheduler follows the saved schedule. |
 | V2-AUTO-014 | Ordinary creation, saved-definition editing and an editable Copy card share the Chinese form interaction in the list context. | Share fields, validation, a bounded directory picker, interval units, daily/weekly time choices, advanced Cron/timezone, limits, keyboard focus and narrow-screen layout. Frequency changes keep the selector in place and transition the fields without loading UI. Show only the first backend-calculated time on one line; it appears without resizing the form and stays in place when enablement changes. Respect reduced motion. Editing preserves identity and exact saved values, including arbitrary legal Cron and fractional intervals; diagnostics are not ordinary operator chores. Copy opens prefilled from the read-only copy candidate, allows ordinary field edits, keeps the new identity immutable and remains disabled, and publishes only from one Save. Each edited Copy submission retains a request identity with its frozen candidate; reconciliation binds that request, principal, source, Active baseline and copy ID, reports the candidate name from committed evidence, and reads current saved state separately. An empty snapshot or copy ID alone is never proof of non-publication. Remove edit Run once buttons; the editor retains enable/disable after creation. The complete form opens only after its data read. Submit shows no intermediate UI. Refusal keeps the input with a Chinese floating message; confirmed Save closes before the readback row highlights. The system verifies unknown receipts without replay, closes at two seconds if unresolved, and directs the operator to refresh. Reopening a confirmed Save allows continued editing; peer changes require explicit reread. Removal retains its separate list confirmation and reference-safe authority. |
 | V2-AUTO-015 | The definition list opens one Run once confirmation and admits only from the explicit confirmation, with correct confined scope and transient feedback. | `运行一次` binds the exact observed saved definition/principal/request/pin and shows task name, ResourceLibrary, source scope and min(configured limit, 100); Cancel is the initial focus and no request is sent before `确认运行`. Backend analysis/planning/checks remain unchanged. A changed definition is reread for review, never silently replaced in the submitted command. Accepted feedback is a non-focus-stealing `已受理` toast without a Task link. Definite refusal uses one short reason in the same place; unresolved receipts use automatic verification, not row controls. Remove edit Run once; its already-submitted pending requests remain reconcilable in the list. Disabled definitions remain runnable with manual execution permission without enabling/advancing the schedule. Trusted source composition/consumption agree for whole-library/subdirectory and empty/nonempty nested roots. Unsafe scope/pin mismatch, or directory read failure preventing full enumeration/incomplete/overflow scope cannot become healthy empty or first-N execution. Individual file read/processing failures keep independent outcomes under V2-TASK-012–014. Retain stability, bounds, source ownership, authority, request deduplication, principal-scoped reconciliation after reload/reconnect, native four-type recovery and completed/uncertain non-replay. Admission is not file success. |
+
+Opening reads for New, Edit, Copy, Run once, and Remove under `V2-AUTO-014/015` show no
+intermediate card. While reading, these list entries stay silent for the first second, then show
+`读取中…` by the invoked control without moving it or the background. The opening has one
+eight-second deadline; duplicate clicks do not restart it, and leaving abandons it. On read
+failure or timeout a pop-up shows only `读取失败` and `关闭`; close to return to the list
+and reopen from the original entry. If the in-form directory picker is still reading after one
+second, it shows `读取中…` to the right of Browse without moving or restyling the form. A directory
+read failure or eight-second timeout uses the same pop-up and closes back to the unchanged form.
+Submit refusals and lost receipts retain separate feedback.
 
 The accepted [standalone UI correction](https://github.com/kentinya/mediaflow/blob/8a37d1a17526347116df528dcba0467f0fdfe766/TASK.md)
 introduced adjacent Copy and Edit and the compact enable switch. The CURRENT Web journeys below
