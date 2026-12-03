@@ -380,3 +380,52 @@ Next: SAME TASK FIX LOOP
 已移除，旧链接不限制清单，末页移除后返回可读页，迟到的移除读回不把人拉回列表，执行记录仍可筛选及翻页。
 上面两条真实表单探测未通过；按工作流停止完整门禁，修正后由 B 复验。日志、截图和 trace 位于
 `.git/validation-evidence/8e321898/b-review/`。Slice 60、Roadmap 和 Progress 保持原状态。
+
+### Developer Handoff — READY FOR B REVIEW（第四轮返修）
+
+```text
+Status: READY FOR B REVIEW
+Implementation: 029c02be911bfa4ce736996db0944c243df2cc15
+Task Base: b42edd6ba11813e3c03c71e3949cbc728b0d25ee
+Parent candidate of the fixes: 8e32189827db03e3bd096fc23530ca24c3904831
+```
+
+**改动。** `web/src/features/operations/`：
+
+- **新建页脚。** 在途与结果待核对时，页脚说明保持提交前的原文（「创建后未启用，可在列表中启用或运行一次。」
+  或「将创建并启用…」），删掉「请先核对上次创建结果；系统不会自动重发创建命令。」对页脚的替换。
+  待核对说明只由 `AutomationFormMessage` 浮层承载，只读「核对本次创建」在浮层内可见，关闭浮层后保留
+  「查看待处理提示」；「取消」仍是提交前文案（不是「关闭」），正文高度、正文滚动位置与页脚几何不变。
+- **编辑卡未知提示。** 从未知结果到待核对只在浮层里呈现，页脚仍显示原说明，不因该状态改写文字，
+  编辑卡提交后的输入继续保留（既有实现未改）。
+- **复制成功退场。** 确认保存改为 `beginExit(() => onCopied(...))`，与「取消」走同一个
+  `useAutomationCardExit`：退场期间保留原表单与 disabled「保存」，退场结束后才交接清单一次，
+  副本 ID 仍来自真实响应。
+
+**测试。**
+
+- Vitest：新增「keeps the submitted footer note when a create outcome is still unconfirmed」与
+  「writes the confirmed copy back after the shared card exit, not by unmounting the card」。
+- 真实 Python/SQLite + 生产构建，`automation-create-dialog.python.spec.ts` 的失响应用例改为 320×520，
+  先滚到「处理上限」再提交；断言从在途到待核对、关闭浮层后正文高度、正文滚动位置、页脚 top/高一致，
+  页脚说明仍在、无替换文案，核对入口与关闭后重开入口可见，仍只一次创建请求。关闭浮层用真实指针点击，
+  避免 Playwright `.click()` 的自动 scrollIntoView 掩盖真实位移。
+- `automation-lifecycle.python.spec.ts` 在途 Copy 用例放行后接 `startExitSampler`，用
+  `expectQuietSuccessExit` 校验成功退场帧；新增 reduced motion 下的复制成功返回用例（单次请求、
+  「编辑副本」可见）。
+
+**实测。** 命令与结果见 `.git/validation-evidence/patch-20261202-2-dev-round4/runs.md`。
+
+- 自动化专项 Vitest 8 文件 111 例通过；`typecheck`、`lint`、`format:check`、`build`、`git diff --check`
+  干净；治理检查 PASS。
+- `automation-presentation.spec.ts` 10 例、`automation.spec.ts` 10 例通过。
+- 真实 Python 自动化两个 spec 合并跑 43 passed / 1 failed；单独跑 `automation-create-dialog.python.spec.ts`
+  15 例全通过。
+
+**已知不稳定（先于本候选）。** 合并跑时 `automation-create-dialog.python.spec.ts` 的
+「keeps the close choice reachable from every close entry」有一次焦点断言失败（继续编辑后未回到名称框），
+与上一轮交接记录的不稳定一致；单独 `--repeat-each=2` 与整份 spec 均通过，失败点在焦点回位，
+不在本轮页脚/浮层/复制退场逻辑。
+
+**未做。** 未改后端、发布协议、权限、持久化、执行记录、其他卡片；未推送、未部署；未执行 B 的 T3 验收。
+本交接不声明 PASS。
