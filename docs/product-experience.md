@@ -832,11 +832,13 @@ read/check.
   and Active; reconfirm only if the intended change is still needed. A lost Enable or Disable
   response keeps its existing notice and readback entry without repeating the write.
   After a lost Remove response, the system automatically checks the exact target against the same
-  current Active. It keeps the card and background steady without showing a progress message.
+  current Active. It keeps the card and background steady without showing a progress message,
+  then starts closing the card no later than two seconds after the response becomes uncertain.
   If the current configuration no longer contains the target, the card closes and the upper-right
   message reports that observed state. If the check cannot settle the result, the card also closes,
   but the only indication is `移除待确认` beside that row's existing state in the same column.
-  No row is added for a target no longer listed. Closing the card does not cancel the check;
+  No row is added for a target no longer listed. Closing the card does not cancel the check; if it
+  settles later, the list updates and the upper-right message appears once. If the read times out,
   reconnecting or successfully rereading the list triggers another read-only check. Neither path
   resends Remove. The list updates after the card and backdrop close. If the list readback fails
   after confirmed success, the upper-right message keeps its normal lifetime while the page

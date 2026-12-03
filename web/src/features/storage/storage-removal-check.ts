@@ -8,6 +8,9 @@ import {
 import { authStore } from "../../shared/api/auth-store";
 import { STORAGE_INVENTORY_QUERY_KEY } from "./storage-management-query";
 
+const REMOVAL_CARD_WAIT_MS = 2_000;
+const REMOVAL_CHECK_TIMEOUT_MS = 10_000;
+
 export function sameSaveAuthority(
   left: StorageSaveAuthority,
   right: StorageSaveAuthority,
@@ -33,13 +36,20 @@ function removalKey(principalId: string, storageId: string): string {
 async function confirmRemoval(
   intent: RemovalIntent,
   stillAuthorized: () => boolean,
+  signal: AbortSignal,
 ): Promise<boolean> {
-  const before = await fetchStorageAuthority(intent.principalId);
-  if (!before.ok || !stillAuthorized()) return false;
-  const target = await fetchStorageEdit(intent.principalId, intent.storageId);
-  if (!stillAuthorized()) return false;
-  const after = await fetchStorageAuthority(intent.principalId);
+  const read: typeof fetch = (input, init) => fetch(input, { ...init, signal });
+  const before = await fetchStorageAuthority(intent.principalId, read);
+  if (!before.ok || signal.aborted || !stillAuthorized()) return false;
+  const target = await fetchStorageEdit(
+    intent.principalId,
+    intent.storageId,
+    read,
+  );
+  if (signal.aborted || !stillAuthorized()) return false;
+  const after = await fetchStorageAuthority(intent.principalId, read);
   return (
+    !signal.aborted &&
     !target.ok &&
     target.code === "storage_not_found" &&
     after.ok &&
@@ -55,10 +65,19 @@ export function useStorageRemovalCheck(
 ) {
   const queryClient = useQueryClient();
   const pending = useRef(new Map<string, RemovalIntent>());
-  const inFlight = useRef(new Set<string>());
+  const inFlight = useRef(new Map<string, AbortController>());
   const [entries, setEntries] = useState<
     readonly { readonly intent: RemovalIntent; readonly unresolved: boolean }[]
   >([]);
+
+  useEffect(() => {
+    const attempts = inFlight.current;
+    return () => {
+      const controllers = [...attempts.values()];
+      attempts.clear();
+      for (const controller of controllers) controller.abort();
+    };
+  }, []);
 
   const verify = useCallback(
     async (
@@ -68,36 +87,64 @@ export function useStorageRemovalCheck(
       const key = removalKey(intent.principalId, intent.storageId);
       if (inFlight.current.has(key)) return;
       const generation = authStore.getGeneration();
+      if (authStore.getToken() !== intent.principalId) return;
+      const attempt = new AbortController();
+      inFlight.current.set(key, attempt);
       const stillAuthorized = () =>
+        inFlight.current.get(key) === attempt &&
         authStore.getToken() === intent.principalId &&
         authStore.getGeneration() === generation;
-      if (!stillAuthorized()) return;
-
-      inFlight.current.add(key);
-      try {
-        const confirmed = await confirmRemoval(intent, stillAuthorized);
-        if (!stillAuthorized()) return;
-        if (confirmed) {
-          pending.current.delete(key);
-          setEntries((entries) =>
-            entries.filter((entry) => entry.intent !== intent),
-          );
-        } else if (initial !== undefined) {
+      let cardReleased = false;
+      const releaseCard = (confirmed: boolean) => {
+        if (initial === undefined || !stillAuthorized()) return;
+        cardReleased = true;
+        if (!confirmed) {
           setEntries((entries) =>
             entries.map((entry) =>
               entry.intent === intent ? { intent, unresolved: true } : entry,
             ),
           );
         }
-        if (initial !== undefined) {
-          // The operation's own list readback isn't a new recovery trigger.
-          await initial(confirmed);
+        return initial(confirmed);
+      };
+      // Dismiss the card independently of the read-only verification attempt.
+      const cardDeadline =
+        initial === undefined
+          ? undefined
+          : window.setTimeout(
+              () => void releaseCard(false),
+              REMOVAL_CARD_WAIT_MS,
+            );
+      const readDeadline = window.setTimeout(
+        () => attempt.abort(),
+        REMOVAL_CHECK_TIMEOUT_MS,
+      );
+      try {
+        const confirmed = await confirmRemoval(
+          intent,
+          stillAuthorized,
+          attempt.signal,
+        );
+        window.clearTimeout(cardDeadline);
+        window.clearTimeout(readDeadline);
+        if (!stillAuthorized()) return;
+        if (confirmed) {
+          pending.current.delete(key);
+          setEntries((entries) =>
+            entries.filter((entry) => entry.intent !== intent),
+          );
+        }
+        if (initial !== undefined && !cardReleased) {
+          // The immediate list readback isn't a new recovery trigger.
+          await releaseCard(confirmed);
         } else if (confirmed) {
           onVerified(intent.name);
           await refreshInventory();
         }
       } finally {
-        inFlight.current.delete(key);
+        window.clearTimeout(cardDeadline);
+        window.clearTimeout(readDeadline);
+        if (inFlight.current.get(key) === attempt) inFlight.current.delete(key);
       }
     },
     [onVerified, refreshInventory],
