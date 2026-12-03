@@ -393,13 +393,17 @@ also carries a random request identity into its checked DELETE audit; reconcilia
 identity when supplied. A legacy pending record without one never claims a newer identified
 submission, and another tab's command with the same principal/source/Active fence is not this
 request's result. A proved removal is ordinary success only while the exact ID is still absent;
-a re-created or unreadable current state remains a closable page notice describing the historical
+a re-created or unreadable current state remains a short notification describing the historical
 removal, current state and next action. It does not alter the removal transaction. Run-once
 confirmation and inline record expansion are Web presentation; the admitted request, Task identity,
 pins and non-replay behavior are unchanged.
 
-**Shared form and entries:** reuse the creation card's presentation, field model, directory-browser
-and schedule controls for saved-definition editing. Keep distinct create/edit IDs, exact candidates,
+**Shared form and entries:** New, Edit and Copy share field validation, a compact directory picker
+using the existing bounded ResourceLibrary Files read, and the schedule controls. The Web form
+renders the first upcoming time from the existing preview response. Changing only enablement does
+not invalidate or refetch the preview; changes to the preview candidate still use the backend
+calculation and discard out-of-date responses. Frequency transitions change presentation only.
+Keep distinct create/edit IDs, exact candidates,
 observed Active versions and command identities. The existing creation and saved-definition edit
 routes, ordinary links and direct-entry/login continuations lead to that experience over a bounded
 list return context. Reuse the shared form and backend validators. The inventory reads published
@@ -422,8 +426,8 @@ then separately read the current Active: `current`, `modified`, `absent` or `unr
 publication never substitutes for current saved state or automatically republishes an enabled value.
 There is no composed-step intermediate result in this atomic implementation. Normal later
 enable/disable remains available in the edit card, independent of its initial state. Definition values
-and their publication fence come from the same edit projection. Confirmed Save seeds that exact pair
-for immediate reopen; independently newer form authority cannot repin older cached values. Peer
+and their publication fence come from the same fresh edit projection. Independently newer form
+authority cannot repin older cached values. Peer
 changes require explicit reread; later input is preserved. Publishing performs no Task admission/Storage effects; the
 resident Scheduler independently follows the schedule using existing pins and live authority checks.
 
@@ -436,26 +440,19 @@ command. The optional candidate is disabled and has a fresh identity; the legacy
 source/Active envelope still clones the saved source as before. Backend command availability, source
 validation, publication and concurrency checks remain authoritative.
 
-Retain bounded principal-scoped Copy context before POST: source identity and observed publication
-baseline, generated copy ID, never credentials or execution grants. Busy/refused/copied/unknown
-feedback belongs to the current source and attempt; clear that source's previous success when a new
-explicit attempt starts.
-Unknown outcomes reconcile exact durable Copy evidence through the existing read entry, including
-legacy edit sessions and sources outside the current page. Incomplete evidence cannot release
-repeat protection. Success offers the exact disabled copy's edit entry; no forced navigation or Task
-admission. No schema, backend command or configuration store is added.
+Retain the bounded principal-scoped identity of each write before submission. Verification reads
+only the original command's evidence and never resends it. A two-second Web deadline starts closing the card if there
+is no definitive receipt. The retained command is read again on page refresh; incomplete evidence
+does not release repeat protection. No execution or durable state is inferred from timing.
 
-Create/edit use one compact accessible enable switch; only Create/Save publishes its choice. The
-separate lifecycle toggle/copy/refresh group is removed. Reference-safe removal opens from the list,
-reads exact impact plus the same form authority, and retains unknown reconciliation separately; the
-edit card owns no removal controls. The shared shell suppresses its extra location line for
-the list and its create/legacy-create/edit backgrounds, preserving their common layout.
-The Web task list reads bounded name-ordered pages without the retired filter/sort controls.
-Its read-back uses the current list query and ignores old cursors scoped to a retired query;
-definition API query capabilities and execution-record filters remain unchanged.
-The list header omits its standing refresh button. Local read-failure refresh controls remain;
-normal create/edit/copy success reads back the current page once, and opening a card continues
-the necessary authority reads.
+Create/edit use one compact enable switch; only Create/Save publishes its choice. Removal opens
+from the list with exact impact and authority. All five entries keep the list in place until their
+card inputs are ready. The Web reads bounded batches with the definition API's `published` ordering:
+focused publication appends new identities and updates existing identities in place, so reverse
+document order puts new entries first without moving edits. The backend rejects new Create/Copy
+publications at the 10,000-definition limit. Old definition cursors are ignored by the Web;
+the API's prior orderings and execution-record paging remain available. On confirmed success, the card
+and backdrop exit before the current list is read back.
 
 **Direct list command:** read the backend's exact saved-definition/configuration identity and action
 availability, then open a bounded confirmation using the existing Run once admission and
@@ -464,13 +461,10 @@ Expose any necessary bounded read identity through the existing projection rathe
 authority from browser state. The edit page/card has no Run once button; the list is the ordinary
 Web command entry. Reuse the existing backend admission/request-lookup behavior and preserve
 list reconciliation for pending requests previously submitted from the edit entry.
-Busy/accepted/rejected/unknown UI state is scoped to the actual definition/request and
-principal, survives the required reload/reopen recovery, and never becomes another durable work
-store. One response binds one Task; double-click protection and backend idempotency cooperate.
-Keep accepted success in a non-focus-stealing toast and rejection/unknown feedback on the list; the
-operator explicitly opens exact Task/run readback. No file selection, grant, manual pre-analysis,
-post-admission gate or browser execution engine is introduced; backend full analysis/planning/checks
-remain required.
+Admission is a short `已受理` toast, without a Task link. A proved refusal is a short reason in
+the same place. The shared deadline and request lookup handle missing replies without new work.
+No file selection, grant, manual pre-analysis, post-admission gate or browser execution engine is
+introduced; backend full analysis/planning/checks remain required.
 
 Execution records stay in the existing paged read projection. Their table has five columns; the
 definition cell's native button and the summary row toggle one detail row through
@@ -984,6 +978,14 @@ and the exact Active revision ID, sequence, and digest. It accepts either a comp
 `candidate` or the legacy `newStorageId` and `name` fields. The backend saves a typed copy as
 disabled; the legacy form retains the source's enabled state. Both copy configuration only,
 without copying media files.
+
+Storage configuration writes retain principal-scoped target evidence in the browser session.
+After a missing reply, the Web checks the exact ID against one consistent Active revision different
+from the submitted baseline. It compares the desired enabled state, a fingerprint of the saved
+configuration, or confirmed absence for removal. This proves the current state, not which request
+published it. The two-second card deadline does not cancel the write or authorize replay.
+Refresh reads retained evidence again. The browser does not retain raw form credentials for this
+check, and it never retries the write automatically.
 
 OpenList metadata and content access have separate HTTP paths. `HttpOpenListClient.stat()`
 locates the exact basename in paged `/api/fs/list` responses; `exists()` uses that metadata path.

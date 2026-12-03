@@ -369,26 +369,37 @@ has its own list card, execution records expand in place, and ordinary success u
   definition's editable `复制` card, or open `运行一次` confirmation. Available row actions appear
   as `编辑 / 复制 / 运行一次 / 移除` under backend
   authority. Names are plain text; the old Open/definition/editor journey is retired under Slice52.
-  The task list is ordered by name with server paging, without a search, filter or sort row. Old
-  task-list links ignore retired query controls and incompatible cursors. Execution-record
-  filters remain.
+  The task list puts newly published tasks first and appends bounded server batches as the operator
+  scrolls. It has no count footer, paging buttons, search, filter or sort row. Old task-list links
+  ignore those retired controls. New and Copy are unavailable at the safety limit. Execution-record
+  paging and filters remain.
   Browsing and closing do no work. The list, create/legacy-create and edit routes
   share one background without an extra location label or its layout shift.
 - **Create state/action:** `新建自动化任务` opens the current list's Chinese card. Name, library,
-  whole-library/subdirectory browser, interval value/unit, daily/weekly times, advanced Cron/timezone,
-  backend upcoming times and limit retain the accepted interaction. The compact `启用定时计划`
+  whole-library/subdirectory browser, interval value/unit, daily/weekly times, advanced Cron/timezone
+  and limit retain the accepted interaction. Changing `执行频率` keeps the selector in place and
+  transitions the schedule fields without a loading message. The form shows only the first
+  backend-calculated time in one `下次运行预览` line. It fades into reserved space when ready;
+  toggling enablement leaves that preview and the form position unchanged. Reduced motion skips
+  both transitions. The compact `启用定时计划`
   switch defaults off. On desktop it shares the item-limit control row, with its label alongside
   and help below; narrow screens stack the fields without page overflow. An explicit selection changes the primary action to communicate `创建并启用`. The note explains
   that enabling schedules future runs; it is distinct from `运行一次`. Missing enable permission
   explains that limit while allowing disabled creation when the operator has configuration rights.
+- **Source directory:** in New, Edit or Copy, switching libraries clears the old relative path
+  and restores whole-library scope without a banner. 「指定子目录 → 浏览目录」opens a compact card
+  over the form after the first read. Choose a subdirectory to fill the path, choose the library
+  root to return to whole-library scope after the picker closes, or cancel to leave the form
+  unchanged. A read failure stays in the picker and can be retried. Manual relative-path input
+  remains available.
 - **Create success/failure/recovery:** one form submission completes the selected create/enable result
   in the normal success path through one atomic checked publication.
   Feedback reads `已创建，未启用` or `已创建并启用` from durable truth, refreshes the list and returns
   to its exact context. Publishing itself does not admit a Task; the Scheduler later follows the saved
   plan and live authority. Each rejected command preserves its prior Active state and correctable input.
   There is no separate create-success/enable-failure intermediate state in this implementation.
-  Unknown responses retain the original enable choice and command's principal/candidate/base across
-  reopen/reload. Reconcile that exact publication first. A proved historical publication is distinguished
+  Unknown responses retain the original enable choice and principal/candidate/base for automatic
+  verification. A proved historical publication is distinguished
   from the current saved definition when a peer later modifies/removes it or current state is unreadable;
   reconciliation never creates again or reapplies enablement.
 - **Edit state/action:** a row's `编辑` or a supported saved-definition edit deep link opens the same
@@ -405,34 +416,30 @@ has its own list card, execution records expand in place, and ordinary success u
   reduced-motion, keyboard and narrow-screen behavior. Success returns to the original list with
   current readback. Reopening that definition permits another edit/enable change against the confirmed publication.
   A late response never erases later input. Peer changes retain input and require explicit reread;
-  an unknown edit retains its exact submitted candidate for `核对本次发布`, without reposting.
-- **Exit and return:** unchanged input closes directly. Unsaved changes use the shared independent
-  confirmation. While submitting, the card keeps its fields, button words, footer and scroll position.
-  Create and Copy keep submitted values fixed while waiting or reconciling; Edit can keep later input.
-  Rejections, conflicts and outcomes to reconcile use a dismissible message above the footer.
-  A card with an outcome to reconcile can be reopened without repeating the command. Cancel/discard/success
-  preserve valid page, scroll and entry focus. Normal success closes the card and updates the list once;
-  the toast explains when that read-back page does not show the new task.
-  Ordinary deep-link/reload/login continuations reach the same form with a safe default list return.
-  [Form discard confirmation](#current--form-discard-confirmation)
+  an unknown edit retains its exact submitted candidate for automatic verification, without reposting.
+- **Open, submit, and return:** all five entry points leave the list untouched until their opening
+  reads settle, then animate the complete card in once. A failed opening gives a short Chinese
+  notification; no loading card or placeholder opens. Cancel closes directly for unchanged input;
+  unsaved input uses the shared [discard confirmation](#current--form-discard-confirmation).
+  While submitting, the content, controls, footer and background stay in place without progress
+  text or a spinner. New/Edit/Copy refusals float over the top of the card and keep the submitted
+  input for correction. Successful writes show a short top-right toast; the card and backdrop
+  fade before the list changes, and a confirmed changed row highlights once.
+- **Lost receipts:** the system reads evidence for the original request without resending it.
+  At two seconds from final submission without a definitive result, the card starts closing and the top right shows
+  `结果暂未确认，请刷新页面核对。` There are no pending rows, confirmation cards, or manual evidence
+  controls. Reload verifies the retained original request; a result not found is not proof that the
+  request did not take effect.
 - **Copy state/action:** click `复制` beside the saved row's `编辑`; the shared form opens prefilled
   from the backend copy candidate with saved source values, a fresh immutable identity, a Chinese
   `（副本）` name and disabled state. Fields remain editable before Save. Stay on the list and retain
   page, scroll and focus. Opening or cancelling writes nothing; one `保存` submits the actual edited,
   disabled candidate.
-- **Copy success/failure/recovery:** show the actual new disabled copy and an `编辑副本` entry;
-  explain when the read-back page does not show it. The copy has a new ID and no inherited execution
-  authority; the source is unchanged and no Task/media work starts. Permission/read/validation refusal gives
-  its cause and next action. A stale conflict refreshes both list and configuration authority;
-  a row and authority from different saved versions cannot be submitted together. Reread and show
-  current values, then await another explicit save. Lost/5xx/malformed responses retain the original
-  principal/source/publication baseline, generated candidate ID and per-submit request identity, and
-  offer `核对复制结果`,
-  including after reload or when the source is on another page. Reconcile only that command; never repost
-  automatically or show an earlier success as its result. Retained legacy Copy sessions remain
-  readable here. A name in confirmed feedback comes from the committed candidate. An empty snapshot
-  does not release the repeat block because the original request may still commit; a same-baseline
-  copy from another tab is not this request's result.
+- **Copy success/failure/recovery:** the new disabled copy has a fresh ID and no inherited execution
+  authority. The source is unchanged and no Task or media work begins. A refusal explains the
+  next action without clearing input. Automatic verification uses the original principal, source,
+  publication baseline, candidate ID and request identity. A same-baseline copy from a different
+  session does not prove this command. A confirmed name comes from committed evidence.
 - **Run once state/action:** click the saved row's `运行一次`; a centered card shows the saved task,
   ResourceLibrary, source scope and `min(configured limit, 100)`. `取消` initially owns focus and
   sends nothing; `确认运行` sends the one existing command. Backend analysis, planning and safety
@@ -440,23 +447,19 @@ has its own list card, execution records expand in place, and ordinary success u
   execution intent. A changed definition is reread for review, never silently replaced in the
   submitted command. Disabled definitions
   can run once without enabling or changing due state; unsaved editor values are not executed.
-- **Run once success/failure/recovery:** accepted feedback keeps the list in place through a transient
-  top-right notification with an explicit `查看本次任务` entry, without claiming file success or
-  forcing navigation. Rejections and unknowns remain in the row with their safe next action.
-  Double clicks cannot duplicate work. Permission/queue/stale-definition refusals offer bounded
-  correction and a deliberate new command after reread. Lost/5xx/malformed responses retain the
-  principal/definition/request across reload/reconnect and offer exact reconciliation in the list;
-  a missing lookup is not permission to replay. Other rows keep independent feedback. Pending requests
-  previously submitted from the edit page remain reconcilable from the list after its button is removed.
+- **Run once success/failure/recovery:** the top-right success message says only `已受理`.
+  It gives no Task link and does not claim file success. A definite refusal gives one short
+  Chinese reason in the same place. Neither feedback changes the row or navigates away.
 - **Removal and records:** list `移除` reads exact reference impact and removal permission, provides
   no executable confirmation when impact is unreadable or blocked, and asks once before the existing
   checked DELETE. Each submission retains its exact request identity together with the source,
   operator and observed baseline for read-only reconciliation after an unknown response. Only that
   request can prove this removal; a same-object/same-baseline rejection in another tab never claims
   the committed one, and a legacy pending record without a request identity never claims a newer
-  identified command. A proved removal is ordinary success only while the same ID is still absent;
-  if another session re-creates it or current state is unreadable, a closable page notice states the
-  historical removal, current state and next action. `执行记录` has five columns and expands evidence
+  identified command. After a confirmed removal the card and backdrop fade before the row is
+  removed. Following rows move up once; removing the bottom row doesn't scroll to another part of
+  the list. If the ID was recreated or current state is unreadable, the short toast distinguishes
+  the historical removal from the current state. `执行记录` has five columns and expands evidence
   directly beneath the clicked row; the definition-cell button and row click stay synchronized, and
   no separate action column or recovered-success claim is shown.
 - **Scope and result:** whole-library/subdirectory sources work for Storage root and nonempty/nested
@@ -764,6 +767,9 @@ read/check.
   check permission and Active still matches the list. The check and any follow-up read do not
   display progress or shift the configuration and references. No secrets/private host paths or
   mutation-based probes.
+- **Add, Edit and Copy:** keep the list unchanged during the opening read. Open the complete form
+  in one entrance animation when its values and save authority are ready. If the read fails,
+  show a Chinese message in the upper right with the next step, without opening an empty form.
 - **More menu:** `复制` uses the Add Storage card's four steps, prefills the source settings, and
   suggests an editable unused ID. A copy saves as disabled; use its own `更多 → 启用` when ready.
   Enable, Disable and Remove show a compact centered confirmation card with the selected identity
@@ -790,18 +796,13 @@ read/check.
   Enable, Disable and Remove return to the same page with a green-check message in the upper right;
   an edited or added disabled Storage says it is currently disabled. The message disappears after
   about four seconds without moving the list or taking focus. The list itself is refreshed from the
-  published successor only: no row is inserted optimistically, and a fast reread shows no waiting
-  line. Confirmed Edit and Copy let the card and backdrop finish fading before highlighting the
-  changed row; with reduced motion the card closes immediately. The highlight plays once and
-  only if the published successor puts the row in the table, so a slow reread can still highlight
-  it after the short message has gone. Successful Enable, Disable and Remove also let the
-  confirmation card and backdrop finish fading before closing, without delaying the success message.
-  Confirmed Disable and Remove reread the list in parallel but keep it still during the fade.
-  Once the card is gone and the readback confirms the change, the disabled status appears or
-  the rows following the removed row move into place once. Reduced motion updates without a fade
-  or slide.
-- **List readback:** a slow Add/Edit/Copy reread states at a stable position that the list is
-  updating. Enable, Disable and Remove reread the same page without a progress message. If the
+  published successor only: no row is inserted optimistically. Confirmed operations reread the list
+  in parallel without changing it behind the card and backdrop fade. Once the fade finishes, a row
+  read back at the published revision is highlighted once for Add, Edit or Copy; a slow reread can
+  still highlight the row after the short message has gone. Enable and Disable reveal the read-back
+  state after the fade. Remove moves the remaining rows into place once. Reduced motion updates
+  without a fade or slide.
+- **List readback:** post-operation reads do not display progress, even when slow. If the
   reread is temporarily unavailable, the same account and page keep their last list explicitly
   marked as not current and only that page read can be retried; the confirmed write is never
   resent. The page's paging block stays in place, so waiting, failed and recovered rereads never
@@ -809,13 +810,10 @@ read/check.
   `返回第一页` stays usable. A rejected result is never presented as a refreshed confirmation, and
   authentication, permission, a genuine empty Active and an unusable Active snapshot keep their own
   authoritative states.
-- **Save feedback:** a rejected or unconfirmed Add/Edit/Copy Save is shown as one Chinese reason
-  and next step floating over the same card, so the confirmation summary, the step rail and the
-  footer keep their positions. The in-flight primary action keeps its own text, width and readable
-  state and only refuses a second submission. During Edit and Copy the background controls keep
-  their appearance and remain inactive. Only allowlisted backend categories map to authored
-  reasons; unknown categories fall back to a bounded Chinese sentence. Closing an ordinary notice
-  keeps the input and does not unlock Save; a pending readback entry stays reachable.
+- **Save feedback:** a rejected Add/Edit/Copy Save shows one Chinese reason and next step above
+  the card without moving the summary, step rail or footer. While submitting, the form and its
+  controls keep their content, positions and appearance without spinners or process text.
+  Closing a rejection notice keeps the input and does not bypass any required reread of Active.
 - **Detail failure/recovery:** explain actual failures in a Chinese floating notice without moving
   the facts when already loaded. The failed first read has a retry action; keep its explanation
   visible while retrying. For a known, retry-safe check
@@ -828,21 +826,17 @@ read/check.
   validation, permission or reference refusals preserve prior Active. Worker waiting leads to
   readiness diagnosis, not request resubmission.
 - **More-menu recovery:** a Chinese problem notice floats over the confirmation card without
-  replacing its facts or moving its buttons. After a stale rejection, reread the current object
-  and Active; reconfirm only if the intended change is still needed. A lost Enable or Disable
-  response keeps its existing notice and readback entry without repeating the write.
-  After a lost Remove response, the system automatically checks the exact target against the same
-  current Active. It keeps the card and background steady without showing a progress message,
-  then starts closing the card no later than two seconds after the response becomes uncertain.
-  If the current configuration no longer contains the target, the card closes and the upper-right
-  message reports that observed state. If the check cannot settle the result, the card also closes,
-  but the only indication is `移除待确认` beside that row's existing state in the same column.
-  No row is added for a target no longer listed. Closing the card does not cancel the check; if it
-  confirms removal later, the list updates and the upper-right message appears once. If the read times out,
-  reconnecting or successfully rereading the list triggers another read-only check. Neither path
-  resends Remove. The list updates after the card and backdrop close. If the list readback fails
-  after confirmed success, the upper-right message keeps its normal lifetime while the page
-  is marked as not updated; retry only the list read.
+  moving its facts or buttons. After a stale rejection, reread the current object and Active;
+  reconfirm only if the intended change is still needed. A reference block opens only the
+  reference card.
+- **Unconfirmed writes:** Add, Edit, Copy, Enable, Disable and Remove all use the same two-second
+  window from the final submit click. The system handles a definitive reply or read-only
+  verification as soon as it arrives. Until then the original card is steady and shows no
+  progress notice. If the result is still unknown at two seconds, the card begins its usual fade
+  and the upper right shows only `结果暂未确认，请刷新页面核对。` There is no pending label in the
+  table, banner or manual verification button. Reloading the page checks the original target
+  without resubmitting. A later verified result reports the current configuration once; an
+  inconclusive read does not claim success or failure.
 
 OpenList `rootPath` may be empty or `/`: display `提供商根目录` and preserve the exact provider-valid
 value through Save, inventory, detail and Edit. Other providers retain their own rules. A failed
@@ -1545,7 +1539,7 @@ Historical43/46 acceptance remains unchanged. Current settings follow accepted47
 rate follow accepted48, and creation/editing/list Run once follow accepted49 above.
 
 - **Entry/state:** shared-shell `自动化` opens the real definition inventory with plain-text names
-  and explicit 编辑／复制／运行一次 actions. Current create/edit cards and their legal deep links
+  and explicit 编辑／复制／运行一次／移除 actions. Current create/edit cards and their legal deep links
   remain; old definition/editor Web addresses use ordinary not-found under Slice52. Readback before/after
   enablement retains truthful disabled/unavailable states.
   Malformed/denied/not-found/read errors remain bounded; no grant-eligibility dependency returns.
@@ -1558,38 +1552,14 @@ rate follow accepted48, and creation/editing/list Run once follow accepted49 abo
   The standing header refresh button is removed. Failed list/record reads keep their local reload
   action; successful create/edit/copy and other existing commands read back the current list. Opening
   the create card still reads its required authority/definition without changing a header button.
-- **Create:** `自动化 → 新建自动化任务` opens one Chinese card over the current list; the creation
-  deep links reach the same experience. Enter a name, choose a ResourceLibrary and its whole scope
-  or a bounded subdirectory, then set the interval/daily/weekly/advanced Cron schedule and item limit.
-  Internal ID is generated automatically. Cron timezone and backend-calculated upcoming times are
-  explicit; preview writes nothing and supplies no execution authority. The default `创建任务` publishes
-  a disabled definition; explicitly selecting enablement changes the action to `创建并启用` and publishes
-  the enabled definition atomically with checked scheduled intent. Neither starts immediate work.
-  The limit bounds the complete source scope; overflow requires narrowing, never automatic batching
-  or first-N execution.
-- **Create feedback/return:** unchanged input closes directly. Edited input opens the independent
-  `放弃未保存的修改？` card with `继续编辑` and `放弃并关闭`. Cancellation, discard and success
-  preserve the list's page, scroll and entry focus. Success refreshes authoritative rows and
-  statistics and explains when the new row is outside the current page. While submitting, the
-  original action stays disabled without replacing its label or moving the form.
-  Rejection preserves correctable input; a peer conflict requires an explicit recheck before a new
-  create. An unknown response retains the original
-  principal/ID/candidate/base identity across close/reopen/reload and offers only `核对本次创建`,
-  never an automatic repost or a replacement ID. Failures and exit choices stay visible in the card,
-  with field correction and keyboard focus; narrow screens and reduced motion retain the journey.
-- **Configure/authorize:** New defaults disabled and can explicitly enable under `V2-AUTO-013`;
-  copy starts disabled without inherited authority. Ordinary editing opens the same Chinese card over
-  the list with exact saved values and returns there on Save. One focused checked Save
-  publishes only the intended definition. Checked enable/enabled-successor Save supplies scoped
-  scheduled intent with current execution permission and audit; there is no independent grant or
-  mandatory grant analysis. Confirmed Save reconciles the same editor's values/publication identity
-  so another Enabled edit/Save works, preserving later typing. Peer conflicts preserve input. Unknown
-  edit or a retained earlier toggle uses “核对本次发布” to read exact
-  principal/action/candidate/base/activation evidence without reposting; unknown Run once reconciles only its own principal/request identity.
+- **Definition actions:** the [current shared card journey](#current--automation-forms-and-direct-run-once-slice49-pass--closed)
+  owns creation, edit, copy, removal and Run once presentation and receipt feedback. A checked Save
+  only publishes the requested definition; an enabled publication carries the scoped scheduled
+  intent under current permission and audit. Reading the schedule preview writes nothing and
+  cannot grant execution authority.
 - **Scheduled success:** each valid due occurrence creates one linked pinned run and executes through
   the existing Worker/OrganizerExecutor without another per-run click, with independent item results.
-- **Run once:** use the saved row's `运行一次 → 确认运行`, not the edit card. Acceptance shows a
-  short message with a link to the admitted Task; rejection or an unknown response stays with the row.
+- **Run once:** use the saved row's `运行一次 → 确认运行`, not the edit card.
   The published definition supplies the bounded manifest without another file selection. One explicit
   command admits the Task before readiness. Ready items execute without a second confirmation.
   Four-type recovery still needs explicit continuation; no schedule advancement or old grant consumption.

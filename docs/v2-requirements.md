@@ -253,34 +253,36 @@ B 最终包 `60798c3e50fdc62a6d46b6ee439e2406751ecfd3:TASK.md`。下表全部为
 停用和移除确认同样使用短提示；并发后仅在仍需操作时重新确认。回执未知时按精确目标和同一当前 Active
 只读核对，不自动重发。旧两字段复制 API 语义不变。
 
-独立修复 `PATCH-20261203-1` 细化 `V2-UX-007`：添加、编辑、复制的在途主按钮保持原文、尺寸和可读
-状态，只拒绝重复提交；失败、待核对和复制源变化作为中文浮层覆盖在同一卡片上方，不进入滚动正文，
+[已验收的独立修复](https://github.com/kentinya/mediaflow/blob/9c6d283d04060f6f6f132cf1a7f8144d0328bc60/TASK.md)
+保留原验收事实，以下为更新后的 `V2-UX-007/008` 当前行为。添加、编辑、复制读齐数据和保存授权后，才用原动画打开
+完整表单；读取期间不显示空卡、过程提示或改变背景控件，读取失败时仅在右上角说明原因和下一步。
+提交期间按钮的文案、样式和位置不变，无转圈或过程说明；明确拒绝和复制源变化作为中文浮层覆盖在同一卡片上方，不进入滚动正文，
 因此确认摘要、步骤和页脚位置不变。拒绝只按稳定错误码与允许的分类显示中文原因和下一步，未知分类
-使用中文兜底，不显示内部码或后端自由文本；关闭普通提示保留输入且不解除待核对保护。提交成功只从
-所见的正确页、账号和发布后的 Active 回读条目，不乐观插入数据。编辑、复制在途不改变背景按钮样式；
-成功时仍立即弹右上角短提示，卡片和遮罩淡完才移除，减少动态效果时直接收卡。变化行在回读结果确实
-包含该发布版本且行已入表时只高亮一次；编辑、复制的高亮还要等卡片退完，所以晚到的清单仍会高亮。
-慢读在原地说明正在更新；回读失败时把上次清单明确标为未更新，只重读该页，不重发已确认写入。
+使用中文兜底，不显示内部码或后端自由文本；关闭拒绝提示保留输入，仍需重新读取时不解锁保存。提交成功只从
+所见的正确页、账号和发布后的 Active 回读条目，不乐观插入数据。成功时仍立即弹右上角短提示，
+卡片和遮罩淡完才显示读回的清单，减少动态效果时直接收卡。变化行只有在清单读回确切的发布版本后
+才高亮一次。回读不显示进度；失败时把上次清单明确标为未更新，只重读该页，不重发已确认写入。
 回读失败与重试期间，原分页区和表格留在原位；「继续显示更多」待该页重新读回后才可用，
 「返回第一页」按当前游标保持可用。
 
-同一修复细化 `V2-UX-008`：启用、停用、移除配置读取完成后直接打开确认卡；初次读取、提交、核对及
+`V2-UX-008`：启用、停用、移除配置读取完成后直接打开确认卡；初次读取、提交、核对及
 操作后的清单回读不显示过程提示。停用或移除前读到引用拦截时只打开引用卡，不显示确认按钮。停用只列出
 启用库；移除同时列出停用库。确有启用库时标题为「仍有启用的库引用」，停用库引用仍拦截移除。
 其余确认卡及按钮保持位置、文案及可读外观，问题用中文浮层说明；核对时原提示不消失。
-已确认成功保留右上角短提示，卡片及遮罩完整淡出后才卸载。确认停用或移除时并行回读，遮罩退完前
-保持原清单；退完且同页回读确认后，停用更新状态，移除让后续行平滑上移一次。减少动态效果时直接收卡
-和更新。启停写请求回执未知仍沿用原卡浮层，原行消失也保留清单中的只读核对入口。移除回执未知由系统
-只读核对原 ID 与同一当前 Active；不弹过程提示，回执未知后最多等待核对两秒就开始收卡，背景清单到退场后再更新。
-确认目标已不在当前配置时，右上角只提示一次「已核对」；尚未确认时，退场后只在仍可见的对应存储行
-「状态」旁显示「移除待确认」，不加列、横幅、手动核对或占位行。关卡不取消核对；只读核对超时后，
-恢复网络或成功重读清单时再次核对，不重发移除。实际清单读失败仍可重新读取原页。
+已确认成功保留右上角短提示，卡片及遮罩完整淡出后才卸载。启用、停用和移除均并行回读，遮罩退完前
+保持原清单；退完且同页回读确认后，启停更新状态，移除让后续行平滑上移一次。减少动态效果时直接收卡
+和更新。实际清单读失败仍可重新读取原页。
+
+添加、编辑、复制、启用、停用、移除使用同一套回执反馈：从点击最终提交开始计时，收到明确回执或只读核对
+得出结果就立即处理；两秒后仍无结果则开始淡出，并且只在右上角提示「结果暂未确认，请刷新页面核对。」。
+不显示待确认浮层、表格标记、横幅或手动核对入口。系统按提交目标与一致的当前 Active 自动只读核对，刷新
+页面也核对原操作，不重发写入。稍后确认时只提示一次核对所见状态，不把未确认当作失败。
 
 「查看」读取成功时直接打开含基本信息、引用情况的完整卡；自动只读检查及回读不显示过程提示，
 实际问题用中文浮层说明且不推移正文。首次读取失败可在原卡重读，重读期间继续显示原问题。
 查看取消或被其他操作取代时，迟到的首次读取不打开旧卡，也不触发新检查。
 
-同一修复移除存储管理页的 Web 类型筛选：表格上方不再显示提供商类型数量汇总，也没有
+存储管理页不提供 Web 类型筛选：表格上方不再显示提供商类型数量汇总，也没有
 「全部类型」或筛选空态；表格保留类型列和添加/编辑/复制的类型字段，以原分页浏览全部存储。
 页内「继续显示更多」只看是否还有下一页，「返回第一页」只看当前游标，因此从末页（含移除末页对象
 后的空页）也能回到首批条目。首次进页、翻页和保存后回读都不发送 `family`；清单 API 的
@@ -308,30 +310,20 @@ and the accepted creation-card journey; copy still starts disabled without inher
 `V2-AUTO-014/015` refine the existing `V2-AUTO-001/002/004/011` experience without new execution
 authority. Frozen V1 and all prior acceptance facts remain unchanged.
 
-The user-authorized 2026-12-02 V7 correction adds editable Web Copy, explicit Run-once
-confirmation and list removal presentation without changing backend execution, publication,
-permissions or completed/uncertain non-replay semantics.
+The user-authorized Web corrections retain editable Copy, explicit Run once confirmation, and
+separate list removal. They refine the inventory, card transitions and receipt feedback without
+changing execution authority or completed/uncertain non-replay rules.
 
 | ID | Requirement | Acceptance meaning |
 |---|---|---|
 | V2-AUTO-013 | Creation offers explicit optional enablement, and later enable/disable remains available. | The Chinese enable control defaults off; omitted create input remains disabled and invalid truthy values cannot enable. One form submission completes the selected result in normal success, using either atomic publication or safe composition of existing checked create/enable commands. Current configuration management/activation and scheduled execution permissions, exact scoped intent, audit and publication limited to the submitted definition remain. After creation, the edit card supports explicit enable/disable regardless of the initial choice. Each rejected command preserves its prior Active; if composed steps create the definition but enablement fails/becomes unknown, show that real state, retain its ID and original intent, and reconcile the actual submitted step before further commands. No duplicate creation, blind unknown replay, silent downgrade or false full success. Copy stays disabled; publication itself admits no Task/Run once, and Scheduler follows the saved schedule. |
-| V2-AUTO-014 | Ordinary creation, saved-definition editing and an editable Copy card share the Chinese form interaction in the list context. | Share fields, validation, bounded directory browsing, interval units, daily/weekly time choices, advanced Cron/timezone, backend upcoming times, limits, motion/reduced-motion, keyboard focus and narrow-screen layout. Editing preserves identity and exact saved values, including arbitrary legal Cron and fractional intervals; diagnostics are not ordinary operator chores. Copy opens prefilled from the read-only copy candidate, allows ordinary field edits, keeps the new identity immutable and remains disabled, and publishes only from one Save. Each edited Copy submission retains a request identity with its frozen candidate; reconciliation binds that request, principal, source, Active baseline and copy ID, reports the candidate name from committed evidence, and reads current saved state separately. An empty snapshot or copy ID alone is never proof of non-publication. Remove edit Run once buttons; the editor retains enable/disable after creation. Cancel/discard/save/error/unknown flows preserve input and valid list context; submitting prevents duplicates, own confirmed Save allows continued editing and peer changes require explicit reread. Removal retains its separate list confirmation and reference-safe authority. |
-| V2-AUTO-015 | The definition list opens one Run once confirmation and admits only from the explicit confirmation, with correct confined scope and transient feedback. | `运行一次` binds the exact observed saved definition/principal/request/pin and shows task name, ResourceLibrary, source scope and min(configured limit, 100); Cancel is the initial focus and no request is sent before `确认运行`. Backend analysis/planning/checks remain unchanged. A changed definition is reread for review, never silently replaced in the submitted command. Accepted feedback is a non-focus-stealing short toast with an exact `查看本次任务` entry; rejected and unknown results remain readable and actionable in the row. Remove edit Run once; its already-submitted pending requests remain reconcilable in the list. Disabled definitions remain runnable with manual execution permission without enabling/advancing the schedule. Trusted source composition/consumption agree for whole-library/subdirectory and empty/nonempty nested roots. Unsafe scope/pin mismatch, or directory read failure preventing full enumeration/incomplete/overflow scope cannot become healthy empty or first-N execution. Individual file read/processing failures keep independent outcomes under V2-TASK-012–014. Retain stability, bounds, source ownership, authority, request deduplication, principal-scoped reconciliation after reload/reconnect, native four-type recovery and completed/uncertain non-replay. Admission is not file success. |
+| V2-AUTO-014 | Ordinary creation, saved-definition editing and an editable Copy card share the Chinese form interaction in the list context. | Share fields, validation, a bounded directory picker, interval units, daily/weekly time choices, advanced Cron/timezone, limits, keyboard focus and narrow-screen layout. Frequency changes keep the selector in place and transition the fields without loading UI. Show only the first backend-calculated time on one line; it appears without resizing the form and stays in place when enablement changes. Respect reduced motion. Editing preserves identity and exact saved values, including arbitrary legal Cron and fractional intervals; diagnostics are not ordinary operator chores. Copy opens prefilled from the read-only copy candidate, allows ordinary field edits, keeps the new identity immutable and remains disabled, and publishes only from one Save. Each edited Copy submission retains a request identity with its frozen candidate; reconciliation binds that request, principal, source, Active baseline and copy ID, reports the candidate name from committed evidence, and reads current saved state separately. An empty snapshot or copy ID alone is never proof of non-publication. Remove edit Run once buttons; the editor retains enable/disable after creation. The complete form opens only after its data read. Submit shows no intermediate UI. Refusal keeps the input with a Chinese floating message; confirmed Save closes before the readback row highlights. The system verifies unknown receipts without replay, closes at two seconds if unresolved, and directs the operator to refresh. Reopening a confirmed Save allows continued editing; peer changes require explicit reread. Removal retains its separate list confirmation and reference-safe authority. |
+| V2-AUTO-015 | The definition list opens one Run once confirmation and admits only from the explicit confirmation, with correct confined scope and transient feedback. | `运行一次` binds the exact observed saved definition/principal/request/pin and shows task name, ResourceLibrary, source scope and min(configured limit, 100); Cancel is the initial focus and no request is sent before `确认运行`. Backend analysis/planning/checks remain unchanged. A changed definition is reread for review, never silently replaced in the submitted command. Accepted feedback is a non-focus-stealing `已受理` toast without a Task link. Definite refusal uses one short reason in the same place; unresolved receipts use automatic verification, not row controls. Remove edit Run once; its already-submitted pending requests remain reconcilable in the list. Disabled definitions remain runnable with manual execution permission without enabling/advancing the schedule. Trusted source composition/consumption agree for whole-library/subdirectory and empty/nonempty nested roots. Unsafe scope/pin mismatch, or directory read failure preventing full enumeration/incomplete/overflow scope cannot become healthy empty or first-N execution. Individual file read/processing failures keep independent outcomes under V2-TASK-012–014. Retain stability, bounds, source ownership, authority, request deduplication, principal-scoped reconciliation after reload/reconnect, native four-type recovery and completed/uncertain non-replay. Admission is not file success. |
 
-The accepted [standalone UI correction](https://github.com/kentinya/mediaflow/blob/8a37d1a17526347116df528dcba0467f0fdfe766/TASK.md) refines
-`V2-AUTO-002/014`: Copy is adjacent to Edit in the list and completes there with the exact disabled
-copy's edit entry. It uses the displayed saved source and matching publication baseline; stale views
-are reread before a new explicit command. Each attempt has its own feedback; unknown outcomes retain
-exact principal/source/baseline reconciliation, including legacy pending sessions and off-page
-sources, without automatic resubmission. Create/edit share a compact accessible enable switch saved
-through Create/Save; remove the separate lifecycle button group and extra list-background location
-label. Reference-safe removal and existing permissions/publication semantics remain unchanged.
-
-The user-authorized `PATCH-20261202-2` correction keeps the submitted form, footer and scroll
-position stable while a command is in flight. Confirmed success uses the list toast; refusals,
-conflicts and outcomes to reconcile use a dismissible card message without shifting the form.
-Create and Copy keep their submitted values fixed while waiting or reconciling; Edit preserves
-input entered after Save.
+The accepted [standalone UI correction](https://github.com/kentinya/mediaflow/blob/8a37d1a17526347116df528dcba0467f0fdfe766/TASK.md)
+introduced adjacent Copy and Edit and the compact enable switch. The CURRENT Web journeys below
+supersede its earlier copy edit link, manual receipt checks and definition paging, without changing
+exact-source Copy, publication authority or the original acceptance record.
 
 The [CURRENT journey](product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed)
 and [CURRENT architecture](architecture.md#current--automation-forms-and-direct-run-once-slice49-pass--closed)
@@ -644,7 +636,7 @@ The stable rows incorporate these amendments; historical43 delivery/closure is u
 
 | ID | Requirement | Acceptance meaning |
 |---|---|---|
-| V2-AUTO-001 | One native Automation workspace provides definition inventory and execution records in the shared shell; runtime settings move to System Settings under the accepted Slice47 amendment. | One Chinese content title and two tabs retain consistent controls, content boundaries and focus styling. Old settings links reach System Settings. Preserve authoritative metrics, unavailable/empty/denied/error guidance, bounded server paging and responsive/keyboard/deep-link reachability. Under the user-authorized `PATCH-20261202-2` correction, the Web task list is ordered by name without search, enabled-state or source-library filters, or a sort control. Old task-list links ignore retired filters and discard cursors scoped to a different query. Definition API queries and execution-record filters remain unchanged. V2-AUTO-016 retires the old definition/editor Web journey; names are plain text and current create/edit cards remain. Neither correction rewrites historical43 delivery. |
+| V2-AUTO-001 | One native Automation workspace provides definition inventory and execution records in the shared shell; runtime settings move to System Settings under the accepted Slice47 amendment. | One Chinese content title and two tabs retain consistent controls, content boundaries and focus styling. Old settings links reach System Settings. Preserve authoritative metrics, unavailable/empty/denied/error guidance and responsive/keyboard/deep-link reachability. The Web task list adds new definitions at the top and reads more bounded batches on scroll, without a count footer, visible pagination, filters, sort control or intermediate loading notice. At the 10,000-definition cap, the Web disallows New and Copy and the backend refuses new focused publications. Old task-list links ignore retired controls. The definition API keeps its previous orderings; execution-record filters and paging remain. V2-AUTO-016 retires the old definition/editor Web journey; names are plain text and current create/edit cards remain. Neither correction rewrites historical43 delivery. |
 | V2-AUTO-002 | Definition lifecycle uses typed forms and one focused checked Save to publish the intended automatic-organization successor. | There is no mode selector or conversion action. Create/copy/edit/enable/disable/reference-safe remove retain whole-document validation, applicable evidence, RBAC, audit and optimistic concurrency with publication limited to the submitted definition. Web Copy opens an editable prefilled card and its compatible Copy command binds the actual submitted candidate, source and observed Active; the new identity is fresh, disabled and authority-free, and the source is unchanged. Legacy authority-only Copy calls remain compatible. Removal starts from its own list confirmation and binds each submitted DELETE to a request identity in the checked audit; reconciliation of an unknown outcome matches that identity when present, so a rejected same-object/same-baseline request or a legacy pending record without identity cannot claim another submitted removal. Legacy DELETE calls remain compatible. Published, enabled, authorized and running states remain distinct; removal preserves history. |
 | V2-AUTO-003 | Native V2 combines exact zero-mutation planning with explicit scoped scheduled execution intent. | V2-AUTO-010 supplies intent through checked Enabled/enabled-successor publication and withdraws it through disable/removal; no independent grant or mandatory pre-analysis. Analysis never grants permission. Due execution retains pinned scope, full per-item plans and current permission/capability/conflict/effect checks before mutation. |
 | V2-AUTO-004 | Run once directly organizes one published definition’s bounded saved scope without changing its schedule. | Under V2-AUTO-011, one explicit command supplies current-principal one-run intent and admits the Task before readiness, with no file picker, prior grant/analysis or post-admission second gate. The Web list uses the V2-AUTO-015 confirmation before issuing that command. Complete enumeration within min(itemLimit,100), real stability and backend plans/checks precede effects; incomplete/overflow never executes first N. Empty alone is no-work. Four business blockers use explicit safe recovery; source ownership, exact request reconciliation, independent outcomes and successful/uncertain non-replay remain. Disabled definitions can run once without enabling. Old scan/plan definitions and analysis-only records acquire no execution authority. |
