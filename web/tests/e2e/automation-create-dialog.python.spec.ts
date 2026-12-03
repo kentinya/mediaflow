@@ -538,6 +538,10 @@ test("retains a lost create response and reconciles after reload without resubmi
   await openCreateCard(page);
   await page.getByLabel(/任务名称/).fill("丢响应任务");
   await page.getByLabel(/资源库/).selectOption("source");
+  // Measure the feedback layer after the independent schedule preview settles.
+  await expect(
+    page.locator(".mf-automation-create-upcoming > li").first(),
+  ).toBeAttached();
   // Scroll the card's own body to the submitted control row: the unknown
   // outcome must explain itself without moving this reading position.
   await page.getByLabel("处理上限").scrollIntoViewIfNeeded();
