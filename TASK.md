@@ -120,6 +120,8 @@ npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/
 
 ## Developer 交接
 
+实现检查点：`b23ef238`（产品与文档）、`c8edf263`（本交接）。
+
 - **卡片在途。** 添加、编辑、复制的保存按钮在途保持原文、宽度和可读外观，只保留原有禁用与
   重复提交保护；`aria-busy` 仍在卡片上。确认成功退场期间不重新放开提交。
 - **中文浮层。** 失败、待核对与复制源变化改为 `.mf-storage-save-layer`，绝对定位覆盖在表单区
