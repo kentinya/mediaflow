@@ -461,3 +461,46 @@ Next: SAME TASK FIX LOOP
 
 复现来自正式页面入口和真实发布，仅丢弃回执。两项未通过，完整门禁待返修后运行。命令、截图和 trace：
 `.git/validation-evidence/c5a55aa3/b-review/`。不改 Slice、Roadmap 或 Progress。
+
+### Developer Handoff — READY FOR B REVIEW（第五轮返修）
+
+```text
+Status: READY FOR B REVIEW
+Implementation: e12bd4c3
+Task Base: b42edd6ba11813e3c03c71e3949cbc728b0d25ee
+Parent candidate of the fixes: c5a55aa382f8ead324b724e2c0ddde7d985dca79
+```
+
+**改动。** `web/src/features/operations/`：
+
+- **编辑页脚。** `AutomationEditDialog` 删除 `pendingAfterSubmit` 的页脚替换分支。等待回执、结果待核对与
+  核对完成后，页脚都保持提交前原文「保存发布后返回自动化列表；运行一次请在任务列表对已保存的定义发起。」；
+  待核对及其结果只由 `AutomationFormMessage` 浮层承载。只读「核对本次发布」、关闭后「查看待处理提示」重开、
+  编辑卡提交后输入的保留方式均未改。
+- **重开的待核对新建卡。** `AutomationCreateDialog` 在恢复保留命令（`createFormFromPublication`）时加
+  `setSubmissionLocked(true)`，沿用新建／复制已有字段锁：名称、资源库、范围、频率、上限、启用开关与目录浏览
+  都不可修改，主操作只有「核对本次创建」。读回成功到退场结束保持锁定；确定拒绝时既有逻辑解锁，正常修改不变。
+
+**测试。**
+
+- 真实入口 `automation-lifecycle.python.spec.ts`「a submitting save blocks accidental departure; an unknown
+  outcome stays reconcilable」改为 390×520。先等真实时间预览读回，把正文滚到末尾后依次比较提交前、
+  结果待核对、关闭后从列表重开、核对完成四种状态的正文高度、正文滚动位置、页脚 top／高／说明。
+  核对完成后仍只 1 次 PUT，落库名称为「结果待核对名称」。
+- 真实入口 `automation-create-dialog.python.spec.ts`「retains a lost create response and reconciles after
+  reload without resubmitting」补关闭 → 从列表重开：名称仍是「丢响应任务」，名称、资源库、启用开关均
+  disabled，核对入口可见；核对后仍只 1 次 POST。
+- 新增 Vitest「keeps a restored pending create read-only so later input is not discarded」：提交失响应 →
+  关闭 → 重新挂载，断言恢复的命令只读且核对是唯一动作。
+- 反证：把编辑页脚替换分支放回候选，真实编辑用例报 body 282→300、页脚 113→95、说明被替换；
+  去掉恢复分支的字段锁，真实新建用例与新 Vitest 均失败。
+
+**实测。** 证据 `.git/validation-evidence/patch-20261202-2-dev-round5/`（`runs.md`、`candidate.diff`）。
+
+- `src/features/operations` 34 文件 528 例通过；专项 4 文件 63 例通过。
+- `typecheck`、`lint`、`format:check`、`build`、`git diff --check` 通过；治理检查 PASS。
+- `automation-presentation.spec.ts` 10 例通过。
+- 真实 Python／SQLite + 生产构建：`automation-{lifecycle,create-dialog}.python.spec.ts` 合并 44 例通过。
+
+**未做。** 未改后端、发布协议、权限、持久化、执行记录、复制卡与其他卡片；未推送、未部署；
+未执行 B 的 T3 验收与真实站点复核。Slice、Roadmap、Progress 未变。本交接不声明 PASS。
