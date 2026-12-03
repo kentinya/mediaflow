@@ -1,18 +1,115 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task PATCH-20261203-1 — 存储保存反馈与清单位置稳定
 
-B 独立验收 **PASS**：`PATCH-20261202-2` — 自动化弹卡与任务列表稳定性（T3）。
-完整审查范围：`b42edd6ba11813e3c03c71e3949cbc728b0d25ee..42cd848c729397efaf52e209e412617a4166968a`。
-产品候选和原 Task 交接见 `82d4dbf7:TASK.md`；其后只同步一处验收测试，产品未改。
+2026-12-03，用户已授权激活本独立修复。Developer 按本 Task 实施并交 B 独立复核。
 
-- 从任务列表新建、编辑、复制、运行一次和移除：新建和编辑各提示一次；长名称副本按名称排序入表，
-  不挤动原有列，窄屏保留来源行和横向位置。运行与移除确认卡正常退场；移除在途不显示「待核对」。
-  末页移除回可读页，运行受理可直达本次任务且不改变定时计划。
-- 清单读回失败，用「刷新」恢复原页，不重发复制；若副本在别页，同一提示说明并能直达正确副本。
-  新建回执丢失后，关闭、重开再核对只读取原提交。
-- 操作域 Vitest **528** 例、通用 Playwright **20** 例通过。原生 Python／SQLite Playwright 首轮
-  **61 通过、1 失败**：关闭新建待核对提示时，独立的时间预览恰好更新，改变滚动数值，但处理上限字段
-  和页脚未移动。只让该测试在预览完成后取基准，原断言全部保留，专项复验通过；跨页复制及读回
-  失败恢复补验通过。生产构建、类型、Lint、格式、治理和 diff 检查通过。
-  证据在本机 `.git/validation-evidence/82d4dbf7/b-review/`。
+```text
+Task ID: PATCH-20261203-1
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: PLANNED
+Task Base: c9944f2ec186bfc3e7d285802c4baf18422c7eec
+Difficulty: Medium
+Test Level: T3
+Planner / Reviewer: B
+Implementation Authorization: USER AUTHORIZED
+```
 
-无后续 Task；Slice 60、Roadmap、Progress 不变。测试站保持关闭；未推送、未部署。
+规划前 `main` 工作区及暂存区干净；激活前仅有本 Task 草案，工作区与 Git 可写，治理检查通过。
+上一个独立修复的验收保留在 `c9944f2e:TASK.md`；不重开已验收 Task 或 Slice。参考
+[存储管理旅程](docs/product-experience.md#storage-management-and-root-recovery)、
+[配置权威](docs/architecture.md#configuration-authority-and-runtime-binding)、
+`UX-001/002/004/007/009`、`REQ-STO-004/005`、`V2-UX-004/007/008/015`。
+交互参考《MediaFlow-存储保存反馈-离线设计稿.html》的最后一版，SHA-256
+`230ec74091d8f3453a7e84741faeb192c741fba3d61e68a0be9a10a4de6774f6`；
+固定副本和 Base 复现位于本机 `.git/validation-evidence/c9944f2e/storage-feedback-base/`。
+离线稿用于验收可见行为，不作为生产实现。
+
+### 目标与 Base 缺口
+
+从「存储管理」的添加、编辑、「更多 → 复制」完成四步表单；提交时表单稳定，失败可在原卡修正或核对，
+确认成功时返回原清单。滚到底部再切换存储类型时，筛选区和结果保持原浏览位置。
+
+- `StorageEditDrawer.tsx` 在途将三个主按钮都换成「保存中...」，导致宽度变化；失败和待核对块插入
+  滚动正文。在 Base Chromium 和本地模拟 API 中，失败后确认摘要下移 65–83 px。
+- `StorageManagementPage.tsx` 把后端检查的分类码和英文建议拼进提示；新增启用项无成功提醒，
+  新增停用项的「已保存」横幅把清单下推 152 px。复制已保留的提交意图在写请求尚未结束时
+  就会显示为「待核对」。同一清单回读失败会换掉整个列表。
+- 切换类型时等待横幅和条件出现的「全部类型」挤动正文；结果变短后，浏览器压缩可滚范围。
+  390×520 原生点击复现：底部滚动值 225 px，等 SMB 时表头从 192 下推到 391 px；
+  读回 1 行后滚动值降为 74 px。未发现筛选处理器主动回顶。
+
+### 实施范围与步骤
+
+1. **卡片在途。** 主按钮保持原文、尺寸和可读状态，沿用禁止重复提交与离开保护，不加进度文案或转圈；
+   确认成功退场期间不重新放开提交。保存前保留现有校验、提交意图及核对信息，只把**当前**复制的
+   未决入口推迟到确实待核对，其他未决事项照常可达。
+2. **中文浮层。** 在同一张卡上方居中覆盖，不占正文布局，沿用成功短提示的视觉风格。
+   按稳定错误码与允许的分类映射中文原因和下一步，保留受影响对象的安全名称；未知分类给中文兜底，
+   不显示后端自由文本或内部码。确定拒绝说明未保存、必要时引导修正或重读；配置冲突和回执未知
+   区分呈现，继续用现有只读核对入口，已有复制源复核选项保留。字段本地校验仍就地显示，
+   不把可修正字段错误转成通用通知。关闭普通提示不丢输入；待核对入口不自行消失或因关闭提示解锁。
+3. **成功与清单回读。** 添加、编辑、复制各显示一次右上角绿色短提示，约 4 秒；添加停用项同提示
+   说明状态，不插入常驻横幅。既有成功退场、焦点回归、筛选／分页条件、表格横向位置保留。
+   只从正确选区、账号和已读回配置更新条目，不乐观插入数据，不整表重播动画；可见的新增／变化行
+   只轻微高亮一次。快读不闪提示；慢读在稳定位置说明更新中或当前仍在看上次结果。
+   写入已确认但回读临时不可用时，保留同账号同选区上次清单、明确标记未更新，仅重读该清单。
+   旧清单不作为可执行动作或核对成功的依据；401/403、真实空、无 Active 分支仍走原权威状态，
+   不以旧清单覆盖。
+4. **筛选位置。** 从可见类型按钮切换，仍从该类型第一页读。「全部类型」在稳定位置，不因条件切换
+   插入一整行；等待、新清单变短、清除筛选均不强制回顶、不来回推挤。用有界布局保留当前视口，
+   不缓存已隐藏行来撑版；用户主动滚动后尊重新位置，不把人拉回旧锚点，不留下无限空白。
+   快切和分页各走原查询条件，迟到响应不串结果或恢复过时位置。
+
+### 验收
+
+- **三个真实入口：** 桌面与 390×520、深浅主题、减少动态效果、键盘，在点前／在途／回包或退场时
+  取帧：确认正文、相对卡片位置、正文滚动和页脚不因状态重排。每次显式有效提交只发一个原请求。
+- **失败和恢复：** 覆盖输入无效、重复 ID、只读检查（含非当前存储的依赖失败）、权限拒绝、并发冲突、
+  未知回执、核对读取失败。确认拒绝时原配置和输入保持；未知回执不称作失败或已发布，核对只读，
+  复制关卡重开及原来源行消失后仍有入口。核对不使用旧清单，不放开原保护。
+- **成功和清单：** 覆盖启用和停用新增、编辑、停用副本；四秒提示独立于清单读回。快速、慢读、读回失败
+  后重读均不重发写入；不因长名称挤动已有列，不因结果不在当前筛选／页就强制跳转或假造可见行。
+  无活跃配置、会话失效或权限变化时不得把旧数据显示为当前状态。
+- **筛选和分页：** 在桌面短窗、390×520 从已滚到底部且按钮可见的位置实际点击类型、再清除筛选；
+  跨等待和结果替换按帧检查筛选、表头及滚动位置。覆盖结果缩短／空、快切、主动滚动、键盘、分页及
+  横向滚动；读取之外不发存储命令。正常新结果与上次结果标识准确。
+
+### 验证计划
+
+**Developer：** 增补 `StorageManagementPage.test.tsx` 和两条浏览器入口的受影响用例；
+将旧的英文和等待横幅断言替换为对应的中文、不移位、权限、回读及命令次数断言，不删原行为覆盖。
+从仓库根目录执行：
+
+```sh
+npm --prefix web run test -- run src/features/storage/StorageManagementPage.test.tsx src/shared/api/storage-management-api.test.ts
+npm --prefix web run typecheck
+npm --prefix web run lint
+npm --prefix web run format:check
+npm --prefix web run build
+npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts -g 'storage feedback|keeps the inventory position'
+npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'storage feedback'
+git diff --check
+```
+
+新用例标题使用命令所列标记。模拟链路控制快慢响应、读失败与迟到响应；原生用例核对实际发布、旧输入、
+读回及原命令次数。Developer 交付受影响结果，不运行全库回归。
+
+**B：** 在准确候选上独立审查 Base..Head，复验上述静态门禁及实景，运行完整存储模块回归；
+用原生构建和独立 Python／SQLite 核对真实 Save、受控失响应、筛选定位和只读恢复。
+不碰生产媒体或远程存储。测试、命令计数、前／中／后帧与减少动态效果结果保留在候选证据目录。
+
+```sh
+python3 scripts/check_governance.py
+npm --prefix web run test -- run src/features/storage src/entities/storage src/shared/api/storage-management-api.test.ts
+npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts
+npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts
+.venv/bin/python -m unittest discover -s tests -p test_storage_page_local_save.py
+.venv/bin/python -m unittest discover -s tests -p test_v2_storage_operations.py
+```
+
+### 不在范围内
+
+不改 API、校验、发布、Storage 文件效果、权限、并发围栏、持久化、原核对判定或自动重发规则。
+「查看」的只读检查与「更多」启用、停用、移除的命令和卡片不重设计；仅验证不被清单改动破坏。
+不改其他页面或全局滚动规则，不打包演示数据／计时器，不重开已验收 Slice，不推送或部署。
+如需改变写入互斥、未知结果解锁、权限或 Active 语义，停止扩展并交 B 重新定级。
