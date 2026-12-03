@@ -459,7 +459,19 @@ describe("Automation list Copy", () => {
       ) {
         return jsonResponse(copyPublication(editedCopy));
       }
-      return baseResponder()(call);
+      if (call.url.includes("cursor=page-2")) {
+        return jsonResponse({
+          ...listDocument([editedCopy]),
+          total: 2,
+          previous_cursor: "page-1",
+        });
+      }
+      return baseResponder({
+        ...listDocument(),
+        total: 2,
+        truncated: true,
+        next_cursor: "page-2",
+      })(call);
     });
     const { table, router } = await renderConnected();
     const dialog = await openCopyCard(user, table);
@@ -497,16 +509,21 @@ describe("Automation list Copy", () => {
         itemLimit: 7,
       },
     });
-    // The real read-back decides the list feedback: this fixture's read never
-    // shows the copy, so the toast says so instead of fabricating a row.
+    // The copy is on the next page. Its absence from the original page must
+    // not persist as a toast claim when the operator turns the page.
     expect(
       await screen.findByText(
         /已保存停用副本「Edited copy」；来源任务和运行授权保持不变。/,
       ),
     ).toBeVisible();
     expect(
-      await screen.findByText(/当前筛选或分页下不显示该任务/),
+      await screen.findByText(/本页未显示该任务，可翻页查看/),
     ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "下一页" }));
+    expect(
+      await screen.findByText("Edited copy", { exact: true }),
+    ).toBeVisible();
+    expect(screen.queryByText(/本页未显示该任务/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "编辑副本" }));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(

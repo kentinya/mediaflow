@@ -37,20 +37,11 @@ for (const width of [1536, 390]) {
     ).toHaveCount(0);
     await expect(title).toHaveCSS("font-size", width === 390 ? "24px" : "30px");
     await expect(title).toHaveCSS("font-weight", "700");
-    const search = main.getByRole("searchbox", { name: "搜索", exact: true });
-    await expect(search).toBeVisible();
-    expect(
-      await search.evaluate((el) => el.getBoundingClientRect().height),
-    ).toBeGreaterThanOrEqual(34);
-    await search.focus();
-    expect(
-      await search.evaluate((el) => getComputedStyle(el).outlineStyle),
-    ).toBe("solid");
-    // Leaving the unchanged search field is not a filter change: the page it
-    // already reflects is not re-submitted and the operator's view stays put.
-    const urlBefore = page.url();
-    await title.click();
-    await expect(page).toHaveURL(urlBefore);
+    const definitions = main.getByRole("region", { name: "自动化任务列表" });
+    await expect(definitions.getByRole("table")).toBeVisible();
+    await expect(definitions.getByRole("searchbox")).toHaveCount(0);
+    await expect(definitions.getByRole("combobox")).toHaveCount(0);
+    await expect(definitions.getByLabel("来源库")).toHaveCount(0);
     const assertNoOverflow = async () => {
       expect(
         await page.evaluate(

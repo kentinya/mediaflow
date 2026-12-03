@@ -326,7 +326,9 @@ test("creates one disabled definition from the list card and keeps the list cont
 test("restores the default list position after cancelling the create card", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  // The list no longer has a filter toolbar. Use a short viewport so this
+  // small fixture still offers the same 100px of real document scroll.
+  await page.setViewportSize({ width: 390, height: 520 });
   const before = await harnessState(page);
   const entry = await connectToScrolledList(page, "/operations/automation");
   const api = recordApiCalls(page);
@@ -346,10 +348,10 @@ test("restores the default list position after cancelling the create card", asyn
   expect(api.filter((call) => call.method !== "GET")).toEqual([]);
 });
 
-test("restores the filtered list position after discarding typed input", async ({
+test("restores the list position and drops old filters after discarding typed input", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 390, height: 520 });
   const before = await harnessState(page);
   const path = "/operations/automation?q=Harness&sort=name";
   const entry = await connectToScrolledList(page, path);
@@ -364,7 +366,7 @@ test("restores the filtered list position after discarding typed input", async (
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
-  await expectListPositionRestored(page, path);
+  await expectListPositionRestored(page, "/operations/automation?sort=name");
 
   const after = await harnessState(page);
   expect(after.activeRevisionId).toBe(before.activeRevisionId);
@@ -376,7 +378,7 @@ test("restores the filtered list position after discarding typed input", async (
 test("restores an explicit-default list context after creating", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 390, height: 520 });
   const before = await harnessState(page);
   const path = "/operations/automation?tab=definitions&sort=name&dir=next";
   await openCreateFromScrolledList(page, path);
@@ -404,12 +406,12 @@ test("restores an explicit-default list context after creating", async ({
   expect(after.occurrenceTotal).toBe(before.occurrenceTotal);
 });
 
-test("explains a create that the submitted filter does not show", async ({
+test("ignores retired filters and a stale cursor when creating from an old link", async ({
   page,
 }) => {
   await connectOn(
     page,
-    "/operations/automation?q=" + encodeURIComponent("不匹配"),
+    "/operations/automation?q=unmatched&enabled=true&library=old&sort=latest&cursor=old-page",
   );
   const listReads: string[] = [];
   page.on("request", (request) => {
@@ -426,26 +428,23 @@ test("explains a create that the submitted filter does not show", async ({
   // The card's own entry reads are not this command's read-back.
   await page.waitForLoadState("networkidle");
   const readsBefore = listReads.length;
-  await page.getByLabel(/任务名称/).fill("筛选之外的真实创建");
+  await page.getByLabel(/任务名称/).fill("旧链接真实创建");
   await page.getByLabel(/资源库/).selectOption("source");
   await page.getByRole("button", { name: "创建任务" }).click();
 
   const toast = page.locator(".mf-automation-success-toast");
-  await expect(toast).toContainText("已创建「筛选之外的真实创建」");
-  // The submitted filter cannot show the new definition: the success text says
-  // so from the one answered read, and no row is fabricated for it.
-  await expect(toast).toContainText(
-    "当前筛选或分页下不显示该任务；可调整筛选查看。",
-  );
+  await expect(toast).toContainText("已创建「旧链接真实创建」");
   await expect(
-    page.getByRole("row").filter({ hasText: "筛选之外的真实创建" }),
-  ).toHaveCount(0);
-  await expect(page).toHaveURL(/q=/);
-  expect(listReads.length - readsBefore).toBe(1);
-  expect(listReads.at(-1)).toContain(`q=${encodeURIComponent("不匹配")}`);
+    page
+      .getByRole("row")
+      .filter({ has: page.getByText("旧链接真实创建", { exact: true }) }),
+  ).toBeVisible();
+  await expect(toast).not.toContainText("本页未显示");
+  await expect(page).toHaveURL(/\/operations\/automation$/);
+  expect(listReads.slice(readsBefore)).toEqual(["?sort=name&limit=20"]);
   const state = await harnessState(page);
   expect(state.definitions.map((item) => item.name)).toContain(
-    "筛选之外的真实创建",
+    "旧链接真实创建",
   );
 });
 

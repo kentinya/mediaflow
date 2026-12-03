@@ -729,7 +729,7 @@ describe("Automation list Run once", () => {
     const { table, router } = await renderConnected();
 
     expect(await screen.findByText("有提交结果待核对")).toBeVisible();
-    expect(screen.getByText(/下面的任务不在当前筛选或分页中/)).toBeVisible();
+    expect(screen.getByText(/下面的任务不在本页/)).toBeVisible();
     expect(screen.queryByText("之前保存的提交信息无法识别")).toBeNull();
     await user.click(screen.getByRole("button", { name: "查看提交结果" }));
     await waitFor(() =>
@@ -746,7 +746,7 @@ describe("Automation list Run once", () => {
         (call) => call.method === "POST" && call.url.endsWith("/run-once"),
       ),
     ).toHaveLength(0);
-    // The current list row remains visible and its filter/page URL did not move.
+    // The current list row remains visible and its page URL did not move.
     expect(table.getByText("Nightly automation")).toBeVisible();
     expect(router.state.location.pathname).toBe("/operations/automation");
   });

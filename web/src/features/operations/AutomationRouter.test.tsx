@@ -832,12 +832,12 @@ describe("V2 Automation journey", () => {
     expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
   });
 
-  it("creates under a non-matching filter and explains the filtered read-back", async () => {
+  it("creates from an old filtered link and reads back the unfiltered list once", async () => {
     const user = userEvent.setup();
-    const createdId = "automation-created-filtered";
+    const createdId = "automation-created-unfiltered";
     const created = definitionDocument({
       id: createdId,
-      name: "Filtered create",
+      name: "Unfiltered create",
       enabled: false,
     });
     const formAuthority = {
@@ -902,9 +902,14 @@ describe("V2 Automation journey", () => {
       }
       if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
         listReads += 1;
-        // The filter the operator submitted never matches the new definition:
-        // the read-back is the real filtered population, never a fabricated row.
-        return jsonResponse(listDocument());
+        expect(call.url).toBe(
+          "/api/operations/automation/task-definitions?sort=name&limit=20",
+        );
+        return jsonResponse(
+          createdPublished
+            ? listDocument({ items: [definitionDocument(), created], total: 2 })
+            : listDocument(),
+        );
       }
       if (
         call.url === "/api/operations/automation/definitions" &&
@@ -935,19 +940,20 @@ describe("V2 Automation journey", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp("/operations/automation?q=no-match");
+    const { router } = renderApp(
+      "/operations/automation?q=no-match&sort=latest&cursor=old-page",
+    );
 
     await screen.findByRole("heading", { name: "自动化" });
     await screen.findByText(/Nightly automation/);
     await user.click(screen.getByRole("link", { name: "新建自动化任务" }));
     await screen.findByRole("heading", { name: "新建自动化任务" });
-    await user.type(screen.getByLabelText(/任务名称/), "Filtered create");
+    await user.type(screen.getByLabelText(/任务名称/), "Unfiltered create");
     await user.selectOptions(screen.getByLabelText(/资源库/), "source");
     const readsBefore = listReads;
     await user.click(screen.getByRole("button", { name: "创建任务" }));
 
-    // The list route presents the success and the note from its own answered
-    // read: the row is absent from the filtered population the operator sees.
+    // The real read-back, not the retired query or a fabricated row, supplies the new row.
     await waitFor(() => expect(createdPublished).toBe(true));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/operations/automation"),
@@ -956,15 +962,15 @@ describe("V2 Automation journey", () => {
       const toast = document.querySelector<HTMLElement>(
         ".mf-automation-success-toast",
       );
-      expect(toast?.textContent).toContain("已创建「Filtered create」");
-      expect(toast?.textContent).toContain(
-        "当前筛选或分页下不显示该任务；可调整筛选查看。",
-      );
+      expect(toast?.textContent).toContain("已创建「Unfiltered create」");
+      expect(toast?.textContent).not.toContain("本页未显示");
     });
-    expect(screen.queryByText("Filtered create", { exact: true })).toBeNull();
+    expect(
+      await screen.findByText("Unfiltered create", { exact: true }),
+    ).toBeVisible();
     expect(creates).toBe(1);
     expect(listReads - readsBefore).toBe(1);
-    // The submitted list context survives the create round trip.
-    expect(router.state.location.search).toMatchObject({ q: "no-match" });
+    // Retired conditions and their incompatible cursor are not carried to the card or back.
+    expect(router.state.location.search).toEqual({});
   });
 });

@@ -2369,8 +2369,7 @@ test("the removal return lands on a rendered list control", async ({
   expect((await removed).status()).toBe(200);
 
   // The list really re-read and returned to a page it can serve, and focus
-  // continues on a row action that page renders: never the search field, whose
-  // blur would rewrite the unchanged filter and jump the page to the top.
+  // continues on a row action that page renders.
   const region = page.getByRole("region", { name: "自动化任务列表" });
   await expect(region.getByText("A Fixture 0", { exact: true })).toBeVisible();
   await expect(
@@ -2379,6 +2378,5 @@ test("the removal return lands on a rendered list control", async ({
       .filter({ has: page.getByText("A Fixture 0", { exact: true }) })
       .locator("[data-automation-remove-entry]"),
   ).toBeFocused();
-  await expect(page.locator("#automation-search")).not.toBeFocused();
   expect(deletes).toBe(1);
 });

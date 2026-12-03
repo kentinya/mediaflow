@@ -559,7 +559,7 @@ describe("Automation list removal", () => {
     await waitFor(() =>
       expect(screen.queryByText("Nightly automation")).toBeNull(),
     );
-    expect(screen.getByLabelText("搜索")).toHaveFocus();
+    expect(screen.getByRole("link", { name: "新建自动化任务" })).toHaveFocus();
   });
 
   it("blocks confirmation for references, permission loss, or unreadable impact", async () => {

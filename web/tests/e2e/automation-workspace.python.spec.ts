@@ -156,16 +156,18 @@ test.beforeEach(async ({ page }) => {
   await page.request.post("/__harness__/restore-source-media");
 });
 
-test("the inventory reads full-population cards, filters and pages from the server", async ({
+test("the inventory ignores retired Web filters and reads real metrics and rows", async ({
   page,
 }) => {
-  const api = recordApiCalls(page);
   await publishDefinition(page, {
     sourceScope: "电影",
     name: "Nightly workspace",
   });
 
-  await connectOn(page, "/operations/automation");
+  const api = recordApiCalls(page);
+  const oldLink =
+    "/operations/automation?q=no-match&enabled=true&library=other&sort=latest&cursor=old-page";
+  await connectOn(page, oldLink);
   await expect(
     page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
   ).toBeVisible();
@@ -190,27 +192,25 @@ test("the inventory reads full-population cards, filters and pages from the serv
   await expect(ownRow.getByText(/每隔 3600 秒/)).toBeVisible();
   await expect(ownRow.getByText("尚无执行")).toBeVisible();
   // A freshly published definition starts disabled: the truthful state badge
-  // and the enablement filter both reflect that (never a green switch alone).
+  // and the enabled count reflect that (never a green switch alone).
   await expect(
     page.getByRole("region", { name: "自动化统计" }).getByText(/已启用 \d+/),
   ).toBeVisible();
 
-  // Filtering and searching are server queries: the browser submits the
-  // secret-free query and the backend answers with the matching population.
-  await page.getByLabel("搜索", { exact: true }).fill("no-such-definition");
-  // The free-text filter is submitted explicitly (Enter or blur): writing every
-  // keystroke into the URL would re-read the population per character.
-  await page.getByLabel("搜索", { exact: true }).press("Enter");
-  await expect(
-    page.getByText(/没有匹配的自动化任务|共 0 个自动化任务/),
-  ).toBeVisible();
-  const filtered = api.filter(
-    (call) =>
-      call.method === "GET" &&
-      call.path === "/api/operations/automation/task-definitions" &&
-      call.url.includes("q=no-such-definition"),
-  );
-  expect(filtered.length).toBeGreaterThan(0);
+  // The old URL cannot hide the disabled row or submit its incompatible cursor.
+  const region = page.getByRole("region", { name: "自动化任务列表" });
+  await expect(region.getByRole("searchbox")).toHaveCount(0);
+  await expect(region.getByRole("combobox")).toHaveCount(0);
+  await expect(ownRow.getByText("停用", { exact: true })).toBeVisible();
+  expect(
+    api
+      .filter(
+        (call) =>
+          call.method === "GET" &&
+          call.path === "/api/operations/automation/task-definitions",
+      )
+      .map((call) => new URL(call.url, page.url()).search),
+  ).toEqual(["?sort=name&limit=20"]);
   const inventoryResponse = await page.request.get(
     "/api/operations/automation/task-definitions",
     { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
@@ -231,22 +231,10 @@ test("the inventory reads full-population cards, filters and pages from the serv
   );
   expect(retiredFilter.status()).toBe(400);
 
-  await page.getByLabel("搜索", { exact: true }).fill("");
-  await page.getByLabel("搜索", { exact: true }).press("Enter");
-  // The definition is published disabled, so the enablement filter is a real
-  // server partition: `true` excludes it, `false` includes it.
-  await page.getByLabel("启用状态").selectOption("true");
-  await expect(
-    page.getByText(/没有匹配的自动化任务|共 0 个自动化任务/),
-  ).toBeVisible();
-  await page.getByLabel("启用状态").selectOption("false");
-  await expect(page.getByText("Nightly workspace")).toBeVisible();
-  await page.getByLabel("启用状态").selectOption("");
-
   // A reload of the deep-linked route re-reads the same durable inventory.
   const before = await lifecycleState(page);
   expect(before.definitions.map((item) => item.id)).toEqual([DEFINITION_ID]);
-  await connectOn(page, "/operations/automation");
+  await page.reload();
   await expect(page.getByText("Nightly workspace")).toBeVisible();
   const after = await lifecycleState(page);
   expect(after.activeRevisionId).toBe(before.activeRevisionId);
@@ -773,13 +761,10 @@ test("two technical failures retain independent evidence without false resolutio
   }
 });
 
-test("the latest-result sort uses the real admitted history", async ({
-  page,
-}) => {
+test("the name-ordered list retains real latest results", async ({ page }) => {
   // Two definitions, one of which is genuinely run once and one that is never
-  // run. `排序 → 最近结果` must order by the actual latest admitted run: the
-  // never-run definition may not outrank a real manual result just because the
-  // scheduled-occurrence projection is empty for both.
+  // run. Fixed name ordering must not hide the manual result or fabricate a
+  // result for the never-run definition.
   await publishDefinition(page, {
     sourceScope: "电影",
     name: "a-review-manual",
@@ -798,8 +783,7 @@ test("the latest-result sort uses the real admitted history", async ({
     name: "z-review-never",
   });
 
-  const api = recordApiCalls(page);
-  await connectOn(page, "/operations/automation");
+  await connectOn(page, "/operations/automation?sort=latest");
   await expect(page.getByText("a-review-manual")).toBeVisible();
   await expect(page.getByText("z-review-never")).toBeVisible();
   // The manual definition publishes its real admitted result.
@@ -810,22 +794,8 @@ test("the latest-result sort uses the real admitted history", async ({
   const neverRow = page.getByRole("row").filter({ hasText: "z-review-never" });
   await expect(neverRow.getByText("尚无执行")).toBeVisible();
 
-  await page.getByLabel("排序").selectOption("latest");
-  await expect(page).toHaveURL(/sort=latest/);
-  // The submitted read is the real inventory GET with the review sort.
-  await expect
-    .poll(() =>
-      api.some(
-        (call) =>
-          call.method === "GET" &&
-          call.path === "/api/operations/automation/task-definitions" &&
-          call.url.includes("sort=latest"),
-      ),
-    )
-    .toBe(true);
   const rows = page.getByRole("table", { name: "自动化任务" }).getByRole("row");
-  // The genuinely-run definition is ordered above the never-run one, and the
-  // never-run row keeps its explicit "no execution" state.
+  // The fixed name order is preserved.
   await expect
     .poll(async () => {
       const names = await rows.allInnerTexts();
@@ -844,7 +814,7 @@ test("the latest-result sort uses the real admitted history", async ({
       .filter({ hasText: "z-review-never" })
       .getByText("尚无执行"),
   ).toBeVisible();
-  // The manual row still reports the result it was sorted by.
+  // The manual row still reports the real admitted result.
   await expect(
     page
       .getByRole("row")

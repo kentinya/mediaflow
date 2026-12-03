@@ -9,7 +9,7 @@
  * comes from a backend read; nothing is filtered, aggregated or authorized in
  * the browser.
  *
- * The submitted tab, filters, sort, time window and server page cursor live in
+ * The submitted tab, record filters and server page cursor live in
  * the route search, so a reload, a reconnect and a return from an edit card
  * re-read the same population instead of resetting to a local default.
  *
@@ -108,15 +108,6 @@ import type {
   AutomationLatestRunModel,
   AutomationRecordModel,
 } from "../../entities/operations/automation";
-
-/** Bounded definition sort options the backend accepts. */
-const SORT_OPTIONS = [
-  ["name", "名称"],
-  ["enabled", "启用状态"],
-  ["nextRun", "下次运行"],
-  ["latest", "最近结果"],
-  ["limit", "单次上限"],
-] as const;
 
 const RECORD_STATUS_OPTIONS = [
   ["", "全部结果"],
@@ -297,9 +288,6 @@ function utcBoundary(value: string): string | null {
 /** The list search keys a create dialog may preserve on open/close. */
 const LIST_SEARCH_KEYS = [
   "tab",
-  "q",
-  "enabled",
-  "library",
   "sort",
   "cursor",
   "dir",
@@ -336,27 +324,17 @@ let automationListScrollMemory: {
 let focusCreateEntryOnNextList = false;
 let focusEditEntryOnNextList: string | null = null;
 
+type ListSuccessToast = AutomationSuccessToastModel & {
+  readonly readBack?: {
+    readonly definitionId: string;
+    readonly listKey: string;
+    readonly dataUpdateCount: number;
+  };
+};
+
 let automationSuccessToastMemory:
-  (AutomationSuccessToastModel & { readonly createdAt: number }) | null = null;
+  (ListSuccessToast & { readonly createdAt: number }) | null = null;
 let automationSuccessToastSequence = 0;
-/**
- * The confirmed command whose list read-back has not been presented yet.
- *
- * The create card exits and its route returns to the list while the read that
- * decides the feedback is still running, so this pending decision outlives the
- * closing card's render tree. Whichever list instance renders the answered read
- * applies the note there, from that read — never from the submitted rows.
- */
-let automationPendingReadBack: {
-  readonly definitionId: string;
-  readonly sequence: number;
-  readonly baseMessage: string;
-  readonly readStartedAt: number;
-} | null = null;
-
-const FILTERED_READ_BACK_NOTE =
-  "当前筛选或分页下不显示该任务；可调整筛选查看。";
-
 /**
  * The last proved create reconciliation whose outcome is not the plain create
  * success: the publication was proved from durable audit while the current
@@ -372,14 +350,8 @@ let automationReconciledCreateMemory: {
 
 function listSearchKey(searchParams: Record<string, unknown>): string {
   return JSON.stringify(
-    Object.entries(searchParams)
-      .filter(
-        ([key, value]) =>
-          (LIST_SEARCH_KEYS as readonly string[]).includes(key) &&
-          typeof value === "string" &&
-          value !== "" &&
-          DEFAULT_LIST_SEARCH[key] !== value,
-      )
+    Object.entries(listSearchForClose(searchParams))
+      .filter(([key, value]) => DEFAULT_LIST_SEARCH[key] !== value)
       .sort(([left], [right]) => left.localeCompare(right)),
   );
 }
@@ -387,38 +359,29 @@ function listSearchKey(searchParams: Record<string, unknown>): string {
 function listSearchForClose(
   searchParams: Record<string, unknown>,
 ): Record<string, string> {
+  const definitions = tabFromSearch(searchParams.tab) === "definitions";
+  const sort = searchText(searchParams, "sort");
+  const { q, enabled, library } = searchParams;
+  // Older bookmarks may have a cursor scoped to a filtered or differently
+  // sorted population. Only keep it for a known unfiltered query; URL values
+  // such as enabled=true can arrive as booleans rather than strings.
+  const retiredQuery =
+    definitions &&
+    ((q !== undefined && !(typeof q === "string" && q.trim() === "")) ||
+      (enabled !== undefined && enabled !== "" && enabled !== "all") ||
+      (library !== undefined &&
+        !(
+          typeof library === "string" && ["", "all"].includes(library.trim())
+        )) ||
+      (sort !== "" && sort !== "name"));
   const search: Record<string, string> = {};
   for (const key of LIST_SEARCH_KEYS) {
+    if (retiredQuery && (key === "cursor" || key === "dir")) continue;
     const value = searchParams[key];
+    if (definitions && key === "sort" && value !== "name") continue;
     if (typeof value === "string" && value !== "") search[key] = value;
   }
   return search;
-}
-
-/**
- * Whether a route search already carries the exact list identity a filter
- * submit would write. An unchanged value that is already in the URL is not a
- * navigation: the operator's page, rows and scroll position stay untouched.
- */
-function sameListSearch(
-  next: Record<string, string>,
-  current: Record<string, unknown>,
-): boolean {
-  const written: Record<string, string> = {};
-  for (const [key, value] of Object.entries(next)) {
-    if (value !== "") written[key] = value;
-  }
-  const currentWritten = listSearchForClose(current);
-  const keys = new Set([
-    ...Object.keys(written),
-    ...Object.keys(currentWritten),
-  ]);
-  for (const key of keys) {
-    const left = written[key] ?? DEFAULT_LIST_SEARCH[key] ?? "";
-    const right = currentWritten[key] ?? DEFAULT_LIST_SEARCH[key] ?? "";
-    if (left !== right) return false;
-  }
-  return true;
 }
 
 /** Module-memory writes live at module scope; handlers call these helpers. */
@@ -592,7 +555,7 @@ export function AutomationListPage({
   const navigate = useNavigate();
   const router = useRouter();
   // The route search is the single source of truth for the submitted tab,
-  // filters, sort, time window and server page cursor, so a deep entry, a
+  // record filters and server page cursor, so a deep entry, a
   // reload and a reconnect always read the same population.
   const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
   const queryClient = useQueryClient();
@@ -617,16 +580,17 @@ export function AutomationListPage({
       window.scrollTo({ top: initialScrollY, left: 0 });
     } catch {
       // A DOM-only test environment may not implement scrolling; the list is
-      // still rendered in the correct server page and filter state.
+      // still rendered in the correct server page.
     }
   }, [initialScrollY]);
-  const [successToast, setSuccessToast] =
-    useState<AutomationSuccessToastModel | null>(() => {
+  const [successToast, setSuccessToast] = useState<ListSuccessToast | null>(
+    () => {
       const memory = automationSuccessToastMemory;
       return memory === null || Date.now() - memory.createdAt >= 6_000
         ? null
         : memory;
-    });
+    },
+  );
   const [copySourceId, setCopySourceId] = useState<string | null>(null);
   const [removalSource, setRemovalSource] = useState<{
     readonly id: string;
@@ -675,35 +639,15 @@ export function AutomationListPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams[AUTOMATION_RETURN_KEY]]);
   const tab = tabFromSearch(searchText(searchParams, "tab"));
-  const cursor = searchText(searchParams, "cursor") || null;
-  const direction =
-    searchText(searchParams, "dir") === "previous" ? "previous" : "next";
-  const search = searchText(searchParams, "q");
-  const enabledFilter = searchText(searchParams, "enabled");
-  const libraryFilter = searchText(searchParams, "library");
-  const sort = searchText(searchParams, "sort") || "name";
+  const listSearch = listSearchForClose(searchParams);
+  const cursor = listSearch.cursor ?? null;
+  const direction = listSearch.dir === "previous" ? "previous" : "next";
   const recordStatus = searchText(searchParams, "rstatus");
   const recordTrigger = searchText(searchParams, "rtrigger");
   const recordDefinition = searchText(searchParams, "rdefinition");
   const recordFrom = searchText(searchParams, "rfrom");
   const recordTo = searchText(searchParams, "rto");
 
-  // Free-text filters are edited locally and submitted explicitly (Enter or
-  // blur). Writing every keystroke into the route search would re-read the
-  // population per character and reset the input from the newest read.
-  const [searchDraft, setSearchDraft] = useState(search);
-  const [lastSubmittedSearch, setLastSubmittedSearch] = useState(search);
-  if (lastSubmittedSearch !== search) {
-    setLastSubmittedSearch(search);
-    setSearchDraft(search);
-  }
-  const [libraryDraft, setLibraryDraft] = useState(libraryFilter);
-  const [lastSubmittedLibrary, setLastSubmittedLibrary] =
-    useState(libraryFilter);
-  if (lastSubmittedLibrary !== libraryFilter) {
-    setLastSubmittedLibrary(libraryFilter);
-    setLibraryDraft(libraryFilter);
-  }
   const [definitionDraft, setDefinitionDraft] = useState(recordDefinition);
   const [lastSubmittedDefinition, setLastSubmittedDefinition] =
     useState(recordDefinition);
@@ -740,25 +684,12 @@ export function AutomationListPage({
     return () => window.clearTimeout(timer);
   }, []);
 
-  const listQuery = useQuery(
-    automationListQueryOptions(
-      token,
-      {
-        q: search.trim() === "" ? null : search.trim(),
-        enabled:
-          enabledFilter === "true"
-            ? true
-            : enabledFilter === "false"
-              ? false
-              : null,
-        library: libraryFilter.trim() === "" ? null : libraryFilter.trim(),
-        sort,
-        limit: 20,
-        cursor,
-      },
-      tab === "definitions",
-    ),
+  const listOptions = automationListQueryOptions(
+    token,
+    { sort: "name", limit: 20, cursor },
+    tab === "definitions",
   );
+  const listQuery = useQuery(listOptions);
 
   // Once the stable rows exist again the temporary height reservation is no
   // longer needed; removing it cannot shorten the real list below its content.
@@ -768,56 +699,8 @@ export function AutomationListPage({
     return () => window.clearTimeout(timer);
   }, [listQuery.isFetched, reservedScrollHeight]);
 
-  // A confirmed create's list read-back is presented by the list that really
-  // renders it. The submitting card has exited and this route has returned to
-  // the same filters and page, so the one answered read decides the note. The
-  // settled read is the external answer this effect synchronizes; the note is
-  // applied once and the pending record is cleared.
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    const pending = automationPendingReadBack;
-    if (pending === null) return;
-    // Only a settled read is an answer. While one is still running, the toast
-    // keeps the confirmed success it already carries.
-    if (listQuery.fetchStatus !== "idle") return;
-    if (listQuery.dataUpdatedAt <= pending.readStartedAt) {
-      // The read that answered since this command failed: it says nothing
-      // about the population, so no note is claimed from it.
-      if (listQuery.isError) automationPendingReadBack = null;
-      return;
-    }
-    const data = listQuery.data;
-    // This is the read that decides the confirmed command's feedback. A
-    // readable answer names whether the row is really in the shown population;
-    // an unavailable answer makes no claim and leaves the success text alone.
-    automationPendingReadBack = null;
-    if (data === undefined || !data.ok) return;
-    if (
-      data.model.items.some((item) => item.document.id === pending.definitionId)
-    ) {
-      // The row is really there: the success text already says what happened.
-      return;
-    }
-    const filteredMessage = `${pending.baseMessage} ${FILTERED_READ_BACK_NOTE}`;
-    setSuccessToast((current) => {
-      if (current === null || current.sequence !== pending.sequence) {
-        return current;
-      }
-      if (current.message === filteredMessage) return current;
-      const next = { ...current, message: filteredMessage };
-      automationSuccessToastMemory = { ...next, createdAt: Date.now() };
-      return next;
-    });
-  }, [
-    listQuery.data,
-    listQuery.dataUpdatedAt,
-    listQuery.fetchStatus,
-    listQuery.isError,
-  ]);
-  /* eslint-enable react-hooks/set-state-in-effect */
-
   // The removal's visible return lands on the list this page really renders:
-  // the same filters at a readable page when the submitted one was lost. It
+  // a readable page when the submitted one was lost. It
   // waits for that read's own render, keeps to this tab, and never takes focus
   // from a control the operator has since used.
   /* eslint-disable react-hooks/set-state-in-effect */
@@ -841,7 +724,7 @@ export function AutomationListPage({
     if (!released) return;
     // The removed row's own button is gone with the row. Continue from the
     // neighbour that really rendered in its place, so the operator's next
-    // action is one click away and never a trip through the filter field.
+    // action is one click away.
     const continuation =
       removalContinuationEntry(removedRowIndexRef.current) ??
       document.querySelector<HTMLElement>(
@@ -869,53 +752,38 @@ export function AutomationListPage({
     ? principalIdentity.principalId
     : null;
   const showSuccessToast = useCallback(
-    (toast: Omit<AutomationSuccessToastModel, "sequence">): number => {
+    (toast: Omit<ListSuccessToast, "sequence">) => {
       automationSuccessToastSequence += 1;
-      const value: AutomationSuccessToastModel = {
+      const value: ListSuccessToast = {
         ...toast,
         sequence: automationSuccessToastSequence,
       };
       automationSuccessToastMemory = { ...value, createdAt: Date.now() };
       setSuccessToast(value);
-      return value.sequence;
     },
     [],
   );
 
-  /**
-   * One confirmed definition's list read-back.
-   *
-   * The command's own answer is the only trigger: the list is invalidated
-   * without a hidden second read and then read once, and the success feedback
-   * says whether that read really shows the row. The row is never fabricated
-   * and no filter changes behind the operator's back.
-   *
-   * The answer is presented by the list that renders it: a create closes its
-   * card and returns to this route while the one read is still deciding, so
-   * the note lands on the list that really shows the read population.
-   */
-  function readBackConfirmedRow(
+  function showDefinitionSuccess(
     definitionId: string,
-    sequence: number | null,
-  ): void {
+    toast: Omit<AutomationSuccessToastModel, "sequence">,
+  ) {
+    showSuccessToast({
+      ...toast,
+      readBack: {
+        definitionId,
+        listKey,
+        dataUpdateCount:
+          queryClient.getQueryState(listOptions.queryKey)?.dataUpdateCount ?? 0,
+      },
+    });
     void queryClient.invalidateQueries({
       queryKey: [automationListQueryKey],
       refetchType: "none",
     });
-    const memory = automationSuccessToastMemory;
-    if (sequence === null || memory === null || memory.sequence !== sequence) {
-      return;
-    }
-    automationPendingReadBack = {
-      definitionId,
-      sequence,
-      baseMessage: memory.message,
-      // This create's page read must begin after the command's own answer; an
-      // earlier page render is not the read that decides its feedback.
-      readStartedAt: listQuery.dataUpdatedAt,
-    };
     void listQuery.refetch();
   }
+
   const [runOnceSession, setRunOnceSession] = useState(() =>
     readRunOnceSession(null),
   );
@@ -1498,10 +1366,7 @@ export function AutomationListPage({
   function definitionState(overrides: Record<string, string> = {}) {
     return {
       tab: "definitions",
-      q: search,
-      enabled: enabledFilter,
-      library: libraryFilter,
-      sort,
+      sort: "name",
       cursor: "",
       dir: "",
       ...overrides,
@@ -1625,7 +1490,6 @@ export function AutomationListPage({
       outcome.currentDefinitionState === "present"
     ) {
       setCopyCurrentState(null);
-      const sequence = showSuccessToast(ordinaryCopiedToast(outcome));
       // The confirmed copy advanced the Active: the next card must compose its
       // fence from that newer state, not from the cached pre-copy projection.
       void queryClient.invalidateQueries({
@@ -1636,7 +1500,7 @@ export function AutomationListPage({
         queryKey: ["operations.automation-lifecycle-authority"],
       });
       void copyAuthorityQuery.refetch();
-      readBackConfirmedRow(outcome.definitionId, sequence);
+      showDefinitionSuccess(outcome.definitionId, ordinaryCopiedToast(outcome));
       return;
       return;
     }
@@ -1705,13 +1569,13 @@ export function AutomationListPage({
    * - The backend's own `stale_page` refusal, or a readable page that now holds
    *   no rows while the population is not empty, means the submitted position
    *   no longer exists. The list then continues at the first readable page
-   *   under the same filters and sort.
+   *   in the same name order.
    * - A rejected (401/403) or otherwise unavailable read is the current truth
    *   of that same list query: the shared boundary presents it and this handler
    *   neither navigates nor presents the old rows as the answer.
    *
    * The answer is only applied while the route still describes this removal's
-   * own list: a tab switch, filter change or departure after the command leaves
+   * own list: a tab switch, page turn or departure after the command leaves
    * the operator's newer view untouched.
    */
   function settleAfterRemoval() {
@@ -1721,8 +1585,8 @@ export function AutomationListPage({
       // A different account is a hard boundary: its reads own its own list.
       if (authStore.getGeneration() !== generation) return;
       // The route still names the exact list this removal was submitted from:
-      // the definitions tab, the same filters and the same cursor. A tab
-      // switch, a filter change or a departure is the operator's newer view,
+      // the definitions tab and the same cursor. A tab
+      // switch, a page turn or a departure is the operator's newer view,
       // and its read is not this answer's to overwrite.
       if (router.state.location.pathname !== "/operations/automation") return;
       if (listSearchKey(router.state.location.search) !== submittedListKey) {
@@ -1735,7 +1599,7 @@ export function AutomationListPage({
       if (data === undefined) return;
       if (pageLostResult(data, cursor)) {
         // The submitted cursor's boundary left the population: continue at a
-        // page the backend serves under the same filters and sort.
+        // page the backend serves in the same name order.
         submitSearch(definitionState(), true);
       }
     });
@@ -1744,9 +1608,8 @@ export function AutomationListPage({
   /**
    * The confirmed create's list feedback and its one read-back.
    *
-   * The create card exits while the list route returns to the same filters and
-   * page, so the answer of this one read is recorded for that route instead of
-   * being lost with the closing card's render tree.
+   * The create card exits while the list route returns to the same page.
+   * The read updates that page through the shared list query.
    */
   function handleCreated(
     definition: AutomationDefinitionDocumentModel | null,
@@ -1780,26 +1643,41 @@ export function AutomationListPage({
     // Ordinary success is the page's top-right toast: no row highlight, no
     // in-row badge and no temporary row height or color change. The list reads
     // the real population once after the confirmed result.
-    const sequence = showSuccessToast({
+    showDefinitionSuccess(definition.id, {
       message: definition.enabled
         ? `已创建并启用「${definition.name}」；后续按保存的计划定时运行。`
         : `已创建「${definition.name}」，当前停用，不会定时运行。`,
     });
-    readBackConfirmedRow(definition.id, sequence);
   }
 
-  /** The confirmed Save's list feedback: refresh real rows and mark the row. */
+  /** The confirmed Save's list feedback and real read-back. */
   function handleSaved(definition: AutomationDefinitionDocumentModel) {
-    const sequence = showSuccessToast({
+    showDefinitionSuccess(definition.id, {
       message: definition.enabled
         ? `已保存并启用「${definition.name}」；后续按保存的计划定时运行。`
         : `已保存「${definition.name}」，当前停用，不会定时运行。`,
     });
-    readBackConfirmedRow(definition.id, sequence);
   }
 
   const definitionsPage =
     listQuery.data?.ok === true ? listQuery.data.model : null;
+  // A page note is derived from this same visible query after the success
+  // read, never stored on the toast or taken from another page's result.
+  const readBack = successToast?.readBack;
+  const taskIsOutsideCurrentPage =
+    readBack !== undefined &&
+    tab === "definitions" &&
+    readBack.listKey === listKey &&
+    listQuery.fetchStatus === "idle" &&
+    !listQuery.isError &&
+    (queryClient.getQueryState(listOptions.queryKey)?.dataUpdateCount ?? 0) >
+      readBack.dataUpdateCount &&
+    definitionsPage !== null &&
+    (definitionsPage.nextCursor !== null ||
+      definitionsPage.previousCursor !== null) &&
+    !definitionsPage.items.some(
+      (item) => item.document.id === readBack.definitionId,
+    );
   // Creation is offered only when this exact principal's backend projection
   // advertises it; the page never infers the permission.
   const createAvailable =
@@ -1808,12 +1686,10 @@ export function AutomationListPage({
     listQuery.data !== undefined && !listQuery.data.ok;
 
   // The four cards read full-population backend aggregates. They are never
-  // derived from the current page, and a filtered/paged read cannot change
+  // derived from the current page, and a paged read cannot change
   // them: `inventoryCounts` and the metric document are computed server-side
   // over the complete authorized population.
   const inventoryCounts = definitionsPage?.inventoryCounts ?? null;
-  const definitionFiltered =
-    search.trim() !== "" || enabledFilter !== "" || libraryFilter.trim() !== "";
   const recordFiltered =
     recordStatus !== "" ||
     recordTrigger !== "" ||
@@ -1886,7 +1762,12 @@ export function AutomationListPage({
                             item.document.id === reconciledCreate.definitionId,
                         )
                       ? "列表行显示当前实际状态，已在本页标出。"
-                      : "当前筛选或分页下未展示该任务；可调整筛选查看。"
+                      : tab === "definitions" &&
+                          definitionsPage !== null &&
+                          (definitionsPage.nextCursor !== null ||
+                            definitionsPage.previousCursor !== null)
+                        ? "本页未显示该任务，可翻页查看。"
+                        : ""
                   : ""}
             </p>
             <button
@@ -1995,7 +1876,7 @@ export function AutomationListPage({
               if (data === undefined) {
                 return showDefinitionsWait ? (
                   <StatusBanner variant="info" title="正在读取自动化任务">
-                    <p>正在读取已生效与草稿中的自动化任务。</p>
+                    <p>正在读取已生效的自动化任务。</p>
                   </StatusBanner>
                 ) : null;
               }
@@ -2007,7 +1888,7 @@ export function AutomationListPage({
                       {data.failure.code === "stale_page" && (
                         // Retrying the same cursor would be refused again, so
                         // the recovery the operator is offered is the one the
-                        // backend named: the same filters at a readable page.
+                        // backend named: the first readable page.
                         <button
                           type="button"
                           className="mf-button mf-button-secondary"
@@ -2032,55 +1913,7 @@ export function AutomationListPage({
                   scrollMemoryKey={listKey}
                   initialized={data.model.activeConfiguration !== null}
                   latestRuns={latestRuns}
-                  search={searchDraft}
-                  enabled={enabledFilter}
-                  library={libraryDraft}
-                  sort={sort}
-                  filtered={definitionFiltered}
                   highlightedDefinitionId={highlightedDefinitionId}
-                  onSearchChange={setSearchDraft}
-                  onSearchSubmit={(value) => {
-                    setSearchDraft(value);
-                    setLastSubmittedSearch(value);
-                    // Leaving the field with the value the list already
-                    // reflects is not a filter change: it must not navigate at
-                    // all, so the row the operator moves to stays where it is.
-                    if (value !== search) {
-                      submitSearch(definitionState({ q: value }));
-                      return;
-                    }
-                    // The route still names the same list, but a default URL
-                    // may have omitted it: write the exact identity once.
-                    const next = definitionState({
-                      q: value,
-                      cursor: cursor ?? "",
-                      dir: cursor === null ? "" : direction,
-                    });
-                    if (sameListSearch(next, searchParams)) return;
-                    submitSearch(next);
-                  }}
-                  onLibraryChange={setLibraryDraft}
-                  onLibrarySubmit={(value) => {
-                    setLibraryDraft(value);
-                    setLastSubmittedLibrary(value);
-                    if (value !== libraryFilter) {
-                      submitSearch(definitionState({ library: value }));
-                      return;
-                    }
-                    const next = definitionState({
-                      library: value,
-                      cursor: cursor ?? "",
-                      dir: cursor === null ? "" : direction,
-                    });
-                    if (sameListSearch(next, searchParams)) return;
-                    submitSearch(next);
-                  }}
-                  onEnabled={(value) =>
-                    submitSearch(definitionState({ enabled: value }))
-                  }
-                  onSort={(value) =>
-                    submitSearch(definitionState({ sort: value }))
-                  }
                   onEdit={openEditDialog}
                   copyAllowed={copyActionAvailable}
                   copyUnavailableReason={
@@ -2134,7 +1967,6 @@ export function AutomationListPage({
                       false,
                     )
                   }
-                  onReset={() => submitSearch({ tab: "definitions" })}
                 />
               );
             }}
@@ -2280,7 +2112,14 @@ export function AutomationListPage({
       {successToast !== null && (
         <AutomationSuccessToast
           key={successToast.sequence}
-          toast={successToast}
+          toast={
+            taskIsOutsideCurrentPage
+              ? {
+                  ...successToast,
+                  message: `${successToast.message} 本页未显示该任务，可翻页查看。`,
+                }
+              : successToast
+          }
           onClose={() => {
             automationSuccessToastMemory = null;
             setSuccessToast(null);
@@ -2300,18 +2139,7 @@ function DefinitionsTab({
   scrollMemoryKey,
   initialized,
   latestRuns,
-  search,
-  enabled,
-  library,
-  sort,
-  filtered,
   highlightedDefinitionId,
-  onSearchChange,
-  onSearchSubmit,
-  onEnabled,
-  onLibraryChange,
-  onLibrarySubmit,
-  onSort,
   onEdit,
   copyAllowed,
   copyUnavailableReason,
@@ -2328,33 +2156,20 @@ function DefinitionsTab({
   runOncePending,
   onNext,
   onPrevious,
-  onReset,
 }: {
   readonly scrollMemoryKey: string;
   readonly page: {
     readonly items: readonly AutomationDefinitionModel[];
     readonly total: number;
-    readonly truncated: boolean;
     readonly itemsTruncatedByCap: boolean;
     readonly nextCursor: string | null;
     readonly previousCursor: string | null;
   } | null;
   readonly initialized: boolean;
   readonly latestRuns: Readonly<Record<string, AutomationLatestRunModel>>;
-  readonly search: string;
-  readonly enabled: string;
-  readonly library: string;
-  readonly sort: string;
-  readonly filtered: boolean;
   readonly highlightedDefinitionId: string | null;
   readonly copyAllowed: boolean;
   readonly copyUnavailableReason: string | null;
-  readonly onSearchChange: (value: string) => void;
-  readonly onSearchSubmit: (value: string) => void;
-  readonly onEnabled: (value: string) => void;
-  readonly onLibraryChange: (value: string) => void;
-  readonly onLibrarySubmit: (value: string) => void;
-  readonly onSort: (value: string) => void;
   readonly onEdit: (definitionId: string) => void;
   readonly onCopy: (definition: AutomationDefinitionModel) => void;
   readonly onCheckCopy: (definitionId: string) => void;
@@ -2375,7 +2190,6 @@ function DefinitionsTab({
   readonly runOncePending: readonly PendingRunOnceIntent[];
   readonly onNext: (cursor: string) => void;
   readonly onPrevious: (cursor: string) => void;
-  readonly onReset: () => void;
 }) {
   if (page === null) {
     return null;
@@ -2392,77 +2206,6 @@ function DefinitionsTab({
   );
   return (
     <section className="mf-count-section" aria-label="自动化任务列表">
-      <div className="mf-actions mf-automation-filters">
-        <div className="mf-automation-filter-field">
-          <label htmlFor="automation-search">搜索</label>
-          <input
-            id="automation-search"
-            type="search"
-            value={search}
-            placeholder="名称、来源库或范围"
-            onChange={(event) => onSearchChange(event.target.value)}
-            onBlur={(event) => onSearchSubmit(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                onSearchSubmit(event.currentTarget.value);
-              }
-            }}
-          />
-        </div>
-        <div className="mf-automation-filter-field">
-          <label htmlFor="automation-enabled">启用状态</label>
-          <select
-            id="automation-enabled"
-            value={enabled}
-            onChange={(event) => onEnabled(event.target.value)}
-          >
-            <option value="">全部</option>
-            <option value="true">已启用</option>
-            <option value="false">未启用</option>
-          </select>
-        </div>
-        <div className="mf-automation-filter-field">
-          <label htmlFor="automation-library">来源库</label>
-          <input
-            id="automation-library"
-            type="text"
-            value={library}
-            onChange={(event) => onLibraryChange(event.target.value)}
-            onBlur={(event) => onLibrarySubmit(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                onLibrarySubmit(event.currentTarget.value);
-              }
-            }}
-          />
-        </div>
-        <div className="mf-automation-filter-field">
-          <label htmlFor="automation-sort">排序</label>
-          <select
-            id="automation-sort"
-            value={sort}
-            onChange={(event) => onSort(event.target.value)}
-          >
-            {SORT_OPTIONS.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        {filtered && (
-          <button
-            type="button"
-            className="mf-button mf-button-secondary"
-            onClick={onReset}
-          >
-            清除筛选
-          </button>
-        )}
-      </div>
-
       {copyUnavailableReason !== null && (
         <p className="mf-dashboard-meta">{copyUnavailableReason}</p>
       )}
@@ -2471,7 +2214,7 @@ function DefinitionsTab({
         <StatusBanner variant="info" title="有复制结果待核对">
           {hiddenCopyPending.length > 0 && (
             <p>
-              下面的来源任务不在当前筛选或分页中，但那次复制命令仍可安全核对。
+              下面的来源任务不在本页，但那次复制命令仍可安全核对。
               核对只读取原命令的持久证据，不会再次复制。
             </p>
           )}
@@ -2532,7 +2275,7 @@ function DefinitionsTab({
         <StatusBanner variant="info" title="有提交结果待核对">
           {hiddenPending.length > 0 && (
             <p>
-              下面的任务不在当前筛选或分页中，但那次提交的结果仍可安全核对。
+              下面的任务不在本页，但那次提交的结果仍可安全核对。
               核对只读取原提交结果，不会再次运行。
             </p>
           )}
@@ -2564,16 +2307,11 @@ function DefinitionsTab({
         </StatusBanner>
       )}
       {page.items.length === 0 ? (
-        <StatusBanner
-          variant="info"
-          title={filtered ? "没有匹配的自动化任务" : "还没有自动化任务"}
-        >
+        <StatusBanner variant="info" title="还没有自动化任务">
           <p>
-            {filtered
-              ? "当前筛选条件下没有自动化任务。清除筛选可查看全部已授权任务。"
-              : "创建后任务默认停用；可在列表中启用或运行一次，创建本身不会扫描或整理媒体文件。"}
+            创建后任务默认停用；可在编辑中启用，或从列表运行一次。创建本身不会扫描或整理媒体文件。
           </p>
-          {!filtered && !initialized && (
+          {!initialized && (
             <p>
               尚未初始化配置。请先前往
               <Link to="/configuration">系统设置</Link>
@@ -2639,10 +2377,8 @@ function DefinitionsTab({
           </ScrollRegion>
           <p className="mf-dashboard-meta" role="status">
             共 {page.total} 个自动化任务
-            {page.truncated ? "（还有更多，请翻页）" : ""}
-            {page.itemsTruncatedByCap
-              ? "；超出安全上限的任务未显示，请缩小筛选范围"
-              : ""}
+            {page.nextCursor !== null ? "（还有更多，请翻页）" : ""}
+            {page.itemsTruncatedByCap ? "；超出安全上限的任务未显示" : ""}
           </p>
           <div className="mf-actions">
             <button

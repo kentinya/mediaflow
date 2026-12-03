@@ -94,9 +94,7 @@ export function AutomationRemovalDialog({
     onEscape: requestClose,
     escapeDisabled: () => submittingRef.current,
     fallbackFocusId: `automation-remove-entry-${sourceId}`,
-    fallbackFocus: () =>
-      document.getElementById("automation-search") ??
-      document.getElementById("automation-create-entry"),
+    fallbackFocus: () => document.getElementById("automation-create-entry"),
   });
 
   const impactQuery = useQuery({

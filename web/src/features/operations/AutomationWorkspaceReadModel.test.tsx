@@ -447,21 +447,17 @@ describe("V2 Automation workspace read model", () => {
     expect(normalizable().records).not.toThrow();
   });
 
-  it("keeps the four cards on full-population aggregates while filtering", async () => {
-    const user = userEvent.setup();
+  it("keeps the four cards on full-population aggregates with an old filtered link", async () => {
     const { calls } = recordingFetch((call) => {
       if (call.url === LIST_URL) {
         return jsonResponse(listDocument());
       }
-      if (call.url.includes("q=no-such-definition")) {
-        // A filtered empty page still publishes the same full-population
-        // counts: the cards are never derived from the page.
-        return jsonResponse(listDocument({ items: [], total: 0 }));
-      }
       return undefined;
     });
     authStore.setToken(TOKEN);
-    renderApp("/operations/automation");
+    renderApp(
+      "/operations/automation?q=no-such-definition&enabled=false&library=old&sort=latest&cursor=old-page&dir=previous",
+    );
 
     await screen.findByRole("heading", { name: "自动化" });
     await waitFor(() => expect(calls.length).toBeGreaterThan(0));
@@ -477,15 +473,31 @@ describe("V2 Automation workspace read model", () => {
     expect(await screen.findByText(/已整理 2 项/)).toBeVisible();
     expect(screen.getByText("手动运行一次")).toBeVisible();
 
-    await user.type(screen.getByLabelText("搜索"), "no-such-definition{Enter}");
-    await waitFor(() =>
-      expect(
-        screen.getByText(/没有匹配的自动化任务|共 0 个自动化任务/),
-      ).toBeVisible(),
+    expect(screen.getByText("Nightly automation")).toBeVisible();
+    expect(
+      calls
+        .filter((call) =>
+          call.url.startsWith("/api/operations/automation/task-definitions?"),
+        )
+        .map((call) => call.url),
+    ).toEqual([LIST_URL]);
+  });
+
+  it("does not send a cursor from an old enablement-only link", async () => {
+    const { calls } = recordingFetch((call) =>
+      call.url === LIST_URL ? jsonResponse(listDocument()) : undefined,
     );
-    // Filtering did not change the cards.
-    expect(screen.getByText("27")).toBeVisible();
-    expect(screen.getByText(/已启用 11$/)).toBeVisible();
+    authStore.setToken(TOKEN);
+    renderApp("/operations/automation?enabled=true&cursor=old-page");
+
+    expect(await screen.findByText("Nightly automation")).toBeVisible();
+    expect(
+      calls
+        .filter((call) =>
+          call.url.startsWith("/api/operations/automation/task-definitions?"),
+        )
+        .map((call) => call.url),
+    ).toEqual([LIST_URL]);
   });
 
   it("labels a successful no-work completion instead of success", async () => {
@@ -839,42 +851,6 @@ describe("V2 Automation workspace read model", () => {
       );
       expect(backward, JSON.stringify(calls.map((c) => c.url))).toBeTruthy();
     });
-  });
-
-  it("does not navigate when an unchanged filter field loses focus", async () => {
-    const user = userEvent.setup();
-    const { calls } = recordingFetch((call) => {
-      if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
-        return jsonResponse(listDocument());
-      }
-      if (call.url.startsWith("/api/operations/automation/records")) {
-        return jsonResponse(recordsDocument());
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      "/operations/automation?tab=definitions&sort=name",
-    );
-    const table = await screen.findByRole("table", { name: "自动化任务" });
-    const reads = calls.filter((call) =>
-      call.url.startsWith("/api/operations/automation/task-definitions?"),
-    ).length;
-    // The list already reflects these filters. Leaving the unchanged search or
-    // library field is not a filter change: no navigation and no second read.
-    await user.click(screen.getByLabelText("搜索"));
-    await user.click(screen.getByLabelText("来源库"));
-    await waitFor(() =>
-      expect(
-        calls.filter((call) =>
-          call.url.startsWith("/api/operations/automation/task-definitions?"),
-        ).length,
-      ).toBe(reads),
-    );
-    expect(
-      router.state.location.search as unknown as Record<string, unknown>,
-    ).toMatchObject({ tab: "definitions", sort: "name" });
-    expect(within(table).getByText("Nightly automation")).toBeVisible();
   });
 
   it("keeps the submitted tab, filters and page in the URL across a reload", async () => {
