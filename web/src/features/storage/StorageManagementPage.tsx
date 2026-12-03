@@ -40,7 +40,6 @@ import {
 import { sameFormValue } from "../../shared/ui/form-values";
 import {
   PROVIDER_ROOT_LABEL,
-  STORAGE_FAMILIES,
   type StorageDetailModel,
   type StorageActiveIdentity,
   type StorageInventoryModel,
@@ -84,22 +83,6 @@ import {
   editStorageContent,
   type StorageDrawerContent,
 } from "./StorageEditDrawer";
-
-const FAMILY_LABELS: Readonly<Record<string, string>> = {
-  local: "本地存储",
-  smb: "SMB",
-  openlist: "OpenList",
-  s3: "S3 / R2",
-  other: "其他",
-};
-
-const FAMILY_ICONS: Readonly<Record<string, "storage" | "settings">> = {
-  local: "storage",
-  smb: "storage",
-  openlist: "storage",
-  s3: "storage",
-  other: "storage",
-};
 
 const PROVIDER_TYPE_LABELS: Readonly<Record<string, string>> = {
   local: "本地存储",
@@ -292,88 +275,65 @@ function InventoryHeader({
 }
 
 /**
- * Provider summary facts above the table.
- *
- * The counts describe the complete Active object set, but they are display-
- * only: the Web surface has no type filter, so no item is a button, a pressed
- * control or a keyboard stop. The table's own type column and the Add/Edit/
- * Copy provider field keep the provider identity readable.
- */
-function ProviderSummary({
-  families,
-}: {
-  readonly families: Readonly<Record<string, number>>;
-}) {
-  const ordered = [...STORAGE_FAMILIES, "other"].filter(
-    (family) => (families[family] ?? 0) > 0,
-  );
-  if (ordered.length === 0) {
-    return null;
-  }
-  return (
-    <ul className="mf-storage-cards" aria-label="存储类型汇总">
-      {ordered.map((family) => (
-        <li key={family} className="mf-storage-card">
-          <span className="mf-storage-card-icon" aria-hidden="true">
-            <Icon name={FAMILY_ICONS[family] ?? "storage"} />
-          </span>
-          <span className="mf-storage-card-name">
-            {FAMILY_LABELS[family] ?? family}
-          </span>
-          <span className="mf-storage-card-count">{families[family] ?? 0}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/**
  * Truthful bounded-inventory disclosure.
  *
- * The provider counts above always describe the complete Active object set
- * and the table browses that complete set page by page. When the returned
- * page is not the complete inventory, this states how many of how many are
- * shown and offers explicit bounded continuation, so a configured Storage is
- * never silently hidden by the page limit.
+ * The table browses the complete Active object set one bounded page at a time,
+ * so a configured Storage is never silently hidden by the page limit. Each
+ * direction keeps its own fact: `hasMore`/`nextAfter` offer continuation, while
+ * the current cursor decides whether the first page is still reachable. A last
+ * page — including one emptied by removing its objects — can therefore always
+ * return to the first page.
  */
 function InventoryScopeNote({
   data,
+  cursor,
   onContinue,
   onReset,
 }: {
   readonly data: StorageInventoryModel;
+  readonly cursor: string | null;
   readonly onContinue: () => void;
   readonly onReset: () => void;
 }) {
-  if (!data.truncated) {
+  const canContinue = data.hasMore && data.nextAfter !== null;
+  const canReturn = cursor !== null;
+  if (!data.truncated && !canContinue && !canReturn) {
     return null;
   }
+  const pagingOnly = !data.truncated;
   return (
-    <div className="mf-storage-scope-note" role="status">
-      <p>
-        当前显示 {data.returned} / {data.matched} 个存储;Active 配置中共有{" "}
-        {data.total} 个存储。未显示的存储仍可继续翻页查看。
-      </p>
-      <div className="mf-actions">
-        {data.hasMore && data.nextAfter !== null && (
-          <button
-            type="button"
-            className="mf-button mf-button-secondary"
-            onClick={onContinue}
-          >
-            继续显示更多
-          </button>
-        )}
-        {data.returned > 0 && (
-          <button
-            type="button"
-            className="mf-button mf-button-secondary"
-            onClick={onReset}
-          >
-            返回第一页
-          </button>
-        )}
-      </div>
+    <div
+      className={pagingOnly ? "mf-storage-paging" : "mf-storage-scope-note"}
+      role={pagingOnly ? undefined : "status"}
+    >
+      {data.truncated && (
+        <p>
+          当前显示 {data.returned} / {data.matched} 个存储;Active 配置中共有{" "}
+          {data.total} 个存储。未显示的存储仍可继续翻页查看。
+        </p>
+      )}
+      {(canContinue || canReturn) && (
+        <div className="mf-actions">
+          {canContinue && (
+            <button
+              type="button"
+              className="mf-button mf-button-secondary"
+              onClick={onContinue}
+            >
+              继续显示更多
+            </button>
+          )}
+          {canReturn && (
+            <button
+              type="button"
+              className="mf-button mf-button-secondary"
+              onClick={onReset}
+            >
+              返回第一页
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -1858,8 +1818,10 @@ export function StorageManagementPage() {
   } | null>(null);
   const storageToastSequenceRef = useRef(0);
   // The one row this page published, bound to the exact successor Active.
-  // It is never inserted optimistically: until the reread returns that
-  // revision, no row carries the mark.
+  // It is never inserted optimistically: the mark is consumed once only when
+  // the exact page and account have read that successor back and the row is in
+  // the table, so a slow reread still highlights it after the short success
+  // message has already gone.
   const [updatedRow, setUpdatedRow] = useState<{
     readonly storageId: string;
     readonly revisionId: string;
@@ -1870,14 +1832,18 @@ export function StorageManagementPage() {
   // an optimistic row. Both belong to the bounded page they were made from, so
   // paging away never inherits them.
   const [savedRowRevision, setSavedRowRevision] = useState<{
+    readonly storageId: string;
     readonly revisionId: string;
     readonly after: string | null;
   } | null>(null);
+  // The exact confirmed successor whose mark has already been spent, so one
+  // published write produces one bounded beat and a later refetch of the same
+  // page never replays it.
+  const [spentRowMark, setSpentRowMark] = useState<string | null>(null);
 
   const markUpdatedRow = useCallback(
     (storageId: string, revisionId: string) => {
-      setUpdatedRow({ storageId, revisionId, after: afterCursor });
-      setSavedRowRevision({ revisionId, after: afterCursor });
+      setSavedRowRevision({ storageId, revisionId, after: afterCursor });
     },
     [afterCursor],
   );
@@ -1969,8 +1935,26 @@ export function StorageManagementPage() {
     (inventoryQuery.error.category === "unavailable" ||
       inventoryQuery.error.category === "malformed");
   // A mark is bound to the exact successor Active, so it never carries onto a
-  // later page or a different snapshot. The readback line states the real
-  // pending reread of a confirmed write.
+  // later page or a different snapshot. It is spent on the reread result that
+  // actually contains the confirmed successor, never on the write receipt: a
+  // reread landing after the short success message still highlights that row
+  // once, and a readback without the row is never marked.
+  const readBackSuccessor =
+    savedRowRevision !== null &&
+    inventory !== null &&
+    savedRowRevision.after === afterCursor &&
+    inventory.active?.revisionId === savedRowRevision.revisionId &&
+    inventory.items.some((item) => item.id === savedRowRevision.storageId);
+  if (
+    readBackSuccessor &&
+    savedRowRevision !== null &&
+    spentRowMark !== savedRowRevision.revisionId
+  ) {
+    // Render-phase adjustment for state derived from the settled read, so the
+    // beat starts at the result that actually contains the row.
+    setSpentRowMark(savedRowRevision.revisionId);
+    setUpdatedRow({ ...savedRowRevision });
+  }
   const revealedRowId =
     updatedRow !== null &&
     updatedRow.after === afterCursor &&
@@ -1995,7 +1979,6 @@ export function StorageManagementPage() {
     const timer = window.setTimeout(() => setUpdatedRow(null), 2400);
     return () => window.clearTimeout(timer);
   }, [updatedRow]);
-
   const refreshInventoryAuthority = useCallback(() => {
     void queryClient.invalidateQueries({
       queryKey: [STORAGE_INVENTORY_QUERY_KEY],
@@ -3388,7 +3371,6 @@ export function StorageManagementPage() {
                   onClose={closeLifecycle}
                 />
               )}
-              <ProviderSummary families={data.families} />
               {/*
                * The readback slot stays on screen so a fast reread never
                * flashes a line in and out. A failed reread keeps the last page
@@ -3421,6 +3403,7 @@ export function StorageManagementPage() {
               {!awaitingInventory && !retainedPageFailure && (
                 <InventoryScopeNote
                   data={data}
+                  cursor={afterCursor}
                   onContinue={() => setAfterCursor(data.nextAfter)}
                   onReset={() => setAfterCursor(null)}
                 />
@@ -3514,11 +3497,15 @@ export function StorageManagementPage() {
                     openLifecycleConfirmation(action, item, invoker);
                   }}
                 />
-              ) : awaitingInventory || retainedPageFailure ? null : (
+              ) : awaitingInventory ||
+                retainedPageFailure ? null : data.total === 0 ? (
+                // Only a configuration with no Storage at all offers the Add
+                // guidance. A later page emptied by its own removals keeps its
+                // return-to-first-page control instead.
                 <StatusBanner variant="info" title="没有存储">
                   <p>当前 Active 配置中没有存储对象。可以添加一个存储。</p>
                 </StatusBanner>
-              )}
+              ) : null}
               {activeDetailIntent !== null && (
                 <StorageDetailCard
                   detail={detailRead.detail}

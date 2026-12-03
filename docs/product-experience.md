@@ -769,20 +769,24 @@ read/check.
   vertically without moving the action buttons. Cancel does not write. Enabled library references
   block Disable; any library reference blocks Remove. Enable does not apply the Disable reference
   check, and Remove changes configuration only, never physical files.
-- **Browse:** the provider summary above the table states how many configured Storages each type
-  has and is display-only: it is not a filter, a pressed control or a keyboard stop, and there is
-  no `全部类型` entry. The table itself browses the complete Active set through the bounded
-  `继续显示更多` / `返回第一页` paging. When a page change keeps earlier rows visible during loading,
-  the page labels them as not yet updated. The new response supplies that page's rows, paging
-  controls or the genuine empty state. The Web surface never sends the API-only `family` or `q`
-  parameters; the provider type field remains in the Add/Edit/Copy forms and the table's type
-  column.
+- **Browse:** the table browses the complete Active set through the bounded `继续显示更多` /
+  `返回第一页` paging. There is no provider count summary above it, no type filter, no pressed
+  control or keyboard stop, and no `全部类型` entry. `继续显示更多` appears only when the page
+  has a further page; `返回第一页` appears whenever the shown page is not the first one, so a
+  Storage reached on the last page is never a one-way trip, including a last page emptied by its
+  own removals. Add guidance appears only when the whole configuration has no Storage. When a page
+  change keeps earlier rows visible during loading, the page labels them as not yet updated. The new
+  response supplies that page's rows, paging controls or the genuine empty state. The Web surface
+  never sends the API-only `family` or `q` parameters; the provider type field remains in the
+  Add/Edit/Copy forms and the table's type column.
 - **Success:** the root check records evidence without a success panel. Confirmed Add, Edit, Copy,
   Enable, Disable and Remove return to the same page with a green-check message in the upper right;
   an edited or added disabled Storage says it is currently disabled. The message disappears after
   about four seconds without moving the list or taking focus. The list itself is refreshed from the
-  published successor only: no row is inserted optimistically, only the changed row is briefly
-  highlighted, and a fast reread shows no waiting line.
+  published successor only: no row is inserted optimistically, and a fast reread shows no waiting
+  line. The changed row is highlighted once when the reread that carries that successor actually
+  puts it in the table, so a slow reread still highlights it after the short message has gone and a
+  readback without the row carries no mark.
 - **List readback:** a slow reread states at a stable position that the list is updating. If the
   reread is temporarily unavailable, the same account and page keep their last list explicitly
   marked as not current and only that page read can be retried; the confirmed write is never

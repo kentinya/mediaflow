@@ -175,15 +175,11 @@ test.describe("Storage management", () => {
       ),
     ).toBeVisible();
 
-    // The provider summary is a display-only fact list above the table: no
-    // type filter, pressed control or keyboard stop exists on this page.
-    const cards = page.getByRole("list", { name: "存储类型汇总" });
-    await expect(cards).toBeVisible();
-    await expect(cards.getByText("本地存储")).toBeVisible();
-    await expect(cards.getByText("SMB")).toBeVisible();
-    await expect(cards.getByText("OpenList")).toBeVisible();
-    await expect(cards.getByText("S3 / R2")).toBeVisible();
-    await expect(cards.locator("button, a")).toHaveCount(0);
+    // The provider count summary is gone as a block: no display-only list, no
+    // replacement filter entry and no placeholder above the table.
+    await expect(page.getByRole("list", { name: "存储类型汇总" })).toHaveCount(
+      0,
+    );
     await expect(page.getByRole("button", { name: "全部类型" })).toHaveCount(0);
 
     // Six columns in Contract order.
@@ -248,17 +244,11 @@ test.describe("Storage management", () => {
     await connect(page);
     await openStorageManagement(page);
 
-    // The provider summary counts every configured object, not the first page:
-    // 102 Local out of 105 configured, mirroring the real backend contract.
-    const cards = page.getByRole("list", { name: "存储类型汇总" });
-    await expect(cards.getByText("本地存储")).toBeVisible();
-    await expect(
-      cards.locator("li", { hasText: "本地存储" }).getByText("102"),
-    ).toBeVisible();
-    await expect(
-      cards.locator("li", { hasText: "SMB" }).getByText("1"),
-    ).toBeVisible();
-    await expect(cards.locator("button, a")).toHaveCount(0);
+    // No provider count summary sits above the table; the table's type column
+    // still names each provider.
+    await expect(page.getByRole("list", { name: "存储类型汇总" })).toHaveCount(
+      0,
+    );
 
     // Truncation is disclosed honestly instead of implying a complete list.
     await expect(page.getByText(/当前显示 100 \/ 105 个存储/)).toBeVisible();
@@ -312,13 +302,37 @@ test.describe("Storage management", () => {
       expect(request.searchParams.has("q")).toBe(false);
     }
 
-    // A Storage reached from a later page is inspectable in full.
+    // A Storage reached from a later page is inspectable in full and closing
+    // the detail leaves the last page reachable.
     await viewRow(page, "OpenList 后续页").click();
     const drawer = page.getByRole("dialog", {
       name: "存储详情 OpenList 后续页",
     });
     await expect(drawer).toBeVisible();
     await expect(drawer.getByText("openlist-beyond-page")).toBeVisible();
+    await drawer.getByRole("button", { name: "关闭存储详情" }).click();
+    await expect(drawer).toHaveCount(0);
+
+    // The last page has no further page but still offers the cursor-decided
+    // return, and it restores the first batch the operator came from.
+    await expect(
+      page.getByRole("button", { name: "继续显示更多" }),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: "返回第一页" }).click();
+    await expect(
+      page.getByRole("row").filter({ hasText: "本地存储 000" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("row").filter({ hasText: "OpenList 后续页" }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "返回第一页" })).toHaveCount(
+      0,
+    );
+    await expect(page.getByText(/当前显示 100 \/ 105 个存储/)).toBeVisible();
+    for (const request of inventoryRequests) {
+      expect(request.searchParams.has("family")).toBe(false);
+      expect(request.searchParams.has("q")).toBe(false);
+    }
   });
 
   test("shared topbar is account-only and inventory requests omit the keyword", async ({
@@ -388,10 +402,11 @@ test.describe("Storage management", () => {
     await connect(page);
     await openStorageManagement(page);
 
-    // Every configured type is in the same bounded inventory; the summary is
-    // not a control and no clear-filter entry exists.
-    const cards = page.getByRole("list", { name: "存储类型汇总" });
-    await expect(cards.locator("button, a")).toHaveCount(0);
+    // Every configured type is in the same bounded inventory and no clear-
+    // filter entry exists.
+    await expect(page.getByRole("list", { name: "存储类型汇总" })).toHaveCount(
+      0,
+    );
     await expect(page.getByRole("button", { name: "全部类型" })).toHaveCount(0);
     await expect(
       page.getByRole("row").filter({ hasText: "本地媒体" }),
@@ -411,7 +426,7 @@ test.describe("Storage management", () => {
     expect(inventoryRequests[0].searchParams.has("q")).toBe(false);
   });
 
-  test("a short window keeps the unfiltered summary, table and actions reachable", async ({
+  test("a short window keeps the unfiltered table and actions reachable", async ({
     page,
   }) => {
     await resetStorage(page);
@@ -419,9 +434,9 @@ test.describe("Storage management", () => {
     await connect(page);
     await openStorageManagement(page);
 
-    const cards = page.getByRole("list", { name: "存储类型汇总" });
-    await expect(cards).toBeVisible();
-    await expect(cards.locator("button, a")).toHaveCount(0);
+    await expect(page.getByRole("list", { name: "存储类型汇总" })).toHaveCount(
+      0,
+    );
     await expect(
       page.getByRole("button", { name: "+ 添加存储" }),
     ).toBeVisible();
@@ -1638,24 +1653,11 @@ test.describe("Storage management", () => {
     await expect(page.getByRole("table")).toBeVisible();
     await expect(page.getByRole("searchbox")).toHaveCount(0);
 
-    // Keyboard: the type summary is not a stop at all; Tab reaches the table's
-    // own actions, and 查看 works without a positive tabindex.
-    const summary = page.getByRole("list", { name: "存储类型汇总" });
-    await expect(summary.locator("button, a, [tabindex]")).toHaveCount(0);
-    await page.keyboard.press("Tab");
-    let stoppedOnSummary = false;
-    for (let index = 0; index < 30; index += 1) {
-      const insideSummary = await page.evaluate(() => {
-        const element = document.activeElement;
-        return (
-          element instanceof Element &&
-          element.closest('[aria-label="存储类型汇总"]') !== null
-        );
-      });
-      if (insideSummary) stoppedOnSummary = true;
-      await page.keyboard.press("Tab");
-    }
-    expect(stoppedOnSummary).toBe(false);
+    // Keyboard: no provider summary block stands in the tab order, Tab reaches
+    // the table's own actions, and 查看 works without a positive tabindex.
+    await expect(page.getByRole("list", { name: "存储类型汇总" })).toHaveCount(
+      0,
+    );
 
     // Detail + check remain reachable from the keyboard at narrow width.
     await viewRow(page, "本地媒体").focus();
@@ -2266,6 +2268,175 @@ test.describe("Storage management", () => {
     expect(row).toBeVisible();
   });
 
+  test("storage feedback highlights the published row after a held list reread", async ({
+    page,
+  }) => {
+    await resetStorage(page);
+    const puts: string[] = [];
+    page.on("request", (request) => {
+      if (
+        request.method() === "PUT" &&
+        request.url().includes("/api/storages")
+      ) {
+        puts.push(new URL(request.url()).pathname);
+      }
+    });
+    await connect(page);
+    await openStorageManagement(page);
+    const columnsBefore = await page
+      .locator("table thead th")
+      .evaluateAll((cells) =>
+        cells.map((cell) => Math.round(cell.getBoundingClientRect().width)),
+      );
+
+    // Hold the real inventory reread that follows the Save until the short
+    // success message has already gone.
+    let releaseRead: () => void = () => {};
+    const readGate = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    let heldOnce = false;
+    await page.route(
+      /\/api\/operations\/storage-management\/inventory.*$/,
+      async (route) => {
+        if (heldOnce) {
+          await route.continue();
+          return;
+        }
+        heldOnce = true;
+        await readGate;
+        await route.continue();
+      },
+    );
+
+    await editRow(page, "NAS 媒体").click();
+    const drawer = storageDrawer(page, "nas-media");
+    await drawer.getByLabel("名称 *").fill("NAS 媒体慢读名称");
+    await drawer.getByRole("button", { name: "下一步" }).click();
+    await drawer.getByRole("button", { name: "下一步" }).click();
+    await drawer.getByRole("button", { name: "下一步" }).click();
+    await drawer.getByRole("button", { name: "保存并激活" }).click();
+    await expect(storageDrawer(page, "nas-media")).toHaveCount(0);
+
+    // The confirmation is independent of the held read; the previous row stays
+    // in place and no row is inserted optimistically.
+    const toast = page.getByText("已保存存储「NAS 媒体慢读名称」。");
+    await expect(toast).toBeVisible();
+    await expect(page.getByText("已保存，正在更新清单。")).toBeVisible();
+    await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
+    await expect(
+      page.getByRole("row").filter({ hasText: "NAS 媒体" }),
+    ).toBeVisible();
+
+    // Only after the message is gone does the held read land; the correct new
+    // row enters in place and is highlighted once.
+    await expect(toast).toHaveCount(0, { timeout: 8_000 });
+    releaseRead();
+    const updated = page
+      .getByRole("row")
+      .filter({ hasText: "NAS 媒体慢读名称" });
+    await expect(updated).toHaveCount(1);
+    await expect(updated).toHaveAttribute("data-updated", "true");
+    await expect(page.locator("tr[data-updated='true']")).toHaveCount(1);
+    await expect(
+      page.getByRole("row").filter({ hasText: "本地媒体" }),
+    ).toBeVisible();
+    const columnsAfter = await page
+      .locator("table thead th")
+      .evaluateAll((cells) =>
+        cells.map((cell) => Math.round(cell.getBoundingClientRect().width)),
+      );
+    expect(columnsAfter).toEqual(columnsBefore);
+    expect(puts).toHaveLength(1);
+    await expect(page.locator("tr[data-updated='true']")).toHaveCount(0, {
+      timeout: 5_000,
+    });
+    await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
+  });
+
+  test("storage feedback retries only the list read after a failed reread", async ({
+    page,
+  }) => {
+    await resetStorage(page);
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (
+        ["POST", "PUT", "DELETE"].includes(request.method()) &&
+        url.pathname.startsWith("/api/storages")
+      ) {
+        writes.push(`${request.method()} ${url.pathname}`);
+      }
+    });
+    await connect(page);
+    await openStorageManagement(page);
+
+    // Fail exactly one post-Save inventory read, then serve real reads.
+    let saveReturned = false;
+    let failedReadback = false;
+    await page.route(
+      /\/api\/operations\/storage-management\/inventory.*$/,
+      async (route) => {
+        if (saveReturned && !failedReadback) {
+          failedReadback = true;
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { code: "service_unavailable" } }),
+          });
+          return;
+        }
+        await route.continue();
+      },
+    );
+
+    await editRow(page, "NAS 媒体").click();
+    const drawer = storageDrawer(page, "nas-media");
+    await drawer.getByLabel("名称 *").fill("NAS 媒体失败读回名称");
+    await drawer.getByRole("button", { name: "下一步" }).click();
+    await drawer.getByRole("button", { name: "下一步" }).click();
+    await drawer.getByRole("button", { name: "下一步" }).click();
+    page.on("response", (response) => {
+      if (
+        response.request().method() === "PUT" &&
+        new URL(response.url()).pathname === "/api/storages/nas-media"
+      ) {
+        saveReturned = true;
+      }
+    });
+    await drawer.getByRole("button", { name: "保存并激活" }).click();
+    await expect(storageDrawer(page, "nas-media")).toHaveCount(0);
+
+    // The confirmed write keeps its short message; the retained page is marked
+    // as not current and starts no row action.
+    await expect(
+      page.getByText("已保存存储「NAS 媒体失败读回名称」。"),
+    ).toBeVisible();
+    await expect(page.getByText(/清单未更新，显示上次结果/)).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "编辑 NAS 媒体" }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: "查看 NAS 媒体" }),
+    ).toBeDisabled();
+    await expect(page.getByLabel("更多操作 NAS 媒体")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+
+    // Retrying reads the one page again and sends no second write.
+    await page.getByRole("button", { name: "重新读取" }).click();
+    await expect(page.getByText(/清单未更新，显示上次结果/)).toHaveCount(0);
+    await expect(
+      page.getByRole("row").filter({ hasText: "NAS 媒体失败读回名称" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "编辑 NAS 媒体失败读回名称" }),
+    ).toBeEnabled();
+    expect(writes).toHaveLength(1);
+    await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
+  });
+
   test("a stale Active rejection asks for a refresh instead of overwriting", async ({
     page,
   }) => {
@@ -2477,14 +2648,14 @@ test.describe("Storage management", () => {
     await connect(page);
     await openStorageManagement(page);
 
-    // Closed state: title/subtitle, Add action, provider cards, six columns.
+    // Closed state: title/subtitle, Add action, six columns.
     await page.screenshot({
       path: "test-results/storage-closed-1536x1024.png",
     });
     await expect(page.getByRole("heading", { name: "存储管理" })).toBeVisible();
-    await expect(
-      page.getByRole("list", { name: "存储类型汇总" }),
-    ).toBeVisible();
+    await expect(page.getByRole("list", { name: "存储类型汇总" })).toHaveCount(
+      0,
+    );
 
     // Open state at step 1: right drawer with left step rail and bottom actions.
     await page.getByRole("button", { name: "+ 添加存储" }).click();

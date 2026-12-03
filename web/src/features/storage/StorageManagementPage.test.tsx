@@ -429,7 +429,7 @@ function lastInventoryUrl(fetchMock: ReturnType<typeof vi.fn>): string {
 }
 
 describe("Storage management journey", () => {
-  it("renders the prescribed header, provider cards and six-column table", async () => {
+  it("renders the prescribed header and six-column table without a type summary", async () => {
     stubInventory([STORAGE_LOCAL, STORAGE_R2]);
     authStore.setToken(TOKEN);
     renderApp("/storage");
@@ -450,10 +450,10 @@ describe("Storage management journey", () => {
       screen.getByRole("link", { name: "Configuration" }),
     ).not.toHaveAttribute("aria-current");
 
-    // Provider family cards above the table.
-    const cards = screen.getByRole("list", { name: "存储类型汇总" });
-    expect(within(cards).getByText("本地存储")).toBeVisible();
-    expect(within(cards).getByText("S3 / R2")).toBeVisible();
+    // The provider count summary is gone as one block, with no replacement
+    // entry and no placeholder between the header and the table.
+    expect(screen.queryByRole("list", { name: "存储类型汇总" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "全部类型" })).toBeNull();
 
     // Six columns in Contract order, with name above ID in the first cell.
     const table = screen.getByRole("table");
@@ -469,6 +469,8 @@ describe("Storage management journey", () => {
     const firstRow = within(table).getAllByRole("row")[1];
     expect(within(firstRow).getByText("Local source")).toBeVisible();
     expect(within(firstRow).getByText("local-source")).toBeVisible();
+    // The type column still carries the provider identity.
+    expect(within(firstRow).getByText("本地存储")).toBeVisible();
     // Enabled state is shown but the write probe note is honest.
     expect(within(firstRow).getByText("已启用")).toBeVisible();
     expect(within(firstRow).getByText("资源库 1")).toBeVisible();
@@ -521,12 +523,8 @@ describe("Storage management journey", () => {
     await screen.findByRole("heading", { name: "存储管理" });
     await screen.findByRole("table");
 
-    // The type summary counts every configured object, not just this page.
-    const summary = screen.getByRole("list", { name: "存储类型汇总" });
-    expect(
-      within(summary).getByText("本地存储").parentElement,
-    ).toHaveTextContent("102");
-    expect(within(summary).queryAllByRole("button")).toHaveLength(0);
+    // No provider summary block and no type filter entry exist above the list.
+    expect(screen.queryByRole("list", { name: "存储类型汇总" })).toBeNull();
 
     // Truncation is disclosed honestly instead of implying a complete list.
     const scopeNote = await screen.findByText(/当前显示 4 \/ 105 个存储/);
@@ -551,11 +549,14 @@ describe("Storage management journey", () => {
       expect(screen.queryByText(/当前显示 4 \/ 105 个存储/)).toBeNull();
     });
 
-    // Returning to the first page is explicit and reads the same unfiltered
-    // inventory again. The full first page is the complete Active set, so the
-    // truncation disclosure is absent while the continuation page is shown.
-    expect(screen.queryByRole("button", { name: "返回第一页" })).toBeNull();
+    // The last page has no further page but keeps the cursor decided return to
+    // the first batch, so a Storage reached from it is never a one-way trip.
+    const returnToFirst = screen.getByRole("button", { name: "返回第一页" });
     expect(screen.getAllByRole("row")).toHaveLength(2);
+    await userEvent.click(returnToFirst);
+    expect(await screen.findByText("Local 0")).toBeVisible();
+    expect(lastInventoryUrl(fetchMock)).toBe(INVENTORY_PATH);
+    expect(screen.queryByRole("button", { name: "返回第一页" })).toBeNull();
 
     // The dashboard never reintroduced the independent API keyword or family
     // contracts: the Web surface asks only for the bounded page cursor.
@@ -578,10 +579,9 @@ describe("Storage management journey", () => {
     await screen.findByRole("heading", { name: "存储管理" });
     await screen.findByRole("table");
 
-    // The summary is display-only: no pressed control, no keyboard stop and no
-    // "all types" entry exists, while both rows stay managed from the table.
-    const summary = screen.getByRole("list", { name: "存储类型汇总" });
-    expect(within(summary).queryAllByRole("button")).toHaveLength(0);
+    // No provider summary, pressed control, keyboard stop or "all types" entry
+    // exists, while both rows stay managed from the table.
+    expect(screen.queryByRole("list", { name: "存储类型汇总" })).toBeNull();
     expect(screen.queryByRole("button", { name: "全部类型" })).toBeNull();
     expect(
       within(screen.getAllByRole("row")[1]).getByText("Local source"),
@@ -648,6 +648,60 @@ describe("Storage management journey", () => {
     expect(await screen.findByText(STORAGE_BEYOND_PAGE.name)).toBeVisible();
     expect(screen.queryByText("正在更新清单。")).toBeNull();
     expect(lastInventoryUrl(fetchMock)).toContain("after=local-3");
+  });
+
+  it("returns to the first page from a last page emptied by its own removals", async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = String(input);
+      if (!url.startsWith(INVENTORY_PATH)) {
+        return jsonResponse({ error: { code: "not_found" } }, 404);
+      }
+      const after = new URL(url, "http://test").searchParams.get("after");
+      if (after === null) {
+        return jsonResponse(overLimitInventoryPayload());
+      }
+      // The last page is genuinely empty after its only object was removed,
+      // while the configured Active still holds the earlier objects.
+      return jsonResponse({
+        ...(inventoryPayload([]) as Record<string, unknown>),
+        total: 4,
+        matched: 0,
+        returned: 0,
+        nextAfter: null,
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await screen.findByRole("table");
+    await userEvent.click(screen.getByRole("button", { name: "继续显示更多" }));
+    await waitFor(() =>
+      expect(lastInventoryUrl(fetchMock)).toContain("after=local-3"),
+    );
+
+    // The empty page offers no false Add guidance, but the cursor still makes
+    // the first page reachable.
+    await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
+    expect(screen.queryByText("没有存储")).toBeNull();
+    const returnToFirst = screen.getByRole("button", { name: "返回第一页" });
+    expect(screen.queryByRole("button", { name: "继续显示更多" })).toBeNull();
+
+    await userEvent.click(returnToFirst);
+    expect(await screen.findByText("Local 0")).toBeVisible();
+    expect(lastInventoryUrl(fetchMock)).toBe(INVENTORY_PATH);
+    expect(screen.queryByRole("button", { name: "返回第一页" })).toBeNull();
+  });
+
+  it("offers Add guidance only when the whole configuration has no Storage", async () => {
+    stubInventory([]);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    expect(await screen.findByText("没有存储")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "返回第一页" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "继续显示更多" })).toBeNull();
+    expect(screen.getByRole("button", { name: "+ 添加存储" })).toBeEnabled();
   });
 
   it("keeps an already-saved empty provider root readable beside other entries", async () => {
@@ -1713,12 +1767,10 @@ describe("Storage management journey", () => {
     renderApp("/storage");
 
     await screen.findByRole("heading", { name: "存储管理" });
-    // The type summary is a display-only fact list: it is neither a control
-    // nor a keyboard stop, while the table's 查看 action stays operable and the
-    // topbar keeps no keyword input.
-    const summary = screen.getByRole("list", { name: "存储类型汇总" });
-    expect(within(summary).queryAllByRole("button")).toHaveLength(0);
-    expect(within(summary).queryAllByRole("link")).toHaveLength(0);
+    // No provider summary block stands between the header and the table, while
+    // the table's 查看 action stays operable and the topbar keeps no keyword
+    // input.
+    expect(screen.queryByRole("list", { name: "存储类型汇总" })).toBeNull();
     const viewButton = screen.getByRole("button", {
       name: "查看 Local source",
     });
@@ -2340,6 +2392,126 @@ describe("Storage lifecycle actions", () => {
     );
   });
 
+  it(
+    "highlights the published row once when the reread lands after the success message",
+    { timeout: 20_000 },
+    async () => {
+      let revision = "rev-1";
+      let items: unknown[] = [STORAGE_SMB];
+      let releaseReadback: () => void = () => {};
+      let holdReadback = false;
+      const readbackGate = new Promise<void>((resolve) => {
+        releaseReadback = resolve;
+      });
+      const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url === "/api/storages" && method === "GET") {
+          return jsonResponse({
+            active: SMB_EDIT_PROJECTION.active,
+            sideEffects: "none",
+          });
+        }
+        if (url.endsWith("/api/storages/nas-media/edit")) {
+          return jsonResponse(SMB_EDIT_PROJECTION);
+        }
+        if (url === "/api/storages/nas-media" && method === "PUT") {
+          revision = "rev-2";
+          items = [{ ...STORAGE_SMB, name: "NAS 媒体慢读名称" }];
+          holdReadback = true;
+          return jsonResponse(
+            saveResponsePayload({ name: "NAS 媒体慢读名称" }),
+          );
+        }
+        if (url.startsWith(INVENTORY_PATH)) {
+          if (holdReadback) await readbackGate;
+          return jsonResponse(commandInventoryPayload(items, true, revision));
+        }
+        return jsonResponse(detailPayload(STORAGE_SMB));
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      authStore.setToken(TOKEN);
+      renderApp("/storage");
+
+      await userEvent.click(
+        await screen.findByRole("button", { name: "编辑 NAS 媒体" }),
+      );
+      const drawer = await screen.findByRole("dialog", {
+        name: "编辑存储 nas-media",
+      });
+      await userEvent.clear(within(drawer).getByLabelText("名称 *"));
+      await userEvent.type(
+        within(drawer).getByLabelText("名称 *"),
+        "NAS 媒体慢读名称",
+      );
+      await userEvent.click(
+        within(drawer).getByRole("button", { name: "下一步" }),
+      );
+      await userEvent.click(
+        within(drawer).getByRole("button", { name: "下一步" }),
+      );
+      await userEvent.click(
+        within(drawer).getByRole("button", { name: "下一步" }),
+      );
+      await userEvent.click(
+        within(drawer).getByRole("button", { name: "保存并激活" }),
+      );
+
+      // The success message keeps its own lifetime while the reread is still
+      // pending: no optimistic row carries the mark in the meantime. The pending
+      // line follows the shared reveal window, so a genuinely slow read states it
+      // at a stable position.
+      expect(
+        await screen.findByText("已保存存储「NAS 媒体慢读名称」。"),
+      ).toBeVisible();
+      expect(
+        await screen.findByText(
+          "已保存，正在更新清单。",
+          {},
+          { timeout: 2_000 },
+        ),
+      ).toBeVisible();
+      expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(
+        0,
+      );
+
+      // The message is gone before the list lands; the row highlight is spent on
+      // the readback itself, not on the write receipt.
+      await waitFor(
+        () =>
+          expect(
+            screen.queryByText("已保存存储「NAS 媒体慢读名称」。"),
+          ).toBeNull(),
+        { timeout: 6_000 },
+      );
+      expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(
+        0,
+      );
+
+      releaseReadback();
+      const updated = await screen.findByText("NAS 媒体慢读名称");
+      expect(updated.closest("tr")).toHaveAttribute("data-updated", "true");
+      expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(
+        1,
+      );
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, init]) =>
+            String(url) === "/api/storages/nas-media" &&
+            (init as RequestInit | undefined)?.method === "PUT",
+        ),
+      ).toHaveLength(1);
+
+      await waitFor(
+        () =>
+          expect(
+            document.querySelectorAll("[data-updated='true']"),
+          ).toHaveLength(0),
+        { timeout: 5_000 },
+      );
+    },
+  );
+
   it("keeps a confirmed success when the list reread is temporarily unavailable", async () => {
     let saveApplied = false;
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
@@ -2691,15 +2863,14 @@ describe("Storage lifecycle actions", () => {
     expect(screen.getByRole("button", { name: "编辑 NAS 媒体" })).toBeEnabled();
   });
 
-  it("renders the type summary without any filter entry", async () => {
+  it("removes the type summary without adding a filter entry", async () => {
     stubInventory([STORAGE_LOCAL, STORAGE_R2]);
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
     await screen.findByRole("table");
-    const summary = screen.getByRole("list", { name: "存储类型汇总" });
-    expect(within(summary).queryAllByRole("button")).toHaveLength(0);
-    expect(within(summary).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByRole("list", { name: "存储类型汇总" })).toBeNull();
+    expect(screen.queryByText("存储类型汇总")).toBeNull();
     expect(screen.queryByRole("button", { name: "全部类型" })).toBeNull();
     expect(screen.queryByText(/类型筛选/)).toBeNull();
     // The table's type column and the Add/Edit provider field still carry the

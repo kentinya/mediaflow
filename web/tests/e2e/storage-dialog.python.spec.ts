@@ -408,6 +408,14 @@ test("storage feedback keeps a duplicate rejection inside the card and preserves
   await card(page, "添加存储").getByRole("button", { name: "保存" }).click();
   await expect(card(page, "添加存储")).toHaveCount(0);
 
+  // The published row is read back from the durable Active and highlighted
+  // once; the short message is independent of that read.
+  await expect(page.getByText("已添加存储「重复源」。")).toBeVisible();
+  const publishedRow = page.getByRole("row").filter({ hasText: "重复源" });
+  await expect(publishedRow).toBeVisible();
+  await expect(publishedRow).toHaveAttribute("data-updated", "true");
+  await expect(page.locator("tr[data-updated='true']")).toHaveCount(1);
+
   await page.getByRole("button", { name: "+ 添加存储" }).click();
   await fillLocalCard(page, {
     id: "ui-card-dup",
@@ -426,6 +434,50 @@ test("storage feedback keeps a duplicate rejection inside the card and preserves
   await expect(form.getByLabel("存储 ID *")).toHaveValue("ui-card-dup");
   await form.getByRole("button", { name: "取消" }).click();
   await expect(form).toHaveCount(0);
+
+  // The earlier row settled and no longer carries the mark.
+  await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
+});
+
+test("unfiltered inventory keeps the last page returnable and starts no family read", async ({
+  page,
+}) => {
+  const inventoryReads: URL[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith("/api/operations/storage-management/inventory")) {
+      inventoryReads.push(url);
+    }
+  });
+  await openStorage(page);
+
+  // No provider count summary and no type filter block sits above the table.
+  await expect(page.getByRole("list", { name: "存储类型汇总" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "全部类型" })).toHaveCount(0);
+  await expect(page.getByRole("table")).toBeVisible();
+
+  // A configured object reached on a later bounded page stays inspectable, and
+  // closing its detail leaves the first page reachable again.
+  const more = page.getByRole("button", { name: "继续显示更多" });
+  if (await more.isVisible()) {
+    await more.click();
+    await expect(more).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "返回第一页" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "返回第一页" }).click();
+    await expect(more).toBeVisible();
+  } else {
+    await expect(page.getByRole("button", { name: "返回第一页" })).toHaveCount(
+      0,
+    );
+  }
+
+  await expect.poll(() => inventoryReads.length).toBeGreaterThan(0);
+  for (const read of inventoryReads) {
+    expect(read.searchParams.has("family")).toBe(false);
+    expect(read.searchParams.has("q")).toBe(false);
+  }
 });
 
 test("keeps a slow detail card stable and discards its late response after close", async ({

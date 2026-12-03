@@ -4563,43 +4563,6 @@ button.mf-grid-button {
 /* Storage management workspace (Slice 39)                             */
 /* ------------------------------------------------------------------ */
 
-.mf-storage-cards {
-  list-style: none;
-  margin: 0 0 16px;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-/* Provider summary facts, not controls: no pointer, hover or pressed state,
-   and no keyboard stop. The table's type column and the Add/Edit/Copy provider
-   field keep the provider identity readable. */
-.mf-storage-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px 16px;
-  color: var(--ink);
-}
-
-.mf-storage-card-icon svg {
-  width: 20px;
-  height: 20px;
-}
-
-.mf-storage-card-name {
-  font-weight: 600;
-}
-
-.mf-storage-card-count {
-  font-size: 1.05rem;
-  font-weight: 600;
-}
-
 .mf-storage-name-cell {
   display: flex;
   align-items: center;
@@ -4742,6 +4705,12 @@ button.mf-grid-button {
     animation: none;
     background: transparent;
   }
+}
+
+/* Paging that carries no truncation text is a plain row: the warning styling
+   belongs to an incomplete page, not to a last page that still returns. */
+.mf-storage-paging {
+  margin-bottom: 12px;
 }
 
 .mf-storage-scope-note p {
