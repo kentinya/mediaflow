@@ -2586,6 +2586,149 @@ describe("Storage lifecycle actions", () => {
     );
   });
 
+  it("leaves a middle page's paging block unmoved when its reread fails", async () => {
+    // A page between the first and the last keeps both paging directions. The
+    // failed reread must not remove that block: removing it collapsed the table
+    // by the block's height and put it back on retry. Continuation is the one
+    // direction that depends on the retained response, so it waits for a read
+    // again while the cursor-decided return stays usable.
+    let failReads = false;
+    let inventoryReads = 0;
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === "/api/storages" && method === "GET") {
+        return jsonResponse({
+          active: SMB_EDIT_PROJECTION.active,
+          sideEffects: "none",
+        });
+      }
+      if (url.endsWith("/api/storages/local-mid/edit")) {
+        return jsonResponse({
+          ...SMB_EDIT_PROJECTION,
+          storage: {
+            ...SMB_EDIT_PROJECTION.storage,
+            id: "local-mid",
+            name: "中间页存储",
+            type: "local",
+            rootPath: "/media/mid",
+          },
+        });
+      }
+      if (url === "/api/storages/local-mid" && method === "PUT") {
+        failReads = true;
+        return jsonResponse(saveResponsePayload({ name: "末页读回失败名称" }));
+      }
+      if (url.startsWith(INVENTORY_PATH)) {
+        inventoryReads += 1;
+        const after = new URL(url, "http://test").searchParams.get("after");
+        if (failReads) {
+          return jsonResponse(errorPayload("service_unavailable"), 503);
+        }
+        if (after === null) {
+          return jsonResponse(overLimitInventoryPayload());
+        }
+        const item =
+          after === "local-3"
+            ? { ...STORAGE_BEYOND_PAGE, id: "local-mid", name: "中间页存储" }
+            : { ...STORAGE_BEYOND_PAGE, id: "local-end", name: "末页存储" };
+        return jsonResponse({
+          ...(inventoryPayload([item]) as Record<string, unknown>),
+          total: 6,
+          matched: 1,
+          returned: 1,
+          truncated: after === "local-3",
+          hasMore: after === "local-3",
+          nextAfter: after === "local-3" ? "local-mid" : null,
+        });
+      }
+      return jsonResponse(detailPayload(STORAGE_SMB));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await screen.findByRole("table");
+    await userEvent.click(screen.getByRole("button", { name: "继续显示更多" }));
+    expect(await screen.findByText("中间页存储")).toBeVisible();
+    const continueButton = screen.getByRole("button", {
+      name: "继续显示更多",
+    });
+    expect(screen.getByRole("button", { name: "返回第一页" })).toBeEnabled();
+    const pagingBlock = continueButton.parentElement?.parentElement;
+    expect(pagingBlock).not.toBeNull();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "编辑 中间页存储" }),
+    );
+    const drawer = await screen.findByRole("dialog", {
+      name: "编辑存储 local-mid",
+    });
+    await userEvent.clear(within(drawer).getByLabelText("名称 *"));
+    await userEvent.type(
+      within(drawer).getByLabelText("名称 *"),
+      "末页读回失败名称",
+    );
+    await userEvent.click(
+      within(drawer).getByRole("button", { name: "下一步" }),
+    );
+    await userEvent.click(
+      within(drawer).getByRole("button", { name: "下一步" }),
+    );
+    await userEvent.click(
+      within(drawer).getByRole("button", { name: "下一步" }),
+    );
+    await userEvent.click(
+      within(drawer).getByRole("button", { name: "保存并激活" }),
+    );
+
+    // The failed reread keeps the same page and the same paging block in the
+    // same place: the previous row stays readable but starts no command.
+    expect(await screen.findByText(/清单未更新，显示上次结果/)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "继续显示更多" }).parentElement
+        ?.parentElement,
+    ).toBe(pagingBlock);
+    expect(screen.getByRole("button", { name: "继续显示更多" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "返回第一页" })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "编辑 中间页存储" }),
+    ).toBeDisabled();
+    const readsAtFailure = inventoryReads;
+
+    failReads = false;
+    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
+    // Recovery rereads only that page, puts the correct row in place and
+    // restores both paging directions.
+    expect(await screen.findByText("末页读回失败名称")).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull(),
+    );
+    expect(inventoryReads).toBeGreaterThan(readsAtFailure);
+    const rereads = (fetchMock.mock.calls as unknown as [string][])
+      .map(([requestUrl]) => new URL(String(requestUrl), "http://test"))
+      .filter(
+        (requestUrl) =>
+          requestUrl.pathname === INVENTORY_PATH &&
+          requestUrl.searchParams.has("after"),
+      );
+    expect(
+      rereads
+        .slice(-(inventoryReads - readsAtFailure))
+        .map((requestUrl) => requestUrl.searchParams.get("after")),
+    ).toEqual(["local-3"]);
+    expect(screen.getByRole("button", { name: "继续显示更多" })).toBeEnabled();
+    expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
+
+    // The recovered middle page still reaches the last page and returns.
+    await userEvent.click(screen.getByRole("button", { name: "继续显示更多" }));
+    expect(await screen.findByText("末页存储")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "继续显示更多" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "返回第一页" }));
+    expect(await screen.findByText("Local 0")).toBeVisible();
+    expect(lastInventoryUrl(fetchMock)).toBe(INVENTORY_PATH);
+  });
+
   it("never inserts an optimistic row and names a genuinely slow reread", async () => {
     let releaseRead: () => void = () => {};
     const readGate = new Promise<void>((resolve) => {

@@ -790,9 +790,11 @@ read/check.
 - **List readback:** a slow reread states at a stable position that the list is updating. If the
   reread is temporarily unavailable, the same account and page keep their last list explicitly
   marked as not current and only that page read can be retried; the confirmed write is never
-  resent. A rejected result is never presented as a refreshed confirmation, and authentication,
-  permission, a genuine empty Active and an unusable Active snapshot keep their own authoritative
-  states.
+  resent. The page's paging block stays in place, so waiting, failed and recovered rereads never
+  move the table; `继续显示更多` waits for that page to be read again, while the cursor-decided
+  `返回第一页` stays usable. A rejected result is never presented as a refreshed confirmation, and
+  authentication, permission, a genuine empty Active and an unusable Active snapshot keep their own
+  authoritative states.
 - **Save feedback:** a rejected or unconfirmed Add/Edit/Copy Save is shown as one Chinese reason
   and next step floating over the same card, so the confirmation summary, the step rail and the
   footer keep their positions. The in-flight primary action keeps its own text, width and readable

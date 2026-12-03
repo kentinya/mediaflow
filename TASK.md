@@ -251,3 +251,41 @@ light 390×844 一次），本候选全量运行中也出现同类偶发；未�
    使用现有超上限夹具和回读失败拦截；保留同页失败标记、行操作禁用和重读断言。
 3. Developer 运行改动后的相关单测、浏览器用例及 Web 静态门禁；B 在新候选复核这条旅程和适用的原验收。
    不改确认、权限、API 或写入行为。
+
+## Developer 返修交接（分页布局稳定）
+
+修正检查点见本提交。基于 Base `c9944f2e`、上一实现 `68a29200` 与 B 复核 `6754c96e`。
+
+- **失败时保留分页区。** `StorageManagementPage.tsx` 的分页区不再因 `retainedPageFailure` 卸载：
+  等待、失败、恢复三个阶段都保留该页原有布局与占位，表格位置不因状态变化。`InventoryScopeNote`
+  接受 `stale`，只停用依赖旧响应的「继续显示更多」（带「清单未更新，请先重新读取再继续」标题）；
+  「返回第一页」按当前游标保持可用，恢复后按该页新响应重建清单和分页状态。既有失败标记、重新读取、
+  旧行禁用与「同账号同页」缓存行为未改。
+- **单测。** `StorageManagementPage.test.tsx` 新增「leaves a middle page's paging block unmoved when
+  its reread fails」：中间页保存后读回失败，断言分页块仍是同一节点、「继续显示更多」被禁用、
+  「返回第一页」可用、行操作禁用；「重新读取」只用原游标 `local-3` 重读该页，恢复后两方向可用、
+  仍可翻到末页并返回首批，PUT 只有一次。反向核对：把分页区改回失败时卸载，该用例在分页块断言处失败。
+- **浏览器用例。** 改写既有「storage feedback retries only the list read after a failed reread」，
+  改为 B 报告的真实入口：`?overLimit=1` 超上限夹具、390×520，从首页点「继续显示更多」到含
+  `本地存储 101` 的末页，先滚动页面与表格，再编辑保存；拦住并失败同一次清单回读。等待、失败、恢复
+  三阶段的表格页面位置与横向滚动位置都与保存前一致（`tableTop` 385／失败 321 的旧缺陷已不再出现），
+  两次回读都带 `after=local-099`，写请求只有一次，恢复后新行高亮一次并可「返回第一页」。
+  反向核对：把分页区改回失败时卸载并重建构建，该用例在失败阶段断言处复现 385→321。
+- **文档。** 同步 `docs/product-experience.md` 的 List readback 与 `docs/v2-requirements.md`
+  的现行细化，说明分页区在回读失败与重试期间保留，以及两个方向各自的可达条件。
+
+**实测**（本候选，生产构建 + 假 API／真实 Python 与 SQLite）：
+
+- `npm --prefix web run test -- run src/features/storage src/entities/storage
+  src/shared/api/storage-management-api.test.ts` **179** 例通过。
+- `npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts` **55** 例通过；
+  其中「storage feedback retries only the list read after a failed reread」在原用例位置上改写并新增
+  末页几何断言。
+- `npm --prefix web run test:e2e -- --config=playwright.python.config.ts
+  tests/e2e/storage-dialog.python.spec.ts` **10** 例通过。
+- `.venv/bin/python -m unittest discover -s tests -p test_storage_page_local_save.py` 28 例通过。
+- `npm --prefix web run typecheck / lint / format:check / build`、`python3 scripts/check_governance.py`、
+  `git diff --check` 通过。
+
+**剩余风险。** Base 已记录的 `PATCH-20261129-4 放弃未保存` 偶发焦点断言超时不在本轮修改；
+本轮全量浏览器运行 55 例未见复现。未改确认、权限、API、写入或并发语义。全量回归与最终判定由 B 执行。

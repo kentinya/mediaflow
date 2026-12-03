@@ -283,15 +283,24 @@ function InventoryHeader({
  * the current cursor decides whether the first page is still reachable. A last
  * page — including one emptied by removing its objects — can therefore always
  * return to the first page.
+ *
+ * A retained page whose reread failed keeps this block in place: hiding it
+ * would move the table the operator is reading. Only continuation depends on
+ * the retained response's own `nextAfter`, so only continuation waits for
+ * that page to be read again; returning to the first page follows the current
+ * cursor and stays usable.
  */
 function InventoryScopeNote({
   data,
   cursor,
+  stale,
   onContinue,
   onReset,
 }: {
   readonly data: StorageInventoryModel;
   readonly cursor: string | null;
+  /** The page is an earlier result after a failed reread. */
+  readonly stale: boolean;
   readonly onContinue: () => void;
   readonly onReset: () => void;
 }) {
@@ -318,6 +327,8 @@ function InventoryScopeNote({
             <button
               type="button"
               className="mf-button mf-button-secondary"
+              disabled={stale}
+              title={stale ? "清单未更新，请先重新读取再继续" : undefined}
               onClick={onContinue}
             >
               继续显示更多
@@ -3400,10 +3411,11 @@ export function StorageManagementPage() {
                   </p>
                 ) : null}
               </div>
-              {!awaitingInventory && !retainedPageFailure && (
+              {!awaitingInventory && (
                 <InventoryScopeNote
                   data={data}
                   cursor={afterCursor}
+                  stale={retainedPageFailure}
                   onContinue={() => setAfterCursor(data.nextAfter)}
                   onReset={() => setAfterCursor(null)}
                 />

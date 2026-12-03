@@ -2357,7 +2357,12 @@ test.describe("Storage management", () => {
   test("storage feedback retries only the list read after a failed reread", async ({
     page,
   }) => {
-    await resetStorage(page);
+    // The reported journey: from the last page of a legal over-limit list at
+    // 390x520, edit and save one Storage, then let the reread fail. The same
+    // page keeps its paging layout and the table stays where the operator was
+    // reading; retrying rereads only that page and never resends the write.
+    await resetStorage(page, "?overLimit=1");
+    await page.setViewportSize({ width: 390, height: 520 });
     const writes: string[] = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
@@ -2370,15 +2375,67 @@ test.describe("Storage management", () => {
     });
     await connect(page);
     await openStorageManagement(page);
+    const reads: URL[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (
+        url.pathname.endsWith("/api/operations/storage-management/inventory")
+      ) {
+        reads.push(url);
+      }
+    });
+    await page.getByRole("button", { name: "继续显示更多" }).click();
+    await expect(
+      page.getByRole("row").filter({ hasText: "本地存储 101" }),
+    ).toBeVisible();
+    // The last page has no further page; its paging block carries the
+    // cursor-decided return.
+    await expect(
+      page.getByRole("button", { name: "返回第一页" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "继续显示更多" }),
+    ).toHaveCount(0);
 
-    // Fail exactly one post-Save inventory read, then serve real reads.
+    const geometry = () =>
+      page.evaluate(() => {
+        const table = document.querySelector<HTMLElement>(
+          "table.mf-storage-table",
+        );
+        const region = document.querySelector<HTMLElement>(
+          ".mf-storage-page .mf-files-table-scroll",
+        );
+        const tableBox = table?.getBoundingClientRect();
+        return {
+          tableTop:
+            tableBox === undefined
+              ? null
+              : Math.round(tableBox.top + window.scrollY),
+          regionScrollTop: region?.scrollTop ?? null,
+          regionScrollLeft: region?.scrollLeft ?? null,
+          windowScrollY: Math.round(window.scrollY),
+        };
+      });
+
+    // The operator has scrolled the page; the table also moved horizontally to
+    // reveal the action they clicked.
+    await page.evaluate(() => {
+      window.scrollTo(0, 120);
+    });
+
+    // Hold the real inventory reread that follows the Save, then fail it.
+    let releaseRead: () => void = () => {};
+    const readGate = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
     let saveReturned = false;
-    let failedReadback = false;
+    let heldRead = false;
     await page.route(
       /\/api\/operations\/storage-management\/inventory.*$/,
       async (route) => {
-        if (saveReturned && !failedReadback) {
-          failedReadback = true;
+        if (saveReturned && !heldRead) {
+          heldRead = true;
+          await readGate;
           await route.fulfill({
             status: 503,
             contentType: "application/json",
@@ -2390,50 +2447,94 @@ test.describe("Storage management", () => {
       },
     );
 
-    await editRow(page, "NAS 媒体").click();
-    const drawer = storageDrawer(page, "nas-media");
-    await drawer.getByLabel("名称 *").fill("NAS 媒体失败读回名称");
+    await editRow(page, "本地存储 101").click();
+    const drawer = storageDrawer(page, "local-101");
+    await drawer.getByLabel("名称 *").fill("末页读回名称");
     await drawer.getByRole("button", { name: "下一步" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
+    // Baseline taken with the card still open: the list behind it is not moved
+    // by the card, and a Save may not move it either.
+    const before = await geometry();
+    expect(before.tableTop).not.toBeNull();
+    expect(before.windowScrollY).toBe(120);
     page.on("response", (response) => {
       if (
         response.request().method() === "PUT" &&
-        new URL(response.url()).pathname === "/api/storages/nas-media"
+        new URL(response.url()).pathname === "/api/storages/local-101"
       ) {
         saveReturned = true;
       }
     });
     await drawer.getByRole("button", { name: "保存并激活" }).click();
-    await expect(storageDrawer(page, "nas-media")).toHaveCount(0);
+    await expect(storageDrawer(page, "local-101")).toHaveCount(0);
 
-    // The confirmed write keeps its short message; the retained page is marked
-    // as not current and starts no row action.
+    // The confirmed write keeps its short message; the waiting reread keeps the
+    // last page, its paging block and the table where the operator was reading.
+    await expect(page.getByText("已保存存储「末页读回名称」。")).toBeVisible();
+    await expect(page.getByText("已保存，正在更新清单。")).toBeVisible();
     await expect(
-      page.getByText("已保存存储「NAS 媒体失败读回名称」。"),
+      page.getByRole("row").filter({ hasText: "本地存储 101" }),
     ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "返回第一页" }),
+    ).toBeVisible();
+    const waiting = await geometry();
+    expect(waiting).toEqual(before);
+
+    releaseRead();
     await expect(page.getByText(/清单未更新，显示上次结果/)).toBeVisible();
+    // The failed reread leaves the same page, its paging block and the table
+    // in place; the retained row starts no command.
+    const failed = await geometry();
+    expect(failed).toEqual(before);
     await expect(
-      page.getByRole("button", { name: "编辑 NAS 媒体" }),
+      page.getByRole("button", { name: "返回第一页" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "继续显示更多" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "编辑 本地存储 101" }),
     ).toBeDisabled();
     await expect(
-      page.getByRole("button", { name: "查看 NAS 媒体" }),
+      page.getByRole("button", { name: "查看 本地存储 101" }),
     ).toBeDisabled();
-    await expect(page.getByLabel("更多操作 NAS 媒体")).toHaveAttribute(
+    await expect(page.getByLabel("更多操作 本地存储 101")).toHaveAttribute(
       "aria-disabled",
       "true",
     );
 
-    // Retrying reads the one page again and sends no second write.
     await page.getByRole("button", { name: "重新读取" }).click();
+    await expect(
+      page.getByRole("row").filter({ hasText: "末页读回名称" }),
+    ).toBeVisible();
+    await expect(page.locator("tr[data-updated='true']")).toHaveCount(1);
     await expect(page.getByText(/清单未更新，显示上次结果/)).toHaveCount(0);
     await expect(
-      page.getByRole("row").filter({ hasText: "NAS 媒体失败读回名称" }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "编辑 NAS 媒体失败读回名称" }),
+      page.getByRole("button", { name: "编辑 末页读回名称" }),
     ).toBeEnabled();
-    expect(writes).toHaveLength(1);
+    const recovered = await geometry();
+    expect(recovered).toEqual(before);
+
+    // Both rereads asked for this exact page; the rejected read and the retry
+    // never resent the confirmed write.
+    const rereads = reads.filter((url) => url.searchParams.get("after"));
+    expect(rereads.length).toBeGreaterThanOrEqual(2);
+    for (const read of rereads) {
+      expect(read.searchParams.get("after")).toBe("local-099");
+      expect(read.searchParams.has("family")).toBe(false);
+    }
+    expect(writes).toEqual(["PUT /api/storages/local-101"]);
+
+    // The recovered last page still returns to the first batch.
+    await page.getByRole("button", { name: "返回第一页" }).click();
+    await expect(
+      page.getByRole("row").filter({ hasText: "本地存储 000" }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "返回第一页" })).toHaveCount(
+      0,
+    );
     await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
   });
 
