@@ -8,7 +8,7 @@
 Task ID: PATCH-20261203-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: c9944f2ec186bfc3e7d285802c4baf18422c7eec
 Difficulty: Medium
 Test Level: T3
@@ -271,3 +271,42 @@ npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/
 Playwright **3** 例通过，验证已读回的停用状态不抢在遮罩退场前显示，真实 Source 的引用卡没有写请求。
 类型、Lint、格式、构建、治理和差异检查通过。日志在
 `.git/validation-evidence/6965f9bb/disable-followup/`。8787 仍为 `6965f9bb`，B 复核未恢复。
+
+## B 独立复核 — FIX REQUIRED
+
+复核完整 `c9944f2ec186bfc3e7d285802c4baf18422c7eec..65147540d9310eb7063708fd1b4cb00e8f03e919`。
+开工时 `main` 工作区及暂存区干净，治理检查通过。保留同一 Task 和 Base。
+
+1. **移除回执丢失时，原卡没动，背景清单仍跳。** 390×520 真实 Python／临时 SQLite：
+   从「Source → 更多 → 复制」保存副本并核对，启用、停用副本后，再走「更多 → 移除配置 → 确认移除」。
+   实际移除已发布但回执丢失，卡片只弹一层中文提示，卡片尺寸和确认按钮都未移位；
+   背景却立即插入「有待核对的存储操作」，同时回读撤掉原行，表格顶部从 172 px 跳到 394 px。
+   关闭卡片后仍可从清单点「核对移除结果 → 核实当前状态」，最终提示已核对，移除只写了一次。
+2. **窄屏长路径的确认卡验收未通过。** 390 px 浅色与 320 px 深色用例都从有引用的「本地媒体」
+   点「移除配置」，仍等待移除确认卡。现在只出现「仍有启用的库引用」，这是正确行为；两例没有走到
+   长路径换行、正文滚动和按钮可达的检查，不能当作覆盖完成。
+
+**Developer 返修指导**
+
+1. 在 `StorageManagementPage.tsx` 复用存储生命周期的清单呈现控制：回执待确认时照常记录待核对项、
+   并行只读回查原页，但原卡仍在（含遮罩退场）时不插入本次待核对横幅、不切换背景表格。
+   卡退出后才在清单揭示同页真实读回和该核对入口；即使原行已消失也能点进去核对。
+   复测上面的真实入口，检查提示出现到遮罩淡完前清单与按钮位置不变、退场后能继续只读核对、
+   整程只写一次。启停移除成功及核对确认成功的右上角短提示保留；有引用时仍只开一张引用卡。
+2. 将 `storage-management.spec.ts` 的长路径用例改为从现有**无引用**对象进入
+   「更多 → 移除配置」，给该对象的详情响应加长路径；保留两种视口及原换行、溢出、滚动、
+   按钮可达断言。另保留现有引用卡用例，不改产品引用规则来让旧用例通过。
+
+把真实回执丢失的清单位置断言加到现有移除用例。Developer 跑 Web 静态门禁和：
+
+```sh
+npm --prefix web run test -- run src/features/storage/StorageManagementPage.test.tsx -t 'lifecycle feedback|lost removal|unknown lifecycle'
+npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts -g 'lifecycle feedback|lifecycle card wraps|blocking lifecycle references'
+npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'lifecycle feedback'
+```
+
+**本轮验证：** Web 类型、Lint、格式、生产构建、治理及完整差异检查通过；Vitest **182** 例、
+真实 Python／SQLite 浏览器 **13** 例、Python 保存／操作 **28 + 20** 例通过；模拟 API 浏览器
+**59 通过、2 失败**（上面的长路径用例）。添加／编辑／复制反馈、类型区移除、慢读与失败重读、
+查看及启停成功均有通过覆盖；独立真实站确认停用和移除的引用分支各只开一张卡、零写入。
+日志在 `.git/validation-evidence/65147540/b-acceptance/`。本轮未改测试站或测试站数据。
