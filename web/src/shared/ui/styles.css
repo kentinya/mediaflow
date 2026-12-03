@@ -8473,11 +8473,33 @@ tr[aria-selected="true"] {
   white-space: nowrap;
   font-size: 0.85rem;
 }
-.mf-automation-workspace th.mf-automation-latest-run {
-  min-width: 10em;
+/* A new definition must not redistribute the existing list's columns. */
+.mf-automation-workspace .mf-automation-definitions-table {
+  table-layout: fixed;
+  min-width: 60rem;
 }
-.mf-automation-latest-run time {
-  white-space: nowrap;
+.mf-automation-col-state {
+  width: 6%;
+}
+.mf-automation-col-mode,
+.mf-automation-col-library,
+.mf-automation-col-limit {
+  width: 8%;
+}
+.mf-automation-col-schedule {
+  width: 11%;
+}
+.mf-automation-col-next {
+  width: 10%;
+}
+.mf-automation-col-result {
+  width: 13%;
+}
+.mf-automation-col-actions {
+  width: 21%;
+}
+.mf-automation-workspace .mf-automation-definitions-table .mf-automation-time {
+  white-space: normal;
 }
 .mf-automation-workspace .mf-automation-table .mf-button {
   padding: 6px 10px;
@@ -8573,7 +8595,8 @@ tr[aria-selected="true"] {
   .mf-automation-workspace .mf-dashboard-head {
     flex-direction: column;
   }
-  .mf-automation-workspace .mf-automation-table {
+  .mf-automation-workspace
+    .mf-automation-table:not(.mf-automation-definitions-table) {
     min-width: 820px;
   }
   /* Detail copy stays readable when keyboard focus scrolls to the action column. */

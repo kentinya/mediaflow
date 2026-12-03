@@ -1173,6 +1173,11 @@ test("an in-flight Copy keeps its submitted form and only a lost result offers r
   const entry = sourceRow().getByRole("button", { name: "复制", exact: true });
   await entry.scrollIntoViewIfNeeded();
   await entry.focus();
+  const tableViewport = page.locator(".mf-run-table-wrap");
+  const horizontalOffset = await tableViewport.evaluate(
+    (table) => table.scrollLeft,
+  );
+  expect(horizontalOffset).toBeGreaterThan(0);
   const sourceTop = await sourceRow().evaluate(
     (row) => row.getBoundingClientRect().top,
   );
@@ -1248,6 +1253,9 @@ test("an in-flight Copy keeps its submitted form and only a lost result offers r
     ),
   ).toHaveLength(1);
   await expect(entry).toBeFocused();
+  expect(await tableViewport.evaluate((table) => table.scrollLeft)).toBe(
+    horizontalOffset,
+  );
   expect(
     Math.abs(
       (await sourceRow().evaluate((row) => row.getBoundingClientRect().top)) -
@@ -1273,6 +1281,57 @@ test("an in-flight Copy keeps its submitted form and only a lost result offers r
     page.getByRole("button", { name: "编辑副本", exact: true }),
   ).toBeVisible();
   await expect(sourceRow()).toBeVisible();
+});
+
+test("copy keeps the existing rows and columns in place when its readback adds a row", async ({
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connectOn(page, "/operations/automation");
+  const dialog = await openCopyCard(page, "Harness automation");
+  const copyBodies = recordCopyBodies(page);
+  const name = "Z A descriptive copy for weekly automatic media organization";
+  const table = page.locator('table[aria-label="自动化任务"]');
+  const layout = () =>
+    table.evaluate((element) => {
+      const row = element.querySelector("tbody tr")!;
+      return {
+        widths: Array.from(element.querySelectorAll("th"), (cell) =>
+          Math.round(cell.getBoundingClientRect().width),
+        ),
+        rowTop: Math.round(row.getBoundingClientRect().top),
+        rowHeight: Math.round(row.getBoundingClientRect().height),
+      };
+    });
+  const before = await layout();
+  await dialog.getByLabel(/任务名称/).fill(name);
+  await observeAutomationHandoff(page);
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已保存停用副本",
+  );
+  await expect(dialog).toHaveCount(0);
+  await expectAutomationHandoff(page, { tableAlreadyPresent: true });
+  const copy = table.getByText(name, { exact: true });
+  await expect(copy).toBeVisible();
+  expect(await layout()).toEqual(before);
+  const bounds = await copy.evaluate((label) => {
+    const cell = label.closest("td")!;
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const text = range.getBoundingClientRect();
+    return text.right <= cell.getBoundingClientRect().right;
+  });
+  expect(bounds).toBe(true);
+  await page.getByRole("button", { name: "编辑副本", exact: true }).click();
+  await expect(page.getByLabel(/任务名称/)).toHaveValue(name);
+  expect(copyBodies).toHaveLength(1);
+  const state = await harnessState(page);
+  expect(state.definitions.map((item) => item.id).sort()).toEqual([
+    DEFINITION_ID,
+    `${DEFINITION_ID}-copy`,
+  ]);
 });
 
 test("a reduced-motion Copy returns to the list through the same success path", async ({

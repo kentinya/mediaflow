@@ -318,7 +318,7 @@ export function AutomationDefinitionRow({
           <span title="计划已停用，当前没有下一次定时执行">—</span>
         )}
       </td>
-      <td className="mf-automation-latest-run">
+      <td>
         <span className={resultBadgeClass(latest.status)}>{latest.text}</span>
         {latestRun?.admittedAt && !latestRun.unavailable && (
           <p className="mf-dashboard-meta">

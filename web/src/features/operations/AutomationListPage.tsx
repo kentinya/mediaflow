@@ -2178,20 +2178,37 @@ function DefinitionsTab({
             focusable
             scrollMemoryKey={`automation-definitions:${scrollMemoryKey}`}
           >
-            <table className="mf-automation-table" aria-label="自动化任务">
+            <table
+              className="mf-automation-table mf-automation-definitions-table"
+              aria-label="自动化任务"
+            >
               <thead>
                 <tr>
                   <th scope="col">名称</th>
-                  <th scope="col">状态</th>
-                  <th scope="col">运行模式</th>
-                  <th scope="col">资源库</th>
-                  <th scope="col">调度</th>
-                  <th scope="col">单次上限</th>
-                  <th scope="col">下次运行</th>
-                  <th scope="col" className="mf-automation-latest-run">
+                  <th scope="col" className="mf-automation-col-state">
+                    状态
+                  </th>
+                  <th scope="col" className="mf-automation-col-mode">
+                    运行模式
+                  </th>
+                  <th scope="col" className="mf-automation-col-library">
+                    资源库
+                  </th>
+                  <th scope="col" className="mf-automation-col-schedule">
+                    调度
+                  </th>
+                  <th scope="col" className="mf-automation-col-limit">
+                    单次上限
+                  </th>
+                  <th scope="col" className="mf-automation-col-next">
+                    下次运行
+                  </th>
+                  <th scope="col" className="mf-automation-col-result">
                     最近结果
                   </th>
-                  <th scope="col">操作</th>
+                  <th scope="col" className="mf-automation-col-actions">
+                    操作
+                  </th>
                 </tr>
               </thead>
               <tbody>
