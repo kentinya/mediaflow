@@ -4572,6 +4572,9 @@ button.mf-grid-button {
   gap: 12px;
 }
 
+/* Provider summary facts, not controls: no pointer, hover or pressed state,
+   and no keyboard stop. The table's type column and the Add/Edit/Copy provider
+   field keep the provider identity readable. */
 .mf-storage-card {
   display: flex;
   align-items: center;
@@ -4580,23 +4583,7 @@ button.mf-grid-button {
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 10px 16px;
-  cursor: pointer;
   color: var(--ink);
-}
-
-.mf-storage-card:hover,
-.mf-storage-card:focus-visible {
-  border-color: var(--theme-primary);
-}
-
-.mf-storage-card.is-selected {
-  border-color: var(--theme-primary);
-  box-shadow: 0 0 0 2px
-    color-mix(in srgb, var(--theme-primary) 25%, transparent);
-}
-
-.mf-storage-card-clear {
-  font-weight: 600;
 }
 
 .mf-storage-card-icon svg {
@@ -4695,6 +4682,66 @@ button.mf-grid-button {
   padding: 10px 12px;
   margin-bottom: 12px;
   font-size: 0.85rem;
+}
+
+/* The readback line lives in a permanently mounted slot: a fast reread never
+   inserts and removes a line, and a failed reread keeps the last page visibly
+   labelled as not current. */
+.mf-storage-readback-slot {
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+}
+
+.mf-storage-readback {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.mf-storage-readback.is-stale {
+  color: var(--theme-warn);
+}
+
+.mf-storage-readback button {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  color: var(--theme-accent-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.mf-storage-readback button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* One bounded highlight for the row this surface just published. It marks the
+   row only after the successor Active is the one being read. */
+.mf-storage-row-updated > td {
+  animation: mf-storage-row-updated 560ms ease-out both;
+}
+
+@keyframes mf-storage-row-updated {
+  from {
+    background: color-mix(in srgb, var(--theme-primary) 16%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-storage-row-updated > td {
+    animation: none;
+    background: transparent;
+  }
 }
 
 .mf-storage-scope-note p {
@@ -4966,21 +5013,8 @@ button.mf-grid-button {
   gap: 10px;
 }
 
-.mf-storage-drawer-error {
-  margin: 0 0 10px;
-  padding: 9px 11px;
-  border: 1px solid var(--theme-bad);
-  border-radius: 8px;
-  background: var(--theme-bad-bg);
-  color: var(--theme-bad);
-  font-size: 0.84rem;
-  line-height: 1.5;
-}
-
-.mf-storage-field-error {
-  color: var(--theme-bad);
-}
-
+/* Shared in-card recovery block for a stored-library Save; the Storage Add/Edit
+   card now floats its own feedback instead of using this class. */
 .mf-storage-verify {
   margin: 0 0 10px;
   padding: 9px 11px;
@@ -4993,6 +5027,10 @@ button.mf-grid-button {
 
 .mf-storage-verify p {
   margin: 0 0 8px;
+}
+
+.mf-storage-field-error {
+  color: var(--theme-bad);
 }
 
 .mf-storage-provider-description {
@@ -10140,11 +10178,84 @@ tr[aria-selected="true"] {
    with the rail and the card header, so the real viewport starts directly
    under the title instead of after an empty block beside the rail. */
 .mf-storage-card-grid {
+  position: relative;
   display: grid;
   flex: 1 1 auto;
   grid-template-columns: 150px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
+}
+
+/* Save feedback floats over the top of the step area instead of entering the
+   scrolling body, so the confirmation, the step rail and the fixed footer keep
+   their positions while a failure, an unconfirmed receipt or a changed copy
+   source is read. */
+.mf-storage-save-layer {
+  /* Absolutely positioned inside the grid's form area: it floats over the
+     scrolling body without occupying layout, and the step rail beside it stays
+     fully operable. */
+  position: absolute;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  justify-self: center;
+  margin-top: 10px;
+  z-index: 2;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  width: min(418px, calc(100% - 32px));
+  max-height: calc(100% - 20px);
+  overflow: auto;
+  padding: 11px 12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--theme-panel) 92%, var(--theme-field));
+  color: var(--theme-ink);
+  box-shadow: 0 8px 28px rgb(12 19 40 / 25%);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.mf-storage-save-layer.is-error {
+  border-color: color-mix(in srgb, var(--theme-bad) 48%, var(--theme-edge));
+}
+
+.mf-storage-save-layer p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mf-storage-save-layer .mf-storage-save-next {
+  display: grid;
+  gap: 8px;
+  grid-column: 1 / -1;
+}
+
+.mf-storage-save-layer .mf-modal-close {
+  padding: 0 4px;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.mf-storage-save-layer .mf-files-drawer-summary {
+  margin: 0;
+}
+
+@media (max-width: 1080px) {
+  .mf-storage-save-layer {
+    grid-column: 1;
+    grid-row: 2;
+    margin-top: 8px;
+    width: calc(100% - 16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-storage-save-layer {
+    animation: none;
+  }
 }
 
 .mf-storage-card-grid > .mf-files-drawer-steps {

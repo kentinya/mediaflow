@@ -1248,9 +1248,10 @@ Storage ID
 并发限制
 ```
 
-存储配置不包含备注字段，也不提供备注的输入、展示或保存。存储管理清单按提供商类型卡片和
-有界分页浏览，参考图中的关键词搜索不作为当前 Web 入口；
-`GET /api/operations/storage-management/inventory` 的 `q` 保持独立调用契约。
+存储配置不包含备注字段，也不提供备注的输入、展示或保存。存储管理清单显示提供商类型数量并在
+表格中有界分页浏览全部存储；类型数量不是 Web 筛选入口，也没有「全部类型」控件，
+参考图中的关键词搜索不作为当前 Web 入口；
+`GET /api/operations/storage-management/inventory` 的 `q` 与 `family` 保持独立调用契约。
 
 支持：
 

@@ -769,22 +769,38 @@ read/check.
   vertically without moving the action buttons. Cancel does not write. Enabled library references
   block Disable; any library reference blocks Remove. Enable does not apply the Disable reference
   check, and Remove changes configuration only, never physical files.
-- **Browse:** use the provider type cards and paging. Selecting a type starts at its first page.
-  When a type or page change keeps earlier rows visible during loading, the banner identifies
-  them as the previous result.
-  The new response supplies the matching rows, paging controls or an empty state. Select `全部类型`
-  to clear the filter, add a Storage when Active has none, or retry after a read failure.
-- **Success:** the root check records evidence without a success panel. Confirmed Edit, Copy,
-  Enable, Disable and Remove return to the same filtered list with a green-check message in the
-  upper right; editing a disabled Storage says it remains disabled. The message disappears after
-  about four seconds without moving the list or taking focus. Checked configuration publication
-  starts no media work. Existing transfers keep their library kind and pin.
-- **Failure/recovery:** retry a failed detail read from the card. For a known, retry-safe check
+- **Browse:** the provider summary above the table states how many configured Storages each type
+  has and is display-only: it is not a filter, a pressed control or a keyboard stop, and there is
+  no `全部类型` entry. The table itself browses the complete Active set through the bounded
+  `继续显示更多` / `返回第一页` paging. When a page change keeps earlier rows visible during loading,
+  the page labels them as not yet updated. The new response supplies that page's rows, paging
+  controls or the genuine empty state. The Web surface never sends the API-only `family` or `q`
+  parameters; the provider type field remains in the Add/Edit/Copy forms and the table's type
+  column.
+- **Success:** the root check records evidence without a success panel. Confirmed Add, Edit, Copy,
+  Enable, Disable and Remove return to the same page with a green-check message in the upper right;
+  an edited or added disabled Storage says it is currently disabled. The message disappears after
+  about four seconds without moving the list or taking focus. The list itself is refreshed from the
+  published successor only: no row is inserted optimistically, only the changed row is briefly
+  highlighted, and a fast reread shows no waiting line.
+- **List readback:** a slow reread states at a stable position that the list is updating. If the
+  reread is temporarily unavailable, the same account and page keep their last list explicitly
+  marked as not current and only that page read can be retried; the confirmed write is never
+  resent. A rejected result is never presented as a refreshed confirmation, and authentication,
+  permission, a genuine empty Active and an unusable Active snapshot keep their own authoritative
+  states.
+- **Save feedback:** a rejected or unconfirmed Add/Edit/Copy Save is shown as one Chinese reason
+  and next step floating over the same card, so the confirmation summary, the step rail and the
+  footer keep their positions. The in-flight primary action keeps its own text, width and readable
+  state and only refuses a second submission. Only allowlisted backend categories map to authored
+  reasons; unknown categories fall back to a bounded Chinese sentence. Closing an ordinary notice
+  keeps the input and does not unlock Save; a pending readback entry stays reachable.
+- **Detail failure/recovery:** retry a failed detail read from the card. For a known, retry-safe check
   failure, correct the service or mount, path, permissions or credentials as indicated, then reopen
   View. Reopening while a check is in flight shares that attempt. For a lost or unsafe result,
   reopen to read newer evidence for the same Storage and Active without another POST; old, absent
   or unreadable evidence cannot settle it. If Active changed or the item was removed, close the
-  card and let the filtered inventory update before selecting a current item. If Active is
+  card and let the inventory update before selecting a current item. If Active is
   missing or unusable, resolve configuration readiness in System Settings. Configuration
   validation, permission or reference refusals preserve prior Active. Worker waiting leads to
   readiness diagnosis, not request resubmission.
@@ -792,8 +808,8 @@ read/check.
   only if the intended change is still needed. After a lost response, read the exact target and
   the same current Active without sending another write. The list keeps a readback entry even if
   the original row is gone. Readback reports the observed current state, not the original request's
-  result. If the list refresh fails after confirmed success, the upper-right success message keeps
-  its normal lifetime while the read-only refresh remains available; retry only the list read.
+  result. If the list readback fails after confirmed success, the upper-right success message keeps
+  its normal lifetime while the page is marked as not updated; retry only the list read.
 
 OpenList `rootPath` may be empty or `/`: display `提供商根目录` and preserve the exact provider-valid
 value through Save, inventory, detail and Edit. Other providers retain their own rules. A failed

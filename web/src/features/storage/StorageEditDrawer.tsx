@@ -121,6 +121,11 @@ interface Props {
   readonly onAdoptCopySource: () => void;
   readonly onKeepCopyInput: () => void;
   readonly onRetryRead: () => void;
+  /**
+   * Dismiss the ordinary Save notice. It never discards input, never clears a
+   * pending verification entry and never unlocks another submission.
+   */
+  readonly onDismissSaveError: () => void;
   readonly onClose: () => void;
   /** Final owner close after the shared exit already played (discard path). */
   readonly onClosed?: () => void;
@@ -216,6 +221,7 @@ export function StorageEditCard({
   onAdoptCopySource,
   onKeepCopyInput,
   onRetryRead,
+  onDismissSaveError,
   onClose,
   onClosed,
   onSave,
@@ -561,6 +567,10 @@ export function StorageEditCard({
               下一步
             </button>
           ) : (
+            // The in-flight action keeps its own text, width and readable
+            // state: a transient label or spinner would resize both the
+            // footer and the confirmation body underneath the pointer. The
+            // existing disabled gate already blocks a second submission.
             <button
               type="button"
               className="mf-button mf-button-primary"
@@ -577,13 +587,7 @@ export function StorageEditCard({
                     : "正在读取当前 Active 保存授权，就绪后才能保存"
               }
             >
-              {saving
-                ? "保存中..."
-                : editing
-                  ? "保存并激活"
-                  : copying
-                    ? "保存副本"
-                    : "保存"}
+              {editing ? "保存并激活" : copying ? "保存副本" : "保存"}
             </button>
           )}
         </>
@@ -606,6 +610,101 @@ export function StorageEditCard({
         </p>
       )}
       <div className="mf-storage-card-grid">
+        {/*
+         * Save feedback floats above the form instead of entering the
+         * scrolling step body: a failure, an unconfirmed receipt or a changed
+         * copy source must not shift the confirmation the operator is
+         * reading, nor resize the footer.
+         */}
+        {(saveError !== null ||
+          awaitingVerification ||
+          copySourceReview !== null) && (
+          <section
+            className={
+              saveError === null
+                ? "mf-storage-save-layer"
+                : "mf-storage-save-layer is-error"
+            }
+            role={saveError === null ? "status" : "alert"}
+            aria-label="保存结果"
+          >
+            {saveError !== null && <p>{saveError}</p>}
+            {awaitingVerification && (
+              <div className="mf-storage-save-next">
+                <p>
+                  请先核实当前 Active
+                  状态，再决定是否再次提交。系统不会自动重发保存。
+                </p>
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  onClick={onVerify}
+                >
+                  核实当前状态
+                </button>
+              </div>
+            )}
+            {copySourceReview !== null && (
+              <div className="mf-storage-save-next">
+                <p>
+                  当前复制源已变化。可核对其最新名称、类型与根路径后采用，或保留当前输入并重新绑定到最新
+                  Active。
+                </p>
+                <dl className="mf-files-drawer-summary">
+                  <div>
+                    <dt>当前源名称</dt>
+                    <dd>{copySourceReview.values.name}</dd>
+                  </div>
+                  <div>
+                    <dt>当前源类型</dt>
+                    <dd>
+                      {
+                        STORAGE_PROVIDER_PRESENTATION[
+                          copySourceReview.values.type
+                        ].label
+                      }
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>当前源根路径</dt>
+                    <dd>
+                      {copySourceReview.values.type !== "local" &&
+                      copySourceReview.values.rootPath === ""
+                        ? "提供商根目录"
+                        : copySourceReview.values.rootPath}
+                    </dd>
+                  </div>
+                </dl>
+                <div className="mf-actions">
+                  <button
+                    type="button"
+                    className="mf-button mf-button-primary"
+                    onClick={onAdoptCopySource}
+                  >
+                    采用当前源设置
+                  </button>
+                  <button
+                    type="button"
+                    className="mf-button mf-button-secondary"
+                    onClick={onKeepCopyInput}
+                  >
+                    保留我的输入
+                  </button>
+                </div>
+              </div>
+            )}
+            {saveError !== null && (
+              <button
+                type="button"
+                className="mf-modal-close"
+                aria-label="关闭提示"
+                onClick={onDismissSaveError}
+              >
+                ×
+              </button>
+            )}
+          </section>
+        )}
         <ol className="mf-files-drawer-steps" aria-label="存储配置步骤">
           {STORAGE_DRAWER_STEPS.map((label, index) => {
             const number = index + 1;
@@ -630,75 +729,6 @@ export function StorageEditCard({
           frameClassName="mf-drawer-scroll"
           axis="both"
         >
-          {saveError !== null && (
-            <p className="mf-storage-drawer-error" role="alert">
-              {saveError}
-            </p>
-          )}
-          {awaitingVerification && (
-            <div className="mf-storage-verify" role="status">
-              <p>
-                请先核实当前 Active
-                状态，再决定是否再次提交。系统不会自动重发保存。
-              </p>
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                onClick={onVerify}
-              >
-                核实当前状态
-              </button>
-            </div>
-          )}
-          {copySourceReview !== null && (
-            <div className="mf-storage-verify" role="status">
-              <p>
-                当前复制源已变化。可核对其最新名称、类型与根路径后采用，或保留当前输入并重新绑定到最新
-                Active。
-              </p>
-              <dl className="mf-files-drawer-summary">
-                <div>
-                  <dt>当前源名称</dt>
-                  <dd>{copySourceReview.values.name}</dd>
-                </div>
-                <div>
-                  <dt>当前源类型</dt>
-                  <dd>
-                    {
-                      STORAGE_PROVIDER_PRESENTATION[
-                        copySourceReview.values.type
-                      ].label
-                    }
-                  </dd>
-                </div>
-                <div>
-                  <dt>当前源根路径</dt>
-                  <dd>
-                    {copySourceReview.values.type !== "local" &&
-                    copySourceReview.values.rootPath === ""
-                      ? "提供商根目录"
-                      : copySourceReview.values.rootPath}
-                  </dd>
-                </div>
-              </dl>
-              <div className="mf-actions">
-                <button
-                  type="button"
-                  className="mf-button mf-button-primary"
-                  onClick={onAdoptCopySource}
-                >
-                  采用当前源设置
-                </button>
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary"
-                  onClick={onKeepCopyInput}
-                >
-                  保留我的输入
-                </button>
-              </div>
-            </div>
-          )}
           {step === 1 && (
             <div className="mf-files-drawer-panel">
               <h3>基本信息</h3>

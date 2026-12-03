@@ -246,9 +246,24 @@ test("keeps in-flight Add and Edit cards open on backdrop clicks", async ({
     name: createdName,
     rootPath: "/tmp",
   });
-  await addCard.getByRole("button", { name: "保存" }).click();
+  const addPrimary = addCard.getByRole("button", { name: "保存" });
+  const addPrimaryBox = await addPrimary.boundingBox();
+  await addPrimary.click();
   await addRequestStarted;
   await expect(addCard).toHaveAttribute("aria-busy", "true");
+  // The in-flight action keeps its own text and width and stays readable; only
+  // the existing duplicate-submit gate applies.
+  await expect(addCard.getByRole("button", { name: "保存" })).toBeVisible();
+  await expect(addCard.getByRole("button", { name: "保存" })).toBeDisabled();
+  await expect(
+    addCard.getByRole("button", { name: "保存", exact: true }),
+  ).toHaveText("保存");
+  const addPrimaryAfter = await addCard
+    .getByRole("button", { name: "保存" })
+    .boundingBox();
+  expect(Math.round(addPrimaryAfter?.width ?? 0)).toBe(
+    Math.round(addPrimaryBox?.width ?? 1),
+  );
   await expect(addCard.getByRole("button", { name: "取消" })).toBeDisabled();
   // A real desktop backdrop click and a click in the layer gutter beside the
   // card must not dismiss the in-flight commit.
@@ -297,9 +312,23 @@ test("keeps in-flight Add and Edit cards open on backdrop clicks", async ({
     }
     await route.continue();
   });
-  await editCard.getByRole("button", { name: "保存并激活" }).click();
+  const editPrimary = editCard.getByRole("button", { name: "保存并激活" });
+  const editPrimaryBox = await editPrimary.boundingBox();
+  await editPrimary.click();
   await editRequestStarted;
   await expect(editCard).toHaveAttribute("aria-busy", "true");
+  await expect(
+    editCard.getByRole("button", { name: "保存并激活" }),
+  ).toBeDisabled();
+  await expect(
+    editCard.getByRole("button", { name: "保存并激活", exact: true }),
+  ).toHaveText("保存并激活");
+  const editPrimaryAfter = await editCard
+    .getByRole("button", { name: "保存并激活" })
+    .boundingBox();
+  expect(Math.round(editPrimaryAfter?.width ?? 0)).toBe(
+    Math.round(editPrimaryBox?.width ?? 1),
+  );
   await expect(editCard.getByRole("button", { name: "取消" })).toBeDisabled();
   await page.mouse.click(2, 2);
   await expect(editCard).toBeVisible();
@@ -364,7 +393,7 @@ test("keeps in-flight Add and Edit cards open on backdrop clicks", async ({
   await page.unroute(/\/api\/storages$/);
 });
 
-test("keeps a duplicate rejection inside the card and preserves the input", async ({
+test("storage feedback keeps a duplicate rejection inside the card and preserves the input", async ({
   page,
 }) => {
   await openStorage(page);
