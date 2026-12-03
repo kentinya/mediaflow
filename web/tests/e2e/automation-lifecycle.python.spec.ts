@@ -1132,7 +1132,7 @@ test("a committed create with a lost response reconciles automatically without a
   expect(state.occurrenceTotal).toBe(occurrencesBefore);
 });
 
-test("an in-flight Copy keeps its submitted form and only a lost result offers reconciliation", async ({
+test("a confirmed Copy keeps the submitted card steady and highlights the row after readback", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -1173,9 +1173,7 @@ test("an in-flight Copy keeps its submitted form and only a lost result offers r
   expect(beforeSubmit.primaryText).toBe("保存");
 
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
-  // The submitted form stays mounted with its own words while the real Copy
-  // request is in flight; the reconciliation block is reserved for an outcome
-  // that is actually unknown.
+  // The submitted form stays mounted without progress or reconciliation UI.
   await expect(dialog.getByRole("button", { name: "保存" })).toBeDisabled();
   const inFlight = await sampleSubmissionCard(page, copySelectors);
   expectSubmittedPresentation(beforeSubmit, inFlight);
@@ -1225,6 +1223,11 @@ test("an in-flight Copy keeps its submitted form and only a lost result offers r
     releaseRead();
   }
   await expect(newCopy).toBeVisible();
+  await expect(page.getByRole("row").filter({ has: newCopy })).toHaveAttribute(
+    "data-created",
+    "true",
+  );
+  await expect(sourceRow()).not.toHaveAttribute("data-created", "true");
   await expectAutomationHandoff(page, { tableAlreadyPresent: true });
   expect(
     listReads.filter(
@@ -1459,7 +1462,9 @@ test("a committed Copy beyond the audit page boundary still reconciles after rel
   await page.reload();
   await connectOn(page, "/operations/automation");
   await expect(
-    page.getByText(/已核对：副本曾保存，当前状态已变化/),
+    page.getByText(
+      `副本曾保存为「${submitted.object.name}」；当前为「Harness crowd 259」，已停用。`,
+    ),
   ).toBeVisible();
   await expect(
     page.getByRole("row").filter({ hasText: "Harness crowd 259" }),

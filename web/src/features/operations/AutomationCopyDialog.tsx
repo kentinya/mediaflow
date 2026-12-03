@@ -16,6 +16,7 @@ import {
   useCardOpeningTimeout,
 } from "../../shared/ui/card-opening-read";
 import {
+  automationCopyReceiptMessage,
   awaitAutomationReceipt,
   readAutomationCopy,
 } from "./automation-receipt";
@@ -76,15 +77,6 @@ type CopyCommandError =
       readonly reason: string;
       readonly next: string;
     };
-
-export interface AutomationCopiedOutcome {
-  readonly sourceId: string;
-  readonly definitionId: string;
-  readonly name: string | null;
-  readonly reconciled: boolean;
-  readonly currentDefinitionState: AutomationCopyIntentModel["currentDefinitionState"];
-  readonly currentDefinition: AutomationCopyIntentModel["currentDefinition"];
-}
 
 function sameActive(
   candidate: AutomationCopyCandidateModel | null,
@@ -163,7 +155,9 @@ export function AutomationCopyDialog({
   readonly onClose: () => void;
   readonly onFeedback?: (message: string) => void;
   readonly onReceiptPending?: () => void;
-  readonly onCopied: (outcome: AutomationCopiedOutcome) => void;
+  readonly onCopied: (
+    definition: AutomationCopyIntentModel["currentDefinition"],
+  ) => void;
 }) {
   const token = useAuthToken();
   const titleId = useId();
@@ -445,21 +439,14 @@ export function AutomationCopyDialog({
           return;
         }
         clearCopyIntent(principalId, sourceId);
-        onFeedback?.(
-          copy.currentDefinitionState === "current" ||
-            copy.currentDefinitionState === "present"
-            ? `已核对：已复制「${copy.committedName ?? "自动化任务"}」。`
-            : "已核对：副本曾保存，当前状态已变化，请刷新查看。",
-        );
+        onFeedback?.(automationCopyReceiptMessage(copy));
         beginExit(() =>
-          onCopied({
-            sourceId,
-            definitionId: copy.committedDefinitionId!,
-            name: copy.committedName,
-            reconciled: true,
-            currentDefinitionState: copy.currentDefinitionState,
-            currentDefinition: copy.currentDefinition,
-          }),
+          onCopied(
+            copy.currentDefinitionState === "current" ||
+              copy.currentDefinitionState === "present"
+              ? copy.currentDefinition
+              : null,
+          ),
         );
         return;
       }
@@ -482,19 +469,9 @@ export function AutomationCopyDialog({
       setPending(null);
       setDirty(false);
       // The confirmed Copy returns through the shared card exit exactly like
-      // Cancel: the submitted form stays mounted, the primary action stays
-      // disabled, and the list handoff happens once the exit finishes. No
-      // leave remains blocked — the command ended and its input is settled.
-      beginExit(() =>
-        onCopied({
-          sourceId,
-          definitionId: copied.id,
-          name: copied.name,
-          reconciled: false,
-          currentDefinitionState: "present",
-          currentDefinition: null,
-        }),
-      );
+      // Cancel: the submitted form stays mounted and the list handoff happens
+      // after the exit. Match the full published copy before highlighting it.
+      beginExit(() => onCopied(copied));
     } finally {
       if (authStore.getGeneration() === generation) {
         submittingRef.current = false;

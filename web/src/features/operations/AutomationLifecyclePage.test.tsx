@@ -33,7 +33,9 @@ interface Call {
   readonly body: Record<string, unknown> | null;
 }
 
-function recordingFetch(respond: (call: Call) => Response | undefined) {
+function recordingFetch(
+  respond: (call: Call) => Response | Promise<Response> | undefined,
+) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -59,6 +61,7 @@ afterEach(() => {
   cleanup();
   authStore.clearToken();
   authStore.clearIntendedPath();
+  window.sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -278,7 +281,12 @@ describe("AutomationLifecyclePage", () => {
       "own-1",
       "own-2",
     ]);
-    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(3);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method !== "GET" && !call.url.endsWith("/schedule-preview"),
+      ),
+    ).toEqual(commands);
   });
 
   it("closes an edit without a prompt when its fields return to the loaded values", async () => {
@@ -317,133 +325,128 @@ describe("AutomationLifecyclePage", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it("retains typing made while Save is pending and advances only its confirmed fence", async () => {
-    let active = ACTIVE;
-    let saved = definition();
-    let completeSave: ((response: Response) => void) | undefined;
+  it("keeps the submitted edit unchanged and blocks a duplicate Save", async () => {
+    const sent: Call[] = [];
+    let completeSave!: (response: Response) => void;
     recordingFetch((call) => {
       if (call.url === "/api/auth/principal") return principalResponse();
       if (call.url.endsWith("/automation/definitions") && call.method === "GET")
-        return jsonResponse({ ...formAuthority(), active });
+        return jsonResponse(formAuthority());
       if (call.url.endsWith("/nightly/removal-impact"))
         return jsonResponse(removalImpact());
-      if (
-        call.url.endsWith("/automation/definitions/nightly") &&
-        call.method === "GET"
-      )
-        return jsonResponse({ ...editProjection(), definition: saved, active });
+      if (call.url.endsWith("/definitions/nightly") && call.method === "GET")
+        return jsonResponse(editProjection());
+      if (call.url.endsWith("/definitions/nightly") && call.method === "PUT") {
+        sent.push(call);
+        return new Promise<Response>((resolve) => {
+          completeSave = resolve;
+        });
+      }
       return undefined;
     });
-    const readFetch = globalThis.fetch;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-        if (init?.method === "PUT")
-          return new Promise<Response>((resolve) => {
-            completeSave = resolve;
-          });
-        return readFetch(input, init);
-      }),
-    );
     await connect();
     renderApp("/operations/automation/lifecycle/nightly");
-    const name = await screen.findByLabelText(/任务名称/);
+    const dialog = await screen.findByRole("dialog", {
+      name: "编辑自动化任务",
+    });
+    const form = within(dialog);
+    const name = form.getByLabelText(/任务名称/);
+    const save = form.getByRole("button", { name: "保存" });
     await userEvent.clear(name);
     await userEvent.type(name, "Submitted");
-    await userEvent.click(screen.getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(completeSave).toBeDefined());
-    // The in-flight card keeps the submitted presentation: same form, same Save
-    // words, no pending-reconciliation banner and no unavailable banner yet.
-    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
-    expect(screen.queryByText("发布结果待核对")).toBeNull();
-    expect(screen.queryByText("保存暂不可用")).toBeNull();
-    expect(screen.queryByText(/正在保存/)).toBeNull();
-    expect(screen.queryByText("保存中…")).toBeNull();
-    expect(screen.getByLabelText(/任务名称/)).toBe(name);
-    await userEvent.clear(name);
+    await userEvent.click(save);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(save).toBeEnabled(); // Native disabled styling must not flash.
+    expect(form.getByLabelText(/任务名称/)).toBe(name);
+    expect(
+      form.queryByText(/发布结果待核对|保存暂不可用|正在保存|保存中/),
+    ).toBeNull();
     await userEvent.type(name, "Later typing");
-    saved = definition({ name: "Submitted" });
-    const confirmed = publication("save", saved);
-    active = confirmed.active;
-    completeSave?.(jsonResponse(confirmed));
-    await screen.findByText(/已保存并保持启用|已保存，当前为停用状态/);
-    expect(name).toHaveValue("Later typing");
-    expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
-    expect(screen.queryByText(/未保存的修改基于较旧的配置/)).toBeNull();
+    await userEvent.click(save);
+    expect(name).toHaveValue("Submitted");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toMatchObject({
+      expectedRevisionId: ACTIVE_REVISION,
+      object: { id: "nightly", name: "Submitted" },
+    });
+    completeSave(
+      jsonResponse(publication("save", definition({ name: "Submitted" }))),
+    );
+    expect(
+      await screen.findByText("已保存「Submitted」，当前停用。"),
+    ).toBeVisible();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 
-  it("reconciles an unknown Save without replay and preserves later input", async () => {
+  it("automatically verifies a lost Save against its frozen input and fence", async () => {
     let active = ACTIVE;
     let saved = definition();
-    let writes = 0;
-    const fences: (string | undefined)[] = [];
     const calls = recordingFetch((call) => {
       if (call.url === "/api/auth/principal") return principalResponse();
       if (call.url.endsWith("/automation/definitions") && call.method === "GET")
         return jsonResponse({ ...formAuthority(), active });
       if (call.url.endsWith("/nightly/removal-impact"))
         return jsonResponse(removalImpact());
-      if (
-        call.url.endsWith("/automation/definitions/nightly") &&
-        call.method === "GET"
-      )
+      if (call.url.endsWith("/definitions/nightly") && call.method === "GET")
         return jsonResponse({ ...editProjection(), definition: saved, active });
-      if (call.method === "PUT") {
-        writes += 1;
-        fences.push(call.body?.expectedRevisionId as string | undefined);
+      if (call.url.endsWith("/definitions/nightly") && call.method === "PUT") {
         saved = definition(call.body?.object as Record<string, unknown>);
-        active = publication("save", saved).active;
-        // Publication committed; its successful response was lost in transport.
+        active = publication("edit", saved).active;
+        // Publication committed; the successful write response was lost.
         return jsonResponse({ error: { code: "response_lost" } }, 503);
       }
       if (call.url.endsWith("/nightly/publication-intent"))
         return jsonResponse({
           state: "published",
-          publication: { ...publication("save", saved), active },
+          publication: { ...publication("edit", saved), active },
+          currentDefinitionState: "current",
+          currentDefinition: saved,
+          currentActive: active,
         });
       return undefined;
     });
     await connect();
-    renderApp("/operations/automation/lifecycle/nightly");
-    const name = await screen.findByLabelText(/任务名称/);
+    const { router } = renderApp("/operations/automation/lifecycle/nightly");
+    const dialog = await screen.findByRole("dialog", {
+      name: "编辑自动化任务",
+    });
+    const form = within(dialog);
+    const name = form.getByLabelText(/任务名称/);
     await userEvent.clear(name);
     await userEvent.type(name, "Submitted once");
-    await userEvent.click(screen.getByRole("button", { name: "保存" }));
-    await screen.findByText("发布结果待核对");
-    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
-    await userEvent.clear(name);
-    await userEvent.type(name, "Later input");
-    await userEvent.click(screen.getByRole("button", { name: "核对本次发布" }));
-    await screen.findByText(/已从持久审计核对本次发布/);
-    // The proved publication cannot pose as the current saved state: the
-    // response carries no current-state evidence, so the current state is
-    // reported as unconfirmable, the later input is preserved, and the old
-    // candidate is never handed a new baseline — Save stays blocked until the
-    // operator explicitly re-reads the durable values.
-    expect(name).toHaveValue("Later input");
-    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
-    await screen.findByText(/未保存的修改基于较旧的配置/);
-    await userEvent.click(
-      screen.getByRole("button", { name: "核对当前值并采用" }),
-    );
-    await waitFor(() =>
-      expect(screen.getByLabelText(/任务名称/)).toHaveValue("Submitted once"),
-    );
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "保存" })).toBeEnabled(),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(writes).toBe(2));
+    await userEvent.click(form.getByRole("button", { name: "保存" }));
+    expect(
+      await screen.findByText("已核对：已保存「Submitted once」。"),
+    ).toBeVisible();
+    expect(form.queryByRole("button", { name: "核对本次发布" })).toBeNull();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
     const read = calls.find((call) =>
       call.url.endsWith("/nightly/publication-intent"),
     );
-    expect(read?.body?.expectedRevisionId).toBe(ACTIVE_REVISION);
-    expect((read?.body?.object as Record<string, unknown>).name).toBe(
-      "Submitted once",
+    const writes = calls.filter((call) => call.method === "PUT");
+    expect(writes).toHaveLength(1);
+    expect(read?.body).toMatchObject({
+      action: "edit",
+      ...writes[0]?.body,
+    });
+
+    await router.navigate({
+      to: "/operations/automation/lifecycle/$definitionId",
+      params: { definitionId: "nightly" },
+    });
+    const reopened = within(
+      await screen.findByRole("dialog", { name: "编辑自动化任务" }),
     );
-    // The deliberate next Save targets the current durable fence, never the
-    // reconciled publication's own revision.
-    expect(fences[1]).toBe("revision-active-2");
+    expect(reopened.getByLabelText(/任务名称/)).toHaveValue("Submitted once");
+    await userEvent.click(reopened.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === "PUT")).toHaveLength(2),
+    );
+    expect(
+      calls.filter((call) => call.method === "PUT")[1]?.body
+        ?.expectedRevisionId,
+    ).toBe("revision-active-2");
   });
 
   it("keeps enablement in the shared form and no longer offers lifecycle commands", async () => {
@@ -501,7 +504,12 @@ describe("AutomationLifecyclePage", () => {
     expect(toggle).not.toBeChecked();
     await userEvent.click(toggle);
     expect(toggle).toBeChecked();
-    expect(calls.some((call) => call.method !== "GET")).toBe(false);
+    expect(
+      calls.some(
+        (call) =>
+          call.method !== "GET" && !call.url.endsWith("/schedule-preview"),
+      ),
+    ).toBe(false);
     await userEvent.click(dialog.getByRole("button", { name: "保存" }));
     await waitFor(() =>
       expect(
@@ -690,11 +698,9 @@ describe("AutomationLifecyclePage", () => {
     ).toBe(false);
   });
 
-  it("targets the route definition after Copy navigation, not retained input", async () => {
-    // P1-1 regression: open the origin, change its Name without saving, then
-    // navigate to the copy route (as the real Copy action does). A later Save
-    // must publish the route's definition (the copy), never apply the
-    // origin's retained input.
+  it("targets a saved copy's edit route after discarding unsaved origin input", async () => {
+    // A saved copy's edit URL is an existing entry. Navigating to it from
+    // another edit must never carry the origin's unsaved values or identity.
     const calls = recordingFetch((call) => {
       if (call.url === "/api/auth/principal") {
         return principalResponse();
@@ -746,9 +752,7 @@ describe("AutomationLifecyclePage", () => {
     await screen.findByRole("heading", { name: "编辑自动化任务" });
     // Change the origin's name without saving.
     await userEvent.type(screen.getByLabelText(/任务名称/), " retained");
-    // Navigate to the copy route the way Copy navigation does. Leaving with
-    // unsaved input is blocked until the operator makes the discard choice;
-    // the blocked navigation keeps this route mounted.
+    // Follow the saved copy's edit address and confirm discarding the origin.
     void router.navigate({
       to: "/operations/automation/lifecycle/$definitionId",
       params: { definitionId: "nightly-copy" },
@@ -766,8 +770,11 @@ describe("AutomationLifecyclePage", () => {
     );
     // The retained origin input is not applied to the copy route; the Save
     // publishes the copy's own loaded values under the copy identity.
-    await screen.findByDisplayValue("Nightly copy");
-    await userEvent.click(screen.getByRole("button", { name: "保存" }));
+    const opened = within(
+      await screen.findByRole("dialog", { name: "编辑自动化任务" }),
+    );
+    expect(opened.getByLabelText(/任务名称/)).toHaveValue("Nightly copy");
+    await userEvent.click(opened.getByRole("button", { name: "保存" }));
     await waitFor(() =>
       expect(
         calls.some(
@@ -1004,7 +1011,7 @@ describe("AutomationLifecyclePage", () => {
     // Another writer publishes; every authority read after the original render
     // observes the newer revision.
     let authorityReads = 0;
-    let staleSaveAttempts = 0;
+    const refused: Call[] = [];
     const peerPublished = true;
     const secondAuthority = jsonResponse({
       ...formAuthority(),
@@ -1058,7 +1065,11 @@ describe("AutomationLifecyclePage", () => {
           method === "PUT"
         ) {
           // The backend's authoritative fence refuses the retained candidate.
-          staleSaveAttempts += 1;
+          refused.push({
+            url,
+            method,
+            body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+          });
           return jsonResponse(
             { error: { code: "configuration_version_conflict" } },
             409,
@@ -1070,7 +1081,7 @@ describe("AutomationLifecyclePage", () => {
     // The explicit Save is refused by the newer Active. The page then re-reads
     // the current state (not a resubmission) and reports the stale candidate.
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(staleSaveAttempts).toBe(1));
+    await waitFor(() => expect(refused).toHaveLength(1));
     await waitFor(() => expect(authorityReads).toBeGreaterThanOrEqual(1));
     // The retained input is still visible (no silent value replacement), but
     // the page truthfully reports the stale candidate and blocks Save.
@@ -1092,10 +1103,13 @@ describe("AutomationLifecyclePage", () => {
     expect(
       within(reopened).getByRole("button", { name: "核对当前值并采用" }),
     ).toBeVisible();
-    // No command was published behind the operator's back.
-    expect(
-      calls.some((call) => call.method === "PUT" || call.method === "POST"),
-    ).toBe(false);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]?.body).toMatchObject({
+      expectedRevisionId: ACTIVE_REVISION,
+      expectedDigest: DIGEST,
+      object: { name: "Nightly retained" },
+    });
+    expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
     // The deliberate re-adoption replaces the candidate with the current
     // durable values and the current authority, then Save targets the route's
     // definition with the fresh fence.
@@ -1240,12 +1254,8 @@ describe("AutomationLifecyclePage", () => {
   });
 
   it("re-opens only the confirmed save's own values and fence while the definition read is slow", async () => {
-    // P1 regression (B49.2-03): enable and save from the edit card, then
-    // immediately edit the same definition again and change only its Name.
-    // The next definition read is slow, so the card is first rendered from the
-    // cached projection. The backfilled values and the publication fence must
-    // still be the confirmed save's own pair: the older cached fields joined to
-    // the newer Active would silently publish the definition as disabled.
+    // Immediate re-edit waits for one fresh projection that pairs the saved
+    // fields with their own Active fence.
     let saved = definition();
     let active = ACTIVE;
     const calls = recordingFetch((call) => {
@@ -1290,18 +1300,21 @@ describe("AutomationLifecyclePage", () => {
     expect(saved.name).toBe("启用并保存");
     const confirmedRevision = active.revisionId;
 
-    // The immediate re-open reads the definition slowly: everything the card
-    // offers must come from the confirmed save's own pair, not the previous
-    // projection joined to the newer Active.
     const readFetch = globalThis.fetch;
+    let releaseRead: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    let waitingForEdit = false;
     vi.stubGlobal(
       "fetch",
-      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         if (
           init?.method === "GET" &&
           String(input).endsWith("/automation/definitions/nightly")
         ) {
-          return new Promise<Response>(() => {});
+          waitingForEdit = true;
+          await gate;
         }
         return readFetch(input, init);
       }),
@@ -1310,7 +1323,13 @@ describe("AutomationLifecyclePage", () => {
       to: "/operations/automation/lifecycle/$definitionId",
       params: { definitionId: "nightly" },
     });
-    const reopened = await screen.findByLabelText(/任务名称/);
+    await waitFor(() => expect(waitingForEdit).toBe(true));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(calls.filter((call) => call.method === "PUT")).toHaveLength(1);
+    releaseRead?.();
+    const reopened = within(
+      await screen.findByRole("dialog", { name: "编辑自动化任务" }),
+    ).getByLabelText(/任务名称/);
     await waitFor(() => expect(reopened).toHaveValue("启用并保存"));
     expect(screen.getByLabelText("处理上限")).toHaveValue("12");
     expect(screen.getByLabelText("启用定时计划")).toBeChecked();

@@ -1,4 +1,5 @@
 import { authStore } from "../../shared/api/auth-store";
+import type { AutomationCopyIntentModel } from "../../entities/operations/automation-lifecycle";
 import {
   fetchAutomationCopyIntent,
   fetchAutomationRemovalIntent,
@@ -119,6 +120,23 @@ export async function readAutomationCopy(
     intentQuery(intent),
   );
   return result.ok && result.model.committed ? result.model : null;
+}
+
+export function automationCopyReceiptMessage(proof: AutomationCopyIntentModel) {
+  const saved = proof.committedName ?? "自动化任务";
+  const current = proof.currentDefinition;
+  switch (proof.currentDefinitionState) {
+    case "current":
+    case "present":
+      return `已核对：已复制「${saved}」。`;
+    case "modified":
+      if (current !== null)
+        return `副本曾保存为「${saved}」；当前为「${current.name}」，已${current.enabled ? "启用" : "停用"}。`;
+      break;
+    case "absent":
+      return `副本曾保存为「${saved}」；当前不在任务列表。`;
+  }
+  return `副本曾保存为「${saved}」；当前状态暂无法确认，请刷新查看。`;
 }
 
 export async function readAutomationRemoval(

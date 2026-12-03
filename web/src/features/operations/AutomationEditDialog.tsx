@@ -273,12 +273,8 @@ export function AutomationEditDialog({
     formEntry !== null &&
     formEntry.key === formContextKey &&
     newestObservedActiveVersion > formEntry.authority.version;
-  // A confirmed command publishes one exact definition onto one exact Active.
-  // Seeding the definition projection with that same pair keeps the values and
-  // the fence the next open backfills from one read even when the following
-  // definition read is slow: the confirmed Save's fields are never joined to a
-  // separately cached Active. The projection is re-read from durable state on
-  // the next open as usual; this seeded pair only fills the gap until then.
+  // Refresh after a refused stale Save. The retained form keeps the fence
+  // it was composed with until the operator explicitly adopts fresh values.
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: [automationListQueryKey] });
     void queryClient.invalidateQueries({

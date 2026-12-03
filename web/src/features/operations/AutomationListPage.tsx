@@ -51,6 +51,7 @@ import {
 } from "../../shared/api/api-client";
 import {
   AUTOMATION_RECEIPT_PENDING,
+  automationCopyReceiptMessage,
   awaitAutomationReceipt,
   readAutomationCopy,
   readAutomationPublication,
@@ -92,10 +93,7 @@ import { useReadReveal } from "../../shared/ui/read-reveal";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { AutomationCreateDialog } from "./AutomationCreateDialog";
 import { AutomationEditDialog } from "./AutomationEditDialog";
-import {
-  AutomationCopyDialog,
-  type AutomationCopiedOutcome,
-} from "./AutomationCopyDialog";
+import { AutomationCopyDialog } from "./AutomationCopyDialog";
 import {
   AutomationRemovalDialog,
   type RemovalOutcomeMeta,
@@ -604,10 +602,7 @@ export function AutomationListPage({
             const result = await readAutomationCopy(token, intent);
             if (cancelled || result?.committedDefinitionId == null) return null;
             clearCopyIntent(principalId, intent.sourceId);
-            return result.currentDefinitionState === "current" ||
-              result.currentDefinitionState === "present"
-              ? `已核对：已复制「${result.committedName ?? "自动化任务"}」。`
-              : "已核对：副本曾保存，当前状态已变化，请刷新查看。";
+            return automationCopyReceiptMessage(result);
           }),
           ...readRemovalSession(principalId).pending.map(async (intent) => {
             const result = await readAutomationRemoval(token, intent);
@@ -941,17 +936,10 @@ export function AutomationListPage({
     }
     setCopySourceId(sourceId);
   }
-  function handleCopied(outcome: AutomationCopiedOutcome) {
+  function handleCopied(definition: ReadBackDefinition | null) {
     setCopySourceId(null);
-    if (
-      !outcome.reconciled ||
-      outcome.currentDefinitionState === "current" ||
-      outcome.currentDefinitionState === "present"
-    ) {
-      if (outcome.currentDefinition !== null)
-        markDefinitionReadBack(outcome.currentDefinition);
-      else refreshDefinitionRead();
-    } else refreshDefinitionRead();
+    if (definition !== null) markDefinitionReadBack(definition);
+    else refreshDefinitionRead();
   }
   function handleRemoved(
     removedId: string,
