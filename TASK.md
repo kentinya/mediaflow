@@ -6,7 +6,7 @@
 Task ID: PATCH-20261202-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: IN PROGRESS
+Status: READY FOR B REVIEW
 Task Base: b42edd6ba11813e3c03c71e3949cbc728b0d25ee
 Difficulty: Medium
 Test Level: T3
@@ -332,3 +332,19 @@ Next: SAME TASK FIX LOOP
 两张确认卡收紧及长列表下方移除后邻行首次操作也复验通过。操作域 Vitest 525 例、通用 Playwright 20 例、
 真实 Python Playwright 51 例、类型／Lint／格式／生产构建、治理和 diff 检查通过。命令、日志与截图见
 `.git/validation-evidence/70e9fc69/b-review/`。
+
+
+### Developer Handoff — 移除任务列表筛选（2026-12-03）
+
+```text
+Implementation Head: 9f29232a7db1fee550906d754677b3c2b1691cd3
+Status: READY FOR B REVIEW
+```
+
+自动化任务列表已移除筛选整排，保留按名称排序、真分页及行操作。旧链接不再限制列表或携带不兼容游标。
+新建、编辑保存、复制成功更新真实列表；分页提示只跟随实际读回页，不会由另一页的响应改写。保留编辑副本、
+待核对入口和移除后焦点；执行记录和后端契约未改。
+
+受影响 Vitest 70 例、通用 Playwright 20 例、真实 Python／SQLite Playwright 60 例通过；类型、Lint、格式、
+生产构建、治理及 diff 检查通过。命令及日志：`.git/validation-evidence/patch-20261202-2-no-filters/runs.md`。
+原 Task Base 和历史复核保留；Slice、Roadmap、Progress 未变。未执行 B 验收，未推送或部署。
