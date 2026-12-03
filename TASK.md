@@ -183,3 +183,45 @@ light 390×844 一次），本候选全量运行中也出现同类偶发；未�
    保留减少动态效果分支，不重做其他反馈或核对流程。
 
 修正留在本 Task；Developer 只跑上述受影响门禁，B 复核新候选并完成原验收。
+
+## Developer 返修交接
+
+修正检查点：`68a29200`。基于 Base `c9944f2e`、上一实现 `0ee7946c` 与 B 复核 `b2ef9364`。
+
+- **移除类型汇总。** `StorageManagementPage.tsx` 删除 `ProviderSummary`、`FAMILY_LABELS`、
+  `FAMILY_ICONS` 与未被使用的 `STORAGE_FAMILIES` 导入，表格上方不留占位；
+  `styles.css` 删除 `.mf-storage-cards/.mf-storage-card*` 四条规则。保留清单回读状态位置、表格
+  类型列与添加／编辑／复制类型字段；清单 API 的 `families`、`family`／`q`、游标与响应未改。
+- **分页两个方向独立判断。** `InventoryScopeNote` 用 `hasMore/nextAfter` 决定「继续显示更多」，
+  用当前 `afterCursor` 决定「返回第一页」；两者都没有且不截断时整块不渲染。无截断文案的纯翻页行
+  用 `.mf-storage-paging`（无 warning 底色、无 `role=status`），截断说明仍用原 `.mf-storage-scope-note`。
+  末页（含删除最后一个末页对象后的空页）点「返回第一页」清游标回首批；「没有存储」只在
+  `data.total === 0` 时出现。
+- **高亮移到回读结果。** `markUpdatedRow` 只记 `savedRowRevision`（含 `storageId`），不再在写回执时
+  置 `updatedRow`。渲染期在「原账号、原页、`inventory.active.revisionId` 等于该发布版本且行已入表」
+  成立时消费一次标记（`spentRowMark` 防止重读重放），2.4 秒计时从该次结果开始；成功提示仍按写回执
+  4 秒独立显示。
+
+**实测**（修正候选，生产构建 + 假 API／真实 Python 与 SQLite）：
+
+- `npm --prefix web run test -- run src/features/storage src/shared/api/storage-management-api.test.ts`
+  **125** 例通过（`StorageManagementPage.test.tsx` 102 例，含新增「末页空页返回首页」「只有整份配置
+  无存储才显示添加引导」「慢读晚到仍高亮一次」）。同组连跑 8 次全部通过。
+- `npm --prefix web run typecheck / lint / format:check / build`、`python3 scripts/check_governance.py`、
+  `git diff --check` 通过。
+- `npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts` **55** 例通过，含改写后的
+  「legal over-limit inventory …」（末页查看→关闭→返回首页→首批条目复现）与「storage feedback
+  highlights the published row after a held list reread」（拦住保存后的真实清单请求直至提示退场，
+  放行后核对高亮一次与单次 PUT）、「storage feedback retries only the list read after a failed reread」
+  （核对固定位置标记、行操作禁用，重试只发读请求）。
+- `npm --prefix web run test:e2e -- --config=playwright.python.config.ts
+  tests/e2e/storage-dialog.python.spec.ts` **10** 例通过，含新增「unfiltered inventory keeps the last
+  page returnable and starts no family read」。
+- `.venv/bin/python -m unittest discover -s tests -p test_storage_page_local_save.py` 28 例、
+  `-p test_v2_storage_operations.py` 20 例通过。
+- 反向核对：把高亮改回「写回执即置位」后，新浏览器用例与新增单测均失败，确认它们覆盖原缺陷。
+- 生产构建帧证据在 `.git/validation-evidence/patch-20261203-1-fix/`（`evidence.json`、
+  `narrow-evidence.json` 与 1280／390×520 截图）。
+
+**剩余风险。** Base 已记录的 `PATCH-20261129-4 放弃未保存` 偶发焦点断言超时未在本轮修改，
+本次全量浏览器运行 55 例未见复现。全量回归与最终判定由 B 执行。
