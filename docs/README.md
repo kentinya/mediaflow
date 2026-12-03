@@ -10,8 +10,8 @@
 
 共享顶栏只提供账户入口。通过侧栏「通知」新建 Webhook 或打开投递记录。[通知与投递恢复](product-experience.md#notification-definitions-and-deliveries)
 
-在「存储管理」按类型和分页查找存储。「查看」展示配置和库引用，满足条件时自动只读检查连接和根目录。
-从「更多」可复制、启用或停用、移除配置；复制复用添加表单，副本以停用状态保存。
+在「存储管理」分页浏览全部存储。「查看」展示配置和库引用，满足条件时自动只读检查连接和根目录。
+从「更多」可复制、启用或停用、移除配置；副本以停用状态保存。移除回执丢失时由系统自动核对。
 [存储管理与故障恢复](product-experience.md#storage-management-and-root-recovery)
 
 在「系统设置」初始化空配置或直接应用修改。部署支持纯净初始化和同版本重启。启动遇到不支持的数据库时，保留原文件：需要旧数据的操作者用创建它的原版本处理，本版本改用新的空数据目录。`verify` 对完好的上一版本文件仍报告 `Integrity: OK` 与 `Usable by this version: NO`，并给出原因；这不是可切换或可恢复的状态。[系统设置](configuration.md#system-settings-web) · [部署边界](deployment.md#boundary) · [数据库维护](deployment.md#backup-and-same-version-recovery)

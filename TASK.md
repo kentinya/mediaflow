@@ -2,17 +2,7 @@
 
 B 复核 **PASS**：`PATCH-20261203-1` — 存储操作反馈与清单位置稳定（T3）。
 审查完整范围 `c9944f2ec186bfc3e7d285802c4baf18422c7eec..7ecb54f7d642f377ec52c56842f0a273f1f4594c`。
-用户指定由同一助手复核；重新执行 B 验收。Task 范围、返修和 Developer 交接见 `7ecb54f7:TASK.md`。
+无验收阻塞、无后续 Task。Slice 60、Roadmap、Progress 不变。
 
-- 从真实存储页进入「更多 → 移除配置 → 确认移除」，验证配置已移除但回执丢失的快、慢两条路径：
-  快读直接收卡；慢读达到两秒开始退场，后台继续核对。原行已消失时无占位，确认后仅右上角提示一次。
-  原行仍在时只在原状态旁标记。验证只读超时后重连、清单重读、通用 404 和 Active 换版；
-  没有重复移除或假报成功。
-- 重评此前全部结果：启停和正常移除保留右上角成功提示，引用拦截只开一张卡且零写入；
-  确认卡和清单退场无提前跳动。「查看」读完才开卡；添加、编辑和复制成功提示、中文失败浮层、
-  遮罩退完后的行高亮及同页慢读／失败恢复均通过。无类型数量或筛选入口，末页仍可返回首页。
-- Vitest **182** 例、模拟 API 浏览器 **62** 例、真实 Python／SQLite 浏览器 **15** 例、
-  Python 保存／存储操作 **28 + 20** 例通过。Web 类型、Lint、格式、构建、治理和差异检查通过。
-  证据在本机 `.git/validation-evidence/7ecb54f7/b-task-acceptance/`。
-
-无验收阻塞、无后续 Task。Slice 60、Roadmap、Progress 不变；本次仅记录验收，不改测试站。
+[当前存储旅程](docs/product-experience.md#storage-management-and-root-recovery) ·
+[B 验收与测试结果](https://github.com/kentinya/mediaflow/blob/9c6d283d04060f6f6f132cf1a7f8144d0328bc60/TASK.md)

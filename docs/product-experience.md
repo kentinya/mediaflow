@@ -522,7 +522,7 @@ aggregate, recovery-display, metric and execution-record meanings; original acce
   Result presence never gate this metric. Legal continuation may change that Task's current
   lifecycle-based rate contribution without creating a second run. Unknown metrics offer existing
   refresh/read recovery, never fabricated 0% or 100%.
-- **Execution records:** 自动化 → 执行记录 → 查看详情 shows the same current Task flow result as
+- **Execution records:** in `自动化 → 执行记录`, expand a row to see the same current Task flow result as
   Task Center. For a normally completed Task with ten failed files, both show “流程已完成” plus
   “文件失败 10 个”; the success rate counts that Task as successful. File failures do not relabel
   the Task's execution result as failed. Status filters/counts/paging follow Task flow state over the
@@ -838,7 +838,7 @@ read/check.
   message reports that observed state. If the check cannot settle the result, the card also closes,
   but the only indication is `移除待确认` beside that row's existing state in the same column.
   No row is added for a target no longer listed. Closing the card does not cancel the check; if it
-  settles later, the list updates and the upper-right message appears once. If the read times out,
+  confirms removal later, the list updates and the upper-right message appears once. If the read times out,
   reconnecting or successfully rereading the list triggers another read-only check. Neither path
   resends Remove. The list updates after the card and backdrop close. If the list readback fails
   after confirmed success, the upper-right message keeps its normal lifetime while the page
@@ -850,7 +850,8 @@ list read after Save is a read/presentation failure, not proof of rollback: veri
 never automatically Add again, reset the database or move media. Existing saved values remain readable.
 
 [Storage View acceptance](https://github.com/kentinya/mediaflow/blob/3874cf5193cf5c979e9887a97c5cbb209594b7de/TASK.md) ·
-[Storage lifecycle and feedback acceptance](https://github.com/kentinya/mediaflow/blob/6219f892ec78ff40f749c093ef32e5a284ffa985/TASK.md)
+[Storage lifecycle and feedback acceptance](https://github.com/kentinya/mediaflow/blob/6219f892ec78ff40f749c093ef32e5a284ffa985/TASK.md) ·
+[Storage feedback and list stability acceptance](https://github.com/kentinya/mediaflow/blob/9c6d283d04060f6f6f132cf1a7f8144d0328bc60/TASK.md)
 
 ## Recognition and rules
 
@@ -1587,15 +1588,15 @@ rate follow accepted48, and creation/editing/list Run once follow accepted49 abo
   principal/action/candidate/base/activation evidence without reposting; unknown Run once reconciles only its own principal/request identity.
 - **Scheduled success:** each valid due occurrence creates one linked pinned run and executes through
   the existing Worker/OrganizerExecutor without another per-run click, with independent item results.
-- **Run once:** click the saved row's `运行一次` directly in the list, retaining row feedback and an
-  explicit exact-Task link. The edit card has no Run once button. The published definition's saved scope
-  supplies a complete bounded manifest without asking the user to pick files again. One explicit
-  command admits the organizing Task before readiness and executes ready items without a second initial confirmation. Four-type
-  recovery still needs explicit continuation; no schedule advancement or old grant consumption.
+- **Run once:** use the saved row's `运行一次 → 确认运行`, not the edit card. Acceptance shows a
+  short message with a link to the admitted Task; rejection or an unknown response stays with the row.
+  The published definition supplies the bounded manifest without another file selection. One explicit
+  command admits the Task before readiness. Ready items execute without a second confirmation.
+  Four-type recovery still needs explicit continuation; no schedule advancement or old grant consumption.
   Overflow/incomplete scope refuses execution and explains narrowing/re-analysis, not first-N success.
-- **Execution records:** 自动化 → 执行记录 → 查看详情 reads only this execution. Compact rows
-  show its current Task flow result, original actual local start/end times, independent file counts and a single
-  查看详情 / 收起详情 button. Details contain at most 执行结果和时间 / 失败原因 (failed only) /
+- **Execution records:** in `自动化 → 执行记录`, click a row or its definition-name button to
+  expand that execution beneath it. Compact rows show its current Task flow result, original actual
+  local start/end times and independent file counts. Details contain at most 执行结果和时间 / 失败原因 (failed only) /
   下一步, in concise ordinary Chinese. Missing times are `—`, never creation/update times.
   The record uses the same durable five-state flow as Task Center: normal closure is 已完成 even
   with failed/partial/skipped/ignored files, unknown effects or missing Results. Actual Task flow
