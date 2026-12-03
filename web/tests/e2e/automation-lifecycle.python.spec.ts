@@ -1199,11 +1199,20 @@ test("an in-flight Copy keeps its submitted form and only a lost result offers r
   );
   expect(copyBodies).toHaveLength(1);
 
+  await startExitSampler(page);
   release();
   await expect(page.locator(".mf-automation-success-toast")).toContainText(
     "已保存停用副本",
   );
   await expect(dialog).toHaveCount(0);
+  // The confirmed Save leaves through the same card exit as Cancel: the
+  // submitted words stay, the action is never re-enabled and no in-card
+  // success block replaces the form.
+  expectQuietSuccessExit(
+    await stopExitSampler(page),
+    "保存",
+    "副本固定停用，不继承运行授权。",
+  );
   expect(copyBodies).toHaveLength(1);
   const state = await harnessState(page);
   expect(state.definitions.map((item) => item.id).sort()).toEqual([
@@ -1215,6 +1224,32 @@ test("an in-flight Copy keeps its submitted form and only a lost result offers r
     page.getByRole("button", { name: "编辑副本", exact: true }),
   ).toBeVisible();
   await expect(sourceRow()).toBeVisible();
+});
+
+test("a reduced-motion Copy returns to the list through the same success path", async ({
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await connectOn(page, "/operations/automation");
+  const dialog = await openCopyCard(page, "Harness automation");
+  const copyBodies = recordCopyBodies(page);
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已保存停用副本",
+  );
+  await expect(dialog).toHaveCount(0);
+  // With animation suppressed the shared exit finishes immediately, so the
+  // card never lingers or unmounts without its handoff.
+  await expect(
+    page.getByRole("button", { name: "编辑副本", exact: true }),
+  ).toBeVisible();
+  expect(copyBodies).toHaveLength(1);
+  const state = await harnessState(page);
+  expect(state.definitions.map((item) => item.id).sort()).toEqual([
+    DEFINITION_ID,
+    `${DEFINITION_ID}-copy`,
+  ]);
 });
 
 test("a lost Copy response stays unknown across reload until reconciled from the list", async ({

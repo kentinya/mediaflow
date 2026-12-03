@@ -1068,6 +1068,54 @@ describe("Automation list Copy", () => {
     expect(copies).toHaveLength(1);
   });
 
+  it("writes the confirmed copy back after the shared card exit, not by unmounting the card", async () => {
+    const user = userEvent.setup();
+    const copies: string[] = [];
+    recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
+      ) {
+        copies.push(call.url);
+        return jsonResponse(
+          copyPublication(
+            definitionDocument({ id: COPY_ID, name: "Exit copy" }),
+          ),
+        );
+      }
+      return baseResponder()(call);
+    });
+    const { table } = await renderConnected();
+    const dialog = await openCopyCard(user, table);
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    // The confirmed Save leaves the way Cancel does: the submitted card plays
+    // the shared exit while the primary action stays disabled and the form
+    // stays mounted, then the list reads the real population back once.
+    await waitFor(() =>
+      expect(document.querySelector(".mf-automation-create-layer")).toHaveClass(
+        "mf-automation-create-layer-exiting",
+      ),
+    );
+    const exiting = screen.getByRole("dialog", { name: "复制自动化任务" });
+    expect(
+      within(exiting).getByRole("button", { name: "保存" }),
+    ).toBeDisabled();
+    expect(within(exiting).getByLabelText(/任务名称/)).toHaveValue(
+      "Nightly automation（副本）",
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "复制自动化任务" }),
+      ).toBeNull(),
+    );
+    expect(
+      await screen.findByText(
+        "已保存停用副本「Exit copy」；来源任务和运行授权保持不变。",
+      ),
+    ).toBeVisible();
+    expect(copies).toHaveLength(1);
+  });
+
   it("shows a proved refusal in the card without creating a persistent success", async () => {
     const user = userEvent.setup();
     const calls = recordingFetch((call) => {

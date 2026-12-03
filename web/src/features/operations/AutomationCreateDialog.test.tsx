@@ -459,6 +459,41 @@ describe("AutomationCreateDialog", () => {
     });
   });
 
+  it("keeps the submitted footer note when a create outcome is still unconfirmed", async () => {
+    recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") return jsonResponse(principal());
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "GET"
+      ) {
+        return jsonResponse(authority());
+      }
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "POST"
+      ) {
+        throw new Error("response lost");
+      }
+      return undefined;
+    });
+    renderDialog();
+    await expectReady();
+    await userEvent.type(screen.getByLabelText(/任务名称/), "待核对页脚");
+    await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
+    const submittedNote = "创建后未启用，可在列表中启用或运行一次。";
+    expect(screen.getByText(submittedNote)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
+    await screen.findByText("创建结果待核对");
+    // The unconfirmed result is explained by the floating message; the
+    // submitted footer keeps its own words so the reading column and the
+    // footer do not move after the response ends.
+    expect(screen.getByText(submittedNote)).toBeVisible();
+    expect(
+      screen.queryByText("请先核对上次创建结果；系统不会自动重发创建命令。"),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: "核对本次创建" })).toBeVisible();
+  });
+
   it("keeps the directory picker bounded and clears an old library scope visibly", async () => {
     const calls = recordingFetch((call) => {
       if (call.url === "/api/auth/principal") return jsonResponse(principal());

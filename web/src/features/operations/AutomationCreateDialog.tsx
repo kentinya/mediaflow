@@ -679,6 +679,18 @@ export function AutomationCreateDialog({
               : libraryOptions.length === 0
                 ? "没有已启用的资源库。请先在资源库设置中启用一个资源库。"
                 : null;
+  // The submitted footer note is the card's own description of what the
+  // submitted form will do. Waiting for the command — and an outcome that is
+  // still unconfirmed — replaces neither its words nor its height; the message
+  // layer explains the unknown result and carries the read-only entry.
+  const submittedFooterNote =
+    form !== null && form.enabled
+      ? "将创建并启用：保存后按计划定时运行；运行一次请在任务列表发起。"
+      : "创建后未启用，可在列表中启用或运行一次。";
+  const footerNote =
+    inFlight || pendingAfterSubmit
+      ? submittedFooterNote
+      : (createDisabledReason ?? submittedFooterNote);
   const scheduleRejected =
     commandError !== null &&
     commandError.kind === "rejected" &&
@@ -945,14 +957,12 @@ export function AutomationCreateDialog({
 
             <footer className="mf-automation-create-footer">
               <div className="mf-automation-create-footer-note">
-                {createDisabledReason !== null ? (
+                {createDisabledReason !== null &&
+                !inFlight &&
+                !pendingAfterSubmit ? (
                   <span role="status">{createDisabledReason}</span>
                 ) : (
-                  <span>
-                    {form.enabled
-                      ? "将创建并启用：保存后按计划定时运行；运行一次请在任务列表发起。"
-                      : "创建后未启用，可在列表中启用或运行一次。"}
-                  </span>
+                  <span>{footerNote}</span>
                 )}
               </div>
               <div className="mf-actions">

@@ -231,6 +231,7 @@ export function AutomationCopyDialog({
     onDiscardCommitted: () => setDirty(false),
     focusReturnId: `automation-copy-entry-${sourceId}`,
   });
+  const { beginExit } = card;
 
   useEffect(() => {
     if (initializedRef.current) return;
@@ -515,14 +516,20 @@ export function AutomationCopyDialog({
       clearCopyIntent(principalId, sourceId);
       setPending(null);
       setDirty(false);
-      onCopied({
-        sourceId,
-        definitionId: copied.id,
-        name: copied.name,
-        reconciled: false,
-        currentDefinitionState: "present",
-        currentDefinition: null,
-      });
+      // The confirmed Copy returns through the shared card exit exactly like
+      // Cancel: the submitted form stays mounted, the primary action stays
+      // disabled, and the list handoff happens once the exit finishes. No
+      // leave remains blocked — the command ended and its input is settled.
+      beginExit(() =>
+        onCopied({
+          sourceId,
+          definitionId: copied.id,
+          name: copied.name,
+          reconciled: false,
+          currentDefinitionState: "present",
+          currentDefinition: null,
+        }),
+      );
     } catch {
       if (authStore.getGeneration() !== generation) return;
       setPending(begin.intent);

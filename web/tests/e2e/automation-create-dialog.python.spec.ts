@@ -531,10 +531,32 @@ test("browses a confined directory, surfaces read failure, and submits the chose
 test("retains a lost create response and reconciles after reload without resubmitting", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 320, height: 520 });
   await connectOn(page, "/operations/automation/lifecycle");
   await openCreateCard(page);
   await page.getByLabel(/任务名称/).fill("丢响应任务");
   await page.getByLabel(/资源库/).selectOption("source");
+  // Scroll the card's own body to the submitted control row: the unknown
+  // outcome must explain itself without moving this reading position.
+  await page.getByLabel("处理上限").scrollIntoViewIfNeeded();
+  const submittedNote = "创建后未启用，可在列表中启用或运行一次。";
+  await expect(page.getByText(submittedNote)).toBeVisible();
+  const geometry = () =>
+    page.evaluate(() => {
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+      const body = dialog?.querySelector<HTMLElement>(
+        ".mf-automation-create-scroll",
+      );
+      const footer = dialog?.querySelector<HTMLElement>("footer");
+      return {
+        bodyHeight: Math.round(body?.getBoundingClientRect().height ?? 0),
+        bodyScrollTop: Math.round(body?.scrollTop ?? 0),
+        footerTop: Math.round(footer?.getBoundingClientRect().top ?? 0),
+        footerHeight: footer?.offsetHeight ?? 0,
+      };
+    });
+  const beforeSubmit = await geometry();
+  expect(beforeSubmit.bodyScrollTop).toBeGreaterThan(0);
   const api = recordApiCalls(page);
   await page.route(
     "**/api/operations/automation/definitions",
@@ -561,10 +583,26 @@ test("retains a lost create response and reconciles after reload without resubmi
   await expect(
     page.getByRole("button", { name: "核对本次创建" }),
   ).toBeVisible();
+  // The submitted footer note, the reading column and the footer stay where
+  // they were: only the floating message is added.
+  await expect(page.getByText(submittedNote)).toBeVisible();
+  expect(await geometry()).toEqual(beforeSubmit);
   const createdState = await harnessState(page);
   expect(createdState.definitions).toHaveLength(1);
   const createdId = createdState.definitions[0].id;
   expect(createdId).toMatch(/^automation-[0-9a-f]{24}$/);
+  // Dismissing the message keeps the exact geometry and the read-only entry.
+  // The layer is clicked at its painted position: focus moving back to the
+  // reopen control must not scroll the reading column either.
+  const dismiss = page.getByRole("button", { name: "关闭提交提示" });
+  const dismissBox = await dismiss.boundingBox();
+  expect(dismissBox).not.toBeNull();
+  await page.mouse.click(
+    (dismissBox?.x ?? 0) + (dismissBox?.width ?? 0) / 2,
+    (dismissBox?.y ?? 0) + (dismissBox?.height ?? 0) / 2,
+  );
+  await expect(page.getByText("查看待处理提示")).toBeVisible();
+  expect(await geometry()).toEqual(beforeSubmit);
 
   // A real reload keeps the principal-scoped command identity and offers only
   // reconciliation. No second create command is issued.
