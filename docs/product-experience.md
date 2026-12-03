@@ -758,10 +758,12 @@ read/check.
 
 - **Goal/entry:** inspect or maintain configured locations through `存储管理` (`/storage`).
 - **State/action:** `查看` opens a card with `基本信息` and `引用情况`: real provider, identity,
-  root, enabled/read-only/readiness, declared capabilities and library references. Fresh detail for
-  the selected Storage admits at most one bounded read-only check per View when it is enabled,
-  the account has check permission and Active still matches the list. Configuration and references
-  remain readable while it runs. No secrets/private host paths or mutation-based probes.
+  root, enabled/read-only/readiness, declared capabilities and library references. A successful
+  initial read opens the complete card without a loading card. Fresh detail for the selected
+  Storage admits at most one bounded read-only check per View when it is enabled, the account has
+  check permission and Active still matches the list. The check and any follow-up read do not
+  display progress or shift the configuration and references. No secrets/private host paths or
+  mutation-based probes.
 - **More menu:** `复制` uses the Add Storage card's four steps, prefills the source settings, and
   suggests an editable unused ID. A copy saves as disabled; use its own `更多 → 启用` when ready.
   Enable, Disable and Remove show a compact centered confirmation card with the selected identity
@@ -804,7 +806,9 @@ read/check.
   state and only refuses a second submission. Only allowlisted backend categories map to authored
   reasons; unknown categories fall back to a bounded Chinese sentence. Closing an ordinary notice
   keeps the input and does not unlock Save; a pending readback entry stays reachable.
-- **Detail failure/recovery:** retry a failed detail read from the card. For a known, retry-safe check
+- **Detail failure/recovery:** explain actual failures in a Chinese floating notice without moving
+  the facts when already loaded. The failed first read has a retry action; keep its explanation
+  visible while retrying. For a known, retry-safe check
   failure, correct the service or mount, path, permissions or credentials as indicated, then reopen
   View. Reopening while a check is in flight shares that attempt. For a lost or unsafe result,
   reopen to read newer evidence for the same Storage and Active without another POST; old, absent

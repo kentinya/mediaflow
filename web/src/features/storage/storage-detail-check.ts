@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   StorageActiveIdentity,
   StorageCheckEvidenceModel,
@@ -23,7 +23,6 @@ export interface StorageViewIntent {
 export interface StorageDetailNotice {
   readonly title: string;
   readonly summary: string;
-  readonly waiting: boolean;
 }
 
 export interface StorageDetailReadState {
@@ -312,19 +311,6 @@ registerPrincipalSessionDataCleaner(() => {
 const UNKNOWN_NOTICE: StorageDetailNotice = {
   title: "暂未收到读取结果",
   summary: "已显示当前配置。稍后重新查看，系统会先核对上次记录。",
-  waiting: false,
-};
-
-const RECONCILING_NOTICE: StorageDetailNotice = {
-  title: "正在核对上次检查结果",
-  summary: "核对期间可继续查看配置和引用。",
-  waiting: true,
-};
-
-const RUNNING_NOTICE: StorageDetailNotice = {
-  title: "正在读取存储",
-  summary: "正在检查连接与根目录，配置和引用可先阅读。",
-  waiting: true,
 };
 
 function failureNotice(kind: CheckFailureKind): StorageDetailNotice {
@@ -333,37 +319,31 @@ function failureNotice(kind: CheckFailureKind): StorageDetailNotice {
       return {
         title: "存储配置已更新",
         summary: "请关闭详情，等清单更新后重新查看。",
-        waiting: false,
       };
     case "missing":
       return {
         title: "存储已不在当前配置中",
         summary: "请关闭详情，待清单读回后选择现有存储。",
-        waiting: false,
       };
     case "permission":
       return {
         title: "当前账号无法执行只读检查",
         summary: "已显示当前配置。请使用具有配置管理权限的账号重新查看。",
-        waiting: false,
       };
     case "connection":
       return {
         title: "连接存储超时",
         summary: "已显示当前配置。请确认存储服务或挂载可用，再重新查看。",
-        waiting: false,
       };
     case "root":
       return {
         title: "无法读取存储根目录",
         summary: "已显示当前配置。请核对根路径和读取权限，再重新查看。",
-        waiting: false,
       };
     case "credentials":
       return {
         title: "存储凭据不可用",
         summary: "已显示当前配置。请修正凭据引用或部署凭据，再重新查看。",
-        waiting: false,
       };
     case "unknown":
       return UNKNOWN_NOTICE;
@@ -371,13 +351,11 @@ function failureNotice(kind: CheckFailureKind): StorageDetailNotice {
       return {
         title: "存储读取检查未完成",
         summary: "已显示当前配置。请核对存储状态后重新查看。",
-        waiting: false,
       };
   }
 }
 
 function attemptNotice(attempt: CheckAttempt): StorageDetailNotice | null {
-  if (attempt.phase === "running") return RUNNING_NOTICE;
   if (attempt.phase === "unknown") return UNKNOWN_NOTICE;
   if (attempt.phase === "failed") {
     return failureNotice(attempt.failureKind ?? "check");
@@ -512,15 +490,14 @@ export function useStorageDetailCheck(
   readonly withdraw: () => void;
 } {
   const [retryCount, setRetryCount] = useState(0);
-  const requestKey =
-    intent === null ? null : `${intent.intentId}:${retryCount}`;
-  const [stateKey, setStateKey] = useState(requestKey);
+  const intentId = intent?.intentId ?? null;
+  const [stateIntentId, setStateIntentId] = useState(intentId);
   const [state, setState] = useState<StorageDetailReadState>(() => ({
     ...INITIAL_STATE,
     reading: intent !== null,
   }));
-  if (stateKey !== requestKey) {
-    setStateKey(requestKey);
+  if (stateIntentId !== intentId) {
+    setStateIntentId(intentId);
     setState({ ...INITIAL_STATE, reading: intent !== null });
   }
   const intentRef = useRef(intent);
@@ -528,6 +505,10 @@ export function useStorageDetailCheck(
   // Set by the owner the moment a close gesture begins: this intent can no
   // longer admit a new check even while its exit animation still plays.
   const withdrawnRef = useRef<number | null>(null);
+  const withdraw = useCallback(() => {
+    const current = intentRef.current;
+    if (current !== null) withdrawnRef.current = current.intentId;
+  }, []);
   useEffect(() => {
     intentRef.current = intent;
     activeChangeRef.current = onActiveChange;
@@ -563,9 +544,6 @@ export function useStorageDetailCheck(
       const current = getAttempt(principalId, intent.storageId, intent.active);
       if (current !== null) publishNotice(attemptNotice(current));
     });
-    if (openedAttempt?.phase === "unknown") {
-      queueMicrotask(() => publishNotice(RECONCILING_NOTICE));
-    }
 
     const refreshAuthoritativeDetail = async (attempt: CheckAttempt) => {
       /**
@@ -804,7 +782,6 @@ export function useStorageDetailCheck(
         );
         if (current !== null) {
           if (current.phase === "running") {
-            publishNotice(RUNNING_NOTICE);
             return;
           }
           if (current.phase === "unknown" || current.retryBlocked) {
@@ -897,10 +874,10 @@ export function useStorageDetailCheck(
 
   return {
     ...state,
-    retry: () => setRetryCount((value) => value + 1),
-    withdraw: () => {
-      const current = intentRef.current;
-      if (current !== null) withdrawnRef.current = current.intentId;
+    retry: () => {
+      setState((previous) => ({ ...previous, reading: true }));
+      setRetryCount((value) => value + 1);
     },
+    withdraw,
   };
 }

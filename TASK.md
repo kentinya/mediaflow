@@ -1,7 +1,7 @@
 # Task PATCH-20261203-1 — 存储操作反馈与清单位置稳定
 
 2026-12-03，用户在测试站发现启用、停用、移除仍会闪动，明确要求打回同一独立 Task。
-本轮只修这三个入口的反馈。保留原 Task Base 和上一轮验收（`8ba02416:TASK.md`）；
+用户随后在测试站发现「查看」也会闪动，暂停复核并授权一并修正。保留原 Task Base 和上一轮验收（`8ba02416:TASK.md`）；
 原合同和 Developer 交接在 `8b54a062:TASK.md`。Slice 60 已关闭，不是本 Task 的父 Slice。
 
 ```text
@@ -121,7 +121,8 @@ T3 覆盖实际写入、读回和恢复链路；本轮不改后端权限、引�
 
 ## Developer 返修交接
 
-候选为本提交；开工时 `main @ 74c59e38ece2d96ec90c0eb46471e3a417a0a4ab`，工作区干净，治理检查通过。
+本阶段候选 `540d345dcc33f88adc7a190418255f6c57746ad5`；开工时
+`main @ 74c59e38ece2d96ec90c0eb46471e3a417a0a4ab`，工作区干净，治理检查通过。
 
 - 「更多 → 启用／停用／移除配置」读完直接打开确认卡。确认、核对和清单回读不显示过程提示；
   卡片及按钮保持原位。确认成功仍弹右上角短提示，并按 Active 读回原清单。
@@ -133,3 +134,35 @@ T3 覆盖实际写入、读回和恢复链路；本轮不改后端权限、引�
   Playwright **1** 例通过。类型、Lint、格式、生产构建、治理及差异检查通过。
   日志在 `.git/validation-evidence/74c59e38/dev-lifecycle-feedback/` 的
   `*-final.log`。完整回归及判定留给 B；未切换 8787 测试站。
+
+## 「查看」返修：读完再开卡，检查不挤正文
+
+授权时 `main @ 540d345d`，工作区干净，治理检查通过。登录后从「存储管理 → Source → 查看」，
+390×520 实测先出现 174 px 的读取小卡，再撑为 512 px 的详情；完成后台检查后进度条消失，
+「基本信息」上跳 83 px。本机证据在 `.git/validation-evidence/540d345d/b-view-flash/browser.log`。
+
+1. `StorageManagementPage.tsx` 的查看入口先读精确存储详情，成功直接开完整卡，失败开可恢复的
+   问题卡。等待首次读取时按 Esc 或改选其他入口要取消原查看意图，迟到响应不弹旧卡、不发新检查。
+2. `storage-detail-check.ts` 保留精确 Active、权限、启停条件、同一次在途尝试及未知回执的只读核对。
+   不显示读取／核对／自动检查的过程文案或转圈，也不弹查看成功提示。实际故障用中文浮层覆盖，不挤
+   「基本信息」和「引用情况」。首次读取失败点「重新读取」时保留问题提示，直到有新结果。
+3. 验收从「查看」等首次读取和检查回读：不出现中间小卡；基本信息与引用区域位置不随进度变化。
+   验证读取失败重读、检查失败、Exact Active／未知结果、取消和重新打开的已有行为；不改 API 或发布规则。
+   更新现行旅程和 `V2-UX-007`。B 仍按上方完整计划复核，另独立重走这条查看旅程。
+
+Developer 跑现有 Web 静态门禁与以下受影响用例（摘要在交接）：
+
+```sh
+npm --prefix web run test -- run src/features/storage/StorageManagementPage.test.tsx -t 'detail|check|view'
+npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts -g 'detail|view|check|View'
+npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'detail|view|View'
+```
+
+### Developer 查看返修交接
+
+- 详情首次读完才开卡，取消或改选不触发原查看的自动检查。后台检查、重新核对和读回不显示过程提示；
+  失败浮层不改变详情正文位置，初次读取失败时重读保留原问题。
+- **受影响验证：** Vitest **23** 例、模拟 API Playwright **21** 个不同用例、真实 Python／SQLite
+  Playwright **5** 例通过。模拟专项另跑 `-g 'read check failure|lifecycle feedback'` 验证浮层不挤
+  详情及启停移除未回归；真实门禁另含 `lifecycle feedback`。类型、Lint、格式、构建、治理及差异通过。
+  日志在 `.git/validation-evidence/540d345d/dev-view-feedback/`。完整验收暂停，8787 未切换。

@@ -21,6 +21,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -964,8 +965,8 @@ function StorageLifecycleConfirmCard({
       closeDisabled={closeLocked}
       onRequestClose={onClose}
       size="detail"
-      cardClassName={`mf-storage-lifecycle-confirm-card${detail === null ? " mf-storage-lifecycle-no-detail" : ""}`}
-      bodyClassName="mf-storage-lifecycle-body"
+      cardClassName={`mf-storage-lifecycle-confirm-card${detail === null ? " mf-storage-operation-empty" : ""}`}
+      bodyClassName="mf-storage-operation-body"
       footer={
         <>
           <button
@@ -997,52 +998,44 @@ function StorageLifecycleConfirmCard({
       }
     >
       {(error !== null || showReferenceProblem) && (
-        <div className="mf-storage-lifecycle-problem">
-          <section
-            className="mf-storage-save-layer mf-storage-lifecycle-notice is-error"
-            role="alert"
-            aria-label="存储操作问题"
-          >
-            {error !== null ? (
-              <>
-                <p>{error}</p>
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary"
-                  aria-disabled={reading || closing || undefined}
-                  onClick={() => {
-                    if (!reading && !closing) onVerify();
-                  }}
-                >
-                  {unknown || needsVerify ? "核实当前状态" : "重新读取"}
-                </button>
-              </>
-            ) : (
-              <>
-                <h3>
-                  {action === "remove" ? "仍有库引用" : "仍有启用的库引用"}
-                </h3>
-                <p>
-                  {action === "remove"
-                    ? "移除前必须解除全部引用，包括已停用的库。"
-                    : "停用前请把这些库改绑到其他已启用的存储，或先停用对应库。"}
-                </p>
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary"
-                  onClick={() => {
-                    layer.layerRef.current
-                      ?.querySelector<HTMLElement>(".mf-modal-body-scroll")
-                      ?.focus({ preventScroll: true });
-                    setReviewingReferences(true);
-                  }}
-                >
-                  查看库引用
-                </button>
-              </>
-            )}
-          </section>
-        </div>
+        <StorageProblem label="存储操作问题">
+          {error !== null ? (
+            <>
+              <p>{error}</p>
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                aria-disabled={reading || closing || undefined}
+                onClick={() => {
+                  if (!reading && !closing) onVerify();
+                }}
+              >
+                {unknown || needsVerify ? "核实当前状态" : "重新读取"}
+              </button>
+            </>
+          ) : (
+            <>
+              <h3>{action === "remove" ? "仍有库引用" : "仍有启用的库引用"}</h3>
+              <p>
+                {action === "remove"
+                  ? "移除前必须解除全部引用，包括已停用的库。"
+                  : "停用前请把这些库改绑到其他已启用的存储，或先停用对应库。"}
+              </p>
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                onClick={() => {
+                  layer.layerRef.current
+                    ?.querySelector<HTMLElement>(".mf-modal-body-scroll")
+                    ?.focus({ preventScroll: true });
+                  setReviewingReferences(true);
+                }}
+              >
+                查看库引用
+              </button>
+            </>
+          )}
+        </StorageProblem>
       )}
       <ScrollRegion
         className="mf-modal-body mf-modal-body-scroll"
@@ -1136,20 +1129,8 @@ function StorageDetailCard({
     card.layerRef.current
       ?.querySelector<HTMLElement>(".mf-modal-close")
       ?.focus({ preventScroll: true });
-  }, [card.layerRef]);
-  const title = reading
-    ? "正在读取存储详情"
-    : failed
-      ? "存储详情不可用"
-      : detail === null
-        ? "存储详情"
-        : detail.storage.name;
-  const description =
-    detail === null
-      ? reading
-        ? "正在读取该存储的配置与引用。"
-        : "已有配置未被本次读取修改。"
-      : `${providerTypeLabel(detail.storage.type)} · ${detail.storage.id}`;
+  }, [card.layerRef, failed]);
+  const title = detail?.storage.name ?? "存储详情不可用";
   return (
     <ModalCardShell
       layerRef={card.layerRef}
@@ -1157,37 +1138,30 @@ function StorageDetailCard({
       busy={reading}
       title={title}
       titleId="mf-storage-detail-title"
-      accessibleName={
+      accessibleName={detail === null ? title : `存储详情 ${title}`}
+      description={
         detail === null
-          ? reading
-            ? "存储详情"
-            : "存储详情不可用"
-          : `存储详情 ${detail.storage.name}`
+          ? "已有配置未被本次读取修改。"
+          : `${providerTypeLabel(detail.storage.type)} · ${detail.storage.id}`
       }
-      description={description}
       closeLabel="关闭存储详情"
       closeDisabled={closing}
       onRequestClose={onClose}
       size="detail"
-      cardClassName="mf-storage-detail-card"
-      bodyClassName="mf-modal-body-scroll"
-      bodyLabel="存储详情正文"
+      cardClassName={`mf-storage-detail-card${failed ? " mf-storage-operation-empty" : ""}`}
+      bodyClassName="mf-storage-operation-body"
     >
-      {reading ? (
-        <div className="mf-modal-card-status">
-          <p role="status">正在读取该存储的配置与引用信息…</p>
-        </div>
-      ) : failed || detail === null ? (
-        <div className="mf-modal-card-status mf-modal-card-status-error">
-          <div role="alert">
-            <p>{failureMessage}</p>
-          </div>
+      {failed ? (
+        <StorageProblem label="存储详情问题">
+          <p>{failureMessage}</p>
           <div className="mf-actions">
             <button
               type="button"
               className="mf-button mf-button-primary"
-              onClick={onRetry}
-              disabled={closing}
+              onClick={() => {
+                if (!reading && !closing) onRetry();
+              }}
+              aria-disabled={reading || closing || undefined}
             >
               重新读取
             </button>
@@ -1200,36 +1174,49 @@ function StorageDetailCard({
               返回存储列表
             </button>
           </div>
-        </div>
+        </StorageProblem>
       ) : (
-        <>
-          {notice !== null && <StorageDetailStatus notice={notice} />}
-          <StorageDetailFacts detail={detail} />
-        </>
+        detail !== null && (
+          <>
+            {notice !== null && (
+              <StorageProblem label="存储详情问题">
+                <h3>{notice.title}</h3>
+                <p>{notice.summary}</p>
+              </StorageProblem>
+            )}
+            <ScrollRegion
+              className="mf-modal-body mf-modal-body-scroll"
+              frameClassName="mf-modal-body-frame"
+              axis="y"
+              label="存储详情正文"
+              focusable
+              role="region"
+            >
+              <StorageDetailFacts detail={detail} />
+            </ScrollRegion>
+          </>
+        )
       )}
     </ModalCardShell>
   );
 }
 
-function StorageDetailStatus({
-  notice,
+function StorageProblem({
+  label,
+  children,
 }: {
-  readonly notice: StorageDetailNotice;
+  readonly label: string;
+  readonly children: ReactNode;
 }) {
   return (
-    <div
-      className={`mf-storage-detail-notice${notice.waiting ? "" : " is-warning"}`}
-    >
-      <span
-        className={`mf-storage-detail-notice-symbol${notice.waiting ? " is-waiting" : ""}`}
-        aria-hidden="true"
+    <div className="mf-storage-operation-problem">
+      <section
+        className="mf-storage-save-layer mf-storage-operation-notice is-error"
+        role="alert"
+        aria-label={label}
       >
-        {notice.waiting ? "" : "!"}
-      </span>
-      <div role={notice.waiting ? "status" : "alert"}>
-        <strong>{notice.title}</strong>
-        <p>{notice.summary}</p>
-      </div>
+        {children}
+      </section>
     </div>
   );
 }
@@ -2049,6 +2036,23 @@ export function StorageManagementPage() {
     activeDetailIntent,
     refreshInventoryAuthority,
   );
+  const withdrawDetail = detailRead.withdraw;
+  const discardDetailIntent = useCallback(() => {
+    withdrawDetail();
+    setDetailIntent(null);
+  }, [withdrawDetail]);
+  const detailShowing =
+    activeDetailIntent !== null &&
+    (detailRead.detail !== null || detailRead.failed);
+  const detailOpening = activeDetailIntent !== null && !detailShowing;
+  useEffect(() => {
+    if (!detailOpening) return;
+    const cancelOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") discardDetailIntent();
+    };
+    document.addEventListener("keydown", cancelOnEscape);
+    return () => document.removeEventListener("keydown", cancelOnEscape);
+  }, [detailOpening, discardDetailIntent]);
   const detailExit = useModalCardExit();
   const editExit = useModalCardExit();
   const lifecycleExit = useModalCardExit();
@@ -2166,7 +2170,7 @@ export function StorageManagementPage() {
     (intent: PersistedCopyIntent, invoker: HTMLElement) => {
       const requestId = ++drawerRequestRef.current;
       lifecycleInvokerRef.current = invoker;
-      setDetailIntent(null);
+      discardDetailIntent();
       lastCandidateRef.current = intent.candidate;
       lastCopySubmissionRef.current = {
         principalId: intent.principalId,
@@ -2196,14 +2200,14 @@ export function StorageManagementPage() {
       setVerificationKind("unknown");
       setCopySourceReview(null);
     },
-    [],
+    [discardDetailIntent],
   );
 
   const openCopyDrawer = useCallback(
     (item: StorageRowItem, invoker: HTMLElement) => {
       const requestId = ++drawerRequestRef.current;
       lifecycleInvokerRef.current = invoker;
-      setDetailIntent(null);
+      discardDetailIntent();
       const accountKey = token === null ? null : copyIntentKey(token, item.id);
       const pendingIntent =
         accountKey === null
@@ -2312,11 +2316,18 @@ export function StorageManagementPage() {
         );
       })();
     },
-    [inventory, token, refreshInventoryAuthority, openPersistedCopyIntent],
+    [
+      inventory,
+      token,
+      refreshInventoryAuthority,
+      openPersistedCopyIntent,
+      discardDetailIntent,
+    ],
   );
 
   const openPersistedLifecycleIntent = useCallback(
     (intent: PersistedLifecycleIntent, invoker: HTMLElement) => {
+      discardDetailIntent();
       lifecycleRequestRef.current += 1;
       lifecycleInvokerRef.current = invoker;
       setLifecycle({
@@ -2335,7 +2346,7 @@ export function StorageManagementPage() {
         submittedAuthority: intent.submittedAuthority,
       });
     },
-    [],
+    [discardDetailIntent],
   );
 
   const openLifecycleConfirmation = useCallback(
@@ -2354,6 +2365,7 @@ export function StorageManagementPage() {
         openPersistedLifecycleIntent(pendingIntent, invoker);
         return;
       }
+      discardDetailIntent();
       setLifecycle({
         key,
         principalId: token,
@@ -2371,7 +2383,12 @@ export function StorageManagementPage() {
       });
       void loadLifecycleConfirmation(item, requestId, key);
     },
-    [loadLifecycleConfirmation, openPersistedLifecycleIntent, token],
+    [
+      loadLifecycleConfirmation,
+      openPersistedLifecycleIntent,
+      discardDetailIntent,
+      token,
+    ],
   );
 
   const lifecycleReturnFocus = useCallback(
@@ -2739,9 +2756,9 @@ export function StorageManagementPage() {
     // The close gesture immediately withdraws this View's admission for a new
     // check: a detail that arrives while the exit animation still plays can
     // no longer POST. An already submitted check keeps its own lifecycle.
-    detailRead.withdraw();
-    detailExit.beginClose(() => setDetailIntent(null));
-  }, [detailRead, detailExit]);
+    withdrawDetail();
+    detailExit.beginClose(discardDetailIntent);
+  }, [withdrawDetail, detailExit, discardDetailIntent]);
 
   const closeDrawer = useCallback(() => {
     // Invalidate any in-flight Add authority / Edit projection read so a late
@@ -2796,7 +2813,7 @@ export function StorageManagementPage() {
   const openAddDrawer = useCallback(() => {
     const requestId = ++drawerRequestRef.current;
     lifecycleInvokerRef.current = null;
-    setDetailIntent(null);
+    discardDetailIntent();
     setSaveError(null);
     setAwaitingVerification(false);
     setVerificationKind(null);
@@ -2816,13 +2833,13 @@ export function StorageManagementPage() {
       expected: null,
     });
     void loadAddAuthority(requestId);
-  }, [loadAddAuthority]);
+  }, [loadAddAuthority, discardDetailIntent]);
 
   const openEditDrawer = useCallback(
     (storageId: string) => {
       const requestId = ++drawerRequestRef.current;
       lifecycleInvokerRef.current = null;
-      setDetailIntent(null);
+      discardDetailIntent();
       setSaveError(null);
       setAwaitingVerification(false);
       setVerificationKind(null);
@@ -2885,7 +2902,7 @@ export function StorageManagementPage() {
         );
       })();
     },
-    [token, refreshInventoryAuthority],
+    [token, refreshInventoryAuthority, discardDetailIntent],
   );
 
   const retryDrawerRead = useCallback(() => {
@@ -3488,10 +3505,12 @@ export function StorageManagementPage() {
                   stale={retainedPageFailure}
                   onContinue={() => {
                     abandonLifecyclePreflight();
+                    discardDetailIntent();
                     setAfterCursor(data.nextAfter);
                   }}
                   onReset={() => {
                     abandonLifecyclePreflight();
+                    discardDetailIntent();
                     setAfterCursor(null);
                   }}
                 />
@@ -3571,7 +3590,9 @@ export function StorageManagementPage() {
                   updatedStorageId={revealedRowId}
                   onView={(id) => {
                     if (data.active === null || token === null) return;
+                    if (activeDetailIntent?.storageId === id) return;
                     abandonLifecyclePreflight();
+                    withdrawDetail();
                     setDetailIntent({
                       intentId: ++detailIntentIdRef.current,
                       principalId: token,
@@ -3601,7 +3622,7 @@ export function StorageManagementPage() {
                   <p>当前 Active 配置中没有存储对象。可以添加一个存储。</p>
                 </StatusBanner>
               ) : null}
-              {activeDetailIntent !== null && (
+              {detailShowing && (
                 <StorageDetailCard
                   detail={detailRead.detail}
                   reading={detailRead.reading}

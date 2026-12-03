@@ -4906,54 +4906,6 @@ button.mf-grid-button {
   font-size: 0.76rem;
 }
 
-.mf-storage-detail-notice {
-  display: flex;
-  gap: 11px;
-  align-items: flex-start;
-  margin-bottom: 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--theme-edge);
-  border-radius: 10px;
-  background: var(--theme-panel);
-  color: var(--theme-accent-ink);
-}
-
-.mf-storage-detail-notice.is-warning {
-  border-color: var(--theme-warn);
-  background: var(--theme-warn-bg);
-}
-
-.mf-storage-detail-notice p {
-  margin: 4px 0 0;
-  color: var(--theme-muted);
-  font-size: 0.82rem;
-  line-height: 1.5;
-}
-
-.mf-storage-detail-notice-symbol {
-  display: grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  flex: 0 0 17px;
-  margin-top: 2px;
-  border: 2px solid currentColor;
-  border-radius: 50%;
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
-.mf-storage-detail-notice-symbol.is-waiting {
-  border-right-color: transparent;
-  animation: mf-storage-detail-spin 0.9s linear infinite;
-}
-
-@keyframes mf-storage-detail-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 @media (max-width: 520px) {
   .mf-storage-detail-section {
     padding: 14px;
@@ -4962,12 +4914,6 @@ button.mf-grid-button {
   .mf-storage-detail-fact {
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mf-storage-detail-notice-symbol.is-waiting {
-    animation: none;
   }
 }
 
@@ -9999,11 +9945,11 @@ tr[aria-selected="true"] {
 /* The problem layer covers the scroll frame without sizing the body.
    The header, the scroll region with the original facts, and the footer
    keep their positions even while the next read is pending. */
-.mf-storage-lifecycle-body {
+.mf-storage-operation-body {
   position: relative;
 }
 
-.mf-storage-lifecycle-problem {
+.mf-storage-operation-problem {
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -10013,7 +9959,7 @@ tr[aria-selected="true"] {
   pointer-events: none;
 }
 
-.mf-storage-lifecycle-problem .mf-storage-lifecycle-notice {
+.mf-storage-operation-problem .mf-storage-operation-notice {
   position: relative;
   grid-area: auto;
   grid-template-columns: minmax(0, 1fr);
@@ -10024,12 +9970,12 @@ tr[aria-selected="true"] {
   pointer-events: auto;
 }
 
-.mf-storage-lifecycle-notice h3 {
+.mf-storage-operation-notice h3 {
   margin: 0;
   font-size: inherit;
 }
 
-.mf-storage-lifecycle-no-detail .mf-storage-lifecycle-body {
+.mf-storage-operation-empty .mf-storage-operation-body {
   min-height: min(166px, 42dvh);
 }
 

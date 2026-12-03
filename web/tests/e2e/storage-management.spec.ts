@@ -696,7 +696,13 @@ test.describe("Storage management", () => {
     const releasePromise = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let releaseDetail = () => {};
+    const pendingReadback = new Promise<void>((resolve) => {
+      releaseDetail = resolve;
+    });
     await resetStorage(page);
+    await page.setViewportSize({ width: 390, height: 520 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await connect(page);
     await openStorageManagement(page);
     await page.route(
@@ -718,6 +724,7 @@ test.describe("Storage management", () => {
         "/api/operations/storage-management/storage/local-media",
       async (route) => {
         detailReads += 1;
+        if (detailReads === 3) await pendingReadback;
         await route.continue();
       },
     );
@@ -734,15 +741,33 @@ test.describe("Storage management", () => {
     await viewRow(page, "本地媒体").click();
     const second = page.getByRole("dialog", { name: "存储详情 本地媒体" });
     await expect(second.getByText("暂无适配器能力声明")).toBeVisible();
-    await expect(second.getByText("正在读取存储")).toBeVisible();
-
-    release();
+    const snapshot = () =>
+      second.evaluate((dialog) =>
+        [dialog, ...dialog.querySelectorAll(".mf-storage-detail-section")].map(
+          (element) => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return { x, y, width, height };
+          },
+        ),
+      );
+    const checking = await snapshot();
+    const progress = second.getByText(/正在读取存储|正在检查连接|正在核对/);
+    try {
+      await expect(progress).toHaveCount(0);
+      release();
+      await expect.poll(() => detailReads).toBe(3);
+      await expect(progress).toHaveCount(0);
+      expect(await snapshot()).toEqual(checking);
+    } finally {
+      release();
+      releaseDetail();
+    }
 
     // The read-back of that single check reaches the card that is open now:
     // the declared capabilities appear without a second POST.
     await expect(second.getByText("移动", { exact: true })).toBeVisible();
     await expect(second.getByText("暂无适配器能力声明")).toHaveCount(0);
-    await expect(second.getByText("正在读取存储")).toHaveCount(0);
+    await expect(progress).toHaveCount(0);
     expect(posts).toBe(1);
     expect(detailReads).toBe(3);
   });
@@ -1021,17 +1046,36 @@ test.describe("Storage management", () => {
 
   test("read check failure is actionable and secret-free", async ({ page }) => {
     await resetStorage(page, "?failCheck=1");
+    await page.setViewportSize({ width: 390, height: 520 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await connect(page);
     await openStorageManagement(page);
 
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      /\/api\/operations\/storage-management\/storage\/nas-media\/check$/,
+      async (route) => {
+        await pending;
+        await route.continue();
+      },
+    );
     await viewRow(page, "NAS 媒体").click();
     const drawer = page.getByRole("dialog", {
       name: "存储详情 NAS 媒体",
     });
+    const facts = drawer.getByRole("region", { name: "存储详情正文" });
+    const before = await facts.boundingBox();
+    release();
+    const problem = drawer.getByRole("alert", { name: "存储详情问题" });
     await expect(
-      drawer.getByText("无法读取存储根目录", { exact: true }),
+      problem.getByText("无法读取存储根目录", { exact: true }),
     ).toBeVisible();
-    await expect(drawer.getByText(/请核对根路径和读取权限/)).toBeVisible();
+    await expect(problem.getByText(/请核对根路径和读取权限/)).toBeVisible();
+    expect(await facts.boundingBox()).toEqual(before);
+    await expect(facts.getByRole("alert")).toHaveCount(0);
     // Failure copy is secret-free: no credential material or raw payload.
     await expect(drawer.getByText(/MF_NAS_PASSWORD=(.*)/)).toHaveCount(0);
     await expect(drawer.getByText(/Bearer /)).toHaveCount(0);

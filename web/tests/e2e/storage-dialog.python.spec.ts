@@ -585,39 +585,56 @@ test("lifecycle feedback verifies a real removal after the reply is lost", async
   ]);
 });
 
-test("keeps a slow detail card stable and discards its late response after close", async ({
+test("opens a complete detail after the read and discards a cancelled view", async ({
   page,
 }) => {
   await openStorage(page);
-  await page.route(
-    /\/api\/operations\/storage-management\/storage\/source-storage$/,
-    async (route) => {
-      if (route.request().method() === "GET") {
-        await new Promise((resolve) => setTimeout(resolve, 450));
-      }
-      await route.continue();
-    },
-  );
-  await page.getByRole("button", { name: "查看 Source" }).click();
-  const loading = card(page, "存储详情");
-  await expect(loading).toBeVisible();
-  await expect(
-    loading.getByText(/正在读取该存储的配置与引用信息/),
-  ).toBeVisible();
-  // Closing before the response must not reopen the card later.
-  await loading.getByRole("button", { name: "关闭存储详情" }).click();
-  await expect(loading).toHaveCount(0);
-  await page.waitForTimeout(600);
-  await expect(card(page, "存储详情 Source")).toHaveCount(0);
-  await page.unroute(
-    /\/api\/operations\/storage-management\/storage\/source-storage$/,
-  );
+  const path =
+    /\/api\/operations\/storage-management\/storage\/source-storage$/;
+  const checkPath =
+    /\/api\/operations\/storage-management\/storage\/source-storage\/check$/;
+  let releaseDetail = () => {};
+  const pendingDetail = new Promise<void>((resolve) => {
+    releaseDetail = resolve;
+  });
+  await page.route(path, async (route) => {
+    await pendingDetail;
+    await route.continue();
+  });
+  let checks = 0;
+  page.on("request", (request) => {
+    if (checkPath.test(request.url()) && request.method() === "POST")
+      checks += 1;
+  });
+  const view = page.getByRole("button", { name: "查看 Source" });
+  const details = card(page, "存储详情 Source");
+  const requested = page.waitForRequest(path);
+  const response = page.waitForResponse(path);
+  await view.click();
+  await requested;
+  try {
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+  } finally {
+    releaseDetail();
+  }
+  await response;
+  await page.unroute(path);
 
-  await page.getByRole("button", { name: "查看 Source" }).click();
-  await expect(card(page, "存储详情 Source")).toBeVisible();
-  await card(page, "存储详情 Source")
-    .getByRole("button", { name: "关闭存储详情" })
-    .click();
+  // Clicking the same entry again issues a fresh detail read; the cancelled
+  // response never created a card or admitted a check.
+  await expect(details).toHaveCount(0);
+  expect(checks).toBe(0);
+  const completion = page.waitForResponse(checkPath);
+  await view.click();
+  await expect(details.getByText("基本信息", { exact: true })).toBeVisible();
+  await expect(details.getByText("引用情况", { exact: true })).toBeVisible();
+  await completion;
+  expect(checks).toBe(1);
+  await expect(details.getByRole("status")).toHaveCount(0);
+  await details.getByRole("button", { name: "关闭存储详情" }).click();
+  await expect(details).toHaveCount(0);
+  await expect(view).toBeFocused();
 });
 
 test("More is keyboard reachable, row-anchored and returns focus on Escape", async ({
