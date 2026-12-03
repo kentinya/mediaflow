@@ -585,6 +585,83 @@ test("lifecycle feedback verifies a real removal after the reply is lost", async
   ]);
 });
 
+test("lifecycle feedback finishes the backdrop fade after a real removal", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openStorage(page);
+  const id = "native-removal-exit";
+  const name = "移除退场测试";
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  await fillLocalCard(page, { id, name, rootPath: "/tmp" });
+  await card(page, "添加存储").getByRole("button", { name: "保存" }).click();
+  await waitCardDetached(page);
+
+  const row = page
+    .locator(".mf-storage-table tbody tr")
+    .filter({ hasText: id });
+  await row.getByLabel(`更多操作 ${name}`).click();
+  await row.getByRole("menuitem", { name: "移除配置" }).click();
+  const remove = page.getByRole("alertdialog", {
+    name: `移除存储配置 ${name}`,
+  });
+  const confirm = remove.getByRole("button", { name: "确认移除" });
+  await expect(confirm).toBeEnabled();
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "DELETE") writes.push(path);
+  });
+
+  // Observe the production CSS animations from the commit that starts the
+  // exit. Detaching early cancels them instead of resolving their completion.
+  const actualExit = await remove.evaluateHandle((element) => {
+    const layer = element.parentElement!;
+    const backdrop = layer.querySelector(".mf-modal-backdrop")!;
+    return {
+      finished: new Promise<string[]>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!layer.classList.contains("mf-modal-layer-exiting")) return;
+          observer.disconnect();
+          const animations = [backdrop, element].flatMap((part) =>
+            part.getAnimations(),
+          );
+          void Promise.allSettled(
+            animations.map((animation) => animation.finished),
+          ).then((results) => resolve(results.map((result) => result.status)));
+        });
+        observer.observe(layer, { attributeFilter: ["class"] });
+      }),
+    };
+  });
+  const neighbor = await row.evaluate(
+    (element) =>
+      (
+        element.nextElementSibling ?? element.previousElementSibling
+      )?.querySelector("[id^='mf-view-storage-']")?.id,
+  );
+  await startExitSampler(page);
+  await confirm.click();
+  const toast = page.getByText(`已移除「${name}」的配置。`);
+  await expect(toast).toBeVisible();
+  await waitCardDetached(page);
+  const samples = await readExitSamples(page);
+  await testInfo.attach("removal-exit-frames", {
+    body: JSON.stringify(samples),
+    contentType: "application/json",
+  });
+  expectExitPlayed(samples);
+  expect(await actualExit.evaluate((exit) => exit.finished)).toEqual([
+    "fulfilled",
+    "fulfilled",
+  ]);
+  await expect(row).toHaveCount(0);
+  await expect(page.locator(`[id="${neighbor}"]`)).toBeFocused();
+  await expect(toast).toBeVisible();
+  expect(writes).toEqual([`/api/storages/${id}`]);
+});
+
 test("opens a complete detail after the read and discards a cancelled view", async ({
   page,
 }) => {

@@ -791,7 +791,8 @@ read/check.
   line. Confirmed Edit and Copy let the card and backdrop finish fading before highlighting the
   changed row; with reduced motion the card closes immediately. The highlight plays once and
   only if the published successor puts the row in the table, so a slow reread can still highlight
-  it after the short message has gone.
+  it after the short message has gone. Successful Enable, Disable and Remove also let the
+  confirmation card and backdrop finish fading before closing, without delaying the success message.
 - **List readback:** a slow Add/Edit/Copy reread states at a stable position that the list is
   updating. Enable, Disable and Remove reread the same page without a progress message. If the
   reread is temporarily unavailable, the same account and page keep their last list explicitly

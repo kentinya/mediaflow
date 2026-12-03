@@ -21,17 +21,11 @@
  * treated as a state-verification problem and never replays automatically.
  */
 
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../../shared/ui/Icons";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { ModalCardShell, useModalLayer } from "../../shared/ui/modal-card";
+import { useConfirmedStorageExit } from "./confirmed-storage-exit";
 import {
   FormDiscardConfirmation,
   useFormExitHandoff,
@@ -275,30 +269,7 @@ export function StorageEditCard({
         ? `mf-more-storage-${copySourceId ?? content.values.id}`
         : "mf-add-storage-button",
   });
-  useLayoutEffect(() => {
-    if (!confirmedSaveExit) return;
-    const parts = card.layerRef.current!.querySelectorAll(
-      ":scope > .mf-modal-backdrop, :scope > .mf-modal-card",
-    );
-    const animations = Array.from(parts).flatMap(
-      (part) => part.getAnimations?.() ?? [],
-    );
-    if (animations.length === 0) {
-      onClosed();
-      return;
-    }
-    // Measure from the committed CSS exit, not the Save callback. Reduced
-    // motion has no animations, and switching to it also cancels these.
-    let mounted = true;
-    void Promise.allSettled(
-      animations.map((animation) => animation.finished),
-    ).then(() => {
-      if (mounted) onClosed();
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [confirmedSaveExit, card.layerRef, onClosed]);
+  useConfirmedStorageExit(card.layerRef, confirmedSaveExit ? onClosed : null);
   useEffect(() => {
     formLayerRef.current = card.layerRef.current;
   });

@@ -68,6 +68,7 @@ import {
   type StorageSaveAuthority,
 } from "../../shared/api/api-client";
 import type { AutomationMutationFailureDetails } from "../../shared/api/api-client";
+import { useConfirmedStorageExit } from "./confirmed-storage-exit";
 import {
   STORAGE_INVENTORY_QUERY_KEY,
   storageInventoryQueryOptions,
@@ -898,7 +899,8 @@ function StorageLifecycleConfirmCard({
   needsVerify,
   unknown,
   busy,
-  closing,
+  closing: cancelling,
+  onConfirmedExit,
   onConfirm,
   onVerify,
   onClose,
@@ -912,10 +914,12 @@ function StorageLifecycleConfirmCard({
   readonly unknown: boolean;
   readonly busy: boolean;
   readonly closing: boolean;
+  readonly onConfirmedExit: (() => void) | null;
   readonly onConfirm: () => void;
   readonly onVerify: () => void;
   readonly onClose: () => void;
 }) {
+  const closing = cancelling || onConfirmedExit !== null;
   const layer = useModalLayer({
     onEscape: onClose,
     escapeDisabled: () => busy || closing,
@@ -924,6 +928,7 @@ function StorageLifecycleConfirmCard({
         ? `mf-more-storage-${item.id}`
         : `mf-view-storage-${item.id}`,
   });
+  useConfirmedStorageExit(layer.layerRef, onConfirmedExit);
   const target = lifecycleTarget(action, item);
   const impact =
     detail === null ? null : lifecycleBlockingReferences(detail, target);
@@ -1836,6 +1841,10 @@ export function StorageManagementPage() {
   } | null>(null);
   const lifecycleInvokerRef = useRef<HTMLElement | null>(null);
   const lifecycleRequestRef = useRef(0);
+  const lifecycleFocusAfterCloseRef = useRef<(() => void) | null>(null);
+  const [confirmedLifecycleExit, setConfirmedLifecycleExit] = useState<{
+    readonly complete: () => void;
+  } | null>(null);
   const lifecycleIntentsRef = useRef<Map<string, PersistedLifecycleIntent>>(
     new Map(),
   );
@@ -2071,6 +2080,12 @@ export function StorageManagementPage() {
   const lifecycleShowing =
     lifecycle !== null &&
     (lifecycle.detail !== null || lifecycle.error !== null);
+  useEffect(() => {
+    if (lifecycleShowing) return;
+    // The confirmation's unmount releases the inert list before it can take focus.
+    lifecycleFocusAfterCloseRef.current?.();
+    lifecycleFocusAfterCloseRef.current = null;
+  }, [lifecycleShowing]);
   const abandonLifecyclePreflight = () => {
     if (lifecycle === null || lifecycleShowing) return;
     lifecycleRequestRef.current += 1;
@@ -2420,18 +2435,16 @@ export function StorageManagementPage() {
               },
             );
       return () => {
-        window.setTimeout(() => {
-          const entry = entries
-            .map((id) => document.getElementById(id))
-            .find(
-              (element) =>
-                element !== null &&
-                !element.matches(":disabled, [aria-disabled='true']"),
-            );
-          (entry ?? document.getElementById("mf-add-storage-button"))?.focus({
-            preventScroll: true,
-          });
-        }, 0);
+        const entry = entries
+          .map((id) => document.getElementById(id))
+          .find(
+            (element) =>
+              element !== null &&
+              !element.matches(":disabled, [aria-disabled='true']"),
+          );
+        (entry ?? document.getElementById("mf-add-storage-button"))?.focus({
+          preventScroll: true,
+        });
       };
     },
     [],
@@ -2444,15 +2457,17 @@ export function StorageManagementPage() {
       const returnFocus = lifecycleReturnFocus(current.action, current.item);
       showStorageToast(message);
       refreshLifecycleInventory();
-      lifecycleExit.beginClose(() => {
-        setLifecycle(null);
-        lifecycleInvokerRef.current = null;
-        returnFocus();
+      setConfirmedLifecycleExit({
+        complete: () => {
+          lifecycleFocusAfterCloseRef.current = returnFocus;
+          setLifecycle(null);
+          setConfirmedLifecycleExit(null);
+          lifecycleInvokerRef.current = null;
+        },
       });
     },
     [
       lifecycle,
-      lifecycleExit,
       refreshLifecycleInventory,
       showStorageToast,
       lifecycleReturnFocus,
@@ -3478,6 +3493,7 @@ export function StorageManagementPage() {
                   unknown={lifecycle.unknown}
                   busy={lifecycle.busy}
                   closing={lifecycleExit.closing}
+                  onConfirmedExit={confirmedLifecycleExit?.complete ?? null}
                   onConfirm={() => {
                     void confirmLifecycle();
                   }}

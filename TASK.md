@@ -196,3 +196,29 @@ npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/
 **Developer 交接：** Vitest **19** 例、模拟 API Playwright **10** 例、真实 Python／SQLite
 Playwright **2** 例通过；新增的 **3** 个退场用例另跑通过。类型、Lint、格式、生产构建、治理和差异检查
 通过。日志在 `.git/validation-evidence/b5081f48/dev-save-background/`。8787 未切换，B 复核未恢复。
+
+## 「移除配置」返修：确认卡完整退场
+
+开工时 `main @ 2f454096`，工作区干净，治理检查通过。用真实 Python／SQLite 临时站新增
+一条无引用的本地存储，再走「更多 → 移除配置 → 确认移除」。成功提示照常出现、写入只有一次，
+但卡片和遮罩的 CSS 退场动画都被原 160 ms 定时器提前取消。复现见
+`.git/validation-evidence/2f454096/removal-exit/baseline-natural.log`。
+
+- Developer：让移除以及使用同一成功出口的启用、停用、只读核对复用存储表单的退场完成信号；
+  不改取消、共享弹层、回读、权限或物理文件。右上角提示仍按确认结果弹出，不加过程提示。
+- 验收：从真实确认移除入口验证遮罩和卡片都淡完，回读同页、被移除行消失、回焦邻行、
+  右上角仍有短提示，且只发送一次移除请求。让启停、结果未知的只读核对、减少动态效果及
+  上一轮的编辑／复制退场一起回归。
+
+收卡后等清单解除不可交互状态再回焦，不再用定时器猜测焦点可用时点。真浏览器用例验证
+卡片和遮罩的自然退场均完成、焦点落到邻行、实写一次。
+
+```sh
+npm --prefix web run test -- run src/features/storage/StorageManagementPage.test.tsx -t 'lifecycle feedback|unknown lifecycle|lost removal|removal verification|publishes one disabled typed copy|reread'
+npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts -g 'lifecycle feedback|real More menu|save exit before highlighting'
+npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'lifecycle feedback|immediately under reduced motion'
+```
+
+**Developer 交接：** Vitest **14** 例、模拟 API Playwright **6** 例、真实 Python／SQLite
+Playwright **3** 例通过；类型、Lint、格式、生产构建、治理和差异检查通过。日志在
+`.git/validation-evidence/2f454096/removal-exit/`。8787 仍为 `2f454096`，B 复核未恢复。
