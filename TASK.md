@@ -8,7 +8,7 @@
 Task ID: PATCH-20261203-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: c9944f2ec186bfc3e7d285802c4baf18422c7eec
 Difficulty: Medium
 Test Level: T3
@@ -359,3 +359,15 @@ npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/
 ```
 
 Developer 另跑原 Web 静态门禁；B 仍复核同一 Base..候选 Head，不重开 Slice。
+
+### Developer 自动核对交接
+
+用户授权直接实施。开工于 `main @ 80867a6d`，工作区和暂存区干净，治理检查通过。
+移除回执丢失后自动按原 ID 和同一 Active 只读核对；确认不存在则右上角提示一次。
+无法确认只在原行状态旁标记「移除待确认」。关卡不取消核对，重连或成功重读清单会再核对；
+没有原行不插入占位，移除只写一次。正常成功提示、引用单卡和其他保存流程不变。
+
+按本节命令验证：Vitest **5** 例、模拟浏览器 **4** 例、真实 Python／SQLite 浏览器 **4** 例通过。
+覆盖发布后丢回执自动确认、关卡后原行消失仍可重连核对、窄屏原状态格标记、清单重读触发核对、
+通用 404 和 Active 不一致不报成功。类型、Lint、格式、生产构建、治理和差异检查通过。
+日志：`.git/validation-evidence/80867a6d/dev-auto-removal/`。未更新测试站，待 B 独立复核。

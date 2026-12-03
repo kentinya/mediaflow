@@ -26,6 +26,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
+import { authStore } from "../../shared/api/auth-store";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
@@ -70,6 +71,10 @@ import {
 } from "../../shared/api/api-client";
 import type { AutomationMutationFailureDetails } from "../../shared/api/api-client";
 import { useConfirmedStorageExit } from "./confirmed-storage-exit";
+import {
+  sameSaveAuthority,
+  useStorageRemovalCheck,
+} from "./storage-removal-check";
 import {
   STORAGE_INVENTORY_QUERY_KEY,
   storageInventoryQueryOptions,
@@ -381,6 +386,7 @@ function InventoryTable({
   canManage,
   stale,
   busyStorageId,
+  pendingRemovals,
   updatedStorageId,
   onView,
   onEdit,
@@ -394,6 +400,7 @@ function InventoryTable({
    */
   readonly stale: boolean;
   readonly busyStorageId: string | null;
+  readonly pendingRemovals: ReadonlyMap<string, boolean>;
   /** The one row this page just published, as bound to the current Active. */
   readonly updatedStorageId: string | null;
   readonly onView: (storageId: string) => void;
@@ -449,6 +456,9 @@ function InventoryTable({
               </td>
               <td>
                 <StateBadge enabled={item.enabled} />
+                {pendingRemovals.get(item.id) && (
+                  <span className="mf-storage-removal-pending">移除待确认</span>
+                )}
                 {item.readOnly && (
                   <div className="mf-storage-readonly-tag">只读</div>
                 )}
@@ -491,6 +501,7 @@ function InventoryTable({
                     canManage={canManage}
                     stale={stale}
                     busy={busyStorageId === item.id}
+                    removalPending={pendingRemovals.has(item.id)}
                     onAction={onAction}
                   />
                 </div>
@@ -539,12 +550,14 @@ function StorageMoreMenu({
   canManage,
   stale,
   busy,
+  removalPending,
   onAction,
 }: {
   readonly item: StorageRowItem;
   readonly canManage: boolean;
   readonly stale: boolean;
   readonly busy: boolean;
+  readonly removalPending: boolean;
   readonly onAction: (
     action: "copy" | "toggle" | "remove",
     item: StorageRowItem,
@@ -706,7 +719,7 @@ function StorageMoreMenu({
             type="button"
             role="menuitem"
             className="mf-storage-more-danger"
-            disabled={!canManage || busy}
+            disabled={!canManage || busy || removalPending}
             onClick={() => {
               closeAndRestoreFocus();
               if (summaryRef.current !== null)
@@ -767,23 +780,15 @@ function lifecycleIntentKey(
 }
 
 function lifecycleIntentLabel(intent: PersistedLifecycleIntent): string {
-  if (intent.target === "remove") return "核对移除结果";
   return intent.target === "enable" ? "核对启用结果" : "核对停用结果";
+}
+
+function removalVerifiedMessage(name: string): string {
+  return `已核对：当前配置中已无「${name}」。`;
 }
 
 function copyIntentKey(principalId: string, sourceId: string): string {
   return `${principalId}:copy:${sourceId}`;
-}
-
-function sameSaveAuthority(
-  left: StorageSaveAuthority,
-  right: StorageSaveAuthority,
-): boolean {
-  return (
-    left.expectedRevisionId === right.expectedRevisionId &&
-    left.expectedVersion === right.expectedVersion &&
-    left.expectedDigest === right.expectedDigest
-  );
 }
 
 function copyCandidateContent(
@@ -2109,7 +2114,7 @@ export function StorageManagementPage() {
   const refreshLifecycleInventory = useCallback(() => {
     const read = { principalId: token, after: afterCursor };
     setSilentLifecycleRead(read);
-    void queryClient
+    return queryClient
       .invalidateQueries({ queryKey: [STORAGE_INVENTORY_QUERY_KEY] })
       .finally(() => {
         setSilentLifecycleRead((current) =>
@@ -2117,6 +2122,37 @@ export function StorageManagementPage() {
         );
       });
   }, [queryClient, token, afterCursor]);
+  const showVerifiedRemoval = useCallback(
+    (name: string) => showStorageToast(removalVerifiedMessage(name)),
+    [showStorageToast],
+  );
+  const {
+    entries: removalEntries,
+    startRemovalCheck,
+    hasPendingRemoval,
+  } = useStorageRemovalCheck(
+    token,
+    refreshLifecycleInventory,
+    showVerifiedRemoval,
+  );
+  const pendingRemovals = useMemo(
+    () =>
+      new Map(
+        removalEntries
+          .filter(
+            ({ intent }) =>
+              intent.principalId === token &&
+              !(
+                lifecycle?.action === "remove" &&
+                lifecycle.item.id === intent.storageId
+              ),
+          )
+          .map(
+            ({ intent, unresolved }) => [intent.storageId, unresolved] as const,
+          ),
+      ),
+    [removalEntries, token, lifecycle],
+  );
 
   const activeDetailIntent =
     detailIntent !== null && detailIntent.principalId === token
@@ -2451,9 +2487,10 @@ export function StorageManagementPage() {
       item: StorageRowItem,
       invoker: HTMLElement,
     ) => {
+      if (token === null) return;
+      if (action === "remove" && hasPendingRemoval(token, item.id)) return;
       const requestId = ++lifecycleRequestRef.current;
       lifecycleInvokerRef.current = invoker;
-      if (token === null) return;
       const key = lifecycleIntentKey(token, action, item);
       const target = lifecycleTarget(action, item);
       const pendingIntent = lifecycleIntentsRef.current.get(key);
@@ -2483,6 +2520,7 @@ export function StorageManagementPage() {
       loadLifecycleConfirmation,
       openPersistedLifecycleIntent,
       discardDetailIntent,
+      hasPendingRemoval,
       token,
     ],
   );
@@ -2527,12 +2565,12 @@ export function StorageManagementPage() {
   }, []);
 
   const finishLifecycle = useCallback(
-    (message: string) => {
+    async (message: string | null) => {
       const current = lifecycle;
       if (current === null) return;
       const returnFocus = lifecycleReturnFocus(current.action, current.item);
-      showStorageToast(message);
-      const removing = current.action === "remove";
+      if (message !== null) showStorageToast(message);
+      const removing = current.action === "remove" && message !== null;
       const motion = removing ? captureRemovalMotion(current.item.id) : null;
       if (motion !== null) {
         removalMotionRef.current = {
@@ -2551,7 +2589,7 @@ export function StorageManagementPage() {
             : null),
         complete: () => completeLifecycleExit(returnFocus),
       }));
-      refreshLifecycleInventory();
+      await refreshLifecycleInventory();
     },
     [
       lifecycle,
@@ -2607,6 +2645,8 @@ export function StorageManagementPage() {
     }
     const submittedIntent = lifecycle;
     const submittedAuthority = lifecycle.authority;
+    const requestId = lifecycleRequestRef.current;
+    const generation = authStore.getGeneration();
     setLifecycle((current) =>
       current === null
         ? null
@@ -2637,6 +2677,42 @@ export function StorageManagementPage() {
         "internal_error",
         "service_unavailable",
       ].includes(result.code);
+      if (unknown && submittedIntent.action === "remove") {
+        if (generation !== authStore.getGeneration()) return;
+        setLifecyclePresentation({
+          retainedPage: captureLifecyclePage(submittedIntent.principalId),
+          complete: null,
+        });
+        // Leave the original confirmation intact and allow dismissal while the
+        // system reads. Dismissal only ends this card, not the verification.
+        setLifecycle({
+          ...submittedIntent,
+          busy: false,
+          submittedAuthority,
+          needsVerify: true,
+        });
+        startRemovalCheck(
+          {
+            principalId: submittedIntent.principalId,
+            storageId: submittedIntent.item.id,
+            name: submittedIntent.item.name,
+            submittedAuthority,
+          },
+          async (confirmed) => {
+            if (lifecycleRequestRef.current === requestId) {
+              await finishLifecycle(
+                confirmed
+                  ? removalVerifiedMessage(submittedIntent.item.name)
+                  : null,
+              );
+            } else {
+              if (confirmed) showVerifiedRemoval(submittedIntent.item.name);
+              await refreshLifecycleInventory();
+            }
+          },
+        );
+        return;
+      }
       const message = lifecycleFailureMessage(
         lifecycle.action,
         result.code,
@@ -2674,11 +2750,11 @@ export function StorageManagementPage() {
       );
       // Reread the same page either way: it is a read-only query, never a
       // resend, and an unconfirmed receipt keeps its own verification entry.
-      refreshLifecycleInventory();
+      void refreshLifecycleInventory();
       return;
     }
     forgetLifecycleIntent(submittedIntent.key);
-    finishLifecycle(
+    await finishLifecycle(
       lifecycle.action === "remove"
         ? `已移除「${lifecycle.item.name}」的配置。`
         : `已${lifecycle.item.enabled ? "停用" : "启用"}「${lifecycle.item.name}」。`,
@@ -2687,6 +2763,8 @@ export function StorageManagementPage() {
     lifecycle,
     token,
     captureLifecyclePage,
+    startRemovalCheck,
+    showVerifiedRemoval,
     refreshLifecycleInventory,
     finishLifecycle,
     rememberLifecycleIntent,
@@ -2809,41 +2887,18 @@ export function StorageManagementPage() {
         return;
       }
       if (
-        currentState.action === "toggle" &&
         projection.ok &&
         projectionMatchesActive &&
         projection.model.values.enabled === (currentState.target === "enable")
       ) {
         forgetLifecycleIntent(currentState.key);
-        finishLifecycle(
+        await finishLifecycle(
           `已核对：「${currentState.item.name}」当前为${projection.model.values.enabled ? "已启用" : "已停用"}。`,
         );
         return;
       }
-      if (
-        currentState.action === "remove" &&
-        !projection.ok &&
-        projection.code === "storage_not_found"
-      ) {
-        forgetLifecycleIntent(currentState.key);
-        finishLifecycle(
-          `已核对：当前配置中已无「${currentState.item.name}」。`,
-        );
-        return;
-      }
-      let message: string;
-      if (currentState.action === "remove" && !projection.ok) {
-        message =
-          projection.code === "not_found"
-            ? "按精确存储 ID 的读取返回通用 404，不能证明对象缺失；核对入口保留，不会自动重发。"
-            : "按精确存储 ID 的对象读取失败或被拒绝，不能证明对象缺失；核对入口保留，不会自动重发。";
-      } else if (currentState.action === "remove" && projectionMatchesActive) {
-        message =
-          "当前同一 Active 仍包含该存储，尚不能确认原移除请求是否完成；核对入口保留，不会自动重发。";
-      } else {
-        message =
-          "当前目标状态尚未达到本次意图。无关换版或较早的状态不能证明原请求完成；核对入口保留，不会自动重发。";
-      }
+      const message =
+        "当前目标状态尚未达到本次意图。无关换版或较早的状态不能证明原请求完成；核对入口保留，不会自动重发。";
       const persisted: PersistedLifecycleIntent = {
         key: currentState.key,
         principalId: currentState.principalId,
@@ -3678,11 +3733,7 @@ export function StorageManagementPage() {
                       <li key={intent.key}>
                         <span>
                           {intent.item.name}（{intent.item.id}）·
-                          {intent.target === "remove"
-                            ? "移除"
-                            : intent.target === "enable"
-                              ? "启用"
-                              : "停用"}
+                          {intent.target === "enable" ? "启用" : "停用"}
                         </span>
                         <button
                           type="button"
@@ -3734,6 +3785,7 @@ export function StorageManagementPage() {
                   items={rows}
                   canManage={data.canManage && !lockInventoryControls}
                   stale={shownPageFailure}
+                  pendingRemovals={pendingRemovals}
                   busyStorageId={
                     lifecycle?.busy || lifecycle?.reading
                       ? lifecycle.item.id

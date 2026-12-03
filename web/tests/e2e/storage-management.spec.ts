@@ -1497,6 +1497,88 @@ test.describe("Storage management", () => {
     });
   }
 
+  test("removal verification marks only the original status cell after the card fades", async ({
+    page,
+  }) => {
+    await resetStorage(page);
+    await page.setViewportSize({ width: 390, height: 520 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await connect(page);
+    await openStorageManagement(page);
+    const row = page.getByRole("row").filter({ hasText: "OpenList 媒体" });
+    const neighbor = page.getByRole("row").filter({ hasText: "OpenList 根" });
+    const more = row.getByLabel("更多操作 OpenList 媒体");
+    await more.click();
+    await row.getByRole("menuitem", { name: "移除配置" }).click();
+    const remove = page.getByRole("alertdialog", {
+      name: "移除存储配置 OpenList 媒体",
+    });
+    const confirm = remove.getByRole("button", { name: "确认移除" });
+    await expect(confirm).toBeEnabled();
+    const columns = page.getByRole("columnheader");
+    const headers = await columns.allTextContents();
+    const neighborTop = (await neighbor.boundingBox())!.y;
+    const marker = page.getByText("移除待确认", { exact: true });
+    const paused = await page.addStyleTag({
+      content:
+        ".mf-modal-layer-exiting > .mf-modal-backdrop { animation-play-state: paused; }",
+    });
+    let writes = 0;
+    let exactReads = 0;
+    let listUnavailable = true;
+    await page.route("**/api/storages/openlist-media", async (route) => {
+      writes += 1;
+      await route.abort("connectionreset");
+    });
+    await page.route("**/api/storages/openlist-media/edit", async (route) => {
+      exactReads += 1;
+      await route.continue();
+    });
+    await page.route(
+      /\/api\/operations\/storage-management\/inventory.*$/,
+      async (route) => {
+        if (listUnavailable) await route.abort("connectionreset");
+        else await route.continue();
+      },
+    );
+
+    await confirm.click();
+    await expect(page.locator(".mf-modal-layer-exiting")).toHaveCount(1);
+    await expect(remove.getByRole("alert")).toHaveCount(0);
+    await expect(marker).toHaveCount(0);
+    expect((await neighbor.boundingBox())!.y).toBe(neighborTop);
+    await paused.evaluate((style) => (style as HTMLStyleElement).remove());
+
+    await expect(remove).toHaveCount(0);
+    await expect(marker).toHaveCount(1);
+    const statusCell = row.getByRole("cell").filter({ has: marker });
+    await expect(statusCell).toHaveText(/已启用.*移除待确认/);
+    expect(await columns.allTextContents()).toEqual(headers);
+    expect((await neighbor.boundingBox())!.y).toBe(neighborTop);
+    expect(
+      await marker.evaluate((element) => {
+        const cell = element.closest("td")!;
+        return (
+          element.getBoundingClientRect().right <=
+          cell.getBoundingClientRect().right
+        );
+      }),
+    ).toBe(true);
+    await expect(page.getByText("有待核对的存储操作")).toHaveCount(0);
+    await expect(page.getByText(/^已核对：/)).toHaveCount(0);
+
+    listUnavailable = false;
+    await page.getByRole("button", { name: "重新读取" }).click();
+    await expect.poll(() => exactReads).toBe(2);
+    await expect(marker).toHaveCount(1);
+    await more.click();
+    await expect(
+      row.getByRole("menuitem", { name: "移除配置" }),
+    ).toBeDisabled();
+    await expect(row.getByRole("menuitem", { name: "复制" })).toBeEnabled();
+    expect(writes).toBe(1);
+  });
+
   test("lifecycle feedback reveals the disabled status after the card has faded", async ({
     page,
   }) => {

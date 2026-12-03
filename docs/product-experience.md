@@ -829,13 +829,18 @@ read/check.
   readiness diagnosis, not request resubmission.
 - **More-menu recovery:** a Chinese problem notice floats over the confirmation card without
   replacing its facts or moving its buttons. After a stale rejection, reread the current object
-  and Active; reconfirm only if the intended change is still needed. After a lost response, use
-  the notice to read the exact target and the same current Active without sending another write.
-  The notice stays readable during the read. A lost response keeps the background list in place
-  until the card and backdrop have closed. The list then shows the readback entry even if the
-  original row is gone. Readback reports the observed current state, not the original request's
-  result. If the list readback fails after confirmed success, the upper-right success message keeps
-  its normal lifetime while the page is marked as not updated; retry only the list read.
+  and Active; reconfirm only if the intended change is still needed. A lost Enable or Disable
+  response keeps its existing notice and readback entry without repeating the write.
+  After a lost Remove response, the system automatically checks the exact target against the same
+  current Active. It keeps the card and background steady without showing a progress message.
+  If the current configuration no longer contains the target, the card closes and the upper-right
+  message reports that observed state. If the check cannot settle the result, the card also closes,
+  but the only indication is `移除待确认` beside that row's existing state in the same column.
+  No row is added for a target no longer listed. Closing the card does not cancel the check;
+  reconnecting or successfully rereading the list triggers another read-only check. Neither path
+  resends Remove. The list updates after the card and backdrop close. If the list readback fails
+  after confirmed success, the upper-right message keeps its normal lifetime while the page
+  is marked as not updated; retry only the list read.
 
 OpenList `rootPath` may be empty or `/`: display `提供商根目录` and preserve the exact provider-valid
 value through Save, inventory, detail and Edit. Other providers retain their own rules. A failed

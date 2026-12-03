@@ -529,25 +529,10 @@ test("lifecycle feedback verifies a real removal after the reply is lost", async
   });
   const confirm = remove.getByRole("button", { name: "确认移除" });
   await expect(confirm).toBeEnabled();
-  const original = await remove.boundingBox();
   const table = page.getByRole("table");
   const tableTop = (await table.boundingBox())!.y;
-  const recovery = page.getByRole("button", { name: "核对移除结果" });
   const body = remove.getByRole("region", { name: "存储操作确认正文" });
   const confirmationFacts = await body.textContent();
-  const readback = page.waitForResponse(
-    /\/api\/operations\/storage-management\/inventory.*$/,
-  );
-  await confirm.click();
-  const problem = remove.getByRole("alert", { name: "存储操作问题" });
-  await expect(problem).toContainText("移除结果尚未确认");
-  await expect(problem).toContainText("不会自动重发");
-  expect((await readback).ok()).toBe(true);
-  expect(await remove.boundingBox()).toEqual(original);
-  expect(await body.textContent()).toBe(confirmationFacts);
-  await expect(confirm).toBeDisabled();
-  await expect(page.getByText(`已移除「${name}」的配置。`)).toHaveCount(0);
-
   const editPath = `**/api/storages/${id}/edit`;
   let releaseRead = () => {};
   const read = new Promise<void>((resolve) => {
@@ -557,70 +542,100 @@ test("lifecycle feedback verifies a real removal after the reply is lost", async
   await page.route(editPath, async (route) => {
     verifying = true;
     await read;
-    await route.abort("connectionreset");
+    await route.continue();
   });
+
+  await confirm.click();
   try {
-    await problem.getByRole("button", { name: "核实当前状态" }).click();
     await expect.poll(() => verifying).toBe(true);
-    await expect(problem).toContainText("移除结果尚未确认");
-    await expect(
-      problem.getByRole("button", { name: "核实当前状态" }),
-    ).toBeDisabled();
-    expect(await remove.boundingBox()).toEqual(original);
+    await expect(confirm).toBeDisabled();
+    await expect(remove.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByText("移除待确认")).toHaveCount(0);
+    expect(await body.textContent()).toBe(confirmationFacts);
+    expect((await table.boundingBox())!.y).toBe(tableTop);
   } finally {
     releaseRead();
   }
-  await expect(problem).toContainText("对象读取失败或被拒绝");
-  expect(await remove.boundingBox()).toEqual(original);
-  await expect(recovery).toHaveCount(0);
-  await expect(row).toHaveCount(1);
-  expect((await table.boundingBox())!.y).toBe(tableTop);
-  await page.unroute(editPath);
-
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  const exit = await remove.evaluateHandle((element) => {
-    const layer = element.parentElement!;
-    const backdrop = layer.querySelector(".mf-modal-backdrop")!;
-    return {
-      paused: new Promise<Animation>((resolve) => {
-        const observer = new MutationObserver(() => {
-          if (!layer.classList.contains("mf-modal-layer-exiting")) return;
-          observer.disconnect();
-          const [animation] = backdrop.getAnimations();
-          animation.pause();
-          resolve(animation);
-        });
-        observer.observe(layer, { attributeFilter: ["class"] });
-      }),
-    };
-  });
-  await remove.getByRole("button", { name: "取消" }).click();
-  await exit.evaluate(async ({ paused }) => {
-    await (
-      await paused
-    ).ready;
-  });
-  // Keep the backdrop in its exit past the normal animation length.
-  await page.waitForTimeout(200);
-  await expect(remove).toHaveCount(1);
-  await expect(recovery).toHaveCount(0);
-  await expect(row).toHaveCount(1);
-  expect((await table.boundingBox())!.y).toBe(tableTop);
-  await exit.evaluate(async ({ paused }) => (await paused).play());
   await expect(remove).toHaveCount(0);
   await expect(row).toHaveCount(0);
-  await recovery.click();
-  await problem.getByRole("button", { name: "核实当前状态" }).click();
-  await expect(remove).toHaveCount(0);
   await expect(
     page.getByText(`已核对：当前配置中已无「${name}」。`),
   ).toBeVisible();
-  await expect(recovery).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "核对移除结果" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText("移除待确认")).toHaveCount(0);
   expect(writes).toEqual([
     `POST /api/storages/${id}/disable`,
     `POST /api/storages/${id}/enable`,
     `DELETE /api/storages/${id}`,
   ]);
+});
+
+test("lifecycle feedback resumes an unresolved removal on reconnect even after the card closes and the row is gone", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openStorage(page);
+  const id = "native-removal-reconnect";
+  const name = "移除重连测试";
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  await fillLocalCard(page, { id, name, rootPath: "/tmp" });
+  await card(page, "添加存储").getByRole("button", { name: "保存" }).click();
+  const row = page.getByRole("row").filter({ hasText: id });
+  await row.getByLabel(`更多操作 ${name}`).click();
+  await row.getByRole("menuitem", { name: "移除配置" }).click();
+  const remove = page.getByRole("alertdialog", {
+    name: `移除存储配置 ${name}`,
+  });
+  const confirm = remove.getByRole("button", { name: "确认移除" });
+  await expect(confirm).toBeEnabled();
+
+  let deletes = 0;
+  await page.route(`**/api/storages/${id}`, async (route) => {
+    deletes += 1;
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await route.abort("connectionreset");
+  });
+  let recovered = false;
+  let verificationReads = 0;
+  let failFirstRead = () => {};
+  const firstRead = new Promise<void>((resolve) => {
+    failFirstRead = resolve;
+  });
+  await page.route(`**/api/storages/${id}/edit`, async (route) => {
+    verificationReads += 1;
+    if (recovered) {
+      await route.continue();
+      return;
+    }
+    await firstRead;
+    await route.abort("connectionreset");
+  });
+  const toast = page.getByText(`已核对：当前配置中已无「${name}」。`);
+  await confirm.click();
+  try {
+    await expect.poll(() => verificationReads).toBe(1);
+    await expect(remove.getByRole("alert")).toHaveCount(0);
+    await remove.getByRole("button", { name: "取消" }).click();
+    await expect(remove).toHaveCount(0);
+  } finally {
+    failFirstRead();
+  }
+  await expect(row).toHaveCount(0);
+  await expect(toast).toHaveCount(0);
+  await expect(page.getByText("移除待确认")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "核对移除结果" })).toHaveCount(
+    0,
+  );
+
+  recovered = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(toast).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect(verificationReads).toBe(2);
+  expect(deletes).toBe(1);
 });
 
 test("lifecycle feedback opens only the reference card for real reference blocks", async ({

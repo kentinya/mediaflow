@@ -4082,30 +4082,14 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(remove).getByRole("button", { name: "确认移除" }),
     );
-    expect(await within(remove).findByText(/移除结果尚未确认/)).toBeVisible();
-    await userEvent.click(within(remove).getByRole("button", { name: "取消" }));
-    await waitFor(() => expect(remove).not.toBeInTheDocument());
-
-    // The removed row leaves the reread inventory while the readback entry
-    // stays reachable from the same unfiltered page.
-    await waitFor(() =>
-      expect(screen.queryByLabelText("更多操作 R2 media")).toBeNull(),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "核对移除结果" }));
-    const reopened = await screen.findByRole("alertdialog", {
-      name: "移除存储配置 R2 media",
-    });
-    expect(
-      within(reopened).getByRole("button", { name: "确认移除" }),
-    ).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(
-      within(reopened).getByRole("button", {
-        name: "核实当前状态",
-      }),
-    );
     expect(
       await screen.findByText("已核对：当前配置中已无「R2 media」。"),
     ).toBeVisible();
+    await waitFor(() => {
+      expect(remove).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("更多操作 R2 media")).toBeNull();
+    });
+    expect(screen.queryByText("移除待确认")).toBeNull();
     expect(deletePosts).toBe(1);
   });
 
@@ -4168,15 +4152,16 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(remove).getByRole("button", { name: "确认移除" }),
     );
-    expect(await within(remove).findByText(/移除结果尚未确认/)).toBeVisible();
-    await userEvent.click(
-      within(remove).getByRole("button", { name: "核实当前状态" }),
-    );
-    expect(await within(remove).findByText(/通用 404/)).toBeVisible();
-    expect(screen.queryByText(/已不在当前存储清单中/)).toBeNull();
+    const marker = await screen.findByText("移除待确认");
+    expect(marker.closest("td")).toHaveTextContent("已启用");
+    expect(marker.closest("tr")).toHaveTextContent("R2 media");
+    expect(remove).not.toBeInTheDocument();
+    expect(screen.queryByText(/^已核对：/)).toBeNull();
+    await userEvent.click(screen.getByLabelText("更多操作 R2 media"));
+    expect(screen.getByRole("menuitem", { name: "移除配置" })).toBeDisabled();
   });
 
-  it("keeps removal verification open when the Active changes between reads", async () => {
+  it("leaves removal verification unresolved when the Active changes between reads", async () => {
     const beforeActive = SMB_EDIT_PROJECTION.active;
     const nextActive = {
       revisionId: "rev-2",
@@ -4261,17 +4246,10 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(remove).getByRole("button", { name: "确认移除" }),
     );
-    await userEvent.click(
-      within(remove).getByRole("button", {
-        name: "核实当前状态",
-      }),
-    );
-    expect(
-      await within(remove).findByText(/两次读取得到的当前 Active 不一致/),
-    ).toBeVisible();
-    expect(
-      within(remove).getByRole("button", { name: "核实当前状态" }),
-    ).toBeVisible();
+    expect(await screen.findByText("移除待确认")).toBeVisible();
+    expect(remove).not.toBeInTheDocument();
+    expect(screen.queryByText(/^已核对：/)).toBeNull();
+    expect(authorityReads).toBe(3);
     expect(deletePosts).toBe(1);
   });
 });

@@ -4615,6 +4615,14 @@ button.mf-grid-button {
   color: var(--muted);
 }
 
+.mf-storage-removal-pending {
+  display: inline-block;
+  margin-inline-start: 6px;
+  color: var(--theme-warn);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+}
+
 .mf-storage-readonly-tag {
   display: inline-block;
   margin-left: 8px;
@@ -5002,7 +5010,7 @@ button.mf-grid-button {
 }
 .mf-storage-table th:nth-child(4),
 .mf-storage-table td:nth-child(4) {
-  width: 12%;
+  width: max(12%, 118px);
 }
 .mf-storage-table th:nth-child(5),
 .mf-storage-table td:nth-child(5) {
