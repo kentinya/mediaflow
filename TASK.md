@@ -8,7 +8,7 @@
 Task ID: PATCH-20261203-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: c9944f2ec186bfc3e7d285802c4baf18422c7eec
 Difficulty: Medium
 Test Level: T3
@@ -310,3 +310,16 @@ npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/
 **59 通过、2 失败**（上面的长路径用例）。添加／编辑／复制反馈、类型区移除、慢读与失败重读、
 查看及启停成功均有通过覆盖；独立真实站确认停用和移除的引用分支各只开一张卡、零写入。
 日志在 `.git/validation-evidence/65147540/b-acceptance/`。本轮未改测试站或测试站数据。
+
+### Developer 返修交接
+
+用户授权由当前助手直接实施。开工于 `main @ 23e71c5a`，工作区与暂存区干净，治理检查通过。
+回执未知仍并行读回原页，但背景保持原行和位置，直到卡片和遮罩完整退出。退场后即使原行消失，
+清单仍可进入只读核对；原移除请求不重发。正常成功的右上角提示及单张引用卡保留。
+长路径用例改走无引用的「OpenList 媒体 → 更多 → 移除配置」，保留原断言。
+
+按上方 Developer 命令验证：Vitest **3** 例，另跑 `unknown enable|removal verification|generic 404`
+**3** 例通过；模拟 API 浏览器 **7** 例、真实 Python／SQLite 浏览器 **3** 例通过。真实回执丢失用例
+验证读回成功后清单仍在原位，暂停遮罩退场时也不跳；恢复退场后可从清单核对，移除写入仅一次。
+类型、Lint、格式、生产构建、治理和差异检查通过。日志在
+`.git/validation-evidence/23e71c5a/dev-lost-removal/`。未部署测试站，完整验收留给 B。

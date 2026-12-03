@@ -831,8 +831,9 @@ read/check.
   replacing its facts or moving its buttons. After a stale rejection, reread the current object
   and Active; reconfirm only if the intended change is still needed. After a lost response, use
   the notice to read the exact target and the same current Active without sending another write.
-  The notice stays readable during the read. The list keeps a readback entry even if
-  the original row is gone. Readback reports the observed current state, not the original request's
+  The notice stays readable during the read. A lost response keeps the background list in place
+  until the card and backdrop have closed. The list then shows the readback entry even if the
+  original row is gone. Readback reports the observed current state, not the original request's
   result. If the list readback fails after confirmed success, the upper-right success message keeps
   its normal lifetime while the page is marked as not updated; retry only the list read.
 

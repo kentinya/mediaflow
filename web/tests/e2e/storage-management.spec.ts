@@ -1547,16 +1547,18 @@ test.describe("Storage management", () => {
       page,
     }) => {
       await resetStorage(page);
-      await page.setViewportSize({ width: scenario.width, height: 700 });
+      await page.setViewportSize({ width: scenario.width, height: 520 });
       await selectStoredScheme(page, scenario.scheme);
       await connect(page);
       await openStorageManagement(page);
       const longPath =
-        "/media/collection_without_breaks_" +
-        "nested_archive_name_".repeat(40) +
-        "final";
+        "/media" +
+        (
+          "/collection_without_breaks_" + "NESTED_ARCHIVE_NAME_".repeat(8)
+        ).repeat(5) +
+        "/final";
       await page.route(
-        /\/api\/operations\/storage-management\/storage\/local-media$/,
+        /\/api\/operations\/storage-management\/storage\/openlist-media$/,
         async (route) => {
           const response = await route.fetch();
           const payload = (await response.json()) as {
@@ -1567,11 +1569,11 @@ test.describe("Storage management", () => {
         },
       );
 
-      const row = page.getByRole("row").filter({ hasText: "本地媒体" });
-      await row.getByLabel(/更多操作/).click();
+      const row = page.getByRole("row").filter({ hasText: "OpenList 媒体" });
+      await row.getByLabel("更多操作 OpenList 媒体").click();
       await row.getByRole("menuitem", { name: "移除配置" }).click();
       const remove = page.getByRole("alertdialog", {
-        name: "移除存储配置 本地媒体",
+        name: "移除存储配置 OpenList 媒体",
       });
       await expect(remove).toBeVisible();
       const location = remove.getByText(longPath, { exact: true });

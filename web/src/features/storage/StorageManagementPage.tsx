@@ -932,7 +932,7 @@ function StorageLifecycleConfirmCard({
   unknown,
   busy,
   closing: cancelling,
-  onConfirmedExit,
+  onExitFinished,
   onConfirm,
   onVerify,
   onClose,
@@ -946,12 +946,12 @@ function StorageLifecycleConfirmCard({
   readonly unknown: boolean;
   readonly busy: boolean;
   readonly closing: boolean;
-  readonly onConfirmedExit: (() => void) | null;
+  readonly onExitFinished: (() => void) | null;
   readonly onConfirm: () => void;
   readonly onVerify: () => void;
   readonly onClose: () => void;
 }) {
-  const closing = cancelling || onConfirmedExit !== null;
+  const closing = cancelling || onExitFinished !== null;
   const layer = useModalLayer({
     onEscape: onClose,
     escapeDisabled: () => busy || closing,
@@ -960,7 +960,7 @@ function StorageLifecycleConfirmCard({
         ? `mf-more-storage-${item.id}`
         : `mf-view-storage-${item.id}`,
   });
-  useConfirmedStorageExit(layer.layerRef, onConfirmedExit);
+  useConfirmedStorageExit(layer.layerRef, onExitFinished);
   const target = lifecycleTarget(action, item);
   const impact =
     detail === null ? null : lifecycleBlockingReferences(detail, target);
@@ -1866,8 +1866,8 @@ export function StorageManagementPage() {
   const lifecycleInvokerRef = useRef<HTMLElement | null>(null);
   const lifecycleRequestRef = useRef(0);
   const lifecycleFocusAfterCloseRef = useRef<(() => void) | null>(null);
-  const [confirmedLifecycleExit, setConfirmedLifecycleExit] = useState<{
-    readonly complete: () => void;
+  const [lifecyclePresentation, setLifecyclePresentation] = useState<{
+    readonly complete: (() => void) | null;
     readonly retainedPage: {
       readonly principalId: string;
       readonly after: string | null;
@@ -1989,7 +1989,7 @@ export function StorageManagementPage() {
   );
 
   const inventory = inventoryQuery.data ?? null;
-  const retainedLifecyclePage = confirmedLifecycleExit?.retainedPage;
+  const retainedLifecyclePage = lifecyclePresentation?.retainedPage;
   const heldLifecyclePage =
     retainedLifecyclePage?.principalId === token &&
     retainedLifecyclePage.after === afterCursor
@@ -2021,6 +2021,18 @@ export function StorageManagementPage() {
   );
   const shownLifecycleIntents =
     heldLifecyclePage?.pendingIntents ?? pendingLifecycleIntents;
+  const captureLifecyclePage = useCallback(
+    (principalId: string) =>
+      inventory === null
+        ? null
+        : {
+            principalId,
+            after: afterCursor,
+            inventory,
+            pendingIntents: pendingLifecycleIntents,
+          },
+    [inventory, afterCursor, pendingLifecycleIntents],
+  );
   // The table keeps the previous bounded page visible while a continuation
   // read is in flight. `isPlaceholderData` is the only truthful signal that
   // those rows belong to the previous read, so continuation and empty-state
@@ -2507,6 +2519,13 @@ export function StorageManagementPage() {
     [],
   );
 
+  const completeLifecycleExit = useCallback((returnFocus: () => void) => {
+    lifecycleFocusAfterCloseRef.current = returnFocus;
+    setLifecycle(null);
+    setLifecyclePresentation(null);
+    lifecycleInvokerRef.current = null;
+  }, []);
+
   const finishLifecycle = useCallback(
     (message: string) => {
       const current = lifecycle;
@@ -2522,32 +2541,23 @@ export function StorageManagementPage() {
           apply: motion,
         };
       }
-      setConfirmedLifecycleExit({
+      setLifecyclePresentation((presentation) => ({
         // Read back in parallel, but keep the old list visible through the
         // disable or removal fade. Reveal the actual result after it closes.
         retainedPage:
-          current.target !== "enable" && inventory !== null
-            ? {
-                principalId: current.principalId,
-                after: afterCursor,
-                inventory,
-                pendingIntents: pendingLifecycleIntents,
-              }
-            : null,
-        complete: () => {
-          lifecycleFocusAfterCloseRef.current = returnFocus;
-          setLifecycle(null);
-          setConfirmedLifecycleExit(null);
-          lifecycleInvokerRef.current = null;
-        },
-      });
+          presentation?.retainedPage ??
+          (current.target !== "enable"
+            ? captureLifecyclePage(current.principalId)
+            : null),
+        complete: () => completeLifecycleExit(returnFocus),
+      }));
       refreshLifecycleInventory();
     },
     [
       lifecycle,
-      inventory,
       afterCursor,
-      pendingLifecycleIntents,
+      captureLifecyclePage,
+      completeLifecycleExit,
       refreshLifecycleInventory,
       showStorageToast,
       lifecycleReturnFocus,
@@ -2558,12 +2568,33 @@ export function StorageManagementPage() {
     if (lifecycle?.busy) return;
     const invoker = lifecycleInvokerRef.current;
     lifecycleRequestRef.current += 1;
+    if (lifecycle !== null && heldLifecyclePage !== null) {
+      const returnFocus = lifecycleReturnFocus(
+        lifecycle.action,
+        lifecycle.item,
+      );
+      setLifecyclePresentation({
+        retainedPage: heldLifecyclePage,
+        complete: () =>
+          completeLifecycleExit(() => {
+            if (invoker?.isConnected) invoker.focus({ preventScroll: true });
+            else returnFocus();
+          }),
+      });
+      return;
+    }
     lifecycleExit.beginClose(() => {
       setLifecycle(null);
       lifecycleInvokerRef.current = null;
       invoker?.focus({ preventScroll: true });
     });
-  }, [lifecycle?.busy, lifecycleExit]);
+  }, [
+    lifecycle,
+    heldLifecyclePage,
+    lifecycleReturnFocus,
+    completeLifecycleExit,
+    lifecycleExit,
+  ]);
 
   const confirmLifecycle = useCallback(async () => {
     if (
@@ -2612,6 +2643,12 @@ export function StorageManagementPage() {
         result.details,
       );
       if (unknown) {
+        // Keep the visible list and its recovery entries unchanged while the
+        // new issue is shown in the card. The readback still starts below.
+        setLifecyclePresentation({
+          retainedPage: captureLifecyclePage(submittedIntent.principalId),
+          complete: null,
+        });
         rememberLifecycleIntent({
           key: submittedIntent.key,
           principalId: submittedIntent.principalId,
@@ -2649,6 +2686,7 @@ export function StorageManagementPage() {
   }, [
     lifecycle,
     token,
+    captureLifecyclePage,
     refreshLifecycleInventory,
     finishLifecycle,
     rememberLifecycleIntent,
@@ -3573,7 +3611,7 @@ export function StorageManagementPage() {
                   unknown={lifecycle.unknown}
                   busy={lifecycle.busy}
                   closing={lifecycleExit.closing}
-                  onConfirmedExit={confirmedLifecycleExit?.complete ?? null}
+                  onExitFinished={lifecyclePresentation?.complete ?? null}
                   onConfirm={() => {
                     void confirmLifecycle();
                   }}

@@ -1,6 +1,6 @@
 import { useLayoutEffect, type RefObject } from "react";
 
-/** Keep a successful Storage command's layer mounted until its CSS exit ends. */
+/** Keep a Storage layer mounted until its CSS exit ends. */
 export function useConfirmedStorageExit(
   layerRef: RefObject<HTMLDivElement | null>,
   onFinished: (() => void) | null,
