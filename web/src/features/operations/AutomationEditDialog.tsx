@@ -963,7 +963,7 @@ export function AutomationEditDialog({
                               ? `有 ${validationIssues.length} 处输入需要修正`
                               : ""
                 }
-                reopenable={pendingAfterSubmit}
+                reopenable={pendingAfterSubmit || candidateIsStale}
                 autoFocus={pendingAfterSubmit}
                 attentionAttribute="edit"
                 actions={

@@ -945,11 +945,7 @@ export function AutomationCreateDialog({
 
             <footer className="mf-automation-create-footer">
               <div className="mf-automation-create-footer-note">
-                {submitting || submitBlocked ? (
-                  <span role="status">
-                    创建命令正在等待结果；收到结果后会显示实际状态。
-                  </span>
-                ) : createDisabledReason !== null ? (
+                {createDisabledReason !== null ? (
                   <span role="status">{createDisabledReason}</span>
                 ) : (
                   <span>

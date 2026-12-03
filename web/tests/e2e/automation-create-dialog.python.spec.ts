@@ -404,6 +404,51 @@ test("restores an explicit-default list context after creating", async ({
   expect(after.occurrenceTotal).toBe(before.occurrenceTotal);
 });
 
+test("explains a create that the submitted filter does not show", async ({
+  page,
+}) => {
+  await connectOn(
+    page,
+    "/operations/automation?q=" + encodeURIComponent("不匹配"),
+  );
+  const listReads: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (
+      request.method() === "GET" &&
+      url.pathname === "/api/operations/automation/task-definitions"
+    ) {
+      listReads.push(url.search);
+    }
+  });
+  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await openCreateCard(page);
+  // The card's own entry reads are not this command's read-back.
+  await page.waitForLoadState("networkidle");
+  const readsBefore = listReads.length;
+  await page.getByLabel(/任务名称/).fill("筛选之外的真实创建");
+  await page.getByLabel(/资源库/).selectOption("source");
+  await page.getByRole("button", { name: "创建任务" }).click();
+
+  const toast = page.locator(".mf-automation-success-toast");
+  await expect(toast).toContainText("已创建「筛选之外的真实创建」");
+  // The submitted filter cannot show the new definition: the success text says
+  // so from the one answered read, and no row is fabricated for it.
+  await expect(toast).toContainText(
+    "当前筛选或分页下不显示该任务；可调整筛选查看。",
+  );
+  await expect(
+    page.getByRole("row").filter({ hasText: "筛选之外的真实创建" }),
+  ).toHaveCount(0);
+  await expect(page).toHaveURL(/q=/);
+  expect(listReads.length - readsBefore).toBe(1);
+  expect(listReads.at(-1)).toContain(`q=${encodeURIComponent("不匹配")}`);
+  const state = await harnessState(page);
+  expect(state.definitions.map((item) => item.name)).toContain(
+    "筛选之外的真实创建",
+  );
+});
+
 test("opening and cancelling the canonical create deep link creates nothing", async ({
   page,
 }) => {
@@ -741,6 +786,12 @@ test("keeps one in-flight create state and blocks leaving until the real result"
   expectSubmittedPresentation(beforeSubmit, inFlight);
   await expect(page.getByText("正在创建…", { exact: true })).toHaveCount(0);
   await expect(page.getByText("创建中…", { exact: true })).toHaveCount(0);
+  // The submitted footer note is part of the same presentation: waiting for
+  // the command replaces neither its words nor its height.
+  await expect(
+    page.getByText("创建后未启用，可在列表中启用或运行一次。"),
+  ).toBeVisible();
+  await expect(page.getByText(/创建命令正在等待结果/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "核对本次创建" })).toHaveCount(
     0,
   );
@@ -785,7 +836,11 @@ test("keeps one in-flight create state and blocks leaving until the real result"
   ).toHaveCount(0);
   // Every rendered exit frame keeps the submitted words and disabled action,
   // and no in-card success block replaces the form before the toast does.
-  expectQuietSuccessExit(await stopExitSampler(page), "创建任务");
+  expectQuietSuccessExit(
+    await stopExitSampler(page),
+    "创建任务",
+    "创建后未启用，可在列表中启用或运行一次。",
+  );
 
   const state = await harnessState(page);
   expect(state.definitions).toHaveLength(1);

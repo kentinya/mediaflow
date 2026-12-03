@@ -244,3 +244,51 @@ B 专项 Vitest 96 例、Web Playwright 10 例、真实 Python 自动化 Playwri
 拒绝浮层关闭不挤正文；两个确认卡缩小且取消默认聚焦；长列表移除后滚动 896→896，首次点击相邻操作可开卡。
 慢读回样本中，新建关卡时表格节点由路由替换，但旧内容连续可见，读回后才出现新行，未观察到清表。
 命令、截图及原始结果见 `.git/validation-evidence/71b3602e/b-review/`。
+
+### Developer Handoff — READY FOR B REVIEW（第三轮返修）
+
+```text
+Status: READY FOR B REVIEW
+Task Base: b42edd6ba11813e3c03c71e3949cbc728b0d25ee
+Parent candidate of the fixes: 71b3602e4cb6ee2688eeecc1b5404b108b8bd7e3
+```
+
+**改动。** `web/src/features/operations/`：
+
+- **新建在途页脚。** 新建卡在途与成功退场都不再改写页脚说明：删除「创建命令正在等待结果；收到结果后会显示实际状态。」
+  的替换分支，等待期间保留提交前的说明与页脚文本/尺寸；只有真正被拦截离开时才由消息浮层说明原因。
+- **编辑冲突可恢复。** 冲突消息关闭后保留「查看待处理提示」重开入口（`reopenable` 覆盖 stale 候选），
+  键盘可重开并继续「核对当前值并采用」或放弃；草稿与保存禁用状态保持，重读不重发保存命令。
+- **筛选读回说明跨关卡生效。** 读回不再挂在正在退场的新建卡渲染树上：确认成功后读回决策记入页面级待处理
+  （定义 ID、toast 序号、原文案、起始时间），由返回后的列表路由用该次读回自己的结果落定提示——行在真实
+  清单中则不追加说明，行不在则追加「当前筛选或分页下不显示该任务；可调整筛选查看。」。仍只有一次清单读回，
+  读回失败或不可读不作任何推断。
+
+**测试。**
+
+- 新增 `AutomationRouter.test.tsx`「creates under a non-matching filter and explains the filtered
+  read-back」：真实路由 + 新建入口 + 筛选 URL，断言提示含筛选说明、无伪造行、1 次 POST、1 次清单读回、
+  URL 保留 `q`。
+- `AutomationLifecyclePage.test.tsx` 冲突用例补充关闭/键盘重开断言。
+- `web/tests/e2e/submission-presentation.ts`：在途与退场采样加入页脚说明与页脚布局高度；退场逐帧断言说明不变、
+  高度恒定（`offsetHeight`，避免 160ms 退场缩放被误读为改尺寸）。
+- 真实 Python/SQLite + 生产构建：`automation-create-dialog.python.spec.ts` 在途创建断言页脚说明仍在、
+  无等待文案，并新增「explains a create that the submitted filter does not show」（提示含筛选说明、无该行、
+  单次读回、URL 保留筛选）；`automation-lifecycle.python.spec.ts` 冲突用例加入关闭→键盘重开→采用。
+
+**实测。** 证据 `.git/validation-evidence/patch-20261202-2-dev-round3/`（`runs.md`）。
+
+- 专项 Vitest 7 文件 96 例、`src/features/operations` 34 文件 525 例通过。
+- `typecheck`、`lint`、`format:check`、`build` 通过；`git diff --check` 干净；治理检查 PASS。
+- `automation-presentation.spec.ts` 10 例通过；真实 Python 自动化 `automation-{create-dialog,lifecycle}.python.spec.ts`
+  43 例通过。
+- 真实站点探针（独立实例，仅持真实响应）：390×520 与 320×520 新建在途页脚说明、页脚高 95、正文高 319 前后一致，
+  主按钮仍为「创建任务」且禁用；筛选下创建提示含筛选说明、清单读回 1→2（初始+读回）；编辑冲突关闭后
+  「查看待处理提示」可按键盘重开、草稿保留、保存仍禁用。
+
+**已知不稳定（先于本候选）。** 首次合并跑测中 `automation-create-dialog.python.spec.ts` 的
+「keeps the close choice reachable from every close entry」有一次焦点断言失败（继续编辑后未回到名称框），
+单独 `--repeat-each=2` 与随后的整份 spec、43 例合并运行均通过；失败位于焦点回位而非本轮页脚/浮层逻辑。
+
+**未做。** 未改后端、发布协议、权限、持久化、执行记录；未推送、未部署；未执行 B 的 T3 验收与真实站点复核。
+本交接不声明 PASS。

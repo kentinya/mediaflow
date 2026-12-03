@@ -831,4 +831,140 @@ describe("V2 Automation journey", () => {
     // Opening and rendering the card submits no business command.
     expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
   });
+
+  it("creates under a non-matching filter and explains the filtered read-back", async () => {
+    const user = userEvent.setup();
+    const createdId = "automation-created-filtered";
+    const created = definitionDocument({
+      id: createdId,
+      name: "Filtered create",
+      enabled: false,
+    });
+    const formAuthority = {
+      active: {
+        revisionId: ACTIVE_REVISION,
+        version: 3,
+        revisionSequence: 2,
+        status: "active",
+        digest: "a".repeat(64),
+      },
+      fields: [
+        "id",
+        "name",
+        "enabled",
+        "resourceLibraryId",
+        "mode",
+        "itemLimit",
+        "intervalSeconds",
+        "cron",
+        "timezone",
+      ],
+      defaults: {},
+      resourceLibraries: [
+        {
+          id: "source",
+          name: "Source",
+          enabled: true,
+          storageId: "source-storage",
+          storagePath: "Media",
+        },
+      ],
+      enums: {
+        modes: ["automatic-organization"],
+        scheduleTypes: ["interval", "cron"],
+      },
+      limits: {
+        id: 64,
+        name: 120,
+        sourceScope: 1024,
+        timezone: 64,
+        itemLimit: { minimum: 1, maximum: 10000 },
+        intervalSeconds: {
+          minimum: 0,
+          exclusiveMinimum: true,
+          maximum: 31536000,
+        },
+      },
+      actions: {
+        create: true,
+        edit: true,
+        copy: true,
+        toggle: true,
+        remove: true,
+      },
+    };
+    let createdPublished = false;
+    let listReads = 0;
+    let creates = 0;
+    recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "automation-operator" });
+      }
+      if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
+        listReads += 1;
+        // The filter the operator submitted never matches the new definition:
+        // the read-back is the real filtered population, never a fabricated row.
+        return jsonResponse(listDocument());
+      }
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "GET"
+      ) {
+        return jsonResponse(formAuthority);
+      }
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "POST"
+      ) {
+        creates += 1;
+        createdPublished = true;
+        return jsonResponse({
+          action: "create",
+          definition: created,
+          removed: null,
+          active: {
+            revisionId: "revision-active-2",
+            version: 4,
+            revisionSequence: 3,
+            status: "active",
+            digest: "b".repeat(64),
+          },
+          sideEffects: "configuration_only",
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp("/operations/automation?q=no-match");
+
+    await screen.findByRole("heading", { name: "自动化" });
+    await screen.findByText(/Nightly automation/);
+    await user.click(screen.getByRole("link", { name: "新建自动化任务" }));
+    await screen.findByRole("heading", { name: "新建自动化任务" });
+    await user.type(screen.getByLabelText(/任务名称/), "Filtered create");
+    await user.selectOptions(screen.getByLabelText(/资源库/), "source");
+    const readsBefore = listReads;
+    await user.click(screen.getByRole("button", { name: "创建任务" }));
+
+    // The list route presents the success and the note from its own answered
+    // read: the row is absent from the filtered population the operator sees.
+    await waitFor(() => expect(createdPublished).toBe(true));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/operations/automation"),
+    );
+    await waitFor(() => {
+      const toast = document.querySelector<HTMLElement>(
+        ".mf-automation-success-toast",
+      );
+      expect(toast?.textContent).toContain("已创建「Filtered create」");
+      expect(toast?.textContent).toContain(
+        "当前筛选或分页下不显示该任务；可调整筛选查看。",
+      );
+    });
+    expect(screen.queryByText("Filtered create", { exact: true })).toBeNull();
+    expect(creates).toBe(1);
+    expect(listReads - readsBefore).toBe(1);
+    // The submitted list context survives the create round trip.
+    expect(router.state.location.search).toMatchObject({ q: "no-match" });
+  });
 });

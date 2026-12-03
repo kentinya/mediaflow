@@ -339,6 +339,23 @@ let focusEditEntryOnNextList: string | null = null;
 let automationSuccessToastMemory:
   (AutomationSuccessToastModel & { readonly createdAt: number }) | null = null;
 let automationSuccessToastSequence = 0;
+/**
+ * The confirmed command whose list read-back has not been presented yet.
+ *
+ * The create card exits and its route returns to the list while the read that
+ * decides the feedback is still running, so this pending decision outlives the
+ * closing card's render tree. Whichever list instance renders the answered read
+ * applies the note there, from that read — never from the submitted rows.
+ */
+let automationPendingReadBack: {
+  readonly definitionId: string;
+  readonly sequence: number;
+  readonly baseMessage: string;
+  readonly readStartedAt: number;
+} | null = null;
+
+const FILTERED_READ_BACK_NOTE =
+  "当前筛选或分页下不显示该任务；可调整筛选查看。";
 
 /**
  * The last proved create reconciliation whose outcome is not the plain create
@@ -751,6 +768,54 @@ export function AutomationListPage({
     return () => window.clearTimeout(timer);
   }, [listQuery.isFetched, reservedScrollHeight]);
 
+  // A confirmed create's list read-back is presented by the list that really
+  // renders it. The submitting card has exited and this route has returned to
+  // the same filters and page, so the one answered read decides the note. The
+  // settled read is the external answer this effect synchronizes; the note is
+  // applied once and the pending record is cleared.
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    const pending = automationPendingReadBack;
+    if (pending === null) return;
+    // Only a settled read is an answer. While one is still running, the toast
+    // keeps the confirmed success it already carries.
+    if (listQuery.fetchStatus !== "idle") return;
+    if (listQuery.dataUpdatedAt <= pending.readStartedAt) {
+      // The read that answered since this command failed: it says nothing
+      // about the population, so no note is claimed from it.
+      if (listQuery.isError) automationPendingReadBack = null;
+      return;
+    }
+    const data = listQuery.data;
+    // This is the read that decides the confirmed command's feedback. A
+    // readable answer names whether the row is really in the shown population;
+    // an unavailable answer makes no claim and leaves the success text alone.
+    automationPendingReadBack = null;
+    if (data === undefined || !data.ok) return;
+    if (
+      data.model.items.some((item) => item.document.id === pending.definitionId)
+    ) {
+      // The row is really there: the success text already says what happened.
+      return;
+    }
+    const filteredMessage = `${pending.baseMessage} ${FILTERED_READ_BACK_NOTE}`;
+    setSuccessToast((current) => {
+      if (current === null || current.sequence !== pending.sequence) {
+        return current;
+      }
+      if (current.message === filteredMessage) return current;
+      const next = { ...current, message: filteredMessage };
+      automationSuccessToastMemory = { ...next, createdAt: Date.now() };
+      return next;
+    });
+  }, [
+    listQuery.data,
+    listQuery.dataUpdatedAt,
+    listQuery.fetchStatus,
+    listQuery.isError,
+  ]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
   // The removal's visible return lands on the list this page really renders:
   // the same filters at a readable page when the submitted one was lost. It
   // waits for that read's own render, keeps to this tab, and never takes focus
@@ -821,9 +886,13 @@ export function AutomationListPage({
    * One confirmed definition's list read-back.
    *
    * The command's own answer is the only trigger: the list is invalidated
-   * without a hidden second read, read once, and the success feedback then says
-   * whether that read really shows the row. The row is never fabricated and no
-   * filter changes behind the operator's back.
+   * without a hidden second read and then read once, and the success feedback
+   * says whether that read really shows the row. The row is never fabricated
+   * and no filter changes behind the operator's back.
+   *
+   * The answer is presented by the list that renders it: a create closes its
+   * card and returns to this route while the one read is still deciding, so
+   * the note lands on the list that really shows the read population.
    */
   function readBackConfirmedRow(
     definitionId: string,
@@ -833,21 +902,19 @@ export function AutomationListPage({
       queryKey: [automationListQueryKey],
       refetchType: "none",
     });
-    void listQuery.refetch().then((result) => {
-      const data = result.data;
-      if (sequence === null || data === undefined || !data.ok) return;
-      if (data.model.items.some((item) => item.document.id === definitionId)) {
-        return;
-      }
-      setSuccessToast((current) => {
-        if (current === null || current.sequence !== sequence) return current;
-        const note = "当前筛选或分页下不显示该任务；可调整筛选查看。";
-        if (current.message.endsWith(note)) return current;
-        const next = { ...current, message: `${current.message} ${note}` };
-        automationSuccessToastMemory = { ...next, createdAt: Date.now() };
-        return next;
-      });
-    });
+    const memory = automationSuccessToastMemory;
+    if (sequence === null || memory === null || memory.sequence !== sequence) {
+      return;
+    }
+    automationPendingReadBack = {
+      definitionId,
+      sequence,
+      baseMessage: memory.message,
+      // This create's page read must begin after the command's own answer; an
+      // earlier page render is not the read that decides its feedback.
+      readStartedAt: listQuery.dataUpdatedAt,
+    };
+    void listQuery.refetch();
   }
   const [runOnceSession, setRunOnceSession] = useState(() =>
     readRunOnceSession(null),
@@ -1674,6 +1741,13 @@ export function AutomationListPage({
     });
   }
 
+  /**
+   * The confirmed create's list feedback and its one read-back.
+   *
+   * The create card exits while the list route returns to the same filters and
+   * page, so the answer of this one read is recorded for that route instead of
+   * being lost with the closing card's render tree.
+   */
   function handleCreated(
     definition: AutomationDefinitionDocumentModel | null,
     meta?: AutomationCreateOutcomeMeta,

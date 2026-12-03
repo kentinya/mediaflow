@@ -26,6 +26,12 @@ export interface SubmissionSample {
   readonly bodyHeight: number;
   readonly bodyScrollTop: number;
   readonly footerTop: number | null;
+  readonly footerHeight: number | null;
+  /**
+   * The footer's own published note. It is part of the submitted presentation:
+   * waiting for the command is not a note of its own and must not replace it.
+   */
+  readonly footerNote: string | null;
   readonly primaryText: string | null;
   readonly primaryDisabled: boolean | null;
   readonly progressCopy: readonly string[];
@@ -92,6 +98,10 @@ export async function sampleSubmissionCard(
       const footer = dialog?.querySelector<HTMLElement>("footer") ?? null;
       const primary =
         footer?.querySelector<HTMLButtonElement>("button:last-of-type") ?? null;
+      const footerNote =
+        footer
+          ?.querySelector<HTMLElement>(".mf-automation-create-footer-note")
+          ?.innerText.trim() ?? null;
       const attentionNode =
         attention === undefined
           ? null
@@ -113,6 +123,10 @@ export async function sampleSubmissionCard(
           footer === null
             ? null
             : Math.round(footer.getBoundingClientRect().top),
+        // Layout height, not the painted box: the exit animation scales the
+        // whole card, which must not read as a footer resize.
+        footerHeight: footer === null ? null : footer.offsetHeight,
+        footerNote,
         primaryText: primary?.textContent?.trim() ?? null,
         primaryDisabled: primary === null ? null : primary.disabled,
         progressCopy: progress.filter((copy) => text.includes(copy)),
@@ -133,6 +147,8 @@ export function expectSubmittedPresentation(
   expect(during.bodyHeight).toBe(before.bodyHeight);
   expect(during.bodyScrollTop).toBe(before.bodyScrollTop);
   expect(during.footerTop).toBe(before.footerTop);
+  expect(during.footerHeight).toBe(before.footerHeight);
+  expect(during.footerNote).toBe(before.footerNote);
   expect(during.primaryText).toBe(before.primaryText);
   expect(during.primaryDisabled).toBe(true);
   expect(during.progressCopy).toEqual([]);
@@ -143,6 +159,8 @@ export interface ExitFrame {
   readonly dialog: boolean;
   readonly primaryText: string | null;
   readonly primaryDisabled: boolean | null;
+  readonly footerNote: string | null;
+  readonly footerHeight: number | null;
   readonly successBlock: boolean;
 }
 
@@ -157,6 +175,8 @@ export async function startExitSampler(page: Page): Promise<void> {
       dialog: boolean;
       primaryText: string | null;
       primaryDisabled: boolean | null;
+      footerNote: string | null;
+      footerHeight: number | null;
       successBlock: boolean;
     }
     const samples: Sample[] = [];
@@ -167,11 +187,17 @@ export async function startExitSampler(page: Page): Promise<void> {
         dialog?.querySelector<HTMLButtonElement>(
           "footer button:last-of-type",
         ) ?? null;
+      const footer = dialog?.querySelector<HTMLElement>("footer") ?? null;
       const text = dialog?.innerText ?? "";
       samples.push({
         dialog: dialog !== null,
         primaryText: primary?.textContent?.trim() ?? null,
         primaryDisabled: primary === null ? null : primary.disabled,
+        footerNote:
+          footer
+            ?.querySelector<HTMLElement>(".mf-automation-create-footer-note")
+            ?.innerText.trim() ?? null,
+        footerHeight: footer === null ? null : footer.offsetHeight,
         // Only an in-card success statement counts: field hints may legitimately
         // mention a completed edit without being the command's success block.
         successBlock: /已创建并启用。|创建成功，尚未启用。/.test(text),
@@ -207,14 +233,23 @@ export async function stopExitSampler(page: Page): Promise<ExitFrame[]> {
 export function expectQuietSuccessExit(
   frames: readonly ExitFrame[],
   submittedLabel: string,
+  submittedFooterNote: string,
 ): void {
   expect(frames.some((frame) => frame.dialog)).toBe(true);
   expect(frames.some((frame) => !frame.dialog)).toBe(true);
+  const footerHeights = new Set(
+    frames.filter((frame) => frame.dialog).map((frame) => frame.footerHeight),
+  );
+  // The footer's layout height is one value across the whole exit: waiting for
+  // or settling the command never resizes it.
+  expect([...footerHeights]).toHaveLength(1);
   for (const frame of frames) {
     if (!frame.dialog) continue;
     expect(frame.successBlock).toBe(false);
-    // The exit keeps the submitted words and never re-enables the action.
+    // The exit keeps the submitted words and footer note, and never re-enables
+    // the action.
     expect(frame.primaryText).toBe(submittedLabel);
     expect(frame.primaryDisabled).toBe(true);
+    expect(frame.footerNote).toBe(submittedFooterNote);
   }
 }

@@ -1076,6 +1076,20 @@ describe("AutomationLifecyclePage", () => {
     await screen.findByText(/未保存的修改基于较旧的配置/);
     const save = screen.getByRole("button", { name: "保存" });
     expect(save).toBeDisabled();
+    // Closing the conflict message keeps the draft and the blocked Save, and
+    // leaves a keyboard-reachable reopen entry: the reviewed values can still
+    // be re-read and adopted without closing the card and losing the draft.
+    await userEvent.click(screen.getByRole("button", { name: "关闭提交提示" }));
+    expect(screen.queryByRole("group", { name: "提交反馈" })).toBeNull();
+    expect(screen.getByLabelText(/任务名称/)).toHaveValue("Nightly retained");
+    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+    await userEvent.click(
+      screen.getByRole("button", { name: "查看待处理提示" }),
+    );
+    const reopened = await screen.findByRole("group", { name: "提交反馈" });
+    expect(
+      within(reopened).getByRole("button", { name: "核对当前值并采用" }),
+    ).toBeVisible();
     // No command was published behind the operator's back.
     expect(
       calls.some((call) => call.method === "PUT" || call.method === "POST"),

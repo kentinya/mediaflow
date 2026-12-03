@@ -1041,6 +1041,23 @@ test("a concurrent peer publication is surfaced before a stale Save can publish"
   await expect(
     page.getByRole("button", { name: "保存", exact: true }),
   ).toBeDisabled();
+  // Closing the conflict message keeps the draft and the blocked Save, and
+  // leaves a keyboard-reachable reopen entry: the reviewed values can still be
+  // re-read and adopted without closing the card and losing the draft.
+  const conflict = page.getByRole("group", { name: "提交反馈" });
+  await conflict.getByRole("button", { name: "关闭提交提示" }).click();
+  await expect(conflict).toHaveCount(0);
+  await expect(page.getByLabel(/任务名称/)).toHaveValue(
+    "Unsaved operator name",
+  );
+  await expect(
+    page.getByRole("button", { name: "保存", exact: true }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "查看待处理提示" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "核对当前值并采用" }),
+  ).toBeVisible();
   // The deliberate re-adoption re-reads the definition with the authority its
   // values were read against: the peer's durable item limit 9 is loaded with
   // a matching fence, never the stale cached limit 5 paired to the newer
@@ -1875,7 +1892,11 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
   // no in-card success block.
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
   await expect(page.getByText(/已保存.*当前停用/)).toBeVisible();
-  expectQuietSuccessExit(await stopExitSampler(page), "保存");
+  expectQuietSuccessExit(
+    await stopExitSampler(page),
+    "保存",
+    "保存发布后返回自动化列表；运行一次请在任务列表对已保存的定义发起。",
+  );
   const saved = await harnessState(page);
   expect(saved.definitions[0]?.name).toBe("提交中离开");
 
