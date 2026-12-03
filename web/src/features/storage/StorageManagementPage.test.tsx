@@ -3506,7 +3506,7 @@ describe("Storage lifecycle actions", () => {
       within(card).getByRole("button", { name: "确认启用" }),
     );
     expect(await within(card).findByText(/状态变更结果尚未确认/)).toBeVisible();
-    await userEvent.click(within(card).getByRole("button", { name: "关闭" }));
+    await userEvent.click(within(card).getByRole("button", { name: "取消" }));
 
     await userEvent.click(screen.getByLabelText("更多操作 R2 media"));
     await userEvent.click(screen.getByRole("menuitem", { name: "启用" }));
@@ -3515,9 +3515,9 @@ describe("Storage lifecycle actions", () => {
     });
     expect(
       within(reopened).getByRole("button", { name: "确认启用" }),
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-disabled", "true");
     expect(
-      within(reopened).getByRole("button", { name: "读取当前状态核对" }),
+      within(reopened).getByRole("button", { name: "核实当前状态" }),
     ).toBeVisible();
     expect(
       fetchMock.mock.calls.filter(
@@ -3756,7 +3756,7 @@ describe("Storage lifecycle actions", () => {
       within(card).getByRole("button", { name: "确认停用" }),
     );
     expect(await within(card).findByText(/状态变更结果尚未确认/)).toBeVisible();
-    await userEvent.click(within(card).getByRole("button", { name: "关闭" }));
+    await userEvent.click(within(card).getByRole("button", { name: "取消" }));
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "停用存储 R2 media" }),
@@ -3769,10 +3769,10 @@ describe("Storage lifecycle actions", () => {
     });
     expect(
       within(reopened).getByRole("button", { name: "确认停用" }),
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(
       within(reopened).getByRole("button", {
-        name: "读取当前状态核对",
+        name: "核实当前状态",
       }),
     );
     expect(
@@ -3884,12 +3884,14 @@ describe("Storage lifecycle actions", () => {
       );
       await userEvent.click(
         within(card).getByRole("button", {
-          name: "读取当前状态核对",
+          name: "核实当前状态",
         }),
       );
       expect(await within(card).findByText(/无需再次提交/)).toBeVisible();
       expect(
-        within(card).getByRole("button", { name: "当前状态已达到" }),
+        within(card).getByRole("button", {
+          name: target === "enable" ? "确认启用" : "确认停用",
+        }),
       ).toBeDisabled();
       expect(posts).toBe(1);
     },
@@ -3971,7 +3973,8 @@ describe("Storage lifecycle actions", () => {
       within(remove).getByRole("button", { name: "确认移除" }),
     );
     expect(await within(remove).findByText(/移除结果尚未确认/)).toBeVisible();
-    await userEvent.click(within(remove).getByRole("button", { name: "关闭" }));
+    await userEvent.click(within(remove).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(remove).not.toBeInTheDocument());
 
     // The removed row leaves the reread inventory while the readback entry
     // stays reachable from the same unfiltered page.
@@ -3984,10 +3987,10 @@ describe("Storage lifecycle actions", () => {
     });
     expect(
       within(reopened).getByRole("button", { name: "确认移除" }),
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(
       within(reopened).getByRole("button", {
-        name: "读取当前状态核对",
+        name: "核实当前状态",
       }),
     );
     expect(
@@ -4057,7 +4060,7 @@ describe("Storage lifecycle actions", () => {
     );
     expect(await within(remove).findByText(/移除结果尚未确认/)).toBeVisible();
     await userEvent.click(
-      within(remove).getByRole("button", { name: "读取当前状态核对" }),
+      within(remove).getByRole("button", { name: "核实当前状态" }),
     );
     expect(await within(remove).findByText(/通用 404/)).toBeVisible();
     expect(screen.queryByText(/已不在当前存储清单中/)).toBeNull();
@@ -4150,14 +4153,14 @@ describe("Storage lifecycle actions", () => {
     );
     await userEvent.click(
       within(remove).getByRole("button", {
-        name: "读取当前状态核对",
+        name: "核实当前状态",
       }),
     );
     expect(
       await within(remove).findByText(/两次读取得到的当前 Active 不一致/),
     ).toBeVisible();
     expect(
-      within(remove).getByRole("button", { name: "读取当前状态核对" }),
+      within(remove).getByRole("button", { name: "核实当前状态" }),
     ).toBeVisible();
     expect(deletePosts).toBe(1);
   });
@@ -5433,8 +5436,15 @@ describe("Storage More command boundary", () => {
     await userEvent.click(confirm);
     await waitFor(() => expect(togglePosts).toBe(1));
     const summary = await screen.findByLabelText("更多操作 R2 media");
-    await waitFor(() => expect(summary).toHaveTextContent("处理中…"));
+    expect(summary).toHaveTextContent("更多");
+    expect(confirm).toHaveTextContent("确认停用");
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    expect(card).not.toHaveTextContent("提交中");
     expect(summary.closest("details")).toHaveAttribute("aria-busy", "true");
+    await userEvent.click(confirm);
+    await userEvent.keyboard("{Escape}");
+    expect(card).toBeVisible();
+    expect(togglePosts).toBe(1);
     // The menu cannot start a second command for this row while it is busy.
     await userEvent.click(summary);
     expect(screen.queryByRole("menu")).toBeNull();
@@ -5448,7 +5458,50 @@ describe("Storage More command boundary", () => {
         enabled: false,
       }),
     ]);
-    await waitFor(() => expect(summary).toHaveTextContent("更多"));
+    expect(await screen.findByText("已停用「R2 media」。")).toBeVisible();
+    expect(summary).toHaveTextContent("更多");
     expect(togglePosts).toBe(1);
+  });
+
+  it("lifecycle feedback keeps confirmed details when the command is rejected", async () => {
+    const fetchMock = stubWorkspace({
+      items: [STORAGE_R2],
+      detail: detailPayload(STORAGE_R2),
+      onSave: () => [409, errorPayload("storage_disable_referenced")],
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    const card = await screen.findByRole("dialog", {
+      name: "停用存储 R2 media",
+    });
+    const body = within(card).getByRole("region", { name: "存储操作确认正文" });
+    const facts = body.textContent;
+    const confirm = within(card).getByRole("button", { name: "确认停用" });
+    await userEvent.click(confirm);
+
+    const problem = await within(card).findByRole("alert", {
+      name: "存储操作问题",
+    });
+    expect(problem).toHaveTextContent("仍有已启用的库");
+    expect(problem).toHaveTextContent("当前 Active 没有变化");
+    expect(body).not.toContainElement(problem);
+    expect(body).toHaveTextContent(facts ?? "");
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    expect(within(card).getByText("取消")).toBeEnabled();
+    await userEvent.click(confirm);
+    await userEvent.click(
+      within(problem).getByRole("button", { name: "重新读取" }),
+    );
+    await waitFor(() => expect(problem).not.toBeInTheDocument());
+    expect(confirm).not.toHaveAttribute("aria-disabled");
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith("/r2-media/disable") && init?.method === "POST",
+      ),
+    ).toHaveLength(1);
   });
 });

@@ -480,6 +480,111 @@ test("unfiltered inventory keeps the last page returnable and starts no family r
   }
 });
 
+test("lifecycle feedback verifies a real removal after the reply is lost", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openStorage(page);
+  const id = "native-lifecycle-local";
+  const name = "启停移除测试";
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  await fillLocalCard(page, { id, name, rootPath: "/tmp" });
+  await card(page, "添加存储").getByRole("button", { name: "保存" }).click();
+  await expect(card(page, "添加存储")).toHaveCount(0);
+  const row = page.getByRole("row").filter({ hasText: id });
+  const more = row.getByLabel(`更多操作 ${name}`);
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (!["POST", "DELETE"].includes(request.method())) return;
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith(`/api/storages/${id}`)) {
+      writes.push(`${request.method()} ${path}`);
+    }
+  });
+
+  for (const [action, state] of [
+    ["停用", "已停用"],
+    ["启用", "已启用"],
+  ] as const) {
+    await more.click();
+    await row.getByRole("menuitem", { name: action }).click();
+    const confirmation = card(page, `${action}存储 ${name}`);
+    await confirmation.getByRole("button", { name: `确认${action}` }).click();
+    await expect(page.getByText(`${state}「${name}」。`)).toBeVisible();
+    await expect(confirmation).toHaveCount(0);
+    await expect(row.getByText(state, { exact: true })).toBeVisible();
+  }
+
+  const removalPath = `**/api/storages/${id}`;
+  await page.route(removalPath, async (route) => {
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await route.abort("connectionreset");
+  });
+  await more.click();
+  await row.getByRole("menuitem", { name: "移除配置" }).click();
+  const remove = page.getByRole("alertdialog", {
+    name: `移除存储配置 ${name}`,
+  });
+  const confirm = remove.getByRole("button", { name: "确认移除" });
+  await expect(confirm).toBeEnabled();
+  const original = await remove.boundingBox();
+  const body = remove.getByRole("region", { name: "存储操作确认正文" });
+  const confirmationFacts = await body.textContent();
+  await confirm.click();
+  const problem = remove.getByRole("alert", { name: "存储操作问题" });
+  await expect(problem).toContainText("移除结果尚未确认");
+  await expect(problem).toContainText("不会自动重发");
+  expect(await remove.boundingBox()).toEqual(original);
+  expect(await body.textContent()).toBe(confirmationFacts);
+  await expect(confirm).toBeDisabled();
+  await expect(page.getByText(`已移除「${name}」的配置。`)).toHaveCount(0);
+
+  const editPath = `**/api/storages/${id}/edit`;
+  let releaseRead = () => {};
+  const read = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  let verifying = false;
+  await page.route(editPath, async (route) => {
+    verifying = true;
+    await read;
+    await route.abort("connectionreset");
+  });
+  try {
+    await problem.getByRole("button", { name: "核实当前状态" }).click();
+    await expect.poll(() => verifying).toBe(true);
+    await expect(problem).toContainText("移除结果尚未确认");
+    await expect(
+      problem.getByRole("button", { name: "核实当前状态" }),
+    ).toBeDisabled();
+    expect(await remove.boundingBox()).toEqual(original);
+  } finally {
+    releaseRead();
+  }
+  await expect(problem).toContainText("对象读取失败或被拒绝");
+  expect(await remove.boundingBox()).toEqual(original);
+  await page.unroute(editPath);
+  await remove.getByRole("button", { name: "取消" }).click();
+  await expect(remove).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  await page.getByRole("button", { name: "核对移除结果" }).click();
+  await problem.getByRole("button", { name: "核实当前状态" }).click();
+  await expect(remove).toHaveCount(0);
+  await expect(
+    page.getByText(`已核对：当前配置中已无「${name}」。`),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "核对移除结果" })).toHaveCount(
+    0,
+  );
+  expect(writes).toEqual([
+    `POST /api/storages/${id}/disable`,
+    `POST /api/storages/${id}/enable`,
+    `DELETE /api/storages/${id}`,
+  ]);
+});
+
 test("keeps a slow detail card stable and discards its late response after close", async ({
   page,
 }) => {

@@ -1265,6 +1265,195 @@ test.describe("Storage management", () => {
   });
 
   for (const scenario of [
+    { scheme: "light", width: 1440, height: 900 },
+    { scheme: "dark", width: 390, height: 520 },
+  ] as const) {
+    test(`lifecycle feedback keeps confirmation and inventory steady at ${scenario.width}px (${scenario.scheme})`, async ({
+      page,
+    }) => {
+      await resetStorage(page);
+      await page.setViewportSize(scenario);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await selectStoredScheme(page, scenario.scheme);
+      await connect(page);
+      await openStorageManagement(page);
+
+      const row = page.getByRole("row").filter({ hasText: "OpenList 媒体" });
+      const more = row.getByLabel("更多操作 OpenList 媒体");
+      const detailPath =
+        /\/api\/operations\/storage-management\/storage\/openlist-media$/;
+      const listPath = /\/api\/operations\/storage-management\/inventory.*$/;
+      const decisions = [
+        {
+          menu: "停用",
+          title: "停用存储",
+          label: "确认停用",
+          role: "dialog",
+          command: /\/api\/storages\/openlist-media\/disable$/,
+          method: "POST",
+          before: "已启用",
+          after: "已停用",
+          toast: "已停用「OpenList 媒体」。",
+        },
+        {
+          menu: "启用",
+          title: "启用存储",
+          label: "确认启用",
+          role: "dialog",
+          command: /\/api\/storages\/openlist-media\/enable$/,
+          method: "POST",
+          before: "已停用",
+          after: "已启用",
+          toast: "已启用「OpenList 媒体」。",
+        },
+        {
+          menu: "移除配置",
+          title: "移除存储配置",
+          label: "确认移除",
+          role: "alertdialog",
+          command: /\/api\/storages\/openlist-media$/,
+          method: "DELETE",
+          before: "已启用",
+          after: null,
+          toast: "已移除「OpenList 媒体」的配置。",
+        },
+      ] as const;
+
+      const holdResponse = () => {
+        let release = () => {};
+        const promise = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { promise, release };
+      };
+
+      for (const decision of decisions) {
+        const card = page.getByRole(decision.role, {
+          name: `${decision.title} OpenList 媒体`,
+        });
+        const confirm = card.getByRole("button", { name: decision.label });
+        const snapshot = () =>
+          card.evaluate((element) => {
+            const sample = (node: Element) => {
+              const rect = node.getBoundingClientRect();
+              const style = getComputedStyle(node);
+              return {
+                box: [rect.x, rect.y, rect.width, rect.height],
+                text: node.textContent,
+                color: style.color,
+                background: style.backgroundColor,
+                border: style.borderColor,
+                opacity: style.opacity,
+              };
+            };
+            return [
+              sample(element),
+              ...Array.from(
+                element.querySelectorAll(
+                  ".mf-modal-body, .mf-modal-footer, button",
+                ),
+                sample,
+              ),
+            ];
+          });
+        const detail = holdResponse();
+        const write = holdResponse();
+        const readback = holdResponse();
+        let readingDetail = false;
+        let writes = 0;
+        let readingList = false;
+        let failRead = decision.menu === "停用";
+        await page.route(detailPath, async (route) => {
+          readingDetail = true;
+          await detail.promise;
+          await route.continue();
+        });
+        await page.route(decision.command, async (route) => {
+          expect(route.request().method()).toBe(decision.method);
+          writes += 1;
+          await write.promise;
+          await route.continue();
+        });
+        await page.route(listPath, async (route) => {
+          readingList = true;
+          await readback.promise;
+          if (failRead) {
+            failRead = false;
+            await route.fulfill({
+              status: 503,
+              json: { error: { code: "service_unavailable" } },
+            });
+            return;
+          }
+          await route.continue();
+        });
+        try {
+          await more.click();
+          const entry = row.getByRole("menuitem", { name: decision.menu });
+          await entry.press("Enter");
+          await expect.poll(() => readingDetail).toBe(true);
+          await expect(card).toHaveCount(0);
+          await expect(more).toHaveText("更多");
+          expect(writes).toBe(0);
+          detail.release();
+
+          await expect(confirm).toBeEnabled();
+          await expect(card.getByText("当前位置")).toBeVisible();
+          await confirm.focus();
+          const ready = await snapshot();
+          await page.keyboard.press("Enter");
+          await expect.poll(() => writes).toBe(1);
+          await expect(confirm).toBeDisabled();
+          await expect(
+            card.getByRole("button", { name: "取消" }),
+          ).toBeDisabled();
+          expect(await snapshot()).toEqual(ready);
+          await expect(more).toHaveText("更多");
+          await page.keyboard.press("Enter");
+          await page.keyboard.press("Escape");
+          await expect(card).toBeVisible();
+          write.release();
+
+          const toast = page.getByText(decision.toast, { exact: true });
+          await expect(toast).toBeVisible();
+          await expect(card).toHaveCount(0);
+          await expect.poll(() => readingList).toBe(true);
+          // Let the normal delayed progress cue's reveal window elapse.
+          await page.waitForTimeout(500);
+          await expect(page.getByText(/正在更新清单/)).toHaveCount(0);
+          await expect(
+            row.getByText(decision.before, { exact: true }),
+          ).toBeVisible();
+          readback.release();
+          if (decision.menu === "停用") {
+            const problem = page.getByText("清单未更新，显示上次结果。");
+            await expect(problem).toBeVisible();
+            await expect(toast).toBeVisible();
+            await expect(more).toHaveAttribute("aria-disabled", "true");
+            await page.getByRole("button", { name: "重新读取" }).click();
+            await expect(problem).toHaveCount(0);
+          }
+          if (decision.after === null) {
+            await expect(row).toHaveCount(0);
+          } else {
+            await expect(
+              row.getByText(decision.after, { exact: true }),
+            ).toBeVisible();
+          }
+          expect(writes).toBe(1);
+        } finally {
+          detail.release();
+          write.release();
+          readback.release();
+          await page.unroute(detailPath);
+          await page.unroute(decision.command);
+          await page.unroute(listPath);
+        }
+      }
+    });
+  }
+
+  for (const scenario of [
     { scheme: "light", width: 390 },
     { scheme: "dark", width: 320 },
   ] as const) {
@@ -1409,7 +1598,10 @@ test.describe("Storage management", () => {
         heading: "仍有启用的库引用" | "仍有库引用",
         expectedIds: readonly string[],
       ) => {
-        await expect(card.getByText(heading)).toBeVisible();
+        const problem = card.getByRole("alert", { name: "存储操作问题" });
+        await expect(problem.getByText(heading)).toBeVisible();
+        await problem.getByRole("button", { name: "查看库引用" }).click();
+        await expect(problem).toHaveCount(0);
         const references = card.getByRole("listitem");
         await expect(references).toHaveCount(expectedIds.length);
         for (const [index, expectedId] of expectedIds.entries()) {

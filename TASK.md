@@ -8,7 +8,7 @@
 Task ID: PATCH-20261203-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: c9944f2ec186bfc3e7d285802c4baf18422c7eec
 Difficulty: Medium
 Test Level: T3
@@ -118,3 +118,18 @@ T3 覆盖实际写入、读回和恢复链路；本轮不改后端权限、引�
 - 已对照离线稿的「保存并激活 → 保存结果待确认」，浮层出现前后原卡和页脚位置一致。
   日志和截图在 `.git/validation-evidence/8ba02416/b-more-feedback-base/`。
 - 本次仅复现阻塞并调整 Task。修正留在本 Task，完整验收待 Developer 提交返修候选。
+
+## Developer 返修交接
+
+候选为本提交；开工时 `main @ 74c59e38ece2d96ec90c0eb46471e3a417a0a4ab`，工作区干净，治理检查通过。
+
+- 「更多 → 启用／停用／移除配置」读完直接打开确认卡。确认、核对和清单回读不显示过程提示；
+  卡片及按钮保持原位。确认成功仍弹右上角短提示，并按 Active 读回原清单。
+- 拒绝、引用拦截、读取失败及结果待确认使用中文浮层。浮层不替换正文或页脚；原核对入口与一次写入
+  保护保留。新的待核对用例在真实 SQLite 发布移除后丢弃回执，第一次核对读失败，关闭后从清单重新
+  核实；移除写请求仅一次。
+- **受影响验证：** Task 的 Vitest 命令另含 `does not republish`，**35** 例通过；模拟 API Playwright
+  的 `-g` 另含 `lifecycle card|blocking lifecycle references`，**13** 例通过；真实 Python／SQLite
+  Playwright **1** 例通过。类型、Lint、格式、生产构建、治理及差异检查通过。
+  日志在 `.git/validation-evidence/74c59e38/dev-lifecycle-feedback/` 的
+  `*-final.log`。完整回归及判定留给 B；未切换 8787 测试站。

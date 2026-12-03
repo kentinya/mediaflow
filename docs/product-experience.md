@@ -766,7 +766,9 @@ read/check.
   suggests an editable unused ID. A copy saves as disabled; use its own `更多 → 启用` when ready.
   Enable, Disable and Remove show a compact centered confirmation card with the selected identity
   and impact. Long paths and library references wrap; if the body needs more room, it scrolls
-  vertically without moving the action buttons. Cancel does not write. Enabled library references
+  vertically without moving the action buttons. The full card opens after its facts have been read.
+  While the command or a follow-up read is pending, the card and its buttons stay unchanged without
+  progress text or spinners. Cancel does not write. Enabled library references
   block Disable; any library reference blocks Remove. Enable does not apply the Disable reference
   check, and Remove changes configuration only, never physical files.
 - **Browse:** the table browses the complete Active set through the bounded `继续显示更多` /
@@ -787,7 +789,8 @@ read/check.
   line. The changed row is highlighted once when the reread that carries that successor actually
   puts it in the table, so a slow reread still highlights it after the short message has gone and a
   readback without the row carries no mark.
-- **List readback:** a slow reread states at a stable position that the list is updating. If the
+- **List readback:** a slow Add/Edit/Copy reread states at a stable position that the list is
+  updating. Enable, Disable and Remove reread the same page without a progress message. If the
   reread is temporarily unavailable, the same account and page keep their last list explicitly
   marked as not current and only that page read can be retried; the confirmed write is never
   resent. The page's paging block stays in place, so waiting, failed and recovered rereads never
@@ -810,9 +813,11 @@ read/check.
   missing or unusable, resolve configuration readiness in System Settings. Configuration
   validation, permission or reference refusals preserve prior Active. Worker waiting leads to
   readiness diagnosis, not request resubmission.
-- **More-menu recovery:** after a stale rejection, reread the current object and Active; reconfirm
-  only if the intended change is still needed. After a lost response, read the exact target and
-  the same current Active without sending another write. The list keeps a readback entry even if
+- **More-menu recovery:** a Chinese problem notice floats over the confirmation card without
+  replacing its facts or moving its buttons. After a stale rejection, reread the current object
+  and Active; reconfirm only if the intended change is still needed. After a lost response, use
+  the notice to read the exact target and the same current Active without sending another write.
+  The notice stays readable during the read. The list keeps a readback entry even if
   the original row is gone. Readback reports the observed current state, not the original request's
   result. If the list readback fails after confirmed success, the upper-right success message keeps
   its normal lifetime while the page is marked as not updated; retry only the list read.

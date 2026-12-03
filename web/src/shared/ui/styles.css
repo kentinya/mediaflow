@@ -9996,6 +9996,47 @@ tr[aria-selected="true"] {
   max-height: min(88dvh, 620px);
 }
 
+/* The problem layer covers the scroll frame without sizing the body.
+   The header, the scroll region with the original facts, and the footer
+   keep their positions even while the next read is pending. */
+.mf-storage-lifecycle-body {
+  position: relative;
+}
+
+.mf-storage-lifecycle-problem {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 4px 8px;
+  pointer-events: none;
+}
+
+.mf-storage-lifecycle-problem .mf-storage-lifecycle-notice {
+  position: relative;
+  grid-area: auto;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  width: min(418px, 100%);
+  max-height: 100%;
+  margin: 0;
+  pointer-events: auto;
+}
+
+.mf-storage-lifecycle-notice h3 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.mf-storage-lifecycle-no-detail .mf-storage-lifecycle-body {
+  min-height: min(166px, 42dvh);
+}
+
+.mf-storage-lifecycle-confirm-card .mf-modal-close:disabled {
+  opacity: 1;
+}
+
 .mf-storage-lifecycle-confirm-card .mf-modal-header p,
 .mf-storage-lifecycle-confirm-card .mf-storage-detail-fact dd {
   overflow-wrap: anywhere;

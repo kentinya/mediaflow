@@ -624,12 +624,11 @@ function StorageMoreMenu({
         onClick={(event) => {
           // While this row's lifecycle command is in flight the menu cannot
           // start a second command, and a retained earlier page is not current
-          // state. The current operation remains visible as the row's busy
-          // entry instead.
+          // state. Keep the entry label stable while either is unavailable.
           if (busy || stale) event.preventDefault();
         }}
       >
-        {busy ? "处理中…" : "更多"}
+        更多
       </summary>
       {open && position !== null && (
         <div
@@ -933,12 +932,24 @@ function StorageLifecycleConfirmCard({
     action === "toggle" &&
     detail !== null &&
     detail.storage.enabled === (target === "enable");
+  const [reviewingReferences, setReviewingReferences] = useState(false);
   const title =
     action === "remove"
       ? "移除存储配置"
       : target === "disable"
         ? "停用存储"
         : "启用存储";
+  const confirmLabel =
+    action === "remove"
+      ? "确认移除"
+      : target === "disable"
+        ? "确认停用"
+        : "确认启用";
+  const confirmUnavailable = detail === null || blocked || targetReached;
+  const confirmLocked =
+    reading || busy || closing || needsVerify || unknown || error !== null;
+  const closeLocked = busy || closing;
+  const showReferenceProblem = blocked && !reviewingReferences;
   return (
     <ModalCardShell
       layerRef={layer.layerRef}
@@ -950,12 +961,11 @@ function StorageLifecycleConfirmCard({
       accessibleName={`${title} ${item.name}`}
       description={`${item.name} · ${item.id}`}
       closeLabel={`关闭${title}`}
-      closeDisabled={busy || closing}
+      closeDisabled={closeLocked}
       onRequestClose={onClose}
       size="detail"
-      cardClassName="mf-storage-lifecycle-confirm-card"
-      bodyClassName="mf-modal-body-scroll"
-      bodyLabel="存储操作确认正文"
+      cardClassName={`mf-storage-lifecycle-confirm-card${detail === null ? " mf-storage-lifecycle-no-detail" : ""}`}
+      bodyClassName="mf-storage-lifecycle-body"
       footer={
         <>
           <button
@@ -965,118 +975,135 @@ function StorageLifecycleConfirmCard({
                 ? "mf-button mf-button-secondary mf-storage-more-danger"
                 : "mf-button mf-button-primary"
             }
-            onClick={onConfirm}
-            disabled={
-              reading ||
-              busy ||
-              closing ||
-              detail === null ||
-              blocked ||
-              targetReached ||
-              needsVerify ||
-              unknown
-            }
+            onClick={() => {
+              if (!confirmLocked) onConfirm();
+            }}
+            disabled={confirmUnavailable}
+            aria-disabled={confirmLocked || undefined}
           >
-            {busy
-              ? "提交中..."
-              : action === "remove"
-                ? "确认移除"
-                : targetReached
-                  ? "当前状态已达到"
-                  : item.enabled
-                    ? "确认停用"
-                    : "确认启用"}
+            {confirmLabel}
           </button>
-          {(needsVerify || unknown || error !== null) && (
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              onClick={onVerify}
-              disabled={busy || reading}
-            >
-              {unknown || needsVerify ? "读取当前状态核对" : "重新读取"}
-            </button>
-          )}
           <button
             type="button"
             className="mf-button mf-button-secondary"
-            onClick={onClose}
-            disabled={busy}
+            onClick={() => {
+              if (!closeLocked) onClose();
+            }}
+            aria-disabled={closeLocked || undefined}
           >
-            {unknown ? "关闭" : "取消"}
+            取消
           </button>
         </>
       }
     >
-      {reading ? (
-        <p role="status">正在读取该存储与库引用的当前状态...</p>
-      ) : error !== null ? (
-        <div role={unknown ? "status" : "alert"}>
-          <p>{error}</p>
-          {unknown && (
-            <p>
-              系统不会自动重发。请按精确存储 ID
-              读取当前状态；读取失败时保留本卡，稍后可再次核对。
-            </p>
-          )}
+      {(error !== null || showReferenceProblem) && (
+        <div className="mf-storage-lifecycle-problem">
+          <section
+            className="mf-storage-save-layer mf-storage-lifecycle-notice is-error"
+            role="alert"
+            aria-label="存储操作问题"
+          >
+            {error !== null ? (
+              <>
+                <p>{error}</p>
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  aria-disabled={reading || closing || undefined}
+                  onClick={() => {
+                    if (!reading && !closing) onVerify();
+                  }}
+                >
+                  {unknown || needsVerify ? "核实当前状态" : "重新读取"}
+                </button>
+              </>
+            ) : (
+              <>
+                <h3>
+                  {action === "remove" ? "仍有库引用" : "仍有启用的库引用"}
+                </h3>
+                <p>
+                  {action === "remove"
+                    ? "移除前必须解除全部引用，包括已停用的库。"
+                    : "停用前请把这些库改绑到其他已启用的存储，或先停用对应库。"}
+                </p>
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  onClick={() => {
+                    layer.layerRef.current
+                      ?.querySelector<HTMLElement>(".mf-modal-body-scroll")
+                      ?.focus({ preventScroll: true });
+                    setReviewingReferences(true);
+                  }}
+                >
+                  查看库引用
+                </button>
+              </>
+            )}
+          </section>
         </div>
-      ) : detail !== null ? (
-        <>
-          <p>
-            {action === "remove"
-              ? "仅移除配置，不会删除磁盘或远程存储上的文件。"
-              : target === "disable"
-                ? "停用后配置仍保留，新的库绑定和媒体操作不再使用此存储。"
-                : "启用后，此存储可重新用于新的库绑定与媒体操作。"}
-          </p>
-          {targetReached && (
-            <p className="mf-status mf-status-success" role="status">
-              当前状态已达到本次操作意图，无需再次提交；本次只读取了当前配置。
-            </p>
-          )}
-          <dl className="mf-storage-detail-facts">
-            <div className="mf-storage-detail-fact">
-              <dt>当前位置</dt>
-              <dd>
-                {rootPathLabel(
-                  detail.storage.type,
-                  detail.storage.location.rootPath,
-                )}
-              </dd>
-            </div>
-            <div className="mf-storage-detail-fact">
-              <dt>当前状态</dt>
-              <dd>
-                {detail.storage.enabled ? "已启用" : "已停用"} · 共{" "}
-                {detail.references.total} 项库引用
-              </dd>
-            </div>
-          </dl>
-          {blocked && (
-            <div className="mf-status mf-status-error" role="alert">
-              <h2>{action === "remove" ? "仍有库引用" : "仍有启用的库引用"}</h2>
-              <p>
-                {action === "remove"
-                  ? "移除前必须解除全部引用，包括已停用的库。"
-                  : "停用前请把这些库改绑到其他已启用的存储，或先停用对应库。"}
+      )}
+      <ScrollRegion
+        className="mf-modal-body mf-modal-body-scroll"
+        frameClassName="mf-modal-body-frame"
+        axis="y"
+        label="存储操作确认正文"
+        focusable
+        role="region"
+      >
+        <p>
+          {action === "remove"
+            ? "仅移除配置，不会删除磁盘或远程存储上的文件。"
+            : target === "disable"
+              ? "停用后配置仍保留，新的库绑定和媒体操作不再使用此存储。"
+              : "启用后，此存储可重新用于新的库绑定与媒体操作。"}
+        </p>
+        {detail !== null && (
+          <>
+            <dl className="mf-storage-detail-facts">
+              <div className="mf-storage-detail-fact">
+                <dt>当前位置</dt>
+                <dd>
+                  {rootPathLabel(
+                    detail.storage.type,
+                    detail.storage.location.rootPath,
+                  )}
+                </dd>
+              </div>
+              <div className="mf-storage-detail-fact">
+                <dt>当前状态</dt>
+                <dd>
+                  {detail.storage.enabled ? "已启用" : "已停用"} · 共{" "}
+                  {detail.references.total} 项库引用
+                </dd>
+              </div>
+            </dl>
+            {targetReached && (
+              <p role="status">
+                当前状态已达到本次操作意图，无需再次提交；本次只读取了当前配置。
               </p>
-              {impact !== null && impact.references.length > 0 && (
-                <ul>
-                  {impact.blocked.map((entry) => (
-                    <li key={`${entry.kind}-${entry.id}`}>
-                      {entry.kind}「{entry.name}」({entry.id}) ·{" "}
-                      {entry.enabled ? "已启用" : "已停用"}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {impact?.incomplete && (
-                <p>引用清单不完整；请先到对应库页面核对全部引用。</p>
-              )}
-            </div>
-          )}
-        </>
-      ) : null}
+            )}
+            {blocked && (
+              <div>
+                {impact.blocked.length > 0 && (
+                  <ul>
+                    {impact.blocked.map((entry) => (
+                      <li key={`${entry.kind}-${entry.id}`}>
+                        {entry.kind}「{entry.name}」({entry.id}) ·{" "}
+                        {entry.enabled ? "已启用" : "已停用"}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {impact.incomplete && (
+                  <p>引用清单不完整；请先到对应库页面核对全部引用。</p>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </ScrollRegion>
     </ModalCardShell>
   );
 }
@@ -1728,6 +1755,10 @@ export function StorageManagementPage() {
   // Web workspace browses the complete Active object set; there is no provider
   // type filter here, so no stale type/query can ever combine with a page.
   const [afterCursor, setAfterCursor] = useState<string | null>(null);
+  const [silentLifecycleRead, setSilentLifecycleRead] = useState<{
+    readonly principalId: string | null;
+    readonly after: string | null;
+  } | null>(null);
   const [detailIntent, setDetailIntent] = useState<StorageViewIntent | null>(
     null,
   );
@@ -1977,7 +2008,10 @@ export function StorageManagementPage() {
   // waiting line flashes in and out.
   const pendingUpdate =
     awaitingInventory || (inventoryQuery.isFetching && inventory !== null);
-  const showUpdateWait = useReadReveal(pendingUpdate);
+  const silentUpdate =
+    silentLifecycleRead?.principalId === token &&
+    silentLifecycleRead.after === afterCursor;
+  const showUpdateWait = useReadReveal(pendingUpdate && !silentUpdate);
   const pendingUpdateNamesWrite =
     savedRowRevision !== null &&
     savedRowRevision.after === afterCursor &&
@@ -1995,6 +2029,17 @@ export function StorageManagementPage() {
       queryKey: [STORAGE_INVENTORY_QUERY_KEY],
     });
   }, [queryClient]);
+  const refreshLifecycleInventory = useCallback(() => {
+    const read = { principalId: token, after: afterCursor };
+    setSilentLifecycleRead(read);
+    void queryClient
+      .invalidateQueries({ queryKey: [STORAGE_INVENTORY_QUERY_KEY] })
+      .finally(() => {
+        setSilentLifecycleRead((current) =>
+          current === read ? null : current,
+        );
+      });
+  }, [queryClient, token, afterCursor]);
 
   const activeDetailIntent =
     detailIntent !== null && detailIntent.principalId === token
@@ -2007,6 +2052,15 @@ export function StorageManagementPage() {
   const detailExit = useModalCardExit();
   const editExit = useModalCardExit();
   const lifecycleExit = useModalCardExit();
+  const lifecycleShowing =
+    lifecycle !== null &&
+    (lifecycle.detail !== null || lifecycle.error !== null);
+  const abandonLifecyclePreflight = () => {
+    if (lifecycle === null || lifecycleShowing) return;
+    lifecycleRequestRef.current += 1;
+    lifecycleInvokerRef.current = null;
+    setLifecycle(null);
+  };
 
   const loadLifecycleConfirmation = useCallback(
     async (item: StorageRowItem, requestId: number, key: string) => {
@@ -2057,30 +2111,35 @@ export function StorageManagementPage() {
                 needsVerify: true,
               },
         );
-        refreshInventoryAuthority();
+        refreshLifecycleInventory();
         return;
       }
       try {
         const detail = await fetchStorageDetail(token, item.id);
         if (lifecycleRequestRef.current !== requestId) return;
+        const matchesAuthority =
+          detail.activeConfiguration?.revisionId ===
+            authority.model.expectedRevisionId &&
+          (detail.activeConfiguration.revisionSequence ??
+            detail.activeConfiguration.version) ===
+            authority.model.expectedVersion;
         setLifecycle((current) =>
           current === null || current.key !== key
             ? current
             : {
                 ...current,
                 reading: false,
-                error: null,
-                detail,
-                authority: authority.model,
-                needsVerify:
-                  detail.activeConfiguration === null ||
-                  detail.activeConfiguration.revisionId !==
-                    authority.model.expectedRevisionId ||
-                  (detail.activeConfiguration.revisionSequence ??
-                    detail.activeConfiguration.version) !==
-                    authority.model.expectedVersion,
+                error: matchesAuthority
+                  ? null
+                  : "读取时当前配置已变化，本次没有提交。请核实当前状态后再决定。",
+                detail: matchesAuthority ? detail : current.detail,
+                authority: matchesAuthority
+                  ? authority.model
+                  : current.authority,
+                needsVerify: !matchesAuthority,
               },
         );
+        if (!matchesAuthority) refreshLifecycleInventory();
       } catch (error) {
         if (lifecycleRequestRef.current !== requestId) return;
         const category =
@@ -2100,7 +2159,7 @@ export function StorageManagementPage() {
         );
       }
     },
-    [inventory, retainedPageFailure, token, refreshInventoryAuthority],
+    [inventory, retainedPageFailure, token, refreshLifecycleInventory],
   );
 
   const openPersistedCopyIntent = useCallback(
@@ -2315,29 +2374,36 @@ export function StorageManagementPage() {
     [loadLifecycleConfirmation, openPersistedLifecycleIntent, token],
   );
 
-  const focusAfterLifecycleSuccess = useCallback(
+  const lifecycleReturnFocus = useCallback(
     (action: StorageLifecycleConfirmationAction, item: StorageRowItem) => {
-      window.setTimeout(() => {
-        if (action === "toggle") {
-          document
-            .getElementById(`mf-more-storage-${item.id}`)
-            ?.focus({ preventScroll: true });
-          return;
-        }
-        const row = document
-          .getElementById(`mf-view-storage-${item.id}`)
-          ?.closest("tr");
-        const adjacent =
-          row?.nextElementSibling?.querySelector<HTMLElement>(
-            "[id^='mf-view-storage-']",
-          ) ??
-          row?.previousElementSibling?.querySelector<HTMLElement>(
-            "[id^='mf-view-storage-']",
-          );
-        (adjacent ?? document.getElementById("mf-add-storage-button"))?.focus({
-          preventScroll: true,
-        });
-      }, 0);
+      const row = document
+        .getElementById(`mf-view-storage-${item.id}`)
+        ?.closest("tr");
+      const entries =
+        action === "toggle"
+          ? [`mf-more-storage-${item.id}`]
+          : [row?.nextElementSibling, row?.previousElementSibling].flatMap(
+              (neighbor) => {
+                const view = neighbor?.querySelector<HTMLElement>(
+                  "[id^='mf-view-storage-']",
+                );
+                return view === null || view === undefined ? [] : [view.id];
+              },
+            );
+      return () => {
+        window.setTimeout(() => {
+          const entry = entries
+            .map((id) => document.getElementById(id))
+            .find(
+              (element) =>
+                element !== null &&
+                !element.matches(":disabled, [aria-disabled='true']"),
+            );
+          (entry ?? document.getElementById("mf-add-storage-button"))?.focus({
+            preventScroll: true,
+          });
+        }, 0);
+      };
     },
     [],
   );
@@ -2346,20 +2412,21 @@ export function StorageManagementPage() {
     (message: string) => {
       const current = lifecycle;
       if (current === null) return;
+      const returnFocus = lifecycleReturnFocus(current.action, current.item);
       showStorageToast(message);
-      refreshInventoryAuthority();
+      refreshLifecycleInventory();
       lifecycleExit.beginClose(() => {
         setLifecycle(null);
         lifecycleInvokerRef.current = null;
-        focusAfterLifecycleSuccess(current.action, current.item);
+        returnFocus();
       });
     },
     [
       lifecycle,
       lifecycleExit,
-      refreshInventoryAuthority,
+      refreshLifecycleInventory,
       showStorageToast,
-      focusAfterLifecycleSuccess,
+      lifecycleReturnFocus,
     ],
   );
 
@@ -2446,7 +2513,7 @@ export function StorageManagementPage() {
       );
       // Reread the same page either way: it is a read-only query, never a
       // resend, and an unconfirmed receipt keeps its own verification entry.
-      refreshInventoryAuthority();
+      refreshLifecycleInventory();
       return;
     }
     forgetLifecycleIntent(submittedIntent.key);
@@ -2458,19 +2525,19 @@ export function StorageManagementPage() {
   }, [
     lifecycle,
     token,
-    refreshInventoryAuthority,
+    refreshLifecycleInventory,
     finishLifecycle,
     rememberLifecycleIntent,
     forgetLifecycleIntent,
   ]);
 
   const verifyLifecycle = useCallback(async () => {
-    if (lifecycle === null) return;
+    if (lifecycle === null || lifecycle.reading) return;
     const currentState = lifecycle;
     const verificationId = ++lifecycleRequestRef.current;
     const stillCurrent = () => lifecycleRequestRef.current === verificationId;
     setLifecycle((current) =>
-      current === null ? null : { ...current, reading: true, error: null },
+      current === null ? null : { ...current, reading: true },
     );
     if (currentState.unknown) {
       const before = await fetchStorageAuthority(token);
@@ -3360,9 +3427,12 @@ export function StorageManagementPage() {
               <InventoryHeader
                 canManage={data.canManage && !saveMutation.isPending}
                 available={data.available}
-                onAdd={openAddDrawer}
+                onAdd={() => {
+                  abandonLifecyclePreflight();
+                  openAddDrawer();
+                }}
               />
-              {lifecycle !== null && (
+              {lifecycleShowing && (
                 <StorageLifecycleConfirmCard
                   action={lifecycle.action}
                   item={lifecycle.item}
@@ -3416,8 +3486,14 @@ export function StorageManagementPage() {
                   data={data}
                   cursor={afterCursor}
                   stale={retainedPageFailure}
-                  onContinue={() => setAfterCursor(data.nextAfter)}
-                  onReset={() => setAfterCursor(null)}
+                  onContinue={() => {
+                    abandonLifecyclePreflight();
+                    setAfterCursor(data.nextAfter);
+                  }}
+                  onReset={() => {
+                    abandonLifecyclePreflight();
+                    setAfterCursor(null);
+                  }}
                 />
               )}
               {pendingLifecycleIntents.length > 0 && (
@@ -3487,10 +3563,15 @@ export function StorageManagementPage() {
                   items={rows}
                   canManage={data.canManage && !saveMutation.isPending}
                   stale={retainedPageFailure}
-                  busyStorageId={lifecycle?.busy ? lifecycle.item.id : null}
+                  busyStorageId={
+                    lifecycle?.busy || lifecycle?.reading
+                      ? lifecycle.item.id
+                      : null
+                  }
                   updatedStorageId={revealedRowId}
                   onView={(id) => {
                     if (data.active === null || token === null) return;
+                    abandonLifecyclePreflight();
                     setDetailIntent({
                       intentId: ++detailIntentIdRef.current,
                       principalId: token,
@@ -3499,10 +3580,12 @@ export function StorageManagementPage() {
                     });
                   }}
                   onEdit={(id) => {
+                    abandonLifecyclePreflight();
                     void openEditDrawer(id);
                   }}
                   onAction={(action, item, invoker) => {
                     if (action === "copy") {
+                      abandonLifecyclePreflight();
                       openCopyDrawer(item, invoker);
                       return;
                     }
