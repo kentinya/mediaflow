@@ -1,11 +1,117 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task PATCH-20261203-1 — 存储操作反馈与清单位置稳定
 
-B 独立验收 **PASS**：`PATCH-20261203-1` — 存储保存反馈与清单位置稳定（T3）。
-完整审查范围：`c9944f2ec186bfc3e7d285802c4baf18422c7eec..8b54a062870b881a9407f3d19ce3d1800867746e`。
-产品候选 `c6c87b3b`；Task 范围、返修和 Developer 交接见 `8b54a062:TASK.md`。
+2026-12-03，用户在测试站发现启用、停用、移除仍会闪动，明确要求打回同一独立 Task。
+本轮只修这三个入口的反馈。保留原 Task Base 和上一轮验收（`8ba02416:TASK.md`）；
+原合同和 Developer 交接在 `8b54a062:TASK.md`。Slice 60 已关闭，不是本 Task 的父 Slice。
 
-- 添加、编辑、复制保持卡片稳定：成功有短提示，失败用中文浮层说明并保留输入。窄屏原生复制在发布后丢失回执，点「核实当前状态」读到停用副本，全程只有一次写入。
-- 已移除按类型筛选和类型数量汇总，保留表格类型列、表单类型字段和原 API 契约。`390×520` 从末页编辑保存，读回等待、失败和重新读取成功时，表格及横纵滚动位置均未变化；两次回读使用同一游标，只有一次写入。新行入表高亮一次，之后可返回第一页；另复验慢读超过成功提示后仍有行高亮。
-- Vitest **179** 例、模拟 API 浏览器 **55** 例、真实 Python／SQLite 浏览器 **10** 例、Python 保存与存储操作 **48** 例通过。构建、类型、Lint、格式、治理及 diff 检查通过。本轮未复现既有的放弃未保存卡片焦点偶发问题。日志与截图在本机 `.git/validation-evidence/8b54a062/b-review/`。
+```text
+Task ID: PATCH-20261203-1
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: FIX REQUIRED
+Task Base: c9944f2ec186bfc3e7d285802c4baf18422c7eec
+Difficulty: Medium
+Test Level: T3
+Planner / Reviewer: B
+Implementation Authorization: USER AUTHORIZED
+```
 
-无后续 Task；Slice 60、Roadmap、Progress 不变。未推送、未部署。
+返修规划前：`main @ 8ba0241687b93cc397a7269cb10697b4602377c0`，工作区与暂存区干净，治理检查通过。
+依据 [Development Workflow](docs/development-workflow.md#31-independent-minor-bugs)、
+[存储管理旅程](docs/product-experience.md#storage-management-and-root-recovery)、
+[配置权威](docs/architecture.md#configuration-authority-and-runtime-binding)、
+`UX-001/002/004/007/009`、`REQ-STO-004/005`、`V2-UX-007/008/015`。
+
+## 目标
+
+从「存储管理 → 某行的更多 → 启用／停用／移除配置」进入确认卡，在原位读清对象、影响及库引用。
+点击确认后，卡片内容、按钮和列表都不因等待而闪动；正常完成直接返回原清单，状态变化或行消失就是结果。
+只有遇到问题，卡片才弹中文说明和下一步。结果待确认时，点「核实当前状态」只读，不重发。
+
+参考《MediaFlow-存储保存反馈-离线设计稿.html》的「保存结果 → 保存结果待确认」：
+打开「编辑 本地媒体」，逐步点到「保存并激活」。请求在途不换文案、不挪位；未收到可确认回执后，
+浮层覆盖在原卡上方，不挤原正文或页脚。固定参考：
+`.git/validation-evidence/0ee7946c/b-storage-review/offline-reference.html`，SHA-256
+`9e5370fdb48d2b36688b1ca04d3d92129cf34132384bf5143216256255d31164`。不改离线稿。
+
+## Developer 实施指导
+
+1. **稳定入口与确认卡。** 在 `StorageManagementPage.tsx` 的 `StorageMoreMenu`、
+   `StorageLifecycleConfirmCard` 和 `loadLifecycleConfirmation` 调整呈现。首次读取沿用当前存储、
+   库引用和 Active 校验，读到确认所需信息后再展示完整卡；读取失败时展示所选对象和可操作的问题层，
+   不先闪一个「正在读取」卡壳。移除「提交中...」「处理中…」和确认流程的等待文案及转圈。
+   确认、取消、关闭按钮保持原文、尺寸、位置和可读样式；在途及退场仍禁止重复写及原本不允许的关闭。
+   在存储专用样式处理，不更动共享按钮、弹层或退场机制。
+2. **问题覆盖原卡，不替换正文。** 参照保存浮层，在卡片上方居中呈现引用拦截、读失败、
+   明确拒绝、并发变化及结果待确认。在窄屏也能阅读和操作；保留对象、影响、原有引用说明和长内容滚动。
+   给出中文原因、已知结果和相关下一步；核对或重读按钮放浮层内，不插入页脚。
+   `verifyLifecycle` 发起只读核对时不清空问题层、不改正文或按钮文案；读取失败仍说明结果未确认。
+   引用阻塞仍不可确认；并发后以新状态供用户复核，若仍需操作，必须再次显式确认。
+   已发写请求未确认时，保留现有待核对记录和清单入口，即便关闭卡片、原存储行已消失，也能核实原对象。
+3. **成功安静返回。** `finishLifecycle` 对这三个入口取消成功短提示，直接完成原退场并按实际读回更新
+   同一页；只读核实后确认目标已达也如此。与此流程关联的清单回读不显示「正在更新清单」等进度，
+   但真的读不回来仍显示「清单未更新／重新读取」，保留同页、分页区和旧行权限限制，重试只读原游标。
+   沿用列表焦点返回：启停回到该行，移除回到可用的邻行或页面入口，不主动把页面拉回顶部。
+4. **同步契约与测试。** 更新 `docs/product-experience.md` 存储旅程和 `docs/v2-requirements.md`
+   对三项成功短提示、回读及核对呈现的现行描述。只替换相关旧断言：保留复制成功短提示，启停移除改为
+   核对 Active 读回和无提示。沿用现有请求夹具和真实 Python／SQLite 入口新增 `lifecycle feedback` 用例。
+
+## 验收
+
+- [ ] 从实际「更多」依次停用、启用、移除同一测试对象。等首次读和写回执时，无壳卡、进度提示或转圈。
+  对比桌面与 390×520、浅色与深色、键盘及减少动态效果：完整卡出现后，到提交、问题浮层、核对和退场，
+  正文与页脚不因等待重排；确认／取消／关闭和行内「更多」不换文案、不因忙碌变色或跳位。
+  每次显式确认只发一次相应写请求。
+- [ ] 每项正常成功无 toast、无清单进度；读回后同一页显示真实的已启用、已停用或移除结果。
+  慢读不提前改变行；若回读失败，保持滚动和分页区，只显示实际问题；重读使用同一游标且不重发写请求。
+- [ ] 已有库引用、明确拒绝、首次读取失败或并发换版时，只出现中文问题浮层，给可操作的恢复路径。
+  继续保护被引用对象、权限和 Active 核对；查看长路径、长引用时不挡住必要操作。
+- [ ] 通过原入口模拟发布后丢失回执：原卡不缩、页脚不加入核对按钮；点「核实当前状态」时原提示保留。
+  核对失败或两次 Active 不同不报成功；只有精确对象核对满足现行判定才退场。不把通用 404 当成已移除。
+  从清单重新打开待核对记录，即使该行已消失，仍只读核对，不重复移除。
+- [ ] 此前验收的添加／编辑／复制反馈、无类型筛选和数量区、慢读高亮及末页回读／失败／恢复不回归。
+
+## 测试分工
+
+### Developer — 本轮受影响检查
+
+```sh
+npm --prefix web run test -- run src/features/storage/StorageManagementPage.test.tsx -t 'lifecycle feedback|centered card|unknown enable|blocks disable|truncated references|older Active|unknown lifecycle|lost removal|generic 404|removal verification|marks the row busy|reread'
+npm --prefix web run typecheck
+npm --prefix web run lint
+npm --prefix web run format:check
+npm --prefix web run build
+npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts -g 'lifecycle feedback|confirmation cards stay compact|real More menu|storage feedback'
+npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'lifecycle feedback'
+git diff --check
+python3 scripts/check_governance.py
+```
+
+覆盖稳定在途、真实发布、明确失败、待核对、一次写入及既有分页回读；真实浏览器用临时 SQLite。
+交 `READY FOR B REVIEW` 时记录候选 SHA、实际命令与结果、剩余问题。
+
+### B — 完整复核与验收
+
+独立审查完整 `Task Base..候选 Head`；从页面重走启停移除和确认后的清单回读，独立验证发布后
+丢回执的只读核对，并重评上一轮全部已验收结果。执行上述静态门禁与：
+
+```sh
+npm --prefix web run test -- run src/features/storage src/entities/storage src/shared/api/storage-management-api.test.ts
+npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts
+npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts
+.venv/bin/python -m unittest discover -s tests -p test_storage_page_local_save.py
+.venv/bin/python -m unittest discover -s tests -p test_v2_storage_operations.py
+```
+
+T3 覆盖实际写入、读回和恢复链路；本轮不改后端权限、引用阻塞、精确核对、写入语义或共享弹层。
+不改添加／编辑／复制成功提示、普通翻页或清单 API；不重开 Slice，不改 Roadmap 或 Progress。
+
+## B 复核结果
+
+- **FIX REQUIRED**（`8ba0241687b93cc397a7269cb10697b4602377c0`）。登录进入存储管理，从
+  「OpenList 媒体 → 更多」依次停用、启用、移除。390×520 实测中，三个确认按钮等回执时从
+  原文换为「提交中...」，宽度 86 → 84 px，确认和取消都变色。移除发布后回执丢失，报错替换卡片
+  正文并插入核对按钮，卡片高 323 → 282 px，点核对又换成读取正文，降到 208 px。
+- 已对照离线稿的「保存并激活 → 保存结果待确认」，浮层出现前后原卡和页脚位置一致。
+  日志和截图在 `.git/validation-evidence/8ba02416/b-more-feedback-base/`。
+- 本次仅复现阻塞并调整 Task。修正留在本 Task，完整验收待 Developer 提交返修候选。
