@@ -1497,6 +1497,48 @@ test.describe("Storage management", () => {
     });
   }
 
+  test("lifecycle feedback reveals the disabled status after the card has faded", async ({
+    page,
+  }) => {
+    await resetStorage(page);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await connect(page);
+    await openStorageManagement(page);
+    const row = page.locator(".mf-storage-table tr").filter({
+      hasText: "OpenList 媒体",
+    });
+    await row.getByLabel("更多操作 OpenList 媒体").click();
+    await row.getByRole("menuitem", { name: "停用" }).click();
+    const card = page.getByRole("dialog", { name: "停用存储 OpenList 媒体" });
+    const paused = await page.addStyleTag({
+      content:
+        ".mf-modal-layer-exiting > .mf-modal-backdrop { animation-play-state: paused; }",
+    });
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "POST" && path.startsWith("/api/storages/")) {
+        writes.push(path);
+      }
+    });
+    const readback = page.waitForResponse(
+      /\/api\/operations\/storage-management\/inventory.*$/,
+    );
+    await card.getByRole("button", { name: "确认停用" }).click();
+    await expect(page.getByText("已停用「OpenList 媒体」。")).toBeVisible();
+    expect((await readback).ok()).toBe(true);
+    // Hold the exit past the normal animation length while the list rereads.
+    await page.waitForTimeout(250);
+    await expect(card).toHaveCount(1);
+    await expect(row.getByText("已启用", { exact: true })).toBeVisible();
+    await expect(row.getByText("已停用", { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/正在更新清单/)).toHaveCount(0);
+    await paused.evaluate((style) => (style as HTMLStyleElement).remove());
+    await expect(card).toHaveCount(0);
+    await expect(row.getByText("已停用", { exact: true })).toBeVisible();
+    expect(writes).toEqual(["/api/storages/openlist-media/disable"]);
+  });
+
   for (const scenario of [
     { scheme: "light", width: 390 },
     { scheme: "dark", width: 320 },
@@ -1643,21 +1685,18 @@ test.describe("Storage management", () => {
         expectedIds: readonly string[],
       ) => {
         const problem = card.getByRole("alert", { name: "存储操作问题" });
-        if (removing) {
-          await expect(
-            card.getByRole("heading", { name: "仍有启用的库引用" }),
-          ).toBeVisible();
-          await expect(
-            card.getByText(/解除全部引用，包括已停用的库/),
-          ).toBeVisible();
-        } else {
-          await expect(problem.getByText("仍有启用的库引用")).toBeVisible();
-          await problem.getByRole("button", { name: "查看库引用" }).click();
-        }
+        await expect(
+          card.getByRole("heading", { name: "仍有启用的库引用" }),
+        ).toBeVisible();
+        await expect(
+          card.getByText(
+            removing
+              ? /解除全部引用，包括已停用的库/
+              : /改绑到其他已启用的存储/,
+          ),
+        ).toBeVisible();
         await expect(problem).toHaveCount(0);
-        const body = card.getByRole("region", {
-          name: removing ? "存储库引用" : "存储操作确认正文",
-        });
+        const body = card.getByRole("region", { name: "存储库引用" });
         const references = card.getByRole("listitem");
         await expect(references).toHaveCount(expectedIds.length);
         for (const [index, expectedId] of expectedIds.entries()) {
@@ -1682,25 +1721,21 @@ test.describe("Storage management", () => {
           );
           expect(geometry.wraps).toBe(true);
         }
-        await expect
-          .poll(() =>
-            body.evaluate(
-              (element) => element.scrollHeight > element.clientHeight,
-            ),
-          )
-          .toBe(true);
         if (removing) {
-          await expect(
-            card.getByRole("button", { name: "确认移除" }),
-          ).toHaveCount(0);
-        } else {
-          await expect(
-            card.getByRole("button", { name: "确认停用" }),
-          ).toBeDisabled();
+          await expect
+            .poll(() =>
+              body.evaluate(
+                (element) => element.scrollHeight > element.clientHeight,
+              ),
+            )
+            .toBe(true);
         }
-        const cancel = card.getByRole("button", {
-          name: removing ? "知道了" : "取消",
-        });
+        await expect(
+          card.getByRole("button", {
+            name: removing ? "确认移除" : "确认停用",
+          }),
+        ).toHaveCount(0);
+        const cancel = card.getByRole("button", { name: "知道了" });
         await expect(cancel).toBeEnabled();
         await cancel.click();
         await expect(card).toHaveCount(0);
@@ -1708,7 +1743,7 @@ test.describe("Storage management", () => {
 
       await openAction("停用");
       await assertBlockedReferences(
-        page.getByRole("dialog", { name: "停用存储 本地媒体" }),
+        page.getByRole("alertdialog", { name: "仍有启用的库引用 本地媒体" }),
         false,
         [longReferenceId],
       );

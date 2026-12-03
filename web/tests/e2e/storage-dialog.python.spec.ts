@@ -585,32 +585,44 @@ test("lifecycle feedback verifies a real removal after the reply is lost", async
   ]);
 });
 
-test("lifecycle feedback opens only the reference card for a real blocked removal", async ({
+test("lifecycle feedback opens only the reference card for real reference blocks", async ({
   page,
 }) => {
   await openStorage(page);
   const writes: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
-    if (request.method() === "DELETE") writes.push(path);
+    if (
+      path.startsWith("/api/storages/") &&
+      ["POST", "DELETE"].includes(request.method())
+    ) {
+      writes.push(path);
+    }
   });
   const more = page.getByLabel("更多操作 Source");
-  await more.click();
-  await page.getByRole("menuitem", { name: "移除配置" }).click();
-  const blocked = page.getByRole("alertdialog", {
-    name: "仍有启用的库引用 Source",
-  });
-  await expect(blocked).toBeVisible();
-  await expect(page.locator(".mf-modal-layer")).toHaveCount(1);
-  await expect(blocked.getByText(/Retirement stability.*已启用/)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "移除存储配置" })).toHaveCount(
-    0,
-  );
-  await expect(page.getByRole("button", { name: "确认移除" })).toHaveCount(0);
-  await expect(blocked.getByRole("alert")).toHaveCount(0);
-  await blocked.getByRole("button", { name: "知道了" }).click();
-  await expect(blocked).toHaveCount(0);
-  await expect(more).toBeFocused();
+  for (const [action, confirmation, command] of [
+    ["停用", "停用存储", "确认停用"],
+    ["移除配置", "移除存储配置", "确认移除"],
+  ]) {
+    await more.click();
+    await page.getByRole("menuitem", { name: action }).click();
+    const blocked = page.getByRole("alertdialog", {
+      name: "仍有启用的库引用 Source",
+    });
+    await expect(blocked).toBeVisible();
+    await expect(page.locator(".mf-modal-layer")).toHaveCount(1);
+    await expect(
+      blocked.getByText(/Retirement stability.*已启用/),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: confirmation })).toHaveCount(
+      0,
+    );
+    await expect(page.getByRole("button", { name: command })).toHaveCount(0);
+    await expect(blocked.getByRole("alert")).toHaveCount(0);
+    await blocked.getByRole("button", { name: "知道了" }).click();
+    await expect(blocked).toHaveCount(0);
+    await expect(more).toBeFocused();
+  }
   expect(writes).toEqual([]);
 });
 

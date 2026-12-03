@@ -771,8 +771,9 @@ read/check.
   vertically without moving the action buttons. The full card opens after its facts have been read.
   While the command or a follow-up read is pending, the card and its buttons stay unchanged without
   progress text or spinners. Cancel does not write. Enabled library references
-  block Disable; any library reference blocks Remove. A blocked Remove opens only the reference
-  card, with the library states and how to clear those references, not a removal confirmation.
+  block Disable; any library reference blocks Remove. A reference block opens only the reference
+  card, with the relevant libraries and what to change, not a second confirmation. A blocked
+  Disable lists enabled libraries only; a blocked Remove also lists disabled libraries.
   Enable does not apply the Disable reference check. Remove changes configuration only, never
   physical files.
 - **Browse:** the table browses the complete Active set through the bounded `继续显示更多` /
@@ -795,9 +796,10 @@ read/check.
   only if the published successor puts the row in the table, so a slow reread can still highlight
   it after the short message has gone. Successful Enable, Disable and Remove also let the
   confirmation card and backdrop finish fading before closing, without delaying the success message.
-  A confirmed removal rereads the list in parallel but keeps it still during the fade. Once
-  the card is gone and the readback confirms the row is gone, following rows move into place
-  once, or update immediately with reduced motion.
+  Confirmed Disable and Remove reread the list in parallel but keep it still during the fade.
+  Once the card is gone and the readback confirms the change, the disabled status appears or
+  the rows following the removed row move into place once. Reduced motion updates without a fade
+  or slide.
 - **List readback:** a slow Add/Edit/Copy reread states at a stable position that the list is
   updating. Enable, Disable and Remove reread the same page without a progress message. If the
   reread is temporarily unavailable, the same account and page keep their last list explicitly

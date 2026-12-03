@@ -251,3 +251,23 @@ npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/
 
 Vitest **17** 例、模拟 API Playwright **8** 例、真实 Python／SQLite Playwright **4** 例通过。
 类型、Lint、格式、生产构建、治理与差异检查通过。8787 仍为 `412b8ac7`，B 复核未恢复。
+
+## 「停用」返修：与移除一致的单张引用卡
+
+开工时 `main @ 6965f9bb`，工作区干净，治理检查通过。从「存储管理 → 更多 → 停用」
+复用已有精确引用读取：有启用库时只打开「仍有启用的库引用」卡，直接列出库及处理方式，
+无停用确认按钮或第二层，未读全不放行；只有停用库引用时仍可停用，不放宽移除规则。
+停用确认成功时并行回读原清单，遮罩淡完再显示读回的「已停用」，右上角成功提示照常。
+不增加过程提示，不改启用、写权限、并发或待核对。验收走实际 Source 和临时无启用引用存储
+的入口，覆盖零写阻塞、一次成功停用、迟到读回、移除单卡和窄屏长引用。
+
+```sh
+npm --prefix web run test -- run src/features/storage/StorageManagementPage.test.tsx -t 'blocks disable|blocks removal|lifecycle feedback|unknown lifecycle|truncated references'
+npm --prefix web run test:e2e -- tests/e2e/storage-management.spec.ts -g 'lifecycle feedback|real More menu|blocking lifecycle references'
+npm --prefix web run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'lifecycle feedback'
+```
+
+**Developer 交接：** Vitest **6** 例、模拟 API Playwright **6** 例、真实 Python／SQLite
+Playwright **3** 例通过，验证已读回的停用状态不抢在遮罩退场前显示，真实 Source 的引用卡没有写请求。
+类型、Lint、格式、构建、治理和差异检查通过。日志在
+`.git/validation-evidence/6965f9bb/disable-followup/`。8787 仍为 `6965f9bb`，B 复核未恢复。

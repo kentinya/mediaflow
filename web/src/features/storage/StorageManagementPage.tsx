@@ -966,12 +966,11 @@ function StorageLifecycleConfirmCard({
     detail === null ? null : lifecycleBlockingReferences(detail, target);
   const blocked =
     impact !== null && (impact.blocked.length > 0 || impact.incomplete);
-  const referenceOnly = action === "remove" && blocked && error === null;
   const targetReached =
     action === "toggle" &&
     detail !== null &&
     detail.storage.enabled === (target === "enable");
-  const [reviewingReferences, setReviewingReferences] = useState(false);
+  const referenceOnly = blocked && !targetReached && error === null;
   const title = referenceOnly
     ? impact.blocked.some((entry) => entry.enabled)
       ? "仍有启用的库引用"
@@ -993,8 +992,6 @@ function StorageLifecycleConfirmCard({
   const confirmLocked =
     reading || busy || closing || needsVerify || unknown || error !== null;
   const closeLocked = busy || closing;
-  const showReferenceProblem =
-    blocked && !referenceOnly && !reviewingReferences;
   const blockedReferences = blocked && (
     <div>
       {impact.blocked.length > 0 && (
@@ -1017,7 +1014,7 @@ function StorageLifecycleConfirmCard({
       layerRef={layer.layerRef}
       closing={closing}
       busy={reading || busy}
-      role={action === "remove" ? "alertdialog" : "dialog"}
+      role={referenceOnly || action === "remove" ? "alertdialog" : "dialog"}
       title={title}
       titleId="mf-storage-lifecycle-title"
       accessibleName={`${title} ${item.name}`}
@@ -1060,40 +1057,19 @@ function StorageLifecycleConfirmCard({
         </>
       }
     >
-      {(error !== null || showReferenceProblem) && (
+      {error !== null && (
         <StorageProblem label="存储操作问题">
-          {error !== null ? (
-            <>
-              <p>{error}</p>
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                aria-disabled={reading || closing || undefined}
-                onClick={() => {
-                  if (!reading && !closing) onVerify();
-                }}
-              >
-                {unknown || needsVerify ? "核实当前状态" : "重新读取"}
-              </button>
-            </>
-          ) : (
-            <>
-              <h3>仍有启用的库引用</h3>
-              <p>停用前请把这些库改绑到其他已启用的存储，或先停用对应库。</p>
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                onClick={() => {
-                  layer.layerRef.current
-                    ?.querySelector<HTMLElement>(".mf-modal-body-scroll")
-                    ?.focus({ preventScroll: true });
-                  setReviewingReferences(true);
-                }}
-              >
-                查看库引用
-              </button>
-            </>
-          )}
+          <p>{error}</p>
+          <button
+            type="button"
+            className="mf-button mf-button-secondary"
+            aria-disabled={reading || closing || undefined}
+            onClick={() => {
+              if (!reading && !closing) onVerify();
+            }}
+          >
+            {unknown || needsVerify ? "核实当前状态" : "重新读取"}
+          </button>
         </StorageProblem>
       )}
       <ScrollRegion
@@ -1106,7 +1082,11 @@ function StorageLifecycleConfirmCard({
       >
         {referenceOnly ? (
           <p>
-            本次未移除配置。请先在对应库中解除全部引用，包括已停用的库，再重新发起移除。
+            {target === "remove"
+              ? "本次未移除配置。请先在对应库中解除全部引用，包括已停用的库，再重新发起移除。"
+              : impact.blocked.length > 0
+                ? "本次未停用。请先把这些库改绑到其他已启用的存储，或停用对应库，再重新发起停用。"
+                : "本次未停用。核对全部引用后，再重新发起停用。"}
           </p>
         ) : (
           <p>
@@ -2009,13 +1989,13 @@ export function StorageManagementPage() {
   );
 
   const inventory = inventoryQuery.data ?? null;
-  const retainedRemovalPage = confirmedLifecycleExit?.retainedPage;
-  const heldRemovalPage =
-    retainedRemovalPage?.principalId === token &&
-    retainedRemovalPage.after === afterCursor
-      ? retainedRemovalPage
+  const retainedLifecyclePage = confirmedLifecycleExit?.retainedPage;
+  const heldLifecyclePage =
+    retainedLifecyclePage?.principalId === token &&
+    retainedLifecyclePage.after === afterCursor
+      ? retainedLifecyclePage
       : null;
-  const heldInventory = heldRemovalPage?.inventory ?? null;
+  const heldInventory = heldLifecyclePage?.inventory ?? null;
   const shownInventory = heldInventory ?? inventory;
   const rows = useMemo(
     () => (shownInventory === null ? [] : toRowItem(shownInventory)),
@@ -2040,7 +2020,7 @@ export function StorageManagementPage() {
     [lifecycleIntentEntries, token],
   );
   const shownLifecycleIntents =
-    heldRemovalPage?.pendingIntents ?? pendingLifecycleIntents;
+    heldLifecyclePage?.pendingIntents ?? pendingLifecycleIntents;
   // The table keeps the previous bounded page visible while a continuation
   // read is in flight. `isPlaceholderData` is the only truthful signal that
   // those rows belong to the previous read, so continuation and empty-state
@@ -2543,10 +2523,10 @@ export function StorageManagementPage() {
         };
       }
       setConfirmedLifecycleExit({
-        // Read back in parallel, but do not move the inert table under a
-        // fading backdrop. The real result is shown on release, not guessed.
+        // Read back in parallel, but keep the old list visible through the
+        // disable or removal fade. Reveal the actual result after it closes.
         retainedPage:
-          removing && inventory !== null
+          current.target !== "enable" && inventory !== null
             ? {
                 principalId: current.principalId,
                 after: afterCursor,

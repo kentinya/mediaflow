@@ -3571,16 +3571,19 @@ describe("Storage lifecycle actions", () => {
       await screen.findByLabelText("更多操作 Local source"),
     );
     await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
-    const disable = await screen.findByRole("dialog", {
-      name: "停用存储 Local source",
+    const disable = await screen.findByRole("alertdialog", {
+      name: "仍有启用的库引用 Local source",
     });
-    expect(await within(disable).findByText("仍有启用的库引用")).toBeVisible();
     expect(
-      within(disable).getByRole("button", { name: "确认停用" }),
-    ).toBeDisabled();
+      within(disable).queryByRole("button", { name: "确认停用" }),
+    ).toBeNull();
+    expect(within(disable).queryByRole("alert")).toBeNull();
+    expect(within(disable).getByText(/Source.*已启用/)).toBeVisible();
+    expect(within(disable).queryByText(/Movies/)).toBeNull();
     await userEvent.click(
-      within(disable).getByRole("button", { name: "取消" }),
+      within(disable).getByRole("button", { name: "知道了" }),
     );
+    await waitFor(() => expect(disable).not.toBeInTheDocument());
 
     const row = await screen.findByLabelText("更多操作 Local source");
     await userEvent.click(row);
@@ -3628,7 +3631,7 @@ describe("Storage lifecycle actions", () => {
       expected: /引用清单不完整/,
     },
   ])(
-    "blocks removal in one card: $title",
+    "blocks removal in one card and checks whether disable is allowed: $title",
     async ({ title, references, expected }) => {
       const fetchMock = stubWorkspace({
         items: [STORAGE_LOCAL],
@@ -3651,6 +3654,28 @@ describe("Storage lifecycle actions", () => {
         within(card).getByRole("button", { name: "知道了" }),
       ).toBeEnabled();
       expect(commandCalls(fetchMock, "DELETE")).toHaveLength(0);
+      await userEvent.click(
+        within(card).getByRole("button", { name: "知道了" }),
+      );
+      await waitFor(() => expect(card).not.toBeInTheDocument());
+      await userEvent.click(screen.getByLabelText("更多操作 Local source"));
+      await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+      if (references.truncated) {
+        const blocked = await screen.findByRole("alertdialog", {
+          name: "库引用尚未核清 Local source",
+        });
+        expect(
+          within(blocked).queryByRole("button", { name: "确认停用" }),
+        ).toBeNull();
+      } else {
+        const disable = await screen.findByRole("dialog", {
+          name: "停用存储 Local source",
+        });
+        expect(
+          within(disable).getByRole("button", { name: "确认停用" }),
+        ).toBeEnabled();
+      }
+      expect(commandCalls(fetchMock, "POST")).toHaveLength(0);
     },
   );
 
