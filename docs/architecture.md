@@ -434,11 +434,11 @@ resident Scheduler independently follows the schedule using existing pins and li
 **List Copy and form controls:** the accepted [standalone UI correction](https://github.com/kentinya/mediaflow/blob/8a37d1a17526347116df528dcba0467f0fdfe766/TASK.md)
 opens the shared editable Copy card from the inventory beside Edit. The copy-candidate and
 form-authority reads must identify the same Active revision/version/sequence; only that authority's
-digest is submitted with the actual edited candidate. A mismatch or backend conflict rereads both
-projections and awaits another explicit Save, without substituting a newer baseline into the original
-command. The optional candidate is disabled and has a fresh identity; the legacy body with only the
-source/Active envelope still clones the saved source as before. Backend command availability, source
-validation, publication and concurrency checks remain authoritative.
+digest is submitted with the actual edited candidate. After a mismatch or a refused stale Save,
+reopening Copy rereads both projections and awaits another explicit Save without changing the
+original command. The optional candidate is disabled and has a fresh identity; the legacy body
+with only the source/Active envelope still clones the saved source as before. Backend command
+availability, source validation, publication and concurrency checks remain authoritative.
 
 Retain the bounded principal-scoped identity of each write before submission. Verification reads
 only the original command's evidence and never resends it. A two-second Web deadline starts closing the card if there
@@ -459,7 +459,10 @@ focused publication appends new identities and updates existing identities in pl
 document order puts new entries first without moving edits. The backend rejects new Create/Copy
 publications at the 10,000-definition limit. Old definition cursors are ignored by the Web;
 the API's prior orderings and execution-record paging remain available. On confirmed success, the card
-and backdrop exit before the current list is read back.
+and backdrop exit before the current list is read back. Copy passes the confirmed definition to
+the inventory readback; the highlight is applied once, only to a returned row matching that
+definition. Historical Copy evidence can describe a prior publication in the toast but does not
+highlight an absent, changed, or unreadable current row.
 
 **Direct list command:** read the backend's exact saved-definition/configuration identity and action
 availability, then open a bounded confirmation using the existing Run once admission and

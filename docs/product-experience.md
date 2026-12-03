@@ -416,9 +416,10 @@ has its own list card, execution records expand in place, and ordinary success u
   card; it retains its separate list impact evidence, explicit confirmation and authority.
 - **Edit success/failure/recovery:** preserve the creation card's grouping, controls, animations,
   reduced-motion, keyboard and narrow-screen behavior. Success returns to the original list with
-  current readback. Reopening that definition permits another edit/enable change against the confirmed publication.
-  A late response never erases later input. Peer changes retain input and require explicit reread;
-  an unknown edit retains its exact submitted candidate for automatic verification, without reposting.
+  current readback. Reopening that definition waits for a fresh read of the saved values and their
+  configuration version before offering another edit. Peer changes retain input and require explicit
+  reread; an unknown edit retains its exact submitted candidate for automatic verification, without
+  reposting.
 - **Open, submit, and return:** while opening reads are pending, all five entry points stay
   silent for the first second, then show a small `读取中…` label by the selected entry without
   shifting the list or changing the control. The complete card animates in once its data is ready.
@@ -443,10 +444,12 @@ has its own list card, execution records expand in place, and ordinary success u
   page, scroll and focus. Opening or cancelling writes nothing; one `保存` submits the actual edited,
   disabled candidate.
 - **Copy success/failure/recovery:** the new disabled copy has a fresh ID and no inherited execution
-  authority. The source is unchanged and no Task or media work begins. A refusal explains the
-  next action without clearing input. Automatic verification uses the original principal, source,
-  publication baseline, candidate ID and request identity. A same-baseline copy from a different
-  session does not prove this command. A confirmed name comes from committed evidence.
+  authority. The source is unchanged and no Task or media work begins. The card and backdrop fade
+  before the list is read again; only the row that matches the saved copy highlights, once. A
+  refusal keeps the input and explains the next action. After a configuration conflict, close and
+  reopen Copy to review the latest source before saving again. Automatic verification uses the
+  original principal, source, publication baseline, candidate ID and request identity. The toast
+  uses the committed name and distinguishes it from a changed, missing, or unreadable current copy.
 - **Run once state/action:** click the saved row's `运行一次`; a centered card shows the saved task,
   ResourceLibrary, source scope and `min(configured limit, 100)`. `取消` initially owns focus and
   sends nothing; `确认运行` sends the one existing command. Backend analysis, planning and safety
