@@ -34,9 +34,13 @@ let savedBodyStyle: {
  * gutter is measured once and restored once, never compensated twice. An
  * overlay-style scrollbar measures zero and receives no padding.
  */
-export function useBodyScrollLock(): void {
+export function useBodyScrollLock(enabled = true): void {
   useEffect(() => {
-    if (typeof document === "undefined" || typeof window === "undefined") {
+    if (
+      !enabled ||
+      typeof document === "undefined" ||
+      typeof window === "undefined"
+    ) {
       return;
     }
     const body = document.body;
@@ -74,7 +78,7 @@ export function useBodyScrollLock(): void {
         savedBodyStyle = null;
       }
     };
-  }, []);
+  }, [enabled]);
 }
 
 /**
@@ -176,6 +180,7 @@ export interface ModalLayerOptions {
    * focus returns to the form or to the invoking list entry.
    */
   readonly returnFocus?: boolean;
+  readonly scrollLock?: boolean;
 }
 
 export interface ModalLayer {
@@ -226,7 +231,7 @@ export function useModalLayer(options: ModalLayerOptions): ModalLayer {
     activeRef.current = active;
   });
 
-  useBodyScrollLock();
+  useBodyScrollLock(options.scrollLock ?? true);
 
   useEffect(() => {
     if (!active) return;
@@ -296,7 +301,8 @@ export function useModalLayer(options: ModalLayerOptions): ModalLayer {
           invoker !== null &&
           invoker.element instanceof HTMLElement &&
           invoker.element !== document.body &&
-          document.contains(invoker.element)
+          document.contains(invoker.element) &&
+          invoker.element.closest("[inert]") === null
         ) {
           invoker.element.focus({ preventScroll: true });
           return;
@@ -308,7 +314,10 @@ export function useModalLayer(options: ModalLayerOptions): ModalLayer {
         // fallback.
         const replacement =
           invoker?.id == null ? null : document.getElementById(invoker.id);
-        if (replacement instanceof HTMLElement) {
+        if (
+          replacement instanceof HTMLElement &&
+          replacement.closest("[inert]") === null
+        ) {
           replacement.focus({ preventScroll: true });
           return;
         }
@@ -376,6 +385,7 @@ export interface ModalCardShellProps {
   /** Stable id for the shared close control when a stacked card returns focus. */
   readonly closeButtonId?: string;
   readonly closeDisabled: boolean;
+  readonly keepCloseStyle?: boolean;
   readonly onRequestClose: () => void;
   /** Shell role; a destructive confirmation is an alert dialog. */
   readonly role?: "dialog" | "alertdialog";
@@ -422,6 +432,7 @@ export function ModalCardShell({
   closeLabel,
   closeButtonId,
   closeDisabled,
+  keepCloseStyle = false,
   onRequestClose,
   role = "dialog",
   hidden = false,
@@ -491,7 +502,8 @@ export function ModalCardShell({
             className="mf-modal-close"
             id={closeButtonId}
             aria-label={closeLabel}
-            disabled={closeDisabled}
+            disabled={!keepCloseStyle && closeDisabled}
+            aria-disabled={keepCloseStyle && closeDisabled ? true : undefined}
             onClick={() => {
               if (closeDisabled) return;
               onRequestClose();

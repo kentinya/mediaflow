@@ -250,7 +250,26 @@ test("creates one disabled definition from the list card and keeps the list cont
 }) => {
   await connectOn(page, "/operations/automation?sort=name");
   const api = recordApiCalls(page);
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  let releaseAuthority!: () => void;
+  const authorityHeld = new Promise<void>((resolve) => {
+    releaseAuthority = resolve;
+  });
+  const listEntry = page.getByRole("link", { name: "新建自动化任务" });
+  await expect(listEntry).toBeVisible();
+  await page.route(
+    "**/api/operations/automation/definitions",
+    async (route) => {
+      if (route.request().method() === "GET") await authorityHeld;
+      await route.continue();
+    },
+  );
+  await listEntry.click();
+  await expect(page).toHaveURL(/\/lifecycle$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.locator(".mf-automation-create-background"),
+  ).not.toHaveAttribute("inert");
+  releaseAuthority();
   await openCreateCard(page);
 
   // The ordinary defaults are directly editable; internal IDs and the release
@@ -271,7 +290,7 @@ test("creates one disabled definition from the list card and keeps the list cont
   await page.getByLabel(/任务名称/).fill("浏览器创建任务");
   await page.getByLabel(/资源库/).selectOption({ index: 1 });
   await expect(page.getByText(/每隔 1 小时（3600 秒）/)).toBeVisible();
-  await expect(page.getByText(/按浏览器本地时区/)).toBeVisible();
+  await expect(page.getByText(/下次运行预览/)).toBeVisible();
 
   await page.getByRole("button", { name: "创建任务" }).click();
   await expect(page.locator(".mf-automation-success-toast")).toContainText(
@@ -280,8 +299,7 @@ test("creates one disabled definition from the list card and keeps the list cont
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
-  // The list's sort/filter context survives the create round trip.
-  await expect(page).toHaveURL(/\/operations\/automation\?.*sort=name/);
+  await expect(page).toHaveURL(/\/operations\/automation$/);
 
   const state = await harnessState(page);
   expect(state.definitions).toHaveLength(1);
@@ -297,10 +315,10 @@ test("creates one disabled definition from the list card and keeps the list cont
   expect(created.cron).toBeNull();
   expect(state.occurrenceTotal).toBe(0);
 
-  // The new row is the real read-back result: ordinary success is the page's
-  // top-right toast alone, with no row colour change or temporary badge.
+  // The real read-back row comes first and is highlighted without a badge.
   const row = page.getByRole("row").filter({ hasText: "浏览器创建任务" });
   await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute("data-created", "true");
   await expect(row.getByText("刚刚创建")).toHaveCount(0);
 
   // Exactly one checked create command and the zero-mutation preview travelled;
@@ -368,7 +386,7 @@ test("restores the list position and drops old filters after discarding typed in
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
-  await expectListPositionRestored(page, "/operations/automation?sort=name");
+  await expectListPositionRestored(page, "/operations/automation");
 
   const after = await harnessState(page);
   expect(after.activeRevisionId).toBe(before.activeRevisionId);
@@ -394,7 +412,10 @@ test("restores an explicit-default list context after creating", async ({
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
-  await expectListPositionRestored(page, path);
+  await expectListPositionRestored(
+    page,
+    "/operations/automation?tab=definitions",
+  );
   const row = page.getByRole("row").filter({ hasText: "滚动位置创建任务" });
   await expect(row).toBeVisible();
   await expect(row.getByText("刚刚创建")).toHaveCount(0);
@@ -443,7 +464,7 @@ test("ignores retired filters and a stale cursor when creating from an old link"
   ).toBeVisible();
   await expect(toast).not.toContainText("本页未显示");
   await expect(page).toHaveURL(/\/operations\/automation$/);
-  expect(listReads.slice(readsBefore)).toEqual(["?sort=name&limit=20"]);
+  expect(listReads.slice(readsBefore)).toEqual(["?sort=published&limit=20"]);
   const state = await harnessState(page);
   expect(state.definitions.map((item) => item.name)).toContain(
     "旧链接真实创建",
@@ -470,27 +491,41 @@ test("opening and cancelling the canonical create deep link creates nothing", as
   expect(api.every((call) => call.method === "GET")).toBe(true);
 });
 
-test("browses a confined directory, surfaces read failure, and submits the chosen scope", async ({
+test("browses a confined directory in a separate card without shifting the form", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 520 });
   await connectOn(page, "/operations/automation/lifecycle");
   await openCreateCard(page);
-  await page.getByLabel(/任务名称/).fill("目录范围任务");
-  await page.getByLabel(/资源库/).selectOption("source");
-  await page.getByLabel("来源范围").selectOption("subdirectory");
+  const form = page.locator(".mf-automation-create-dialog");
+  const picker = page.getByRole("dialog", { name: "选择来源子目录" });
+  const browse = form.getByRole("button", { name: "浏览目录" });
+  const position = () =>
+    form
+      .locator(".mf-automation-create-scroll")
+      .evaluate((scroller) => scroller.scrollTop);
+  await form.getByLabel(/任务名称/).fill("目录范围任务");
+  await form.getByLabel(/资源库/).selectOption("source");
+  await form.getByLabel("来源范围").selectOption("subdirectory");
+  await browse.scrollIntoViewIfNeeded();
+  const before = await position();
 
-  // A provider read failure is visible and never turns the unknown scope into
-  // the ResourceLibrary root.
+  // Hold the existing directory request, then return the provider's failure.
+  // The form stays unchanged until the picker has real content to show.
+  const files = "**/api/resource-libraries/source/files*";
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await page.route(
-    "**/api/resource-libraries/*/files*",
-    (route) =>
-      route.fulfill({
+    files,
+    async (route) => {
+      await held;
+      await route.fulfill({
         status: 503,
-        contentType: "application/json",
-        body: JSON.stringify({
+        json: {
           error: {
             code: "storage_browser_provider_unavailable",
-            message: "Storage provider read failed",
             details: {
               category: "connection_failed",
               durableState: "active_runtime_preserved",
@@ -498,26 +533,59 @@ test("browses a confined directory, surfaces read failure, and submits the chose
               retrySafe: true,
             },
           },
-        }),
-      }),
+        },
+      });
+    },
     { times: 1 },
   );
-  await page.getByRole("button", { name: "浏览目录" }).click();
-  await expect(page.getByText("无法读取此目录")).toBeVisible();
-  await expect(page.getByLabel("来源范围")).toHaveValue("subdirectory");
-  await expect(page.getByLabel("来源子目录")).toHaveValue("");
+  const readStarted = page.waitForRequest(files);
+  try {
+    await browse.click();
+    await readStarted;
+    await expect(picker).toHaveCount(0);
+    await expect(form).not.toHaveAttribute("inert");
+    expect(await position()).toBe(before);
+  } finally {
+    release();
+  }
 
-  await page.getByRole("button", { name: "重试读取此目录" }).click();
-  await expect(page.getByText("Live", { exact: true })).toBeVisible();
-  await page
-    .getByRole("listitem")
-    .filter({ hasText: "Live" })
-    .getByRole("button", { name: "进入" })
-    .click();
-  await expect(page.getByText("当前目录：Live")).toBeVisible();
-  await expect(page.getByText("Gamma-Directory")).toBeVisible();
-  await page.getByRole("button", { name: "选择当前目录" }).click();
-  await expect(page.getByLabel("来源子目录")).toHaveValue("Live");
+  await expect(picker.getByRole("alert")).toContainText("无法读取此目录");
+  await expect(form).toHaveAttribute("inert");
+  await expect(
+    picker.getByRole("button", { name: "选择资源库根目录" }),
+  ).toBeDisabled();
+  await expect(
+    picker.getByRole("button", { name: "关闭目录选择" }),
+  ).toBeFocused();
+  await picker.getByRole("button", { name: "重试读取此目录" }).click();
+  await expect(picker.getByText("Live", { exact: true })).toBeVisible();
+
+  const enterLive = () =>
+    picker
+      .getByRole("listitem")
+      .filter({ hasText: "Live" })
+      .getByRole("button", { name: "进入" })
+      .click();
+  await enterLive();
+  await expect(picker.getByText("当前目录：Live")).toBeVisible();
+  await expect(picker.getByText("Gamma-Directory")).toBeVisible();
+  await expect(
+    picker.getByRole("button", { name: "选择当前目录" }),
+  ).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(browse).toBeFocused();
+  expect(await position()).toBe(before);
+  await expect(form.getByLabel("来源子目录")).toHaveValue("");
+  await expect(form.getByLabel(/任务名称/)).toHaveValue("目录范围任务");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+
+  await browse.click();
+  await enterLive();
+  await picker.getByRole("button", { name: "选择当前目录" }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(form.getByLabel("来源子目录")).toHaveValue("Live");
+  await expect(browse).toBeFocused();
 
   await page.getByRole("button", { name: "创建任务" }).click();
   await expect(page.locator(".mf-automation-success-toast")).toContainText(
@@ -528,124 +596,158 @@ test("browses a confined directory, surfaces read failure, and submits the chose
   expect(state.definitions[0].name).toBe("目录范围任务");
   expect(state.definitions[0].sourceScope).toBe("Live");
   expect(state.activeRevisionId).not.toBeNull();
+
+  // Edit and Copy start from the saved scope and can close the picker without
+  // mutating the source or persisting a copy.
+  const row = page.getByRole("row").filter({ hasText: "目录范围任务" });
+  for (const action of ["编辑", "复制"]) {
+    await row.getByRole("button", { name: action, exact: true }).click();
+    await expect(form.getByLabel("来源子目录")).toHaveValue("Live");
+    await browse.click();
+    await expect(picker.getByText("当前目录：Live")).toBeVisible();
+    await picker.getByRole("button", { name: "取消" }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(browse).toBeFocused();
+    await expect(form.getByLabel("来源子目录")).toHaveValue("Live");
+    await form.getByRole("button", { name: "取消" }).click();
+    await expect(form).toHaveCount(0);
+  }
+  expect(await harnessState(page)).toEqual(state);
 });
 
-test("retains a lost create response and reconciles after reload without resubmitting", async ({
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`the compact directory card returns to whole-library scope (${reducedMotion})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await connectOn(page, "/operations/automation/lifecycle");
+    await openCreateCard(page);
+    const form = page.locator(".mf-automation-create-dialog");
+    const scope = form.getByLabel("来源范围");
+    const picker = page.getByRole("dialog", { name: "选择来源子目录" });
+    await form.getByLabel(/任务名称/).fill("资源库范围");
+    await form.getByLabel(/资源库/).selectOption("source");
+    await scope.selectOption("subdirectory");
+    await form.getByLabel("来源子目录").fill("Live");
+    await form.getByRole("button", { name: "浏览目录" }).click();
+    await picker
+      .getByRole("button", { name: "资源库根目录", exact: true })
+      .click();
+    await expect(picker.getByText("当前目录：资源库根目录")).toBeVisible();
+
+    const confirmRoot = picker.getByRole("button", {
+      name: "选择资源库根目录",
+    });
+    await expect(confirmRoot).toBeEnabled();
+    const size = await picker.evaluate((card) => ({
+      width: (card as HTMLElement).offsetWidth,
+      height: (card as HTMLElement).offsetHeight,
+    }));
+    expect(size.width).toBeLessThanOrEqual(440);
+    expect(size.height).toBeLessThanOrEqual(380);
+
+    await confirmRoot.evaluate((button) => {
+      button.addEventListener(
+        "click",
+        () => {
+          const scope = document.querySelector<HTMLElement>(
+            ".mf-automation-source-scope",
+          )!;
+          const picker = button.closest<HTMLElement>(".mf-modal-layer")!;
+          const card = button.closest<HTMLElement>(".mf-modal-card")!;
+          const status = document.querySelector<HTMLSelectElement>(
+            "#automation-create-scope-mode",
+          )!;
+          const startHeight = scope.offsetHeight;
+          let overlapped = false;
+          const sample = () => {
+            const height = scope.getBoundingClientRect().height;
+            const opacity = Number(getComputedStyle(card).opacity);
+            if (
+              picker.classList.contains("mf-modal-layer-exiting") &&
+              picker.isConnected &&
+              status.value === "root" &&
+              height > 0 &&
+              height < startHeight &&
+              opacity > 0 &&
+              opacity < 1
+            )
+              overlapped = true;
+            if (picker.isConnected || height > 0) requestAnimationFrame(sample);
+            else scope.dataset.returnMotion = overlapped ? "together" : "none";
+          };
+          requestAnimationFrame(sample);
+        },
+        { once: true },
+      );
+    });
+
+    await confirmRoot.click();
+    await expect(picker).toHaveCount(0);
+    await expect(scope).toHaveValue("root");
+    await expect(scope).toBeFocused();
+    await expect(form.getByLabel(/任务名称/)).toHaveValue("资源库范围");
+    await expect(form.getByRole("textbox", { name: "来源子目录" })).toHaveCount(
+      0,
+    );
+    await expect(form.locator(".mf-automation-source-scope")).toHaveAttribute(
+      "data-return-motion",
+      reducedMotion === "reduce" ? "none" : "together",
+    );
+    await scope.selectOption("subdirectory");
+    await expect(form.getByLabel("来源子目录")).toHaveValue("");
+    expect((await harnessState(page)).definitions).toHaveLength(0);
+  });
+}
+
+test("closes after two seconds without a receipt and refresh verifies the exact create", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 320, height: 520 });
   await connectOn(page, "/operations/automation/lifecycle");
   await openCreateCard(page);
   await page.getByLabel(/任务名称/).fill("丢响应任务");
   await page.getByLabel(/资源库/).selectOption("source");
-  // Measure the feedback layer after the independent schedule preview settles.
-  await expect(
-    page.locator(".mf-automation-create-upcoming > li").first(),
-  ).toBeAttached();
-  // Scroll the card's own body to the submitted control row: the unknown
-  // outcome must explain itself without moving this reading position.
-  await page.getByLabel("处理上限").scrollIntoViewIfNeeded();
-  const submittedNote = "创建后未启用，可在列表中启用或运行一次。";
-  await expect(page.getByText(submittedNote)).toBeVisible();
-  const geometry = () =>
-    page.evaluate(() => {
-      const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-      const body = dialog?.querySelector<HTMLElement>(
-        ".mf-automation-create-scroll",
-      );
-      const footer = dialog?.querySelector<HTMLElement>("footer");
-      return {
-        bodyHeight: Math.round(body?.getBoundingClientRect().height ?? 0),
-        bodyScrollTop: Math.round(body?.scrollTop ?? 0),
-        footerTop: Math.round(footer?.getBoundingClientRect().top ?? 0),
-        footerHeight: footer?.offsetHeight ?? 0,
-      };
-    });
-  const beforeSubmit = await geometry();
-  expect(beforeSubmit.bodyScrollTop).toBeGreaterThan(0);
   const api = recordApiCalls(page);
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await page.route(
     "**/api/operations/automation/definitions",
     async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.continue();
-        return;
-      }
-      // Send the command to the real backend, then drop only its response.
+      if (route.request().method() !== "POST") return route.continue();
+      await hold;
       await route.fetch();
       await route.abort();
     },
   );
-  await page.getByRole("button", { name: "创建任务" }).click();
-  // One message layer reports the unknown outcome and the retained command;
-  // it floats above the footer instead of entering the form body.
-  const message = page.getByRole("group", { name: "提交反馈" });
+  const create = page.getByRole("button", { name: "创建任务" });
+  try {
+    await create.click();
+    await expect(create).toHaveAttribute("aria-disabled", "true");
+    await expect(page.locator(".mf-automation-success-toast")).toHaveCount(0);
+    await expect(
+      page.getByText("结果暂未确认，请刷新页面核对。"),
+    ).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "核对本次创建" }),
+    ).toHaveCount(0);
+    expect((await harnessState(page)).definitions).toHaveLength(0);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await expect
+    .poll(async () => (await harnessState(page)).definitions.length)
+    .toBe(1);
+  const createdId = (await harnessState(page)).definitions[0].id;
+  await page.reload();
+  await expect(page.getByText(/已核对：已保存「丢响应任务」/)).toBeVisible();
   await expect(
-    message.getByText("创建结果待核对", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    message.getByText(/已保留本次命令身份；关闭后再次打开仍可核对/),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "核对本次创建" }),
-  ).toBeVisible();
-  // The submitted footer note, the reading column and the footer stay where
-  // they were: only the floating message is added.
-  await expect(page.getByText(submittedNote)).toBeVisible();
-  expect(await geometry()).toEqual(beforeSubmit);
-  const createdState = await harnessState(page);
-  expect(createdState.definitions).toHaveLength(1);
-  const createdId = createdState.definitions[0].id;
-  expect(createdId).toMatch(/^automation-[0-9a-f]{24}$/);
-  // Dismissing the message keeps the exact geometry and the read-only entry.
-  // The layer is clicked at its painted position: focus moving back to the
-  // reopen control must not scroll the reading column either.
-  const dismiss = page.getByRole("button", { name: "关闭提交提示" });
-  const dismissBox = await dismiss.boundingBox();
-  expect(dismissBox).not.toBeNull();
-  await page.mouse.click(
-    (dismissBox?.x ?? 0) + (dismissBox?.width ?? 0) / 2,
-    (dismissBox?.y ?? 0) + (dismissBox?.height ?? 0) / 2,
-  );
-  await expect(page.getByText("查看待处理提示")).toBeVisible();
-  expect(await geometry()).toEqual(beforeSubmit);
-
-  // A real reload keeps the principal-scoped command identity and offers only
-  // reconciliation. No second create command is issued.
-  await connectOn(page, "/operations/automation/lifecycle");
-  await openCreateCard(page);
-  await expect(page.getByText("上次创建结果待核对")).toBeVisible();
-  // The reopened card restores the exact submitted command, not a new draft:
-  // its fields stay read-only so input that the single command will never
-  // carry cannot be typed.
-  await expect(page.getByLabel(/任务名称/)).toHaveValue("丢响应任务");
-  await expect(page.getByLabel(/任务名称/)).toBeDisabled();
-  await expect(page.getByLabel(/资源库/)).toBeDisabled();
-  await expect(page.locator("#automation-create-enabled")).toBeDisabled();
-
-  // Closing and reopening from the list keeps the same retained command and
-  // the same read-only form; reconciliation is still the only action.
-  await page
-    .locator("[role=dialog] footer")
-    .getByRole("button", { name: "关闭", exact: true })
-    .click();
-  await expect(
-    page.getByRole("heading", { name: "新建自动化任务" }),
-  ).toHaveCount(0);
-  await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
-  await expect(page.getByText("上次创建结果待核对")).toBeVisible();
-  await expect(page.getByLabel(/任务名称/)).toHaveValue("丢响应任务");
-  await expect(page.getByLabel(/任务名称/)).toBeDisabled();
-  await expect(page.locator("#automation-create-enabled")).toBeDisabled();
-  await expect(
-    page.getByRole("button", { name: "核对本次创建" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "核对本次创建" }).click();
-  await expect(page.getByText(/已核对本次创建/)).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "新建自动化任务" }),
-  ).toHaveCount(0);
+    page.locator("[data-automation-definition-row]").first(),
+  ).toHaveAttribute("data-automation-definition-row", createdId);
   expect(
     api.filter(
       (call) =>
@@ -653,11 +755,9 @@ test("retains a lost create response and reconciles after reload without resubmi
         call.path === "/api/operations/automation/definitions",
     ),
   ).toHaveLength(1);
-
-  const after = await harnessState(page);
-  expect(after.definitions.map((item) => item.id)).toEqual([createdId]);
-  expect(after.definitions[0].enabled).toBe(false);
-  expect(after.occurrenceTotal).toBe(0);
+  expect((await harnessState(page)).definitions.map((item) => item.id)).toEqual(
+    [createdId],
+  );
 });
 
 test("fits narrow screens, reduced motion and keyboard focus", async ({
@@ -799,7 +899,7 @@ test("keeps the close choice reachable from every close entry", async ({
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
-  await expect(page).toHaveURL(/\/operations\/automation\?.*sort=name/);
+  await expect(page).toHaveURL(/\/operations\/automation$/);
   await expect(
     page.getByRole("link", { name: "新建自动化任务" }),
   ).toBeFocused();
@@ -882,18 +982,12 @@ test("keeps one in-flight create state and blocks leaving until the real result"
   await expect(page.getByLabel("启用定时计划")).not.toBeChecked();
   await expect(page.getByRole("button", { name: "创建任务" })).toBeDisabled();
 
-  // Escape, the close button and a browser back cannot abandon the command
-  // while its result is still unknown to the page.
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "取消" })).toBeDisabled();
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toBeVisible();
-  await page.goBack().catch(() => null);
-  await expect(page.getByText(/已暂时阻止离开本页/)).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "新建自动化任务" }),
-  ).toBeVisible();
+  await expect(page.getByText(/已暂时阻止离开本页/)).toHaveCount(0);
 
   await startExitSampler(page);
   await observeAutomationHandoff(page);
@@ -995,7 +1089,7 @@ test("explains an invalid Cron, keeps Active unchanged and creates the corrected
   await expect(
     page.getByText(/请先检查“运行时间”中的 Cron 表达式与 IANA 时区/),
   ).toBeVisible();
-  await expect(page.getByText("后端拒绝了当前时间计划")).toBeVisible();
+  await expect(page.getByRole("group", { name: "提交反馈" })).toBeVisible();
   await expect(cron).toHaveValue("0 8 * * *");
   await expect(cron).toBeFocused();
   await expect(page.getByRole("button", { name: "核对本次创建" })).toHaveCount(
@@ -1076,8 +1170,13 @@ test("a proved create reconciliation reports the current saved state after a pee
       });
     },
   );
+  const verifyPath =
+    "**/api/operations/automation/definitions/*/publication-intent";
+  await page.route(verifyPath, (route) => route.abort());
   await page.getByRole("button", { name: "创建并启用" }).click();
-  await expect(page.getByText("创建结果待核对", { exact: true })).toBeVisible();
+  await expect(page.getByText("结果暂未确认，请刷新页面核对。")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.unroute(verifyPath);
   const created = await harnessState(page);
   expect(created.definitions[0]?.enabled).toBe(true);
 
@@ -1098,20 +1197,15 @@ test("a proved create reconciliation reports the current saved state after a pee
 
   // A real reload and same-principal reconnect; the retained command identity
   // is reconciled exactly once.
-  await connectOn(page, page.url());
-  await expect(page.getByText("上次创建结果待核对")).toBeVisible();
-  await page.getByRole("button", { name: "核对本次创建" }).click();
+  await page.reload();
   await expect(
-    page.getByRole("heading", { name: "新建自动化任务" }),
-  ).toHaveCount(0);
-  // The list banner states both facts: what the command did and what the
-  // current saved state is after the peer's later modification.
-  await expect(
-    page.getByText(/该定义之后被再次修改，当前为停用状态/),
+    page.getByText(/已核对：任务曾保存，当前状态已变化/),
   ).toBeVisible();
-  await expect(page.locator(".mf-automation-success-toast")).toHaveCount(0);
   await expect(
-    page.getByText(/该定义之后被再次修改，当前为停用状态/),
+    page
+      .getByRole("row")
+      .filter({ hasText: "核对当前状态任务" })
+      .getByText("停用", { exact: true }),
   ).toBeVisible();
   expect(createPosts).toBe(1);
   const after = await harnessState(page);
@@ -1301,6 +1395,50 @@ test("opens create and edit cards from a scrolled list without moving or resizin
   ).toBeFocused();
 });
 
+test("changes execution frequency without jumping the form", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await connectOn(page, "/operations/automation");
+  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  const schedule = page.getByRole("region", { name: "运行时间" });
+  const frequency = schedule.getByLabel("执行频率");
+  const fields = schedule.locator(".mf-automation-create-grid");
+  const interval = schedule.getByLabel("执行间隔");
+  await interval.fill("2.5");
+  await frequency.scrollIntoViewIfNeeded();
+  await frequency.focus();
+
+  const start = await fields.evaluate((element) => element.clientHeight);
+  const originalTop = (await frequency.boundingBox())?.y;
+  await frequency.selectOption("weekly");
+  const glide = await fields.evaluate(
+    (element) => element.getAnimations()[0]?.effect?.getTiming().duration,
+  );
+  expect(glide).toBeGreaterThan(0);
+  await expect(frequency).toBeFocused();
+  await expect(schedule.getByLabel("每周星期")).toBeVisible();
+  await expect(schedule.getByLabel("运行时间", { exact: true })).toBeVisible();
+  await expect(interval).toHaveCount(0);
+  await expect
+    .poll(() => fields.evaluate((element) => element.clientHeight))
+    .toBeGreaterThan(start);
+  expect((await frequency.boundingBox())?.y).toBe(originalTop);
+
+  await frequency.selectOption("daily");
+  await frequency.selectOption("cron");
+  await expect(schedule.getByLabel("Cron 表达式")).toBeVisible();
+  await expect(schedule.getByLabel("每天运行时间")).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await frequency.selectOption("interval");
+  await expect(interval).toHaveValue("2.5");
+  expect(
+    await fields.evaluate((element) => element.getAnimations().length),
+  ).toBe(0);
+  expect(await fields.evaluate((element) => element.clientHeight)).toBe(start);
+});
+
 test("renders the shared enable switch on the limit control row at both widths", async ({
   page,
 }) => {
@@ -1349,4 +1487,55 @@ test("renders the shared enable switch on the limit control row at both widths",
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+
+  await page.getByLabel(/任务名称/).fill("预览布局测试");
+  const preview = page.locator(".mf-automation-create-preview");
+  const row = preview.locator(".mf-automation-create-upcoming");
+  const upcoming = row.locator("time");
+  const previewHeight = await preview.evaluate(
+    (element) => element.clientHeight,
+  );
+  await expect(upcoming).toHaveCount(0);
+
+  await page.getByLabel(/资源库/).selectOption({ index: 1 });
+  await expect(upcoming).toHaveCount(1);
+  await expect(row).toHaveCSS("animation-name", "mf-automation-create-fade-in");
+  expect(await preview.evaluate((element) => element.clientHeight)).toBe(
+    previewHeight,
+  );
+  expect(
+    await row.evaluate(
+      (element) =>
+        element.clientHeight <=
+        Math.ceil(parseFloat(getComputedStyle(element).lineHeight)),
+    ),
+  ).toBe(true);
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.focus();
+  const scroll = page.locator(".mf-automation-create-scroll");
+  const scrollTop = await scroll.evaluate((element) => element.scrollTop);
+  const height = await preview.evaluate(
+    (element) => element.getBoundingClientRect().height,
+  );
+  const nextRun = await upcoming.innerText();
+
+  for (const enabled of [true, false]) {
+    await page.keyboard.press("Space");
+    await expect(toggle).toBeChecked({ checked: enabled });
+    expect(
+      await preview.evaluate(
+        (element) => element.getBoundingClientRect().height,
+      ),
+    ).toBe(height);
+    await expect(upcoming).toHaveText(nextRun);
+    expect(await scroll.evaluate((element) => element.scrollTop)).toBe(
+      scrollTop,
+    );
+  }
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByLabel("执行间隔").fill("2");
+  await expect(preview).toContainText("7200 秒");
+  await expect(upcoming).toBeVisible();
+  await expect(row).toHaveCSS("animation-name", "none");
 });

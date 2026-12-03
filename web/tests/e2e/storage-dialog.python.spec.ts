@@ -480,6 +480,102 @@ test("unfiltered inventory keeps the last page returnable and starts no family r
   }
 });
 
+test("automatically verifies real Add, Edit and Copy when their HTTP replies are missing", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openStorage(page);
+  const id = "native-save-receipt";
+  const name = "存储回执测试";
+  const edited = "已更新存储回执测试";
+  const copyName = "存储回执测试副本";
+  const writes: string[] = [];
+  let releaseEditReply = () => {};
+  const delayedEditReply = new Promise<void>((resolve) => {
+    releaseEditReply = resolve;
+  });
+
+  for (const [path, method] of [
+    ["/api/storages", "POST"],
+    [`/api/storages/${id}`, "PUT"],
+    [`/api/storages/${id}/copy`, "POST"],
+  ]) {
+    await page.route(`**${path}`, async (route) => {
+      if (route.request().method() !== method) {
+        await route.continue();
+        return;
+      }
+      writes.push(`${method} ${path}`);
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      if (method === "PUT") {
+        await delayedEditReply;
+        await route.fulfill({ response });
+      } else {
+        await route.abort("connectionreset");
+      }
+    });
+  }
+  const expectVerified = async (currentName: string) => {
+    await expect(
+      page.getByText(`已核对：当前配置中「${currentName}」与本次保存一致。`),
+    ).toBeVisible();
+    await expect(page.getByText("结果暂未确认，请刷新页面核对。")).toHaveCount(
+      0,
+    );
+    await expect(
+      page.getByRole("row").filter({ hasText: currentName }),
+    ).toHaveCount(1);
+  };
+
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  await fillLocalCard(page, { id, name, rootPath: "/tmp" });
+  const adding = card(page, "添加存储");
+  await adding.getByRole("button", { name: "保存" }).click();
+  await expectVerified(name);
+  await expect(adding).toHaveCount(0);
+
+  await page.getByRole("button", { name: `编辑 ${name}` }).click();
+  const editing = card(page, `编辑存储 ${id}`);
+  await editing.getByLabel("名称 *").fill(edited);
+  for (let step = 1; step <= 3; step += 1) {
+    await editing.getByRole("button", { name: "下一步" }).click();
+  }
+  const editReply = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      response.url().endsWith(`/api/storages/${id}`),
+  );
+  try {
+    await editing.getByRole("button", { name: "保存并激活" }).click();
+    await expectVerified(edited);
+    await expect(editing).toHaveCount(0);
+  } finally {
+    releaseEditReply();
+  }
+  await editReply;
+  await expect(page.getByText(`已保存存储「${edited}」。`)).toHaveCount(0);
+
+  await page.getByLabel(`更多操作 ${edited}`).click();
+  await page.getByRole("menuitem", { name: "复制" }).click();
+  const copying = card(page, "复制存储");
+  await copying.getByLabel("名称 *").fill(copyName);
+  for (let step = 1; step <= 3; step += 1) {
+    await copying.getByRole("button", { name: "下一步" }).click();
+  }
+  await copying.getByRole("button", { name: "保存副本" }).click();
+  await expectVerified(copyName);
+  await expect(copying).toHaveCount(0);
+  await expect(
+    page.getByRole("row").filter({ hasText: copyName }),
+  ).toContainText("已停用");
+  expect(writes).toEqual([
+    "POST /api/storages",
+    `PUT /api/storages/${id}`,
+    `POST /api/storages/${id}/copy`,
+  ]);
+});
+
 for (const slow of [false, true]) {
   test(`lifecycle feedback verifies a real removal after the reply is lost (${slow ? "slow" : "fast"} read)`, async ({
     page,
@@ -509,11 +605,19 @@ for (const slow of [false, true]) {
       ["启用", "已启用"],
     ] as const;
     for (const [action, state] of slow ? [] : transitions) {
+      const transitionPath = `**/api/storages/${id}/${action === "停用" ? "disable" : "enable"}`;
+      await page.route(transitionPath, async (route) => {
+        expect((await route.fetch()).ok()).toBe(true);
+        await route.abort("connectionreset");
+      });
       await more.click();
       await row.getByRole("menuitem", { name: action }).click();
       const confirmation = card(page, `${action}存储 ${name}`);
       await confirmation.getByRole("button", { name: `确认${action}` }).click();
-      await expect(page.getByText(`${state}「${name}」。`)).toBeVisible();
+      await expect(
+        page.getByText(`已核对：「${name}」当前为${state}。`),
+      ).toBeVisible();
+      await page.unroute(transitionPath);
       await expect(confirmation).toHaveCount(0);
       await expect(row.getByText(state, { exact: true })).toBeVisible();
     }
@@ -547,7 +651,7 @@ for (const slow of [false, true]) {
       await route.continue();
     });
 
-    const toast = page.getByText(`已核对：当前配置中已无「${name}」。`);
+    const toast = page.getByText(`已核对：当前配置中已无「${id}」。`);
     await confirm.click();
     try {
       await expect.poll(() => verifying).toBe(true);
@@ -559,7 +663,10 @@ for (const slow of [false, true]) {
       if (slow) {
         // Keep the exact read held: dismissal cannot depend on its response.
         await expect(remove).toHaveCount(0, { timeout: 3_000 });
-        await expect(row).toHaveCount(0);
+        await expect(row).toBeVisible();
+        await expect(
+          page.getByText("结果暂未确认，请刷新页面核对。"),
+        ).toBeVisible();
         await expect(toast).toHaveCount(0);
         await expect(page.getByText("移除待确认")).toHaveCount(0);
       }
@@ -585,13 +692,13 @@ for (const slow of [false, true]) {
   });
 }
 
-test("lifecycle feedback resumes a timed-out removal check on reconnect after the card closes and the row is gone", async ({
+test("lifecycle feedback verifies a timed-out removal after reloading the page without writing again", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openStorage(page);
-  const id = "native-removal-reconnect";
-  const name = "移除重连测试";
+  const id = "native-removal-reload";
+  const name = "移除刷新测试";
   await page.getByRole("button", { name: "+ 添加存储" }).click();
   await fillLocalCard(page, { id, name, rootPath: "/tmp" });
   await card(page, "添加存储").getByRole("button", { name: "保存" }).click();
@@ -627,14 +734,17 @@ test("lifecycle feedback resumes a timed-out removal check on reconnect after th
     await route.abort("connectionreset");
   });
   await page.clock.install();
-  const toast = page.getByText(`已核对：当前配置中已无「${name}」。`);
+  const toast = page.getByText(`已核对：当前配置中已无「${id}」。`);
   await confirm.click();
   try {
     await expect.poll(() => verificationReads).toBe(1);
     await expect(remove.getByRole("alert")).toHaveCount(0);
-    await remove.getByRole("button", { name: "取消" }).click();
+    await page.clock.fastForward(2_000);
     await expect(remove).toHaveCount(0);
-    await expect(row).toHaveCount(0);
+    await expect(row).toBeVisible();
+    await expect(
+      page.getByText("结果暂未确认，请刷新页面核对。"),
+    ).toBeVisible();
     const timedOut = page.waitForEvent("requestfailed", (request) =>
       request.url().endsWith(`/api/storages/${id}/edit`),
     );
@@ -643,7 +753,7 @@ test("lifecycle feedback resumes a timed-out removal check on reconnect after th
   } finally {
     failFirstRead();
   }
-  await expect(row).toHaveCount(0);
+  await expect(row).toBeVisible();
   await expect(toast).toHaveCount(0);
   await expect(page.getByText("移除待确认")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "核对移除结果" })).toHaveCount(
@@ -651,7 +761,7 @@ test("lifecycle feedback resumes a timed-out removal check on reconnect after th
   );
 
   recovered = true;
-  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.reload();
   await expect(toast).toBeVisible();
   await expect(row).toHaveCount(0);
   expect(verificationReads).toBe(2);
@@ -803,6 +913,97 @@ test("lifecycle feedback finishes the backdrop fade before moving the list after
   await expect(page.locator(`[id="${neighbor}"]`)).toBeFocused();
   await expect(toast).toBeVisible();
   expect(writes).toEqual([`/api/storages/${id}`]);
+});
+
+test("opens complete Add, Edit and Copy forms only after their reads", async ({
+  page,
+}) => {
+  await openStorage(page);
+  const add = page.getByRole("button", { name: "+ 添加存储" });
+  const edit = page.getByRole("button", { name: "编辑 Source" });
+  const more = page.getByLabel("更多操作 Source");
+  const layer = page.locator(".mf-modal-layer");
+  const table = page.locator(".mf-storage-table");
+  const background = () =>
+    table.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        box: [rect.x, rect.y, rect.width, rect.height],
+        scroll: window.scrollY,
+        overflow: document.body.style.overflow,
+        inert: element.closest("[inert]") !== null,
+      };
+    });
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/storages") && request.method() !== "GET") {
+      writes.push(request.method());
+    }
+  });
+
+  for (const attempt of [
+    {
+      path: /\/api\/storages$/,
+      entry: add,
+      name: "添加存储",
+      expectedName: "",
+    },
+    {
+      path: /\/api\/storages\/source-storage\/edit$/,
+      entry: edit,
+      name: "编辑存储 source-storage",
+      expectedName: "Source",
+    },
+    {
+      path: /\/api\/operations\/storage-management\/inventory\?q=source-storage-copy/,
+      entry: more,
+      name: "复制存储",
+      expectedName: "Source（副本）",
+    },
+  ]) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(attempt.path, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const before = await background();
+    try {
+      const requested = page.waitForRequest(attempt.path);
+      await attempt.entry.click();
+      if (attempt.entry === more) {
+        await page.getByRole("menuitem", { name: "复制" }).click();
+      }
+      await requested;
+      await expect(layer).toHaveCount(0);
+      await expect(page.getByText(/正在读取|正在更新清单/)).toHaveCount(0);
+      expect(await background()).toEqual(before);
+      await expect(attempt.entry).toBeEnabled();
+    } finally {
+      release();
+    }
+    const form = card(page, attempt.name);
+    await expect(form.getByLabel("名称 *")).toHaveValue(attempt.expectedName);
+    await expect(layer).toHaveCount(1);
+    if (attempt.entry === more) {
+      await expect(form.getByLabel("存储 ID *")).toHaveValue(
+        /^source-storage-copy/,
+      );
+      const next = form.getByRole("button", { name: "下一步" });
+      await next.click();
+      await next.click();
+      const enabled = form.getByRole("checkbox", { name: /状态/ });
+      await expect(enabled).toBeDisabled();
+      await expect(enabled).not.toBeChecked();
+    }
+    await form.getByRole("button", { name: "取消" }).click();
+    await expect(layer).toHaveCount(0);
+    await expect(attempt.entry).toBeFocused();
+    await page.unroute(attempt.path);
+  }
+  expect(writes).toEqual([]);
 });
 
 test("opens a complete detail after the read and discards a cancelled view", async ({

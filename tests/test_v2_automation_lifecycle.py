@@ -418,6 +418,60 @@ class AutomationLifecycleApiTests(unittest.TestCase):
 
     # -- commands --------------------------------------------------------
 
+    def test_inventory_opens_newest_first_and_refuses_create_and_copy_at_capacity(self) -> None:
+        inventory = "/api/operations/automation/task-definitions"
+        with (
+            patch(
+                "mediaflow.application.automation_workspace_commands.AUTOMATION_DEFINITION_CAP", 2
+            ),
+            patch.object(MediaFlowApi, "_AUTOMATION_INVENTORY_CAP", 2),
+        ):
+            for definition_id, name in (("first", "A"), ("second", "Z")):
+                status, body = self.request(
+                    "POST",
+                    BASE,
+                    {**self.authority(), "object": _definition(definition_id, name=name)},
+                )
+                self.assertEqual(status, 200, body)
+
+            status, body = self.request("GET", inventory, query="sort=published&limit=1")
+            self.assertEqual(status, 200, body)
+            self.assertEqual([row["id"] for row in body["items"]], ["second"])
+            self.assertTrue(body["capacityReached"])
+            self.assertFalse(body["actions"]["create"]["available"])
+            self.assertTrue(body["next_cursor"])
+            status, next_page = self.request(
+                "GET", inventory, query=f"sort=published&limit=1&cursor={body['next_cursor']}"
+            )
+            self.assertEqual(status, 200, next_page)
+            self.assertEqual([row["id"] for row in next_page["items"]], ["first"])
+
+            before = self.managed.active().revision_id
+            for path, payload in (
+                (BASE, {**self.authority(), "object": _definition("third")}),
+                (f"{BASE}/first/copy", self.authority()),
+            ):
+                status, error = self.request("POST", path, payload)
+                self.assertEqual(status, 409, error)
+                self.assertEqual(error["error"]["code"], "automation_definition_capacity")
+                self.assertEqual(self.managed.active().revision_id, before)
+
+            status, body = self.request(
+                "PUT",
+                f"{BASE}/first",
+                {**self.authority(), "object": {"id": "first", "name": "ZZ"}},
+            )
+            self.assertEqual(status, 200, body)
+            status, body = self.request("GET", inventory, query="sort=published")
+            self.assertEqual(status, 200, body)
+            self.assertEqual([row["id"] for row in body["items"]], ["second", "first"])
+
+            self.assertEqual(self.request("DELETE", f"{BASE}/first", self.authority())[0], 200)
+            status, body = self.request("GET", inventory)
+            self.assertEqual(status, 200, body)
+            self.assertFalse(body["capacityReached"])
+            self.assertTrue(body["actions"]["create"]["available"])
+
     def test_create_edit_toggle_copy_and_remove_publish_exactly(self) -> None:
         status, created = self.request("POST", BASE, {**self.authority(), "object": _definition()})
         self.assertEqual(status, 200)

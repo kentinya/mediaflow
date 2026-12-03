@@ -8,7 +8,6 @@
  */
 
 import { useId, useState } from "react";
-import { Link } from "@tanstack/react-router";
 
 import type {
   AutomationDefinitionModel,
@@ -211,39 +210,6 @@ function latestRunCell(latest: AutomationLatestRunModel | null) {
   };
 }
 
-export type AutomationRunOnceRowFeedback =
-  | { readonly state: "submitting" }
-  | { readonly state: "checking" }
-  | { readonly state: "admitted"; readonly taskId: string }
-  | {
-      readonly state: "rejected";
-      readonly reason: string;
-      readonly nextAction: string;
-    }
-  | {
-      readonly state: "pending";
-      readonly detail: string;
-      readonly note: string | null;
-    };
-
-export type AutomationCopyRowFeedback =
-  | { readonly state: "submitting" }
-  | { readonly state: "checking" }
-  | {
-      readonly state: "copied";
-      readonly copyDefinitionId: string;
-      readonly copyName: string | null;
-      /** Proved from durable Copy evidence after an unknown response. */
-      readonly reconciled: boolean;
-    }
-  | { readonly state: "released" }
-  | {
-      readonly state: "rejected";
-      readonly reason: string;
-      readonly nextAction: string;
-    }
-  | { readonly state: "pending"; readonly note: string | null };
-
 /** One definition row of the reference-style task table. */
 export function AutomationDefinitionRow({
   definition,
@@ -252,12 +218,7 @@ export function AutomationDefinitionRow({
   onCopy,
   onRunOnce,
   onRemove,
-  onCheckRunOnce,
-  onCheckCopy,
-  runOnceFeedback,
-  copyFeedback,
   highlighted = false,
-  highlightedLabel = "刚刚创建",
 }: {
   readonly definition: AutomationDefinitionModel;
   readonly latestRun: AutomationLatestRunModel | null;
@@ -269,35 +230,18 @@ export function AutomationDefinitionRow({
    * can continue from the row that took its place without guessing.
    */
   readonly onRemove: ((entry: HTMLElement) => void) | null;
-  readonly onCheckRunOnce: (() => void) | null;
-  readonly onCheckCopy: (() => void) | null;
-  readonly runOnceFeedback: AutomationRunOnceRowFeedback | null;
-  readonly copyFeedback: AutomationCopyRowFeedback | null;
   /** Briefly mark the row just created, saved or copied by this operator. */
   readonly highlighted?: boolean;
-  readonly highlightedLabel?: string;
 }) {
   const latest = latestRunCell(latestRun);
-  const runOncePending =
-    runOnceFeedback?.state === "pending" ||
-    runOnceFeedback?.state === "checking";
-  const runOnceSubmitting = runOnceFeedback?.state === "submitting";
-  const copyChecking = copyFeedback?.state === "checking";
-  const copyPending = copyFeedback?.state === "pending" || copyChecking;
   return (
     <tr
       className={highlighted ? "mf-automation-row-created" : undefined}
       data-created={highlighted ? "true" : undefined}
-      data-run-once-state={runOnceFeedback?.state ?? "idle"}
-      data-copy-state={copyFeedback?.state ?? "idle"}
+      data-automation-definition-row={definition.document.id}
     >
       <td>
         <span>{definition.document.name}</span>
-        {highlighted && (
-          <span className="mf-automation-created-badge">
-            {highlightedLabel}
-          </span>
-        )}
         <p className="mf-dashboard-meta">
           {definition.document.sourceScope ?? "资源库根目录"}
         </p>
@@ -352,7 +296,7 @@ export function AutomationDefinitionRow({
               data-automation-copy-entry={definition.document.id}
               onClick={onCopy}
             >
-              {copyPending ? "复制待核对" : "复制"}
+              复制
             </button>
           )}
           {onRunOnce !== null && (
@@ -360,11 +304,7 @@ export function AutomationDefinitionRow({
               type="button"
               id={`automation-run-once-entry-${definition.document.id}`}
               className="mf-button mf-button-secondary"
-              aria-disabled={runOnceSubmitting || runOncePending}
-              onClick={() => {
-                if (runOnceSubmitting || runOncePending) return;
-                onRunOnce();
-              }}
+              onClick={onRunOnce}
             >
               运行一次
             </button>
@@ -380,21 +320,6 @@ export function AutomationDefinitionRow({
               移除
             </button>
           )}
-          {runOncePending && onCheckRunOnce !== null && (
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              aria-disabled={runOnceFeedback?.state === "checking"}
-              onClick={() => {
-                if (runOnceFeedback?.state === "checking") return;
-                onCheckRunOnce();
-              }}
-            >
-              {runOnceFeedback?.state === "checking"
-                ? "正在确认…"
-                : "查看提交结果"}
-            </button>
-          )}
         </div>
         {!definition.actions.runOnce.available &&
           definition.actions.runOnce.reason && (
@@ -402,118 +327,6 @@ export function AutomationDefinitionRow({
               {definition.actions.runOnce.reason}
             </p>
           )}
-        <div
-          className="mf-automation-copy-feedback"
-          role="status"
-          aria-live="polite"
-          data-copy-state={copyFeedback?.state ?? "idle"}
-        >
-          {copyFeedback?.state === "submitting" && (
-            <p className="mf-dashboard-meta">正在复制，请稍候。</p>
-          )}
-          {copyFeedback?.state === "checking" && (
-            <>
-              <p className="mf-automation-run-once-title">正在核对…</p>
-              <p className="mf-dashboard-meta">
-                只读取上次复制命令的持久证据，不会再次复制。
-              </p>
-            </>
-          )}
-          {copyFeedback?.state === "released" && (
-            <>
-              <p className="mf-automation-run-once-title">
-                <span aria-hidden="true">✓ </span>已核对：未发布副本
-              </p>
-              <p className="mf-dashboard-meta">
-                持久证据中没有观察到这次复制命令，可以重新复制。
-              </p>
-            </>
-          )}
-          {copyFeedback?.state === "rejected" && (
-            <>
-              <p className="mf-automation-run-once-title">
-                <span aria-hidden="true">! </span>未能复制
-              </p>
-              <p className="mf-dashboard-meta">{copyFeedback.reason}</p>
-              <p className="mf-dashboard-meta">{copyFeedback.nextAction}</p>
-            </>
-          )}
-          {copyFeedback?.state === "pending" &&
-            (copyFeedback.note !== null ? (
-              <p className="mf-dashboard-meta">{copyFeedback.note}</p>
-            ) : (
-              <p className="mf-dashboard-meta">
-                复制结果待核对：可能已经发布，请先核对再决定是否再次复制。
-              </p>
-            ))}
-          {(copyFeedback?.state === "pending" ||
-            copyFeedback?.state === "checking") &&
-            onCheckCopy !== null && (
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                aria-disabled={copyChecking}
-                onClick={() => {
-                  if (copyChecking) return;
-                  onCheckCopy();
-                }}
-              >
-                {copyChecking ? "正在确认…" : "核对复制结果"}
-              </button>
-            )}
-        </div>
-        <div
-          className="mf-automation-run-once-feedback"
-          role="status"
-          aria-live="polite"
-          data-run-once-state={runOnceFeedback?.state ?? "idle"}
-        >
-          {runOnceFeedback?.state === "checking" && (
-            <>
-              <p className="mf-automation-run-once-title">正在确认…</p>
-              <p className="mf-dashboard-meta">
-                只读取刚才那次提交的结果，不会再次运行。
-              </p>
-            </>
-          )}
-          {runOnceFeedback?.state === "admitted" && (
-            <>
-              <p className="mf-automation-run-once-title">
-                <span aria-hidden="true">✓ </span>已提交
-              </p>
-              <p className="mf-dashboard-meta">
-                任务已受理，尚未完成；进度和结果请在任务中心查看。
-              </p>
-              <Link
-                className="mf-button mf-button-secondary"
-                to="/operations"
-                search={{ run: runOnceFeedback.taskId }}
-              >
-                查看任务
-              </Link>
-            </>
-          )}
-          {runOnceFeedback?.state === "rejected" && (
-            <>
-              <p className="mf-automation-run-once-title">
-                <span aria-hidden="true">! </span>未能提交
-              </p>
-              <p className="mf-dashboard-meta">{runOnceFeedback.reason}</p>
-              <p className="mf-dashboard-meta">{runOnceFeedback.nextAction}</p>
-            </>
-          )}
-          {runOnceFeedback?.state === "pending" && (
-            <>
-              <p className="mf-automation-run-once-title">
-                <span aria-hidden="true">? </span>暂未收到回复
-              </p>
-              <p className="mf-dashboard-meta">{runOnceFeedback.detail}</p>
-              {runOnceFeedback.note !== null && (
-                <p className="mf-dashboard-meta">{runOnceFeedback.note}</p>
-              )}
-            </>
-          )}
-        </div>
       </td>
     </tr>
   );

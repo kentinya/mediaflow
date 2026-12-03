@@ -9,7 +9,8 @@ import {
   isSafeRemoteRoot,
   normalizeStorageEditProjection,
   normalizeStorageSave,
-  storageCopyCandidateMatchesProjection,
+  storageEffectIdentity,
+  submittedStorageEffect,
   storageSummary,
   toSaveBody,
   toSaveOptions,
@@ -516,13 +517,12 @@ describe("Storage option payload", () => {
       },
     };
 
-    expect(
-      storageCopyCandidateMatchesProjection(candidate, source, target),
-    ).toBe(true);
-    expect(
-      storageCopyCandidateMatchesProjection(
-        candidate,
-        source,
+    const effect = storageEffectIdentity(
+      submittedStorageEffect(candidate, source, true),
+    );
+    expect(effect).toBe(storageEffectIdentity(target));
+    expect(effect).not.toBe(
+      storageEffectIdentity(
         normalizeStorageEditProjection(
           editProjection({
             id: "nas-source-copy",
@@ -543,7 +543,7 @@ describe("Storage option payload", () => {
           }),
         ),
       ),
-    ).toBe(false);
+    );
   });
 });
 

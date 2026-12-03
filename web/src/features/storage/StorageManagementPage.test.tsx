@@ -2228,7 +2228,8 @@ describe("Storage lifecycle actions", () => {
     // readable and simply refuses a second submission.
     expect(saveButton).toHaveTextContent("保存");
     expect(saveButton).not.toHaveTextContent("保存中");
-    expect(saveButton).toBeDisabled();
+    expect(saveButton).toBeEnabled();
+    expect(saveButton).toHaveAttribute("aria-disabled", "true");
     expect(saveButton).toHaveAttribute("aria-busy", "true");
     expect(
       document
@@ -2289,7 +2290,7 @@ describe("Storage lifecycle actions", () => {
     expect(commandCalls(fetchMock, "POST")).toHaveLength(1);
   });
 
-  it("keeps an unconfirmed copy locked while its readback entry stays reachable", async () => {
+  it("closes a Copy after two seconds even while its HTTP response is still held", async () => {
     let releaseSave: () => void = () => {};
     const saveGate = new Promise<[number, unknown]>((resolve) => {
       releaseSave = () => resolve([500, errorPayload("internal_error")]);
@@ -2308,26 +2309,22 @@ describe("Storage lifecycle actions", () => {
       within(copy).getByRole("button", { name: "保存副本" }),
     );
 
-    // The submitted intent is still in flight: it is not yet an entry to
-    // verify, so the page shows no pending readback yet.
-    await waitFor(() =>
-      expect(
-        within(copy).getByRole("button", { name: "保存副本" }),
-      ).toBeDisabled(),
-    );
-    expect(screen.queryByText("有待核对的复制操作")).toBeNull();
-
-    releaseSave();
-    expect(await within(copy).findByText(/保存结果未知/)).toBeVisible();
-    // The in-card notice floats; the verification entry is genuinely pending.
-    const layer = within(copy).getByLabelText("保存结果");
-    expect(layer).toHaveClass("mf-storage-save-layer");
-    expect(
-      within(layer).getByRole("button", { name: "核实当前状态" }),
-    ).toBeVisible();
     expect(
       within(copy).getByRole("button", { name: "保存副本" }),
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(within(copy).queryByLabelText("保存结果")).toBeNull();
+    expect(screen.queryByText("结果暂未确认，请刷新页面核对。")).toBeNull();
+    const warning = await screen.findByText(
+      "结果暂未确认，请刷新页面核对。",
+      {},
+      { timeout: 3500 },
+    );
+    expect(warning.closest(".mf-storage-success-toast")).toHaveClass(
+      "is-warning",
+    );
+    await waitFor(() => expect(copy).not.toBeInTheDocument());
+    releaseSave();
+    expect(screen.queryByText("有待核对的复制操作")).toBeNull();
     expect(commandCalls(fetchMock, "POST")).toHaveLength(1);
   });
 
@@ -2476,19 +2473,11 @@ describe("Storage lifecycle actions", () => {
       );
 
       // The success message keeps its own lifetime while the reread is still
-      // pending: no optimistic row carries the mark in the meantime. The pending
-      // line follows the shared reveal window, so a genuinely slow read states it
-      // at a stable position.
+      // pending: no optimistic row or progress text appears in the meantime.
       expect(
         await screen.findByText("已保存存储「NAS 媒体慢读名称」。"),
       ).toBeVisible();
-      expect(
-        await screen.findByText(
-          "已保存，正在更新清单。",
-          {},
-          { timeout: 2_000 },
-        ),
-      ).toBeVisible();
+      expect(screen.queryByText(/正在更新清单/)).toBeNull();
       expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(
         0,
       );
@@ -2763,7 +2752,7 @@ describe("Storage lifecycle actions", () => {
     expect(lastInventoryUrl(fetchMock)).toBe(INVENTORY_PATH);
   });
 
-  it("never inserts an optimistic row and names a genuinely slow reread", async () => {
+  it("keeps a slow post-save reread silent and never inserts an optimistic row", async () => {
     let releaseRead: () => void = () => {};
     const readGate = new Promise<void>((resolve) => {
       releaseRead = resolve;
@@ -2839,16 +2828,13 @@ describe("Storage lifecycle actions", () => {
     ).toBeVisible();
     expect(screen.queryByText("慢读后已保存", { selector: "td *" })).toBeNull();
     expect(screen.queryByText("Local source")).toBeNull();
-    // The slow reread states the pending update in place after the shared
-    // reveal window instead of flashing a line immediately.
-    expect(await screen.findByText("已保存，正在更新清单。")).toBeVisible();
+    await waitFor(() => expect(held).toBe(true));
+    expect(screen.queryByText(/正在更新清单/)).toBeNull();
 
     releaseRead();
     const updated = await screen.findByText("慢读后已保存");
     expect(updated.closest("tr")).toHaveAttribute("data-updated", "true");
-    await waitFor(() =>
-      expect(screen.queryByText("已保存，正在更新清单。")).toBeNull(),
-    );
+    expect(screen.queryByText(/正在更新清单/)).toBeNull();
     expect(
       fetchMock.mock.calls.filter(
         ([url, init]) =>
@@ -2899,9 +2885,9 @@ describe("Storage lifecycle actions", () => {
     expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
   });
 
-  it("keeps the verification gate when its ordinary notice is closed", async () => {
+  it("keeps the stale Active recovery available when its reason is dismissed", async () => {
     const fetchMock = stubWorkspace({
-      onSave: () => [500, errorPayload("internal_error")],
+      onSave: () => [409, errorPayload("configuration_version_conflict")],
     });
     authStore.setToken(TOKEN);
     renderApp("/storage");
@@ -2917,9 +2903,9 @@ describe("Storage lifecycle actions", () => {
     // Closing the ordinary notice removes its text but never unlocks a second
     // submission: the read-only verification entry stays reachable and the
     // retained input is untouched.
-    expect(form.queryByText(/保存结果未知/)).toBeNull();
+    expect(form.queryByText(/Active 配置在打开表单后已变化/)).toBeNull();
     expect(form.getByRole("button", { name: "保存" })).toBeDisabled();
-    expect(form.getByRole("button", { name: "核实当前状态" })).toBeVisible();
+    expect(form.getByRole("button", { name: "重新读取" })).toBeVisible();
     await userEvent.click(form.getByRole("button", { name: /1\s*基本信息/ }));
     expect(form.getByLabelText("存储 ID *")).toHaveValue("notice-closed");
     expect(commandCalls(fetchMock, "POST")).toHaveLength(1);
@@ -3041,7 +3027,7 @@ describe("Storage lifecycle actions", () => {
   });
 
   it("removes the type summary without adding a filter entry", async () => {
-    stubInventory([STORAGE_LOCAL, STORAGE_R2]);
+    stubWorkspace({ items: [STORAGE_LOCAL, STORAGE_R2] });
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
@@ -3143,12 +3129,14 @@ describe("Storage lifecycle actions", () => {
     ).toBeDisabled();
     expect(within(copy).getByText("retained-copy")).toBeVisible();
     await userEvent.click(
-      within(copy).getByRole("button", { name: "核实当前状态" }),
+      within(copy).getByRole("button", { name: "重新读取" }),
     );
-    expect(await within(copy).findByText(/复制源配置未变化/)).toBeVisible();
-    expect(
-      within(copy).getByRole("button", { name: "保存副本" }),
-    ).toBeEnabled();
+    await waitFor(() =>
+      expect(
+        within(copy).getByRole("button", { name: "保存副本" }),
+      ).toBeEnabled(),
+    );
+    expect(within(copy).queryByLabelText("保存结果")).toBeNull();
     await userEvent.click(
       within(copy).getByRole("button", { name: "保存副本" }),
     );
@@ -3197,7 +3185,7 @@ describe("Storage lifecycle actions", () => {
       within(copy).getByRole("button", { name: "保存副本" }),
     );
     await userEvent.click(
-      within(copy).getByRole("button", { name: "核实当前状态" }),
+      within(copy).getByRole("button", { name: "重新读取" }),
     );
     expect(
       await within(copy).findByRole("button", { name: "采用当前源设置" }),
@@ -3287,46 +3275,14 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(copy).getByRole("button", { name: "保存副本" }),
     );
-    expect(await within(copy).findByText(/保存结果未知/)).toBeVisible();
     expect(
-      within(copy).getByRole("button", { name: "保存副本" }),
-    ).toBeDisabled();
-    await userEvent.click(
-      within(copy).getByRole("button", { name: "关闭复制存储" }),
-    );
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "复制存储" })).toBeNull(),
-    );
-
-    await userEvent.click(screen.getByLabelText("更多操作 NAS 媒体"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
-    const reopened = await screen.findByRole("dialog", { name: "复制存储" });
-    expect(
-      await within(reopened).findByText(/本次复制结果尚未确认/),
+      await screen.findByText(
+        "已核对：当前配置中「NAS Copy Unknown」与本次保存一致。",
+      ),
     ).toBeVisible();
-    expect(within(reopened).getByLabelText("存储 ID *")).toHaveValue(
-      "nas-copy-unknown",
-    );
-    await userEvent.click(
-      within(reopened).getByRole("button", { name: "下一步" }),
-    );
-    await userEvent.click(
-      within(reopened).getByRole("button", { name: "下一步" }),
-    );
-    await userEvent.click(
-      within(reopened).getByRole("button", { name: "下一步" }),
-    );
-    expect(
-      within(reopened).getByRole("button", { name: "保存副本" }),
-    ).toBeDisabled();
-    expect(copyPosts).toBe(1);
-
-    await userEvent.click(
-      within(reopened).getByRole("button", { name: "核实当前状态" }),
-    );
-    expect(
-      await screen.findByText("已核对：当前存储清单包含「NAS Copy Unknown」。"),
-    ).toBeVisible();
+    expect(screen.queryByText("结果暂未确认，请刷新页面核对。")).toBeNull();
+    await waitFor(() => expect(copy).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "核对复制结果" })).toBeNull();
     expect(copyPosts).toBe(1);
   });
 
@@ -3434,26 +3390,14 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(copy).getByRole("button", { name: "保存副本" }),
     );
-    expect(await within(copy).findByText(/保存结果未知/)).toBeVisible();
-    await userEvent.click(
-      within(copy).getByRole("button", { name: "关闭复制存储" }),
-    );
-
-    expect(await screen.findByText("有待核对的复制操作")).toBeVisible();
-    await waitFor(() =>
-      expect(screen.queryByLabelText("更多操作 OpenList root")).toBeNull(),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "核对复制结果" }));
-    const reopened = await screen.findByRole("dialog", { name: "复制存储" });
-    expect(within(reopened).getByLabelText("存储 ID *")).toHaveValue(
-      "openlist-copy",
-    );
-    await userEvent.click(
-      within(reopened).getByRole("button", { name: "核实当前状态" }),
-    );
     expect(
-      await screen.findByText("已核对：当前存储清单包含「OpenList copy」。"),
+      await screen.findByText(
+        "已核对：当前配置中「OpenList copy」与本次保存一致。",
+      ),
     ).toBeVisible();
+    expect(screen.queryByText("结果暂未确认，请刷新页面核对。")).toBeNull();
+    await waitFor(() => expect(copy).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "核对复制结果" })).toBeNull();
     expect(copyPosts).toBe(1);
   });
 
@@ -3512,7 +3456,7 @@ describe("Storage lifecycle actions", () => {
     ).toHaveLength(1);
   });
 
-  it("restores an unknown enable intent for verification without resubmitting", async () => {
+  it("closes unresolved Enable without offering a manual verification button", async () => {
     const disabled = {
       ...STORAGE_R2,
       enabled: false,
@@ -3539,20 +3483,15 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(card).getByRole("button", { name: "确认启用" }),
     );
-    expect(await within(card).findByText(/状态变更结果尚未确认/)).toBeVisible();
-    await userEvent.click(within(card).getByRole("button", { name: "取消" }));
-
-    await userEvent.click(screen.getByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "启用" }));
-    const reopened = await screen.findByRole("dialog", {
-      name: "启用存储 R2 media",
-    });
+    expect(within(card).queryByRole("alert")).toBeNull();
     expect(
-      within(reopened).getByRole("button", { name: "确认启用" }),
-    ).toHaveAttribute("aria-disabled", "true");
-    expect(
-      within(reopened).getByRole("button", { name: "核实当前状态" }),
+      await screen.findByText(
+        "结果暂未确认，请刷新页面核对。",
+        {},
+        { timeout: 3500 },
+      ),
     ).toBeVisible();
+    await waitFor(() => expect(card).not.toBeInTheDocument());
     expect(
       fetchMock.mock.calls.filter(
         ([url, init]) =>
@@ -3830,7 +3769,7 @@ describe("Storage lifecycle actions", () => {
     ).toBe(false);
   });
 
-  it("keeps an unknown lifecycle result in its card and verifies by exact ID", async () => {
+  it("closes unresolved Disable with only the upper-right warning", async () => {
     const fetchMock = stubWorkspace({
       items: [STORAGE_R2],
       editProjection: {
@@ -3865,29 +3804,15 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(card).getByRole("button", { name: "确认停用" }),
     );
-    expect(await within(card).findByText(/状态变更结果尚未确认/)).toBeVisible();
-    await userEvent.click(within(card).getByRole("button", { name: "取消" }));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "停用存储 R2 media" }),
-      ).toBeNull(),
-    );
-    await userEvent.click(screen.getByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
-    const reopened = await screen.findByRole("dialog", {
-      name: "停用存储 R2 media",
-    });
+    expect(within(card).queryByRole("alert")).toBeNull();
     expect(
-      within(reopened).getByRole("button", { name: "确认停用" }),
-    ).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(
-      within(reopened).getByRole("button", {
-        name: "核实当前状态",
-      }),
-    );
-    expect(
-      await within(reopened).findByText(/当前目标状态尚未达到本次意图/),
+      await screen.findByText(
+        "结果暂未确认，请刷新页面核对。",
+        {},
+        { timeout: 3500 },
+      ),
     ).toBeVisible();
+    await waitFor(() => expect(card).not.toBeInTheDocument());
     expect(
       fetchMock.mock.calls.filter(
         ([url, init]) =>
@@ -3994,7 +3919,7 @@ describe("Storage lifecycle actions", () => {
       );
       await userEvent.click(
         within(card).getByRole("button", {
-          name: "核实当前状态",
+          name: "重新读取",
         }),
       );
       expect(await within(card).findByText(/无需再次提交/)).toBeVisible();
@@ -4083,7 +4008,7 @@ describe("Storage lifecycle actions", () => {
       within(remove).getByRole("button", { name: "确认移除" }),
     );
     expect(
-      await screen.findByText("已核对：当前配置中已无「R2 media」。"),
+      await screen.findByText("已核对：当前配置中已无「r2-media」。"),
     ).toBeVisible();
     await waitFor(() => {
       expect(remove).not.toBeInTheDocument();
@@ -4152,13 +4077,20 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(remove).getByRole("button", { name: "确认移除" }),
     );
-    const marker = await screen.findByText("移除待确认");
-    expect(marker.closest("td")).toHaveTextContent("已启用");
-    expect(marker.closest("tr")).toHaveTextContent("R2 media");
-    expect(remove).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "结果暂未确认，请刷新页面核对。",
+        {},
+        { timeout: 3500 },
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(remove).not.toBeInTheDocument());
     expect(screen.queryByText(/^已核对：/)).toBeNull();
-    await userEvent.click(screen.getByLabelText("更多操作 R2 media"));
-    expect(screen.getByRole("menuitem", { name: "移除配置" })).toBeDisabled();
+    expect(screen.queryByText("移除待确认")).toBeNull();
+    expect(screen.getByRole("row", { name: /R2 media/ })).toHaveTextContent(
+      "已启用",
+    );
+    expect(commandCalls(fetchMock, "DELETE")).toHaveLength(1);
   });
 
   it("leaves removal verification unresolved when the Active changes between reads", async () => {
@@ -4207,7 +4139,7 @@ describe("Storage lifecycle actions", () => {
           active:
             authorityReads === 1
               ? beforeActive
-              : authorityReads === 2
+              : authorityReads % 2 === 0
                 ? nextActive
                 : laterActive,
           sideEffects: "none",
@@ -4246,10 +4178,17 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(remove).getByRole("button", { name: "确认移除" }),
     );
-    expect(await screen.findByText("移除待确认")).toBeVisible();
+    expect(
+      await screen.findByText(
+        "结果暂未确认，请刷新页面核对。",
+        {},
+        { timeout: 3500 },
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(remove).not.toBeInTheDocument());
     expect(remove).not.toBeInTheDocument();
     expect(screen.queryByText(/^已核对：/)).toBeNull();
-    expect(authorityReads).toBe(3);
+    expect(authorityReads).toBe(5);
     expect(deletePosts).toBe(1);
   });
 });
@@ -4392,7 +4331,10 @@ describe("Storage Add/Edit drawer", () => {
 
     const card = screen.getByRole("dialog", { name: "添加存储" });
     await waitFor(() => expect(card).toHaveAttribute("aria-busy", "true"));
-    expect(form.getByRole("button", { name: "取消" })).toBeDisabled();
+    expect(form.getByRole("button", { name: "取消" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     await userEvent.keyboard("{Escape}");
     dismissThroughBackdrop(card);
@@ -4433,7 +4375,10 @@ describe("Storage Add/Edit drawer", () => {
       name: "编辑存储 nas-media",
     });
     await waitFor(() => expect(card).toHaveAttribute("aria-busy", "true"));
-    expect(form.getByRole("button", { name: "取消" })).toBeDisabled();
+    expect(form.getByRole("button", { name: "取消" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     dismissThroughBackdrop(card);
     expect(
@@ -4454,7 +4399,7 @@ describe("Storage Add/Edit drawer", () => {
     expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
   });
 
-  it("keeps an unknown Add outcome on its verification entry after backdrop clicks", async () => {
+  it("ignores backdrop clicks during Add, then fades without keeping a recovery card", async () => {
     const deferred = deferredSave();
     const fetchMock = stubWorkspace({
       items: [STORAGE_LOCAL],
@@ -4472,9 +4417,15 @@ describe("Storage Add/Edit drawer", () => {
     expect(screen.getByRole("dialog", { name: "添加存储" })).toBeVisible();
 
     deferred.release([500, errorPayload("internal_error")]);
-    expect(await form.findByText(/保存结果未知/)).toBeVisible();
-    expect(form.getByRole("button", { name: "核实当前状态" })).toBeVisible();
-    expect(form.getByRole("button", { name: "保存" })).toBeDisabled();
+    expect(form.queryByLabelText("保存结果")).toBeNull();
+    expect(
+      await screen.findByText(
+        "结果暂未确认，请刷新页面核对。",
+        {},
+        { timeout: 3500 },
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(card).not.toBeInTheDocument());
     expect(commandCalls(fetchMock, "POST")).toHaveLength(1);
   });
 
@@ -4629,7 +4580,7 @@ describe("Storage Add/Edit drawer", () => {
     },
   );
 
-  it("keeps an unknown Edit outcome in the card without a success toast", async () => {
+  it("closes unresolved Edit without showing a success toast", async () => {
     const fetchMock = stubWorkspace({
       onSave: () => [500, errorPayload("internal_error")],
     });
@@ -4647,10 +4598,14 @@ describe("Storage Add/Edit drawer", () => {
       within(drawer).getByRole("button", { name: "保存并激活" }),
     );
 
-    expect(await within(drawer).findByText(/保存结果未知/)).toBeVisible();
     expect(
-      within(drawer).getByRole("button", { name: "核实当前状态" }),
+      await screen.findByText(
+        "结果暂未确认，请刷新页面核对。",
+        {},
+        { timeout: 3500 },
+      ),
     ).toBeVisible();
+    await waitFor(() => expect(drawer).not.toBeInTheDocument());
     expect(screen.queryByText(/已保存存储「/)).toBeNull();
     expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
   });
@@ -4751,48 +4706,21 @@ describe("Storage Add/Edit drawer", () => {
     expect(commandCalls(fetchMock, "POST")).toHaveLength(1);
   });
 
-  it("treats an unknown outcome as state verification before another Save", async () => {
-    const fetchMock = stubWorkspace({
-      onSave: () => [500, errorPayload("internal_error", {})],
-    });
-    authStore.setToken(TOKEN);
-    renderApp("/storage");
-    const form = within(await openAddDrawer());
-    await fillLocalAdd(form, "unknown-1");
-    await userEvent.click(form.getByRole("button", { name: "保存" }));
-
-    expect(
-      await form.findByText(/请先核实当前 Active 状态，再决定是否再次提交/),
-    ).toBeVisible();
-    const saveButton = form.getByRole("button", { name: "保存" });
-    expect(saveButton).toBeDisabled();
-    expect(saveButton.getAttribute("title")).toMatch(
-      /请先核实当前 Active 状态/,
-    );
-    const verify = form.getByRole("button", { name: "核实当前状态" });
-    expect(verify).toBeEnabled();
-
-    await userEvent.click(verify);
-    await waitFor(() => expect(saveButton).toBeEnabled());
-    // Verification re-read the Active authority; the candidate was not replayed.
-    expect(commandCalls(fetchMock, "POST")).toHaveLength(1);
-  });
-
   it("keeps Save blocked when explicit authority verification fails", async () => {
     const fetchMock = stubWorkspace({
-      onSave: () => [500, errorPayload("internal_error")],
+      onSave: () => [409, errorPayload("configuration_version_conflict")],
     });
     authStore.setToken(TOKEN);
     renderApp("/storage");
     const form = within(await openAddDrawer());
     await fillLocalAdd(form, "verify-failed");
     await userEvent.click(form.getByRole("button", { name: "保存" }));
-    await form.findByRole("button", { name: "核实当前状态" });
+    await form.findByRole("button", { name: "重新读取" });
     fetchMock.mockResolvedValueOnce(
       jsonResponse(errorPayload("configuration_unavailable"), 503),
     );
-    await userEvent.click(form.getByRole("button", { name: "核实当前状态" }));
-    expect(await form.findByText(/无法核实当前状态/)).toBeVisible();
+    await userEvent.click(form.getByRole("button", { name: "重新读取" }));
+    expect(await form.findByText(/无法读取当前状态/)).toBeVisible();
     expect(form.getByRole("button", { name: "保存" })).toBeDisabled();
     expect(commandCalls(fetchMock, "POST")).toHaveLength(1);
   });
@@ -4872,26 +4800,17 @@ describe("Storage Add/Edit drawer", () => {
     },
   );
 
-  it("keeps a failed Edit projection inside the card with a real next step", async () => {
+  it("reports a failed Edit read without opening a form", async () => {
     const fetchMock = stubWorkspace({ editProjection: null });
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    await userEvent.click(
-      await screen.findByRole("button", { name: "编辑 NAS 媒体" }),
-    );
-    const card = await screen.findByRole("dialog", {
-      name: "编辑存储 nas-media",
-    });
-    // The card opens immediately, shows the read failure there and offers a
-    // real retry/return path; no page banner and no form/save is exposed.
-    expect(card).toHaveAttribute("aria-busy", "false");
+    const entry = await screen.findByRole("button", { name: "编辑 NAS 媒体" });
+    await userEvent.click(entry);
     expect(
-      within(card).getByText(/该存储已不在当前 Active 配置中/),
+      await screen.findByText(/该存储已不在当前 Active 配置中/),
     ).toBeVisible();
-    expect(
-      within(card).getByRole("button", { name: "重新读取" }),
-    ).toBeVisible();
-    expect(within(card).queryByLabelText("名称 *")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(entry).toHaveFocus();
     expect(commandCalls(fetchMock, "PUT")).toHaveLength(0);
   });
 
@@ -5160,7 +5079,7 @@ describe("Storage centered cards and More menu", () => {
     );
   });
 
-  it("keeps Add input while the authority read is pending and gates Save until it is ready", async () => {
+  it("leaves the list interactive until the complete Add form is ready", async () => {
     let resolveAuthority: (response: Response) => void = () => {};
     const authority = new Promise<Response>((resolve) => {
       resolveAuthority = resolve;
@@ -5180,26 +5099,11 @@ describe("Storage centered cards and More menu", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(
-      await screen.findByRole("button", { name: "+ 添加存储" }),
-    );
-    const card = await screen.findByRole("dialog", { name: "添加存储" });
-    expect(
-      within(card).getByText(/正在读取当前 Active 保存授权/),
-    ).toBeVisible();
-    // Local input is harmless and preserved while the fence is pending.
-    await userEvent.type(within(card).getByLabelText("名称 *"), "慢授权存储");
-    await userEvent.type(within(card).getByLabelText("存储 ID *"), "slow-auth");
-    await userEvent.click(within(card).getByRole("button", { name: "下一步" }));
-    await userEvent.type(
-      within(card).getByLabelText("根路径 *"),
-      "/media/slow-auth",
-    );
-    await userEvent.click(within(card).getByRole("button", { name: "下一步" }));
-    await userEvent.click(within(card).getByRole("button", { name: "下一步" }));
-    const save = within(card).getByRole("button", { name: "保存" });
-    expect(save).toBeDisabled();
-    expect(save.getAttribute("title")).toMatch(/正在读取当前 Active 保存授权/);
+    const entry = await screen.findByRole("button", { name: "+ 添加存储" });
+    await userEvent.click(entry);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(entry.closest("[inert]")).toBeNull();
+    expect(entry).toBeEnabled();
 
     resolveAuthority(
       jsonResponse({
@@ -5207,12 +5111,9 @@ describe("Storage centered cards and More menu", () => {
         sideEffects: "none",
       }),
     );
-    await waitFor(() => expect(save).toBeEnabled());
-    // The exact entered value survived the late authority response.
-    await userEvent.click(
-      within(card).getByRole("button", { name: /1\s*基本信息/ }),
-    );
-    expect(within(card).getByLabelText("名称 *")).toHaveValue("慢授权存储");
+    const card = await screen.findByRole("dialog", { name: "添加存储" });
+    expect(within(card).getByLabelText("名称 *")).toBeVisible();
+    expect(within(card).queryByText(/正在读取/)).toBeNull();
   });
 
   it("discards a late edit projection after switching to another object", async () => {
@@ -5252,16 +5153,7 @@ describe("Storage centered cards and More menu", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: "编辑 NAS 媒体" }),
     );
-    const firstCard = await screen.findByRole("dialog", {
-      name: "编辑存储 nas-media",
-    });
-    expect(
-      within(firstCard).getByText(/正在读取该存储的配置与保存授权/),
-    ).toBeVisible();
-    await userEvent.click(
-      within(firstCard).getByRole("button", { name: "关闭编辑存储" }),
-    );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     await userEvent.click(
       screen.getByRole("button", { name: "编辑 OpenList root" }),
@@ -5364,7 +5256,10 @@ describe("Storage centered cards and More menu", () => {
     );
     // An untouched Add form closes directly through the shared exit; there is
     // no draft decision to answer.
-    expect(form.getByRole("button", { name: "取消" })).toBeDisabled();
+    expect(form.getByRole("button", { name: "取消" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "添加存储" })).toBeNull(),
@@ -5426,15 +5321,7 @@ describe("Storage centered cards and More menu", () => {
     );
 
     deferred.release([200, saveResponsePayload({ id: "exit-save" })]);
-    // The success close uses the same exit; Save stays disabled until the
-    // card is gone, so the settled outcome cannot be submitted again.
-    await waitFor(() => {
-      const card = screen.getByRole("dialog", { name: "添加存储" });
-      expect(card.closest(".mf-modal-layer")).toHaveClass(
-        "mf-modal-layer-exiting",
-      );
-      expect(within(card).getByRole("button", { name: "保存" })).toBeDisabled();
-    });
+    expect(await screen.findByText(/已添加存储/)).toBeVisible();
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "添加存储" })).toBeNull(),
     );
@@ -5480,7 +5367,7 @@ describe("Storage centered cards and More menu", () => {
 });
 
 describe("Storage More command boundary", () => {
-  it("marks the row busy while one explicit lifecycle command is in flight", async () => {
+  it("keeps the row visually unchanged during one explicit lifecycle command", async () => {
     const pending = deferredSave();
     let togglePosts = 0;
     stubWorkspace({
@@ -5529,14 +5416,12 @@ describe("Storage More command boundary", () => {
     expect(confirm).toHaveTextContent("确认停用");
     expect(confirm).toHaveAttribute("aria-disabled", "true");
     expect(card).not.toHaveTextContent("提交中");
-    expect(summary.closest("details")).toHaveAttribute("aria-busy", "true");
+    expect(summary).not.toHaveAttribute("aria-disabled");
+    expect(summary.closest("[inert]")).not.toBeNull();
     await userEvent.click(confirm);
     await userEvent.keyboard("{Escape}");
     expect(card).toBeVisible();
     expect(togglePosts).toBe(1);
-    // The menu cannot start a second command for this row while it is busy.
-    await userEvent.click(summary);
-    expect(screen.queryByRole("menu")).toBeNull();
 
     pending.release([
       200,

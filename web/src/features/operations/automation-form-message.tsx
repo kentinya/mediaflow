@@ -1,15 +1,9 @@
 /**
  * One floating submission message for the Automation form cards.
  *
- * A failed, refused or unconfirmed command is reported above the pinned footer
- * as a message layer, never as an inserted body block: the submitted fields,
- * the reading column's size and its scroll offset stay exactly where the
- * operator left them. The message is keyboard reachable and dismissible; a
- * dismissed decision that still needs attention leaves a reopen control in the
- * same place, so closing the message never hides a reconciliation entry.
- *
- * The anchor element has zero height, so mounting or dismissing the layer
- * cannot move a field, resize the body or shift the footer.
+ * The message floats over the form without moving the fields or footer.
+ * It is keyboard reachable and dismissible; a conflict that still needs
+ * attention can be reopened from the same position.
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";

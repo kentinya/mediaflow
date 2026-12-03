@@ -1,3 +1,7 @@
+import {
+  awaitAutomationReceipt,
+  readAutomationPublication,
+} from "./automation-receipt";
 /**
  * The Automation saved-definition edit dialog.
  *
@@ -24,26 +28,25 @@
  * poses as the present saved state and never receives a new baseline.
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import {
-  reconcileAutomationPublicationFocused,
   fetchAutomationEditProjection,
   fetchAutomationFormAuthority,
   saveAutomationDefinitionFocused,
 } from "../../shared/api/api-client";
 import { automationListQueryKey } from "./automation-query";
-import type {
-  AutomationActiveIdentityModel,
-  AutomationPublicationModel,
-  AutomationEditProjectionModel,
-} from "../../entities/operations/automation-lifecycle";
+import type { AutomationEditProjectionModel } from "../../entities/operations/automation-lifecycle";
 import type { AutomationDefinitionDocumentModel } from "../../entities/operations/automation";
-import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
-import { RefreshControl } from "../../shared/ui/RefreshControl";
-import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
@@ -54,10 +57,8 @@ import { FormDiscardConfirmation } from "../../shared/ui/form-exit";
 import { AutomationDefinitionFormFields } from "./AutomationDefinitionFormFields";
 import { AutomationFormMessage } from "./automation-form-message";
 import {
-  buildCandidateFromPublicationForm,
   buildCreateCandidate,
   browserTimeZone,
-  createFormFromPublication,
   editFormFromDefinition,
   publicationFormFromCreateForm,
   sameAutomationDraft,
@@ -126,6 +127,9 @@ function candidateAuthorityOf(
 export interface AutomationEditDialogProps {
   readonly definitionId: string;
   readonly onClose: () => void;
+  readonly onOpenFailure?: (message: string) => void;
+  readonly onReceiptPending?: () => void;
+  readonly onFeedback?: (message: string) => void;
   /** Return the confirmed Save to the list after the card exits. */
   readonly onSaved: (definition: AutomationDefinitionDocumentModel) => void;
 }
@@ -134,6 +138,9 @@ export function AutomationEditDialog({
   definitionId,
   onClose,
   onSaved,
+  onOpenFailure,
+  onReceiptPending,
+  onFeedback,
 }: AutomationEditDialogProps) {
   const token = useAuthToken();
   const browserZone = useMemo(() => browserTimeZone(), []);
@@ -167,6 +174,7 @@ export function AutomationEditDialog({
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,
+    refetchOnMount: "always",
   });
   const editQuery = useQuery({
     queryKey: ["operations.automation-lifecycle-edit", definitionId],
@@ -174,6 +182,7 @@ export function AutomationEditDialog({
     enabled: token !== null && editing,
     retry: false,
     refetchOnWindowFocus: false,
+    refetchOnMount: "always",
   });
 
   // Form state carries its context key AND the authority snapshot its candidate
@@ -258,26 +267,6 @@ export function AutomationEditDialog({
   // definition read is slow: the confirmed Save's fields are never joined to a
   // separately cached Active. The projection is re-read from durable state on
   // the next open as usual; this seeded pair only fills the gap until then.
-  const seedDefinitionProjection = (
-    definition: AutomationDefinitionDocumentModel,
-    active: AutomationActiveIdentityModel,
-  ) => {
-    queryClient.setQueryData(
-      ["operations.automation-lifecycle-edit", definition.id],
-      {
-        ok: true as const,
-        status: 200,
-        model: {
-          definition,
-          active,
-          definitionState: "active" as const,
-          // The fingerprint is backend-computed evidence this command did not
-          // receive, so it stays unknown instead of being invented.
-          definitionFingerprint: null,
-        },
-      },
-    );
-  };
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: [automationListQueryKey] });
     void queryClient.invalidateQueries({
@@ -288,100 +277,45 @@ export function AutomationEditDialog({
     });
   };
 
-  // Only a confirmed command may advance retained input's publication fence.
-  // Merge against what was submitted so typing during the request survives.
-  // The merged fence comes from the CURRENT Active evidence: a proved
-  // publication whose definition has since been modified never hands its own
-  // revision to the retained input as a new baseline. Retyped input stays
-  // unsaved: dirty is never cleared by a merge alone.
-  const acceptPublication = (
-    model: AutomationPublicationModel,
-    submitted: FormState,
-    submittedAuthority: CandidateAuthority,
-    key: FormContextKey,
-    nextAuthority: CandidateAuthority | null,
-    toggleOnly = false,
-  ) => {
-    const saved = model.definition;
-    if (saved === null || nextAuthority === null) return;
-    const published: FormState = editFormFromDefinition(
-      saved,
-      browserZone.timeZone,
-    );
-    setFormEntry((entry) => {
-      if (
-        entry !== null &&
-        (entry.key !== key ||
-          entry.authority.revisionId !== submittedAuthority.revisionId ||
-          entry.authority.digest !== submittedAuthority.digest)
-      )
-        return entry;
-      const retained = entry?.form ?? submitted;
-      const merged = { ...retained };
-      for (const field of Object.keys(published) as (keyof FormState)[]) {
-        if (
-          (!toggleOnly || field === "enabled") &&
-          retained[field] === submitted[field]
-        ) {
-          Object.assign(merged, { [field]: published[field] });
-        }
-      }
-      return {
-        key,
-        form: merged,
-        baseline: published,
-        authority: nextAuthority,
-      };
-    });
-    queryClient.setQueryData(
-      ["operations.automation-lifecycle-authority"],
-      (previous: typeof authority) =>
-        previous?.ok &&
-        previous.model.active.revisionSequence <= nextAuthority.version
-          ? {
-              ...previous,
-              model: { ...previous.model, active: nextAuthority },
-            }
-          : previous,
-    );
-  };
-
-  const updateAuthorityCache = (active: {
-    readonly revisionId: string;
-    readonly revisionSequence: number;
-    readonly digest: string;
-  }) => {
-    queryClient.setQueryData(
-      ["operations.automation-lifecycle-authority"],
-      (previous: typeof authority) =>
-        previous?.ok &&
-        previous.model.active.revisionSequence <= active.revisionSequence
-          ? { ...previous, model: { ...previous.model, active } }
-          : previous,
-    );
-  };
-
+  const submittingRef = useRef(false);
   const saveMutation = useMutation({
     mutationFn: (input: {
       readonly form: FormState;
       readonly authority: CandidateAuthority;
       readonly targetId: string;
     }) =>
-      saveAutomationDefinitionFocused(token, {
-        // The route's definition identity is the command target. A retained
-        // form can never retarget a Save at another definition, even after
-        // Copy navigation changed the route.
-        definitionId: input.targetId,
-        object: buildCreateCandidate({
-          ...input.form,
-          id: input.targetId,
-        }) as Record<string, unknown>,
-        authority: {
-          expectedRevisionId: input.authority.revisionId,
-          expectedVersion: input.authority.version,
-          expectedDigest: input.authority.digest,
+      awaitAutomationReceipt(
+        saveAutomationDefinitionFocused(token, {
+          // The route's definition identity is the command target. A retained
+          // form can never retarget a Save at another definition, even after
+          // Copy navigation changed the route.
+          definitionId: input.targetId,
+          object: buildCreateCandidate({
+            ...input.form,
+            id: input.targetId,
+          }) as Record<string, unknown>,
+          authority: {
+            expectedRevisionId: input.authority.revisionId,
+            expectedVersion: input.authority.version,
+            expectedDigest: input.authority.digest,
+          },
+        }),
+        () =>
+          readAutomationPublication(token, {
+            definitionId: input.targetId,
+            action: "edit",
+            form: publicationFormFromCreateForm({
+              ...input.form,
+              id: input.targetId,
+            }),
+            authority: input.authority,
+          }),
+        {
+          accept: (model) => model.definition !== null,
+          onLateRejection: () =>
+            writePendingAutomationPublication(principalId, "definition", null),
         },
-      }),
+      ),
     retry: false,
     onMutate: (input) => {
       setPendingPublication({
@@ -396,7 +330,30 @@ export function AutomationEditDialog({
       setError(null);
       setNotice(null);
     },
-    onSuccess: (result, input) => {
+    onSuccess: (outcome) => {
+      submittingRef.current = false;
+      if (outcome.kind === "abandoned") return;
+      card.releaseBlockedNavigation();
+      if (outcome.kind === "pending") {
+        card.bypassBlockerRef.current = true;
+        onReceiptPending?.();
+        beginExit(onClose);
+        return;
+      }
+      if (outcome.kind === "verified") {
+        setPendingPublication(null);
+        card.bypassBlockerRef.current = true;
+        const saved = outcome.proof.currentDefinition;
+        if (outcome.proof.currentState === "current" && saved !== null) {
+          onFeedback?.(`已核对：已保存「${saved.name}」。`);
+          beginExit(() => onSaved(saved));
+        } else {
+          onFeedback?.("已核对：任务曾保存，当前状态已变化，请刷新查看。");
+          beginExit(onClose);
+        }
+        return;
+      }
+      const { result } = outcome;
       if (result.ok) {
         const saved = result.model.definition;
         setPendingPublication(null);
@@ -404,55 +361,14 @@ export function AutomationEditDialog({
           setError("保存结果缺少定义内容；请刷新核对当前持久状态。");
           return;
         }
-        // Typing made while the command was in flight is preserved: the
-        // confirmed outcome merges only the fields the operator has not since
-        // retyped, and the card stays open for a deliberate next Save against
-        // the new fence. Without post-submit changes the confirmed Save
-        // returns to the original list.
-        const liveForm = currentFormRef.current;
-        const changedAfterSubmit =
-          liveForm !== null &&
-          JSON.stringify({ ...liveForm, id: input.targetId }) !==
-            JSON.stringify({ ...input.form, id: input.targetId });
-        if (changedAfterSubmit) {
-          seedDefinitionProjection(saved, result.model.active);
-          acceptPublication(
-            result.model,
-            input.form,
-            input.authority,
-            input.targetId,
-            {
-              revisionId: result.model.active.revisionId,
-              version: result.model.active.revisionSequence,
-              digest: result.model.active.digest,
-            },
-          );
-          setNotice(
-            saved.enabled
-              ? "已保存并保持启用：按保存的计划定时运行；你在提交后的新输入已保留，可再次明确保存。"
-              : "已保存，当前为停用状态；你在提交后的新输入已保留，可再次明确保存。",
-          );
-          invalidate();
-          return;
-        }
-        // The confirmed Save returns to the original list: the list refreshes
-        // its real rows/statistics and the card closes. Nothing is replayed.
-        // The confirmed definition and the Active it was published onto are the
-        // next open's backfill pair, and the observed Active identity advances
-        // so an immediate re-open never fences against the older snapshot.
-        seedDefinitionProjection(saved, result.model.active);
-        updateAuthorityCache(result.model.active);
         card.bypassBlockerRef.current = true;
         card.releaseBlockedNavigation();
+        onFeedback?.(
+          saved.enabled && loadedForRoute?.enabled === false
+            ? `已保存并启用「${saved.name}」。`
+            : `已保存「${saved.name}」，当前${saved.enabled ? "启用" : "停用"}。`,
+        );
         beginExit(() => onSaved(saved));
-        return;
-      }
-      if (
-        result.status === 0 ||
-        result.status >= 500 ||
-        result.code === "malformed_response"
-      ) {
-        setError("保存结果尚未确认。先核对本次发布；不会自动重发命令。");
         return;
       }
       setPendingPublication(null);
@@ -466,91 +382,34 @@ export function AutomationEditDialog({
         invalidate();
         return;
       }
-      setError(`保存被拒绝（${result.code}）。请核对当前持久状态后修正重试。`);
-    },
-  });
-
-  const reconcilePublication = useMutation({
-    mutationFn: (pending: PendingAutomationPublication) =>
-      reconcileAutomationPublicationFocused(token, pending.definitionId, {
-        action: pending.action,
-        object: buildCandidateFromPublicationForm(pending.form),
-        expectedRevisionId: pending.authority.revisionId,
-        expectedVersion: pending.authority.version,
-        expectedDigest: pending.authority.digest,
-      }),
-    retry: false,
-    onSuccess: (result, pending) => {
-      if (
-        result.ok &&
-        result.model.state === "published" &&
-        result.model.publication !== null
-      ) {
-        const currentState = result.model.currentState ?? "unreadable";
-        const currentActive = result.model.currentActive;
-        const published = result.model.publication;
-        if (currentState === "current" && currentActive !== null) {
-          // The proved publication is still the saved state: the reviewed
-          // candidate may adopt the current Active as its exact baseline, and
-          // the pair it proved is what the next open backfills.
-          if (published.definition !== null) {
-            seedDefinitionProjection(published.definition, currentActive);
-          }
-          acceptPublication(
-            published,
-            createFormFromPublication(pending, browserZone.timeZone),
-            pending.authority,
-            pending.definitionId,
-            {
-              revisionId: currentActive.revisionId,
-              version: currentActive.revisionSequence,
-              digest: currentActive.digest,
-            },
-            pending.action === "enable" || pending.action === "disable",
-          );
-          setPendingPublication(null);
-          setError(null);
-          setNotice(
-            "已从持久审计核对本次发布；当前保存状态与之一致。没有重发保存或启停命令。",
-          );
-          invalidate();
-          return;
-        }
-        // The publication succeeded but the definition has since been
-        // modified, is gone, or the current state cannot be read: the old
-        // reviewed candidate keeps its own observed authority (never a new
-        // baseline), later input is preserved, and the operator decides.
-        setPendingPublication(null);
-        setError(null);
-        setNotice(
-          currentState === "modified"
-            ? `已从持久审计核对本次发布：命令曾持久发布（当时${published.definition?.enabled ? "启用" : "停用"}）；该定义之后被再次修改，当前保存值与本次发布不同。你的后续输入已保留；请核对当前值后再明确继续。没有重发命令。`
-            : currentState === "absent"
-              ? "已从持久审计核对本次发布：命令曾持久发布；该定义当前已不在生效配置中（可能已被移除）。你的输入已保留。没有重发命令。"
-              : "已从持久审计核对本次发布：命令曾持久发布；当前保存状态暂时无法确认。你的输入已保留；请刷新核对实际状态。没有重发命令。",
-        );
-        invalidate();
-        return;
-      }
       setError(
-        "本次发布仍未证实。保留输入和未决身份，稍后继续核对；不会自动重发。",
+        result.status === 403
+          ? "当前账号没有保存权限，请使用有权限的账号。"
+          : result.code === "automation_definition_invalid_field"
+            ? "任务设置未通过校验，请检查来源范围、运行时间和上限后再保存。"
+            : "本次未保存，输入已保留。请检查当前配置后再试。",
       );
     },
   });
 
-  const currentFormRef = useRef<FormState | null>(null);
-  useEffect(() => {
-    currentFormRef.current = currentForm;
-  });
-
+  const opened =
+    currentForm !== null &&
+    authorityModel !== null &&
+    principalIdentity.resolved &&
+    (pendingPublication === null || publicationOverride !== null) &&
+    authorityQuery.isFetchedAfterMount &&
+    editQuery.isFetchedAfterMount;
+  const [initialPreviewReady, setInitialPreviewReady] = useState(false);
+  const completeInitialPreview = useCallback(
+    () => setInitialPreviewReady(true),
+    [setInitialPreviewReady],
+  );
   const card = useAutomationCardExit({
     onClose,
+    ready: opened && initialPreviewReady,
     shouldBlockLeave: () =>
-      (dirty && pendingPublication === null) ||
-      saveMutation.isPending ||
-      reconcilePublication.isPending,
-    isSubmitting: () =>
-      saveMutation.isPending || reconcilePublication.isPending,
+      (dirty && pendingPublication === null) || submittingRef.current,
+    isSubmitting: () => submittingRef.current,
     hasUnsavedInput: () => dirty && pendingPublication === null,
     onDiscardCommitted: () => {
       setDirty(false);
@@ -586,12 +445,7 @@ export function AutomationEditDialog({
 
   // The command target for this route's definition-bound commands.
   const routeTargetId = definitionId;
-  const busy = saveMutation.isPending || reconcilePublication.isPending;
-  // A command in flight is not yet an unknown result: only a retained command
-  // whose save already ended may be offered for reconciliation. The reconcile
-  // read itself keeps the same banner visible.
-  const pendingAfterSubmit =
-    pendingPublication !== null && !saveMutation.isPending;
+  const busy = saveMutation.isPending;
   // The exact authority this form may compose from. A retained command keeps
   // Save closed without pretending the Active authorization is unreadable.
   const authorityAvailable =
@@ -604,486 +458,348 @@ export function AutomationEditDialog({
     candidateAuthority !== null;
   const canManage = pendingPublication === null && authorityAvailable;
 
-  return (
-    <AuthorizedReadBoundary
-      query={authorityQuery}
-      unavailableTitle="Automation lifecycle unavailable"
-    >
-      {({ data, isFetching, refresh }) => {
-        // The authority read's availability comes first: without it no command
-        // can be fenced, so no form is offered even when a definition read.
-        if (data !== undefined && !data.ok) {
-          return withConfirmation(
-            <AutomationCardShell
-              layerRef={card.layerRef}
-              closing={card.closing || card.formExiting}
-              hidden={card.formHidden}
-              inert={card.formInert}
-              busy={false}
-              title="自动化编辑暂不可用"
-              titleId="automation-edit-title"
-              description="无法读取当前配置授权；未提交任何修改。"
-              closeLabel="关闭编辑自动化任务"
-              closeDisabled={card.closing}
-              onRequestClose={attemptClose}
-            >
-              <StatusBanner variant="error" title="自动化配置不可用">
-                <p>
-                  {data.details?.nextAction ?? "请在 Active 配置可用后刷新。"}
-                </p>
-                <div className="mf-actions">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={attemptClose}
-                  >
-                    返回自动化
-                  </Button>
-                  <RefreshControl
-                    label="刷新"
-                    refreshingLabel="刷新中…"
-                    onRefresh={refresh}
-                    refreshing={isFetching}
-                  />
-                </div>
-              </StatusBanner>
-            </AutomationCardShell>,
-          );
-        }
-        if (
-          data === undefined ||
-          currentForm === null ||
-          authorityModel === null
-        ) {
-          if (editing && editFailed) {
-            return withConfirmation(
-              <AutomationCardShell
-                layerRef={card.layerRef}
-                closing={card.closing || card.formExiting}
-                hidden={card.formHidden}
-                inert={card.formInert}
-                busy={false}
-                title="无法打开编辑"
-                titleId="automation-edit-title"
-                description="未提交任何修改。"
-                closeLabel="关闭编辑自动化任务"
-                closeDisabled={card.closing}
-                onRequestClose={attemptClose}
-              >
-                <StatusBanner variant="error" title="无法读取该定义">
-                  <p>
-                    {editQueryResult !== undefined && !editQueryResult.ok
-                      ? editQueryResult.code === "not_found"
-                        ? "该定义不在当前 Active 配置中。请刷新自动化清单查看其当前身份或历史。"
-                        : `读取定义失败（${editQueryResult.code}）。请在 Active 配置可用后刷新；输入没有丢失。`
-                      : "读取定义失败。请在 Active 配置可用后刷新。"}
-                  </p>
-                  <div className="mf-actions">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={attemptClose}
-                    >
-                      返回自动化
-                    </Button>
-                    <RefreshControl
-                      label="刷新"
-                      refreshingLabel="刷新中…"
-                      onRefresh={refresh}
-                      refreshing={isFetching}
-                    />
-                  </div>
-                </StatusBanner>
-              </AutomationCardShell>,
-            );
+  useEffect(() => {
+    if (publicationOverride === null && pendingPublication !== null) {
+      onReceiptPending?.();
+      onClose();
+    }
+  }, [publicationOverride, pendingPublication, onReceiptPending, onClose]);
+
+  const openError =
+    !opened &&
+    ((!authorityQuery.isFetching &&
+      !editQuery.isFetching &&
+      (editFailed ||
+        editQuery.isError ||
+        authorityQuery.isError ||
+        (authority !== undefined && !authority.ok))) ||
+      (!principalIdentity.resolved &&
+        principalIdentity.reason === "unavailable"));
+  useEffect(() => {
+    if (openError) onOpenFailure?.("无法读取当前任务，请刷新后再编辑。");
+  }, [openError, onOpenFailure]);
+  if (!opened || currentForm === null || authorityModel === null) return null;
+  {
+    const validationIssues = validateCreateForm(currentForm, authorityModel);
+    const valid = validationIssues.length === 0;
+    const candidate = buildCreateCandidate(currentForm);
+    const scheduleRejected =
+      error !== null && error.includes("automation_definition_invalid_field");
+    const update = (patch: Partial<FormState>) => {
+      const next = { ...currentForm, ...patch };
+      const baseline =
+        formEntry !== null && formEntry.key === formContextKey
+          ? formEntry.baseline
+          : currentForm;
+      setFormEntry({
+        key: formContextKey,
+        form: next,
+        baseline,
+        authority:
+          candidateAuthority ??
+          ({
+            revisionId: "",
+            version: 0,
+            digest: "",
+          } as CandidateAuthority),
+      });
+      setDirty(!sameAutomationDraft(next, baseline));
+      setNotice(null);
+    };
+    // Deliberate re-adoption: replace the stale retained candidate with the
+    // current durable values and the authority those exact values were read
+    // with. Re-adoption always re-reads the definition first: a cached
+    // edit projection may be older than the publication the latest
+    // authority reports, and joining cached values to a newer fence would
+    // silently overwrite a peer's concurrent edit. The re-read resolves the
+    // definition and its own Active identity together, so the offered
+    // fence always belongs to the values the operator actually reviewed.
+    // Nothing is published by this action; it only makes the reviewed
+    // current state the next Save's candidate.
+    const adoptCurrentValues = () => {
+      void queryClient
+        .refetchQueries({
+          queryKey: ["operations.automation-lifecycle-edit", definitionId],
+          exact: true,
+        })
+        .then(() => {
+          const fresh = queryClient.getQueryData<
+            | {
+                readonly ok: true;
+                readonly model: AutomationEditProjectionModel;
+              }
+            | { readonly ok: false }
+          >(["operations.automation-lifecycle-edit", definitionId]);
+          if (
+            fresh === undefined ||
+            !fresh.ok ||
+            fresh.model.definition.id !== definitionId
+          ) {
+            // The definition cannot be re-read right now: discard the
+            // stale input instead of repinning it with a fence its
+            // values were never read against.
+            setError("暂时无法读取当前任务，输入已保留。请稍后重试。");
+            return;
           }
-          return withConfirmation(
-            <AutomationCardShell
-              layerRef={card.layerRef}
-              closing={card.closing || card.formExiting}
-              hidden={card.formHidden}
-              inert={card.formInert}
-              busy={false}
-              title="正在读取自动化编辑"
-              titleId="automation-edit-title"
-              description="正在读取当前的自动化配置与表单授权。"
-              closeLabel="关闭编辑自动化任务"
-              closeDisabled={card.closing}
-              onRequestClose={attemptClose}
-            >
-              <StatusBanner variant="info" title="正在读取定义">
-                <p>正在读取当前的自动化配置与表单授权。</p>
-              </StatusBanner>
-              <div className="mf-automation-create-loading" aria-hidden="true">
-                <span className="mf-automation-create-loading-line" />
-                <span className="mf-automation-create-loading-line" />
-                <span className="mf-automation-create-loading-line" />
-                <span className="mf-automation-create-loading-line" />
-              </div>
-            </AutomationCardShell>,
+          const projection = fresh.model;
+          const adoptedForm = editFormFromDefinition(
+            projection.definition,
+            browserZone.timeZone,
           );
-        }
-        const validationIssues = validateCreateForm(
-          currentForm,
-          authorityModel,
-        );
-        const valid = validationIssues.length === 0;
-        const candidate = buildCreateCandidate(currentForm);
-        const scheduleRejected =
-          error !== null &&
-          error.includes("automation_definition_invalid_field");
-        const update = (patch: Partial<FormState>) => {
-          const next = { ...currentForm, ...patch };
-          const baseline =
-            formEntry !== null && formEntry.key === formContextKey
-              ? formEntry.baseline
-              : currentForm;
           setFormEntry({
             key: formContextKey,
-            form: next,
-            baseline,
-            authority:
-              candidateAuthority ??
-              ({
-                revisionId: "",
-                version: 0,
-                digest: "",
-              } as CandidateAuthority),
+            form: adoptedForm,
+            baseline: adoptedForm,
+            authority: {
+              revisionId: projection.active.revisionId,
+              version: projection.active.revisionSequence,
+              digest: projection.active.digest,
+            },
           });
-          setDirty(!sameAutomationDraft(next, baseline));
-          setNotice(null);
-        };
-        // Deliberate re-adoption: replace the stale retained candidate with the
-        // current durable values and the authority those exact values were read
-        // with. Re-adoption always re-reads the definition first: a cached
-        // edit projection may be older than the publication the latest
-        // authority reports, and joining cached values to a newer fence would
-        // silently overwrite a peer's concurrent edit. The re-read resolves the
-        // definition and its own Active identity together, so the offered
-        // fence always belongs to the values the operator actually reviewed.
-        // Nothing is published by this action; it only makes the reviewed
-        // current state the next Save's candidate.
-        const adoptCurrentValues = () => {
-          void queryClient
-            .refetchQueries({
-              queryKey: ["operations.automation-lifecycle-edit", definitionId],
-              exact: true,
-            })
-            .then(() => {
-              const fresh = queryClient.getQueryData<
-                | {
-                    readonly ok: true;
-                    readonly model: AutomationEditProjectionModel;
-                  }
-                | { readonly ok: false }
-              >(["operations.automation-lifecycle-edit", definitionId]);
-              if (
-                fresh === undefined ||
-                !fresh.ok ||
-                fresh.model.definition.id !== definitionId
-              ) {
-                // The definition cannot be re-read right now: discard the
-                // stale input instead of repinning it with a fence its
-                // values were never read against.
-                setFormEntry(null);
-                setDirty(false);
-                setError(null);
-                return;
+          setDirty(false);
+          setError(null);
+        });
+    };
+    return withConfirmation(
+      <AutomationCardShell
+        layerRef={card.layerRef}
+        closing={card.closing || card.formExiting}
+        hidden={!initialPreviewReady || card.formHidden}
+        inert={card.formInert}
+        busy={busy}
+        title="编辑自动化任务"
+        titleId="automation-edit-title"
+        description="修改来源、运行时间与启用状态；保存发布一次经过校验的后继配置，不会扫描或运行媒体文件。运行一次请在任务列表发起。"
+        closeLabel="关闭编辑自动化任务"
+        closeDisabled={busy || card.closing}
+        onRequestClose={attemptClose}
+      >
+        <form
+          className="mf-automation-create-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (submittingRef.current || card.closing) return;
+            setShowIssues(true);
+            if (
+              !valid ||
+              candidate === null ||
+              !canManage ||
+              candidateIsStale ||
+              candidateAuthority === null
+            ) {
+              if (!valid) {
+                const first = validationIssues[0];
+                if (first !== undefined) {
+                  window.requestAnimationFrame(() => {
+                    document.getElementById(first.fieldId)?.focus();
+                  });
+                }
               }
-              const projection = fresh.model;
-              const adoptedForm = editFormFromDefinition(
-                projection.definition,
-                browserZone.timeZone,
-              );
-              setFormEntry({
-                key: formContextKey,
-                form: adoptedForm,
-                baseline: adoptedForm,
-                authority: {
-                  revisionId: projection.active.revisionId,
-                  version: projection.active.revisionSequence,
-                  digest: projection.active.digest,
-                },
-              });
-              setDirty(false);
-              setError(null);
+              return;
+            }
+            submittingRef.current = true;
+            saveMutation.mutate({
+              form: currentForm,
+              authority: candidateAuthority,
+              targetId: routeTargetId,
             });
-        };
-        return withConfirmation(
-          <AutomationCardShell
-            layerRef={card.layerRef}
-            closing={card.closing || card.formExiting}
-            hidden={card.formHidden}
-            inert={card.formInert}
-            busy={busy}
-            title="编辑自动化任务"
-            titleId="automation-edit-title"
-            description="修改来源、运行时间与启用状态；保存发布一次经过校验的后继配置，不会扫描或运行媒体文件。运行一次请在任务列表发起。"
-            closeLabel="关闭编辑自动化任务"
-            closeDisabled={busy || card.closing}
-            onRequestClose={attemptClose}
-          >
-            <form
-              className="mf-automation-create-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setShowIssues(true);
-                if (
-                  !valid ||
-                  candidate === null ||
-                  !canManage ||
-                  candidateIsStale ||
-                  candidateAuthority === null
-                ) {
-                  if (!valid) {
-                    const first = validationIssues[0];
-                    if (first !== undefined) {
-                      window.requestAnimationFrame(() => {
-                        document.getElementById(first.fieldId)?.focus();
-                      });
-                    }
-                  }
-                  return;
-                }
-                saveMutation.mutate({
-                  form: currentForm,
-                  authority: candidateAuthority,
-                  targetId: routeTargetId,
-                });
-              }}
-              noValidate
-            >
-              <ScrollRegion className="mf-automation-create-scroll" axis="y">
-                <AutomationDefinitionFormFields
-                  mode="edit"
-                  form={currentForm}
-                  authority={authorityModel}
-                  issues={validationIssues}
-                  showIssues={showIssues}
-                  scheduleRejected={scheduleRejected}
-                  onPatch={update}
-                  onScheduleKind={(kind: CreateScheduleKind) =>
-                    update(scheduleKindPatch(currentForm, kind))
-                  }
-                />
+          }}
+          noValidate
+        >
+          <ScrollRegion className="mf-automation-create-scroll" axis="y">
+            <AutomationDefinitionFormFields
+              mode="edit"
+              onInitialPreviewReady={
+                initialPreviewReady ? undefined : completeInitialPreview
+              }
+              locked={busy || card.closing}
+              form={currentForm}
+              authority={authorityModel}
+              issues={validationIssues}
+              showIssues={showIssues}
+              scheduleRejected={scheduleRejected}
+              onPatch={update}
+              onScheduleKind={(kind: CreateScheduleKind) =>
+                update(scheduleKindPatch(currentForm, kind))
+              }
+            />
 
-                <details className="mf-automation-create-diagnostics">
-                  <summary>诊断信息（内部 ID 与发布机制）</summary>
-                  <dl>
-                    <dt>内部 ID</dt>
-                    <dd>
-                      <code id="automation-edit-id" tabIndex={-1}>
-                        {currentForm.id}
-                      </code>{" "}
-                      （固定不变）
-                    </dd>
-                    <dt>保存依据的 Active</dt>
-                    <dd>
-                      <code>
-                        {candidateAuthority?.revisionId ?? "尚未读取"}
-                      </code>
-                      {candidateAuthority !== null && (
-                        <>
-                          {" "}
-                          · 版本 {candidateAuthority.version} · digest{" "}
-                          <code className="mf-automation-create-digest">
-                            {candidateAuthority.digest}
-                          </code>
-                        </>
-                      )}
-                    </dd>
-                    <dt>发布机制</dt>
-                    <dd>
-                      一次「保存」从当前读取的 Active
-                      组合出精确后继并原子发布，无需单独的
-                      Draft/验证/激活步骤，无关修改也不会捎带发布。
-                    </dd>
-                    {authorityModel.executionEffects && (
-                      <>
-                        <dt>已保存策略的可用效果</dt>
-                        <dd>
-                          {authorityModel.executionEffects.operations.join(
-                            "、",
-                          )}
-                          。
-                          {authorityModel.executionEffects.overwrite
-                            ? "策略允许的覆盖仍需已有明确许可。"
-                            : "不允许覆盖现有目标。"}
-                          {authorityModel.executionEffects.sourceCleanup
-                            ? "包含策略明确允许的源目录清理。"
-                            : "不清理源目录。"}
-                        </dd>
-                      </>
-                    )}
-                  </dl>
-                </details>
-              </ScrollRegion>
-
-              <AutomationFormMessage
-                messageKey={
-                  pendingAfterSubmit
-                    ? `pending:${pendingPublication?.definitionId ?? ""}`
-                    : candidateIsStale
-                      ? `stale:${error ?? notice ?? ""}`
-                      : error !== null
-                        ? `error:${error}`
-                        : !authorityAvailable
-                          ? "unavailable"
-                          : notice !== null
-                            ? `notice:${notice}`
-                            : showIssues && validationIssues.length > 0
-                              ? `issues:${validationIssues.length}:${validationIssues[0]?.fieldId ?? ""}`
-                              : "none"
-                }
-                tone={
-                  pendingAfterSubmit || candidateIsStale || !authorityAvailable
-                    ? "warning"
-                    : error !== null
-                      ? "error"
-                      : notice !== null
-                        ? "info"
-                        : "error"
-                }
-                title={
-                  pendingAfterSubmit
-                    ? "发布结果待核对"
-                    : candidateIsStale
-                      ? "未保存的修改基于较旧的配置"
-                      : error !== null
-                        ? "命令未完成"
-                        : !authorityAvailable
-                          ? "保存暂不可用"
-                          : notice !== null
-                            ? "保存状态"
-                            : showIssues && validationIssues.length > 0
-                              ? `有 ${validationIssues.length} 处输入需要修正`
-                              : ""
-                }
-                reopenable={pendingAfterSubmit || candidateIsStale}
-                autoFocus={pendingAfterSubmit}
-                attentionAttribute="edit"
-                actions={
-                  pendingAfterSubmit && pendingPublication !== null ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={reconcilePublication.isPending || busy}
-                      onClick={() =>
-                        reconcilePublication.mutate(pendingPublication)
-                      }
-                    >
-                      {reconcilePublication.isPending
-                        ? "核对中…"
-                        : "核对本次发布"}
-                    </Button>
-                  ) : candidateIsStale ? (
+            <details className="mf-automation-create-diagnostics">
+              <summary>诊断信息（内部 ID 与发布机制）</summary>
+              <dl>
+                <dt>内部 ID</dt>
+                <dd>
+                  <code id="automation-edit-id" tabIndex={-1}>
+                    {currentForm.id}
+                  </code>{" "}
+                  （固定不变）
+                </dd>
+                <dt>保存依据的 Active</dt>
+                <dd>
+                  <code>{candidateAuthority?.revisionId ?? "尚未读取"}</code>
+                  {candidateAuthority !== null && (
                     <>
-                      <Button type="button" onClick={adoptCurrentValues}>
-                        核对当前值并采用
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => {
-                          setFormEntry(null);
-                          setDirty(false);
-                        }}
-                      >
-                        放弃未保存的修改
-                      </Button>
+                      {" "}
+                      · 版本 {candidateAuthority.version} · digest{" "}
+                      <code className="mf-automation-create-digest">
+                        {candidateAuthority.digest}
+                      </code>
                     </>
-                  ) : null
-                }
-              >
-                {pendingAfterSubmit && pendingPublication !== null && (
-                  <p>
-                    保留了 {pendingPublication.definitionId}{" "}
-                    的本次命令身份。核对只读取审计，不会重新发布。
-                  </p>
-                )}
-                {!pendingAfterSubmit && candidateIsStale && (
+                  )}
+                </dd>
+                <dt>发布机制</dt>
+                <dd>
+                  一次「保存」从当前读取的 Active
+                  组合出精确后继并原子发布，无需单独的
+                  Draft/验证/激活步骤，无关修改也不会捎带发布。
+                </dd>
+                {authorityModel.executionEffects && (
                   <>
-                    {error !== null && <p>{error}</p>}
-                    {error === null && notice !== null && <p>{notice}</p>}
-                    <p>
-                      在填写此表单后，Active
-                      配置已被其他操作更新。按旧身份提交会被拒绝；本页不会悄悄替换当前值。请先核对当前持久值，再明确采用为下一次候选，或放弃未保存的修改。
-                    </p>
+                    <dt>已保存策略的可用效果</dt>
+                    <dd>
+                      {authorityModel.executionEffects.operations.join("、")}。
+                      {authorityModel.executionEffects.overwrite
+                        ? "策略允许的覆盖仍需已有明确许可。"
+                        : "不允许覆盖现有目标。"}
+                      {authorityModel.executionEffects.sourceCleanup
+                        ? "包含策略明确允许的源目录清理。"
+                        : "不清理源目录。"}
+                    </dd>
                   </>
                 )}
-                {!pendingAfterSubmit && !candidateIsStale && error !== null && (
-                  <p>{error}</p>
-                )}
-                {!pendingAfterSubmit &&
-                  !candidateIsStale &&
-                  error === null &&
-                  !authorityAvailable && (
-                    <p>
-                      无法读取确切的 Active 授权，因此暂不提供保存。请在 Active
-                      配置可用后刷新。
-                    </p>
-                  )}
-                {!pendingAfterSubmit &&
-                  !candidateIsStale &&
-                  error === null &&
-                  authorityAvailable &&
-                  notice !== null && <p>{notice}</p>}
-                {!pendingAfterSubmit &&
-                  !candidateIsStale &&
-                  error === null &&
-                  notice === null &&
-                  showIssues &&
-                  validationIssues.length > 0 && (
-                    <ul>
-                      {validationIssues.map((issue) => (
-                        <li key={`${issue.fieldId}:${issue.message}`}>
-                          {issue.label}：{issue.message}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-              </AutomationFormMessage>
+              </dl>
+            </details>
+          </ScrollRegion>
 
-              <footer className="mf-automation-create-footer">
-                {/* A retained command and a result that is still unknown are
-                    reported by the floating message above this footer. The
-                    footer keeps the note the operator submitted under, so the
-                    body height, the reading position and the footer geometry
-                    never move when the command settles. */}
-                <div className="mf-automation-create-footer-note">
-                  <span>
-                    保存发布后返回自动化列表；运行一次请在任务列表对已保存的定义发起。
-                  </span>
-                </div>
-                <div className="mf-actions">
+          <AutomationFormMessage
+            messageKey={
+              candidateIsStale
+                ? `stale:${error ?? notice ?? ""}`
+                : error !== null
+                  ? `error:${error}`
+                  : !authorityAvailable
+                    ? "unavailable"
+                    : notice !== null
+                      ? `notice:${notice}`
+                      : showIssues && validationIssues.length > 0
+                        ? `issues:${validationIssues.length}:${validationIssues[0]?.fieldId ?? ""}`
+                        : "none"
+            }
+            tone={
+              candidateIsStale || !authorityAvailable
+                ? "warning"
+                : error !== null
+                  ? "error"
+                  : notice !== null
+                    ? "info"
+                    : "error"
+            }
+            title={
+              candidateIsStale
+                ? "未保存的修改基于较旧的配置"
+                : error !== null
+                  ? "命令未完成"
+                  : !authorityAvailable
+                    ? "保存暂不可用"
+                    : notice !== null
+                      ? "保存状态"
+                      : showIssues && validationIssues.length > 0
+                        ? `有 ${validationIssues.length} 处输入需要修正`
+                        : ""
+            }
+            reopenable={candidateIsStale}
+            autoFocus={false}
+            attentionAttribute="edit"
+            actions={
+              candidateIsStale ? (
+                <>
+                  <Button type="button" onClick={adoptCurrentValues}>
+                    核对当前值并采用
+                  </Button>
                   <Button
                     type="button"
                     variant="secondary"
-                    disabled={busy || card.closing}
-                    onClick={attemptClose}
+                    onClick={() => {
+                      setFormEntry(null);
+                      setDirty(false);
+                    }}
                   >
-                    {pendingAfterSubmit ? "关闭" : "取消"}
+                    放弃未保存的修改
                   </Button>
-                  <Button
-                    type="submit"
-                    data-automation-edit-primary="true"
-                    disabled={
-                      !valid ||
-                      candidate === null ||
-                      !canManage ||
-                      saveMutation.isPending ||
-                      candidateIsStale ||
-                      card.closing
-                    }
-                  >
-                    保存
-                  </Button>
-                </div>
-              </footer>
-            </form>
-          </AutomationCardShell>,
-        );
-      }}
-    </AuthorizedReadBoundary>
-  );
+                </>
+              ) : null
+            }
+          >
+            {candidateIsStale && (
+              <>
+                {error !== null && <p>{error}</p>}
+                {error === null && notice !== null && <p>{notice}</p>}
+                <p>
+                  在填写此表单后，Active
+                  配置已被其他操作更新。按旧身份提交会被拒绝；本页不会悄悄替换当前值。请先核对当前持久值，再明确采用为下一次候选，或放弃未保存的修改。
+                </p>
+              </>
+            )}
+            {!candidateIsStale && error !== null && <p>{error}</p>}
+            {!candidateIsStale && error === null && !authorityAvailable && (
+              <p>
+                无法读取确切的 Active 授权，因此暂不提供保存。请在 Active
+                配置可用后刷新。
+              </p>
+            )}
+            {!candidateIsStale &&
+              error === null &&
+              authorityAvailable &&
+              notice !== null && <p>{notice}</p>}
+            {!candidateIsStale &&
+              error === null &&
+              notice === null &&
+              showIssues &&
+              validationIssues.length > 0 && (
+                <ul>
+                  {validationIssues.map((issue) => (
+                    <li key={`${issue.fieldId}:${issue.message}`}>
+                      {issue.label}：{issue.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+          </AutomationFormMessage>
+
+          <footer className="mf-automation-create-footer">
+            <div className="mf-automation-create-footer-note">
+              <span>
+                保存发布后返回自动化列表；运行一次请在任务列表对已保存的定义发起。
+              </span>
+            </div>
+            <div className="mf-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                aria-disabled={busy || card.closing || undefined}
+                onClick={attemptClose}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                data-automation-edit-primary="true"
+                aria-disabled={busy || card.closing || undefined}
+                disabled={
+                  !busy &&
+                  !card.closing &&
+                  (!valid ||
+                    candidate === null ||
+                    !canManage ||
+                    candidateIsStale)
+                }
+              >
+                保存
+              </Button>
+            </div>
+          </footer>
+        </form>
+      </AutomationCardShell>,
+    );
+  }
 }

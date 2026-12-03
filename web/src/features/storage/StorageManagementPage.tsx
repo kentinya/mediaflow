@@ -1,8 +1,7 @@
 /**
  * V2 Storage management workspace (Slice 39, Tasks 39.1 and 39.2).
  *
- * Read-only view-and-diagnose journey: a non-interactive provider summary,
- * six-column inventory table with name above ID, and a fresh detail whose
+ * Read-only view-and-diagnose journey: a six-column inventory table with name above ID, and a fresh detail whose
  * exact-Active View intent runs one bounded Connection/Read check. Task 39.2
  * adds the typed four-step Add/Edit drawer whose page-local
  * Save publishes one checked Active successor through the same application
@@ -24,9 +23,8 @@ import {
   type ReactNode,
 } from "react";
 import { Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
-import { authStore } from "../../shared/api/auth-store";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
@@ -53,7 +51,10 @@ import type {
   StorageFormModel,
   StorageSaveCandidate,
 } from "../../entities/storage/storage-form";
-import { storageCopyCandidateMatchesProjection } from "../../entities/storage/storage-form";
+import {
+  storageEffectIdentity,
+  submittedStorageEffect,
+} from "../../entities/storage/storage-form";
 import {
   editStorage,
   fetchStorageEdit,
@@ -72,9 +73,10 @@ import {
 import type { AutomationMutationFailureDetails } from "../../shared/api/api-client";
 import { useConfirmedStorageExit } from "./confirmed-storage-exit";
 import {
-  sameSaveAuthority,
-  useStorageRemovalCheck,
-} from "./storage-removal-check";
+  STORAGE_RECEIPT_PENDING,
+  storageReceiptFingerprint,
+  useStorageReceiptCheck,
+} from "./storage-receipt-check";
 import {
   STORAGE_INVENTORY_QUERY_KEY,
   storageInventoryQueryOptions,
@@ -142,16 +144,6 @@ function lifecycleFailureMessage(
   if (code === "unauthorized") {
     return `${label}未完成：登录状态已失效，未执行任何更改；请重新登录。`;
   }
-  if (
-    [
-      "transport_unavailable",
-      "malformed_response",
-      "internal_error",
-      "service_unavailable",
-    ].includes(code)
-  ) {
-    return `${label}结果尚未确认。请读取当前存储状态核对；系统不会自动重发。`;
-  }
   return `${label}未完成：当前配置没有变化。请重新读取当前状态，确认后再操作。`;
 }
 
@@ -209,7 +201,7 @@ interface StorageDetailSafeLocation {
   readonly region?: string;
 }
 
-/** Provider page counts shown as read-only summary facts. */
+/** Select one bounded page of the inventory. */
 interface InventorySelection {
   readonly after: string | null;
 }
@@ -385,8 +377,7 @@ function InventoryTable({
   items,
   canManage,
   stale,
-  busyStorageId,
-  pendingRemovals,
+  onOpenMore,
   updatedStorageId,
   onView,
   onEdit,
@@ -399,8 +390,7 @@ function InventoryTable({
    * still readable, but they are not current state and so start no action.
    */
   readonly stale: boolean;
-  readonly busyStorageId: string | null;
-  readonly pendingRemovals: ReadonlyMap<string, boolean>;
+  readonly onOpenMore: () => void;
   /** The one row this page just published, as bound to the current Active. */
   readonly updatedStorageId: string | null;
   readonly onView: (storageId: string) => void;
@@ -456,9 +446,6 @@ function InventoryTable({
               </td>
               <td>
                 <StateBadge enabled={item.enabled} />
-                {pendingRemovals.get(item.id) && (
-                  <span className="mf-storage-removal-pending">移除待确认</span>
-                )}
                 {item.readOnly && (
                   <div className="mf-storage-readonly-tag">只读</div>
                 )}
@@ -500,8 +487,7 @@ function InventoryTable({
                     item={item}
                     canManage={canManage}
                     stale={stale}
-                    busy={busyStorageId === item.id}
-                    removalPending={pendingRemovals.has(item.id)}
+                    onOpen={onOpenMore}
                     onAction={onAction}
                   />
                 </div>
@@ -549,15 +535,13 @@ function StorageMoreMenu({
   item,
   canManage,
   stale,
-  busy,
-  removalPending,
+  onOpen,
   onAction,
 }: {
   readonly item: StorageRowItem;
   readonly canManage: boolean;
   readonly stale: boolean;
-  readonly busy: boolean;
-  readonly removalPending: boolean;
+  readonly onOpen: () => void;
   readonly onAction: (
     action: "copy" | "toggle" | "remove",
     item: StorageRowItem,
@@ -640,8 +624,6 @@ function StorageMoreMenu({
       ref={detailsRef}
       className="mf-storage-more"
       open={open}
-      aria-busy={busy}
-      data-storage-more-busy={busy ? "true" : undefined}
       onToggle={(event) => {
         if (ignoreToggleRef.current) {
           ignoreToggleRef.current = false;
@@ -667,12 +649,10 @@ function StorageMoreMenu({
         id={`mf-more-storage-${item.id}`}
         className="mf-link-button"
         aria-label={`更多操作 ${item.name}`}
-        aria-disabled={busy || stale || undefined}
+        aria-disabled={stale || undefined}
         onClick={(event) => {
-          // While this row's lifecycle command is in flight the menu cannot
-          // start a second command, and a retained earlier page is not current
-          // state. Keep the entry label stable while either is unavailable.
-          if (busy || stale) event.preventDefault();
+          if (stale) event.preventDefault();
+          else if (!open) onOpen();
         }}
       >
         更多
@@ -692,7 +672,7 @@ function StorageMoreMenu({
           <button
             type="button"
             role="menuitem"
-            disabled={!canManage || busy}
+            disabled={!canManage}
             onClick={() => {
               closeAndRestoreFocus();
               if (summaryRef.current !== null)
@@ -705,7 +685,7 @@ function StorageMoreMenu({
           <button
             type="button"
             role="menuitem"
-            disabled={!canManage || busy}
+            disabled={!canManage}
             onClick={() => {
               closeAndRestoreFocus();
               if (summaryRef.current !== null)
@@ -719,7 +699,7 @@ function StorageMoreMenu({
             type="button"
             role="menuitem"
             className="mf-storage-more-danger"
-            disabled={!canManage || busy || removalPending}
+            disabled={!canManage}
             onClick={() => {
               closeAndRestoreFocus();
               if (summaryRef.current !== null)
@@ -739,30 +719,6 @@ type StorageLifecycleConfirmationAction = "toggle" | "remove";
 
 type StorageLifecycleTarget = "enable" | "disable" | "remove";
 
-interface PersistedLifecycleIntent {
-  readonly key: string;
-  readonly principalId: string;
-  readonly action: StorageLifecycleConfirmationAction;
-  readonly target: StorageLifecycleTarget;
-  readonly item: StorageRowItem;
-  readonly detail: StorageDetailModel;
-  readonly authority: StorageSaveAuthority;
-  readonly submittedAuthority: StorageSaveAuthority;
-  readonly error: string;
-}
-
-interface PersistedCopyIntent {
-  readonly key: string;
-  readonly principalId: string;
-  readonly sourceId: string;
-  readonly sourceName: string;
-  readonly source: StorageFormModel;
-  readonly candidate: StorageSaveCandidate;
-  readonly content: StorageDrawerContent;
-  readonly originalOptions: Readonly<Record<string, StorageFieldValue>>;
-  readonly authority: StorageSaveAuthority;
-}
-
 function lifecycleTarget(
   action: StorageLifecycleConfirmationAction,
   item: StorageRowItem,
@@ -777,45 +733,6 @@ function lifecycleIntentKey(
   item: StorageRowItem,
 ): string {
   return `${principalId}:${lifecycleTarget(action, item)}:${item.id}`;
-}
-
-function lifecycleIntentLabel(intent: PersistedLifecycleIntent): string {
-  return intent.target === "enable" ? "核对启用结果" : "核对停用结果";
-}
-
-function removalVerifiedMessage(name: string): string {
-  return `已核对：当前配置中已无「${name}」。`;
-}
-
-function copyIntentKey(principalId: string, sourceId: string): string {
-  return `${principalId}:copy:${sourceId}`;
-}
-
-function copyCandidateContent(
-  source: StorageDrawerContent,
-  candidate: StorageSaveCandidate,
-): StorageDrawerContent {
-  const options: Record<string, StorageFieldValue> = {
-    ...source.values.options,
-  };
-  for (const [key, value] of Object.entries(candidate.options)) {
-    options[key] =
-      typeof value === "number" ? String(value) : (value as StorageFieldValue);
-  }
-  return {
-    values: {
-      ...source.values,
-      id: candidate.storageId,
-      name: candidate.name,
-      type: candidate.type,
-      rootPath: candidate.rootPath,
-      readOnly: candidate.readOnly,
-      enabled: false,
-      options,
-    },
-    unexposedOptions: source.unexposedOptions,
-    secretReadiness: source.secretReadiness,
-  };
 }
 
 function copyIdentityForSuffix(sourceId: string, suffix: string): string {
@@ -852,7 +769,7 @@ async function availableCopyIdentity(
       } catch {
         return {
           error:
-            "无法核对复制 ID 是否已占用，没有创建副本；请确认存储清单可用后重新读取。",
+            "无法核对复制 ID 是否已占用，没有创建副本；请确认存储清单可用后重新发起复制。",
         };
       }
       if (
@@ -863,7 +780,7 @@ async function availableCopyIdentity(
       ) {
         return {
           error:
-            "当前 Active 已在读取复制源后发生变化，没有创建副本；请关闭并重新读取当前清单。",
+            "当前 Active 已在读取复制源后发生变化，没有创建副本；请刷新清单后重新发起复制。",
         };
       }
       if (inventory.items.some((item) => item.id === candidateId)) {
@@ -877,13 +794,13 @@ async function availableCopyIdentity(
       if (inventory.nextAfter === null) {
         return {
           error:
-            "无法完成复制 ID 核对，没有创建副本；请关闭并重新读取当前清单。",
+            "无法完成复制 ID 核对，没有创建副本；请刷新清单后重新发起复制。",
         };
       }
       if (inventory.nextAfter === after) {
         return {
           error:
-            "无法完成复制 ID 核对，没有创建副本；请关闭并重新读取当前清单。",
+            "无法完成复制 ID 核对，没有创建副本；请刷新清单后重新发起复制。",
         };
       }
       after = inventory.nextAfter;
@@ -934,7 +851,6 @@ function StorageLifecycleConfirmCard({
   reading,
   error,
   needsVerify,
-  unknown,
   busy,
   closing: cancelling,
   onExitFinished,
@@ -948,7 +864,6 @@ function StorageLifecycleConfirmCard({
   readonly reading: boolean;
   readonly error: string | null;
   readonly needsVerify: boolean;
-  readonly unknown: boolean;
   readonly busy: boolean;
   readonly closing: boolean;
   readonly onExitFinished: (() => void) | null;
@@ -995,7 +910,7 @@ function StorageLifecycleConfirmCard({
         : "确认启用";
   const confirmUnavailable = detail === null || blocked || targetReached;
   const confirmLocked =
-    reading || busy || closing || needsVerify || unknown || error !== null;
+    reading || busy || closing || needsVerify || error !== null;
   const closeLocked = busy || closing;
   const blockedReferences = blocked && (
     <div>
@@ -1026,6 +941,7 @@ function StorageLifecycleConfirmCard({
       description={`${item.name} · ${item.id}`}
       closeLabel={`关闭${title}`}
       closeDisabled={closeLocked}
+      keepCloseStyle
       onRequestClose={onClose}
       size="detail"
       cardClassName={`mf-storage-lifecycle-confirm-card${detail === null ? " mf-storage-operation-empty" : ""}`}
@@ -1073,7 +989,7 @@ function StorageLifecycleConfirmCard({
               if (!reading && !closing) onVerify();
             }}
           >
-            {unknown || needsVerify ? "核实当前状态" : "重新读取"}
+            重新读取
           </button>
         </StorageProblem>
       )}
@@ -1180,6 +1096,7 @@ function StorageDetailCard({
       }
       closeLabel="关闭存储详情"
       closeDisabled={closing}
+      keepCloseStyle
       onRequestClose={onClose}
       size="detail"
       cardClassName={`mf-storage-detail-card${failed ? " mf-storage-operation-empty" : ""}`}
@@ -1404,27 +1321,10 @@ function StorageDetailFacts({
   );
 }
 
-/**
- * Bounded, action-oriented Add/Edit failure states.
- *
- * Every rejected Save names the affected object, states that the previous
- * Active and Storage contents remain, and offers the explicit next action. An
- * undelivered outcome is a state-verification problem, never an automatic
- * replay: `unknownOutcome` blocks a second submission until the operator has
- * refreshed the durable Active state.
- */
-export interface StorageSaveFailureView {
+interface StorageSaveFailureView {
   readonly message: string;
   readonly refreshAuthoritativeState: boolean;
-  readonly unknownOutcome: boolean;
 }
-
-const STORAGE_UNKNOWN_OUTCOME_CODES = new Set([
-  "transport_unavailable",
-  "malformed_response",
-  "internal_error",
-  "service_unavailable",
-]);
 
 /**
  * The operator-facing reason and next step for one failed read-only check.
@@ -1470,14 +1370,6 @@ export function storageSaveFailure(
     readonly affectedStorageName?: string;
   },
 ): StorageSaveFailureView {
-  if (STORAGE_UNKNOWN_OUTCOME_CODES.has(code)) {
-    return {
-      message:
-        "保存结果未知:系统不会自动重发。请先核实当前 Active 状态,再手动重试。",
-      refreshAuthoritativeState: true,
-      unknownOutcome: true,
-    };
-  }
   if (
     code === "configuration_unavailable" ||
     code === "runtime_not_configured"
@@ -1490,14 +1382,12 @@ export function storageSaveFailure(
         message:
           "保存失败:当前没有已激活的托管配置,候选存储未保存;请先完成首次设置并激活配置后重试。",
         refreshAuthoritativeState: true,
-        unknownOutcome: false,
       };
     }
     return {
       message:
         "保存失败:当前 Active 配置不可用,候选存储未保存;请先修复或替换有效配置后重试。",
       refreshAuthoritativeState: true,
-      unknownOutcome: false,
     };
   }
   switch (code) {
@@ -1506,42 +1396,36 @@ export function storageSaveFailure(
         message:
           "保存失败:候选存储未保存。请修正名称、存储 ID、类型、根路径或连接参数后重试。",
         refreshAuthoritativeState: false,
-        unknownOutcome: false,
       };
     case "storage_duplicate":
       return {
         message:
           "保存失败:该存储 ID 已存在于当前 Active 配置;旧 Active 仍在使用,请更换 ID 后重试。",
         refreshAuthoritativeState: false,
-        unknownOutcome: false,
       };
     case "storage_copy_stale":
       return {
         message:
           "保存失败:复制源或当前 Active 已变化,本次未保存;输入已保留。请重新读取当前复制源,核对后明确保存。",
         refreshAuthoritativeState: true,
-        unknownOutcome: false,
       };
     case "storage_disable_referenced":
       return {
         message:
           "停用未完成:仍有已启用的库使用此存储,当前配置没有变化。请先在文件或媒体库中改绑或停用对应库,再重新读取并确认。",
         refreshAuthoritativeState: true,
-        unknownOutcome: false,
       };
     case "storage_referenced":
       return {
         message:
           "移除未完成:仍有库引用此存储,包括已停用的库;当前配置和物理文件没有变化。请先解除全部库引用,再重新读取并确认。",
         refreshAuthoritativeState: true,
-        unknownOutcome: false,
       };
     case "storage_remove_stale":
       return {
         message:
           "移除未完成:当前存储或 Active 已变化,本次未保存。请重新读取对应存储与引用后再确认。",
         refreshAuthoritativeState: true,
-        unknownOutcome: false,
       };
     case "storage_not_found":
     case "not_found":
@@ -1549,27 +1433,23 @@ export function storageSaveFailure(
         message:
           "保存失败:该存储已不在当前 Active 配置中,未创建新对象;请刷新存储清单后重新选择。",
         refreshAuthoritativeState: true,
-        unknownOutcome: false,
       };
     case "storage_validation_failed":
       return {
         message:
           "保存失败:候选配置未通过完整校验,旧 Active 仍在使用;请检查该存储的启用、只读设置及引用它的资源库和媒体库，修正后重试。",
         refreshAuthoritativeState: false,
-        unknownOutcome: false,
       };
     case "forbidden":
       return {
         message:
           "保存失败:当前账号没有管理与激活存储配置的权限,未执行任何更改;请使用有权限的账号。",
         refreshAuthoritativeState: false,
-        unknownOutcome: false,
       };
     case "unauthorized":
       return {
         message: "保存失败:登录状态已失效,未执行任何更改;请重新连接后再试。",
         refreshAuthoritativeState: false,
-        unknownOutcome: false,
       };
     case "configuration_conflict":
     case "configuration_version_conflict":
@@ -1579,7 +1459,6 @@ export function storageSaveFailure(
             ? "保存失败:Active 已被其他变更替换,本次候选未保存;当前获胜的 Active 仍为权威。请刷新后核对再重试。"
             : "保存失败:Active 配置在打开表单后已变化,本次候选未保存;请刷新当前状态后重试。",
         refreshAuthoritativeState: true,
-        unknownOutcome: false,
       };
     case "storage_storage_check_failed": {
       const affected =
@@ -1589,7 +1468,6 @@ export function storageSaveFailure(
       return {
         message: `保存失败：存储「${affected}」未通过只读检查，原配置仍在使用，输入已保留。${storageCheckReason(details?.failureCategory)}`,
         refreshAuthoritativeState: false,
-        unknownOutcome: false,
       };
     }
     case "storage_strategy_test_failed":
@@ -1599,28 +1477,24 @@ export function storageSaveFailure(
         message:
           "保存失败:离线识别策略测试或目标预检未通过,候选未发布;旧 Active 仍在使用,请修正相关策略后重试。",
         refreshAuthoritativeState: false,
-        unknownOutcome: false,
       };
     case "storage_persistence_failed":
       return {
         message:
           "保存失败:候选配置无法持久化,未发布;旧 Active 仍在使用。请检查配置存储健康状态后重试。",
         refreshAuthoritativeState: false,
-        unknownOutcome: false,
       };
     case "storage_runtime_failed":
       return {
         message:
           "保存失败:候选配置无法绑定运行时,未发布;旧 Active 仍在使用,请刷新状态后重试。",
         refreshAuthoritativeState: true,
-        unknownOutcome: false,
       };
     default:
       return {
         message:
           "保存失败:候选存储未保存,当前 Active 未被本次操作替换;请修正问题后重试或刷新状态。",
         refreshAuthoritativeState: false,
-        unknownOutcome: false,
       };
   }
 }
@@ -1640,7 +1514,7 @@ export function storageEditLoadFailure(code: string): string {
       return "无法打开编辑表单:当前没有可用的托管 Active 配置;请完成首次设置并激活配置。";
     case "transport_unavailable":
     case "malformed_response":
-      return "无法打开编辑表单,未执行任何更改;结果未知且不会自动重试,请刷新当前 Active 状态后再试。";
+      return "无法读取存储配置，没有提交更改；请刷新清单后重新编辑。";
     default:
       return "无法打开编辑表单,未执行任何更改;请刷新存储清单后重试。";
   }
@@ -1769,6 +1643,17 @@ function StorageSetupHandoff({
   );
 }
 
+type StorageDrawerIntent =
+  | { readonly kind: "add" }
+  | { readonly kind: "edit"; readonly storageId: string }
+  | { readonly kind: "copy"; readonly item: StorageRowItem };
+
+interface RetainedStoragePage {
+  readonly principalId: string;
+  readonly after: string | null;
+  readonly inventory: StorageInventoryModel;
+}
+
 export function StorageManagementPage() {
   const token = useAuthToken();
   const queryClient = useQueryClient();
@@ -1776,35 +1661,19 @@ export function StorageManagementPage() {
   // Web workspace browses the complete Active object set; there is no provider
   // type filter here, so no stale type/query can ever combine with a page.
   const [afterCursor, setAfterCursor] = useState<string | null>(null);
-  const [silentLifecycleRead, setSilentLifecycleRead] = useState<{
-    readonly principalId: string | null;
-    readonly after: string | null;
-  } | null>(null);
   const [detailIntent, setDetailIntent] = useState<StorageViewIntent | null>(
     null,
   );
   const detailIntentIdRef = useRef(0);
 
-  // Add/Edit/Copy card state. The card is an operator-invoked action surface: it
-  // stays closed on normal entry, reload and reconnect, and a failed Save
-  // keeps the entered values instead of discarding a rejected candidate.
-  //
-  // `requestId` fences the asynchronous Add authority / Edit projection read:
-  // a response for a closed, replaced or different intent is discarded rather
-  // than reopening the card or overwriting the current object. `reading` and
-  // `readError` render inside the same card, so opening never waits on a
-  // side-channel page banner. The exact edit values and their Active fence are
-  // always committed together in one state update.
+  // A prepared form and the exact Active it can save against open together.
   const [drawer, setDrawer] = useState<{
     readonly open: boolean;
     readonly editing: boolean;
     readonly copying: boolean;
-    readonly copySourceName: string | null;
     readonly copySource: StorageFormModel | null;
     readonly storageId: string | null;
     readonly requestId: number;
-    readonly reading: boolean;
-    readonly readError: string | null;
     readonly content: StorageDrawerContent;
     readonly originalOptions: Readonly<
       Record<string, StorageFieldValue>
@@ -1818,41 +1687,33 @@ export function StorageManagementPage() {
     open: false,
     editing: false,
     copying: false,
-    copySourceName: null,
     copySource: null,
     storageId: null,
     requestId: 0,
-    reading: false,
-    readError: null,
     content: addStorageContent("local"),
     originalOptions: null,
     expected: null,
   });
   const drawerRequestRef = useRef(0);
-  const [confirmedSaveExit, setConfirmedSaveExit] = useState(false);
+  const drawerOpeningRef = useRef(false);
+  const abandonDrawerPreflight = useCallback(() => {
+    if (!drawerOpeningRef.current) return;
+    drawerOpeningRef.current = false;
+    drawerRequestRef.current += 1;
+  }, []);
+  useEffect(() => abandonDrawerPreflight, [token, abandonDrawerPreflight]);
+  const [savePresentation, setSavePresentation] = useState<{
+    readonly retainedPage: RetainedStoragePage | null;
+  } | null>(null);
+  const confirmedSaveExit = savePresentation !== null;
   const lastCandidateRef = useRef<StorageSaveCandidate | null>(null);
+  const [savingDrawer, setSavingDrawer] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  // An outcome the browser cannot confirm (transport/malformed/internal) is a
-  // state-verification problem: another submission stays blocked until the
-  // operator refreshes the durable Active state.
-  const [awaitingVerification, setAwaitingVerification] = useState(false);
-  const [verificationKind, setVerificationKind] = useState<
-    "unknown" | "copy-stale" | null
-  >(null);
-  const copyVerificationRef = useRef(0);
+  const [authorityRefreshRequired, setAuthorityRefreshRequired] =
+    useState(false);
+  const authorityReadRef = useRef(0);
   const [copySourceReview, setCopySourceReview] =
     useState<StorageFormModel | null>(null);
-  const lastCopySubmissionRef = useRef<{
-    readonly principalId: string;
-    readonly sourceId: string;
-    readonly source: StorageFormModel;
-    readonly candidate: StorageSaveCandidate;
-    readonly authority: StorageSaveAuthority;
-  } | null>(null);
-  const copyIntentsRef = useRef<Map<string, PersistedCopyIntent>>(new Map());
-  const [copyIntentEntries, setCopyIntentEntries] = useState<
-    readonly PersistedCopyIntent[]
-  >([]);
   const [lifecycle, setLifecycle] = useState<{
     readonly key: string;
     readonly principalId: string;
@@ -1864,36 +1725,24 @@ export function StorageManagementPage() {
     readonly reading: boolean;
     readonly error: string | null;
     readonly busy: boolean;
-    readonly unknown: boolean;
     readonly needsVerify: boolean;
-    readonly submittedAuthority: StorageSaveAuthority | null;
   } | null>(null);
   const lifecycleInvokerRef = useRef<HTMLElement | null>(null);
   const lifecycleRequestRef = useRef(0);
   const lifecycleFocusAfterCloseRef = useRef<(() => void) | null>(null);
   const [lifecyclePresentation, setLifecyclePresentation] = useState<{
     readonly complete: (() => void) | null;
-    readonly retainedPage: {
-      readonly principalId: string;
-      readonly after: string | null;
-      readonly inventory: StorageInventoryModel;
-      readonly pendingIntents: readonly PersistedLifecycleIntent[];
-    } | null;
+    readonly retainedPage: RetainedStoragePage | null;
   } | null>(null);
   const removalMotionRef = useRef<{
     readonly principalId: string;
     readonly after: string | null;
     readonly apply: () => boolean;
   } | null>(null);
-  const lifecycleIntentsRef = useRef<Map<string, PersistedLifecycleIntent>>(
-    new Map(),
-  );
-  const [lifecycleIntentEntries, setLifecycleIntentEntries] = useState<
-    readonly PersistedLifecycleIntent[]
-  >([]);
   const [storageToast, setStorageToast] = useState<{
     readonly sequence: number;
-    readonly message: string;
+    readonly messages: readonly string[];
+    readonly warning: boolean;
   } | null>(null);
   const storageToastSequenceRef = useRef(0);
   // The one row this page published, bound to the exact successor Active.
@@ -1908,9 +1757,7 @@ export function StorageManagementPage() {
     readonly principalId: string | null;
   } | null>(null);
   // A confirmed write is remembered until the reread of that exact successor
-  // lands. The mark and the "updating" line therefore describe real state, not
-  // an optimistic row. Both belong to the bounded page they were made from, so
-  // paging away never inherits them.
+  // lands. The mark belongs to that page and never follows a later selection.
   const [savedRowRevision, setSavedRowRevision] = useState<{
     readonly storageId: string;
     readonly revisionId: string;
@@ -1934,36 +1781,17 @@ export function StorageManagementPage() {
     [afterCursor, token],
   );
 
-  const showStorageToast = useCallback((message: string) => {
-    storageToastSequenceRef.current += 1;
-    setStorageToast({
-      sequence: storageToastSequenceRef.current,
-      message,
-    });
-  }, []);
-
-  const rememberCopyIntent = useCallback((intent: PersistedCopyIntent) => {
-    copyIntentsRef.current.set(intent.key, intent);
-    setCopyIntentEntries([...copyIntentsRef.current.values()]);
-  }, []);
-
-  const forgetCopyIntent = useCallback((key: string) => {
-    copyIntentsRef.current.delete(key);
-    setCopyIntentEntries([...copyIntentsRef.current.values()]);
-  }, []);
-
-  const rememberLifecycleIntent = useCallback(
-    (intent: PersistedLifecycleIntent) => {
-      lifecycleIntentsRef.current.set(intent.key, intent);
-      setLifecycleIntentEntries([...lifecycleIntentsRef.current.values()]);
+  const showStorageToast = useCallback(
+    (message: string | readonly string[], warning = false) => {
+      storageToastSequenceRef.current += 1;
+      setStorageToast({
+        sequence: storageToastSequenceRef.current,
+        messages: typeof message === "string" ? [message] : message,
+        warning,
+      });
     },
     [],
   );
-
-  const forgetLifecycleIntent = useCallback((key: string) => {
-    lifecycleIntentsRef.current.delete(key);
-    setLifecycleIntentEntries([...lifecycleIntentsRef.current.values()]);
-  }, []);
 
   useEffect(() => {
     if (storageToast === null) return undefined;
@@ -2000,7 +1828,13 @@ export function StorageManagementPage() {
     retainedLifecyclePage.after === afterCursor
       ? retainedLifecyclePage
       : null;
-  const heldInventory = heldLifecyclePage?.inventory ?? null;
+  const saveExitPage = savePresentation?.retainedPage;
+  const heldSavePage =
+    saveExitPage?.principalId === token && saveExitPage.after === afterCursor
+      ? saveExitPage
+      : null;
+  const heldInventory =
+    heldLifecyclePage?.inventory ?? heldSavePage?.inventory ?? null;
   const shownInventory = heldInventory ?? inventory;
   const rows = useMemo(
     () => (shownInventory === null ? [] : toRowItem(shownInventory)),
@@ -2017,16 +1851,7 @@ export function StorageManagementPage() {
       removalMotionRef.current = null;
     }
   }, [rows, afterCursor, token]);
-  const pendingLifecycleIntents = useMemo(
-    () =>
-      lifecycleIntentEntries
-        .filter((intent) => intent.principalId === token)
-        .sort((left, right) => left.key.localeCompare(right.key)),
-    [lifecycleIntentEntries, token],
-  );
-  const shownLifecycleIntents =
-    heldLifecyclePage?.pendingIntents ?? pendingLifecycleIntents;
-  const captureLifecyclePage = useCallback(
+  const captureInventoryPage = useCallback(
     (principalId: string) =>
       inventory === null
         ? null
@@ -2034,9 +1859,8 @@ export function StorageManagementPage() {
             principalId,
             after: afterCursor,
             inventory,
-            pendingIntents: pendingLifecycleIntents,
           },
-    [inventory, afterCursor, pendingLifecycleIntents],
+    [inventory, afterCursor],
   );
   // The table keeps the previous bounded page visible while a continuation
   // read is in flight. `isPlaceholderData` is the only truthful signal that
@@ -2060,7 +1884,7 @@ export function StorageManagementPage() {
   // reread landing after the short success message still highlights that row
   // once, and a readback without the row is never marked.
   const readBackSuccessor =
-    !confirmedSaveExit &&
+    heldSavePage === null &&
     !awaitingInventory &&
     savedRowRevision !== null &&
     inventory !== null &&
@@ -2084,20 +1908,7 @@ export function StorageManagementPage() {
     updatedRow.revisionId === inventory?.active?.revisionId
       ? updatedRow.storageId
       : null;
-  // A pending update is only named once the read has genuinely stayed pending:
-  // a fast or cached reread finishes inside the shared reveal window, so no
-  // waiting line flashes in and out.
-  const pendingUpdate =
-    awaitingInventory || (inventoryQuery.isFetching && inventory !== null);
-  const silentUpdate =
-    silentLifecycleRead?.principalId === token &&
-    silentLifecycleRead.after === afterCursor;
-  const showUpdateWait = useReadReveal(pendingUpdate && !silentUpdate);
-  const pendingUpdateNamesWrite =
-    savedRowRevision !== null &&
-    savedRowRevision.principalId === token &&
-    savedRowRevision.after === afterCursor &&
-    inventory?.active?.revisionId !== savedRowRevision.revisionId;
+  const showPageWait = useReadReveal(awaitingInventory);
 
   // The highlight is one bounded beat; the timer is an external subscription,
   // so a later render never replays it.
@@ -2106,53 +1917,21 @@ export function StorageManagementPage() {
     const timer = window.setTimeout(() => setUpdatedRow(null), 2400);
     return () => window.clearTimeout(timer);
   }, [updatedRow]);
-  const refreshInventoryAuthority = useCallback(() => {
-    void queryClient.invalidateQueries({
-      queryKey: [STORAGE_INVENTORY_QUERY_KEY],
-    });
-  }, [queryClient]);
-  const refreshLifecycleInventory = useCallback(() => {
-    const read = { principalId: token, after: afterCursor };
-    setSilentLifecycleRead(read);
-    return queryClient
-      .invalidateQueries({ queryKey: [STORAGE_INVENTORY_QUERY_KEY] })
-      .finally(() => {
-        setSilentLifecycleRead((current) =>
-          current === read ? null : current,
-        );
-      });
-  }, [queryClient, token, afterCursor]);
-  const showVerifiedRemoval = useCallback(
-    (name: string) => showStorageToast(removalVerifiedMessage(name)),
-    [showStorageToast],
-  );
-  const {
-    entries: removalEntries,
-    startRemovalCheck,
-    hasPendingRemoval,
-  } = useStorageRemovalCheck(
-    token,
-    refreshLifecycleInventory,
-    showVerifiedRemoval,
-  );
-  const pendingRemovals = useMemo(
+  const refreshInventoryAuthority = useCallback(
     () =>
-      new Map(
-        removalEntries
-          .filter(
-            ({ intent }) =>
-              intent.principalId === token &&
-              !(
-                lifecycle?.action === "remove" &&
-                lifecycle.item.id === intent.storageId
-              ),
-          )
-          .map(
-            ({ intent, unresolved }) => [intent.storageId, unresolved] as const,
-          ),
-      ),
-    [removalEntries, token, lifecycle],
+      queryClient.invalidateQueries({
+        queryKey: [STORAGE_INVENTORY_QUERY_KEY],
+      }),
+    [queryClient],
   );
+  const onRestoredReceipts = useCallback(
+    (messages: readonly string[]) => {
+      showStorageToast(messages);
+      refreshInventoryAuthority();
+    },
+    [showStorageToast, refreshInventoryAuthority],
+  );
+  const submitWithReceipt = useStorageReceiptCheck(token, onRestoredReceipts);
 
   const activeDetailIntent =
     detailIntent !== null && detailIntent.principalId === token
@@ -2191,12 +1970,22 @@ export function StorageManagementPage() {
     lifecycleFocusAfterCloseRef.current?.();
     lifecycleFocusAfterCloseRef.current = null;
   }, [lifecycleShowing]);
-  const abandonLifecyclePreflight = () => {
+  const abandonLifecyclePreflight = useCallback(() => {
     if (lifecycle === null || lifecycleShowing) return;
     lifecycleRequestRef.current += 1;
     lifecycleInvokerRef.current = null;
     setLifecycle(null);
-  };
+  }, [lifecycle, lifecycleShowing]);
+
+  useEffect(() => {
+    const cancelOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      abandonDrawerPreflight();
+      abandonLifecyclePreflight();
+    };
+    document.addEventListener("keydown", cancelOnEscape);
+    return () => document.removeEventListener("keydown", cancelOnEscape);
+  }, [abandonDrawerPreflight, abandonLifecyclePreflight]);
 
   const loadLifecycleConfirmation = useCallback(
     async (item: StorageRowItem, requestId: number, key: string) => {
@@ -2247,7 +2036,7 @@ export function StorageManagementPage() {
                 needsVerify: true,
               },
         );
-        refreshLifecycleInventory();
+        refreshInventoryAuthority();
         return;
       }
       try {
@@ -2275,7 +2064,7 @@ export function StorageManagementPage() {
                 needsVerify: !matchesAuthority,
               },
         );
-        if (!matchesAuthority) refreshLifecycleInventory();
+        if (!matchesAuthority) refreshInventoryAuthority();
       } catch (error) {
         if (lifecycleRequestRef.current !== requestId) return;
         const category =
@@ -2295,190 +2084,130 @@ export function StorageManagementPage() {
         );
       }
     },
-    [inventory, retainedPageFailure, token, refreshLifecycleInventory],
+    [inventory, retainedPageFailure, token, refreshInventoryAuthority],
   );
 
-  const openPersistedCopyIntent = useCallback(
-    (intent: PersistedCopyIntent, invoker: HTMLElement) => {
+  const openDrawer = useCallback(
+    async (intent: StorageDrawerIntent) => {
       const requestId = ++drawerRequestRef.current;
-      lifecycleInvokerRef.current = invoker;
+      drawerOpeningRef.current = true;
+      abandonLifecyclePreflight();
       discardDetailIntent();
-      lastCandidateRef.current = intent.candidate;
-      lastCopySubmissionRef.current = {
-        principalId: intent.principalId,
-        sourceId: intent.sourceId,
-        source: intent.source,
-        candidate: intent.candidate,
-        authority: intent.authority,
+
+      const editing = intent.kind === "edit";
+      const copying = intent.kind === "copy";
+      const storageId = editing
+        ? intent.storageId
+        : copying
+          ? intent.item.id
+          : null;
+      const current = () => drawerRequestRef.current === requestId;
+      const reportFailure = (message: string) => {
+        drawerOpeningRef.current = false;
+        showStorageToast(message, true);
       };
-      setDrawer({
-        open: true,
-        editing: false,
-        copying: true,
-        copySourceName: intent.sourceName,
-        copySource: intent.source,
-        storageId: intent.sourceId,
-        requestId,
-        reading: false,
-        readError: null,
-        content: intent.content,
-        originalOptions: intent.originalOptions,
-        expected: intent.authority,
-      });
-      setSaveError(
-        "本次复制结果尚未确认。已恢复原目标 ID 与候选；请先按当前 Active 核对，不能重新提交。",
-      );
-      setAwaitingVerification(true);
-      setVerificationKind("unknown");
-      setCopySourceReview(null);
-    },
-    [discardDetailIntent],
-  );
+      const showForm = (
+        content: StorageDrawerContent,
+        expected: StorageSaveAuthority,
+        source: StorageFormModel | null = null,
+      ) => {
+        drawerOpeningRef.current = false;
+        setSaveError(null);
+        setAuthorityRefreshRequired(false);
+        setCopySourceReview(null);
+        const invokerId = editing
+          ? `mf-edit-storage-${storageId}`
+          : copying
+            ? `mf-more-storage-${storageId}`
+            : "mf-add-storage-button";
+        document.getElementById(invokerId)?.focus({ preventScroll: true });
+        setDrawer({
+          open: true,
+          editing,
+          copying,
+          copySource: copying ? source : null,
+          storageId,
+          requestId,
+          content,
+          originalOptions: source?.values.options ?? null,
+          expected,
+        });
+      };
 
-  const openCopyDrawer = useCallback(
-    (item: StorageRowItem, invoker: HTMLElement) => {
-      const requestId = ++drawerRequestRef.current;
-      lifecycleInvokerRef.current = invoker;
-      discardDetailIntent();
-      const accountKey = token === null ? null : copyIntentKey(token, item.id);
-      const pendingIntent =
-        accountKey === null
-          ? undefined
-          : copyIntentsRef.current.get(accountKey);
-      if (pendingIntent !== undefined) {
-        openPersistedCopyIntent(pendingIntent, invoker);
+      if (storageId === null) {
+        const authority = await fetchStorageAuthority(token);
+        if (!current()) return;
+        if (authority.ok) showForm(addStorageContent("local"), authority.model);
+        else
+          reportFailure(
+            "无法打开添加表单，没有提交更改；请确认当前配置可用后再试。",
+          );
         return;
       }
-      setSaveError(null);
-      setAwaitingVerification(false);
-      setVerificationKind(null);
-      setCopySourceReview(null);
-      const placeholder = addStorageContent("local");
-      setDrawer({
-        open: true,
-        editing: false,
-        copying: true,
-        copySourceName: item.name,
-        copySource: null,
-        storageId: item.id,
-        requestId,
-        reading: true,
-        readError: null,
-        content: {
-          ...placeholder,
-          values: { ...placeholder.values, id: item.id, name: item.name },
-        },
-        originalOptions: null,
-        expected: null,
-      });
-      void (async () => {
-        const projection = await fetchStorageEdit(token, item.id);
-        if (drawerRequestRef.current !== requestId) return;
-        if (!projection.ok) {
-          setDrawer((current) =>
-            current.open && current.requestId === requestId
-              ? {
-                  ...current,
-                  reading: false,
-                  readError:
-                    projection.code === "storage_not_found" ||
-                    projection.code === "not_found"
-                      ? "复制源已不在当前 Active 中，没有创建副本；请关闭并刷新存储清单。"
-                      : "无法读取当前复制源，没有创建副本；请确认 API 可用后重新读取。",
-                }
-              : current,
+
+      const projection = await fetchStorageEdit(token, storageId);
+      if (!current()) return;
+      if (!projection.ok) {
+        if (editing) {
+          reportFailure(storageEditLoadFailure(projection.code));
+          if (
+            projection.code === "transport_unavailable" ||
+            projection.code === "malformed_response"
+          ) {
+            void refreshInventoryAuthority();
+          }
+        } else {
+          reportFailure(
+            projection.code === "storage_not_found" ||
+              projection.code === "not_found"
+              ? "复制源已不在当前 Active 中，没有创建副本；请刷新清单。"
+              : "无法读取复制源，没有创建副本；请确认 API 可用后重新发起复制。",
           );
-          return;
         }
-        if (
-          inventory?.active !== null &&
-          inventory?.active !== undefined &&
-          (projection.model.activeRevisionId !== inventory.active.revisionId ||
-            projection.model.activeRevisionSequence !==
-              (inventory.active.revisionSequence ?? inventory.active.version))
-        ) {
-          setDrawer((current) =>
-            current.open && current.requestId === requestId
-              ? {
-                  ...current,
-                  reading: false,
-                  readError:
-                    "当前 Active 已在清单显示后发生变化，没有创建副本；请关闭并刷新当前清单后重新发起复制。",
-                }
-              : current,
-          );
-          refreshInventoryAuthority();
-          return;
-        }
-        const available = await availableCopyIdentity(token, projection.model);
-        if (drawerRequestRef.current !== requestId) return;
-        if ("error" in available) {
-          setDrawer((current) =>
-            current.open && current.requestId === requestId
-              ? {
-                  ...current,
-                  reading: false,
-                  readError: available.error,
-                }
-              : current,
-          );
-          return;
-        }
-        const initialContent = copyStorageContent(projection.model);
-        const content: StorageDrawerContent = {
-          ...initialContent,
-          values: { ...initialContent.values, id: available.id },
-        };
-        setDrawer((current) =>
-          current.open && current.requestId === requestId
-            ? {
-                ...current,
-                reading: false,
-                readError: null,
-                content,
-                copySource: projection.model,
-                originalOptions: projection.model.values.options,
-                expected: {
-                  expectedRevisionId: projection.model.activeRevisionId,
-                  expectedVersion: projection.model.activeRevisionSequence,
-                  expectedDigest: projection.model.activeDigest,
-                },
-              }
-            : current,
+        return;
+      }
+      const source = projection.model;
+      const expected = {
+        expectedRevisionId: source.activeRevisionId,
+        expectedVersion: source.activeRevisionSequence,
+        expectedDigest: source.activeDigest,
+      };
+      if (editing) {
+        showForm(editStorageContent(source), expected, source);
+        return;
+      }
+
+      if (
+        inventory?.active &&
+        !activeMatchesAuthority(inventory.active, expected)
+      ) {
+        reportFailure(
+          "当前 Active 已变化，没有创建副本；请刷新清单后重新发起复制。",
         );
-      })();
+        void refreshInventoryAuthority();
+        return;
+      }
+      const available = await availableCopyIdentity(token, source);
+      if (!current()) return;
+      if ("error" in available) {
+        reportFailure(available.error);
+        return;
+      }
+      const content = copyStorageContent(source);
+      showForm(
+        { ...content, values: { ...content.values, id: available.id } },
+        expected,
+        source,
+      );
     },
     [
-      inventory,
-      token,
-      refreshInventoryAuthority,
-      openPersistedCopyIntent,
+      abandonLifecyclePreflight,
       discardDetailIntent,
+      inventory,
+      refreshInventoryAuthority,
+      showStorageToast,
+      token,
     ],
-  );
-
-  const openPersistedLifecycleIntent = useCallback(
-    (intent: PersistedLifecycleIntent, invoker: HTMLElement) => {
-      discardDetailIntent();
-      lifecycleRequestRef.current += 1;
-      lifecycleInvokerRef.current = invoker;
-      setLifecycle({
-        key: intent.key,
-        principalId: intent.principalId,
-        action: intent.action,
-        target: intent.target,
-        item: intent.item,
-        detail: intent.detail,
-        authority: intent.authority,
-        reading: false,
-        error: intent.error,
-        busy: false,
-        unknown: true,
-        needsVerify: true,
-        submittedAuthority: intent.submittedAuthority,
-      });
-    },
-    [discardDetailIntent],
   );
 
   const openLifecycleConfirmation = useCallback(
@@ -2488,16 +2217,11 @@ export function StorageManagementPage() {
       invoker: HTMLElement,
     ) => {
       if (token === null) return;
-      if (action === "remove" && hasPendingRemoval(token, item.id)) return;
+      abandonDrawerPreflight();
       const requestId = ++lifecycleRequestRef.current;
       lifecycleInvokerRef.current = invoker;
       const key = lifecycleIntentKey(token, action, item);
       const target = lifecycleTarget(action, item);
-      const pendingIntent = lifecycleIntentsRef.current.get(key);
-      if (pendingIntent !== undefined) {
-        openPersistedLifecycleIntent(pendingIntent, invoker);
-        return;
-      }
       discardDetailIntent();
       setLifecycle({
         key,
@@ -2510,17 +2234,14 @@ export function StorageManagementPage() {
         reading: true,
         error: null,
         busy: false,
-        unknown: false,
         needsVerify: false,
-        submittedAuthority: null,
       });
       void loadLifecycleConfirmation(item, requestId, key);
     },
     [
+      abandonDrawerPreflight,
       loadLifecycleConfirmation,
-      openPersistedLifecycleIntent,
       discardDetailIntent,
-      hasPendingRemoval,
       token,
     ],
   );
@@ -2565,12 +2286,12 @@ export function StorageManagementPage() {
   }, []);
 
   const finishLifecycle = useCallback(
-    async (message: string | null) => {
+    async (message: string, warning = false) => {
       const current = lifecycle;
       if (current === null) return;
       const returnFocus = lifecycleReturnFocus(current.action, current.item);
-      if (message !== null) showStorageToast(message);
-      const removing = current.action === "remove" && message !== null;
+      showStorageToast(message, warning);
+      const removing = current.action === "remove" && !warning;
       const motion = removing ? captureRemovalMotion(current.item.id) : null;
       if (motion !== null) {
         removalMotionRef.current = {
@@ -2580,23 +2301,20 @@ export function StorageManagementPage() {
         };
       }
       setLifecyclePresentation((presentation) => ({
-        // Read back in parallel, but keep the old list visible through the
-        // disable or removal fade. Reveal the actual result after it closes.
+        // Read back in parallel without changing the list behind the fade.
         retainedPage:
           presentation?.retainedPage ??
-          (current.target !== "enable"
-            ? captureLifecyclePage(current.principalId)
-            : null),
+          captureInventoryPage(current.principalId),
         complete: () => completeLifecycleExit(returnFocus),
       }));
-      await refreshLifecycleInventory();
+      if (!warning) await refreshInventoryAuthority();
     },
     [
       lifecycle,
       afterCursor,
-      captureLifecyclePage,
+      captureInventoryPage,
       completeLifecycleExit,
-      refreshLifecycleInventory,
+      refreshInventoryAuthority,
       showStorageToast,
       lifecycleReturnFocus,
     ],
@@ -2634,324 +2352,102 @@ export function StorageManagementPage() {
     lifecycleExit,
   ]);
 
-  const confirmLifecycle = useCallback(async () => {
+  const confirmLifecycle = useCallback(() => {
     if (
-      lifecycle === null ||
-      lifecycle.authority === null ||
+      lifecycle?.authority == null ||
       lifecycle.detail === null ||
-      lifecycle.busy
-    ) {
+      lifecycle.busy ||
+      lifecyclePresentation?.complete != null
+    )
       return;
-    }
-    const submittedIntent = lifecycle;
-    const submittedAuthority = lifecycle.authority;
+    const { action, authority, item, target } = lifecycle;
     const requestId = lifecycleRequestRef.current;
-    const generation = authStore.getGeneration();
-    setLifecycle((current) =>
-      current === null
-        ? null
-        : {
-            ...current,
-            busy: true,
-            submittedAuthority,
-            error: null,
-            unknown: false,
-            needsVerify: false,
-          },
-    );
-    const result =
-      lifecycle.action === "toggle"
-        ? await setStorageEnabled(token, {
-            storageId: lifecycle.item.id,
-            enabled: !lifecycle.item.enabled,
-            authority: submittedAuthority,
-          })
-        : await removeStorage(token, {
-            storageId: lifecycle.item.id,
-            authority: submittedAuthority,
-          });
-    if (!result.ok) {
-      const unknown = [
-        "transport_unavailable",
-        "malformed_response",
-        "internal_error",
-        "service_unavailable",
-      ].includes(result.code);
-      if (unknown && submittedIntent.action === "remove") {
-        if (generation !== authStore.getGeneration()) return;
-        setLifecyclePresentation({
-          retainedPage: captureLifecyclePage(submittedIntent.principalId),
-          complete: null,
-        });
-        // Leave the original confirmation intact and allow dismissal while the
-        // system reads. Dismissal only ends this card, not the verification.
-        setLifecycle({
-          ...submittedIntent,
-          busy: false,
-          submittedAuthority,
-          needsVerify: true,
-        });
-        startRemovalCheck(
-          {
-            principalId: submittedIntent.principalId,
-            storageId: submittedIntent.item.id,
-            name: submittedIntent.item.name,
-            submittedAuthority,
-          },
-          async (confirmed) => {
-            if (lifecycleRequestRef.current === requestId) {
-              await finishLifecycle(
-                confirmed
-                  ? removalVerifiedMessage(submittedIntent.item.name)
-                  : null,
-              );
-            } else {
-              if (confirmed) showVerifiedRemoval(submittedIntent.item.name);
-              await refreshLifecycleInventory();
-            }
-          },
+    setLifecycle({ ...lifecycle, busy: true });
+    submitWithReceipt<
+      | { readonly removed: { readonly id: string } }
+      | { readonly activeRevisionId: string }
+    >(
+      {
+        storageId: item.id,
+        authority,
+        target:
+          action === "remove"
+            ? { kind: "remove" }
+            : { kind: "toggle", enabled: target === "enable" },
+      },
+      () =>
+        action === "remove"
+          ? removeStorage(token, { storageId: item.id, authority })
+          : setStorageEnabled(token, {
+              storageId: item.id,
+              enabled: target === "enable",
+              authority,
+            }),
+      (outcome, released) => {
+        const current = !released && lifecycleRequestRef.current === requestId;
+        const present = (message: string, warning = false) => {
+          if (current) void finishLifecycle(message, warning);
+          else {
+            showStorageToast(message, warning);
+            void refreshInventoryAuthority();
+          }
+        };
+        if (outcome.kind === "pending") {
+          present(STORAGE_RECEIPT_PENDING, true);
+          return;
+        }
+        if (outcome.kind === "verified") {
+          present(outcome.proof.message);
+          return;
+        }
+        const { result } = outcome;
+        if (result.ok) {
+          present(
+            action === "remove"
+              ? `已移除「${item.name}」的配置。`
+              : `已${item.enabled ? "停用" : "启用"}「${item.name}」。`,
+          );
+          return;
+        }
+        const message = lifecycleFailureMessage(
+          action,
+          result.code,
+          result.details,
         );
-        return;
-      }
-      const message = lifecycleFailureMessage(
-        lifecycle.action,
-        result.code,
-        result.details,
-      );
-      if (unknown) {
-        // Keep the visible list and its recovery entries unchanged while the
-        // new issue is shown in the card. The readback still starts below.
-        setLifecyclePresentation({
-          retainedPage: captureLifecyclePage(submittedIntent.principalId),
-          complete: null,
-        });
-        rememberLifecycleIntent({
-          key: submittedIntent.key,
-          principalId: submittedIntent.principalId,
-          action: submittedIntent.action,
-          target: submittedIntent.target,
-          item: submittedIntent.item,
-          detail: submittedIntent.detail!,
-          authority: submittedAuthority,
-          submittedAuthority,
-          error: message,
-        });
-      }
-      setLifecycle((current) =>
-        current === null || current.key !== submittedIntent.key
-          ? null
-          : {
-              ...current,
-              busy: false,
-              error: message,
-              unknown,
-              needsVerify: unknown || result.code.includes("stale"),
-            },
-      );
-      // Reread the same page either way: it is a read-only query, never a
-      // resend, and an unconfirmed receipt keeps its own verification entry.
-      void refreshLifecycleInventory();
-      return;
-    }
-    forgetLifecycleIntent(submittedIntent.key);
-    await finishLifecycle(
-      lifecycle.action === "remove"
-        ? `已移除「${lifecycle.item.name}」的配置。`
-        : `已${lifecycle.item.enabled ? "停用" : "启用"}「${lifecycle.item.name}」。`,
+        if (!current) {
+          present(message, true);
+          return;
+        }
+        setLifecycle((previous) =>
+          previous === null
+            ? null
+            : {
+                ...previous,
+                busy: false,
+                error: message,
+                needsVerify: result.code.includes("stale"),
+              },
+        );
+        void refreshInventoryAuthority();
+      },
     );
   }, [
     lifecycle,
+    lifecyclePresentation,
+    submitWithReceipt,
     token,
-    captureLifecyclePage,
-    startRemovalCheck,
-    showVerifiedRemoval,
-    refreshLifecycleInventory,
     finishLifecycle,
-    rememberLifecycleIntent,
-    forgetLifecycleIntent,
+    showStorageToast,
+    refreshInventoryAuthority,
   ]);
 
-  const verifyLifecycle = useCallback(async () => {
+  const verifyLifecycle = useCallback(() => {
     if (lifecycle === null || lifecycle.reading) return;
-    const currentState = lifecycle;
-    const verificationId = ++lifecycleRequestRef.current;
-    const stillCurrent = () => lifecycleRequestRef.current === verificationId;
-    setLifecycle((current) =>
-      current === null ? null : { ...current, reading: true },
-    );
-    if (currentState.unknown) {
-      const before = await fetchStorageAuthority(token);
-      if (!stillCurrent()) return;
-      if (!before.ok) {
-        setLifecycle((current) =>
-          current === null || current.key !== currentState.key
-            ? null
-            : {
-                ...current,
-                reading: false,
-                error:
-                  "无法读取当前 Active，原操作结果仍未确认；本卡会保留，不会自动重发。",
-                needsVerify: true,
-              },
-        );
-        return;
-      }
-      const projection = await fetchStorageEdit(token, currentState.item.id);
-      if (!stillCurrent()) return;
-      const after = await fetchStorageAuthority(token);
-      if (!stillCurrent()) return;
-      const stableActive =
-        after.ok && sameSaveAuthority(before.model, after.model);
-      const projectionMatchesActive =
-        projection.ok &&
-        projection.model.activeRevisionId === before.model.expectedRevisionId &&
-        projection.model.activeRevisionSequence ===
-          before.model.expectedVersion &&
-        projection.model.activeDigest === before.model.expectedDigest;
-      const changed =
-        currentState.submittedAuthority !== null &&
-        !sameSaveAuthority(currentState.submittedAuthority, before.model);
-      if (!after.ok) {
-        const message =
-          "无法再次读取同一当前 Active，原操作结果仍未确认；本操作保持核对状态，不会自动重发。";
-        setLifecycle((current) =>
-          current === null || current.key !== currentState.key
-            ? null
-            : {
-                ...current,
-                reading: false,
-                error: message,
-                needsVerify: true,
-              },
-        );
-        return;
-      }
-      if (!stableActive) {
-        const message =
-          "两次读取得到的当前 Active 不一致，原操作结果仍未确认；核对入口保留，不会自动重发。";
-        const persisted: PersistedLifecycleIntent = {
-          key: currentState.key,
-          principalId: currentState.principalId,
-          action: currentState.action,
-          target: currentState.target,
-          item: currentState.item,
-          detail: currentState.detail!,
-          authority: after.model,
-          submittedAuthority:
-            currentState.submittedAuthority ?? currentState.authority!,
-          error: message,
-        };
-        rememberLifecycleIntent(persisted);
-        setLifecycle((current) =>
-          current === null || current.key !== currentState.key
-            ? null
-            : {
-                ...current,
-                reading: false,
-                detail: persisted.detail,
-                authority: persisted.authority,
-                error: message,
-                needsVerify: true,
-              },
-        );
-        return;
-      }
-      if (!changed) {
-        const message =
-          "当前 Active 与提交前一致，当前目标状态尚未达到本次意图；不能据此确认原操作结果，核对入口保留，不会自动重发。";
-        const persisted: PersistedLifecycleIntent = {
-          key: currentState.key,
-          principalId: currentState.principalId,
-          action: currentState.action,
-          target: currentState.target,
-          item: currentState.item,
-          detail: currentState.detail!,
-          authority: after.model,
-          submittedAuthority:
-            currentState.submittedAuthority ?? currentState.authority!,
-          error: message,
-        };
-        rememberLifecycleIntent(persisted);
-        setLifecycle((current) =>
-          current === null || current.key !== currentState.key
-            ? null
-            : {
-                ...current,
-                reading: false,
-                detail: persisted.detail,
-                authority: persisted.authority,
-                error: message,
-                needsVerify: true,
-              },
-        );
-        return;
-      }
-      if (
-        projection.ok &&
-        projectionMatchesActive &&
-        projection.model.values.enabled === (currentState.target === "enable")
-      ) {
-        forgetLifecycleIntent(currentState.key);
-        await finishLifecycle(
-          `已核对：「${currentState.item.name}」当前为${projection.model.values.enabled ? "已启用" : "已停用"}。`,
-        );
-        return;
-      }
-      const message =
-        "当前目标状态尚未达到本次意图。无关换版或较早的状态不能证明原请求完成；核对入口保留，不会自动重发。";
-      const persisted: PersistedLifecycleIntent = {
-        key: currentState.key,
-        principalId: currentState.principalId,
-        action: currentState.action,
-        target: currentState.target,
-        item: currentState.item,
-        detail: currentState.detail!,
-        authority: after.model,
-        submittedAuthority:
-          currentState.submittedAuthority ?? currentState.authority!,
-        error: message,
-      };
-      rememberLifecycleIntent(persisted);
-      setLifecycle((current) =>
-        current === null || current.key !== currentState.key
-          ? null
-          : {
-              ...current,
-              reading: false,
-              detail: persisted.detail,
-              authority: persisted.authority,
-              error: message,
-              needsVerify: true,
-            },
-      );
-      return;
-    }
-    if (!currentState.authority || !currentState.detail) {
-      await loadLifecycleConfirmation(
-        currentState.item,
-        verificationId,
-        currentState.key,
-      );
-      return;
-    }
-    await loadLifecycleConfirmation(
-      currentState.item,
-      verificationId,
-      currentState.key,
-    );
-  }, [
-    lifecycle,
-    token,
-    finishLifecycle,
-    loadLifecycleConfirmation,
-    rememberLifecycleIntent,
-    forgetLifecycleIntent,
-  ]);
+    const requestId = ++lifecycleRequestRef.current;
+    setLifecycle({ ...lifecycle, reading: true });
+    void loadLifecycleConfirmation(lifecycle.item, requestId, lifecycle.key);
+  }, [lifecycle, loadLifecycleConfirmation]);
 
-  // The cards play the shared modal exit before their owner state unmounts
-  // them: the close button, cancel, backdrop, layer edge, Escape and the
-  // read-failure return all route through the same exit, while the in-flight
-  // save keeps its existing exit refusal (closeDisabled).
   const closeDetailCard = useCallback(() => {
     // The close gesture immediately withdraws this View's admission for a new
     // check: a detail that arrives while the exit animation still plays can
@@ -2965,393 +2461,26 @@ export function StorageManagementPage() {
     // response can never reopen the card or overwrite a newer intent. Focus
     // return is owned by the card's unmount (preventScroll).
     drawerRequestRef.current += 1;
-    setConfirmedSaveExit(false);
-    setDrawer((current) => ({
-      ...current,
-      open: false,
-      reading: false,
-      readError: null,
-    }));
+    setSavePresentation(null);
+    setDrawer((current) => ({ ...current, open: false }));
     setSaveError(null);
-    setAwaitingVerification(false);
-    setVerificationKind(null);
+    setAuthorityRefreshRequired(false);
     setCopySourceReview(null);
   }, []);
 
-  // Ordinary closes and successful Add use the shared exit. Successful Edit
-  // and Copy let the card finish its rendered exit before releasing the list.
+  // Ordinary closes use the shared exit. Submitted results wait for the
+  // rendered card and backdrop animations before releasing the list.
   const beginDrawerExit = useCallback(() => {
     editExit.beginClose(closeDrawer);
   }, [editExit, closeDrawer]);
 
-  const loadAddAuthority = useCallback(
-    async (requestId: number) => {
-      const authority = await fetchStorageAuthority(token);
-      if (drawerRequestRef.current !== requestId) return;
-      setDrawer((current) => {
-        if (!current.open || current.requestId !== requestId) return current;
-        if (!authority.ok) {
-          return {
-            ...current,
-            reading: false,
-            expected: null,
-            readError:
-              "无法读取当前 Active 保存授权；没有提交任何更改，已填写的输入会保留。请确认托管配置可用后重试。",
-          };
-        }
-        return {
-          ...current,
-          reading: false,
-          readError: null,
-          expected: authority.model,
-        };
-      });
-    },
-    [token],
-  );
-
-  const openAddDrawer = useCallback(() => {
-    const requestId = ++drawerRequestRef.current;
-    lifecycleInvokerRef.current = null;
-    discardDetailIntent();
-    setSaveError(null);
-    setAwaitingVerification(false);
-    setVerificationKind(null);
-    setCopySourceReview(null);
-    setDrawer({
-      open: true,
-      editing: false,
-      copying: false,
-      copySourceName: null,
-      copySource: null,
-      storageId: null,
-      requestId,
-      reading: true,
-      readError: null,
-      content: addStorageContent("local"),
-      originalOptions: null,
-      expected: null,
-    });
-    void loadAddAuthority(requestId);
-  }, [loadAddAuthority, discardDetailIntent]);
-
-  const openEditDrawer = useCallback(
-    (storageId: string) => {
-      const requestId = ++drawerRequestRef.current;
-      lifecycleInvokerRef.current = null;
-      discardDetailIntent();
-      setSaveError(null);
-      setAwaitingVerification(false);
-      setVerificationKind(null);
-      setCopySourceReview(null);
-      const placeholder = addStorageContent("local");
-      setDrawer({
-        open: true,
-        editing: true,
-        copying: false,
-        copySourceName: null,
-        copySource: null,
-        storageId,
-        requestId,
-        reading: true,
-        readError: null,
-        content: {
-          ...placeholder,
-          values: { ...placeholder.values, id: storageId },
-        },
-        originalOptions: null,
-        expected: null,
-      });
-      void (async () => {
-        const result = await fetchStorageEdit(token, storageId);
-        if (drawerRequestRef.current !== requestId) return;
-        if (!result.ok) {
-          if (
-            result.code === "transport_unavailable" ||
-            result.code === "malformed_response"
-          ) {
-            refreshInventoryAuthority();
-          }
-          setDrawer((current) =>
-            current.open && current.requestId === requestId
-              ? {
-                  ...current,
-                  reading: false,
-                  readError: storageEditLoadFailure(result.code),
-                }
-              : current,
-          );
-          return;
-        }
-        const model: StorageFormModel = result.model;
-        setDrawer((current) =>
-          current.open && current.requestId === requestId
-            ? {
-                ...current,
-                reading: false,
-                readError: null,
-                content: editStorageContent(model),
-                originalOptions: model.values.options,
-                expected: {
-                  expectedRevisionId: model.activeRevisionId,
-                  expectedVersion: model.activeRevisionSequence,
-                  expectedDigest: model.activeDigest,
-                },
-              }
-            : current,
-        );
-      })();
-    },
-    [token, refreshInventoryAuthority, discardDetailIntent],
-  );
-
-  const retryDrawerRead = useCallback(() => {
-    if (drawer.copying && drawer.storageId !== null) {
-      const row = rows.find((item) => item.id === drawer.storageId);
-      const invoker =
-        lifecycleInvokerRef.current ??
-        document.getElementById(`mf-more-storage-${drawer.storageId}`);
-      if (row !== undefined && invoker instanceof HTMLElement) {
-        openCopyDrawer(row, invoker);
-        return;
-      }
-      setDrawer((current) => ({
-        ...current,
-        reading: false,
-        readError: "当前清单已不包含复制源，请关闭并刷新后重新选择存储。",
-      }));
-      return;
-    }
-    if (drawer.editing && drawer.storageId !== null) {
-      openEditDrawer(drawer.storageId);
-      return;
-    }
-    const requestId = ++drawerRequestRef.current;
-    setDrawer((current) => ({
-      ...current,
-      requestId,
-      reading: true,
-      readError: null,
-    }));
-    void loadAddAuthority(requestId);
-  }, [
-    drawer.copying,
-    drawer.editing,
-    drawer.storageId,
-    loadAddAuthority,
-    openEditDrawer,
-    openCopyDrawer,
-    rows,
-  ]);
-
-  const saveMutation = useMutation({
-    mutationFn: async ({
-      candidate,
-      editing,
-      copying,
-      sourceId,
-      expected,
-    }: {
-      readonly candidate: StorageSaveCandidate;
-      readonly editing: boolean;
-      readonly copying: boolean;
-      readonly sourceId: string | null;
-      readonly expected: {
-        readonly expectedRevisionId: string;
-        readonly expectedVersion: number;
-        readonly expectedDigest: string;
-      } | null;
-      readonly drawerRequestId: number;
-      readonly principalId: string;
-    }) => {
-      if (expected === null)
-        throw new Error("Storage form authority is missing");
-      if (copying) {
-        if (sourceId === null)
-          throw new Error("Storage copy source identity is missing");
-        return copyStorage(token, {
-          storageId: sourceId,
-          candidate,
-          authority: expected,
-        });
-      }
-      return editing
-        ? editStorage(token, candidate, expected)
-        : saveStorage(token, candidate, expected);
-    },
-    retry: false,
-    onSuccess: (result, variables) => {
-      const copyIntent =
-        variables.copying && variables.sourceId !== null
-          ? copyIntentKey(variables.principalId, variables.sourceId)
-          : null;
-      const sameDrawer =
-        drawerRequestRef.current === variables.drawerRequestId &&
-        token === variables.principalId;
-      if (!result.ok) {
-        const failure = storageSaveFailure(result.code, result.details);
-        if (!failure.unknownOutcome && copyIntent !== null) {
-          forgetCopyIntent(copyIntent);
-        }
-        if (sameDrawer) {
-          setSaveError(failure.message);
-          setAwaitingVerification(
-            failure.unknownOutcome || failure.refreshAuthoritativeState,
-          );
-          setVerificationKind(
-            failure.unknownOutcome
-              ? "unknown"
-              : variables.copying && result.code === "storage_copy_stale"
-                ? "copy-stale"
-                : null,
-          );
-        }
-        if (failure.refreshAuthoritativeState) refreshInventoryAuthority();
-        return;
-      }
-      if (copyIntent !== null) forgetCopyIntent(copyIntent);
-      if (!sameDrawer) {
-        refreshInventoryAuthority();
-        if (variables.copying && token === variables.principalId) {
-          showStorageToast(`已复制存储「${result.model.values.name}」。`);
-        }
-        return;
-      }
-      setSaveError(null);
-      setAwaitingVerification(false);
-      setVerificationKind(null);
-      setCopySourceReview(null);
-      if (variables.editing || variables.copying) setConfirmedSaveExit(true);
-      else beginDrawerExit();
-      refreshInventoryAuthority();
-      // A copy is published like any other successor: the visible row is
-      // highlighted only if this page's reread actually contains it.
-      markUpdatedRow(result.model.values.id, result.model.activeRevisionId);
-      if (variables.copying) {
-        showStorageToast(`已复制存储「${result.model.values.name}」。`);
-        return;
-      }
-      showStorageToast(
-        variables.editing
-          ? result.model.values.enabled
-            ? `已保存存储「${result.model.values.name}」。`
-            : `已保存存储「${result.model.values.name}」；当前仍为停用。`
-          : result.model.values.enabled
-            ? `已添加存储「${result.model.values.name}」。`
-            : `已添加存储「${result.model.values.name}」；当前为停用。`,
-      );
-    },
-    onError: (_error, variables) => {
-      // A transport-level failure never replays automatically: the operator
-      // verifies the current Active state before another explicit submission.
-      if (
-        drawerRequestRef.current === variables.drawerRequestId &&
-        token === variables.principalId
-      ) {
-        setSaveError(
-          "保存结果未知,未自动重试;候选配置未被确认发布。请刷新 Active 状态后再决定是否重试。",
-        );
-        setAwaitingVerification(true);
-        setVerificationKind("unknown");
-      }
-      refreshInventoryAuthority();
-    },
-  });
-
-  const pendingCopyIntents = useMemo(
-    () =>
-      copyIntentEntries
-        .filter((intent) => intent.principalId === token)
-        // The entry appears only once this exact submission is genuinely
-        // awaiting verification. The durable intent is still recorded at
-        // submit time, so a lost receipt keeps its readback entry.
-        .filter(
-          (intent) =>
-            !(
-              saveMutation.isPending &&
-              saveMutation.variables?.copying === true &&
-              saveMutation.variables.sourceId === intent.sourceId &&
-              saveMutation.variables.principalId === intent.principalId
-            ),
-        )
-        .sort((left, right) => left.key.localeCompare(right.key)),
-    [copyIntentEntries, token, saveMutation.isPending, saveMutation.variables],
-  );
-
-  // Explicit verification before another submission: re-read the authoritative
-  // Active inventory, then release the unknown-outcome gate.
-  const verifySaveState = useCallback(async () => {
-    const verificationId = ++copyVerificationRef.current;
+  const rereadSaveAuthority = useCallback(async () => {
+    const verificationId = ++authorityReadRef.current;
     const drawerRequestId = drawer.requestId;
     const stillCurrent = () =>
-      copyVerificationRef.current === verificationId &&
+      authorityReadRef.current === verificationId &&
       drawerRequestRef.current === drawerRequestId;
     if (drawer.copying && drawer.storageId !== null) {
-      const submitted = lastCopySubmissionRef.current;
-      if (verificationKind === "unknown" && submitted !== null) {
-        const before = await fetchStorageAuthority(token);
-        if (!stillCurrent()) return;
-        if (!before.ok) {
-          setSaveError(
-            "无法读取当前 Active；原保存结果仍未确认，不会自动重发。",
-          );
-          return;
-        }
-        const target = await fetchStorageEdit(
-          token,
-          submitted.candidate.storageId,
-        );
-        if (!stillCurrent()) return;
-        const after = await fetchStorageAuthority(token);
-        if (!stillCurrent()) return;
-        const targetMatchesCurrent =
-          target.ok &&
-          after.ok &&
-          sameSaveAuthority(before.model, after.model) &&
-          target.model.activeRevisionId === before.model.expectedRevisionId &&
-          target.model.activeRevisionSequence ===
-            before.model.expectedVersion &&
-          target.model.activeDigest === before.model.expectedDigest;
-        const activeChanged = !sameSaveAuthority(
-          submitted.authority,
-          before.model,
-        );
-        if (targetMatchesCurrent && activeChanged) {
-          if (
-            storageCopyCandidateMatchesProjection(
-              submitted.candidate,
-              submitted.source,
-              target.model,
-            )
-          ) {
-            forgetCopyIntent(
-              copyIntentKey(submitted.principalId, submitted.sourceId),
-            );
-            setAwaitingVerification(false);
-            setVerificationKind(null);
-            setSaveError(null);
-            showStorageToast(
-              `已核对：当前存储清单包含「${target.model.values.name}」。`,
-            );
-            setConfirmedSaveExit(true);
-            refreshInventoryAuthority();
-            return;
-          }
-          setSaveError(
-            "当前 Active 中存在同 ID 的存储，但与本次候选内容不完全一致；不能据此认定本次保存成功，请保留核对入口。",
-          );
-          return;
-        }
-        setSaveError(
-          !target.ok
-            ? "按精确目标 ID 的读取未返回可绑定到同一当前 Active 的对象，不能证明本次复制已完成或未完成；核对入口保留，不会自动重发。"
-            : !activeChanged
-              ? "当前 Active 未变化，目标对象不能证明由本次请求创建；核对入口保留，不会自动重发。"
-              : "当前同一 Active 的目标对象与本次候选不完全一致，尚不能确认原请求结果；核对入口保留，不会自动重发。",
-        );
-        return;
-      }
-
       const [sourceResult, authorityResult] = await Promise.all([
         fetchStorageEdit(token, drawer.storageId),
         fetchStorageAuthority(token),
@@ -3367,17 +2496,15 @@ export function StorageManagementPage() {
           ? authorityResult.model
           : null;
       if (currentAuthority === null) {
-        setSaveError(
-          "无法读取当前 Active 或复制源；原结果仍未确认，请稍后再次核实。",
-        );
+        setSaveError("无法读取当前 Active 或复制源，请稍后重新读取。");
         return;
       }
       if (!sourceResult.ok) {
         setSaveError(
           sourceResult.code === "storage_not_found" ||
             sourceResult.code === "not_found"
-            ? "复制源已不在当前 Active 中；已保留本次输入，但没有确认本次副本。请关闭后刷新清单。"
-            : "无法读取当前复制源；原结果仍未确认，请稍后再次核实。",
+            ? "复制源已不在当前 Active 中；输入已保留。请关闭后刷新清单。"
+            : "无法读取当前复制源，请稍后重新读取。",
         );
         return;
       }
@@ -3391,7 +2518,6 @@ export function StorageManagementPage() {
         ...previous,
         expected: currentAuthority,
         copySource: current,
-        copySourceName: current.values.name,
       }));
       if (sourceChanged) {
         setCopySourceReview(current);
@@ -3400,19 +2526,15 @@ export function StorageManagementPage() {
         );
         return;
       }
-      setAwaitingVerification(false);
-      setVerificationKind(null);
+      setAuthorityRefreshRequired(false);
       setCopySourceReview(null);
-      setSaveError(
-        "已读取当前 Active；复制源配置未变化。请核对保留的输入后再明确保存。",
-      );
-      saveMutation.reset();
+      setSaveError(null);
       return;
     }
     const result = await fetchStorageAuthority(token);
     if (!stillCurrent()) return;
     if (!result.ok) {
-      setSaveError("无法核实当前状态;请确认 API 可用后再次核实。");
+      setSaveError("无法读取当前状态，请确认 API 可用后重新读取。");
       return;
     }
     // A failed inventory read must not unlock Save. React Query's default
@@ -3428,7 +2550,7 @@ export function StorageManagementPage() {
         return;
       }
     } catch {
-      setSaveError("无法核实当前状态;请确认 API 可用后再次核实。");
+      setSaveError("无法读取当前状态，请确认 API 可用后重新读取。");
       return;
     }
     const changed =
@@ -3473,23 +2595,16 @@ export function StorageManagementPage() {
         "已核实：Active 未变化，本次候选尚未发布；可修正输入后手动保存。",
       );
     }
-    setAwaitingVerification(false);
-    setVerificationKind(null);
-    saveMutation.reset();
+    setAuthorityRefreshRequired(false);
   }, [
     token,
     inventoryQuery,
-    saveMutation,
     drawer.expected,
     drawer.editing,
     drawer.copying,
     drawer.storageId,
     drawer.copySource,
     drawer.requestId,
-    verificationKind,
-    refreshInventoryAuthority,
-    showStorageToast,
-    forgetCopyIntent,
   ]);
 
   const adoptCopySource = useCallback(() => {
@@ -3510,99 +2625,112 @@ export function StorageManagementPage() {
       ...previous,
       content: adopted,
       copySource: source,
-      copySourceName: source.values.name,
       originalOptions: source.values.options,
     }));
     setCopySourceReview(null);
-    setAwaitingVerification(false);
-    setVerificationKind(null);
-    setSaveError(
-      "已采用当前复制源设置，并保留本次新 ID 与名称。请核对后明确保存。",
-    );
-    saveMutation.reset();
-  }, [copySourceReview, saveMutation]);
+    setAuthorityRefreshRequired(false);
+    setSaveError(null);
+  }, [copySourceReview]);
 
   const keepCopyInput = useCallback(() => {
     const source = copySourceReview;
     if (source === null) return;
     setDrawer((previous) => ({ ...previous, copySource: source }));
     setCopySourceReview(null);
-    setAwaitingVerification(false);
-    setVerificationKind(null);
-    setSaveError("已保留本次输入并读取最新 Active。请再次核对后明确保存。");
-    saveMutation.reset();
-  }, [copySourceReview, saveMutation]);
+    setAuthorityRefreshRequired(false);
+    setSaveError(null);
+  }, [copySourceReview]);
 
-  // Closing an ordinary Save notice drops only its text. A pending
-  // verification entry stays reachable and Save stays locked until it is
-  // verified; retained input is untouched.
   const dismissSaveError = useCallback(() => {
     setSaveError(null);
   }, []);
 
-  const submitDrawer = useCallback(
-    (candidate: StorageSaveCandidate) => {
-      if (saveMutation.isPending || awaitingVerification) return;
-      lastCandidateRef.current = candidate;
-      if (
-        drawer.copying &&
-        drawer.storageId !== null &&
-        drawer.expected !== null &&
-        drawer.copySource !== null
-      ) {
-        const intentKey = copyIntentKey(token ?? "", drawer.storageId);
-        rememberCopyIntent({
-          key: intentKey,
-          principalId: token ?? "",
-          sourceId: drawer.storageId,
-          sourceName: drawer.copySourceName ?? drawer.copySource.values.name,
-          source: drawer.copySource,
-          candidate,
-          content: copyCandidateContent(drawer.content, candidate),
-          originalOptions:
-            drawer.originalOptions ?? drawer.copySource.values.options,
-          authority: drawer.expected,
-        });
-        lastCopySubmissionRef.current = {
-          principalId: token ?? "",
-          sourceId: drawer.storageId,
-          source: drawer.copySource,
-          candidate,
-          authority: drawer.expected,
+  const submitDrawer = (candidate: StorageSaveCandidate) => {
+    const {
+      copying,
+      editing,
+      content,
+      expected,
+      copySource,
+      storageId,
+      requestId,
+    } = drawer;
+    if (savingDrawer || authorityRefreshRequired || expected === null) return;
+    const effect = submittedStorageEffect(
+      candidate,
+      copying ? copySource : editing ? content : null,
+      copying,
+    );
+    lastCandidateRef.current = candidate;
+    setSavingDrawer(true);
+    submitWithReceipt(
+      {
+        storageId: candidate.storageId,
+        copySourceId: copying ? storageId! : undefined,
+        authority: expected,
+        target: {
+          kind: "save",
+          fingerprint: storageReceiptFingerprint(storageEffectIdentity(effect)),
+        },
+      },
+      () =>
+        copying
+          ? copyStorage(token, {
+              storageId: storageId!,
+              candidate,
+              authority: expected,
+            })
+          : editing
+            ? editStorage(token, candidate, expected)
+            : saveStorage(token, candidate, expected),
+      (outcome, released) => {
+        const current = !released && drawerRequestRef.current === requestId;
+        const present = (message: string, revisionId?: string) => {
+          if (current) {
+            setSavingDrawer(false);
+            setSavePresentation({
+              retainedPage: token === null ? null : captureInventoryPage(token),
+            });
+          }
+          showStorageToast(message, revisionId === undefined);
+          if (revisionId !== undefined) {
+            markUpdatedRow(candidate.storageId, revisionId);
+            refreshInventoryAuthority();
+          }
         };
-      }
-      saveMutation.mutate({
-        candidate,
-        editing: drawer.editing,
-        copying: drawer.copying,
-        sourceId: drawer.storageId,
-        expected: drawer.expected,
-        drawerRequestId: drawer.requestId,
-        principalId: token ?? "",
-      });
-    },
-    [
-      drawer.editing,
-      drawer.copying,
-      drawer.storageId,
-      drawer.expected,
-      drawer.copySource,
-      drawer.copySourceName,
-      drawer.content,
-      drawer.originalOptions,
-      drawer.requestId,
-      saveMutation,
-      awaitingVerification,
-      token,
-      rememberCopyIntent,
-    ],
-  );
-
-  // The modal already makes the background inert. Do not repaint its
-  // management controls as disabled while an Edit or Copy is submitting.
-  const lockInventoryControls =
-    saveMutation.isPending &&
-    !(drawer.open && (drawer.editing || drawer.copying));
+        if (outcome.kind === "pending") {
+          present(STORAGE_RECEIPT_PENDING);
+          return;
+        }
+        if (outcome.kind === "verified") {
+          present(outcome.proof.message, outcome.proof.revisionId);
+          return;
+        }
+        const { result } = outcome;
+        if (!result.ok) {
+          const failure = storageSaveFailure(result.code, result.details);
+          if (current) {
+            setSavingDrawer(false);
+            setSaveError(failure.message);
+            setAuthorityRefreshRequired(failure.refreshAuthoritativeState);
+          } else showStorageToast(failure.message, true);
+          if (failure.refreshAuthoritativeState) refreshInventoryAuthority();
+          return;
+        }
+        const { name, enabled } = result.model.values;
+        const message = copying
+          ? `已复制存储「${name}」。`
+          : editing
+            ? enabled
+              ? `已保存存储「${name}」。`
+              : `已保存存储「${name}」；当前仍为停用。`
+            : enabled
+              ? `已添加存储「${name}」。`
+              : `已添加存储「${name}」；当前为停用。`;
+        present(message, result.model.activeRevisionId);
+      },
+    );
+  };
 
   return (
     <div className="mf-files-page mf-storage-page">
@@ -3617,7 +2745,8 @@ export function StorageManagementPage() {
         }
         unavailableTitle="存储管理不可用"
       >
-        {({ data, isPending, isFetching, refresh }) => {
+        {({ data: readData, isPending, isFetching, refresh }) => {
+          const data = heldInventory ?? readData;
           if (isPending || data === undefined) {
             return showInventoryWait ? (
               <LoadingPanel
@@ -3631,9 +2760,9 @@ export function StorageManagementPage() {
             return (
               <>
                 <InventoryHeader
-                  canManage={data.canManage && !saveMutation.isPending}
+                  canManage={data.canManage}
                   available={false}
-                  onAdd={openAddDrawer}
+                  onAdd={() => void openDrawer({ kind: "add" })}
                 />
                 <StorageSetupHandoff
                   setup={data.setup}
@@ -3648,12 +2777,9 @@ export function StorageManagementPage() {
           return (
             <div className="mf-content-settle">
               <InventoryHeader
-                canManage={data.canManage && !lockInventoryControls}
+                canManage={data.canManage}
                 available={data.available}
-                onAdd={() => {
-                  abandonLifecyclePreflight();
-                  openAddDrawer();
-                }}
+                onAdd={() => void openDrawer({ kind: "add" })}
               />
               {lifecycleShowing && (
                 <StorageLifecycleConfirmCard
@@ -3663,7 +2789,6 @@ export function StorageManagementPage() {
                   reading={lifecycle.reading}
                   error={lifecycle.error}
                   needsVerify={lifecycle.needsVerify}
-                  unknown={lifecycle.unknown}
                   busy={lifecycle.busy}
                   closing={lifecycleExit.closing}
                   onExitFinished={lifecyclePresentation?.complete ?? null}
@@ -3677,10 +2802,7 @@ export function StorageManagementPage() {
                 />
               )}
               {/*
-               * The readback slot stays on screen so a fast reread never
-               * flashes a line in and out. A failed reread keeps the last page
-               * visibly labelled as not current and rereads only that page;
-               * the data itself is never replayed as a confirmed result.
+               * Keep the table in place if a page read fails and needs recovery.
                */}
               <div className="mf-storage-readback-slot">
                 {shownPageFailure ? (
@@ -3694,107 +2816,49 @@ export function StorageManagementPage() {
                       重新读取
                     </button>
                   </p>
-                ) : showUpdateWait ? (
+                ) : showPageWait ? (
                   <p
                     className="mf-storage-readback mf-wait-reveal"
                     role="status"
                   >
-                    {pendingUpdateNamesWrite
-                      ? "已保存，正在更新清单。"
-                      : "正在更新清单。"}
+                    正在更新清单。
                   </p>
                 ) : null}
               </div>
               {!awaitingInventory && (
                 <InventoryScopeNote
-                  data={heldInventory ?? data}
+                  data={data}
                   cursor={afterCursor}
                   stale={shownPageFailure}
                   onContinue={() => {
+                    abandonDrawerPreflight();
                     abandonLifecyclePreflight();
                     discardDetailIntent();
                     setAfterCursor(data.nextAfter);
                   }}
                   onReset={() => {
+                    abandonDrawerPreflight();
                     abandonLifecyclePreflight();
                     discardDetailIntent();
                     setAfterCursor(null);
                   }}
                 />
               )}
-              {shownLifecycleIntents.length > 0 && (
-                <StatusBanner variant="warning" title="有待核对的存储操作">
-                  <p>
-                    以下操作的写请求回执未确认，原目标与提交时的 Active
-                    已保留。只读核对不会重发请求。
-                  </p>
-                  <ul className="mf-actions">
-                    {shownLifecycleIntents.map((intent) => (
-                      <li key={intent.key}>
-                        <span>
-                          {intent.item.name}（{intent.item.id}）·
-                          {intent.target === "enable" ? "启用" : "停用"}
-                        </span>
-                        <button
-                          type="button"
-                          className="mf-button mf-button-secondary"
-                          onClick={(event) =>
-                            openPersistedLifecycleIntent(
-                              intent,
-                              event.currentTarget,
-                            )
-                          }
-                        >
-                          {lifecycleIntentLabel(intent)}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </StatusBanner>
-              )}
-              {pendingCopyIntents.length > 0 && (
-                <StatusBanner variant="warning" title="有待核对的复制操作">
-                  <p>
-                    复制回执尚未确认，原目标 ID、候选与提交时的 Active
-                    已保留。入口不依赖源存储仍出现在当前清单。
-                  </p>
-                  <ul className="mf-actions">
-                    {pendingCopyIntents.map((intent) => (
-                      <li key={intent.key}>
-                        <span>
-                          {intent.sourceName}（{intent.sourceId}）→{" "}
-                          {intent.candidate.name}（{intent.candidate.storageId}
-                          ）
-                        </span>
-                        <button
-                          type="button"
-                          className="mf-button mf-button-secondary"
-                          onClick={(event) =>
-                            openPersistedCopyIntent(intent, event.currentTarget)
-                          }
-                        >
-                          核对复制结果
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </StatusBanner>
-              )}
               {rows.length > 0 ? (
                 <InventoryTable
                   items={rows}
-                  canManage={data.canManage && !lockInventoryControls}
+                  canManage={data.canManage}
                   stale={shownPageFailure}
-                  pendingRemovals={pendingRemovals}
-                  busyStorageId={
-                    lifecycle?.busy || lifecycle?.reading
-                      ? lifecycle.item.id
-                      : null
-                  }
+                  onOpenMore={() => {
+                    abandonDrawerPreflight();
+                    abandonLifecyclePreflight();
+                    discardDetailIntent();
+                  }}
                   updatedStorageId={revealedRowId}
                   onView={(id) => {
                     if (data.active === null || token === null) return;
                     if (activeDetailIntent?.storageId === id) return;
+                    abandonDrawerPreflight();
                     abandonLifecyclePreflight();
                     withdrawDetail();
                     setDetailIntent({
@@ -3804,22 +2868,19 @@ export function StorageManagementPage() {
                       active: data.active,
                     });
                   }}
-                  onEdit={(id) => {
-                    abandonLifecyclePreflight();
-                    void openEditDrawer(id);
-                  }}
+                  onEdit={(id) =>
+                    void openDrawer({ kind: "edit", storageId: id })
+                  }
                   onAction={(action, item, invoker) => {
                     if (action === "copy") {
-                      abandonLifecyclePreflight();
-                      openCopyDrawer(item, invoker);
+                      void openDrawer({ kind: "copy", item });
                       return;
                     }
                     openLifecycleConfirmation(action, item, invoker);
                   }}
                 />
-              ) : awaitingInventory || retainedPageFailure ? null : (
-                  heldInventory ?? data
-                ).total === 0 ? (
+              ) : awaitingInventory ||
+                retainedPageFailure ? null : data.total === 0 ? (
                 // Only a configuration with no Storage at all offers the Add
                 // guidance. A later page emptied by its own removals keeps its
                 // return-to-first-page control instead.
@@ -3845,22 +2906,18 @@ export function StorageManagementPage() {
                   editing={drawer.editing}
                   copying={drawer.copying}
                   copySourceId={drawer.storageId ?? undefined}
-                  copySourceName={drawer.copySourceName ?? undefined}
+                  copySourceName={drawer.copySource?.values.name}
                   content={drawer.content}
                   originalOptions={drawer.originalOptions}
-                  reading={drawer.reading}
-                  readError={drawer.readError}
-                  authorityReady={drawer.expected !== null}
-                  saving={saveMutation.isPending}
+                  saving={savingDrawer}
                   saveError={saveError}
-                  awaitingVerification={awaitingVerification}
+                  authorityRefreshRequired={authorityRefreshRequired}
                   copySourceReview={copySourceReview}
-                  onVerify={() => {
-                    void verifySaveState();
+                  onRefreshAuthority={() => {
+                    void rereadSaveAuthority();
                   }}
                   onAdoptCopySource={adoptCopySource}
                   onKeepCopyInput={keepCopyInput}
-                  onRetryRead={retryDrawerRead}
                   onDismissSaveError={dismissSaveError}
                   onClose={beginDrawerExit}
                   onClosed={closeDrawer}
@@ -3875,10 +2932,16 @@ export function StorageManagementPage() {
       </AuthorizedReadBoundary>
       {token !== null && storageToast !== null && (
         <div className="mf-storage-success-feedback" aria-live="polite">
-          <div className="mf-storage-success-toast" role="status">
-            <span aria-hidden="true">✓</span>
-            <span>{storageToast.message}</span>
-          </div>
+          {storageToast.messages.map((message) => (
+            <div
+              className={`mf-storage-success-toast${storageToast.warning ? " is-warning" : ""}`}
+              key={message}
+              role="status"
+            >
+              <span aria-hidden="true">{storageToast.warning ? "!" : "✓"}</span>
+              <span>{message}</span>
+            </div>
+          ))}
         </div>
       )}
     </div>

@@ -276,9 +276,42 @@ function principalResponse(): Response {
   return jsonResponse({ principal_id: PRINCIPAL });
 }
 
+const formAuthority = {
+  active: {
+    revisionId: ACTIVE_REVISION,
+    version: 3,
+    revisionSequence: 2,
+    status: "active",
+    digest: "a".repeat(64),
+  },
+  fields: ["id", "name"],
+  defaults: {},
+  resourceLibraries: [{ id: "source", name: "Source", enabled: true }],
+  enums: {
+    modes: ["automatic-organization"],
+    scheduleTypes: ["interval", "cron"],
+  },
+  limits: {
+    id: 64,
+    name: 120,
+    sourceScope: 1024,
+    timezone: 64,
+    itemLimit: { minimum: 1, maximum: 10000 },
+    intervalSeconds: { minimum: 0, exclusiveMinimum: true, maximum: 31536000 },
+  },
+  actions: { create: true, edit: true, copy: true, remove: true },
+};
+
+const writeCalls = (calls: readonly Call[]) =>
+  calls.filter(
+    (call) => call.method === "POST" && call.url.endsWith("/run-once"),
+  );
+
 function baseResponder(list = listDocument()) {
   return (call: Call): Response | Promise<Response> | undefined => {
     if (call.url === "/api/auth/principal") return principalResponse();
+    if (call.url === "/api/operations/automation/definitions")
+      return jsonResponse(formAuthority);
     if (call.url.startsWith("/api/operations/automation/task-definitions?"))
       return jsonResponse(list);
     return undefined;
@@ -345,74 +378,42 @@ describe("Automation list Run once", () => {
     expect(target.getByRole("button", { name: "运行一次" })).toHaveFocus();
   });
 
-  it("submits one row's exact saved revision, stays on the list, and links to its Task", async () => {
+  it("submits the saved revision once, waits quietly and shows only admission", async () => {
     const user = userEvent.setup();
     const pending = deferred<Response>();
     const calls = recordingFetch((call) => {
-      if (call.method === "POST" && call.url.endsWith("/run-once")) {
+      if (call.method === "POST" && call.url.endsWith("/run-once"))
         return pending.promise;
-      }
       return baseResponder()(call);
     });
     const { table, router } = await renderConnected();
-    const target = within(row(table));
-    await user.click(target.getByRole("button", { name: "运行一次" }));
-    const dialog = await screen.findByRole("dialog", { name: "确认运行一次" });
-    expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus();
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/run-once"),
-      ),
-    ).toHaveLength(0);
-    await user.click(within(dialog).getByRole("button", { name: "确认运行" }));
-
-    expect(router.state.location.pathname).toBe("/operations/automation");
-    expect(
-      within(dialog).getByRole("button", { name: "确认运行" }),
-    ).toBeDisabled();
-    const posts = calls.filter(
-      (call) => call.method === "POST" && call.url.endsWith("/run-once"),
-    );
-    expect(posts).toHaveLength(1);
-    expect(posts[0]?.body).toMatchObject({
+    const dialog = await confirmRunOnce(user, within(row(table)));
+    const confirm = within(dialog).getByRole("button", { name: "确认运行" });
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByText("正在提交，请稍候。")).toBeNull();
+    await user.click(confirm);
+    expect(writeCalls(calls)).toHaveLength(1);
+    expect(writeCalls(calls)[0]?.body).toMatchObject({
       expectedRevisionId: ACTIVE_REVISION,
       expectedRevisionVersion: 2,
+      admissionRequestId: expect.any(String),
     });
-    expect(posts[0]?.body).not.toHaveProperty("expectedRevisionDigest");
-    expect(posts[0]?.body).not.toHaveProperty("expectedDefinitionFingerprint");
-    expect(posts[0]?.body?.admissionRequestId).toEqual(expect.any(String));
 
     pending.resolve(jsonResponse(runOnceDocument(), 202));
-    expect(
-      await screen.findByText(
-        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
-      ),
-    ).toBeVisible();
-    expect(screen.getByRole("button", { name: "查看本次任务" })).toBeVisible();
-    expect(screen.queryByRole("dialog", { name: "确认运行一次" })).toBeNull();
-    // The admission response ended the busy state; it did not wait for the
-    // Worker and it did not navigate away.
+    expect(await screen.findByText("已受理", { exact: true })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "查看本次任务" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(router.state.location.pathname).toBe("/operations/automation");
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/run-once"),
-      ),
-    ).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "查看本次任务" }));
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/operations"),
-    );
-    expect(router.state.location.search).toMatchObject({ run: "task-1" });
   });
 
-  it("replaces the row's previous success when the next explicit submission is refused", async () => {
+  it("replaces admission feedback with the next request's proved refusal", async () => {
     const user = userEvent.setup();
     let posts = 0;
     const calls = recordingFetch((call) => {
       if (call.method === "POST" && call.url.endsWith("/run-once")) {
         posts += 1;
         return posts === 1
-          ? jsonResponse(runOnceDocument("first-task"), 202)
+          ? jsonResponse(runOnceDocument(), 202)
           : jsonResponse(
               { error: { code: "queue_full", message: "queue is full" } },
               409,
@@ -421,285 +422,72 @@ describe("Automation list Run once", () => {
       return baseResponder()(call);
     });
     const { table } = await renderConnected();
-    const target = within(row(table));
-    await confirmRunOnce(user, target);
-    expect(
-      await screen.findByText(
-        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
-      ),
-    ).toBeVisible();
-
-    // The first success hint is still inside its display window. A second
-    // explicit click must present the second attempt, never the earlier Task.
-    await confirmRunOnce(user, target);
-    expect(await target.findByText("未能提交")).toBeVisible();
-    expect(
-      target.getByText("当前整理任务已满，本次提交未受理。"),
-    ).toBeVisible();
-    expect(
-      screen.queryByText(
-        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
-      ),
-    ).not.toBeInTheDocument();
-    expect(posts).toBe(2);
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/run-once"),
-      ),
-    ).toHaveLength(2);
+    await confirmRunOnce(user, within(row(table)));
+    await screen.findByText("已受理", { exact: true });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await confirmRunOnce(user, within(row(table)));
+    const refusal =
+      await screen.findByText("当前整理任务已满，本次提交未受理。");
+    expect(refusal.closest(".mf-automation-success-toast")).not.toBeNull();
+    expect(screen.queryByText("已受理", { exact: true })).toBeNull();
+    expect(screen.queryByRole("button", { name: "查看提交结果" })).toBeNull();
+    expect(writeCalls(calls)).toHaveLength(2);
+    expect(writeCalls(calls)[0]?.body?.admissionRequestId).not.toBe(
+      writeCalls(calls)[1]?.body?.admissionRequestId,
+    );
   });
 
-  it("reconciles the current request when a repeated submission's reply is lost", async () => {
+  it("shows a definite service refusal without waiting for unknown-receipt verification", async () => {
     const user = userEvent.setup();
-    let posts = 0;
-    const calls = recordingFetch((call) => {
-      if (call.method === "POST" && call.url.endsWith("/run-once")) {
-        posts += 1;
-        return posts === 1
-          ? jsonResponse(runOnceDocument("first-task"), 202)
-          : jsonResponse(
-              {
-                error: {
-                  code: "unavailable",
-                  message: "reply lost at the boundary",
-                },
-              },
-              503,
-            );
-      }
-      if (
-        call.method === "GET" &&
-        call.url.includes("/run-once?admissionRequestId=")
-      ) {
-        return jsonResponse(runOnceDocument("second-task"));
-      }
-      return baseResponder()(call);
-    });
-    const { table } = await renderConnected();
-    const target = within(row(table));
-    await confirmRunOnce(user, target);
-    expect(
-      await screen.findByText(
-        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
-      ),
-    ).toBeVisible();
-
-    await confirmRunOnce(user, target);
-    expect(await target.findByText("暂未收到回复")).toBeVisible();
-    expect(
-      target.getByText("任务可能已提交，请先查看提交结果。"),
-    ).toBeVisible();
-    expect(
-      screen.queryByText(
-        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
-      ),
-    ).not.toBeInTheDocument();
-
-    const postCalls = calls.filter(
-      (call) => call.method === "POST" && call.url.endsWith("/run-once"),
-    );
-    expect(postCalls).toHaveLength(2);
-    const firstRequest = postCalls[0]?.body?.admissionRequestId;
-    const secondRequest = postCalls[1]?.body?.admissionRequestId;
-    expect(firstRequest).not.toBe(secondRequest);
-    const stored = window.sessionStorage.getItem(
-      `mediaflow.operations.automation-run-once-intents:${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-    );
-    expect(JSON.parse(String(stored))).toMatchObject({
-      requestId: secondRequest,
-    });
-
-    // The recovery action reads the request of this click, not the older one.
-    await user.click(target.getByRole("button", { name: "查看提交结果" }));
-    expect(
-      await screen.findByText(
-        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
-      ),
-    ).toBeVisible();
-    const reconcile = calls.find(
-      (call) =>
-        call.method === "GET" &&
-        call.url.includes("/run-once?admissionRequestId="),
-    );
-    expect(reconcile?.url).toContain(
-      `admissionRequestId=${String(secondRequest)}`,
-    );
-    expect(reconcile?.url).not.toContain(String(firstRequest));
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/run-once"),
-      ),
-    ).toHaveLength(2);
-  });
-
-  it("replaces the transient success with the newest admitted Task", async () => {
-    const user = userEvent.setup();
-    const otherId = "other-task";
-    const list = listDocument([
-      definitionDocument(),
-      definitionDocument({ id: otherId, name: "Other automation" }),
-    ]);
-    let mainPosts = 0;
-    const calls = recordingFetch((call) => {
-      if (call.method === "POST" && call.url.endsWith("/run-once")) {
-        if (call.url.includes(`/definitions/${DEFINITION_ID}/run-once`)) {
-          mainPosts += 1;
-          return jsonResponse(
-            runOnceDocument(mainPosts === 1 ? "first-task" : "second-task"),
-            202,
-          );
-        }
-        return jsonResponse(runOnceDocument("other-task"), 202);
-      }
-      return baseResponder(list)(call);
-    });
-    const { table } = await renderConnected();
-    const target = within(row(table));
-    const other = within(table.getByRole("row", { name: /Other automation/ }));
-
-    await confirmRunOnce(user, other);
-    expect(
-      await screen.findByRole("button", { name: "查看本次任务" }),
-    ).toBeVisible();
-
-    await confirmRunOnce(user, target);
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "确认运行一次" })).toBeNull(),
-    );
-    expect(
-      await screen.findByRole("button", { name: "查看本次任务" }),
-    ).toBeVisible();
-
-    await confirmRunOnce(user, target);
-    await waitFor(() => expect(mainPosts).toBe(2));
-    expect(
-      await screen.findByText(
-        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
-      ),
-    ).toBeVisible();
-    expect(
-      screen.getAllByRole("button", { name: "查看本次任务" }),
-    ).toHaveLength(1);
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/run-once"),
-      ),
-    ).toHaveLength(3);
-  });
-
-  it("keeps a lost response unknown and reconciles the same request without a second POST", async () => {
-    const user = userEvent.setup();
-    const calls = recordingFetch((call) => {
-      if (call.method === "POST" && call.url.endsWith("/run-once")) {
-        return jsonResponse(
-          {
-            error: { code: "unavailable", message: "proxy lost the response" },
-          },
-          503,
-        );
-      }
-      if (
-        call.method === "GET" &&
-        call.url.includes("/run-once?admissionRequestId=")
-      ) {
-        return jsonResponse(runOnceDocument("task-reconciled"));
-      }
-      return baseResponder()(call);
-    });
-    const { table } = await renderConnected();
-    const target = within(row(table));
-    await confirmRunOnce(user, target);
-
-    expect(await within(row(table)).findByText("暂未收到回复")).toBeVisible();
-    expect(
-      within(row(table)).getByText("任务可能已提交，请先查看提交结果。"),
-    ).toBeVisible();
-    const retained = window.sessionStorage.getItem(
-      `mediaflow.operations.automation-run-once-intents:${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-    );
-    expect(retained).not.toBeNull();
-    const stored = JSON.parse(String(retained)) as { requestId: string };
-    const post = calls.find(
-      (call) => call.method === "POST" && call.url.endsWith("/run-once"),
-    );
-    expect(stored.requestId).toBe(post?.body?.admissionRequestId);
-
-    await user.click(
-      within(row(table)).getByRole("button", { name: "查看提交结果" }),
-    );
-    expect(
-      await screen.findByText(
-        "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
-      ),
-    ).toBeVisible();
-    const reconcile = calls.find(
-      (call) =>
-        call.method === "GET" &&
-        call.url.includes("/run-once?admissionRequestId="),
-    );
-    expect(reconcile?.url).toContain(`admissionRequestId=${stored.requestId}`);
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/run-once"),
-      ),
-    ).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "查看本次任务" })).toBeVisible();
-  });
-
-  it("shows a proved refusal with a safe next action and never retries it automatically", async () => {
-    const user = userEvent.setup();
-    let listReads = 0;
     const calls = recordingFetch((call) => {
       if (call.method === "POST" && call.url.endsWith("/run-once")) {
         return jsonResponse(
           {
             error: {
-              code: "definition_changed",
-              message: "the saved definition changed",
-              details: {
-                nextAction: "review the saved definition before a new command",
-              },
+              code: "service_unavailable",
+              details: { durableState: "no_work_started" },
             },
           },
-          409,
+          503,
         );
-      }
-      if (
-        call.method === "GET" &&
-        call.url.startsWith("/api/operations/automation/task-definitions?")
-      ) {
-        listReads += 1;
-        return jsonResponse(listDocument());
       }
       return baseResponder()(call);
     });
     const { table } = await renderConnected();
-    const target = within(row(table));
-    await confirmRunOnce(user, target);
-
-    expect(await target.findByText("未能提交")).toBeVisible();
+    await confirmRunOnce(user, within(row(table)));
     expect(
-      target.getByText("保存的任务或配置已更新，本次提交未受理。"),
+      await screen.findByText("运行服务暂不可用，本次提交未受理。"),
     ).toBeVisible();
-    expect(
-      target.getByText("列表已刷新；请确认最新保存内容后再运行一次。"),
-    ).toBeVisible();
-    expect(listReads).toBeGreaterThan(1);
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/run-once"),
-      ),
-    ).toHaveLength(1);
-    expect(
-      window.sessionStorage.getItem(
-        `mediaflow.operations.automation-run-once-intents:${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-      ),
-    ).toBeNull();
-    // A new explicit request remains available after a proved refusal.
-    expect(target.getByRole("button", { name: "运行一次" })).toBeVisible();
+    expect(calls.some((call) => call.url.includes("/run-once?"))).toBe(false);
   });
 
-  it("keeps a hidden pending row reachable and reads only its exact request", async () => {
+  it("automatically verifies the lost reply by that request ID without reposting", async () => {
+    const user = userEvent.setup();
+    const calls = recordingFetch((call) => {
+      if (call.method === "POST" && call.url.endsWith("/run-once"))
+        return jsonResponse({ error: { code: "unavailable" } }, 503);
+      if (
+        call.method === "GET" &&
+        call.url.includes("/run-once?admissionRequestId=")
+      )
+        return jsonResponse(runOnceDocument("task-verified"));
+      return baseResponder()(call);
+    });
+    const { table } = await renderConnected();
+    await confirmRunOnce(user, within(row(table)));
+    expect(await screen.findByText("已受理", { exact: true })).toBeVisible();
+    const request = writeCalls(calls)[0]?.body?.admissionRequestId;
+    expect(request).toEqual(expect.any(String));
+    const reads = calls.filter(
+      (call) => call.method === "GET" && call.url.includes("/run-once?"),
+    );
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.url).toContain(`admissionRequestId=${request}`);
+    expect(writeCalls(calls)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "查看提交结果" })).toBeNull();
+  });
+
+  it("checks a restored request even when its row is no longer in the list", async () => {
     const hiddenId = "hidden-definition";
     const hiddenRequest = "22222222-2222-4222-8222-222222222222";
     window.sessionStorage.setItem(
@@ -711,45 +499,23 @@ describe("Automation list Run once", () => {
         createdAt: 1,
       }),
     );
-    // The retired edit-page record is not part of the list's population: it is
-    // neither merged into the pending rows nor reported as a list status.
-    window.sessionStorage.setItem(
-      `${LEGACY_PREFIX}${principalIdStorageSegment(PRINCIPAL)}`,
-      JSON.stringify({ definitionId: "", requestId: "" }),
-    );
-    const user = userEvent.setup();
     const calls = recordingFetch((call) => {
       if (
-        call.method === "GET" &&
         call.url.includes(
           `/definitions/${hiddenId}/run-once?admissionRequestId=`,
         )
-      ) {
+      )
         return jsonResponse(runOnceDocument("task-hidden"));
-      }
       return baseResponder()(call);
     });
     const { table, router } = await renderConnected();
-
-    expect(await screen.findByText("有提交结果待核对")).toBeVisible();
-    expect(screen.getByText(/下面的任务不在本页/)).toBeVisible();
-    expect(screen.queryByText("之前保存的提交信息无法识别")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "查看提交结果" }));
-    await waitFor(() =>
-      expect(
-        calls.some(
-          (call) =>
-            call.method === "GET" &&
-            call.url.includes(`admissionRequestId=${hiddenRequest}`),
-        ),
-      ).toBe(true),
+    await screen.findByText("已受理", { exact: true });
+    const reads = calls.filter((call) =>
+      call.url.includes("admissionRequestId="),
     );
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/run-once"),
-      ),
-    ).toHaveLength(0);
-    // The current list row remains visible and its page URL did not move.
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.url).toContain(`admissionRequestId=${hiddenRequest}`);
+    expect(writeCalls(calls)).toHaveLength(0);
     expect(table.getByText("Nightly automation")).toBeVisible();
     expect(router.state.location.pathname).toBe("/operations/automation");
   });
@@ -802,14 +568,11 @@ describe("Automation list Run once", () => {
     const calls = recordingFetch((call) => baseResponder(list)(call));
     const { table } = await renderConnected();
     const target = within(row(table));
-    await confirmRunOnce(user, target);
-
+    await user.click(target.getByRole("button", { name: "运行一次" }));
     expect(
-      await target.findByText("当前保存的版本信息不可用，本次提交未发送。"),
+      await screen.findByText("无法读取本次运行所需的配置，请刷新后重试。"),
     ).toBeVisible();
-    expect(
-      target.getByText("刷新列表，确认任务仍已发布后再运行一次。"),
-    ).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(
       calls.filter(
         (call) => call.method === "POST" && call.url.endsWith("/run-once"),

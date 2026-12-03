@@ -426,7 +426,7 @@ function recordsDocument(overrides: Json = {}): Json {
 }
 
 const LIST_URL =
-  "/api/operations/automation/task-definitions?sort=name&limit=20";
+  "/api/operations/automation/task-definitions?sort=published&limit=20";
 
 // Every fixture below is proven to satisfy the real normalizers: a malformed
 // document must fail closed in the client, so the journeys assert behaviour and

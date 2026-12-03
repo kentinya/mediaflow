@@ -2711,7 +2711,7 @@ button.mf-grid-button {
  */
 .mf-page-surface-entering:has(
   .mf-modal-layer,
-  .mf-automation-create-layer,
+  .mf-automation-create-layer:not([hidden]),
   .mf-dialog-overlay
 ) {
   opacity: 1;
@@ -2778,7 +2778,7 @@ button.mf-grid-button {
    re-enables it without an opacity change. */
 .mf-content-settle:has(
   .mf-modal-layer,
-  .mf-automation-create-layer,
+  .mf-automation-create-layer:not([hidden]),
   .mf-dialog-overlay
 ) {
   transition: none;
@@ -4615,14 +4615,6 @@ button.mf-grid-button {
   color: var(--muted);
 }
 
-.mf-storage-removal-pending {
-  display: inline-block;
-  margin-inline-start: 6px;
-  color: var(--theme-warn);
-  font-size: 0.6875rem;
-  white-space: nowrap;
-}
-
 .mf-storage-readonly-tag {
   display: inline-block;
   margin-left: 8px;
@@ -5010,7 +5002,7 @@ button.mf-grid-button {
 }
 .mf-storage-table th:nth-child(4),
 .mf-storage-table td:nth-child(4) {
-  width: max(12%, 118px);
+  width: 12%;
 }
 .mf-storage-table th:nth-child(5),
 .mf-storage-table td:nth-child(5) {
@@ -8579,41 +8571,6 @@ tr[aria-selected="true"] {
 .mf-automation-workspace .mf-automation-state-cell {
   white-space: nowrap;
 }
-.mf-automation-run-once-feedback {
-  min-height: 18px;
-  margin-top: 6px;
-  max-width: 260px;
-  font-size: 0.82rem;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-.mf-automation-run-once-feedback:empty {
-  min-height: 18px;
-}
-.mf-automation-run-once-feedback .mf-dashboard-meta {
-  margin: 2px 0 0;
-  color: var(--muted);
-}
-.mf-automation-run-once-title {
-  margin: 0;
-  font-weight: 600;
-  color: var(--ink);
-}
-.mf-automation-run-once-feedback .mf-button {
-  margin-top: 6px;
-}
-.mf-automation-hidden-pending {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-top: 8px;
-  min-width: 0;
-}
-.mf-automation-hidden-pending .mf-dashboard-meta {
-  flex-basis: 100%;
-  margin: 0;
-}
 .mf-automation-workspace .mf-dashboard-head > .mf-actions {
   margin-top: 0;
 }
@@ -8800,6 +8757,7 @@ tr[aria-selected="true"] {
 }
 
 .mf-automation-create-form {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -9037,7 +8995,9 @@ tr[aria-selected="true"] {
   outline-offset: 2px;
 }
 
-.mf-automation-create-field .mf-automation-create-toggle input:disabled {
+.mf-automation-create-field
+  .mf-automation-create-toggle
+  input:disabled:not([data-submit-lock]) {
   cursor: not-allowed;
   opacity: 0.55;
 }
@@ -9047,17 +9007,6 @@ tr[aria-selected="true"] {
   .mf-automation-create-field .mf-automation-create-toggle input::after {
     transition: none;
   }
-}
-
-.mf-automation-create-notice {
-  margin: 0;
-  padding: 9px 12px;
-  border: 1px solid var(--theme-edge-strong);
-  border-radius: 8px;
-  background: var(--theme-ok-bg);
-  color: var(--theme-ok);
-  font-size: 13px;
-  line-height: 1.5;
 }
 
 .mf-automation-create-alert {
@@ -9137,9 +9086,14 @@ tr[aria-selected="true"] {
   margin: 0;
 }
 
+.mf-automation-create-schedule-fields {
+  align-content: start;
+}
+
 .mf-automation-create-preview {
   display: grid;
   gap: 6px;
+  margin-block-start: 16px;
   padding: 12px 13px;
   border: 1px solid var(--theme-edge);
   border-radius: 10px;
@@ -9154,15 +9108,22 @@ tr[aria-selected="true"] {
   line-height: 1.5;
 }
 
-.mf-automation-create-upcoming {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 16px;
-  margin: 0;
-  padding-left: 18px;
-  color: var(--theme-accent-ink);
+.mf-automation-create-preview-result {
+  min-block-size: 1lh;
   font-size: 13px;
+  line-height: 1.5;
+}
+
+.mf-automation-create-upcoming {
+  margin: 0;
+  color: var(--theme-accent-ink);
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mf-automation-create-upcoming[data-reveal] {
+    animation: mf-automation-create-fade-in 160ms ease-out;
+  }
 }
 
 .mf-automation-create-note {
@@ -9214,20 +9175,86 @@ tr[aria-selected="true"] {
   word-break: break-all;
 }
 
-.mf-automation-create-directory {
-  display: grid;
-  gap: 8px;
-  padding: 12px 13px;
-  border: 1px solid var(--theme-edge);
-  border-radius: 10px;
-  background: var(--theme-panel);
+/* The picker layers over the form without resizing or scrolling it. */
+.mf-modal-card.mf-automation-source-directory-card {
+  width: min(440px, calc(100vw - 32px));
+  height: auto;
+  max-height: min(380px, calc(100dvh - 32px));
 }
 
-.mf-automation-create-directory-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+.mf-automation-source-directory-card > .mf-modal-header {
+  padding: 12px 16px 8px;
+}
+
+.mf-automation-source-directory-card > .mf-modal-header h2 {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.mf-modal-card.mf-automation-source-directory-card .mf-modal-header p {
+  overflow-wrap: anywhere;
+}
+
+.mf-modal-body-scroll.mf-automation-source-directory-body {
+  gap: 8px;
+  padding: 10px 16px;
+}
+
+.mf-automation-source-directory-body > * {
+  flex: 0 0 auto;
+}
+
+.mf-automation-source-directory-body > .mf-button,
+.mf-automation-create-directory-error .mf-button {
+  align-self: start;
+}
+
+.mf-automation-source-directory-body > .mf-automation-create-hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mf-modal-footer.mf-automation-source-directory-footer {
+  flex-wrap: wrap;
+  padding: 8px 16px 12px;
+}
+
+.mf-automation-source-scope {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+}
+
+.mf-automation-source-scope[data-open="false"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.mf-automation-source-scope-content {
+  min-height: 0;
+  overflow: clip;
+}
+
+.mf-automation-source-scope-content > .mf-automation-create-field {
+  margin-top: 16px;
+}
+
+@media (max-width: 720px) {
+  .mf-automation-source-scope-content > .mf-automation-create-field {
+    margin-top: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mf-automation-source-scope {
+    transition: grid-template-rows 160ms ease-out, opacity 120ms ease-out, visibility 0s;
+  }
+
+  .mf-automation-source-scope[data-open="false"] {
+    transition-delay: 0s, 0s, 160ms;
+  }
 }
 
 .mf-automation-create-breadcrumbs {
@@ -9244,7 +9271,14 @@ tr[aria-selected="true"] {
   font: inherit;
   font-size: 12.5px;
   padding: 3px 8px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.mf-automation-create-breadcrumbs button[aria-current] {
+  background: var(--theme-field);
+  cursor: default;
 }
 
 .mf-automation-create-breadcrumbs button:focus-visible {
@@ -9255,10 +9289,8 @@ tr[aria-selected="true"] {
 .mf-automation-create-directory-list {
   display: grid;
   gap: 0;
-  max-height: 230px;
   margin: 0;
   padding: 0;
-  overflow: auto;
   border: 1px solid var(--theme-edge);
   border-radius: 8px;
   background: var(--theme-panel);
@@ -9283,6 +9315,18 @@ tr[aria-selected="true"] {
   border-bottom: 0;
 }
 
+.mf-automation-source-directory-name {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mf-automation-source-directory-name svg {
+  flex: none;
+  color: var(--theme-accent-ink);
+}
+
 .mf-automation-create-directory-actions {
   display: flex;
   flex: 0 0 auto;
@@ -9305,7 +9349,7 @@ tr[aria-selected="true"] {
 }
 
 .mf-automation-create-directory-error p {
-  margin: 4px 0 0;
+  margin: 4px 0 8px;
 }
 
 .mf-automation-create-footer {
@@ -9337,8 +9381,12 @@ tr[aria-selected="true"] {
   padding: 0 16px;
 }
 
+.mf-automation-load-sentinel {
+  height: 1px;
+  margin-top: -1px;
+}
+
 .mf-automation-row-created {
-  background: var(--theme-ok-bg);
   animation: mf-automation-created-pulse 2.4s ease-out 1;
 }
 
@@ -9377,6 +9425,14 @@ tr[aria-selected="true"] {
   line-height: 21px;
 }
 
+.mf-automation-success-toast.is-warning .mf-automation-success-icon {
+  color: var(--theme-warn);
+}
+
+.mf-automation-success-toast.is-error .mf-automation-success-icon {
+  color: var(--theme-bad);
+}
+
 .mf-automation-success-content {
   display: grid;
   justify-items: start;
@@ -9386,15 +9442,6 @@ tr[aria-selected="true"] {
 
 .mf-automation-success-content p {
   margin: 0;
-}
-
-.mf-automation-success-content p + p {
-  color: var(--theme-muted);
-}
-
-.mf-automation-success-content .mf-button {
-  padding: 4px 9px;
-  font-size: 12.5px;
 }
 
 .mf-automation-success-close {
@@ -9464,6 +9511,7 @@ tr[aria-selected="true"] {
 }
 
 .mf-automation-confirm-body {
+  position: relative;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 12px 24px 16px;
@@ -9528,19 +9576,6 @@ tr[aria-selected="true"] {
   flex-wrap: wrap;
 }
 
-.mf-automation-created-badge {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 8px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--theme-ok-bg);
-  color: var(--theme-ok);
-  font-size: 11.5px;
-  font-weight: 600;
-  vertical-align: middle;
-}
-
 @keyframes mf-automation-create-fade-in {
   from {
     opacity: 0;
@@ -9586,7 +9621,7 @@ tr[aria-selected="true"] {
     background: var(--theme-ok-bg);
   }
   100% {
-    background: var(--theme-ok-bg);
+    background: transparent;
   }
 }
 
@@ -9623,12 +9658,12 @@ tr[aria-selected="true"] {
     gap: 14px;
   }
 
-  .mf-automation-create-field-full {
-    grid-column: auto;
+  .mf-automation-create-preview {
+    margin-block-start: 14px;
   }
 
-  .mf-automation-create-upcoming {
-    grid-template-columns: minmax(0, 1fr);
+  .mf-automation-create-field-full {
+    grid-column: auto;
   }
 
   .mf-automation-create-diagnostics dl {
@@ -9685,32 +9720,23 @@ tr[aria-selected="true"] {
     animation: none;
   }
 
-  .mf-automation-run-once-feedback {
-    animation: none;
-  }
 }
 
 /* ------------------------------------------------------------------ */
 /* Automation form message layer                                      */
 /* ------------------------------------------------------------------ */
-/*
- * The submission outcome floats above the pinned footer instead of entering
- * the reading column: the zero-height anchor reserves no space, so showing,
- * dismissing or replacing a message never moves a field, resizes the body or
- * shifts the footer. Only the card's own viewport bounds it: a long message
- * scrolls inside its own layer.
- */
+/* Submission feedback floats over the top of the form without shifting it. */
 .mf-automation-form-message-anchor {
-  position: relative;
+  position: absolute;
   z-index: 5;
-  flex: 0 0 auto;
+  inset: 10px 0 auto;
   height: 0;
 }
 
 .mf-automation-form-message {
   position: absolute;
   left: 50%;
-  bottom: 10px;
+  top: 0;
   translate: -50% 0;
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) 28px;
@@ -9808,7 +9834,7 @@ tr[aria-selected="true"] {
 .mf-automation-form-message-reopen {
   position: absolute;
   right: 24px;
-  bottom: 9px;
+  top: 0;
   min-height: 29px;
   padding: 3px 9px;
   border: 1px solid var(--theme-edge);
@@ -10459,6 +10485,10 @@ tr[aria-selected="true"] {
   font-size: 19px;
   font-weight: 700;
   line-height: 21px;
+}
+
+.mf-storage-success-toast.is-warning > span:first-child {
+  color: var(--theme-warn);
 }
 
 @keyframes storage-success-enter {
@@ -17854,7 +17884,11 @@ html {
   z-index: 70;
 }
 
-html:has(.mf-modal-layer, .mf-automation-create-layer, .mf-dialog-overlay)
+html:has(
+    .mf-modal-layer,
+    .mf-automation-create-layer:not([hidden]),
+    .mf-dialog-overlay
+  )
   .mf-scroll-cue-doc {
   opacity: 0 !important;
 }
@@ -18060,33 +18094,6 @@ html[data-appearance-scheme]
 .mf-drawer-scroll > .mf-files-drawer-body {
   flex: 1 1 auto;
   min-height: 0;
-}
-
-/* The bounded directory browser keeps its 230px list box, now with the shared
-   rail instead of the browser's native scrollbar. */
-.mf-automation-create-directory-frame {
-  display: flex;
-  flex-direction: column;
-  max-height: 230px;
-  min-height: 0;
-}
-
-.mf-automation-create-directory-viewport {
-  flex: 1 1 auto;
-  max-height: 230px;
-  min-height: 0;
-  overflow: auto;
-  border: 1px solid var(--theme-edge);
-  border-radius: 8px;
-  background: var(--theme-panel);
-}
-
-.mf-automation-create-directory-viewport .mf-automation-create-directory-list {
-  max-height: none;
-  overflow: visible;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
 }
 
 /* The breadcrumb track keeps its own native offset and automatic reveal; the

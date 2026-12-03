@@ -17,6 +17,10 @@
  */
 
 import {
+  awaitAutomationReceipt,
+  readAutomationPublication,
+} from "./automation-receipt";
+import {
   useEffect,
   useMemo,
   useRef,
@@ -29,7 +33,6 @@ import { useAuthToken } from "../../shared/api/auth-context";
 import {
   createAutomationDefinitionFocused,
   fetchAutomationFormAuthority,
-  reconcileAutomationPublicationFocused,
   type AutomationMutationFailureDetails,
 } from "../../shared/api/api-client";
 import type { AutomationDefinitionDocumentModel } from "../../entities/operations/automation";
@@ -48,10 +51,8 @@ import { FormDiscardConfirmation } from "../../shared/ui/form-exit";
 import { AutomationDefinitionFormFields } from "./AutomationDefinitionFormFields";
 import { AutomationFormMessage } from "./automation-form-message";
 import {
-  buildCandidateFromPublicationForm,
   buildCreateCandidate,
   browserTimeZone,
-  createFormFromPublication,
   initialCreateForm,
   newAutomationDefinitionId,
   sameAutomationDraft,
@@ -77,6 +78,9 @@ export interface AutomationCreateOutcomeMeta {
 
 export interface AutomationCreateDialogProps {
   readonly onClose: () => void;
+  readonly onFeedback?: (message: string) => void;
+  readonly onReceiptPending?: () => void;
+  readonly onOpenFailure?: (message: string) => void;
   /**
    * One confirmed create (or its reconciliation) for the list feedback. The
    * definition is the definition the list should present: the proved
@@ -97,9 +101,7 @@ type CommandError =
       readonly kind: "rejected";
       readonly code: string;
       readonly details: AutomationMutationFailureDetails | undefined;
-    }
-  | { readonly kind: "unknown"; readonly code: string }
-  | { readonly kind: "reconcile-unknown"; readonly code: string | null };
+    };
 
 const COMMAND_ERROR_ID = "automation-create-command-error";
 
@@ -157,9 +159,11 @@ function commandErrorMessage(error: CommandError): {
       return {
         title: "创建未生效",
         body:
-          error.code === "automation_definition_duplicate"
-            ? "内部 ID 已存在，配置没有被修改。输入已保留；请在诊断信息中重新生成 ID 后再创建。"
-            : "当前配置已被其他操作更新，创建命令没有生效。输入、创建 ID 和启用选择已保留；请先重新核对当前配置，再明确创建。",
+          error.code === "automation_definition_capacity"
+            ? "已达到自动化任务上限，请先移除不用的任务。"
+            : error.code === "automation_definition_duplicate"
+              ? "内部 ID 已存在，配置没有被修改。输入已保留；请在诊断信息中重新生成 ID 后再创建。"
+              : "当前配置已被其他操作更新，创建命令没有生效。输入、创建 ID 和启用选择已保留；请先重新核对当前配置，再明确创建。",
       };
     case "rejected": {
       const stage = failureStageLabel(error.details?.stage);
@@ -173,16 +177,6 @@ function commandErrorMessage(error: CommandError): {
               }，当前 Active 没有被这次命令改写。输入和内部 ID 已保留，请按提示修正后再次明确创建。`;
       return { title: "创建未生效", body };
     }
-    case "unknown":
-      return {
-        title: "创建结果待核对",
-        body: "响应没有送达或无法解读，创建命令可能已经生效（包括启用）。系统不会自动重发；请使用“核对本次创建”读取真实持久结果。",
-      };
-    case "reconcile-unknown":
-      return {
-        title: "本次创建仍未证实",
-        body: "核对没有找到可确认的发布结果，但也不能证明创建未发生。请保留当前页面稍后再次核对，或关闭后重新打开继续核对；不会重新创建。",
-      };
   }
 }
 
@@ -217,6 +211,9 @@ export function reconciliationOutcomeCopy(
 
 export function AutomationCreateDialog({
   onClose,
+  onFeedback,
+  onReceiptPending,
+  onOpenFailure,
   onCreated,
 }: AutomationCreateDialogProps) {
   const token = useAuthToken();
@@ -228,7 +225,6 @@ export function AutomationCreateDialog({
   const diagnosticsRef = useRef<HTMLDetailsElement | null>(null);
   const mountedRef = useRef(true);
   const submittingRef = useRef(false);
-  const previewGeneration = useRef(0);
   const initializedRef = useRef(false);
   const baselineFormRef = useRef<AutomationCreateForm | null>(null);
 
@@ -243,15 +239,13 @@ export function AutomationCreateDialog({
   // the submit until the command's real outcome, and stay frozen through the
   // success exit, so later typing can never be silently discarded.
   const [submissionLocked, setSubmissionLocked] = useState(false);
-  const [reconciling, setReconciling] = useState(false);
-  const [commandError, setCommandError] = useState<CommandError | null>(null);
+
   const [notice, setNotice] = useState<string | null>(null);
+  const [commandError, setCommandError] = useState<CommandError | null>(null);
+
   const [rechecking, setRechecking] = useState(false);
 
-  // The submitted-but-unconfirmed create command is read during render so a
-  // reopened dialog restores the exact identity before the first interactive
-  // frame. It is scoped to the confirmed principal and to create commands, so
-  // an edit/toggle outcome can never be rendered or reconciled here.
+  // Retain the exact submission for automatic readback, not a second create.
   const [pendingOverride, setPendingOverride] = useState<{
     readonly owner: string | null;
     readonly value: PendingAutomationPublication | null;
@@ -269,6 +263,7 @@ export function AutomationCreateDialog({
 
   const card = useAutomationCardExit({
     onClose,
+    ready: form !== null,
     shouldBlockLeave: () =>
       submittingRef.current || (dirty && pendingPublication === null),
     isSubmitting: () => submittingRef.current,
@@ -295,13 +290,12 @@ export function AutomationCreateDialog({
       ? authorityResult
       : null;
 
-  // Initialize exactly once: a pending command restores its submitted form and
-  // fence, while a fresh session generates one cryptographically random ID and
-  // prefills the browser's IANA timezone (or the explicit UTC fallback).
+  // Initialize only once the authority and principal have been read.
   useEffect(() => {
     if (initializedRef.current) return;
     if (
       !authorityQuery.isFetchedAfterMount ||
+      pendingPublication !== null ||
       authorityModel === null ||
       !principalIdentity.resolved
     ) {
@@ -310,20 +304,6 @@ export function AutomationCreateDialog({
     initializedRef.current = true;
     queueMicrotask(() => {
       if (!mountedRef.current) return;
-      if (pendingPublication !== null) {
-        const restored = createFormFromPublication(
-          pendingPublication,
-          browserZone.timeZone,
-        );
-        baselineFormRef.current = restored;
-        // The restored form is the exact submitted command, not a new draft:
-        // it stays read-only so a reopened card cannot accept input that the
-        // single create command will never carry.
-        setSubmissionLocked(true);
-        setForm(restored);
-        setObservedAuthority(pendingPublication.authority);
-        return;
-      }
       const id = newAutomationDefinitionId();
       if (id === null) {
         setIdGenerationFailed(true);
@@ -344,13 +324,12 @@ export function AutomationCreateDialog({
     principalIdentity.resolved,
   ]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
       mountedRef.current = false;
-      previewGeneration.current += 1;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const validationIssues: readonly CreateFormIssue[] = useMemo(
     () =>
@@ -359,7 +338,6 @@ export function AutomationCreateDialog({
         : [],
     [form, authorityModel],
   );
-  const submitBlocked = submitting && card.routeBlocked;
 
   function focusCommandError() {
     window.requestAnimationFrame(() => {
@@ -371,21 +349,15 @@ export function AutomationCreateDialog({
 
   useEffect(() => {
     if (form === null) return;
-    const target =
-      pendingPublication !== null
-        ? card.layerRef.current?.querySelector<HTMLElement>(
-            '[data-automation-create-primary="true"]',
-          )
-        : document.getElementById("automation-create-name");
+    const target = document.getElementById("automation-create-name");
     target?.focus();
   }, [form === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function updateFields(patch: Partial<AutomationCreateForm>) {
-    if (form === null) return;
+    if (form === null || submissionLocked || card.closing) return;
     const next = { ...form, ...patch };
     setForm(next);
     setDirty(!sameAutomationDraft(next, baselineFormRef.current));
-    setNotice(null);
     setCommandError((current) =>
       current !== null &&
       (current.kind === "conflict" ||
@@ -402,7 +374,7 @@ export function AutomationCreateDialog({
   }
 
   function regenerateId() {
-    if (pendingPublication !== null || submitting) return;
+    if (pendingPublication !== null || submissionLocked || card.closing) return;
     const id = newAutomationDefinitionId();
     if (id === null) {
       setIdGenerationFailed(true);
@@ -506,34 +478,69 @@ export function AutomationCreateDialog({
     }
     const submittedForm = publicationFormFromCreateForm(form);
     const submittedAuthority = observedAuthority;
-    setPendingPublication({
+    const intent = {
       definitionId: form.id.trim(),
-      action: "create",
+      action: "create" as const,
       form: submittedForm,
       authority: submittedAuthority,
-    });
+    };
+    setPendingPublication(intent);
     submittingRef.current = true;
     setSubmitting(true);
     setSubmissionLocked(true);
     setCommandError(null);
     setNotice(null);
-    void createAutomationDefinitionFocused(token, {
-      object: candidate,
-      authority: {
-        expectedRevisionId: submittedAuthority.revisionId,
-        expectedVersion: submittedAuthority.version,
-        expectedDigest: submittedAuthority.digest,
+    void awaitAutomationReceipt(
+      createAutomationDefinitionFocused(token, {
+        object: candidate,
+        authority: {
+          expectedRevisionId: submittedAuthority.revisionId,
+          expectedVersion: submittedAuthority.version,
+          expectedDigest: submittedAuthority.digest,
+        },
+        // The explicit enablement choice rides beside the candidate; omitting
+        // it keeps a disabled create, and only a true selection is ever sent.
+        enabled: form.enabled === true ? true : undefined,
+      }),
+      () => readAutomationPublication(token, intent),
+      {
+        accept: (model) => model.definition !== null,
+        onLateRejection: () =>
+          writePendingAutomationPublication(principalId, "create", null),
       },
-      // The explicit enablement choice rides beside the candidate; omitting
-      // it keeps a disabled create, and only a true selection is ever sent.
-      enabled: form.enabled === true ? true : undefined,
-    }).then((result) => {
-      if (!mountedRef.current) return;
+    ).then((outcome) => {
+      if (!mountedRef.current || outcome.kind === "abandoned") return;
       submittingRef.current = false;
       setSubmitting(false);
       // A leave attempted while the command was still in flight is released
       // together with the result, so the operator sees the real outcome first.
       card.releaseBlockedNavigation();
+      if (outcome.kind === "pending") {
+        card.bypassBlockerRef.current = true;
+        onReceiptPending?.();
+        beginExit(onClose);
+        return;
+      }
+      if (outcome.kind === "verified") {
+        const { publication, currentState, currentDefinition } = outcome.proof;
+        setPendingPublication(null);
+        card.bypassBlockerRef.current = true;
+        if (currentState === "current" && currentDefinition !== null) {
+          onFeedback?.(`已核对：已创建「${currentDefinition.name}」。`);
+          beginExit(() => onCreated(currentDefinition));
+        } else {
+          onFeedback?.(
+            reconciliationOutcomeCopy(
+              publication?.definition?.enabled === true,
+              currentState ?? "unreadable",
+              currentDefinition,
+            ),
+          );
+          beginExit(onClose);
+        }
+        return;
+      }
+      const { result } = outcome;
       if (result.ok) {
         const definition = result.model.definition;
         setPendingPublication(null);
@@ -542,16 +549,13 @@ export function AutomationCreateDialog({
         // success block that would push the fields after the command settles.
         setDirty(false);
         card.bypassBlockerRef.current = true;
+        if (definition !== null)
+          onFeedback?.(
+            definition.enabled
+              ? `已创建并启用「${definition.name}」。`
+              : `已创建「${definition.name}」，当前停用。`,
+          );
         beginExit(() => onCreated(definition));
-        return;
-      }
-      if (
-        result.status === 0 ||
-        result.status >= 500 ||
-        result.code === "malformed_response"
-      ) {
-        setCommandError({ kind: "unknown", code: result.code });
-        focusCommandError();
         return;
       }
       // A proved rejection releases the retained command; the input and ID stay
@@ -582,73 +586,6 @@ export function AutomationCreateDialog({
     });
   }
 
-  function reconcile() {
-    if (
-      pendingPublication === null ||
-      reconciling ||
-      submittingRef.current ||
-      !principalIdentity.resolved
-    ) {
-      return;
-    }
-    setReconciling(true);
-    setCommandError(null);
-    void reconcileAutomationPublicationFocused(
-      token,
-      pendingPublication.definitionId,
-      {
-        action: pendingPublication.action,
-        object: buildCandidateFromPublicationForm(pendingPublication.form),
-        expectedRevisionId: pendingPublication.authority.revisionId,
-        expectedVersion: pendingPublication.authority.version,
-        expectedDigest: pendingPublication.authority.digest,
-      },
-    ).then((result) => {
-      if (!mountedRef.current) return;
-      setReconciling(false);
-      if (
-        result.ok &&
-        result.model.state === "published" &&
-        result.model.publication !== null
-      ) {
-        const publishedEnabled =
-          result.model.publication.definition?.enabled === true;
-        const currentState = result.model.currentState ?? "unreadable";
-        const currentDefinition = result.model.currentDefinition;
-        setPendingPublication(null);
-        setNotice(
-          reconciliationOutcomeCopy(
-            publishedEnabled,
-            currentState,
-            currentDefinition,
-          ),
-        );
-        setDirty(false);
-        card.bypassBlockerRef.current = true;
-        // The list feedback presents the definition the list should show:
-        // the proved publication only while it is still current, the current
-        // saved document after a later modification, and nothing it cannot
-        // name. It never re-creates or re-toggles anything.
-        beginExit(() =>
-          onCreated(
-            currentState === "current" || currentState === "modified"
-              ? (currentDefinition ?? null)
-              : null,
-            { reconciled: true, publishedEnabled, currentState },
-          ),
-        );
-        return;
-      }
-      if (result.ok) {
-        setCommandError({ kind: "reconcile-unknown", code: null });
-        focusCommandError();
-        return;
-      }
-      setCommandError({ kind: "reconcile-unknown", code: result.code });
-      focusCommandError();
-    });
-  }
-
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     submit();
@@ -658,39 +595,19 @@ export function AutomationCreateDialog({
     authorityModel === null
       ? []
       : authorityModel.resourceLibraries.filter((item) => item.enabled);
-  const inFlight = submitting || reconciling;
-  // A command in flight and a command whose outcome is unknown are different
-  // states: the request is still being decided versus its result may already
-  // be durable. Only the second one may be reconciled.
-  const pendingAfterSubmit = pendingPublication !== null && !submitting;
-  const createDisabledReason =
-    authorityModel === null
-      ? "正在读取当前配置权限…"
-      : !principalIdentity.resolved
-        ? principalIdentity.reason === "loading"
-          ? "正在确认当前登录身份…"
-          : "当前登录身份暂不可用，暂时不能创建。"
-        : !authorityModel.actions.create
-          ? "当前登录身份没有创建自动化任务的权限。"
-          : pendingAfterSubmit
-            ? "请先核对上次创建结果；系统不会自动重发创建命令。"
-            : idGenerationFailed
-              ? "无法生成安全的内部 ID；系统不会使用弱随机或时间戳代替。"
-              : libraryOptions.length === 0
-                ? "没有已启用的资源库。请先在资源库设置中启用一个资源库。"
-                : null;
-  // The submitted footer note is the card's own description of what the
-  // submitted form will do. Waiting for the command — and an outcome that is
-  // still unconfirmed — replaces neither its words nor its height; the message
-  // layer explains the unknown result and carries the read-only entry.
-  const submittedFooterNote =
-    form !== null && form.enabled
-      ? "将创建并启用：保存后按计划定时运行；运行一次请在任务列表发起。"
-      : "创建后未启用，可在列表中启用或运行一次。";
+  const inFlight = submitting;
+  const createDisabledReason = !authorityModel?.actions.create
+    ? "当前登录身份没有创建自动化任务的权限。"
+    : idGenerationFailed
+      ? "无法生成内部 ID，请刷新后重试。"
+      : libraryOptions.length === 0
+        ? "没有已启用的资源库。请先在资源库设置中启用一个资源库。"
+        : null;
   const footerNote =
-    inFlight || pendingAfterSubmit
-      ? submittedFooterNote
-      : (createDisabledReason ?? submittedFooterNote);
+    createDisabledReason ??
+    (form?.enabled
+      ? "将创建并启用：保存后按计划定时运行；运行一次请在任务列表发起。"
+      : "创建后未启用，可在列表中启用或运行一次。");
   const scheduleRejected =
     commandError !== null &&
     commandError.kind === "rejected" &&
@@ -703,16 +620,6 @@ export function AutomationCreateDialog({
     commandError === null || commandError.kind === "local"
       ? null
       : commandError.code;
-  const commandErrorDetails =
-    commandError !== null && commandError.kind === "rejected" ? (
-      <p className="mf-automation-create-hint">
-        后端返回码：{commandErrorCode}（仅用于诊断）
-      </p>
-    ) : commandError !== null &&
-      commandError.kind === "reconcile-unknown" &&
-      commandErrorCode !== null ? (
-      <p className="mf-automation-create-hint">核对返回：{commandErrorCode}</p>
-    ) : null;
   const commandErrorActions =
     commandError === null ? null : (
       <>
@@ -732,7 +639,8 @@ export function AutomationCreateDialog({
           </Button>
         )}
         {commandError.kind === "conflict" &&
-          commandError.code !== "automation_definition_duplicate" && (
+          commandError.code !== "automation_definition_duplicate" &&
+          commandError.code !== "automation_definition_capacity" && (
             <Button
               type="button"
               variant="secondary"
@@ -760,9 +668,7 @@ export function AutomationCreateDialog({
         ))}
       </ul>
     ) : null;
-  // One message state decides the layer: the live blocked-leave notice, the
-  // retained command, the command outcome, the read-back notice, or the local
-  // validation summary. Field-level validation hints stay with their fields.
+  // Feedback floats over the form without moving the fields or footer.
   const messageState: {
     readonly key: string;
     readonly tone: "error" | "warning" | "info";
@@ -772,84 +678,71 @@ export function AutomationCreateDialog({
     readonly actions: ReactNode;
     readonly reopenable: boolean;
     readonly autoFocus: boolean;
-  } = submitBlocked
-    ? {
-        key: "blocked",
-        tone: "warning",
-        title: "已暂时阻止离开本页",
-        body: "创建命令仍在等待结果；收到结果后会解除这一限制并显示实际结果。",
-        details: null,
-        actions: null,
-        reopenable: false,
-        autoFocus: true,
-      }
-    : commandError !== null && commandErrorCopy !== null
+  } =
+    commandError !== null && commandErrorCopy !== null
       ? {
           key: `error:${commandError.kind}:${commandErrorCode ?? ""}`,
-          tone: pendingAfterSubmit ? "warning" : "error",
+          tone: "error",
           title: commandErrorCopy.title,
           body: commandErrorCopy.body,
-          details: (
-            <>
-              {commandErrorDetails}
-              {pendingAfterSubmit && (
-                <p>
-                  已保留本次命令身份；关闭后再次打开仍可核对，系统不会自动重发。
-                </p>
-              )}
-            </>
-          ),
+          details: null,
           actions: commandErrorActions,
-          reopenable: pendingAfterSubmit,
+          reopenable: false,
           autoFocus: !scheduleRejected,
         }
-      : pendingAfterSubmit
+      : notice !== null
         ? {
-            key: `pending:${pendingPublication.definitionId}`,
-            tone: "warning",
-            title: "上次创建结果待核对",
-            body: "创建命令可能已经生效。系统不会自动重发；请使用底部的“核对本次创建”读取真实持久结果。关闭后再次打开会继续保留这次命令身份。",
+            key: notice,
+            tone: "info",
+            title: "创建状态",
+            body: notice,
             details: null,
             actions: null,
-            reopenable: true,
-            autoFocus: true,
+            reopenable: false,
+            autoFocus: false,
           }
-        : notice !== null
+        : showIssues && validationIssues.length > 0
           ? {
-              key: `notice:${notice}`,
-              tone: "info",
-              title: "创建状态",
-              body: notice,
-              details: null,
+              key: `issues:${validationIssues.length}:${validationIssues[0]?.fieldId ?? ""}`,
+              tone: "error",
+              title: `有 ${validationIssues.length} 处输入需要修正`,
+              body: "",
+              details: validationMessage,
               actions: null,
               reopenable: false,
               autoFocus: false,
             }
-          : showIssues && validationIssues.length > 0
-            ? {
-                key: `issues:${validationIssues.length}:${validationIssues[0]?.fieldId ?? ""}`,
-                tone: "error",
-                title: `有 ${validationIssues.length} 处输入需要修正`,
-                body: "",
-                details: validationMessage,
-                actions: null,
-                reopenable: false,
-                autoFocus: false,
-              }
-            : {
-                key: "none",
-                tone: "info",
-                title: "",
-                body: "",
-                details: null,
-                actions: null,
-                reopenable: false,
-                autoFocus: false,
-              };
+          : {
+              key: "none",
+              tone: "info",
+              title: "",
+              body: "",
+              details: null,
+              actions: null,
+              reopenable: false,
+              autoFocus: false,
+            };
   // The message layer needs a mounted form to float above; without one (the
   // permission read, the loading shell) its own alert stays inline.
   const hasMessage = messageState.key !== "none";
 
+  useEffect(() => {
+    if (form === null && pendingPublication !== null) {
+      onReceiptPending?.();
+      onClose();
+    }
+  }, [form, pendingPublication, onReceiptPending, onClose]);
+
+  const openError =
+    form === null &&
+    (authorityFailed !== null ||
+      authorityQuery.isError ||
+      (!principalIdentity.resolved &&
+        principalIdentity.reason === "unavailable"));
+  useEffect(() => {
+    if (openError) onOpenFailure?.("无法打开新建表单，请刷新后重试。");
+  }, [openError, onOpenFailure]);
+  if (form === null || authorityModel === null) return null;
   return (
     <>
       <AutomationCardShell
@@ -857,7 +750,7 @@ export function AutomationCreateDialog({
         closing={card.closing || card.formExiting}
         hidden={card.formHidden}
         inert={card.formInert}
-        busy={submitting || reconciling}
+        busy={submitting}
         title="新建自动化任务"
         titleId="automation-create-title"
         description="设置来源、运行时间与启用状态；创建本身不会扫描、整理或运行媒体文件。"
@@ -865,19 +758,6 @@ export function AutomationCreateDialog({
         closeDisabled={submitting || card.closing}
         onRequestClose={attemptClose}
       >
-        {authorityFailed !== null && (
-          <div className="mf-automation-create-alert" role="alert">
-            <strong>无法读取创建权限</strong>
-            <p>
-              {authorityFailed.status === 401
-                ? "登录已失效，请重新登录后再创建。"
-                : authorityFailed.status === 403
-                  ? "当前身份没有读取或创建自动化任务的权限。"
-                  : `读取当前配置失败（${authorityFailed.code}）。请刷新后重试；没有提交任何修改。`}
-            </p>
-          </div>
-        )}
-
         {form !== null && authorityModel !== null && (
           <form
             className="mf-automation-create-form"
@@ -908,16 +788,18 @@ export function AutomationCreateDialog({
                     <code id="automation-create-id" tabIndex={-1}>
                       {form.id.length > 0 ? form.id : "未生成"}
                     </code>{" "}
-                    {pendingPublication === null && (
+                    {
                       <Button
                         type="button"
                         variant="secondary"
-                        disabled={submitting || card.closing}
+                        aria-disabled={
+                          submissionLocked || card.closing || undefined
+                        }
                         onClick={regenerateId}
                       >
                         重新生成 ID
                       </Button>
-                    )}
+                    }
                   </dd>
                   <dt>创建依据的 Active</dt>
                   <dd>
@@ -957,88 +839,30 @@ export function AutomationCreateDialog({
 
             <footer className="mf-automation-create-footer">
               <div className="mf-automation-create-footer-note">
-                {createDisabledReason !== null &&
-                !inFlight &&
-                !pendingAfterSubmit ? (
-                  <span role="status">{createDisabledReason}</span>
-                ) : (
-                  <span>{footerNote}</span>
-                )}
+                <span>{footerNote}</span>
               </div>
               <div className="mf-actions">
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={inFlight || card.closing}
+                  aria-disabled={inFlight || card.closing || undefined}
                   onClick={attemptClose}
                 >
-                  {pendingAfterSubmit ? "关闭" : "取消"}
+                  取消
                 </Button>
-                {pendingAfterSubmit ? (
-                  <Button
-                    type="button"
-                    data-automation-create-primary="true"
-                    disabled={
-                      reconciling || card.closing || !principalIdentity.resolved
-                    }
-                    onClick={reconcile}
-                  >
-                    {reconciling ? "核对中…" : "核对本次创建"}
-                  </Button>
-                ) : (
-                  <Button
-                    type="submit"
-                    data-automation-create-primary="true"
-                    disabled={
-                      createDisabledReason !== null ||
-                      submissionLocked ||
-                      card.closing
-                    }
-                  >
-                    {form.enabled ? "创建并启用" : "创建任务"}
-                  </Button>
-                )}
+                <Button
+                  type="submit"
+                  data-automation-create-primary="true"
+                  aria-disabled={inFlight || card.closing || undefined}
+                  disabled={
+                    !inFlight && !card.closing && createDisabledReason !== null
+                  }
+                >
+                  {form.enabled ? "创建并启用" : "创建任务"}
+                </Button>
               </div>
             </footer>
           </form>
-        )}
-
-        {form === null && authorityFailed === null && (
-          <div className="mf-automation-create-loading" role="status">
-            <p>
-              {authorityModel === null || authorityQuery.isFetching
-                ? "正在读取当前配置与创建权限…"
-                : !principalIdentity.resolved
-                  ? principalIdentity.reason === "loading"
-                    ? "正在确认当前登录身份…"
-                    : "当前登录身份暂不可用。为避免未决结果归属不明，暂时不能创建；你仍可关闭此卡片。"
-                  : "正在准备创建表单…"}
-            </p>
-            {(authorityModel === null ||
-              authorityQuery.isFetching ||
-              (!principalIdentity.resolved &&
-                principalIdentity.reason === "loading")) && (
-              <>
-                <span className="mf-automation-create-loading-line" />
-                <span className="mf-automation-create-loading-line" />
-                <span className="mf-automation-create-loading-line" />
-                <span className="mf-automation-create-loading-line" />
-              </>
-            )}
-          </div>
-        )}
-
-        {form === null && (
-          <div className="mf-automation-create-footer">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={card.closing}
-              onClick={attemptClose}
-            >
-              关闭
-            </Button>
-          </div>
         )}
       </AutomationCardShell>
       {card.confirmVisible && (

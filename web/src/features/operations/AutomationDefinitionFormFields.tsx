@@ -10,17 +10,16 @@
  * backend command remains the only publication path.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAuthToken } from "../../shared/api/auth-context";
-import {
-  fetchStorageFiles,
-  previewAutomationSchedule,
-} from "../../shared/api/api-client";
-import type { StorageFilesFailure } from "../../shared/api/api-client";
+import { previewAutomationSchedule } from "../../shared/api/api-client";
 import type { AutomationDefinitionFormAuthorityModel } from "../../entities/operations/automation-lifecycle";
 import { Button } from "../../shared/ui/Button";
-import { ScrollRegion } from "../../shared/ui/scroll-area";
+import { AutomationSourceDirectoryCard } from "./AutomationSourceDirectoryCard";
+import {
+  prefersReducedMotion,
+  useAutomationCardLayer,
+} from "./automation-card-shell";
 import {
   buildCreateCandidate,
   browserTimeZone,
@@ -36,11 +35,11 @@ export type DefinitionFormMode = "create" | "edit" | "copy";
 
 export type PreviewState =
   | { readonly kind: "idle" }
-  | { readonly kind: "loading" }
   | {
       readonly kind: "ready";
       readonly timezone: string | null;
-      readonly upcoming: readonly string[];
+      readonly nextRun: string | null;
+      readonly reveal: boolean;
     }
   | { readonly kind: "error"; readonly code: string };
 
@@ -54,79 +53,6 @@ const WEEKDAYS = [
   ["0", "周日"],
 ] as const;
 
-export function directoryFailureCopy(failure: StorageFilesFailure): {
-  readonly title: string;
-  readonly message: string;
-} {
-  switch (failure.kind) {
-    case "storage_unavailable":
-      return {
-        title: "无法读取此目录",
-        message: "存储暂时不可用或读取超时。请恢复连接后重试同一目录。",
-      };
-    case "configuration_unavailable":
-      return {
-        title: "当前没有可用的配置",
-        message: "请先恢复已生效的运行时配置，再重试读取目录。",
-      };
-    case "storage_not_found":
-    case "resource_library_mismatch":
-      return {
-        title: "资源库的存储不可用",
-        message: "所选资源库没有可读取的存储绑定。请检查资源库配置后重试。",
-      };
-    case "storage_disabled":
-      return {
-        title: "存储已停用",
-        message: "所选资源库的存储已停用。请先启用存储，再重试。",
-      };
-    case "invalid_path":
-      return {
-        title: "目录路径无效",
-        message: "请使用资源库内的相对路径，不能以斜杠开头或包含 ..。",
-      };
-    case "not_found":
-      return {
-        title: "目录不存在",
-        message: "该目录可能已被移动或删除。请返回上级目录重新选择。",
-      };
-    case "not_directory":
-      return {
-        title: "所选位置不是目录",
-        message: "请返回上级目录并选择可遍历的子目录。",
-      };
-    case "invalid_cursor":
-      return {
-        title: "目录列表已过期",
-        message: "请重新打开目录浏览，再继续加载。",
-      };
-    case "resource_library_not_found":
-      return {
-        title: "资源库不可用",
-        message: "所选资源库不存在或已停用。请重新选择资源库。",
-      };
-    case "rejected":
-      return {
-        title: "目录读取被拒绝",
-        message: "当前身份没有读取该目录的权限。请检查权限后重试。",
-      };
-  }
-}
-
-function DirectoryFailure({
-  failure,
-}: {
-  readonly failure: StorageFilesFailure;
-}) {
-  const copy = directoryFailureCopy(failure);
-  return (
-    <div className="mf-automation-create-directory-error" role="alert">
-      <strong>{copy.title}</strong>
-      <p>{copy.message}</p>
-    </div>
-  );
-}
-
 export interface AutomationDefinitionFormFieldsProps {
   readonly mode: DefinitionFormMode;
   readonly form: AutomationCreateForm;
@@ -136,12 +62,10 @@ export interface AutomationDefinitionFormFieldsProps {
   readonly scheduleRejected: boolean;
   /**
    * The submitted command is still the one being decided (in flight or in its
-   * success exit). Creation and Copy freeze their exact submitted fields here,
-   * so a later keystroke or toggle can never be accepted and then discarded by
-   * the command that already left. Editing keeps its fields open and retains
-   * later input as an independent draft.
+   * exit). The submitted field values stay in view without accepting changes.
    */
   readonly locked?: boolean;
+  readonly onInitialPreviewReady?: () => void;
   readonly onPatch: (patch: Partial<AutomationCreateForm>) => void;
   readonly onScheduleKind: (kind: CreateScheduleKind) => void;
 }
@@ -154,125 +78,154 @@ export function AutomationDefinitionFormFields({
   showIssues,
   scheduleRejected,
   locked = false,
+  onInitialPreviewReady,
   onPatch,
   onScheduleKind,
 }: AutomationDefinitionFormFieldsProps) {
   const token = useAuthToken();
   const browserZone = useMemo(() => browserTimeZone(), []);
   const previewGeneration = useRef(0);
-  const [browserOpen, setBrowserOpen] = useState(false);
-  const [browserPath, setBrowserPath] = useState("");
-  const [libraryNotice, setLibraryNotice] = useState<string | null>(null);
-  const [previewState, setPreviewState] = useState<{
-    readonly key: string;
-    readonly value: PreviewState;
-  }>({ key: "", value: { kind: "idle" } });
-
-  const formKey = useMemo(
-    () =>
-      JSON.stringify([
-        form.id,
-        form.name,
-        form.resourceLibraryId,
-        form.scopeMode,
-        form.sourceScope,
-        form.itemLimit,
-        form.schedule,
-        form.intervalValue,
-        form.intervalUnit,
-        form.dailyTime,
-        form.weeklyDay,
-        form.weeklyTime,
-        form.cron,
-        form.timezone,
-        form.enabled,
-      ]),
-    [form],
+  const scheduleFieldsRef = useRef<HTMLDivElement>(null);
+  const previousScheduleLayout = useRef<{
+    readonly height: number;
+    readonly fields: Set<Element>;
+  } | null>(null);
+  const cardLayer = useAutomationCardLayer();
+  const [directoryPicker, setDirectoryPicker] = useState<{
+    readonly host: HTMLDivElement;
+    readonly libraryId: string;
+    readonly path: string;
+    readonly selectingRoot?: boolean;
+  } | null>(null);
+  const showSubdirectory = form.scopeMode === "subdirectory";
+  if (
+    directoryPicker !== null &&
+    (locked ||
+      !cardLayer.active ||
+      (!showSubdirectory && !directoryPicker.selectingRoot) ||
+      directoryPicker.libraryId !== form.resourceLibraryId)
+  ) {
+    setDirectoryPicker(null);
+  }
+  const sourceLibrary = authority.resourceLibraries.find(
+    (entry) => entry.enabled && entry.id === form.resourceLibraryId,
   );
-  const previewReady = form.name.trim().length > 0 && issues.length === 0;
+  const [previewState, setPreviewState] = useState<{
+    readonly key: string | null;
+    readonly value: PreviewState;
+  }>({ key: null, value: { kind: "idle" } });
 
-  // Any candidate change immediately invalidates the displayed result. Only a
-  // response produced for the exact current form may replace it, so a late
-  // response or a previous ResourceLibrary response can never overwrite newer
-  // state.
+  const previewReady = form.name.trim().length > 0 && issues.length === 0;
+  // Enablement is a save choice, not an input to the upcoming-time calculation.
+  // The exact preview request keys both the visible result and the effect.
+  const previewCandidate = previewReady
+    ? buildCreateCandidate({ ...form, enabled: false })
+    : null;
+  const previewKey =
+    previewCandidate === null
+      ? null
+      : JSON.stringify({
+          candidate: previewCandidate,
+          objectId: mode === "edit" ? form.id : null,
+        });
   const preview: PreviewState =
-    previewState.key === formKey ? previewState.value : { kind: "idle" };
+    previewState.key === previewKey ? previewState.value : { kind: "idle" };
 
   useEffect(() => {
     const generation = ++previewGeneration.current;
-    if (!previewReady) {
+    if (
+      previewKey === null ||
+      locked ||
+      (previewState.key === previewKey && previewState.value.kind !== "idle")
+    ) {
       return;
     }
-    const timer = window.setTimeout(() => {
-      if (previewGeneration.current !== generation) return;
-      const candidate = buildCreateCandidate(form);
-      if (candidate === null) {
-        setPreviewState({
-          key: formKey,
-          value: { kind: "error", code: "invalid_candidate" },
+    const controller = new AbortController();
+    const timer = window.setTimeout(
+      () => {
+        if (previewGeneration.current !== generation) return;
+        const request: Parameters<typeof previewAutomationSchedule>[1] =
+          JSON.parse(previewKey);
+        void previewAutomationSchedule(token, request, (input, init) =>
+          fetch(input, {
+            ...init,
+            signal: AbortSignal.any([
+              controller.signal,
+              AbortSignal.timeout(2_000),
+            ]),
+          }),
+        ).then((result) => {
+          if (previewGeneration.current !== generation) {
+            return;
+          }
+          if (result.ok) {
+            setPreviewState({
+              key: previewKey,
+              value: {
+                kind: "ready",
+                timezone: result.model.timezone,
+                nextRun: result.model.upcoming[0] ?? null,
+                reveal: onInitialPreviewReady === undefined,
+              },
+            });
+          } else {
+            setPreviewState({
+              key: previewKey,
+              value: { kind: "error", code: result.code },
+            });
+          }
         });
-        return;
-      }
-      setPreviewState({ key: formKey, value: { kind: "loading" } });
-      void previewAutomationSchedule(token, {
-        candidate,
-        objectId: mode === "edit" ? form.id : null,
-      }).then((result) => {
-        if (previewGeneration.current !== generation || !previewReady) {
-          return;
-        }
-        if (result.ok) {
-          setPreviewState({
-            key: formKey,
-            value: {
-              kind: "ready",
-              timezone: result.model.timezone,
-              upcoming: result.model.upcoming,
-            },
-          });
-        } else {
-          setPreviewState({
-            key: formKey,
-            value: { kind: "error", code: result.code },
-          });
-        }
-      });
-    }, 400);
-    return () => window.clearTimeout(timer);
-  }, [form, formKey, previewReady, token, mode]);
+      },
+      onInitialPreviewReady ? 0 : 400,
+    );
+    return () => {
+      previewGeneration.current += 1;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    previewKey,
+    token,
+    locked,
+    previewState.key,
+    previewState.value.kind,
+    onInitialPreviewReady,
+  ]);
 
-  const directoryQuery = useInfiniteQuery({
-    queryKey: [
-      "operations.automation-create-directory",
-      form.resourceLibraryId,
-      browserPath,
-    ],
-    queryFn: ({ pageParam }) =>
-      fetchStorageFiles(token, {
-        resourceLibraryId: form.resourceLibraryId,
-        path: browserPath,
-        cursor: pageParam,
-      }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (lastPage) =>
-      lastPage.ok && lastPage.model.hasNext ? lastPage.model.nextCursor : null,
-    enabled: token !== null && browserOpen && form.resourceLibraryId.length > 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
-  const directoryPages = directoryQuery.data?.pages ?? [];
-  const directoryModel =
-    directoryPages.length > 0 && directoryPages[0].ok
-      ? directoryPages[0].model
-      : null;
-  const directoryFailure =
-    directoryPages
-      .map((page) => (page.ok ? null : page.failure))
-      .find((failure): failure is StorageFilesFailure => failure !== null) ??
-    null;
-  const directoryEntries = directoryPages.flatMap((page) =>
-    page.ok ? page.model.entries.filter((entry) => entry.isDirectory) : [],
-  );
+  useEffect(() => {
+    if (previewKey === null || preview.kind !== "idle") {
+      onInitialPreviewReady?.();
+    }
+  }, [onInitialPreviewReady, preview.kind, previewKey]);
+
+  useLayoutEffect(() => {
+    const region = scheduleFieldsRef.current;
+    const previous = previousScheduleLayout.current;
+    previousScheduleLayout.current = null;
+    if (region === null || previous === null || !region.animate) return;
+
+    // A second selection starts from the height on screen, not the last target.
+    region.getAnimations().forEach((animation) => animation.cancel());
+    if (prefersReducedMotion()) return;
+    const height = region.offsetHeight;
+    if (previous.height !== height) {
+      region.animate(
+        [
+          { height: `${previous.height}px`, overflowY: "clip" },
+          { height: `${height}px`, overflowY: "clip" },
+        ],
+        { duration: 180, easing: "ease-out" },
+      );
+    }
+    for (const field of region.children) {
+      if (!previous.fields.has(field)) {
+        field.animate([{ opacity: 0.65 }, { opacity: 1 }], {
+          duration: 160,
+          easing: "ease-out",
+        });
+      }
+    }
+  }, [form.schedule]);
 
   // The enablement choice's real availability comes from the backend's
   // principal projection, never from browser state. Creation publishes
@@ -298,42 +251,41 @@ export function AutomationDefinitionFormFields({
     onPatch(patch);
   }
 
+  function changeScheduleKind(kind: CreateScheduleKind) {
+    const region = scheduleFieldsRef.current;
+    if (region !== null && kind !== form.schedule) {
+      previousScheduleLayout.current = {
+        height: region.offsetHeight,
+        fields: new Set(region.children),
+      };
+    }
+    onScheduleKind(kind);
+  }
+
   function changeLibrary(value: string) {
     onPatch({
       resourceLibraryId: value,
       scopeMode: "root",
       sourceScope: "",
     });
-    setBrowserPath("");
-    setBrowserOpen(false);
-    setLibraryNotice(
-      "已切换资源库；原资源子目录已清空，来源范围现在为整个资源库。",
-    );
   }
 
   function openDirectoryBrowser() {
-    if (form.resourceLibraryId.length === 0) {
-      setLibraryNotice("请先选择资源库，再浏览其中的子目录。");
+    const host = cardLayer.layerRef.current;
+    if (
+      host === null ||
+      sourceLibrary === undefined ||
+      locked ||
+      !cardLayer.active ||
+      directoryPicker !== null
+    )
       return;
-    }
-    setLibraryNotice(null);
-    setBrowserPath(form.sourceScope.trim());
-    setBrowserOpen(true);
-  }
-
-  function chooseDirectory(path: string) {
-    onPatch({
-      scopeMode: path === "" ? "root" : "subdirectory",
-      sourceScope: path,
+    setDirectoryPicker({
+      host,
+      libraryId: sourceLibrary.id,
+      path: form.sourceScope.trim(),
     });
-    setBrowserOpen(false);
-    setLibraryNotice(null);
   }
-
-  const previewMissing = issues
-    .slice(0, 3)
-    .map((issue) => issue.label)
-    .filter((label, index, labels) => labels.indexOf(label) === index);
 
   const issueFor = (fieldId: string) =>
     showIssues && issues.some((issue) => issue.fieldId === fieldId);
@@ -447,15 +399,15 @@ export function AutomationDefinitionFormFields({
                 : "只扫描选定的资源库内子目录。"}
             </p>
           </div>
-
-          {libraryNotice !== null && (
-            <p className="mf-automation-create-notice mf-automation-create-field-full">
-              {libraryNotice}
-            </p>
-          )}
-
-          {form.scopeMode === "subdirectory" && (
-            <div className="mf-automation-create-field mf-automation-create-field-full">
+        </div>
+        <div
+          className="mf-automation-source-scope"
+          data-open={showSubdirectory}
+          inert={!showSubdirectory}
+          aria-hidden={!showSubdirectory || undefined}
+        >
+          <div className="mf-automation-source-scope-content">
+            <div className="mf-automation-create-field">
               <label htmlFor="automation-create-scope">来源子目录</label>
               <div className="mf-automation-create-inline">
                 <input
@@ -473,7 +425,9 @@ export function AutomationDefinitionFormFields({
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={locked}
+                  disabled={sourceLibrary === undefined}
+                  aria-disabled={locked || undefined}
+                  aria-haspopup="dialog"
                   onClick={openDirectoryBrowser}
                 >
                   浏览目录
@@ -496,156 +450,38 @@ export function AutomationDefinitionFormFields({
                     </p>
                   ))}
             </div>
-          )}
-
-          {browserOpen && form.scopeMode === "subdirectory" && (
-            <div className="mf-automation-create-directory mf-automation-create-field-full">
-              <div className="mf-automation-create-directory-head">
-                <strong>选择来源子目录</strong>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setBrowserOpen(false)}
-                >
-                  收起目录
-                </Button>
-              </div>
-              {directoryModel !== null && (
-                <nav
-                  className="mf-automation-create-breadcrumbs"
-                  aria-label="目录位置"
-                >
-                  {directoryModel.breadcrumbs.map((crumb) => (
-                    <button
-                      key={crumb.path}
-                      type="button"
-                      onClick={() => setBrowserPath(crumb.path)}
-                    >
-                      {crumb.isRoot ? "资源库根目录" : crumb.name}
-                    </button>
-                  ))}
-                </nav>
-              )}
-              <p className="mf-automation-create-hint">
-                当前目录：
-                {browserPath === "" ? "资源库根目录" : browserPath}
-              </p>
-              {directoryQuery.isPending && (
-                <p className="mf-automation-create-hint" role="status">
-                  正在读取此目录…
-                </p>
-              )}
-              {directoryFailure !== null && (
-                <>
-                  <DirectoryFailure failure={directoryFailure} />
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      void directoryQuery.refetch();
-                    }}
-                    disabled={directoryQuery.isFetching}
-                  >
-                    重试读取此目录
-                  </Button>
-                </>
-              )}
-              {directoryFailure === null && !directoryQuery.isPending && (
-                <>
-                  {directoryEntries.length === 0 ? (
-                    <p className="mf-automation-create-hint">
-                      此目录没有可遍历的子目录。仍可选择当前目录。
-                    </p>
-                  ) : (
-                    <ScrollRegion
-                      className="mf-automation-create-directory-viewport"
-                      frameClassName="mf-automation-create-directory-frame"
-                      axis="both"
-                      label="可选子目录"
-                      focusable
-                    >
-                      <ul className="mf-automation-create-directory-list">
-                        {directoryEntries.map((entry) => (
-                          <li key={entry.path}>
-                            <span>
-                              {entry.name}
-                              {entry.isSymlink ? "（符号链接）" : ""}
-                            </span>
-                            {entry.traversable ? (
-                              <span className="mf-automation-create-directory-actions">
-                                <Button
-                                  type="button"
-                                  variant="secondary"
-                                  onClick={() => setBrowserPath(entry.path)}
-                                >
-                                  进入
-                                </Button>
-                                <Button
-                                  type="button"
-                                  onClick={() => chooseDirectory(entry.path)}
-                                >
-                                  选择此目录
-                                </Button>
-                              </span>
-                            ) : (
-                              <span className="mf-automation-create-hint">
-                                不可遍历
-                              </span>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </ScrollRegion>
-                  )}
-                  {directoryQuery.hasNextPage && (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={directoryQuery.isFetchingNextPage}
-                      onClick={() => {
-                        void directoryQuery.fetchNextPage();
-                      }}
-                    >
-                      {directoryQuery.isFetchingNextPage
-                        ? "加载中…"
-                        : "加载更多目录"}
-                    </Button>
-                  )}
-                </>
-              )}
-              <div className="mf-actions">
-                <Button type="button" onClick={() => chooseDirectory("")}>
-                  选择资源库根目录
-                </Button>
-                {browserPath !== "" && (
-                  <Button
-                    type="button"
-                    onClick={() => chooseDirectory(browserPath)}
-                  >
-                    选择当前目录
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
+          </div>
         </div>
       </section>
+
+      {directoryPicker !== null && (
+        <AutomationSourceDirectoryCard
+          host={directoryPicker.host}
+          token={token}
+          libraryId={directoryPicker.libraryId}
+          libraryName={sourceLibrary?.name ?? directoryPicker.libraryId}
+          initialPath={directoryPicker.path}
+          onClosed={() => setDirectoryPicker(null)}
+          onChoose={(path) => {
+            if (path === "")
+              setDirectoryPicker({ ...directoryPicker, selectingRoot: true });
+            onPatch({
+              scopeMode: path === "" ? "root" : "subdirectory",
+              sourceScope: path,
+            });
+          }}
+        />
+      )}
 
       <section
         className="mf-automation-create-section"
         id="automation-create-schedule-section"
         aria-label="运行时间"
       >
-        {scheduleRejected && (
-          <div className="mf-automation-create-schedule-error" role="alert">
-            <strong>后端拒绝了当前时间计划</strong>
-            <p>
-              请检查下面“执行频率”对应的 Cron 表达式与 IANA
-              时区；输入已保留，修正后可再次明确提交。
-            </p>
-          </div>
-        )}
-        <div className="mf-automation-create-grid">
+        <div
+          className="mf-automation-create-grid mf-automation-create-schedule-fields"
+          ref={scheduleFieldsRef}
+        >
           <div className="mf-automation-create-field">
             <label htmlFor="automation-create-schedule-kind">执行频率</label>
             <select
@@ -653,7 +489,7 @@ export function AutomationDefinitionFormFields({
               value={form.schedule}
               disabled={locked}
               onChange={(event) =>
-                onScheduleKind(event.target.value as CreateScheduleKind)
+                changeScheduleKind(event.target.value as CreateScheduleKind)
               }
             >
               <option value="interval">每隔一段时间</option>
@@ -861,64 +697,40 @@ export function AutomationDefinitionFormFields({
                   ))}
             </div>
           )}
-
-          <div className="mf-automation-create-preview mf-automation-create-field-full">
-            <p className="mf-automation-create-summary">
-              {scheduleSummary(form)}
-            </p>
-            {!previewReady && (
-              <p className="mf-automation-create-hint">
-                填写
-                {previewMissing.length > 0
-                  ? `「${previewMissing.join("、")}」`
-                  : "完整信息"}
-                后，会按后端规则自动计算即将运行的时间。
-              </p>
-            )}
-            {previewReady && preview.kind === "idle" && (
-              <p className="mf-automation-create-hint" role="status">
-                正在准备时间预览…
-              </p>
-            )}
-            {preview.kind === "loading" && (
-              <p className="mf-automation-create-hint" role="status">
-                正在按后端规则计算即将运行的时间…
-              </p>
-            )}
+        </div>
+        <div className="mf-automation-create-preview">
+          <p className="mf-automation-create-summary">
+            {scheduleSummary(form)}
+          </p>
+          <div className="mf-automation-create-preview-result">
             {preview.kind === "error" && (
               <p className="mf-automation-create-hint" role="status">
-                预览未完成（{preview.code}
-                ）；这不阻止提交，提交仍由后端校验。
+                暂时无法预览运行时间，请检查时间设置；保存时仍会校验。
               </p>
             )}
-            {preview.kind === "ready" && (
-              <>
+            {preview.kind === "ready" &&
+              (preview.nextRun === null ? (
                 <p className="mf-automation-create-hint">
-                  {preview.timezone === null
-                    ? `按浏览器本地时区（${browserZone.timeZone}）显示`
-                    : `按所选时区 ${preview.timezone} 显示`}
+                  暂无下次运行时间预览。
                 </p>
-                {preview.upcoming.length === 0 ? (
-                  <p className="mf-automation-create-hint">
-                    后端没有返回即将运行的时间；提交后请核对配置。
-                  </p>
-                ) : (
-                  <ul className="mf-automation-create-upcoming">
-                    {preview.upcoming.map((value) => (
-                      <li key={value}>
-                        {formatPreviewTime(value, preview.timezone)}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-            <p className="mf-automation-create-note">
-              {form.enabled
-                ? "时间计划将在保存并启用后生效；启用本身不启动任务，也不会立即运行。"
-                : "时间计划仅在启用后生效；当前为停用状态，不会自动运行。"}
-            </p>
+              ) : (
+                <p
+                  className="mf-automation-create-upcoming"
+                  data-reveal={preview.reveal || undefined}
+                >
+                  下次运行预览：
+                  <time
+                    dateTime={preview.nextRun}
+                    title={preview.timezone ?? browserZone.timeZone}
+                  >
+                    {formatPreviewTime(preview.nextRun, preview.timezone)}
+                  </time>
+                </p>
+              ))}
           </div>
+          <p className="mf-automation-create-note">
+            保存并启用后按计划运行，不会立即执行。
+          </p>
         </div>
       </section>
 
@@ -972,6 +784,9 @@ export function AutomationDefinitionFormFields({
                 role="switch"
                 checked={form.enabled}
                 disabled={enablementBlocked || locked}
+                data-submit-lock={
+                  locked && !enablementBlocked ? "true" : undefined
+                }
                 onChange={(event) =>
                   updateFields({ enabled: event.target.checked })
                 }

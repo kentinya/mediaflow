@@ -18,14 +18,20 @@
  * organizing Task exists, Task Center owns execution recovery.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Link,
-  useNavigate,
-  useRouter,
-  useSearch,
-} from "@tanstack/react-router";
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   AUTOMATION_RETURN_KEY,
   automationReturnSearch,
@@ -35,31 +41,36 @@ import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import { authStore } from "../../shared/api/auth-store";
 import {
   admitAutomationRunOnce,
-  fetchAutomationCopyIntent,
+  fetchAutomationDefinitions,
   fetchAutomationFormAuthority,
   reconcileAutomationRunOnce,
   type AutomationDefinitionsRead,
 } from "../../shared/api/api-client";
+import {
+  AUTOMATION_RECEIPT_PENDING,
+  awaitAutomationReceipt,
+  readAutomationCopy,
+  readAutomationPublication,
+  readAutomationRemoval,
+} from "./automation-receipt";
+import {
+  readPendingAutomationPublication,
+  writePendingAutomationPublication,
+} from "./automation-publication-session";
+import { prefersReducedMotion } from "../../shared/ui/modal-card";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import {
   beginRunOnceSubmission,
   clearRunOnceIntent,
   readRunOnceSession,
-  type PendingRunOnceIntent,
 } from "./automation-run-once-session";
-import {
-  clearCopyIntent,
-  readCopySession,
-  type PendingCopyIntent,
-} from "./automation-copy-session";
+import { clearCopyIntent, readCopySession } from "./automation-copy-session";
 import {
   clearRemovalIntent,
   readRemovalSession,
-  type PendingRemovalIntent,
 } from "./automation-removal-session";
 import {
   automationListQueryKey,
-  automationListQueryOptions,
   automationRecordsQueryOptions,
 } from "./automation-query";
 import {
@@ -68,7 +79,6 @@ import {
   AutomationDefinitionRow,
   AutomationMetricCards,
   AutomationRecordRow,
-  type AutomationCopyRowFeedback,
   type AutomationTab,
 } from "./AutomationInventory";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
@@ -77,10 +87,7 @@ import { RefreshControl } from "../../shared/ui/RefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
-import {
-  AutomationCreateDialog,
-  type AutomationCreateOutcomeMeta,
-} from "./AutomationCreateDialog";
+import { AutomationCreateDialog } from "./AutomationCreateDialog";
 import { AutomationEditDialog } from "./AutomationEditDialog";
 import {
   AutomationCopyDialog,
@@ -116,123 +123,6 @@ const RECORD_STATUS_OPTIONS = [
   ["waiting", "等待中"],
   ["unknown", "状态未知"],
 ] as const;
-
-interface CopyCurrentStateNotice {
-  readonly title: string;
-  readonly historical: string;
-  readonly current: string;
-  readonly next: string;
-  readonly editDefinitionId?: string;
-}
-
-interface RemovalCurrentStateNotice {
-  readonly title: string;
-  readonly historical: string;
-  readonly current: string;
-  readonly next: string;
-}
-
-function buildRemovalCurrentStateNotice(
-  name: string | null,
-  currentDefinitionState: "present" | "absent" | "unreadable",
-): RemovalCurrentStateNotice {
-  const target = name ? `「${name}」` : "";
-  const historical = `已从持久证据确认本次移除${target}曾发布。`;
-  if (currentDefinitionState === "present") {
-    return {
-      title: "本次移除已发布，当前配置又存在同一内部 ID",
-      historical: `已从持久证据确认本次移除${target}曾发布；当前配置中又存在同一内部 ID。`,
-      current: "该 ID 当前可能由其他会话重新创建；列表显示的是当前实际状态。",
-      next: "系统不会重新发送这次移除。请核对当前任务；如仍需移除，重新读取影响后再明确确认。",
-    };
-  }
-  return {
-    title: "本次移除已发布，当前状态不可读",
-    historical,
-    current: "当前保存状态暂时无法读取，不能确认同一内部 ID 是否已重新创建。",
-    next: "系统不会重新发送这次移除。请刷新任务列表核对当前状态后再决定。",
-  };
-}
-
-function ordinaryCopiedToast(
-  outcome: AutomationCopiedOutcome,
-): Omit<AutomationSuccessToastModel, "sequence"> {
-  const historical = outcome.name
-    ? `已从持久证据确认本次复制发布了停用副本「${outcome.name}」`
-    : `已从持久证据确认本次复制发布了停用副本（内部 ID ${outcome.definitionId}）`;
-  const base = {
-    copyName: outcome.name,
-    sourceDefinitionId: outcome.sourceId,
-  };
-  if (!outcome.reconciled) {
-    return {
-      ...base,
-      message: outcome.name
-        ? `已保存停用副本「${outcome.name}」；来源任务和运行授权保持不变。`
-        : `已保存停用副本 ${outcome.definitionId}；来源任务和运行授权保持不变。`,
-      copyDefinitionId: outcome.definitionId,
-    };
-  }
-  return {
-    ...base,
-    message: `${historical}；当前保存状态与本次发布一致，来源任务保持不变。`,
-    copyDefinitionId: outcome.definitionId,
-  };
-}
-
-function buildCopyCurrentStateNotice(
-  outcome: AutomationCopiedOutcome,
-): CopyCurrentStateNotice {
-  const historical = outcome.name
-    ? `已从持久证据确认本次复制发布了停用副本「${outcome.name}」。`
-    : `已从持久证据确认本次复制发布了停用副本（内部 ID ${outcome.definitionId}）。`;
-  const current =
-    outcome.currentDefinition?.id === outcome.definitionId
-      ? outcome.currentDefinition
-      : null;
-  const currentSummaryMatches =
-    outcome.currentDefinition === null || current !== null;
-  if (outcome.currentDefinitionState === "modified") {
-    const currentState = current
-      ? `该副本之后已被修改，当前名称为「${current.name}」，当前${
-          current.enabled ? "已启用" : "已停用"
-        }。`
-      : "该副本之后已被修改，当前保存内容与本次发布不同。";
-    return {
-      title: "本次复制已发布，副本之后已变更",
-      historical,
-      current: currentState,
-      next: currentSummaryMatches
-        ? "系统不会重新发布这次复制。请编辑当前副本核对后再决定。"
-        : "系统不会重新发布这次复制。请刷新任务列表核对后再决定。",
-      editDefinitionId: currentSummaryMatches
-        ? outcome.definitionId
-        : undefined,
-    };
-  }
-  if (outcome.currentDefinitionState === "absent") {
-    return {
-      title: "本次复制已发布，副本当前已移除",
-      historical,
-      current: "该副本当前已不在生效配置中（可能已被移除）。",
-      next: "系统不会重新发布这次复制。请刷新任务列表核对当前状态。",
-    };
-  }
-  if (outcome.currentDefinitionState === "unreadable") {
-    return {
-      title: "本次复制已发布，当前状态不可读",
-      historical,
-      current: "当前保存状态暂时无法读取。",
-      next: "系统不会重新发布这次复制。请刷新任务列表核对后再决定下一步。",
-    };
-  }
-  return {
-    title: "本次复制已发布，当前状态未确认",
-    historical,
-    current: "当前保存状态尚未确认。",
-    next: "系统不会重新发布这次复制。请刷新任务列表核对后再决定下一步。",
-  };
-}
 
 const RECORD_TRIGGER_OPTIONS = [
   ["", "全部触发方式"],
@@ -303,14 +193,6 @@ const DEFAULT_LIST_SEARCH: Readonly<Record<string, string>> = {
   dir: "next",
 };
 
-type ListSuccessToast = AutomationSuccessToastModel & {
-  readonly readBack?: {
-    readonly definitionId: string;
-    readonly listKey: string;
-    readonly dataUpdateCount: number;
-  };
-};
-
 function listSearchKey(searchParams: Record<string, unknown>): string {
   return JSON.stringify(
     Object.entries(listSearchForClose(searchParams))
@@ -323,140 +205,45 @@ function listSearchForClose(
   searchParams: Record<string, unknown>,
 ): Record<string, string> {
   const definitions = tabFromSearch(searchParams.tab) === "definitions";
-  const sort = searchText(searchParams, "sort");
-  const { q, enabled, library } = searchParams;
-  // Older bookmarks may have a cursor scoped to a filtered or differently
-  // sorted population. Only keep it for a known unfiltered query; URL values
-  // such as enabled=true can arrive as booleans rather than strings.
-  const retiredQuery =
-    definitions &&
-    ((q !== undefined && !(typeof q === "string" && q.trim() === "")) ||
-      (enabled !== undefined && enabled !== "" && enabled !== "all") ||
-      (library !== undefined &&
-        !(
-          typeof library === "string" && ["", "all"].includes(library.trim())
-        )) ||
-      (sort !== "" && sort !== "name"));
   const search: Record<string, string> = {};
   for (const key of LIST_SEARCH_KEYS) {
-    if (retiredQuery && (key === "cursor" || key === "dir")) continue;
+    if (definitions && (key === "cursor" || key === "dir" || key === "sort"))
+      continue;
     const value = searchParams[key];
-    if (definitions && key === "sort" && value !== "name") continue;
     if (typeof value === "string" && value !== "") search[key] = value;
   }
   return search;
 }
 
-type RunOnceFeedback =
-  | { readonly state: "submitting" }
-  | { readonly state: "checking" }
-  | { readonly state: "admitted"; readonly taskId: string }
-  | {
-      readonly state: "rejected";
-      readonly reason: string;
-      readonly nextAction: string;
-    }
-  | {
-      readonly state: "pending";
-      readonly detail: string;
-      readonly note: string | null;
-    };
-
-interface RejectedRunOnceCopy {
-  readonly reason: string;
-  readonly nextAction: string;
+function rejectedRunOnceMessage(status: number, code: string) {
+  if (code === "definition_changed")
+    return "保存的任务或配置已更新，本次提交未受理。";
+  if (code === "queue_full") return "当前整理任务已满，本次提交未受理。";
+  if (code === "scope_root_invalid" || code === "resource_library_unavailable")
+    return "保存的来源范围或资源库当前不可用，本次提交未受理。";
+  if (status === 401) return "登录身份已失效，本次提交未受理。";
+  if (status === 403) return "当前身份没有运行一次的权限，本次提交未受理。";
+  if (status === 404) return "这项任务已不存在，本次提交未受理。";
+  if (status === 503) return "运行服务暂不可用，本次提交未受理。";
+  return "本次运行未受理，请刷新后重试。";
 }
 
-/**
- * A bounded operator explanation for a proved Run-once refusal.
- *
- * Backend error codes and raw exception text are diagnostic only. The list
- * tells the operator which stage refused the command, that no run was admitted
- * by this submission, and the one safe next action. A changed definition is
- * always followed by a fresh read; it is never retried with a new snapshot
- * silently bound in place of the one the operator saw.
- */
-function rejectedRunOnceCopy(
-  status: number,
-  code: string | null,
-): RejectedRunOnceCopy {
-  if (code === "definition_changed") {
-    return {
-      reason: "保存的任务或配置已更新，本次提交未受理。",
-      nextAction: "列表已刷新；请确认最新保存内容后再运行一次。",
-    };
-  }
-  if (code === "queue_full") {
-    return {
-      reason: "当前整理任务已满，本次提交未受理。",
-      nextAction: "等待正在运行的任务结束后再试，或稍后刷新列表。",
-    };
-  }
-  if (
-    code === "scope_root_invalid" ||
-    code === "resource_library_unavailable"
-  ) {
-    return {
-      reason: "保存的来源范围或资源库当前不可用，本次提交未受理。",
-      nextAction: "先在编辑页修正来源范围或资源库并保存，再运行一次。",
-    };
-  }
-  if (status === 401) {
-    return {
-      reason: "登录身份已失效，本次提交未受理。",
-      nextAction: "重新连接后确认列表内容，再运行一次。",
-    };
-  }
-  if (status === 403) {
-    return {
-      reason: "当前身份没有运行一次的权限，本次提交未受理。",
-      nextAction: "请使用具备手动整理权限的身份，或请管理员调整权限。",
-    };
-  }
-  if (status === 404) {
-    return {
-      reason: "这个任务在当前保存配置中已不存在，本次提交未受理。",
-      nextAction: "刷新列表，确认任务仍然存在后再运行。",
-    };
-  }
-  if (status === 503) {
-    return {
-      reason: "运行一次服务暂时不可用，本次提交未受理。",
-      nextAction: "稍后刷新列表，确认任务状态后再运行。",
-    };
-  }
-  if (status === 400) {
-    return {
-      reason: "本次提交内容无效，未发送运行请求。",
-      nextAction: "刷新列表，确认任务内容后再运行。",
-    };
-  }
-  return {
-    reason: "当前保存的任务或配置不允许这次运行，本次提交未受理。",
-    nextAction: "刷新列表，确认任务状态和来源后再运行一次。",
-  };
+type ReadBackDefinition = Pick<
+  AutomationDefinitionDocumentModel,
+  "id" | "name" | "enabled"
+> &
+  Partial<AutomationDefinitionDocumentModel>;
+
+function matchesReadBack(
+  current: AutomationDefinitionDocumentModel,
+  expected: ReadBackDefinition,
+) {
+  return Object.entries(expected).every(
+    ([field, value]) =>
+      current[field as keyof AutomationDefinitionDocumentModel] === value,
+  );
 }
 
-const PENDING_RUN_ONCE_DETAIL = "任务可能已提交，请先查看提交结果。";
-
-/**
- * Whether this inventory read says the submitted position no longer exists.
- *
- * The backend refuses a cursor whose boundary definition left the population
- * with `stale_page`, and a boundary row that left without successors answers
- * with a readable empty page under a non-empty population. Neither is the
- * empty inventory: both mean this page was lost while the same filters remain
- * readable at their first page.
- */
-/**
- * The surviving row action an operator continues from after a removal.
- *
- * The removed row's own button is gone with the row, and a settled read may
- * have replaced the whole table. This reads the list that really rendered and
- * continues from the row that took the removed row's place, so the next
- * clickable row action is one gesture away instead of a trip through the
- * filter field (which would rewrite an unchanged search and jump the page).
- */
 function removalContinuationEntry(index: number): HTMLElement | null {
   const rows = Array.from(
     document.querySelectorAll<HTMLTableRowElement>(
@@ -477,16 +264,6 @@ function removalContinuationEntry(index: number): HTMLElement | null {
   return null;
 }
 
-function pageLostResult(
-  data: AutomationDefinitionsRead | undefined,
-  cursor: string | null,
-): boolean {
-  if (data === undefined) return false;
-  if (!data.ok) return data.failure.code === "stale_page";
-  if (cursor === null || data.model.items.length > 0) return false;
-  return data.model.total > 0;
-}
-
 export function AutomationListPage({
   createDialogOpen = false,
   editDefinitionId,
@@ -499,7 +276,6 @@ export function AutomationListPage({
     typeof editDefinitionId === "string" && editDefinitionId !== "";
   const token = useAuthToken();
   const navigate = useNavigate();
-  const router = useRouter();
   // The route search is the single source of truth for the submitted tab,
   // record filters and server page cursor, so a deep entry, a
   // reload and a reconnect always read the same population.
@@ -510,16 +286,9 @@ export function AutomationListPage({
     readonly key: string;
     readonly search: Record<string, string>;
   } | null>(null);
-  const copyViewportAnchor = useRef<{
-    readonly row: HTMLTableRowElement;
-    readonly listKey: string;
-    readonly scrollY: number;
-    readonly top: number;
-  } | null>(null);
   const toastSequence = useRef(0);
-  const [successToast, setSuccessToast] = useState<ListSuccessToast | null>(
-    null,
-  );
+  const [successToast, setSuccessToast] =
+    useState<AutomationSuccessToastModel | null>(null);
   const [copySourceId, setCopySourceId] = useState<string | null>(null);
   const [removalSource, setRemovalSource] = useState<{
     readonly id: string;
@@ -530,27 +299,22 @@ export function AutomationListPage({
   // continues from: it returns focus to the removed row's button, which the
   // continuing read takes away. This marker hands that return to the list
   // render that really happened.
-  const [removalWaitingForList, setRemovalWaitingForList] = useState(false);
+  const [removalReadAfter, setRemovalReadAfter] = useState<number | null>(null);
   // The row position the operator just removed, captured before its command so
   // the settled list can continue from the row that took its place.
   const removedRowIndexRef = useRef(0);
-  const [runOnceConfirmation, setRunOnceConfirmation] =
-    useState<AutomationDefinitionModel | null>(null);
-  const [reconciledCreate, setReconciledCreate] = useState<{
-    readonly publishedEnabled: boolean;
-    readonly currentState: "modified" | "absent" | "unreadable";
-    readonly definitionId: string | null;
-    readonly definitionName: string | null;
-    readonly currentEnabled: boolean | null;
+  const [runOnceConfirmation, setRunOnceConfirmation] = useState<{
+    definition: AutomationDefinitionModel;
+    resourceLibraryName: string;
   } | null>(null);
-  // Only a reconciled create marks its row: that banner reports a proved
-  // publication whose current saved state differs, is gone or cannot be read,
-  // so the operator needs to see which row it names. An ordinary create, save,
-  // copy or Run-once success is reported by the top-right toast alone and never
-  // changes a row's color, badge or height.
   const [highlightedDefinitionId, setHighlightedDefinitionId] = useState<
     string | null
   >(null);
+  const [savedRow, setSavedRow] = useState<{
+    definition: ReadBackDefinition;
+    afterUpdate: number;
+  } | null>(null);
+  const rowMotion = useRef<Map<string, number> | null>(null);
   // A Task Center record round trip returns here with the exact `执行记录` list
   // state it left. The marker is consumed once and dropped, so the URL stays
   // the single source of truth and a later reconnect restores the same view.
@@ -569,7 +333,7 @@ export function AutomationListPage({
   }, [searchParams[AUTOMATION_RETURN_KEY]]);
   const tab = tabFromSearch(searchText(searchParams, "tab"));
   const listSearch = listSearchForClose(searchParams);
-  const cursor = listSearch.cursor ?? null;
+  const cursor = tab === "records" ? (listSearch.cursor ?? null) : null;
   const direction = listSearch.dir === "previous" ? "previous" : "next";
   const recordStatus = searchText(searchParams, "rstatus");
   const recordTrigger = searchText(searchParams, "rtrigger");
@@ -585,31 +349,138 @@ export function AutomationListPage({
     setDefinitionDraft(recordDefinition);
   }
 
-  const listOptions = automationListQueryOptions(
-    token,
-    { sort: "name", limit: 20, cursor },
-    tab === "definitions",
-  );
-  const listQuery = useQuery(listOptions);
-
-  // A name-sorted copy can insert above its source. Keep that visible row in
-  // place on a scrolled page, unless the operator has since moved elsewhere.
-  useLayoutEffect(() => {
-    const anchor = copyViewportAnchor.current;
-    if (anchor === null || listQuery.fetchStatus !== "idle") return;
-    copyViewportAnchor.current = null;
+  const definitionsQuery = useInfiniteQuery({
+    queryKey: [automationListQueryKey, "published", token],
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam }) => {
+      const page = await fetchAutomationDefinitions(token, {
+        sort: "published",
+        limit: 20,
+        cursor: pageParam,
+      });
+      if (pageParam !== null && !page.ok) throw new Error(page.failure.title);
+      return page;
+    },
+    getNextPageParam: (last) =>
+      last.ok ? (last.model.nextCursor ?? undefined) : undefined,
+    enabled: token !== null && tab === "definitions",
+    retry: false,
+    staleTime: 5_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const listQuery = useMemo((): Omit<typeof definitionsQuery, "data"> & {
+    data: AutomationDefinitionsRead | undefined;
+  } => {
+    const first = definitionsQuery.data?.pages[0];
+    if (!first?.ok) return { ...definitionsQuery, data: first };
+    const pages = definitionsQuery.data!.pages.flatMap((page) =>
+      page.ok ? [page.model] : [],
+    );
+    const items = new Map(
+      pages.flatMap((page) =>
+        page.items.map((item) => [item.document.id, item] as const),
+      ),
+    );
+    return {
+      ...definitionsQuery,
+      isError:
+        definitionsQuery.isError && !definitionsQuery.isFetchNextPageError,
+      data: {
+        ok: true as const,
+        model: {
+          ...first.model,
+          items: [...items.values()],
+          nextCursor: pages.at(-1)?.nextCursor ?? null,
+          previousCursor: null,
+        },
+      },
+    };
+  }, [definitionsQuery]);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const {
+    fetchNextPage,
+    hasNextPage,
+    isFetching: fetchingDefinitions,
+    isFetchNextPageError,
+  } = definitionsQuery;
+  useEffect(() => {
+    const end = loadMoreRef.current;
     if (
-      anchor.listKey !== listKey ||
-      !anchor.row.isConnected ||
-      window.scrollY !== anchor.scrollY
-    ) {
+      end === null ||
+      !hasNextPage ||
+      fetchingDefinitions ||
+      isFetchNextPageError ||
+      typeof IntersectionObserver === "undefined"
+    )
       return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) void fetchNextPage({ cancelRefetch: false });
+      },
+      { rootMargin: "160px" },
+    );
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [
+    tab,
+    hasNextPage,
+    fetchingDefinitions,
+    fetchNextPage,
+    isFetchNextPageError,
+  ]);
+
+  useLayoutEffect(() => {
+    if (
+      listQuery.isFetching ||
+      !listQuery.data?.ok ||
+      removalReadAfter === null ||
+      listQuery.dataUpdatedAt <= removalReadAfter ||
+      rowMotion.current === null
+    )
+      return;
+    const before = rowMotion.current;
+    rowMotion.current = null;
+    if (prefersReducedMotion()) return;
+    for (const row of document.querySelectorAll<HTMLTableRowElement>(
+      "[data-automation-definition-row]",
+    )) {
+      const top = before.get(row.dataset.automationDefinitionRow!);
+      if (top === undefined) continue;
+      const delta = top - row.getBoundingClientRect().top;
+      if (delta !== 0 && typeof row.animate === "function")
+        row.animate(
+          [
+            { transform: `translateY(${delta}px)` },
+            { transform: "translateY(0)" },
+          ],
+          { duration: 180, easing: "ease-out" },
+        );
     }
-    const delta = anchor.row.getBoundingClientRect().top - anchor.top;
-    if (delta > 0) {
-      window.scrollTo({ top: anchor.scrollY + delta, behavior: "instant" });
-    }
-  }, [listKey, listQuery.data, listQuery.fetchStatus]);
+  }, [
+    listQuery.data,
+    listQuery.dataUpdatedAt,
+    listQuery.isFetching,
+    removalReadAfter,
+  ]);
+
+  useEffect(() => {
+    if (
+      savedRow === null ||
+      listQuery.isFetching ||
+      listQuery.dataUpdatedAt <= savedRow.afterUpdate ||
+      !listQuery.data?.ok ||
+      !listQuery.data.model.items.some((row) =>
+        matchesReadBack(row.document, savedRow.definition),
+      )
+    )
+      return;
+    const frame = window.requestAnimationFrame(() => {
+      setSavedRow(null);
+      setHighlightedDefinitionId(savedRow.definition.id);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [savedRow, listQuery.data, listQuery.dataUpdatedAt, listQuery.isFetching]);
 
   // The removal's visible return lands on the list this page really renders:
   // a readable page when the submitted one was lost. It
@@ -617,17 +488,16 @@ export function AutomationListPage({
   // from a control the operator has since used.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
-    if (!removalWaitingForList) return;
+    if (removalReadAfter === null) return;
     if (tab !== "definitions") {
       // The operator moved to the other tab: that is their current view.
-      setRemovalWaitingForList(false);
+      rowMotion.current = null;
+      setRemovalReadAfter(null);
       return;
     }
-    if (!listQuery.isFetched || listQuery.isFetching) return;
-    // The submitted page is still being left: the continuation's own render
-    // decides the page the operator lands on, and focus follows that one.
-    if (pageLostResult(listQuery.data, cursor)) return;
-    setRemovalWaitingForList(false);
+    if (listQuery.isFetching || listQuery.dataUpdatedAt <= removalReadAfter)
+      return;
+    setRemovalReadAfter(null);
     const active = document.activeElement;
     const released =
       active === null || active === document.body || !active.isConnected;
@@ -644,14 +514,7 @@ export function AutomationListPage({
       ) ??
       document.getElementById("automation-create-entry");
     continuation?.focus({ preventScroll: true });
-  }, [
-    cursor,
-    listQuery.data,
-    listQuery.isFetched,
-    listQuery.isFetching,
-    removalWaitingForList,
-    tab,
-  ]);
+  }, [listQuery.dataUpdatedAt, listQuery.isFetching, removalReadAfter, tab]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // The list Run-once command is a submission layer only. It reuses the exact
@@ -663,63 +526,20 @@ export function AutomationListPage({
   const principalId = principalIdentity.resolved
     ? principalIdentity.principalId
     : null;
-  function showSuccessToast(toast: Omit<ListSuccessToast, "sequence">) {
-    setSuccessToast({ ...toast, sequence: ++toastSequence.current });
-  }
-
-  function showDefinitionSuccess(
-    definitionId: string,
-    toast: Omit<AutomationSuccessToastModel, "sequence">,
-  ) {
-    showSuccessToast({
-      ...toast,
-      readBack: {
-        definitionId,
-        listKey,
-        dataUpdateCount:
-          queryClient.getQueryState(listOptions.queryKey)?.dataUpdateCount ?? 0,
-      },
-    });
-    void queryClient.invalidateQueries({
-      queryKey: [automationListQueryKey],
-      refetchType: "none",
-    });
-    void listQuery.refetch();
-  }
-
-  const [runOnceSession, setRunOnceSession] = useState(() =>
-    readRunOnceSession(null),
+  const showFeedback = useCallback(
+    (message: string, tone?: "error" | "warning") => {
+      setSuccessToast({ message, tone, sequence: ++toastSequence.current });
+    },
+    [setSuccessToast],
   );
-  const [runOnceBusy, setRunOnceBusy] = useState<ReadonlySet<string>>(
-    () => new Set(),
+  const onReceiptPending = useCallback(
+    () => showFeedback(AUTOMATION_RECEIPT_PENDING, "warning"),
+    [showFeedback],
   );
-  const [runOnceChecking, setRunOnceChecking] = useState<string | null>(null);
-  const [runOnceRejected, setRunOnceRejected] = useState<
-    Readonly<Record<string, RejectedRunOnceCopy>>
-  >({});
-  const [runOnceUnknownNotes, setRunOnceUnknownNotes] = useState<
-    Readonly<Record<string, string>>
-  >({});
-  const runOnceInFlight = useRef<Set<string>>(new Set());
-  // A principal change is a hard boundary: pending context is principal-scoped
-  // and the old session's async responses must not update or clear the new one.
-  // Reading sessionStorage is the external synchronization this effect owns;
-  // the state reset is the boundary, not a derived render value.
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    setRunOnceSession(readRunOnceSession(principalId));
-    setRunOnceBusy(new Set());
-    setRunOnceChecking(null);
-    setRunOnceRejected({});
-    setRunOnceUnknownNotes({});
-    runOnceInFlight.current.clear();
-  }, [principalId, authGeneration]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+  const [runOnceBusy, setRunOnceBusy] = useState(false);
+  const runOnceInFlight = useRef(false);
+  const openEntry = useRef(0);
 
-  // The list Copy command reuses the existing focused Copy command and the
-  // exact Active authority the create/edit cards read. The form authority is
-  // the same backend projection, so its advertised `copy` action and Active
-  // identity fence the command; the list never infers permission.
   const copyAuthorityQuery = useQuery({
     queryKey: ["operations.automation-lifecycle-authority"],
     queryFn: () => fetchAutomationFormAuthority(token),
@@ -737,433 +557,80 @@ export function AutomationListPage({
   const copyActionAvailable =
     copyAuthority !== null && copyAuthority.actions.copy;
 
-  const [copySession, setCopySession] = useState(() => readCopySession(null));
-  const [copyChecking, setCopyChecking] = useState<string | null>(null);
-  const [copyNotes, setCopyNotes] = useState<Readonly<Record<string, string>>>(
-    {},
-  );
-  const [copyCurrentState, setCopyCurrentState] = useState<{
-    readonly owner: string;
-    readonly notice: CopyCurrentStateNotice;
-  } | null>(null);
-  const copyCurrentStateNotice =
-    copyCurrentState?.owner === principalId ? copyCurrentState.notice : null;
-  const [removalCurrentState, setRemovalCurrentState] = useState<{
-    readonly owner: string;
-    readonly notice: RemovalCurrentStateNotice;
-  } | null>(null);
-  const removalCurrentStateNotice =
-    removalCurrentState?.owner === principalId
-      ? removalCurrentState.notice
-      : null;
-  // A principal change is a hard boundary: the old principal's async responses
-  // must not update or clear the new principal's Copy state.
-  /* eslint-disable react-hooks/set-state-in-effect */
+  const refreshDefinitionRead = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: [automationListQueryKey] });
+  }, [queryClient]);
+
+  // Reopen/reload reads the existing evidence once for the original request.
+  // None of these calls invokes a mutation.
   useEffect(() => {
-    setCopySession(readCopySession(principalId));
-    setCopyChecking(null);
-    setCopyNotes({});
-  }, [principalId, authGeneration]);
-  /* eslint-enable react-hooks/set-state-in-effect */
-
-  const [removalSession, setRemovalSession] = useState(() =>
-    readRemovalSession(null),
-  );
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    setRemovalSession(readRemovalSession(principalId));
-    setRemovalCurrentState(null);
-  }, [principalId, authGeneration]);
-  /* eslint-enable react-hooks/set-state-in-effect */
-
-  const copyFeedback = useMemo(() => {
-    const feedback: Record<string, AutomationCopyRowFeedback> = {};
-    if (copyChecking !== null && !feedback[copyChecking]) {
-      feedback[copyChecking] = { state: "checking" };
-    }
-    for (const pending of copySession.pending) {
-      if (feedback[pending.sourceId]) continue;
-      feedback[pending.sourceId] = {
-        state: "pending",
-        note: copyNotes[pending.sourceId] ?? null,
-      };
-    }
-    return feedback;
-  }, [copyChecking, copyNotes, copySession]);
-
-  const runOnceFeedback = useMemo(() => {
-    const feedback: Record<string, RunOnceFeedback> = {};
-    for (const definitionId of runOnceBusy) {
-      feedback[definitionId] = { state: "submitting" };
-    }
-    if (runOnceChecking !== null && !feedback[runOnceChecking]) {
-      feedback[runOnceChecking] = { state: "checking" };
-    }
-    for (const [definitionId, copy] of Object.entries(runOnceRejected)) {
-      if (!feedback[definitionId]) {
-        feedback[definitionId] = { state: "rejected", ...copy };
-      }
-    }
-    for (const pending of runOnceSession.pending) {
-      if (feedback[pending.definitionId]) continue;
-      feedback[pending.definitionId] = {
-        state: "pending",
-        detail: PENDING_RUN_ONCE_DETAIL,
-        note: runOnceUnknownNotes[pending.definitionId] ?? null,
-      };
-    }
-    return feedback;
-  }, [
-    runOnceBusy,
-    runOnceChecking,
-    runOnceRejected,
-    runOnceSession,
-    runOnceUnknownNotes,
-  ]);
-
-  const refreshDefinitionRead = () => {
-    // One bounded read decides the list. An invalidate plus its own refetch
-    // would issue the same GET twice and repaint the rows twice under the
-    // success feedback.
-    void queryClient.invalidateQueries({
-      queryKey: [automationListQueryKey],
-      refetchType: "none",
-    });
-    void listQuery.refetch();
-    // A refusal or a page refresh must update the authority the next Copy
-    // submits, not only the rows. Otherwise a retry would pair the new list
-    // with the stale Active fence and be refused again.
-    void queryClient.invalidateQueries({
-      queryKey: ["operations.automation-lifecycle-authority"],
-    });
-    void copyAuthorityQuery.refetch();
-  };
-
-  const showRunOnceAdmission = (
-    owner: string,
-    definitionId: string,
-    taskId: string,
-  ) => {
-    setRunOnceSession(readRunOnceSession(owner));
-    setRunOnceUnknownNotes((current) => {
-      if (current[definitionId] === undefined) return current;
-      const next = { ...current };
-      delete next[definitionId];
-      return next;
-    });
-    setRunOnceRejected((current) => {
-      if (current[definitionId] === undefined) return current;
-      const next = { ...current };
-      delete next[definitionId];
-      return next;
-    });
-    showSuccessToast({
-      message: "运行一次已受理；任务尚未完成，进度与结果请在任务中心查看。",
-      taskId,
-      sourceDefinitionId: definitionId,
-    });
-    refreshDefinitionRead();
-  };
-
-  /** Drop only this row's displayed result before a new explicit attempt. */
-  const clearRunOnceRowFeedback = (definitionId: string) => {
-    setSuccessToast((current) => {
-      if (current?.sourceDefinitionId !== definitionId) return current;
-      return null;
-    });
-    setRunOnceRejected((current) => {
-      if (current[definitionId] === undefined) return current;
-      const next = { ...current };
-      delete next[definitionId];
-      return next;
-    });
-    setRunOnceUnknownNotes((current) => {
-      if (current[definitionId] === undefined) return current;
-      const next = { ...current };
-      delete next[definitionId];
-      return next;
-    });
-  };
-
-  const submitRunOnce = async (definition: AutomationDefinitionModel) => {
-    const definitionId = definition.document.id;
-    if (runOnceInFlight.current.has(definitionId)) return;
-    if (
-      readRunOnceSession(
-        principalIdentity.resolved ? principalIdentity.principalId : null,
-      ).pending.some((pending) => pending.definitionId === definitionId)
-    ) {
-      return;
-    }
-    // This explicit click is a new submission for this row, so the row must
-    // stop showing the previous submission's result. Leaving the old
-    // "已提交"/Task link in place would present the earlier admission as the
-    // outcome of this attempt while it is submitting, refused or unanswered.
-    // Other rows and retained request contexts are untouched.
-    clearRunOnceRowFeedback(definitionId);
-    if (!principalIdentity.resolved || token === null) {
-      setRunOnceRejected((current) => ({
-        ...current,
-        [definitionId]: {
-          reason: principalIdentity.resolved
-            ? "当前登录状态不可用，本次提交未发送。"
-            : "正在确认当前登录身份，本次提交未发送。",
-          nextAction: "请稍后刷新列表，身份确认后再运行一次。",
-        },
-      }));
-      return;
-    }
-    if (!definition.actions.runOnce.available) {
-      setRunOnceRejected((current) => ({
-        ...current,
-        [definitionId]: {
-          reason: "当前任务状态不允许运行一次，本次提交未发送。",
-          nextAction: "刷新列表，确认任务仍已发布并可执行后再试。",
-        },
-      }));
-      return;
-    }
-    const authority = definition.activeConfiguration;
-    if (
-      authority === null ||
-      authority.revisionId.trim() === "" ||
-      !Number.isInteger(authority.revisionSequence) ||
-      authority.revisionSequence < 1
-    ) {
-      setRunOnceRejected((current) => ({
-        ...current,
-        [definitionId]: {
-          reason: "当前保存的版本信息不可用，本次提交未发送。",
-          nextAction: "刷新列表，确认任务仍已发布后再运行一次。",
-        },
-      }));
-      return;
-    }
-
-    runOnceInFlight.current.add(definitionId);
-    setRunOnceBusy((current) => new Set(current).add(definitionId));
-    const generation = authStore.getGeneration();
-    const owner = principalIdentity.principalId;
-    const begin = beginRunOnceSubmission(owner, definitionId);
-    if (!begin.ok) {
-      runOnceInFlight.current.delete(definitionId);
-      setRunOnceBusy((current) => {
-        const next = new Set(current);
-        next.delete(definitionId);
-        return next;
-      });
-      setRunOnceRejected((current) => ({
-        ...current,
-        [definitionId]: {
-          reason:
-            begin.reason === "request-id-unavailable"
-              ? "浏览器暂时无法生成可靠的提交标识，本次提交未发送。"
-              : begin.reason === "storage-unavailable"
-                ? "浏览器无法保存这次提交的核对信息，本次提交未发送。"
-                : begin.reason === "capacity"
-                  ? "待核对的一次运行提交过多，本次提交未发送。"
-                  : "这次提交已有待核对的结果，本次未再次发送。",
-          nextAction:
-            begin.reason === "capacity"
-              ? "先核对或等待现有待核对提交完成，再运行这个任务。"
-              : "刷新页面后确认当前任务状态，再决定是否重新运行。",
-        },
-      }));
-      return;
-    }
-
-    try {
-      const result = await admitAutomationRunOnce(token, {
-        definitionId,
-        admissionRequestId: begin.intent.requestId,
-        // Exactly the row's own read: the Active revision and its sequence.
-        // The operator projection deliberately carries no digest/fingerprint.
-        expectedRevisionId: authority.revisionId,
-        expectedRevisionVersion: authority.revisionSequence,
-      });
-      if (authStore.getGeneration() !== generation) return;
-      if (!result.ok || result.model === undefined) {
-        const unknown =
-          result.status === 0 ||
-          result.status >= 500 ||
-          result.code === "malformed_response";
-        if (unknown) {
-          // Keep the exact retained request. The operator can read it back by
-          // identity after refresh/reconnect; this is not a failed Task.
-          return () => setRunOnceSession(readRunOnceSession(owner));
+    if (principalId === null || token === null) return;
+    let cancelled = false;
+    let checking = false;
+    const reconcile = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const results = await Promise.allSettled([
+          ...(["create", "definition"] as const).map(async (scope) => {
+            const intent = readPendingAutomationPublication(principalId, scope);
+            if (intent === null) return null;
+            const result = await readAutomationPublication(token, intent);
+            if (cancelled || result === null) return null;
+            writePendingAutomationPublication(principalId, scope, null);
+            const name = result.currentDefinition?.name;
+            return result.currentState === "current" && name
+              ? `已核对：已保存「${name}」。`
+              : "已核对：任务曾保存，当前状态已变化，请刷新查看。";
+          }),
+          ...readCopySession(principalId).pending.map(async (intent) => {
+            const result = await readAutomationCopy(token, intent);
+            if (cancelled || result?.committedDefinitionId == null) return null;
+            clearCopyIntent(principalId, intent.sourceId);
+            return result.currentDefinitionState === "current" ||
+              result.currentDefinitionState === "present"
+              ? `已核对：已复制「${result.committedName ?? "自动化任务"}」。`
+              : "已核对：副本曾保存，当前状态已变化，请刷新查看。";
+          }),
+          ...readRemovalSession(principalId).pending.map(async (intent) => {
+            const result = await readAutomationRemoval(token, intent);
+            if (cancelled || result === null) return null;
+            clearRemovalIntent(principalId, intent.sourceId);
+            return result.currentDefinitionState === "absent"
+              ? `已核对：已移除「${intent.sourceName ?? "自动化任务"}」。`
+              : "已核对：任务曾移除，当前状态已变化，请刷新查看。";
+          }),
+          ...readRunOnceSession(principalId).pending.map(async (intent) => {
+            const result = await reconcileAutomationRunOnce(token, {
+              definitionId: intent.definitionId,
+              admissionRequestId: intent.requestId,
+            });
+            if (cancelled || !result.ok || !result.model?.taskId) return null;
+            clearRunOnceIntent(
+              principalId,
+              intent.definitionId,
+              intent.requestId,
+            );
+            return "已受理";
+          }),
+        ]);
+        if (cancelled) return;
+        const confirmed = results.flatMap((result) =>
+          result.status === "fulfilled" && result.value ? [result.value] : [],
+        );
+        if (confirmed.length > 0) {
+          showFeedback(confirmed.join(" "));
+          refreshDefinitionRead();
         }
-        clearRunOnceIntent(owner, definitionId, begin.intent.requestId);
-        setRunOnceSession(readRunOnceSession(owner));
-        setRunOnceRejected((current) => ({
-          ...current,
-          [definitionId]: rejectedRunOnceCopy(
-            result.status,
-            result.code ?? null,
-          ),
-        }));
-        return refreshDefinitionRead;
+      } finally {
+        checking = false;
       }
-      const taskId = result.model.taskId;
-      if (taskId === null) {
-        return () => setRunOnceSession(readRunOnceSession(owner));
-      }
-      clearRunOnceIntent(owner, definitionId, begin.intent.requestId);
-      return () => showRunOnceAdmission(owner, definitionId, taskId);
-    } catch {
-      if (authStore.getGeneration() !== generation) return;
-      // A transport exception is an unknown durable outcome, never a proved
-      // refusal. Retain the exact request context for read-only reconciliation.
-      return () => setRunOnceSession(readRunOnceSession(owner));
-    }
-  };
-
-  const checkRunOnce = async (definitionId: string) => {
-    const pending = readRunOnceSession(principalId).pending.find(
-      (item) => item.definitionId === definitionId,
-    );
-    if (pending === undefined || runOnceChecking !== null) return;
-    if (principalId === null || token === null) {
-      setRunOnceUnknownNotes((current) => ({
-        ...current,
-        [definitionId]: "当前登录身份不可用，暂时无法核对；请稍后刷新再试。",
-      }));
-      return;
-    }
-    setRunOnceChecking(definitionId);
-    const generation = authStore.getGeneration();
-    try {
-      const result = await reconcileAutomationRunOnce(token, {
-        definitionId: pending.definitionId,
-        admissionRequestId: pending.requestId,
-      });
-      if (authStore.getGeneration() !== generation) return;
-      if (result.ok && result.model?.taskId) {
-        clearRunOnceIntent(
-          principalId,
-          pending.definitionId,
-          pending.requestId,
-        );
-        showRunOnceAdmission(
-          principalId,
-          pending.definitionId,
-          result.model.taskId,
-        );
-        return;
-      }
-      setRunOnceUnknownNotes((current) => ({
-        ...current,
-        [definitionId]:
-          result.code === "run_once_request_not_found"
-            ? "刚才没有查到这次提交的结果；这不表示任务没有提交。请稍后再核对，或打开执行记录确认。"
-            : "暂时无法确认这次提交的结果；任务可能已提交，请不要重复运行，稍后再核对。",
-      }));
-    } catch {
-      if (authStore.getGeneration() !== generation) return;
-      setRunOnceUnknownNotes((current) => ({
-        ...current,
-        [definitionId]:
-          "暂时无法确认这次提交的结果；任务可能已提交，请不要重复运行，稍后再核对。",
-      }));
-    } finally {
-      if (authStore.getGeneration() === generation) {
-        setRunOnceChecking((current) =>
-          current === definitionId ? null : current,
-        );
-      }
-    }
-  };
-
-  const checkCopy = async (sourceId: string) => {
-    const pending = readCopySession(principalId).pending.find(
-      (item) => item.sourceId === sourceId,
-    );
-    if (pending === undefined || copyChecking !== null) return;
-    if (principalId === null || token === null) {
-      setCopyNotes((current) => ({
-        ...current,
-        [sourceId]: "当前登录身份不可用，暂时无法核对；请稍后刷新再试。",
-      }));
-      return;
-    }
-    setCopyChecking(sourceId);
-    const generation = authStore.getGeneration();
-    try {
-      const params = new URLSearchParams();
-      params.set("expectedRevisionId", pending.authority.revisionId);
-      params.set("expectedVersion", String(pending.authority.version));
-      params.set("expectedDigest", pending.authority.digest);
-      if (pending.candidateId !== null) {
-        params.set("candidateId", pending.candidateId);
-      }
-      if (pending.requestId !== null) {
-        params.set("requestId", pending.requestId);
-      }
-      const result = await fetchAutomationCopyIntent(
-        token,
-        pending.sourceId,
-        fetch,
-        `?${params.toString()}`,
-      );
-      if (authStore.getGeneration() !== generation) return;
-      if (!result.ok) {
-        setCopyNotes((current) => ({
-          ...current,
-          [sourceId]:
-            "暂时无法核对这次复制的结果；副本可能已发布，请不要重复复制，稍后再核对。",
-        }));
-        return;
-      }
-      const intent = result.model;
-      if (intent.committed && intent.committedDefinitionId !== null) {
-        clearCopyIntent(principalId, sourceId);
-        setCopySession(readCopySession(principalId));
-        setCopyNotes((current) => {
-          if (current[sourceId] === undefined) return current;
-          const next = { ...current };
-          delete next[sourceId];
-          return next;
-        });
-        handleCopied({
-          sourceId,
-          definitionId: intent.committedDefinitionId,
-          name: intent.committedName,
-          reconciled: true,
-          currentDefinitionState: intent.currentDefinitionState,
-          currentDefinition: intent.currentDefinition,
-        });
-        return;
-      }
-      if (
-        intent.committed === false &&
-        intent.evidenceComplete &&
-        intent.observedCommands === 0
-      ) {
-        setCopyNotes((current) => ({
-          ...current,
-          [sourceId]:
-            "本次核对还没有看到原提交记录，但请求可能仍在处理；请保留核对入口，稍后再次核对，不要重复提交。",
-        }));
-        return;
-      }
-      setCopyNotes((current) => ({
-        ...current,
-        [sourceId]: intent.evidenceComplete
-          ? "持久证据中未证实这次副本已发布；请从当前清单核对，不要为这次意图再次提交复制。"
-          : "持久命令证据无法完整读取，因此这次复制的结果仍未知。请从当前清单核对；不要为这次意图再提交复制。",
-      }));
-    } catch {
-      if (authStore.getGeneration() !== generation) return;
-      setCopyNotes((current) => ({
-        ...current,
-        [sourceId]:
-          "暂时无法核对这次复制的结果；副本可能已发布，请不要重复复制，稍后再核对。",
-      }));
-    } finally {
-      if (authStore.getGeneration() === generation) {
-        setCopyChecking((current) => (current === sourceId ? null : current));
-      }
-    }
-  };
+    };
+    void reconcile();
+    return () => {
+      cancelled = true;
+    };
+  }, [principalId, token, authGeneration, showFeedback, refreshDefinitionRead]);
 
   const recordsQuery = useQuery(
     automationRecordsQueryOptions(
@@ -1181,14 +648,6 @@ export function AutomationListPage({
       },
       tab === "records",
     ),
-  );
-  // Slice52 RO-3: each tab's one-line loading banner is revealed only when
-  // that tab's own read is genuinely slow. A tab activation remains fast: a
-  // quick definition or record read shows its content directly with no banner
-  // flash, while a slow one keeps one stable waiting state. The read itself,
-  // its cache identity and the failure branch are untouched.
-  const showDefinitionsWait = useReadReveal(
-    tab === "definitions" && listQuery.data === undefined && !listQuery.isError,
   );
   const showRecordsWait = useReadReveal(
     tab === "records" &&
@@ -1231,7 +690,6 @@ export function AutomationListPage({
   function definitionState(overrides: Record<string, string> = {}) {
     return {
       tab: "definitions",
-      sort: "name",
       cursor: "",
       dir: "",
       ...overrides,
@@ -1252,7 +710,14 @@ export function AutomationListPage({
     };
   }
 
+  function abandonOpening() {
+    openEntry.current += 1;
+    setCopySourceId(null);
+    setRemovalSource(null);
+  }
+
   function selectedTab(next: AutomationTab) {
+    abandonOpening();
     if (next === "definitions") {
       submitSearch(definitionState());
     } else if (next === "records") {
@@ -1267,7 +732,7 @@ export function AutomationListPage({
     if (tab === "records") {
       return recordState({ cursor: cursor ?? "", dir: direction });
     }
-    return definitionState({ cursor: cursor ?? "", dir: direction });
+    return listSearch;
   }
 
   function rememberListReturn() {
@@ -1293,6 +758,11 @@ export function AutomationListPage({
   }
 
   function openEditDialog(definitionId: string) {
+    abandonOpening();
+    if (readPendingAutomationPublication(principalId, "definition") !== null) {
+      onReceiptPending();
+      return;
+    }
     rememberListReturn();
     void navigate({
       to: "/operations/automation/lifecycle/$definitionId",
@@ -1302,259 +772,199 @@ export function AutomationListPage({
     });
   }
 
-  function requestRunOnce(definition: AutomationDefinitionModel) {
-    setRunOnceConfirmation(definition);
-  }
-
-  function openCopyDialog(definitionId: string) {
-    setSuccessToast((current) => {
-      if (current?.sourceDefinitionId !== definitionId) return current;
-      return null;
+  async function requestRunOnce(definition: AutomationDefinitionModel) {
+    abandonOpening();
+    const entry = openEntry.current;
+    if (createDialogOpen || editDialogOpen) void navigateBackToList();
+    if (
+      readRunOnceSession(principalId).pending.some(
+        (intent) => intent.definitionId === definition.document.id,
+      )
+    ) {
+      onReceiptPending();
+      return;
+    }
+    const generation = authStore.getGeneration();
+    const data = await queryClient
+      .fetchQuery({
+        queryKey: ["operations.automation-lifecycle-authority"],
+        queryFn: () => fetchAutomationFormAuthority(token),
+        retry: false,
+      })
+      .catch(() => null);
+    if (generation !== authStore.getGeneration() || entry !== openEntry.current)
+      return;
+    const resource = data?.ok
+      ? data.model.resourceLibraries.find(
+          (library) => library.id === definition.document.resourceLibraryId,
+        )
+      : undefined;
+    const observed = definition.activeConfiguration;
+    if (
+      !data?.ok ||
+      !resource ||
+      !observed ||
+      data.model.active.revisionId !== observed.revisionId ||
+      data.model.active.revisionSequence !== observed.revisionSequence
+    ) {
+      showFeedback("无法读取本次运行所需的配置，请刷新后重试。", "error");
+      return;
+    }
+    setRunOnceConfirmation({
+      definition,
+      resourceLibraryName: resource.name ?? resource.id,
     });
-    setCopySourceId(definitionId);
   }
 
   async function confirmRunOnce(definition: AutomationDefinitionModel) {
-    const generation = authStore.getGeneration();
-    const complete = await submitRunOnce(definition);
-    return () => {
-      if (authStore.getGeneration() !== generation) return;
-      const id = definition.document.id;
-      runOnceInFlight.current.delete(id);
-      setRunOnceBusy((current) => {
-        const next = new Set(current);
-        next.delete(id);
-        return next;
-      });
-      complete?.();
-    };
+    if (runOnceInFlight.current) return undefined;
+    runOnceInFlight.current = true;
+    setRunOnceBusy(true);
+    const finished =
+      (refresh = false) =>
+      () => {
+        runOnceInFlight.current = false;
+        setRunOnceBusy(false);
+        if (refresh) refreshDefinitionRead();
+      };
+    const authority = definition.activeConfiguration;
+    if (
+      principalId === null ||
+      token === null ||
+      authority === null ||
+      !definition.actions.runOnce.available
+    ) {
+      showFeedback("运行未受理，请刷新后重试。", "error");
+      return finished();
+    }
+    const id = definition.document.id;
+    const begin = beginRunOnceSubmission(principalId, id);
+    if (!begin.ok) {
+      if (begin.reason === "already-pending") onReceiptPending();
+      else showFeedback("运行未提交，请刷新后重试。", "error");
+      return finished();
+    }
+    const requestId = begin.intent.requestId;
+    const result = await awaitAutomationReceipt(
+      admitAutomationRunOnce(token, {
+        definitionId: id,
+        admissionRequestId: requestId,
+        expectedRevisionId: authority.revisionId,
+        expectedRevisionVersion: authority.revisionSequence,
+      }).then((reply) =>
+        reply.ok && reply.model?.taskId
+          ? { ok: true as const, status: reply.status, model: reply.model }
+          : {
+              ok: false as const,
+              status: reply.status,
+              code: reply.code ?? "malformed_response",
+              details: reply.details,
+            },
+      ),
+      async () => {
+        const read = await reconcileAutomationRunOnce(token, {
+          definitionId: id,
+          admissionRequestId: requestId,
+        });
+        return read.ok ? (read.model?.taskId ?? null) : null;
+      },
+      { onLateRejection: () => clearRunOnceIntent(principalId, id, requestId) },
+    );
+    if (result.kind === "abandoned") return finished();
+    if (result.kind === "pending") {
+      onReceiptPending();
+      return finished();
+    }
+    clearRunOnceIntent(principalId, id, requestId);
+    if (result.kind === "verified" || result.result.ok) showFeedback("已受理");
+    else
+      showFeedback(
+        rejectedRunOnceMessage(result.result.status, result.result.code),
+        "error",
+      );
+    return finished(true);
   }
 
+  function markDefinitionReadBack(definition: ReadBackDefinition) {
+    const alreadyCurrent =
+      listQuery.data?.ok &&
+      listQuery.data.model.items.some((row) =>
+        matchesReadBack(row.document, definition),
+      );
+    if (!alreadyCurrent) {
+      setHighlightedDefinitionId(null);
+      setSavedRow({ definition, afterUpdate: listQuery.dataUpdatedAt });
+    }
+    refreshDefinitionRead();
+  }
+  function openCopyDialog(sourceId: string) {
+    abandonOpening();
+    if (createDialogOpen || editDialogOpen) void navigateBackToList();
+    if (
+      readCopySession(principalId).pending.some(
+        (item) => item.sourceId === sourceId,
+      )
+    ) {
+      onReceiptPending();
+      return;
+    }
+    setCopySourceId(sourceId);
+  }
   function handleCopied(outcome: AutomationCopiedOutcome) {
-    setCopySession(readCopySession(principalId));
     setCopySourceId(null);
     if (
       !outcome.reconciled ||
       outcome.currentDefinitionState === "current" ||
       outcome.currentDefinitionState === "present"
     ) {
-      setCopyCurrentState(null);
-      // The confirmed copy advanced the Active: the next card must compose its
-      // fence from that newer state, not from the cached pre-copy projection.
-      void queryClient.invalidateQueries({
-        queryKey: ["operations.automation-copy-candidate", outcome.sourceId],
-        refetchType: "none",
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["operations.automation-lifecycle-authority"],
-      });
-      void copyAuthorityQuery.refetch();
-      const sourceRow = document
-        .getElementById(`automation-copy-entry-${outcome.sourceId}`)
-        ?.closest("tr");
-      if (sourceRow && window.scrollY > 0) {
-        const { top, bottom } = sourceRow.getBoundingClientRect();
-        if (top < window.innerHeight && bottom > 0) {
-          copyViewportAnchor.current = {
-            row: sourceRow,
-            listKey,
-            scrollY: window.scrollY,
-            top,
-          };
-        }
-      }
-      showDefinitionSuccess(outcome.definitionId, ordinaryCopiedToast(outcome));
-      return;
-      return;
-    }
-    if (principalId !== null) {
-      setCopyCurrentState({
-        owner: principalId,
-        notice: buildCopyCurrentStateNotice(outcome),
-      });
+      if (outcome.currentDefinition !== null)
+        markDefinitionReadBack(outcome.currentDefinition);
+      else refreshDefinitionRead();
+    } else refreshDefinitionRead();
+  }
+  function handleRemoved(
+    removedId: string,
+    _name: string | null,
+    meta: RemovalOutcomeMeta,
+  ) {
+    setRemovalSource(null);
+    if (meta.currentDefinitionState === "absent") {
+      rowMotion.current = new Map(
+        Array.from(
+          Array.from(
+            document.querySelectorAll<HTMLTableRowElement>(
+              "[data-automation-definition-row]",
+            ),
+          )
+            .slice(removedRowIndexRef.current + 1)
+            .filter((row) => row.dataset.automationDefinitionRow !== removedId),
+          (row) =>
+            [
+              row.dataset.automationDefinitionRow!,
+              row.getBoundingClientRect().top,
+            ] as const,
+        ),
+      );
+      setRemovalReadAfter(listQuery.dataUpdatedAt);
     }
     refreshDefinitionRead();
   }
-
-  function handleRemoved(
-    definitionId: string,
-    name: string | null,
-    meta: RemovalOutcomeMeta,
-  ) {
-    clearRemovalIntent(principalId, definitionId);
-    setRemovalSession(readRemovalSession(principalId));
-    setRemovalSource(null);
-    if (meta.reconciled && meta.currentDefinitionState !== "absent") {
-      // A proved removal whose current saved state is no longer absent is a
-      // historical fact plus a current fact. It stays readable on the page
-      // instead of disappearing with an auto-dismissed success toast.
-      setRemovalCurrentState({
-        owner: principalId ?? "",
-        notice: buildRemovalCurrentStateNotice(
-          name,
-          meta.currentDefinitionState,
-        ),
-      });
-    } else {
-      setRemovalCurrentState(null);
-      showSuccessToast({
-        message: `已移除${name ? `「${name}」` : "自动化任务"}；后续定时运行已停止，历史和审计保留。`,
-      });
-    }
-    void queryClient.invalidateQueries({
-      queryKey: [automationListQueryKey],
-      // The submitted page is decided explicitly below; re-reading it here
-      // would be a second read of the same cursor before that decision.
-      refetchType: "none",
-    });
-    // The page this row was read from is not automatically the page to return
-    // to: the removal changed the population the submitted cursor was minted
-    // from. Re-read the real current inventory through this page's own list
-    // query and let its answer decide where the operator continues, instead of
-    // guessing from the pre-removal row count and a cursor anchored on the
-    // removed object.
-    setRemovalWaitingForList(true);
-    settleAfterRemoval();
-  }
-
-  /**
-   * Continue the submitted page with the position the refreshed inventory has.
-   *
-   * A page cursor names the exact boundary definition it was minted from, so a
-   * removal can invalidate the page the operator was reading even when other
-   * rows remain. The re-read goes through this page's ordinary list query, so
-   * the result is the same bounded read the URL asks for: authorization is the
-   * shared read boundary's decision, not a raw response this handler reads.
-   *
-   * - A page that still reads keeps the exact URL, rows, scroll position and
-   *   visible focus. A re-created definition of the same ID and a page with
-   *   remaining rows belong here.
-   * - The backend's own `stale_page` refusal, or a readable page that now holds
-   *   no rows while the population is not empty, means the submitted position
-   *   no longer exists. The list then continues at the first readable page
-   *   in the same name order.
-   * - A rejected (401/403) or otherwise unavailable read is the current truth
-   *   of that same list query: the shared boundary presents it and this handler
-   *   neither navigates nor presents the old rows as the answer.
-   *
-   * The answer is only applied while the route still describes this removal's
-   * own list: a tab switch, page turn or departure after the command leaves
-   * the operator's newer view untouched.
-   */
-  function settleAfterRemoval() {
-    const submittedListKey = listKey;
-    const generation = authStore.getGeneration();
-    void listQuery.refetch().then((result) => {
-      // A different account is a hard boundary: its reads own its own list.
-      if (authStore.getGeneration() !== generation) return;
-      // The route still names the exact list this removal was submitted from:
-      // the definitions tab and the same cursor. A tab
-      // switch, a page turn or a departure is the operator's newer view,
-      // and its read is not this answer's to overwrite.
-      if (router.state.location.pathname !== "/operations/automation") return;
-      if (listSearchKey(router.state.location.search) !== submittedListKey) {
-        return;
-      }
-      // A rejected or malformed read is the shared read boundary's state; the
-      // old rows are not this read's answer and no continuation is guessed.
-      if (result.isError) return;
-      const data = result.data;
-      if (data === undefined) return;
-      if (pageLostResult(data, cursor)) {
-        // The submitted cursor's boundary left the population: continue at a
-        // page the backend serves in the same name order.
-        submitSearch(definitionState(), true);
-      }
-    });
-  }
-
-  /**
-   * The confirmed create's list feedback and its one read-back.
-   *
-   * The create card exits while the list route returns to the same page.
-   * The read updates that page through the shared list query.
-   */
   async function handleCreated(
     definition: AutomationDefinitionDocumentModel | null,
-    meta?: AutomationCreateOutcomeMeta,
   ) {
     await navigateBackToList();
-    void copyAuthorityQuery.refetch();
-    if (
-      meta?.reconciled === true &&
-      (meta.currentState === "modified" ||
-        meta.currentState === "absent" ||
-        meta.currentState === "unreadable")
-    ) {
-      // A proved reconciliation names what the command did and what the saved
-      // state is now; it never re-creates or re-toggles anything.
-      setReconciledCreate({
-        publishedEnabled: meta.publishedEnabled,
-        currentState: meta.currentState,
-        definitionId: definition?.id ?? null,
-        definitionName: definition?.name ?? null,
-        currentEnabled: definition === null ? null : definition.enabled,
-      });
-      if (definition !== null) setHighlightedDefinitionId(definition.id);
-      void queryClient.invalidateQueries({
-        queryKey: [automationListQueryKey],
-        refetchType: "none",
-      });
-      void listQuery.refetch();
-      return;
-    }
-    if (definition === null) return;
-    // Ordinary success is the page's top-right toast: no row highlight, no
-    // in-row badge and no temporary row height or color change. The list reads
-    // the real population once after the confirmed result.
-    showDefinitionSuccess(definition.id, {
-      message: definition.enabled
-        ? `已创建并启用「${definition.name}」；后续按保存的计划定时运行。`
-        : `已创建「${definition.name}」，当前停用，不会定时运行。`,
-    });
+    if (definition !== null) markDefinitionReadBack(definition);
   }
-
-  /** The confirmed Save's list feedback and real read-back. */
   async function handleSaved(definition: AutomationDefinitionDocumentModel) {
     await navigateBackToList();
-    showDefinitionSuccess(definition.id, {
-      message: definition.enabled
-        ? `已保存并启用「${definition.name}」；后续按保存的计划定时运行。`
-        : `已保存「${definition.name}」，当前停用，不会定时运行。`,
-    });
+    markDefinitionReadBack(definition);
   }
-
   const definitionsPage =
     listQuery.data?.ok === true ? listQuery.data.model : null;
-  // A page note is derived from this same visible query after the success
-  // read, never stored on the toast or taken from another page's result.
-  const readBack = successToast?.readBack;
-  const sameReadBackPage =
-    readBack !== undefined &&
-    tab === "definitions" &&
-    readBack.listKey === listKey &&
-    listQuery.fetchStatus === "idle";
-  const readBackNote =
-    sameReadBackPage && (listQuery.isError || listQuery.data?.ok === false)
-      ? "任务列表暂未更新，可刷新列表核对。"
-      : sameReadBackPage &&
-          (queryClient.getQueryState(listOptions.queryKey)?.dataUpdateCount ??
-            0) > readBack.dataUpdateCount &&
-          definitionsPage !== null &&
-          (definitionsPage.nextCursor !== null ||
-            definitionsPage.previousCursor !== null) &&
-          !definitionsPage.items.some(
-            (item) => item.document.id === readBack.definitionId,
-          )
-        ? "本页未显示该任务，可翻页查看。"
-        : undefined;
   // Creation is offered only when this exact principal's backend projection
   // advertises it; the page never infers the permission.
   const createAvailable =
     definitionsPage !== null && definitionsPage.actions.create.available;
-  const createdListUnavailable =
-    listQuery.data !== undefined && !listQuery.data.ok;
-
   // The four cards read full-population backend aggregates. They are never
   // derived from the current page, and a paged read cannot change
   // them: `inventoryCounts` and the metric document are computed server-side
@@ -1589,109 +999,24 @@ export function AutomationListPage({
                 to="/operations/automation/lifecycle"
                 search={listReturnState()}
                 resetScroll={false}
-                onClick={rememberListReturn}
+                onClick={(event) => {
+                  abandonOpening();
+                  if (
+                    readPendingAutomationPublication(principalId, "create") !==
+                    null
+                  ) {
+                    event.preventDefault();
+                    onReceiptPending();
+                    return;
+                  }
+                  rememberListReturn();
+                }}
               >
                 新建自动化任务
               </Link>
             ) : undefined
           }
         />
-
-        {reconciledCreate !== null && (
-          <StatusBanner variant="info" title="已核对本次创建">
-            <p>
-              {`创建命令已从持久审计证实（${
-                reconciledCreate.publishedEnabled
-                  ? "创建当时已启用"
-                  : "创建当时未启用"
-              }）；`}
-              {reconciledCreate.currentState === "modified"
-                ? `该定义之后被再次修改，当前为${
-                    reconciledCreate.currentEnabled ? "启用" : "停用"
-                  }状态。`
-                : reconciledCreate.currentState === "absent"
-                  ? "该定义当前已不在生效配置中（可能已被移除）。"
-                  : "当前保存状态暂时无法确认，请刷新列表核对实际状态。"}
-              {"系统不会重新创建或自动启停。"}
-              {createdListUnavailable
-                ? "当前任务列表暂不可用；刷新后可核对实际状态。"
-                : reconciledCreate.currentState === "modified" &&
-                    reconciledCreate.definitionId !== null
-                  ? listQuery.isFetching
-                    ? "正在刷新任务列表…"
-                    : definitionsPage !== null &&
-                        definitionsPage.items.some(
-                          (item) =>
-                            item.document.id === reconciledCreate.definitionId,
-                        )
-                      ? "列表行显示当前实际状态，已在本页标出。"
-                      : tab === "definitions" &&
-                          definitionsPage !== null &&
-                          (definitionsPage.nextCursor !== null ||
-                            definitionsPage.previousCursor !== null)
-                        ? "本页未显示该任务，可翻页查看。"
-                        : ""
-                  : ""}
-            </p>
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              onClick={() => setReconciledCreate(null)}
-            >
-              关闭提示
-            </button>
-          </StatusBanner>
-        )}
-
-        {copyCurrentStateNotice !== null && (
-          <StatusBanner variant="warning" title={copyCurrentStateNotice.title}>
-            <p>{copyCurrentStateNotice.historical}</p>
-            <p>{copyCurrentStateNotice.current}</p>
-            <p>{copyCurrentStateNotice.next}</p>
-            <div className="mf-actions">
-              {copyCurrentStateNotice.editDefinitionId !== undefined && (
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary"
-                  onClick={() =>
-                    openEditDialog(
-                      copyCurrentStateNotice.editDefinitionId ?? "",
-                    )
-                  }
-                >
-                  编辑当前副本
-                </button>
-              )}
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                onClick={() => setCopyCurrentState(null)}
-              >
-                关闭提示
-              </button>
-            </div>
-          </StatusBanner>
-        )}
-
-        {removalCurrentStateNotice !== null && (
-          <StatusBanner
-            variant="warning"
-            title={removalCurrentStateNotice.title}
-          >
-            <p>{removalCurrentStateNotice.historical}</p>
-            <p>{removalCurrentStateNotice.current}</p>
-            <p>{removalCurrentStateNotice.next}</p>
-            <div className="mf-actions">
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                onClick={() => setRemovalCurrentState(null)}
-              >
-                关闭提示
-              </button>
-            </div>
-          </StatusBanner>
-        )}
 
         {definitionsPage !== null && (
           <section className="mf-automation-metrics" aria-label="自动化统计">
@@ -1728,18 +1053,12 @@ export function AutomationListPage({
         </ScrollRegion>
 
         {tab === "definitions" && (
-          <AuthorizedReadBoundary
+          <AuthorizedReadBoundary<AutomationDefinitionsRead>
             query={listQuery}
             unavailableTitle="自动化不可用"
           >
             {({ data, isFetching, refresh }) => {
-              if (data === undefined) {
-                return showDefinitionsWait ? (
-                  <StatusBanner variant="info" title="正在读取自动化任务">
-                    <p>正在读取已生效的自动化任务。</p>
-                  </StatusBanner>
-                ) : null;
-              }
+              if (data === undefined) return null;
               if (!data.ok) {
                 return (
                   <StatusBanner variant="error" title={data.failure.title}>
@@ -1775,28 +1094,33 @@ export function AutomationListPage({
                   latestRuns={latestRuns}
                   highlightedDefinitionId={highlightedDefinitionId}
                   onEdit={openEditDialog}
-                  copyAllowed={copyActionAvailable}
+                  copyAllowed={
+                    copyActionAvailable && !data.model.capacityReached
+                  }
                   copyUnavailableReason={
-                    copyAuthorityFailed || copyAuthorityQuery.isError
-                      ? "复制暂不可用：无法读取当前配置授权；请刷新后重试。"
-                      : copyAuthority !== null && !copyAuthority.actions.copy
-                        ? "复制暂不可用：当前身份没有配置管理或配置激活权限。"
-                        : null
+                    data.model.capacityReached
+                      ? "已达到自动化任务上限，请先移除不用的任务。"
+                      : copyAuthorityFailed || copyAuthorityQuery.isError
+                        ? "复制暂不可用：无法读取当前配置授权；请刷新后重试。"
+                        : copyAuthority !== null && !copyAuthority.actions.copy
+                          ? "复制暂不可用：当前身份没有配置管理或配置激活权限。"
+                          : null
                   }
                   onCopy={(definition) =>
                     openCopyDialog(definition.document.id)
                   }
-                  onCheckCopy={(definitionId) => void checkCopy(definitionId)}
-                  copyFeedback={copyFeedback}
-                  copyPending={copySession.pending}
-                  removalPending={removalSession.pending}
-                  onCheckRemoval={(sourceId, sourceName) =>
-                    setRemovalSource({
-                      id: sourceId,
-                      name: sourceName ?? "自动化任务",
-                    })
-                  }
                   onRemove={(definition, entry) => {
+                    abandonOpening();
+                    if (createDialogOpen || editDialogOpen)
+                      void navigateBackToList();
+                    if (
+                      readRemovalSession(principalId).pending.some(
+                        (item) => item.sourceId === definition.document.id,
+                      )
+                    ) {
+                      onReceiptPending();
+                      return;
+                    }
                     const row = entry.closest("tr");
                     removedRowIndexRef.current =
                       row === null
@@ -1810,22 +1134,11 @@ export function AutomationListPage({
                     });
                   }}
                   onRunOnce={requestRunOnce}
-                  onCheckRunOnce={(definitionId) =>
-                    void checkRunOnce(definitionId)
-                  }
-                  runOnceFeedback={runOnceFeedback}
-                  runOncePending={runOnceSession.pending}
-                  onNext={(next) =>
-                    submitSearch(
-                      definitionState({ cursor: next, dir: "next" }),
-                      false,
-                    )
-                  }
-                  onPrevious={(previous) =>
-                    submitSearch(
-                      definitionState({ cursor: previous, dir: "previous" }),
-                      false,
-                    )
+                  loadMoreRef={loadMoreRef}
+                  retryLoadMore={
+                    isFetchNextPageError
+                      ? () => void fetchNextPage()
+                      : undefined
                   }
                 />
               );
@@ -1918,67 +1231,71 @@ export function AutomationListPage({
 
       {createDialogOpen && (
         <AutomationCreateDialog
+          onOpenFailure={(message) => {
+            showFeedback(message, "error");
+            void navigateBackToList();
+          }}
+          onReceiptPending={onReceiptPending}
+          onFeedback={showFeedback}
           onClose={() => void navigateBackToList()}
           onCreated={handleCreated}
         />
       )}
-
       {editDialogOpen && editDefinitionId !== undefined && (
         <AutomationEditDialog
+          key={editDefinitionId}
           definitionId={editDefinitionId}
+          onOpenFailure={(message) => {
+            showFeedback(message, "error");
+            void navigateBackToList();
+          }}
+          onReceiptPending={onReceiptPending}
+          onFeedback={showFeedback}
           onClose={() => void navigateBackToList()}
           onSaved={handleSaved}
         />
       )}
-
       {copySourceId !== null && (
         <AutomationCopyDialog
           sourceId={copySourceId}
-          onClose={() => {
-            setCopySession(readCopySession(principalId));
+          onOpenFailure={(message) => {
             setCopySourceId(null);
+            showFeedback(message, "error");
           }}
+          onReceiptPending={onReceiptPending}
+          onFeedback={showFeedback}
+          onClose={() => setCopySourceId(null)}
           onCopied={handleCopied}
         />
       )}
-
       {removalSource !== null && (
         <AutomationRemovalDialog
           sourceId={removalSource.id}
           sourceName={removalSource.name}
-          onClose={() => {
-            setRemovalSession(readRemovalSession(principalId));
+          onOpenFailure={(message) => {
             setRemovalSource(null);
+            showFeedback(message, "error");
           }}
+          onReceiptPending={onReceiptPending}
+          onFeedback={showFeedback}
+          onClose={() => setRemovalSource(null)}
           onRemoved={handleRemoved}
         />
       )}
-
       {runOnceConfirmation !== null && (
         <AutomationRunOnceConfirmDialog
-          definition={runOnceConfirmation}
-          resourceLibraryName={
-            copyAuthority?.resourceLibraries.find(
-              (library) =>
-                library.id === runOnceConfirmation.document.resourceLibraryId,
-            )?.name ?? null
-          }
-          submitting={runOnceBusy.has(runOnceConfirmation.document.id)}
+          definition={runOnceConfirmation.definition}
+          resourceLibraryName={runOnceConfirmation.resourceLibraryName}
+          submitting={runOnceBusy}
           onCancel={() => setRunOnceConfirmation(null)}
-          onConfirm={() => confirmRunOnce(runOnceConfirmation)}
+          onConfirm={() => confirmRunOnce(runOnceConfirmation.definition)}
         />
       )}
-
       {successToast !== null && (
         <AutomationSuccessToast
           key={successToast.sequence}
           toast={successToast}
-          note={readBackNote}
           onClose={() => setSuccessToast(null)}
-          onOpenTask={(taskId) =>
-            void navigate({ to: "/operations", search: { run: taskId } })
-          }
-          onEditCopy={openEditDialog}
         />
       )}
     </div>
@@ -1995,18 +1312,10 @@ function DefinitionsTab({
   copyAllowed,
   copyUnavailableReason,
   onCopy,
-  onCheckCopy,
-  copyFeedback,
-  copyPending,
-  removalPending,
-  onCheckRemoval,
   onRemove,
   onRunOnce,
-  onCheckRunOnce,
-  runOnceFeedback,
-  runOncePending,
-  onNext,
-  onPrevious,
+  loadMoreRef,
+  retryLoadMore,
 }: {
   readonly scrollMemoryKey: string;
   readonly page: {
@@ -2023,140 +1332,23 @@ function DefinitionsTab({
   readonly copyUnavailableReason: string | null;
   readonly onEdit: (definitionId: string) => void;
   readonly onCopy: (definition: AutomationDefinitionModel) => void;
-  readonly onCheckCopy: (definitionId: string) => void;
-  readonly copyFeedback: Readonly<Record<string, AutomationCopyRowFeedback>>;
-  readonly copyPending: readonly PendingCopyIntent[];
-  readonly removalPending: readonly PendingRemovalIntent[];
-  readonly onCheckRemoval: (
-    sourceId: string,
-    sourceName: string | null,
-  ) => void;
   readonly onRemove: (
     definition: AutomationDefinitionModel,
     entry: HTMLElement,
   ) => void;
   readonly onRunOnce: (definition: AutomationDefinitionModel) => void;
-  readonly onCheckRunOnce: (definitionId: string) => void;
-  readonly runOnceFeedback: Readonly<Record<string, RunOnceFeedback>>;
-  readonly runOncePending: readonly PendingRunOnceIntent[];
-  readonly onNext: (cursor: string) => void;
-  readonly onPrevious: (cursor: string) => void;
+  readonly loadMoreRef: React.RefObject<HTMLDivElement | null>;
+  readonly retryLoadMore?: () => void;
 }) {
   if (page === null) {
     return null;
   }
-  const visibleDefinitionIds = new Set(
-    page.items.map((item) => item.document.id),
-  );
-  const hiddenPending = runOncePending.filter(
-    (pending) => !visibleDefinitionIds.has(pending.definitionId),
-  );
-  const hasHiddenRunOnce = hiddenPending.length > 0;
-  const hiddenCopyPending = copyPending.filter(
-    (pending) => !visibleDefinitionIds.has(pending.sourceId),
-  );
   return (
     <section className="mf-count-section" aria-label="自动化任务列表">
       {copyUnavailableReason !== null && (
         <p className="mf-dashboard-meta">{copyUnavailableReason}</p>
       )}
 
-      {hiddenCopyPending.length > 0 && (
-        <StatusBanner variant="info" title="有复制结果待核对">
-          {hiddenCopyPending.length > 0 && (
-            <p>
-              下面的来源任务不在本页，但那次复制命令仍可安全核对。
-              核对只读取原命令的持久证据，不会再次复制。
-            </p>
-          )}
-          {hiddenCopyPending.map((pending) => {
-            const feedback = copyFeedback[pending.sourceId];
-            return (
-              <div
-                key={pending.sourceId}
-                className="mf-automation-hidden-pending"
-              >
-                <strong>一个自动化任务</strong>
-                {feedback?.state === "checking" ? (
-                  <span className="mf-dashboard-meta">正在确认…</span>
-                ) : (
-                  <button
-                    type="button"
-                    className="mf-button mf-button-secondary"
-                    onClick={() => onCheckCopy(pending.sourceId)}
-                  >
-                    核对复制结果
-                  </button>
-                )}
-                {feedback?.state === "pending" && feedback.note !== null && (
-                  <p className="mf-dashboard-meta">{feedback.note}</p>
-                )}
-              </div>
-            );
-          })}
-        </StatusBanner>
-      )}
-
-      {removalPending.length > 0 && (
-        <StatusBanner variant="info" title="有移除结果待核对">
-          <p>
-            下面的移除命令可能已经生效。核对只读取原提交的持久证据，不会再次删除。
-          </p>
-          {removalPending.map((pending) => (
-            <div
-              key={pending.sourceId}
-              className="mf-automation-hidden-pending"
-            >
-              <strong>{pending.sourceName ?? "一个自动化任务"}</strong>
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                onClick={() =>
-                  onCheckRemoval(pending.sourceId, pending.sourceName)
-                }
-              >
-                核对移除结果
-              </button>
-            </div>
-          ))}
-        </StatusBanner>
-      )}
-
-      {hasHiddenRunOnce && (
-        <StatusBanner variant="info" title="有提交结果待核对">
-          {hiddenPending.length > 0 && (
-            <p>
-              下面的任务不在本页，但那次提交的结果仍可安全核对。
-              核对只读取原提交结果，不会再次运行。
-            </p>
-          )}
-          {hiddenPending.map((pending) => {
-            const feedback = runOnceFeedback[pending.definitionId];
-            return (
-              <div
-                key={pending.definitionId}
-                className="mf-automation-hidden-pending"
-              >
-                <strong>一个自动化任务</strong>
-                {feedback?.state === "checking" ? (
-                  <span className="mf-dashboard-meta">正在确认…</span>
-                ) : (
-                  <button
-                    type="button"
-                    className="mf-button mf-button-secondary"
-                    onClick={() => onCheckRunOnce(pending.definitionId)}
-                  >
-                    查看提交结果
-                  </button>
-                )}
-                {feedback?.state === "pending" && feedback.note !== null && (
-                  <p className="mf-dashboard-meta">{feedback.note}</p>
-                )}
-              </div>
-            );
-          })}
-        </StatusBanner>
-      )}
       {page.items.length === 0 ? (
         <StatusBanner variant="info" title="还没有自动化任务">
           <p>
@@ -2213,7 +1405,6 @@ function DefinitionsTab({
               </thead>
               <tbody>
                 {page.items.map((definition) => {
-                  const feedback = copyFeedback[definition.document.id] ?? null;
                   return (
                     <AutomationDefinitionRow
                       key={definition.document.id}
@@ -2221,61 +1412,33 @@ function DefinitionsTab({
                       latestRun={latestRuns[definition.document.id] ?? null}
                       onEdit={() => onEdit(definition.document.id)}
                       onCopy={copyAllowed ? () => onCopy(definition) : null}
-                      onCheckCopy={() => onCheckCopy(definition.document.id)}
-                      copyFeedback={feedback}
                       onRemove={(entry) => onRemove(definition, entry)}
                       onRunOnce={
                         definition.actions.runOnce.available
                           ? () => onRunOnce(definition)
                           : null
                       }
-                      onCheckRunOnce={() =>
-                        onCheckRunOnce(definition.document.id)
-                      }
-                      runOnceFeedback={
-                        runOnceFeedback[definition.document.id] ?? null
-                      }
                       highlighted={
                         highlightedDefinitionId === definition.document.id
                       }
-                      highlightedLabel="本次已核对"
                     />
                   );
                 })}
               </tbody>
             </table>
           </ScrollRegion>
-          <p className="mf-dashboard-meta" role="status">
-            共 {page.total} 个自动化任务
-            {page.nextCursor !== null ? "（还有更多，请翻页）" : ""}
-            {page.itemsTruncatedByCap ? "；超出安全上限的任务未显示" : ""}
-          </p>
-          <div className="mf-actions">
+          {page.nextCursor !== null && (
+            <div ref={loadMoreRef} className="mf-automation-load-sentinel" />
+          )}
+          {retryLoadMore !== undefined && (
             <button
               type="button"
               className="mf-button mf-button-secondary"
-              disabled={page.previousCursor === null}
-              onClick={() => {
-                if (page.previousCursor !== null) {
-                  onPrevious(page.previousCursor);
-                }
-              }}
+              onClick={retryLoadMore}
             >
-              上一页
+              无法加载更多，重新读取
             </button>
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              disabled={page.nextCursor === null}
-              onClick={() => {
-                if (page.nextCursor !== null) {
-                  onNext(page.nextCursor);
-                }
-              }}
-            >
-              下一页
-            </button>
-          </div>
+          )}
         </>
       )}
     </section>

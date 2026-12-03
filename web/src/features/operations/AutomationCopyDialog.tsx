@@ -10,6 +10,11 @@
  */
 
 import {
+  awaitAutomationReceipt,
+  readAutomationCopy,
+} from "./automation-receipt";
+import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -17,12 +22,11 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
   copyAutomationDefinitionFocused,
   fetchAutomationCopyCandidate,
-  fetchAutomationCopyIntent,
   fetchAutomationFormAuthority,
 } from "../../shared/api/api-client";
 import type {
@@ -32,7 +36,6 @@ import type {
 } from "../../entities/operations/automation-lifecycle";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
-import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import {
   AutomationCardShell,
@@ -59,7 +62,6 @@ import {
   type PendingCopyIntent,
 } from "./automation-copy-session";
 import { authStore } from "../../shared/api/auth-store";
-import { automationListQueryKey } from "./automation-query";
 
 type CopyCommandError =
   | { readonly kind: "unavailable"; readonly reason: string }
@@ -67,8 +69,7 @@ type CopyCommandError =
       readonly kind: "rejected";
       readonly reason: string;
       readonly next: string;
-    }
-  | { readonly kind: "unknown"; readonly reason: string };
+    };
 
 export interface AutomationCopiedOutcome {
   readonly sourceId: string;
@@ -106,6 +107,13 @@ function rejectedCopy(status: number, code: string | null): CopyCommandError {
       next: "请使用具备配置管理和配置激活权限的身份。",
     };
   }
+  if (code === "automation_definition_capacity") {
+    return {
+      kind: "rejected",
+      reason: "已达到自动化任务上限，副本未保存。",
+      next: "请先移除不用的任务。",
+    };
+  }
   if (
     status === 409 ||
     code === "configuration_version_conflict" ||
@@ -141,15 +149,20 @@ function rejectedCopy(status: number, code: string | null): CopyCommandError {
 export function AutomationCopyDialog({
   sourceId,
   onClose,
+  onFeedback,
+  onReceiptPending,
+  onOpenFailure,
   onCopied,
 }: {
   readonly sourceId: string;
   readonly onClose: () => void;
+  readonly onFeedback?: (message: string) => void;
+  readonly onReceiptPending?: () => void;
+  readonly onOpenFailure?: (message: string) => void;
   readonly onCopied: (outcome: AutomationCopiedOutcome) => void;
 }) {
   const token = useAuthToken();
   const titleId = useId();
-  const queryClient = useQueryClient();
   const principalIdentity = usePrincipalIdentity();
   const principalId = principalIdentity.resolved
     ? principalIdentity.principalId
@@ -165,6 +178,7 @@ export function AutomationCopyDialog({
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,
+    refetchOnMount: "always",
   });
   const authorityQuery = useQuery({
     queryKey: ["operations.automation-lifecycle-authority"],
@@ -172,6 +186,7 @@ export function AutomationCopyDialog({
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,
+    refetchOnMount: "always",
   });
 
   const candidateResult = candidateQuery.data;
@@ -207,7 +222,7 @@ export function AutomationCopyDialog({
   const [commandError, setCommandError] = useState<CopyCommandError | null>(
     null,
   );
-  const [reconciling, setReconciling] = useState(false);
+
   const [pendingOverride, setPendingOverride] = useState<{
     readonly owner: string | null;
     readonly intent: PendingCopyIntent | null;
@@ -222,8 +237,14 @@ export function AutomationCopyDialog({
     setPendingOverride({ owner: principalId, intent });
   };
 
+  const [initialPreviewReady, setInitialPreviewReady] = useState(false);
+  const completeInitialPreview = useCallback(
+    () => setInitialPreviewReady(true),
+    [setInitialPreviewReady],
+  );
   const card = useAutomationCardExit({
     onClose,
+    ready: form !== null && initialPreviewReady,
     shouldBlockLeave: () =>
       submittingRef.current || (dirty && pending === null),
     isSubmitting: () => submittingRef.current,
@@ -237,6 +258,8 @@ export function AutomationCopyDialog({
     if (initializedRef.current) return;
     if (
       !principalIdentity.resolved ||
+      !candidateQuery.isFetchedAfterMount ||
+      !authorityQuery.isFetchedAfterMount ||
       candidate === null ||
       authority === null ||
       !sameActive(candidate, authority)
@@ -261,26 +284,24 @@ export function AutomationCopyDialog({
     });
   }, [
     authority,
+    authorityQuery.isFetchedAfterMount,
     browserZone.timeZone,
     candidate,
+    candidateQuery.isFetchedAfterMount,
     principalId,
     principalIdentity.resolved,
     sourceId,
   ]);
 
-  const formReady = form !== null;
+  const formReady = form !== null && initialPreviewReady;
   useEffect(() => {
     if (!formReady || card.closing) return;
     const timer = window.setTimeout(() => {
-      const target = pending
-        ? card.layerRef.current?.querySelector<HTMLElement>(
-            ".mf-automation-copy-reconcile",
-          )
-        : document.getElementById("automation-create-name");
+      const target = document.getElementById("automation-create-name");
       target?.focus();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [card.closing, card.layerRef, formReady, pending]);
+  }, [card.closing, formReady]);
 
   const issues = useMemo(
     () =>
@@ -298,91 +319,6 @@ export function AutomationCopyDialog({
     setCommandError(null);
   }
 
-  function retryReads() {
-    initializedRef.current = false;
-    setForm(null);
-    setCommandError(null);
-    void candidateQuery.refetch();
-    void authorityQuery.refetch();
-  }
-
-  async function reconcilePending() {
-    if (pending === null || reconciling) return;
-    if (principalId === null || token === null) {
-      setCommandError({
-        kind: "unavailable",
-        reason: "当前登录身份不可用，暂时无法核对这次复制。",
-      });
-      return;
-    }
-    setReconciling(true);
-    const generation = authStore.getGeneration();
-    try {
-      const params = new URLSearchParams();
-      params.set("expectedRevisionId", pending.authority.revisionId);
-      params.set("expectedVersion", String(pending.authority.version));
-      params.set("expectedDigest", pending.authority.digest);
-      if (pending.candidateId !== null) {
-        params.set("candidateId", pending.candidateId);
-      }
-      if (pending.requestId !== null) {
-        params.set("requestId", pending.requestId);
-      }
-      const result = await fetchAutomationCopyIntent(
-        token,
-        pending.sourceId,
-        fetch,
-        `?${params.toString()}`,
-      );
-      if (authStore.getGeneration() !== generation) return;
-      if (
-        result.ok &&
-        result.model.committed &&
-        result.model.committedDefinitionId !== null
-      ) {
-        clearCopyIntent(principalId, pending.sourceId);
-        setPending(null);
-        onCopied({
-          sourceId,
-          definitionId: result.model.committedDefinitionId,
-          name: result.model.committedName,
-          reconciled: true,
-          currentDefinitionState: result.model.currentDefinitionState,
-          currentDefinition: result.model.currentDefinition,
-        });
-        return;
-      }
-      if (
-        result.ok &&
-        !result.model.committed &&
-        result.model.evidenceComplete &&
-        result.model.observedCommands === 0
-      ) {
-        setCommandError({
-          kind: "unknown",
-          reason:
-            "本次核对还没有看到原提交记录，但请求可能仍在处理；请保留核对入口，稍后再次核对，不要重复保存。",
-        });
-        return;
-      }
-      setCommandError({
-        kind: "unknown",
-        reason:
-          result.ok && result.model.evidenceComplete
-            ? "持久证据未证明这次副本已发布；请从当前清单核对，不要重复提交同一意图。"
-            : "复制结果仍无法确认。副本可能已发布，请稍后再次核对，不要重复保存。",
-      });
-    } catch {
-      if (authStore.getGeneration() !== generation) return;
-      setCommandError({
-        kind: "unknown",
-        reason: "暂时无法核对这次复制；副本可能已发布，请不要重复保存。",
-      });
-    } finally {
-      if (authStore.getGeneration() === generation) setReconciling(false);
-    }
-  }
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
@@ -391,6 +327,7 @@ export function AutomationCopyDialog({
       authority === null ||
       pending !== null ||
       submittingRef.current ||
+      card.closing ||
       !copyAvailable ||
       activeMismatch
     ) {
@@ -450,69 +387,74 @@ export function AutomationCopyDialog({
     setPending(begin.intent);
     const generation = authStore.getGeneration();
     try {
-      const result = await copyAutomationDefinitionFocused(token, {
-        definitionId: sourceId,
-        object,
-        authority: {
-          expectedRevisionId: authorityFence.revisionId,
-          expectedVersion: authorityFence.version,
-          expectedDigest: authorityFence.digest,
+      const outcome = await awaitAutomationReceipt(
+        copyAutomationDefinitionFocused(token, {
+          definitionId: sourceId,
+          object,
+          authority: {
+            expectedRevisionId: authorityFence.revisionId,
+            expectedVersion: authorityFence.version,
+            expectedDigest: authorityFence.digest,
+          },
+          requestId,
+        }),
+        () => readAutomationCopy(token, begin.intent),
+        {
+          accept: (model) => model.definition !== null,
+          onLateRejection: () => clearCopyIntent(principalId, sourceId),
         },
-        requestId,
-      });
-      if (authStore.getGeneration() !== generation) return;
-      if (!result.ok) {
-        const unknown =
-          result.status === 0 ||
-          result.status >= 500 ||
-          result.code === "malformed_response";
-        if (unknown) {
-          setPending(
-            readCopySession(principalId).pending.find(
-              (item) => item.sourceId === sourceId,
-            ) ?? begin.intent,
-          );
-          setCommandError({
-            kind: "unknown",
-            reason:
-              "复制响应没有送达或无法解读，副本可能已经发布。系统不会自动重发。",
-          });
+      );
+      if (
+        authStore.getGeneration() !== generation ||
+        outcome.kind === "abandoned"
+      )
+        return;
+      if (outcome.kind === "pending") {
+        onReceiptPending?.();
+        beginExit(onClose);
+        return;
+      }
+      if (outcome.kind === "verified") {
+        const copy = outcome.proof;
+        if (copy.committedDefinitionId === null) {
+          onReceiptPending?.();
+          beginExit(onClose);
           return;
         }
+        clearCopyIntent(principalId, sourceId);
+        onFeedback?.(
+          copy.currentDefinitionState === "current" ||
+            copy.currentDefinitionState === "present"
+            ? `已核对：已复制「${copy.committedName ?? "自动化任务"}」。`
+            : "已核对：副本曾保存，当前状态已变化，请刷新查看。",
+        );
+        beginExit(() =>
+          onCopied({
+            sourceId,
+            definitionId: copy.committedDefinitionId!,
+            name: copy.committedName,
+            reconciled: true,
+            currentDefinitionState: copy.currentDefinitionState,
+            currentDefinition: copy.currentDefinition,
+          }),
+        );
+        return;
+      }
+      const { result } = outcome;
+      if (!result.ok) {
         clearCopyIntent(principalId, sourceId);
         setPending(null);
         setSubmissionLocked(false);
         setCommandError(rejectedCopy(result.status, result.code ?? null));
-        if (
-          result.status === 409 ||
-          result.code === "active_changed" ||
-          result.code === "configuration_version_conflict"
-        ) {
-          // The refused Save proves the current Active moved. Refresh the
-          // source candidate, authority and the same filtered list page so
-          // the rows stop showing the stale values this card was opened from.
-          void queryClient.invalidateQueries({
-            queryKey: ["operations.automation-copy-candidate", sourceId],
-          });
-          void queryClient.invalidateQueries({
-            queryKey: ["operations.automation-lifecycle-authority"],
-          });
-          void queryClient.invalidateQueries({
-            queryKey: [automationListQueryKey],
-          });
-        }
         return;
       }
       const copied = result.model.definition;
       if (copied === null) {
-        setPending(begin.intent);
-        setCommandError({
-          kind: "unknown",
-          reason:
-            "保存响应没有返回副本身份，结果无法确认。系统只允许核对，不会再次提交。",
-        });
+        onReceiptPending?.();
+        beginExit(onClose);
         return;
       }
+      onFeedback?.(`已保存停用副本「${copied.name}」。`);
       clearCopyIntent(principalId, sourceId);
       setPending(null);
       setDirty(false);
@@ -530,14 +472,6 @@ export function AutomationCopyDialog({
           currentDefinition: null,
         }),
       );
-    } catch {
-      if (authStore.getGeneration() !== generation) return;
-      setPending(begin.intent);
-      setCommandError({
-        kind: "unknown",
-        reason:
-          "复制响应没有送达，副本可能已经发布。系统不会自动重发，请先核对原提交。",
-      });
     } finally {
       if (authStore.getGeneration() === generation) {
         submittingRef.current = false;
@@ -546,27 +480,26 @@ export function AutomationCopyDialog({
     }
   }
 
-  const loading =
-    candidateQuery.isPending ||
-    authorityQuery.isPending ||
-    (!principalIdentity.resolved &&
-      principalIdentity.reason === "loading" &&
-      form === null);
-  const identityUnavailable =
-    !principalIdentity.resolved && principalIdentity.reason === "unavailable";
-  // A command still waiting for its response is not yet an unknown result:
-  // only a retained intent whose request already ended opens the read-only
-  // reconciliation surface.
-  const pendingAfterSubmit = pending !== null && !submitting;
-
+  const openError =
+    form === null &&
+    ((failed && !candidateQuery.isFetching && !authorityQuery.isFetching) ||
+      (activeMismatch &&
+        !candidateQuery.isFetching &&
+        !authorityQuery.isFetching) ||
+      (!principalIdentity.resolved &&
+        principalIdentity.reason === "unavailable"));
+  useEffect(() => {
+    if (openError) onOpenFailure?.("无法读取复制内容，请刷新后重试。");
+  }, [openError, onOpenFailure]);
+  if (form === null || authority === null) return null;
   return (
     <>
       <AutomationCardShell
         layerRef={card.layerRef}
         closing={card.closing || card.formExiting}
-        hidden={card.formHidden}
+        hidden={!initialPreviewReady || card.formHidden}
         inert={card.formInert}
-        busy={submitting || reconciling}
+        busy={submitting}
         title="复制自动化任务"
         titleId={titleId}
         description="保存后会发布一个停用副本；来源任务和定时授权都不变。"
@@ -574,33 +507,6 @@ export function AutomationCopyDialog({
         closeDisabled={submitting || card.closing}
         onRequestClose={card.attemptClose}
       >
-        {loading && (
-          <div className="mf-automation-create-loading" role="status">
-            <p>正在读取来源任务和当前配置授权…</p>
-            <span className="mf-automation-create-loading-line" />
-            <span className="mf-automation-create-loading-line" />
-            <span className="mf-automation-create-loading-line" />
-          </div>
-        )}
-        {(failed || activeMismatch) && form === null && (
-          <div className="mf-automation-create-body">
-            <StatusBanner
-              variant="error"
-              title={activeMismatch ? "暂不能复制当前来源" : "无法读取复制内容"}
-            >
-              <p>
-                {activeMismatch
-                  ? "来源任务和当前配置授权来自不同版本。请重新读取后核对最新内容。"
-                  : "请恢复配置访问或稍后重试；本卡没有发布任何副本。"}
-              </p>
-              <div className="mf-actions">
-                <Button type="button" onClick={retryReads}>
-                  重新读取
-                </Button>
-              </div>
-            </StatusBanner>
-          </div>
-        )}
         {form !== null && authority !== null && (
           <form
             id="automation-copy-form"
@@ -611,7 +517,10 @@ export function AutomationCopyDialog({
             <ScrollRegion className="mf-automation-create-scroll" axis="y">
               <AutomationDefinitionFormFields
                 mode="copy"
-                locked={submissionLocked || pendingAfterSubmit}
+                onInitialPreviewReady={
+                  initialPreviewReady ? undefined : completeInitialPreview
+                }
+                locked={submissionLocked || pending !== null}
                 form={form}
                 authority={authority}
                 issues={issues}
@@ -630,25 +539,8 @@ export function AutomationCopyDialog({
                   ? "none"
                   : `copy:${commandError.kind}:${commandError.reason}`
               }
-              tone={commandError?.kind === "unknown" ? "warning" : "error"}
-              title={
-                commandError?.kind === "unknown"
-                  ? "复制结果待核对"
-                  : "复制未生效"
-              }
-              actions={
-                commandError?.kind === "unknown" ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={reconciling}
-                    onClick={() => void reconcilePending()}
-                  >
-                    {reconciling ? "正在核对…" : "核对复制结果"}
-                  </Button>
-                ) : null
-              }
-              reopenable={commandError?.kind === "unknown"}
+              tone="error"
+              title="复制未生效"
               autoFocus={false}
             >
               {commandError !== null && (
@@ -669,20 +561,19 @@ export function AutomationCopyDialog({
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={submitting || card.closing}
+                  aria-disabled={submitting || card.closing || undefined}
                   onClick={card.attemptClose}
                 >
-                  {pendingAfterSubmit ? "关闭" : "取消"}
+                  取消
                 </Button>
                 <Button
                   type="submit"
                   variant="primary"
+                  aria-disabled={submitting || card.closing || undefined}
                   disabled={
-                    submissionLocked ||
-                    pendingAfterSubmit ||
-                    !copyAvailable ||
-                    activeMismatch ||
-                    card.closing
+                    !submitting &&
+                    !card.closing &&
+                    (pending !== null || !copyAvailable || activeMismatch)
                   }
                 >
                   保存
@@ -690,18 +581,6 @@ export function AutomationCopyDialog({
               </div>
             </footer>
           </form>
-        )}
-        {form === null && (
-          <footer className="mf-automation-create-footer">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={submitting || card.closing}
-              onClick={card.attemptClose}
-            >
-              关闭
-            </Button>
-          </footer>
         )}
       </AutomationCardShell>
       {card.confirmVisible && (
@@ -713,15 +592,6 @@ export function AutomationCopyDialog({
           onContinue={card.cancelDiscard}
           onDiscard={card.commitClose}
         />
-      )}
-      {identityUnavailable && form === null && (
-        <div className="mf-automation-create-body">
-          <StatusBanner variant="error" title="当前身份不可用">
-            <p>
-              无法确认提交归属，本卡没有发送复制命令。重新连接后关闭并重新打开复制卡。
-            </p>
-          </StatusBanner>
-        </div>
       )}
     </>
   );

@@ -105,27 +105,20 @@ interface Props {
   readonly content: StorageDrawerContent;
   /** Persisted option values captured when the Edit form opened. */
   readonly originalOptions: Readonly<Record<string, StorageFieldValue>> | null;
-  /** The exact definition/authority read for Edit is still in flight. */
-  readonly reading: boolean;
-  /** A rejected or undelivered read for this explicit Add/Edit intent. */
-  readonly readError: string | null;
-  /** The exact Active fence for this candidate is available. */
-  readonly authorityReady: boolean;
   readonly saving: boolean;
   /** The card is playing its shared exit; close gestures and commands wait. */
   readonly closing: boolean;
   readonly confirmedSaveExit: boolean;
   readonly saveError: string | null;
-  /** True after an outcome the browser cannot confirm; Save blocks until verified. */
-  readonly awaitingVerification: boolean;
+  /** A rejected save must reread Active before submitting again. */
+  readonly authorityRefreshRequired: boolean;
   readonly copySourceReview: StorageFormModel | null;
-  readonly onVerify: () => void;
+  readonly onRefreshAuthority: () => void;
   readonly onAdoptCopySource: () => void;
   readonly onKeepCopyInput: () => void;
-  readonly onRetryRead: () => void;
   /**
    * Dismiss the ordinary Save notice. It never discards input, never clears a
-   * pending verification entry and never unlocks another submission.
+   * required authority reread and never unlocks another submission.
    */
   readonly onDismissSaveError: () => void;
   readonly onClose: () => void;
@@ -211,19 +204,15 @@ export function StorageEditCard({
   copySourceName,
   content,
   originalOptions,
-  reading,
-  readError,
-  authorityReady,
   saving,
   closing,
   confirmedSaveExit,
   saveError,
-  awaitingVerification,
+  authorityRefreshRequired,
   copySourceReview,
-  onVerify,
+  onRefreshAuthority,
   onAdoptCopySource,
   onKeepCopyInput,
-  onRetryRead,
   onDismissSaveError,
   onClose,
   onClosed,
@@ -241,7 +230,7 @@ export function StorageEditCard({
   const handoff = useFormExitHandoff({
     isDirty: () =>
       !saving &&
-      !awaitingVerification &&
+      !authorityRefreshRequired &&
       !sameFormValue(values, baseline.values),
     isBusy: () => saving,
     formRef: formLayerRef,
@@ -280,11 +269,6 @@ export function StorageEditCard({
   useEffect(() => {
     attemptCloseRef.current = attemptClose;
   });
-  // Edit renders loading/error states before any editable value exists; Add
-  // opens its local form immediately so harmless input is never blocked by a
-  // pending authority read. The projection and its fence arrive together.
-  const formReady = !(editing || copying) || (!reading && readError === null);
-
   // Explicit Add/Edit opens step 1 with fresh content; a failed Save keeps the
   // entered values because the drawer state is only replaced by a new intent.
   const [seededFor, setSeededFor] = useState<{
@@ -299,9 +283,7 @@ export function StorageEditCard({
     setFieldErrors({});
   }
 
-  // Move keyboard focus into the card on open. Once the form is available the
-  // first field receives focus; an operator already typing in the Add form is
-  // never interrupted by a late authority response.
+  // Focus moves only when the prepared card opens.
   useEffect(() => {
     if (!open) return undefined;
     card.layerRef.current
@@ -311,14 +293,14 @@ export function StorageEditCard({
   }, [open, card.layerRef]);
 
   useEffect(() => {
-    if (!open || !formReady) return undefined;
+    if (!open) return undefined;
     const active = document.activeElement;
     const insideField =
       active instanceof HTMLElement &&
       active.closest(".mf-files-drawer-panel") !== null;
     if (!insideField) firstFieldRef.current?.focus({ preventScroll: true });
     return undefined;
-  }, [open, formReady]);
+  }, [open]);
 
   const summary = useMemo(
     () => storageSummary(values, editing),
@@ -326,6 +308,7 @@ export function StorageEditCard({
   );
 
   if (!open) return null;
+  const actionsLocked = saving || closing || !handoff.formActive;
 
   const setOption = (key: string, value: StorageFieldValue) => {
     setFieldErrors({});
@@ -347,6 +330,7 @@ export function StorageEditCard({
   };
 
   const advance = (target: number) => {
+    if (actionsLocked) return;
     for (let index = step; index < target; index += 1) {
       const errors = validateStep(index, values, editing);
       if (Object.keys(errors).length > 0) {
@@ -361,10 +345,12 @@ export function StorageEditCard({
 
   const goNext = () => advance(step + 1);
   const goBack = () => {
+    if (actionsLocked) return;
     setFieldErrors({});
     setStep((current) => Math.max(1, current - 1));
   };
   const goToStep = (target: number) => {
+    if (actionsLocked) return;
     if (target < step) {
       setFieldErrors({});
       setStep(target);
@@ -375,6 +361,7 @@ export function StorageEditCard({
   };
 
   const save = () => {
+    if (actionsLocked || authorityRefreshRequired) return;
     for (let index = 1; index <= 3; index += 1) {
       const errors = validateStep(index, values, editing);
       if (Object.keys(errors).length > 0) {
@@ -438,74 +425,6 @@ export function StorageEditCard({
     </>
   );
 
-  if ((editing || copying) && !formReady) {
-    return withConfirmation(
-      <ModalCardShell
-        layerRef={card.layerRef}
-        closing={closing || handoff.formExiting}
-        hidden={handoff.formHidden}
-        inert={handoff.formInert}
-        busy={reading}
-        title={
-          reading
-            ? copying
-              ? "正在读取复制源"
-              : "编辑存储"
-            : copying
-              ? "无法复制存储"
-              : "无法编辑存储"
-        }
-        titleId="mf-storage-edit-title"
-        accessibleName={copying ? "复制存储" : `编辑存储 ${content.values.id}`}
-        description={
-          reading
-            ? "正在读取该存储的精确保存状态与当前 Active 配置。"
-            : "未提交任何修改；输入没有丢失。"
-        }
-        closeLabel={copying ? "关闭复制存储" : "关闭编辑存储"}
-        closeDisabled={saving || closing}
-        onRequestClose={attemptClose}
-        size="form"
-      >
-        <div
-          className={
-            reading
-              ? "mf-modal-card-status"
-              : "mf-modal-card-status mf-modal-card-status-error"
-          }
-        >
-          {reading ? (
-            <p role="status">正在读取该存储的配置与保存授权…</p>
-          ) : (
-            <div role="alert">
-              <p>{readError}</p>
-            </div>
-          )}
-          <div className="mf-actions">
-            {!reading && (
-              <button
-                type="button"
-                className="mf-button mf-button-primary"
-                onClick={onRetryRead}
-                disabled={closing}
-              >
-                重新读取
-              </button>
-            )}
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              onClick={onClose}
-              disabled={closing}
-            >
-              返回存储列表
-            </button>
-          </div>
-        </div>
-      </ModalCardShell>,
-    );
-  }
-
   return withConfirmation(
     <ModalCardShell
       layerRef={card.layerRef}
@@ -528,15 +447,12 @@ export function StorageEditCard({
             ? "复制存储"
             : "添加存储"
       }
-      description={
-        copying
-          ? "已带入源存储配置；副本始终停用，不复制文件或库引用。"
-          : "保存会验证并激活完整配置；失败时旧 Active 与 Storage 内容均保持不变。"
-      }
+      description={null}
       closeLabel={
         editing ? "关闭编辑存储" : copying ? "关闭复制存储" : "关闭添加存储"
       }
-      closeDisabled={saving || closing}
+      closeDisabled={actionsLocked}
+      keepCloseStyle
       onRequestClose={attemptClose}
       size="form"
       cardClassName="mf-storage-drawer"
@@ -546,7 +462,7 @@ export function StorageEditCard({
             type="button"
             className="mf-button mf-button-secondary"
             onClick={attemptClose}
-            disabled={saving || closing}
+            aria-disabled={actionsLocked || undefined}
           >
             取消
           </button>
@@ -555,7 +471,7 @@ export function StorageEditCard({
               type="button"
               className="mf-button mf-button-secondary"
               onClick={goBack}
-              disabled={saving || closing}
+              aria-disabled={actionsLocked || undefined}
             >
               上一步
             </button>
@@ -565,29 +481,20 @@ export function StorageEditCard({
               type="button"
               className="mf-button mf-button-primary"
               onClick={goNext}
-              disabled={saving || closing}
+              aria-disabled={actionsLocked || undefined}
             >
               下一步
             </button>
           ) : (
-            // The in-flight action keeps its own text, width and readable
-            // state: a transient label or spinner would resize both the
-            // footer and the confirmation body underneath the pointer. The
-            // existing disabled gate already blocks a second submission.
             <button
               type="button"
               className="mf-button mf-button-primary"
               onClick={save}
-              disabled={
-                saving || closing || awaitingVerification || !authorityReady
-              }
+              disabled={authorityRefreshRequired}
+              aria-disabled={actionsLocked || undefined}
               aria-busy={saving}
               title={
-                awaitingVerification
-                  ? "请先核实当前 Active 状态,再手动重试"
-                  : authorityReady
-                    ? undefined
-                    : "正在读取当前 Active 保存授权，就绪后才能保存"
+                authorityRefreshRequired ? "请先重新读取当前配置" : undefined
               }
             >
               {editing ? "保存并激活" : copying ? "保存副本" : "保存"}
@@ -596,31 +503,15 @@ export function StorageEditCard({
         </>
       }
     >
-      {!authorityReady && !saveError && (
-        <p className="mf-storage-card-notice" role="status">
-          {readError === null
-            ? "正在读取当前 Active 保存授权；你可以先填写表单，授权就绪后才能保存。"
-            : `无法读取当前 Active 保存授权，输入已保留；${readError}`}
-          {readError !== null && (
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              onClick={onRetryRead}
-            >
-              重新读取授权
-            </button>
-          )}
-        </p>
-      )}
       <div className="mf-storage-card-grid">
         {/*
          * Save feedback floats above the form instead of entering the
-         * scrolling step body: a failure, an unconfirmed receipt or a changed
+         * scrolling step body: a rejected save or a changed
          * copy source must not shift the confirmation the operator is
          * reading, nor resize the footer.
          */}
         {(saveError !== null ||
-          awaitingVerification ||
+          authorityRefreshRequired ||
           copySourceReview !== null) && (
           <section
             className={
@@ -632,18 +523,15 @@ export function StorageEditCard({
             aria-label="保存结果"
           >
             {saveError !== null && <p>{saveError}</p>}
-            {awaitingVerification && (
+            {authorityRefreshRequired && (
               <div className="mf-storage-save-next">
-                <p>
-                  请先核实当前 Active
-                  状态，再决定是否再次提交。系统不会自动重发保存。
-                </p>
+                <p>请先重新读取当前配置。</p>
                 <button
                   type="button"
                   className="mf-button mf-button-secondary"
-                  onClick={onVerify}
+                  onClick={onRefreshAuthority}
                 >
-                  核实当前状态
+                  重新读取
                 </button>
               </div>
             )}
@@ -718,7 +606,7 @@ export function StorageEditCard({
               >
                 <button
                   type="button"
-                  disabled={saving || closing}
+                  aria-disabled={actionsLocked || undefined}
                   onClick={() => goToStep(number)}
                 >
                   <span>{number}</span> {label}
@@ -735,9 +623,6 @@ export function StorageEditCard({
           {step === 1 && (
             <div className="mf-files-drawer-panel">
               <h3>基本信息</h3>
-              <p className="mf-files-drawer-helper">
-                设置存储名称、稳定 ID 与存储类型
-              </p>
               <label htmlFor="mf-storage-name">名称 *</label>
               <input
                 id="mf-storage-name"
@@ -886,9 +771,6 @@ export function StorageEditCard({
           {step === 3 && (
             <div className="mf-files-drawer-panel">
               <h3>高级设置</h3>
-              <p className="mf-files-drawer-helper">
-                设置启用状态、只读意图与受支持的超时/重试/并发参数
-              </p>
               <label className="mf-files-toggle" htmlFor="mf-storage-enabled">
                 <span>状态</span>
                 <input
@@ -907,7 +789,7 @@ export function StorageEditCard({
               </label>
               <small>
                 {copying
-                  ? "副本固定为停用；保存后可从编辑入口按需启用。"
+                  ? "副本固定为停用。"
                   : "停用后仍可管理配置,但不会被新的库绑定使用"}
               </small>
               <label className="mf-files-toggle" htmlFor="mf-storage-readonly">
@@ -951,9 +833,6 @@ export function StorageEditCard({
           {step === 4 && (
             <div className="mf-files-drawer-panel">
               <h3>确认</h3>
-              <p className="mf-files-drawer-helper">
-                核对以下无凭据摘要后保存并激活完整配置
-              </p>
               <dl className="mf-files-drawer-summary">
                 {summary.map((entry) => (
                   <div key={`${entry.label}-${entry.value}`}>
@@ -985,9 +864,6 @@ export function StorageEditCard({
                   不变;请由部署注入该环境变量,或改为一个已注入的引用名后再保存。
                 </p>
               )}
-              <p className="mf-files-drawer-note">
-                保存前会检查配置及连接。检查失败时保留原配置和输入，请按提示修正后再保存。
-              </p>
             </div>
           )}
         </ScrollRegion>

@@ -695,74 +695,65 @@ function defaultOptionValue(
   );
 }
 
-/**
- * Compare an unknown copy outcome with the object the backend actually saved.
- *
- * A same-provider candidate is an option patch over its source. Explicit
- * `null` clears are validated into provider defaults, omitted options retain
- * the source value, and supported unexposed options also survive. Typed copies
- * always persist disabled regardless of the submitted enabled flag.
- */
-export function storageCopyCandidateMatchesProjection(
-  candidate: StorageSaveCandidate,
-  source: StorageFormModel,
-  target: StorageFormModel,
-): boolean {
-  if (
-    candidate.storageId !== target.values.id ||
-    candidate.name !== target.values.name ||
-    candidate.type !== target.values.type ||
-    candidate.rootPath !== target.values.rootPath ||
-    candidate.readOnly !== target.values.readOnly ||
-    target.values.enabled
-  ) {
-    return false;
-  }
+type StorageFormEffect = Pick<StorageFormModel, "values" | "unexposedOptions">;
 
-  const sameProvider = source.values.type === candidate.type;
+export function submittedStorageEffect(
+  candidate: StorageSaveCandidate,
+  source: StorageFormEffect | null,
+  copying: boolean,
+): StorageFormEffect {
+  const sameProvider = source?.values.type === candidate.type;
   const fields = STORAGE_PROVIDER_FIELDS[candidate.type];
   const exposed = new Set(fields.map((field) => field.key));
+  const options: Record<string, StorageFieldValue> = {};
   for (const field of fields) {
-    const submitted = Object.prototype.hasOwnProperty.call(
-      candidate.options,
-      field.key,
-    );
-    const current = target.values.options[field.key] ?? null;
-    let expected: StorageFieldValue;
-    if (submitted) {
-      const value = candidate.options[field.key];
-      expected =
-        value === null
+    const value = candidate.options[field.key];
+    options[field.key] =
+      value === undefined
+        ? sameProvider
+          ? (source.values.options[field.key] ??
+            (field.kind === "boolean" ? null : ""))
+          : defaultOptionValue(candidate.type, field)
+        : value === null
           ? defaultOptionValue(candidate.type, field)
-          : field.kind === "boolean"
-            ? typeof value === "boolean"
-              ? value
-              : null
-            : typeof value === "number"
-              ? String(value)
-              : value;
-    } else if (sameProvider) {
-      expected =
-        source.values.options[field.key] ??
-        (field.kind === "boolean" ? null : "");
-    } else {
-      expected = defaultOptionValue(candidate.type, field);
-    }
-    if (current !== expected) return false;
+          : typeof value === "number"
+            ? String(value)
+            : value;
   }
-
-  const expectedUnexposed = new Set(
-    sameProvider ? source.unexposedOptions : [],
-  );
+  const unexposedOptions = new Set(sameProvider ? source.unexposedOptions : []);
   for (const [key, value] of Object.entries(candidate.options)) {
     if (exposed.has(key)) continue;
-    if (value === null) expectedUnexposed.delete(key);
-    else expectedUnexposed.add(key);
+    if (value === null) unexposedOptions.delete(key);
+    else unexposedOptions.add(key);
   }
-  return (
-    target.unexposedOptions.length === expectedUnexposed.size &&
-    target.unexposedOptions.every((key) => expectedUnexposed.has(key))
-  );
+  return {
+    values: {
+      id: candidate.storageId,
+      name: candidate.name,
+      type: candidate.type,
+      rootPath: candidate.rootPath,
+      readOnly: candidate.readOnly,
+      enabled: !copying && candidate.enabled,
+      options,
+    },
+    unexposedOptions: [...unexposedOptions],
+  };
+}
+
+export function storageEffectIdentity({
+  values: { id, name, type, rootPath, readOnly, enabled, options },
+  unexposedOptions,
+}: StorageFormEffect): string {
+  return JSON.stringify([
+    id,
+    name,
+    type,
+    rootPath,
+    readOnly,
+    enabled,
+    STORAGE_PROVIDER_FIELDS[type].map(({ key }) => options[key] ?? null),
+    [...unexposedOptions].sort(),
+  ]);
 }
 
 // ---------------------------------------------------------------------------

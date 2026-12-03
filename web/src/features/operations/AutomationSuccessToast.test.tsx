@@ -24,11 +24,8 @@ describe("AutomationSuccessToast", () => {
           toast={{
             sequence: 1,
             message: "已保存",
-            taskId: "task-1",
           }}
           onClose={onClose}
-          onOpenTask={() => undefined}
-          onEditCopy={() => undefined}
         />
       </>,
     );
@@ -36,9 +33,9 @@ describe("AutomationSuccessToast", () => {
       toast: screen
         .getByRole("status")
         .closest(".mf-automation-success-toast")!,
-      action: screen.getByRole("button", { name: "查看本次任务" }),
+      action: screen.getByRole("button", { name: "关闭提示" }),
       outside: screen.getByRole("button", { name: "页面其他操作" }),
-      close: screen.getByRole("button", { name: "关闭成功提示" }),
+      close: screen.getByRole("button", { name: "关闭提示" }),
       onClose,
     };
   }

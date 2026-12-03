@@ -35,6 +35,7 @@ from mediaflow.application.automation_settings import (
     AutomationSettingsService,
 )
 from mediaflow.application.automation_workspace_commands import (
+    AUTOMATION_DEFINITION_CAP,
     AUTOMATION_DEFINITION_FORM_FIELDS,
     AutomationWorkspaceCommandService,
 )
@@ -13287,7 +13288,9 @@ class MediaFlowApi:
         }
     )
     #: Bounded Automation inventory orderings; each has one deterministic tie.
-    _AUTOMATION_DEFINITION_SORTS = frozenset({"name", "enabled", "nextRun", "latest", "limit"})
+    _AUTOMATION_DEFINITION_SORTS = frozenset(
+        {"name", "enabled", "nextRun", "latest", "limit", "published"}
+    )
 
     def _automation_now(self) -> datetime:
         """The single evaluation instant the Automation cards are computed at.
@@ -15157,7 +15160,7 @@ class MediaFlowApi:
     #: Bounded upper bound of one Automation inventory read.  The managed
     #: configuration document is itself bounded, so this only protects the read
     #: from a corrupt/unduly large section: it never truncates a supported page.
-    _AUTOMATION_INVENTORY_CAP = 10_000
+    _AUTOMATION_INVENTORY_CAP = AUTOMATION_DEFINITION_CAP
 
     @classmethod
     def _automation_definitions_query(cls, environ: dict, principal_id: str) -> dict[str, object]:
@@ -15324,6 +15327,9 @@ class MediaFlowApi:
             )
         detail = self._configuration_objects.revision_detail(active.revision_id)
         all_items = detail["objects"].get("automationTaskDefinitions", [])
+        # Focused publication appends new definitions and edits in place.
+        position = {str(item["id"]): index for index, item in enumerate(all_items)}
+        at_capacity = len(all_items) >= self._AUTOMATION_INVENTORY_CAP
         projected = self._automation_occurrences.project_definitions(
             all_items,
             configuration=active.summary(),
@@ -15354,8 +15360,12 @@ class MediaFlowApi:
         filtered = [item for item in items if self._automation_definition_matches(item, query)]
         ordered = sorted(
             filtered,
-            key=lambda item: self._automation_inventory_sort_key(
-                item, query["sort"], latest_runs.get(str(item.get("id", "")))
+            key=(
+                (lambda item: -position[str(item.get("id"))])
+                if query["sort"] == "published"
+                else lambda item: self._automation_inventory_sort_key(
+                    item, query["sort"], latest_runs.get(str(item.get("id", "")))
+                )
             ),
             reverse=query["direction"] == "desc",
         )
@@ -15388,13 +15398,19 @@ class MediaFlowApi:
                 "resourceLibraryOptions": self._automation_resource_library_options(
                     detail["objects"]
                 ),
+                "capacityReached": at_capacity,
                 "actions": {
                     "create": {
-                        "available": manage,
-                        "reason": self._organize_unavailable_reason(
-                            manage,
-                            ApiPermission.MANAGE_CONFIGURATION,
-                            "the connected API principal cannot create Automation Task Definitions",
+                        "available": manage and not at_capacity,
+                        "reason": (
+                            "已达到自动化任务上限，请先移除不用的任务。"
+                            if manage and at_capacity
+                            else self._organize_unavailable_reason(
+                                manage,
+                                ApiPermission.MANAGE_CONFIGURATION,
+                                "the connected API principal cannot create Automation "
+                                "Task Definitions",
+                            )
                         ),
                         "method": "POST",
                         "path": "/api/automation/task-definitions",
