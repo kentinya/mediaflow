@@ -1766,7 +1766,7 @@ test("corrupt published evidence is reported as unavailable, never a draft or ab
   // with an unpublished name, then corrupt only the superseded published
   // revision's definition section while keeping its revision ID, stored digest
   // and positive activation audit. Every affected browser route must render the
-  // actionable unavailable state — never the never-published Draft candidate,
+  // unavailable state — never the never-published Draft candidate,
   // never a false 404 — and the durable Draft must stay inspectable for
   // explicit correction.
   await publishNewDefinition(page);
@@ -1801,14 +1801,9 @@ test("corrupt published evidence is reported as unavailable, never a draft or ab
   // unavailable state instead of the unpublished Draft candidate or a false
   // absence.
   await connectOn(page, `/operations/automation/lifecycle/${DEFINITION_ID}`);
-  const editCard = page.getByRole("dialog");
-  await expect(editCard.getByText("无法读取该定义")).toBeVisible();
-  await expect(
-    editCard.getByText(/读取定义失败（configuration_unavailable）/),
-  ).toBeVisible();
-  await expect(
-    editCard.getByRole("button", { name: "保存", exact: true }),
-  ).toHaveCount(0);
+  const editCard = page.getByRole("dialog", { name: "读取失败" });
+  await expect(editCard).toHaveText("读取失败关闭");
+  await expect(editCard.getByRole("button")).toHaveCount(1);
   await expect(editCard.getByLabel(/任务名称/)).toHaveCount(0);
   await expect(editCard.getByText(/NEVER PUBLISHED browser draft/)).toHaveCount(
     0,
@@ -2445,11 +2440,12 @@ test("a lost removal receipt closes by the deadline and refresh verifies without
   expect((await harnessState(page)).definitions).toHaveLength(0);
 });
 
-test("copy, run and removal do not open a placeholder while reading", async ({
+test("automation entries show only a close action when opening reads fail", async ({
   page,
 }) => {
   await publishNewDefinition(page);
   await connectOn(page, "/operations/automation");
+  await page.clock.install();
   const row = page
     .getByRole("row")
     .filter({ has: page.getByText("Harness automation", { exact: true }) });
@@ -2457,21 +2453,35 @@ test("copy, run and removal do not open a placeholder while reading", async ({
   await expect(
     row.getByRole("button", { name: "复制", exact: true }),
   ).toBeVisible();
-  for (const { action, title, path, role } of [
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  for (const { entry, title, path, role } of [
     {
-      action: "复制",
+      entry: page.getByRole("link", { name: "新建自动化任务" }),
+      title: "新建自动化任务",
+      path: "**/api/operations/automation/definitions",
+      role: "dialog",
+    },
+    {
+      entry: row.getByRole("button", { name: "编辑", exact: true }),
+      title: "编辑自动化任务",
+      path: `**/api/operations/automation/definitions/${DEFINITION_ID}`,
+      role: "dialog",
+    },
+    {
+      entry: row.getByRole("button", { name: "复制", exact: true }),
       title: "复制自动化任务",
       path: "**/definitions/*/copy-candidate",
       role: "dialog",
     },
     {
-      action: "运行一次",
+      entry: row.getByRole("button", { name: "运行一次", exact: true }),
       title: "确认运行一次",
       path: "**/operations/automation/definitions",
       role: "dialog",
     },
     {
-      action: "移除",
+      entry: row.getByRole("button", { name: "移除", exact: true }),
       title: "移除自动化任务",
       path: "**/definitions/*/removal-impact",
       role: "alertdialog",
@@ -2483,27 +2493,167 @@ test("copy, run and removal do not open a placeholder while reading", async ({
     });
     await page.route(path, async (route) => {
       await gate;
-      await route.continue();
+      await route.fulfill({
+        status: 503,
+        json: { error: { code: "configuration_unavailable" } },
+      });
     });
     try {
-      await row.getByRole("button", { name: action, exact: true }).click();
-      await expect(page.getByRole(role, { name: title })).toHaveCount(0);
+      const requested = page.waitForRequest(path);
+      await entry.click();
+      await requested;
+      await expect(page.getByText("读取中…", { exact: true })).toHaveCount(0);
+      const box = await entry.boundingBox();
+      await page.clock.fastForward(1_100);
+      const hint = entry.getByText("读取中…", { exact: true });
+      await expect(hint).toBeInViewport();
+      await expect(page.getByText("读取中…", { exact: true })).toHaveCount(1);
+      expect(await entry.boundingBox()).toEqual(box);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
       await expect(
         page.locator(".mf-automation-create-background"),
       ).not.toHaveAttribute("inert");
     } finally {
       release();
     }
+    const failed = page.getByRole("dialog", { name: "读取失败" });
+    await expect(failed).toHaveText("读取失败关闭");
+    await expect(page.getByText("读取中…", { exact: true })).toHaveCount(0);
+    await expect(failed.getByRole("button")).toHaveCount(1);
+    await failed.getByRole("button", { name: "关闭" }).click();
+    await expect(failed).toHaveCount(0);
+    await expect(page).toHaveURL(/\/operations\/automation$/);
+    await expect(entry).toBeFocused();
+    await page.unroute(path);
+
+    await entry.click();
     const card = page.getByRole(role, { name: title });
     await expect(card).toBeVisible();
     await card.getByRole("button", { name: "取消", exact: true }).click();
     await expect(card).toHaveCount(0);
-    await page.unroute(path);
   }
+  expect(pageErrors).toEqual([]);
   expect(
     api.filter(
       (call) =>
         call.method !== "GET" && !call.path.endsWith("/schedule-preview"),
     ),
   ).toHaveLength(0);
+});
+
+test("slow row editing shows a delayed hint and times out without reopening on a late reply", async ({
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await connectOn(page, "/operations/automation");
+  await page.clock.install();
+  const edit = page
+    .getByRole("row")
+    .filter({ has: page.getByText("Harness automation", { exact: true }) })
+    .getByRole("button", { name: "编辑", exact: true });
+  const anyDialog = page.getByRole("dialog");
+  const hint = page.getByText("读取中…", { exact: true });
+  const failure = page.getByRole("dialog", { name: "读取失败", exact: true });
+  const target = `**/api/operations/automation/definitions/${DEFINITION_ID}`;
+  const requests = recordApiCalls(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let lateReply!: () => void;
+  const finished = new Promise<void>((resolve) => {
+    lateReply = resolve;
+  });
+  await page.route(
+    target,
+    async (route) => {
+      const response = await route.fetch();
+      await held;
+      // The deadline aborts the browser request. The server can still have
+      // finished the read, but its late result must not open an editor.
+      await route.fulfill({ response }).catch(() => {});
+      lateReply();
+    },
+    { times: 1 },
+  );
+  try {
+    const started = page.waitForRequest(target);
+    await edit.click();
+    await started;
+    await edit.click();
+    await page.clock.fastForward(500);
+    await expect(hint).toHaveCount(0);
+    await page.clock.fastForward(2_500);
+    await expect(edit.getByText("读取中…", { exact: true })).toBeVisible();
+    await expect(anyDialog).toHaveCount(0);
+    expect(
+      requests.filter((call) =>
+        call.path.endsWith(`/definitions/${DEFINITION_ID}`),
+      ),
+    ).toHaveLength(1);
+    await page.clock.fastForward(5_000);
+    await expect(failure).toHaveText("读取失败关闭");
+    await expect(hint).toHaveCount(0);
+    release();
+    await finished;
+    await expect(failure).toHaveText("读取失败关闭");
+    await failure.getByRole("button", { name: "关闭" }).click();
+    await expect(anyDialog).toHaveCount(0);
+  } finally {
+    release();
+  }
+
+  // A genuinely slow successful read still opens the complete form.
+  let allowSuccess!: () => void;
+  const successGate = new Promise<void>((resolve) => {
+    allowSuccess = resolve;
+  });
+  await page.route(
+    target,
+    async (route) => {
+      await successGate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    const started = page.waitForRequest(target);
+    await edit.click();
+    await started;
+    await page.clock.fastForward(3_000);
+    await expect(hint).toBeVisible();
+    await expect(anyDialog).toHaveCount(0);
+  } finally {
+    allowSuccess();
+  }
+  await expect(page.getByLabel(/任务名称/)).toHaveValue("Harness automation");
+  await expect(hint).toHaveCount(0);
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(anyDialog).toHaveCount(0);
+
+  // Navigating within the workspace cancels the old entry as well.
+  let releaseAbandoned!: () => void;
+  const abandoned = new Promise<void>((resolve) => {
+    releaseAbandoned = resolve;
+  });
+  await page.route(target, () => abandoned, { times: 1 });
+  try {
+    const started = page.waitForRequest(target);
+    await edit.click();
+    await started;
+    await page.clock.fastForward(1_100);
+    await expect(hint).toBeVisible();
+    const cancelled = page.waitForEvent("requestfailed", {
+      predicate: (request) =>
+        request.url().endsWith(`/definitions/${DEFINITION_ID}`),
+    });
+    await page.getByRole("button", { name: "执行记录", exact: true }).click();
+    await cancelled;
+    await expect(hint).toHaveCount(0);
+    await page.clock.fastForward(8_000);
+    await expect(anyDialog).toHaveCount(0);
+  } finally {
+    releaseAbandoned();
+  }
 });

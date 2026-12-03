@@ -1068,7 +1068,7 @@ describe("Storage management journey", () => {
     expect(within(drawer).queryByText(/Storage root read/)).toBeNull();
   });
 
-  it("retries a failed detail read without duplicating the view's check", async () => {
+  it("closes a failed detail read and runs one check after reopening View", async () => {
     let detailReads = 0;
     let resolveRetry: (response: Response) => void = () => {};
     const pendingRetry = new Promise<Response>((resolve) => {
@@ -1097,21 +1097,22 @@ describe("Storage management journey", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(
-      await screen.findByRole("button", { name: "查看 Local source" }),
-    );
-    const failed = await screen.findByRole("dialog", {
-      name: "存储详情不可用",
+    const view = await screen.findByRole("button", {
+      name: "查看 Local source",
     });
+    await userEvent.click(view);
+    const failed = await screen.findByRole("dialog", { name: "读取失败" });
     expect(storageCheckPosts(fetchMock)).toHaveLength(0);
-    const issue = within(failed).getByRole("alert", { name: "存储详情问题" });
-    const retry = within(issue).getByRole("button", { name: "重新读取" });
-    await userEvent.click(retry);
-    expect(failed).toBeVisible();
-    expect(issue).toHaveTextContent("无法读取该存储的详情");
-    expect(retry).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(retry);
+    const close = within(failed).getByRole("button", { name: "关闭" });
+    expect(within(failed).getAllByRole("button")).toEqual([close]);
+    expect(failed).toHaveTextContent(/^读取失败关闭$/);
+    await userEvent.click(close);
+    await waitFor(() => expect(failed).not.toBeInTheDocument());
+    expect(view).toHaveFocus();
+    expect(detailReads).toBe(1);
+    await userEvent.click(view);
     expect(detailReads).toBe(2);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(storageCheckPosts(fetchMock)).toHaveLength(0);
     resolveRetry(jsonResponse(detailPayload(STORAGE_LOCAL)));
     await screen.findByRole("dialog", { name: "存储详情 Local source" });
@@ -3618,7 +3619,7 @@ describe("Storage lifecycle actions", () => {
     },
   );
 
-  it("enables despite truncated references and supports a failed preflight retry", async () => {
+  it("closes a failed enable read and still enables with truncated references", async () => {
     const disabled = {
       ...STORAGE_R2,
       enabled: false,
@@ -3700,35 +3701,26 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
+    const more = await screen.findByLabelText("更多操作 R2 media");
+    await userEvent.click(more);
     await userEvent.click(screen.getByRole("menuitem", { name: "启用" }));
-    const failedRead = await screen.findByRole("dialog", {
-      name: "启用存储 R2 media",
-    });
-    expect(await within(failedRead).findByText(/无法读取该存储/)).toBeVisible();
-    await userEvent.click(
-      within(failedRead).getByRole("button", { name: "重新读取" }),
-    );
-    expect(await within(failedRead).findByText(/共 3 项库引用/)).toBeVisible();
-    expect(
-      within(failedRead).getByRole("button", { name: "确认启用" }),
-    ).toBeEnabled();
-    expect(within(failedRead).queryByText("仍有启用的库引用")).toBeNull();
-    await userEvent.click(
-      within(failedRead).getByRole("button", { name: "取消" }),
-    );
+    const failed = await screen.findByRole("dialog", { name: "读取失败" });
+    const close = within(failed).getByRole("button", { name: "关闭" });
+    expect(within(failed).getAllByRole("button")).toEqual([close]);
+    expect(failed).toHaveTextContent(/^读取失败关闭$/);
+    await userEvent.click(close);
+    await waitFor(() => expect(failed).not.toBeInTheDocument());
+    expect(more).toHaveFocus();
     expect(enablePosts).toBe(0);
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "启用存储 R2 media" }),
-      ).toBeNull(),
-    );
+    expect(authorityAttempts).toBe(1);
 
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
+    await userEvent.click(more);
     await userEvent.click(screen.getByRole("menuitem", { name: "启用" }));
     const enabled = await screen.findByRole("dialog", {
       name: "启用存储 R2 media",
     });
+    expect(within(enabled).getByText(/共 3 项库引用/)).toBeVisible();
+    expect(within(enabled).queryByText("仍有启用的库引用")).toBeNull();
     const confirmEnable = within(enabled).getByRole("button", {
       name: "确认启用",
     });
@@ -4806,10 +4798,13 @@ describe("Storage Add/Edit drawer", () => {
     renderApp("/storage");
     const entry = await screen.findByRole("button", { name: "编辑 NAS 媒体" });
     await userEvent.click(entry);
-    expect(
-      await screen.findByText(/该存储已不在当前 Active 配置中/),
-    ).toBeVisible();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    const failed = await screen.findByRole("dialog", { name: "读取失败" });
+    const close = within(failed).getByRole("button", { name: "关闭" });
+    expect(screen.getAllByRole("dialog")).toEqual([failed]);
+    expect(within(failed).getAllByRole("button")).toEqual([close]);
+    expect(failed).toHaveTextContent(/^读取失败关闭$/);
+    await userEvent.click(close);
+    await waitFor(() => expect(failed).not.toBeInTheDocument());
     expect(entry).toHaveFocus();
     expect(commandCalls(fetchMock, "PUT")).toHaveLength(0);
   });

@@ -428,6 +428,7 @@ export function AutomationDefinitionFormFields({
                   disabled={sourceLibrary === undefined}
                   aria-disabled={locked || undefined}
                   aria-haspopup="dialog"
+                  id="automation-create-browse-directory"
                   onClick={openDirectoryBrowser}
                 >
                   浏览目录

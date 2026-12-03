@@ -16,6 +16,12 @@
  * "no longer present" or "current state unconfirmable".
  */
 
+import { CardOpeningHint } from "../../shared/ui/CardOpeningHint";
+import { ReadFailureCard } from "../../shared/ui/ReadFailureCard";
+import {
+  readOpeningCard,
+  useCardOpeningTimeout,
+} from "../../shared/ui/card-opening-read";
 import {
   awaitAutomationReceipt,
   readAutomationPublication,
@@ -80,7 +86,6 @@ export interface AutomationCreateDialogProps {
   readonly onClose: () => void;
   readonly onFeedback?: (message: string) => void;
   readonly onReceiptPending?: () => void;
-  readonly onOpenFailure?: (message: string) => void;
   /**
    * One confirmed create (or its reconciliation) for the list feedback. The
    * definition is the definition the list should present: the proved
@@ -213,7 +218,6 @@ export function AutomationCreateDialog({
   onClose,
   onFeedback,
   onReceiptPending,
-  onOpenFailure,
   onCreated,
 }: AutomationCreateDialogProps) {
   const token = useAuthToken();
@@ -261,20 +265,13 @@ export function AutomationCreateDialog({
     writePendingAutomationPublication(principalId, "create", value);
   };
 
-  const card = useAutomationCardExit({
-    onClose,
-    ready: form !== null,
-    shouldBlockLeave: () =>
-      submittingRef.current || (dirty && pendingPublication === null),
-    isSubmitting: () => submittingRef.current,
-    hasUnsavedInput: () => dirty && pendingPublication === null,
-    onDiscardCommitted: () => setDirty(false),
-    focusReturnId: "automation-create-entry",
-  });
-
   const authorityQuery = useQuery({
     queryKey: ["operations.automation-lifecycle-authority"],
-    queryFn: () => fetchAutomationFormAuthority(token),
+    queryFn: ({ signal }) =>
+      readOpeningCard(
+        (read) => fetchAutomationFormAuthority(token, read),
+        signal,
+      ),
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,
@@ -289,6 +286,24 @@ export function AutomationCreateDialog({
     authorityResult !== undefined && !authorityResult.ok
       ? authorityResult
       : null;
+
+  const openError =
+    form === null &&
+    ((!authorityQuery.isFetching &&
+      (authorityFailed !== null || authorityQuery.isError)) ||
+      (!principalIdentity.resolved &&
+        principalIdentity.reason === "unavailable"));
+  const timedOut = useCardOpeningTimeout(form !== null || openError);
+  const card = useAutomationCardExit({
+    onClose,
+    ready: form !== null && !timedOut,
+    shouldBlockLeave: () =>
+      submittingRef.current || (dirty && pendingPublication === null),
+    isSubmitting: () => submittingRef.current,
+    hasUnsavedInput: () => dirty && pendingPublication === null,
+    onDiscardCommitted: () => setDirty(false),
+    focusReturnId: "automation-create-entry",
+  });
 
   // Initialize only once the authority and principal have been read.
   useEffect(() => {
@@ -733,16 +748,16 @@ export function AutomationCreateDialog({
     }
   }, [form, pendingPublication, onReceiptPending, onClose]);
 
-  const openError =
-    form === null &&
-    (authorityFailed !== null ||
-      authorityQuery.isError ||
-      (!principalIdentity.resolved &&
-        principalIdentity.reason === "unavailable"));
-  useEffect(() => {
-    if (openError) onOpenFailure?.("无法打开新建表单，请刷新后重试。");
-  }, [openError, onOpenFailure]);
-  if (form === null || authorityModel === null) return null;
+  if (openError || timedOut) {
+    return (
+      <ReadFailureCard
+        onClose={onClose}
+        fallbackFocusId="automation-create-entry"
+      />
+    );
+  }
+  if (form === null || authorityModel === null)
+    return <CardOpeningHint entryId="automation-create-entry" />;
   return (
     <>
       <AutomationCardShell

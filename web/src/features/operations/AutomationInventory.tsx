@@ -280,7 +280,7 @@ export function AutomationDefinitionRow({
           {onEdit !== null && (
             <button
               type="button"
-              className="mf-button mf-button-secondary"
+              className="mf-button mf-button-secondary mf-card-opening-invoker"
               id={`automation-edit-entry-${definition.document.id}`}
               data-automation-edit-entry={definition.document.id}
               onClick={onEdit}
@@ -292,7 +292,7 @@ export function AutomationDefinitionRow({
             <button
               type="button"
               id={`automation-copy-entry-${definition.document.id}`}
-              className="mf-button mf-button-secondary"
+              className="mf-button mf-button-secondary mf-card-opening-invoker"
               data-automation-copy-entry={definition.document.id}
               onClick={onCopy}
             >
@@ -303,7 +303,7 @@ export function AutomationDefinitionRow({
             <button
               type="button"
               id={`automation-run-once-entry-${definition.document.id}`}
-              className="mf-button mf-button-secondary"
+              className="mf-button mf-button-secondary mf-card-opening-invoker"
               onClick={onRunOnce}
             >
               运行一次
@@ -313,7 +313,7 @@ export function AutomationDefinitionRow({
             <button
               type="button"
               id={`automation-remove-entry-${definition.document.id}`}
-              className="mf-button mf-button-secondary"
+              className="mf-button mf-button-secondary mf-card-opening-invoker"
               data-automation-remove-entry={definition.document.id}
               onClick={(event) => onRemove(event.currentTarget)}
             >

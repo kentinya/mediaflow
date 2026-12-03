@@ -601,7 +601,7 @@ describe("AutomationLifecyclePage", () => {
     ).toBe(false);
   });
 
-  it("renders no control when the authority document is malformed", async () => {
+  it("shows only a close action when the authority document is malformed", async () => {
     recordingFetch((call) => {
       if (call.url === "/api/auth/principal") {
         return principalResponse();
@@ -627,16 +627,18 @@ describe("AutomationLifecyclePage", () => {
     });
     await connect();
     renderApp("/operations/automation/lifecycle/nightly");
-    await screen.findByText("自动化配置不可用");
+    const failed = await screen.findByRole("dialog", { name: "读取失败" });
+    expect(within(failed).getAllByRole("button")).toEqual([
+      within(failed).getByRole("button", { name: "关闭" }),
+    ]);
+    expect(failed).toHaveTextContent(/^读取失败关闭$/);
     expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
   });
 
   it("reports corrupt published evidence as unavailable, never a draft candidate", async () => {
     // P1 regression: the backend now answers the affected lifecycle read with
-    // the actionable configuration_unavailable state when a removed
-    // definition's published revision is structurally corrupt. The page must
-    // render that bounded recovery, never a never-published Draft candidate and
-    // never an editable definition.
+    // configuration_unavailable when the published evidence is corrupt. The
+    // edit entry must not present a draft candidate or an editable definition.
     const calls = recordingFetch((call) => {
       if (call.url === "/api/auth/principal") {
         return principalResponse();
@@ -674,11 +676,11 @@ describe("AutomationLifecyclePage", () => {
     });
     await connect();
     renderApp("/operations/automation/lifecycle/nightly");
-    await screen.findByText("无法读取该定义");
-    // The bounded recovery is offered and the unavailable evidence is named.
-    expect(
-      screen.getByText(/读取定义失败（configuration_unavailable）/),
-    ).toBeVisible();
+    const failed = await screen.findByRole("dialog", { name: "读取失败" });
+    expect(within(failed).getAllByRole("button")).toEqual([
+      within(failed).getByRole("button", { name: "关闭" }),
+    ]);
+    expect(failed).toHaveTextContent(/^读取失败关闭$/);
     expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
     expect(screen.queryByLabelText(/任务名称/)).toBeNull();
     expect(screen.queryByText("draft-only")).toBeNull();

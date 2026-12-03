@@ -568,11 +568,15 @@ describe("Automation list Run once", () => {
     const calls = recordingFetch((call) => baseResponder(list)(call));
     const { table } = await renderConnected();
     const target = within(row(table));
-    await user.click(target.getByRole("button", { name: "运行一次" }));
-    expect(
-      await screen.findByText("无法读取本次运行所需的配置，请刷新后重试。"),
-    ).toBeVisible();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    const run = target.getByRole("button", { name: "运行一次" });
+    await user.click(run);
+    const failed = await screen.findByRole("dialog", { name: "读取失败" });
+    const close = within(failed).getByRole("button", { name: "关闭" });
+    expect(within(failed).getAllByRole("button")).toEqual([close]);
+    expect(failed).toHaveTextContent(/^读取失败关闭$/);
+    await user.click(close);
+    await waitFor(() => expect(failed).not.toBeInTheDocument());
+    expect(run).toHaveFocus();
     expect(
       calls.filter(
         (call) => call.method === "POST" && call.url.endsWith("/run-once"),

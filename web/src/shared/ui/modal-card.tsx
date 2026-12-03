@@ -381,7 +381,7 @@ export interface ModalCardShellProps {
   /** Stable accessible name when the visible heading alone is ambiguous. */
   readonly accessibleName?: string;
   readonly description: ReactNode;
-  readonly closeLabel: string;
+  readonly closeLabel: string | null;
   /** Stable id for the shared close control when a stacked card returns focus. */
   readonly closeButtonId?: string;
   readonly closeDisabled: boolean;
@@ -497,20 +497,22 @@ export function ModalCardShell({
               <p>{description}</p>
             )}
           </div>
-          <button
-            type="button"
-            className="mf-modal-close"
-            id={closeButtonId}
-            aria-label={closeLabel}
-            disabled={!keepCloseStyle && closeDisabled}
-            aria-disabled={keepCloseStyle && closeDisabled ? true : undefined}
-            onClick={() => {
-              if (closeDisabled) return;
-              onRequestClose();
-            }}
-          >
-            ×
-          </button>
+          {closeLabel !== null && (
+            <button
+              type="button"
+              className="mf-modal-close"
+              id={closeButtonId}
+              aria-label={closeLabel}
+              disabled={!keepCloseStyle && closeDisabled}
+              aria-disabled={keepCloseStyle && closeDisabled ? true : undefined}
+              onClick={() => {
+                if (closeDisabled) return;
+                onRequestClose();
+              }}
+            >
+              ×
+            </button>
+          )}
         </header>
         {children === undefined ? null : scrollBody ? (
           <ScrollRegion

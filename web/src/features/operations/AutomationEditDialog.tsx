@@ -28,6 +28,12 @@ import {
  * poses as the present saved state and never receives a new baseline.
  */
 
+import { CardOpeningHint } from "../../shared/ui/CardOpeningHint";
+import { ReadFailureCard } from "../../shared/ui/ReadFailureCard";
+import {
+  readOpeningCard,
+  useCardOpeningTimeout,
+} from "../../shared/ui/card-opening-read";
 import {
   useCallback,
   useEffect,
@@ -127,7 +133,6 @@ function candidateAuthorityOf(
 export interface AutomationEditDialogProps {
   readonly definitionId: string;
   readonly onClose: () => void;
-  readonly onOpenFailure?: (message: string) => void;
   readonly onReceiptPending?: () => void;
   readonly onFeedback?: (message: string) => void;
   /** Return the confirmed Save to the list after the card exits. */
@@ -138,7 +143,6 @@ export function AutomationEditDialog({
   definitionId,
   onClose,
   onSaved,
-  onOpenFailure,
   onReceiptPending,
   onFeedback,
 }: AutomationEditDialogProps) {
@@ -170,7 +174,11 @@ export function AutomationEditDialog({
 
   const authorityQuery = useQuery({
     queryKey: ["operations.automation-lifecycle-authority"],
-    queryFn: () => fetchAutomationFormAuthority(token),
+    queryFn: ({ signal }) =>
+      readOpeningCard(
+        (read) => fetchAutomationFormAuthority(token, read),
+        signal,
+      ),
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,
@@ -178,7 +186,11 @@ export function AutomationEditDialog({
   });
   const editQuery = useQuery({
     queryKey: ["operations.automation-lifecycle-edit", definitionId],
-    queryFn: () => fetchAutomationEditProjection(token, definitionId),
+    queryFn: ({ signal }) =>
+      readOpeningCard(
+        (read) => fetchAutomationEditProjection(token, definitionId, read),
+        signal,
+      ),
     enabled: token !== null && editing,
     retry: false,
     refetchOnWindowFocus: false,
@@ -404,9 +416,22 @@ export function AutomationEditDialog({
     () => setInitialPreviewReady(true),
     [setInitialPreviewReady],
   );
+  const openError =
+    !opened &&
+    ((!authorityQuery.isFetching &&
+      !editQuery.isFetching &&
+      (editFailed ||
+        editQuery.isError ||
+        authorityQuery.isError ||
+        (authority !== undefined && !authority.ok))) ||
+      (!principalIdentity.resolved &&
+        principalIdentity.reason === "unavailable"));
+  const timedOut = useCardOpeningTimeout(
+    (opened && initialPreviewReady) || openError,
+  );
   const card = useAutomationCardExit({
     onClose,
-    ready: opened && initialPreviewReady,
+    ready: opened && initialPreviewReady && !timedOut,
     shouldBlockLeave: () =>
       (dirty && pendingPublication === null) || submittingRef.current,
     isSubmitting: () => submittingRef.current,
@@ -430,6 +455,10 @@ export function AutomationEditDialog({
   ) : null;
   const withConfirmation = (shell: ReactNode): ReactNode => (
     <>
+      <CardOpeningHint
+        entryId={`automation-edit-entry-${definitionId}`}
+        pending={!initialPreviewReady}
+      />
       {shell}
       {confirmation}
     </>
@@ -465,20 +494,16 @@ export function AutomationEditDialog({
     }
   }, [publicationOverride, pendingPublication, onReceiptPending, onClose]);
 
-  const openError =
-    !opened &&
-    ((!authorityQuery.isFetching &&
-      !editQuery.isFetching &&
-      (editFailed ||
-        editQuery.isError ||
-        authorityQuery.isError ||
-        (authority !== undefined && !authority.ok))) ||
-      (!principalIdentity.resolved &&
-        principalIdentity.reason === "unavailable"));
-  useEffect(() => {
-    if (openError) onOpenFailure?.("无法读取当前任务，请刷新后再编辑。");
-  }, [openError, onOpenFailure]);
-  if (!opened || currentForm === null || authorityModel === null) return null;
+  if (openError || timedOut) {
+    return (
+      <ReadFailureCard
+        onClose={onClose}
+        fallbackFocusId={`automation-edit-entry-${definitionId}`}
+      />
+    );
+  }
+  if (!opened || currentForm === null || authorityModel === null)
+    return withConfirmation(null);
   {
     const validationIssues = validateCreateForm(currentForm, authorityModel);
     const valid = validationIssues.length === 0;

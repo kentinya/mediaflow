@@ -538,10 +538,28 @@ test("browses a confined directory in a separate card without shifting the form"
     },
     { times: 1 },
   );
+  await page.clock.install();
   const readStarted = page.waitForRequest(files);
   try {
     await browse.click();
     await readStarted;
+    const hint = browse.getByText("读取中…", { exact: true });
+    await page.clock.fastForward(500);
+    await expect(hint).toHaveCount(0);
+    const buttonBox = (await browse.boundingBox())!;
+    const input = form.getByLabel("来源子目录");
+    const inputBox = await input.boundingBox();
+    await page.clock.fastForward(600);
+    await expect(hint).toBeInViewport({ ratio: 1 });
+    const hintBox = (await hint.boundingBox())!;
+    expect(hintBox.x).toBeGreaterThan(buttonBox.x + buttonBox.width);
+    expect(hintBox.y + hintBox.height / 2).toBeCloseTo(
+      buttonBox.y + buttonBox.height / 2,
+      0,
+    );
+    expect(await browse.boundingBox()).toEqual(buttonBox);
+    expect(await input.boundingBox()).toEqual(inputBox);
+    await expect(browse).toHaveClass("mf-button mf-button-secondary");
     await expect(picker).toHaveCount(0);
     await expect(form).not.toHaveAttribute("inert");
     expect(await position()).toBe(before);
@@ -549,15 +567,20 @@ test("browses a confined directory in a separate card without shifting the form"
     release();
   }
 
-  await expect(picker.getByRole("alert")).toContainText("无法读取此目录");
+  const failed = page.getByRole("dialog", { name: "读取失败" });
+  await expect(failed).toHaveText("读取失败关闭");
+  await expect(form.getByText("读取中…", { exact: true })).toHaveCount(0);
+  await expect(failed.getByRole("button")).toHaveCount(1);
   await expect(form).toHaveAttribute("inert");
-  await expect(
-    picker.getByRole("button", { name: "选择资源库根目录" }),
-  ).toBeDisabled();
-  await expect(
-    picker.getByRole("button", { name: "关闭目录选择" }),
-  ).toBeFocused();
-  await picker.getByRole("button", { name: "重试读取此目录" }).click();
+  await expect(picker).toHaveCount(0);
+  const close = failed.getByRole("button", { name: "关闭" });
+  await expect(close).toBeFocused();
+  await close.click();
+  await expect(failed).toHaveCount(0);
+  await expect(browse).toBeFocused();
+  expect(await position()).toBe(before);
+  await expect(form.getByLabel(/任务名称/)).toHaveValue("目录范围任务");
+  await browse.click();
   await expect(picker.getByText("Live", { exact: true })).toBeVisible();
 
   const enterLive = () =>
@@ -566,6 +589,26 @@ test("browses a confined directory in a separate card without shifting the form"
       .filter({ hasText: "Live" })
       .getByRole("button", { name: "进入" })
       .click();
+  // Opening a nested folder can also fail after the picker is already visible.
+  await page.route(
+    files,
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: { code: "storage_browser_provider_unavailable" } },
+      }),
+    { times: 1 },
+  );
+  await enterLive();
+  await expect(failed).toHaveText("读取失败关闭");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(failed).toHaveCount(0);
+  await expect(browse).toBeFocused();
+  await expect(form.getByLabel(/任务名称/)).toHaveValue("目录范围任务");
+  expect(await position()).toBe(before);
+
+  await browse.click();
   await enterLive();
   await expect(picker.getByText("当前目录：Live")).toBeVisible();
   await expect(picker.getByText("Gamma-Directory")).toBeVisible();

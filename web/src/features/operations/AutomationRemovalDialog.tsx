@@ -2,6 +2,12 @@ import {
   awaitAutomationReceipt,
   readAutomationRemoval,
 } from "./automation-receipt";
+import { CardOpeningHint } from "../../shared/ui/CardOpeningHint";
+import { ReadFailureCard } from "../../shared/ui/ReadFailureCard";
+import {
+  readOpeningCard,
+  useCardOpeningTimeout,
+} from "../../shared/ui/card-opening-read";
 import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AutomationFormMessage } from "./automation-form-message";
@@ -53,14 +59,12 @@ export function AutomationRemovalDialog({
   sourceName,
   onClose,
   onRemoved,
-  onOpenFailure,
   onReceiptPending,
   onFeedback,
 }: {
   readonly sourceId: string;
   readonly sourceName: string;
   readonly onClose: () => void;
-  readonly onOpenFailure?: (message: string) => void;
   readonly onReceiptPending?: () => void;
   readonly onFeedback?: (message: string) => void;
   readonly onRemoved: (
@@ -102,7 +106,11 @@ export function AutomationRemovalDialog({
   };
   const impactQuery = useQuery({
     queryKey: ["operations.automation-removal-impact", sourceId],
-    queryFn: () => fetchAutomationRemovalImpact(token, sourceId),
+    queryFn: ({ signal }) =>
+      readOpeningCard(
+        (read) => fetchAutomationRemovalImpact(token, sourceId, read),
+        signal,
+      ),
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,
@@ -110,7 +118,11 @@ export function AutomationRemovalDialog({
   });
   const authorityQuery = useQuery({
     queryKey: ["operations.automation-lifecycle-authority"],
-    queryFn: () => fetchAutomationFormAuthority(token),
+    queryFn: ({ signal }) =>
+      readOpeningCard(
+        (read) => fetchAutomationFormAuthority(token, read),
+        signal,
+      ),
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,
@@ -155,18 +167,15 @@ export function AutomationRemovalDialog({
       !authorityQuery.isFetching &&
       (failed || activeMismatch)) ||
       identityUnavailable);
+  const timedOut = useCardOpeningTimeout(opened || openError);
   const layer = useModalLayer({
-    active: opened,
-    scrollLock: opened,
+    active: opened && !timedOut,
+    scrollLock: opened && !timedOut,
     onEscape: requestClose,
     escapeDisabled: () => locked,
     fallbackFocusId: `automation-remove-entry-${sourceId}`,
     fallbackFocus: () => document.getElementById("automation-create-entry"),
   });
-
-  useEffect(() => {
-    if (openError) onOpenFailure?.("无法读取当前任务，请刷新后再移除。");
-  }, [openError, onOpenFailure]);
 
   useEffect(() => {
     if (opened) cancelRef.current?.focus();
@@ -286,7 +295,16 @@ export function AutomationRemovalDialog({
   }
 
   const references = impact?.referenceTotal ?? null;
-  if (!opened) return null;
+  if (openError || timedOut) {
+    return (
+      <ReadFailureCard
+        onClose={onClose}
+        fallbackFocusId={`automation-remove-entry-${sourceId}`}
+      />
+    );
+  }
+  if (!opened)
+    return <CardOpeningHint entryId={`automation-remove-entry-${sourceId}`} />;
   return (
     <ModalCardShell
       layerRef={layer.layerRef}

@@ -9204,8 +9204,7 @@ tr[aria-selected="true"] {
   flex: 0 0 auto;
 }
 
-.mf-automation-source-directory-body > .mf-button,
-.mf-automation-create-directory-error .mf-button {
+.mf-automation-source-directory-body > .mf-button {
   align-self: start;
 }
 
@@ -9337,19 +9336,6 @@ tr[aria-selected="true"] {
   min-height: 32px;
   padding: 4px 10px;
   font-size: 12.5px;
-}
-
-.mf-automation-create-directory-error {
-  padding: 9px 11px;
-  border: 1px solid var(--theme-edge-strong);
-  border-radius: 8px;
-  background: var(--theme-bad-bg);
-  color: var(--theme-bad);
-  font-size: 13px;
-}
-
-.mf-automation-create-directory-error p {
-  margin: 4px 0 8px;
 }
 
 .mf-automation-create-footer {
@@ -9925,6 +9911,41 @@ tr[aria-selected="true"] {
    Storage Copy card keep this exact width on every detail surface. */
 .mf-modal-card-detail {
   width: min(680px, 100%);
+}
+
+.mf-card-opening-invoker,
+#automation-create-browse-directory {
+  position: relative;
+}
+
+.mf-card-opening-hint {
+  position: absolute;
+  z-index: 2;
+  inset-block-end: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 5px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 5px;
+  background: var(--theme-panel);
+  color: var(--theme-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.mf-card-opening-hint[data-placement="right"] {
+  inset-block-start: 50%;
+  inset-block-end: auto;
+  left: calc(100% + 8px);
+  transform: translateY(-50%);
+}
+
+.mf-modal-card.mf-read-failure-card {
+  width: min(360px, 100%);
+  height: auto;
 }
 
 /* The approved Storage view card alone is wider on desktop and sizes to its

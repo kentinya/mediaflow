@@ -9,6 +9,12 @@
  * and generated candidate ID for read-only reconciliation.
  */
 
+import { CardOpeningHint } from "../../shared/ui/CardOpeningHint";
+import { ReadFailureCard } from "../../shared/ui/ReadFailureCard";
+import {
+  readOpeningCard,
+  useCardOpeningTimeout,
+} from "../../shared/ui/card-opening-read";
 import {
   awaitAutomationReceipt,
   readAutomationCopy,
@@ -151,14 +157,12 @@ export function AutomationCopyDialog({
   onClose,
   onFeedback,
   onReceiptPending,
-  onOpenFailure,
   onCopied,
 }: {
   readonly sourceId: string;
   readonly onClose: () => void;
   readonly onFeedback?: (message: string) => void;
   readonly onReceiptPending?: () => void;
-  readonly onOpenFailure?: (message: string) => void;
   readonly onCopied: (outcome: AutomationCopiedOutcome) => void;
 }) {
   const token = useAuthToken();
@@ -174,7 +178,11 @@ export function AutomationCopyDialog({
 
   const candidateQuery = useQuery({
     queryKey: ["operations.automation-copy-candidate", sourceId],
-    queryFn: () => fetchAutomationCopyCandidate(token, sourceId),
+    queryFn: ({ signal }) =>
+      readOpeningCard(
+        (read) => fetchAutomationCopyCandidate(token, sourceId, read),
+        signal,
+      ),
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,
@@ -182,7 +190,11 @@ export function AutomationCopyDialog({
   });
   const authorityQuery = useQuery({
     queryKey: ["operations.automation-lifecycle-authority"],
-    queryFn: () => fetchAutomationFormAuthority(token),
+    queryFn: ({ signal }) =>
+      readOpeningCard(
+        (read) => fetchAutomationFormAuthority(token, read),
+        signal,
+      ),
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,
@@ -242,9 +254,20 @@ export function AutomationCopyDialog({
     () => setInitialPreviewReady(true),
     [setInitialPreviewReady],
   );
+  const openError =
+    form === null &&
+    ((failed && !candidateQuery.isFetching && !authorityQuery.isFetching) ||
+      (activeMismatch &&
+        !candidateQuery.isFetching &&
+        !authorityQuery.isFetching) ||
+      (!principalIdentity.resolved &&
+        principalIdentity.reason === "unavailable"));
+  const timedOut = useCardOpeningTimeout(
+    (form !== null && initialPreviewReady) || openError,
+  );
   const card = useAutomationCardExit({
     onClose,
-    ready: form !== null && initialPreviewReady,
+    ready: form !== null && initialPreviewReady && !timedOut,
     shouldBlockLeave: () =>
       submittingRef.current || (dirty && pending === null),
     isSubmitting: () => submittingRef.current,
@@ -293,7 +316,7 @@ export function AutomationCopyDialog({
     sourceId,
   ]);
 
-  const formReady = form !== null && initialPreviewReady;
+  const formReady = form !== null && initialPreviewReady && !timedOut;
   useEffect(() => {
     if (!formReady || card.closing) return;
     const timer = window.setTimeout(() => {
@@ -480,20 +503,24 @@ export function AutomationCopyDialog({
     }
   }
 
-  const openError =
-    form === null &&
-    ((failed && !candidateQuery.isFetching && !authorityQuery.isFetching) ||
-      (activeMismatch &&
-        !candidateQuery.isFetching &&
-        !authorityQuery.isFetching) ||
-      (!principalIdentity.resolved &&
-        principalIdentity.reason === "unavailable"));
-  useEffect(() => {
-    if (openError) onOpenFailure?.("无法读取复制内容，请刷新后重试。");
-  }, [openError, onOpenFailure]);
-  if (form === null || authority === null) return null;
+  if (openError || timedOut) {
+    return (
+      <ReadFailureCard
+        onClose={onClose}
+        fallbackFocusId={`automation-copy-entry-${sourceId}`}
+      />
+    );
+  }
+  const openingHint = (
+    <CardOpeningHint
+      entryId={`automation-copy-entry-${sourceId}`}
+      pending={!initialPreviewReady}
+    />
+  );
+  if (form === null || authority === null) return <>{openingHint}</>;
   return (
     <>
+      {openingHint}
       <AutomationCardShell
         layerRef={card.layerRef}
         closing={card.closing || card.formExiting}

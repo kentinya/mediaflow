@@ -915,7 +915,7 @@ test("lifecycle feedback finishes the backdrop fade before moving the list after
   expect(writes).toEqual([`/api/storages/${id}`]);
 });
 
-test("opens complete Add, Edit and Copy forms only after their reads", async ({
+test("opens complete Add, Edit and Copy forms after closing a failed read and reopening", async ({
   page,
 }) => {
   await openStorage(page);
@@ -967,15 +967,21 @@ test("opens complete Add, Edit and Copy forms only after their reads", async ({
     });
     await page.route(attempt.path, async (route) => {
       await held;
-      await route.continue();
+      await route.fulfill({
+        status: 503,
+        json: { error: { code: "service_unavailable" } },
+      });
     });
-    const before = await background();
-    try {
-      const requested = page.waitForRequest(attempt.path);
+    const open = async () => {
       await attempt.entry.click();
       if (attempt.entry === more) {
         await page.getByRole("menuitem", { name: "复制" }).click();
       }
+    };
+    const before = await background();
+    try {
+      const requested = page.waitForRequest(attempt.path);
+      await open();
       await requested;
       await expect(layer).toHaveCount(0);
       await expect(page.getByText(/正在读取|正在更新清单/)).toHaveCount(0);
@@ -984,6 +990,16 @@ test("opens complete Add, Edit and Copy forms only after their reads", async ({
     } finally {
       release();
     }
+    const failed = card(page, "读取失败");
+    await expect(failed).toHaveText("读取失败关闭");
+    await expect(failed.getByRole("button")).toHaveCount(1);
+    await failed.getByRole("button", { name: "关闭" }).click();
+    await expect(layer).toHaveCount(0);
+    await expect(attempt.entry).toBeFocused();
+    expect(await background()).toEqual(before);
+    await page.unroute(attempt.path);
+
+    await open();
     const form = card(page, attempt.name);
     await expect(form.getByLabel("名称 *")).toHaveValue(attempt.expectedName);
     await expect(layer).toHaveCount(1);
@@ -1001,7 +1017,6 @@ test("opens complete Add, Edit and Copy forms only after their reads", async ({
     await form.getByRole("button", { name: "取消" }).click();
     await expect(layer).toHaveCount(0);
     await expect(attempt.entry).toBeFocused();
-    await page.unroute(attempt.path);
   }
   expect(writes).toEqual([]);
 });
@@ -1018,10 +1033,7 @@ test("opens a complete detail after the read and discards a cancelled view", asy
   const pendingDetail = new Promise<void>((resolve) => {
     releaseDetail = resolve;
   });
-  await page.route(path, async (route) => {
-    await pendingDetail;
-    await route.continue();
-  });
+  await page.route(path, () => pendingDetail, { times: 1 });
   let checks = 0;
   page.on("request", (request) => {
     if (checkPath.test(request.url()) && request.method() === "POST")
@@ -1030,17 +1042,18 @@ test("opens a complete detail after the read and discards a cancelled view", asy
   const view = page.getByRole("button", { name: "查看 Source" });
   const details = card(page, "存储详情 Source");
   const requested = page.waitForRequest(path);
-  const response = page.waitForResponse(path);
   await view.click();
   await requested;
+  const cancelled = page.waitForEvent("requestfailed", {
+    predicate: (request) => path.test(request.url()),
+  });
   try {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.keyboard.press("Escape");
+    await cancelled;
   } finally {
     releaseDetail();
   }
-  await response;
-  await page.unroute(path);
 
   // Clicking the same entry again issues a fresh detail read; the cancelled
   // response never created a card or admitted a check.
@@ -1309,4 +1322,72 @@ test("reopening after a completed exit shows a fresh stable card", async ({
   await reopened.getByRole("button", { name: "关闭存储详情" }).click();
   await expect(reopened).toHaveCount(0);
   await expect(viewEntry).toBeFocused();
+});
+
+test("a slow copy shares one eight-second opening deadline across its reads", async ({
+  page,
+}) => {
+  await openStorage(page);
+  await page.clock.install();
+  const projection = /\/api\/storages\/source-storage\/edit$/;
+  const lookup =
+    /\/api\/operations\/storage-management\/inventory\?q=source-storage-copy/;
+  const more = page.getByLabel("更多操作 Source");
+  const layers = page.locator(".mf-modal-layer");
+  const hint = more.getByText("读取中…", { exact: true });
+  let releaseProjection!: () => void;
+  const first = new Promise<void>((resolve) => {
+    releaseProjection = resolve;
+  });
+  let releaseLookup!: () => void;
+  const second = new Promise<void>((resolve) => {
+    releaseLookup = resolve;
+  });
+  await page.route(
+    projection,
+    async (route) => {
+      await first;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.route(
+    lookup,
+    async (route) => {
+      const response = await route.fetch();
+      await second;
+      await route.fulfill({ response }).catch(() => {});
+    },
+    { times: 1 },
+  );
+
+  try {
+    const started = page.waitForRequest(projection);
+    await more.click();
+    await page.getByRole("menuitem", { name: "复制" }).click();
+    await started;
+    const box = await more.boundingBox();
+    await page.clock.fastForward(500);
+    await expect(hint).toHaveCount(0);
+    await page.clock.fastForward(4_500);
+    await expect(hint).toBeInViewport();
+    expect(await more.boundingBox()).toEqual(box);
+    await expect(layers).toHaveCount(0);
+    const next = page.waitForRequest(lookup);
+    releaseProjection();
+    await next;
+    await expect(hint).toBeVisible();
+    await more.click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.clock.fastForward(3_000);
+    const failed = card(page, "读取失败");
+    await expect(failed).toHaveText("读取失败关闭");
+    await expect(hint).toHaveCount(0);
+    await failed.getByRole("button", { name: "关闭" }).click();
+    await expect(layers).toHaveCount(0);
+    await expect(more).toBeFocused();
+  } finally {
+    releaseProjection();
+    releaseLookup();
+  }
 });

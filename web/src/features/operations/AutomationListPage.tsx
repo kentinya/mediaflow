@@ -18,6 +18,9 @@
  * organizing Task exists, Task Center owns execution recovery.
  */
 
+import { CardOpeningHint } from "../../shared/ui/CardOpeningHint";
+import { ReadFailureCard } from "../../shared/ui/ReadFailureCard";
+import { readOpeningCard } from "../../shared/ui/card-opening-read";
 import {
   useCallback,
   useEffect,
@@ -303,6 +306,9 @@ export function AutomationListPage({
   // The row position the operator just removed, captured before its command so
   // the settled list can continue from the row that took its place.
   const removedRowIndexRef = useRef(0);
+  const [runOnceReadFailure, setRunOnceReadFailure] = useState<string | null>(
+    null,
+  );
   const [runOnceConfirmation, setRunOnceConfirmation] = useState<{
     definition: AutomationDefinitionModel;
     resourceLibraryName: string;
@@ -538,11 +544,22 @@ export function AutomationListPage({
   );
   const [runOnceBusy, setRunOnceBusy] = useState(false);
   const runOnceInFlight = useRef(false);
-  const openEntry = useRef(0);
+  const runOnceOpening = useRef<{ readonly id: string } | null>(null);
+  const [runOnceOpeningId, setRunOnceOpeningId] = useState<string | null>(null);
+  useEffect(
+    () => () => {
+      runOnceOpening.current = null;
+    },
+    [token],
+  );
 
   const copyAuthorityQuery = useQuery({
     queryKey: ["operations.automation-lifecycle-authority"],
-    queryFn: () => fetchAutomationFormAuthority(token),
+    queryFn: ({ signal }) =>
+      readOpeningCard(
+        (read) => fetchAutomationFormAuthority(token, read),
+        signal,
+      ),
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,
@@ -711,7 +728,9 @@ export function AutomationListPage({
   }
 
   function abandonOpening() {
-    openEntry.current += 1;
+    runOnceOpening.current = null;
+    setRunOnceOpeningId(null);
+    setRunOnceReadFailure(null);
     setCopySourceId(null);
     setRemovalSource(null);
   }
@@ -758,6 +777,7 @@ export function AutomationListPage({
   }
 
   function openEditDialog(definitionId: string) {
+    if (editDefinitionId === definitionId) return;
     abandonOpening();
     if (readPendingAutomationPublication(principalId, "definition") !== null) {
       onReceiptPending();
@@ -773,8 +793,9 @@ export function AutomationListPage({
   }
 
   async function requestRunOnce(definition: AutomationDefinitionModel) {
+    const id = definition.document.id;
+    if (runOnceOpening.current?.id === id) return;
     abandonOpening();
-    const entry = openEntry.current;
     if (createDialogOpen || editDialogOpen) void navigateBackToList();
     if (
       readRunOnceSession(principalId).pending.some(
@@ -784,16 +805,25 @@ export function AutomationListPage({
       onReceiptPending();
       return;
     }
+    const entry = { id };
+    runOnceOpening.current = entry;
+    setRunOnceOpeningId(id);
     const generation = authStore.getGeneration();
     const data = await queryClient
       .fetchQuery({
         queryKey: ["operations.automation-lifecycle-authority"],
-        queryFn: () => fetchAutomationFormAuthority(token),
+        queryFn: ({ signal }) =>
+          readOpeningCard(
+            (read) => fetchAutomationFormAuthority(token, read),
+            signal,
+          ),
         retry: false,
       })
       .catch(() => null);
-    if (generation !== authStore.getGeneration() || entry !== openEntry.current)
-      return;
+    if (runOnceOpening.current !== entry) return;
+    runOnceOpening.current = null;
+    setRunOnceOpeningId(null);
+    if (generation !== authStore.getGeneration()) return;
     const resource = data?.ok
       ? data.model.resourceLibraries.find(
           (library) => library.id === definition.document.resourceLibraryId,
@@ -807,7 +837,7 @@ export function AutomationListPage({
       data.model.active.revisionId !== observed.revisionId ||
       data.model.active.revisionSequence !== observed.revisionSequence
     ) {
-      showFeedback("无法读取本次运行所需的配置，请刷新后重试。", "error");
+      setRunOnceReadFailure(definition.document.id);
       return;
     }
     setRunOnceConfirmation({
@@ -898,6 +928,7 @@ export function AutomationListPage({
     refreshDefinitionRead();
   }
   function openCopyDialog(sourceId: string) {
+    if (copySourceId === sourceId) return;
     abandonOpening();
     if (createDialogOpen || editDialogOpen) void navigateBackToList();
     if (
@@ -995,11 +1026,15 @@ export function AutomationListPage({
             createAvailable ? (
               <Link
                 id="automation-create-entry"
-                className="mf-button mf-button-primary"
+                className="mf-button mf-button-primary mf-card-opening-invoker"
                 to="/operations/automation/lifecycle"
                 search={listReturnState()}
                 resetScroll={false}
                 onClick={(event) => {
+                  if (createDialogOpen) {
+                    event.preventDefault();
+                    return;
+                  }
                   abandonOpening();
                   if (
                     readPendingAutomationPublication(principalId, "create") !==
@@ -1110,6 +1145,7 @@ export function AutomationListPage({
                     openCopyDialog(definition.document.id)
                   }
                   onRemove={(definition, entry) => {
+                    if (removalSource?.id === definition.document.id) return;
                     abandonOpening();
                     if (createDialogOpen || editDialogOpen)
                       void navigateBackToList();
@@ -1231,10 +1267,6 @@ export function AutomationListPage({
 
       {createDialogOpen && (
         <AutomationCreateDialog
-          onOpenFailure={(message) => {
-            showFeedback(message, "error");
-            void navigateBackToList();
-          }}
           onReceiptPending={onReceiptPending}
           onFeedback={showFeedback}
           onClose={() => void navigateBackToList()}
@@ -1245,10 +1277,6 @@ export function AutomationListPage({
         <AutomationEditDialog
           key={editDefinitionId}
           definitionId={editDefinitionId}
-          onOpenFailure={(message) => {
-            showFeedback(message, "error");
-            void navigateBackToList();
-          }}
           onReceiptPending={onReceiptPending}
           onFeedback={showFeedback}
           onClose={() => void navigateBackToList()}
@@ -1258,10 +1286,6 @@ export function AutomationListPage({
       {copySourceId !== null && (
         <AutomationCopyDialog
           sourceId={copySourceId}
-          onOpenFailure={(message) => {
-            setCopySourceId(null);
-            showFeedback(message, "error");
-          }}
           onReceiptPending={onReceiptPending}
           onFeedback={showFeedback}
           onClose={() => setCopySourceId(null)}
@@ -1272,14 +1296,22 @@ export function AutomationListPage({
         <AutomationRemovalDialog
           sourceId={removalSource.id}
           sourceName={removalSource.name}
-          onOpenFailure={(message) => {
-            setRemovalSource(null);
-            showFeedback(message, "error");
-          }}
           onReceiptPending={onReceiptPending}
           onFeedback={showFeedback}
           onClose={() => setRemovalSource(null)}
           onRemoved={handleRemoved}
+        />
+      )}
+      {runOnceOpeningId !== null && (
+        <CardOpeningHint
+          key={runOnceOpeningId}
+          entryId={`automation-run-once-entry-${runOnceOpeningId}`}
+        />
+      )}
+      {runOnceReadFailure !== null && (
+        <ReadFailureCard
+          onClose={() => setRunOnceReadFailure(null)}
+          fallbackFocusId={`automation-run-once-entry-${runOnceReadFailure}`}
         />
       )}
       {runOnceConfirmation !== null && (
