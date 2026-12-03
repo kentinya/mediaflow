@@ -1,9 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 import {
+  expectAutomationHandoff,
   expectQuietSuccessExit,
   expectSubmittedPresentation,
   markSubmissionField,
+  observeAutomationHandoff,
   sampleSubmissionCard,
   startExitSampler,
   stopExitSampler,
@@ -1160,13 +1162,27 @@ test("an in-flight Copy keeps its submitted form and only a lost result offers r
 }) => {
   await publishNewDefinition(page);
   await connectOn(page, "/operations/automation");
+  await page.setViewportSize({ width: 390, height: 520 });
   const copyBodies = recordCopyBodies(page);
+  const listReads = recordApiCalls(page);
   const release = await holdCopyResponse(page);
   const sourceRow = () =>
     page
       .getByRole("row")
       .filter({ has: page.getByText("Harness automation", { exact: true }) });
-  const dialog = await openCopyCard(page, "Harness automation");
+  const entry = sourceRow().getByRole("button", { name: "复制", exact: true });
+  await entry.scrollIntoViewIfNeeded();
+  await entry.focus();
+  const sourceTop = await sourceRow().evaluate(
+    (row) => row.getBoundingClientRect().top,
+  );
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "复制自动化任务" });
+  await expect(dialog.getByLabel(/任务名称/)).toHaveValue(
+    "Harness automation（副本）",
+  );
+  await dialog.getByLabel(/任务名称/).fill("A new saved copy");
 
   const copySelectors: SubmissionSelectors = {
     field: "#automation-create-name",
@@ -1189,22 +1205,55 @@ test("an in-flight Copy keeps its submitted form and only a lost result offers r
   // the real control instead of being accepted and discarded on success.
   await expect(dialog.getByLabel(/任务名称/)).toBeDisabled();
   await expect(dialog.getByLabel("处理上限")).toBeDisabled();
-  await expect(dialog.getByLabel(/任务名称/)).toHaveValue(
-    "Harness automation（副本）",
-  );
+  await expect(dialog.getByLabel(/任务名称/)).toHaveValue("A new saved copy");
   await dialog.getByLabel(/任务名称/).click({ force: true });
   await page.keyboard.type("迟到的改名");
-  await expect(dialog.getByLabel(/任务名称/)).toHaveValue(
-    "Harness automation（副本）",
-  );
+  await expect(dialog.getByLabel(/任务名称/)).toHaveValue("A new saved copy");
   expect(copyBodies).toHaveLength(1);
 
-  await startExitSampler(page);
-  release();
-  await expect(page.locator(".mf-automation-success-toast")).toContainText(
-    "已保存停用副本",
+  let releaseRead!: () => void;
+  const holdRead = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  await page.route(
+    "**/api/operations/automation/task-definitions?*",
+    async (route) => {
+      const response = await route.fetch();
+      await holdRead;
+      await route.fulfill({ response });
+    },
   );
-  await expect(dialog).toHaveCount(0);
+
+  await startExitSampler(page);
+  await observeAutomationHandoff(page);
+  release();
+  const newCopy = page.getByRole("cell", { name: /A new saved copy/ });
+  try {
+    await expect(page.locator(".mf-automation-success-toast")).toContainText(
+      "已保存停用副本",
+    );
+    await expect(dialog).toHaveCount(0);
+    await expect(sourceRow()).toBeVisible();
+    await expect(newCopy).toHaveCount(0);
+  } finally {
+    releaseRead();
+  }
+  await expect(newCopy).toBeVisible();
+  await expectAutomationHandoff(page, { tableAlreadyPresent: true });
+  expect(
+    listReads.filter(
+      (call) =>
+        call.method === "GET" &&
+        call.path === "/api/operations/automation/task-definitions",
+    ),
+  ).toHaveLength(1);
+  await expect(entry).toBeFocused();
+  expect(
+    Math.abs(
+      (await sourceRow().evaluate((row) => row.getBoundingClientRect().top)) -
+        sourceTop,
+    ),
+  ).toBeLessThanOrEqual(1);
   // The confirmed Save leaves through the same card exit as Cancel: the
   // submitted words stay, the action is never re-enabled and no in-card
   // success block replaces the form.
@@ -1234,11 +1283,16 @@ test("a reduced-motion Copy returns to the list through the same success path", 
   await connectOn(page, "/operations/automation");
   const dialog = await openCopyCard(page, "Harness automation");
   const copyBodies = recordCopyBodies(page);
+  await observeAutomationHandoff(page);
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.locator(".mf-automation-success-toast")).toContainText(
     "已保存停用副本",
   );
   await expect(dialog).toHaveCount(0);
+  await expectAutomationHandoff(page, {
+    tableAlreadyPresent: true,
+    reducedMotion: true,
+  });
   // With animation suppressed the shared exit finishes immediately, so the
   // card never lingers or unmounts without its handoff.
   await expect(
@@ -2117,14 +2171,25 @@ test("re-editing right after an enabled save keeps the saved values and fence", 
     ).toBeVisible();
   };
 
+  const listReads = recordApiCalls(page);
+  const isListRead = (call: { method: string; path: string }) =>
+    call.method === "GET" &&
+    call.path === "/api/operations/automation/task-definitions";
   // One checked Save enables the definition and changes its limit.
   await openRowEdit("Harness automation");
   await page.getByLabel(/任务名称/).fill("启用后的定义");
   await page.getByLabel("处理上限").fill("7");
   await page.getByLabel("启用定时计划").check();
+  await observeAutomationHandoff(page);
+  const readsBeforeSave = listReads.filter(isListRead).length;
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation\?.*sort=name/);
   await expect(page.getByText(/已保存并启用/)).toBeVisible();
+  await expect(
+    rowFor("启用后的定义").getByRole("button", { name: "编辑" }),
+  ).toBeFocused();
+  await expectAutomationHandoff(page, { tableAlreadyPresent: true });
+  expect(listReads.filter(isListRead).length - readsBeforeSave).toBe(1);
   let state = await harnessState(page);
   expect(
     state.definitions.find((item) => item.id === DEFINITION_ID),
@@ -2472,11 +2537,37 @@ test("the removal return lands on a rendered list control", async ({
     .filter({ has: page.getByText(removableName, { exact: true }) });
   await row.getByRole("button", { name: "移除", exact: true }).click();
   const dialog = page.getByRole("alertdialog", { name: "移除自动化任务" });
+  let release!: () => void;
+  const holdReceipt = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    "**/api/operations/automation/definitions/*",
+    async (route) => {
+      if (route.request().method() !== "DELETE") return route.continue();
+      const response = await route.fetch();
+      await holdReceipt;
+      await route.fulfill({ response });
+    },
+  );
+  await observeAutomationHandoff(page);
   const removed = page.waitForResponse(
     (response) => response.request().method() === "DELETE",
   );
-  await dialog.getByRole("button", { name: "确认移除" }).click();
+  const confirm = dialog.getByRole("button", { name: "确认移除" });
+  try {
+    await confirm.click();
+    await expect(confirm).toBeDisabled();
+    await expect(
+      dialog.getByText(removableName, { exact: true }),
+    ).toBeVisible();
+    await expect(dialog.getByText("移除结果待核对")).toHaveCount(0);
+  } finally {
+    release();
+  }
   expect((await removed).status()).toBe(200);
+  await expect(page.getByText(/已移除/)).toBeVisible();
+  await expectAutomationHandoff(page, { tableAlreadyPresent: false });
 
   // The list really re-read and returned to a page it can serve, and focus
   // continues on a row action that page renders.

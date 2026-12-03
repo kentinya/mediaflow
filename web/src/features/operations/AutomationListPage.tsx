@@ -18,14 +18,7 @@
  * organizing Task exists, Task Center owns execution recovery.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
@@ -310,20 +303,6 @@ const DEFAULT_LIST_SEARCH: Readonly<Record<string, string>> = {
   dir: "next",
 };
 
-/**
- * The browser keeps the list DOM while the create route is open, but the
- * route transition remounts the list component. This bounded module memory
- * restores the operator's own scroll position and exact return search after
- * the re-read; it stores no form, token or draft.
- */
-let automationListScrollMemory: {
-  readonly key: string;
-  readonly y: number;
-  readonly search: Record<string, string>;
-} | null = null;
-let focusCreateEntryOnNextList = false;
-let focusEditEntryOnNextList: string | null = null;
-
 type ListSuccessToast = AutomationSuccessToastModel & {
   readonly readBack?: {
     readonly definitionId: string;
@@ -331,22 +310,6 @@ type ListSuccessToast = AutomationSuccessToastModel & {
     readonly dataUpdateCount: number;
   };
 };
-
-let automationSuccessToastMemory:
-  (ListSuccessToast & { readonly createdAt: number }) | null = null;
-let automationSuccessToastSequence = 0;
-/**
- * The last proved create reconciliation whose outcome is not the plain create
- * success: the publication was proved from durable audit while the current
- * saved state differs, is gone, or cannot be confirmed.
- */
-let automationReconciledCreateMemory: {
-  readonly publishedEnabled: boolean;
-  readonly currentState: "modified" | "absent" | "unreadable";
-  readonly definitionId: string | null;
-  readonly definitionName: string | null;
-  readonly currentEnabled: boolean | null;
-} | null = null;
 
 function listSearchKey(searchParams: Record<string, unknown>): string {
   return JSON.stringify(
@@ -382,23 +345,6 @@ function listSearchForClose(
     if (typeof value === "string" && value !== "") search[key] = value;
   }
   return search;
-}
-
-/** Module-memory writes live at module scope; handlers call these helpers. */
-function saveListScrollMemory(memory: {
-  readonly key: string;
-  readonly y: number;
-  readonly search: Record<string, string>;
-}) {
-  automationListScrollMemory = memory;
-}
-
-function markCreateEntryFocus() {
-  focusCreateEntryOnNextList = true;
-}
-
-function markEditEntryFocus(definitionId: string | null) {
-  focusEditEntryOnNextList = definitionId;
 }
 
 type RunOnceFeedback =
@@ -560,36 +506,19 @@ export function AutomationListPage({
   const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
   const queryClient = useQueryClient();
   const listKey = listSearchKey(searchParams);
-  // The create/edit routes mount this same list as the overlay background.
-  // Keep the operator's exact scroll position from the first paint: reserve
-  // the previous document height (so the initial list read cannot clamp the
-  // scroll to zero) and restore the position in a layout effect before the
-  // browser paints. This preserves the same background instead of visibly
-  // jumping to the top and correcting it later.
-  const [initialScrollY] = useState(() =>
-    automationListScrollMemory !== null &&
-    automationListScrollMemory.key === listKey
-      ? automationListScrollMemory.y
-      : 0,
-  );
-  const [reservedScrollHeight, setReservedScrollHeight] =
-    useState(initialScrollY);
-  useLayoutEffect(() => {
-    if (!Number.isFinite(initialScrollY) || initialScrollY <= 0) return;
-    try {
-      window.scrollTo({ top: initialScrollY, left: 0 });
-    } catch {
-      // A DOM-only test environment may not implement scrolling; the list is
-      // still rendered in the correct server page.
-    }
-  }, [initialScrollY]);
+  const returnToList = useRef<{
+    readonly key: string;
+    readonly search: Record<string, string>;
+  } | null>(null);
+  const copyViewportAnchor = useRef<{
+    readonly row: HTMLTableRowElement;
+    readonly listKey: string;
+    readonly scrollY: number;
+    readonly top: number;
+  } | null>(null);
+  const toastSequence = useRef(0);
   const [successToast, setSuccessToast] = useState<ListSuccessToast | null>(
-    () => {
-      const memory = automationSuccessToastMemory;
-      return memory === null || Date.now() - memory.createdAt >= 6_000
-        ? null
-        : memory;
-    },
+    null,
   );
   const [copySourceId, setCopySourceId] = useState<string | null>(null);
   const [removalSource, setRemovalSource] = useState<{
@@ -613,7 +542,7 @@ export function AutomationListPage({
     readonly definitionId: string | null;
     readonly definitionName: string | null;
     readonly currentEnabled: boolean | null;
-  } | null>(() => automationReconciledCreateMemory);
+  } | null>(null);
   // Only a reconciled create marks its row: that banner reports a proved
   // publication whose current saved state differs, is gone or cannot be read,
   // so the operator needs to see which row it names. An ordinary create, save,
@@ -656,34 +585,6 @@ export function AutomationListPage({
     setDefinitionDraft(recordDefinition);
   }
 
-  useEffect(() => {
-    if (focusEditEntryOnNextList !== null) {
-      const definitionId = focusEditEntryOnNextList;
-      focusEditEntryOnNextList = null;
-      const timer = window.setTimeout(() => {
-        const entry = document.querySelector<HTMLElement>(
-          `[data-automation-edit-entry="${CSS.escape(definitionId)}"]`,
-        );
-        if (entry !== null) {
-          entry.focus({ preventScroll: true });
-          return;
-        }
-        document
-          .getElementById("automation-create-entry")
-          ?.focus({ preventScroll: true });
-      }, 0);
-      return () => window.clearTimeout(timer);
-    }
-    if (!focusCreateEntryOnNextList) return;
-    focusCreateEntryOnNextList = false;
-    const timer = window.setTimeout(() => {
-      document
-        .getElementById("automation-create-entry")
-        ?.focus({ preventScroll: true });
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-
   const listOptions = automationListQueryOptions(
     token,
     { sort: "name", limit: 20, cursor },
@@ -691,13 +592,24 @@ export function AutomationListPage({
   );
   const listQuery = useQuery(listOptions);
 
-  // Once the stable rows exist again the temporary height reservation is no
-  // longer needed; removing it cannot shorten the real list below its content.
-  useEffect(() => {
-    if (!listQuery.isFetched || reservedScrollHeight === 0) return;
-    const timer = window.setTimeout(() => setReservedScrollHeight(0), 0);
-    return () => window.clearTimeout(timer);
-  }, [listQuery.isFetched, reservedScrollHeight]);
+  // A name-sorted copy can insert above its source. Keep that visible row in
+  // place on a scrolled page, unless the operator has since moved elsewhere.
+  useLayoutEffect(() => {
+    const anchor = copyViewportAnchor.current;
+    if (anchor === null || listQuery.fetchStatus !== "idle") return;
+    copyViewportAnchor.current = null;
+    if (
+      anchor.listKey !== listKey ||
+      !anchor.row.isConnected ||
+      window.scrollY !== anchor.scrollY
+    ) {
+      return;
+    }
+    const delta = anchor.row.getBoundingClientRect().top - anchor.top;
+    if (delta > 0) {
+      window.scrollTo({ top: anchor.scrollY + delta, behavior: "instant" });
+    }
+  }, [listKey, listQuery.data, listQuery.fetchStatus]);
 
   // The removal's visible return lands on the list this page really renders:
   // a readable page when the submitted one was lost. It
@@ -751,18 +663,9 @@ export function AutomationListPage({
   const principalId = principalIdentity.resolved
     ? principalIdentity.principalId
     : null;
-  const showSuccessToast = useCallback(
-    (toast: Omit<ListSuccessToast, "sequence">) => {
-      automationSuccessToastSequence += 1;
-      const value: ListSuccessToast = {
-        ...toast,
-        sequence: automationSuccessToastSequence,
-      };
-      automationSuccessToastMemory = { ...value, createdAt: Date.now() };
-      setSuccessToast(value);
-    },
-    [],
-  );
+  function showSuccessToast(toast: Omit<ListSuccessToast, "sequence">) {
+    setSuccessToast({ ...toast, sequence: ++toastSequence.current });
+  }
 
   function showDefinitionSuccess(
     definitionId: string,
@@ -936,13 +839,11 @@ export function AutomationListPage({
     void copyAuthorityQuery.refetch();
   };
 
-  const rememberAdmitted = (
+  const showRunOnceAdmission = (
     owner: string,
     definitionId: string,
     taskId: string,
-    requestId?: string,
   ) => {
-    clearRunOnceIntent(owner, definitionId, requestId);
     setRunOnceSession(readRunOnceSession(owner));
     setRunOnceUnknownNotes((current) => {
       if (current[definitionId] === undefined) return current;
@@ -961,7 +862,6 @@ export function AutomationListPage({
       taskId,
       sourceDefinitionId: definitionId,
     });
-    setRunOnceConfirmation(null);
     refreshDefinitionRead();
   };
 
@@ -969,7 +869,6 @@ export function AutomationListPage({
   const clearRunOnceRowFeedback = (definitionId: string) => {
     setSuccessToast((current) => {
       if (current?.sourceDefinitionId !== definitionId) return current;
-      automationSuccessToastMemory = null;
       return null;
     });
     setRunOnceRejected((current) => {
@@ -1072,7 +971,6 @@ export function AutomationListPage({
       }));
       return;
     }
-    setRunOnceSession(readRunOnceSession(owner));
 
     try {
       const result = await admitAutomationRunOnce(token, {
@@ -1092,8 +990,7 @@ export function AutomationListPage({
         if (unknown) {
           // Keep the exact retained request. The operator can read it back by
           // identity after refresh/reconnect; this is not a failed Task.
-          setRunOnceSession(readRunOnceSession(owner));
-          return;
+          return () => setRunOnceSession(readRunOnceSession(owner));
         }
         clearRunOnceIntent(owner, definitionId, begin.intent.requestId);
         setRunOnceSession(readRunOnceSession(owner));
@@ -1104,36 +1001,19 @@ export function AutomationListPage({
             result.code ?? null,
           ),
         }));
-        refreshDefinitionRead();
-        return;
+        return refreshDefinitionRead;
       }
-      if (result.model.taskId === null) {
-        setRunOnceSession(readRunOnceSession(owner));
-        return;
+      const taskId = result.model.taskId;
+      if (taskId === null) {
+        return () => setRunOnceSession(readRunOnceSession(owner));
       }
-      rememberAdmitted(
-        owner,
-        definitionId,
-        result.model.taskId,
-        begin.intent.requestId,
-      );
+      clearRunOnceIntent(owner, definitionId, begin.intent.requestId);
+      return () => showRunOnceAdmission(owner, definitionId, taskId);
     } catch {
       if (authStore.getGeneration() !== generation) return;
       // A transport exception is an unknown durable outcome, never a proved
       // refusal. Retain the exact request context for read-only reconciliation.
-      setRunOnceSession(readRunOnceSession(owner));
-    } finally {
-      // A response from the previous principal must not clear the new
-      // principal's independent in-flight marker for the same definition.
-      if (authStore.getGeneration() === generation) {
-        runOnceInFlight.current.delete(definitionId);
-        setRunOnceBusy((current) => {
-          if (!current.has(definitionId)) return current;
-          const next = new Set(current);
-          next.delete(definitionId);
-          return next;
-        });
-      }
+      return () => setRunOnceSession(readRunOnceSession(owner));
     }
   };
 
@@ -1158,7 +1038,12 @@ export function AutomationListPage({
       });
       if (authStore.getGeneration() !== generation) return;
       if (result.ok && result.model?.taskId) {
-        rememberAdmitted(
+        clearRunOnceIntent(
+          principalId,
+          pending.definitionId,
+          pending.requestId,
+        );
+        showRunOnceAdmission(
           principalId,
           pending.definitionId,
           result.model.taskId,
@@ -1311,26 +1196,6 @@ export function AutomationListPage({
       !recordsQuery.isError,
   );
 
-  // Restore the exact list scroll position saved by the create or edit entry.
-  // The query must have produced its rows first; the restored position is then
-  // the operator's original page, not the top of a loading skeleton.
-  useEffect(() => {
-    if (!listQuery.isFetched || createDialogOpen || editDialogOpen) return;
-    const memory = automationListScrollMemory;
-    if (memory === null || memory.key !== listKey) return;
-    automationListScrollMemory = null;
-    const timer = window.setTimeout(() => {
-      if (!Number.isFinite(memory.y) || memory.y <= 0) return;
-      try {
-        window.scrollTo({ top: memory.y, left: 0 });
-      } catch {
-        // A test/DOM environment may not implement scrolling; the list itself
-        // is still rendered at its server page and filters.
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [createDialogOpen, editDialogOpen, listKey, listQuery.isFetched]);
-
   // The reconciled row mark is bounded like the toast: it names the row while
   // the operator reads the reconciliation notice, then drops away.
   useEffect(() => {
@@ -1405,54 +1270,30 @@ export function AutomationListPage({
     return definitionState({ cursor: cursor ?? "", dir: direction });
   }
 
-  function openCreateDialog() {
-    automationListScrollMemory = {
+  function rememberListReturn() {
+    returnToList.current = {
       key: listKey,
-      y: Number.isFinite(window.scrollY) ? window.scrollY : 0,
-      // Keep the exact URL the operator was reading. The create route adds
-      // ordinary defaults to its own search, so deriving the return address
-      // from that route would rewrite an omitted-default list into a different
-      // URL and lose the saved scroll identity.
       search: listSearchForClose(searchParams),
     };
   }
 
-  function closeCreateDialog() {
-    markCreateEntryFocus();
-    navigateBackToList();
-  }
-
-  /** The edit card's close returns to the list and its own row entry. */
-  function closeEditDialog() {
-    markEditEntryFocus(editDialogOpen ? (editDefinitionId ?? null) : null);
-    navigateBackToList();
-  }
-
   function navigateBackToList() {
-    const memory = automationListScrollMemory;
+    const context = returnToList.current;
     const search =
-      memory !== null && memory.key === listKey
-        ? memory.search
+      context?.key === listKey
+        ? context.search
         : listSearchForClose(searchParams);
-    void navigate({
+    returnToList.current = null;
+    return navigate({
       to: "/operations/automation",
       search: Object.keys(search).length > 0 ? search : undefined,
       replace: true,
-      // Returning from the overlay is not a page visit: keep the exact list
-      // scroll position the operator left instead of jumping to the top and
-      // visibly restoring it afterwards.
       resetScroll: false,
     });
   }
 
   function openEditDialog(definitionId: string) {
-    saveListScrollMemory({
-      key: listKey,
-      y: Number.isFinite(window.scrollY) ? window.scrollY : 0,
-      // Keep the exact URL the operator was reading, so the edit card's close
-      // restores the same conditions, page and scroll identity.
-      search: listSearchForClose(searchParams),
-    });
+    rememberListReturn();
     void navigate({
       to: "/operations/automation/lifecycle/$definitionId",
       params: { definitionId },
@@ -1468,17 +1309,25 @@ export function AutomationListPage({
   function openCopyDialog(definitionId: string) {
     setSuccessToast((current) => {
       if (current?.sourceDefinitionId !== definitionId) return current;
-      automationSuccessToastMemory = null;
       return null;
     });
     setCopySourceId(definitionId);
   }
 
-  async function confirmRunOnce() {
-    const definition = runOnceConfirmation;
-    if (definition === null) return;
-    await submitRunOnce(definition);
-    setRunOnceConfirmation(null);
+  async function confirmRunOnce(definition: AutomationDefinitionModel) {
+    const generation = authStore.getGeneration();
+    const complete = await submitRunOnce(definition);
+    return () => {
+      if (authStore.getGeneration() !== generation) return;
+      const id = definition.document.id;
+      runOnceInFlight.current.delete(id);
+      setRunOnceBusy((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+      complete?.();
+    };
   }
 
   function handleCopied(outcome: AutomationCopiedOutcome) {
@@ -1500,6 +1349,20 @@ export function AutomationListPage({
         queryKey: ["operations.automation-lifecycle-authority"],
       });
       void copyAuthorityQuery.refetch();
+      const sourceRow = document
+        .getElementById(`automation-copy-entry-${outcome.sourceId}`)
+        ?.closest("tr");
+      if (sourceRow && window.scrollY > 0) {
+        const { top, bottom } = sourceRow.getBoundingClientRect();
+        if (top < window.innerHeight && bottom > 0) {
+          copyViewportAnchor.current = {
+            row: sourceRow,
+            listKey,
+            scrollY: window.scrollY,
+            top,
+          };
+        }
+      }
       showDefinitionSuccess(outcome.definitionId, ordinaryCopiedToast(outcome));
       return;
       return;
@@ -1611,10 +1474,12 @@ export function AutomationListPage({
    * The create card exits while the list route returns to the same page.
    * The read updates that page through the shared list query.
    */
-  function handleCreated(
+  async function handleCreated(
     definition: AutomationDefinitionDocumentModel | null,
     meta?: AutomationCreateOutcomeMeta,
   ) {
+    await navigateBackToList();
+    void copyAuthorityQuery.refetch();
     if (
       meta?.reconciled === true &&
       (meta.currentState === "modified" ||
@@ -1623,14 +1488,13 @@ export function AutomationListPage({
     ) {
       // A proved reconciliation names what the command did and what the saved
       // state is now; it never re-creates or re-toggles anything.
-      automationReconciledCreateMemory = {
+      setReconciledCreate({
         publishedEnabled: meta.publishedEnabled,
         currentState: meta.currentState,
         definitionId: definition?.id ?? null,
         definitionName: definition?.name ?? null,
         currentEnabled: definition === null ? null : definition.enabled,
-      };
-      setReconciledCreate(automationReconciledCreateMemory);
+      });
       if (definition !== null) setHighlightedDefinitionId(definition.id);
       void queryClient.invalidateQueries({
         queryKey: [automationListQueryKey],
@@ -1651,7 +1515,8 @@ export function AutomationListPage({
   }
 
   /** The confirmed Save's list feedback and real read-back. */
-  function handleSaved(definition: AutomationDefinitionDocumentModel) {
+  async function handleSaved(definition: AutomationDefinitionDocumentModel) {
+    await navigateBackToList();
     showDefinitionSuccess(definition.id, {
       message: definition.enabled
         ? `已保存并启用「${definition.name}」；后续按保存的计划定时运行。`
@@ -1664,20 +1529,25 @@ export function AutomationListPage({
   // A page note is derived from this same visible query after the success
   // read, never stored on the toast or taken from another page's result.
   const readBack = successToast?.readBack;
-  const taskIsOutsideCurrentPage =
+  const sameReadBackPage =
     readBack !== undefined &&
     tab === "definitions" &&
     readBack.listKey === listKey &&
-    listQuery.fetchStatus === "idle" &&
-    !listQuery.isError &&
-    (queryClient.getQueryState(listOptions.queryKey)?.dataUpdateCount ?? 0) >
-      readBack.dataUpdateCount &&
-    definitionsPage !== null &&
-    (definitionsPage.nextCursor !== null ||
-      definitionsPage.previousCursor !== null) &&
-    !definitionsPage.items.some(
-      (item) => item.document.id === readBack.definitionId,
-    );
+    listQuery.fetchStatus === "idle";
+  const readBackNote =
+    sameReadBackPage && (listQuery.isError || listQuery.data?.ok === false)
+      ? "任务列表暂未更新，可刷新列表核对。"
+      : sameReadBackPage &&
+          (queryClient.getQueryState(listOptions.queryKey)?.dataUpdateCount ??
+            0) > readBack.dataUpdateCount &&
+          definitionsPage !== null &&
+          (definitionsPage.nextCursor !== null ||
+            definitionsPage.previousCursor !== null) &&
+          !definitionsPage.items.some(
+            (item) => item.document.id === readBack.definitionId,
+          )
+        ? "本页未显示该任务，可翻页查看。"
+        : undefined;
   // Creation is offered only when this exact principal's backend projection
   // advertises it; the page never infers the permission.
   const createAvailable =
@@ -1703,14 +1573,7 @@ export function AutomationListPage({
   >;
 
   return (
-    <div
-      className="mf-dashboard mf-automation-workspace"
-      style={
-        reservedScrollHeight > 0
-          ? { minHeight: `calc(100vh + ${reservedScrollHeight}px)` }
-          : undefined
-      }
-    >
+    <div className="mf-dashboard mf-automation-workspace">
       <div className="mf-automation-create-background">
         <PageHeader
           className="mf-dashboard-head"
@@ -1726,7 +1589,7 @@ export function AutomationListPage({
                 to="/operations/automation/lifecycle"
                 search={listReturnState()}
                 resetScroll={false}
-                onClick={openCreateDialog}
+                onClick={rememberListReturn}
               >
                 新建自动化任务
               </Link>
@@ -1773,10 +1636,7 @@ export function AutomationListPage({
             <button
               type="button"
               className="mf-button mf-button-secondary"
-              onClick={() => {
-                automationReconciledCreateMemory = null;
-                setReconciledCreate(null);
-              }}
+              onClick={() => setReconciledCreate(null)}
             >
               关闭提示
             </button>
@@ -2058,7 +1918,7 @@ export function AutomationListPage({
 
       {createDialogOpen && (
         <AutomationCreateDialog
-          onClose={closeCreateDialog}
+          onClose={() => void navigateBackToList()}
           onCreated={handleCreated}
         />
       )}
@@ -2066,7 +1926,7 @@ export function AutomationListPage({
       {editDialogOpen && editDefinitionId !== undefined && (
         <AutomationEditDialog
           definitionId={editDefinitionId}
-          onClose={closeEditDialog}
+          onClose={() => void navigateBackToList()}
           onSaved={handleSaved}
         />
       )}
@@ -2105,25 +1965,16 @@ export function AutomationListPage({
           }
           submitting={runOnceBusy.has(runOnceConfirmation.document.id)}
           onCancel={() => setRunOnceConfirmation(null)}
-          onConfirm={() => void confirmRunOnce()}
+          onConfirm={() => confirmRunOnce(runOnceConfirmation)}
         />
       )}
 
       {successToast !== null && (
         <AutomationSuccessToast
           key={successToast.sequence}
-          toast={
-            taskIsOutsideCurrentPage
-              ? {
-                  ...successToast,
-                  message: `${successToast.message} 本页未显示该任务，可翻页查看。`,
-                }
-              : successToast
-          }
-          onClose={() => {
-            automationSuccessToastMemory = null;
-            setSuccessToast(null);
-          }}
+          toast={successToast}
+          note={readBackNote}
+          onClose={() => setSuccessToast(null)}
           onOpenTask={(taskId) =>
             void navigate({ to: "/operations", search: { run: taskId } })
           }
@@ -2337,7 +2188,9 @@ function DefinitionsTab({
                   <th scope="col">调度</th>
                   <th scope="col">单次上限</th>
                   <th scope="col">下次运行</th>
-                  <th scope="col">最近结果</th>
+                  <th scope="col" className="mf-automation-latest-run">
+                    最近结果
+                  </th>
                   <th scope="col">操作</th>
                 </tr>
               </thead>

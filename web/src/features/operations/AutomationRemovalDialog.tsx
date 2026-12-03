@@ -86,13 +86,14 @@ export function AutomationRemovalDialog({
   };
 
   const exit = useModalCardExit();
+  const locked = submitting || exit.closing;
   const requestClose = () => {
-    if (submittingRef.current) return;
+    if (locked) return;
     exit.beginClose(onClose);
   };
   const layer = useModalLayer({
     onEscape: requestClose,
-    escapeDisabled: () => submittingRef.current,
+    escapeDisabled: () => locked,
     fallbackFocusId: `automation-remove-entry-${sourceId}`,
     fallbackFocus: () => document.getElementById("automation-create-entry"),
   });
@@ -179,7 +180,7 @@ export function AutomationRemovalDialog({
     submittingRef.current = true;
     setSubmitting(true);
     setCommandError(null);
-    setPending(begin.intent);
+    setPending(null);
     const generation = authStore.getGeneration();
     try {
       const result = await removeAutomationDefinitionFocused(token, {
@@ -234,11 +235,12 @@ export function AutomationRemovalDialog({
         return;
       }
       clearRemovalIntent(principalId, sourceId);
-      setPending(null);
-      onRemoved(impact.definitionId, impact.definitionName, {
-        reconciled: false,
-        currentDefinitionState: "absent",
-      });
+      exit.beginClose(() =>
+        onRemoved(impact.definitionId, impact.definitionName, {
+          reconciled: false,
+          currentDefinitionState: "absent",
+        }),
+      );
     } catch {
       if (authStore.getGeneration() !== generation) return;
       setPending(begin.intent);
@@ -279,11 +281,12 @@ export function AutomationRemovalDialog({
       if (authStore.getGeneration() !== generation) return;
       if (result.ok && result.model.committed) {
         clearRemovalIntent(principalId, pending.sourceId);
-        setPending(null);
-        onRemoved(pending.sourceId, pending.sourceName, {
-          reconciled: true,
-          currentDefinitionState: result.model.currentDefinitionState,
-        });
+        exit.beginClose(() =>
+          onRemoved(pending.sourceId, pending.sourceName, {
+            reconciled: true,
+            currentDefinitionState: result.model.currentDefinitionState,
+          }),
+        );
         return;
       }
       if (
@@ -322,7 +325,7 @@ export function AutomationRemovalDialog({
       titleId={titleId}
       description="移除后停止后续定时运行；已完成文件操作、执行记录与审计保留。"
       closeLabel="关闭移除确认"
-      closeDisabled={submitting}
+      closeDisabled={locked}
       onRequestClose={requestClose}
       role="alertdialog"
       size="detail"
@@ -337,6 +340,7 @@ export function AutomationRemovalDialog({
               ref={cancelRef}
               type="button"
               className="mf-button mf-button-secondary"
+              disabled={locked}
               onClick={requestClose}
             >
               关闭
@@ -344,10 +348,10 @@ export function AutomationRemovalDialog({
             <Button
               type="button"
               variant="primary"
-              disabled={checking}
+              disabled={checking || locked}
               onClick={() => void reconcileRemoval()}
             >
-              {checking ? "正在核对…" : "核对这次移除"}
+              核对这次移除
             </Button>
           </>
         ) : (
@@ -356,17 +360,17 @@ export function AutomationRemovalDialog({
               ref={cancelRef}
               type="button"
               className="mf-button mf-button-secondary"
-              disabled={submitting}
+              disabled={locked}
               onClick={requestClose}
             >
               取消
             </button>
             <Button
               type="button"
-              disabled={!ready || submitting}
+              disabled={!ready || locked}
               onClick={() => void confirmRemoval()}
             >
-              {submitting ? "正在移除…" : "确认移除"}
+              确认移除
             </Button>
           </>
         )

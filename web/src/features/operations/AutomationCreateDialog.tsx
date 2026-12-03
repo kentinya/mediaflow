@@ -542,8 +542,7 @@ export function AutomationCreateDialog({
         // success block that would push the fields after the command settles.
         setDirty(false);
         card.bypassBlockerRef.current = true;
-        if (definition !== null) onCreated(definition);
-        beginExit(onClose);
+        beginExit(() => onCreated(definition));
         return;
       }
       if (
@@ -630,17 +629,14 @@ export function AutomationCreateDialog({
         // the proved publication only while it is still current, the current
         // saved document after a later modification, and nothing it cannot
         // name. It never re-creates or re-toggles anything.
-        onCreated(
-          currentState === "current" || currentState === "modified"
-            ? (currentDefinition ?? null)
-            : null,
-          {
-            reconciled: true,
-            publishedEnabled,
-            currentState,
-          },
+        beginExit(() =>
+          onCreated(
+            currentState === "current" || currentState === "modified"
+              ? (currentDefinition ?? null)
+              : null,
+            { reconciled: true, publishedEnabled, currentState },
+          ),
         );
-        beginExit(onClose);
         return;
       }
       if (result.ok) {

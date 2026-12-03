@@ -245,15 +245,20 @@ export function useAutomationCardExit(
   useEffect(
     () => () => {
       const invoker = invokerRef.current;
-      if (invoker instanceof HTMLElement && document.contains(invoker)) {
+      if (
+        invoker instanceof HTMLElement &&
+        invoker !== document.body &&
+        document.contains(invoker)
+      ) {
         // Never scroll while handing focus back: the list's preserved scroll
         // position is part of the close contract.
         invoker.focus({ preventScroll: true });
       } else {
         window.setTimeout(() => {
-          document
-            .getElementById(options.focusReturnId)
-            ?.focus({ preventScroll: true });
+          const entry =
+            document.getElementById(options.focusReturnId) ??
+            document.getElementById("automation-create-entry");
+          entry?.focus({ preventScroll: true });
         }, 0);
       }
     },

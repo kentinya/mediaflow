@@ -946,6 +946,7 @@ describe("V2 Automation journey", () => {
 
     await screen.findByRole("heading", { name: "自动化" });
     await screen.findByText(/Nightly automation/);
+    const table = screen.getByRole("table", { name: "自动化任务" });
     await user.click(screen.getByRole("link", { name: "新建自动化任务" }));
     await screen.findByRole("heading", { name: "新建自动化任务" });
     await user.type(screen.getByLabelText(/任务名称/), "Unfiltered create");
@@ -968,6 +969,7 @@ describe("V2 Automation journey", () => {
     expect(
       await screen.findByText("Unfiltered create", { exact: true }),
     ).toBeVisible();
+    expect(screen.getByRole("table", { name: "自动化任务" })).toBe(table);
     expect(creates).toBe(1);
     expect(listReads - readsBefore).toBe(1);
     // Retired conditions and their incompatible cursor are not carried to the card or back.

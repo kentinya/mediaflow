@@ -253,3 +253,41 @@ export function expectQuietSuccessExit(
     expect(frame.footerNote).toBe(submittedFooterNote);
   }
 }
+
+/** Verify the mounted workspace and the order of the two real CSS animations. */
+export async function observeAutomationHandoff(page: Page) {
+  await page.locator(".mf-automation-workspace").evaluate((workspace) => {
+    workspace.setAttribute("data-observed-automation-handoff", "");
+    const table = workspace.querySelector('table[aria-label="自动化任务"]');
+    table?.setAttribute("data-observed-automation-handoff", "");
+    workspace.addEventListener("animationstart", (event) => {
+      const name = (event as AnimationEvent).animationName;
+      if (
+        name === "automation-success-enter" ||
+        name === "mf-automation-create-exit"
+      ) {
+        workspace.setAttribute(
+          "data-observed-automation-handoff",
+          `${workspace.getAttribute("data-observed-automation-handoff") ?? ""}${name} `,
+        );
+      }
+    });
+  });
+}
+
+export async function expectAutomationHandoff(
+  page: Page,
+  options: { tableAlreadyPresent: boolean; reducedMotion?: boolean },
+) {
+  await expect(page.locator(".mf-automation-workspace")).toHaveAttribute(
+    "data-observed-automation-handoff",
+    options.reducedMotion
+      ? ""
+      : "mf-automation-create-exit automation-success-enter ",
+  );
+  if (options.tableAlreadyPresent) {
+    await expect(
+      page.locator('table[aria-label="自动化任务"]'),
+    ).toHaveAttribute("data-observed-automation-handoff", "");
+  }
+}

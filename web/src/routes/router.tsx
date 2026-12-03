@@ -6,6 +6,7 @@ import {
   createRouter,
   Link,
   Outlet,
+  useMatch,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { EntryPage } from "../features/entry/EntryPage";
@@ -22,7 +23,6 @@ import { OperationsLanding } from "../features/operations/OperationsLanding";
 import { OrganizeDiscoveryPage } from "../features/operations/OrganizeDiscoveryPage";
 import { OrganizeIntentPage } from "../features/operations/OrganizeIntentPage";
 import { AutomationListPage } from "../features/operations/AutomationListPage";
-import { AutomationLifecyclePage } from "../features/operations/AutomationLifecyclePage";
 import { AutomationOccurrencesPage } from "../features/operations/AutomationOccurrencesPage";
 import { AutomationRunOncePage } from "../features/operations/AutomationRunOncePage";
 import { NotificationListPage } from "../features/operations/NotificationListPage";
@@ -153,26 +153,43 @@ const organizeDiscoveryRoute = createRoute({
   component: OrganizeDiscoveryPage,
 });
 
+// The lifecycle URLs select a card inside the same mounted workspace.
+function AutomationWorkspaceRoute() {
+  const editDefinitionId = useMatch({
+    from: automationLifecycleRoute.id,
+    shouldThrow: false,
+    select: (match) => match.params.definitionId,
+  });
+  const createDialogOpen = useMatch({
+    from: automationLifecycleNewRoute.id,
+    shouldThrow: false,
+    select: () => true,
+  });
+  return (
+    <>
+      <AutomationListPage
+        createDialogOpen={createDialogOpen}
+        editDefinitionId={editDefinitionId}
+      />
+      <Outlet />
+    </>
+  );
+}
+
 const automationListRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "operations/automation",
-  component: AutomationListPage,
+  component: AutomationWorkspaceRoute,
 });
 
 const automationLifecycleRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "operations/automation/lifecycle/$definitionId",
-  component: AutomationLifecyclePage,
+  getParentRoute: () => automationListRoute,
+  path: "lifecycle/$definitionId",
 });
 
-// The no-ID lifecycle address is the canonical creation entry: the ordinary
-// Automation list stays as the background and the create dialog is the only
-// form. A deep link, reload or post-login continuation lands in the same
-// experience with the default list context.
 const automationLifecycleNewRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "operations/automation/lifecycle",
-  component: () => <AutomationListPage createDialogOpen />,
+  getParentRoute: () => automationListRoute,
+  path: "lifecycle",
 });
 
 const automationOccurrencesRoute = createRoute({
@@ -284,9 +301,10 @@ const routeTree = rootRoute.addChildren([
   operationsRoute,
   organizeIntentRoute,
   organizeDiscoveryRoute,
-  automationListRoute,
-  automationLifecycleRoute,
-  automationLifecycleNewRoute,
+  automationListRoute.addChildren([
+    automationLifecycleRoute,
+    automationLifecycleNewRoute,
+  ]),
   automationOccurrencesRoute,
   automationRunOnceRoute,
   notificationListRoute.addChildren([

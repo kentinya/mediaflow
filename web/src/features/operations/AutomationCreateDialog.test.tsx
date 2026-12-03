@@ -327,7 +327,7 @@ describe("AutomationCreateDialog", () => {
     await userEvent.dblClick(screen.getByRole("button", { name: "创建任务" }));
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onClose).not.toHaveBeenCalled();
     const creates = calls.filter(
       (call) =>
         call.method === "POST" &&
@@ -1075,7 +1075,7 @@ describe("AutomationCreateDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "创建并启用" }));
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onClose).not.toHaveBeenCalled();
     const creates = calls.filter(
       (call) =>
         call.method === "POST" &&
@@ -1123,7 +1123,7 @@ describe("AutomationCreateDialog", () => {
       }
       return undefined;
     });
-    const { onClose } = renderDialog();
+    const { onCreated } = renderDialog();
     await expectReady();
 
     const enableChoice = screen.getByLabelText("启用定时计划");
@@ -1135,7 +1135,7 @@ describe("AutomationCreateDialog", () => {
     await userEvent.type(screen.getByLabelText(/任务名称/), "停用任务");
     await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
     await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     const creates = calls.filter(
       (call) =>
         call.method === "POST" &&
@@ -1171,7 +1171,7 @@ describe("AutomationCreateDialog", () => {
     await userEvent.click(screen.getByLabelText("启用定时计划"));
     await userEvent.click(screen.getByRole("button", { name: "创建并启用" }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onClose).not.toHaveBeenCalled();
     expect(onCreated.mock.calls[0][0]).toMatchObject({ enabled: false });
   });
 });

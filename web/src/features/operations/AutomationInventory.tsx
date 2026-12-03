@@ -318,7 +318,7 @@ export function AutomationDefinitionRow({
           <span title="计划已停用，当前没有下一次定时执行">—</span>
         )}
       </td>
-      <td>
+      <td className="mf-automation-latest-run">
         <span className={resultBadgeClass(latest.status)}>{latest.text}</span>
         {latestRun?.admittedAt && !latestRun.unavailable && (
           <p className="mf-dashboard-meta">
@@ -337,6 +337,7 @@ export function AutomationDefinitionRow({
             <button
               type="button"
               className="mf-button mf-button-secondary"
+              id={`automation-edit-entry-${definition.document.id}`}
               data-automation-edit-entry={definition.document.id}
               onClick={onEdit}
             >
@@ -365,7 +366,7 @@ export function AutomationDefinitionRow({
                 onRunOnce();
               }}
             >
-              {runOnceSubmitting ? "正在提交…" : "运行一次"}
+              运行一次
             </button>
           )}
           {onRemove !== null && (
@@ -467,9 +468,6 @@ export function AutomationDefinitionRow({
           aria-live="polite"
           data-run-once-state={runOnceFeedback?.state ?? "idle"}
         >
-          {runOnceFeedback?.state === "submitting" && (
-            <p className="mf-dashboard-meta">正在提交，请稍候。</p>
-          )}
           {runOnceFeedback?.state === "checking" && (
             <>
               <p className="mf-automation-run-once-title">正在确认…</p>

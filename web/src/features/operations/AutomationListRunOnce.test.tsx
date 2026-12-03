@@ -368,7 +368,7 @@ describe("Automation list Run once", () => {
 
     expect(router.state.location.pathname).toBe("/operations/automation");
     expect(
-      within(dialog).getByRole("button", { name: "正在提交…" }),
+      within(dialog).getByRole("button", { name: "确认运行" }),
     ).toBeDisabled();
     const posts = calls.filter(
       (call) => call.method === "POST" && call.url.endsWith("/run-once"),
@@ -563,6 +563,9 @@ describe("Automation list Run once", () => {
     ).toBeVisible();
 
     await confirmRunOnce(user, target);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "确认运行一次" })).toBeNull(),
+    );
     expect(
       await screen.findByRole("button", { name: "查看本次任务" }),
     ).toBeVisible();

@@ -8473,6 +8473,12 @@ tr[aria-selected="true"] {
   white-space: nowrap;
   font-size: 0.85rem;
 }
+.mf-automation-workspace th.mf-automation-latest-run {
+  min-width: 10em;
+}
+.mf-automation-latest-run time {
+  white-space: nowrap;
+}
 .mf-automation-workspace .mf-automation-table .mf-button {
   padding: 6px 10px;
   font-size: 0.85rem;
@@ -9358,7 +9364,7 @@ tr[aria-selected="true"] {
   top: max(70px, calc(env(safe-area-inset-top) + 12px));
   right: max(18px, env(safe-area-inset-right));
   width: max-content;
-  max-width: min(420px, calc(100vw - 36px));
+  max-width: min(380px, calc(100vw - 36px));
   pointer-events: none;
 }
 
@@ -9396,6 +9402,10 @@ tr[aria-selected="true"] {
 
 .mf-automation-success-content p {
   margin: 0;
+}
+
+.mf-automation-success-content p + p {
+  color: var(--theme-muted);
 }
 
 .mf-automation-success-content .mf-button {

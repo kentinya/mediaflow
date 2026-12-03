@@ -126,10 +126,7 @@ function candidateAuthorityOf(
 export interface AutomationEditDialogProps {
   readonly definitionId: string;
   readonly onClose: () => void;
-  /**
-   * One confirmed Save for the list feedback: the list refreshes its real
-   * rows/statistics, marks the row and explains a filtered-out result.
-   */
+  /** Return the confirmed Save to the list after the card exits. */
   readonly onSaved: (definition: AutomationDefinitionDocumentModel) => void;
 }
 
@@ -447,8 +444,7 @@ export function AutomationEditDialog({
         updateAuthorityCache(result.model.active);
         card.bypassBlockerRef.current = true;
         card.releaseBlockedNavigation();
-        onSaved(saved);
-        beginExit(onClose);
+        beginExit(() => onSaved(saved));
         return;
       }
       if (
@@ -560,7 +556,7 @@ export function AutomationEditDialog({
       setDirty(false);
       setFormEntry(null);
     },
-    focusReturnId: "automation-create-entry",
+    focusReturnId: `automation-edit-entry-${definitionId}`,
   });
   const { attemptClose, beginExit } = card;
   const confirmation: ReactNode = card.confirmVisible ? (

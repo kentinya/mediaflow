@@ -19,18 +19,26 @@ export function AutomationRunOnceConfirmDialog({
   readonly resourceLibraryName: string | null;
   readonly submitting: boolean;
   readonly onCancel: () => void;
-  readonly onConfirm: () => void;
+  readonly onConfirm: () => Promise<() => void>;
 }) {
   const titleId = useId();
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const exit = useModalCardExit();
+  const locked = submitting || exit.closing;
   const requestClose = () => {
-    if (submitting) return;
+    if (locked) return;
     exit.beginClose(onCancel);
   };
+  async function confirm() {
+    const complete = await onConfirm();
+    exit.beginClose(() => {
+      onCancel();
+      complete();
+    });
+  }
   const layer = useModalLayer({
     onEscape: requestClose,
-    escapeDisabled: () => submitting,
+    escapeDisabled: () => locked,
     fallbackFocusId: `automation-run-once-entry-${definition.document.id}`,
   });
   useEffect(() => {
@@ -52,7 +60,7 @@ export function AutomationRunOnceConfirmDialog({
       titleId={titleId}
       description="确认后才会提交本次运行，不会启用或修改定时计划。"
       closeLabel="关闭运行确认"
-      closeDisabled={submitting}
+      closeDisabled={locked}
       onRequestClose={requestClose}
       size="detail"
       cardClassName="mf-automation-confirm-card"
@@ -65,7 +73,7 @@ export function AutomationRunOnceConfirmDialog({
             ref={cancelRef}
             type="button"
             className="mf-button mf-button-secondary"
-            disabled={submitting}
+            disabled={locked}
             onClick={requestClose}
           >
             取消
@@ -73,10 +81,10 @@ export function AutomationRunOnceConfirmDialog({
           <button
             type="button"
             className="mf-button mf-button-primary"
-            disabled={submitting}
-            onClick={onConfirm}
+            disabled={locked}
+            onClick={() => void confirm()}
           >
-            {submitting ? "正在提交…" : "确认运行"}
+            确认运行
           </button>
         </>
       }

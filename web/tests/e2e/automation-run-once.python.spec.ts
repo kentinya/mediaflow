@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import {
+  expectAutomationHandoff,
+  observeAutomationHandoff,
+} from "./submission-presentation";
 
 /**
  * Real-Python browser proof for the definition-bound Automation Run once
@@ -222,7 +226,7 @@ test("a disabled published definition runs once from the list without a file pic
     path: testInfo.outputPath("list-run-once-desktop.png"),
     fullPage: true,
   });
-  const runButton = row.getByRole("button", { name: /运行一次|正在提交/ });
+  const runButton = row.getByRole("button", { name: "运行一次" });
   await runButton.focus();
   await expect(runButton).toBeFocused();
   await page.setViewportSize({ width: 380, height: 844 });
@@ -266,10 +270,15 @@ test("a disabled published definition runs once from the list without a file pic
       response.request().method() === "POST" &&
       response.url().endsWith("/run-once"),
   );
+  await observeAutomationHandoff(page);
   await confirmation.getByRole("button", { name: "确认运行" }).click();
   await expect(
-    confirmation.getByRole("button", { name: "正在提交…" }),
+    confirmation.getByRole("button", { name: "确认运行" }),
   ).toBeDisabled();
+  await expect(row.locator('[id^="automation-run-once-entry-"]')).toHaveText(
+    "运行一次",
+  );
+  await expect(row.getByText("正在提交，请稍候。")).toHaveCount(0);
   expect(page.url()).toContain("/operations/automation");
   await page.screenshot({
     path: testInfo.outputPath("list-run-once-submitting.png"),
@@ -279,6 +288,7 @@ test("a disabled published definition runs once from the list without a file pic
   const admitted = (await response.json()) as { taskId?: string };
   const id = admitted.taskId ?? "";
   await expect(page.getByText(/运行一次已受理/)).toBeVisible();
+  await expectAutomationHandoff(page, { tableAlreadyPresent: true });
   const taskLink = page.getByRole("button", { name: "查看本次任务" });
   await expect(taskLink).toBeVisible();
   await page.screenshot({

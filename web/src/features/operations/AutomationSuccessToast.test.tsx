@@ -33,7 +33,9 @@ describe("AutomationSuccessToast", () => {
       </>,
     );
     return {
-      toast: screen.getByRole("status"),
+      toast: screen
+        .getByRole("status")
+        .closest(".mf-automation-success-toast")!,
       action: screen.getByRole("button", { name: "查看本次任务" }),
       outside: screen.getByRole("button", { name: "页面其他操作" }),
       close: screen.getByRole("button", { name: "关闭成功提示" }),

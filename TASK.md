@@ -6,7 +6,7 @@
 Task ID: PATCH-20261202-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: IN PROGRESS
 Task Base: b42edd6ba11813e3c03c71e3949cbc728b0d25ee
 Difficulty: Medium
 Test Level: T3

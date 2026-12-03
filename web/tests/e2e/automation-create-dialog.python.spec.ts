@@ -1,9 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 import {
+  expectAutomationHandoff,
   expectQuietSuccessExit,
   expectSubmittedPresentation,
   markSubmissionField,
+  observeAutomationHandoff,
   sampleSubmissionCard,
   startExitSampler,
   stopExitSampler,
@@ -890,6 +892,7 @@ test("keeps one in-flight create state and blocks leaving until the real result"
   ).toBeVisible();
 
   await startExitSampler(page);
+  await observeAutomationHandoff(page);
   (release as unknown as () => void)();
   await expect(page.locator(".mf-automation-success-toast")).toContainText(
     "已创建",
@@ -897,6 +900,7 @@ test("keeps one in-flight create state and blocks leaving until the real result"
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
+  await expectAutomationHandoff(page, { tableAlreadyPresent: false });
   // Every rendered exit frame keeps the submitted words and disabled action,
   // and no in-card success block replaces the form before the toast does.
   expectQuietSuccessExit(
