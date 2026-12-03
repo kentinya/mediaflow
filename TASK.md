@@ -6,7 +6,7 @@
 Task ID: PATCH-20261202-2
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: b42edd6ba11813e3c03c71e3949cbc728b0d25ee
 Difficulty: Medium
 Test Level: T3
@@ -99,7 +99,7 @@ git diff --check
 
 B：对准确候选复验门禁与在途/退场证据。用构建后的真实站点比较 1440px、390×520、两种主题及 reduced motion，
 检查复制和编辑的字段与滚动、两张确认卡普通/长内容、长列表下方移除后连续操作（含默认 URL 与有效分页）、
-快／慢读回的列表节点与滚动、新条目可见／被筛掉。在新建、编辑和复制验证提交问题浮层的定位、关闭前后
+快／慢读回的列表节点与滚动、新条目在本页／其他页。在新建、编辑和复制验证提交问题浮层的定位、关闭前后
 的表单与页脚几何、草稿与滚动位置；验证冲突／失响应后只读核对及请求次数。原生专项：
 
 ```sh
@@ -348,3 +348,35 @@ Status: READY FOR B REVIEW
 受影响 Vitest 70 例、通用 Playwright 20 例、真实 Python／SQLite Playwright 60 例通过；类型、Lint、格式、
 生产构建、治理及 diff 检查通过。命令及日志：`.git/validation-evidence/patch-20261202-2-no-filters/runs.md`。
 原 Task Base 和历史复核保留；Slice、Roadmap、Progress 未变。未执行 B 验收，未推送或部署。
+
+### B Review — FIX REQUIRED（2026-12-03）
+
+```text
+Reviewed: b42edd6ba11813e3c03c71e3949cbc728b0d25ee..8e32189827db03e3bd096fc23530ca24c3904831
+Decision: FIX REQUIRED
+Next: SAME TASK FIX LOOP
+```
+
+1. **新建提示待核对时，页脚上移、正文缩短。** 在 320×520 的「任务列表 → 新建自动化任务」填好表单，
+   滚到处理上限并创建。真实发布已完成，但浏览器没收到回执。显示浮层的同时，正文从 319 px 缩到
+   301 px，页脚上移 18 px，挡住原来可见的表单区域。原因是原页脚说明被换成了更长的待核对说明。
+   仍能通过只读「核对本次创建」找到原发布；全程只有一次创建请求。
+2. **复制确认保存后，卡片直接消失。** 从「任务列表 → 某行 → 复制」打开卡片，点「取消」有正常退场；
+   重新打开点「保存」，发布成功后直接卸载卡片，没有走同一退场。仍只有一次复制请求，列表有正确的
+   「编辑副本」。成功关闭绕过退场的路径已存在于 Base，本 Task 要求统一，候选尚未完成。
+
+**开发指导**
+
+1. 在 `AutomationCreateDialog` 把待核对说明放在现有 `AutomationFormMessage`，保持页脚说明及正文尺寸
+   不变。保留可见的只读核对按钮，关闭浮层不丢核对入口，输入和滚动位置留在原处。编辑也用同样的方式
+   检查未知提示，继续保留编辑卡允许的提交后输入。
+2. 在 `AutomationCopyDialog` 的确认成功路径复用已有 `useAutomationCardExit`；退场期间保留表单和
+   「保存」禁用状态。成功交接仍带准确的副本 ID，只读回清单一次，保留「编辑副本」和返回位置。
+3. 在现有两个真实 Python Playwright 场景补断言：新建失响应从在途到待核对、关闭浮层都不改变正文高度、
+   滚动和页脚位置，核对不重发；复制沿用现有采样，验证默认动效下有成功退场帧、按钮未重新启用，
+   reduced motion 下正常返回。运行这两个场景及受影响的表单和复制组件用例，不扩测试工具。
+
+**已复验：** 生产构建、任务列表相关 Vitest 60 例、真实 Python／SQLite 列表旅程 5 例通过。任务列表筛选
+已移除，旧链接不限制清单，末页移除后返回可读页，迟到的移除读回不把人拉回列表，执行记录仍可筛选及翻页。
+上面两条真实表单探测未通过；按工作流停止完整门禁，修正后由 B 复验。日志、截图和 trace 位于
+`.git/validation-evidence/8e321898/b-review/`。Slice 60、Roadmap 和 Progress 保持原状态。
