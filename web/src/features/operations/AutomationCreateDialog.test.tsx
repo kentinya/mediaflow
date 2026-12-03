@@ -942,6 +942,49 @@ describe("AutomationCreateDialog", () => {
     expect(screen.queryByRole("button", { name: "创建任务" })).toBeNull();
   });
 
+  it("keeps a restored pending create read-only so later input is not discarded", async () => {
+    recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") return jsonResponse(principal());
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "GET"
+      ) {
+        return jsonResponse(authority());
+      }
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "POST"
+      ) {
+        throw new Error("response lost");
+      }
+      return undefined;
+    });
+    const first = renderDialog();
+    await expectReady();
+    await userEvent.type(screen.getByLabelText(/任务名称/), "丢响应任务");
+    await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
+    await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
+    await screen.findByText("创建结果待核对");
+    // Closing the card keeps the retained command; the list reopens the same
+    // identity through the persisted session entry.
+    await userEvent.click(screen.getByRole("button", { name: "关闭" }));
+    await waitFor(() => expect(first.onClose).toHaveBeenCalledTimes(1));
+    cleanup();
+
+    renderDialog();
+    await expectReady();
+    await screen.findByText("上次创建结果待核对");
+    // The restored form is the exact submitted command: it cannot accept input
+    // the single create command will never carry, and reconciliation stays the
+    // only action.
+    expect(screen.getByLabelText(/任务名称/)).toHaveValue("丢响应任务");
+    expect(screen.getByLabelText(/任务名称/)).toBeDisabled();
+    expect(screen.getByLabelText(/资源库/)).toBeDisabled();
+    expect(screen.getByLabelText("启用定时计划")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "创建任务" })).toBeNull();
+    expect(screen.getByRole("button", { name: "核对本次创建" })).toBeVisible();
+  });
+
   it("asks before discarding edited input and keeps editing when asked", async () => {
     recordingFetch((call) => {
       if (call.url === "/api/auth/principal") return jsonResponse(principal());

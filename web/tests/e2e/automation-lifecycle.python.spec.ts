@@ -1853,6 +1853,7 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
   page,
 }) => {
   await publishNewDefinition(page);
+  await page.setViewportSize({ width: 390, height: 520 });
   await openLifecycle(page, DEFINITION_ID);
 
   // While the save is in flight the card cannot be left: route navigation and
@@ -1937,6 +1938,49 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
 
   // An unknown save outcome retains the exact command: leaving is allowed and
   // re-opening offers reconciliation, never a resubmission.
+  const submittedNote =
+    "保存发布后返回自动化列表；运行一次请在任务列表对已保存的定义发起。";
+  const editGeometry = async () => {
+    // Settle the card's own entrance animation so a mid-animation scale is not
+    // read as a size change; the layout heights below are animation-free.
+    await page.evaluate(() => {
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+      if (dialog === null) return;
+      return Promise.all(
+        dialog
+          .getAnimations({ subtree: true })
+          .filter((animation) =>
+            Number.isFinite(animation.effect?.getComputedTiming().endTime),
+          )
+          .map((animation) => animation.finished.catch(() => undefined)),
+      ).then(() => undefined);
+    });
+    return page.evaluate(() => {
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+      const body = dialog?.querySelector<HTMLElement>(
+        ".mf-automation-create-scroll",
+      );
+      const footer = dialog?.querySelector<HTMLElement>("footer");
+      return {
+        bodyHeight: body?.offsetHeight ?? 0,
+        bodyScrollTop: Math.round(body?.scrollTop ?? 0),
+        footerTop: Math.round(footer?.getBoundingClientRect().top ?? 0),
+        footerHeight: footer?.offsetHeight ?? 0,
+        footerNote:
+          footer
+            ?.querySelector<HTMLElement>(".mf-automation-create-footer-note")
+            ?.innerText.trim() ?? null,
+      };
+    });
+  };
+  const scrollToFormEnd = () =>
+    page.evaluate(() => {
+      const body = document.querySelector<HTMLElement>(
+        '[role="dialog"] .mf-automation-create-scroll',
+      );
+      if (body === null) return;
+      body.scrollTop = Math.max(0, body.scrollHeight - body.clientHeight);
+    });
   let putCount = 0;
   await page.route("**/api/operations/automation/definitions/*", (route) => {
     if (route.request().method() !== "PUT") {
@@ -1948,8 +1992,25 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
   });
   await openLifecycle(page, DEFINITION_ID);
   await page.getByLabel(/任务名称/).fill("结果待核对名称");
+  // The schedule preview is its own read: let it settle so the sample below
+  // measures the submitted card, not a preview that was still loading.
+  await expect(
+    page.locator(".mf-automation-create-upcoming li").first(),
+  ).toBeVisible();
+  // Scroll the reading column to the end of the form: the unknown outcome must
+  // explain itself without moving this position. The offset is set on the real
+  // viewport so no locator auto-scroll is involved.
+  await scrollToFormEnd();
+  await expect(page.getByText(submittedNote)).toBeVisible();
+  const beforeUnknown = await editGeometry();
+  expect(beforeUnknown.bodyScrollTop).toBeGreaterThan(0);
+  expect(beforeUnknown.footerNote).toBe(submittedNote);
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByText("发布结果待核对")).toBeVisible();
+  // The pending-reconciliation notice floats above the footer: the submitted
+  // footer note, the body height, the reading position and the footer itself
+  // keep their submitted geometry.
+  expect(await editGeometry()).toEqual(beforeUnknown);
   await page
     .locator("[role=dialog] footer")
     .getByRole("button", { name: "关闭", exact: true })
@@ -1959,8 +2020,22 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
   ).toHaveCount(0);
   await openLifecycle(page, DEFINITION_ID);
   await expect(page.getByText("发布结果待核对")).toBeVisible();
+  // A reopened card restores the retained command with the same submitted
+  // footer note and the same body/footer sizes; the reading column starts at
+  // the top because this is a fresh card, not a moved one.
+  const reopened = await editGeometry();
+  expect(reopened.footerNote).toBe(submittedNote);
+  expect(reopened.footerHeight).toBe(beforeUnknown.footerHeight);
+  expect(reopened.bodyHeight).toBe(beforeUnknown.bodyHeight);
+  expect(reopened.footerTop).toBe(beforeUnknown.footerTop);
   await page.getByRole("button", { name: "核对本次发布" }).click();
   await expect(page.getByText(/已从持久审计核对本次发布/)).toBeVisible();
+  // The reconciled outcome returns to the submitted footer note as well.
+  const afterReconcile = await editGeometry();
+  expect(afterReconcile.footerNote).toBe(submittedNote);
+  expect(afterReconcile.footerHeight).toBe(beforeUnknown.footerHeight);
+  expect(afterReconcile.footerTop).toBe(beforeUnknown.footerTop);
+  expect(afterReconcile.bodyHeight).toBe(beforeUnknown.bodyHeight);
   const durable = await harnessState(page);
   expect(durable.definitions[0]?.name).toBe("结果待核对名称");
   expect(putCount).toBe(1);

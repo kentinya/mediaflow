@@ -1049,16 +1049,15 @@ export function AutomationEditDialog({
               </AutomationFormMessage>
 
               <footer className="mf-automation-create-footer">
+                {/* A retained command and a result that is still unknown are
+                    reported by the floating message above this footer. The
+                    footer keeps the note the operator submitted under, so the
+                    body height, the reading position and the footer geometry
+                    never move when the command settles. */}
                 <div className="mf-automation-create-footer-note">
-                  {pendingAfterSubmit ? (
-                    <span role="status">
-                      请先核对上次发布结果；系统不会自动重发命令。
-                    </span>
-                  ) : (
-                    <span>
-                      保存发布后返回自动化列表；运行一次请在任务列表对已保存的定义发起。
-                    </span>
-                  )}
+                  <span>
+                    保存发布后返回自动化列表；运行一次请在任务列表对已保存的定义发起。
+                  </span>
                 </div>
                 <div className="mf-actions">
                   <Button

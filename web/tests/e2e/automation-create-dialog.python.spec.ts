@@ -609,6 +609,32 @@ test("retains a lost create response and reconciles after reload without resubmi
   await connectOn(page, "/operations/automation/lifecycle");
   await openCreateCard(page);
   await expect(page.getByText("上次创建结果待核对")).toBeVisible();
+  // The reopened card restores the exact submitted command, not a new draft:
+  // its fields stay read-only so input that the single command will never
+  // carry cannot be typed.
+  await expect(page.getByLabel(/任务名称/)).toHaveValue("丢响应任务");
+  await expect(page.getByLabel(/任务名称/)).toBeDisabled();
+  await expect(page.getByLabel(/资源库/)).toBeDisabled();
+  await expect(page.locator("#automation-create-enabled")).toBeDisabled();
+
+  // Closing and reopening from the list keeps the same retained command and
+  // the same read-only form; reconciliation is still the only action.
+  await page
+    .locator("[role=dialog] footer")
+    .getByRole("button", { name: "关闭", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "新建自动化任务" }),
+  ).toHaveCount(0);
+  await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
+  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await expect(page.getByText("上次创建结果待核对")).toBeVisible();
+  await expect(page.getByLabel(/任务名称/)).toHaveValue("丢响应任务");
+  await expect(page.getByLabel(/任务名称/)).toBeDisabled();
+  await expect(page.locator("#automation-create-enabled")).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "核对本次创建" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "核对本次创建" }).click();
   await expect(page.getByText(/已核对本次创建/)).toBeVisible();
   await expect(

@@ -316,6 +316,10 @@ export function AutomationCreateDialog({
           browserZone.timeZone,
         );
         baselineFormRef.current = restored;
+        // The restored form is the exact submitted command, not a new draft:
+        // it stays read-only so a reopened card cannot accept input that the
+        // single create command will never carry.
+        setSubmissionLocked(true);
         setForm(restored);
         setObservedAuthority(pendingPublication.authority);
         return;
