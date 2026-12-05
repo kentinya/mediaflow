@@ -29,7 +29,10 @@ Next Action: COMPLETE TASK 61.1 UNDER REVISED CONTRACT
 - 2026-12-05 更新的《MediaFlow-整理规则操作反馈-现有代码离线设计稿.html》，SHA-256
   `db1ea47d9e115ee9fae009965761aa465f070ca88531b23f9b6d606cde1dda71`；
   固定副本在 Git common dir 的 `validation-evidence/<Base SHA>/rules-feedback-design/<设计稿 SHA-256>/reference.html`。
-  采用其最终页面、表单和反馈，不引入演示接口、按键、样本和模拟回执。
+  该稿是整理规则页面、表单、操作反馈的 **1:1 视觉与动效验收基准**，不是只取交互逻辑。
+  同主题、同视口、同状态下，布局、尺寸、间距、样式、文案、图标和位置须与稿一致；
+  进场、同卡展开、状态切换及退场的顺序、节奏、时长和缓动也须一致。实际字段值、引用、
+  权限和结果来自真实服务，不引入演示接口、按键、样本和模拟回执。
 - [V2-RULES-013](docs/v2-requirements.md#target--unified-rules-workspace-slice-61) 是目标增量；
   [现行整理规则旅程](docs/product-experience.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)、
   [现行架构](docs/architecture.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)、
@@ -122,7 +125,9 @@ Next Action: COMPLETE TASK 61.1 UNDER REVISED CONTRACT
   并发换版。用共享分类策略、两个独立目标库验证实际路径，从 Rules 完整流程检查、Files DryRun
   和 Automation 的真实准入验证一致；C 复用 A 的下游策略仍是 C。后续发布不改变已受理工作的 pin。
   检查和发布不启动媒体工作、不写 Storage。
-- **AC-03：按稿完成操作。** 桌面、390px、矮窗和两种主题逐屏比对，另验证键盘、减动效和焦点。
+- **AC-03：按稿完成操作和视觉验收。** 桌面、390px、矮窗和两种主题在同视口下做状态截图对照；
+  用录屏或连续关键帧逐段核对遮罩、卡片及正文进场、交接和退场，含尺寸变化、透明度、位移、
+  时长和缓动；只通过状态或 API 断言不能验收。另验证键盘、减动效和焦点。
   验证无搜索/筛选、识别行与只读表单、策略测试、分类内部列表/编辑/添加无横滑、标签配色与
   自定义删除、页面短说明。覆盖快读直开、慢读 0.5 秒后显示且至少持续 2 秒、同卡交接、读取失败、
   8 秒超时、取消及迟到丢弃；引用阻断无确认，外部列表无抖动。
@@ -130,7 +135,8 @@ Next Action: COMPLETE TASK 61.1 UNDER REVISED CONTRACT
   慢提交的按钮反馈和稳定布局、可改的校验失败、权限/引用拒绝、丢回执、迟到、超时、刷新、
   明确未生效、结果被后续修改及身份切换。分别核对两组操作的拒绝、8 秒提示与刷新轨迹：
   添加／编辑／复制超时后不恢复已证实未生效的表单或草稿；启用／停用／移除刷新只核对一次，
-  无结论不提示、不解除重复提交限制。原请求不重放，前后端审计及写入次数一致。
+  无结论不提示、不解除重复提交限制。主按钮转圈与文字切换、拒绝提示、右上角短提示及卡片/遮罩退场
+  按 AC-03 对照设计稿；原请求不重放，前后端审计及写入次数一致。
 - **AC-05：系统设置界面退役。** 在空 Active 和含规则的 Active 下打开系统设置的配置工具与诊断，
   确认内容区没有整理规则入口、返回规则链接或规则对象、就绪、计数与缺口展示。整实例初始化后，
   从常驻侧栏进入五标签，浏览器返回能恢复原标签；通用配置诊断和完整配置包下载、导入仍可用。
