@@ -8,7 +8,7 @@ Authority: [Slice 61](SLICE.md) RO-1、RO-2 的只读部分、RO-5 的识别查�
 Task ID: 61.1
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: a8ed2ae1d56d3e1b9b026247466c36dae105d51d
 Difficulty: High
 Test Level: T4
@@ -118,40 +118,21 @@ Planner / Reviewer: B
 
 ## Developer 交接
 
-Developer 针对三个 B 阻断项的修复候选（本 Task 第五轮）。Base 仍为 `a8ed2ae1`，
-前四轮交接与 B 复核结论保留在 Git。
+仅修 B61.1-07。已验证源码 `e0f2c09689c69a0ca83b55cc76216853e790548b`；
+Task Base 仍为 `a8ed2ae1d56d3e1b9b026247466c36dae105d51d`，本轮从干净的 `main@5bb0ab90` 开始。
 
-- **本轮范围。** 只修 B61.1-04／-05／-06：查看卡的尺寸与样式对齐、关闭即结束本次开卡、
-  重读发现对象不在当前配置时退出卡片交互状态。详情身份、Settings 退役与后端契约未改。
-- **B61.1-04。** 统一卡的窄屏宽度改用设计稿的 382 px（4px 窄层内边距，不叠加 16px 页内缩），
-  页头 12/14/10、页脚 8/14（最小 55）、正文列 0/14/10；桌面正文列按 `--config-gutter` 取 0/26/15。
-  转圈改用稿中 `#8065eb`，失败叉号改为 `#df464f`。同卡交接时淡出的加载层固定在正文顶部
-  75 px 带内（`inset-block: 0 auto; max-height: 75px`），不再随卡变高滑入正文。这些规则只作用于
-  `.mf-rules-form-card.mf-unified-card`，其他 Rules 表单的选择器与度量不变。
-- **B61.1-05。** 关闭（「关闭」按钮、右上角 ×、ESC 共用同一个 `close`）先把本次开卡结果定格为
-  当前画面，再结束开卡并开始退场；退场期间到达的回执只能播放已定格的画面，不会切入详情、
-  失败或超时。退场结束回原清单与焦点，重开从真实 GET 开始。
-- **B61.1-06。** 404／403 的判定移到模态层生命周期之前：卡片消失当帧即释放滚动锁、背景
-  inert 与 Tab 捕获；「返回清单」挂载即取得焦点，页面 Tab 顺序恢复常态。
-- **验证（实际执行）。** Python Rules 116 项通过。Web 领域测试 564 项通过
-  （`src/features/rules`、`src/features/configuration`、`src/shared`，含本轮新增的两个单测）。
-  真实 Python/SQLite 浏览器 `rules-workspace.python.spec.ts` 28 项全部通过，其中本轮新增
-  「三个关闭入口都不接纳退场期间到达的真实详情」（真实 GET 在退场中回执）与
-  「另一会话发布不含原对象的 Active 后可用键盘返回并查看其余对象」（真实双会话 + 键盘）。
-  390 px 尺寸与交接帧已改为按稿的精确值断言（382×484、关闭控件 336/31、正文 0/14/10），
-  交接用逐帧采样断言加载层始终 `offsetTop 0`、高 75。Settings 3 项通过
-  （`-g '规则入口退役|配置包往返|desktop Settings applies the log retention'`）。
-  类型、eslint、格式、构建、ruff、`git diff --check`、治理通过。
-- **证据。** Git common dir 的 `validation-evidence/9d9a4398/task61.1-developer-fix/`：
-  `screens/` 1440、390、矮窗 × 深浅色 × 加载/详情（含底部 03/04），`frames/` 完整详情、关闭、
-  加载、交接 start/mid/settled、失败与超时，`geometry.json` 与 `handoff-trajectory.json`
-  记录稿与实际的逐项数值与逐帧轨迹。
-- **剩余风险。** 稿与实际的对照只覆盖 1440／390／矮窗三个视口与两种主题，未做像素级 diff；
-  矮窗按 `100dvh` 上限收窄。双会话用例依赖测试专用 managed 发布夹具与 `workers: 1` 的顺序，
-  结尾恢复基线 Active。设计稿本机以 file 方式对照，未纳入仓库。
-- **Slice 接续范围。** 统一识别配置写入、运行时目标切换、四类表单定稿、完整流程检查入口与
-  回执、全新部署拒旧库、新版格式与备份往返留待接续 Task。本检查点仍只读投影 Base 格式，
-  不可单独发布。
+- 「查看 → 条件组」按实际详情的条件树分层展示类型、组合方式、字段、运算符、值与区分大小写。
+  「匹配设置」默认展开，优先级、得分和两个勾选状态均只读。收起保留摘要，关闭回原行。
+  详情接口、策略编辑、开卡时序和 Active 重读未改。
+- 真实 Python/API/临时 SQLite：从清单查看 `season-probe`，桌面和 390 px 均核对优先级 122、得分 100，
+  两个已勾选的禁用控件、键盘开合、焦点返回和零写请求。Rules 筛选首轮 10 项通过、
+  2 项因组合框使用了不匹配的精确标签定位而失败；改用组合框角色后在同一真实 harness 的独立配置下
+  重跑这 2 项，均通过。Settings 筛选 3 项、资源库引用入口 1 项通过。
+- Python Rules 116 项、Web 受影响测试 244 项通过；生产构建、类型、变更文件 ESLint/Prettier、
+  `git diff --check` 和治理检查通过。B 的 T4 全量门禁未运行。
+- 证据：Git common dir 的 `validation-evidence/5bb0ab90/task61.1-b61.1-07/`。
+  `source.txt` 记录源码与产物摘要，`visual/` 有 1440×900 深色及 390×520 浅色的稿／成品截图；
+  `geometry.json` 中两组视口的 21 个字段度量及显示状态一致。未做整卡像素差分，未核对其他浏览器。
 
 ## B 复核
 
