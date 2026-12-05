@@ -2,34 +2,31 @@
  * Bounded, same-application return context for native V2 Settings.
  *
  * Only allowlisted product destinations and their own bounded view state travel
- * here. The rules destination carries at most one allowlisted family section,
- * so a Rules handoff can return the operator to the exact inventory they left
- * without turning the URL into an open redirect, a raw revision/digest carrier
- * or a secret/token channel.
+ * here: Storage and the two Files pages. The Rules workspace owns its own
+ * navigation, so no rules-specific handoff parameter exists: the operator
+ * enters Settings through the ordinary path and the browser's own history
+ * returns to the Rules address it came from.
  */
 
-import {
-  isRuleFamily,
-  type RuleFamily,
-} from "../../entities/rules/rules-workspace";
-
-export type SettingsReturnTarget =
-  "storage" | "resource-files" | "media-files" | "rules";
+export type SettingsReturnTarget = "storage" | "resource-files" | "media-files";
 
 export interface SettingsReturnContext {
   readonly target: SettingsReturnTarget;
   readonly libraryId?: string;
   readonly path?: string;
-  /** The originating allowlisted rules section, when the handoff left a family. */
-  readonly section?: RuleFamily;
 }
 
 const TARGET_PATHS: Readonly<Record<SettingsReturnTarget, string>> = {
   storage: "/storage",
   "resource-files": "/resourcelib/files",
   "media-files": "/medialib/files",
-  rules: "/rules",
 };
+
+const RETURN_TARGETS: readonly SettingsReturnTarget[] = [
+  "storage",
+  "resource-files",
+  "media-files",
+];
 const MAX_ID_LENGTH = 1024;
 const MAX_PATH_LENGTH = 4096;
 
@@ -62,18 +59,26 @@ function safePath(value: unknown): value is string {
     .every((part) => part !== "" && part !== "." && part !== "..");
 }
 
+/**
+ * The retired Rules handoff parameter. A Rules URL is not a Settings origin any
+ * more, so a context carrying it is refused instead of being reinterpreted.
+ */
+const RETIRED_RULES_SECTION_KEY = "returnSection";
+
+/** One allowlisted return target; any other value is not a Settings handoff. */
+export function isSettingsReturnTarget(
+  value: unknown,
+): value is SettingsReturnTarget {
+  return (
+    typeof value === "string" &&
+    (RETURN_TARGETS as readonly string[]).includes(value)
+  );
+}
+
 export function settingsReturnSearch(
   context: SettingsReturnContext,
 ): Record<string, string> {
   const search: Record<string, string> = { returnTo: context.target };
-  if (context.target === "rules") {
-    // A rules handoff never carries a library identity or a physical path; it
-    // may carry exactly one allowlisted family section.
-    if (context.section !== undefined && isRuleFamily(context.section)) {
-      search["returnSection"] = context.section;
-    }
-    return search;
-  }
   if (context.libraryId && safeId(context.libraryId)) {
     search["returnLibraryId"] = context.libraryId;
   }
@@ -88,32 +93,14 @@ export function readSettingsReturnContext(
 ): SettingsReturnContext | null {
   if (!search) return null;
   const target = search["returnTo"];
-  if (
-    target !== "storage" &&
-    target !== "resource-files" &&
-    target !== "media-files" &&
-    target !== "rules"
-  ) {
-    return null;
-  }
+  if (!isSettingsReturnTarget(target)) return null;
   const libraryId = search["returnLibraryId"];
   const path = search["returnPath"];
-  const section = search["returnSection"];
+  // The Rules handoff is retired with its family parameter: a URL still
+  // carrying it is not a Settings return context.
+  if (search[RETIRED_RULES_SECTION_KEY] !== undefined) return null;
   if (libraryId !== undefined && !safeId(libraryId)) return null;
   if (path !== undefined && !safePath(path)) return null;
-  if (target === "rules") {
-    // A rules return carries no library identity or path, and its optional
-    // section must be one of the allowlisted families: an unknown, oversized or
-    // credential-like value invalidates the whole context instead of being
-    // silently reinterpreted as a different destination.
-    if (libraryId !== undefined || path !== undefined) return null;
-    if (section !== undefined && !isRuleFamily(section)) return null;
-    return {
-      target,
-      ...(isRuleFamily(section) ? { section } : {}),
-    };
-  }
-  if (section !== undefined) return null;
   if (target === "storage" && (libraryId !== undefined || path !== undefined)) {
     return null;
   }
@@ -128,12 +115,6 @@ export function settingsReturnDestination(context: SettingsReturnContext): {
   readonly to: string;
   readonly search: Record<string, string>;
 } {
-  if (context.target === "rules") {
-    return {
-      to: TARGET_PATHS.rules,
-      search: context.section === undefined ? {} : { section: context.section },
-    };
-  }
   const search: Record<string, string> = {};
   if (context.libraryId) {
     search[

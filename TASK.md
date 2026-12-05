@@ -8,7 +8,7 @@ Authority: [Slice 61](SLICE.md) RO-1、RO-2 的只读部分、RO-7、AC-01 和 A
 Task ID: 61.1
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: a8ed2ae1d56d3e1b9b026247466c36dae105d51d
 Difficulty: High
 Test Level: T4
@@ -74,24 +74,43 @@ Planner / Reviewer: B
 
 ## Developer 交接
 
-Developer 针对 B61.1-02 的修复已提交为 `4cb104c7`。
+Developer 针对 B61.1-03 与 Settings 退役的候选已提交（本 Task 第三轮修复）。Base 仍为
+`a8ed2ae1`，上一轮交接与 B 复核结论保留在 Git。
 
-- 根因两条。Web 识别读用 `[A-Za-z0-9]` 开头 ASCII 窄语法校验 Active 身份，`特别篇` 使整份
-  聚合读被判 malformed，故 A、B 也没有查看入口；后端详情用 typed-policy 的 `_SAFE_IDENTIFIER`
-  拒绝同一身份。另 WSGI 的 `PATH_INFO` 是 URL 字节的 latin-1 解码，未还原 UTF-8 时详情路由
-  无法命中。
-- 修复：发布侧 `ConfigurationObjectService.is_canonical_object_id` 成为唯一身份规则
-  （非空白、≤64、不含 `/`、`\`、NUL），`_canonical_objects` 与识别只读共用；Web 新增
-  `isRecognitionObjectId` 供识别清单、详情 GET、`view` 解析与续接白名单使用；typed 策略对象
-  编辑路由仍用原 `isRulesObjectId`；`MediaFlowApi._request_path` 还原 UTF-8。`view` 的 JSON
-  引号形式仍按传输细节解包。
-- 验证：Python 规则工作区 115 项、`web/src/features/rules` 145 项、读契约／导航／外壳 261 项、
-  生产构建下真实 Python/SQLite 浏览器规则旅程 6 项通过。真实浏览器覆盖 `特别篇` 的清单、
-  详情、刷新、重新登录和只读零写入，`..` 的读回由 Python 和 Web 单测覆盖。类型、eslint、
-  格式、构建、ruff、示例配置加载、`git diff --check`、治理通过；已看 390 px 清单截图。
-- 证据：Git common dir 的 `validation-evidence/f6613f08/task61.1-developer-fix2/`。
-- Slice 接续范围：统一识别配置写入、运行时目标切换、四类表单定稿、完整流程检查入口与
-  回执、全新部署拒旧库。本检查点仍只读投影 Base 格式，不可单独发布。
+- **B61.1-03 根因。** 详情身份走路径段：浏览器在发出请求前就把 `..` 规范化成上级目录，
+  请求落到 `/api/operations/rules/`，后端回 404。`"2026"` 是合法发布身份，路由把 `view`
+  写成 JSON 引号形式后，旧的读取器只做 `slice(1,-1)`，与 `JSON.stringify` 的转义形式不符，
+  于是拒掉地址、不发详情 GET、不开卡。
+- **修复。** 详情读改为查询参数 `?id=<一次编码后的精确 ID>`，身份不再进入路径，`..` 作为
+  数据抵达；路由不再接受任何路径段形式。`web/src/shared/navigation/exact-search-value.ts`
+  成为唯一搜索值编解码：`view` 解析、续接白名单与页面导航共用它，`"2026"`、`123`、`..`、
+  `特别篇`、`show.A+1` 都按自己写出的 token 读回。后端 `_recognition_configuration_query`
+  只接受恰好一个非空 `id`，未知键、重复值、空白值返回 400，未知对象仍 404。
+- **Settings 退役。** `ConfigurationPage.tsx` 删除 `RuleReadinessPanel`、缺失就绪替代区和
+  Settings 内的规则链接；`settings-return.ts` 与认证续接白名单去掉 Rules 目标与
+  `returnSection`（Storage 与两个文件页返回路径保留）。`RulesWorkspacePage.tsx` 的无 Active
+  入口改为普通 `/configuration` 导航。配置工具页内预览只投影系统设置字段，完整包改由现有
+  导出接口下载（新增 `json-download.ts`），下载失败沿用原提示，导入与身份诊断不变。
+- **浏览器夹具。** `operations_inventory_harness.py` 新增正式发布路径的
+  `seed-published-recognition-identities` / `restore-published-baseline`，用真实
+  import→validate→activate 写入 `..`、`"2026"`、`特别篇`、`show.A+1` 四条 Active 身份；
+  特殊 ID 浏览器用例不再经 Settings 发布。
+- **验证（实际执行）。** Python 规则工作区 116 项通过。Web 领域测试 232 项通过
+  （`src/features/rules`、`src/features/configuration`、`settings-return`、
+  `destination-model`）。真实 Python/SQLite 浏览器规则旅程 6 项通过
+  （`-g '新版识别配置|新版规则清单'`）：四条特殊身份各自从真实清单点「查看」，核对 ID、名称、
+  策略与目标，刷新后恢复同一对象，关闭回清单，再以 `"2026"` 深链重新登录恢复；全程无写请求。
+  Settings 3 项通过（`-g '规则入口退役|配置包往返|desktop Settings applies the log retention'`）：
+  桌面和 390 px 均无规则链接、对象、就绪、计数或缺口；配置包下载后再次导入并从 `/rules`
+  读回同一 ID、条件与引用。类型、eslint、格式、构建、ruff、示例配置加载、`compileall`、
+  `git diff --check`、治理通过；已看 390 px 特殊身份清单截图。
+- **证据。** Git common dir 的 `validation-evidence/5a6b59a6/task61.1-developer-fix3/`。
+- **剩余风险。** 特殊 ID 浏览器用例调用测试专用发布夹具，夹具与用例如属同一临时 SQLite，
+  顺序由 `workers: 1` 保证，用例结束时恢复基线 Active。断言只读计数按同一 detail 地址过滤，
+  不把清单读计入。桌面 1440 px 规则入口退役由 Settings 用例覆盖，规则清单截图只有 390 px。
+- **Slice 接续范围。** 统一识别配置写入、运行时目标切换、四类表单定稿、完整流程检查入口与
+  回执、全新部署拒旧库、新版格式与备份往返留待接续 Task。本检查点仍只读投影 Base 格式，
+  不可单独发布。
 
 ## B 复核
 

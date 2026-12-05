@@ -4,13 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import {
-  expect,
-  test,
-  type APIRequestContext,
-  type Locator,
-  type Page,
-} from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 
 /**
@@ -27,14 +21,20 @@ async function connectOn(page: Page, path: string): Promise<void> {
   ).toBeVisible();
 }
 
-function recordApiCalls(
-  page: Page,
-): { readonly method: string; readonly path: string }[] {
-  const calls: { method: string; path: string }[] = [];
+function recordApiCalls(page: Page): {
+  readonly method: string;
+  readonly path: string;
+  readonly search: string;
+}[] {
+  const calls: { method: string; path: string; search: string }[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
     if (url.pathname.startsWith("/api/")) {
-      calls.push({ method: request.method(), path: url.pathname });
+      calls.push({
+        method: request.method(),
+        path: url.pathname,
+        search: url.search,
+      });
     }
   });
   return calls;
@@ -1771,58 +1771,22 @@ test.describe("Rules workspace experience (real Python)", () => {
 const recognitionPath = "/api/operations/rules/recognition-configurations";
 
 /**
- * Publish one complete document through the real configuration API, binding
- * the exact Active the export reported. The sample templates are optional
- * documentation, so they are dropped to stay inside the publication body
- * bound. Returns the document as published for later exact restoration.
+ * The exact published identity one `view` token carries.
+ *
+ * The address is written by this app's own navigation, so it is read the same
+ * way: one decoded token, then the router's canonical JSON-quoted form for an
+ * ID whose own text is a JSON string (`"2026"`).
  */
-async function publishConfigurationDocument(
-  request: APIRequestContext,
-  document: Record<string, unknown>,
-): Promise<void> {
-  const exported = await request.get(
-    "/api/configuration/packages/export/configuration",
-    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
-  );
-  expect(exported.ok()).toBe(true);
-  const currentness = (
-    (await exported.json()) as {
-      currentness: {
-        currentActiveRevisionId: string;
-        currentActiveVersion: number;
-        currentActiveDigest: string;
-      };
-    }
-  ).currentness;
-  const published = await request.post("/api/configuration/publish", {
-    headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
-    data: {
-      document,
-      expectedActiveRevisionId: currentness.currentActiveRevisionId,
-      expectedActiveVersion: currentness.currentActiveVersion,
-      expectedActiveDigest: currentness.currentActiveDigest,
-    },
-  });
-  expect(published.ok(), await published.text()).toBe(true);
-}
-
-/** The current complete document without the optional sample templates. */
-async function exportedConfigurationDocument(
-  request: APIRequestContext,
-): Promise<Record<string, unknown>> {
-  const exported = await request.get(
-    "/api/configuration/packages/export/configuration",
-    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
-  );
-  expect(exported.ok()).toBe(true);
-  const document = (
-    (await exported.json()) as {
-      payload: { document: Record<string, unknown> };
-    }
-  ).payload.document;
-  const copy = JSON.parse(JSON.stringify(document)) as Record<string, unknown>;
-  delete copy._examples;
-  return copy;
+function readPublishedViewId(token: string): string | null {
+  if (token === "") return null;
+  if (!/^(?:\s|["[{\d-]|fa|nu|tr)/.test(token)) return token;
+  try {
+    const value: unknown = JSON.parse(token);
+    if (typeof value === "string") return value;
+    return token;
+  } catch {
+    return token;
+  }
 }
 const rulesTabs = [
   "识别配置",
@@ -1895,12 +1859,40 @@ test.describe("新版整理规则 (real Python)", () => {
         page.getByRole("heading", { name: "尚无 Active 配置" }),
       ).toBeVisible();
       await expect(page.getByText("暂无识别配置。")).toHaveCount(0);
+      // The handoff is the ordinary Settings path: the family address rides
+      // the browser's own history, not a rules-specific return parameter.
+      const settingsHandoff = page.getByRole("link", {
+        name: "前往系统设置初始化配置",
+      });
+      await expect(settingsHandoff).toHaveAttribute("href", "/configuration");
+      await settingsHandoff.click();
+      // Settings owns whole-instance initialization only: no rule readiness,
+      // object, count or gap is part of its content area.
+      await expect(
+        page.getByRole("button", { name: "初始化为空配置" }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "配置工具", exact: true }).click();
       await page
-        .getByRole("link", { name: "前往系统设置查看配置状态" })
+        .locator("summary")
+        .filter({ hasText: /^诊断$/ })
         .click();
+      await expect(
+        page.getByRole("heading", { name: "整理规则就绪状态" }),
+      ).toHaveCount(0);
+      await expect(page.getByRole("link", { name: /整理规则/ })).toHaveCount(0);
+      await expect(
+        page.getByRole("heading", { name: "配置身份" }),
+      ).toBeVisible();
       await page.getByRole("button", { name: "初始化为空配置" }).click();
       await expect(page.getByText("配置已初始化")).toBeVisible();
-      await page.getByRole("link", { name: "返回整理规则" }).click();
+      // The shared sidebar still opens the workspace directly.
+      await expect(
+        page.getByRole("link", { name: "Organizing rules" }),
+      ).toHaveAttribute("href", "/rules");
+      // The browser returns to the original rules address; the workspace then
+      // reads the same default recognition tab from the new Active.
+      await page.goBack();
+      await expect(page).toHaveURL(/\/rules$/);
       const nav = page.getByRole("navigation", { name: "规则分类" });
       await expect(nav.getByRole("button")).toHaveCount(5);
       await expect(
@@ -2018,13 +2010,15 @@ test.describe("新版整理规则 (real Python)", () => {
     const wait = new Promise<void>((resolveDelay) => {
       release = resolveDelay;
     });
-    const slowPath = `**${recognitionPath}/C`;
+    const slowPath = `**${recognitionPath}?id=C`;
     await page.route(slowPath, async (route) => {
       await wait;
       await route.continue();
     });
     const slow = page.waitForRequest(
-      (request) => new URL(request.url()).pathname === `${recognitionPath}/C`,
+      (request) =>
+        new URL(request.url()).pathname === recognitionPath &&
+        new URL(request.url()).search === "?id=C",
     );
     await page.getByRole("button", { name: "查看 Special · C" }).click();
     await slow;
@@ -2033,7 +2027,9 @@ test.describe("新版整理规则 (real Python)", () => {
     await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
     await expect(card.getByLabel("ID", { exact: true })).toHaveValue("A");
     const settled = page.waitForResponse(
-      (response) => new URL(response.url()).pathname === `${recognitionPath}/C`,
+      (response) =>
+        new URL(response.url()).pathname === recognitionPath &&
+        new URL(response.url()).search === "?id=C",
     );
     release();
     expect((await settled).ok()).toBe(true);
@@ -2060,9 +2056,14 @@ test.describe("新版整理规则 (real Python)", () => {
     await expect(card).toHaveCount(0);
     await unavailable.getByRole("button", { name: "重新读取" }).click();
     await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
+    // Exactly the two exact-ID detail reads happened; the list read carries no
+    // identity at all.
     expect(
       calls.filter(
-        (call) => call.path === `${recognitionPath}/C` && call.method === "GET",
+        (call) =>
+          call.path === recognitionPath &&
+          call.method === "GET" &&
+          call.search === "?id=C",
       ),
     ).toHaveLength(2);
     expect(
@@ -2084,135 +2085,146 @@ test.describe("新版整理规则 (real Python)", () => {
     ).toBeVisible();
   });
 
-  test("新版规则清单：系统设置发布的非 ASCII 识别 ID 可查看、刷新和重新登录", async ({
+  test("新版规则清单：特殊识别 ID 从真实清单查看、刷新和重新登录", async ({
     page,
     request,
   }, testInfo) => {
+    // Four identities each open, refresh and close their own card; the fixture
+    // object also carries the harness's full condition list.
+    test.setTimeout(180_000);
     const base = "http://127.0.0.1:4183";
-    const renamedId = "特别篇";
-    const original = await exportedConfigurationDocument(request);
-    const renamed = JSON.parse(JSON.stringify(original)) as Record<
-      string,
-      unknown
-    >;
-    for (const item of renamed.recognitionTypes as Record<string, unknown>[]) {
-      if (item.id === "C") item.id = renamedId;
-    }
-    for (const section of ["recognitionRules", "recognitionTypePolicies"]) {
-      for (const item of renamed[section] as Record<string, unknown>[]) {
-        for (const field of ["outputRecognitionType", "recognitionType"]) {
-          if (item[field] === "C") item[field] = renamedId;
-        }
-      }
-    }
+    // The fixture Active is published through the same managed import,
+    // validate and activate path the runtime uses; the browser journey itself
+    // starts from the real Rules list and clicks `查看`.
+    const seeded = await request.post(
+      `${base}/__harness__/seed-published-recognition-identities`,
+    );
+    expect(seeded.ok(), await seeded.text()).toBe(true);
+    const seededBody = (await seeded.json()) as { identities: string[] };
     try {
-      // Publish through the real Settings import surface, exactly as the
-      // defect was reproduced.
-      await page.goto("/configuration");
-      await submitSignIn(page, accountForToken(ADMIN_TOKEN));
-      await expect(
-        page.getByRole("heading", { name: "系统设置", exact: true }),
-      ).toBeVisible();
-      await page.getByRole("button", { name: "配置工具", exact: true }).click();
-      await page.getByLabel("导入完整配置 JSON").fill(JSON.stringify(renamed));
-      const publishedResponse = page.waitForResponse(
-        (response) =>
-          new URL(response.url()).pathname === "/api/configuration/publish",
-      );
-      await page.getByRole("button", { name: "核对并应用" }).click();
-      expect((await publishedResponse).status()).toBe(200);
-      await expect(
-        page.getByText(/完整配置已发布|已通过校验并成为新的生效快照/).first(),
-      ).toBeVisible({ timeout: 20_000 });
-      const indexed = await request.get(
-        `${base}/api/operations/rules/recognition-configurations`,
-        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
-      );
+      const indexed = await request.get(`${base}${recognitionPath}`, {
+        headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+      });
       expect(indexed.ok()).toBe(true);
       const afterIndex = (await indexed.json()) as {
         items: { id: string; name: string }[];
       };
-      const published = afterIndex.items.find((item) => item.id === renamedId);
-      expect(published?.name).toBe("Special");
+      // The four published identities are present; they are the rows this
+      // journey opens.
+      for (const identity of seededBody.identities) {
+        expect(afterIndex.items.map((item) => item.id)).toContain(identity);
+      }
       expect(afterIndex.items.map((item) => item.id)).not.toContain("C");
+      const specialIds = new Set(seededBody.identities);
+      const targetRows = afterIndex.items.filter((item) =>
+        specialIds.has(item.id),
+      );
+      expect(targetRows.map((item) => item.id)).toEqual(seededBody.identities);
 
       await page.setViewportSize({ width: 390, height: 520 });
       const calls = recordApiCalls(page);
       await page.goto("/rules");
+      await submitSignIn(page, accountForToken(ADMIN_TOKEN));
       await expect(
         page
           .getByRole("navigation", { name: "规则分类" })
           .getByRole("button", { name: "识别配置" }),
       ).toHaveAttribute("aria-current", "page");
-      // The published non-ASCII identity never hides the inventory or a
-      // sibling row: every published configuration keeps one view entry.
       await expect(page.getByRole("alert")).toHaveCount(0);
       await expect(page.locator(".mf-recognition-row")).toHaveCount(
         afterIndex.items.length,
       );
-      for (const id of ["A", "B", renamedId]) {
+      for (const item of targetRows) {
         await expect(
-          page.getByRole("button", { name: new RegExp(`^查看 .* · ${id}$`) }),
+          page.getByRole("button", {
+            name: `查看 ${item.name} · ${item.id}`,
+          }),
         ).toHaveCount(1);
+        await expect(
+          page.getByRole("button", {
+            name: `查看 ${item.name} · ${item.id}`,
+          }),
+        ).toBeVisible();
       }
       await page.locator(".mf-recognition-inventory").scrollIntoViewIfNeeded();
       await page.screenshot({
-        path: testInfo.outputPath("recognition-list-non-ascii-390.png"),
+        path: testInfo.outputPath("recognition-list-special-ids-390.png"),
       });
 
-      const target = page.getByRole("button", {
-        name: new RegExp(`^查看 .* · ${renamedId}$`),
-      });
-      await target.click();
-      const card = page.getByRole("dialog", { name: "查看识别配置" });
-      await expect(card.getByLabel("ID", { exact: true })).toHaveValue(
-        renamedId,
-      );
-      await expect(card.getByLabel("名称", { exact: true })).toHaveValue(
-        "Special",
-      );
-      await expect(card.getByLabel("命名规则")).toHaveValue(/ · A$/);
-      await expect(card.getByLabel("目标媒体库")).toHaveValue(/ · movies$/);
-      await card.getByText("条件组 1").click();
-      await expect(card.getByText("/C/", { exact: true })).toBeVisible();
-      const body = card.getByRole("region", { name: "识别配置详情" });
-      expect(
-        await body.evaluate(
-          (element) => element.scrollWidth <= element.clientWidth,
-        ),
-      ).toBe(true);
-      expect(decodeURIComponent(page.url())).toContain(renamedId);
+      for (const item of targetRows) {
+        // Every row opens its own exact object from the address the app writes.
+        await page
+          .getByRole("button", { name: `查看 ${item.name} · ${item.id}` })
+          .click();
+        const card = page.getByRole("dialog", { name: "查看识别配置" });
+        await expect(card.getByLabel("ID", { exact: true })).toHaveValue(
+          item.id,
+        );
+        await expect(card.getByLabel("名称", { exact: true })).toHaveValue(
+          item.name,
+        );
+        // The address carries the identity, never a rewritten path segment.
+        const address = new URL(page.url());
+        expect(address.pathname).toBe("/rules");
+        const viewToken = new URLSearchParams(address.search).get("view");
+        expect(viewToken).not.toBeNull();
+        expect(readPublishedViewId(viewToken as string)).toBe(item.id);
+        const body = card.getByRole("region", { name: "识别配置详情" });
+        expect(
+          await body.evaluate(
+            (element) => element.scrollWidth <= element.clientWidth,
+          ),
+        ).toBe(true);
+        if (item.id === "..") {
+          // The fixture's first condition group is the movie path condition.
+          await card
+            .locator(".mf-recognition-match-list summary")
+            .first()
+            .click();
+          await expect(
+            card.getByText("/电影/", { exact: true }).first(),
+          ).toBeVisible();
+        }
+        if (item.id === "特别篇") {
+          await expect(card.getByLabel("命名规则")).toHaveValue(/ · A$/);
+          await expect(card.getByLabel("目标媒体库")).toHaveValue(/ · movies$/);
+        }
+        if (item.id === '"2026"') {
+          await expect(card.getByLabel("命名规则")).toHaveValue(/ · B$/);
+          await expect(card.getByLabel("目标媒体库")).toHaveValue(/ · tv$/);
+        }
+        if (item.id === "show.A+1") {
+          await expect(card.getByLabel("命名规则")).toHaveValue(/ · A$/);
+        }
 
-      // Refresh restores the same object from its own deep link.
-      await page.reload();
-      const reloaded = page.getByRole("dialog", { name: "查看识别配置" });
-      await expect(reloaded.getByLabel("ID", { exact: true })).toHaveValue(
-        renamedId,
-      );
-      await expect(reloaded.getByLabel("名称", { exact: true })).toHaveValue(
-        "Special",
-      );
-      await expect(reloaded.getByLabel("目标媒体库")).toHaveValue(/ · movies$/);
-      await reloaded.getByRole("button", { name: "关闭查看" }).click();
-      await expect(page).toHaveURL(/\/rules$/);
-      await expect(
-        page.getByRole("button", {
-          name: new RegExp(`^查看 .* · ${renamedId}$`),
-        }),
-      ).toBeVisible();
+        // A real refresh restores the same object from that own address.
+        await page.reload();
+        const reloaded = page.getByRole("dialog", { name: "查看识别配置" });
+        await expect(reloaded.getByLabel("ID", { exact: true })).toHaveValue(
+          item.id,
+        );
+        await expect(reloaded.getByLabel("名称", { exact: true })).toHaveValue(
+          item.name,
+        );
+        await reloaded.getByRole("button", { name: "关闭查看" }).click();
+        await expect(page).toHaveURL(/\/rules$/);
+      }
 
-      // Reauthentication returns to the same object from the same address.
+      // Reauthentication returns to one exact object from its own address.
+      const quoted = targetRows.find((item) => item.id === '"2026"')!;
       await page.getByRole("button", { name: "Account menu" }).click();
       await page.getByRole("menuitem", { name: "Sign out" }).click();
-      await page.goto(`/rules?view=${encodeURIComponent(renamedId)}`);
+      await page.goto(
+        `/rules?view=${encodeURIComponent(JSON.stringify(quoted.id))}`,
+      );
       await submitSignIn(page, accountForToken(ADMIN_TOKEN));
       const reauthorized = page.getByRole("dialog", { name: "查看识别配置" });
       await expect(reauthorized.getByLabel("ID", { exact: true })).toHaveValue(
-        renamedId,
+        quoted.id,
       );
       await expect(
         reauthorized.getByLabel("名称", { exact: true }),
-      ).toHaveValue("Special");
+      ).toHaveValue(quoted.name);
       await expect(
         calls.filter(
           (call) =>
@@ -2223,7 +2235,10 @@ test.describe("新版整理规则 (real Python)", () => {
     } finally {
       // Restore the fixture Active so the following real journeys keep their
       // own documented object identities.
-      await publishConfigurationDocument(request, original);
+      const restored = await request.post(
+        `${base}/__harness__/restore-published-baseline`,
+      );
+      expect(restored.ok(), await restored.text()).toBe(true);
     }
   });
 
@@ -2278,7 +2293,7 @@ test.describe("新版整理规则 (real Python)", () => {
       // A failing same-ID reread keeps the proven card and names the last
       // proven version until the operator's own reread succeeds.
       let failReread = true;
-      await page.route(`**${recognitionPath}/C`, async (route) => {
+      await page.route(`**${recognitionPath}?id=C`, async (route) => {
         if (failReread) {
           await route.fulfill({
             status: 503,

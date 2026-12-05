@@ -7,7 +7,14 @@ import {
   fetchRecognitionConfigurations,
 } from "../../shared/api/api-client";
 import { rulesPayload } from "../../entities/rules/rules-workspace.test";
+import { readRecognitionViewId } from "../../entities/rules/recognition-configuration";
 import { renderApp } from "../../../tests/utils";
+
+/** The exact ID a real address carries, read by the same workspace reader. */
+function readViewIdFromAddress(address: string): string | null {
+  const search = address.slice(address.indexOf("?") + 1);
+  return readRecognitionViewId(new URLSearchParams(search));
+}
 
 const endpoint = "/api/operations/rules/recognition-configurations";
 const active = rulesPayload.active;
@@ -44,7 +51,7 @@ describe("新版识别配置读取", () => {
       fetchImpl,
     );
     expect(fetchImpl).toHaveBeenCalledWith(
-      `${endpoint}/show.A%2B1`,
+      `${endpoint}?id=show.A%2B1`,
       expect.objectContaining({ method: "GET" }),
     );
     expect(result).toMatchObject({ ok: true, model: { object } });
@@ -81,7 +88,7 @@ describe("新版识别配置读取", () => {
       const url = String(input);
       if (url.endsWith("/inventory")) return json(rulesPayload);
       if (url === endpoint) return json({ active, items: [numeric] });
-      if (url === `${endpoint}/123`)
+      if (url === `${endpoint}?id=123`)
         return json({ active, object: { ...object, id: numeric.id } });
       return json({ principal_id: "viewer" });
     });
@@ -111,7 +118,7 @@ describe("新版识别配置读取", () => {
         if (url.endsWith("/inventory"))
           return json({ ...rulesPayload, active });
         if (url === endpoint) return json({ active, items: indexed });
-        if (url === `${endpoint}/${encodeURIComponent(renamed.id)}`)
+        if (url === `${endpoint}?id=${encodeURIComponent(renamed.id)}`)
           return json({
             active,
             object: { ...object, id: renamed.id, name: renamed.name },
@@ -136,13 +143,106 @@ describe("新版识别配置读取", () => {
     expect(within(card).getByLabelText("名称")).toHaveValue("Special");
     const detailCalls = fetchImpl.mock.calls
       .map(([input]) => String(input))
-      .filter((url) => url.startsWith(`${endpoint}/`));
+      .filter((url) => url.startsWith(`${endpoint}?`));
     expect(detailCalls).toEqual([
-      `${endpoint}/${encodeURIComponent("特别篇")}`,
+      `${endpoint}?id=${encodeURIComponent("特别篇")}`,
     ]);
     expect(
       fetchImpl.mock.calls.filter(([, init]) => init?.method === "POST"),
     ).toHaveLength(0);
+  });
+
+  it("round-trips every published identity from its row through the view address", async () => {
+    // The list row, the `view` address and the detail GET carry one identity
+    // each. `..` is data (never a path segment the browser can rewrite), a
+    // literal-quote ID survives the router's own JSON quoting, and the +/.
+    // punctuation stays part of the ID.
+    const identities = [
+      { id: "..", name: "Reserved" },
+      { id: '"2026"', name: "Quoted" },
+      { id: "特别篇", name: "Special" },
+      { id: "show.A+1", name: "Punctuated" },
+    ];
+    const items = identities.map((item) => ({ ...item, enabled: true }));
+    const committed = new Map<string, number>();
+    const fetchImpl = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        expect(init?.method ?? "GET").toBe("GET");
+        const url = String(input);
+        if (url.endsWith("/inventory")) return json(rulesPayload);
+        if (url === endpoint) return json({ active, items });
+        if (url.startsWith(`${endpoint}?id=`)) {
+          const requested = decodeURIComponent(
+            url.slice(`${endpoint}?id=`.length),
+          );
+          const match = items.find((item) => item.id === requested);
+          if (match === undefined)
+            return json({ error: { code: "not_found" } }, 404);
+          committed.set(requested, (committed.get(requested) ?? 0) + 1);
+          return json({
+            active,
+            object: { ...object, id: match.id, name: match.name },
+          });
+        }
+        if (url === "/api/auth/status")
+          return json({
+            authenticated: true,
+            account: { username: "viewer", principalId: "viewer" },
+          });
+        return json({ principal_id: "viewer" });
+      },
+    );
+    vi.stubGlobal("fetch", fetchImpl);
+    authStore.setToken("viewer");
+    const { router } = renderApp("/rules");
+    const user = userEvent.setup();
+
+    for (const identity of identities) {
+      const rowEntry = await screen.findByRole("button", {
+        name: `查看 ${identity.name} · ${identity.id}`,
+      });
+      await user.click(rowEntry);
+      const card = await screen.findByRole("dialog", { name: "查看识别配置" });
+      expect(within(card).getByLabelText("ID")).toHaveValue(identity.id);
+      expect(within(card).getByLabelText("名称")).toHaveValue(identity.name);
+      // The address carries exactly the identity the reader takes back, and
+      // the browser never sees a `..` path segment.
+      const address =
+        router.history.location.pathname + router.history.location.search;
+      expect(address.startsWith("/rules?")).toBe(true);
+      expect(address).not.toContain("/..");
+      expect(readViewIdFromAddress(address)).toBe(identity.id);
+
+      // A real refresh restores the same object from its own address.
+      router.history.back();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      void router.navigate({
+        to: "/rules",
+        search: { view: identity.id },
+        replace: false,
+      });
+      const reopened = await screen.findByRole("dialog", {
+        name: "查看识别配置",
+      });
+      expect(within(reopened).getByLabelText("ID")).toHaveValue(identity.id);
+      await user.click(
+        within(reopened).getByRole("button", { name: "关闭查看" }),
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
+    // Every identity was read from exactly its own detail address, and no
+    // card action wrote anything.
+    expect([...committed.keys()].sort()).toEqual(
+      identities.map((item) => item.id).sort(),
+    );
+    for (const count of committed.values())
+      expect(count).toBeGreaterThanOrEqual(2);
+    expect(
+      fetchImpl.mock.calls.filter(
+        ([, init]) => init?.method !== undefined && init.method !== "GET",
+      ),
+    ).toHaveLength(0);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps reserved punctuation IDs exact instead of refusing a legal row", async () => {
@@ -151,7 +251,7 @@ describe("新版识别配置读取", () => {
       const url = String(input);
       if (url.endsWith("/inventory")) return json({ ...rulesPayload, active });
       if (url === endpoint) return json({ active, items: [reserved] });
-      if (url === `${endpoint}/..` || url === `${endpoint}/%2E%2E`)
+      if (url === `${endpoint}?id=..`)
         return json({
           active,
           object: { ...object, id: reserved.id, name: reserved.name },
@@ -182,7 +282,7 @@ describe("新版识别配置读取", () => {
         expect(init?.method ?? "GET").toBe("GET");
         if (url.endsWith("/inventory")) return json(rulesPayload);
         if (url === endpoint) return json({ active, items: [row] });
-        if (url === `${endpoint}/show.A%2B1`) {
+        if (url === `${endpoint}?id=show.A%2B1`) {
           details += 1;
           if (details === 1) return earlier;
           return json({
@@ -219,7 +319,7 @@ describe("新版识别配置读取", () => {
             active: failReread ? nextActive : rulesPayload.active,
           });
         if (url === endpoint) return json({ active, items: [row] });
-        if (url === `${endpoint}/show.A%2B1`) {
+        if (url === `${endpoint}?id=show.A%2B1`) {
           details += 1;
           if (details === 1) return json({ active, object });
           if (failReread)
@@ -293,7 +393,7 @@ describe("新版识别配置读取", () => {
         if (url.endsWith("/inventory"))
           return json({ ...rulesPayload, active: nextActive });
         if (url === endpoint) return json({ active, items: [row] });
-        if (url === `${endpoint}/show.A%2B1`) {
+        if (url === `${endpoint}?id=show.A%2B1`) {
           details += 1;
           if (details === 1) return json({ active, object });
           return json({ error: { code: "not_found" } }, 404);
@@ -333,7 +433,7 @@ describe("新版识别配置读取", () => {
         const url = String(input);
         if (url.endsWith("/inventory")) return json(rulesPayload);
         if (url === endpoint) return json({ active, items: [row] });
-        if (url === `${endpoint}/show.A%2B1`) {
+        if (url === `${endpoint}?id=show.A%2B1`) {
           attempts += 1;
           if (attempts === 1)
             return json(

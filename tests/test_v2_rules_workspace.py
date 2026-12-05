@@ -106,7 +106,9 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in index["items"]], ["A", "B", "C"])
         self.assertEqual(set(index["items"][0]), {"id", "name", "enabled"})
 
-        status, view = request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/C")
+        status, view = request(
+            self.api, route=RECOGNITION_CONFIGURATIONS, query=f"id={quote('C', safe='')}"
+        )
         self.assertEqual(status, 200)
         self.assertEqual(view["active"], index["active"])
         selected = view["object"]
@@ -128,13 +130,32 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
 
         self.assertEqual(request(self.api, route=RECOGNITION_CONFIGURATIONS, token="none")[0], 403)
         self.assertEqual(request(self.api, route=RECOGNITION_CONFIGURATIONS, method="POST")[0], 405)
-        self.assertEqual(request(self.api, route=RECOGNITION_CONFIGURATIONS, query="q=C")[0], 400)
-        self.assertEqual(request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/unknown")[0], 404)
-        # Any punctuation the publication accepts is a legal but unknown ID;
+        # A malformed detail address never reaches the projection: an unknown
+        # key, a repeated value or a blank value is a bad request.
+        for malformed in ("q=C", "id=C&rev=1", "id=C&id=A", "id="):
+            self.assertEqual(
+                request(self.api, route=RECOGNITION_CONFIGURATIONS, query=malformed)[0], 400
+            )
+        # An unknown but publishable identity is the ordinary not-found answer;
         # only an identity no published section can hold is a bad request.
-        self.assertEqual(request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/invalid!")[0], 404)
-        # A slash-separated path is not one identity: it stays an unknown route.
-        self.assertEqual(request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/bad%2Fid")[0], 404)
+        for unknown in ("unknown", "invalid!"):
+            self.assertEqual(
+                request(
+                    self.api,
+                    route=RECOGNITION_CONFIGURATIONS,
+                    query=f"id={quote(unknown, safe='')}",
+                )[0],
+                404,
+            )
+        # A slash identity is not one object identity at all.
+        self.assertEqual(
+            request(
+                self.api,
+                route=RECOGNITION_CONFIGURATIONS,
+                query=f"id={quote('bad/id', safe='')}",
+            )[0],
+            400,
+        )
         after = self.configuration.active()
         self.assertEqual((after.revision_id, after.digest), (before.revision_id, before.digest))
         self.assertEqual(self.configuration_repository.list_revisions(), revisions)
@@ -161,7 +182,11 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
             )
 
         self._activate_document(add_config)
-        status, view = request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/show.A+1")
+        status, view = request(
+            self.api,
+            route=RECOGNITION_CONFIGURATIONS,
+            query=f"id={quote('show.A+1', safe='')}",
+        )
         self.assertEqual(status, 200)
         detail = view["object"]
         self.assertEqual(detail["id"], "show.A+1")
@@ -197,7 +222,9 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual([row["id"] for row in index["items"]], ["A", "B", "特别篇"])
         status, view = request(
-            self.api, route=f"{RECOGNITION_CONFIGURATIONS}/{quote('特别篇', safe='')}"
+            self.api,
+            route=RECOGNITION_CONFIGURATIONS,
+            query=f"id={quote('特别篇', safe='')}",
         )
         self.assertEqual(status, 200)
         self.assertEqual(view["active"], index["active"])
@@ -206,15 +233,92 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual(view["object"]["destination"]["library"]["id"], "movies")
         # The exact punctuation form keeps working and an unknown ID is still
         # the ordinary not-found answer.
-        self.assertEqual(request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/unknown")[0], 404)
-        self.assertEqual(request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/invalid!")[0], 404)
+        for unknown in ("unknown", "invalid!"):
+            self.assertEqual(
+                request(
+                    self.api,
+                    route=RECOGNITION_CONFIGURATIONS,
+                    query=f"id={quote(unknown, safe='')}",
+                )[0],
+                404,
+            )
+        after = self.configuration.active()
+        self.assertEqual((after.revision_id, after.digest), (before.revision_id, before.digest))
+        self.assertEqual(self.configuration_repository.list_revisions(), revisions)
+
+    def test_every_published_identity_reads_its_own_object_through_one_query(self) -> None:
+        """Every legal published identity addresses exactly its own object.
+
+        The identities a browser would rewrite on its own (`..`), JSON-quote on
+        its own (`"2026"`) or treat as data only if it never enters the path are
+        read here exactly as the list row and `view` address name them. The
+        detail read is a query value, so no segment normalization can address a
+        neighbouring route.
+        """
+
+        published_ids = ("..", '"2026"', "特别篇", "show.A+1")
+
+        def rename_types(document):
+            renames = {"A": "..", "B": '"2026"', "C": "特别篇"}
+            for item in document["recognitionTypes"]:
+                if item["id"] in renames:
+                    item["id"] = renames[item["id"]]
+            for item in document["recognitionRules"]:
+                if item["outputRecognitionType"] in renames:
+                    item["outputRecognitionType"] = renames[item["outputRecognitionType"]]
+            for item in document["recognitionTypePolicies"]:
+                if item["recognitionType"] in renames:
+                    item["recognitionType"] = renames[item["recognitionType"]]
+            document["recognitionTypes"].append(
+                {"id": "show.A+1", "name": "Punctuated", "description": "Punctuation only"}
+            )
+            document["recognitionTypePolicies"].append(
+                {
+                    "id": "type-punctuated",
+                    "recognitionType": "show.A+1",
+                    "metadataPolicy": "A",
+                    "namingPolicy": "A",
+                    "classificationPolicy": "A",
+                    "organizePolicy": "A",
+                }
+            )
+
+        self._activate_document(rename_types)
+        before = self.configuration.active()
+        revisions = self.configuration_repository.list_revisions()
+        status, index = request(self.api, route=RECOGNITION_CONFIGURATIONS)
+        self.assertEqual(status, 200)
+        self.assertEqual([row["id"] for row in index["items"]], list(published_ids))
+        for published_id in published_ids:
+            status, view = request(
+                self.api,
+                route=RECOGNITION_CONFIGURATIONS,
+                query=f"id={quote(published_id, safe='')}",
+            )
+            self.assertEqual(status, 200, published_id)
+            self.assertEqual(view["active"], index["active"])
+            self.assertEqual(view["object"]["id"], published_id)
+        # ".." reads its own object, never a parent route and never the list.
+        _, reserved = request(self.api, route=RECOGNITION_CONFIGURATIONS, query="id=..")
+        self.assertEqual(
+            (reserved["object"]["id"], reserved["object"]["name"]), ("..", "Normal Movie")
+        )
+        self.assertIn("object", reserved)
+        _, quoted = request(self.api, route=RECOGNITION_CONFIGURATIONS, query="id=%222026%22")
+        self.assertEqual((quoted["object"]["id"], quoted["object"]["name"]), ('"2026"', "TV"))
+        self.assertEqual(quoted["object"]["policies"]["namingPolicy"]["id"], "B")
+        self.assertEqual(quoted["object"]["destination"]["library"]["id"], "tv")
         after = self.configuration.active()
         self.assertEqual((after.revision_id, after.digest), (before.revision_id, before.digest))
         self.assertEqual(self.configuration_repository.list_revisions(), revisions)
 
     def test_an_identity_no_published_section_can_hold_is_a_bad_request(self) -> None:
         oversized = "y" * 65
-        status, body = request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/{oversized}")
+        status, body = request(
+            self.api,
+            route=RECOGNITION_CONFIGURATIONS,
+            query=f"id={quote(oversized, safe='')}",
+        )
         self.assertEqual(status, 400)
         self.assertEqual(body["error"]["code"], "rules_invalid_request")
 
@@ -234,7 +338,7 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         status, index = request(self.api, route=RECOGNITION_CONFIGURATIONS)
         self.assertEqual(status, 200)
         self.assertIn("..", [row["id"] for row in index["items"]])
-        status, view = request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/..")
+        status, view = request(self.api, route=RECOGNITION_CONFIGURATIONS, query="id=..")
         self.assertEqual(status, 200)
         self.assertEqual(view["object"]["id"], "..")
 
@@ -243,7 +347,7 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
             document["classificationPolicies"][0]["rules"][0]["result"]["mediaLibraryId"] = "tv"
 
         self._activate_document(use_two_targets)
-        status, view = request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/C")
+        status, view = request(self.api, route=RECOGNITION_CONFIGURATIONS, query="id=C")
         self.assertEqual(status, 200)
         self.assertEqual(view["object"]["destination"], {"state": "ambiguous", "library": None})
 

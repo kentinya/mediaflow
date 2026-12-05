@@ -7027,6 +7027,8 @@ function currentRuleActive(state) {
  * Settings panel is normalized from the same contract in the browser proof.
  */
 function currentRuleReadiness(state) {
+  // The status document describes the same Active the inventory read
+  // reports; a session with no Active never borrows the shared fixture.
   const active = currentRuleActive(state);
   return {
     available: state.available,
@@ -7082,6 +7084,8 @@ function rulesInventoryDocument(state, token, searchParams) {
         })
       : [];
   }
+  // The status document describes the same Active the inventory read
+  // reports; a session with no Active never borrows the shared fixture.
   const active = currentRuleActive(state);
   const counts = { ...state.counts };
   const enabledCounts = { ...state.enabledCounts };
@@ -7110,13 +7114,15 @@ function rulesInventoryDocument(state, token, searchParams) {
 }
 
 /**
- * The Settings status document. `ruleReadiness` is the same readiness the rules
- * inventory read publishes, and `active` carries the same immutable revision
- * identity so the page can compare them.
+ * The Settings status document. `ruleReadiness` is still what the real backend
+ * publishes for diagnostics, so this fixture keeps it; the Settings content
+ * area must render none of it.
  */
 function configurationStatusDocument(state, token) {
   const readiness = currentRuleReadiness(state);
-  const active = readiness.active;
+  // The status document describes the same Active the inventory read reports;
+  // a session with no Active never borrows the shared fixture.
+  const active = state.available === false ? null : currentRuleActive(state);
   // A no-Active instance reports the truthful management-bootstrap setup
   // state, exactly like the real `ManagedConfigurationService.status_document()`:
   // first setup is required, and the first-Draft lifecycle routes serve it
@@ -8703,6 +8709,8 @@ const server = createServer(async (req, res) => {
       return;
     }
     const state = rulesState(session);
+    // The status document describes the same Active the inventory read
+    // reports; a session with no Active never borrows the shared fixture.
     const active = currentRuleActive(state);
     sendJson(res, 200, {
       ...RULES_FORM_AUTHORITY,
@@ -8742,6 +8750,8 @@ const server = createServer(async (req, res) => {
     const family = decodeSegment(rulesObjectsMatch[1]);
     const suffix = rulesObjectsMatch[3];
     const state = rulesState(session);
+    // The status document describes the same Active the inventory read
+    // reports; a session with no Active never borrows the shared fixture.
     const active = currentRuleActive(state);
     const authorityOk = () => {
       if (LIMITED_TOKENS.has(token) || EXPIRED_TOKENS.has(token)) return 401;
@@ -17372,6 +17382,8 @@ const server = createServer(async (req, res) => {
     }
     // The ordinary rules fixture Active is a real readable revision too: the
     // Settings page now shows its exact JSON by default.
+    // The status document describes the same Active the inventory read
+    // reports; a session with no Active never borrows the shared fixture.
     const active = currentRuleActive(state);
     if (state.available && active.revisionId === revisionId) {
       sendJson(res, 200, {
@@ -17503,6 +17515,8 @@ const server = createServer(async (req, res) => {
     }
     // The ordinary rules fixture Active also exposes its settings projection;
     // the page reads it to render the allowlisted groups and boundaries.
+    // The status document describes the same Active the inventory read
+    // reports; a session with no Active never borrows the shared fixture.
     const active = currentRuleActive(state);
     if (state.available && active.revisionId === requested) {
       sendJson(res, 200, {

@@ -1474,20 +1474,20 @@ describe("RulesWorkspacePage", () => {
     expect(
       await screen.findByRole("heading", { name: "尚无 Active 配置" }),
     ).toBeVisible();
-    // The handoff carries only the allowlisted Rules return target: no path,
-    // no identity, no revision and no token.
-    expect(
-      screen.getByRole("link", { name: "前往系统设置查看配置状态" }),
-    ).toHaveAttribute("href", "/configuration?returnTo=rules");
+    // The handoff is the ordinary Settings path: Rules carries no
+    // rules-specific return parameter, path, identity, revision or token.
+    const settingsLink = screen.getByRole("link", {
+      name: "前往系统设置初始化配置",
+    });
+    expect(settingsLink).toHaveAttribute("href", "/configuration");
+    expect(settingsLink.getAttribute("href")).not.toContain("returnTo=rules");
     expect(screen.queryByRole("button", { name: /^添加/ })).toBeNull();
   });
 
-  it("keeps the originating family in the no-Active handoff and its return", async () => {
-    // The no-Active recovery branch uses the allowlisted return contract:
-    // a family deep link that reaches Settings
-    // during first setup must survive the handoff, and the Settings return —
-    // after a first activation or as an explicit action — lands back on that
-    // exact family instead of dropping to the Overview.
+  it("keeps the exact family address through the ordinary Settings handoff", async () => {
+    // A family deep link that reaches Settings during first setup keeps its own
+    // address in the browser history; Settings is entered through the ordinary
+    // path with no rules-specific return parameter.
     const emptyCounts = Object.fromEntries(
       Object.keys(rulesPayload.sections).map((key) => [key, 0]),
     );
@@ -1523,27 +1523,45 @@ describe("RulesWorkspacePage", () => {
       },
     });
     authStore.setToken("rules-token");
-    renderApp("/rules?section=metadataPolicies");
+    const { router } = renderApp("/rules?section=metadataPolicies");
     expect(
       await screen.findByRole("heading", { name: "尚无 Active 配置" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "前往系统设置查看配置状态" }),
-    ).toHaveAttribute(
-      "href",
-      "/configuration?returnTo=rules&returnSection=metadataPolicies",
-    );
+      screen.getByRole("link", { name: "前往系统设置初始化配置" }),
+    ).toHaveAttribute("href", "/configuration");
     // The family route never opens the editor even without an Active.
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: /^添加/ })).toBeNull();
+
+    // The handoff is the ordinary Settings path; the browser's own history is
+    // what returns to the exact family address, unchanged.
+    const familyAddress = router.history.location.href;
+    await userEvent
+      .setup()
+      .click(screen.getByRole("link", { name: "前往系统设置初始化配置" }));
+    await waitFor(() =>
+      expect(router.history.location.pathname).toBe("/configuration"),
+    );
+    expect(router.history.location.search).toBe("");
+    router.history.back();
+    await waitFor(() =>
+      expect(router.history.location.href).toBe(familyAddress),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "尚无 Active 配置" }),
+    ).toBeVisible();
+    expect(
+      within(screen.getByRole("navigation", { name: "规则分类" })).getByRole(
+        "button",
+        { name: "元数据策略" },
+      ),
+    ).toHaveAttribute("aria-current", "page");
   });
 
-  it("keeps the originating family in the no-Active handoff and its return", async () => {
-    // The no-Active recovery branch uses the allowlisted return contract:
-    // a family deep link that reaches Settings
-    // during first setup must survive the handoff, and the Settings return —
-    // after a first activation or as an explicit action — lands back on that
-    // exact family instead of dropping to the Overview.
+  it("never manufactures a Rules return parameter from a family deep link", async () => {
+    // The same deep link under a different no-Active response: the Settings
+    // handoff never carries a family section or rules target.
     const emptyCounts = Object.fromEntries(
       Object.keys(rulesPayload.sections).map((key) => [key, 0]),
     );
@@ -1584,11 +1602,8 @@ describe("RulesWorkspacePage", () => {
       await screen.findByRole("heading", { name: "尚无 Active 配置" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "前往系统设置查看配置状态" }),
-    ).toHaveAttribute(
-      "href",
-      "/configuration?returnTo=rules&returnSection=metadataPolicies",
-    );
+      screen.getByRole("link", { name: "前往系统设置初始化配置" }),
+    ).toHaveAttribute("href", "/configuration");
     // The family route never opens the editor even without an Active.
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: /^添加/ })).toBeNull();

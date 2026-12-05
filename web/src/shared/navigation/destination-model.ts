@@ -13,6 +13,7 @@ import {
   isRulesObjectId,
   readRecognitionViewId,
 } from "../../entities/rules/recognition-configuration";
+import { exactSearchStringToken } from "./exact-search-value";
 import {
   isSafeOperationsSourceScope,
   parseOperationsReturnContext,
@@ -932,8 +933,11 @@ export function allowlistedDestinationSearch(
     if (isRulesPolicyFamily(section)) {
       allowed.set("section", section);
     } else {
+      // The exact published identity is replayed in its canonical token form,
+      // so a value such as `"2026"` or `123` returns to the address this app
+      // writes for it instead of being re-quoted or dropped.
       const view = readRecognitionViewId(current);
-      if (view !== null) allowed.set("view", view);
+      if (view !== null) allowed.set("view", exactSearchStringToken(view));
     }
     const dialog = current.get("dialog");
     if (allowed.has("section") && dialog === "create") {

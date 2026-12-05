@@ -797,7 +797,7 @@ describe("V2 configuration direct publication", () => {
     ).toBe(false);
   });
 
-  it("shows the exact Active JSON and exports only on demand", async () => {
+  it("shows only system settings on the page and downloads the complete package", async () => {
     const fetchMock = baseFetch();
     fetchMock.mockImplementation(async (input: string) => {
       if (input.includes("/operations/automation/settings"))
@@ -807,7 +807,10 @@ describe("V2 configuration direct publication", () => {
       if (input.includes("packages/export"))
         return response({
           packageKind: "mediaflow.configuration.v1",
-          document: { locale: "zh-CN" },
+          document: {
+            locale: "zh-CN",
+            recognitionTypes: [{ id: "C", name: "Special" }],
+          },
         });
       if (input.includes("/objects")) return objectsProjection();
       if (input.includes("/revisions/active-1")) return revisionDetail();
@@ -815,25 +818,66 @@ describe("V2 configuration direct publication", () => {
       return response(activeStatus());
     });
     vi.stubGlobal("fetch", fetchMock);
+    const downloads: { readonly filename: string; readonly blob: Blob }[] = [];
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockImplementation(() => "blob:mediaflow-settings");
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => undefined);
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function mockDownload(this: HTMLAnchorElement) {
+        downloads.push({
+          filename: this.download,
+          blob: { text: async () => "" } as unknown as Blob,
+        });
+      });
     authStore.setToken("admin-token");
     renderApp("/configuration?panel=tools");
     expect(
       await screen.findByRole("button", { name: "配置 JSON" }),
     ).toBeVisible();
-    expect(screen.queryByLabelText("配置 JSON")).toBeNull();
+    expect(screen.queryByLabelText("系统配置 JSON")).toBeNull();
     expect(screen.queryByRole("button", { name: "刷新" })).toBeNull();
     expect(screen.queryByRole("button", { name: "重新读取" })).toBeNull();
     expect(screen.queryByRole("button", { name: /草稿/ })).toBeNull();
+    // The rule-family readiness panel and its objects are not a Settings
+    // surface any more.
+    expect(screen.queryByText("整理规则就绪状态")).toBeNull();
+    expect(screen.queryByRole("link", { name: /整理规则/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "配置 JSON" }));
-    const activeJson = await screen.findByLabelText("配置 JSON");
+    const activeJson = await screen.findByLabelText("系统配置 JSON");
     expect((activeJson as HTMLTextAreaElement).value).toContain("zh-CN");
+    // The on-page preview carries the system-settings projection only.
+    expect((activeJson as HTMLTextAreaElement).value).not.toContain(
+      "recognitionTypes",
+    );
     await userEvent.click(
-      screen.getByRole("button", { name: "导出脱敏配置包" }),
+      screen.getByRole("button", { name: "下载完整配置包" }),
     );
-    const packageJson = await screen.findByLabelText("脱敏配置包");
-    expect((packageJson as HTMLTextAreaElement).value).toContain(
-      "mediaflow.configuration.v1",
+    expect(
+      await screen.findByRole("region", { name: "配置内容" }),
+    ).toBeVisible();
+    expect(
+      (await screen.findAllByText(/已下载完整配置包/, { exact: false })).length,
+    ).toBeGreaterThan(0);
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    expect(downloads[0]?.filename).toMatch(
+      /^mediaflow-configuration-.*\.json$/,
     );
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+    // The downloaded bytes are the complete package the API returned.
+    const downloaded = await (
+      createObjectURL.mock.calls[0]![0] as unknown as Blob
+    ).text();
+    expect(downloaded).toContain("recognitionTypes");
+    expect(downloaded).toContain('"id": "C"');
+    // The complete package still leaves with every rule object inside it; it
+    // is simply never expanded as page text.
+    expect(screen.queryByLabelText("脱敏配置包")).toBeNull();
+    expect(screen.queryByText(/recognitionTypes/)).toBeNull();
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining(
@@ -842,6 +886,7 @@ describe("V2 configuration direct publication", () => {
         expect.anything(),
       ),
     );
+    click.mockRestore();
   });
 
   it("imports a complete document with the exact Active baseline", async () => {

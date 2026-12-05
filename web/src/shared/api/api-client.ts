@@ -7337,6 +7337,15 @@ export function fetchRecognitionConfigurations(
   );
 }
 
+/**
+ * One exact published recognition configuration.
+ *
+ * The identity travels as a query value rather than a path segment: a browser
+ * normalizes `..` in a path before the request leaves the page, so the exact
+ * published ID would address its parent directory instead of its own object.
+ * The query carries the same identity the list row and `view` address use,
+ * percent-encoded once.
+ */
 export async function fetchRecognitionConfiguration(
   token: string | null,
   id: string,
@@ -7345,7 +7354,7 @@ export async function fetchRecognitionConfiguration(
   if (!isRecognitionObjectId(id))
     return { ok: false, status: 400, code: "invalid_request" };
   return readRulesDocument(
-    `${RULES_BASE}/recognition-configurations/${encodeURIComponent(id)}`,
+    `${RULES_BASE}/recognition-configurations?id=${encodeURIComponent(id)}`,
     token,
     (payload) => normalizeRecognitionConfigurationView(payload, id),
     fetchImpl,

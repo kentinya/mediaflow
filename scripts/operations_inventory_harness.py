@@ -6777,6 +6777,95 @@ def harness_restart_resident_consumer(state: AppState, service: str) -> dict[str
     return {"restarted": True, "service": service}
 
 
+def seed_published_recognition_identities(state: AppState) -> dict[str, object]:
+    """Publish one real Active whose recognition identities exercise identity rules.
+
+    This fixture exists so the browser journey starts from the actual Rules
+    list instead of publishing through a Settings field: the document goes
+    through the same managed import/validate/activate path the runtime uses, so
+    the identities it carries are exactly what publication accepts. The
+    identities are the ones an ordinary browser would otherwise rewrite --
+    ``..``, a literal-quote ID, non-ASCII text and ``+``/``.`` punctuation.
+    """
+
+    managed = state.managed
+    service = managed.configuration_service
+    document = copy.deepcopy(service.active().document)
+    renames = {"A": "..", "B": '"2026"', "C": "特别篇"}
+    for item in document["recognitionTypes"]:
+        if item["id"] in renames:
+            item["id"] = renames[item["id"]]
+    for item in document["recognitionRules"]:
+        if item["outputRecognitionType"] in renames:
+            item["outputRecognitionType"] = renames[item["outputRecognitionType"]]
+    for item in document["recognitionTypePolicies"]:
+        if item["recognitionType"] in renames:
+            item["recognitionType"] = renames[item["recognitionType"]]
+    # One extra published identity keeps the `+`/`.` punctuation case while the
+    # other three renames keep their own rules and bindings intact.
+    document["recognitionTypes"].append(
+        {"id": "show.A+1", "name": "Punctuated", "description": "Punctuation-only identity"}
+    )
+    document["recognitionRules"].append(
+        {
+            "id": "punctuated-library",
+            "name": "Punctuated resource library",
+            "priority": 100,
+            "score": 100,
+            "stopOnMatch": True,
+            "condition": {
+                "operator": "and",
+                "children": [
+                    {"field": "resource_library_id", "operator": "equals", "value": "source"},
+                    {"field": "path", "operator": "contains", "value": "/特别/"},
+                ],
+            },
+            "outputRecognitionType": "show.A+1",
+        }
+    )
+    document["recognitionTypePolicies"].append(
+        {
+            "id": "type-punctuated",
+            "recognitionType": "show.A+1",
+            "metadataPolicy": "A",
+            "namingPolicy": "A",
+            "classificationPolicy": "A",
+            "organizePolicy": "A",
+        }
+    )
+    draft = service.import_draft(document, actor=ADMIN_PRINCIPAL.principal_id)
+    validated = service.validate(draft.revision_id, actor=ADMIN_PRINCIPAL.principal_id)
+    if validated.status.value != "validated":
+        return {"error": "fixture document did not validate"}
+    active = service.activate(
+        validated.revision_id,
+        expected_version=validated.version,
+        actor=ADMIN_PRINCIPAL.principal_id,
+    )
+    return {
+        "published": True,
+        "revisionId": active.revision_id,
+        "identities": ["..", '"2026"', "特别篇", "show.A+1"],
+    }
+
+
+def restore_published_baseline(state: AppState) -> dict[str, object]:
+    """Restore the harness bootstrap Active exactly as it was seeded."""
+
+    managed = state.managed
+    service = managed.configuration_service
+    draft = service.import_draft(
+        copy.deepcopy(managed.bootstrap_document), actor=ADMIN_PRINCIPAL.principal_id
+    )
+    validated = service.validate(draft.revision_id, actor=ADMIN_PRINCIPAL.principal_id)
+    active = service.activate(
+        validated.revision_id,
+        expected_version=validated.version,
+        actor=ADMIN_PRINCIPAL.principal_id,
+    )
+    return {"restored": True, "revisionId": active.revision_id}
+
+
 def application(environ, start_response):
     path = str(environ.get("PATH_INFO", ""))
     if path.startswith("/__harness__/") and STATE is not None:
@@ -6988,6 +7077,10 @@ def application(environ, start_response):
             except ValueError:
                 requested_edits = 0
             document = crowd_automation_command_trail(STATE, edits=requested_edits)
+        elif path == "/__harness__/seed-published-recognition-identities" and method == "POST":
+            document = seed_published_recognition_identities(STATE)
+        elif path == "/__harness__/restore-published-baseline" and method == "POST":
+            document = restore_published_baseline(STATE)
         elif path == "/__harness__/start-resident-consumers" and method == "POST":
             document = harness_start_resident_consumer(STATE)
         elif path == "/__harness__/restart-resident-consumer" and method == "POST":

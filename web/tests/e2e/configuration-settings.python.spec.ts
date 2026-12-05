@@ -139,15 +139,160 @@ test("desktop Settings applies the log retention directly and reads the exact Ac
   await expect(retention).toHaveValue(String(next));
   await expectActiveSequence(page, after.revisionVersion);
 
-  // JSON remains an explicit, on-demand read of the published Active.
+  // The on-page preview is the system-settings projection only: rule families
+  // and their objects never appear in Settings, and the complete package is a
+  // download rather than expanding page text.
   await openSection(page, "配置工具");
+  await expect(
+    page.getByRole("heading", { name: "整理规则就绪状态" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /整理规则/ })).toHaveCount(0);
   await page.getByRole("button", { name: "配置 JSON", exact: true }).click();
-  const activeJson = page.getByLabel("配置 JSON", { exact: true });
+  const activeJson = page.getByLabel("系统配置 JSON", { exact: true });
   await expect(activeJson).toHaveValue(
-    new RegExp(`"retentionDays"\\s*:\\s*${next}`),
+    new RegExp(`"operationalLogging\\.retentionDays"\\s*:\\s*${next}`),
   );
+  await expect(activeJson).not.toHaveValue(/recognitionTypes|namingPolicies/);
   await page.getByRole("button", { name: "收起配置内容" }).click();
   await expect(activeJson).toHaveCount(0);
+});
+
+test("规则入口退役：Settings content area has no rule link, object, readiness or gap", async ({
+  page,
+  request,
+}) => {
+  // The fixture Active carries real rules, so an empty Settings area is not an
+  // artifact of an empty configuration.
+  const inventory = await request.get(
+    "/api/operations/rules/recognition-configurations",
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  expect(inventory.ok()).toBe(true);
+  const indexed = (await inventory.json()) as { items: { id: string }[] };
+  expect(indexed.items.length).toBeGreaterThan(0);
+
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    await connectOn(page, "/configuration?panel=tools");
+    await expect(
+      page.getByRole("heading", { name: "系统设置", exact: true }),
+    ).toBeVisible();
+    await page
+      .locator("summary")
+      .filter({ hasText: /^诊断$/ })
+      .click();
+    // No rule-family navigation, object row, readiness count or gap is part of
+    // the Settings content area.
+    await expect(
+      page.getByRole("heading", { name: "整理规则就绪状态" }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /查看识别规则/ })).toHaveCount(
+      0,
+    );
+    await expect(
+      page.getByRole("link", { name: "打开整理规则工作区" }),
+    ).toHaveCount(0);
+    await expect(page.getByText(/部分规则族尚未就绪/)).toHaveCount(0);
+    for (const item of indexed.items) {
+      await expect(
+        page.getByText(`ID ${item.id}`, { exact: true }),
+      ).toHaveCount(0);
+    }
+    // General diagnostics and configuration identity stay readable.
+    await expect(page.getByRole("heading", { name: "配置身份" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "命令就绪状态" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "运行时消费证据" }),
+    ).toBeVisible();
+    // The shared sidebar still opens Rules directly; narrow viewports use the
+    // same shell menu control the other journeys use.
+    const rulesLink = page.getByRole("link", {
+      name: "Organizing rules",
+      exact: true,
+    });
+    if (!(await rulesLink.isVisible())) {
+      await page
+        .getByRole("button", { name: "Open menu", exact: true })
+        .click();
+    }
+    await expect(rulesLink).toHaveAttribute("href", "/rules");
+    await rulesLink.click();
+    await expect(
+      page.getByRole("navigation", { name: "规则分类" }),
+    ).toBeVisible();
+    await expect(page.locator(".mf-recognition-row").first()).toBeVisible();
+  }
+});
+
+test("配置包往返：download the complete package, import it again and read the rules back", async ({
+  page,
+  request,
+}) => {
+  const exported = await request.get(
+    "/api/configuration/packages/export/configuration",
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  expect(exported.ok()).toBe(true);
+  const packageDocument = (await exported.json()) as Record<string, unknown>;
+  const published = (
+    packageDocument.payload as { document: Record<string, unknown> }
+  ).document;
+  const recognitionTypes = published.recognitionTypes as {
+    id: string;
+    name: string;
+  }[];
+  const expectIdentity = recognitionTypes.find((item) => item.id === "C");
+
+  // The page downloads its own package: it is not expanded as page text.
+  await connectOn(page, "/configuration?panel=tools");
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "下载完整配置包" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(
+    /^mediaflow-configuration-.*\.json$/,
+  );
+  await expect(page.getByLabel("脱敏配置包")).toHaveCount(0);
+  await expect(page.getByText(/recognitionTypes/)).toHaveCount(0);
+
+  // The complete package still round-trips through the real import action.
+  const importPanel = page.getByRole("region", { name: "导入配置" });
+  await importPanel
+    .getByRole("button", { name: "脱敏配置包", exact: true })
+    .click();
+  await importPanel
+    .getByLabel("导入脱敏配置包")
+    .fill(JSON.stringify(packageDocument));
+  const importedResponse = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/configuration/packages",
+  );
+  await importPanel.getByRole("button", { name: "核对并应用" }).click();
+  expect((await importedResponse).status()).toBe(200);
+  await expect(page.getByText(/脱敏配置包已导入并发布/).first()).toBeVisible({
+    timeout: 20_000,
+  });
+
+  // The same object, condition and reference come back from the Rules surface.
+  // The publication itself replaced Active, so this journey addresses Rules
+  // directly instead of consuming the Settings unsaved-input decision.
+  await page.goto("/rules");
+  await expect(
+    page.getByRole("button", { name: `查看 ${expectIdentity?.name} · C` }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: `查看 ${expectIdentity?.name} · C` })
+    .click();
+  const card = page.getByRole("dialog", { name: "查看识别配置" });
+  await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
+  await expect(card.getByLabel("命名规则")).toHaveValue(/ · A$/);
+  await expect(card.getByLabel("分类规则")).toHaveValue(/ · A$/);
+  await card.getByText("条件组 1").click();
+  await expect(card.getByText("/C/", { exact: true })).toBeVisible();
 });
 
 test("390px Settings applies the same direct publication and stays readable", async ({

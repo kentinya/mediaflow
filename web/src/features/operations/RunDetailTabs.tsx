@@ -43,6 +43,7 @@ import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary
 import { TaskRefreshControl as RefreshControl } from "./TaskRefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import { downloadJsonFile } from "../../shared/ui/json-download";
 import type {
   RunFileResultCounts,
   RunStatus,
@@ -2830,20 +2831,6 @@ function RunRecordsSection({
 }
 
 // -- Export -----------------------------------------------------------------
-
-function downloadJsonFile(filename: string, payload: unknown): void {
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
-    type: "application/json",
-  });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
 
 type ExportNotice = {
   readonly kind: "success" | "warning" | "error";

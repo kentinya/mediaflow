@@ -196,36 +196,40 @@ test.describe("Rules readiness and Settings handoff", () => {
     ).toHaveCount(0);
   });
 
-  test("Settings shows the same Active readiness and links each family", async ({
+  test("Settings shows no rule readiness, object or count in its content area", async ({
     page,
   }) => {
     await resetRules(page, "?gaps=recognitionRules");
     await openSettings(page);
     await openDiagnostics(page);
 
+    // The rule-family readiness panel, its per-family counts and its gaps are
+    // the rules workspace's own surface; Settings no longer renders them.
     await expect(
       page.getByRole("heading", { name: "整理规则就绪状态" }),
-    ).toBeVisible();
-    await expect(page.getByText("部分规则族尚未就绪")).toBeVisible();
-    // The exact Active the readiness describes is named.
-    await expect(page.getByText("对应 Active 序号")).toBeVisible();
-
-    // The gap and each family inventory are reachable from Settings.
-    const gapLink = page
-      .getByRole("region", { name: "整理规则就绪状态" })
-      .getByRole("link", { name: "查看识别规则" })
-      .first();
-    await expect(gapLink).toHaveAttribute("href", "/rules");
+    ).toHaveCount(0);
+    await expect(page.getByText("部分规则族尚未就绪")).toHaveCount(0);
+    await expect(page.getByText("对应 Active 序号")).toHaveCount(0);
     await expect(
-      page.getByRole("link", { name: "查看识别类型" }),
-    ).toHaveAttribute("href", "/rules");
-    await gapLink.click();
+      page.getByRole("link", { name: /查看识别规则|查看识别类型/ }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "打开整理规则工作区" }),
+    ).toHaveCount(0);
+    // General diagnostics stay readable. Command readiness has its own
+    // real-API proof in the configuration-settings automation spec.
+    await expect(page.getByRole("heading", { name: "配置身份" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "运行时消费证据" }),
+    ).toBeVisible();
+    // The shared sidebar still opens the workspace directly.
+    await page.getByRole("link", { name: "Organizing rules" }).click();
     await expect(
       page.getByRole("heading", { name: "识别配置", exact: true }),
     ).toBeVisible();
   });
 
-  test("a no-Active configuration never renders readiness as an empty graph", async ({
+  test("a no-Active Settings keeps whole-instance initialization only", async ({
     page,
   }) => {
     await resetRules(page, "?noActive=1");
@@ -233,19 +237,15 @@ test.describe("Rules readiness and Settings handoff", () => {
     await openDiagnostics(page);
     await expect(
       page.getByRole("heading", { name: "整理规则就绪状态" }),
-    ).toBeVisible();
-    await expect(page.getByText("尚无 Active 配置").first()).toBeVisible();
-    // A missing Active is not an inventory: no family is offered as if it were
-    // the current readiness, and the handoff to the workspace still exists.
-    await expect(page.getByRole("link", { name: "查看识别类型" })).toHaveCount(
-      0,
-    );
+    ).toHaveCount(0);
+    await expect(page.getByText("尚无 Active 配置").first()).toHaveCount(0);
     await expect(
-      page.getByRole("link", { name: "打开整理规则工作区" }),
+      page.getByRole("button", { name: "初始化为空配置" }),
     ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "配置身份" })).toBeVisible();
   });
 
-  test("normal sidebar Settings keeps explicit rule-family navigation available", async ({
+  test("normal sidebar Settings keeps no rule-family navigation or return parameter", async ({
     page,
   }) => {
     await resetRules(page);
@@ -257,20 +257,25 @@ test.describe("Rules readiness and Settings handoff", () => {
       page.getByRole("heading", { name: "系统设置", exact: true }),
     ).toBeVisible();
     expect(page.url()).not.toContain("returnTo=rules");
+    expect(page.url()).not.toContain("returnSection");
     // No raw revision, digest or token travels in the navigation state.
     expect(page.url()).not.toContain("bearer");
     expect(page.url()).not.toContain("digest");
 
-    // Settings still provides an explicit link to each rule family.
+    // Settings provides no rule-family links at all.
     await openDiagnostics(page);
-    await page.getByRole("link", { name: "查看分类规则" }).click();
+    await expect(page.getByRole("link", { name: /查看分类规则/ })).toHaveCount(
+      0,
+    );
+    // The browser's own history still returns to the exact family address.
+    await page.goBack();
     await expect(
       page.getByRole("heading", { name: "分类规则", exact: true }),
     ).toBeVisible();
     expect(page.url()).toContain("section=classificationPolicies");
   });
 
-  test("a no-Active family deep link keeps its family through setup and return", async ({
+  test("a no-Active family deep link keeps its family through setup and browser Back", async ({
     page,
   }) => {
     // The B-review blocker journey: a family deep link on a no-Active
@@ -283,41 +288,31 @@ test.describe("Rules readiness and Settings handoff", () => {
     await connectAs(page);
 
     // The no-Active state renders on the deep-linked family, and the Settings
-    // handoff carries the originating family — no Overview fallback.
+    // handoff is the ordinary path with no rules-specific return parameter.
     await expect(
       page.getByRole("heading", { name: "尚无 Active 配置" }),
     ).toBeVisible();
     const settingsLink = page.getByRole("link", {
-      name: "前往系统设置查看配置状态",
+      name: "前往系统设置初始化配置",
     });
-    await expect(settingsLink).toHaveAttribute(
-      "href",
-      "/configuration?returnTo=rules&returnSection=metadataPolicies",
-    );
+    await expect(settingsLink).toHaveAttribute("href", "/configuration");
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
-    // The handoff reaches Settings and the explicit return carries the family.
     await settingsLink.click();
     await expect(
       page.getByRole("heading", { name: "系统设置", exact: true }),
     ).toBeVisible();
-    expect(page.url()).toContain("returnSection=metadataPolicies");
-    const returnLink = page.getByRole("link", {
-      name: "返回整理规则 · 元数据策略",
-    });
-    await expect(returnLink).toHaveAttribute(
-      "href",
-      "/rules?section=metadataPolicies",
-    );
+    expect(page.url()).not.toContain("returnTo");
+    expect(page.url()).not.toContain("returnSection");
 
     // First setup publishes the empty managed Active directly from Settings.
     await page.getByRole("button", { name: "初始化为空配置" }).click();
     await expect(page.getByText("配置已初始化", { exact: true })).toBeVisible();
     await expect(page.getByLabel("配置状态摘要")).toContainText("空配置已生效");
 
-    // The explicit return lands on the originating family inventory, now
-    // backed by the published Active.
-    await returnLink.click();
+    // The browser's own history returns to the originating family address,
+    // now backed by the published Active.
+    await page.goBack();
     await expect(
       page.getByRole("heading", { name: "元数据策略", exact: true }),
     ).toBeVisible();
@@ -325,55 +320,11 @@ test.describe("Rules readiness and Settings handoff", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // The only write in the whole journey is the explicit empty-configuration
     // publication the operator pressed on Settings; the rules surface itself
-    // (deep link, handoff, return) issued reads exclusively, and no Provider,
-    // Storage, Task, Job or rule-object mutation occurred.
+    // (deep link, handoff, return) issued reads exclusively.
     const writes = traffic
       .filter((entry) => !entry.startsWith("GET "))
       .map((entry) => new URL(entry.split(" ")[1]!).pathname);
     expect(writes).toEqual(["/api/configuration/initialize"]);
-  });
-
-  test("a publication between two Settings reads is observed instead of shown stale", async ({
-    page,
-  }) => {
-    await resetRules(page);
-    await openSettings(page);
-    await openDiagnostics(page);
-    const settings = page.getByRole("region", { name: "整理规则就绪状态" });
-    const firstSequence = await settings.locator("dd").nth(1).textContent();
-
-    // A competing writer publishes a successor Active, then the tab returns
-    // online: the page must re-read and show the new readiness automatically.
-    await page.request.post("/__test__/advance-rules-active");
-    await page.evaluate(() => window.dispatchEvent(new Event("online")));
-    await expect
-      .poll(async () => settings.locator("dd").nth(1).textContent())
-      .not.toBe(firstSequence);
-    // The re-read readiness is not reported as a mixed snapshot.
-    await expect(page.getByText("Active 已变更，需要刷新")).toHaveCount(0);
-  });
-
-  test("the readiness journey performs no write on any surface", async ({
-    page,
-  }) => {
-    await resetRules(page);
-    const traffic = recordApiTraffic(page);
-    await openRules(page, "?section=namingPolicies");
-    await page.getByRole("button", { name: "识别配置" }).click();
-    await expect(
-      page.getByRole("list", { name: "识别配置清单" }),
-    ).toBeVisible();
-    await openSettings(page);
-    await openDiagnostics(page);
-    await page.getByRole("link", { name: "查看识别类型" }).click();
-    await expect(
-      page.getByRole("heading", { name: "识别配置", exact: true }),
-    ).toBeVisible();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    // The whole cross-surface journey issued reads only: no request carried a
-    // mutating method, so no Draft, work or Active was created.
-    expect(traffic.length).toBeGreaterThan(0);
-    expect(traffic.filter((entry) => !entry.startsWith("GET "))).toEqual([]);
   });
 
   test("a read-only principal keeps the full inventory with no write control", async ({

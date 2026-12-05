@@ -64,7 +64,6 @@ import {
   rulesDialogSearch,
   type RulesCardSession,
 } from "./rules-card-session";
-import { settingsReturnSearch } from "../../shared/navigation/settings-return";
 import { hasRuleDraft } from "./rules-workspace-labels";
 import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
@@ -147,13 +146,7 @@ function FamilyNavigation({
   );
 }
 
-function Availability({
-  model,
-  section,
-}: {
-  readonly model: RulesWorkspaceModel;
-  readonly section: Section;
-}) {
+function Availability({ model }: { readonly model: RulesWorkspaceModel }) {
   if (model.available) return null;
   const noActive = model.reason === "no_active";
   return (
@@ -170,19 +163,11 @@ function Availability({
           ? "请先在系统设置中初始化配置。"
           : "未更改配置。请在系统设置中查看状态。"}
       </p>
-      {/* The unavailable/first-setup branch uses the same allowlisted return
-          contract as the normal header link: the originating family survives
-          the handoff, so first-Active setup or the explicit return lands back
-          on the exact inventory the operator left. */}
-      <Link
-        to="/configuration"
-        search={settingsReturnSearch({
-          target: "rules",
-          ...(section === "recognition" ? {} : { section }),
-        })}
-      >
-        前往系统设置查看配置状态
-      </Link>
+      {/* Settings is the ordinary whole-instance initialization surface: the
+          handoff is the plain Settings path, so Rules carries no rules-specific
+          return parameter and the browser's own history returns to this exact
+          address with its family. */}
+      <Link to="/configuration">前往系统设置初始化配置</Link>
     </section>
   );
 }
@@ -1537,7 +1522,7 @@ export function RulesWorkspacePage({
               <>
                 {header}
                 <FamilyNavigation section={section} onSelect={goToSection} />
-                <Availability model={data} section={section} />
+                <Availability model={data} />
               </>
             );
           return (

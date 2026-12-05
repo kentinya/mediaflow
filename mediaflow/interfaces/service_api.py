@@ -8533,10 +8533,8 @@ class MediaFlowApi:
             # security audit evidence.
             if len(parts) == 4 and parts[3] == "inventory":
                 return "/api/operations/rules/inventory"
-            if len(parts) in {4, 5} and parts[3] == "recognition-configurations":
-                return "/api/operations/rules/recognition-configurations" + (
-                    "/{id}" if len(parts) == 5 else ""
-                )
+            if len(parts) == 4 and parts[3] == "recognition-configurations":
+                return "/api/operations/rules/recognition-configurations"
             if len(parts) == 4 and parts[3] == "form-authority":
                 return "/api/operations/rules/form-authority"
             if len(parts) == 5 and parts[3] == "previews":
@@ -15763,12 +15761,15 @@ class MediaFlowApi:
                 "service_unavailable",
                 "managed configuration service is unavailable",
             )
-        if len(parts) in {4, 5} and parts[3] == "recognition-configurations":
+        if parts == ["api", "operations", "rules", "recognition-configurations"]:
+            # The exact identity travels as one query value, never as a path
+            # segment: a browser normalizes a `..` segment before sending the
+            # request, so a legal published identity would address its parent
+            # directory instead of itself. No separate path form exists.
             if method != "GET":
                 return self._error(start_response, 405, "method_not_allowed", "GET required")
-            self._require_empty_query(environ, "recognition configurations")
             self._require(principal, ApiPermission.READ)
-            object_id = parts[4] if len(parts) == 5 else None
+            object_id = self._recognition_configuration_query(environ)
             return self._rules_document(
                 start_response, lambda: self._rules_workspace.recognition_configurations(object_id)
             )
@@ -16373,6 +16374,23 @@ class MediaFlowApi:
                 state=enabled,
             )
         return self._error(start_response, 404, "not_found", "route was not found")
+
+    @staticmethod
+    def _recognition_configuration_query(environ: dict) -> str | None:
+        """The one exact recognition identity this read addresses.
+
+        The inventory read carries no query; a detail read carries exactly one
+        ``id``. An unknown key, a repeated value or a blank value never reaches
+        the projection, so a malformed address cannot be read as another
+        object.
+        """
+
+        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
+        if not values:
+            return None
+        if set(values) != {"id"} or len(values["id"]) != 1:
+            raise ValueError("recognition configurations accept exactly one id")
+        return values["id"][0]
 
     def _rules_document(self, start_response: Callable, produce: Callable[[], dict]):
         try:

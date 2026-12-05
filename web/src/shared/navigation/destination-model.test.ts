@@ -10,6 +10,8 @@ import {
   shellPageForPath,
 } from "./destination-model";
 import { readRulesDialogSession } from "../../features/rules/rules-card-session";
+import { exactSearchStringToken } from "./exact-search-value";
+import { readRecognitionViewId } from "../../entities/rules/recognition-configuration";
 
 describe("destination model", () => {
   it("defines one operator-oriented route contract", () => {
@@ -296,17 +298,26 @@ describe("destination model", () => {
         "show.A+1",
         "proof @ type",
         "123",
-        '"123"',
+        '"2026"',
         "特别篇",
         "..",
       ]) {
+        // The address is written by this app's own navigation: the reconnect
+        // allowlist must hand back the same token the router writes, so a
+        // JSON-quoted identity (`"2026"`) comes back as that ID, not as a
+        // stripped approximation.
+        const written = new URLSearchParams({
+          view: exactSearchStringToken(value),
+        }).toString();
         const allowed = allowlistedDestinationSearch(
           "/rules",
-          `view=${encodeURIComponent(value)}&token=private`,
+          `${written}&token=private`,
         );
-        const query = new URLSearchParams(allowed ?? "");
-        expect(query.get("view")).toBe(value.replaceAll('"', ""));
-        expect(query.has("token")).toBe(false);
+        expect(allowed).toBe(written);
+        expect(readRecognitionViewId(new URLSearchParams(allowed ?? ""))).toBe(
+          value,
+        );
+        expect(new URLSearchParams(allowed ?? "").has("token")).toBe(false);
       }
       for (const search of [
         "view=../x",

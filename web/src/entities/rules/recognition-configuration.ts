@@ -1,3 +1,4 @@
+import { readExactSearchString } from "../../shared/navigation/exact-search-value";
 import {
   normalizeBoolean,
   normalizeBoundedCount,
@@ -45,21 +46,20 @@ export function isRecognitionObjectId(value: string): boolean {
   return !value.includes("/") && !value.includes("\\") && !value.includes("\0");
 }
 
-/** One exact ID; the router may JSON-quote primitive-looking string IDs. */
+/**
+ * The exact `view` identity a Rules address carries, or `null`.
+ *
+ * The address is written by this app's own navigation, so it is read through
+ * the same codec that wrote it: one `view` parameter, decoded once, then
+ * unwrapped exactly like any other canonical search string. An ID whose own
+ * text is a JSON-quoted string (`"2026"`) therefore comes back as `"2026"`,
+ * and no second grammar decides whether a published row is viewable.
+ */
 export function readRecognitionViewId(search: URLSearchParams): string | null {
   const values = search.getAll("view");
   if (values.length !== 1) return null;
-  const value = values[0]!;
-  // The router's JSON search codec quotes strings such as "123" or "true".
-  // The quoted form is a transport detail, never the object identity, so it
-  // is unwrapped before the exact ID is taken.
-  if (value.length > 1 && value.startsWith('"') && value.endsWith('"')) {
-    const unquoted = value.slice(1, -1);
-    return value === JSON.stringify(unquoted) && isRecognitionObjectId(unquoted)
-      ? unquoted
-      : null;
-  }
-  return isRecognitionObjectId(value) ? value : null;
+  const value = readExactSearchString(values[0]!);
+  return value !== null && isRecognitionObjectId(value) ? value : null;
 }
 
 export interface RecognitionConfigurationRow {

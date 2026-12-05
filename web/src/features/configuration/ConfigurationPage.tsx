@@ -30,19 +30,11 @@ import {
   useScrollMetrics,
 } from "../../shared/ui/scroll-area";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import { downloadJsonFile } from "../../shared/ui/json-download";
 import {
   readSettingsReturnContext,
   settingsReturnDestination,
 } from "../../shared/navigation/settings-return";
-import {
-  isRulesPolicyFamily,
-  RULE_FAMILY_LABELS,
-  type RuleFamily,
-} from "../../entities/rules/rules-workspace";
-import {
-  normalizeRuleReadiness,
-  type RuleReadiness,
-} from "../../entities/rules/rules-readiness";
 import { fetchAuthenticatedPrincipal } from "../../shared/api/api-client";
 import {
   exportConfigurationPackage,
@@ -277,15 +269,6 @@ const READINESS_LABELS: Readonly<Record<string, string>> = {
   admission_ready: "可提交，连接将在命令执行时验证",
   no_active_configuration: "未配置",
   active_unavailable: "暂不可用",
-};
-
-const RULE_READINESS_LABELS: Readonly<Record<string, string>> = {
-  READY: "规则图完整，运行时可直接消费",
-  PARTIAL: "部分规则族尚未就绪",
-  EMPTY: "Active 已激活，但规则族全部为空",
-  NO_ACTIVE: "尚无 Active 配置",
-  UNAVAILABLE: "Active 规则不可读取",
-  MALFORMED: "Active 规则无法解析",
 };
 
 type MutationAction = "initialize" | "save-settings" | "export" | "import";
@@ -759,112 +742,6 @@ function SettingsDecisionDialog({
   );
 }
 
-/**
- * Rule-family readiness in Diagnostics, derived from the same backend Active
- * authority the rules workspace inventory reads.
- *
- * An unavailable/malformed projection, a missing Active, a denied read and a
- * concurrent Active change each stay visibly distinct: the panel states which
- * exact Active it describes and never presents a mixed or stale snapshot as
- * current readiness.
- */
-function RuleReadinessPanel({
-  readiness,
-  activeRevisionId,
-}: {
-  readonly readiness: RuleReadiness;
-  readonly activeRevisionId: string | null;
-}) {
-  const readinessActive = readiness.active?.revisionId ?? null;
-  const mixed =
-    readiness.available &&
-    (readinessActive ?? null) !== (activeRevisionId ?? null);
-  return (
-    <section
-      className="mf-settings-diagnostic-block"
-      aria-label="整理规则就绪状态"
-    >
-      <h3>整理规则就绪状态</h3>
-      <p className="mf-dashboard-meta">
-        与整理规则工作区读取同一个 Active
-        权威快照；此处不会创建、修改或缓存配置。
-      </p>
-      <dl className="mf-detail-grid">
-        <div>
-          <dt>规则就绪</dt>
-          <dd>
-            {mixed
-              ? "Active 已变更，需要刷新"
-              : (RULE_READINESS_LABELS[readiness.state] ?? "暂不可用")}
-          </dd>
-        </div>
-        <div>
-          <dt>对应 Active 序号</dt>
-          <dd>{readiness.active?.sequence ?? "无"}</dd>
-        </div>
-      </dl>
-      {mixed ? (
-        <p className="mf-error" role="status">
-          后端报告的就绪快照与上面的 Active
-          不是同一个修订；系统不会把混合快照当作当前就绪状态。请刷新后再判断。
-        </p>
-      ) : null}
-      {!readiness.available || readiness.active === null ? (
-        <p className="mf-error" role="status">
-          {RULE_READINESS_LABELS[readiness.state] ?? "暂不可用"}
-          ：当前没有可读取的 Active 规则就绪证据，也不代表规则图是空的。
-        </p>
-      ) : mixed ? null : (
-        <ul className="mf-rule-readiness-list">
-          {(Object.keys(RULE_FAMILY_LABELS) as RuleFamily[]).map((family) => (
-            <li key={family}>
-              <Link
-                to="/rules"
-                search={
-                  isRulesPolicyFamily(family) ? { section: family } : undefined
-                }
-                aria-label={`查看${RULE_FAMILY_LABELS[family]}`}
-              >
-                {RULE_FAMILY_LABELS[family]}
-              </Link>
-              <span>
-                {readiness.counts[family]} 项 ·{" "}
-                {readiness.enabledCounts[family]} 已启用
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {!mixed && readiness.gaps.length > 0 ? (
-        <div className="mf-rules-gaps">
-          <h4>配置缺口</h4>
-          <ul>
-            {readiness.gaps.map((gap) => (
-              <li key={gap.family}>
-                <Link
-                  to="/rules"
-                  search={
-                    isRulesPolicyFamily(gap.family)
-                      ? { section: gap.family }
-                      : undefined
-                  }
-                  aria-label={`查看${RULE_FAMILY_LABELS[gap.family]}`}
-                >
-                  {RULE_FAMILY_LABELS[gap.family]}
-                </Link>
-                ：{gap.message} {gap.nextAction}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      <div className="mf-actions">
-        <Link to="/rules">打开整理规则工作区</Link>
-      </div>
-    </section>
-  );
-}
-
 const SETTINGS_SECTIONS = [
   { id: "runtime", label: "运行设置" },
   { id: "general", label: "常规设置" },
@@ -964,7 +841,6 @@ export function ConfigurationPage() {
   const [importError, setImportError] = useState<string | null>(null);
   const [busy, setBusy] = useState<BusyState | null>(null);
   const busyRef = useRef<BusyState | null>(busy);
-  const [inspectorTab, setInspectorTab] = useState<"json" | "package">("json");
   const [pendingDecision, setPendingDecision] =
     useState<PendingWindowDecision | null>(null);
   const [restoredSession, setRestoredSession] = useState<{
@@ -1403,7 +1279,6 @@ export function ConfigurationPage() {
   const selectRevision = (revisionId: string | null) => {
     if (busy !== null) return;
     setSelectionId(revisionId);
-    setInspectorTab("json");
     setReadNotice(null);
     if (revisionId !== null && viewsRef.current[revisionId] !== undefined) {
       void loadRevision(revisionId);
@@ -1712,14 +1587,17 @@ export function ConfigurationPage() {
           },
         };
       });
-      setInspectorTab("package");
-      setShowInspector(true);
+      // The complete package leaves through the file download the operator
+      // asked for; the page itself only ever shows system configuration
+      // fields, so rules never appear as an on-page preview.
+      downloadJsonFile(`mediaflow-configuration-${revisionId}.json`, value);
+      setShowInspector(false);
       setNotice({
         tone: "success",
-        title: "已生成脱敏配置包",
+        title: "已下载完整配置包",
         text: `配置包来源：生效配置（配置序号 ${
           selectedSequence ?? "未知"
-        }）；未改变任何配置。`,
+        }）；规则数据完整随包，未改变任何配置。`,
       });
     } catch (error) {
       if ((epochRef.current[revisionId] ?? 0) === epoch) {
@@ -2158,16 +2036,23 @@ export function ConfigurationPage() {
   const restartRequiredFields = stringList(consumption?.restartRequiredFields);
   const hotConsumedFields = stringList(consumption?.hotConsumedFields);
   const commandReadiness = asRecord(data?.commandReadiness);
-  const ruleReadiness = (() => {
-    try {
-      return data?.ruleReadiness === undefined
-        ? null
-        : normalizeRuleReadiness(data.ruleReadiness);
-    } catch {
-      return null;
-    }
-  })();
-
+  // The on-page preview is the system-settings projection the API already
+  // returns. It never reconstructs or borrows the complete configuration
+  // document, so rule objects cannot appear here.
+  const systemSettingsJson =
+    selectedView?.settings === null || selectedView?.settings === undefined
+      ? ""
+      : JSON.stringify(
+          {
+            revisionId: selectedView.revisionId,
+            revisionVersion: selectedView.revisionVersion,
+            revisionDigest: selectedView.digest,
+            sections: selectedView.settings.sections,
+            settings: selectedView.settings.settings,
+          },
+          null,
+          2,
+        );
   // Appearance is browser-local, but it is still an authenticated operator
   // surface: without a confirmed session (including a rejected 401) the shared
   // authentication boundary owns the page and no section chrome is shown.
@@ -2195,11 +2080,7 @@ export function ConfigurationPage() {
               to={settingsReturnDestination(returnContext).to}
               search={settingsReturnDestination(returnContext).search}
             >
-              {returnContext.target === "rules"
-                ? returnContext.section !== undefined
-                  ? `返回整理规则 · ${RULE_FAMILY_LABELS[returnContext.section]}`
-                  : "返回整理规则"
-                : "返回上一页"}
+              返回上一页
             </Link>
           )
         }
@@ -2784,6 +2665,9 @@ export function ConfigurationPage() {
                       <header className="mf-settings-inspector-head">
                         <div>
                           <h3>配置内容</h3>
+                          <p>
+                            本页只显示系统配置字段；完整配置包请下载，规则数据随包保留。
+                          </p>
                         </div>
                         <div className="mf-actions">
                           <Button
@@ -2797,129 +2681,59 @@ export function ConfigurationPage() {
                           <Button
                             type="button"
                             variant="secondary"
-                            disabled={busy !== null}
+                            disabled={
+                              busy !== null ||
+                              selectedView.settingsState !== "ready"
+                            }
                             onClick={() => void exportPackage()}
                           >
                             {busy?.kind === "export"
                               ? "导出中…"
-                              : "导出脱敏配置包"}
+                              : "下载完整配置包"}
                           </Button>
                         </div>
                       </header>
+                      {selectedView.packageState === "error" ? (
+                        <p className="mf-settings-read-error" role="alert">
+                          {selectedView.packageError ??
+                            "配置包导出失败；没有使用旧内容替代。"}
+                          请重新点击「下载完整配置包」。
+                        </p>
+                      ) : selectedView.packageState === "ready" &&
+                        selectedView.packageJson !== null ? (
+                        <p className="mf-settings-source" role="status">
+                          已下载完整配置包
+                          {selectedView.packageKind !== null
+                            ? `（${selectedView.packageKind}）`
+                            : ""}
+                          ，来源：生效配置（配置序号{" "}
+                          {selectedSequence ?? "未知"}
+                          ）。规则数据完整随包往返。
+                        </p>
+                      ) : null}
                       {showInspector && (
                         <>
-                          <div
-                            className="mf-settings-inspector-tabs"
-                            role="group"
-                            aria-label="配置内容种类"
-                          >
-                            <button
-                              type="button"
-                              className="mf-settings-inspector-tab"
-                              aria-pressed={inspectorTab === "json"}
-                              onClick={() => setInspectorTab("json")}
-                            >
-                              配置 JSON
-                            </button>
-                            <button
-                              type="button"
-                              className="mf-settings-inspector-tab"
-                              aria-pressed={inspectorTab === "package"}
-                              onClick={() => setInspectorTab("package")}
-                            >
-                              脱敏配置包
-                            </button>
-                          </div>
-                          {inspectorTab === "json" ? (
-                            <>
-                              <p className="mf-settings-source">
-                                内容：完整配置文档 · 来源： 生效配置（配置序号{" "}
-                                {selectedSequence ?? "未知"}）
-                              </p>
-                              {selectedView.detailState === "loading" ? (
-                                <p
-                                  className="mf-settings-loading"
-                                  role="status"
-                                >
-                                  正在读取配置 JSON…
-                                </p>
-                              ) : selectedView.detailState === "error" ? (
-                                <p
-                                  className="mf-settings-read-error"
-                                  role="alert"
-                                >
-                                  {DETAIL_READ_FAILURE}
-                                </p>
-                              ) : selectedView.detailState === "empty" ? (
-                                <p
-                                  className="mf-settings-loading"
-                                  role="status"
-                                >
-                                  此修订没有返回可显示的配置文档；这不是空配置，也没有旧内容可替代。
-                                </p>
-                              ) : (
-                                <ScrollTextarea
-                                  className="mf-settings-json"
-                                  aria-label="配置 JSON"
-                                  readOnly
-                                  value={selectedView.json ?? ""}
-                                  rows={16}
-                                />
-                              )}
-                            </>
+                          <p className="mf-settings-source">
+                            内容：系统配置字段 · 来源：生效配置（配置序号{" "}
+                            {selectedSequence ?? "未知"}）
+                          </p>
+                          {selectedView.settingsState === "loading" ? (
+                            <p className="mf-settings-loading" role="status">
+                              正在读取系统配置字段…
+                            </p>
+                          ) : selectedView.settingsState === "error" ? (
+                            <p className="mf-settings-read-error" role="alert">
+                              {selectedView.readError ?? SETTINGS_READ_FAILURE}
+                            </p>
                           ) : (
-                            <>
-                              <p className="mf-settings-source">
-                                内容：脱敏配置包
-                                {selectedView.packageKind !== null
-                                  ? `（${selectedView.packageKind}）`
-                                  : ""}{" "}
-                                · 来源： 生效配置（配置序号{" "}
-                                {selectedSequence ?? "未知"}）
-                              </p>
-                              {selectedView.packageState === "loading" ? (
-                                <p
-                                  className="mf-settings-loading"
-                                  role="status"
-                                >
-                                  正在生成脱敏配置包…
-                                </p>
-                              ) : selectedView.packageState === "error" ? (
-                                <p
-                                  className="mf-settings-read-error"
-                                  role="alert"
-                                >
-                                  {selectedView.packageError ??
-                                    "配置包导出失败；没有使用旧内容替代。"}
-                                </p>
-                              ) : selectedView.packageState === "ready" &&
-                                selectedView.packageJson !== null ? (
-                                <ScrollTextarea
-                                  className="mf-settings-json"
-                                  aria-label="脱敏配置包"
-                                  readOnly
-                                  value={selectedView.packageJson}
-                                  rows={16}
-                                />
-                              ) : (
-                                <p
-                                  className="mf-settings-loading"
-                                  role="status"
-                                >
-                                  尚未导出配置包；导出只读取并脱敏，不会改变配置。
-                                </p>
-                              )}
-                            </>
+                            <ScrollTextarea
+                              className="mf-settings-json"
+                              aria-label="系统配置 JSON"
+                              readOnly
+                              value={systemSettingsJson}
+                              rows={16}
+                            />
                           )}
-                          {selectedView.readError !== null &&
-                            selectedView.detailState !== "error" && (
-                              <p
-                                className="mf-settings-read-error"
-                                role="status"
-                              >
-                                {selectedView.readError}
-                              </p>
-                            )}
                         </>
                       )}
                     </section>
@@ -3060,26 +2874,6 @@ export function ConfigurationPage() {
                             },
                           )}
                         </dl>
-                      </section>
-                    )}
-                    {ruleReadiness !== null ? (
-                      <RuleReadinessPanel
-                        readiness={ruleReadiness}
-                        activeRevisionId={model.activeId}
-                      />
-                    ) : (
-                      <section
-                        className="mf-settings-diagnostic-block"
-                        aria-label="整理规则就绪状态"
-                      >
-                        <h3>整理规则就绪状态</h3>
-                        <p className="mf-error" role="status">
-                          后端未提供可解析的整理规则就绪证据；这不代表规则图为空。请刷新或前往整理规则工作区查看实际
-                          Active。
-                        </p>
-                        <div className="mf-actions">
-                          <Link to="/rules">打开整理规则工作区</Link>
-                        </div>
                       </section>
                     )}
                     <section className="mf-settings-diagnostic-block">
