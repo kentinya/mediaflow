@@ -55,6 +55,33 @@ SQLite 保存唯一管理员、会话和 API 令牌状态。HTTP 将会话解析
 
 [Slice 57 验收账本](progress.md#prior-accepted-closure--slice57)
 
+## TARGET — Two API token scopes (Slice 62)
+
+`read_only` and `admin` select backend permission sets at issuance. Only a Web administrator
+session manages credentials; an administrator Bearer remains a distinct token principal. The
+backend checks current token authority at admission and durably binds the actual actor and the exact
+authorized work to the original request and pin. For already admitted work, including Run once, the
+Worker checks that evidence and existing effect fences, not the token's later expiry, revocation or
+permissions. A preparation does not authorize later effects; separate confirmation and continuation
+remain new checked commands.
+
+Checked Enabled publication verifies the live token and commits scoped scheduled intent with Active.
+Scheduler and Worker check that intent, the live definition and applicable administrator authority
+without depending on the publishing token's later state or permissions. Cancellation and schedule
+disable/removal keep their existing effects. Audit retains the actual actor without storing secrets.
+
+SQLite serializes token validation with Active publication or Task admission on the committing
+connection. The activation audit binds the publishing token and issuing administrator separately to
+the same scope digest. Run once binds the original token/request/Task in the existing admission
+bindings; ordinary Files commands retain their token/request in the pinned transfer evidence,
+and manual organizing retains the actor in its consumed exact execution authorization.
+
+Unchanged schedules keep their original authorization across unrelated publication. Runtime schema
+and store origin 61 mark a new data directory boundary; configuration schema stays 12. The
+applicability check precedes writes and does not convert older stores or their backups.
+The implementation is integrated; [combined acceptance](../SLICE.md#acceptance-criteria)
+is due at the end of Slice 61. The accepted CURRENT contract above is unchanged until acceptance.
+
 ## CURRENT — Root Web and unversioned API (Slice56 PASS / CLOSED)
 
 The Python WSGI service owns the distinct `/health`, `/api/*` and root Web/static boundaries.
@@ -1062,7 +1089,7 @@ previous Active remains available when replacement fails.
 
 Startup, the container probe, host code issuance and offline restore share the read-only
 applicability boundary. It accepts fresh or supported current stores with configuration schema 12
-and runtime schema 60 when those components are present. A configuration-only store must carry
+and runtime schema 61 when those components are present. A configuration-only store must carry
 the current `store_origin` marker. Configuration schema 11 and previous runtime schemas are refused
 before startup writes; the earlier schema 11 switch is retired. Backup verification reports file
 integrity and applicability independently.

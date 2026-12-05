@@ -85,6 +85,17 @@ Runtime settings show published values and confirmed use separately under `V2-TA
 | V2-AUTH-008 | 从空库部署，退役配置中的身份和部署环境中的 API 令牌。 | 首次设置以主机生成的一次性码创建管理员。启动配置和新配置输入拒绝 `api.principals`、`api.tokenEnv`。旧令牌环境变量不提供认证。启动前拒绝不支持的数据库并保留原文件。 |
 | V2-AUTH-009 | 同版本重启后继续访问和处理本版本的工作。 | 业务配置、任务、结果与审计保持可读。定时执行使用管理员发布的授权、当前计划和原业务快照。停用计划后，Scheduler 停止受理，Worker 在执行检查处停止后续效果，页面说明原因。 |
 
+## TARGET — Two API token scopes (Slice 62)
+
+`V2-AUTH-003–005/007–009` and `REQ-SAFE-005/006/008` continue to govern the single Web
+administrator, per-action authorization and execution boundaries. The Slice 62 implementation is
+integrated; [combined acceptance](../SLICE.md#acceptance-criteria) is due at the end of Slice 61.
+
+| ID | Requirement | Acceptance meaning |
+|---|---|---|
+| V2-AUTH-010 | Offer only read-only and administrator API tokens. | Read-only is the default and grants existing ordinary reads only. Administrator tokens share checked business API behavior with the Web administrator but have no credential-management or host authority. Only the Web administrator issues and revokes tokens. No automatic promotion of the retired analysis scope. |
+| V2-AUTH-011 | Check live token authority at admission; preserve the exact work already authorized. | Token expiry, revocation or permission changes affect later requests, not durably admitted work (including Run once) or valid published schedules. A separately required confirmation or continuation still checks current authority. Keep the actual actor in audit, exact scope, original pins and durable results. Existing cancellation and schedule disable/removal still apply. |
+
 ## CURRENT — Canonical Web and API routes (Slice56 PASS / CLOSED)
 
 Slice56 amended the public V2 paths in `V2-RETIRE-001/006` and `V2-MIG-001/002`. A accepted

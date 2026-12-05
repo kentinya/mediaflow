@@ -12,17 +12,19 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
-from mediaflow.domain.security import ApiPermission
+from mediaflow.domain.security import ROLE_PERMISSIONS, ApiPermission, ApiRole
+
+API_TOKEN_RUN_ONCE_ADMISSION = "api-token-run-once"
 
 
 class ApiTokenScope(StrEnum):
     READ_ONLY = "read_only"
-    READ_AND_ANALYSIS = "read_and_analysis"
+    ADMIN = "admin"
 
 
 SCOPE_PERMISSIONS = {
     ApiTokenScope.READ_ONLY: frozenset({ApiPermission.READ}),
-    ApiTokenScope.READ_AND_ANALYSIS: frozenset({ApiPermission.READ, ApiPermission.SUBMIT_DRY_RUN}),
+    ApiTokenScope.ADMIN: ROLE_PERMISSIONS[ApiRole.ADMIN],
 }
 
 
@@ -30,6 +32,18 @@ class ApiTokenStatus(StrEnum):
     ACTIVE = "active"
     EXPIRED = "expired"
     REVOKED = "revoked"
+
+
+class ApiTokenAdmissionError(RuntimeError):
+    def __init__(self, permission: ApiPermission | None = None) -> None:
+        self.permission = permission
+        self.status = 401 if permission is None else 403
+        self.code = "unauthorized" if permission is None else "forbidden"
+        super().__init__(
+            "the API token is no longer valid"
+            if permission is None
+            else f"current authority lacks {permission.value} permission"
+        )
 
 
 @dataclass(frozen=True)

@@ -185,12 +185,12 @@ def request(
         "wsgi.input": io.BytesIO(body),
         "REMOTE_ADDR": "127.0.0.1",
         "HTTP_HOST": "127.0.0.1",
-        "HTTP_AUTHORIZATION": f"Bearer {token}" if token else "",
     }
     if token in SEEDED_SESSION_TOKENS and getattr(api, "_accounts", None) is not None:
-        environment["HTTP_AUTHORIZATION"] = ""
         environment["HTTP_COOKIE"] = f"mediaflow_session={token}"
         environment["HTTP_ORIGIN"] = "http://127.0.0.1"
+    elif token:
+        environment["HTTP_AUTHORIZATION"] = f"Bearer {token}"
     environment.update(headers or {})
     payload = b"".join(api(environment, lambda status, headers: statuses.append(status)))
     return int(statuses[0].split()[0]), json.loads(payload)

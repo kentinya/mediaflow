@@ -444,9 +444,9 @@ paths, credentials, Storage or Providers.
 
 ## Backup and same-version recovery
 
-Same-version maintenance uses configuration schema 12 and runtime schema 60. Startup, the
-container probe, host code issuance and restore refuse a configuration schema 11 file before
-writing any table, marker or account row. Keep an intact previous-version store for diagnosis
+Same-version maintenance uses configuration schema 12 and runtime schema 61. Startup, the
+container probe, host code issuance and restore refuse previous-version stores before writing
+any table, marker or account row. Keep an intact previous-version store for diagnosis
 or recovery with the version that created it, then use a new empty data directory for this version.
 Configuration-only stores also require the current store origin marker. Run all services at
 the same version.
@@ -573,11 +573,12 @@ The retired `/ui` addresses render the ordinary not-found route.
 
 Browser pages use the account session cookie. Scripts use a token issued from
 **系统设置 → API 令牌**, with only the permissions their task needs. The normal
-choices are `只读` (`READ`) and `只读与整理分析` (`READ` plus
-`SUBMIT_DRY_RUN`), and the default validity is 90 days. The plaintext is shown
-once; later reads show only the stable token ID, name, permissions, expiry and
-active/expired/revoked state. Token management, schedule publication/enabling
-and confirmed file execution remain browser-session actions.
+choices are `只读` (`read_only`, default) and `管理员` (`admin`), with 90 days of
+default validity. Copy the plaintext when it is issued. Later reads show the name, scope,
+expiry and active/expired/revoked state, not the plaintext. The administrator scope can
+publish business configuration, confirm file operations, enable scheduled plans and start Run
+once through the existing checked API commands. Managing credentials requires a Web administrator
+session.
 
 Call an existing business API exactly as the Web client does, replacing the
 cookie with the issued bearer credential:
@@ -595,8 +596,14 @@ recorded in `GET /api/security-audit` under the token's stable ID, method and
 route, so the administrator can confirm what a script actually did. Look the
 token up in the Settings list by name and issue time when a creation response
 is lost. Rotate by issuing and verifying the new token first, then revoking the
-old one separately. Revoking a script token does not stop an already enabled
-scheduled plan or invalidate the administrator's Web session.
+old one separately. Expiry, revocation or permission changes stop later requests, not work
+already admitted or schedules already enabled. Analysis alone does not authorize file effects:
+confirm them separately with current permission. If a work submission loses its response, look
+up the work in Task Center, Automation execution records or the originating library's operation
+status before submitting anything else. Use a UUID as `admissionRequestId` for Run once;
+request lookup is scoped to the original token. For Copy, Move and Delete, supply a UUID as
+`requestId` in the existing confirmation command to read back its task by that identifier.
+Stop future scheduled work by disabling or removing the plan, not by revoking its publishing token.
 
 Restart one service without replacing state:
 

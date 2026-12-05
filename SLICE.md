@@ -11,7 +11,7 @@ Working Branch: main
 Development Authorization: USER AUTHORIZED 2026-12-05
 Risk: High
 Target Test Level: T4
-Next Action: INTEGRATE SLICE 62 BEFORE TASK 61.2
+Next Action: CONFIRM TASK 61.2 BASE AFTER REQUIRED SLICE 63 CAPABILITIES LAND
 ```
 
 ## 用户目标与授权
@@ -50,10 +50,9 @@ Next Action: INTEGRATE SLICE 62 BEFORE TASK 61.2
   不在 61 重做发布机制。
 - Slice 62 依据 `4126eaba:SLICE.md`（`V2-AUTH-010/011`）；其隔离分支在 `d4ec4231:TASK.md`
   记录 62.1、62.2 均获 B **PASS**，最新实施候选为 `a92b7ba9`。Slice 62 仍为 ACTIVE，无新开发 Task；
-  未合入 `main`，也未进入 A 终审。
-- 用户授权本次由 B 代行 A 的合同与本地合入职责，**先把 62 已通过 B 复核的实现合入 `main`，再继续 61**。
-  62 的集成顺序修订见 `095b9278:SLICE.md`。合入时用现有入口回归两档令牌、规则发布和任务准入；
-  保留 61 的合同、Task 和既有交付。61.2 的 Base 取包含 62 实现和所需 63 能力的实际提交；
+  现已合入 `main`，尚未进入 A 终审。
+- 用户授权本次由 B 代行 A 的合同与本地合入职责，先集成 62 再继续 61。62 的集成顺序修订见
+  `095b9278:SLICE.md`。61.2 的 Base 取包含 62 实现和所需 63 能力的实际提交；
   不改 61 的 Slice Base、61.1 的 PASS 或 63 的接入要求。
 - 61 不重做令牌签发、档位或任务授权。62 尚未完成的组合验收（其 AC-04）放在 61 全部规则功能
   完成后、提交 A 终审前。只读令牌能看新版规则、不能改；管理员令牌走同一发布路径，不替代 Web 会话或取得令牌管理权。

@@ -1294,8 +1294,8 @@ describe("V2 configuration direct publication", () => {
         tokenItem = {
           tokenId: "token-1",
           name: "monitor",
-          scope: "read_and_analysis",
-          permissions: ["read", "submit_dry_run"],
+          scope: "admin",
+          permissions: ["read", "submit_dry_run", "manage_configuration"],
           createdAt: "2026-01-01T00:00:00+00:00",
           expiresAt: "2026-01-31T00:00:00+00:00",
           lastUsedAt: null,
@@ -1335,7 +1335,10 @@ describe("V2 configuration direct publication", () => {
     await userEvent.type(within(panel).getByLabelText("令牌名称"), "monitor");
     await userEvent.selectOptions(
       within(panel).getByLabelText("权限"),
-      "read_and_analysis",
+      "admin",
+    );
+    expect(within(panel).getByLabelText("权限")).toHaveAccessibleDescription(
+      "可修改业务配置、确认并执行文件操作、启用定时计划和运行一次。",
     );
     const days = within(panel).getByLabelText("有效期（天）");
     await userEvent.clear(days);
@@ -1350,9 +1353,12 @@ describe("V2 configuration direct publication", () => {
     );
     expect(issuedBody).toEqual({
       name: "monitor",
-      scope: "read_and_analysis",
+      scope: "admin",
       expiresInDays: 30,
     });
+    const row = await within(panel).findByRole("row", { name: /monitor/ });
+    expect(within(row).getByRole("cell", { name: /^管理员$/ })).toBeVisible();
+    expect(row).not.toHaveTextContent("manage_configuration");
     expect(
       `${JSON.stringify(window.localStorage)}${JSON.stringify(window.sessionStorage)}`,
     ).not.toContain("mf_test_only_secret_value");

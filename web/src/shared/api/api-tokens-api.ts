@@ -9,7 +9,7 @@
 
 import { ApiReadError, type ApiReadErrorCategory } from "./api-errors";
 
-export type ApiTokenScope = "read_only" | "read_and_analysis";
+export type ApiTokenScope = "read_only" | "admin";
 export type ApiTokenStatus = "active" | "expired" | "revoked";
 
 export interface ApiTokenSummary {
@@ -68,7 +68,7 @@ export class ApiTokensUnknownOutcomeError extends ApiTokensApiError {
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-const SCOPES: readonly ApiTokenScope[] = ["read_only", "read_and_analysis"];
+const SCOPES: readonly ApiTokenScope[] = ["read_only", "admin"];
 const STATUSES: readonly ApiTokenStatus[] = ["active", "expired", "revoked"];
 
 function record(value: unknown): Record<string, unknown> | null {

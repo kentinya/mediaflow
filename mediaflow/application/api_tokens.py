@@ -58,7 +58,7 @@ def _validate_scope(value: object) -> ApiTokenScope:
     try:
         return ApiTokenScope(value)
     except ValueError as error:
-        raise ValueError("API token scope must be read_only or read_and_analysis") from error
+        raise ValueError("API token scope must be read_only or admin") from error
 
 
 def _validate_days(value: object) -> int:
@@ -120,6 +120,10 @@ class ApiTokenService:
 
     def list(self, *, account_id: str) -> tuple[ApiTokenRecord, ...]:
         return tuple(self._repository.list_api_tokens(account_id))
+
+    def issuing_account_id(self, token_id: str) -> str | None:
+        record = self._repository.get_api_token(token_id)
+        return None if record is None else record.account_id
 
     def revoke(self, token_id: str, *, account_id: str) -> ApiTokenRecord | None:
         now = self._clock()

@@ -888,7 +888,7 @@ class ManagedConfigurationService:
         from mediaflow.application.automation_execution_intent import publication_intents
 
         previous = self._repository.get_active_revision()
-        intents = publication_intents(
+        intents, token_publication = publication_intents(
             self._repository,
             previous,
             revision,
@@ -935,6 +935,10 @@ class ManagedConfigurationService:
             after,
             before=before,
         )
+        if token_publication is not None:
+            return self._repository.publish_revision_with_audit(
+                active_revision, audit, evidence, token_publication=token_publication
+            )
         publish = getattr(self._repository, "publish_revision_with_audit", None)
         if callable(publish):
             return publish(active_revision, audit, evidence)
@@ -1502,7 +1506,7 @@ class ManagedConfigurationService:
         from mediaflow.application.automation_execution_intent import publication_intents
 
         previous = self._repository.get_active_revision()
-        intents = publication_intents(
+        intents, token_publication = publication_intents(
             self._repository,
             previous,
             revision,
@@ -1542,6 +1546,10 @@ class ManagedConfigurationService:
             activation_after,
             before=activation_before,
         )
+        if token_publication is not None:
+            return self._repository.activate_revision(
+                revision_id, expected_version, audit, token_publication=token_publication
+            )
         return self._repository.activate_revision(revision_id, expected_version, audit)
 
     def active(self) -> ManagedConfigurationRevision | None:

@@ -31,7 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import NoReturn
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from mediaflow.application.direct_file_commands import (
     DirectFileCommandService,
@@ -663,6 +663,8 @@ class DirectFileTransferService:
         operation: str,
         conflict_mode: str | None = None,
         manifest_digest: str,
+        request_id: str | None = None,
+        api_token_id: str | None = None,
     ) -> dict[str, object]:
         """Admit the confirmed bounded transfer as one durable queued Task.
 
@@ -677,6 +679,14 @@ class DirectFileTransferService:
         """
 
         self._require_execution_authority("admission")
+        if request_id is not None:
+            try:
+                parsed = UUID(request_id)
+                if str(parsed) != request_id.lower():
+                    raise ValueError
+            except (ValueError, AttributeError, TypeError):
+                raise ValueError("Files transfer requestId must be a UUID") from None
+            request_id = str(parsed)
         if not isinstance(manifest_digest, str) or not manifest_digest:
             raise DirectFileTransferError(
                 "files_transfer_invalid_manifest",
@@ -707,7 +717,7 @@ class DirectFileTransferService:
         # the per-item authority and the claimable transfer row by the
         # repository's single admission transaction below.
         task = PersistentTask(
-            str(uuid4()),
+            request_id or str(uuid4()),
             # The durable command names the library kind: a media transfer is
             # never claimed, reconstructed or replayed as resource work.
             self._task_command,
@@ -724,7 +734,11 @@ class DirectFileTransferService:
             configuration_snapshot_id=self._direct.revision.revision_id,
             configuration_snapshot_digest=self._direct.revision.digest,
         )
-        authority = _transfer_authority(manifest)
+        authority = _transfer_authority(
+            manifest,
+            request_id=request_id or (task.task_id if api_token_id else None),
+            api_token_id=api_token_id,
+        )
         items = tuple(
             _admitted_item(task.task_id, manifest, top_level)
             for top_level in manifest.top_level_paths
@@ -743,6 +757,7 @@ class DirectFileTransferService:
             task,
             items,
             transfer,
+            **({"api_token_id": api_token_id} if api_token_id is not None else {}),
             display=self._run_display_context(
                 source_library=self._direct.library(manifest.source_resource_library_id),
                 destination_library=self._direct.library(manifest.destination_resource_library_id),
@@ -750,6 +765,8 @@ class DirectFileTransferService:
                 source_scope=task.scope_path,
             ),
         )
+        if request_id is not None:
+            return self.transfer_projection(task.task_id)
         return _queued_document(task, manifest, items)
 
     def _run_display_context(
@@ -4546,7 +4563,9 @@ def _progress_checkpoint_evidence(item: PersistentTaskItem) -> tuple[str, ...]:
     return tuple(values)
 
 
-def _transfer_authority(manifest: TransferManifest) -> str:
+def _transfer_authority(
+    manifest: TransferManifest, *, request_id: str | None, api_token_id: str | None
+) -> str:
     """The bounded, claimable admission authority of one confirmed transfer.
 
     It pins everything a Worker must reconstruct the exact confirmed
@@ -4580,6 +4599,8 @@ def _transfer_authority(manifest: TransferManifest) -> str:
         "destinations": [[path, destination] for path, destination in manifest.destinations],
         "keepBothNames": [[path, destination] for path, destination in manifest.keep_both_names],
         "manifestDigest": manifest.digest,
+        **({"requestId": request_id} if request_id is not None else {}),
+        **({"apiTokenId": api_token_id} if api_token_id is not None else {}),
     }
     return json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 

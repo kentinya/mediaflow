@@ -2,11 +2,8 @@
 
 The independent unattended grant product is retired.  Current authority is the
 published Enabled definition (scheduled) or one explicit Run once command
-(single run), checked against the *actual current* configured principal
-permission at admission and again at every unperformed effect boundary.  The
-publication evidence, current-configuration permission and Task admission
-principal come from ``automation_execution_intent`` and the runtime
-repository; no grant row can ever supply them.
+(single run). Scheduled work uses the pinned publication and current
+administrator authority; a Bearer's Run once uses its durable admission.
 """
 
 from __future__ import annotations
@@ -87,8 +84,7 @@ class AutomationExecutionAuthority:
     This is the one authority for definition-pinned scheduled and Run once
     work.  It owns no persistence and never issues, reads or revokes a grant:
     the publisher identity comes from real publication evidence, the Run once
-    principal comes from the admitted Task's scheduling row, and permission is
-    always the current configured permission authority.
+    principal comes from the admitted Task's scheduling row.
     """
 
     def __init__(
@@ -119,9 +115,9 @@ class AutomationExecutionAuthority:
 
         A scheduled occurrence must still be an Enabled published definition
         at this boundary and its publishing principal must currently hold the
-        scheduled execution capability.  A Run once Task carries its own
-        explicit principal and only needs the current manual-execution
-        permission; a disabled schedule is deliberately runnable once.
+        scheduled execution capability. A Run once Task uses its admitted Bearer
+        evidence or the Web principal's current manual-execution permission;
+        a disabled schedule is runnable once.
         """
 
         definition = _definition(definition)
@@ -142,7 +138,9 @@ class AutomationExecutionAuthority:
             if run_once
             else ApiPermission.GRANT_UNATTENDED_EXECUTION
         )
-        self._assert_current_permission(principal, permission=permission, boundary=False)
+        self._assert_execution_permission(
+            task, principal, permission=permission, boundary=False, run_once=run_once
+        )
         if not run_once:
             self._assert_live_definition(definition, boundary=False)
             self._assert_intent_continuity(task, definition)
@@ -164,7 +162,7 @@ class AutomationExecutionAuthority:
         self.assert_live_task(task, definition, run_once=_task_run_once(task))
 
     def assert_live_task(self, task, definition, *, run_once: bool) -> None:
-        """Re-read current permission and schedule state at one effect boundary."""
+        """Check admitted intent and any applicable live authority before an effect."""
 
         definition = _definition(definition)
         try:
@@ -183,7 +181,9 @@ class AutomationExecutionAuthority:
                 if run_once
                 else ApiPermission.GRANT_UNATTENDED_EXECUTION
             )
-            self._assert_current_permission(principal, permission=permission, boundary=True)
+            self._assert_execution_permission(
+                task, principal, permission=permission, boundary=True, run_once=run_once
+            )
             if not run_once:
                 self._assert_live_definition(definition, boundary=True)
                 self._assert_intent_continuity(task, definition)
@@ -314,9 +314,16 @@ class AutomationExecutionAuthority:
                 next_action="inspect the completed items and enable a reviewed successor if wanted",
             )
 
+    def _assert_execution_permission(self, task, principal, *, permission, boundary, run_once):
+        if run_once and getattr(task, "execute_authorized", False):
+            admitted = getattr(self._repository, "has_api_token_run_once_admission", None)
+            if admitted is not None and admitted(task.task_id):
+                return
+        self._assert_current_permission(principal, permission=permission, boundary=boundary)
+
     def _assert_current_permission(
         self,
-        principal_id: str,
+        principal_id: str | ExecutionPrincipal,
         *,
         boundary: bool,
         permission: ApiPermission = ApiPermission.GRANT_UNATTENDED_EXECUTION,
@@ -334,7 +341,7 @@ class AutomationExecutionAuthority:
                         ),
                     )
                 return
-            principal_id = principal_id.principal_id
+            principal_id = principal_id.administrator_account_id or principal_id.principal_id
         if self._permission_authority is None:
             # Lightweight direct callers from the pre-managed runtime do not
             # have a configured authority to consult. Production API/Worker

@@ -48,6 +48,7 @@ only in [the development workflow](development-workflow.md).
 | 60 — Unified Web Entry and Site Appearance | Unify Web authentication and nine workspaces with browser-local appearance. Align first screens, specified scrolling surfaces and System Settings with the approved designs. | PASS / CLOSED | Accepted Slice 59 and subsequent baseline `4ad87c3e04accf724b609ff5644cd685c7cb33a3`. A Final Review on 2026-11-29 through `c8c5ce2f66fb7ed3b8008fe40c2bb87a43f06dac`. |
 
 | 61 — Unified Rules Workspace and Recognition Configuration | Ship the five-tab Rules workspace, retire Rules surfaces in System Settings, and deliver atomic recognition configuration, recognition-owned destination and exact non-replay feedback on a fresh deployment | ACTIVE | Accepted main baseline `d4314c7f209fa3975b76d9d9783e0b3a231ab333`; user authorized on 2026-12-05; no upgrade/migration |
+| 62 — Single Web Administrator and Two API Token Scopes | Offer read-only and administrator API tokens; preserve admitted work and enabled schedules across token changes | ACTIVE | Implementation integrated before Task 61.2. Combined acceptance at the end of Slice 61; separate final decision. |
 
 ## Current boundary
 

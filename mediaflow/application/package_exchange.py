@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from mediaflow.domain.configuration_management import (
+    AutomationDefinitionSaveError,
     ConfigurationVersionConflict,
     ManagedConfigurationRevision,
     ManagedConfigurationStatus,
@@ -425,7 +426,11 @@ class PackageExchangeService:
                     else None
                 ),
             )
-        except (ConfigurationVersionConflict, RuntimeSnapshotUnavailable):
+        except (
+            AutomationDefinitionSaveError,
+            ConfigurationVersionConflict,
+            RuntimeSnapshotUnavailable,
+        ):
             raise
         except Exception as error:
             raise PackageExchangeError(

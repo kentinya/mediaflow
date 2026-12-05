@@ -120,7 +120,11 @@ from mediaflow.application.task_item_recovery import TaskItemRecoveryError, Task
 from mediaflow.application.task_scheduling import TaskSchedulingService
 from mediaflow.application.webhook_test import WebhookTestService, webhook_events_supported
 from mediaflow.domain.accounts import AccountAuthenticationError, AuthenticatedAccount
-from mediaflow.domain.api_tokens import ApiTokenRecord, AuthenticatedApiToken
+from mediaflow.domain.api_tokens import (
+    ApiTokenAdmissionError,
+    ApiTokenRecord,
+    AuthenticatedApiToken,
+)
 from mediaflow.domain.automation import (
     AutomationQueueFull,
     AutomationTaskDefinition,
@@ -302,12 +306,18 @@ class ApiPermissionDenied(RuntimeError):
 class _CurrentConfiguredPermissionAuthority:
     """Resolve principal permissions from the current managed configuration."""
 
-    def __init__(self, fallback, configuration_service=None, account_service=None) -> None:
+    def __init__(
+        self, fallback, configuration_service=None, account_service=None, api_tokens=None
+    ) -> None:
         self._fallback = tuple(fallback)
         self._configuration_service = configuration_service
         self._account_service = account_service
+        self._api_tokens = api_tokens
         if configuration_service is not None:
             self._runtime_snapshot_validator = configuration_service.validate_runtime_snapshot
+
+    def token_owner(self, principal_id: str) -> str | None:
+        return self._api_tokens.issuing_account_id(principal_id) if self._api_tokens else None
 
     def has_permission(self, principal_id: str, permission: str | ApiPermission) -> bool:
         if self._account_service is not None:
@@ -678,7 +688,7 @@ class MediaFlowApi:
         if configuration_service is not None:
             configuration_service.bind_automation_publication_authority(
                 _CurrentConfiguredPermissionAuthority(
-                    self._principals, configuration_service, self._accounts
+                    self._principals, configuration_service, self._accounts, self._api_tokens
                 )
             )
         self._automation_execution_authority = AutomationExecutionAuthority(
@@ -866,6 +876,40 @@ class MediaFlowApi:
                 content_type,
                 body,
                 content_security_policy=_V2_STATIC_CSP,
+            )
+        except ApiTokenAdmissionError as error:
+            self._safe_audit(
+                environ,
+                request_id,
+                locals().get("principal"),
+                method,
+                path,
+                "admission",
+                "denied",
+                error.status,
+            )
+            route = self._audit_route(path)
+            next_action = "use a current credential with permission and review the work"
+            if route.endswith("/recovery/continue"):
+                next_action = "use a current credential with permission to continue this same item"
+            elif route in {
+                "/api/operations/organize/discoveries/{id}/analyze",
+                "/api/operations/organize/intents/{id}/previews",
+            }:
+                next_action = (
+                    "use a current credential with permission to continue analysis "
+                    "of this same organizing work"
+                )
+            return self._error(
+                start_response,
+                error.status,
+                error.code,
+                str(error),
+                details={
+                    "durableState": "no_new_work_admitted",
+                    "sideEffects": "none",
+                    "nextAction": next_action,
+                },
             )
         except ApiPermissionDenied as error:
             self._safe_audit(
@@ -1967,6 +2011,9 @@ class MediaFlowApi:
                     parts[4],
                     actor=principal.principal_id,
                     expected_intent_version=expected_version,
+                    api_token_id=principal.token_id
+                    if isinstance(principal, AuthenticatedApiToken)
+                    else None,
                 )
             except DiscoveryError as error:
                 return self._discovery_step_error(start_response, error)
@@ -2527,6 +2574,10 @@ class MediaFlowApi:
                     parts[4],
                     actor=principal.principal_id,
                     expected_version=document["expectedVersion"],
+                    api_token_id=principal.token_id
+                    if isinstance(principal, AuthenticatedApiToken)
+                    else None,
+                    additional_token_permissions=(ApiPermission.MANAGE_MANUAL_ORGANIZE,),
                 )
             except DiscoveryError as error:
                 return self._discovery_step_error(start_response, error)
@@ -5675,11 +5726,14 @@ class MediaFlowApi:
                 "conflictMode",
                 "manifestDigest",
             }
-            if not isinstance(document, dict) or set(document) != required:
+            if not isinstance(document, dict) or set(document) not in (
+                required,
+                required | {"requestId"},
+            ):
                 raise ValueError(
-                    "a Files transfer requires only operation, paths, "
+                    "a Files transfer requires operation, paths, "
                     "destinationResourceLibraryId, destinationDirectory, conflictMode, "
-                    "and manifestDigest"
+                    "manifestDigest and optional requestId"
                 )
             if not isinstance(document["paths"], list):
                 raise ValueError("Files transfer paths must be an array")
@@ -5691,6 +5745,10 @@ class MediaFlowApi:
                 operation=document["operation"],
                 conflict_mode=document["conflictMode"],
                 manifest_digest=document["manifestDigest"],
+                request_id=document.get("requestId"),
+                api_token_id=principal.token_id
+                if isinstance(principal, AuthenticatedApiToken)
+                else None,
             )
             # 202: the transfer is durably admitted and queued for the resident
             # Worker; the response carries the durable operator projection and
@@ -5918,7 +5976,7 @@ class MediaFlowApi:
         ):
             self._require(principal, ApiPermission.EXECUTE_MANUAL_ORGANIZE)
             return self._files_direct_command(
-                start_response, binding, parts[2], environ, media_library=False
+                start_response, binding, parts[2], environ, principal, media_library=False
             )
         if (
             len(parts) == 5
@@ -5934,7 +5992,7 @@ class MediaFlowApi:
             # MediaLibrary, so it fails closed.
             self._require(principal, ApiPermission.EXECUTE_MANUAL_ORGANIZE)
             return self._files_direct_command(
-                start_response, binding, parts[2], environ, media_library=True
+                start_response, binding, parts[2], environ, principal, media_library=True
             )
         if (
             len(parts) == 5
@@ -5986,11 +6044,14 @@ class MediaFlowApi:
                 "conflictMode",
                 "manifestDigest",
             }
-            if not isinstance(document, dict) or set(document) != required:
+            if not isinstance(document, dict) or set(document) not in (
+                required,
+                required | {"requestId"},
+            ):
                 raise ValueError(
-                    "a MediaLibrary transfer requires only operation, paths, "
+                    "a MediaLibrary transfer requires operation, paths, "
                     "destinationMediaLibraryId, destinationDirectory, conflictMode, "
-                    "and manifestDigest"
+                    "manifestDigest and optional requestId"
                 )
             if not isinstance(document["paths"], list):
                 raise ValueError("MediaLibrary transfer paths must be an array")
@@ -6002,6 +6063,10 @@ class MediaFlowApi:
                 operation=document["operation"],
                 conflict_mode=document["conflictMode"],
                 manifest_digest=document["manifestDigest"],
+                request_id=document.get("requestId"),
+                api_token_id=principal.token_id
+                if isinstance(principal, AuthenticatedApiToken)
+                else None,
             )
             # 202: the transfer is durably admitted and queued for the resident
             # Worker; the response carries the durable operator projection and
@@ -6395,6 +6460,9 @@ class MediaFlowApi:
                         parts[4],
                         expected_checkpoint_version=expected,
                         actor=principal.principal_id,
+                        api_token_id=principal.token_id
+                        if isinstance(principal, AuthenticatedApiToken)
+                        else None,
                     )
                 except ManualTaskContinuationError as error:
                     return self._error(
@@ -6767,9 +6835,8 @@ class MediaFlowApi:
         browser cookie when it is missing, expired or revoked.
         """
 
-        header = str(environ.get("HTTP_AUTHORIZATION", ""))
-        cookie_token = self._session_cookie_value(environ)
-        if header:
+        if "HTTP_AUTHORIZATION" in environ:
+            header = str(environ["HTTP_AUTHORIZATION"])
             prefix = "Bearer "
             candidate = header[len(prefix) :] if header.startswith(prefix) else ""
             valid = (
@@ -6787,6 +6854,7 @@ class MediaFlowApi:
                 if hmac.compare_digest(presented, principal.token):
                     matched = principal
             return matched, False
+        cookie_token = self._session_cookie_value(environ)
         if self._accounts is None or not cookie_token:
             return None, False
         account = self._accounts.authenticate(
@@ -8421,6 +8489,10 @@ class MediaFlowApi:
     @staticmethod
     def _audit_route(path: str) -> str:
         parts = [part for part in path.split("/") if part]
+        if len(parts) == 6 and parts[:3] == ["api", "operations", "organize"]:
+            family, action = parts[3], parts[5]
+            if (family, action) in {("discoveries", "analyze"), ("intents", "previews")}:
+                return f"/api/operations/organize/{family}/{{id}}/{action}"
         if (
             len(parts) >= 3
             and parts[:2] == ["api", "operations"]
@@ -9297,6 +9369,7 @@ class MediaFlowApi:
         binding: _ApiRuntimeBinding,
         library_id: str,
         environ: dict,
+        principal: ResolvedApiPrincipal,
         *,
         media_library: bool,
     ):
@@ -9363,6 +9436,9 @@ class MediaFlowApi:
                 paths=document["paths"],
                 confirmation_digest=document["confirmationDigest"],
                 request_id=document.get("requestId"),
+                api_token_id=principal.token_id
+                if isinstance(principal, AuthenticatedApiToken)
+                else None,
             )
             result = self._with_transfer_worker_readiness(result, media_library=media_library)
             return self._response(start_response, 202, result)
@@ -11434,7 +11510,11 @@ class MediaFlowApi:
 
         permissions = principal.permissions
         manage = ApiPermission.MANAGE_CONFIGURATION in permissions
-        dry_run = ApiPermission.EXECUTE_MANUAL_ORGANIZE in permissions
+        run_once_reason = self._organize_unavailable_reason(
+            ApiPermission.EXECUTE_MANUAL_ORGANIZE in permissions,
+            ApiPermission.EXECUTE_MANUAL_ORGANIZE,
+            "the connected API principal cannot execute an organizing Run once",
+        )
         not_active_reason = (
             "this definition was removed; retained history is read-only and cannot be run"
         )
@@ -11464,16 +11544,8 @@ class MediaFlowApi:
                 # from the published definition's own ResourceLibrary/sub-scope,
                 # so no file picker is involved.  A *disabled* published schedule
                 # is explicitly runnable once; retained history is not.
-                "available": dry_run and in_active,
-                "reason": (
-                    not_active_reason
-                    if not in_active
-                    else self._organize_unavailable_reason(
-                        dry_run,
-                        ApiPermission.EXECUTE_MANUAL_ORGANIZE,
-                        "the connected API principal cannot execute an organizing Run once",
-                    )
-                ),
+                "available": run_once_reason is None and in_active,
+                "reason": run_once_reason if in_active else not_active_reason,
                 "method": "POST",
                 "path": f"/api/operations/automation/task-definitions/{definition_id}/run-once",
                 "sideEffects": "none",
@@ -14302,6 +14374,7 @@ class MediaFlowApi:
                 return self._discovery_step_error(start_response, error)
             if discovery is None or discovery.definition_origin is None:
                 # A proved absence is a bounded 404, never a fabricated run.
+                bearer = isinstance(principal, AuthenticatedApiToken)
                 return self._error(
                     start_response,
                     404,
@@ -14310,9 +14383,11 @@ class MediaFlowApi:
                     details={
                         "durableState": "unknown",
                         "sideEffects": "none",
-                        "retrySafe": True,
+                        "retrySafe": not bearer,
                         "nextAction": (
-                            "the response was lost before admission was proved; reload the "
+                            "check Automation execution records for the original run"
+                            if bearer
+                            else "the response was lost before admission was proved; reload the "
                             "definition and start Run once again with a new request identity"
                         ),
                     },
@@ -14375,6 +14450,7 @@ class MediaFlowApi:
                 discovery = service.admit_execution(
                     definition_id,
                     actor=principal.principal_id,
+                    **({"api_token": True} if isinstance(principal, AuthenticatedApiToken) else {}),
                     admission_request_id=request_id,
                     expected_definition_fingerprint=fingerprint,
                     expected_revision_id=revision_id,

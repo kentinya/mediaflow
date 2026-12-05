@@ -22,6 +22,8 @@ from mediaflow.domain.accounts import (
     OneTimeCodeRecord,
 )
 from mediaflow.domain.api_tokens import (
+    API_TOKEN_RUN_ONCE_ADMISSION,
+    ApiTokenAdmissionError,
     ApiTokenRecord,
     ApiTokenScope,
     AuthenticatedApiToken,
@@ -257,6 +259,7 @@ from mediaflow.infrastructure.sqlite_applicability import (
 )
 from mediaflow.infrastructure.sqlite_configuration_schema import CONFIGURATION_SCHEMA_VERSION
 from mediaflow.infrastructure.sqlite_initialization import execute_script
+from mediaflow.infrastructure.sqlite_token_authority import require_live_api_token
 
 # Manual intent, Preview, exact execution, and Automation Task Definition
 # Preview tables are additive migrations on the runtime schema.  The table
@@ -378,7 +381,8 @@ from mediaflow.infrastructure.sqlite_initialization import execute_script
 # stage never reached such a boundary has no row, and the migration backfills
 # nothing: no existing Task, TaskItem, Result, pin, authorization or Job row is
 # rewritten, re-labelled or made executable by the upgrade.
-SCHEMA_VERSION = 60
+# Schema 61 marks stores created with the two new token scopes; no older store is migrated.
+SCHEMA_VERSION = 61
 
 # Web accounts, server-side sessions, host-issued one-time codes and scoped API
 # tokens are part of the same runtime store as Tasks.  Only password hashes and
@@ -11196,6 +11200,21 @@ class SQLiteTaskRepository:
         with self._lock:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
+                try:
+                    require_live_api_token(
+                        self._connection,
+                        execution.actor,
+                        ApiPermission.MANAGE_MANUAL_ORGANIZE,
+                        ApiPermission.EXECUTE_MANUAL_ORGANIZE,
+                        known_actor=True,
+                    )
+                except ApiTokenAdmissionError as error:
+                    raise ManualExecutionError(
+                        str(error),
+                        code=error.code,
+                        status=error.status,
+                        next_action="use a current credential to review and confirm the summary",
+                    ) from error
                 auth_row = self._connection.execute(
                     "SELECT * FROM manual_execution_authorizations WHERE authorization_id=?",
                     (authorization.authorization_id,),
@@ -11910,6 +11929,12 @@ class SQLiteTaskRepository:
                 # normal fast path; this transaction closes the race where two
                 # requests both read "not found" before either one commits.
                 self._connection.execute("BEGIN IMMEDIATE")
+                require_live_api_token(
+                    self._connection,
+                    discovery.actor,
+                    ApiPermission.SUBMIT_DRY_RUN,
+                    known_actor=True,
+                )
                 if discovery.admission_request_id is not None:
                     request_match = self._connection.execute(
                         "SELECT discovery_id FROM media_discoveries "
@@ -12486,6 +12511,12 @@ class SQLiteTaskRepository:
         with self._lock:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
+                require_live_api_token(
+                    self._connection,
+                    discovery.actor,
+                    ApiPermission.SUBMIT_DRY_RUN,
+                    known_actor=True,
+                )
                 if scheduling is not None:
                     if scheduling.admission_request_id is not None:
                         existing = self._scheduled_admission_locked(
@@ -12619,6 +12650,12 @@ class SQLiteTaskRepository:
         with self._lock:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
+                require_live_api_token(
+                    self._connection,
+                    scheduling.admission_principal,
+                    ApiPermission.SUBMIT_DRY_RUN,
+                    known_actor=True,
+                )
                 current = self._connection.execute(
                     "SELECT version, organize_task_id FROM media_discoveries WHERE discovery_id=?",
                     (discovery.discovery_id,),
@@ -15390,6 +15427,7 @@ class SQLiteTaskRepository:
         transfer: PersistentFilesTransfer,
         *,
         display: RunDisplayContext | None = None,
+        api_token_id: str | None = None,
     ) -> None:
         """Atomically persist one admitted transfer and its durable authority.
 
@@ -15407,6 +15445,10 @@ class SQLiteTaskRepository:
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
+                if api_token_id is not None:
+                    require_live_api_token(
+                        self._connection, api_token_id, ApiPermission.EXECUTE_MANUAL_ORGANIZE
+                    )
                 existing = self._connection.execute(
                     """SELECT tasks.command, files_transfers.*
                     FROM tasks LEFT JOIN files_transfers
@@ -17564,6 +17606,7 @@ class SQLiteTaskRepository:
         *,
         capacity: int,
         display: RunDisplayContext | None = None,
+        api_token: bool = False,
     ) -> ScheduledTaskAdmission:
         """Commit one queued Task with its slot, evidence and dedupe identity.
 
@@ -17581,6 +17624,12 @@ class SQLiteTaskRepository:
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
+                if api_token:
+                    require_live_api_token(
+                        self._connection,
+                        state.admission_principal,
+                        ApiPermission.EXECUTE_MANUAL_ORGANIZE,
+                    )
                 if state.admission_request_id is not None:
                     existing = self._scheduled_admission_locked(
                         state.admission_principal, state.admission_request_id
@@ -17592,6 +17641,30 @@ class SQLiteTaskRepository:
                 if self._scheduled_capacity_use_locked() >= capacity:
                     self._connection.rollback()
                     raise TaskQueueFull(SHARED_TASK_CAPACITY_FULL_MESSAGE)
+                if api_token:
+                    if (
+                        state.admission_trigger is not TaskTrigger.RUN_ONCE
+                        or not task.execute_authorized
+                        or state.admission_request_id is None
+                    ):
+                        raise ValueError("a Bearer Run once needs an explicit execution admission")
+                    try:
+                        self._connection.execute(
+                            "INSERT INTO admission_request_bindings "
+                            "(actor, admission_request_id, kind, target_id, created_at) "
+                            "VALUES (?, ?, ?, ?, ?)",
+                            (
+                                state.admission_principal,
+                                state.admission_request_id,
+                                API_TOKEN_RUN_ONCE_ADMISSION,
+                                task.task_id,
+                                task.created_at.isoformat(),
+                            ),
+                        )
+                    except sqlite3.IntegrityError as error:
+                        raise TaskAdmissionConflict(
+                            "the request identity already admitted different work"
+                        ) from error
                 self._connection.execute(_TASK_INSERT, self._task_values(task))
                 if display is not None:
                     self._insert_run_display_locked(task.task_id, display, task.created_at)
@@ -17601,6 +17674,19 @@ class SQLiteTaskRepository:
                 raise
             self._connection.commit()
         return ScheduledTaskAdmission(task, state, False)
+
+    def has_api_token_run_once_admission(self, task_id: str) -> bool:
+        with self._lock:
+            row = self._connection.execute(
+                """
+                SELECT 1 FROM task_scheduling AS s
+                JOIN admission_request_bindings AS b ON b.actor = s.admission_principal
+                    AND b.admission_request_id = s.admission_request_id AND b.target_id = s.task_id
+                WHERE s.task_id = ? AND s.admission_trigger = ? AND b.kind = ?
+                """,
+                (task_id, TaskTrigger.RUN_ONCE.value, API_TOKEN_RUN_ONCE_ADMISSION),
+            ).fetchone()
+        return row is not None
 
     def find_scheduled_admission(
         self, *, principal: str, request_id: str
@@ -18695,6 +18781,7 @@ class SQLiteTaskRepository:
         stage: TaskMachineStage | None = None,
         queue_eligible_at: datetime | None = None,
         continuation_actor: str | None = None,
+        api_token_id: str | None = None,
     ) -> TaskSchedulingState:
         """Re-admit human-waiting or safely paused work of the same Task.
 
@@ -18726,6 +18813,10 @@ class SQLiteTaskRepository:
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
+                if api_token_id is not None:
+                    require_live_api_token(
+                        self._connection, api_token_id, ApiPermission.SUBMIT_DRY_RUN
+                    )
                 state = self._scheduled_state_locked(task_id)
                 if state is None:
                     raise TaskControlRejected(
@@ -18818,6 +18909,8 @@ class SQLiteTaskRepository:
         capacity: int,
         now: datetime,
         stage: TaskMachineStage = TaskMachineStage.ANALYSIS,
+        api_token_id: str | None = None,
+        additional_token_permissions: tuple[ApiPermission, ...] = (),
     ) -> MediaDiscovery:
         """Re-register one human-waiting Task's analysis and its discovery atomically.
 
@@ -18837,6 +18930,13 @@ class SQLiteTaskRepository:
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
+                if api_token_id is not None:
+                    require_live_api_token(
+                        self._connection,
+                        api_token_id,
+                        ApiPermission.SUBMIT_DRY_RUN,
+                        *additional_token_permissions,
+                    )
                 state = self._scheduled_state_locked(task_id)
                 if state is None:
                     raise TaskControlRejected(

@@ -516,6 +516,20 @@ test("390px touch Settings keeps the token card in view and revokes from the scr
     await panel.getByRole("button", { name: "我已保存" }).tap();
     await expect(panel.getByLabel("新令牌明文")).toHaveCount(0);
 
+    await panel.getByLabel("权限").selectOption("admin");
+    await expect(panel.getByLabel("权限")).toHaveAccessibleDescription(
+      "可修改业务配置、确认并执行文件操作、启用定时计划和运行一次。",
+    );
+    await panel.getByLabel("令牌名称").fill("narrow-manager");
+    await panel.getByRole("button", { name: "签发令牌" }).tap();
+    await expect(panel.getByText("令牌已签发", { exact: true })).toBeVisible();
+    await expect(
+      panel
+        .getByRole("row", { name: /narrow-manager/ })
+        .getByRole("cell", { name: "管理员", exact: true }),
+    ).toBeVisible();
+    await panel.getByRole("button", { name: "我已保存" }).tap();
+
     const refreshed = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === "/api/auth/tokens" &&
@@ -708,18 +722,18 @@ test("desktop Settings issues scoped tokens, reconciles a lost answer and revoke
     headers: { Authorization: `Bearer ${monitorPlaintext}` },
   });
   expect(monitorTasks.status()).toBe(200);
-  const monitorAnalysis = await request.post(
-    "/api/operations/organize/intents/missing/previews",
-    {
-      headers: { Authorization: `Bearer ${monitorPlaintext}` },
-      data: { expectedVersion: 1 },
-    },
-  );
-  expect(monitorAnalysis.status()).toBe(403);
+  const monitorAudit = await request.get("/api/security-audit", {
+    headers: { Authorization: `Bearer ${monitorPlaintext}` },
+  });
+  expect(monitorAudit.status()).toBe(403);
+  const monitorRow = panel.getByRole("row", { name: /browser-monitor/ });
+  await expect(
+    monitorRow.getByRole("cell", { name: "只读", exact: true }),
+  ).toBeVisible();
   await panel.getByRole("button", { name: "我已保存" }).click();
   await expect(panel.getByLabel("新令牌明文")).toHaveCount(0);
 
-  // The real analysis-token issuance commits, then the browser loses the
+  // The real administrator-token issuance commits, then the browser loses the
   // response.  The page must refresh the durable list instead of replaying the
   // command, and the operator identifies the record by name before revoking it.
   let lostToken: string | null = null;
@@ -736,29 +750,43 @@ test("desktop Settings issues scoped tokens, reconciles a lost answer and revoke
     lostIssues += 1;
     await route.abort();
   });
-  await panel.getByLabel("令牌名称").fill("browser-analysis");
-  await panel.getByLabel("权限").selectOption("read_and_analysis");
+  await panel.getByLabel("令牌名称").fill("browser-manager");
+  await panel.getByLabel("权限").selectOption("admin");
+  await panel.getByLabel("有效期（天）").fill("30");
+  await expect(panel.getByLabel("权限")).toHaveAccessibleDescription(
+    "可修改业务配置、确认并执行文件操作、启用定时计划和运行一次。",
+  );
   await panel.getByRole("button", { name: "签发令牌" }).click();
   await expect(
     panel.getByText("签发结果待核实", { exact: true }),
   ).toBeVisible();
   await expect(
-    panel.getByText("browser-analysis", { exact: true }),
+    panel.getByText("browser-manager", { exact: true }),
   ).toBeVisible();
+  await expect(panel.getByLabel("令牌名称")).toHaveValue("browser-manager");
+  await expect(panel.getByLabel("权限")).toHaveValue("admin");
+  await expect(panel.getByLabel("有效期（天）")).toHaveValue("30");
+  const adminRow = panel.getByRole("row", { name: /browser-manager/ });
+  await expect(adminRow).toHaveCount(1);
+  await expect(
+    adminRow.getByRole("cell", { name: "管理员", exact: true }),
+  ).toBeVisible();
+  await expect(adminRow).not.toContainText("manage_configuration");
+  await expect(panel.getByLabel("新令牌明文")).toHaveCount(0);
   expect(lostIssues).toBe(1);
   expect(lostToken).not.toBeNull();
-  const analysisPlaintext = lostToken as unknown as string;
+  const adminPlaintext = lostToken as unknown as string;
   await page.unroute("**/api/auth/tokens");
 
-  const analysisTasks = await request.get("/api/tasks", {
-    headers: { Authorization: `Bearer ${analysisPlaintext}` },
+  const adminAudit = await request.get("/api/security-audit", {
+    headers: { Authorization: `Bearer ${adminPlaintext}` },
   });
-  expect(analysisTasks.status()).toBe(200);
+  expect(adminAudit.status()).toBe(200);
   const list = await page.request.get("/api/auth/tokens");
   expect(list.status()).toBe(200);
   const listDocument = await list.text();
   expect(listDocument).not.toContain(monitorPlaintext);
-  expect(listDocument).not.toContain(analysisPlaintext);
+  expect(listDocument).not.toContain(adminPlaintext);
   const storage = await page.evaluate(() =>
     JSON.stringify({
       local: { ...window.localStorage },
@@ -766,20 +794,25 @@ test("desktop Settings issues scoped tokens, reconciles a lost answer and revoke
     }),
   );
   expect(storage).not.toContain(monitorPlaintext);
-  expect(storage).not.toContain(analysisPlaintext);
+  expect(storage).not.toContain(adminPlaintext);
 
-  await panel
-    .getByRole("button", { name: "吊销令牌 browser-analysis" })
-    .click();
-  await panel
-    .getByRole("button", { name: "确认吊销 browser-analysis" })
-    .click();
+  let revokes = 0;
+  await page.route("**/api/auth/tokens/*/revoke", async (route) => {
+    revokes += 1;
+    const answer = await route.fetch();
+    expect(answer.status()).toBe(200);
+    await route.abort();
+  });
+  await panel.getByRole("button", { name: "吊销令牌 browser-manager" }).click();
+  await panel.getByRole("button", { name: "确认吊销 browser-manager" }).click();
   await expect(
-    panel.getByText("已吊销 browser-analysis", { exact: true }),
+    panel.getByText("吊销结果待核实", { exact: true }),
   ).toBeVisible();
-  await expect(panel.getByLabel("令牌状态 已吊销").first()).toBeVisible();
+  await expect(adminRow.getByLabel("令牌状态 已吊销")).toBeVisible();
+  expect(revokes).toBe(1);
+  await page.unroute("**/api/auth/tokens/*/revoke");
   const revoked = await request.get("/api/tasks", {
-    headers: { Authorization: `Bearer ${analysisPlaintext}` },
+    headers: { Authorization: `Bearer ${adminPlaintext}` },
   });
   expect(revoked.status()).toBe(401);
   await expect(

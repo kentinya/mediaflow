@@ -20,22 +20,18 @@ import {
 } from "../../shared/auth/AuthorizedReadBoundary";
 
 const QUERY_KEY = ["api-tokens"] as const;
+const DEFAULT_SCOPE: ApiTokenScope = "read_only";
 const DEFAULT_DAYS = 90;
 
 const SCOPE_LABELS: Readonly<Record<ApiTokenScope, string>> = {
   read_only: "只读",
-  read_and_analysis: "只读与整理分析",
+  admin: "管理员",
 };
 
 const STATUS_LABELS: Readonly<Record<ApiTokenStatus, string>> = {
   active: "有效",
   expired: "已过期",
   revoked: "已吊销",
-};
-
-const PERMISSION_LABELS: Readonly<Record<string, string>> = {
-  read: "READ",
-  submit_dry_run: "SUBMIT_DRY_RUN",
 };
 
 interface Notice {
@@ -56,8 +52,20 @@ function timeLabel(value: string | null): string {
     : parsed.toLocaleString("zh-CN");
 }
 
-function permissionsLabel(values: readonly string[]): string {
-  return values.map((value) => PERMISSION_LABELS[value] ?? value).join(" + ");
+function validateName(value: string): string | null {
+  if (value.includes("\t")) return "令牌名称不能包含制表符，请重新输入。";
+  if (
+    Array.from(value).some((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || code === 127;
+    })
+  ) {
+    return "令牌名称不能包含控制字符，请重新输入。";
+  }
+  const length = Array.from(value.trim()).length;
+  if (length === 0) return "填写脚本或集成名称。";
+  if (length > 64) return "名称最多 64 个字符。";
+  return null;
 }
 
 function reconciledNotice(action: "签发" | "吊销"): Notice {
@@ -106,6 +114,13 @@ function failureNotice(
         text: "API 令牌管理只对管理员网页会话开放；脚本令牌不能管理令牌。",
       };
     }
+    if (action === "签发" && error.code === "invalid_request") {
+      return {
+        tone: "error",
+        title: "API 令牌签发失败",
+        text: "没有创建令牌。请核对名称、权限和有效期后再签发。",
+      };
+    }
     return {
       tone: "error",
       title: `API 令牌${action}失败`,
@@ -144,13 +159,7 @@ function TokenRow({
         <strong>{item.name}</strong>
         <span className="mf-dashboard-meta"> {item.tokenId.slice(0, 8)}</span>
       </td>
-      <td>
-        <span>{SCOPE_LABELS[item.scope]}</span>
-        <span className="mf-dashboard-meta">
-          {" "}
-          ({permissionsLabel(item.permissions)})
-        </span>
-      </td>
+      <td>{SCOPE_LABELS[item.scope]}</td>
       <td>{timeLabel(item.createdAt)}</td>
       <td>{timeLabel(item.expiresAt)}</td>
       <td>{timeLabel(item.lastUsedAt)}</td>
@@ -208,10 +217,9 @@ export function ApiTokensPanel() {
     queryFn: () => fetchApiTokens(),
   });
   const [name, setName] = useState("");
-  const [scope, setScope] = useState<ApiTokenScope>("read_only");
+  const [nameEdited, setNameEdited] = useState(false);
+  const [scope, setScope] = useState<ApiTokenScope>(DEFAULT_SCOPE);
   const [days, setDays] = useState(String(DEFAULT_DAYS));
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [daysError, setDaysError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [issued, setIssued] = useState<IssuedApiToken | null>(null);
@@ -225,6 +233,14 @@ export function ApiTokensPanel() {
   const enterRejectedAuthority = useRejectedAuthorityEntry();
 
   const items = query.data ?? [];
+  const nameError = validateName(name);
+  const visibleNameError = nameEdited ? nameError : null;
+  const parsedDays = Number(days);
+  const daysError =
+    !Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 365
+      ? "有效期必须是 1–365 的整数天。"
+      : null;
+  const canIssue = busy === null && nameError === null && daysError === null;
 
   async function refresh(): Promise<boolean> {
     const result = await query.refetch();
@@ -241,32 +257,21 @@ export function ApiTokensPanel() {
   }
 
   async function submitIssue(): Promise<void> {
-    const normalizedName = name.trim();
-    const parsedDays = Number(days);
-    const nextNameError =
-      normalizedName.length === 0
-        ? "填写脚本或集成名称。"
-        : normalizedName.length > 64
-          ? "名称最多 64 个字符。"
-          : null;
-    const nextDaysError =
-      !Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 365
-        ? "有效期必须是 1–365 的整数天。"
-        : null;
-    setNameError(nextNameError);
-    setDaysError(nextDaysError);
-    if (nextNameError !== null || nextDaysError !== null) return;
+    if (!canIssue) return;
     setBusy({ kind: "issue" });
     setNotice(null);
     setCopyState(null);
     try {
       const result = await issueApiToken({
-        name: normalizedName,
+        name: name.trim(),
         scope,
         expiresInDays: parsedDays,
       });
       setIssued(result);
       setName("");
+      setNameEdited(false);
+      setScope(DEFAULT_SCOPE);
+      setDays(String(DEFAULT_DAYS));
       await refresh();
       setNotice({
         tone: "success",
@@ -301,8 +306,8 @@ export function ApiTokensPanel() {
         title: `已吊销 ${result.name}`,
         text:
           result.revokedAt === null
-            ? "后端已确认吊销；列表重读后核对当前状态。"
-            : `已从 ${timeLabel(result.revokedAt)} 起拒绝这枚令牌；其他令牌和定时计划不受影响。${
+            ? "令牌已吊销，不能再发起请求。已受理任务和已启用计划不受影响。"
+            : `令牌自 ${timeLabel(result.revokedAt)} 起不能发起请求。已受理任务和已启用计划不受影响。${
                 listReconciled
                   ? "列表已重新读取。"
                   : "列表重读未成功，请重新读取核对状态。"
@@ -383,18 +388,24 @@ export function ApiTokensPanel() {
               name="api-token-name"
               type="text"
               value={name}
-              maxLength={64}
               autoComplete="off"
               disabled={busy !== null}
-              aria-invalid={nameError !== null || undefined}
+              aria-invalid={visibleNameError !== null || undefined}
+              aria-describedby={
+                visibleNameError !== null ? "api-token-name-error" : undefined
+              }
               onChange={(event) => {
                 setName(event.target.value);
-                setNameError(null);
+                setNameEdited(true);
               }}
             />
-            {nameError !== null && (
-              <p className="mf-settings-field-error" role="alert">
-                {nameError}
+            {visibleNameError !== null && (
+              <p
+                id="api-token-name-error"
+                className="mf-settings-field-error"
+                role="alert"
+              >
+                {visibleNameError}
               </p>
             )}
           </div>
@@ -403,14 +414,22 @@ export function ApiTokensPanel() {
             <select
               id="api-token-scope"
               value={scope}
+              aria-describedby={
+                scope === "admin" ? "api-token-scope-help" : undefined
+              }
               disabled={busy !== null}
               onChange={(event) =>
                 setScope(event.target.value as ApiTokenScope)
               }
             >
               <option value="read_only">只读</option>
-              <option value="read_and_analysis">只读与整理分析</option>
+              <option value="admin">管理员</option>
             </select>
+            {scope === "admin" && (
+              <p id="api-token-scope-help" className="mf-dashboard-meta">
+                可修改业务配置、确认并执行文件操作、启用定时计划和运行一次。
+              </p>
+            )}
           </div>
           <div className="mf-settings-field">
             <label htmlFor="api-token-days">有效期（天）</label>
@@ -424,19 +443,23 @@ export function ApiTokensPanel() {
               value={days}
               disabled={busy !== null}
               aria-invalid={daysError !== null || undefined}
-              onChange={(event) => {
-                setDays(event.target.value);
-                setDaysError(null);
-              }}
+              aria-describedby={
+                daysError !== null ? "api-token-days-error" : undefined
+              }
+              onChange={(event) => setDays(event.target.value)}
             />
             {daysError !== null && (
-              <p className="mf-settings-field-error" role="alert">
+              <p
+                id="api-token-days-error"
+                className="mf-settings-field-error"
+                role="alert"
+              >
                 {daysError}
               </p>
             )}
           </div>
           <div className="mf-actions">
-            <Button type="submit" disabled={busy !== null}>
+            <Button type="submit" disabled={!canIssue}>
               {busy?.kind === "issue" ? "签发中…" : "签发令牌"}
             </Button>
           </div>
@@ -452,7 +475,7 @@ export function ApiTokensPanel() {
             type="button"
             variant="secondary"
             disabled={query.isFetching || busy !== null}
-            onClick={() => void refresh()}
+            onClick={() => void retryListRead()}
           >
             {query.isFetching ? "读取中…" : "刷新列表"}
           </Button>

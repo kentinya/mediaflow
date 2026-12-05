@@ -575,6 +575,7 @@ class DirectFileCommandService:
         paths,
         confirmation_digest: str,
         request_id: str | None = None,
+        api_token_id: str | None = None,
     ) -> dict[str, object]:
         """Persist the exact confirmed Delete scope before any Storage mutation.
 
@@ -601,6 +602,7 @@ class DirectFileCommandService:
                 library_id=library_id,
                 targets=targets,
                 confirmation_digest=confirmation_digest,
+                api_token_id=api_token_id,
             )
             if existing is not None:
                 return existing
@@ -635,6 +637,14 @@ class DirectFileCommandService:
                 FilesTransferStatus.ADMITTED,
                 FilesTransferStatus.RUNNING,
             }:
+                if json.loads(existing.authority_json).get("apiTokenId") != api_token_id:
+                    raise DirectFileError(
+                        "files_direct_request_id_conflict",
+                        "request_id_conflict",
+                        "this Delete scope already has admitted work",
+                        status=409,
+                        next_action="read the existing result from the originating library",
+                    )
                 return self.delete_projection(existing.task_id)
 
         scope_parent = posixpath.commonpath(targets) if len(targets) > 1 else targets[0]
@@ -710,7 +720,8 @@ class DirectFileCommandService:
                 "scopeDigest": confirmation_digest,
                 "topLevelPaths": list(targets),
                 "entries": authority_entries,
-                **({"requestId": request_id} if request_id is not None else {}),
+                **({"requestId": task_id} if request_id is not None or api_token_id else {}),
+                **({"apiTokenId": api_token_id} if api_token_id is not None else {}),
             },
             ensure_ascii=False,
             sort_keys=True,
@@ -741,6 +752,7 @@ class DirectFileCommandService:
                 task,
                 tuple(items),
                 transfer,
+                **({"api_token_id": api_token_id} if api_token_id is not None else {}),
                 display=self._run_display_context(library, source_scope=scope_parent),
             )
         except ValueError:
@@ -754,6 +766,7 @@ class DirectFileCommandService:
                 library_id=library.library_id,
                 targets=targets,
                 confirmation_digest=confirmation_digest,
+                api_token_id=api_token_id,
             )
             if existing is None:
                 raise
@@ -767,6 +780,7 @@ class DirectFileCommandService:
         library_id: str,
         targets: tuple[str, ...],
         confirmation_digest: str,
+        api_token_id: str | None,
     ) -> dict[str, object] | None:
         repository = self._tasks.repository
         task = repository.get_task(request_id)
@@ -788,6 +802,7 @@ class DirectFileCommandService:
             and isinstance(authority, dict)
             and authority.get("authorityType") == "direct_delete"
             and authority.get("requestId") == request_id
+            and authority.get("apiTokenId") == api_token_id
             and authority.get("libraryKind") == self._kind.value
             and authority.get("libraryId") == library_id
             and authority.get("scopeDigest") == confirmation_digest
