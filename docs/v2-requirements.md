@@ -111,6 +111,18 @@ Slice 58 retired the schema 11 switch. Keep a previous-version store for use wit
 version and initialize this version with a new empty data directory. Retired draft endpoints,
 links and package formats are rejected. [Configuration guide](configuration.md)
 
+## TARGET — Local validation for routine configuration publication (Slice 63)
+
+**V2-CONFIG-005:** A routine typed Web/API configuration save and its publication require local
+server-side validation and presence of applicable deployment credentials, not proof of connectivity
+or dependency health. Check locally that approved deployment variables required by the changed object
+or newly used dependency are non-empty; an unrelated missing credential cannot block the save. Do not
+contact a Provider or probe Storage. Keep backend permissions, reference and path safety, exact baseline fencing,
+atomic immutable Active and redacted audit, existing pin semantics and exact request reconciliation.
+Do not change explicit diagnostics, lifecycle commands, initialization, complete import or corrupt Active
+replacement. The [Slice 63 Contract](../SLICE.md) defines the exact boundary; CURRENT stays unchanged
+until acceptance.
+
 ## CURRENT — Complete V1 and migration residue retirement (Slice55 PASS / CLOSED)
 
 [Slice55](https://github.com/kentinya/mediaflow/blob/f1a0b10e29ec6fdbdad67fd97345065113f45626/SLICE.md#a-final-review--pass--closed) 于 2026-11-19 经独立 A 终审关闭。
