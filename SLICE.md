@@ -11,7 +11,7 @@ Working Branch: slice/62-api-token-permissions
 Development Authorization: USER AUTHORIZED 2026-12-05 — ISOLATED PARALLEL DEVELOPMENT
 Risk: High
 Target Test Level: T4
-Next Action: B REPLANS TASK 62.2 UNDER REVISED CONTRACT
+Next Action: INTEGRATE B-REVIEWED IMPLEMENTATION BEFORE TASK 61.2; VERIFY AC-04 AT END OF SLICE 61
 ```
 
 ## 用户目标与授权
@@ -26,8 +26,9 @@ Web 保留实例唯一的管理员。脚本在「系统设置 → API 令牌」�
 
 用户明确授权从已接受的基线另开分支与独立工作树并行开发。Slice 61 在 `main`
 继续，不冻结、不替换其 Task 或合同。新工作树从上述 Base 开始，干净、可写，治理通过。
-本分支只用隔离的临时数据和测试产物；不读取或修改主线工作树的运行数据。主线集成在
-Slice 61 验收之后按用户授权串行进行。并行授权不含推送、部署或跨版本数据迁移。
+本分支只用隔离的临时数据和测试产物。用户改为先合入 62 已通过 B 复核的实现，再继续
+Slice 61；AC-04 的新版规则组合验收在 Slice 61 交 A 终审前完成，两个 Slice 分别记录验收结论。
+Task 62.1、62.2 的复核记录保留。此次授权限本地合入，不含推送、部署或跨版本数据迁移。
 
 [目标要求 V2-AUTH-010/011](docs/v2-requirements.md#target--two-api-token-scopes-slice-62)
 扩展 [V2-AUTH-003–005/007–009](docs/v2-requirements.md#current--single-web-administrator-and-scoped-api-tokens-slice57-pass--closed)
