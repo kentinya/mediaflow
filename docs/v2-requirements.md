@@ -799,10 +799,13 @@ The approved card experience delays progress until 0.5 seconds, keeps it visible
 once shown, and distinguishes an 8-second read timeout from an unconfirmed write. Match the approved
 reference for both displayed states and animation at the same viewport and theme. Keep reference
 preflight and separate save and lifecycle recovery, using exact read-only receipt evidence without
-replay. Preserve atomic checked publication, typed fields and applicable testing, authorization and
-immutable pins within a new deployment. Prior database
+replay. Preserve atomic publication, typed fields, authorization and immutable pins within a new
+deployment. Apply local validation at publication; explicit diagnostics and the checks at planning
+and execution stay separate, per the Slice 63 publication target. Prior database
 and rule-shape migration are excluded. System Settings removes rule-specific navigation, readiness
 and object displays, including rules in on-page configuration previews. The shared sidebar opens
-Rules directly. Whole-instance initialization, general diagnostics and complete configuration-package
-transfer remain available. The [active Slice Contract](../SLICE.md) owns the precise
+Rules directly. A fresh database gets an empty-business Active at production API startup after
+applicability and lease checks, replacing manual initialization. Account setup, general diagnostics,
+complete configuration-package transfer and explicit authorized recovery remain available.
+The [active Slice Contract](../SLICE.md) owns the precise
 replacement boundaries and acceptance; CURRENT remains unchanged until acceptance.
