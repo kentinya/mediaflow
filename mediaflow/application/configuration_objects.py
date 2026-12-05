@@ -8992,6 +8992,22 @@ class ConfigurationObjectService:
                 "this configuration object kind is not editable in the current slice"
             ) from error
 
+    @staticmethod
+    def is_canonical_object_id(value: object) -> bool:
+        """The published identity one Active object section actually accepts.
+
+        This is the exact rule ``_canonical_objects`` applies to every stored
+        object, so a reader can address any identity a published configuration
+        carries instead of holding a second, narrower grammar.
+        """
+
+        return (
+            isinstance(value, str)
+            and bool(value.strip())
+            and len(value) <= 64
+            and not any(character in value for character in "/\\\x00")
+        )
+
     @classmethod
     def _canonical_objects(
         cls, document: Mapping[str, object], section: str
@@ -9014,12 +9030,7 @@ class ConfigurationObjectService:
                 raise ValueError(f"{section}[{index}] must be an object")
             item = copy.deepcopy(dict(value))
             object_id = item.get("id")
-            if (
-                not isinstance(object_id, str)
-                or not object_id.strip()
-                or len(object_id) > 64
-                or any(character in object_id for character in "/\\\x00")
-            ):
+            if not cls.is_canonical_object_id(object_id):
                 raise ValueError(f"{section}[{index}] has an invalid or missing id")
             if object_id in seen:
                 raise ValueError(f"{section} contains duplicate id {object_id!r}")

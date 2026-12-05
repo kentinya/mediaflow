@@ -78,6 +78,7 @@ import {
   SystemStatusApiError,
 } from "./api-errors";
 import {
+  isRecognitionObjectId,
   isRulesObjectId,
   normalizeRecognitionConfigurationIndex,
   normalizeRecognitionConfigurationView,
@@ -7341,7 +7342,7 @@ export async function fetchRecognitionConfiguration(
   id: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<RulesRead<RecognitionConfigurationView>> {
-  if (!isRulesObjectId(id))
+  if (!isRecognitionObjectId(id))
     return { ok: false, status: 400, code: "invalid_request" };
   return readRulesDocument(
     `${RULES_BASE}/recognition-configurations/${encodeURIComponent(id)}`,

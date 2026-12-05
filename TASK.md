@@ -7,7 +7,7 @@ Authority: [Slice 61](SLICE.md) RO-1, RO-2 的只读部分及 AC-01。遵循
 Task ID: 61.1
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: a8ed2ae1d56d3e1b9b026247466c36dae105d51d
 Difficulty: High
 Test Level: T4
@@ -58,22 +58,24 @@ Planner / Reviewer: B
 
 ## Developer 交接
 
-Developer 针对 B61.1-01 的修复已提交为 `21dd78fe`，包含 5 个实现和测试文件
-（`RecognitionConfigurationRead.tsx/.test.tsx`、`RulesWorkspacePage.tsx`、
-`recognition-configuration.css`、`rules-workspace.python.spec.ts`）。
+本轮修复 B61.1-02。候选未提交，工作树相对 `f6613f08` 修改 10 个文件。
 
-- 查看卡已接到清单的 Active 观测。详情读回自带的 Active 序号低于清单观测值时，沿同一
-  详情 GET 重读该 ID；未就绪前在原卡标为上一版并在就绪后原地更新，卡片、地址和焦点不变。
-  重读失败保留已证实内容、标为上一版并走「重新读取」；404/403 走既有读失败入口，401 走
-  既有权限恢复。查看侧全程只发 GET。
-- 验证：Python 规则工作区 112 项、`web/src/features/rules` 143 项、读契约与外壳 29 项、
-  生产构建下真实 Python/SQLite 浏览器规则旅程 5 项通过（含新增双会话旅程：另一会话保存
-  元数据策略后原会话卡片自动显示同一策略 ID 的新名称；重读 503 时标注上一版，点「重新读取」
-  恢复；查看侧无 POST）。类型、eslint、格式、构建、`git diff --check`、治理通过。
-  已看 390 px 上一版标注截图，卡片内容与按钮无横向溢出。
-- 证据：Git common dir 的 `validation-evidence/7646ff80/task61.1-developer-fix/`。
-- 仍待接续 Task 与 Slice 验收：统一识别配置写入、运行时目标切换、四类表单定稿、完整流程
-  检查入口与回执、拒绝不兼容旧库。本检查点仍只读投影 Base 格式，不可单独发布。
+- 根因两条。Web 识别读用 `[A-Za-z0-9]` 开头 ASCII 窄语法校验 Active 身份，`特别篇` 使整份
+  聚合读被判 malformed，故 A、B 也没有查看入口；后端详情用 typed-policy 的 `_SAFE_IDENTIFIER`
+  拒绝同一身份。另 WSGI 的 `PATH_INFO` 是 URL 字节的 latin-1 解码，未还原 UTF-8 时详情路由
+  无法命中。
+- 修复：发布侧 `ConfigurationObjectService.is_canonical_object_id` 成为唯一身份规则
+  （非空白、≤64、不含 `/`、`\`、NUL），`_canonical_objects` 与识别只读共用；Web 新增
+  `isRecognitionObjectId` 供识别清单、详情 GET、`view` 解析与续接白名单使用；typed 策略对象
+  编辑路由仍用原 `isRulesObjectId`；`MediaFlowApi._request_path` 还原 UTF-8。`view` 的 JSON
+  引号形式仍按传输细节解包。
+- 验证：Python 规则工作区 115 项、`web/src/features/rules` 145 项、读契约／导航／外壳 261 项、
+  生产构建下真实 Python/SQLite 浏览器规则旅程 6 项通过。新增用例覆盖 `特别篇` 与 `..` 的
+  清单、详情、刷新、重新登录、只读零写入，未知 ID 仍 404、无法发布的身份才 400。类型、eslint、
+  格式、构建、ruff、示例配置加载、`git diff --check`、治理通过；已看 390 px 清单截图。
+- 证据：Git common dir 的 `validation-evidence/f6613f08/task61.1-developer-fix2/`。
+- 同一 Task 仍未交付：统一识别配置写入、运行时目标切换、四类表单定稿、完整流程检查入口与
+  回执、全新部署拒旧库。本检查点仍只读投影 Base 格式，不可单独发布。
 
 ## B 复核
 

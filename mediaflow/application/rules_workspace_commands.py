@@ -927,8 +927,16 @@ class RulesWorkspaceCommandService:
         }
 
     def recognition_configurations(self, object_id: str | None = None) -> dict[str, object]:
-        """Read the unified Rules view; no publication authority or secrets cross this boundary."""
-        if object_id is not None:
+        """Read the unified Rules view; no publication authority or secrets cross this boundary.
+
+        The requested identity is the published Active identity: any ID the
+        configuration publication accepts can be read here, and an unknown one
+        stays the ordinary not-found answer instead of a second, narrower
+        grammar that would hide a legal row.
+        """
+        if object_id is not None and not ConfigurationObjectService.is_canonical_object_id(
+            object_id
+        ):
             self._identifier(_FAMILY_SPECS["recognitionTypes"], object_id, "view")
         active = self._require_active_read("recognition configurations")
         identity = {

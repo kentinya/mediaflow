@@ -102,8 +102,9 @@ describe("Rules workspace API", () => {
   });
 
   it("accepts every backend-legal rules object ID and encodes it on the route", async () => {
-    // The exact contract RulesWorkspaceCommandService enforces: first char
-    // alphanumeric, then letters/digits/._:@+ - plus internal spaces, <= 64.
+    // The exact contract RulesWorkspaceCommandService enforces for typed
+    // policy-object routes: first char alphanumeric, then letters/digits/._:@+
+    // and internal spaces, <= 64.
     for (const objectId of [
       "proof+type",
       "proof@type",

@@ -23,8 +23,26 @@ const CONDITION_OPERATORS = Object.keys(OPERATOR_LABELS);
 
 const RULES_OBJECT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:@+ -]{0,63}(?![\s\S])/;
 
+/** The narrow ID the typed policy-object edit routes keep validating. */
 export function isRulesObjectId(value: string): boolean {
   return RULES_OBJECT_ID.test(value);
+}
+
+/**
+ * The identity a published Active object actually carries.
+ *
+ * `ConfigurationObjectService._canonical_objects` accepts any non-blank ID up
+ * to 64 characters without `/`, `\` or NUL. A recognition read that used the
+ * narrower typed-policy grammar would reject legal published rows and hide the
+ * whole inventory, so the recognition list, detail GET and `view` address share
+ * exactly this rule. The URL layer percent-encodes the text; an ID no
+ * published section can hold still fails before any request.
+ */
+export function isRecognitionObjectId(value: string): boolean {
+  if (value.trim().length === 0 || value.length > 64) return false;
+  // The same three characters the published section rejects as separators or
+  // terminators; the string check avoids a control character in a regex.
+  return !value.includes("/") && !value.includes("\\") && !value.includes("\0");
 }
 
 /** One exact ID; the router may JSON-quote primitive-looking string IDs. */
@@ -32,11 +50,16 @@ export function readRecognitionViewId(search: URLSearchParams): string | null {
   const values = search.getAll("view");
   if (values.length !== 1) return null;
   const value = values[0]!;
-  if (isRulesObjectId(value)) return value;
-  const unquoted = value.slice(1, -1);
-  return value === JSON.stringify(unquoted) && isRulesObjectId(unquoted)
-    ? unquoted
-    : null;
+  // The router's JSON search codec quotes strings such as "123" or "true".
+  // The quoted form is a transport detail, never the object identity, so it
+  // is unwrapped before the exact ID is taken.
+  if (value.length > 1 && value.startsWith('"') && value.endsWith('"')) {
+    const unquoted = value.slice(1, -1);
+    return value === JSON.stringify(unquoted) && isRecognitionObjectId(unquoted)
+      ? unquoted
+      : null;
+  }
+  return isRecognitionObjectId(value) ? value : null;
 }
 
 export interface RecognitionConfigurationRow {
@@ -142,7 +165,8 @@ function row(value: unknown): RecognitionConfigurationRow {
 
 function recognitionRow(value: unknown): RecognitionConfigurationRow {
   const identity = row(value);
-  if (!isRulesObjectId(identity.id)) throw new Error("invalid recognition ID");
+  if (!isRecognitionObjectId(identity.id))
+    throw new Error("invalid recognition ID");
   return identity;
 }
 

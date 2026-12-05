@@ -54,7 +54,10 @@ describe("新版识别配置读取", () => {
       ok: false,
       code: "malformed_response",
     });
-    for (const invalid of ["../A", "A\n", "A\r", "A/1"]) {
+    // Only an identity no published section can hold fails before a request:
+    // a path separator, a NUL or an oversized ID. A legal published identity
+    // such as ".." is a real object and travels as its own read.
+    for (const invalid of ["A/1", "A\\1", "A\u0000", "a".repeat(65)]) {
       await expect(
         fetchRecognitionConfiguration("viewer", invalid, fetchImpl),
       ).resolves.toMatchObject({
@@ -96,6 +99,74 @@ describe("新版识别配置读取", () => {
     );
     expect(within(card).queryByLabelText("库根目录")).toBeNull();
     expect(within(card).queryByRole("button", { name: "保存" })).toBeNull();
+  });
+
+  it("reads a published non-ASCII ID and keeps every sibling row visible", async () => {
+    const renamed = { id: "特别篇", name: "Special", enabled: true };
+    const indexed = [row, renamed];
+    const fetchImpl = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        expect(init?.method ?? "GET").toBe("GET");
+        const url = String(input);
+        if (url.endsWith("/inventory"))
+          return json({ ...rulesPayload, active });
+        if (url === endpoint) return json({ active, items: indexed });
+        if (url === `${endpoint}/${encodeURIComponent(renamed.id)}`)
+          return json({
+            active,
+            object: { ...object, id: renamed.id, name: renamed.name },
+          });
+        return json({ principal_id: "viewer" });
+      },
+    );
+    vi.stubGlobal("fetch", fetchImpl);
+    authStore.setToken("viewer");
+    renderApp("/rules");
+    // Both rows stay readable: one legal ID never fails the whole aggregate.
+    await screen.findByRole("button", { name: "查看 Special · 特别篇" });
+    expect(
+      screen.getByRole("button", { name: "查看 剧集识别 · show.A+1" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "查看 Special · 特别篇" }),
+    );
+    const card = await screen.findByRole("dialog", { name: "查看识别配置" });
+    expect(within(card).getByLabelText("ID")).toHaveValue("特别篇");
+    expect(within(card).getByLabelText("名称")).toHaveValue("Special");
+    const detailCalls = fetchImpl.mock.calls
+      .map(([input]) => String(input))
+      .filter((url) => url.startsWith(`${endpoint}/`));
+    expect(detailCalls).toEqual([
+      `${endpoint}/${encodeURIComponent("特别篇")}`,
+    ]);
+    expect(
+      fetchImpl.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(0);
+  });
+
+  it("keeps reserved punctuation IDs exact instead of refusing a legal row", async () => {
+    const reserved = { id: "..", name: "Reserved", enabled: true };
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/inventory")) return json({ ...rulesPayload, active });
+      if (url === endpoint) return json({ active, items: [reserved] });
+      if (url === `${endpoint}/..` || url === `${endpoint}/%2E%2E`)
+        return json({
+          active,
+          object: { ...object, id: reserved.id, name: reserved.name },
+        });
+      return json({ principal_id: "viewer" });
+    });
+    vi.stubGlobal("fetch", fetchImpl);
+    authStore.setToken("viewer");
+    renderApp("/rules");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "查看 Reserved · .." }),
+    );
+    const card = await screen.findByRole("dialog", { name: "查看识别配置" });
+    expect(within(card).getByLabelText("ID")).toHaveValue("..");
+    expect(within(card).getByLabelText("名称")).toHaveValue("Reserved");
   });
 
   it("a slow response from the previous principal cannot populate the new principal's card", async () => {

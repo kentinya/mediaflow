@@ -752,9 +752,25 @@ class MediaFlowApi:
             metadata_policies=tuple(metadata_policies),
         )
 
+    @staticmethod
+    def _request_path(value: object) -> str:
+        """The decoded request path.
+
+        WSGI hands ``PATH_INFO`` over as the URL bytes decoded with latin-1.
+        Restoring the UTF-8 text is what lets a published identity containing
+        non-ASCII characters address its own object; a path that is not UTF-8
+        round-trips unchanged, so every ASCII route keeps its exact value.
+        """
+
+        text = str(value)
+        try:
+            return text.encode("latin-1").decode("utf-8")
+        except UnicodeError:
+            return text
+
     def __call__(self, environ: dict, start_response: Callable) -> Iterable[bytes]:
         method = str(environ.get("REQUEST_METHOD", "GET")).upper()
-        path = str(environ.get("PATH_INFO", "/"))
+        path = self._request_path(environ.get("PATH_INFO", "/"))
         request_id = str(uuid4())
         try:
             if path == "/health" and method == "GET":

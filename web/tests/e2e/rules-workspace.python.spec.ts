@@ -4,7 +4,13 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 
 /**
@@ -1763,6 +1769,61 @@ test.describe("Rules workspace experience (real Python)", () => {
 });
 
 const recognitionPath = "/api/operations/rules/recognition-configurations";
+
+/**
+ * Publish one complete document through the real configuration API, binding
+ * the exact Active the export reported. The sample templates are optional
+ * documentation, so they are dropped to stay inside the publication body
+ * bound. Returns the document as published for later exact restoration.
+ */
+async function publishConfigurationDocument(
+  request: APIRequestContext,
+  document: Record<string, unknown>,
+): Promise<void> {
+  const exported = await request.get(
+    "/api/configuration/packages/export/configuration",
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  expect(exported.ok()).toBe(true);
+  const currentness = (
+    (await exported.json()) as {
+      currentness: {
+        currentActiveRevisionId: string;
+        currentActiveVersion: number;
+        currentActiveDigest: string;
+      };
+    }
+  ).currentness;
+  const published = await request.post("/api/configuration/publish", {
+    headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+    data: {
+      document,
+      expectedActiveRevisionId: currentness.currentActiveRevisionId,
+      expectedActiveVersion: currentness.currentActiveVersion,
+      expectedActiveDigest: currentness.currentActiveDigest,
+    },
+  });
+  expect(published.ok(), await published.text()).toBe(true);
+}
+
+/** The current complete document without the optional sample templates. */
+async function exportedConfigurationDocument(
+  request: APIRequestContext,
+): Promise<Record<string, unknown>> {
+  const exported = await request.get(
+    "/api/configuration/packages/export/configuration",
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  expect(exported.ok()).toBe(true);
+  const document = (
+    (await exported.json()) as {
+      payload: { document: Record<string, unknown> };
+    }
+  ).payload.document;
+  const copy = JSON.parse(JSON.stringify(document)) as Record<string, unknown>;
+  delete copy._examples;
+  return copy;
+}
 const rulesTabs = [
   "识别配置",
   "元数据策略",
@@ -2021,6 +2082,149 @@ test.describe("新版整理规则 (real Python)", () => {
     await expect(
       page.getByRole("button", { name: "查看 Special · C" }),
     ).toBeVisible();
+  });
+
+  test("新版规则清单：系统设置发布的非 ASCII 识别 ID 可查看、刷新和重新登录", async ({
+    page,
+    request,
+  }, testInfo) => {
+    const base = "http://127.0.0.1:4183";
+    const renamedId = "特别篇";
+    const original = await exportedConfigurationDocument(request);
+    const renamed = JSON.parse(JSON.stringify(original)) as Record<
+      string,
+      unknown
+    >;
+    for (const item of renamed.recognitionTypes as Record<string, unknown>[]) {
+      if (item.id === "C") item.id = renamedId;
+    }
+    for (const section of ["recognitionRules", "recognitionTypePolicies"]) {
+      for (const item of renamed[section] as Record<string, unknown>[]) {
+        for (const field of ["outputRecognitionType", "recognitionType"]) {
+          if (item[field] === "C") item[field] = renamedId;
+        }
+      }
+    }
+    try {
+      // Publish through the real Settings import surface, exactly as the
+      // defect was reproduced.
+      await page.goto("/configuration");
+      await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+      await expect(
+        page.getByRole("heading", { name: "系统设置", exact: true }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "配置工具", exact: true }).click();
+      await page.getByLabel("导入完整配置 JSON").fill(JSON.stringify(renamed));
+      const publishedResponse = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/configuration/publish",
+      );
+      await page.getByRole("button", { name: "核对并应用" }).click();
+      expect((await publishedResponse).status()).toBe(200);
+      await expect(
+        page.getByText(/完整配置已发布|已通过校验并成为新的生效快照/).first(),
+      ).toBeVisible({ timeout: 20_000 });
+      const indexed = await request.get(
+        `${base}/api/operations/rules/recognition-configurations`,
+        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+      );
+      expect(indexed.ok()).toBe(true);
+      const afterIndex = (await indexed.json()) as {
+        items: { id: string; name: string }[];
+      };
+      const published = afterIndex.items.find((item) => item.id === renamedId);
+      expect(published?.name).toBe("Special");
+      expect(afterIndex.items.map((item) => item.id)).not.toContain("C");
+
+      await page.setViewportSize({ width: 390, height: 520 });
+      const calls = recordApiCalls(page);
+      await page.goto("/rules");
+      await expect(
+        page
+          .getByRole("navigation", { name: "规则分类" })
+          .getByRole("button", { name: "识别配置" }),
+      ).toHaveAttribute("aria-current", "page");
+      // The published non-ASCII identity never hides the inventory or a
+      // sibling row: every published configuration keeps one view entry.
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      await expect(page.locator(".mf-recognition-row")).toHaveCount(
+        afterIndex.items.length,
+      );
+      for (const id of ["A", "B", renamedId]) {
+        await expect(
+          page.getByRole("button", { name: new RegExp(`^查看 .* · ${id}$`) }),
+        ).toHaveCount(1);
+      }
+      await page.locator(".mf-recognition-inventory").scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: testInfo.outputPath("recognition-list-non-ascii-390.png"),
+      });
+
+      const target = page.getByRole("button", {
+        name: new RegExp(`^查看 .* · ${renamedId}$`),
+      });
+      await target.click();
+      const card = page.getByRole("dialog", { name: "查看识别配置" });
+      await expect(card.getByLabel("ID", { exact: true })).toHaveValue(
+        renamedId,
+      );
+      await expect(card.getByLabel("名称", { exact: true })).toHaveValue(
+        "Special",
+      );
+      await expect(card.getByLabel("命名规则")).toHaveValue(/ · A$/);
+      await expect(card.getByLabel("目标媒体库")).toHaveValue(/ · movies$/);
+      await card.getByText("条件组 1").click();
+      await expect(card.getByText("/C/", { exact: true })).toBeVisible();
+      const body = card.getByRole("region", { name: "识别配置详情" });
+      expect(
+        await body.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      ).toBe(true);
+      expect(decodeURIComponent(page.url())).toContain(renamedId);
+
+      // Refresh restores the same object from its own deep link.
+      await page.reload();
+      const reloaded = page.getByRole("dialog", { name: "查看识别配置" });
+      await expect(reloaded.getByLabel("ID", { exact: true })).toHaveValue(
+        renamedId,
+      );
+      await expect(reloaded.getByLabel("名称", { exact: true })).toHaveValue(
+        "Special",
+      );
+      await expect(reloaded.getByLabel("目标媒体库")).toHaveValue(/ · movies$/);
+      await reloaded.getByRole("button", { name: "关闭查看" }).click();
+      await expect(page).toHaveURL(/\/rules$/);
+      await expect(
+        page.getByRole("button", {
+          name: new RegExp(`^查看 .* · ${renamedId}$`),
+        }),
+      ).toBeVisible();
+
+      // Reauthentication returns to the same object from the same address.
+      await page.getByRole("button", { name: "Account menu" }).click();
+      await page.getByRole("menuitem", { name: "Sign out" }).click();
+      await page.goto(`/rules?view=${encodeURIComponent(renamedId)}`);
+      await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+      const reauthorized = page.getByRole("dialog", { name: "查看识别配置" });
+      await expect(reauthorized.getByLabel("ID", { exact: true })).toHaveValue(
+        renamedId,
+      );
+      await expect(
+        reauthorized.getByLabel("名称", { exact: true }),
+      ).toHaveValue("Special");
+      await expect(
+        calls.filter(
+          (call) =>
+            call.path.startsWith("/api/operations/rules") &&
+            call.method !== "GET",
+        ),
+      ).toEqual([]);
+    } finally {
+      // Restore the fixture Active so the following real journeys keep their
+      // own documented object identities.
+      await publishConfigurationDocument(request, original);
+    }
   });
 
   test("新版识别配置：另一会话发布策略后查看卡自动读到同一策略的新名称", async ({

@@ -289,7 +289,17 @@ describe("destination model", () => {
     });
 
     it("keeps only an exact recognition view ID through reconnect", () => {
-      for (const value of ["show.A+1", "proof @ type", "123", '"123"']) {
+      // The published Active identity is what reconnect preserves: any
+      // non-blank ID up to 64 characters without a path separator or NUL, so
+      // a non-ASCII or punctuation-only row address survives re-entry.
+      for (const value of [
+        "show.A+1",
+        "proof @ type",
+        "123",
+        '"123"',
+        "特别篇",
+        "..",
+      ]) {
         const allowed = allowlistedDestinationSearch(
           "/rules",
           `view=${encodeURIComponent(value)}&token=private`,
@@ -301,7 +311,7 @@ describe("destination model", () => {
       for (const search of [
         "view=../x",
         "view=A&view=B",
-        "view=A%0A",
+        `view=${"a".repeat(65)}`,
         "section=typeBindings&dialog=create",
       ]) {
         expect(allowlistedDestinationSearch("/rules", search)).toBeNull();

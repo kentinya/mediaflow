@@ -6,7 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote_to_bytes
 
 from mediaflow.application.configuration_objects import ConfigurationObjectService
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
@@ -23,7 +23,10 @@ def request(api, *, token="viewer", method="GET", query="", route=ROUTE):
     statuses: list[str] = []
     environ = {
         "REQUEST_METHOD": method,
-        "PATH_INFO": route,
+        # A WSGI server percent-decodes the URL and hands PATH_INFO over as
+        # those bytes decoded with latin-1; the API restores the UTF-8 text so
+        # a published non-ASCII ID addresses its own object.
+        "PATH_INFO": unquote_to_bytes(route).decode("latin-1"),
         "QUERY_STRING": query,
         "CONTENT_LENGTH": "0",
         "wsgi.input": io.BytesIO(),
@@ -127,7 +130,11 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual(request(self.api, route=RECOGNITION_CONFIGURATIONS, method="POST")[0], 405)
         self.assertEqual(request(self.api, route=RECOGNITION_CONFIGURATIONS, query="q=C")[0], 400)
         self.assertEqual(request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/unknown")[0], 404)
-        self.assertEqual(request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/invalid!")[0], 400)
+        # Any punctuation the publication accepts is a legal but unknown ID;
+        # only an identity no published section can hold is a bad request.
+        self.assertEqual(request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/invalid!")[0], 404)
+        # A slash-separated path is not one identity: it stays an unknown route.
+        self.assertEqual(request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/bad%2Fid")[0], 404)
         after = self.configuration.active()
         self.assertEqual((after.revision_id, after.digest), (before.revision_id, before.digest))
         self.assertEqual(self.configuration_repository.list_revisions(), revisions)
@@ -163,6 +170,73 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual(detail["destination"], {"state": "unconfigured", "library": None})
         self.assertEqual(detail["matches"][0]["condition"], {"operator": "always", "children": []})
         self.assertNotIn("not-a-condition-field", json.dumps(view))
+
+    def test_published_non_ascii_and_punctuation_ids_stay_addressable(self) -> None:
+        """Every ID the publication accepts is readable from the same list.
+
+        A published configuration may name a RecognitionType ``特别篇`` or
+        ``..``; a reader with its own narrower grammar would fail the whole
+        inventory instead of showing the existing rows.
+        """
+
+        def rename_type(document):
+            for item in document["recognitionTypes"]:
+                if item["id"] == "C":
+                    item["id"] = "特别篇"
+            for item in document["recognitionRules"]:
+                if item["outputRecognitionType"] == "C":
+                    item["outputRecognitionType"] = "特别篇"
+            for item in document["recognitionTypePolicies"]:
+                if item["recognitionType"] == "C":
+                    item["recognitionType"] = "特别篇"
+
+        self._activate_document(rename_type)
+        before = self.configuration.active()
+        revisions = self.configuration_repository.list_revisions()
+        status, index = request(self.api, route=RECOGNITION_CONFIGURATIONS)
+        self.assertEqual(status, 200)
+        self.assertEqual([row["id"] for row in index["items"]], ["A", "B", "特别篇"])
+        status, view = request(
+            self.api, route=f"{RECOGNITION_CONFIGURATIONS}/{quote('特别篇', safe='')}"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(view["active"], index["active"])
+        self.assertEqual((view["object"]["id"], view["object"]["name"]), ("特别篇", "Special"))
+        self.assertEqual(view["object"]["policies"]["namingPolicy"]["id"], "A")
+        self.assertEqual(view["object"]["destination"]["library"]["id"], "movies")
+        # The exact punctuation form keeps working and an unknown ID is still
+        # the ordinary not-found answer.
+        self.assertEqual(request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/unknown")[0], 404)
+        self.assertEqual(request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/invalid!")[0], 404)
+        after = self.configuration.active()
+        self.assertEqual((after.revision_id, after.digest), (before.revision_id, before.digest))
+        self.assertEqual(self.configuration_repository.list_revisions(), revisions)
+
+    def test_an_identity_no_published_section_can_hold_is_a_bad_request(self) -> None:
+        oversized = "y" * 65
+        status, body = request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/{oversized}")
+        self.assertEqual(status, 400)
+        self.assertEqual(body["error"]["code"], "rules_invalid_request")
+
+    def test_reserved_punctuation_ids_read_back_exactly(self) -> None:
+        def rename_type(document):
+            for item in document["recognitionTypes"]:
+                if item["id"] == "C":
+                    item["id"] = ".."
+            for item in document["recognitionRules"]:
+                if item["outputRecognitionType"] == "C":
+                    item["outputRecognitionType"] = ".."
+            for item in document["recognitionTypePolicies"]:
+                if item["recognitionType"] == "C":
+                    item["recognitionType"] = ".."
+
+        self._activate_document(rename_type)
+        status, index = request(self.api, route=RECOGNITION_CONFIGURATIONS)
+        self.assertEqual(status, 200)
+        self.assertIn("..", [row["id"] for row in index["items"]])
+        status, view = request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/..")
+        self.assertEqual(status, 200)
+        self.assertEqual(view["object"]["id"], "..")
 
     def test_read_does_not_pick_a_target_when_classification_can_use_two_libraries(self) -> None:
         def use_two_targets(document):
