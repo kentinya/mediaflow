@@ -1,8 +1,7 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task 62.1 — 两档 API 令牌签发与业务授权
 
-## Task 62.1 草案 — 两档 API 令牌签发与业务授权
-
-仅代 B 规划，未启动实施。范围以已提交的 [Slice 62](SLICE.md)（`be4f4f2e`）
+用户已授权激活；由 A 代 B 规划首个 Task，实施候选仍由 B 独立复核。
+范围依据已提交的 [Slice 62](SLICE.md)（`be4f4f2e`）
 RO-1、RO-2、RO-4 及 AC-01、AC-02、AC-04 的对应部分为准。
 
 ```text
@@ -13,10 +12,10 @@ Status: PLANNED
 Task Base: be4f4f2e560d522b244338fad6cbc959658ace3b
 Difficulty: High
 Test Level: T4
-Planner / Reviewer: B
+Planner / Reviewer: A FOR B (PLANNING ONLY) / B
 ```
 
-### 目标
+## 目标
 
 管理员保持原登录方式。在「系统设置 → API 令牌」为监控脚本签发默认的「只读」令牌，
 为管理脚本显式选择「管理员」。复制明文一次后，脚本使用现有业务 API。管理员从原列表
@@ -24,7 +23,7 @@ Planner / Reviewer: B
 时重读列表，不自动重发。无法找回明文就核对并吊销旧记录，再签发替代令牌。这个检查点
 在独立分支验收，不单独发布。
 
-### 开发步骤
+## 开发步骤
 
 1. 在 `domain/api_tokens.py` 和 `application/api_tokens.py` 收敛签发规则：
    `read_only`（默认）和 `admin` 是仅有的两档，拒绝 `read_and_analysis`、未知档位及
@@ -48,7 +47,7 @@ Planner / Reviewer: B
    离线备份恢复后，两档权限、有效／已吊销状态、审计和真实 Active 仍一致。通用配置包
    仍可往返，不携带账号、会话或令牌；不改变整理规则文档格式。
 
-### 验收
+## 验收
 
 - [ ] 空库首次建唯一管理员后，从真实桌面及 390px Web 签发两档。默认只读／90 天，管理员
   权限有简短说明，列表回读档位准确。非法输入不建记录；过期和吊销后不可使用。明确拒绝
@@ -90,9 +89,9 @@ Planner / Reviewer: B
 用实际进程和生产构建核对 Web 账号旅程、桌面和窄屏令牌卡及丢响应后的原记录。
 用 Base 候选生成的旧库验证读预检拒绝、源文件摘要未变；候选运行
 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)，记录精确候选、
-检查结果和无秘密的证据。由后续 B 独立复核，不以本草案视为验收。
+检查结果和无秘密的证据。由 B 独立复核。
 
-### 非目标
+## 非目标
 
 令牌发布 checked Enabled 后的 Scheduler／Worker 活校验、令牌运行一次的完整链路、
 过期／吊销后的自动化停止、可见状态和显式重新授权，以及 Slice 61 集成验收均留在父 Slice。
