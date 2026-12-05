@@ -7,7 +7,7 @@ Authority: [Slice 61](SLICE.md) RO-1, RO-2 的只读部分及 AC-01。遵循
 Task ID: 61.1
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: a8ed2ae1d56d3e1b9b026247466c36dae105d51d
 Difficulty: High
 Test Level: T4
@@ -58,7 +58,7 @@ Planner / Reviewer: B
 
 ## Developer 交接
 
-本轮修复 B61.1-02。候选未提交，工作树相对 `f6613f08` 修改 10 个文件。
+Developer 针对 B61.1-02 的修复已提交为 `4cb104c7`。
 
 - 根因两条。Web 识别读用 `[A-Za-z0-9]` 开头 ASCII 窄语法校验 Active 身份，`特别篇` 使整份
   聚合读被判 malformed，故 A、B 也没有查看入口；后端详情用 typed-policy 的 `_SAFE_IDENTIFIER`
@@ -70,43 +70,43 @@ Planner / Reviewer: B
   编辑路由仍用原 `isRulesObjectId`；`MediaFlowApi._request_path` 还原 UTF-8。`view` 的 JSON
   引号形式仍按传输细节解包。
 - 验证：Python 规则工作区 115 项、`web/src/features/rules` 145 项、读契约／导航／外壳 261 项、
-  生产构建下真实 Python/SQLite 浏览器规则旅程 6 项通过。新增用例覆盖 `特别篇` 与 `..` 的
-  清单、详情、刷新、重新登录、只读零写入，未知 ID 仍 404、无法发布的身份才 400。类型、eslint、
+  生产构建下真实 Python/SQLite 浏览器规则旅程 6 项通过。真实浏览器覆盖 `特别篇` 的清单、
+  详情、刷新、重新登录和只读零写入，`..` 的读回由 Python 和 Web 单测覆盖。类型、eslint、
   格式、构建、ruff、示例配置加载、`git diff --check`、治理通过；已看 390 px 清单截图。
 - 证据：Git common dir 的 `validation-evidence/f6613f08/task61.1-developer-fix2/`。
-- 同一 Task 仍未交付：统一识别配置写入、运行时目标切换、四类表单定稿、完整流程检查入口与
+- Slice 接续范围：统一识别配置写入、运行时目标切换、四类表单定稿、完整流程检查入口与
   回执、全新部署拒旧库。本检查点仍只读投影 Base 格式，不可单独发布。
 
 ## B 复核
 
 ```text
-Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..21dd78fe195e0b684c3c15f2f656eb32bea0585c
+Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..4cb104c76df9511e161778f98d8b46448d5d163f
 Decision: FIX REQUIRED
-Task blocker: B61.1-02
+Task blocker: B61.1-03
 Slice Required Outcomes / Surfaces all satisfied: NO
 Next: SAME TASK FIX LOOP
 ```
 
-**B61.1-02（P1）一条已发布的识别配置让整个清单无法查看。** 从「系统设置 → 配置工具 → 导入配置」
-发布有效配置，将 `Special` 的 ID 和对应引用设为 `特别篇`。系统设置显示发布成功，正式清单接口从
-同一 Active 返回 `A`、`B`、`特别篇`，进入「整理规则 → 识别配置」却只显示「暂时无法读取识别配置」。
-点「重新读取」仍显示同样提示，A、B 也没有查看入口。同一份配置将该 ID 换成 `show.A+1`，
-清单、查看和刷新均正常。
+**B61.1-03（P1）已发布的识别 ID 在查看地址中被改写。** 从「系统设置 → 配置工具 → 导入配置」
+发布 Developer 本轮列为支持的 ID `..`，进入「整理规则 → 识别配置」。清单显示 `Special · ..`，
+点该行「查看」后，浏览器把详情 URL 最后一段的 `..` 当成返回上级目录，实际 GET 收到 404。
+点「返回清单」后同一行仍在。经同一设置入口发布带字面双引号的 ID `"2026"`，点「查看」会改变地址，
+页面解析失败，未发出详情 GET，也未打开卡片。两条配置均已成功发布。
 
 ### 开发指导
 
-1. 将识别清单、详情 GET 和 `view` 地址接到发布配置所接受的识别身份语义。后端按 Active 中的精确
-   ID 查找，Web 使用同一 ID 构建、解析和恢复查看地址。现有策略编辑路由和整份配置发布沿用各自的校验。
-2. 在现有真实 Python 规则旅程中从系统设置发布含 `特别篇` 的配置，再进入五标签清单。检查三行均可
-   查看，打开 `特别篇` 后核对 ID、条件和引用，刷新、重新登录以及返回均落在原对象或原清单。
-   保留 `show.A+1` 的精确读回、未知查询与不存在对象的错误行为，以及双会话只读更新覆盖。
-   执行上方 Developer 受影响测试计划。
+1. 让列表点击、`view` 地址和详情 GET 传递同一个精确 ID。`view` 使用与页面导航一致的编解码保留字面引号，
+   详情 GET 将 `..` 作为数据传给接口。服务端仍从同一 Active 按原 ID 精确查找，保留只读权限和未知对象 404。
+2. 延伸 `rules-workspace.python.spec.ts` 的系统设置发布旅程。发布 `..` 和带字面引号的 ID `"2026"` 后，
+   分别点「查看」核对 ID、策略与目标，刷新后仍打开同一对象，关闭后返回清单。保留 `特别篇` 重新登录、
+   `show.A+1` 精确读回、双会话只读更新及失败恢复覆盖，执行上方 Developer 受影响测试计划。
 
 ### 本轮结果
 
-- 生产 Web 构建、Python 规则工作区 112 项和 5 项真实 Python/API/SQLite 浏览器规则旅程通过。B61.1-01 已复验，
-  另一会话保存策略后，原卡片自动显示新名称，同一 ID 的读取失败后可点「重新读取」恢复。B61.1-02 已用正式设置发布和规则
-  清单复现，T4 全量门禁留到修复候选。日志和截图在 Git common dir 的 `validation-evidence/21dd78fe/task61.1-b/`。
-- Slice 61 结果复点。五标签、首次初始化和只读查看已接通，已发布对象的查看范围待本 Task 修复。
+- 生产 Web 构建、Python 规则工作区 115 项和 6 项真实 Python/API/SQLite 浏览器规则旅程通过。
+  B61.1-01 的双会话自动重读和 B61.1-02 的中文 ID 查看、刷新及重新登录均已复验。B61.1-03 通过同一个
+  系统设置发布入口复现，T4 全量门禁留到修复候选。日志和截图在 Git common dir 的
+  `validation-evidence/4cb104c7/task61.1-b/`。
+- Slice 61 结果复点。五标签、首次初始化和只读查看已接通，详情地址待本 Task 修复。
   统一识别配置写入、独立目标库和 Rules／Files／Automation 消费、四类策略表单定稿、操作反馈和原请求核对、
   全新部署的格式边界和新版配置与备份往返仍待接续。继续同一 Task。
