@@ -72,6 +72,56 @@ Active 的完整替换。远端不可用和测试未通过不阻断合法提交�
   不改业务准入、自动化执行授权、媒体执行、通知投递及各自故障恢复，不改 RBAC、配置包格式或持久化 schema。
   不扩大可写范围或更动历史快照。
 
+## 文件改动边界
+
+以下是允许清单，不是必须改完的文件列表。只改各项注明的职责，复用现有服务、表单和测试。
+B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，先给出具体入口、代码证据和最小改动，
+由 A 修订并提交本合同后再改。不顺手重构、改名、搬文件或清理历史实现。
+
+### 产品代码
+
+| 文件 | 仅允许改动 |
+|---|---|
+| `mediaflow/application/configuration_snapshot.py` | 整文档发布与对象激活共用的本地校验、凭据范围及错误；保留 Active 围栏、事务、审计和任务 pin。 |
+| `mediaflow/application/configuration_objects.py` | 通用对象及存储／两类库命令的发布门槛，从全量证据改为本地校验；复用现有凭据定义。只读检查、策略测试、目标预检的诊断实现不改。 |
+| `mediaflow/application/rules_workspace_commands.py` | 规则命令接入同一门槛，保留本地引用校验和 TMDB 凭据规则；不改单项测试、完整流程检查和规则模型。 |
+| `mediaflow/application/package_exchange.py` | 去除配置导入触发远端检查的分支；保留包格式、摘要、基线、权限与导出行为。 |
+| `mediaflow/interfaces/service_api.py` | 仅配置保存／发布入口的接线、Webhook 不再要求签名测试证据、缺凭据错误映射。保留权限、API 路径、回执与运行时采用；不改测试和投递接口。 |
+| `web/src/features/operations/NotificationNewPage.tsx`、`web/src/features/operations/NotificationEditorPage.tsx`、`web/src/shared/api/api-client.ts` | 只解除 Webhook 提交对测试证据的依赖，修正因此失效的提示；共享客户端只改 Webhook 新建和更新的请求。签名测试、表单布局、回执不改。 |
+
+其他产品代码只在对应问题被复现时允许最小改动：
+
+- `web/src/entities/rules/rules-form.ts`、`web/src/features/rules/RulesWorkspacePage.tsx`、
+  `web/src/features/storage/StorageManagementPage.tsx`、`web/src/features/library/StorageFilesPage.tsx`、
+  `web/src/features/library/MediaLibraryFilesPage.tsx`、`web/src/features/configuration/ConfigurationPage.tsx`：
+  仅补无法正确呈现的本地拒绝原因和下一步，或移除当前提交仍依赖探测的提示；不改页面结构、确认、读取与动效。
+- 系统设置与自动化本来已走本地发布，先验证共享入口即可；不改 `system_settings.py`、
+  `automation_settings.py`、`automation_workspace_commands.py` 或自动化界面。
+  不改 Storage／TMDB／Webhook 适配器和显式测试服务、运行时加载器、Worker／Scheduler、执行器、
+  SQLite 仓储／schema、部署文件与依赖。
+
+### 测试与文档
+
+- 后端测试优先复用 `tests/` 中的现有文件：`test_configuration_snapshot.py`、
+  `test_configuration_status.py`、`test_configuration_package_exchange.py`、
+  `test_configuration_objects.py`、`test_storage_page_local_save.py`、
+  `test_resource_library_activation.py`、`test_media_library_activation.py`、
+  `test_v2_rules_workspace_commands.py`、`test_v2_notification_operations.py`。
+  若旧发布门槛退役直接影响夹具或旧断言，才同步改 `tests/test_configuration_destination_activation.py`、
+  `tests/test_webhook_management.py`、`tests/test_webhook_url_security.py` 和
+  `scripts/operations_inventory_harness.py` 中相应的发布部分；保留诊断证据、端点安全和权限断言。
+- Web 单测优先复用 `web/src/features/operations/NotificationRouter.test.tsx`、
+  `web/src/features/rules/RulesWorkspacePage.test.tsx`、
+  `web/src/features/storage/StorageManagementPage.test.tsx`、
+  `web/src/features/library/MediaLibraryConfigDialogs.test.tsx`；浏览器用例限定在 `web/tests/e2e/` 的
+  `notifications.spec.ts`、`operations-inventory.python.spec.ts`、`rules-workspace.python.spec.ts`、
+  `storage-dialog.python.spec.ts`、`configuration-settings.python.spec.ts`。
+  只改配置提交断言或与之直接相关的夹具；既有诊断、执行、回执和安全回归不得削弱。
+- 治理文件限 `SLICE.md`、`TASK.md`、`docs/roadmap.md`、`docs/progress.md`。
+  验收通过后才更新 `docs/v2-requirements.md`、`docs/requirements.md`、`docs/architecture.md`、
+  `docs/product-experience.md`、`docs/configuration.md`、`docs/deployment.md` 中被替代的现行说明；
+  不改旧 Slice 的验收记录。
+
 ## Acceptance Criteria
 
 - **AC-01：所有单项操作离线可提交。** 用生产 Web、真实 API 与临时 SQLite 走规则、存储、两类库、
