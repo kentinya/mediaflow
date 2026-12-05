@@ -1550,18 +1550,19 @@ test("[Task60.3] Explore result context, search return and Automation list statu
   await expectFilters();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(anchor);
 
-  // The Automation list's own count and paging hint are page-level result
-  // status, measured after the list has actually arrived.
+  // Read the task count from the stats card after the list arrives.
   await page.setViewportSize({ width: 1440, height: 1024 });
   await openSidebarLink(page, "Automation");
   await expect.poll(() => currentPath(page)).toBe("/operations/automation");
   await expect(
     page.getByRole("heading", { name: "自动化", exact: true }),
   ).toBeVisible();
-  const count = page
-    .locator(".mf-automation-workspace .mf-count-section > .mf-dashboard-meta")
-    .first();
-  await expect(count).toContainText(/共 \d+ 个自动化任务/);
+  const countCard = page
+    .getByRole("region", { name: "自动化统计" })
+    .getByRole("listitem")
+    .filter({ hasText: "自动化任务数" });
+  const count = countCard.getByRole("button", { name: /^\d+$/ });
+  await expect(count).toBeVisible();
   await readable(count, "light-snow desktop Automation 任务计数");
   await page.screenshot({
     path: `${OUTPUT}/light-snow-1440-automation-count.png`,

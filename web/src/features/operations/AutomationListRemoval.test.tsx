@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authStore } from "../../shared/api/auth-store";
 import { principalIdStorageSegment } from "../../shared/auth/principal-identity";
@@ -422,17 +429,6 @@ async function renderConnected() {
   return within(table);
 }
 
-async function dismissResidualToast(user: ReturnType<typeof userEvent.setup>) {
-  const toast = document.querySelector<HTMLElement>(
-    ".mf-automation-success-toast",
-  );
-  if (toast !== null) {
-    await user.click(
-      within(toast).getByRole("button", { name: "关闭成功提示" }),
-    );
-  }
-}
-
 async function openRemoval(
   user: ReturnType<typeof userEvent.setup>,
   table: ReturnType<typeof within>,
@@ -446,59 +442,123 @@ async function openRemoval(
   return screen.findByRole("alertdialog", { name: "移除自动化任务" });
 }
 
-/**
- * Two server pages under one filter and sort, where page two's only row is the
- * definition being removed.
- *
- * It answers like the real backend: a page cursor names the exact definition it
- * was minted from, so any cursor whose boundary left the population is refused
- * with `stale_page` — not only the one page-two URL this case started on. The
- * same filters without a cursor always answer.
- */
-function pagedResponder(options: {
-  readonly pageBoundaryPresent: () => boolean;
-  readonly pageOneItems: () => Array<Record<string, unknown>>;
-  readonly pageTwoItems: () => Array<Record<string, unknown>>;
-}): (call: Call) => Response | undefined {
-  const base = responder();
-  return (call) => {
-    if (!call.url.startsWith("/api/operations/automation/task-definitions?")) {
-      return base(call);
-    }
-    const hasCursor = new URL(call.url, "http://localhost").searchParams.has(
-      "cursor",
-    );
-    if (!hasCursor) {
-      const items = options.pageOneItems();
-      return jsonResponse({
-        ...list(items),
-        total: items.length + 1,
-        truncated: true,
-        next_cursor: "page-2",
-        previous_cursor: null,
-      });
-    }
-    if (!options.pageBoundaryPresent()) {
-      return jsonResponse(
-        {
-          error: {
-            code: "stale_page",
-            message:
-              "the definition this page cursor was minted from is no longer in the submitted population",
-          },
-        },
-        409,
-      );
-    }
-    const items = options.pageTwoItems();
-    return jsonResponse({
-      ...list(items),
-      total: items.length + 1,
-      truncated: false,
-      next_cursor: null,
-      previous_cursor: "page-1",
+const removalTitle = "移除自动化任务";
+const removedMessage = "已移除「Nightly automation」。";
+const pendingMessage = "结果暂未确认，请刷新页面核对。";
+const changedMessage = "已核对：任务曾移除，当前状态已变化，请刷新查看。";
+const removalStorageKey = `${REMOVAL_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`;
+
+function isRemoval(call: Call) {
+  return (
+    call.method === "DELETE" &&
+    call.url.endsWith(`/definitions/${DEFINITION_ID}`)
+  );
+}
+
+function isReceiptRead(call: Call) {
+  return (
+    call.method === "GET" &&
+    call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`)
+  );
+}
+
+function listQuery(call: Call) {
+  return call.url.startsWith("/api/operations/automation/task-definitions?")
+    ? new URL(call.url, "http://localhost").searchParams
+    : null;
+}
+
+function committedReceipt(
+  currentDefinitionState: "present" | "absent" | "unreadable" = "absent",
+) {
+  return jsonResponse(
+    removalIntent({
+      committed: true,
+      observedCommands: 1,
+      sourcePresent: currentDefinitionState === "present",
+      currentDefinitionState,
+      lastObserved: {
+        auditId: "audit-remove-1",
+        action: "remove",
+        occurredAt: "2026-03-15T20:00:00+00:00",
+        baseRevisionId: REVISION,
+        published: true,
+        publishedRevisionId: "revision-removed",
+      },
+    }),
+  );
+}
+
+function lostReply() {
+  return jsonResponse({ error: { code: "unavailable" } }, 503);
+}
+
+async function confirm(
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: HTMLElement,
+) {
+  await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
+}
+
+async function letReceiptExpire(dialog: HTMLElement) {
+  vi.useFakeTimers();
+  fireEvent.click(within(dialog).getByRole("button", { name: "确认移除" }));
+  try {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_300);
     });
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(await screen.findByText(pendingMessage)).toBeVisible();
+  expect(screen.queryByRole("alertdialog", { name: removalTitle })).toBeNull();
+}
+
+// A browser brings the list's end marker into view when the operator scrolls.
+function observeListEnd() {
+  let intersect: IntersectionObserverCallback | undefined;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: IntersectionObserverCallback) {
+        intersect = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  return async () => {
+    await waitFor(() => expect(intersect).toBeDefined());
+    intersect?.(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      {} as IntersectionObserver,
+    );
   };
+}
+
+const firstBatch = Array.from({ length: 20 }, (_, index) =>
+  fixture(`fixture-${index}`, `A Fixture ${index}`),
+);
+const sibling = firstBatch[0];
+
+function batch(
+  items: Array<Record<string, unknown>>,
+  total: number,
+  nextCursor: string | null = null,
+) {
+  const page = list(items);
+  return jsonResponse({
+    ...page,
+    total,
+    inventoryCounts: {
+      ...page.inventoryCounts,
+      published: total,
+      enabled: total,
+      total,
+    },
+    truncated: nextCursor !== null,
+    next_cursor: nextCursor,
+  });
 }
 
 afterEach(() => {
@@ -513,771 +573,494 @@ afterEach(() => {
 describe("Automation list removal", () => {
   it("opens a separate confirmation, focuses Cancel, and writes nothing before confirmation", async () => {
     const user = userEvent.setup();
-    const calls = recordingFetch((call) => responder()(call));
-    const table = await renderConnected();
-    const dialog = await openRemoval(user, table);
+    const calls = recordingFetch(responder());
+    const dialog = await openRemoval(user, await renderConnected());
     expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus();
     expect(
       within(dialog).getByRole("button", { name: "确认移除" }),
     ).toBeEnabled();
-    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+    expect(calls.filter(isRemoval)).toHaveLength(0);
   });
 
   it("deletes once with the exact fence and returns a transient success", async () => {
     const user = userEvent.setup();
     let removed = false;
+    const read = responder({ items: () => (removed ? [] : [definition()]) });
     const calls = recordingFetch((call) => {
-      if (
-        call.method === "DELETE" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
-      ) {
-        removed = true;
-        return jsonResponse(removalPublication());
-      }
-      return responder({
-        items: () => (removed ? [] : [definition()]),
-      })(call);
+      if (!isRemoval(call)) return read(call);
+      removed = true;
+      return jsonResponse(removalPublication());
     });
-    const table = await renderConnected();
-    const dialog = await openRemoval(user, table);
-    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
-    expect(
-      await screen.findByText(
-        "已移除「Nightly automation」；后续定时运行已停止，历史和审计保留。",
-      ),
-    ).toBeVisible();
-    const deletes = calls.filter((call) => call.method === "DELETE");
+    await confirm(user, await openRemoval(user, await renderConnected()));
+    expect(await screen.findByText(removedMessage)).toBeVisible();
+    const deletes = calls.filter(isRemoval);
     expect(deletes).toHaveLength(1);
     expect(deletes[0]?.body).toMatchObject({
       expectedRevisionId: REVISION,
       expectedVersion: 2,
       expectedDigest: DIGEST,
+      requestId: expect.stringMatching(
+        /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/,
+      ),
     });
-    expect(deletes[0]?.body?.requestId).toMatch(
-      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/,
-    );
-    await waitFor(() =>
-      expect(screen.queryByText("Nightly automation")).toBeNull(),
-    );
-    expect(screen.getByRole("link", { name: "新建自动化任务" })).toHaveFocus();
+    await waitFor(() => {
+      expect(screen.queryByText("Nightly automation")).toBeNull();
+      expect(
+        screen.getByRole("link", { name: "新建自动化任务" }),
+      ).toHaveFocus();
+    });
   });
 
   it("blocks confirmation for references, permission loss, or unreadable impact", async () => {
     const cases = [
       { options: { references: 2 }, message: "任务仍被其他配置引用" },
       { options: { remove: false }, message: "当前身份不能移除任务" },
-      { options: { impactFailure: true }, message: "暂不能核对移除影响" },
+      { options: { impactFailure: true }, message: "读取失败" },
     ] as const;
     for (const testCase of cases) {
       const user = userEvent.setup();
-      recordingFetch((call) => responder(testCase.options)(call));
+      const calls = recordingFetch(responder(testCase.options));
       const table = await renderConnected();
-      const dialog = await openRemoval(user, table);
-      expect(await within(dialog).findByText(testCase.message)).toBeVisible();
-      expect(
-        within(dialog).getByRole("button", { name: "确认移除" }),
-      ).toBeDisabled();
+      await user.click(
+        within(
+          table.getByRole("row", { name: /Nightly automation/ }),
+        ).getByRole("button", { name: "移除" }),
+      );
+      if (testCase.message === "读取失败") {
+        const card = await screen.findByRole("dialog", { name: "读取失败" });
+        expect(within(card).getAllByRole("button")).toEqual([
+          within(card).getByRole("button", { name: "关闭" }),
+        ]);
+      } else {
+        const dialog = await screen.findByRole("alertdialog", {
+          name: removalTitle,
+        });
+        expect(within(dialog).getByText(testCase.message)).toBeVisible();
+        expect(
+          within(dialog).getByRole("button", { name: "确认移除" }),
+        ).toBeDisabled();
+      }
+      expect(calls.filter(isRemoval)).toHaveLength(0);
       cleanup();
     }
   });
 
-  it("reopens to reconcile a lost removal and never repeats DELETE", async () => {
+  it("closes on a lost receipt and verifies the original removal on reload", async () => {
     const user = userEvent.setup();
-    let deleteCalls = 0;
+    let reloaded = false;
+    const read = responder({ items: () => (reloaded ? [] : [definition()]) });
     const calls = recordingFetch((call) => {
-      if (
-        call.method === "DELETE" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
-      ) {
-        deleteCalls += 1;
-        return jsonResponse({ error: { code: "unavailable" } }, 503);
-      }
-      if (
-        call.method === "GET" &&
-        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`)
-      ) {
-        return jsonResponse(
-          removalIntent({
-            committed: true,
-            observedCommands: 1,
-            lastObserved: {
-              auditId: "audit-remove-1",
-              action: "remove",
-              occurredAt: "2026-03-15T20:00:00+00:00",
-              baseRevisionId: REVISION,
-              published: true,
-              publishedRevisionId: "revision-removed",
-            },
-          }),
-        );
-      }
-      return responder()(call);
+      if (isRemoval(call)) return lostReply();
+      if (isReceiptRead(call))
+        return reloaded ? committedReceipt() : lostReply();
+      return read(call);
     });
-    const table = await renderConnected();
-    const dialog = await openRemoval(user, table);
-    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
-    expect(await within(dialog).findByText("移除结果待核对")).toBeVisible();
-    expect(deleteCalls).toBe(1);
-    await user.click(within(dialog).getByRole("button", { name: "关闭" }));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("alertdialog", { name: "移除自动化任务" }),
-      ).toBeNull(),
-    );
-    expect(screen.getByText("有移除结果待核对")).toBeVisible();
+    await letReceiptExpire(await openRemoval(user, await renderConnected()));
+    expect(
+      screen.getByRole("row", { name: /Nightly automation/ }),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: /核对移除结果/ })).toBeNull();
 
     cleanup();
+    reloaded = true;
     authStore.setToken(TOKEN);
     renderApp("/operations/automation");
-    expect(await screen.findByText("有移除结果待核对")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "核对移除结果" }));
-    const reopened = await screen.findByRole("alertdialog", {
-      name: "移除自动化任务",
-    });
-    await user.click(
-      within(reopened).getByRole("button", { name: "核对这次移除" }),
-    );
     expect(
-      await screen.findByText(/已移除「Nightly automation」/),
+      await screen.findByText("已核对：已移除「Nightly automation」。"),
     ).toBeVisible();
-    const reconcile = calls.find(
-      (call) =>
-        call.method === "GET" &&
-        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`),
-    );
-    expect(reconcile?.url).toContain(`expectedRevisionId=${REVISION}`);
-    expect(deleteCalls).toBe(1);
     expect(
-      window.sessionStorage.getItem(
-        `${REMOVAL_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-      ),
+      screen.queryByRole("row", { name: /Nightly automation/ }),
     ).toBeNull();
+    const deletes = calls.filter(isRemoval);
+    expect(deletes).toHaveLength(1);
+    const lastRead = new URL(
+      calls.filter(isReceiptRead).at(-1)!.url,
+      "http://localhost",
+    );
+    expect(Object.fromEntries(lastRead.searchParams)).toEqual({
+      expectedRevisionId: REVISION,
+      expectedVersion: "2",
+      expectedDigest: DIGEST,
+      requestId: deletes[0]?.body?.requestId,
+    });
+    expect(window.sessionStorage.getItem(removalStorageKey)).toBeNull();
   });
 
   it("does not credit a rejected tab with another request's removal", async () => {
     const user = userEvent.setup();
-    let deleteCalls = 0;
+    let peerRemoved = false;
+    const read = responder({
+      items: () => (peerRemoved ? [] : [definition()]),
+    });
     const calls = recordingFetch((call) => {
-      if (
-        call.method === "DELETE" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
-      ) {
-        deleteCalls += 1;
-        return jsonResponse({ error: { code: "unavailable" } }, 503);
-      }
-      if (
-        call.method === "GET" &&
-        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`)
-      ) {
-        // Another tab's removal with the same object and Active fence
-        // committed first; this tab predicts the same absent current state.
+      if (isRemoval(call)) return lostReply();
+      if (isReceiptRead(call))
         return jsonResponse(
           removalIntent({
-            sourcePresent: false,
-            currentDefinitionState: "absent",
+            sourcePresent: !peerRemoved,
+            currentDefinitionState: peerRemoved ? "absent" : "present",
           }),
         );
-      }
-      return responder()(call);
+      return read(call);
     });
-    const table = await renderConnected();
-    await dismissResidualToast(user);
-    const dialog = await openRemoval(user, table);
-    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
-    expect(await within(dialog).findByText("移除结果待核对")).toBeVisible();
-    const stored = JSON.parse(
-      String(
-        window.sessionStorage.getItem(
-          `${REMOVAL_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-        ),
-      ),
-    ) as { requestId: string };
-    expect(stored.requestId).toMatch(
-      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/,
-    );
+    await letReceiptExpire(await openRemoval(user, await renderConnected()));
+    const stored = window.sessionStorage.getItem(removalStorageKey);
+    expect(stored).not.toBeNull();
+    const requestId = calls.filter(isRemoval)[0]?.body?.requestId;
+    expect(requestId).toEqual(expect.any(String));
 
-    await user.click(
-      within(dialog).getByRole("button", { name: "核对这次移除" }),
+    const readsBeforeReload = calls.filter(isReceiptRead).length;
+    cleanup();
+    peerRemoved = true;
+    authStore.setToken(TOKEN);
+    renderApp("/operations/automation");
+    expect(await screen.findByText("还没有自动化任务")).toBeVisible();
+    await waitFor(() =>
+      expect(calls.filter(isReceiptRead)).toHaveLength(readsBeforeReload + 1),
     );
-    expect(
-      await within(dialog).findByText(/本次核对还没有看到原移除记录/),
-    ).toBeVisible();
-    expect(deleteCalls).toBe(1);
-    expect(document.querySelector(".mf-automation-success-toast")).toBeNull();
-    const reconcile = calls.find(
-      (call) =>
-        call.method === "GET" &&
-        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`),
+    const lastRead = new URL(
+      calls.filter(isReceiptRead).at(-1)!.url,
+      "http://localhost",
     );
-    expect(reconcile?.url).toContain(`requestId=${stored.requestId}`);
-  });
-
-  it("keeps a proved removal with a recreated current definition on the page", async () => {
-    const user = userEvent.setup();
-    let deleteCalls = 0;
-    recordingFetch((call) => {
-      if (
-        call.method === "DELETE" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
-      ) {
-        deleteCalls += 1;
-        return jsonResponse({ error: { code: "unavailable" } }, 503);
-      }
-      if (
-        call.method === "GET" &&
-        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`)
-      ) {
-        return jsonResponse(
-          removalIntent({
-            committed: true,
-            observedCommands: 1,
-            currentDefinitionState: "present",
-            lastObserved: {
-              auditId: "audit-remove-1",
-              action: "remove",
-              occurredAt: "2026-03-15T20:00:00+00:00",
-              baseRevisionId: REVISION,
-              published: true,
-              publishedRevisionId: "revision-removed",
-            },
-          }),
-        );
-      }
-      return responder()(call);
-    });
-    const table = await renderConnected();
-    await dismissResidualToast(user);
-    const dialog = await openRemoval(user, table);
-    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
-    expect(await within(dialog).findByText("移除结果待核对")).toBeVisible();
-    await user.click(
-      within(dialog).getByRole("button", { name: "核对这次移除" }),
-    );
+    expect(lastRead.searchParams.get("requestId")).toBe(requestId);
     expect(
-      await screen.findByText("本次移除已发布，当前配置又存在同一内部 ID"),
-    ).toBeVisible();
-    expect(screen.getByText(/当前配置中又存在同一内部 ID/)).toBeVisible();
-    expect(document.querySelector(".mf-automation-success-toast")).toBeNull();
-    expect(deleteCalls).toBe(1);
-    await user.click(screen.getByRole("button", { name: "关闭提示" }));
-    expect(
-      screen.queryByText("本次移除已发布，当前配置又存在同一内部 ID"),
+      screen.queryByText(/已(?:核对：)?移除「Nightly automation」/),
     ).toBeNull();
+    expect(window.sessionStorage.getItem(removalStorageKey)).toBe(stored);
+    expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 
-  it("keeps an unreadable current state as a closable page notice", async () => {
+  it("distinguishes a proved removal from a recreated definition", async () => {
     const user = userEvent.setup();
-    let deleteCalls = 0;
-    recordingFetch((call) => {
-      if (
-        call.method === "DELETE" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
-      ) {
-        deleteCalls += 1;
-        return jsonResponse({ error: { code: "unavailable" } }, 503);
-      }
-      if (
-        call.method === "GET" &&
-        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`)
-      ) {
-        return jsonResponse(
-          removalIntent({
-            committed: true,
-            observedCommands: 1,
-            currentDefinitionState: "unreadable",
-            lastObserved: {
-              auditId: "audit-remove-1",
-              action: "remove",
-              occurredAt: "2026-03-15T20:00:00+00:00",
-              baseRevisionId: REVISION,
-              published: true,
-              publishedRevisionId: "revision-removed",
-            },
-          }),
-        );
-      }
-      return responder()(call);
+    let recreated = false;
+    const read = responder({
+      items: () =>
+        recreated
+          ? [fixture(DEFINITION_ID, "Nightly recreated")]
+          : [definition()],
     });
-    const table = await renderConnected();
-    await dismissResidualToast(user);
-    const dialog = await openRemoval(user, table);
-    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
-    expect(await within(dialog).findByText("移除结果待核对")).toBeVisible();
-    await user.click(
-      within(dialog).getByRole("button", { name: "核对这次移除" }),
-    );
+    const calls = recordingFetch((call) => {
+      if (isRemoval(call)) return lostReply();
+      if (isReceiptRead(call)) {
+        recreated = true;
+        return committedReceipt("present");
+      }
+      return read(call);
+    });
+    await confirm(user, await openRemoval(user, await renderConnected()));
+    expect(await screen.findByText(changedMessage)).toBeVisible();
     expect(
-      await screen.findByText("本次移除已发布，当前状态不可读"),
+      await screen.findByRole("row", { name: /Nightly recreated/ }),
     ).toBeVisible();
-    expect(screen.getByText(/当前保存状态暂时无法读取/)).toBeVisible();
-    expect(document.querySelector(".mf-automation-success-toast")).toBeNull();
-    expect(deleteCalls).toBe(1);
+    expect(screen.queryByText(removedMessage)).toBeNull();
+    expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 
-  it("keeps an empty first reconciliation pending until the original removal commits", async () => {
+  it("does not claim current absence when the removal is proved but current state is unreadable", async () => {
     const user = userEvent.setup();
-    let deleteCalls = 0;
-    let removalIntentReads = 0;
-    recordingFetch((call) => {
-      if (
-        call.method === "DELETE" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
-      ) {
-        deleteCalls += 1;
-        return jsonResponse({ error: { code: "unavailable" } }, 503);
-      }
-      if (
-        call.method === "GET" &&
-        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`)
-      ) {
-        removalIntentReads += 1;
-        return removalIntentReads === 1
-          ? jsonResponse(
+    const read = responder();
+    const calls = recordingFetch((call) => {
+      if (isRemoval(call)) return lostReply();
+      if (isReceiptRead(call)) return committedReceipt("unreadable");
+      return read(call);
+    });
+    await confirm(user, await openRemoval(user, await renderConnected()));
+    expect(await screen.findByText(changedMessage)).toBeVisible();
+    expect(screen.queryByText(removedMessage)).toBeNull();
+    expect(calls.filter(isRemoval)).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "关闭提示" }));
+    expect(screen.queryByText(changedMessage)).toBeNull();
+  });
+
+  it("does not replay while the receipt remains unknown, then reads proof on reload", async () => {
+    const user = userEvent.setup();
+    let committed = false;
+    const read = responder({ items: () => (committed ? [] : [definition()]) });
+    const calls = recordingFetch((call) => {
+      if (isRemoval(call)) return lostReply();
+      if (isReceiptRead(call))
+        return committed
+          ? committedReceipt()
+          : jsonResponse(
               removalIntent({
                 sourcePresent: true,
                 currentDefinitionState: "present",
-                active: authority(true).active,
-              }),
-            )
-          : jsonResponse(
-              removalIntent({
-                committed: true,
-                observedCommands: 1,
-                currentDefinitionState: "absent",
-                lastObserved: {
-                  auditId: "audit-remove-late",
-                  action: "remove",
-                  occurredAt: "2026-03-15T20:00:00+00:00",
-                  baseRevisionId: REVISION,
-                  published: true,
-                  publishedRevisionId: "revision-removed",
-                },
               }),
             );
-      }
-      return responder()(call);
+      return read(call);
     });
     const table = await renderConnected();
-    const dialog = await openRemoval(user, table);
-    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
-    expect(await within(dialog).findByText("移除结果待核对")).toBeVisible();
+    await letReceiptExpire(await openRemoval(user, table));
     await user.click(
-      within(dialog).getByRole("button", { name: "核对这次移除" }),
+      within(table.getByRole("row", { name: /Nightly automation/ })).getByRole(
+        "button",
+        { name: "移除" },
+      ),
     );
+    expect(screen.queryByRole("button", { name: "确认移除" })).toBeNull();
+    expect(screen.getByText(pendingMessage)).toBeVisible();
+    expect(calls.filter(isRemoval)).toHaveLength(1);
+
+    cleanup();
+    committed = true;
+    authStore.setToken(TOKEN);
+    renderApp("/operations/automation");
     expect(
-      await within(dialog).findByText(/本次核对还没有看到原移除记录/),
+      await screen.findByText("已核对：已移除「Nightly automation」。"),
     ).toBeVisible();
     expect(
-      within(dialog).queryByRole("button", { name: "确认移除" }),
+      screen.queryByRole("row", { name: /Nightly automation/ }),
     ).toBeNull();
-    expect(deleteCalls).toBe(1);
-
-    await user.click(
-      within(dialog).getByRole("button", { name: "核对这次移除" }),
-    );
-    expect(
-      await screen.findByText(/已移除「Nightly automation」/),
-    ).toBeVisible();
-    expect(deleteCalls).toBe(1);
+    expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 
-  it("returns to a readable page under the same filters when the removal took the page boundary", async () => {
-    // P1 regression: the operator removes page two's only row, so the previous
-    // cursor the page was showing is anchored on the object just removed. The
-    // list must not submit that dead cursor; it reads the same filters again
-    // and lands on a page the backend actually serves.
+  it("rereads from the start after removing the first batch's cursor row", async () => {
     const user = userEvent.setup();
+    const scrollToEnd = observeListEnd();
     let removed = false;
-    let deleteCalls = 0;
+    const read = responder();
     const calls = recordingFetch((call) => {
-      if (
-        call.method === "DELETE" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
-      ) {
-        deleteCalls += 1;
+      if (isRemoval(call)) {
         removed = true;
         return jsonResponse(removalPublication());
       }
-      return pagedResponder({
-        // The page boundary is the removed row, exactly as the backend sees it.
-        pageBoundaryPresent: () => !removed,
-        pageOneItems: () => [fixture("fixture-0", "A Fixture 0")],
-        pageTwoItems: () => (removed ? [] : [definition()]),
-      })(call);
+      const query = listQuery(call);
+      if (query === null) return read(call);
+      const cursor = query.get("cursor");
+      if (cursor === null) {
+        return removed
+          ? batch(firstBatch, 20)
+          : batch(
+              [...firstBatch.slice(0, 19), definition()],
+              21,
+              "nightly-edge",
+            );
+      }
+      if (cursor === "nightly-edge" && !removed)
+        return batch(firstBatch.slice(19), 21);
+      return jsonResponse({ error: { code: "stale_page" } }, 409);
     });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      "/operations/automation?tab=definitions&sort=name&cursor=page-2",
-    );
-    const table = await screen.findByRole("table", { name: "自动化任务" });
-    const dialog = await openRemoval(user, within(table));
-    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
-    expect(
-      await screen.findByText(
-        "已移除「Nightly automation」；后续定时运行已停止，历史和审计保留。",
-      ),
-    ).toBeVisible();
-
-    // The dead cursor is gone and the remaining row is really shown.
+    const table = await renderConnected();
+    await scrollToEnd();
+    expect(await screen.findByText("A Fixture 19")).toBeVisible();
+    await confirm(user, await openRemoval(user, table));
+    expect(await screen.findByText(removedMessage)).toBeVisible();
     await waitFor(() =>
-      expect(router.state.location.search).toMatchObject({ sort: "name" }),
+      expect(
+        screen.queryByRole("row", { name: /Nightly automation/ }),
+      ).toBeNull(),
     );
-    expect(JSON.stringify(router.state.location.search)).not.toContain(
-      "page-2",
-    );
-    expect(await screen.findByText("A Fixture 0")).toBeVisible();
-    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
-    expect(deleteCalls).toBe(1);
+    expect(screen.getByRole("row", { name: /A Fixture 0/ })).toBeVisible();
+    expect(
+      calls.flatMap((call) => {
+        const query = listQuery(call);
+        return query === null ? [] : [query.get("cursor")];
+      }),
+    ).toEqual([null, "nightly-edge", null]);
+    expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 
-  it("moves to a readable page when the removal leaves the submitted page empty", async () => {
-    // The backend can also answer the submitted cursor with an empty page (the
-    // boundary row is gone and nothing follows it). An empty page under a
-    // non-empty population is not "no tasks": it is a position that no longer
-    // exists, so the operator is returned to a page that really has rows.
+  it("keeps the first batch when removing the only row in the last batch", async () => {
     const user = userEvent.setup();
+    const scrollToEnd = observeListEnd();
     let removed = false;
-    let deleteCalls = 0;
+    const read = responder();
     const calls = recordingFetch((call) => {
-      if (
-        call.method === "DELETE" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
-      ) {
-        deleteCalls += 1;
+      if (isRemoval(call)) {
         removed = true;
         return jsonResponse(removalPublication());
       }
-      return pagedResponder({
-        // The cursor still decodes, but its page now holds nothing while 20
-        // other definitions remain in the population.
-        pageBoundaryPresent: () => true,
-        pageOneItems: () => [fixture("fixture-0", "A Fixture 0")],
-        pageTwoItems: () => (removed ? [] : [definition()]),
-      })(call);
+      const query = listQuery(call);
+      if (query === null) return read(call);
+      if (!query.has("cursor"))
+        return removed
+          ? batch(firstBatch, 20)
+          : batch(firstBatch, 21, "sibling-edge");
+      return batch([definition()], 21);
     });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      "/operations/automation?tab=definitions&sort=name&cursor=page-2",
-    );
-    const table = await screen.findByRole("table", { name: "自动化任务" });
-    const dialog = await openRemoval(user, within(table));
-    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
-    expect(
-      await screen.findByText(
-        "已移除「Nightly automation」；后续定时运行已停止，历史和审计保留。",
-      ),
-    ).toBeVisible();
-    expect(
-      await screen.findByRole("region", { name: "自动化任务列表" }),
-    ).toBeVisible();
-    expect(await screen.findByText("A Fixture 0")).toBeVisible();
-    expect(JSON.stringify(router.state.location.search)).not.toContain(
-      "page-2",
-    );
-    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
-    expect(deleteCalls).toBe(1);
-  });
-
-  it("offers the same filters as the recovery for a page cursor that outlived its row", async () => {
-    // A stale cursor is also reachable without this tab's own removal: a reload
-    // of an old URL, or another session removing the boundary row. Retrying the
-    // same cursor can never succeed, so the offered recovery is the read the
-    // backend named — the same filters at a page it can serve.
-    const user = userEvent.setup();
-    const calls = recordingFetch((call) => {
-      if (
-        call.url.startsWith("/api/operations/automation/task-definitions?") &&
-        new URL(call.url, "http://localhost").searchParams.has("cursor")
-      ) {
-        return jsonResponse({ error: { code: "stale_page" } }, 409);
-      }
-      return pagedResponder({
-        pageBoundaryPresent: () => true,
-        pageOneItems: () => [fixture("fixture-0", "A Fixture 0")],
-        pageTwoItems: () => [],
-      })(call);
-    });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      "/operations/automation?tab=definitions&sort=name&cursor=page-2",
-    );
-    await user.click(
-      await screen.findByRole("button", { name: "读取当前可读页" }),
-    );
-    expect(await screen.findByText("A Fixture 0")).toBeVisible();
-    expect(JSON.stringify(router.state.location.search)).not.toContain(
-      "page-2",
-    );
-    expect(router.state.location.search).toMatchObject({ sort: "name" });
-    // The dead cursor was never retried as a refresh.
-    expect(
-      calls.filter(
-        (call) =>
-          call.url.startsWith("/api/operations/automation/task-definitions?") &&
-          new URL(call.url, "http://localhost").searchParams.get("cursor") ===
-            "page-2",
-      ),
-    ).toHaveLength(1);
-    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
-  });
-
-  it("keeps the submitted page when the removed identity is re-created there", async () => {
-    // P1 regression: removal succeeded but its response was lost, and another
-    // session re-created the same internal ID. The proved removal belongs on a
-    // page notice, and page two is still a legal page — the operator must not
-    // be moved off it just because a removal happened.
-    const user = userEvent.setup();
-    let removed = false;
-    let deleteCalls = 0;
-    recordingFetch((call) => {
-      if (
-        call.method === "DELETE" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
-      ) {
-        deleteCalls += 1;
-        return jsonResponse({ error: { code: "unavailable" } }, 503);
-      }
-      if (
-        call.method === "GET" &&
-        call.url.includes(`/definitions/${DEFINITION_ID}/removal-intent?`)
-      ) {
-        removed = true;
-        return jsonResponse(
-          removalIntent({
-            committed: true,
-            observedCommands: 1,
-            currentDefinitionState: "present",
-            lastObserved: {
-              auditId: "audit-remove-1",
-              action: "remove",
-              occurredAt: "2026-03-15T20:00:00+00:00",
-              baseRevisionId: REVISION,
-              published: true,
-              publishedRevisionId: "revision-removed",
-            },
-          }),
-        );
-      }
-      return pagedResponder({
-        // The same internal ID was re-created, so page two's boundary exists
-        // again and its cursor is still served.
-        pageBoundaryPresent: () => true,
-        pageOneItems: () => [fixture("fixture-0", "A Fixture 0")],
-        pageTwoItems: () =>
-          removed
-            ? [fixture(DEFINITION_ID, "Nightly recreated")]
-            : [definition()],
-      })(call);
-    });
-    authStore.setToken(TOKEN);
-    const submittedUrl =
-      "/operations/automation?tab=definitions&sort=name&cursor=page-2";
-    const { router } = renderApp(submittedUrl);
-    const table = await screen.findByRole("table", { name: "自动化任务" });
-    // The previous case's success toast is still in this browser's bounded
-    // memory; it is not this case's outcome.
-    await dismissResidualToast(user);
-    const dialog = await openRemoval(user, within(table));
-    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
-    expect(await within(dialog).findByText("移除结果待核对")).toBeVisible();
-    await user.click(
-      within(dialog).getByRole("button", { name: "核对这次移除" }),
-    );
-    expect(
-      await screen.findByText("本次移除已发布，当前配置又存在同一内部 ID"),
-    ).toBeVisible();
-    expect(document.querySelector(".mf-automation-success-toast")).toBeNull();
-    // The submitted page's cursor still resolves: the page is kept, and the
-    // re-created object is what this same page really shows.
-    expect(router.state.location.search).toMatchObject({
-      tab: "definitions",
-      sort: "name",
-      cursor: "page-2",
-    });
-    const region = await screen.findByRole("region", {
-      name: "自动化任务列表",
-    });
+    const table = await renderConnected();
+    await scrollToEnd();
+    expect(await screen.findByText("Nightly automation")).toBeVisible();
+    await confirm(user, await openRemoval(user, table));
+    expect(await screen.findByText(removedMessage)).toBeVisible();
     await waitFor(() =>
-      expect(within(region).getByText("Nightly recreated")).toBeVisible(),
+      expect(
+        screen.queryByRole("row", { name: /Nightly automation/ }),
+      ).toBeNull(),
     );
-    expect(deleteCalls).toBe(1);
+    expect(
+      screen.getByRole("region", { name: "自动化任务列表" }),
+    ).toBeVisible();
+    expect(screen.getByRole("row", { name: /A Fixture 0/ })).toBeVisible();
+    expect(screen.queryByText("还没有自动化任务")).toBeNull();
+    expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 
-  it("does not pull the operator back from the records tab when the removal read returns late", async () => {
-    // P1 regression: the post-removal read is a bound to the page it was
-    // submitted from. If the operator switches tab while it is still in
-    // flight, its answer belongs to a list the operator already left; applying
-    // it would throw them back to the definitions tab.
+  it("opens the current list without replaying a cursor from an old saved task-list URL", async () => {
+    const calls = recordingFetch(responder());
+    authStore.setToken(TOKEN);
+    renderApp("/operations/automation?tab=definitions&sort=name&cursor=page-2");
+    expect(
+      await screen.findByRole("row", { name: /Nightly automation/ }),
+    ).toBeVisible();
+    expect(
+      calls
+        .filter((call) => listQuery(call) !== null)
+        .map((call) => Object.fromEntries(listQuery(call)!)),
+    ).toEqual([{ sort: "published", limit: "20" }]);
+    expect(calls.filter(isRemoval)).toHaveLength(0);
+  });
+
+  it("keeps the list and its earlier rows when a scrolled-to definition was recreated", async () => {
+    const user = userEvent.setup();
+    const scrollToEnd = observeListEnd();
+    let recreated = false;
+    const read = responder();
+    const calls = recordingFetch((call) => {
+      if (isRemoval(call)) return lostReply();
+      if (isReceiptRead(call)) {
+        recreated = true;
+        return committedReceipt("present");
+      }
+      const query = listQuery(call);
+      if (query === null) return read(call);
+      if (!query.has("cursor"))
+        // A newly published recreation comes first on the refreshed list.
+        return recreated
+          ? batch(
+              [
+                fixture(DEFINITION_ID, "Nightly recreated"),
+                ...firstBatch.slice(0, 19),
+              ],
+              21,
+              "refreshed-edge",
+            )
+          : batch(firstBatch, 21, "sibling-edge");
+      return batch(recreated ? firstBatch.slice(19) : [definition()], 21);
+    });
+    const table = await renderConnected();
+    await scrollToEnd();
+    await screen.findByRole("row", { name: /Nightly automation/ });
+    await confirm(user, await openRemoval(user, table));
+    expect(await screen.findByText(changedMessage)).toBeVisible();
+    expect(
+      await screen.findByRole("row", { name: /Nightly recreated/ }),
+    ).toBeVisible();
+    expect(screen.getByRole("row", { name: /A Fixture 0/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "任务列表" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(calls.filter(isRemoval)).toHaveLength(1);
+  });
+
+  it("does not pull the operator back from records when the removal read returns late", async () => {
     const user = userEvent.setup();
     let removed = false;
-    let deleteCalls = 0;
-    let releasePageRead = (): void => {};
-    const pageReadGate = new Promise<void>((resolve) => {
-      releasePageRead = resolve;
+    let releaseRead!: (reply: Response) => void;
+    const reply = new Promise<Response>((resolve) => {
+      releaseRead = resolve;
     });
-    const calls = recordingFetch(async (call): Promise<Response> => {
-      if (
-        call.method === "DELETE" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
-      ) {
-        deleteCalls += 1;
+    const read = responder({ items: () => [definition(), sibling] });
+    let rereadStarted = false;
+    const calls = recordingFetch((call) => {
+      if (isRemoval(call)) {
         removed = true;
         return jsonResponse(removalPublication());
       }
-      if (
-        removed &&
-        call.url.startsWith("/api/operations/automation/task-definitions?") &&
-        new URL(call.url, "http://localhost").searchParams.has("cursor")
-      ) {
-        // The delayed real read of the submitted page answers only after the
-        // operator has already moved on.
-        await pageReadGate;
-        return jsonResponse(
-          {
-            error: {
-              code: "stale_page",
-              message:
-                "the definition this page cursor was minted from is no longer in the submitted population",
-            },
-          },
-          409,
-        );
+      if (removed && listQuery(call) !== null) {
+        rereadStarted = true;
+        return reply;
       }
-      if (call.url.startsWith("/api/operations/automation/records")) {
+      if (call.url.startsWith("/api/operations/automation/records"))
         return jsonResponse(recordsList());
-      }
-      return (
-        pagedResponder({
-          pageBoundaryPresent: () => !removed,
-          pageOneItems: () => [fixture("fixture-0", "A Fixture 0")],
-          pageTwoItems: () => (removed ? [] : [definition()]),
-        })(call) ?? jsonResponse({ error: { code: "not_found" } }, 404)
-      );
+      return read(call);
     });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      "/operations/automation?tab=definitions&sort=name&cursor=page-2",
-    );
-    const table = await screen.findByRole("table", { name: "自动化任务" });
-    const dialog = await openRemoval(user, within(table));
-    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
-    expect(
-      await screen.findByText(
-        "已移除「Nightly automation」；后续定时运行已停止，历史和审计保留。",
-      ),
-    ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "执行记录" }));
-    await waitFor(() =>
-      expect(router.state.location.search).toMatchObject({ tab: "records" }),
-    );
-    releasePageRead();
-    // The late answer is not this view's: the operator stays on records.
-    await waitFor(() => expect(deleteCalls).toBe(1));
-    await waitFor(() =>
-      expect(router.state.location.search).toMatchObject({ tab: "records" }),
-    );
+    await confirm(user, await openRemoval(user, await renderConnected()));
+    expect(await screen.findByText(removedMessage)).toBeVisible();
+    await waitFor(() => expect(rereadStarted).toBe(true));
+    const recordsTab = screen.getByRole("button", { name: "执行记录" });
+    await user.click(recordsTab);
     expect(
       await screen.findByRole("region", { name: "自动化执行记录" }),
     ).toBeVisible();
+    await act(async () => releaseRead(jsonResponse(list([sibling]))));
+    expect(recordsTab).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("table", { name: "自动化任务" })).toBeNull();
-    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
+    expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 
-  it("reports an expired session through the shared boundary instead of keeping the removed row", async () => {
-    // P1 regression: the post-removal read can itself be rejected. A 401 is the
-    // existing authority recovery, not an unhandled exception, and the stale
-    // row the removal produced must not stand as the answer.
+  it("reports an expired session instead of keeping the removed row", async () => {
     const user = userEvent.setup();
     let removed = false;
-    let deleteCalls = 0;
-    recordingFetch((call) => {
-      if (
-        call.method === "DELETE" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
-      ) {
-        deleteCalls += 1;
+    const read = responder();
+    const calls = recordingFetch((call) => {
+      if (isRemoval(call)) {
         removed = true;
         return jsonResponse(removalPublication());
       }
-      if (
-        removed &&
-        call.url.startsWith("/api/operations/automation/task-definitions?")
-      ) {
+      if (removed && listQuery(call) !== null) {
         return jsonResponse({ error: { code: "unauthorized" } }, 401);
       }
-      return pagedResponder({
-        pageBoundaryPresent: () => true,
-        pageOneItems: () => [fixture("fixture-0", "A Fixture 0")],
-        pageTwoItems: () => [definition()],
-      })(call);
+      return read(call);
     });
-    authStore.setToken(TOKEN);
-    renderApp("/operations/automation?tab=definitions&sort=name&cursor=page-2");
-    const table = await screen.findByRole("table", { name: "自动化任务" });
-    const dialog = await openRemoval(user, within(table));
-    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
-    // The rejected read is presented by the shared authorization boundary with
-    // a real way to re-enter, and the removed row is not kept as its result.
+    await confirm(user, await openRemoval(user, await renderConnected()));
     expect(
       await screen.findByRole("link", { name: "Sign in again" }),
     ).toBeVisible();
     expect(screen.queryByRole("table", { name: "自动化任务" })).toBeNull();
-    expect(deleteCalls).toBe(1);
+    expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 
-  it("places the return focus on the rendered list control after the removal read settles", async () => {
-    // P1 regression: the row button that opened the card is taken away by the
-    // removal, so the card's exit returns focus to nothing. The continuing read
-    // decides the page first; the operator then continues from a visible list
-    // control.
+  it("returns focus to the next rendered row action after removal", async () => {
     const user = userEvent.setup();
+    const scrollToEnd = observeListEnd();
+    let releaseRead!: (response: Response) => void;
+    const pendingRead = new Promise<Response>((resolve) => {
+      releaseRead = resolve;
+    });
     let removed = false;
-    let deleteCalls = 0;
-    recordingFetch((call) => {
-      if (
-        call.method === "DELETE" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}`)
-      ) {
-        deleteCalls += 1;
+    const read = responder();
+    const calls = recordingFetch((call) => {
+      if (isRemoval(call)) {
         removed = true;
         return jsonResponse(removalPublication());
       }
-      return pagedResponder({
-        pageBoundaryPresent: () => true,
-        pageOneItems: () => [fixture("fixture-0", "A Fixture 0")],
-        pageTwoItems: () => (removed ? [] : [definition()]),
-      })(call);
+      const query = listQuery(call);
+      if (query === null) return read(call);
+      if (!query.has("cursor"))
+        return removed ? pendingRead : batch(firstBatch, 21, "sibling-edge");
+      return batch([definition()], 21);
     });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      "/operations/automation?tab=definitions&sort=name&cursor=page-2",
-    );
-    const table = await screen.findByRole("table", { name: "自动化任务" });
-    const dialog = await openRemoval(user, within(table));
-    await user.click(within(dialog).getByRole("button", { name: "确认移除" }));
-    expect(
-      await screen.findByText(
-        "已移除「Nightly automation」；后续定时运行已停止，历史和审计保留。",
-      ),
-    ).toBeVisible();
-    // The list moved to a page it can serve, and the visible control the
-    // operator continues from now holds focus.
-    await waitFor(() =>
-      expect(JSON.stringify(router.state.location.search)).not.toContain(
-        "page-2",
-      ),
-    );
-    expect(await screen.findByText("A Fixture 0")).toBeVisible();
-    // The page the operator continues on owns the return: focus lands on a
-    // rendered row action, never on the filter field (whose blur would
-    // rewrite the unchanged search and jump the page to the top).
+    const table = await renderConnected();
+    await scrollToEnd();
+    await screen.findByRole("row", { name: /Nightly automation/ });
+    const dialog = await openRemoval(user, table);
+    await confirm(user, dialog);
+    expect(await screen.findByText(removedMessage)).toBeVisible();
     await waitFor(() =>
       expect(
-        screen
-          .getByRole("row", { name: /A Fixture 0/ })
-          .querySelector("[data-automation-remove-entry]"),
-      ).toHaveFocus(),
+        screen.queryByRole("alertdialog", { name: removalTitle }),
+      ).toBeNull(),
     );
-    expect(deleteCalls).toBe(1);
+    expect(
+      within(screen.getByRole("row", { name: /Nightly automation/ })).getByRole(
+        "button",
+        { name: "移除" },
+      ),
+    ).toHaveFocus();
+    releaseRead(batch(firstBatch, 20));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("row", { name: /Nightly automation/ }),
+      ).toBeNull();
+      expect(
+        within(screen.getByRole("row", { name: /A Fixture 19/ })).getByRole(
+          "button",
+          { name: "移除" },
+        ),
+      ).toHaveFocus();
+    });
+    expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 });
