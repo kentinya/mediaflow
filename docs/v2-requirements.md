@@ -795,9 +795,11 @@ inventories and separate recognition authoring in V2-RULES-001/003/004/010. One 
 configuration owns the stable recognition identity, match groups, four policy references and target
 MediaLibrary. Classification rules author only safe relative paths; planning joins the selected library,
 classification path and naming output. Preserve recognition competition and identity under policy reuse.
-The approved silent card transitions, reference preflight and exact read-only receipt reconciliation
-replace the old loading/manual-reconciliation presentation. Preserve atomic checked publication, typed
-fields and applicable testing, authorization and immutable pins within a new deployment. Prior database
+The approved card experience delays progress until 0.5 seconds, keeps it visible for at least 2 seconds
+once shown, and distinguishes an 8-second read timeout from an unconfirmed write. Keep reference
+preflight and separate save and lifecycle recovery, using exact read-only receipt evidence without
+replay. Preserve atomic checked publication, typed fields and applicable testing, authorization and
+immutable pins within a new deployment. Prior database
 and rule-shape migration are excluded. System Settings removes rule-specific navigation, readiness
 and object displays, including rules in on-page configuration previews. The shared sidebar opens
 Rules directly. Whole-instance initialization, general diagnostics and complete configuration-package
