@@ -8,7 +8,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authStore } from "../../shared/api/auth-store";
-import { renderApp } from "../../../tests/utils";
+import { renderApp, renderWithProviders } from "../../../tests/utils";
+import { RulesObjectCard } from "./RulesObjectCard";
 import { rulesPayload } from "../../entities/rules/rules-workspace.test";
 import {
   editProjectionPayload,
@@ -20,6 +21,24 @@ afterEach(() => {
   authStore.clearToken();
   vi.unstubAllGlobals();
 });
+
+// The merged inventory no longer exposes these separate forms. Keep testing
+// their existing diagnostics directly until the unified form replaces them.
+function renderRecognitionCard(
+  family: "recognitionRules" | "recognitionTypes" | "typeBindings",
+  objectId: string,
+) {
+  return renderWithProviders(
+    <RulesObjectCard
+      session={{ mode: "edit", family, objectId }}
+      canManage
+      observedActive={rulesPayload.active}
+      onClose={() => {}}
+      onPublished={() => {}}
+      onNotice={() => {}}
+    />,
+  );
+}
 
 function analysisPayload(
   overrides: Readonly<Record<string, unknown>> = {},
@@ -122,7 +141,7 @@ describe("Rules object-scoped local test", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionRules/rule-c");
+    renderRecognitionCard("recognitionRules", "rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
     expect(
       await screen.findByRole("heading", { name: "试识别" }),
@@ -170,7 +189,7 @@ describe("Rules object-scoped local test", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionRules/rule-c");
+    renderRecognitionCard("recognitionRules", "rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
     const runButton = await screen.findByRole("button", {
       name: "测试该识别规则",
@@ -216,7 +235,7 @@ describe("Rules object-scoped local test", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionRules/rule-c");
+    renderRecognitionCard("recognitionRules", "rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
     await screen.findByRole("heading", { name: "试识别" });
     await userEvent.click(
@@ -262,7 +281,7 @@ describe("Rules object-scoped local test", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionRules/rule-c");
+    renderRecognitionCard("recognitionRules", "rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
     await screen.findByRole("heading", { name: "试识别" });
     await userEvent.click(
@@ -291,7 +310,7 @@ describe("Rules object-scoped local test", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionRules/rule-c");
+    renderRecognitionCard("recognitionRules", "rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
     await screen.findByRole("heading", { name: "试识别" });
     const user = userEvent.setup();
@@ -334,7 +353,7 @@ describe("Rules object-scoped local test", () => {
       ),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionRules/rule-c");
+    renderRecognitionCard("recognitionRules", "rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
     await screen.findByRole("heading", { name: "试识别" });
     const user = userEvent.setup();
@@ -355,7 +374,7 @@ describe("Rules object-scoped local test", () => {
       stubRulesRoutes(() => new Response(JSON.stringify(analysisPayload()))),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionRules/rule-c");
+    renderRecognitionCard("recognitionRules", "rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
     await screen.findByRole("heading", { name: "试识别" });
     expect(screen.queryByLabelText("允许实时元数据测试")).toBeNull();
@@ -513,7 +532,7 @@ describe("Rules object-scoped local test", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderRecognitionCard("recognitionTypes", "C");
     await userEvent.click(
       await screen.findByRole("tab", { name: "完整流程检查" }),
     );
@@ -1053,7 +1072,7 @@ describe("Rules object-scoped local test", () => {
       stubRulesRoutes(() => new Response(JSON.stringify(analysisPayload()))),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/typeBindings/type-c");
+    renderRecognitionCard("typeBindings", "type-c");
     const dialog = await screen.findByRole("dialog", {
       name: /编辑类型策略/,
     });
@@ -1102,7 +1121,7 @@ describe("Rules complete-flow check", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderRecognitionCard("recognitionTypes", "C");
     await userEvent.click(
       await screen.findByRole("tab", { name: "完整流程检查" }),
     );
@@ -1190,7 +1209,7 @@ describe("Rules complete-flow check", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderRecognitionCard("recognitionTypes", "C");
     const tab = await screen.findByRole("tab", { name: "完整流程检查" });
     // Intercept only the first read-after-entry, leaving the card's own
     // authority read intact.
@@ -1303,7 +1322,7 @@ describe("Rules complete-flow check", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderRecognitionCard("recognitionTypes", "C");
     const dialog = await screen.findByRole("dialog");
     const user = userEvent.setup();
     const name = within(dialog).getByLabelText(/^名称/);
@@ -1454,7 +1473,7 @@ describe("Rules complete-flow check", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderRecognitionCard("recognitionTypes", "C");
     await userEvent.click(
       await screen.findByRole("tab", { name: "完整流程检查" }),
     );
@@ -1562,7 +1581,7 @@ describe("Rules complete-flow check", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderRecognitionCard("recognitionTypes", "C");
     await userEvent.click(
       await screen.findByRole("tab", { name: "完整流程检查" }),
     );
@@ -1629,7 +1648,7 @@ describe("Rules complete-flow check", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderRecognitionCard("recognitionTypes", "C");
     await userEvent.click(
       await screen.findByRole("tab", { name: "完整流程检查" }),
     );
@@ -1718,7 +1737,7 @@ describe("Rules complete-flow check", () => {
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderRecognitionCard("recognitionTypes", "C");
     await userEvent.click(
       await screen.findByRole("tab", { name: "完整流程检查" }),
     );
@@ -1739,7 +1758,7 @@ describe("Rules local-test result readability", () => {
       stubRulesRoutes(() => new Response(JSON.stringify(analysisPayload()))),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionRules/rule-c");
+    renderRecognitionCard("recognitionRules", "rule-c");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
     const runButton = await screen.findByRole("button", {
       name: "测试该识别规则",

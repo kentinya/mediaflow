@@ -25,7 +25,7 @@ const REFERENCE_ACTIONS: Readonly<
   >
 > = {
   recognitionRules: {
-    label: "前往整理规则处理识别规则引用",
+    label: "前往识别配置查看引用",
     destination: "/rules",
   },
   automationTaskDefinitions: {
@@ -193,13 +193,6 @@ export function DeleteResourceLibraryDialog({
                     className="mf-link-button"
                     onClick={() => {
                       onCancel();
-                      if (section === "recognitionRules") {
-                        void navigate({
-                          to: "/rules",
-                          search: { section: "recognitionRules" },
-                        });
-                        return;
-                      }
                       void navigate({
                         to: REFERENCE_ACTIONS[section].destination,
                       });

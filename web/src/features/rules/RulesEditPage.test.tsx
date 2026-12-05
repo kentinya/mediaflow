@@ -5,9 +5,9 @@ import { authStore } from "../../shared/api/auth-store";
 import { renderApp } from "../../../tests/utils";
 import { rulesPayload } from "../../entities/rules/rules-workspace.test";
 import {
-  editProjectionPayload,
+  namingEditProjectionPayload,
   formAuthorityPayload,
-  saveSuccessPayload,
+  namingSaveSuccessPayload,
 } from "./rules-form-fixtures";
 import { __resetRuleDraftsForTests } from "./rules-workspace-labels";
 
@@ -29,7 +29,10 @@ function localAnalysisPayload(
     applicability: "applicable",
     runtimeEligibility: "separate",
     readiness: null,
-    result: { definition: { id: "C", name: "Special" }, associatedRules: [] },
+    result: {
+      definition: { id: "C", name: "Movie naming" },
+      associatedRules: [],
+    },
     message: null,
     nextAction: null,
     failureCategory: null,
@@ -51,7 +54,7 @@ function localAnalysisPayload(
 }
 
 describe("RulesEditPage edit card", () => {
-  it("opens the edit card with settings and the published complete strategy check", async () => {
+  it("opens the policy edit card with settings and its local test", async () => {
     const requests: { method: string; url: string }[] = [];
     vi.stubGlobal(
       "fetch",
@@ -67,36 +70,31 @@ describe("RulesEditPage edit card", () => {
           return new Response(JSON.stringify(formAuthorityPayload));
         if (url.endsWith("/inventory"))
           return new Response(JSON.stringify(rulesPayload));
-        if (url.includes("/objects/recognitionTypes/C"))
-          return new Response(JSON.stringify(editProjectionPayload));
+        if (url.includes("/objects/namingPolicies/A"))
+          return new Response(JSON.stringify(namingEditProjectionPayload));
         return new Response(JSON.stringify({ error: { code: "not_found" } }), {
           status: 404,
         });
       }),
     );
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderApp("/rules/edit/namingPolicies/A");
     const dialog = await screen.findByRole("dialog", {
-      name: "编辑识别类型 · Special",
+      name: "编辑命名规则 · Movie naming",
     });
     // The exact identity stays immutable and readable in the ID field.
     const idField = within(dialog).getByLabelText(/^ID/) as HTMLInputElement;
-    expect(idField.value).toBe("C");
+    expect(idField.value).toBe("A");
     expect(idField.readOnly).toBe(true);
-    // The retired local type test is replaced by the one complete published
-    // Active check; settings keep every editable field.
     await userEvent.click(
-      within(dialog).getByRole("tab", { name: "完整流程检查" }),
+      within(dialog).getByRole("tab", { name: "单项测试" }),
     );
     expect(
-      await within(dialog).findByRole("heading", { name: "检查已发布配置" }),
+      await within(dialog).findByRole("button", { name: "测试该命名规则" }),
     ).toBeVisible();
-    expect(
-      within(dialog).queryByRole("button", { name: "测试该识别类型" }),
-    ).toBeNull();
     // Switching back preserves the form and does not submit anything.
     await userEvent.click(within(dialog).getByRole("tab", { name: "设置" }));
-    expect(within(dialog).getByLabelText(/^名称/)).toHaveValue("Special");
+    expect(within(dialog).getByLabelText(/^名称/)).toHaveValue("Movie naming");
     expect(requests.every((request) => request.method === "GET")).toBe(true);
   });
 
@@ -352,14 +350,14 @@ describe("RulesEditPage object identity", () => {
           return new Response(JSON.stringify(formAuthorityPayload));
         if (url.endsWith("/inventory"))
           return new Response(JSON.stringify(rulesPayload));
-        if (url.includes("/objects/recognitionTypes/"))
+        if (url.includes("/objects/namingPolicies/"))
           return new Response(
             JSON.stringify({
-              ...editProjectionPayload,
+              ...namingEditProjectionPayload,
               object: {
-                ...editProjectionPayload.object,
+                ...namingEditProjectionPayload.object,
                 id: decodeURIComponent(
-                  url.split("/objects/recognitionTypes/")[1],
+                  url.split("/objects/namingPolicies/")[1],
                 ),
               },
             }),
@@ -373,16 +371,16 @@ describe("RulesEditPage object identity", () => {
     // Each route is the exact production deep-link shape: the ID arrives
     // percent-encoded exactly as a refresh/reconnect would deliver it.
     const cases: readonly [string, string][] = [
-      ["/rules/edit/recognitionTypes/proof%2Btype", "proof+type"],
-      ["/rules/edit/recognitionTypes/proof%40type", "proof@type"],
-      ["/rules/edit/recognitionTypes/proof%20type", "proof type"],
-      ["/rules/edit/recognitionTypes/proof.type", "proof.type"],
+      ["/rules/edit/namingPolicies/proof%2Btype", "proof+type"],
+      ["/rules/edit/namingPolicies/proof%40type", "proof@type"],
+      ["/rules/edit/namingPolicies/proof%20type", "proof type"],
+      ["/rules/edit/namingPolicies/proof.type", "proof.type"],
     ];
     for (const [route, expectedId] of cases) {
       cleanup();
       renderApp(route);
       const dialog = await screen.findByRole("dialog", {
-        name: "编辑识别类型 · Special",
+        name: "编辑命名规则 · Movie naming",
       });
       // The decoded backend identity is what the immutable ID field holds.
       expect(
@@ -393,7 +391,7 @@ describe("RulesEditPage object identity", () => {
       expect(
         requested.some((url) =>
           url.includes(
-            `/objects/recognitionTypes/${encodeURIComponent(expectedId)}`,
+            `/objects/namingPolicies/${encodeURIComponent(expectedId)}`,
           ),
         ),
       ).toBe(true);
@@ -414,9 +412,10 @@ describe("RulesEditPage object identity", () => {
     );
     authStore.setToken("rules-token");
     for (const route of [
-      "/rules/edit/recognitionTypes/proof%2Ftype",
-      `/rules/edit/recognitionTypes/${"a".repeat(65)}`,
+      "/rules/edit/namingPolicies/proof%2Ftype",
+      `/rules/edit/namingPolicies/${"a".repeat(65)}`,
       "/rules/edit/notAFamily/proof.type",
+      "/rules/edit/recognitionTypes/C",
     ]) {
       cleanup();
       renderApp(route);
@@ -445,12 +444,10 @@ describe("RulesEditPage restored-draft pairing against a newer read", () => {
     digest: "2".repeat(64),
   };
   const v2Projection = {
-    ...editProjectionPayload,
+    ...namingEditProjectionPayload,
     object: {
-      id: "C",
-      name: "Special",
+      ...namingEditProjectionPayload.object,
       description: "乙的新说明",
-      enabled: true,
     },
     active: v2Active,
   };
@@ -467,7 +464,7 @@ describe("RulesEditPage restored-draft pairing against a newer read", () => {
     const harness: DraftHarness = {
       puts: [],
       state: {
-        projection: editProjectionPayload,
+        projection: namingEditProjectionPayload,
         authority: formAuthorityPayload,
       },
     };
@@ -487,12 +484,12 @@ describe("RulesEditPage restored-draft pairing against a newer read", () => {
           harness.puts.push(
             JSON.parse(String(init?.body)) as Record<string, unknown>,
           );
-          return json(saveSuccessPayload);
+          return json(namingSaveSuccessPayload);
         }
         if (url.endsWith("/form-authority"))
           return json(harness.state.authority);
         if (url.endsWith("/inventory")) return json(rulesPayload);
-        if (url.includes("/objects/recognitionTypes/C"))
+        if (url.includes("/objects/namingPolicies/A"))
           return json(harness.state.projection);
         return json({ error: { code: "not_found" } }, 404);
       }),
@@ -503,9 +500,9 @@ describe("RulesEditPage restored-draft pairing against a newer read", () => {
   /** 甲 opens object C, replaces the name and leaves without an explicit save. */
   async function leaveDraft(input: string): Promise<void> {
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderApp("/rules/edit/namingPolicies/A");
     const dialog = await screen.findByRole("dialog", {
-      name: "编辑识别类型 · Special",
+      name: "编辑命名规则 · Movie naming",
     });
     const user = userEvent.setup();
     const name = within(dialog).getByLabelText(/^名称/) as HTMLInputElement;
@@ -523,9 +520,9 @@ describe("RulesEditPage restored-draft pairing against a newer read", () => {
     harness.state.projection = v2Projection;
     harness.state.authority = { ...formAuthorityPayload, active: v2Active };
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderApp("/rules/edit/namingPolicies/A");
     const dialog = await screen.findByRole("dialog", {
-      name: "编辑识别类型 · Special",
+      name: "编辑命名规则 · Movie naming",
     });
     // The restored input is visible pairing with its own older read, and the
     // decision is demanded before anything could be published.
@@ -533,7 +530,7 @@ describe("RulesEditPage restored-draft pairing against a newer read", () => {
     const panel = await within(dialog).findByTestId("rules-verify-panel");
     expect(panel).toHaveTextContent("恢复的输入需要先核对当前值");
     expect(within(dialog).getByLabelText(/^说明/)).toHaveValue(
-      "Special handling",
+      "Movie naming settings",
     );
     const save = within(dialog).getByRole("button", { name: "保存" });
     expect(save).toBeDisabled();
@@ -546,7 +543,7 @@ describe("RulesEditPage restored-draft pairing against a newer read", () => {
     await waitFor(() =>
       expect(within(dialog).queryByTestId("rules-verify-panel")).toBeNull(),
     );
-    expect(within(dialog).getByLabelText(/^名称/)).toHaveValue("Special");
+    expect(within(dialog).getByLabelText(/^名称/)).toHaveValue("Movie naming");
     expect(within(dialog).getByLabelText(/^说明/)).toHaveValue("乙的新说明");
     await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(harness.puts).toHaveLength(1));
@@ -555,7 +552,7 @@ describe("RulesEditPage restored-draft pairing against a newer read", () => {
       object: Record<string, unknown>;
     };
     expect(body.expectedVersion).toBe(2);
-    expect(body.object.name).toBe("Special");
+    expect(body.object.name).toBe("Movie naming");
     expect(body.object.description).toBe("乙的新说明");
   });
 
@@ -566,9 +563,9 @@ describe("RulesEditPage restored-draft pairing against a newer read", () => {
     harness.state.projection = v2Projection;
     harness.state.authority = { ...formAuthorityPayload, active: v2Active };
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderApp("/rules/edit/namingPolicies/A");
     const dialog = await screen.findByRole("dialog", {
-      name: "编辑识别类型 · Special",
+      name: "编辑命名规则 · Movie naming",
     });
     await within(dialog).findByTestId("rules-verify-panel");
     const save = within(dialog).getByRole("button", { name: "保存" });
@@ -594,7 +591,7 @@ describe("RulesEditPage restored-draft pairing against a newer read", () => {
     expect(body.object.name).toBe("候选甲");
     // The kept candidate is submitted as it was kept — the decided pairing,
     // never a mix of the old input under a silently swapped baseline.
-    expect(body.object.description).toBe("Special handling");
+    expect(body.object.description).toBe("Movie naming settings");
   });
 });
 
@@ -607,12 +604,10 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     digest: "3".repeat(64),
   };
   const v2Projection = {
-    ...editProjectionPayload,
+    ...namingEditProjectionPayload,
     object: {
-      id: "C",
-      name: "Special",
+      ...namingEditProjectionPayload.object,
       description: "乙的新说明",
-      enabled: true,
     },
     active: v2Active,
   };
@@ -638,7 +633,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
       puts: [],
       analyses: [],
       state: {
-        projection: editProjectionPayload,
+        projection: namingEditProjectionPayload,
         authority: formAuthorityPayload,
       },
       divergingReads: false,
@@ -675,7 +670,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
               { error: { code: "configuration_version_conflict" } },
               409,
             );
-          return json(saveSuccessPayload);
+          return json(namingSaveSuccessPayload);
         }
         if (url.includes("/analysis/")) {
           const body = JSON.parse(String(init?.body)) as {
@@ -702,8 +697,8 @@ describe("RulesEditPage single-item test after a second administrator publishes 
           return json(harness.state.authority);
         }
         if (url.endsWith("/inventory")) return json(rulesPayload);
-        if (url.includes("/objects/recognitionTypes/C")) {
-          if (harness.divergingReads) return json(editProjectionPayload);
+        if (url.includes("/objects/namingPolicies/A")) {
+          if (harness.divergingReads) return json(namingEditProjectionPayload);
           return json(harness.state.projection);
         }
         return json({ error: { code: "not_found" } }, 404);
@@ -715,9 +710,9 @@ describe("RulesEditPage single-item test after a second administrator publishes 
   /** 甲 opens C at v1; the stub switches to乙's v2 Active before 甲 saves. */
   async function openAtV1(harness: ConflictHarness) {
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderApp("/rules/edit/namingPolicies/A");
     const dialog = await screen.findByRole("dialog", {
-      name: "编辑识别类型 · Special",
+      name: "编辑命名规则 · Movie naming",
     });
     // Both reads have landed on v1; 乙 now publishes v2 through the API.
     harness.state.projection = v2Projection;
@@ -725,7 +720,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     return { dialog, user: userEvent.setup() };
   }
 
-  it("adopts the verified v2 value and the local test then travels with the v2 identity", async () => {
+  it("adopts the verified v2 value without submitting a local test", async () => {
     const harness = stubConflictJourney();
     const { dialog, user } = await openAtV1(harness);
 
@@ -760,9 +755,9 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     expect(within(dialog).getByRole("button", { name: "保存" })).toBeEnabled();
     expect(harness.puts).toHaveLength(1);
     expect(harness.analyses).toHaveLength(0);
-    await user.click(within(dialog).getByRole("tab", { name: "完整流程检查" }));
+    await user.click(within(dialog).getByRole("tab", { name: "单项测试" }));
     expect(
-      await within(dialog).findByRole("heading", { name: "检查已发布配置" }),
+      await within(dialog).findByRole("button", { name: "测试该命名规则" }),
     ).toBeVisible();
     expect(harness.analyses).toHaveLength(0);
   });
@@ -770,9 +765,9 @@ describe("RulesEditPage single-item test after a second administrator publishes 
   it("re-checks the kept input onto v2 and publishes once with that context", async () => {
     const harness = stubConflictJourney();
     authStore.setToken("rules-token");
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderApp("/rules/edit/namingPolicies/A");
     const dialog = await screen.findByRole("dialog", {
-      name: "编辑识别类型 · Special",
+      name: "编辑命名规则 · Movie naming",
     });
     const user = userEvent.setup();
 
@@ -806,7 +801,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
       object: Record<string, unknown>;
     };
     expect(published.expectedVersion).toBe(2);
-    expect(published.object.description).toBe("Special handling");
+    expect(published.object.description).toBe("Movie naming settings");
     expect(harness.analyses).toHaveLength(0);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await screen.findByText(/已发布为新的 Active/)).toBeVisible();

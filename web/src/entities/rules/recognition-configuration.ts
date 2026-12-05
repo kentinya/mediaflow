@@ -1,0 +1,297 @@
+import {
+  normalizeBoolean,
+  normalizeBoundedCount,
+  normalizeBoundedText,
+  normalizeEnum,
+  normalizeFiniteNumber,
+  normalizeIdentityText,
+  normalizeOptionalText,
+  readRecord,
+} from "../shared/normalize";
+import {
+  RULES_INVENTORY_LIMITS,
+  type RulesWorkspaceModel,
+} from "./rules-workspace";
+
+import {
+  CONDITION_FIELD_LABELS,
+  OPERATOR_LABELS,
+} from "./recognition-condition-labels";
+
+const CONDITION_FIELDS = Object.keys(CONDITION_FIELD_LABELS);
+const CONDITION_OPERATORS = Object.keys(OPERATOR_LABELS);
+
+const RULES_OBJECT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:@+ -]{0,63}(?![\s\S])/;
+
+export function isRulesObjectId(value: string): boolean {
+  return RULES_OBJECT_ID.test(value);
+}
+
+/** One exact ID; the router may JSON-quote primitive-looking string IDs. */
+export function readRecognitionViewId(search: URLSearchParams): string | null {
+  const values = search.getAll("view");
+  if (values.length !== 1) return null;
+  const value = values[0]!;
+  if (isRulesObjectId(value)) return value;
+  const unquoted = value.slice(1, -1);
+  return value === JSON.stringify(unquoted) && isRulesObjectId(unquoted)
+    ? unquoted
+    : null;
+}
+
+export interface RecognitionConfigurationRow {
+  readonly id: string;
+  readonly name: string;
+  readonly enabled: boolean;
+}
+
+type ActiveRead = NonNullable<RulesWorkspaceModel["active"]>;
+export interface RecognitionConfigurationIndex {
+  readonly active: ActiveRead;
+  readonly items: readonly RecognitionConfigurationRow[];
+}
+
+type Operand = string | number | boolean | null;
+export type RecognitionCondition =
+  | {
+      readonly operator: "and" | "or" | "not" | "always";
+      readonly children: readonly RecognitionCondition[];
+    }
+  | {
+      readonly field: string;
+      readonly operator: string;
+      readonly value: Operand | readonly Operand[];
+      readonly caseSensitive: boolean;
+    };
+
+export const RECOGNITION_POLICY_FIELDS = [
+  ["metadataPolicy", "元数据策略", "database"],
+  ["namingPolicy", "命名规则", "file"],
+  ["classificationPolicy", "分类规则", "folder"],
+  ["organizePolicy", "整理策略", "action"],
+] as const;
+
+const UNAVAILABLE_DESTINATIONS = [
+  "ambiguous",
+  "unavailable",
+  "unconfigured",
+] as const;
+type Destination =
+  | {
+      readonly state: "available";
+      readonly library: RecognitionConfigurationRow & {
+        readonly rootPath: string;
+      };
+    }
+  | {
+      readonly state: (typeof UNAVAILABLE_DESTINATIONS)[number];
+      readonly library: null;
+    };
+
+export interface RecognitionConfigurationDetail extends RecognitionConfigurationRow {
+  readonly description: string;
+  readonly matches: readonly {
+    readonly id: string;
+    readonly condition: RecognitionCondition;
+    readonly enabled: boolean;
+    readonly priority: number;
+    readonly score: number;
+    readonly stopOnMatch: boolean;
+  }[];
+  readonly bindingState: "bound" | "unbound" | "ambiguous";
+  readonly policies: Readonly<
+    Record<
+      (typeof RECOGNITION_POLICY_FIELDS)[number][0],
+      RecognitionConfigurationRow | null
+    >
+  >;
+  readonly destination: Destination;
+}
+
+export interface RecognitionConfigurationView {
+  readonly active: ActiveRead;
+  readonly object: RecognitionConfigurationDetail;
+}
+
+function activeRead(value: unknown): ActiveRead {
+  const source = readRecord(value, "recognition.active");
+  return {
+    status: normalizeEnum(source.status, "recognition.active.status", [
+      "ACTIVE",
+    ]),
+    version: normalizeBoundedCount(
+      source.version,
+      "recognition.active.version",
+    ),
+    sequence: normalizeBoundedCount(
+      source.sequence,
+      "recognition.active.sequence",
+    ),
+  };
+}
+
+function row(value: unknown): RecognitionConfigurationRow {
+  const source = readRecord(value, "recognition.row");
+  const id = normalizeIdentityText(source.id, "recognition.row.id", 64);
+  return {
+    id,
+    name: normalizeBoundedText(source.name, "recognition.row.name", 160),
+    enabled: normalizeBoolean(source.enabled, "recognition.row.enabled"),
+  };
+}
+
+function recognitionRow(value: unknown): RecognitionConfigurationRow {
+  const identity = row(value);
+  if (!isRulesObjectId(identity.id)) throw new Error("invalid recognition ID");
+  return identity;
+}
+
+export function normalizeRecognitionConfigurationIndex(
+  payload: unknown,
+): RecognitionConfigurationIndex {
+  const source = readRecord(payload, "recognition.index");
+  if (
+    !Array.isArray(source.items) ||
+    source.items.length > RULES_INVENTORY_LIMITS.recognitionTypes
+  )
+    throw new Error("invalid recognition index");
+  const items = source.items.map(recognitionRow);
+  if (new Set(items.map((item) => item.id)).size !== items.length)
+    throw new Error("duplicate recognition ID");
+  return { active: activeRead(source.active), items };
+}
+
+function operand(value: unknown): Operand {
+  if (value === null || typeof value === "boolean") return value;
+  if (typeof value === "number")
+    return normalizeFiniteNumber(value, "recognition.operand");
+  if (typeof value === "string" && value.length <= 65536) return value;
+  throw new Error("invalid recognition operand");
+}
+
+function condition(value: unknown, depth = 0): RecognitionCondition {
+  const source = readRecord(value, "recognition.condition");
+  if (depth > 128) throw new Error("recognition condition too deep");
+  if ("field" in source) {
+    return {
+      field: normalizeEnum(
+        source.field,
+        "recognition.condition.field",
+        CONDITION_FIELDS,
+      ),
+      operator: normalizeEnum(
+        source.operator,
+        "recognition.condition.operator",
+        CONDITION_OPERATORS,
+      ),
+      value: Array.isArray(source.value)
+        ? source.value.map(operand)
+        : operand(source.value ?? null),
+      caseSensitive:
+        source.caseSensitive === undefined
+          ? false
+          : normalizeBoolean(
+              source.caseSensitive,
+              "recognition.condition.caseSensitive",
+            ),
+    };
+  }
+  if (!Array.isArray(source.children))
+    throw new Error("invalid recognition condition children");
+  return {
+    operator: normalizeEnum(source.operator, "recognition.condition.operator", [
+      "and",
+      "or",
+      "not",
+      "always",
+    ]),
+    children: source.children.map((child: unknown) =>
+      condition(child, depth + 1),
+    ),
+  };
+}
+
+function destination(value: unknown): Destination {
+  const source = readRecord(value, "recognition.destination");
+  if (source.state === "available") {
+    const library = readRecord(source.library, "recognition.library");
+    const rootPath =
+      library.rootPath === ""
+        ? ""
+        : normalizeIdentityText(
+            library.rootPath,
+            "recognition.library.rootPath",
+            4096,
+          );
+    return { state: "available", library: { ...row(library), rootPath } };
+  }
+  if (source.library !== null)
+    throw new Error("unexpected recognition library");
+  return {
+    state: normalizeEnum(
+      source.state,
+      "recognition.destination.state",
+      UNAVAILABLE_DESTINATIONS,
+    ),
+    library: null,
+  };
+}
+
+export function normalizeRecognitionConfigurationView(
+  payload: unknown,
+  expectedId: string,
+): RecognitionConfigurationView {
+  const source = readRecord(payload, "recognition.view");
+  const object = readRecord(source.object, "recognition.object");
+  const identity = recognitionRow(object);
+  if (identity.id !== expectedId) throw new Error("recognition ID mismatch");
+  if (
+    !Array.isArray(object.matches) ||
+    object.matches.length > RULES_INVENTORY_LIMITS.recognitionRules
+  )
+    throw new Error("invalid recognition match list");
+  const policies = readRecord(object.policies, "recognition.policies");
+  const reference = (key: string) =>
+    policies[key] === null ? null : row(policies[key]);
+  return {
+    active: activeRead(source.active),
+    object: {
+      ...identity,
+      description:
+        normalizeOptionalText(
+          object.description,
+          "recognition.description",
+          1024,
+        ) ?? "",
+      bindingState: normalizeEnum(
+        object.bindingState,
+        "recognition.bindingState",
+        ["bound", "unbound", "ambiguous"],
+      ),
+      matches: object.matches.map((match: unknown) => {
+        const item = readRecord(match, "recognition.match");
+        return {
+          id: normalizeIdentityText(item.id, "recognition.match.id", 64),
+          condition: condition(item.condition),
+          enabled: normalizeBoolean(item.enabled, "recognition.match.enabled"),
+          priority: normalizeFiniteNumber(
+            item.priority,
+            "recognition.match.priority",
+          ),
+          score: normalizeFiniteNumber(item.score, "recognition.match.score"),
+          stopOnMatch: normalizeBoolean(
+            item.stopOnMatch,
+            "recognition.match.stopOnMatch",
+          ),
+        };
+      }),
+      policies: {
+        metadataPolicy: reference("metadataPolicy"),
+        namingPolicy: reference("namingPolicy"),
+        classificationPolicy: reference("classificationPolicy"),
+        organizePolicy: reference("organizePolicy"),
+      },
+      destination: destination(object.destination),
+    },
+  };
+}

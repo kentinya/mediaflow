@@ -8517,6 +8517,10 @@ class MediaFlowApi:
             # security audit evidence.
             if len(parts) == 4 and parts[3] == "inventory":
                 return "/api/operations/rules/inventory"
+            if len(parts) in {4, 5} and parts[3] == "recognition-configurations":
+                return "/api/operations/rules/recognition-configurations" + (
+                    "/{id}" if len(parts) == 5 else ""
+                )
             if len(parts) == 4 and parts[3] == "form-authority":
                 return "/api/operations/rules/form-authority"
             if len(parts) == 5 and parts[3] == "previews":
@@ -15742,6 +15746,15 @@ class MediaFlowApi:
                 503,
                 "service_unavailable",
                 "managed configuration service is unavailable",
+            )
+        if len(parts) in {4, 5} and parts[3] == "recognition-configurations":
+            if method != "GET":
+                return self._error(start_response, 405, "method_not_allowed", "GET required")
+            self._require_empty_query(environ, "recognition configurations")
+            self._require(principal, ApiPermission.READ)
+            object_id = parts[4] if len(parts) == 5 else None
+            return self._rules_document(
+                start_response, lambda: self._rules_workspace.recognition_configurations(object_id)
             )
         if parts == ["api", "operations", "rules", "form-authority"]:
             if method != "GET":

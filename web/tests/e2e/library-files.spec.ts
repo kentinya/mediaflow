@@ -1535,16 +1535,16 @@ test("referenced ResourceLibrary removal stays blocked with bounded evidence", a
     }),
   ).toHaveCount(0);
 
-  // The correction action reaches the current recognition-rule inventory,
-  // never the removed /review handoff, and only reads the current entries.
-  await dialog
-    .getByRole("button", { name: "前往整理规则处理识别规则引用" })
-    .click();
-  await expect(page).toHaveURL(/\/rules\?section=recognitionRules$/);
+  // The reference opens the current read-only recognition inventory, not
+  // the retired recognition-rule section or /review handoff.
+  await dialog.getByRole("button", { name: "前往识别配置查看引用" }).click();
+  await expect(page).toHaveURL(/\/rules$/);
   await expect(
     page.getByRole("heading", { name: "整理规则", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("row", { name: /movie-library/ })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "查看 Normal Movie · A" }),
+  ).toBeVisible();
   expect(writes).toEqual([]);
   await page.goBack();
   await expect(page).toHaveURL(/\/resourcelib\/files/);
@@ -1590,7 +1590,7 @@ test("automation-only ResourceLibrary references open the current Automation man
     dialog.getByRole("button", { name: "删除资源库", exact: true }),
   ).toBeDisabled();
   await expect(
-    dialog.getByRole("button", { name: "前往整理规则处理识别规则引用" }),
+    dialog.getByRole("button", { name: "前往识别配置查看引用" }),
   ).toHaveCount(0);
 
   await dialog
@@ -1653,11 +1653,11 @@ test("mixed ResourceLibrary references expose both current management entries", 
     dialog.getByRole("button", { name: "删除资源库", exact: true }),
   ).toBeDisabled();
 
-  await dialog
-    .getByRole("button", { name: "前往整理规则处理识别规则引用" })
-    .click();
-  await expect(page).toHaveURL(/\/rules\?section=recognitionRules$/);
-  await expect(page.getByRole("row", { name: /movie-library/ })).toBeVisible();
+  await dialog.getByRole("button", { name: "前往识别配置查看引用" }).click();
+  await expect(page).toHaveURL(/\/rules$/);
+  await expect(
+    page.getByRole("button", { name: "查看 Normal Movie · A" }),
+  ).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/resourcelib\/files/);
   await expect(

@@ -29,7 +29,9 @@ function stubShellReads(): void {
           ? exploreBrowsePayload
           : url.includes("/api/explore/")
             ? exploreDetailPayload
-            : rulesPayload;
+            : url.endsWith("/recognition-configurations")
+              ? { active: rulesPayload.active, items: [] }
+              : rulesPayload;
       return new Response(JSON.stringify(payload), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -317,31 +319,17 @@ describe("AppShell", () => {
     expect(screen.queryByText("62%")).toBeNull();
   });
 
-  it("keeps Rules title and local search in the content workspace", async () => {
+  it("keeps Rules title and description in the content workspace", async () => {
     authStore.setToken("shell-test-token");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify(rulesPayload), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          }),
-      ),
-    );
-    renderApp("/rules?section=recognitionTypes");
+    stubShellReads();
+    renderApp("/rules");
 
-    // Content owns the Rules title and local search; account controls remain
-    // in the one shared topbar.
+    // Content owns the Rules title; account controls stay in the shared topbar.
     expect(
       await screen.findByRole("heading", { name: "整理规则" }),
     ).toBeVisible();
-    expect(screen.getByText(/管理识别类型、规则和整理策略/)).toBeVisible();
-    await screen.findByRole("heading", { name: "识别类型" });
-    expect(screen.getAllByRole("searchbox")).toHaveLength(1);
-    expect(
-      screen.getByRole("searchbox", { name: "搜索名称、ID 或摘要" }),
-    ).toBeEnabled();
+    expect(screen.getByText("配置媒体识别与整理策略。")).toBeVisible();
+    await screen.findByRole("heading", { name: "识别配置" });
     const topbar = expectNoTopbarNotificationControl();
     expect(
       within(topbar).getByRole("button", { name: "Account menu" }),
@@ -382,27 +370,14 @@ describe("AppShell", () => {
     }
   });
 
-  it("renders the merged Overview with only its local binding search", async () => {
+  it("renders the recognition inventory without a local or shell search", async () => {
     authStore.setToken("shell-test-token");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify(rulesPayload), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          }),
-      ),
-    );
+    stubShellReads();
     renderApp("/rules");
 
-    await screen.findByRole("heading", { name: "数量概况" });
-    // The merged Overview owns exactly one local type-binding search. The
-    // shared shell still provides no keyword search of its own.
+    await screen.findByText("暂无识别配置。");
     const main = screen.getByRole("main");
-    const localSearches = within(main).getAllByRole("searchbox");
-    expect(localSearches).toHaveLength(1);
-    expect(localSearches[0]).toHaveAccessibleName("搜索名称、ID 或摘要");
+    expect(within(main).queryByRole("searchbox")).toBeNull();
     const topbar = document.querySelector<HTMLElement>(".mf-shell-topbar");
     expect(topbar).not.toBeNull();
     expect(
@@ -646,13 +621,13 @@ describe("AppShell", () => {
         });
       }),
     );
-    renderApp("/rules/edit/recognitionTypes/C");
+    renderApp("/rules/edit/namingPolicies/A");
 
     // The Edit route keeps the unified card as its subject context — the
     // failed read is stated inside that card — while the shared registry
     // shell must not add a second Rules title above the inventory background.
     const card = await screen.findByRole("dialog", {
-      name: "编辑识别类型 · C",
+      name: "编辑命名规则 · A",
     });
     expect(await within(card).findByRole("alert")).toBeVisible();
     // Exactly one Rules title: the inventory background's own content header.

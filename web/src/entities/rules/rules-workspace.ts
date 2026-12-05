@@ -19,6 +19,21 @@ export const RULE_FAMILIES = [
 
 export type RuleFamily = (typeof RULE_FAMILIES)[number];
 
+export const RULES_POLICY_FAMILIES = [
+  "metadataPolicies",
+  "namingPolicies",
+  "classificationPolicies",
+  "organizePolicies",
+] as const satisfies readonly RuleFamily[];
+
+export type RulesPolicyFamily = (typeof RULES_POLICY_FAMILIES)[number];
+
+export function isRulesPolicyFamily(
+  value: unknown,
+): value is RulesPolicyFamily {
+  return RULES_POLICY_FAMILIES.some((family) => family === value);
+}
+
 const RULE_FAMILY_SET: ReadonlySet<string> = new Set(RULE_FAMILIES);
 
 /** True only for one of the seven allowlisted rule families. */

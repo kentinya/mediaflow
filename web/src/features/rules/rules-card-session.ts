@@ -133,14 +133,11 @@ export function sectionNavigationInProgress(): boolean {
  * The inventory's own local presentation, remembered across the one route
  * change an Edit card makes (the workspace remounts behind the edit route).
  *
- * It holds only what the operator already chose — keyword, state filter,
- * scroll position and the row entry that should receive focus after the card
+ * It holds only scroll position and the row entry that should receive focus after the card
  * closes. It is consumed once on return, never persisted and never travels
  * into the card.
  */
 export interface RulesListMemory {
-  readonly keyword: string;
-  readonly state: "all" | "enabled" | "disabled";
   readonly scrollY: number;
   readonly focusObjectId: string | null;
   /** The exact list control to receive focus after an Add/Copy/Save return. */

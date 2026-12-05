@@ -28,6 +28,11 @@ import {
   type ReactNode,
 } from "react";
 import {
+  CONDITION_FIELD_LABELS,
+  LOGICAL_OPERATOR_LABELS,
+  OPERATOR_LABELS,
+} from "../../entities/rules/recognition-condition-labels";
+import {
   type MediaLibraryReference,
   type RuleFormAuthority,
   type RuleFormFamily,
@@ -310,54 +315,6 @@ const COLLECTION_FIELD_OPERATORS = new Set([
   "contains_any",
   "contains_all",
 ]);
-
-/** Operator-facing labels for the backend condition field enum. */
-const CONDITION_FIELD_LABELS: Readonly<Record<string, string>> = {
-  filename: "文件名",
-  path: "路径",
-  directory: "所在目录",
-  extension: "文件扩展名",
-  title_candidate: "标题候选",
-  year: "年份",
-  season: "季",
-  episode: "集",
-  resolution_tag: "分辨率标签",
-  source_tag: "来源标签",
-  video_codec_tag: "视频编码标签",
-  audio_codec_tag: "音频编码标签",
-  audio_channels_tag: "声道标签",
-  hdr_tag: "HDR 标签",
-  version_tag: "版本标签",
-  release_group: "发布组",
-  language_tag: "语言标签",
-  resource_library_id: "资源库 ID",
-};
-
-const OPERATOR_LABELS: Readonly<Record<string, string>> = {
-  equals: "等于",
-  not_equals: "不等于",
-  contains: "包含",
-  not_contains: "不包含",
-  starts_with: "以…开头",
-  ends_with: "以…结尾",
-  in: "属于",
-  not_in: "不属于",
-  regex: "匹配正则",
-  greater_than: "大于",
-  greater_than_or_equal: "大于等于",
-  less_than: "小于",
-  less_than_or_equal: "小于等于",
-  between: "介于",
-  contains_any: "包含任一",
-  contains_all: "包含全部",
-};
-
-const LOGICAL_OPERATOR_LABELS: Readonly<Record<string, string>> = {
-  and: "全部条件 (AND)",
-  or: "任一条件 (OR)",
-  not: "全部不满足 (NOT)",
-  always: "始终匹配 (ALWAYS)",
-};
 
 /**
  * The typed nested condition editor.

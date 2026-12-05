@@ -78,6 +78,13 @@ import {
   SystemStatusApiError,
 } from "./api-errors";
 import {
+  isRulesObjectId,
+  normalizeRecognitionConfigurationIndex,
+  normalizeRecognitionConfigurationView,
+  type RecognitionConfigurationIndex,
+  type RecognitionConfigurationView,
+} from "../../entities/rules/recognition-configuration";
+import {
   normalizeRulesWorkspace,
   type RuleFamily,
   type RulesWorkspaceModel,
@@ -6925,19 +6932,7 @@ function isRuleFormFamily(value: string): value is RuleFormFamily {
   return RULE_FORM_FAMILIES_SET.has(value);
 }
 
-/**
- * The exact identifier contract the backend rules command authority accepts
- * (`RulesWorkspaceCommandService._SAFE_IDENTIFIER`): the same characters
- * including ``+``, ``@``, internal spaces and dots, and the same 64-character
- * boundary. The generic task/job identifier guard above stays untouched; this
- * narrower check exists only so the browser never rejects an ID the backend
- * already publishes, and it never widens any other surface.
- */
-const RULES_OBJECT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:@+ -]{0,63}$/;
-
-export function isRulesObjectId(value: string): boolean {
-  return RULES_OBJECT_ID.test(value);
-}
+export { isRulesObjectId };
 
 /**
  * The bounded, secret-free recovery projection of one rules command failure.
@@ -7327,6 +7322,33 @@ async function readRulesDocument<T>(
   } catch {
     return { ok: false, status: response.status, code: "malformed_response" };
   }
+}
+
+export function fetchRecognitionConfigurations(
+  token: string | null,
+  fetchImpl: FetchLike = fetch,
+): Promise<RulesRead<RecognitionConfigurationIndex>> {
+  return readRulesDocument(
+    `${RULES_BASE}/recognition-configurations`,
+    token,
+    normalizeRecognitionConfigurationIndex,
+    fetchImpl,
+  );
+}
+
+export async function fetchRecognitionConfiguration(
+  token: string | null,
+  id: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<RulesRead<RecognitionConfigurationView>> {
+  if (!isRulesObjectId(id))
+    return { ok: false, status: 400, code: "invalid_request" };
+  return readRulesDocument(
+    `${RULES_BASE}/recognition-configurations/${encodeURIComponent(id)}`,
+    token,
+    (payload) => normalizeRecognitionConfigurationView(payload, id),
+    fetchImpl,
+  );
 }
 
 /** The typed form authority: real fields, enums, references and secret readiness. */

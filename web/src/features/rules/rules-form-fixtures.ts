@@ -457,3 +457,46 @@ export const saveSuccessPayload = {
   nextAction:
     "refresh the Active rules inventory; the published successor is the configuration runtime consumes",
 };
+
+export const namingEditProjectionPayload = {
+  family: "namingPolicies",
+  object: {
+    ...formAuthorityPayload.families.find(
+      ({ family }) => family === "namingPolicies",
+    )!.defaults,
+    id: "A",
+    name: "Movie naming",
+    description: "Movie naming settings",
+  },
+  references: {
+    total: 2,
+    items: ["type-A", "type-C"].map((id) => ({
+      section: "recognitionTypePolicies",
+      id,
+      field: "namingPolicy",
+      label: id,
+    })),
+    truncated: false,
+    removalBlocked: true,
+  },
+  active: formAuthorityPayload.active,
+  sideEffects: "none",
+};
+
+export const namingCopyProjectionPayload = {
+  ...copyProjectionPayload,
+  family: "namingPolicies",
+  source: { id: "A", name: "Movie naming" },
+  object: {
+    ...namingEditProjectionPayload.object,
+    id: "A-copy",
+    name: "Movie naming copy",
+    enabled: false,
+  },
+};
+
+export const namingSaveSuccessPayload = {
+  ...saveSuccessPayload,
+  family: "namingPolicies",
+  object: { ...namingEditProjectionPayload.object, id: "movie", name: "Movie" },
+};

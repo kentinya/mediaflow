@@ -64,14 +64,11 @@ const ID_CASES = [
 ] as const;
 
 /**
- * Seed one recognitionType with a special ID through the fake's real routes.
+ * Seed one naming policy with a special ID through the fake's real routes.
  * The seed composes against the exact Active identity the fake currently
  * serves, the same way a browser Save would.
  */
-async function seedRecognitionType(
-  page: Page,
-  objectId: string,
-): Promise<void> {
+async function seedNamingPolicy(page: Page, objectId: string): Promise<void> {
   const authority = await page.request.get(
     "/api/operations/rules/form-authority",
     { headers: { Authorization: `Bearer ${VIEWER_TOKEN}` } },
@@ -81,7 +78,7 @@ async function seedRecognitionType(
     active: { revisionId: string; version: number; digest: string };
   };
   const response = await page.request.post(
-    "/api/operations/rules/objects/recognitionTypes",
+    "/api/operations/rules/objects/namingPolicies",
     {
       headers: { Authorization: `Bearer ${VIEWER_TOKEN}` },
       data: {
@@ -110,9 +107,9 @@ test.describe("Rules object identity", () => {
       "proof.env",
       "proof.type.bak",
     ]) {
-      await seedRecognitionType(page, objectId);
+      await seedNamingPolicy(page, objectId);
     }
-    await page.goto("/rules/edit/recognitionTypes/proof.type");
+    await page.goto("/rules/edit/namingPolicies/proof.type");
     await connectAs(page);
     // The built artifact served by the same boundary as production delivers
     // the entry document for the dotted route, and the editor opens the exact
@@ -120,7 +117,7 @@ test.describe("Rules object identity", () => {
     await expect(
       page.getByRole("heading", { name: "proof.type" }),
     ).toBeVisible();
-    await expect(page.getByText(/编辑识别类型/)).toBeVisible();
+    await expect(page.getByText(/编辑命名规则/)).toBeVisible();
 
     // A real browser refresh re-enters the same edit route.
     await page.reload();
@@ -128,7 +125,7 @@ test.describe("Rules object identity", () => {
     await expect(
       page.getByRole("heading", { name: "proof.type" }),
     ).toBeVisible();
-    expect(page.url()).toContain("/rules/edit/recognitionTypes/proof.type");
+    expect(page.url()).toContain("/rules/edit/namingPolicies/proof.type");
 
     // After an explicit disconnect the token is memory-only: re-entering the
     // same deep link, connecting, and the boundary continuation must return to
@@ -137,27 +134,27 @@ test.describe("Rules object identity", () => {
     // inert, so the close decision comes first — an untouched card closes
     // without arming any discard.
     const openEditCard = page.getByRole("dialog", {
-      name: /编辑识别类型 · .*proof\.type/,
+      name: /编辑命名规则 · .*proof\.type/,
     });
     await openEditCard.getByRole("button", { name: "取消" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.getByRole("button", { name: "Account menu" }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
-    await page.goto("/rules/edit/recognitionTypes/proof.type");
+    await page.goto("/rules/edit/namingPolicies/proof.type");
     await connectAs(page);
     await expect(
-      page.getByRole("dialog", { name: /编辑识别类型 · .*proof\.type/ }),
+      page.getByRole("dialog", { name: /编辑命名规则 · .*proof\.type/ }),
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "proof.type" }),
     ).toBeVisible();
-    expect(page.url()).toContain("/rules/edit/recognitionTypes/proof.type");
+    expect(page.url()).toContain("/rules/edit/namingPolicies/proof.type");
 
     // Every file-like identity refreshes into the same exact editor. Each
     // direct entry is a fresh document, so the boundary continuation connects
     // first and returns to the same identity-bearing route.
     for (const objectId of ["proof.js", "proof.env", "proof.type.bak"]) {
-      await page.goto(`/rules/edit/recognitionTypes/${objectId}`);
+      await page.goto(`/rules/edit/namingPolicies/${objectId}`);
       await connectAs(page);
       await expect(page.getByRole("heading", { name: objectId })).toBeVisible();
       await page.reload();
@@ -171,19 +168,19 @@ test.describe("Rules object identity", () => {
   }) => {
     await resetRules(page, "?empty=1");
     for (const idCase of ID_CASES) {
-      await seedRecognitionType(page, idCase.raw);
+      await seedNamingPolicy(page, idCase.raw);
     }
     for (const idCase of ID_CASES) {
       // Each direct entry is a fresh document: the token is memory-only, so
       // every entry reconnects and the AuthBoundary continuation returns to
       // the same identity-bearing edit route.
-      await page.goto(`/rules/edit/recognitionTypes/${idCase.encoded}`);
+      await page.goto(`/rules/edit/namingPolicies/${idCase.encoded}`);
       await connectAs(page);
       await expect(
         page.getByRole("heading", { name: idCase.raw }),
       ).toBeVisible();
       expect(page.url()).toContain(
-        `/rules/edit/recognitionTypes/${idCase.encoded}`,
+        `/rules/edit/namingPolicies/${idCase.encoded}`,
       );
     }
   });
@@ -193,20 +190,20 @@ test.describe("Rules object identity", () => {
   }) => {
     const traffic = recordApiTraffic(page);
     await resetRules(page, "?empty=1");
-    await page.goto("/rules?section=recognitionTypes");
+    await page.goto("/rules?section=namingPolicies");
     await connectAs(page);
     await expect(
-      page.getByRole("heading", { name: "识别类型", exact: true }),
+      page.getByRole("heading", { name: "命名规则", exact: true }),
     ).toBeVisible();
 
     // Create through the one explicit create-drawer entry (the empty-state
     // command; the toolbar carries the same action for a non-empty list).
     await page
-      .getByText("尚无识别类型配置")
+      .getByText("尚无命名规则配置")
       .locator("xpath=ancestor::div[1]")
-      .getByRole("button", { name: "添加识别类型" })
+      .getByRole("button", { name: "添加命名规则" })
       .click();
-    const drawer = page.getByRole("dialog", { name: "添加识别类型" });
+    const drawer = page.getByRole("dialog", { name: "添加命名规则" });
     await drawer.getByLabel(/^ID/).fill("proof+type");
     await drawer.getByLabel(/^名称/).fill("加号对象");
     await drawer.getByRole("button", { name: "保存" }).click();
@@ -221,12 +218,12 @@ test.describe("Rules object identity", () => {
       .getByRole("button", { name: "编辑" })
       .click();
     const editCard = page.getByRole("dialog", {
-      name: "编辑识别类型 · 加号对象",
+      name: "编辑命名规则 · 加号对象",
     });
     await expect(editCard).toBeVisible();
     await expect(editCard.getByLabel(/^ID/)).toHaveValue("proof+type");
     await expect(
-      editCard.getByText("定义系统可以识别的内容类别。"),
+      editCard.getByText("为电影和剧集配置标准目录与文件名。"),
     ).toBeVisible();
 
     // Name-only Save: the ID stays immutable and a successor publishes; the
@@ -241,14 +238,14 @@ test.describe("Rules object identity", () => {
     // Copy opens a distinct candidate with a backend-selected ID, already
     // on the inventory the card returned to.
     await expect(
-      page.getByRole("heading", { name: "识别类型", exact: true }),
+      page.getByRole("heading", { name: "命名规则", exact: true }),
     ).toBeVisible();
     await page
       .getByRole("row", { name: /proof\+type/ })
       .getByRole("button", { name: "复制" })
       .click();
     const copyDrawer = page.getByRole("dialog", {
-      name: /^复制识别类型 · /,
+      name: /^复制命名规则 · /,
     });
     await expect(copyDrawer).toBeVisible();
     // The copy candidate carries a distinct backend-selected ID; the source
@@ -266,7 +263,7 @@ test.describe("Rules object identity", () => {
       .getByRole("row", { name: /proof\+type/ })
       .getByRole("button", { name: "停用" })
       .click();
-    const disableCard = page.getByRole("dialog", { name: "停用识别类型" });
+    const disableCard = page.getByRole("dialog", { name: "停用命名规则" });
     await expect(disableCard).toBeVisible();
     await disableCard
       .getByRole("button", { name: "确认停用", exact: true })
@@ -307,11 +304,11 @@ test.describe("Rules object identity", () => {
     // with a reread recovery — never "0 references, cannot remove" — and the
     // browser must issue no mutation.
     await resetRules(page, "?empty=1");
-    await seedRecognitionType(page, "proof.js");
-    await page.goto("/rules?section=recognitionTypes");
+    await seedNamingPolicy(page, "proof.js");
+    await page.goto("/rules?section=namingPolicies");
     await connectAs(page);
     await expect(
-      page.getByRole("heading", { name: "识别类型", exact: true }),
+      page.getByRole("heading", { name: "命名规则", exact: true }),
     ).toBeVisible();
     await expect(page.getByRole("row", { name: /proof\.js/ })).toBeVisible();
 
@@ -325,7 +322,7 @@ test.describe("Rules object identity", () => {
       active: { revisionId: string; version: number; digest: string };
     };
     const removal = await page.request.delete(
-      "/api/operations/rules/objects/recognitionTypes/proof.js",
+      "/api/operations/rules/objects/namingPolicies/proof.js",
       {
         headers: { Authorization: `Bearer ${VIEWER_TOKEN}` },
         data: {
@@ -363,16 +360,16 @@ test.describe("Rules object identity", () => {
     page,
   }) => {
     await resetRules(page);
-    await page.goto("/rules?section=recognitionTypes");
+    await page.goto("/rules?section=namingPolicies");
     await connectAs(page);
     await expect(
-      page.getByRole("heading", { name: "识别类型", exact: true }),
+      page.getByRole("heading", { name: "命名规则", exact: true }),
     ).toBeVisible();
 
     // The toolbar Add keeps its own entry identity.
     const toolbarAdd = page.locator('[data-rules-list-entry="add"]');
     await toolbarAdd.click();
-    const addDrawer = page.getByRole("dialog", { name: "添加识别类型" });
+    const addDrawer = page.getByRole("dialog", { name: "添加命名规则" });
     await expect(addDrawer).toBeVisible();
     await addDrawer.getByRole("button", { name: "关闭规则表单" }).click();
     await expect(addDrawer).toHaveCount(0);
@@ -393,7 +390,7 @@ test.describe("Rules object identity", () => {
     await editDrawer.getByRole("button", { name: "关闭规则表单" }).click();
     await expect(editDrawer).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: "识别类型", exact: true }),
+      page.getByRole("heading", { name: "命名规则", exact: true }),
     ).toBeVisible();
     await expect(editButton).toBeFocused();
 
@@ -403,7 +400,7 @@ test.describe("Rules object identity", () => {
       exact: true,
     });
     await copyButton.click();
-    const copyDrawer = page.getByRole("dialog", { name: /^复制识别类型/ });
+    const copyDrawer = page.getByRole("dialog", { name: /^复制命名规则/ });
     await expect(copyDrawer).toBeVisible();
     await copyDrawer.getByRole("button", { name: "关闭规则表单" }).click();
     await expect(copyDrawer).toHaveCount(0);
@@ -418,10 +415,10 @@ test.describe("Rules object identity", () => {
       await page.setViewportSize({ width: 390, height: 520 });
       await selectStoredScheme(page, scheme);
       const traffic = recordApiTraffic(page);
-      await page.goto("/rules?section=recognitionTypes");
+      await page.goto("/rules?section=namingPolicies");
       await connectAs(page);
       await expect(
-        page.getByRole("heading", { name: "识别类型", exact: true }),
+        page.getByRole("heading", { name: "命名规则", exact: true }),
       ).toBeVisible();
       await expect(page.locator("html")).toHaveAttribute(
         "data-appearance-scheme",
@@ -429,11 +426,11 @@ test.describe("Rules object identity", () => {
       );
 
       const trigger = page
-        .getByText("尚无识别类型配置")
+        .getByText("尚无命名规则配置")
         .locator("xpath=ancestor::div[1]")
-        .getByRole("button", { name: "添加识别类型" });
+        .getByRole("button", { name: "添加命名规则" });
       await trigger.click();
-      const drawer = page.getByRole("dialog", { name: "添加识别类型" });
+      const drawer = page.getByRole("dialog", { name: "添加命名规则" });
       await expect(drawer).toBeVisible();
       const name = drawer.getByLabel(/^名称/);
       await name.fill("窄屏规则对象");

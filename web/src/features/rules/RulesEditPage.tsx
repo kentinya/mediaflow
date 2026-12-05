@@ -18,18 +18,16 @@
 
 import { Link, useParams } from "@tanstack/react-router";
 import {
-  RULE_FORM_FAMILIES,
-  type RuleFormFamily,
-} from "../../entities/rules/rules-form";
+  isRulesPolicyFamily,
+  type RulesPolicyFamily,
+} from "../../entities/rules/rules-workspace";
 import { isRulesObjectId } from "../../shared/api/api-client";
 import { RULE_RETURN_TO_LABEL } from "./rules-workspace-labels";
 import { RulesWorkspacePage } from "./RulesWorkspacePage";
 import type { RulesCardSession } from "./rules-card-session";
 
-const FAMILY_SET: ReadonlySet<string> = new Set(RULE_FORM_FAMILIES);
-
-export function isRuleEditFamily(value: string): value is RuleFormFamily {
-  return FAMILY_SET.has(value);
+export function isRuleEditFamily(value: string): value is RulesPolicyFamily {
+  return isRulesPolicyFamily(value);
 }
 
 export function RulesEditPage() {

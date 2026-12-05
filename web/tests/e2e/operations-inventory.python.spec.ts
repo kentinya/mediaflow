@@ -4372,9 +4372,8 @@ test("Task55.1 tab=settings is an ordinary unknown Automation tab", async ({
 /**
  * Task55.1 / Slice55 RO-1: the real existing mixed references that block a
  * ResourceLibrary removal lead to the current management surface for each
- * referenced kind. The source fixture has eight recognition rules and two
- * automation definitions, so the dialog must expose both entries rather than
- * sending every reference to the rules inventory. Reading either destination
+ * referenced kind. The fixture includes recognition rules and automation
+ * definitions, so the dialog must expose both destinations. Reading either destination
  * changes nothing and browser Back keeps the exact library context.
  */
 test("Task55.1 mixed ResourceLibrary references open their current management entries", async ({
@@ -4397,9 +4396,22 @@ test("Task55.1 mixed ResourceLibrary references open their current management en
   await page
     .getByRole("button", { name: "资源库操作 Unified media source" })
     .click();
+  const previewRead = page.waitForResponse((response) =>
+    response.url().endsWith("/api/resource-libraries/source/removal-preview"),
+  );
   await page.getByRole("menuitem", { name: "删除资源库" }).click();
   const dialog = page.getByRole("dialog", { name: "删除资源库" });
-  await expect(dialog.getByText(/仍被 12/)).toBeVisible();
+  const preview = await previewRead;
+  expect(preview.ok()).toBe(true);
+  const { references } = (await preview.json()) as {
+    references: { total: number };
+  };
+  expect(references.total).toBeGreaterThanOrEqual(3);
+  await expect(
+    dialog.getByText(
+      `该资源库仍被 ${references.total} 个托管配置对象引用，不能删除：`,
+    ),
+  ).toBeVisible();
   await expect(dialog.getByText(/整理规则 · movie-library/)).toBeVisible();
   await expect(
     dialog.getByText(/自动化定义 · harness-scheduled/),
@@ -4411,14 +4423,21 @@ test("Task55.1 mixed ResourceLibrary references open their current management en
     dialog.getByRole("button", { name: "删除资源库", exact: true }),
   ).toBeDisabled();
 
-  await dialog
-    .getByRole("button", { name: "前往整理规则处理识别规则引用" })
-    .click();
-  await expect(page).toHaveURL(/\/rules\?section=recognitionRules$/);
+  await dialog.getByRole("button", { name: "前往识别配置查看引用" }).click();
+  await expect(page).toHaveURL(/\/rules$/);
   await expect(
     page.getByRole("heading", { name: "整理规则", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("row", { name: /movie-library/ })).toBeVisible();
+  await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
+  const config = page.getByRole("dialog", { name: "查看识别配置" });
+  await config.getByText("条件组 1", { exact: false }).first().click();
+  await expect(
+    config
+      .locator(".mf-recognition-match-list details[open]")
+      .getByText("资源库 ID 等于 source", { exact: true }),
+  ).toBeVisible();
+  await config.getByRole("button", { name: "关闭查看" }).click();
+  await expect(page).toHaveURL(/\/rules$/);
   await page.goBack();
   await expect(page).toHaveURL(
     /\/resourcelib\/files\?resourceLibraryId=source$/,

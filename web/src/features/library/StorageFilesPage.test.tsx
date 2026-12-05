@@ -1969,7 +1969,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
         expect(within(dialog).getByText(new RegExp(item.id))).toBeVisible();
       }
       const rulesEntry = within(dialog).queryByRole("button", {
-        name: "前往整理规则处理识别规则引用",
+        name: "前往识别配置查看引用",
       });
       const automationEntry = within(dialog).queryByRole("button", {
         name: "前往自动化管理处理自动化定义引用",
@@ -2040,7 +2040,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
     expect(within(dialog).getByText(/仅显示前 1\s*项引用/)).toBeVisible();
     expect(
       within(dialog).getByRole("button", {
-        name: "前往整理规则处理识别规则引用",
+        name: "前往识别配置查看引用",
       }),
     ).toBeVisible();
     expect(

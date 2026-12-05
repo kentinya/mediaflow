@@ -6,7 +6,13 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useRouter,
+  useSearch,
+} from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
@@ -17,24 +23,22 @@ import {
   setRuleObjectEnabled,
   type RulesCommandResult,
 } from "../../shared/api/api-client";
+import { ApiReadError } from "../../shared/api/api-errors";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { ModalCardShell, useModalLayer } from "../../shared/ui/modal-card";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
-  isRuleFamily,
-  RULE_FAMILIES,
+  isRulesPolicyFamily,
+  RULES_POLICY_FAMILIES,
   RULE_FAMILY_CARD_DESCRIPTIONS,
   RULE_FAMILY_DEPENDENCY_GUIDANCE,
   RULE_FAMILY_INVENTORY_DESCRIPTIONS,
   RULE_FAMILY_LABELS as LABELS,
-  RULE_FAMILY_SEARCH,
-  RULES_OVERVIEW_CARD_DESCRIPTION,
-  RULES_OVERVIEW_LABEL,
   RULES_WORKSPACE_TITLE,
-  RULES_WORKSPACE_DESCRIPTION,
   type RuleFamily,
   type RuleInventoryItem,
   type RulesWorkspaceModel,
+  type RulesPolicyFamily,
 } from "../../entities/rules/rules-workspace";
 import {
   RULE_FORM_FAMILIES,
@@ -42,6 +46,11 @@ import {
   ruleImpactFailureCopy,
   type RuleFormFamily,
 } from "../../entities/rules/rules-form";
+import {
+  RecognitionConfigurationInventory,
+  RecognitionConfigurationView,
+} from "./RecognitionConfigurationRead";
+import { readRecognitionViewId } from "../../entities/rules/recognition-configuration";
 import { RulesObjectCard } from "./RulesObjectCard";
 import { usePrincipalIdentity } from "../operations/principal-identity-query";
 import {
@@ -61,7 +70,13 @@ import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 
-type Section = "overview" | RuleFamily;
+declare module "@tanstack/history" {
+  interface HistoryState {
+    rulesViewOpenedFromList?: boolean;
+  }
+}
+
+type Section = "recognition" | RulesPolicyFamily;
 
 const FORM_FAMILY_SET: ReadonlySet<string> = new Set(RULE_FORM_FAMILIES);
 
@@ -71,52 +86,31 @@ function isFormFamily(
   return FORM_FAMILY_SET.has(family);
 }
 
-/**
- * The section is a closed allowlist carried in the URL search string, so a
- * family deep link, a tab change, browser Back/Forward, a refresh and an
- * authentication continuation all resolve to the same inventory. Anything that
- * is not one of the seven families falls back to the read-only Overview without
- * performing a configuration write.
- */
 export function readRulesSection(
   search: Record<string, unknown> | null | undefined,
 ): Section {
   const value = search?.["section"];
-  // The pre-existing type-binding address is an alias of the merged overview:
-  // the real count summary and the binding list are one page, so a deep link
-  // can never strand the operator on a narrower duplicate inventory.
-  if (value === "typeBindings") return "overview";
-  return isRuleFamily(value) ? value : "overview";
+  return isRulesPolicyFamily(value) ? value : "recognition";
 }
 
-/**
- * The card family carried by a dialog URL. The merged overview's only list is
- * type bindings, so both `?section=typeBindings&dialog=create` and the older
- * `?section=typeBindings` entries open the same subject above the overview.
- */
-export function readRulesDialogFamily(
-  search: Record<string, unknown> | null | undefined,
-): string | null {
-  const value = search?.["section"];
-  return isRuleFamily(value) ? value : null;
-}
-
-/** The bounded URL state for one rules section; Overview carries none. */
 export function rulesSectionSearch(
   section: Section,
 ): Record<string, string> | undefined {
-  return section === "overview" ? undefined : { section };
+  return section === "recognition" ? undefined : { section };
 }
 
-/**
- * The eight reference navigation cards.
- *
- * Each card is a pure navigation control: an icon, the business name and the
- * short description. The active card uses the light-blue/blue reference
- * treatment. The accessible name stays exactly the business label (the
- * description is associated separately), so a card can never be confused with
- * an inventory action or an editor.
- */
+const SECTIONS = ["recognition", ...RULES_POLICY_FAMILIES] as const;
+const RECOGNITION_LABEL = "识别配置";
+const SECTION_ICONS: Readonly<
+  Record<Section, Parameters<typeof Icon>[0]["name"]>
+> = {
+  recognition: "search-type",
+  metadataPolicies: "database",
+  namingPolicies: "cloud",
+  classificationPolicies: "network",
+  organizePolicies: "action",
+};
+
 function FamilyNavigation({
   section,
   onSelect,
@@ -125,56 +119,33 @@ function FamilyNavigation({
   readonly onSelect: (next: Section) => void;
 }) {
   return (
-    <nav className="mf-rules-nav" aria-label="规则分类">
-      <button
-        type="button"
-        className={`mf-rules-card${section === "overview" ? " is-active" : ""}`}
-        aria-label={RULES_OVERVIEW_LABEL}
-        aria-describedby="mf-rules-card-overview-desc"
-        aria-current={section === "overview" ? "page" : undefined}
-        onClick={() => onSelect("overview")}
-      >
-        <Icon name="overview" />
-        <span className="mf-rules-card-name">{RULES_OVERVIEW_LABEL}</span>
-        <small id="mf-rules-card-overview-desc">
-          {RULES_OVERVIEW_CARD_DESCRIPTION}
-        </small>
-      </button>
-      {RULE_FAMILIES.filter((family) => family !== "typeBindings").map(
-        (family) => (
+    <nav className="mf-rules-nav mf-rules-five-sections" aria-label="规则分类">
+      {SECTIONS.map((family) => {
+        const recognition = family === "recognition";
+        const label = recognition ? RECOGNITION_LABEL : LABELS[family];
+        return (
           <button
             key={family}
             type="button"
             className={`mf-rules-card${section === family ? " is-active" : ""}`}
-            aria-label={LABELS[family]}
+            aria-label={label}
             aria-describedby={`mf-rules-card-${family}-desc`}
             aria-current={section === family ? "page" : undefined}
             onClick={() => onSelect(family)}
           >
-            <Icon name={RULE_FAMILY_ICONS[family]} />
-            <span className="mf-rules-card-name">{LABELS[family]}</span>
+            <Icon name={SECTION_ICONS[family]} />
+            <span className="mf-rules-card-name">{label}</span>
             <small id={`mf-rules-card-${family}-desc`}>
-              {RULE_FAMILY_CARD_DESCRIPTIONS[family]}
+              {recognition
+                ? "匹配与目标"
+                : RULE_FAMILY_CARD_DESCRIPTIONS[family]}
             </small>
           </button>
-        ),
-      )}
+        );
+      })}
     </nav>
   );
 }
-
-/** Presentation-only glyph per family; no identity is derived from an icon. */
-const RULE_FAMILY_ICONS: Readonly<
-  Record<RuleFamily, Parameters<typeof Icon>[0]["name"]>
-> = {
-  typeBindings: "link",
-  recognitionTypes: "search-type",
-  recognitionRules: "search-rule",
-  metadataPolicies: "database",
-  namingPolicies: "cloud",
-  classificationPolicies: "network",
-  organizePolicies: "action",
-};
 
 function Availability({
   model,
@@ -196,8 +167,8 @@ function Availability({
       </h2>
       <p>
         {noActive
-          ? "当前没有可供运行时消费的 Active 规则。访问本页没有创建 Draft,也没有改变任何配置。"
-          : "当前 Active 仍保持原状;本页没有执行 Provider、Storage、任务或配置写入。"}
+          ? "请先在系统设置中初始化配置。"
+          : "未更改配置。请在系统设置中查看状态。"}
       </p>
       {/* The unavailable/first-setup branch uses the same allowlisted return
           contract as the normal header link: the originating family survives
@@ -207,46 +178,11 @@ function Availability({
         to="/configuration"
         search={settingsReturnSearch({
           target: "rules",
-          ...(section === "overview" ? {} : { section }),
+          ...(section === "recognition" ? {} : { section }),
         })}
       >
         前往系统设置查看配置状态
       </Link>
-    </section>
-  );
-}
-
-/**
- * The overview's real policy inventory: the exact Active counts and enabled
- * totals. The type-binding list below this summary is the same typed inventory
- * used by its own section, so the overview can never present a second, derived
- * notion of what is configured.
- */
-function OverviewCounts({ model }: { readonly model: RulesWorkspaceModel }) {
-  return (
-    <section className="mf-rules-overview">
-      <section aria-labelledby="rules-counts-title">
-        <h3 id="rules-counts-title">数量概况</h3>
-        <div className="mf-rules-summary-grid">
-          {RULE_FAMILIES.map((family) => (
-            <article key={family}>
-              <h3>
-                <Link
-                  to="/rules"
-                  search={rulesSectionSearch(
-                    family === "typeBindings" ? "overview" : family,
-                  )}
-                  aria-label={`查看${LABELS[family]}清单`}
-                >
-                  {LABELS[family]}
-                </Link>
-              </h3>
-              <strong>{model.overview.counts[family]}</strong>
-              <span>{model.overview.enabledCounts[family]} 已启用</span>
-            </article>
-          ))}
-        </div>
-      </section>
     </section>
   );
 }
@@ -279,18 +215,8 @@ interface PendingListCommand {
   readonly uncertain?: boolean;
 }
 
-const REFERENCE_FAMILY_BY_SECTION: Readonly<Record<string, RuleFormFamily>> = {
-  recognitionTypes: "recognitionTypes",
-  recognitionRules: "recognitionRules",
-  recognitionTypePolicies: "typeBindings",
-  metadataPolicies: "metadataPolicies",
-  namingPolicies: "namingPolicies",
-  classificationPolicies: "classificationPolicies",
-  organizePolicies: "organizePolicies",
-};
-
 /**
- * The one centered removal confirmation shared by all seven inventories.
+ * The centered removal confirmation shared by the policy inventories.
  *
  * Removal is a destructive configuration command, so the card first reads the
  * actual reference impact and only offers the danger action after a successful
@@ -322,7 +248,6 @@ function RemoveObjectCard({
     escapeDisabled: () => busy,
     fallbackFocus: () =>
       document.querySelector<HTMLElement>('[data-rules-list-entry="add"]') ??
-      document.querySelector<HTMLElement>(".mf-rules-search input") ??
       document.getElementById("rules-family-title"),
   });
   const impact = pending.impact;
@@ -462,7 +387,6 @@ function DisableObjectCard({
     },
     escapeDisabled: () => busy,
     fallbackFocus: () =>
-      document.querySelector<HTMLElement>(".mf-rules-search input") ??
       document.querySelector<HTMLElement>('[data-rules-list-entry="add"]') ??
       document.getElementById("rules-family-title"),
   });
@@ -542,25 +466,18 @@ function DisableObjectCard({
       pending.impact !== undefined &&
       pending.impact.items.length > 0 ? (
         <div>
-          <p>
-            当前 Active 中有以下引用。
-            {pending.family === "recognitionTypes" &&
-            pending.impact.items.some(
-              (item) => item.section === "recognitionRules",
-            )
-              ? "编辑该识别规则，将输出类型改为另一个已启用的识别类型。"
-              : "请从对应入口编辑依赖，改指另一个已启用的有效对象。"}
-            再次停用仍由服务端校验。
-          </p>
+          <p>当前 Active 中有以下引用。请先处理引用，再停用。</p>
           <ul>
             {pending.impact.items.map((item) => {
-              const referenceFamily = REFERENCE_FAMILY_BY_SECTION[item.section];
+              const referenceFamily = item.section;
+              const recognitionReference =
+                referenceFamily === "recognitionTypes" ||
+                referenceFamily === "recognitionRules" ||
+                referenceFamily === "recognitionTypePolicies";
               const identity = `${item.label || item.id}（ID ${item.id}）`;
               return (
                 <li key={`${item.section}:${item.id}`}>
-                  {referenceFamily === undefined ? (
-                    identity
-                  ) : (
+                  {isRulesPolicyFamily(referenceFamily) ? (
                     <Link
                       to="/rules/edit/$family/$objectId"
                       params={{
@@ -570,6 +487,19 @@ function DisableObjectCard({
                     >
                       整理规则 → {LABELS[referenceFamily]}：编辑 {identity}
                     </Link>
+                  ) : recognitionReference ? (
+                    <Link
+                      to="/rules"
+                      search={
+                        referenceFamily === "recognitionTypes"
+                          ? { view: item.id }
+                          : undefined
+                      }
+                    >
+                      识别配置 → {identity}
+                    </Link>
+                  ) : (
+                    identity
                   )}
                 </li>
               );
@@ -584,7 +514,6 @@ function DisableObjectCard({
 function Inventory({
   family,
   items,
-  totalInFamily,
   model,
   canManage,
   onAdd,
@@ -596,7 +525,6 @@ function Inventory({
 }: {
   readonly family: RuleFamily;
   readonly items: readonly RuleInventoryItem[];
-  readonly totalInFamily: number;
   readonly model: RulesWorkspaceModel;
   readonly canManage: boolean;
   readonly onAdd: (family: RuleFormFamily, focusEntry?: string) => void;
@@ -610,8 +538,7 @@ function Inventory({
   const queryClient = useQueryClient();
   const actions = model.actions[family];
   const authored = isFormFamily(family) && actions.create && actions.edit;
-  // OrganizePolicy has no enable state: its inventory is filtered by keyword
-  // only and must not carry a fabricated status column or filter.
+  // OrganizePolicy has no enable state and must not carry a fabricated status.
   const showState = family !== "organizePolicies";
   const [busy, setBusy] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -637,7 +564,6 @@ function Inventory({
         document.querySelector<HTMLElement>(
           '[data-rules-list-entry="add:empty"]',
         ) ??
-        document.querySelector<HTMLElement>(".mf-rules-search input") ??
         document.getElementById("rules-family-title");
       target?.focus({ preventScroll: true });
     }, 0);
@@ -654,7 +580,6 @@ function Inventory({
       );
       const target =
         entry ??
-        document.querySelector<HTMLElement>(".mf-rules-search input") ??
         document.querySelector<HTMLElement>('[data-rules-list-entry="add"]') ??
         document.querySelector<HTMLElement>(
           '[data-rules-list-entry="add:empty"]',
@@ -1018,9 +943,7 @@ function Inventory({
 
   // The removal card is its own layer, not part of whichever list
   // presentation happens to be behind it. A background inventory reread can
-  // legitimately turn the current rows into an empty inventory or an empty
-  // search result; an open verification card still has to outlive that
-  // update and keep offering its durable-state check.
+  // legitimately empty the inventory; an open verification card must outlive that update.
   const removalCard =
     pending?.kind === "remove" ? (
       <RemoveObjectCard
@@ -1053,7 +976,7 @@ function Inventory({
     ) : null;
   const commandCard = removalCard ?? disableCard;
 
-  if (totalInFamily === 0) {
+  if (items.length === 0) {
     return (
       <>
         <div className="mf-rules-empty">
@@ -1080,17 +1003,6 @@ function Inventory({
                 "当前身份只能查看;创建与修改需要配置管理与激活权限。"}
             </p>
           )}
-        </div>
-        {commandCard}
-      </>
-    );
-  }
-  if (items.length === 0) {
-    return (
-      <>
-        <div className="mf-rules-empty">
-          <h2>没有匹配结果</h2>
-          <p>{showState ? "调整搜索或状态筛选。" : "调整搜索词。"}</p>
         </div>
         {commandCard}
       </>
@@ -1268,38 +1180,29 @@ export function RulesWorkspacePage({
 } = {}) {
   const token = useAuthToken();
   const navigate = useNavigate();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const principal = usePrincipalIdentity();
   const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
-  // The URL search string is the single source of truth for the open section:
-  // a deep link, a tab click, browser Back/Forward, a refresh and an
-  // authentication continuation can never disagree about which inventory is
-  // shown. Malformed input resolves to the read-only Overview; a direct edit
-  // entry backgrounds the matching family.
-  const section: Section =
-    editSession !== null
-      ? editSession.family === "typeBindings"
-        ? "overview"
-        : editSession.family
-      : readRulesSection(searchParams);
-  const dialogFamily =
-    editSession !== null
-      ? editSession.family
-      : readRulesDialogFamily(searchParams);
-  // The inventory's own presentation survives the one route change an Edit
-  // card makes, so the return lands on the exact rows the operator left.
-  const remembered = peekRulesList();
-  const [search, setSearch] = useState(remembered?.keyword ?? "");
-  const [enabled, setEnabled] = useState<"all" | "enabled" | "disabled">(
-    remembered?.state ?? "all",
-  );
+  const rawSearch = useLocation({ select: (location) => location.searchStr });
+  const viewOpenedFromList = useLocation({
+    select: ({ state }) => state.rulesViewOpenedFromList === true,
+  });
+  const section: Section = isRulesPolicyFamily(editSession?.family)
+    ? editSession.family
+    : readRulesSection(searchParams);
+  // Read the raw parameter to preserve IDs such as "123" or "true", which
+  // the router's generic JSON search parser would treat as another type.
+  const viewId =
+    section === "recognition"
+      ? readRecognitionViewId(new URLSearchParams(rawSearch))
+      : null;
   const [pending, setPending] = useState<PendingListCommand | null>(null);
   const [notice, setNotice] = useState<string | null>(() => {
     const value = rulesNoticeMemory;
     rulesNoticeMemory = null;
     return value;
   });
-  const previousSection = useRef<Section>(section);
   // Same-key reads cannot overlap in TanStack Query, but an older response
   // may still settle after a newer one if a transport ignores cancellation.
   // The generation guard keeps that late snapshot from replacing the current
@@ -1324,7 +1227,7 @@ export function RulesWorkspacePage({
     enabled: token !== null,
     retry: false,
     // Another session can publish a new Active at any time. While this page is
-    // visible it rereads the inventory; the form, filters and scroll position
+    // visible it rereads the inventory; the form and scroll position
     // survive because the read updates the same query data in place.
     refetchOnWindowFocus: true,
     refetchInterval: () =>
@@ -1347,7 +1250,13 @@ export function RulesWorkspacePage({
   // hand. That old snapshot is never presented as the current Active: it is
   // labelled with a retry entry and the latest successful read, while the
   // inventory itself stays readable.
-  const staleRead = query.isError && query.data !== undefined;
+  const hasCurrentReadAccess = !(
+    query.error instanceof ApiReadError &&
+    (query.error.category === "unauthorized" ||
+      query.error.category === "forbidden")
+  );
+  const staleRead =
+    query.isError && query.data !== undefined && hasCurrentReadAccess;
   const boundaryQuery = staleRead ? { ...query, isError: false } : query;
   // Slice52 RO-3: the header above is the stable chrome; the Active-rules
   // status line inside it appears only when the inventory read is genuinely
@@ -1359,9 +1268,9 @@ export function RulesWorkspacePage({
   // The one open card subject, strictly bounded by mode + family + ID.
   const dialogSession: RulesCardSession | null =
     editSession ??
-    (dialogFamily === null
+    (section === "recognition"
       ? null
-      : readRulesDialogSession(searchParams, dialogFamily));
+      : readRulesDialogSession(searchParams, section));
 
   // Restore the remembered scroll before the first paint of this inventory
   // instance, and — only when a plain list return consumes the memory — hand
@@ -1443,15 +1352,6 @@ export function RulesWorkspacePage({
     return () => window.clearTimeout(timer);
   }, [dialogSession]);
 
-  // Leaving a family discards only the *keyword* scope: the correctable draft
-  // for that family stays in its own session store, so the next explicit
-  // Add/Edit restores it.
-  useEffect(() => {
-    if (previousSection.current === section) return;
-    previousSection.current = section;
-    setSearch("");
-  }, [section, setSearch]);
-
   // Leaving a family is a navigation, never a silent discard: an open card's
   // own blocker owns the Continue/Discard decision, and whatever the operator
   // typed stays in the correctable session draft for that exact family.
@@ -1469,18 +1369,16 @@ export function RulesWorkspacePage({
     void navigate({
       to: "/rules",
       search: rulesSectionSearch(next),
+      resetScroll: false,
     }).finally(endSectionNavigation);
   };
 
-  // The list's own filter, scroll and exact invoking control survive every
-  // Add/Copy/Edit card, including the merged overview's type-binding entries.
+  // Preserve the list and exact invoking control across a policy card.
   const rememberListPosition = (
     focusEntry: string,
     focusObjectId: string | null,
   ) => {
     rememberRulesList({
-      keyword: search,
-      state: enabled,
       scrollY: typeof window === "undefined" ? 0 : window.scrollY,
       focusObjectId,
       focusEntry,
@@ -1521,13 +1419,30 @@ export function RulesWorkspacePage({
   const closeCard = () => {
     void navigate({
       to: "/rules",
-      search:
-        section === "overview"
-          ? undefined
-          : rulesSectionSearch(dialogSession?.family ?? section),
+      search: rulesSectionSearch(section),
       replace: true,
       resetScroll: false,
     });
+  };
+
+  const openView = (id: string) => {
+    void navigate({
+      to: "/rules",
+      search: { view: id },
+      state: {
+        rulesViewOpenedFromList: viewId === null || viewOpenedFromList,
+      },
+      replace: viewId !== null,
+      resetScroll: false,
+    });
+  };
+
+  const closeView = () => {
+    if (viewOpenedFromList && router.history.canGoBack()) {
+      router.history.back();
+      return;
+    }
+    closeCard();
   };
 
   const handlePublished = (message: string) => {
@@ -1554,7 +1469,7 @@ export function RulesWorkspacePage({
   // is stated explicitly, so navigating away never looks like it silently threw
   // the input away. Drafts are principal-scoped; an unresolved identity shows
   // nothing it cannot prove belongs to this session.
-  const draftFamilies = RULE_FORM_FAMILIES.filter(
+  const draftFamilies = RULES_POLICY_FAMILIES.filter(
     (family) =>
       family !== section &&
       principal.resolved &&
@@ -1562,7 +1477,7 @@ export function RulesWorkspacePage({
   );
 
   return (
-    <section className="mf-rules-page">
+    <section className="mf-rules-page mf-rules-workspace">
       {/* The publish fact survives an inventory reread failure: it is visible
           next to the bounded retry, and recovering the list repeats only the
           read — it never re-publishes or rolls back. */}
@@ -1603,7 +1518,7 @@ export function RulesWorkspacePage({
               className="mf-rules-header"
               title={RULES_WORKSPACE_TITLE}
               headingLevel={1}
-              description={RULES_WORKSPACE_DESCRIPTION}
+              description="配置媒体识别与整理策略。"
             />
           );
           if (isPending || data === undefined)
@@ -1625,25 +1540,6 @@ export function RulesWorkspacePage({
                 <Availability model={data} section={section} />
               </>
             );
-          // The overview owns the real type-binding inventory: counts first,
-          // then the same searchable/filterable list and its add/edit/copy.
-          const inventoryFamily: RuleFormFamily =
-            section === "overview" ? "typeBindings" : section;
-          const items = data.sections[inventoryFamily].filter((item) => {
-            const needle = search.trim().toLocaleLowerCase();
-            const matchesText =
-              !needle ||
-              [item.id, item.name, item.description ?? "", item.summary].some(
-                (value) => value.toLocaleLowerCase().includes(needle),
-              );
-            // OrganizePolicy has no enable state: its list filters by keyword
-            // only, so a remembered state filter can never hide its real rows.
-            const matchesState =
-              inventoryFamily === "organizePolicies" ||
-              enabled === "all" ||
-              item.enabled === (enabled === "enabled");
-            return matchesText && matchesState;
-          });
           return (
             <>
               {header}
@@ -1655,80 +1551,61 @@ export function RulesWorkspacePage({
                   。再次打开对应的添加或编辑表单即可继续修正。
                 </p>
               )}
-              {section === "overview" ? <OverviewCounts model={data} /> : null}
               <section
                 className="mf-rules-family"
                 aria-labelledby="rules-family-title"
               >
                 <div className="mf-rules-family-head">
                   <h2 id="rules-family-title" tabIndex={-1}>
-                    {section === "overview"
-                      ? LABELS.typeBindings
+                    {section === "recognition"
+                      ? RECOGNITION_LABEL
                       : LABELS[section]}
                   </h2>
                   <p>
-                    {section === "overview"
-                      ? "为每个识别类型绑定对应的元数据、命名、分类和整理策略"
+                    {section === "recognition"
+                      ? "查看匹配条件、使用策略和目标媒体库。"
                       : RULE_FAMILY_INVENTORY_DESCRIPTIONS[section]}
                   </p>
                 </div>
-                <div className="mf-rules-family-actions">
-                  {data.canManage ? (
-                    <button
-                      type="button"
-                      className="mf-button mf-button-primary mf-rules-add"
-                      data-rules-list-entry="add"
-                      onClick={() => openCreate(inventoryFamily)}
-                    >
-                      <span aria-hidden="true">+</span> 添加
-                      {LABELS[inventoryFamily]}
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-                  <div className="mf-rules-family-filters">
-                    <span className="mf-rules-search">
-                      <input
-                        type="search"
-                        aria-label={RULE_FAMILY_SEARCH[inventoryFamily].label}
-                        placeholder={
-                          RULE_FAMILY_SEARCH[inventoryFamily].placeholder
-                        }
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                      />
-                    </span>
-                    {inventoryFamily === "organizePolicies" ? null : (
-                      <span className="mf-rules-state-filter">
-                        <select
-                          aria-label="筛选状态"
-                          value={enabled}
-                          onChange={(event) =>
-                            setEnabled(event.target.value as typeof enabled)
-                          }
+                {section === "recognition" ? (
+                  <RecognitionConfigurationInventory onView={openView} />
+                ) : (
+                  <>
+                    {data.canManage && data.actions[section].create && (
+                      <div className="mf-rules-family-actions">
+                        <button
+                          type="button"
+                          className="mf-button mf-button-primary mf-rules-add"
+                          data-rules-list-entry="add"
+                          onClick={() => openCreate(section)}
                         >
-                          <option value="all">全部状态</option>
-                          <option value="enabled">已启用</option>
-                          <option value="disabled">已停用</option>
-                        </select>
-                      </span>
+                          <span aria-hidden="true">+</span> 添加
+                          {LABELS[section]}
+                        </button>
+                      </div>
                     )}
-                  </div>
-                </div>
-                <Inventory
-                  family={inventoryFamily}
-                  items={items}
-                  totalInFamily={data.sections[inventoryFamily].length}
-                  model={data}
-                  canManage={data.canManage}
-                  onAdd={openCreate}
-                  onCopy={openCopy}
-                  onEdit={openEdit}
-                  pending={pending}
-                  setPending={setPending}
-                  onCommanded={handleCommanded}
-                />
+                    <Inventory
+                      family={section}
+                      items={data.sections[section]}
+                      model={data}
+                      canManage={data.canManage}
+                      onAdd={openCreate}
+                      onCopy={openCopy}
+                      onEdit={openEdit}
+                      pending={pending}
+                      setPending={setPending}
+                      onCommanded={handleCommanded}
+                    />
+                  </>
+                )}
               </section>
+              {viewId !== null && (
+                <RecognitionConfigurationView
+                  key={viewId}
+                  objectId={viewId}
+                  onClose={closeView}
+                />
+              )}
               {dialogSession !== null ? (
                 <RulesObjectCard
                   key={rulesCardSubject(dialogSession)}

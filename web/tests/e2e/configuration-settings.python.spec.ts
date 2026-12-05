@@ -1586,27 +1586,27 @@ test("[Task60.4] the Rules workspace shows the chosen scene in its margins and k
     return probe;
   };
 
-  const darkOverview = await expectScene(
+  const darkRecognition = await expectScene(
     "dark",
     "snow",
     "/appearance/snow-mountain-night.svg",
   );
-  expectReadingSurface(darkOverview.header, { inlinePadding: true });
-  expectReadingSurface(darkOverview.navigation, { inlinePadding: false });
-  expectReadingSurface(darkOverview.content, { inlinePadding: true });
+  expectReadingSurface(darkRecognition.header, { inlinePadding: true });
+  expectReadingSurface(darkRecognition.navigation, { inlinePadding: false });
+  expectReadingSurface(darkRecognition.content, { inlinePadding: true });
 
-  await page.getByRole("button", { name: "识别类型", exact: true }).click();
+  await page.getByRole("button", { name: "命名规则", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "识别类型", exact: true }),
+    page.getByRole("heading", { name: "命名规则", exact: true }),
   ).toBeVisible();
-  const darkTypes = await expectScene(
+  const darkNaming = await expectScene(
     "dark",
     "snow",
     "/appearance/snow-mountain-night.svg",
   );
-  expectReadingSurface(darkTypes.header, { inlinePadding: true });
-  expectReadingSurface(darkTypes.navigation, { inlinePadding: false });
-  expectReadingSurface(darkTypes.content, { inlinePadding: true });
+  expectReadingSurface(darkNaming.header, { inlinePadding: true });
+  expectReadingSurface(darkNaming.navigation, { inlinePadding: false });
+  expectReadingSurface(darkNaming.content, { inlinePadding: true });
   await page.screenshot({
     path: "test-results/task60.4-rules-dark-snow-1440x900.png",
   });
@@ -1615,7 +1615,7 @@ test("[Task60.4] the Rules workspace shows the chosen scene in its margins and k
   await page.setViewportSize({ width: 390, height: 600 });
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "识别类型", exact: true }),
+    page.getByRole("heading", { name: "命名规则", exact: true }),
   ).toBeVisible();
   const darkNarrow = await expectScene(
     "dark",
@@ -1641,31 +1641,31 @@ test("[Task60.4] the Rules workspace shows the chosen scene in its margins and k
   await expect(
     page.getByRole("navigation", { name: "规则分类" }),
   ).toBeVisible();
-  const lightOverview = await expectScene(
+  const lightRecognition = await expectScene(
     "light",
     "aurora",
     "/appearance/aurora-bay.svg",
   );
-  expectReadingSurface(lightOverview.header, { inlinePadding: true });
-  expectReadingSurface(lightOverview.navigation, { inlinePadding: false });
-  expectReadingSurface(lightOverview.content, { inlinePadding: true });
-  await page.getByRole("button", { name: "识别类型", exact: true }).click();
+  expectReadingSurface(lightRecognition.header, { inlinePadding: true });
+  expectReadingSurface(lightRecognition.navigation, { inlinePadding: false });
+  expectReadingSurface(lightRecognition.content, { inlinePadding: true });
+  await page.getByRole("button", { name: "命名规则", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "识别类型", exact: true }),
+    page.getByRole("heading", { name: "命名规则", exact: true }),
   ).toBeVisible();
-  const lightTypes = await expectScene(
+  const lightNaming = await expectScene(
     "light",
     "aurora",
     "/appearance/aurora-bay.svg",
   );
-  expectReadingSurface(lightTypes.content, { inlinePadding: true });
+  expectReadingSurface(lightNaming.content, { inlinePadding: true });
   await page.screenshot({
     path: "test-results/task60.4-rules-light-aurora-1440x900.png",
   });
   await page.setViewportSize({ width: 390, height: 600 });
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "识别类型", exact: true }),
+    page.getByRole("heading", { name: "命名规则", exact: true }),
   ).toBeVisible();
   const lightNarrow = await expectScene(
     "light",
@@ -1798,9 +1798,11 @@ test("[Task60.4] Explore and Rules keep one content edge on the configured fixtu
     await expect(
       page.getByRole("navigation", { name: "规则分类" }),
     ).toBeVisible();
-    // The overview only renders for a loaded, available inventory; the header
-    // alone also exists while the read is pending or unavailable.
-    await expect(page.locator(".mf-rules-overview")).toBeVisible();
+    // Actual recognition rows distinguish a loaded inventory from the header
+    // that is already visible while the read is pending.
+    await expect(
+      page.getByRole("list", { name: "识别配置清单" }),
+    ).toBeVisible();
     expect(await rulesEdge()).toBeCloseTo(exploreBox.x, 0);
     if (width !== 390) {
       await page.screenshot({

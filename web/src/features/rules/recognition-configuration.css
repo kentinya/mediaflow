@@ -1,0 +1,333 @@
+.mf-rules-page.mf-rules-workspace {
+  align-content: start;
+  overflow-anchor: none;
+}
+
+.mf-rules-nav.mf-rules-five-sections {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.mf-rules-nav.mf-rules-five-sections > .mf-rules-card {
+  border-top: 0;
+  border-right: 1px solid var(--theme-edge);
+}
+
+.mf-rules-nav.mf-rules-five-sections > .mf-rules-card:last-child {
+  border-right: 0;
+}
+
+.mf-recognition-inventory {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--theme-edge);
+  border-radius: 9px;
+  list-style: none;
+}
+
+.mf-recognition-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 47px;
+  padding: 6px 12px;
+}
+
+.mf-recognition-row + .mf-recognition-row {
+  border-top: 1px solid var(--theme-edge);
+}
+
+.mf-recognition-row-identity {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mf-recognition-row-identity :is(h3, code) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mf-recognition-row-identity h3 {
+  flex: 0 0 auto;
+  max-width: 72%;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.mf-recognition-row-identity code {
+  color: var(--theme-muted);
+  font-size: 12px;
+}
+
+.mf-recognition-empty {
+  margin: 0;
+  padding-block: 4px;
+  color: var(--theme-muted);
+  font-size: 13px;
+}
+
+.mf-modal-card.mf-recognition-view-card {
+  --recognition-gutter: 26px;
+  --recognition-rule: color-mix(in srgb, var(--theme-edge) 75%, transparent);
+  width: min(780px, 100%);
+  height: min(720px, calc(100dvh - 36px));
+  max-height: min(720px, calc(100dvh - 36px));
+  border-radius: 17px;
+  background: var(--theme-pop);
+  box-shadow: 0 26px 80px var(--theme-shadow);
+}
+
+.mf-recognition-view-card > .mf-modal-header {
+  padding: 18px var(--recognition-gutter) 14px;
+  border-bottom-color: var(--recognition-rule);
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--theme-primary) 12%, var(--theme-pop)),
+    var(--theme-pop) 68%
+  );
+}
+
+.mf-recognition-view-card > .mf-modal-header h2 {
+  font-size: 21px;
+}
+
+.mf-recognition-view-card .mf-modal-close {
+  display: grid;
+  width: 35px;
+  height: 35px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid var(--theme-edge);
+  background: var(--theme-field);
+  font-size: 20px;
+  font-weight: 400;
+}
+
+.mf-recognition-view-card .mf-recognition-view-body {
+  padding: 0 var(--recognition-gutter);
+}
+
+.mf-recognition-view-section {
+  min-width: 0;
+  padding: 16px 0;
+}
+
+.mf-recognition-view-section + .mf-recognition-view-section {
+  border-top: 1px solid var(--recognition-rule);
+}
+
+.mf-recognition-section-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mf-recognition-section-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 680;
+  line-height: 24px;
+}
+
+.mf-recognition-section-title > span {
+  display: grid;
+  width: 25px;
+  height: 24px;
+  place-items: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--theme-primary) 13%, var(--theme-pop));
+  color: var(--theme-accent-ink);
+  font:
+    650 11px/1 ui-monospace,
+    monospace;
+}
+
+.mf-recognition-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.mf-recognition-field-grid > label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.mf-recognition-field-grid input,
+.mf-recognition-description textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 37px;
+  padding: 4px 9px;
+  border: 1px solid var(--recognition-rule);
+  border-radius: 7px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font: inherit;
+}
+
+.mf-recognition-field-grid .mf-recognition-object-id {
+  color: var(--theme-muted);
+  font-family: ui-monospace, monospace;
+}
+
+.mf-recognition-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mf-recognition-field-label svg {
+  width: 15px;
+  height: 15px;
+  color: var(--theme-dim);
+}
+
+.mf-recognition-description {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--theme-muted);
+  overflow-wrap: anywhere;
+}
+
+.mf-recognition-description textarea {
+  display: block;
+  margin-top: 6px;
+  padding: 6px 9px;
+  resize: none;
+}
+
+.mf-recognition-match-list {
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--theme-field) 63%, var(--theme-pop));
+}
+
+.mf-recognition-match-list details + details {
+  border-top: 1px solid var(--recognition-rule);
+}
+
+.mf-recognition-match-list summary {
+  padding: 10px 11px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.mf-recognition-match-list summary small {
+  margin-inline-start: 8px;
+  color: var(--theme-muted);
+}
+
+.mf-recognition-match-preview {
+  display: block;
+  margin-inline-start: 13px;
+  overflow: hidden;
+  color: var(--theme-muted);
+  font-size: 12px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mf-recognition-match-list details[open] .mf-recognition-match-preview {
+  display: none;
+}
+
+.mf-recognition-condition {
+  padding: 0 11px 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.mf-recognition-condition ul {
+  margin-block: 4px;
+  padding-inline-start: 18px;
+}
+
+.mf-recognition-match-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 10px 0 0;
+  color: var(--theme-muted);
+}
+
+.mf-recognition-match-settings > div {
+  display: flex;
+  gap: 5px;
+}
+
+.mf-recognition-match-settings dd {
+  margin: 0;
+  color: var(--theme-ink);
+}
+
+.mf-recognition-view-card > .mf-modal-footer {
+  min-height: 55px;
+  padding: 8px var(--recognition-gutter);
+  border-top-color: var(--recognition-rule);
+  background: var(--theme-pop);
+}
+
+.mf-recognition-view-card > .mf-modal-footer .mf-button {
+  min-width: 76px;
+}
+
+@media (max-width: 760px) {
+  .mf-rules-nav.mf-rules-five-sections {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mf-rules-nav.mf-rules-five-sections > .mf-rules-card {
+    min-height: 51px;
+    border-top: 1px solid var(--theme-edge);
+    border-right: 0;
+  }
+
+  .mf-rules-nav.mf-rules-five-sections > .mf-rules-card:first-child {
+    grid-column: 1 / -1;
+    border-top: 0;
+  }
+
+  .mf-rules-nav.mf-rules-five-sections > .mf-rules-card:nth-child(even) {
+    border-right: 1px solid var(--theme-edge);
+  }
+}
+
+@media (max-width: 680px) {
+  .mf-modal-card.mf-recognition-view-card {
+    --recognition-gutter: 14px;
+    border-radius: 13px;
+  }
+
+  .mf-recognition-row {
+    gap: 6px;
+    padding-inline: 6px;
+  }
+
+  .mf-recognition-row-identity {
+    gap: 4px;
+  }
+
+  .mf-recognition-field-grid {
+    gap: 8px 9px;
+  }
+}
+
+@media (max-width: 340px) {
+  .mf-recognition-field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

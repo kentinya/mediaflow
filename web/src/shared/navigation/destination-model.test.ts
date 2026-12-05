@@ -90,7 +90,7 @@ describe("destination model", () => {
       ["/medialib/files", "library"],
       ["/storage", "storage"],
       ["/rules", "rules"],
-      ["/rules/edit/recognitionTypes/C", "rules"],
+      ["/rules/edit/namingPolicies/C", "rules"],
       ["/operations/automation", "automation"],
       ["/operations/automation/lifecycle/nightly", "automation"],
       ["/operations/automation/occurrences/def-1", "automation"],
@@ -137,34 +137,32 @@ describe("destination model", () => {
     ]) {
       const encoded = encodeURIComponent(objectId);
       expect(
-        destinationForPath(`/rules/edit/recognitionTypes/${encoded}`)?.id,
+        destinationForPath(`/rules/edit/namingPolicies/${encoded}`)?.id,
         objectId,
       ).toBe("rules-edit");
-      expect(isDestinationPath(`/rules/edit/recognitionTypes/${encoded}`)).toBe(
+      expect(isDestinationPath(`/rules/edit/namingPolicies/${encoded}`)).toBe(
         true,
       );
     }
     // Unencoded internal space still resolves: the browser decodes it before
     // the router sees it.
     expect(
-      destinationForPath("/rules/edit/recognitionTypes/proof type")?.id,
+      destinationForPath("/rules/edit/namingPolicies/proof type")?.id,
     ).toBe("rules-edit");
   });
 
   it("keeps the rules edit route allowlist narrow", () => {
-    // The navigation model carries the route shape and identity grammar; the
-    // page guard (isRuleFormFamily) remains the family authority. Unsupported
-    // depth and unsafe/oversized identity shapes stay outside the contract.
-    expect(isDestinationPath("/rules/edit/recognitionTypes")).toBe(false);
-    expect(isDestinationPath("/rules/edit/recognitionTypes/a/b")).toBe(false);
+    // Unsupported families, extra segments and unsafe IDs cannot be
+    // replayed as an edit destination after authentication.
+    expect(isDestinationPath("/rules/edit/recognitionTypes/C")).toBe(false);
+    expect(isDestinationPath("/rules/edit/namingPolicies")).toBe(false);
+    expect(isDestinationPath("/rules/edit/namingPolicies/a/b")).toBe(false);
     expect(
-      isDestinationPath(`/rules/edit/recognitionTypes/${"a".repeat(65)}`),
+      isDestinationPath(`/rules/edit/namingPolicies/${"a".repeat(65)}`),
     ).toBe(false);
-    expect(isDestinationPath("/rules/edit/recognitionTypes/..")).toBe(false);
+    expect(isDestinationPath("/rules/edit/namingPolicies/..")).toBe(false);
     // Malformed percent-encoding fails closed.
-    expect(isDestinationPath("/rules/edit/recognitionTypes/proof%2")).toBe(
-      false,
-    );
+    expect(isDestinationPath("/rules/edit/namingPolicies/proof%2")).toBe(false);
     // Other dynamic destinations keep rejecting the same characters.
     expect(isDestinationPath("/operations/organize/intent/proof+type")).toBe(
       false,
@@ -274,11 +272,11 @@ describe("destination model", () => {
       expect(
         allowlistedDestinationSearch(
           "/rules",
-          "section=recognitionTypes&token=secret&revision=sha256:abc",
+          "section=namingPolicies&token=secret&revision=sha256:abc",
         ),
-      ).toBe("section=recognitionTypes");
+      ).toBe("section=namingPolicies");
       // An unknown, credential-like or path-like section never survives a
-      // reconnect; the workspace then falls back to its read-only Overview.
+      // reconnect; the workspace then falls back to the recognition inventory.
       for (const search of [
         "section=not-a-family",
         "section=../../storage",
@@ -290,21 +288,44 @@ describe("destination model", () => {
       }
     });
 
+    it("keeps only an exact recognition view ID through reconnect", () => {
+      for (const value of ["show.A+1", "proof @ type", "123", '"123"']) {
+        const allowed = allowlistedDestinationSearch(
+          "/rules",
+          `view=${encodeURIComponent(value)}&token=private`,
+        );
+        const query = new URLSearchParams(allowed ?? "");
+        expect(query.get("view")).toBe(value.replaceAll('"', ""));
+        expect(query.has("token")).toBe(false);
+      }
+      for (const search of [
+        "view=../x",
+        "view=A&view=B",
+        "view=A%0A",
+        "section=typeBindings&dialog=create",
+      ]) {
+        expect(allowlistedDestinationSearch("/rules", search)).toBeNull();
+      }
+      expect(
+        allowlistedDestinationSearch("/rules", "section=namingPolicies&view=C"),
+      ).toBe("section=namingPolicies");
+    });
+
     it("carries the bounded Rules open-card intent through reconnect", () => {
       // Create and Copy ride the inventory search: a refresh or auth return
       // must rebuild the same card instead of dropping the entry point.
       expect(
         allowlistedDestinationSearch(
           "/rules",
-          "section=recognitionTypes&dialog=create&token=secret",
+          "section=namingPolicies&dialog=create&token=secret",
         ),
-      ).toBe("section=recognitionTypes&dialog=create");
+      ).toBe("section=namingPolicies&dialog=create");
       expect(
         allowlistedDestinationSearch(
           "/rules",
-          "section=recognitionTypes&dialog=copy&source=C&revision=sha256:abc",
+          "section=namingPolicies&dialog=copy&source=C&revision=sha256:abc",
         ),
-      ).toBe("section=recognitionTypes&dialog=copy&source=C");
+      ).toBe("section=namingPolicies&dialog=copy&source=C");
       // The source keeps exactly the backend rules identifier contract,
       // including `+`, internal space, `@` and dots.
       for (const source of [
@@ -315,7 +336,7 @@ describe("destination model", () => {
       ]) {
         const allowed = allowlistedDestinationSearch(
           "/rules",
-          `section=recognitionTypes&dialog=copy&source=${encodeURIComponent(source)}`,
+          `section=namingPolicies&dialog=copy&source=${encodeURIComponent(source)}`,
         );
         expect(new URLSearchParams(allowed ?? "").get("source"), source).toBe(
           source,
@@ -329,21 +350,21 @@ describe("destination model", () => {
       expect(
         allowlistedDestinationSearch(
           "/rules",
-          "section=recognitionTypes&dialog=teleport",
+          "section=namingPolicies&dialog=teleport",
         ),
-      ).toBe("section=recognitionTypes");
+      ).toBe("section=namingPolicies");
       expect(
         allowlistedDestinationSearch(
           "/rules",
-          "section=recognitionTypes&dialog=copy",
+          "section=namingPolicies&dialog=copy",
         ),
-      ).toBe("section=recognitionTypes");
+      ).toBe("section=namingPolicies");
       expect(
         allowlistedDestinationSearch(
           "/rules",
-          "section=recognitionTypes&dialog=copy&source=..%2f..%2fetc",
+          "section=namingPolicies&dialog=copy&source=..%2f..%2fetc",
         ),
-      ).toBe("section=recognitionTypes");
+      ).toBe("section=namingPolicies");
       expect(
         allowlistedDestinationSearch(
           "/rules",
@@ -353,15 +374,15 @@ describe("destination model", () => {
       // Whatever survives stays resolvable by the open-card reader itself.
       const kept = allowlistedDestinationSearch(
         "/rules",
-        `section=recognitionTypes&dialog=copy&source=${encodeURIComponent("proof+type")}`,
+        `section=namingPolicies&dialog=copy&source=${encodeURIComponent("proof+type")}`,
       );
       const parsed: Record<string, unknown> = {};
       for (const [key, value] of new URLSearchParams(kept ?? "")) {
         parsed[key] = value;
       }
-      expect(readRulesDialogSession(parsed, "recognitionTypes")).toEqual({
+      expect(readRulesDialogSession(parsed, "namingPolicies")).toEqual({
         mode: "copy",
-        family: "recognitionTypes",
+        family: "namingPolicies",
         sourceId: "proof+type",
       });
     });

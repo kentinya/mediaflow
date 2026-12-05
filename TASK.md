@@ -7,7 +7,7 @@ Authority: [Slice 61](SLICE.md) RO-1, RO-2 的只读部分及 AC-01。遵循
 Task ID: 61.1
 Task Type: SLICE
 Parent Slice: 61
-Status: IN PROGRESS
+Status: READY FOR B REVIEW
 Task Base: a8ed2ae1d56d3e1b9b026247466c36dae105d51d
 Difficulty: High
 Test Level: T4
@@ -55,3 +55,17 @@ Planner / Reviewer: B (independent acceptance pending)
 ## Non-goals
 
 不在本 Task 完成新版写入、运行时目标重构、四类表单重制、回执切换、旧接口退役、部署或数据迁移。
+
+## Developer 交接
+
+- 五标签从真实 Active 读取；识别一条一行，资料就绪后打开只读卡。查看、刷新、返回、
+  403/404/临时失败和迟到响应只有读取；核对了 SQLite 无新修订或任务。系统设置和资源库引用
+  入口指向新版清单，四类策略仍走现有发布命令。
+- Python 规则工作区 112 项通过，示例配置可加载；Web 受影响回归 288 项、读契约回归
+  54 项通过；生产构建的 Python/SQLite 浏览器检查 39 项、Web 假服务检查 23 项通过。
+  已对照定稿核对桌面及 390 px 截图。类型、构建、变更文件格式和 lint、治理及差异检查通过。
+- 本地证据：Git common dir 下 `validation-evidence/task61.1-developer/`。
+  初跑有并行共享 Playwright 产物目录冲突，已隔离重跑；资源库引用旧测试的硬编码总数在
+  父版本复现不符，现按实际预读结果核对准确总数，仍验证具体引用、双方入口及零写入。
+- 本检查点只读投影 Base 格式，不可单独发布。统一存储与运行时、识别写入、完整流程检查
+  的新入口、表单与回执，以及拒绝不兼容旧数据仍待接续 Task 与 Slice 验收。

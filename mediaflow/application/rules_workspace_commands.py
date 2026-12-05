@@ -35,6 +35,10 @@ from dataclasses import dataclass
 from mediaflow.application.configuration_objects import ConfigurationObjectService
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
 from mediaflow.application.naming import SUPPORTED_VARIABLES
+from mediaflow.application.recognition_configuration_projection import (
+    recognition_configuration_detail,
+    recognition_configuration_rows,
+)
 from mediaflow.domain.classification import ClassificationError
 from mediaflow.domain.configuration_management import (
     ConfigurationActivationConflict,
@@ -920,6 +924,23 @@ class RulesWorkspaceCommandService:
                 "classificationRules": {"minimum": 1, "maximum": 128},
                 "classificationRuleConditions": 64,
             },
+        }
+
+    def recognition_configurations(self, object_id: str | None = None) -> dict[str, object]:
+        """Read the unified Rules view; no publication authority or secrets cross this boundary."""
+        if object_id is not None:
+            self._identifier(_FAMILY_SPECS["recognitionTypes"], object_id, "view")
+        active = self._require_active_read("recognition configurations")
+        identity = {
+            "status": "ACTIVE",
+            "version": active.version,
+            "sequence": active.revision_sequence or active.version,
+        }
+        if object_id is None:
+            return {"active": identity, "items": recognition_configuration_rows(active.document)}
+        return {
+            "active": identity,
+            "object": recognition_configuration_detail(active.document, object_id),
         }
 
     def edit_projection(self, family: str, object_id: str) -> dict[str, object]:

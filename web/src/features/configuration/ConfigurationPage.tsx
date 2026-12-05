@@ -35,6 +35,7 @@ import {
   settingsReturnDestination,
 } from "../../shared/navigation/settings-return";
 import {
+  isRulesPolicyFamily,
   RULE_FAMILY_LABELS,
   type RuleFamily,
 } from "../../entities/rules/rules-workspace";
@@ -819,7 +820,9 @@ function RuleReadinessPanel({
             <li key={family}>
               <Link
                 to="/rules"
-                search={{ section: family }}
+                search={
+                  isRulesPolicyFamily(family) ? { section: family } : undefined
+                }
                 aria-label={`查看${RULE_FAMILY_LABELS[family]}`}
               >
                 {RULE_FAMILY_LABELS[family]}
@@ -840,7 +843,11 @@ function RuleReadinessPanel({
               <li key={gap.family}>
                 <Link
                   to="/rules"
-                  search={{ section: gap.family }}
+                  search={
+                    isRulesPolicyFamily(gap.family)
+                      ? { section: gap.family }
+                      : undefined
+                  }
                   aria-label={`查看${RULE_FAMILY_LABELS[gap.family]}`}
                 >
                   {RULE_FAMILY_LABELS[gap.family]}

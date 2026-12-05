@@ -8655,6 +8655,35 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  // Read-only list fixture for the five-tab shell. Details are exercised by
+  // the real Python browser suite, not by a simulated aggregate API here.
+  if (url.pathname === "/api/operations/rules/recognition-configurations") {
+    if (req.method !== "GET") {
+      sendJson(res, 405, { error: { code: "method_not_allowed" } });
+      return;
+    }
+    if (!READABLE_TOKENS.has(token)) {
+      sendJson(res, 401, { error: { code: "unauthorized" } });
+      return;
+    }
+    const inventory = rulesInventoryDocument(
+      rulesState(session),
+      token,
+      new URLSearchParams(),
+    );
+    if (!inventory.active) {
+      sendJson(res, 503, { error: { code: "configuration_unavailable" } });
+      return;
+    }
+    sendJson(res, 200, {
+      active: inventory.active,
+      items: inventory.sections.recognitionTypes.map(
+        ({ id, name, enabled }) => ({ id, name, enabled }),
+      ),
+    });
+    return;
+  }
+
   // V2 rules form authority (Slice 41, Task 41.6): the exact document the real
   // Python API publishes, captured into
   // web/tests/fixtures/rules-form-authority.json (identity fields pinned to

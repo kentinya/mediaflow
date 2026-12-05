@@ -16,13 +16,14 @@ from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 from mediaflow.interfaces.service_api import MediaFlowApi
 
 ROUTE = "/api/operations/rules/inventory"
+RECOGNITION_CONFIGURATIONS = "/api/operations/rules/recognition-configurations"
 
 
-def request(api, *, token="viewer", method="GET", query=""):
+def request(api, *, token="viewer", method="GET", query="", route=ROUTE):
     statuses: list[str] = []
     environ = {
         "REQUEST_METHOD": method,
-        "PATH_INFO": ROUTE,
+        "PATH_INFO": route,
         "QUERY_STRING": query,
         "CONTENT_LENGTH": "0",
         "wsgi.input": io.BytesIO(),
@@ -92,6 +93,85 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         encoded = json.dumps(body).lower()
         for forbidden in ("digest", "revisionid", "token", "password", "authorization", "audit"):
             self.assertNotIn(forbidden, encoded)
+
+    def test_recognition_configuration_read_uses_one_active_and_never_writes(self) -> None:
+        before = self.configuration.active()
+        revisions = self.configuration_repository.list_revisions()
+        tasks = self.runtime_repository.list_tasks()
+        status, index = request(self.api, route=RECOGNITION_CONFIGURATIONS)
+        self.assertEqual(status, 200)
+        self.assertEqual([row["id"] for row in index["items"]], ["A", "B", "C"])
+        self.assertEqual(set(index["items"][0]), {"id", "name", "enabled"})
+
+        status, view = request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/C")
+        self.assertEqual(status, 200)
+        self.assertEqual(view["active"], index["active"])
+        selected = view["object"]
+        self.assertEqual((selected["id"], selected["name"]), ("C", "Special"))
+        self.assertEqual(selected["policies"]["namingPolicy"]["id"], "A")
+        self.assertEqual(selected["policies"]["classificationPolicy"]["id"], "A")
+        expected_rule_ids = [
+            rule["id"]
+            for rule in before.document["recognitionRules"]
+            if rule["outputRecognitionType"] == "C"
+        ]
+        self.assertTrue(expected_rule_ids)
+        self.assertEqual([group["id"] for group in selected["matches"]], expected_rule_ids)
+        self.assertEqual(selected["destination"]["state"], "available")
+        self.assertEqual(selected["destination"]["library"]["id"], "movies")
+        self.assertEqual(selected["destination"]["library"]["rootPath"], "Movies")
+        for forbidden in ("storageid", "digest", "revisionid", "token", "password"):
+            self.assertNotIn(forbidden, json.dumps(view).lower())
+
+        self.assertEqual(request(self.api, route=RECOGNITION_CONFIGURATIONS, token="none")[0], 403)
+        self.assertEqual(request(self.api, route=RECOGNITION_CONFIGURATIONS, method="POST")[0], 405)
+        self.assertEqual(request(self.api, route=RECOGNITION_CONFIGURATIONS, query="q=C")[0], 400)
+        self.assertEqual(request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/unknown")[0], 404)
+        self.assertEqual(request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/invalid!")[0], 400)
+        after = self.configuration.active()
+        self.assertEqual((after.revision_id, after.digest), (before.revision_id, before.digest))
+        self.assertEqual(self.configuration_repository.list_revisions(), revisions)
+        self.assertEqual(self.runtime_repository.list_tasks(), tasks)
+
+    def test_recognition_view_preserves_special_identity_and_omits_unknown_condition_fields(
+        self,
+    ) -> None:
+        def add_config(document):
+            document["recognitionTypes"].append(
+                {"id": "show.A+1", "name": "Another type", "enabled": True}
+            )
+            document["recognitionRules"].append(
+                {
+                    "id": "show.A+1-match",
+                    "name": "Match",
+                    "outputRecognitionType": "show.A+1",
+                    "enabled": False,
+                    "condition": {
+                        "operator": "always",
+                        "internal": {"note": "not-a-condition-field"},
+                    },
+                }
+            )
+
+        self._activate_document(add_config)
+        status, view = request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/show.A+1")
+        self.assertEqual(status, 200)
+        detail = view["object"]
+        self.assertEqual(detail["id"], "show.A+1")
+        self.assertTrue(detail["enabled"])
+        self.assertEqual(detail["bindingState"], "unbound")
+        self.assertEqual(detail["destination"], {"state": "unconfigured", "library": None})
+        self.assertEqual(detail["matches"][0]["condition"], {"operator": "always", "children": []})
+        self.assertNotIn("not-a-condition-field", json.dumps(view))
+
+    def test_read_does_not_pick_a_target_when_classification_can_use_two_libraries(self) -> None:
+        def use_two_targets(document):
+            document["classificationPolicies"][0]["rules"][0]["result"]["mediaLibraryId"] = "tv"
+
+        self._activate_document(use_two_targets)
+        status, view = request(self.api, route=f"{RECOGNITION_CONFIGURATIONS}/C")
+        self.assertEqual(status, 200)
+        self.assertEqual(view["object"]["destination"], {"state": "ambiguous", "library": None})
 
     def test_summaries_use_searchable_operator_language(self) -> None:
         status, body = request(self.api)
@@ -172,6 +252,11 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
             self.assertFalse(body["available"])
             self.assertEqual(body["reason"], "no_active")
             self.assertTrue(all(values == [] for values in body["sections"].values()))
+
+            status, body = request(api, route=RECOGNITION_CONFIGURATIONS)
+            self.assertEqual(status, 503)
+            self.assertEqual(body["error"]["code"], "configuration_unavailable")
+            self.assertIsNone(service.active())
         finally:
             runtime.close()
             repository.close()
@@ -200,7 +285,7 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         mutate(doc)
         draft = self.configuration.import_draft(doc, actor="test")
         validated = self.configuration.validate(draft.revision_id, actor="test")
-        self.assertEqual(validated.status.value, "validated")
+        self.assertEqual(validated.status.value, "validated", validated.validation_errors)
         self.configuration.activate(
             validated.revision_id, expected_version=validated.version, actor="test"
         )
@@ -283,6 +368,10 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         status, body = request(self.api)
         self.assertEqual(status, 200)
         self.assertTrue(body["available"])
+        status, configurations = request(self.api, route=RECOGNITION_CONFIGURATIONS)
+        self.assertEqual(status, 200)
+        self.assertEqual(configurations, {"active": body["active"], "items": []})
+
         self.assertEqual(body["readiness"]["state"], "EMPTY")
         self.assertEqual(len(body["readiness"]["gaps"]), 7)
         self.assertTrue(all(values == [] for values in body["sections"].values()))
