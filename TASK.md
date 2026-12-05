@@ -7,11 +7,11 @@ Authority: [Slice 61](SLICE.md) RO-1, RO-2 的只读部分及 AC-01。遵循
 Task ID: 61.1
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: a8ed2ae1d56d3e1b9b026247466c36dae105d51d
 Difficulty: High
 Test Level: T4
-Planner / Reviewer: B (independent acceptance pending)
+Planner / Reviewer: B
 ```
 
 ## Goal
@@ -69,3 +69,38 @@ Planner / Reviewer: B (independent acceptance pending)
   父版本复现不符，现按实际预读结果核对准确总数，仍验证具体引用、双方入口及零写入。
 - 本检查点只读投影 Base 格式，不可单独发布。统一存储与运行时、识别写入、完整流程检查
   的新入口、表单与回执，以及拒绝不兼容旧数据仍待接续 Task 与 Slice 验收。
+
+## B 复核
+
+```text
+Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..1920bc3b5f1ff54547bfeea663f70d1e09e47f6e
+Decision: FIX REQUIRED
+Task blocker: B61.1-01
+Slice Required Outcomes / Surfaces all satisfied: NO
+Next: SAME TASK FIX LOOP
+```
+
+**B61.1-01（P1）查看卡仍显示上一版配置。** 在整理规则打开 `Special · C`，另一会话
+通过「元数据策略 → 编辑 → 保存」改名。原会话的识别清单已读到 Active 序号 3，
+查看卡仍显示序号 2 的策略名，直到刷新原地址才读到新名称。
+
+### 开发指导
+
+1. 在 `RulesWorkspacePage` 把现有的 Active 观测接到 `RecognitionConfigurationView`。
+   清单读到更新版本时，沿当前详情 GET 重新读取同一 ID。用返回的 Active 序号核对详情，
+   保持卡片位置和焦点。新详情就绪后在原卡更新；读取期间或失败时，旧内容须明确标为上一版，
+   失败沿现有「重新读取」恢复。权限变化和对象已移除沿现有读失败入口处理。
+2. 在 `rules-workspace.python.spec.ts` 延伸真实双会话旅程。第一会话点「查看」，第二会话
+   编辑并保存被引用的元数据策略。第一会话保持原地址和卡片，自动显示相同策略 ID 的新名称。
+   覆盖重读失败后点「重新读取」恢复，并核对查看侧只发 GET。运行原 Developer 测试计划中的
+   Rules 原生选跑、直接受影响的 Web 测试和变更文件检查。
+
+### 本轮结果
+
+- 生产 Web 构建、Python 规则工作区 112 项、真实浏览器规则旅程 4 项通过。真实
+  Python/API/SQLite 双会话确认一笔策略发布成功，查看会话读到新清单后未发起详情读取；
+  手动刷新读到新名称。T4 全量门禁留到修复候选。证据在 Git common dir 的
+  `validation-evidence/1920bc3b/task61.1-b/`。
+- Slice 61 结果复点。五标签和只读查看已接通，当前版一致性待本 Task 修复。统一识别配置写入、
+  识别独立选库及 Rules／Files／Automation 消费、四类表单定稿、操作反馈和回执、全新部署的
+  格式边界及配置与备份往返，仍有未交付的验收项。
