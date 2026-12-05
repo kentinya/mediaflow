@@ -8,7 +8,7 @@ RO-1、RO-2、RO-4 及 AC-01、AC-02、AC-04 的对应部分为准。
 Task ID: 62.1
 Task Type: SLICE
 Parent Slice: 62
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: be4f4f2e560d522b244338fad6cbc959658ace3b
 Difficulty: High
 Test Level: T4
