@@ -8,7 +8,7 @@ Authority: [Slice 61](SLICE.md) RO-1、RO-2 的只读部分、RO-5 的识别查�
 Task ID: 61.1
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: a8ed2ae1d56d3e1b9b026247466c36dae105d51d
 Difficulty: High
 Test Level: T4
@@ -25,7 +25,7 @@ Planner / Reviewer: B
 ## 新版设计基准
 
 对照 [Slice 固定稿](SLICE.md#用户目标与授权) `bed63a69…be771`。本次换版只改 RO-6／AC-04 的提交反馈，
-「查看」的样式、开卡时序和恢复不变。B61.1-04 至 -06 已复验；本轮只修 B61.1-07。
+「查看」的样式、开卡时序和恢复不变。B61.1-04 至 -07 已复验；本轮只修 B61.1-08。
 六类写操作的统一 8 秒收卡提示、首次刷新只核对一次、不恢复本次表单或草稿，留接续 Task。
 
 ## 唯一入口与显示范围
@@ -63,17 +63,13 @@ Planner / Reviewer: B
 
 ### 本轮修复指导
 
-1. **B61.1-07：按稿展开只读条件组。** 在 `RecognitionConfigurationRead.tsx` 和
-   `recognition-configuration.css` 对照固定稿的「查看 → 条件组」。把项目符号摘要换成稿中的
-   只读条件表单：按层级给出条件类型和组合方式，叶子显示字段、运算符、值及区分大小写。
-   复用现有条件字段与运算符标签，直接使用当前详情 GET 的条件树和组属性。
-2. 按稿在组内默认展开「匹配设置」，显示只读优先级、得分以及「命中后停止」「参与匹配」两个
-   不可编辑的勾选状态。组收起时保留摘要；保留内滚动、键盘组开合和关闭后回到原行。此次只改
-   查看卡正文，不改详情接口、策略编辑、开卡时序或 Active 重读。
-3. 在现有真实 Rules Playwright 用例加入「新版识别配置：条件组按稿只读展开」。从清单打开
-   `season-probe`，展开条件组，核对真实值、两个勾选状态及不可编辑，收起后关闭回原行，全程零写入。
-   在同视口、同主题对照展开后的字段及「匹配设置」画面，覆盖桌面与 390 px；用 Tests 中的 Rules 和
-   配置包往返筛选命令跑直接受影响的浏览器用例，条件值从新表单字段核对。
+1. **B61.1-08：让 Settings 的回归测试核对新版页内预览。** 在
+   `web/tests/e2e/configuration-settings.spec.ts` 的「typed groups read Active and JSON stays on demand」
+   中，保留「配置 JSON」按钮入口；展开前、展开后和收起后都用「系统配置 JSON」核对同一预览。
+   保留 Active 的 `zh-CN` 值断言；真实 Python 对应用例的展开前断言也使用同一标签。
+2. 本轮只改测试，不改页面、下载动作或自动化。Developer 在 `web/` 运行
+   `npm run test:e2e -- configuration-settings.spec.ts -g 'typed groups read Active and JSON stays on demand'`
+   及 Tests 中的 Settings 真实浏览器筛选，核对按需查看和配置包往返；B 负责 T4 全量门禁。
 
 ## Acceptance
 
@@ -137,26 +133,29 @@ Task Base 仍为 `a8ed2ae1d56d3e1b9b026247466c36dae105d51d`，本轮从干净的
 ## B 复核
 
 ```text
-Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..49b20ae8627e9c647b45d17b899fad5f7bcac885
+Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..38999b906205e62b22095e2c9980a5d2da68c5cf
 Decision: FIX REQUIRED
-Task blockers: B61.1-07
+Task blockers: B61.1-08（T4 验收门禁）
 Slice Required Outcomes / Surfaces all satisfied: NO
 Next: SAME TASK FIX LOOP
 ```
 
-- **B61.1-07（P1）** 在 390 px 浅色页面，从「识别配置」查看 `season-probe` 并展开「条件组 1」。
-  固定稿将条件分成只读字段，下方有「匹配设置」，可直接核对优先级 122、得分 100，并看到「命中后停止」
-  和「参与匹配」均已勾选。实际页面将条件和设置压成文字摘要，没有显示「参与匹配」的勾选状态。
-  关闭可正常返回清单。
+- **B61.1-07 已修复。** 从「识别配置」查看 `season-probe`，桌面和 390 px 均能展开只读字段，
+  核对优先级 122、得分 100 和两个勾选项；键盘收起、关闭回原行，全程零写请求。
+- **B61.1-08：Settings 的全量 Web 回归仍查找旧预览。** 从「系统设置 → 配置工具」点「配置 JSON」，
+  实际出现新版「系统配置 JSON」，可核对生效字段并收起；Node 浏览器用例仍找旧的「配置 JSON」文本框，
+  超时后没能验到内容或收起步骤。真实 Python/SQLite 的相同旅程及下载、导入均通过。
 
-生产 Web 构建通过；Python Rules 116 项、真实 Python/API/SQLite Rules 4 项及 Settings 3 项通过。
-B61.1-04 至 -06 已复验：卡宽和交接轨迹对齐，三个关闭入口不显示迟到详情，另一会话移除对象后键盘能返回
-清单继续查看。T4 全量门禁留到修复候选。截图和日志在 Git common dir 的
-`validation-evidence/49b20ae8/task61.1-b/`（`expanded-condition-*.png` 和 `expanded-condition.log`）。
+生产构建、类型、lint、格式、Python 静态检查、样例加载及 wheel 安装检查通过。真实浏览器：条件组 2 项、
+Settings 18 项通过。默认浏览器回归 51 项通过、2 项失败后停止；另一项是合入的自动化入口用例仍要求
+默认「新建自动化任务」链接带 `tab=definitions`，不列入本 Task。Docker 镜像已构建，Colima 找不到宿主
+临时目录里的测试配置，四服务安全验收未开始；由 B 换到可挂载的临时目录复验。Python、Web 单测和其余真实浏览器
+全量套件提前停止。日志、trace 与截图见
+Git common dir 的 `validation-evidence/38999b90/task61.1-b/`。
 
-Slice 复点：RO-1 五标签真实清单与 RO-7 系统设置退役已接通；RO-2、RO-5 已接通只读链路，展开条件组待按稿修复，
-识别配置原子写入和其他开卡尚未交付。RO-3 识别选库与运行时消费、RO-4 四类策略表单定稿、RO-6 六类提交反馈
-与原请求核对，以及拒绝旧输入、新版配置包和备份往返均待后续。继续 Task 61.1，不另开 Task。
+Slice 复点：RO-1 五标签、RO-7 系统设置退役已接通；RO-2 和 RO-5 的只读链路已复验，原子写入和其他开卡
+尚未交付。RO-3 运行时选库、RO-4 四类策略表单、RO-6 提交与核对、AC-01 的旧输入拒绝及新版配置包和备份往返
+仍待后续。本轮继续 Task 61.1。
 
 ## 已合入的独立验收记录
 
