@@ -215,12 +215,13 @@ def request(
 
 
 def publish_initial_configuration(api, document: dict) -> dict:
-    status, body = request(
-        api,
-        "/api/configuration/publish",
-        method="POST",
-        body={"document": document},
-    )
+    with patch.dict("os.environ", {"TMDB_ACCESS_TOKEN": "fixture-provider-token"}):
+        status, body = request(
+            api,
+            "/api/configuration/publish",
+            method="POST",
+            body={"document": document},
+        )
     assert status == 200, body
     return body
 
@@ -4655,12 +4656,13 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                     }
                 )
                 (root / "target" / "Unreferenced").mkdir(parents=True, exist_ok=True)
-                status, saved = request(
-                    api,
-                    "/api/configuration/publish",
-                    method="POST",
-                    body={"document": corrected},
-                )
+                with patch.dict("os.environ", {"TMDB_ACCESS_TOKEN": "fixture-provider-token"}):
+                    status, saved = request(
+                        api,
+                        "/api/configuration/publish",
+                        method="POST",
+                        body={"document": corrected},
+                    )
                 self.assertEqual(status, 200, saved)
                 current_active = service.active()
                 active_id = current_active.revision_id
