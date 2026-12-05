@@ -408,6 +408,7 @@ class MediaFlowApi:
         principals: tuple[ResolvedApiPrincipal, ...] = (),
         account_service: AccountService | None = None,
         maximum_active_jobs: int | None = None,
+        initial_maximum_active_jobs: int = 100,
         system_status=None,
         metadata_policies=(),
         configuration_service: ManagedConfigurationService | None = None,
@@ -750,7 +751,9 @@ class MediaFlowApi:
         self._runtime_binding = self._build_runtime_binding(
             snapshot_id=configuration_snapshot_id,
             snapshot_digest=configuration_snapshot_digest,
-            maximum_active_jobs=100 if maximum_active_jobs is None else maximum_active_jobs,
+            maximum_active_jobs=(
+                initial_maximum_active_jobs if maximum_active_jobs is None else maximum_active_jobs
+            ),
             system_status=system_status,
             metadata_policies=tuple(metadata_policies),
         )

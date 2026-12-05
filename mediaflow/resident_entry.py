@@ -1149,8 +1149,8 @@ def _serve_api(
         app = MediaFlowApi(
             repository,
             account_service=AccountService(repository),
-            maximum_active_jobs=(
-                None if management_only else configuration.automation_maximum_active_jobs
+            initial_maximum_active_jobs=(
+                100 if management_only else configuration.automation_maximum_active_jobs
             ),
             system_status=(
                 None if management_only else build_configuration_snapshot(configuration)

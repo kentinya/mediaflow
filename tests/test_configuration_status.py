@@ -765,6 +765,179 @@ class ConfigurationPublicationTests(unittest.TestCase):
                 self.assertEqual(right_service.active().digest, winner["digest"])
                 self.assertEqual(len(left_service.repository.list_revisions()), 2)
 
+    def test_full_json_capacity_applies_to_an_already_prepared_files_summary(self) -> None:
+        from datetime import UTC, datetime, timedelta
+        from uuid import uuid4
+
+        from mediaflow.application.accounts import AccountService
+        from mediaflow.application.metadata import MetadataProviderRegistry
+        from mediaflow.application.strategy_test import SyntheticMetadataProvider
+        from mediaflow.domain.metadata import MediaCandidate, MediaType
+        from mediaflow.domain.task_persistence import PersistentTaskStatus
+        from mediaflow.domain.task_scheduling import TaskQueueState
+        from tests.resident_entry_fixtures import run_resident_step
+        from tests.test_management_setup import request as session_request
+        from tests.test_media_discovery import _DiscoveryFixture
+
+        fixture = _DiscoveryFixture()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        fixture.database, _, config = self._bootstrap(fixture.root)
+        modified = datetime.now(UTC) - timedelta(hours=1)
+        first = fixture.media("Movies/One.2001.mkv", modified_at=modified)
+        second = fixture.media("Movies/Two.2002.mkv", modified_at=modified)
+        provider = SyntheticMetadataProvider(
+            tuple(
+                MediaCandidate(
+                    "tmdb",
+                    str(year),
+                    MediaType.MOVIE,
+                    title,
+                    year=year,
+                    genres=("Animation",),
+                    countries=("JP",),
+                )
+                for title, year in (("One", 2001), ("Two", 2002))
+            )
+        )
+
+        def serve(app, **_):
+            repository = app._repository
+            setup_code, _ = AccountService(repository).issue_first_admin_code()
+            headers = {}
+            code, result = session_request(
+                app,
+                "/api/auth/bootstrap",
+                method="POST",
+                token=None,
+                response_headers=headers,
+                body={"username": "admin", "password": "correct-horse", "code": setup_code},
+            )
+            self.assertEqual(201, code, result)
+            cookie = headers["Set-Cookie"].split(";", 1)[0]
+
+            def call(path, **kwargs):
+                return session_request(app, path, cookie=cookie, **kwargs)
+
+            def publish(document, baseline):
+                code, result = call(
+                    "/api/configuration/publish",
+                    method="POST",
+                    body={
+                        "document": document,
+                        "expectedActiveRevisionId": baseline["revisionId"],
+                        "expectedActiveVersion": baseline["revisionSequence"],
+                        "expectedActiveDigest": baseline["digest"],
+                    },
+                )
+                self.assertEqual(200, code, result)
+                return result
+
+            def admit(source):
+                code, result = call(
+                    "/api/resource-libraries/library/files/discoveries",
+                    method="POST",
+                    body={
+                        "paths": [source.relative_to(fixture.source_root).as_posix()],
+                        "autoPrepare": True,
+                        "requestId": str(uuid4()),
+                    },
+                )
+                self.assertEqual(202, code, result)
+                return result["organizeTaskId"]
+
+            def drive_to(task_id, queue_state):
+                for _ in range(8):
+                    code, output = run_resident_step("worker", config)
+                    self.assertEqual(0, code, output)
+                    if repository.get_task_scheduling(task_id).queue_state == queue_state:
+                        return
+                self.assertEqual(queue_state, repository.get_task_scheduling(task_id).queue_state)
+
+            code, status = call("/api/configuration/status")
+            self.assertEqual(200, code, status)
+            document = fixture.document(attachments=True)
+            document.pop("_examples", None)
+            document["automation"]["maximumActiveJobs"] = 100
+            previous = publish(document, status["active"])
+            task_id = admit(first)
+            drive_to(task_id, TaskQueueState.WAITING_HUMAN)
+            task = repository.get_task(task_id)
+            self.assertEqual(previous["revisionId"], task.configuration_snapshot_id)
+            self.assertEqual(previous["digest"], task.configuration_snapshot_digest)
+            preview_id = repository.get_media_discovery_for_task(task_id).preview_id
+            preview = repository.get_manual_preview(preview_id)
+            path = f"/api/operations/organize/previews/{preview_id}"
+            code, summary = call(path)
+            self.assertEqual(200, code, summary)
+            (item,) = [item for item in summary["items"] if item["status"] == "previewed"]
+            confirmation = {
+                "confirmation": True,
+                "itemIds": [item["itemId"]],
+                "expectedIntentVersion": summary["intentVersion"],
+                "allowOverwrite": False,
+                "allowSourceCleanup": False,
+            }
+
+            document["automation"]["maximumActiveJobs"] = 1
+            current = publish(document, previous)
+            code, settings = call("/api/system/settings")
+            self.assertEqual(200, code, settings)
+            self.assertEqual(
+                1, settings["sections"]["Automation"]["automation.maximumActiveJobs"]["value"]
+            )
+            competitor = admit(second)
+            self.assertEqual(
+                current["revisionId"], repository.get_task(competitor).configuration_snapshot_id
+            )
+            self.assertEqual(1, repository.count_scheduled_capacity_use())
+
+            code, refused = call(f"{path}/execute", method="POST", body=confirmation)
+            self.assertEqual(409, code, refused)
+            self.assertEqual("capacity_full", refused["error"]["code"])
+            self.assertEqual("none", refused["error"]["details"]["sideEffects"])
+            self.assertEqual(task, repository.get_task(task_id))
+            self.assertEqual(preview, repository.get_manual_preview(preview_id))
+            self.assertIs(
+                TaskQueueState.WAITING_HUMAN, repository.get_task_scheduling(task_id).queue_state
+            )
+            self.assertEqual((), repository.list_manual_executions_for_preview(preview_id))
+            self.assertEqual(1, repository.count_scheduled_capacity_use())
+            self.assertTrue(first.is_file())
+            self.assertTrue(second.is_file())
+            self.assertEqual([], list(fixture.target_root.iterdir()))
+
+            drive_to(competitor, TaskQueueState.WAITING_HUMAN)
+            self.assertEqual(0, repository.count_scheduled_capacity_use())
+            code, accepted = call(f"{path}/execute", method="POST", body=confirmation)
+            self.assertEqual(202, code, accepted)
+            self.assertEqual(task_id, accepted["taskId"])
+            drive_to(task_id, TaskQueueState.SETTLED)
+            self.assertIs(PersistentTaskStatus.COMPLETED, repository.get_task(task_id).status)
+            self.assertEqual(
+                previous["revisionId"], repository.get_task(task_id).configuration_snapshot_id
+            )
+            self.assertEqual(
+                previous["digest"], repository.get_task(task_id).configuration_snapshot_digest
+            )
+            self.assertFalse(first.exists())
+            self.assertTrue(second.is_file())
+            target = fixture.target_root / item["plan"]["destination"]["storageRelativePath"]
+            self.assertTrue(target.is_file())
+
+        stderr = io.StringIO()
+        with (
+            patch.dict(os.environ, {"TMDB_TOKEN": "local-fixture-token"}, clear=True),
+            patch("mediaflow.production_wsgi.serve", side_effect=serve) as server,
+            patch(
+                "mediaflow.resident_entry.metadata_provider_registry_from_environment",
+                return_value=MetadataProviderRegistry((provider,)),
+            ),
+        ):
+            code = run_api_entry(config, stderr=stderr, skip_preflight=False)
+        self.assertEqual(0, code, stderr.getvalue())
+        server.assert_called_once()
+
     def test_publish_and_explicit_replacement_with_missing_media_mounts(self) -> None:
         from scripts.make_deployment_config import make_deployment_configuration
 
