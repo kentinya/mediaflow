@@ -25,7 +25,7 @@ Planner / Reviewer: B
 ## 新版设计基准
 
 对照 [Slice 固定稿](SLICE.md#用户目标与授权) `bed63a69…be771`。本次换版只改 RO-6／AC-04 的提交反馈，
-「查看」的样式、开卡时序和恢复不变。B61.1-04 至 -07 已复验；本轮只修 B61.1-08。
+「查看」的样式、开卡时序和恢复不变。B61.1-04 至 -08 已复验。
 六类写操作的统一 8 秒收卡提示、首次刷新只核对一次、不恢复本次表单或草稿，留接续 Task。
 
 ## 唯一入口与显示范围
@@ -61,15 +61,10 @@ Planner / Reviewer: B
    `cubic-bezier(.24,.65,.35,1)`。按稿保留正常进场、失败/超时切换与关闭退场，不以现有组件默认动效替代。
    减动效按稿去掉旋转、尺寸和内容过渡，仍保留可读状态。
 
-### 本轮修复指导
+### 本轮修复验收
 
-1. **B61.1-08：让 Settings 的回归测试核对新版页内预览。** 在
-   `web/tests/e2e/configuration-settings.spec.ts` 的「typed groups read Active and JSON stays on demand」
-   中，保留「配置 JSON」按钮入口；展开前、展开后和收起后都用「系统配置 JSON」核对同一预览。
-   保留 Active 的 `zh-CN` 值断言；真实 Python 对应用例的展开前断言也使用同一标签。
-2. 本轮只改测试，不改页面、下载动作或自动化。Developer 在 `web/` 运行
-   `npm run test:e2e -- configuration-settings.spec.ts -g 'typed groups read Active and JSON stays on demand'`
-   及 Tests 中的 Settings 真实浏览器筛选，核对按需查看和配置包往返；B 负责 T4 全量门禁。
+**B61.1-08 已复验通过。** 仍从「配置 JSON」按钮进入；同一「系统配置 JSON」预览在展开前不显示，
+展开后读到 Active 的 `zh-CN`，收起后移除。产品代码未改。本 Task 没有新增开发修复项。
 
 ## Acceptance
 
@@ -128,29 +123,24 @@ Planner / Reviewer: B
 ## B 复核
 
 ```text
-Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..38999b906205e62b22095e2c9980a5d2da68c5cf
-Decision: FIX REQUIRED
-Task blockers: B61.1-08（T4 验收门禁）
+Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..0ef8366356398e00a3e71598b739c2214602ab2e
+Decision: T4 GATE FAILED — NOT PASS
+Task blockers: 无待 Developer 修复项；自动化旧断言不在本 Task
 Slice Required Outcomes / Surfaces all satisfied: NO
-Next: SAME TASK FIX LOOP
+Next: READY FOR B REVIEW；确认自动化测试修正范围后继续 T4
 ```
 
-- **B61.1-07 已修复。** 从「识别配置」查看 `season-probe`，桌面和 390 px 均能展开只读字段，
-  核对优先级 122、得分 100 和两个勾选项；键盘收起、关闭回原行，全程零写请求。
-- **B61.1-08：Settings 的全量 Web 回归仍查找旧预览。** 从「系统设置 → 配置工具」点「配置 JSON」，
-  实际出现新版「系统配置 JSON」，可核对生效字段并收起；Node 浏览器用例仍找旧的「配置 JSON」文本框，
-  超时后没能验到内容或收起步骤。真实 Python/SQLite 的相同旅程及下载、导入均通过。
-
-生产构建、类型、lint、格式、Python 静态检查、样例加载及 wheel 安装检查通过。真实浏览器：条件组 2 项、
-Settings 18 项通过。默认浏览器回归 51 项通过、2 项失败后停止；另一项是合入的自动化入口用例仍要求
-默认「新建自动化任务」链接带 `tab=definitions`，不列入本 Task。Docker 镜像已构建，Colima 找不到宿主
-临时目录里的测试配置，四服务安全验收未开始；由 B 换到可挂载的临时目录复验。Python、Web 单测和其余真实浏览器
-全量套件提前停止。日志、trace 与截图见
-Git common dir 的 `validation-evidence/38999b90/task61.1-b/`。
+- **Settings：** 生产构建通过；Node 预览 1 项、真实 Python/SQLite Settings 3 项通过，
+  包括按需查看、系统设置规则入口退役和配置包往返。
+- **T4 失败原因：** `automation.spec.ts` 仍要求「新建自动化任务」的默认地址带
+  `tab=definitions`，当前默认地址省略该参数。真实 Python/SQLite 从该按钮打开新建卡、
+  取消返回原列表和保存后读回新任务，2 项通过。旧断言来自已合入的自动化范围，本 Task 不改。
+- 本轮没有重跑完整 T4；全量回归和 Docker 四服务安全验收由 B 继续。当前日志和失败 trace 在
+  Git common dir 的 `validation-evidence/0ef83663/task61.1-b/`；上轮记录在 `8c0f3f19:TASK.md`。
 
 Slice 复点：RO-1 五标签、RO-7 系统设置退役已接通；RO-2 和 RO-5 的只读链路已复验，原子写入和其他开卡
 尚未交付。RO-3 运行时选库、RO-4 四类策略表单、RO-6 提交与核对、AC-01 的旧输入拒绝及新版配置包和备份往返
-仍待后续。本轮继续 Task 61.1。
+仍待后续。Task 61.1 留在 B 复核，不开新 Task。
 
 ## 已合入的独立验收记录
 
