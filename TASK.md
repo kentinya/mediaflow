@@ -127,29 +127,28 @@ Planner / Reviewer: B
 ## B 复核
 
 ```text
-Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..c46503bf82f193653698a8ac831b078338567446
+Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..cc70f7e92ccfe4252fce553ec323d2f5d0815dc5
 Decision: T4 INCOMPLETE — NOT PASS
 Task blockers: 无待 Developer 修复项
 Slice Required Outcomes / Surfaces all satisfied: NO
-Next: READY FOR B REVIEW；由 B 核对独立自动化回归并补齐 T4
+Next: READY FOR B REVIEW；存储浏览器用例修正待授权，B 负责补齐 T4
 ```
 
-- **Settings：** 生产构建通过；Node 预览 1 项、真实 Python/SQLite Settings 3 项通过，
-  包括按需查看、系统设置规则入口退役和配置包往返。
-- **独立门禁修正：** 经用户授权，B 在 `74def70f` 只更新 `automation.spec.ts` 的一条旧断言。
-  从「新建自动化任务」打开卡片、取消后回同一清单，且无写入。单例及回归分片均通过；
-  Settings 预览在同一分片通过。生产构建字节与上一轮一致。
-- **真实浏览器：** 生产构建上 Rules 30 项、Settings 18 项通过。默认端口上的「整理意图 → 保存选择」也已通过。
-- **浏览器全量回归未通过：** 233 项通过，1 项失败后停止，111 项未跑。用户从系统设置切换浅色主题，
-  在探索里搜索并退出，再到自动化。现在在「自动化统计」卡看到「自动化任务数」；
-  用例仍找 `46cab743` 移除的列表底部计数，在验证对比度前就失败。
-- **单测：** Python 跑 2412 项，1 项失败、7 项跳过。失败是本 Task 的测试分工标题未采用模板；
-  已对齐标题，发布安全单测 8 项通过。Web 单测已观察到自动化移除套件 14 项失败，整套结果待收齐。
-  两处自动化回归均未改动。
-- Docker 四服务安全验收通过：改用可挂载的隔离临时目录，核对首次设置、静态页面、权限拒绝、
-  Worker 重启及真实整理任务完成。
-- 本轮日志及浏览器 trace 在 Git common dir 的 `validation-evidence/c46503bf/task61.1-b/`；
-  Docker 与上一轮专项验证在 `validation-evidence/54b7a316/task61.1-b-authorized-test/`。
+- **真实浏览器：** 复用生产构建上 Rules 30 项、Settings 18 项通过的结果，涵盖首次初始化、识别精确查看、
+  开卡动效、系统设置 JSON 预览和完整配置包往返。核对构建 SHA-256 没有变化。
+- **授权的自动化测试：** `74def70f` 核对新建后取消回原清单；`cc70f7e9` 核对浅色主题下
+  「自动化统计」的任务计数（桌面及 390 px 的对比度、窄屏无溢出、零写入），并把移除单测改为
+  从实际清单滚动加载、确认后读回、丢回执时刷新核对。真实浏览器复验焦点返回与丢回执不重发，2 项通过。
+  三处修正均未改产品代码。
+- **全量与静态检查：** Python 2,405 通过、7 跳过；Web 单测 1,941 项全过。Web 类型、lint、格式和完整范围
+  `git diff --check` 通过。复用生产构建、Wheel 安装验收及 Docker 四服务安全结果。
+- **浏览器全量 344 通过、1 失败：** 存储管理 → 本地媒体 → 更多 → 复制。首次保存遇到依赖失败，
+  再次保存因另一操作发布新 Active 被拒绝，卡片保留输入。点击「重新读取」，复制源没变化，页面清掉旧错误
+  并恢复「保存副本」，只发读取请求。浏览器用例仍等待 `46cab743` 删除的「复制源配置未变化」提示。
+  该用例未改；获授权后只更新此断言，验证输入保留、保存重新可用、重读零写入。
+- 本轮全量、构建摘要与 trace 在 Git common dir 的 `validation-evidence/f614f7e0/task61.1-b-automation/`；
+  Rules 和 Settings 在 `validation-evidence/c46503bf/task61.1-b/`；Docker 在
+  `validation-evidence/54b7a316/task61.1-b-authorized-test/`。
 
 Slice 复点：RO-1 五标签、RO-7 系统设置退役已接通；RO-2 和 RO-5 的只读链路已复验，原子写入和其他开卡
 尚未交付。RO-3 运行时选库、RO-4 四类策略表单、RO-6 提交与核对、AC-01 的旧输入拒绝及新版配置包和备份往返
