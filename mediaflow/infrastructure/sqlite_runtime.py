@@ -378,7 +378,8 @@ from mediaflow.infrastructure.sqlite_initialization import execute_script
 # stage never reached such a boundary has no row, and the migration backfills
 # nothing: no existing Task, TaskItem, Result, pin, authorization or Job row is
 # rewritten, re-labelled or made executable by the upgrade.
-SCHEMA_VERSION = 60
+# Schema 61 marks stores created with the two new token scopes; no older store is migrated.
+SCHEMA_VERSION = 61
 
 # Web accounts, server-side sessions, host-issued one-time codes and scoped API
 # tokens are part of the same runtime store as Tasks.  Only password hashes and

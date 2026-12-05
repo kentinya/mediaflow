@@ -6750,9 +6750,8 @@ class MediaFlowApi:
         browser cookie when it is missing, expired or revoked.
         """
 
-        header = str(environ.get("HTTP_AUTHORIZATION", ""))
-        cookie_token = self._session_cookie_value(environ)
-        if header:
+        if "HTTP_AUTHORIZATION" in environ:
+            header = str(environ["HTTP_AUTHORIZATION"])
             prefix = "Bearer "
             candidate = header[len(prefix) :] if header.startswith(prefix) else ""
             valid = (
@@ -6770,6 +6769,7 @@ class MediaFlowApi:
                 if hmac.compare_digest(presented, principal.token):
                     matched = principal
             return matched, False
+        cookie_token = self._session_cookie_value(environ)
         if self._accounts is None or not cookie_token:
             return None, False
         account = self._accounts.authenticate(
@@ -11415,7 +11415,13 @@ class MediaFlowApi:
 
         permissions = principal.permissions
         manage = ApiPermission.MANAGE_CONFIGURATION in permissions
-        dry_run = ApiPermission.EXECUTE_MANUAL_ORGANIZE in permissions
+        run_once_reason = self._organize_unavailable_reason(
+            ApiPermission.EXECUTE_MANUAL_ORGANIZE in permissions,
+            ApiPermission.EXECUTE_MANUAL_ORGANIZE,
+            "the connected API principal cannot execute an organizing Run once",
+        )
+        if run_once_reason is None and isinstance(principal, AuthenticatedApiToken):
+            run_once_reason = "Run once requires an administrator Web session"
         not_active_reason = (
             "this definition was removed; retained history is read-only and cannot be run"
         )
@@ -11445,16 +11451,8 @@ class MediaFlowApi:
                 # from the published definition's own ResourceLibrary/sub-scope,
                 # so no file picker is involved.  A *disabled* published schedule
                 # is explicitly runnable once; retained history is not.
-                "available": dry_run and in_active,
-                "reason": (
-                    not_active_reason
-                    if not in_active
-                    else self._organize_unavailable_reason(
-                        dry_run,
-                        ApiPermission.EXECUTE_MANUAL_ORGANIZE,
-                        "the connected API principal cannot execute an organizing Run once",
-                    )
-                ),
+                "available": run_once_reason is None and in_active,
+                "reason": run_once_reason if in_active else not_active_reason,
                 "method": "POST",
                 "path": f"/api/operations/automation/task-definitions/{definition_id}/run-once",
                 "sideEffects": "none",
@@ -14299,6 +14297,19 @@ class MediaFlowApi:
             return self._response(start_response, 200, service.document(discovery))
         if method == "POST":
             self._require(principal, ApiPermission.EXECUTE_MANUAL_ORGANIZE)
+            if isinstance(principal, AuthenticatedApiToken):
+                return self._error(
+                    start_response,
+                    403,
+                    "automation_web_session_required",
+                    "Run once requires an administrator Web session",
+                    details={
+                        "durableState": "no_work_started",
+                        "sideEffects": "none",
+                        "retrySafe": False,
+                        "nextAction": "sign in to the Web console and confirm Run once there",
+                    },
+                )
             self._require_empty_query(environ, "automation definition Run once")
             document = self._document(environ)
             allowed = {

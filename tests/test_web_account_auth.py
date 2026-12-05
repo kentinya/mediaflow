@@ -13,7 +13,7 @@ from unittest.mock import patch
 from mediaflow.application.accounts import AccountService
 from mediaflow.application.api_tokens import ApiTokenService
 from mediaflow.domain.accounts import Account, AccountAuthenticationError
-from mediaflow.domain.security import ApiRole
+from mediaflow.domain.security import ROLE_PERMISSIONS, ApiPermission, ApiRole
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION, SQLiteTaskRepository
 from mediaflow.interfaces.service_api import MediaFlowApi
 
@@ -33,11 +33,13 @@ def request(
     host=HOST,
     source="127.0.0.1",
     forwarded_proto=None,
+    query="",
 ):
     body = b"" if document is None else json.dumps(document).encode("utf-8")
     environ = {
         "REQUEST_METHOD": method,
         "PATH_INFO": path,
+        "QUERY_STRING": query,
         "CONTENT_LENGTH": str(len(body)),
         "wsgi.input": io.BytesIO(body),
         "REMOTE_ADDR": source,
@@ -690,92 +692,98 @@ class WebAccountAuthTests(unittest.TestCase):
             cookie=cookie,
             origin=ORIGIN,
         )[1]
-        analysis_token = request(
+        status, admin_token, _ = request(
             self.api,
             "POST",
             "/api/auth/tokens",
-            document={
-                "name": "organize",
-                "scope": "read_and_analysis",
-                "expiresInDays": 30,
-            },
+            document={"name": "organize", "scope": "admin", "expiresInDays": 30},
             cookie=cookie,
             origin=ORIGIN,
-        )[1]
-        self.assertEqual(["read", "submit_dry_run"], analysis_token["permissions"])
+        )
+        self.assertEqual(201, status, admin_token)
+        self.assertEqual("admin", admin_token["scope"])
+        self.assertEqual(
+            ROLE_PERMISSIONS[ApiRole.ADMIN] - {ApiPermission.GRANT_UNATTENDED_EXECUTION},
+            set(admin_token["permissions"]),
+        )
 
-        for token in (read_token, analysis_token):
+        for token in (read_token, admin_token):
+            bearer = f"Bearer {token['token']}"
+            self.assertEqual(request(self.api, "GET", "/api/tasks", authorization=bearer)[0], 200)
+            for method, path, body in (
+                ("GET", "/api/auth/tokens", None),
+                ("POST", "/api/auth/tokens", {"name": "forbidden"}),
+                ("POST", f"/api/auth/tokens/{token['tokenId']}/revoke", {}),
+            ):
+                with self.subTest(method=method, path=path, scope=token["scope"]):
+                    self.assertEqual(
+                        request(
+                            self.api,
+                            method,
+                            path,
+                            document=body,
+                            cookie=cookie,
+                            origin=ORIGIN,
+                            authorization=bearer,
+                        )[0],
+                        403,
+                    )
+            self.assertEqual(
+                request(self.api, "GET", "/api/auth/session", authorization=bearer)[0], 401
+            )
             self.assertEqual(
                 request(
                     self.api,
-                    "GET",
-                    "/api/tasks",
-                    authorization=f"Bearer {token['token']}",
+                    "POST",
+                    "/api/auth/password",
+                    document={"currentPassword": "correct-horse", "newPassword": "second-horse"},
+                    origin=ORIGIN,
+                    authorization=bearer,
                 )[0],
-                200,
+                401,
             )
 
-        # The analysis route is the existing manual intent preview entry.  A
-        # read-only token is refused before any service lookup; the analysis
-        # token passes that business permission and reaches the service state.
-        analysis_path = "/api/operations/organize/intents/missing/previews"
-        self.assertEqual(
-            request(
-                self.api,
-                "POST",
-                analysis_path,
-                document={"expectedVersion": 1},
-                authorization=f"Bearer {read_token['token']}",
-            )[0],
-            403,
-        )
-        self.assertNotEqual(
-            request(
-                self.api,
-                "POST",
-                analysis_path,
-                document={"expectedVersion": 1},
-                authorization=f"Bearer {analysis_token['token']}",
-            )[0],
-            403,
-        )
-
-        # Token administration, schedule publication and confirmed execution
-        # stay reserved to the administrator Web session.
-        for path, document in (
-            ("/api/automation/task-definitions", {}),
-            (
-                "/api/operations/organize/previews/missing/execute",
-                {"confirmation": True, "itemIds": ["missing"], "expectedIntentVersion": 1},
-            ),
+        for invalid in (
+            {"scope": "read_and_analysis"},
+            {"scope": "unknown"},
+            {"scope": 1},
+            {"permissions": ["read"]},
+            {"expiresInDays": 0},
+            {"name": "  "},
         ):
-            for token in (read_token, analysis_token):
-                self.assertEqual(
-                    request(
-                        self.api,
-                        "POST",
-                        path,
-                        document=document,
-                        authorization=f"Bearer {token['token']}",
-                    )[0],
-                    403,
+            with self.subTest(invalid=invalid):
+                status, refused, _ = request(
+                    self.api,
+                    "POST",
+                    "/api/auth/tokens",
+                    document={"name": "invalid", **invalid},
+                    cookie=cookie,
+                    origin=ORIGIN,
                 )
+                self.assertEqual(400, status, refused)
+        listing = request(self.api, "GET", "/api/auth/tokens", cookie=cookie)[1]
+        self.assertEqual({"read_only", "admin"}, {item["scope"] for item in listing["items"]})
+        self.assertEqual(2, len(listing["items"]))
 
-        expired = ApiTokenService(
-            self.repository,
-            clock=lambda: datetime.now(UTC) - timedelta(days=2),
-        ).issue(
-            account_id=grant.account.account_id,
-            name="expired-monitor",
-            scope="read_only",
-            expires_in_days=1,
-        )
+        with patch.object(
+            self.api._api_tokens, "_clock", return_value=datetime.now(UTC) - timedelta(days=2)
+        ):
+            status, expired, _ = request(
+                self.api,
+                "POST",
+                "/api/auth/tokens",
+                document={"name": "expired-admin", "scope": "admin", "expiresInDays": 1},
+                cookie=cookie,
+                origin=ORIGIN,
+            )
+        self.assertEqual(201, status, expired)
         self.assertEqual(
             request(
                 self.api,
                 "GET",
                 "/api/tasks",
-                authorization=f"Bearer {expired.token}",
+                authorization=f"Bearer {expired['token']}",
+                cookie=cookie,
             )[0],
             401,
         )
@@ -805,7 +813,7 @@ class WebAccountAuthTests(unittest.TestCase):
                 self.api,
                 "GET",
                 "/api/tasks",
-                authorization=f"Bearer {analysis_token['token']}",
+                authorization=f"Bearer {admin_token['token']}",
             )[0],
             200,
         )
@@ -813,18 +821,19 @@ class WebAccountAuthTests(unittest.TestCase):
         statuses = {item["name"]: item["status"] for item in listing["items"]}
         self.assertEqual("revoked", statuses["monitor"])
         self.assertEqual("active", statuses["organize"])
-        self.assertEqual("expired", statuses["expired-monitor"])
+        self.assertEqual("expired", statuses["expired-admin"])
 
         # An explicit invalid Authorization header is authoritative even when a
         # valid browser cookie is also present.
-        status, denied, _ = request(
-            self.api,
-            "GET",
-            "/api/tasks",
-            cookie=cookie,
-            authorization=f"Bearer {read_token['token']}",
-        )
-        self.assertEqual(401, status, denied)
+        for header in (f"Bearer {read_token['token']}", "Bearer mf_invalid", ""):
+            status, denied, _ = request(
+                self.api,
+                "GET",
+                "/api/tasks",
+                cookie=cookie,
+                authorization=header,
+            )
+            self.assertEqual(401, status, denied)
         self.assertEqual(
             request(self.api, "GET", "/api/tasks", cookie=cookie)[0],
             200,
@@ -835,7 +844,7 @@ class WebAccountAuthTests(unittest.TestCase):
         token_principals = {item.principal_id for item in audit}
         self.assertIn(grant.account.account_id, token_principals)
         self.assertIn(read_token["tokenId"], token_principals)
-        self.assertIn(analysis_token["tokenId"], token_principals)
+        self.assertIn(admin_token["tokenId"], token_principals)
         encoded = json.dumps(
             [
                 {
@@ -848,7 +857,7 @@ class WebAccountAuthTests(unittest.TestCase):
             ]
         )
         self.assertNotIn(read_token["token"], encoded)
-        self.assertNotIn(analysis_token["token"], encoded)
+        self.assertNotIn(admin_token["token"], encoded)
 
     def test_api_tokens_survive_same_version_reopen_and_revocation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

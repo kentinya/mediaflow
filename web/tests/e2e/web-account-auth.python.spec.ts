@@ -1038,7 +1038,7 @@ test("[Task60.1] a competing setup submission is rejected and points the operato
   }
 });
 
-test("an empty instance completes first-administrator setup from the entry", async ({
+test("an empty instance completes first-administrator setup and issues two token scopes", async ({
   page,
   request,
 }) => {
@@ -1068,6 +1068,39 @@ test("an empty instance completes first-administrator setup from the entry", asy
         await request.get(`${harness.base}/__harness__/account-state`)
       ).json(),
     ).toEqual({ accountCount: 1, firstAdministratorRequired: false });
+
+    await page.getByRole("button", { name: "API 令牌", exact: true }).click();
+    const panel = page.getByRole("region", { name: "API 令牌" });
+    await expect(panel.getByLabel("权限")).toHaveValue("read_only");
+    await expect(panel.getByLabel("有效期（天）")).toHaveValue("90");
+    const issue = panel.getByRole("button", { name: "签发令牌" });
+    await issue.click();
+    await expect(panel.getByText("填写脚本或集成名称。")).toBeVisible();
+    await expect(panel.getByText("尚未签发 API 令牌。")).toBeVisible();
+
+    await panel.getByLabel("令牌名称").fill("monitor\tinvalid");
+    await issue.click();
+    await expect(
+      panel.getByText("API 令牌签发失败", { exact: true }),
+    ).toBeVisible();
+    await expect(panel.getByLabel("令牌名称")).toHaveValue("monitor\tinvalid");
+    await expect(panel.getByText("尚未签发 API 令牌。")).toBeVisible();
+
+    for (const [scope, label] of [
+      ["read_only", "只读"],
+      ["admin", "管理员"],
+    ] as const) {
+      await panel.getByLabel("权限").selectOption(scope);
+      await panel.getByLabel("令牌名称").fill(scope);
+      await issue.click();
+      await expect(panel.getByLabel("新令牌明文")).toHaveText(/^mf_/);
+      await panel.getByRole("button", { name: "我已保存" }).click();
+      await expect(panel.getByLabel("新令牌明文")).toHaveCount(0);
+      const row = panel.getByRole("row", { name: new RegExp(scope) });
+      await expect(
+        row.getByRole("cell", { name: label, exact: true }),
+      ).toBeVisible();
+    }
   } finally {
     harness.server.kill("SIGTERM");
     await rm(harness.directory, { recursive: true, force: true });

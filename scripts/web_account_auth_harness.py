@@ -25,8 +25,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from mediaflow.application.accounts import AccountService, hash_password  # noqa: E402
+from mediaflow.application.configuration_snapshot import ManagedConfigurationService  # noqa: E402
 from mediaflow.domain.accounts import Account  # noqa: E402
 from mediaflow.domain.security import ApiRole  # noqa: E402
+from mediaflow.infrastructure.sqlite_configuration_management import (  # noqa: E402
+    SQLiteConfigurationRepository,
+)
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository  # noqa: E402
 from mediaflow.interfaces.service_api import MediaFlowApi  # noqa: E402
 from mediaflow.interfaces.v2_ui import asset_root  # noqa: E402
@@ -41,6 +45,7 @@ class AppState:
         self.database = database
         self.lock = threading.Lock()
         self.repository = SQLiteTaskRepository(database)
+        self.configuration = SQLiteConfigurationRepository(database)
         self.accounts = AccountService(self.repository)
         self.bootstrap = {
             "version": 1,
@@ -52,6 +57,12 @@ class AppState:
         return MediaFlowApi(
             self.repository,
             account_service=self.accounts,
+            configuration_service=ManagedConfigurationService(
+                self.configuration,
+                bootstrap_database_path=str(self.database),
+                bootstrap_document=self.bootstrap,
+                management_only=True,
+            ),
             management_only=True,
             bootstrap_document=self.bootstrap,
         )
@@ -59,7 +70,9 @@ class AppState:
     def restart(self) -> None:
         with self.lock:
             self.repository.close()
+            self.configuration.close()
             self.repository = SQLiteTaskRepository(self.database)
+            self.configuration = SQLiteConfigurationRepository(self.database)
             self.accounts = AccountService(self.repository)
             self.api = self._build_api()
 

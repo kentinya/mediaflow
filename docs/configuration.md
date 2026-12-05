@@ -130,8 +130,8 @@ Active needs recovery. The same publication is available to scoped integrations 
 `POST /api/configuration/publish` and `POST /api/configuration/packages`.
 
 The configuration schema 11 store is retired together with the general CLI. This version opens only
-an empty database or one it created (configuration schema 12, runtime schema 60): a schema 11 file
-is refused before any table, marker or account row is written, and the message names the version
+an empty database or one it created (configuration schema 12, runtime schema 61): older stores
+are refused before any table, marker or account row is written, and the message names the version
 found and the version expected. There is no in-place switch, downgrade path or CLI command. Keep
 the file byte-for-byte for the version that created it when you still need its data, or start this
 version in a new empty data directory. The retired `draft-import`, `draft-validate`, `activate` and

@@ -65,6 +65,12 @@ Existing exact publication evidence, task pins and effect fences remain authorit
 a live token is necessary where its authority is required, not sufficient to execute arbitrary work.
 [Slice 62](../SLICE.md) owns acceptance; the CURRENT contract above is unchanged until acceptance.
 
+Task 62.1 checks the two scopes against the existing business actions. Publishing a new or changed
+scheduled execution authorization and starting Run once still require the Web administrator.
+Unchanged schedules keep their original authorization across unrelated publication. Runtime schema
+and store origin 61 mark a new data directory boundary; configuration schema stays 12. The
+applicability check precedes writes and does not convert older stores or their backups.
+
 ## CURRENT — Root Web and unversioned API (Slice56 PASS / CLOSED)
 
 The Python WSGI service owns the distinct `/health`, `/api/*` and root Web/static boundaries.
@@ -1057,7 +1063,7 @@ previous Active remains available when replacement fails.
 
 Startup, the container probe, host code issuance and offline restore share the read-only
 applicability boundary. It accepts fresh or supported current stores with configuration schema 12
-and runtime schema 60 when those components are present. A configuration-only store must carry
+and runtime schema 61 when those components are present. A configuration-only store must carry
 the current `store_origin` marker. Configuration schema 11 and previous runtime schemas are refused
 before startup writes; the earlier schema 11 switch is retired. Backup verification reports file
 integrity and applicability independently.

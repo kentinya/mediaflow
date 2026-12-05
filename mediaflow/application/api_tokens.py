@@ -58,7 +58,7 @@ def _validate_scope(value: object) -> ApiTokenScope:
     try:
         return ApiTokenScope(value)
     except ValueError as error:
-        raise ValueError("API token scope must be read_only or read_and_analysis") from error
+        raise ValueError("API token scope must be read_only or admin") from error
 
 
 def _validate_days(value: object) -> int:

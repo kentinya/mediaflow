@@ -12,17 +12,19 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
-from mediaflow.domain.security import ApiPermission
+from mediaflow.domain.security import ROLE_PERMISSIONS, ApiPermission, ApiRole
 
 
 class ApiTokenScope(StrEnum):
     READ_ONLY = "read_only"
-    READ_AND_ANALYSIS = "read_and_analysis"
+    ADMIN = "admin"
 
 
 SCOPE_PERMISSIONS = {
     ApiTokenScope.READ_ONLY: frozenset({ApiPermission.READ}),
-    ApiTokenScope.READ_AND_ANALYSIS: frozenset({ApiPermission.READ, ApiPermission.SUBMIT_DRY_RUN}),
+    # Scheduled execution authorization still requires a Web administrator in Task 62.1.
+    ApiTokenScope.ADMIN: ROLE_PERMISSIONS[ApiRole.ADMIN]
+    - {ApiPermission.GRANT_UNATTENDED_EXECUTION},
 }
 
 
