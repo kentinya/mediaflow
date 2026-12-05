@@ -1,14 +1,14 @@
 # Task 61.1 — 从空 Active 进入新版整理规则清单
 
-Authority: [Slice 61](SLICE.md) RO-1、RO-2 的只读部分、RO-7、AC-01 和 AC-05 的界面部分。
-按 A 提交 `724c0238` 的修订合同继续同一 Task，保留原 Base 和现有 B 复核结论。遵循
-[开发流程](docs/development-workflow.md)。
+Authority: [Slice 61](SLICE.md) RO-1、RO-2 的只读部分、RO-5 的识别查看开卡、RO-7，
+以及 AC-01、AC-03、AC-05 的对应部分。按 A 提交 `1c75f15a` 的新版设计修订继续同一 Task，
+保留原 Base 和既有 B 复核记录。遵循[开发流程](docs/development-workflow.md)。
 
 ```text
 Task ID: 61.1
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: a8ed2ae1d56d3e1b9b026247466c36dae105d51d
 Difficulty: High
 Test Level: T4
@@ -21,6 +21,12 @@ Planner / Reviewer: B
 页面从真实 Active 显示配置和策略；可从一行识别配置进入只读表单，刷新／返回不串对象。
 首次初始化仍在系统设置完成，操作员随后从共享侧栏进入整理规则。系统设置内容区只呈现系统设置及通用
 配置工具。缺失 Active、读取失败和空 Active 各有明确状态与下一步。
+
+## 本轮设计修订
+
+`378d5dd3` 保留为上一版实现检查点。当前 `RecognitionConfigurationRead.tsx` 首次读取在等待期间始终
+不开卡，失败显示页内重读提示，没有开卡超时。新版补齐只读「查看」的快读、慢读和超时恢复；本次范围
+复点不替代对上一版候选的 B 独立复验。
 
 ## 唯一入口与显示范围
 
@@ -43,6 +49,12 @@ Planner / Reviewer: B
 4. 以现有 `operations_inventory_harness.py` 和正式配置发布 API 在临时 SQLite 准备非空 Active，替换特殊 ID 浏览器用例中
    对 Settings 页面发布的依赖。从真实整理规则清单点击「查看」，验证地址、详情、刷新、重新登录和返回。另跑真实首次
    初始化与 Settings 包往返，复用现有 Playwright 配置。
+5. 仅调整识别配置「查看」的首次开卡。清单单击及合法深链共用同一路径：从发起本次查看起，前 0.5 秒不
+   显示过程，读取就绪直接打开完整卡；慢读在原清单上打开紧凑「加载中」卡，出现后至少保留 2 秒，再在
+   同一遮罩和卡壳过渡到真实详情。普通读取失败显示「加载失败」，8 秒仍未读完显示「加载超时」；关闭回
+   原清单，重开才发起新读。复用现有卡壳、焦点管理和减动效，保留 401 认证续接、403 拒绝和 404 对象
+   不存在的准确状态与返回路径。按精确对象、账号和本次开卡隔离迟到响应；同一入口重复点击不延长期限。
+   已打开卡片观察到新 Active 时，继续同 ID 自动重读并标明旧内容，不重新播放开卡过程。
 
 ## Acceptance
 
@@ -53,6 +65,9 @@ Planner / Reviewer: B
 - [ ] `..`、`"2026"`（含双引号）、`特别篇` 和 `show.A+1` 从实际清单打开精确对象，刷新及重新登录可恢复原对象，
   关闭回清单。未知对象、非法查询、读取失败和身份切换使用正确状态。查看、恢复和重新读取均零变更，已证实的旧卡片
   不会冒充当前 Active。四类策略既有编辑与发布可用。
+- [ ] 「查看」快读只出现完整卡；慢读 0.5 秒后出紧凑卡、加载态至少持续 2 秒、同卡过渡且背景不跳。
+  读取失败或 8 秒超时可关闭并从原入口重开；关闭、超时、切换对象或身份后迟到响应不得开旧卡或串内容。
+  验证桌面、390 px 与矮窗的关闭、ESC、焦点返回和减动效；保留同 ID 的 Active 重读行为。
 - [ ] 桌面和 390 px 下，空或非空 Active 的 Settings 主内容区均无整理规则链接、对象、就绪、数量或缺口。通用诊断和
   配置身份可读，页内 JSON 只显示系统配置。完整配置包可下载、再次导入，并从 `/rules` 核对识别 ID、条件及引用。
 
@@ -65,12 +80,16 @@ Planner / Reviewer: B
   `npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts -g '新版识别配置|新版规则清单'`，
   以及 `npm run test:e2e -- --config=playwright.python.automation.config.ts configuration-settings.python.spec.ts -g '规则入口退役|配置包往返|desktop Settings applies the log retention'`。
   复用现有用例框架，新增用例标题使用对应筛选词。核对 `git diff --check`。本轮测试时间少于本轮总投入的一半。
-- B：先用独立临时库复验 B61.1-03 与 Settings 退役旅程，再审查完整 Base..候选、桌面及窄屏、权限和零写入，
+- Developer：用可控时钟覆盖 0.5／2／8 秒边界，用真实浏览器延迟或阻断同一详情 GET 检查完整卡、
+  同卡交接、失败、超时、关闭后重开、迟到丢弃及零写请求。调整原「慢读不开空卡」用例，继续覆盖跨对象
+  迟到和 404 返回清单，而不是要求慢读始终不开卡。
+- B：先用独立临时库复验 B61.1-03、查看开卡与 Settings 退役旅程，再审查完整 Base..候选、桌面及窄屏、权限和零写入，
   执行适用的 [T4 门禁](docs/development-workflow.md#shared-full-regression-commands)。
 
 ## Non-goals
 
-新版规则持久化、运行时目标切换、四类表单定稿、回执切换、旧 Rules 写接口退役、部署和数据迁移留在原 Slice 边界。
+新版规则持久化、运行时目标切换、四类表单定稿、其余开卡和六类写操作的新反馈与回执、旧 Rules 写接口退役
+不在本 Task；部署和数据迁移边界不变。
 
 ## Developer 交接
 
