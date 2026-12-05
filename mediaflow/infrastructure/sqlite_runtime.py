@@ -18910,6 +18910,7 @@ class SQLiteTaskRepository:
         now: datetime,
         stage: TaskMachineStage = TaskMachineStage.ANALYSIS,
         api_token_id: str | None = None,
+        additional_token_permissions: tuple[ApiPermission, ...] = (),
     ) -> MediaDiscovery:
         """Re-register one human-waiting Task's analysis and its discovery atomically.
 
@@ -18931,7 +18932,10 @@ class SQLiteTaskRepository:
             try:
                 if api_token_id is not None:
                     require_live_api_token(
-                        self._connection, api_token_id, ApiPermission.SUBMIT_DRY_RUN
+                        self._connection,
+                        api_token_id,
+                        ApiPermission.SUBMIT_DRY_RUN,
+                        *additional_token_permissions,
                     )
                 state = self._scheduled_state_locked(task_id)
                 if state is None:

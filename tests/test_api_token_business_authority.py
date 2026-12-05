@@ -137,8 +137,8 @@ class ApiTokenFixture(unittest.TestCase):
                 )
         else:
             permissions = (
-                [p.value for p in ApiPermission if p is not ApiPermission.SUBMIT_DRY_RUN]
-                if state == "analysis-permission-removed"
+                [p.value for p in ApiPermission if p is not state]
+                if isinstance(state, ApiPermission)
                 else [ApiPermission.READ.value]
             )
             with runtime._connection:
@@ -148,27 +148,66 @@ class ApiTokenFixture(unittest.TestCase):
                 )
 
     def _check_recovery_requeue(
-        self, api, runtime, task_id, original_token, *, requeue_method, work, change_first
+        self,
+        api,
+        runtime,
+        task_id,
+        original_token,
+        *,
+        requeue_method,
+        work,
+        change_first,
+        files_entry=None,
     ):
         before = self._media()
         (item,) = runtime.list_items(task_id)
         self.assertEqual("waiting_recognition", item.status.value)
         recovery = f"/api/tasks/{task_id}/items/{item.item_id}/recovery"
-        detail = self._call(api, "GET", recovery, 200, token=original_token)
-        decided = self._call(
-            api,
-            "POST",
-            f"{recovery}/decision",
-            200,
-            {
-                "kind": "recognition",
-                "expectedCheckpointVersion": detail["checkpoint"]["checkpoint_version"],
-                "recognitionTypeId": "C",
-            },
-            token=original_token,
-        )
-        command = {"expectedCheckpointVersion": decided["checkpoint"]["checkpoint_version"]}
-        continuation = f"{recovery}/continue"
+        original_discovery = runtime.get_media_discovery_for_task(task_id)
+        if files_entry is None:
+            detail = self._call(api, "GET", recovery, 200, token=original_token)
+            decided = self._call(
+                api,
+                "POST",
+                f"{recovery}/decision",
+                200,
+                {
+                    "kind": "recognition",
+                    "expectedCheckpointVersion": detail["checkpoint"]["checkpoint_version"],
+                    "recognitionTypeId": "C",
+                },
+                token=original_token,
+            )
+            command = {"expectedCheckpointVersion": decided["checkpoint"]["checkpoint_version"]}
+            continuation, readback, accepted_status = f"{recovery}/continue", recovery, 202
+        else:
+            preparation = f"{ORGANIZE}/discoveries/{original_discovery.discovery_id}"
+            detail = self._call(api, "GET", preparation, 200, token=original_token)
+            readback = f"{ORGANIZE}/intents/{detail['intentId']}"
+            intent = self._call(api, "GET", readback, 200, token=original_token)
+            (intent_item,) = intent["items"]
+            saved = self._call(
+                api,
+                "POST",
+                f"{readback}/items/{intent_item['itemId']}/choice",
+                200,
+                {
+                    "expectedVersion": intent["version"],
+                    "expectedItemVersion": intent_item["version"],
+                    "recognitionTypeId": "C",
+                    "namingPolicyId": "A",
+                    "classificationPolicyId": "A",
+                    "organizePolicyId": "A",
+                },
+                token=original_token,
+            )
+            self.assertEqual("C", saved["items"][0]["choice"]["recognitionTypeId"])
+            if files_entry == "analyze":
+                continuation, accepted_status = f"{preparation}/analyze", 200
+                command = {"expectedVersion": detail["version"]}
+            else:
+                continuation, accepted_status = f"{readback}/previews", 201
+                command = {"expectedVersion": saved["version"]}
         original_task = runtime.get_task(task_id)
         original_state = runtime.get_task_scheduling(task_id)
         self.assertEqual("waiting_human", original_state.queue_state.value)
@@ -177,14 +216,17 @@ class ApiTokenFixture(unittest.TestCase):
         original_discovery = runtime.get_media_discovery_for_task(task_id)
 
         if change_first:
-            saved_detail = self._call(api, "GET", recovery, 200)
+            saved_detail = self._call(api, "GET", readback, 200)
             requeue = getattr(runtime, requeue_method)
+            refusals = [
+                ("revoked", 401, "unauthorized"),
+                ("expired", 401, "unauthorized"),
+                (ApiPermission.SUBMIT_DRY_RUN, 403, "forbidden"),
+            ]
+            if files_entry is not None:
+                refusals.append((ApiPermission.MANAGE_MANUAL_ORGANIZE, 403, "forbidden"))
             with self._open(self.database) as (authority_api, authority_runtime, _, _):
-                for state, status, code in (
-                    ("revoked", 401, "unauthorized"),
-                    ("expired", 401, "unauthorized"),
-                    ("analysis-permission-removed", 403, "forbidden"),
-                ):
+                for state, status, code in refusals:
                     with self.subTest(state=state):
                         current = self._issue(authority_api, state)
 
@@ -200,47 +242,70 @@ class ApiTokenFixture(unittest.TestCase):
                         self.assertEqual(code, refused["code"])
                         self.assertEqual("no_new_work_admitted", refused["details"]["durableState"])
                         self.assertEqual("none", refused["details"]["sideEffects"])
-                        self.assertIn("continue this same item", refused["details"]["nextAction"])
+                        self.assertIn("use a current credential", refused["details"]["nextAction"])
+                        self.assertIn(
+                            "this same item"
+                            if files_entry is None
+                            else "this same organizing work",
+                            refused["details"]["nextAction"],
+                        )
                         self.assertEqual((original_task,), runtime.list_tasks())
                         self.assertEqual(original_state, runtime.get_task_scheduling(task_id))
                         self.assertEqual(original_results, runtime.list_results(task_id))
                         self.assertEqual(
                             original_discovery, runtime.get_media_discovery_for_task(task_id)
                         )
-                        self.assertEqual(saved_detail, self._call(api, "GET", recovery, 200))
+                        self.assertEqual(saved_detail, self._call(api, "GET", readback, 200))
                         self.assertEqual(before, self._media())
-            admitted = self._call(api, "POST", continuation, 202, command)
+            admitted = self._call(api, "POST", continuation, accepted_status, command)
         else:
             current = self._issue(api, "recovery")
             self._set_token_state(api, runtime, original_token, "revoked")
-            admitted = self._call(api, "POST", continuation, 202, command, token=current)
+            admitted = self._call(
+                api, "POST", continuation, accepted_status, command, token=current
+            )
             self._set_token_state(api, runtime, current, "revoked")
 
-        self.assertEqual(task_id, admitted["taskId"])
-        self.assertEqual("none", admitted["sideEffects"])
+        if files_entry is None:
+            self.assertEqual(task_id, admitted["taskId"])
+            self.assertEqual("none", admitted["sideEffects"])
+        elif files_entry == "analyze":
+            self.assertEqual(task_id, admitted["organizeTaskId"])
+            self.assertEqual("analyzing", admitted["status"])
+        else:
+            self.assertEqual(original_discovery.discovery_id, admitted["analysis"]["discoveryId"])
+            self.assertEqual("analyzing", admitted["analysis"]["phase"])
         queued = runtime.get_task_scheduling(task_id)
         self.assertEqual(
             ("queued", "analysis"), (queued.queue_state.value, queued.machine_stage.value)
         )
         self.assertEqual(before, self._media())
         work()
-        detail = self._call(api, "GET", recovery, 200)
-        self.assertTrue(detail["manualRecoveryAnalysisReady"], detail)
-        self.assertEqual("waiting_human", detail["native_analysis"]["queue_state"])
-        summary = self._call(
-            api,
-            "POST",
-            f"{recovery}/prepare-summary",
-            201,
-            {"expectedCheckpointVersion": detail["checkpoint"]["checkpoint_version"]},
-        )
-        self.assertFalse(summary["hasExecutionAuthority"])
+        if files_entry is None:
+            detail = self._call(api, "GET", recovery, 200)
+            self.assertTrue(detail["manualRecoveryAnalysisReady"], detail)
+            self.assertEqual("waiting_human", detail["native_analysis"]["queue_state"])
+            summary = self._call(
+                api,
+                "POST",
+                f"{recovery}/prepare-summary",
+                201,
+                {"expectedCheckpointVersion": detail["checkpoint"]["checkpoint_version"]},
+            )
+            self.assertFalse(summary["hasExecutionAuthority"])
+            preview_id = summary["preview_id"]
+        else:
+            detail = self._call(api, "GET", preparation, 200)
+            self.assertEqual(task_id, detail["organizeTaskId"])
+            preview_id = detail["previewId"]
+            self.assertIsNotNone(preview_id)
         if original_discovery is not None:
-            self.assertNotEqual(original_discovery.preview_id, summary["preview_id"])
-        preview = self._call(api, "GET", f"{ORGANIZE}/previews/{summary['preview_id']}", 200)
+            self.assertNotEqual(original_discovery.preview_id, preview_id)
+        preview = self._call(api, "GET", f"{ORGANIZE}/previews/{preview_id}", 200)
         self.assertTrue(preview["zeroMutation"])
         (ready,) = [entry for entry in preview["items"] if entry["status"] == "previewed"]
         self.assertEqual("C", ready["plan"]["recognitionType"])
+        self.assertEqual((), runtime.list_manual_execution_authorizations_for_preview(preview_id))
         (task,) = runtime.list_tasks()
         self.assertEqual(
             (
@@ -251,6 +316,7 @@ class ApiTokenFixture(unittest.TestCase):
             (task.task_id, task.configuration_snapshot_id, task.configuration_snapshot_digest),
         )
         finished = runtime.get_task_scheduling(task_id)
+        self.assertEqual("waiting_human", finished.queue_state.value)
         self.assertEqual(original_state.admission_principal, finished.admission_principal)
         self.assertEqual(original_state.admission_request_id, finished.admission_request_id)
         self.assertEqual(original_results, runtime.list_results(task_id))
@@ -265,7 +331,7 @@ class ApiTokenFixture(unittest.TestCase):
 
 
 class ApiTokenBusinessAuthorityTests(ApiTokenFixture):
-    def _run_files_recovery(self, *, change_first):
+    def _run_files_recovery(self, *, change_first, files_entry=None):
         self.document["recognitionRules"] = []
         with self._open(self.database) as (api, runtime, managed, accounts):
             _, admin = self._start(api, accounts)
@@ -312,6 +378,7 @@ class ApiTokenBusinessAuthorityTests(ApiTokenFixture):
                 requeue_method="requeue_scheduled_analysis",
                 work=work,
                 change_first=change_first,
+                files_entry=files_entry,
             )
 
     def test_files_recovery_checks_current_token_at_requeue(self):
@@ -319,6 +386,18 @@ class ApiTokenBusinessAuthorityTests(ApiTokenFixture):
 
     def test_files_recovery_analysis_survives_revocation_after_requeue(self):
         self._run_files_recovery(change_first=False)
+
+    def test_files_dialog_analysis_checks_current_token_at_requeue(self):
+        self._run_files_recovery(change_first=True, files_entry="analyze")
+
+    def test_files_dialog_analysis_survives_revocation_after_requeue(self):
+        self._run_files_recovery(change_first=False, files_entry="analyze")
+
+    def test_files_intent_analysis_checks_current_token_at_requeue(self):
+        self._run_files_recovery(change_first=True, files_entry="previews")
+
+    def test_files_intent_analysis_survives_revocation_after_requeue(self):
+        self._run_files_recovery(change_first=False, files_entry="previews")
 
     def test_issued_bearers_keep_business_permissions_and_exact_execution_gates(self):
         with self._open(self.database) as (api, runtime, managed, accounts):

@@ -871,6 +871,18 @@ class MediaFlowApi:
                 "denied",
                 error.status,
             )
+            route = self._audit_route(path)
+            next_action = "use a current credential with permission and review the work"
+            if route.endswith("/recovery/continue"):
+                next_action = "use a current credential with permission to continue this same item"
+            elif route in {
+                "/api/operations/organize/discoveries/{id}/analyze",
+                "/api/operations/organize/intents/{id}/previews",
+            }:
+                next_action = (
+                    "use a current credential with permission to continue analysis "
+                    "of this same organizing work"
+                )
             return self._error(
                 start_response,
                 error.status,
@@ -879,11 +891,7 @@ class MediaFlowApi:
                 details={
                     "durableState": "no_new_work_admitted",
                     "sideEffects": "none",
-                    "nextAction": (
-                        "use a current credential with permission to continue this same item"
-                        if self._audit_route(path).endswith("/recovery/continue")
-                        else "use a current credential with permission and review the work"
-                    ),
+                    "nextAction": next_action,
                 },
             )
         except ApiPermissionDenied as error:
@@ -1986,6 +1994,9 @@ class MediaFlowApi:
                     parts[4],
                     actor=principal.principal_id,
                     expected_intent_version=expected_version,
+                    api_token_id=principal.token_id
+                    if isinstance(principal, AuthenticatedApiToken)
+                    else None,
                 )
             except DiscoveryError as error:
                 return self._discovery_step_error(start_response, error)
@@ -2546,6 +2557,10 @@ class MediaFlowApi:
                     parts[4],
                     actor=principal.principal_id,
                     expected_version=document["expectedVersion"],
+                    api_token_id=principal.token_id
+                    if isinstance(principal, AuthenticatedApiToken)
+                    else None,
+                    additional_token_permissions=(ApiPermission.MANAGE_MANUAL_ORGANIZE,),
                 )
             except DiscoveryError as error:
                 return self._discovery_step_error(start_response, error)
@@ -8457,6 +8472,10 @@ class MediaFlowApi:
     @staticmethod
     def _audit_route(path: str) -> str:
         parts = [part for part in path.split("/") if part]
+        if len(parts) == 6 and parts[:3] == ["api", "operations", "organize"]:
+            family, action = parts[3], parts[5]
+            if (family, action) in {("discoveries", "analyze"), ("intents", "previews")}:
+                return f"/api/operations/organize/{family}/{{id}}/{action}"
         if (
             len(parts) >= 3
             and parts[:2] == ["api", "operations"]

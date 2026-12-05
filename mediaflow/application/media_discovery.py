@@ -94,6 +94,7 @@ from mediaflow.domain.media_discovery import (
 )
 from mediaflow.domain.organizer import StorageLocation
 from mediaflow.domain.preview_analysis import PreviewAnalysisConflict
+from mediaflow.domain.security import ApiPermission
 from mediaflow.domain.source_evidence import (
     OccurrenceState,
     SourceVersionEvidence,
@@ -2401,6 +2402,7 @@ class MediaDiscoveryService:
         actor: str,
         expected_version: int,
         api_token_id: str | None = None,
+        additional_token_permissions: tuple[ApiPermission, ...] = (),
     ) -> MediaDiscovery:
         """Re-enter the durable analysis stage after an operator correction.
 
@@ -2433,6 +2435,7 @@ class MediaDiscoveryService:
             discovery,
             actor=actor,
             api_token_id=api_token_id,
+            additional_token_permissions=additional_token_permissions,
             message=(
                 "the resident Worker is re-running the complete zero-mutation analysis "
                 "under the same pinned configuration"
@@ -2445,6 +2448,7 @@ class MediaDiscoveryService:
         *,
         actor: str,
         expected_intent_version: int | None = None,
+        api_token_id: str | None = None,
     ) -> MediaDiscovery:
         """Enter the durable analysis stage through one intent's own organize run.
 
@@ -2495,6 +2499,8 @@ class MediaDiscoveryService:
         return self._enter_analysis(
             discovery,
             actor=actor,
+            api_token_id=api_token_id,
+            additional_token_permissions=(ApiPermission.MANAGE_MANUAL_ORGANIZE,),
             message=(
                 "the frozen source list is durable; the resident Worker is running the "
                 "complete zero-mutation analysis to build the exact plan"
@@ -2807,6 +2813,7 @@ class MediaDiscoveryService:
         actor: str,
         message: str,
         api_token_id: str | None = None,
+        additional_token_permissions: tuple[ApiPermission, ...] = (),
     ) -> MediaDiscovery:
         """Publish one versioned ANALYZING stage for a frozen preparation."""
 
@@ -2828,7 +2835,13 @@ class MediaDiscoveryService:
             ),
         )
         if self._kernel_task_id(discovery) is not None:
-            return self._requeue_kernel_analysis(discovery, updated, api_token_id=api_token_id)
+            return self._requeue_kernel_discovery(
+                discovery,
+                updated,
+                stage=TaskMachineStage.ANALYSIS,
+                api_token_id=api_token_id,
+                additional_token_permissions=additional_token_permissions,
+            )
         return self._adopt_prechange_analysis(
             discovery,
             updated=updated,
@@ -2960,20 +2973,6 @@ class MediaDiscoveryService:
             discovery.organize_task_id if reader(discovery.organize_task_id) is not None else None
         )
 
-    def _requeue_kernel_analysis(
-        self, discovery: MediaDiscovery, updated: MediaDiscovery, *, api_token_id: str | None
-    ) -> MediaDiscovery:
-        """Atomically re-register the same Task's analysis and its discovery.
-
-        A full queue leaves the waiting/paused state, saved choices, summary and
-        consumed authority intact and publishes a bounded queue-full answer; no
-        authority is consumed and no automatic continuation is registered.
-        """
-
-        return self._requeue_kernel_discovery(
-            discovery, updated, stage=TaskMachineStage.ANALYSIS, api_token_id=api_token_id
-        )
-
     def _requeue_kernel_discovery(
         self,
         discovery: MediaDiscovery,
@@ -2981,6 +2980,7 @@ class MediaDiscoveryService:
         *,
         stage: TaskMachineStage,
         api_token_id: str | None,
+        additional_token_permissions: tuple[ApiPermission, ...],
     ) -> MediaDiscovery:
         """Atomically re-register the same Task's bounded machine stage."""
 
@@ -2999,6 +2999,7 @@ class MediaDiscoveryService:
                 now=self._clock(),
                 stage=stage,
                 api_token_id=api_token_id,
+                additional_token_permissions=additional_token_permissions,
             )
         except TaskQueueFull as full:
             raise DiscoveryError(
