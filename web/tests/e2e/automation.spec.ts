@@ -114,15 +114,6 @@ test("the Operations landing links the Automation workspace with cards, tabs and
     page.getByRole("button", { name: "Create exact Preview" }),
   ).toHaveCount(0);
 
-  // Create is an explicit navigation, not an implicit side effect, and it
-  // carries the bounded list return state so the operator comes back here.
-  const create = page.getByRole("link", { name: "新建自动化任务" });
-  await expect(create).toBeVisible();
-  await expect(create).toHaveAttribute(
-    "href",
-    /\/operations\/automation\/lifecycle\?(.*&)?tab=definitions(&|$)/,
-  );
-
   // The name is ordinary readable text: there is no "打开" button and no
   // name control that can enter the retired definition detail.
   await expect(
@@ -136,6 +127,20 @@ test("the Operations landing links the Automation workspace with cards, tabs and
   await expect(row.getByRole("button", { name: "编辑" })).toBeVisible();
   await expect(row.getByRole("button", { name: "复制" })).toBeVisible();
   await expect(row.getByRole("button", { name: "运行一次" })).toBeVisible();
+
+  // Opening and cancelling Create returns to the same list without writing.
+  const listUrl = page.url();
+  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  const form = page.getByRole("dialog");
+  await expect(
+    form.getByRole("heading", { name: "新建自动化任务", exact: true }),
+  ).toBeVisible();
+  await form.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page).toHaveURL(listUrl);
+  await expect(row).toBeVisible();
+  const evidence = await automationEvidence(page);
+  expect(evidence.items.filter((item) => item.method !== "GET")).toEqual([]);
 });
 
 test("the read-only execution records tab reads an honest empty history", async ({
