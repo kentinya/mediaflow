@@ -8,7 +8,7 @@ RO-1、RO-2、RO-4 及 AC-01、AC-02、AC-04 的对应部分为准。
 Task ID: 62.1
 Task Type: SLICE
 Parent Slice: 62
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: be4f4f2e560d522b244338fad6cbc959658ace3b
 Difficulty: High
 Test Level: T4
@@ -156,3 +156,26 @@ Next: SAME TASK FIX LOOP
 Python 和 Vitest 的全量结果以日志为准。证据位于本工作树 Git 目录
 `validation-evidence/64632479/task62-1-b/`。Task 保持 READY FOR B REVIEW，
 B 继续完成全量验证；不追加产品返工或开启下一 Task。
+
+## B 全量复核 — FIX REQUIRED
+
+复核范围：`be4f4f2e560d522b244338fad6cbc959658ace3b..646324799d5ca93a544cc6d766eb22bdc7448656`；
+`95778ccc` 仅记录复核，不改变运行输入。前两项 Web 返工已通过。
+
+**阻塞：三项配置恢复与原快照用例没有发出真实 Web 会话请求。** 例如管理员登录后打开配置、
+替换无法使用的配置，再由 Worker 处理先前受理的任务。用例本应以登录 Cookie 完成这一旅程，
+但共享夹具还发送了空的 Authorization，候选按显式凭证规则返回 401，三个用例分别在首次
+读取或发布时停住，未验到恢复和原快照。B 实测三项在 Task Base 通过、在候选失败；
+在候选只临时删除夹具自动添加的空请求头，三项全部通过，仓库代码未改。
+
+**开发指导：** 只改 `tests/test_configuration_snapshot.py` 的共享 `request`。
+会话请求只带 Cookie 和原有同源来源；Bearer 请求仍带 Authorization；
+无凭证不自动补空头，调用者显式提供的测试请求头保持原样。保留三个用例现有的发布、恢复、
+Worker 效果和原快照断言。不要改产品认证：显式无效 Bearer 仍不能回退到 Cookie。
+
+Developer 运行 `.venv/bin/python -m unittest tests.test_configuration_snapshot tests.test_web_account_auth tests.test_api_token_business_authority`，
+并检查变更文件和 `git diff --check`。B 对新候选完成 T4。
+
+本轮 Python 全量 2,407 项，失败 3、跳过 7；Vitest 1,932 项通过，OpenList 副本核对 1 项
+全量失败、单独通过，由 B 继续核对；浏览器续跑 81 项通过，确认 Python 阻塞后停跑。
+日志仍在 `validation-evidence/64632479/task62-1-b/`。下一步留在 62.1，不新建 Task。
