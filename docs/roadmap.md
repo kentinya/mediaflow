@@ -46,10 +46,11 @@ only in [the development workflow](development-workflow.md).
 | 58 — Complete Retirement of the General CLI | Remove the general CLI and configuration schema 11 support. Keep four service launches, first administrator setup, password recovery and offline SQLite backup and restore | PASS / CLOSED | Accepted Slice57 and baseline `5b2e0de4ac1c9d79e3618cef82d420ae302401e7` |
 | 59 — Files Manual Organize Journey and Task Center | Follow the approved design for preparation, Files review and confirmation, and Task Center list and detail. Show preparation steps from actual state and open grouped problem files for direct same-task recovery | PASS / CLOSED | Accepted Slice 58 and baseline `212acdef5d97c14a01353b22c103d44b911d6147`; independent A Final Review on 2026-11-28 through `608f7e37f5fadcae9afd83e045b1b336bdb426b8` |
 | 60 — Unified Web Entry and Site Appearance | Unify Web authentication and nine workspaces with browser-local appearance. Align first screens, specified scrolling surfaces and System Settings with the approved designs. | PASS / CLOSED | Accepted Slice 59 and subsequent baseline `4ad87c3e04accf724b609ff5644cd685c7cb33a3`. A Final Review on 2026-11-29 through `c8c5ce2f66fb7ed3b8008fe40c2bb87a43f06dac`. |
+| 62 — Single Web Administrator and Two API Token Scopes | Keep a single Web administrator and issue only read-only or administrator API tokens; preserve checked business execution and revocable Automation authority | ACTIVE | Accepted baseline `d4314c7f209fa3975b76d9d9783e0b3a231ab333`; user-authorized isolated development alongside Slice 61. Integration follows Slice 61 acceptance. |
 
 ## Current boundary
 
-[Slice 60](../SLICE.md) is **PASS / CLOSED**. A selects the next large Slice. [Current Task status](../TASK.md)
+[Slice 62](../SLICE.md) is **ACTIVE** on its isolated branch. Slice 61 continues on `main`. [Current Task status](../TASK.md)
 
 ## Accepted boundary references
 
