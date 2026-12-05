@@ -145,7 +145,7 @@ Developer 针对三个 B 阻断项的修复候选（本 Task 第五轮）。Base
   交接用逐帧采样断言加载层始终 `offsetTop 0`、高 75。Settings 3 项通过
   （`-g '规则入口退役|配置包往返|desktop Settings applies the log retention'`）。
   类型、eslint、格式、构建、ruff、`git diff --check`、治理通过。
-- **证据。** Git common dir 的 `validation-evidence/9d9a4398/task61.1-developer-fix/`：
+- **证据。** Git common dir 的 `validation-evidence/954cfae2/task61.1-developer-fix/`：
   `screens/` 1440、390、矮窗 × 深浅色 × 加载/详情（含底部 03/04），`frames/` 完整详情、关闭、
   加载、交接 start/mid/settled、失败与超时，`geometry.json` 与 `handoff-trajectory.json`
   记录稿与实际的逐项数值与逐帧轨迹。
