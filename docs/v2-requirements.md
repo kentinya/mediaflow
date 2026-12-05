@@ -793,5 +793,8 @@ classification path and naming output. Preserve recognition competition and iden
 The approved silent card transitions, reference preflight and exact read-only receipt reconciliation
 replace the old loading/manual-reconciliation presentation. Preserve atomic checked publication, typed
 fields and applicable testing, authorization and immutable pins within a new deployment. Prior database
-and rule-shape migration are excluded. The [active Slice Contract](../SLICE.md) owns the precise
+and rule-shape migration are excluded. System Settings removes rule-specific navigation, readiness
+and object displays, including rules in on-page configuration previews. The shared sidebar opens
+Rules directly. Whole-instance initialization, general diagnostics and complete configuration-package
+transfer remain available. The [active Slice Contract](../SLICE.md) owns the precise
 replacement boundaries and acceptance; CURRENT remains unchanged until acceptance.

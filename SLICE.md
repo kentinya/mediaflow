@@ -11,7 +11,7 @@ Working Branch: main
 Development Authorization: USER AUTHORIZED 2026-12-05
 Risk: High
 Target Test Level: T4
-Next Action: PLAN AND IMPLEMENT FIRST TASK
+Next Action: COMPLETE TASK 61.1 UNDER REVISED CONTRACT
 ```
 
 ## 用户目标与授权
@@ -20,6 +20,7 @@ Next Action: PLAN AND IMPLEMENT FIRST TASK
 从独立空数据目录和 SQLite 建立管理员与空 Active。无旧数据、旧链接或旧规则 API 迁移/兼容，
 不打开旧库试写或重置。新版生成的配置与备份必须可往返。实施授权不含推送、部署或 A 终审。
 当前助手完成 A 范围与启用、首 Task 规划及实施交接；本轮不自评通过，B 复核及 A 终审仍独立。
+用户另授权本轮以 A 身份修订系统设置边界，再以 B 身份修订当前 Task。
 
 - 基线为已提交 `main`；新工作树干净，工作区与 Git 可写，治理通过。
   原 `review/automation-storage-feedback` 和未提交规划稿在原工作树保留，未纳入此 Slice。
@@ -68,6 +69,11 @@ Next Action: PLAN AND IMPLEMENT FIRST TASK
    查明未生效即舍弃，不恢复那次表单或草稿。已明确的校验失败、已证实的原操作结果、
    当前对象后来被改变、仍未知四者不得混淆。按身份隔离最小核对上下文，缺证据不推断，
    同一个未确认操作不因重开／换入口而再次提交。原子发布之前不报告成功。
+7. **整理规则只在整理规则工作区管理和查看。** 系统设置内容区移除整理规则入口、分区链接和规则族
+   的就绪状态、数量与缺口；页内配置预览也不展示识别配置或四类策略。共享侧栏「整理规则」仍直达
+   `/rules`。尚无 Active 时，系统设置继续提供整实例初始化。完成后从侧栏进入整理规则，或用浏览器
+   返回原标签。完整配置包仍可下载、导入和恢复，规则数据完整随包往返。常规设置、通用命令就绪和配置
+   身份诊断继续可用。
 
 ### 新版配置与运行时合同
 
@@ -94,8 +100,9 @@ Next Action: PLAN AND IMPLEMENT FIRST TASK
 规则重组不改变媒体操作授权、任务状态、历史 pin 或运行服务的业务范围。
 
 可分实现 checkpoint；只有完成所有用户链路才可投产。首 Task 把新版聚合的类型和真实读取链路
-做通；可在 Slice 内用过渡内投影验证已具备业务配置的真 Active，不得在交付形态保留旧输入兼容、
-双写或假数据。后续 Task 完成新版文档持久化/生效与旧入口退役，最终核验全新部署拒绝旧库。
+做通，并完成系统设置的整理规则界面退役；可在 Slice 内用过渡内投影验证已具备业务配置的真 Active，
+不得在交付形态保留旧输入兼容、双写或假数据。后续 Task 完成新版文档持久化/生效与旧入口退役，
+最终核验全新部署拒绝旧库。
 
 ## Acceptance Criteria
 
@@ -113,6 +120,10 @@ Next Action: PLAN AND IMPLEMENT FIRST TASK
   可改的校验失败、权限/引用拒绝、丢回执、迟到、超时、刷新、明确未生效、结果被后续修改及
   身份切换；原请求不重放，前后端审计及写入次数一致。两秒仍未确认才出现刷新提示，不恢复
   已在刷新后被判定未生效的表单或草稿。
+- **AC-05：系统设置界面退役。** 在空 Active 和含规则的 Active 下打开系统设置的配置工具与诊断，
+  确认内容区没有整理规则入口、返回规则链接或规则对象、就绪、计数与缺口展示。整实例初始化后，
+  从常驻侧栏进入五标签，浏览器返回能恢复原标签；通用配置诊断和完整配置包下载、导入仍可用。
+  用新版配置包重新导入后，到整理规则核对同一对象和策略引用。
 
 B 跑 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)、真实新部署/
 规则与消费端链路、打包及安全检查，提交精确 Base..Head；A 终审前不关闭 Slice。
