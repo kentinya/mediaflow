@@ -8,7 +8,7 @@ Authority: [Slice 61](SLICE.md) RO-1、RO-2 的只读部分、RO-5 的识别查�
 Task ID: 61.1
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: a8ed2ae1d56d3e1b9b026247466c36dae105d51d
 Difficulty: High
 Test Level: T4
