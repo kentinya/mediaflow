@@ -87,6 +87,8 @@ Planner / Reviewer: B
 
 ## Tests
 
+### Developer — affected tests
+
 - Developer：`.venv/bin/python -m unittest discover -s tests -p 'test_v2_rules_workspace*.py'` 核对 Rules 读契约和权限。
   在 `web/` 运行 `npm run test -- run src/features/rules src/features/configuration src/shared/navigation/settings-return.test.ts src/shared/navigation/destination-model.test.ts`、
   `npm run typecheck`、`npm run build` 和变更文件的格式检查，核对两页、返回地址和配置工具。
@@ -99,7 +101,9 @@ Planner / Reviewer: B
   迟到和 404 返回清单，而不是要求慢读始终不开卡。
 - Developer：在同主题、同视口记录新版固定稿与实际页面的状态截图和动画录屏或连续关键帧，核对快读进场、
   慢读展开与交接、失败/超时和关闭。覆盖桌面、390 px、矮窗、两种主题及减动效；交接给出对照证据位置。
-- B：先用独立临时库复验 B61.1-03、查看开卡与 Settings 退役旅程，再审查完整 Base..候选、桌面及窄屏、权限和零写入，
+### B — acceptance and full regression
+
+- 先用独立临时库复验 B61.1-03、查看开卡与 Settings 退役旅程，再审查完整 Base..候选、桌面及窄屏、权限和零写入，
   独立对照实际画面及过渡，再执行适用的 [T4 门禁](docs/development-workflow.md#shared-full-regression-commands)。
 
 ## Non-goals
@@ -123,11 +127,11 @@ Planner / Reviewer: B
 ## B 复核
 
 ```text
-Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..74def70fcfed104c0a6ef34ddcffa1d2e3d1bfc2
+Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..c46503bf82f193653698a8ac831b078338567446
 Decision: T4 INCOMPLETE — NOT PASS
 Task blockers: 无待 Developer 修复项
 Slice Required Outcomes / Surfaces all satisfied: NO
-Next: READY FOR B REVIEW；由 B 按默认入口补齐 T4 全量回归
+Next: READY FOR B REVIEW；由 B 核对独立自动化回归并补齐 T4
 ```
 
 - **Settings：** 生产构建通过；Node 预览 1 项、真实 Python/SQLite Settings 3 项通过，
@@ -135,13 +139,17 @@ Next: READY FOR B REVIEW；由 B 按默认入口补齐 T4 全量回归
 - **独立门禁修正：** 经用户授权，B 在 `74def70f` 只更新 `automation.spec.ts` 的一条旧断言。
   从「新建自动化任务」打开卡片、取消后回同一清单，且无写入。单例及回归分片均通过；
   Settings 预览在同一分片通过。生产构建字节与上一轮一致。
-- **T4 未完成：** 另一工作树的浏览器回归占用 `4173`。在替代端口跑「整理意图 → 保存选择」时，
-  保存请求返回 200，但该测试把夹具和请求记录读到固定的 `4173`，因此读不到本次保存。
-  保留 trace，停止该轮，不改该测试或产品。待补跑默认端口上的浏览器全量回归及未完成的 Python、Web 单测。
+- **真实浏览器：** 生产构建上 Rules 30 项、Settings 18 项通过。默认端口上的「整理意图 → 保存选择」也已通过。
+- **浏览器全量回归未通过：** 233 项通过，1 项失败后停止，111 项未跑。用户从系统设置切换浅色主题，
+  在探索里搜索并退出，再到自动化。现在在「自动化统计」卡看到「自动化任务数」；
+  用例仍找 `46cab743` 移除的列表底部计数，在验证对比度前就失败。
+- **单测：** Python 跑 2412 项，1 项失败、7 项跳过。失败是本 Task 的测试分工标题未采用模板；
+  已对齐标题，发布安全单测 8 项通过。Web 单测已观察到自动化移除套件 14 项失败，整套结果待收齐。
+  两处自动化回归均未改动。
 - Docker 四服务安全验收通过：改用可挂载的隔离临时目录，核对首次设置、静态页面、权限拒绝、
   Worker 重启及真实整理任务完成。
-- 当前日志在 Git common dir 的 `validation-evidence/54b7a316/task61.1-b-authorized-test/`；
-  前轮 Settings 及真实自动化验证在 `validation-evidence/0ef83663/task61.1-b/`。
+- 本轮日志及浏览器 trace 在 Git common dir 的 `validation-evidence/c46503bf/task61.1-b/`；
+  Docker 与上一轮专项验证在 `validation-evidence/54b7a316/task61.1-b-authorized-test/`。
 
 Slice 复点：RO-1 五标签、RO-7 系统设置退役已接通；RO-2 和 RO-5 的只读链路已复验，原子写入和其他开卡
 尚未交付。RO-3 运行时选库、RO-4 四类策略表单、RO-6 提交与核对、AC-01 的旧输入拒绝及新版配置包和备份往返
