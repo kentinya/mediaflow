@@ -239,7 +239,7 @@ describe("新版识别配置读取", () => {
       expect(count).toBeGreaterThanOrEqual(2);
     expect(
       fetchImpl.mock.calls.filter(
-        ([, init]) => init?.method !== undefined && init.method !== "GET",
+        ([, init]) => (init as RequestInit | undefined)?.method !== "GET",
       ),
     ).toHaveLength(0);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -424,8 +424,9 @@ describe("新版识别配置读取", () => {
     ).toHaveLength(0);
   });
 
-  it("offers only a read after a transient failure and recovers the same ID", async () => {
+  it("shows 加载失败 in the same compact card, closes back to the list and rereads on reopen", async () => {
     let attempts = 0;
+    let fail = true;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -435,7 +436,7 @@ describe("新版识别配置读取", () => {
         if (url === endpoint) return json({ active, items: [row] });
         if (url === `${endpoint}?id=show.A%2B1`) {
           attempts += 1;
-          if (attempts === 1)
+          if (fail)
             return json(
               {
                 error: {
@@ -452,15 +453,264 @@ describe("新版识别配置读取", () => {
     );
     authStore.setToken("viewer");
     renderApp("/rules?view=show.A%2B1");
-    const failure = await screen.findByRole("alert");
-    expect(failure).toHaveTextContent("暂时无法读取识别配置。");
+    // The ordinary read failure is the design's short state inside the card.
+    const card = await screen.findByRole("dialog", { name: "查看识别配置" });
+    const failure = await within(card).findByRole("alert");
+    expect(failure).toHaveTextContent("加载失败");
     expect(failure).not.toHaveTextContent("secret server error");
-    expect(screen.queryByRole("dialog")).toBeNull();
+    // The card keeps the compact stage class the design uses for a short read.
+    const shell = card.closest(".mf-modal-card");
+    expect(shell).toHaveClass("mf-recognition-opening-short");
+    expect(shell).not.toHaveClass("mf-recognition-opening-transition");
     await userEvent.click(
-      within(failure).getByRole("button", { name: "重新读取" }),
+      within(card).getByRole("button", { name: "关闭查看" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(attempts).toBe(1);
+    // Only reopening from the list starts one new read.
+    fail = false;
+    await userEvent.click(
+      screen.getByRole("button", { name: "查看 剧集识别 · show.A+1" }),
+    );
+    const recovered = await screen.findByRole("dialog", {
+      name: "查看识别配置",
+    });
+    expect(within(recovered).getByLabelText("ID")).toHaveValue("show.A+1");
+    expect(attempts).toBe(2);
+  });
+
+  it("opens a slow read as one compact loading card and hands the same card to the details", async () => {
+    let resolveRead!: (response: Response) => void;
+    const fetchImpl = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        expect(init?.method ?? "GET").toBe("GET");
+        const url = String(input);
+        if (url.endsWith("/inventory")) return json(rulesPayload);
+        if (url === endpoint) return json({ active, items: [row] });
+        if (url === `${endpoint}?id=show.A%2B1`)
+          return new Promise<Response>((resolveDone) => {
+            resolveRead = resolveDone;
+          });
+        return json({ principal_id: "viewer" });
+      },
+    );
+    vi.stubGlobal("fetch", fetchImpl);
+    authStore.setToken("viewer");
+    renderApp("/rules?view=show.A%2B1");
+
+    // The card is not painted before the reveal window elapses.
+    await act(async () => {
+      await new Promise((resolveDone) => setTimeout(resolveDone, 300));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const compact = await screen.findByRole("dialog", {
+      name: "查看识别配置",
+    });
+    expect(compact).toHaveClass("mf-recognition-opening-short");
+    expect(compact).not.toHaveClass("mf-recognition-opening-transition");
+    const status = await within(compact).findByRole("status");
+    expect(status).toHaveTextContent("加载中");
+    // The answer arrives; the loading state keeps its own two seconds and the
+    // same shell then grows into the details.
+    const answeredAt = Date.now();
+    resolveRead(json({ active, object }));
+    const ready = await screen.findByRole(
+      "dialog",
+      { name: "查看识别配置" },
+      { timeout: 5_000 },
+    );
+    await waitFor(
+      () => expect(within(ready).queryByLabelText("ID")).not.toBeNull(),
+      { timeout: 5_000 },
+    );
+    expect(Date.now() - answeredAt).toBeGreaterThanOrEqual(1_500);
+    const readyShell = screen.getByRole("dialog", { name: "查看识别配置" });
+    expect(readyShell).toHaveClass("mf-recognition-opening-transition");
+    expect(readyShell).not.toHaveClass("mf-recognition-opening-short");
+    expect(document.querySelectorAll("[data-modal-card]")).toHaveLength(1);
+    expect(within(ready).getByLabelText("名称")).toHaveValue("剧集识别");
+    expect(
+      fetchImpl.mock.calls.filter(
+        ([, init]) => (init as RequestInit | undefined)?.method !== "GET",
+      ),
+    ).toHaveLength(0);
+    await userEvent.click(
+      within(ready).getByRole("button", { name: "关闭查看" }),
+    );
+  });
+
+  it("reports 加载超时 at eight seconds and drops the answer that arrives later", async () => {
+    let attempts = 0;
+    const late: { resolve: ((response: Response) => void) | null } = {
+      resolve: null,
+    };
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/inventory")) return json(rulesPayload);
+      if (url === endpoint) return json({ active, items: [row] });
+      if (url === `${endpoint}?id=show.A%2B1`) {
+        attempts += 1;
+        return new Promise<Response>((resolveDone) => {
+          late.resolve = resolveDone;
+        });
+      }
+      return json({ principal_id: "viewer" });
+    });
+    vi.stubGlobal("fetch", fetchImpl);
+    authStore.setToken("viewer");
+    // An eight second deadline is exercised with a controlled clock; the real
+    // read resolves only after the timeout so the late answer is observable.
+    const start = Date.now();
+    renderApp("/rules?view=show.A%2B1");
+    const card = await screen.findByRole("dialog", {
+      name: "查看识别配置",
+    });
+    // The reveal opens the compact loading card first.
+    expect(within(card).getByRole("status")).toHaveTextContent("加载中");
+    const timeout = await within(
+      screen.getByRole("dialog", { name: "查看识别配置" }),
+    ).findByRole("alert", undefined, { timeout: 10_000 });
+    expect(timeout).toHaveTextContent("加载超时");
+    const elapsed = Date.now() - start;
+    expect(elapsed).toBeGreaterThanOrEqual(7_000);
+    expect(elapsed).toBeLessThan(12_000);
+    // The late answer cannot replace the timed-out card.
+    late.resolve?.(json({ active, object }));
+    await act(async () => {
+      await new Promise((resolveDone) => setTimeout(resolveDone, 300));
+    });
+    const stillTimeout = screen.getByRole("dialog", {
+      name: "查看识别配置",
+    });
+    expect(within(stillTimeout).queryByLabelText("ID")).toBeNull();
+    expect(within(stillTimeout).getByRole("alert")).toHaveTextContent(
+      "加载超时",
+    );
+    await userEvent.click(
+      within(stillTimeout).getByRole("button", { name: "关闭查看" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(attempts).toBe(1);
+  }, 20_000);
+
+  it("names a missing object and a denied read exactly, with the list preserved", async () => {
+    for (const outcome of ["missing", "forbidden"] as const) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.endsWith("/inventory")) return json(rulesPayload);
+          if (url === endpoint) return json({ active, items: [row] });
+          if (url === `${endpoint}?id=show.A%2B1`)
+            return outcome === "missing"
+              ? json({ error: { code: "not_found" } }, 404)
+              : json({ error: { code: "forbidden" } }, 403);
+          return json({ principal_id: "viewer" });
+        }),
+      );
+      authStore.setToken("viewer");
+      const view = renderApp("/rules?view=show.A%2B1");
+      const failure = await screen.findByRole("alert");
+      expect(failure).toHaveTextContent(
+        outcome === "missing"
+          ? "当前清单中没有这条识别配置。"
+          : "当前账号无权查看识别配置。",
+      );
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await userEvent.click(
+        within(failure).getByRole("button", { name: "返回清单" }),
+      );
+      await waitFor(() =>
+        expect(view.router.history.location.search).not.toContain("view="),
+      );
+      cleanup();
+      authStore.clearToken();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("clears a rejected principal when the card read answers 401", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/inventory")) return json(rulesPayload);
+        if (url === endpoint) return json({ active, items: [row] });
+        if (url === `${endpoint}?id=show.A%2B1`)
+          return json({ error: { code: "unauthorized" } }, 401);
+        return json({ principal_id: "viewer" });
+      }),
+    );
+    authStore.setToken("viewer");
+    renderApp("/rules?view=show.A%2B1");
+    // The rejected principal is cleared, which sends the operator back to the
+    // sign-in boundary with this exact `view` address preserved.
+    await waitFor(() => expect(authStore.getToken()).toBeNull());
+  });
+
+  it("opens a fast failure directly, without ever painting a loading mark", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/inventory")) return json(rulesPayload);
+        if (url === endpoint) return json({ active, items: [row] });
+        if (url === `${endpoint}?id=show.A%2B1`)
+          return json({ error: { code: "service_unavailable" } }, 503);
+        return json({ principal_id: "viewer" });
+      }),
+    );
+    authStore.setToken("viewer");
+    renderApp("/rules");
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "查看 剧集识别 · show.A+1",
+      }),
     );
     const card = await screen.findByRole("dialog", { name: "查看识别配置" });
-    expect(within(card).getByLabelText("ID")).toHaveValue("show.A+1");
-    expect(attempts).toBe(2);
+    expect(await within(card).findByRole("alert")).toHaveTextContent(
+      "加载失败",
+    );
+    // The compact stage carries no leaving mark and no handoff transition: the
+    // failure was settled before the reveal window, so nothing flashed.
+    expect(card).toHaveClass("mf-recognition-opening-short");
+    expect(card).not.toHaveClass("mf-recognition-opening-transition");
+    expect(
+      card.querySelector(".mf-recognition-opening-status.is-leaving"),
+    ).toBe(null);
+  });
+
+  it("keeps the loading mark when a slow read settles before its minimum", async () => {
+    let release!: (response: Response) => void;
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/inventory")) return json(rulesPayload);
+      if (url === endpoint) return json({ active, items: [row] });
+      if (url === `${endpoint}?id=show.A%2B1`)
+        return new Promise<Response>((resolveDone) => {
+          release = resolveDone;
+        });
+      return json({ principal_id: "viewer" });
+    });
+    vi.stubGlobal("fetch", fetchImpl);
+    authStore.setToken("viewer");
+    renderApp("/rules?view=show.A%2B1");
+    const card = await screen.findByRole("dialog", { name: "查看识别配置" });
+    expect(await within(card).findByRole("status")).toHaveTextContent("加载中");
+    release(json({ error: { code: "service_unavailable" } }, 503));
+    const failure = await within(
+      screen.getByRole("dialog", { name: "查看识别配置" }),
+    ).findByRole("alert", undefined, { timeout: 5_000 });
+    expect(failure).toHaveTextContent("加载失败");
+    // The already painted mark leaves on the same card before the settled
+    // state is the only thing on screen.
+    await waitFor(() =>
+      expect(
+        document.querySelector(".mf-recognition-opening-status.is-leaving"),
+      ).toBeNull(),
+    );
+    const shell = screen.getByRole("dialog", { name: "查看识别配置" });
+    expect(shell).toHaveClass("mf-recognition-opening-short");
+    expect(shell).not.toHaveClass("mf-recognition-opening-transition");
   });
 });

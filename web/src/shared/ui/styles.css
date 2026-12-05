@@ -9248,7 +9248,10 @@ tr[aria-selected="true"] {
 
 @media (prefers-reduced-motion: no-preference) {
   .mf-automation-source-scope {
-    transition: grid-template-rows 160ms ease-out, opacity 120ms ease-out, visibility 0s;
+    transition:
+      grid-template-rows 160ms ease-out,
+      opacity 120ms ease-out,
+      visibility 0s;
   }
 
   .mf-automation-source-scope[data-open="false"] {
@@ -9705,7 +9708,6 @@ tr[aria-selected="true"] {
   .mf-automation-row-created {
     animation: none;
   }
-
 }
 
 /* ------------------------------------------------------------------ */
@@ -19340,6 +19342,294 @@ html[data-appearance-scheme]
 .mf-rules-form-card .mf-modal-footer {
   min-height: 64px;
   padding: 10px 20px;
+}
+
+/* --- The unified recognition card (Slice61 §4/§5) ------------------------ */
+/* One card shape for the read-only 查看 form and the editable form that follows
+   it: the same 780px width, 17px radius, gradient header, 26px gutter and the
+   01–04 section rhythm. Only the field geometry lives here; no card action or
+   business rule is expressed in CSS. */
+.mf-modal-card.mf-unified-card {
+  --config-gutter: 26px;
+  --config-rule: color-mix(in srgb, var(--theme-edge) 75%, transparent);
+  width: min(780px, 100%);
+  border-radius: 17px;
+  background: var(--theme-pop);
+  box-shadow: 0 26px 80px var(--theme-shadow);
+}
+
+.mf-unified-card > .mf-modal-header {
+  padding: 18px var(--config-gutter) 14px;
+  border-bottom-color: var(--config-rule);
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--theme-primary) 12%, var(--theme-pop)),
+    var(--theme-pop) 68%
+  );
+}
+
+.mf-unified-card > .mf-modal-header h2 {
+  font-size: 22px;
+  line-height: 1.28;
+}
+
+.mf-unified-card > .mf-modal-header p {
+  margin-top: 5px;
+  font-size: 13px;
+}
+
+.mf-unified-card > .mf-modal-header .mf-modal-close {
+  border-color: var(--config-rule);
+  background: none;
+}
+
+.mf-unified-card > .mf-modal-footer {
+  gap: 7px;
+  min-height: 55px;
+  padding: 8px var(--config-gutter);
+  border-top-color: var(--config-rule);
+  background: var(--theme-pop);
+}
+
+.mf-unified-card > .mf-modal-footer > .mf-button {
+  min-height: 36px;
+  border-radius: 7px;
+}
+
+.mf-unified-card > .mf-modal-footer > .mf-button-primary {
+  min-width: 77px;
+}
+
+.mf-unified-fields {
+  display: grid;
+  min-width: 0;
+}
+
+.mf-unified-section {
+  min-width: 0;
+  padding: 16px 0;
+}
+
+.mf-unified-section + .mf-unified-section {
+  border-top: 1px solid var(--config-rule);
+}
+
+.mf-unified-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.mf-unified-section-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+
+.mf-unified-section-title h3 {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 15px;
+  font-weight: 680;
+  line-height: 24px;
+}
+
+.mf-unified-section-title p {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.mf-unified-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 25px;
+  height: 24px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--theme-primary) 13%, var(--theme-pop));
+  color: var(--theme-accent-ink);
+  font:
+    650 11px/1 ui-monospace,
+    monospace;
+}
+
+.mf-unified-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 47px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--theme-field) 63%, var(--theme-pop));
+}
+
+.mf-unified-empty svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--theme-dim);
+}
+
+.mf-unified-empty p {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.mf-unified-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mf-unified-grid > label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--theme-ink);
+  font-size: 13px;
+}
+
+.mf-unified-grid > label > :is(input:not([type="checkbox"]), select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 37px;
+  padding: 4px 9px;
+  border: 1px solid var(--config-rule);
+  border-radius: 7px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font: inherit;
+}
+
+.mf-unified-grid input[readonly] {
+  background: color-mix(in srgb, var(--theme-raise) 40%, var(--theme-pop));
+  color: var(--theme-ink);
+}
+
+.mf-unified-grid input.mf-unified-object-id[readonly] {
+  color: var(--theme-muted);
+  font-family: ui-monospace, monospace;
+}
+
+.mf-unified-policy-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mf-unified-policy-label svg {
+  width: 15px;
+  height: 15px;
+  color: var(--theme-dim);
+}
+
+.mf-unified-description {
+  margin-top: 7px;
+}
+
+.mf-unified-description summary {
+  width: fit-content;
+  padding-block: 3px;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 17px;
+  cursor: pointer;
+}
+
+.mf-unified-description textarea {
+  display: block;
+  width: 100%;
+  min-height: 54px;
+  margin-top: 5px;
+  padding: 6px 8px;
+  border: 1px solid var(--config-rule);
+  border-radius: 7px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.mf-unified-match-list {
+  min-width: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--theme-field) 63%, var(--theme-pop));
+}
+
+.mf-unified-entry {
+  min-width: 0;
+}
+
+.mf-unified-match-disabled,
+.mf-unified-match-summary {
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.mf-unified-destination-note {
+  margin: 8px 0 0;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.mf-unified-destination-root + .mf-unified-destination-note {
+  margin-top: 2px;
+}
+
+@media (max-width: 680px) {
+  .mf-unified-card {
+    --config-gutter: 14px;
+    border-radius: 13px;
+  }
+
+  .mf-unified-card > .mf-modal-header {
+    padding-top: 12px;
+    padding-bottom: 10px;
+  }
+
+  .mf-unified-card > .mf-modal-header h2 {
+    font-size: 19px;
+  }
+
+  .mf-unified-card > .mf-modal-header p {
+    font-size: 12px;
+  }
+
+  .mf-unified-section {
+    padding: 13px 0;
+  }
+
+  .mf-unified-section-head {
+    margin-bottom: 8px;
+  }
+
+  .mf-unified-grid {
+    gap: 8px 9px;
+  }
+}
+
+@media (max-width: 340px) {
+  .mf-unified-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .mf-rules-card-scroll {

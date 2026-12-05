@@ -1,4 +1,21 @@
-import { useEffect, useId, useRef, useState } from "react";
+/**
+ * The read-only `查看` card of one published recognition configuration.
+ *
+ * The opening follows the approved Rules design: the first half second shows
+ * nothing at all, a read that is ready inside that window opens the complete
+ * card directly, a slow read opens one compact 424×194 loading card that stays
+ * at least two seconds and then grows into the real details on that same card,
+ * and a read still outstanding after eight seconds reports 加载超时. One
+ * opening produces exactly one outcome; closing cancels it, and any answer
+ * that arrives afterwards is dropped instead of opening a stale card.
+ *
+ * Once the details are on screen the card keeps them. A newer Active observed
+ * by the surrounding inventory rereads the same ID along the existing detail
+ * GET; only that answer replaces the body, and the proven body stays labelled
+ * as no longer current until it does. A read failure never rewrites the
+ * configuration.
+ */
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   fetchRecognitionConfiguration,
@@ -7,13 +24,17 @@ import {
 } from "../../shared/api/api-client";
 import { useAuthToken } from "../../shared/api/auth-context";
 import { ApiReadError } from "../../shared/api/api-errors";
-import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
+import {
+  useAuthorizedReadAuthorityRecovery,
+  useRejectedAuthorityEntry,
+} from "../../shared/auth/AuthorizedReadBoundary";
 import { Icon } from "../../shared/ui/Icons";
 import {
   ModalCardShell,
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   RECOGNITION_POLICY_FIELDS,
   type RecognitionCondition,
@@ -25,7 +46,14 @@ import {
   LOGICAL_OPERATOR_LABELS,
   OPERATOR_LABELS,
 } from "../../entities/rules/recognition-condition-labels";
+import {
+  startRecognitionOpening,
+  type RecognitionOpeningOutcome,
+} from "./recognition-view-opening";
 import "./recognition-configuration.css";
+
+/** How long the leaving loading mark stays for its own 240 ms exit. */
+const OPENING_CROSSFADE_MS = 260;
 
 class RecognitionReadError extends ApiReadError {
   constructor(readonly status: number) {
@@ -42,43 +70,6 @@ class RecognitionReadError extends ApiReadError {
 function readModel<T>(result: RulesRead<T>): T {
   if (!result.ok) throw new RecognitionReadError(result.status);
   return result.model;
-}
-
-function ReadFailure({
-  error,
-  retry,
-  retrying,
-  onNotFound,
-}: {
-  readonly error: Error;
-  readonly retry: () => void;
-  readonly retrying: boolean;
-  readonly onNotFound?: () => void;
-}) {
-  const status = error instanceof RecognitionReadError ? error.status : 0;
-  if (status === 401) return null;
-  const missing = status === 404 && onNotFound !== undefined;
-  return (
-    <div className="mf-rules-state" role="alert">
-      <p>
-        {missing
-          ? "当前清单中没有这条识别配置。"
-          : status === 403
-            ? "当前账号无权查看识别配置。"
-            : "暂时无法读取识别配置。"}
-      </p>
-      {status !== 403 && (
-        <button
-          type="button"
-          className="mf-button mf-button-secondary"
-          disabled={retrying}
-          onClick={missing ? onNotFound : retry}
-        >
-          {missing ? "返回清单" : "重新读取"}
-        </button>
-      )}
-    </div>
-  );
 }
 
 function EnabledState({ enabled }: { readonly enabled: boolean }) {
@@ -105,13 +96,7 @@ export function RecognitionConfigurationInventory({
   });
   useAuthorizedReadAuthorityRecovery(query);
   if (query.error)
-    return (
-      <ReadFailure
-        error={query.error}
-        retry={() => void query.refetch()}
-        retrying={query.isFetching}
-      />
-    );
+    return <InventoryReadFailure error={query.error} query={query} />;
   if (!query.data || token === null) return null;
   if (query.data.items.length === 0)
     return <p className="mf-recognition-empty">暂无识别配置。</p>;
@@ -140,22 +125,62 @@ export function RecognitionConfigurationInventory({
   );
 }
 
+function InventoryReadFailure({
+  error,
+  query,
+}: {
+  readonly error: unknown;
+  readonly query: {
+    readonly refetch: () => unknown;
+    readonly isFetching: boolean;
+  };
+}) {
+  const forbidden =
+    error instanceof ApiReadError && error.category === "forbidden";
+  return (
+    <div className="mf-rules-state" role="alert">
+      <p>
+        {forbidden ? "当前账号无权查看识别配置。" : "暂时无法读取识别配置。"}
+      </p>
+      {!forbidden && (
+        <button
+          type="button"
+          className="mf-button mf-button-secondary"
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+        >
+          重新读取
+        </button>
+      )}
+    </div>
+  );
+}
+
 function ReadField({
   label,
   value,
+  identity,
   objectId,
 }: {
-  readonly label: React.ReactNode;
+  readonly label: ReactNode;
   readonly value: string;
+  /**
+   * The exact published identity behind a reference. The field reads the
+   * design's name-only value while the title still names the real object, so a
+   * shared name cannot hide which policy or library this configuration uses.
+   */
+  readonly identity?: string;
   readonly objectId?: boolean;
 }) {
+  const title = identity === undefined ? value : `${value} · ${identity}`;
   return (
     <label>
       {label}
       <input
-        className={objectId ? "mf-recognition-object-id" : undefined}
+        className={objectId ? "mf-unified-object-id" : undefined}
         value={value}
-        title={value}
+        title={title}
+        data-object-identity={identity}
         readOnly
       />
     </label>
@@ -163,17 +188,24 @@ function ReadField({
 }
 
 function SectionTitle({
-  number,
-  children,
+  step,
+  title,
+  note,
 }: {
-  readonly number: string;
-  readonly children: string;
+  readonly step: string;
+  readonly title: string;
+  readonly note?: string;
 }) {
   return (
-    <h3 className="mf-recognition-section-title">
-      <span aria-hidden="true">{number}</span>
-      {children}
-    </h3>
+    <div className="mf-unified-section-title">
+      <span className="mf-unified-step" aria-hidden="true">
+        {step}
+      </span>
+      <div>
+        <h3>{title}</h3>
+        {note === undefined ? null : <p>{note}</p>}
+      </div>
+    </div>
   );
 }
 
@@ -184,10 +216,12 @@ function comparisonParts(condition: Comparison) {
   const field = CONDITION_FIELD_LABELS[condition.field] ?? condition.field;
   const operand = (item: unknown) =>
     item === null ? "空值" : item === "" ? "空字符串" : String(item);
-  const value = Array.isArray(condition.value)
-    ? condition.value.map(operand).join("、")
-    : operand(condition.value);
-  return { label: `${field} ${operator}`, value };
+  return {
+    label: `${field} ${operator}`,
+    value: Array.isArray(condition.value)
+      ? condition.value.map(operand).join("、")
+      : operand(condition.value),
+  };
 }
 
 function conditionPreview(condition: RecognitionCondition): string {
@@ -241,15 +275,15 @@ function ConditionEvidence({
 
 const DESTINATION_LABELS = {
   ambiguous: "当前配置没有唯一的目标媒体库",
-  unconfigured: "未配置",
+  unconfigured: "未选择媒体库",
   unavailable: "目标媒体库不可用",
 } as const;
 
 /**
- * The read that produced the card body, paired with the Active identity it
- * was read from. `syncing` covers the automatic read after the inventory
- * observed a newer Active; `stale` keeps the last proven version labelled
- * until the operator rereads it.
+ * The read that produced the card body, paired with the Active identity it was
+ * read from. `syncing` covers the automatic read after the inventory observed a
+ * newer Active; `stale` keeps the last proven version labelled until the
+ * operator rereads it.
  */
 interface Provenance {
   readonly active: RecognitionConfigurationRead["active"];
@@ -298,178 +332,256 @@ function PreviousVersionNotice({
   );
 }
 
-function RecognitionViewCard({
+function RecognitionViewSections({
   configuration,
   provenance,
   retrying,
   onReread,
-  onClose,
 }: {
   readonly configuration: RecognitionConfigurationDetail;
   readonly provenance: Provenance;
   readonly retrying: boolean;
   readonly onReread: () => void;
-  readonly onClose: () => void;
 }) {
-  const titleId = useId();
-  const { closing, beginClose } = useModalCardExit();
-  const close = () => beginClose(onClose);
-  const { layerRef } = useModalLayer({
-    onEscape: close,
-    fallbackFocusId: "rules-family-title",
-  });
   const { destination } = configuration;
   return (
-    <ModalCardShell
-      layerRef={layerRef}
-      closing={closing}
-      busy={false}
-      description={null}
-      title="查看识别配置"
-      titleId={titleId}
-      closeLabel="关闭查看"
-      closeDisabled={closing}
-      onRequestClose={close}
-      size="form"
-      cardClassName="mf-recognition-view-card"
-      bodyScroll
-      bodyLabel="识别配置详情"
-      bodyClassName="mf-recognition-view-body"
-      footer={
-        <button
-          type="button"
-          className="mf-button mf-button-primary"
-          disabled={closing}
-          onClick={close}
-        >
-          关闭
-        </button>
-      }
+    <ScrollRegion
+      className="mf-rules-card-scroll"
+      frameClassName="mf-rules-card-scroll-frame"
+      axis="y"
+      label="识别配置详情"
+      focusable
     >
-      <PreviousVersionNotice
-        provenance={provenance}
-        retrying={retrying}
-        onReread={onReread}
-      />
-      <section className="mf-recognition-view-section">
-        <div className="mf-recognition-section-head">
-          <SectionTitle number="01">基本信息</SectionTitle>
-          <EnabledState enabled={configuration.enabled} />
-        </div>
-        <div className="mf-recognition-field-grid">
-          <ReadField label="名称" value={configuration.name} />
-          <ReadField label="ID" value={configuration.id} objectId />
-        </div>
-        <details className="mf-recognition-description" open>
-          <summary>描述</summary>
-          <textarea
-            aria-label="描述"
-            value={configuration.description}
-            placeholder="暂无描述"
-            rows={2}
-            readOnly
-          />
-        </details>
-      </section>
-      <section className="mf-recognition-view-section">
-        <SectionTitle number="02">匹配条件</SectionTitle>
-        {configuration.matches.length === 0 ? (
-          <p className="mf-recognition-empty">没有条件组，不参与自动识别。</p>
-        ) : (
-          <div className="mf-recognition-match-list">
-            {configuration.matches.map((match, index) => (
-              <details key={match.id}>
-                <summary>
-                  条件组 {index + 1}
-                  {!match.enabled && <small>不参与匹配</small>}
-                  <span className="mf-recognition-match-preview">
-                    {conditionPreview(match.condition)}
-                  </span>
-                </summary>
-                <div className="mf-recognition-condition">
-                  <ConditionEvidence condition={match.condition} />
-                  <dl className="mf-recognition-match-settings">
-                    <div>
-                      <dt>优先级</dt>
-                      <dd>{match.priority}</dd>
-                    </div>
-                    <div>
-                      <dt>得分</dt>
-                      <dd>{match.score}</dd>
-                    </div>
-                    <div>
-                      <dt>命中后停止</dt>
-                      <dd>{match.stopOnMatch ? "是" : "否"}</dd>
-                    </div>
-                  </dl>
-                </div>
-              </details>
-            ))}
+      <div className="mf-unified-fields mf-recognition-form">
+        <PreviousVersionNotice
+          provenance={provenance}
+          retrying={retrying}
+          onReread={onReread}
+        />
+        <section className="mf-unified-section">
+          <div className="mf-unified-section-head">
+            <SectionTitle step="01" title="基本信息" />
+            <EnabledState enabled={configuration.enabled} />
           </div>
-        )}
-      </section>
-      <section className="mf-recognition-view-section">
-        <SectionTitle number="03">命中后使用</SectionTitle>
-        {configuration.bindingState !== "bound" && (
-          <p className="mf-recognition-empty">
-            {configuration.bindingState === "ambiguous"
-              ? "当前配置没有唯一的策略绑定。"
-              : "暂无生效的策略绑定。"}
-          </p>
-        )}
-        <div className="mf-recognition-field-grid">
-          {RECOGNITION_POLICY_FIELDS.map(([field, label, icon]) => {
-            const policy = configuration.policies[field];
-            const value = policy
-              ? `${policy.name} · ${policy.id}${policy.enabled ? "" : "（已停用）"}`
-              : "未配置";
-            return (
-              <ReadField
-                key={field}
-                label={
-                  <span className="mf-recognition-field-label">
-                    <Icon name={icon} />
-                    {label}
-                  </span>
-                }
-                value={value}
-              />
-            );
-          })}
-        </div>
-      </section>
-      <section className="mf-recognition-view-section">
-        <SectionTitle number="04">整理目标</SectionTitle>
-        <div className="mf-recognition-field-grid">
-          <ReadField
-            label="目标媒体库"
-            value={
-              destination.state === "available"
-                ? `${destination.library.name} · ${destination.library.id}`
-                : DESTINATION_LABELS[destination.state]
-            }
-          />
-          {destination.state === "available" && (
-            <ReadField
-              label="库根目录"
-              value={destination.library.rootPath || "存储根目录"}
+          <fieldset className="mf-unified-grid">
+            <ReadField label="名称" value={configuration.name} />
+            <ReadField label="ID" value={configuration.id} objectId />
+          </fieldset>
+          <details
+            className="mf-unified-description"
+            open={configuration.description !== ""}
+          >
+            <summary>描述</summary>
+            <textarea
+              aria-label="描述"
+              value={configuration.description}
+              placeholder="未填写"
+              rows={2}
+              readOnly
             />
+          </details>
+        </section>
+        <section className="mf-unified-section">
+          <div className="mf-unified-section-head">
+            <SectionTitle
+              step="02"
+              title="匹配条件"
+              note="任一条件组命中，都识别为当前配置。"
+            />
+          </div>
+          {configuration.matches.length === 0 ? (
+            <div className="mf-unified-empty">
+              <Icon name="search-type" />
+              <p>还没有条件组。未添加时，不参与自动识别。</p>
+            </div>
+          ) : (
+            <div className="mf-unified-match-list mf-recognition-match-list">
+              {configuration.matches.map((match, index) => (
+                <details className="mf-unified-entry" key={match.id}>
+                  <summary className="mf-unified-rule-toggle">
+                    <strong>条件组 {index + 1}</strong>
+                    {!match.enabled && (
+                      <span className="mf-unified-match-disabled">
+                        不参与匹配
+                      </span>
+                    )}
+                    <span className="mf-unified-match-summary">
+                      {conditionPreview(match.condition)}
+                    </span>
+                  </summary>
+                  <div className="mf-unified-match-editor mf-recognition-condition">
+                    <ConditionEvidence condition={match.condition} />
+                    <dl className="mf-recognition-match-settings">
+                      <div>
+                        <dt>优先级</dt>
+                        <dd>{match.priority}</dd>
+                      </div>
+                      <div>
+                        <dt>得分</dt>
+                        <dd>{match.score}</dd>
+                      </div>
+                      <div>
+                        <dt>命中后停止</dt>
+                        <dd>{match.stopOnMatch ? "是" : "否"}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                </details>
+              ))}
+            </div>
           )}
-        </div>
-      </section>
-    </ModalCardShell>
+        </section>
+        <section className="mf-unified-section">
+          <div className="mf-unified-section-head">
+            <SectionTitle step="03" title="命中后使用" />
+          </div>
+          {configuration.bindingState !== "bound" && (
+            <div className="mf-unified-empty">
+              <p>
+                {configuration.bindingState === "ambiguous"
+                  ? "当前配置没有唯一的策略绑定。"
+                  : "暂无生效的策略绑定。"}
+              </p>
+            </div>
+          )}
+          <fieldset className="mf-unified-grid mf-recognition-policy-grid">
+            {RECOGNITION_POLICY_FIELDS.map(([field, label, icon]) => {
+              const policy = configuration.policies[field];
+              return (
+                <ReadField
+                  key={field}
+                  label={
+                    <span className="mf-unified-policy-label">
+                      <Icon name={icon} />
+                      {label}
+                    </span>
+                  }
+                  value={
+                    policy === null
+                      ? "未选择"
+                      : `${policy.name}${policy.enabled ? "" : "（已停用）"}`
+                  }
+                  identity={policy?.id}
+                />
+              );
+            })}
+          </fieldset>
+        </section>
+        <section className="mf-unified-section">
+          <div className="mf-unified-section-head">
+            <SectionTitle step="04" title="整理目标" />
+          </div>
+          <fieldset className="mf-unified-grid">
+            <ReadField
+              label={
+                <span className="mf-unified-policy-label">
+                  <Icon name="folder" />
+                  目标媒体库
+                </span>
+              }
+              value={
+                destination.state === "available"
+                  ? `${destination.library.name}${destination.library.enabled ? "" : "（已停用）"}`
+                  : DESTINATION_LABELS[destination.state]
+              }
+              identity={
+                destination.state === "available"
+                  ? destination.library.id
+                  : undefined
+              }
+            />
+          </fieldset>
+          <p className="mf-unified-destination-note">
+            {destination.state === "available"
+              ? `库根目录由媒体库设置：${destination.library.rootPath || "存储根目录"}`
+              : "库根目录由媒体库设置。"}
+          </p>
+          <p className="mf-unified-destination-note">
+            最终位置 = 媒体库根目录 + 分类相对路径 + 命名结果。
+          </p>
+        </section>
+      </div>
+    </ScrollRegion>
   );
 }
 
+/** The centred spinner or error mark of the compact card. */
+function OpeningState({
+  kind,
+  leaving = false,
+}: {
+  readonly kind: "loading" | "failed" | "timeout";
+  readonly leaving?: boolean;
+}) {
+  const loading = kind === "loading";
+  return (
+    <div
+      className={`mf-recognition-opening-status${leaving ? " is-leaving" : ""}`}
+      role={leaving ? undefined : loading ? "status" : "alert"}
+      aria-hidden={leaving ? true : undefined}
+    >
+      {loading ? (
+        <span className="mf-recognition-opening-spinner" aria-hidden="true" />
+      ) : (
+        <svg
+          className="mf-recognition-opening-error"
+          viewBox="0 0 48 48"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M16 16l16 16M32 16 16 32"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+      <span className="mf-recognition-opening-label">
+        {loading ? "加载中" : kind === "timeout" ? "加载超时" : "加载失败"}
+      </span>
+    </div>
+  );
+}
+
+/** What the open card shows, from the request onward. */
+type Opening =
+  | { readonly kind: "reading" }
+  | { readonly kind: "loading" }
+  | { readonly kind: "failed"; readonly error: unknown }
+  | { readonly kind: "timeout" }
+  | { readonly kind: "ready"; readonly body: RecognitionConfigurationRead };
+
+function openingSubject(token: string | null, objectId: string): string {
+  return `${token ?? ""}|${objectId}`;
+}
+
 /**
- * Raw route IDs and tokens each have their own read; pending reads mount no card.
- *
- * The card body is the last successful detail read, paired with the Active
- * identity it came from. When the surrounding inventory observes a newer
- * Active, the same ID is read again along the existing detail GET; only that
- * answer replaces the body, and the last proven version stays explicitly
- * labelled until it arrives. A read failure never rewrites the configuration.
+ * The page-level entry for a card whose same-ID reread lost the object (404)
+ * or the permission (403): the card closes, the exact list stays behind, and
+ * the next action is the explicit return.
  */
+function ReadFailureEntry({
+  reason,
+  onBack,
+}: {
+  readonly reason: string;
+  readonly onBack: () => void;
+}) {
+  return (
+    <div className="mf-rules-state" role="alert">
+      <p>{reason}</p>
+      <button
+        type="button"
+        className="mf-button mf-button-secondary"
+        onClick={onBack}
+      >
+        返回清单
+      </button>
+    </div>
+  );
+}
+
 export function RecognitionConfigurationView({
   objectId,
   observedActive,
@@ -484,46 +596,121 @@ export function RecognitionConfigurationView({
   readonly onClose: () => void;
 }) {
   const token = useAuthToken();
-  const query = useQuery({
+  const titleId = useId();
+  const { closing, beginClose } = useModalCardExit();
+  const close = () => beginClose(onClose);
+  const enterRejectedAuthority = useRejectedAuthorityEntry();
+
+  const subject = openingSubject(token, objectId);
+  // The opening belongs to one exact principal + ID. A different subject
+  // presents that subject's own opening instead of the previous one's.
+  const [openingFor, setOpeningFor] = useState<{
+    readonly subject: string;
+    readonly opening: Opening;
+  }>({ subject, opening: { kind: "reading" } });
+  const opening = openingFor.subject === subject ? openingFor.opening : null;
+  const mounted = opening !== null && opening.kind !== "reading";
+  // Whether the compact loading card was already painted for the settled state
+  // of this exact subject. Only then does the shell grow in place and the
+  // leaving mark cross-fade; a state settled inside the reveal window opens
+  // directly with no loading flash.
+  const [painted, setPainted] = useState<{
+    readonly subject: string;
+    readonly shown: boolean;
+  }>({ subject, shown: false });
+  const openingRef = useRef<{ subject: string; cancel: () => void } | null>(
+    null,
+  );
+
+  // The shared layer only owns the keyboard, background and scroll lifecycle
+  // once the card is actually on screen; before that the list keeps them.
+  const { layerRef } = useModalLayer({
+    active: mounted,
+    scrollLock: mounted,
+    onEscape: close,
+    fallbackFocusId: "rules-family-title",
+  });
+
+  useEffect(() => {
+    if (token === null) return undefined;
+    const currentSubject = openingSubject(token, objectId);
+    if (openingRef.current?.subject === currentSubject) return undefined;
+    openingRef.current?.cancel();
+    const started = startRecognitionOpening(
+      async () =>
+        readModel(await fetchRecognitionConfiguration(token, objectId)),
+      () =>
+        setOpeningFor({
+          subject: currentSubject,
+          opening: { kind: "loading" },
+        }),
+      (outcome: RecognitionOpeningOutcome<RecognitionConfigurationRead>) => {
+        if (outcome.kind === "ready") {
+          setPainted({ subject: currentSubject, shown: outcome.shown });
+          setOpeningFor({
+            subject: currentSubject,
+            opening: { kind: "ready", body: outcome.value },
+          });
+          return;
+        }
+        if (outcome.kind === "timeout") {
+          setPainted({ subject: currentSubject, shown: true });
+          setOpeningFor({
+            subject: currentSubject,
+            opening: { kind: "timeout" },
+          });
+          return;
+        }
+        if (
+          outcome.error instanceof RecognitionReadError &&
+          outcome.error.status === 401
+        ) {
+          // The rejected principal keeps its recovery: signing in again
+          // continues from the preserved `view` address.
+          enterRejectedAuthority();
+          return;
+        }
+        setPainted({ subject: currentSubject, shown: outcome.shown });
+        setOpeningFor({
+          subject: currentSubject,
+          opening: { kind: "failed", error: outcome.error },
+        });
+      },
+    );
+    openingRef.current = { subject: currentSubject, cancel: started.cancel };
+    return () => started.cancel();
+  }, [objectId, token, enterRejectedAuthority]);
+
+  // The opened card follows a newer observed Active along the same detail GET.
+  // The query is enabled only by those explicit rereads, so the opening itself
+  // is never replayed and a failed reread keeps the proven body.
+  const reread = useQuery({
     queryKey: ["rules-recognition-configuration", token, objectId],
     queryFn: async () =>
       readModel(await fetchRecognitionConfiguration(token, objectId)),
-    enabled: token !== null,
+    enabled: false,
     retry: false,
     gcTime: 0,
     refetchOnMount: "always",
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  useAuthorizedReadAuthorityRecovery(query);
-  // The observed Active identity this card already reread for. One newer
-  // observation is one read; a failed read waits for the operator's own
-  // retry instead of repeating itself.
+  useAuthorizedReadAuthorityRecovery(reread);
+  const readyBody = opening?.kind === "ready" ? opening.body : null;
+  const current = reread.data ?? readyBody;
   const retriedFor = useRef<string | null>(null);
-  // The observation whose automatic read already settled. It is state, not a
-  // ref, because the card states whether that read is still running.
   const [settledFor, setSettledFor] = useState<string | null>(null);
-
-  // The query keeps the last successful body across a failed refetch, so the
-  // card keeps its proven content while the attempt is reported separately.
-  const body = query.data;
-  const rereadFailure = body !== undefined ? query.error : null;
   const superseded =
-    body !== undefined &&
+    current !== null &&
     observedActive !== null &&
-    (body.active.version < observedActive.version ||
-      body.active.sequence < observedActive.sequence);
+    (current.active.version < observedActive.version ||
+      current.active.sequence < observedActive.sequence);
   const observedIdentity =
     observedActive === null
       ? null
       : `${observedActive.version}:${observedActive.sequence}`;
-  const rereading = body !== undefined && query.isFetching;
-
-  // The inventory observed one newer Active: read this same ID again along
-  // the existing detail GET. A failed attempt records that observation, so
-  // only the operator's own reread repeats it.
-  const refetchDetail = query.refetch;
-  const fetchingDetail = query.isFetching;
+  const refetchDetail = reread.refetch;
+  const fetchingDetail = reread.isFetching;
   useEffect(() => {
     if (!superseded || fetchingDetail) return;
     if (observedIdentity === null) return;
@@ -533,59 +720,136 @@ export function RecognitionConfigurationView({
     void refetchDetail().finally(() => setSettledFor(identity));
   }, [superseded, observedIdentity, fetchingDetail, refetchDetail]);
 
-  if (token === null) return null;
-  if (body === undefined) {
-    if (!query.isFetchedAfterMount) return null;
-    if (query.error)
-      return (
-        <ReadFailure
-          error={query.error}
-          retry={() => void query.refetch()}
-          retrying={query.isFetching}
-          onNotFound={onClose}
-        />
-      );
-    return null;
-  }
-  if (rereadFailure instanceof RecognitionReadError) {
-    // A permission change or a removed object follows the existing read
-    // failure entry instead of leaving a stale body on screen.
-    if (rereadFailure.status === 404 || rereadFailure.status === 403)
-      return (
-        <ReadFailure
-          error={rereadFailure}
-          retry={() => void query.refetch()}
-          retrying={query.isFetching}
-          onNotFound={onClose}
-        />
-      );
-  }
-  // `syncing` while the same-ID read for the newly observed Active is still
-  // planned or running; `stale` once that attempt failed or settled without
-  // reaching the observed version.
-  const provenance: Provenance = superseded
-    ? {
-        active: body.active,
-        state:
-          rereadFailure === null && settledFor !== observedIdentity
-            ? "syncing"
-            : "stale",
-        failure:
-          rereadFailure === null
-            ? null
-            : rereadFailure instanceof RecognitionReadError &&
-                rereadFailure.status === 401
+  // The leaving loading mark keeps its own 240 ms exit while the content fades
+  // in and the card grows.
+  const [spinnerExited, setSpinnerExited] = useState(false);
+  const shown = painted.subject === subject && painted.shown;
+  const crossfade =
+    shown &&
+    opening !== null &&
+    opening.kind !== "reading" &&
+    opening.kind !== "loading";
+  useEffect(() => {
+    if (!crossfade) return undefined;
+    const timer = setTimeout(
+      () => setSpinnerExited(true),
+      OPENING_CROSSFADE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [crossfade]);
+
+  if (token === null || opening === null || !mounted) return null;
+
+  // A missing object or a denied read is stated exactly where it happens: the
+  // list stays behind, no card is fabricated, and the explicit return is the
+  // next action. It also covers a same-ID reread that no longer finds the
+  // object or may no longer read it.
+  const terminalReadFailure = [
+    opening.kind === "failed" ? opening.error : null,
+    reread.error,
+  ].find(
+    (error): error is RecognitionReadError =>
+      error instanceof RecognitionReadError &&
+      (error.status === 404 || error.status === 403),
+  );
+  if (terminalReadFailure !== undefined)
+    return (
+      <ReadFailureEntry
+        reason={
+          terminalReadFailure.status === 404
+            ? "当前清单中没有这条识别配置。"
+            : "当前账号无权查看识别配置。"
+        }
+        onBack={onClose}
+      />
+    );
+
+  const loading = opening.kind === "loading";
+  const compact = opening.kind !== "ready";
+  const shellClassName = [
+    "mf-rules-form-card",
+    "mf-rules-form-card-complex",
+    "mf-unified-card",
+    compact ? "mf-recognition-opening-short" : "",
+    shown && opening.kind === "ready"
+      ? "mf-recognition-opening-transition"
+      : "",
+  ]
+    .filter((value) => value !== "")
+    .join(" ");
+  const provenance: Provenance | null =
+    current === null
+      ? null
+      : {
+          active: current.active,
+          state: superseded
+            ? reread.error !== null || settledFor === observedIdentity
+              ? "stale"
+              : "syncing"
+            : "current",
+          failure:
+            reread.error === null ||
+            (reread.error instanceof RecognitionReadError &&
+              reread.error.status === 401)
               ? null
               : "重新读取这条识别配置失败。",
-      }
-    : { active: body.active, state: "current", failure: null };
+        };
+  const loadingLeaving = crossfade && !spinnerExited;
+
   return (
-    <RecognitionViewCard
-      configuration={body.object}
-      provenance={provenance}
-      retrying={rereading}
-      onReread={() => void refetchDetail()}
-      onClose={onClose}
-    />
+    <ModalCardShell
+      layerRef={layerRef}
+      closing={closing}
+      busy={loading}
+      title="查看识别配置"
+      titleId={titleId}
+      description={null}
+      closeLabel="关闭查看"
+      closeDisabled={closing}
+      onRequestClose={close}
+      size="form"
+      cardClassName={shellClassName}
+      bodyClassName="mf-rules-card-body"
+      footer={
+        <button
+          type="button"
+          className="mf-button mf-button-primary mf-recognition-opening-dismiss"
+          disabled={closing}
+          onClick={close}
+        >
+          关闭
+        </button>
+      }
+    >
+      <div className="mf-recognition-opening-surface">
+        {loading ? <OpeningState kind="loading" /> : null}
+        {loadingLeaving ? <OpeningState kind="loading" leaving /> : null}
+        {opening.kind === "ready" ? (
+          <div
+            className={`mf-recognition-opening-content${crossfade ? " is-entering" : ""}`}
+          >
+            {current !== null && provenance !== null ? (
+              <RecognitionViewSections
+                configuration={current.object}
+                provenance={provenance}
+                retrying={reread.isFetching}
+                onReread={() => {
+                  retriedFor.current = null;
+                  void refetchDetail();
+                }}
+              />
+            ) : null}
+          </div>
+        ) : opening.kind === "failed" || opening.kind === "timeout" ? (
+          <div
+            className={`mf-recognition-opening-content${crossfade ? " is-entering" : ""}`}
+          >
+            <OpeningState
+              kind={opening.kind === "timeout" ? "timeout" : "failed"}
+            />
+          </div>
+        ) : null}
+      </div>
+    </ModalCardShell>
   );
 }

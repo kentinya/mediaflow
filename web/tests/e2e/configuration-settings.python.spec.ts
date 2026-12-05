@@ -289,8 +289,14 @@ test("配置包往返：download the complete package, import it again and read 
     .click();
   const card = page.getByRole("dialog", { name: "查看识别配置" });
   await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
-  await expect(card.getByLabel("命名规则")).toHaveValue(/ · A$/);
-  await expect(card.getByLabel("分类规则")).toHaveValue(/ · A$/);
+  await expect(card.getByLabel("命名规则")).toHaveAttribute(
+    "data-object-identity",
+    "A",
+  );
+  await expect(card.getByLabel("分类规则")).toHaveAttribute(
+    "data-object-identity",
+    "A",
+  );
   await card.getByText("条件组 1").click();
   await expect(card.getByText("/C/", { exact: true })).toBeVisible();
 });

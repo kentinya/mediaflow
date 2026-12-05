@@ -1965,10 +1965,22 @@ test.describe("新版整理规则 (real Python)", () => {
       await expect(card.getByLabel("名称", { exact: true })).toHaveValue(
         "Special",
       );
-      await expect(card.getByLabel("命名规则")).toHaveValue(/ · A$/);
-      await expect(card.getByLabel("分类规则")).toHaveValue(/ · A$/);
-      await expect(card.getByLabel("目标媒体库")).toHaveValue(/ · movies$/);
-      await expect(card.getByLabel("库根目录")).toHaveAttribute("readonly");
+      await expect(card.getByLabel("命名规则")).toHaveAttribute(
+        "data-object-identity",
+        "A",
+      );
+      await expect(card.getByLabel("分类规则")).toHaveAttribute(
+        "data-object-identity",
+        "A",
+      );
+      await expect(card.getByLabel("目标媒体库")).toHaveAttribute(
+        "data-object-identity",
+        "movies",
+      );
+      // The library root is read-only setting evidence: the card names the
+      // library's own root and offers no input that could change it.
+      await expect(card.getByText(/库根目录由媒体库设置：/)).toBeVisible();
+      await expect(card.getByLabel("库根目录")).toHaveCount(0);
       await page.screenshot({
         path: testInfo.outputPath("recognition-view.png"),
         animations: "disabled",
@@ -2002,41 +2014,135 @@ test.describe("新版整理规则 (real Python)", () => {
     });
   }
 
-  test("新版识别配置：慢读不开空卡、迟到不串对象、404 返回清单", async ({
+  test("新版识别配置：慢读开紧凑卡、同卡交接、迟到不串对象、超时与 404 返回清单", async ({
     page,
-  }) => {
+  }, testInfo) => {
     await connectOn(page, "/rules");
+    const card = page.getByRole("dialog", { name: "查看识别配置" });
+    const slowPath = `**${recognitionPath}?id=C`;
+
+    // A read that is held past the reveal window opens one compact card and
+    // keeps its loading state for at least two seconds before the same card
+    // hands over to the real details.
     let release!: () => void;
-    const wait = new Promise<void>((resolveDelay) => {
+    const held = new Promise<void>((resolveDelay) => {
       release = resolveDelay;
     });
-    const slowPath = `**${recognitionPath}?id=C`;
     await page.route(slowPath, async (route) => {
-      await wait;
+      await held;
       await route.continue();
     });
-    const slow = page.waitForRequest(
+    const slowRequest = page.waitForRequest(
       (request) =>
         new URL(request.url()).pathname === recognitionPath &&
         new URL(request.url()).search === "?id=C",
     );
+    const listBefore = await page.evaluate(() => window.scrollY);
+    const openingStarted = Date.now();
     await page.getByRole("button", { name: "查看 Special · C" }).click();
-    await slow;
-    const card = page.getByRole("dialog", { name: "查看识别配置" });
+    await slowRequest;
+    // Nothing is painted during the first half second.
     await expect(card).toHaveCount(0);
-    await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
-    await expect(card.getByLabel("ID", { exact: true })).toHaveValue("A");
-    const settled = page.waitForResponse(
+    await expect(card).toHaveCount(1, { timeout: 3_000 });
+    const shownAfter = Date.now() - openingStarted;
+    expect(shownAfter).toBeGreaterThanOrEqual(400);
+    const loading = card.getByRole("status");
+    await expect(loading).toHaveText("加载中");
+    await expect(card).toHaveClass(/mf-recognition-opening-short/);
+    await page.screenshot({
+      path: testInfo.outputPath("recognition-opening-loading.png"),
+    });
+    const settledResponse = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === recognitionPath &&
         new URL(response.url()).search === "?id=C",
     );
     release();
-    expect((await settled).ok()).toBe(true);
+    expect((await settledResponse).ok()).toBe(true);
+    await page.unroute(slowPath);
+    // The loading state keeps its own minimum after it is painted, then the
+    // same card hands over to the real details.
+    await page.waitForTimeout(1_200);
+    await expect(card.getByRole("status")).toHaveText("加载中");
+    await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C", {
+      timeout: 6_000,
+    });
+    expect(Date.now() - openingStarted).toBeGreaterThanOrEqual(2_300);
+    // One card grew in place: the same shell carries the transition class and
+    // the list behind it never moved.
+    await expect(card).toHaveClass(/mf-recognition-opening-transition/);
+    await expect(card).not.toHaveClass(/mf-recognition-opening-short/);
+    await expect(page.locator("[data-modal-card]")).toHaveCount(1);
+    expect(await page.evaluate(() => window.scrollY)).toBe(listBefore);
+    await page.screenshot({
+      path: testInfo.outputPath("recognition-opening-handoff.png"),
+      animations: "disabled",
+    });
+
+    // A late answer for this object cannot replace another object's card.
+    let releaseSlow!: () => void;
+    const slowOnce = new Promise<void>((resolveDelay) => {
+      releaseSlow = resolveDelay;
+    });
+    await card.getByRole("button", { name: "关闭查看" }).click();
+    await expect(card).toHaveCount(0);
+    await page.route(slowPath, async (route) => {
+      await slowOnce;
+      await route.continue();
+    });
+    const stayedSlow = page.waitForRequest(
+      (request) =>
+        new URL(request.url()).pathname === recognitionPath &&
+        new URL(request.url()).search === "?id=C",
+    );
+    await page.getByRole("button", { name: "查看 Special · C" }).click();
+    await stayedSlow;
+    await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
+    await expect(card.getByLabel("ID", { exact: true })).toHaveValue("A");
+    const lateSettled = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === recognitionPath &&
+        new URL(response.url()).search === "?id=C",
+    );
+    releaseSlow();
+    expect((await lateSettled).ok()).toBe(true);
     await page.unroute(slowPath);
     await expect(card.getByLabel("ID", { exact: true })).toHaveValue("A");
     await card.getByRole("button", { name: "关闭查看" }).click();
+
+    // A read that outlives the deadline reports 加载超时, and its late answer
+    // never opens a card.
     const calls = recordApiCalls(page);
+    let releaseTimeout!: () => void;
+    const blocked = new Promise<void>((resolveDelay) => {
+      releaseTimeout = resolveDelay;
+    });
+    await page.route(slowPath, async (route) => {
+      await blocked;
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "查看 Special · C" }).click();
+    await expect(card.getByRole("alert")).toContainText("加载超时", {
+      timeout: 12_000,
+    });
+    await page.screenshot({
+      path: testInfo.outputPath("recognition-opening-timeout.png"),
+    });
+    const releasedResponse = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === recognitionPath &&
+        new URL(response.url()).search === "?id=C",
+    );
+    releaseTimeout();
+    await releasedResponse;
+    await page.unroute(slowPath);
+    await expect(card.getByRole("alert")).toContainText("加载超时");
+    await expect(card.getByLabel("ID", { exact: true })).toHaveCount(0);
+    await card.getByRole("button", { name: "关闭查看" }).click();
+    await expect(card).toHaveCount(0);
+
+    // An ordinary read failure is the design's short 加载失败 card; closing it
+    // returns to the exact list and reopening starts one new read.
     await page.route(
       slowPath,
       async (route) => {
@@ -2048,24 +2154,39 @@ test.describe("新版整理规则 (real Python)", () => {
       },
       { times: 1 },
     );
+    const beforeFailure = calls.filter(
+      (call) =>
+        call.path === recognitionPath &&
+        call.method === "GET" &&
+        call.search === "?id=C",
+    ).length;
     await page.getByRole("button", { name: "查看 Special · C" }).click();
-    const unavailable = page.getByRole("alert").filter({
-      hasText: "暂时无法读取识别配置。",
-    });
-    await expect(unavailable).toBeVisible();
-    await expect(card).toHaveCount(0);
-    await unavailable.getByRole("button", { name: "重新读取" }).click();
-    await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
-    // Exactly the two exact-ID detail reads happened; the list read carries no
-    // identity at all.
+    await expect(card.getByRole("alert")).toContainText("加载失败");
+    await expect(card.getByLabel("ID", { exact: true })).toHaveCount(0);
+    await card.getByRole("button", { name: "关闭查看" }).click();
+    await expect(page).toHaveURL(/\/rules$/);
     expect(
       calls.filter(
         (call) =>
           call.path === recognitionPath &&
           call.method === "GET" &&
           call.search === "?id=C",
-      ),
-    ).toHaveLength(2);
+      ).length,
+    ).toBe(beforeFailure + 1);
+    await expect(
+      page.getByRole("button", { name: "查看 Special · C" }),
+    ).toBeVisible();
+
+    // A missing published object keeps its accurate state and return path.
+    await page.goto("/rules?view=missing-about-rules");
+    const missing = page.getByRole("alert");
+    await expect(missing).toContainText("当前清单中没有这条识别配置。");
+    await expect(card).toHaveCount(0);
+    await missing.getByRole("button", { name: "返回清单" }).click();
+    await expect(page).toHaveURL(/\/rules$/);
+    await expect(
+      page.getByRole("button", { name: "查看 Special · C" }),
+    ).toBeVisible();
     expect(
       calls.filter(
         (call) =>
@@ -2073,16 +2194,6 @@ test.describe("新版整理规则 (real Python)", () => {
           call.method !== "GET",
       ),
     ).toEqual([]);
-    await page.goto("/rules?view=missing-about-rules");
-    await expect(page.getByRole("alert")).toContainText(
-      "当前清单中没有这条识别配置。",
-    );
-    await expect(card).toHaveCount(0);
-    await page.getByRole("button", { name: "返回清单" }).click();
-    await expect(page).toHaveURL(/\/rules$/);
-    await expect(
-      page.getByRole("button", { name: "查看 Special · C" }),
-    ).toBeVisible();
   });
 
   test("新版规则清单：特殊识别 ID 从真实清单查看、刷新和重新登录", async ({
@@ -2186,15 +2297,30 @@ test.describe("新版整理规则 (real Python)", () => {
           ).toBeVisible();
         }
         if (item.id === "特别篇") {
-          await expect(card.getByLabel("命名规则")).toHaveValue(/ · A$/);
-          await expect(card.getByLabel("目标媒体库")).toHaveValue(/ · movies$/);
+          await expect(card.getByLabel("命名规则")).toHaveAttribute(
+            "data-object-identity",
+            "A",
+          );
+          await expect(card.getByLabel("目标媒体库")).toHaveAttribute(
+            "data-object-identity",
+            "movies",
+          );
         }
         if (item.id === '"2026"') {
-          await expect(card.getByLabel("命名规则")).toHaveValue(/ · B$/);
-          await expect(card.getByLabel("目标媒体库")).toHaveValue(/ · tv$/);
+          await expect(card.getByLabel("命名规则")).toHaveAttribute(
+            "data-object-identity",
+            "B",
+          );
+          await expect(card.getByLabel("目标媒体库")).toHaveAttribute(
+            "data-object-identity",
+            "tv",
+          );
         }
         if (item.id === "show.A+1") {
-          await expect(card.getByLabel("命名规则")).toHaveValue(/ · A$/);
+          await expect(card.getByLabel("命名规则")).toHaveAttribute(
+            "data-object-identity",
+            "A",
+          );
         }
 
         // A real refresh restores the same object from that own address.
@@ -2242,6 +2368,260 @@ test.describe("新版整理规则 (real Python)", () => {
     }
   });
 
+  test("新版识别配置：开卡可见状态与动效的桌面、窄屏和减动效对照", async ({
+    page,
+  }, testInfo) => {
+    // The approved design is the 1:1 baseline for this card. These captures
+    // record the same viewports, themes and states the offline稿 uses so the
+    // review can compare them frame by frame.
+    const selectScheme = async (scheme: "dark" | "light") => {
+      await page.goto("/configuration?panel=appearance");
+      await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+      const choice = page.getByRole("radio", {
+        name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+      });
+      await choice.click();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-appearance-scheme",
+        scheme,
+      );
+    };
+    const card = page.getByRole("dialog", { name: "查看识别配置" });
+    for (const scene of [
+      { name: "1440", size: { width: 1440, height: 900 } },
+      { name: "390", size: { width: 390, height: 520 } },
+      { name: "short", size: { width: 1440, height: 380 } },
+    ]) {
+      for (const theme of ["dark", "light"] as const) {
+        await page.setViewportSize(scene.size);
+        await selectScheme(theme);
+        await connectOn(page, "/rules");
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route(
+          `**${recognitionPath}?id=A`,
+          async (route) => {
+            await held;
+            await route.continue();
+          },
+          { times: 1 },
+        );
+        await page
+          .getByRole("button", { name: "查看 Normal Movie · A" })
+          .click();
+        await expect(card.getByRole("status")).toContainText("加载中");
+        // The design's compact stage: 424×194, its 36 px spinner turning once
+        // per 850 ms at a constant speed.
+        const loadingBox = await card.boundingBox();
+        expect(loadingBox?.width).toBeLessThanOrEqual(424);
+        expect(loadingBox?.height).toBeLessThanOrEqual(194);
+        expect(
+          await page
+            .locator(".mf-recognition-opening-spinner")
+            .evaluate((element) => {
+              const style = getComputedStyle(element);
+              return [
+                style.width,
+                style.height,
+                style.animationDuration,
+                style.animationTimingFunction,
+              ];
+            }),
+        ).toEqual(["36px", "36px", "0.85s", "linear"]);
+        await page.screenshot({
+          path: testInfo.outputPath(
+            `opening-loading-${scene.name}-${theme}.png`,
+          ),
+        });
+        release();
+        await expect(card.getByLabel("ID", { exact: true })).toHaveValue("A");
+        await page.waitForTimeout(400);
+        await expect(card).toHaveClass(/mf-recognition-opening-transition/);
+        // The handoff resizes the same card over the design's 280 ms curve and
+        // settles on the approved 780×720 geometry.
+        expect(
+          await card.evaluate(
+            (element) => getComputedStyle(element).transitionDuration,
+          ),
+        ).toBe("0.28s, 0.28s");
+        const readyBox = await card.boundingBox();
+        if (scene.name === "1440") {
+          expect(readyBox?.width).toBe(780);
+          expect(readyBox?.height).toBe(720);
+        }
+        await page.screenshot({
+          path: testInfo.outputPath(`opening-ready-${scene.name}-${theme}.png`),
+          animations: "disabled",
+        });
+        // Sections 03/04 keep their real references and read-only target.
+        const body = card.getByRole("region", { name: "识别配置详情" });
+        await body.evaluate((element) => {
+          element.scrollTop = element.scrollHeight;
+        });
+        await expect(card.getByLabel("元数据策略")).toBeVisible();
+        await expect(card.getByText(/库根目录由媒体库设置：/)).toBeVisible();
+        await page.screenshot({
+          path: testInfo.outputPath(
+            `opening-ready-bottom-${scene.name}-${theme}.png`,
+          ),
+          animations: "disabled",
+        });
+        await card.getByRole("button", { name: "关闭查看" }).click();
+        await expect(card).toHaveCount(0);
+      }
+    }
+
+    // Reduced motion removes the spin, the size transition and the content
+    // transition while keeping the same readable states.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await selectScheme("dark");
+    await connectOn(page, "/rules");
+    let releaseReduced!: () => void;
+    const reducedHeld = new Promise<void>((resolve) => {
+      releaseReduced = resolve;
+    });
+    await page.route(
+      `**${recognitionPath}?id=A`,
+      async (route) => {
+        await reducedHeld;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
+    await expect(card.getByRole("status")).toContainText("加载中");
+    expect(
+      await page
+        .locator(".mf-recognition-opening-spinner")
+        .evaluate((element) => getComputedStyle(element).animationName),
+    ).toBe("none");
+    await page.screenshot({
+      path: testInfo.outputPath("opening-loading-reduced-motion.png"),
+    });
+    releaseReduced();
+    await expect(card.getByLabel("ID", { exact: true })).toHaveValue("A");
+    expect(
+      await card.evaluate(
+        (element) => getComputedStyle(element).transitionDuration,
+      ),
+    ).toBe("0s");
+    await page.screenshot({
+      path: testInfo.outputPath("opening-ready-reduced-motion.png"),
+      animations: "disabled",
+    });
+    await card.getByRole("button", { name: "关闭查看" }).click();
+    await expect(card).toHaveCount(0);
+  });
+
+  test("新版识别配置：失败、超时、交接与关闭的连续帧对照", async ({
+    page,
+  }, testInfo) => {
+    // The handoff between the loading card and the real details, the failure
+    // and the timeout states, and the close exit are recorded as frames so the
+    // transition can be compared with the design without replaying a video.
+    const card = page.getByRole("dialog", { name: "查看识别配置" });
+    const shots: string[] = [];
+    const frame = async (label: string) => {
+      const path = testInfo.outputPath(`frame-${label}.png`);
+      await page.screenshot({ path, animations: "allow" });
+      shots.push(path);
+    };
+
+    for (const size of [
+      { name: "1440", width: 1440, height: 900 },
+      { name: "390", width: 390, height: 520 },
+    ]) {
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await connectOn(page, "/rules?view=A");
+      await expect(card.getByLabel("ID", { exact: true })).toHaveValue("A");
+      await frame(`${size.name}-ready`);
+      await card.getByRole("button", { name: "关闭查看" }).click();
+      await frame(`${size.name}-closing`);
+      await expect(card).toHaveCount(0);
+      await expect(page).toHaveURL(/\/rules$/);
+
+      // Slow read: capture the compact card, then the four handoff frames.
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route(
+        `**${recognitionPath}?id=A`,
+        async (route) => {
+          await held;
+          await route.continue();
+        },
+        { times: 1 },
+      );
+      await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
+      await expect(card.getByRole("status")).toContainText("加载中");
+      await frame(`${size.name}-loading`);
+      release();
+      await expect(card.getByLabel("ID", { exact: true })).toHaveValue("A");
+      await frame(`${size.name}-handoff-0`);
+      await page.waitForTimeout(90);
+      await frame(`${size.name}-handoff-90`);
+      await page.waitForTimeout(90);
+      await frame(`${size.name}-handoff-180`);
+      await page.waitForTimeout(100);
+      await frame(`${size.name}-handoff-280`);
+      await card.getByRole("button", { name: "关闭查看" }).click();
+      await expect(card).toHaveCount(0);
+    }
+
+    // Ordinary read failure and the eight second timeout each keep their own
+    // short state and close back to the exact list.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await connectOn(page, "/rules");
+    await page.route(
+      `**${recognitionPath}?id=A`,
+      async (route) => {
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "service_unavailable" } }),
+        });
+      },
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
+    await expect(card.getByRole("alert")).toContainText("加载失败");
+    // The leaving loading mark finishes its own exit before the settled state
+    // is captured.
+    await page.waitForTimeout(350);
+    await frame("1440-failed");
+    await card.getByRole("button", { name: "关闭查看" }).click();
+    await expect(card).toHaveCount(0);
+
+    let keepOpen!: () => void;
+    const neverSettles = new Promise<void>((resolve) => {
+      keepOpen = resolve;
+    });
+    await page.route(
+      `**${recognitionPath}?id=A`,
+      async (route) => {
+        await neverSettles;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
+    await expect(card.getByRole("alert")).toContainText("加载超时", {
+      timeout: 12_000,
+    });
+    await page.waitForTimeout(350);
+    await frame("1440-timeout");
+    keepOpen();
+    await card.getByRole("button", { name: "关闭查看" }).click();
+    await expect(card).toHaveCount(0);
+    // Seven frames per viewport (ready, closing, loading, four handoff steps)
+    // plus the failure and timeout states.
+    expect(shots.length).toBe(16);
+  });
+
   test("新版识别配置：另一会话发布策略后查看卡自动读到同一策略的新名称", async ({
     page,
     browser,
@@ -2251,8 +2631,14 @@ test.describe("新版整理规则 (real Python)", () => {
     await connectOn(page, "/rules?view=C");
     const card = page.getByRole("dialog", { name: "查看识别配置" });
     await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
-    await expect(card.getByLabel("元数据策略")).toHaveValue(/ · C$/);
-    await expect(card.getByLabel("命名规则")).toHaveValue(/ · A$/);
+    await expect(card.getByLabel("元数据策略")).toHaveAttribute(
+      "data-object-identity",
+      "C",
+    );
+    await expect(card.getByLabel("命名规则")).toHaveAttribute(
+      "data-object-identity",
+      "A",
+    );
     const viewUrl = page.url();
     expect(viewUrl).toMatch(/\/rules\?view=C$/);
 
@@ -2281,13 +2667,19 @@ test.describe("新版整理规则 (real Python)", () => {
 
       // The first session keeps its exact address and card. Its own inventory
       // poll observes the newer Active and rereads the same ID.
-      await expect(card.getByLabel("元数据策略")).toHaveValue(
-        new RegExp(`^${newName} · C$`),
-        { timeout: 20_000 },
+      await expect(card.getByLabel("元数据策略")).toHaveValue(newName, {
+        timeout: 20_000,
+      });
+      await expect(card.getByLabel("元数据策略")).toHaveAttribute(
+        "data-object-identity",
+        "C",
       );
       expect(page.url()).toBe(viewUrl);
       await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
-      await expect(card.getByLabel("命名规则")).toHaveValue(/ · A$/);
+      await expect(card.getByLabel("命名规则")).toHaveAttribute(
+        "data-object-identity",
+        "A",
+      );
       await expect(card.getByText(/当前卡片仍是 Active 版本/)).toHaveCount(0);
 
       // A failing same-ID reread keeps the proven card and names the last
@@ -2342,8 +2734,10 @@ test.describe("新版整理规则 (real Python)", () => {
       failReread = false;
       await notice.getByRole("button", { name: "重新读取" }).click();
       await expect(card.getByLabel("元数据策略")).toHaveValue(
-        /^重读前再次改名 · C$/,
-        { timeout: 20_000 },
+        "重读前再次改名",
+        {
+          timeout: 20_000,
+        },
       );
       await expect(card.getByText(/当前卡片仍是 Active 版本/)).toHaveCount(0);
       expect(page.url()).toBe(viewUrl);

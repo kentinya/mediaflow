@@ -17,11 +17,13 @@
 }
 
 .mf-recognition-inventory {
+  display: grid;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 1px solid var(--theme-edge);
   border-radius: 9px;
+  background: var(--theme-panel);
   list-style: none;
 }
 
@@ -30,6 +32,7 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 12px;
+  min-width: 0;
   min-height: 47px;
   padding: 6px 12px;
 }
@@ -54,7 +57,7 @@
 
 .mf-recognition-row-identity h3 {
   flex: 0 0 auto;
-  max-width: 72%;
+  max-width: 76%;
   margin: 0;
   font-size: 14px;
   font-weight: 650;
@@ -65,214 +68,111 @@
   font-size: 12px;
 }
 
+.mf-recognition-row .mf-rules-actions {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.mf-recognition-row .mf-rules-actions button:hover {
+  background: var(--theme-raise);
+}
+
 .mf-recognition-empty {
   margin: 0;
   padding-block: 4px;
   color: var(--theme-muted);
-  font-size: 13px;
+  font-size: 12px;
 }
 
-.mf-modal-card.mf-recognition-view-card {
-  --recognition-gutter: 26px;
-  --recognition-rule: color-mix(in srgb, var(--theme-edge) 75%, transparent);
-  width: min(780px, 100%);
-  height: min(720px, calc(100dvh - 36px));
-  max-height: min(720px, calc(100dvh - 36px));
-  border-radius: 17px;
-  background: var(--theme-pop);
-  box-shadow: 0 26px 80px var(--theme-shadow);
-}
+/* --- The read-only 查看 card: the approved Rules design ------------------- */
 
-.mf-recognition-view-card > .mf-modal-header {
-  padding: 18px var(--recognition-gutter) 14px;
-  border-bottom-color: var(--recognition-rule);
-  background: linear-gradient(
-    110deg,
-    color-mix(in srgb, var(--theme-primary) 12%, var(--theme-pop)),
-    var(--theme-pop) 68%
-  );
-}
-
-.mf-recognition-view-card > .mf-modal-header h2 {
-  font-size: 21px;
-}
-
-.mf-recognition-view-card .mf-modal-close {
-  display: grid;
-  width: 35px;
-  height: 35px;
-  padding: 0;
-  place-items: center;
-  border: 1px solid var(--theme-edge);
-  background: var(--theme-field);
-  font-size: 20px;
-  font-weight: 400;
-}
-
-.mf-recognition-view-card .mf-recognition-view-body {
-  padding: 0 var(--recognition-gutter);
-}
-
-.mf-recognition-view-section {
-  min-width: 0;
-  padding: 16px 0;
-}
-
-/* The card keeps the last proven read; a newer observed Active or a failed
-   reread is stated above the unchanged sections instead of replacing them. */
-.mf-recognition-version-notice {
-  display: grid;
-  gap: 4px;
-  margin: 14px 0 0;
-  padding: 9px 11px;
-  border-radius: 8px;
-  font-size: 13px;
-  line-height: 19px;
-}
-
-.mf-recognition-version-notice p {
-  margin: 0;
-}
-
-.mf-recognition-version-notice .mf-actions {
-  margin-top: 2px;
-}
-
-.mf-recognition-syncing {
-  border: 1px solid var(--recognition-rule);
-  background: color-mix(in srgb, var(--theme-field) 70%, var(--theme-pop));
-  color: var(--theme-muted);
-}
-
-.mf-recognition-view-section + .mf-recognition-view-section {
-  border-top: 1px solid var(--recognition-rule);
-}
-
-.mf-recognition-section-head {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.mf-recognition-section-title {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 0 0 10px;
-  font-size: 15px;
-  font-weight: 680;
-  line-height: 24px;
-}
-
-.mf-recognition-section-title > span {
-  display: grid;
-  width: 25px;
-  height: 24px;
-  place-items: center;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--theme-primary) 13%, var(--theme-pop));
-  color: var(--theme-accent-ink);
-  font:
-    650 11px/1 ui-monospace,
-    monospace;
-}
-
-.mf-recognition-field-grid {
-  display: grid;
+/* The card keeps the approved unified geometry (780px, 17px radius, the
+   gradient header and the 26px gutter) from the shared `.mf-unified-*`
+   rules, so the read-only form presents the same 01–04 sections as the
+   editable one. The read column itself is the existing `.mf-rules-card-scroll`
+   this card shares with every other Rules form; this block only adds the
+   match disclosure, the reference grid and the opening states. */
+.mf-recognition-policy-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 14px;
 }
 
-.mf-recognition-field-grid > label {
+/* A match entry stays a real disclosure: the summary is the whole row and the
+   opened body is the typed condition evidence with its own settings. */
+.mf-recognition-match-list .mf-unified-rule-toggle {
   display: grid;
-  gap: 5px;
-  min-width: 0;
-  font-size: 13px;
-}
-
-.mf-recognition-field-grid input,
-.mf-recognition-description textarea {
+  grid-template-columns: 8px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 7px;
   width: 100%;
   min-width: 0;
-  min-height: 37px;
-  padding: 4px 9px;
-  border: 1px solid var(--recognition-rule);
-  border-radius: 7px;
-  background: var(--theme-field);
+  min-height: 40px;
+  padding: 5px 0;
+  border: 0;
+  background: none;
   color: var(--theme-ink);
   font: inherit;
-}
-
-.mf-recognition-field-grid .mf-recognition-object-id {
-  color: var(--theme-muted);
-  font-family: ui-monospace, monospace;
-}
-
-.mf-recognition-field-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.mf-recognition-field-label svg {
-  width: 15px;
-  height: 15px;
-  color: var(--theme-dim);
-}
-
-.mf-recognition-description {
-  margin-top: 10px;
-  font-size: 13px;
-  color: var(--theme-muted);
-  overflow-wrap: anywhere;
-}
-
-.mf-recognition-description textarea {
-  display: block;
-  margin-top: 6px;
-  padding: 6px 9px;
-  resize: none;
-}
-
-.mf-recognition-match-list {
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--theme-field) 63%, var(--theme-pop));
-}
-
-.mf-recognition-match-list details + details {
-  border-top: 1px solid var(--recognition-rule);
-}
-
-.mf-recognition-match-list summary {
-  padding: 10px 11px;
-  font-size: 13px;
-  font-weight: 650;
+  text-align: left;
   cursor: pointer;
 }
 
-.mf-recognition-match-list summary small {
-  margin-inline-start: 8px;
-  color: var(--theme-muted);
+.mf-recognition-match-list .mf-unified-rule-toggle::before {
+  grid-area: 1 / 1;
+  width: 5px;
+  height: 5px;
+  border-top: 1.5px solid var(--theme-muted);
+  border-right: 1.5px solid var(--theme-muted);
+  content: "";
+  transform: rotate(45deg);
 }
 
-.mf-recognition-match-preview {
-  display: block;
-  margin-inline-start: 13px;
-  overflow: hidden;
+.mf-recognition-match-list details[open] > .mf-unified-rule-toggle::before {
+  transform: rotate(135deg);
+}
+
+.mf-recognition-match-list .mf-unified-rule-toggle > * {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.mf-recognition-match-list .mf-unified-rule-toggle strong {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.mf-recognition-match-list summary::-webkit-details-marker {
+  display: none;
+}
+
+.mf-recognition-match-list summary {
+  list-style: none;
+}
+
+.mf-recognition-match-list .mf-unified-entry + .mf-unified-entry {
+  border-top: 1px solid color-mix(in srgb, var(--theme-edge) 75%, transparent);
+}
+
+.mf-recognition-match-list .mf-unified-match-editor {
+  padding: 0 10px 11px;
+}
+
+.mf-recognition-match-list
+  :is(.mf-unified-match-disabled, .mf-unified-match-summary) {
   color: var(--theme-muted);
   font-size: 12px;
-  font-weight: 400;
+  line-height: 16px;
+}
+
+.mf-recognition-match-list .mf-unified-match-summary {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.mf-recognition-match-list details[open] .mf-recognition-match-preview {
+.mf-recognition-match-list details[open] .mf-unified-match-summary {
   display: none;
 }
 
 .mf-recognition-condition {
-  padding: 0 11px 10px;
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -300,15 +200,165 @@
   color: var(--theme-ink);
 }
 
-.mf-recognition-view-card > .mf-modal-footer {
-  min-height: 55px;
-  padding: 8px var(--recognition-gutter);
-  border-top-color: var(--recognition-rule);
-  background: var(--theme-pop);
+/* The card keeps the last proven read; a newer observed Active or a failed
+   reread is stated above the unchanged sections instead of replacing them. */
+.mf-recognition-version-notice {
+  display: grid;
+  gap: 4px;
+  margin: 14px 0 0;
+  padding: 9px 11px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 19px;
 }
 
-.mf-recognition-view-card > .mf-modal-footer .mf-button {
-  min-width: 76px;
+.mf-recognition-version-notice p {
+  margin: 0;
+}
+
+.mf-recognition-version-notice .mf-actions {
+  margin-top: 2px;
+}
+
+.mf-recognition-syncing {
+  border: 1px solid color-mix(in srgb, var(--theme-edge) 75%, transparent);
+  background: color-mix(in srgb, var(--theme-field) 70%, var(--theme-pop));
+  color: var(--theme-muted);
+}
+
+/* The opening keeps the modal shell mounted: the compact stage and the read
+   column live in the same body, so the header, close control and card edges
+   never jump between the loading card and the real details. */
+.mf-recognition-opening-surface {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The real content and the settled failure state fill the same reading column
+   the compact stage occupied, so the leaving mark and the entering content
+   cross-fade inside one card instead of collapsing it. */
+.mf-recognition-opening-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.mf-recognition-opening-content > .mf-scroll-frame {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mf-recognition-opening-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: 7px;
+  align-content: center;
+  justify-items: center;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.mf-recognition-opening-spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid
+    color-mix(in srgb, var(--theme-primary-high, #6a56dc) 22%, transparent);
+  border-top-color: var(--theme-primary-high, #6a56dc);
+  border-radius: 50%;
+  animation: mf-recognition-opening-spin 850ms linear infinite;
+}
+
+.mf-recognition-opening-error {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  color: var(--theme-bad);
+}
+
+.mf-recognition-opening-status.is-leaving {
+  z-index: 1;
+  pointer-events: none;
+  animation: mf-recognition-opening-out 240ms cubic-bezier(0.24, 0.65, 0.35, 1)
+    both;
+}
+
+.mf-recognition-opening-content.is-entering {
+  animation: mf-recognition-opening-in 240ms cubic-bezier(0.24, 0.65, 0.35, 1)
+    both;
+}
+
+.mf-recognition-opening-dismiss {
+  margin-inline-start: auto;
+}
+
+@keyframes mf-recognition-opening-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mf-recognition-opening-out {
+  to {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes mf-recognition-opening-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* One short read stage: only real content makes the same card grow. */
+.mf-modal-card.mf-unified-card.mf-recognition-opening-short {
+  width: min(424px, 100vw - 32px);
+  height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+}
+
+.mf-modal-card.mf-unified-card.mf-recognition-opening-short
+  > .mf-modal-body.mf-rules-card-body
+  > .mf-scroll-frame {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mf-modal-card.mf-unified-card.mf-recognition-opening-transition {
+  transition:
+    height 280ms cubic-bezier(0.24, 0.65, 0.35, 1),
+    width 280ms cubic-bezier(0.24, 0.65, 0.35, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-recognition-opening-spinner,
+  .mf-recognition-opening-content.is-entering {
+    animation: none;
+  }
+
+  .mf-recognition-opening-status.is-leaving {
+    display: none;
+    animation: none;
+  }
+
+  .mf-modal-card.mf-unified-card.mf-recognition-opening-transition {
+    transition: none;
+  }
 }
 
 @media (max-width: 760px) {
@@ -333,27 +383,55 @@
 }
 
 @media (max-width: 680px) {
-  .mf-modal-card.mf-recognition-view-card {
-    --recognition-gutter: 14px;
-    border-radius: 13px;
-  }
-
   .mf-recognition-row {
     gap: 6px;
-    padding-inline: 6px;
+    min-height: 43px;
+    padding: 4px 6px;
   }
 
   .mf-recognition-row-identity {
     gap: 4px;
   }
 
-  .mf-recognition-field-grid {
-    gap: 8px 9px;
+  .mf-recognition-row-identity h3 {
+    max-width: 100%;
+    font-size: 13px;
+  }
+
+  .mf-recognition-row :is(.mf-rule-enabled, .mf-rule-disabled) {
+    padding: 2px 4px;
+    font-size: 11px;
+  }
+
+  .mf-recognition-row .mf-rules-actions {
+    gap: 3px;
+  }
+
+  .mf-recognition-row .mf-rules-actions button {
+    padding: 0 4px;
+    font-size: 12px;
   }
 }
 
-@media (max-width: 340px) {
-  .mf-recognition-field-grid {
+@media (max-width: 680px) {
+  .mf-recognition-policy-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 350px) {
+  .mf-recognition-inventory {
+    overflow-x: auto;
+  }
+
+  .mf-recognition-row {
+    min-width: 290px;
+  }
+}
+
+@media (max-height: 425px) {
+  .mf-modal-card.mf-unified-card.mf-recognition-opening-short {
+    height: min(194px, calc(100dvh - 16px));
+    max-height: min(194px, calc(100dvh - 16px));
   }
 }
