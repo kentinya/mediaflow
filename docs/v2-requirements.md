@@ -94,7 +94,7 @@ defines the authorized change, not the accepted CURRENT behavior.
 | ID | Requirement | Acceptance meaning |
 |---|---|---|
 | V2-AUTH-010 | Offer only read-only and administrator API tokens. | Read-only is the default and grants existing ordinary reads only. Administrator tokens share checked business API behavior with the Web administrator but have no credential-management or host authority. Only the Web administrator issues and revokes tokens. No automatic promotion of the retired analysis scope. |
-| V2-AUTH-011 | Keep automated execution and token lifecycle independently enforceable. | Run once and scheduled authorization retain their actual principal and scoped evidence. Expiry or revocation stops affected new admissions and not-yet-started automatic effects at the existing authority boundaries, without replay or reparenting. Web shows the reason and the explicit reauthorization path. Other principals, legitimate pins and durable results remain intact. |
+| V2-AUTH-011 | Keep checked scheduled authorization independent of the publishing token's lifecycle. | A valid administrator token can publish an enabled schedule. Its later expiry or revocation blocks new requests with that credential, but does not change the schedule state, due admissions or execution of scheduled work. Disable or removal still stops scheduled work under `V2-AUTO-010`. Run once retains its own live principal checks under `V2-AUTO-011`. Keep the actual publisher in audit, exact scope, original pins and durable results. |
 
 ## CURRENT — Canonical Web and API routes (Slice56 PASS / CLOSED)
 

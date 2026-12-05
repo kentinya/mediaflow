@@ -58,11 +58,13 @@ SQLite 保存唯一管理员、会话和 API 令牌状态。HTTP 将会话解析
 ## TARGET — Two API token scopes (Slice 62)
 
 `read_only` and `admin` select backend permission sets at issuance. Only a Web administrator
-session manages credentials; an administrator Bearer remains a distinct token principal. API and
-resident Automation authority checks resolve the same durable identity, lifecycle and current
-permission by the recorded principal ID, without substituting the issuing account as actor.
-Existing exact publication evidence, task pins and effect fences remain authoritative for scope;
-a live token is necessary where its authority is required, not sufficient to execute arbitrary work.
+session manages credentials; an administrator Bearer remains a distinct token principal. Checked
+Enabled publication verifies the live token and its permissions and commits scoped scheduled intent
+with Active. It retains the actual publishing token ID for audit, separate from the evidence used
+to execute scheduled work. Scheduler and Worker verify the persisted intent, live definition and
+applicable administrator authority, not the publishing token's expiry or revocation. Disable or
+removal still withdraws scheduled intent. Run once instead checks the recorded request principal's
+live permission at its existing boundaries. Exact scope, original pins and effect fences remain.
 [Slice 62](../SLICE.md) owns acceptance; the CURRENT contract above is unchanged until acceptance.
 
 Task 62.1 checks the two scopes against the existing business actions. Publishing a new or changed
