@@ -599,6 +599,7 @@ test("desktop Settings issues scoped tokens, reconciles a lost answer and revoke
   });
   await panel.getByLabel("令牌名称").fill("browser-manager");
   await panel.getByLabel("权限").selectOption("admin");
+  await panel.getByLabel("有效期（天）").fill("30");
   await expect(panel.getByLabel("权限")).toHaveAccessibleDescription(
     "可修改业务配置、确认并执行文件操作。",
   );
@@ -609,6 +610,9 @@ test("desktop Settings issues scoped tokens, reconciles a lost answer and revoke
   await expect(
     panel.getByText("browser-manager", { exact: true }),
   ).toBeVisible();
+  await expect(panel.getByLabel("令牌名称")).toHaveValue("browser-manager");
+  await expect(panel.getByLabel("权限")).toHaveValue("admin");
+  await expect(panel.getByLabel("有效期（天）")).toHaveValue("30");
   const adminRow = panel.getByRole("row", { name: /browser-manager/ });
   await expect(adminRow).toHaveCount(1);
   await expect(

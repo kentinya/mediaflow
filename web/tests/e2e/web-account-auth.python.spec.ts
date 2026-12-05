@@ -1071,36 +1071,140 @@ test("an empty instance completes first-administrator setup and issues two token
 
     await page.getByRole("button", { name: "API 令牌", exact: true }).click();
     const panel = page.getByRole("region", { name: "API 令牌" });
-    await expect(panel.getByLabel("权限")).toHaveValue("read_only");
-    await expect(panel.getByLabel("有效期（天）")).toHaveValue("90");
+    const name = panel.getByLabel("令牌名称");
+    const scope = panel.getByLabel("权限");
+    const days = panel.getByLabel("有效期（天）");
     const issue = panel.getByRole("button", { name: "签发令牌" });
-    await issue.click();
-    await expect(panel.getByText("填写脚本或集成名称。")).toBeVisible();
-    await expect(panel.getByText("尚未签发 API 令牌。")).toBeVisible();
+    const issueRequests: unknown[] = [];
+    page.on("request", (submission) => {
+      if (
+        submission.method() === "POST" &&
+        new URL(submission.url()).pathname === "/api/auth/tokens"
+      ) {
+        issueRequests.push(submission.postDataJSON());
+      }
+    });
 
-    await panel.getByLabel("令牌名称").fill("monitor\tinvalid");
+    const readList = async () => {
+      const response = await page.request.get(
+        `${harness.base}/api/auth/tokens`,
+      );
+      expect(response.status()).toBe(200);
+      const { items } = (await response.json()) as {
+        items: {
+          name: string;
+          scope: string;
+          createdAt: string;
+          expiresAt: string;
+        }[];
+      };
+      return items.map((item) => ({
+        name: item.name,
+        scope: item.scope,
+        days:
+          (Date.parse(item.expiresAt) - Date.parse(item.createdAt)) /
+          86_400_000,
+      }));
+    };
+
+    await expect(panel.getByText("尚未签发 API 令牌。")).toBeVisible();
+    await expect(scope).toHaveValue("read_only");
+    await expect(days).toHaveValue("90");
+    await expect(issue).toBeDisabled();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await name.press("Enter");
+
+    await page
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"], {
+        origin: harness.base,
+      });
+    const invalidName = "monitor\tinvalid";
+    await page.evaluate(
+      (value) => navigator.clipboard.writeText(value),
+      invalidName,
+    );
+    await name.press("ControlOrMeta+V");
+    await expect(name).toHaveValue(invalidName);
+    await expect(name).toHaveAccessibleDescription(
+      "令牌名称不能包含制表符，请重新输入。",
+    );
+    await expect(issue).toBeDisabled();
+    await name.press("Enter");
+
+    await days.fill("366");
+    await expect(days).toHaveAccessibleDescription(
+      "有效期必须是 1–365 的整数天。",
+    );
+    await expect(days).toHaveValue("366");
+    await name.fill("manager");
+    await expect(name).not.toHaveAttribute("aria-invalid", "true");
+    await expect(issue).toBeDisabled();
+    await days.press("Enter");
+    expect(await readList()).toEqual([]);
+    expect(issueRequests).toHaveLength(0);
+
+    await scope.selectOption("admin");
+    await days.fill("30");
+    await expect(days).not.toHaveAttribute("aria-invalid", "true");
+    await expect(issue).toBeEnabled();
     await issue.click();
+    const plaintext = panel.getByLabel("新令牌明文");
+    await expect(plaintext).toHaveText(/^mf_/);
+    const managerToken = await plaintext.innerText();
+    await panel.getByRole("button", { name: "我已保存" }).click();
+    await expect(plaintext).toHaveCount(0);
     await expect(
-      panel.getByText("API 令牌签发失败", { exact: true }),
+      panel
+        .getByRole("row", { name: /manager/ })
+        .getByRole("cell", { name: "管理员", exact: true }),
     ).toBeVisible();
-    await expect(panel.getByLabel("令牌名称")).toHaveValue("monitor\tinvalid");
-    await expect(panel.getByText("尚未签发 API 令牌。")).toBeVisible();
+    expect(await readList()).toEqual([
+      { name: "manager", scope: "admin", days: 30 },
+    ]);
+    const managerAudit = await request.get(
+      `${harness.base}/api/security-audit`,
+      {
+        headers: { Authorization: `Bearer ${managerToken}` },
+      },
+    );
+    expect(managerAudit.status()).toBe(200);
 
-    for (const [scope, label] of [
-      ["read_only", "只读"],
-      ["admin", "管理员"],
-    ] as const) {
-      await panel.getByLabel("权限").selectOption(scope);
-      await panel.getByLabel("令牌名称").fill(scope);
-      await issue.click();
-      await expect(panel.getByLabel("新令牌明文")).toHaveText(/^mf_/);
-      await panel.getByRole("button", { name: "我已保存" }).click();
-      await expect(panel.getByLabel("新令牌明文")).toHaveCount(0);
-      const row = panel.getByRole("row", { name: new RegExp(scope) });
-      await expect(
-        row.getByRole("cell", { name: label, exact: true }),
-      ).toBeVisible();
-    }
+    await expect(scope).toHaveValue("read_only");
+    await expect(days).toHaveValue("90");
+    await expect(issue).toBeDisabled();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await name.fill("monitor");
+    await issue.click();
+    await expect(plaintext).toHaveText(/^mf_/);
+    const monitorToken = await plaintext.innerText();
+    await panel.getByRole("button", { name: "我已保存" }).click();
+    await expect(plaintext).toHaveCount(0);
+    await expect(
+      panel
+        .getByRole("row", { name: /monitor/ })
+        .getByRole("cell", { name: "只读", exact: true }),
+    ).toBeVisible();
+    expect(await readList()).toEqual([
+      { name: "monitor", scope: "read_only", days: 90 },
+      { name: "manager", scope: "admin", days: 30 },
+    ]);
+    expect(issueRequests).toEqual([
+      { name: "manager", scope: "admin", expiresInDays: 30 },
+      { name: "monitor", scope: "read_only", expiresInDays: 90 },
+    ]);
+    const monitorHeaders = { Authorization: `Bearer ${monitorToken}` };
+    const monitorTasks = await request.get(`${harness.base}/api/tasks`, {
+      headers: monitorHeaders,
+    });
+    const monitorAudit = await request.get(
+      `${harness.base}/api/security-audit`,
+      {
+        headers: monitorHeaders,
+      },
+    );
+    expect(monitorTasks.status()).toBe(200);
+    expect(monitorAudit.status()).toBe(403);
   } finally {
     harness.server.kill("SIGTERM");
     await rm(harness.directory, { recursive: true, force: true });

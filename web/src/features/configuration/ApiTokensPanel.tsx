@@ -20,6 +20,7 @@ import {
 } from "../../shared/auth/AuthorizedReadBoundary";
 
 const QUERY_KEY = ["api-tokens"] as const;
+const DEFAULT_SCOPE: ApiTokenScope = "read_only";
 const DEFAULT_DAYS = 90;
 
 const SCOPE_LABELS: Readonly<Record<ApiTokenScope, string>> = {
@@ -49,6 +50,22 @@ function timeLabel(value: string | null): string {
   return Number.isNaN(parsed.getTime())
     ? value
     : parsed.toLocaleString("zh-CN");
+}
+
+function validateName(value: string): string | null {
+  if (value.includes("\t")) return "令牌名称不能包含制表符，请重新输入。";
+  if (
+    Array.from(value).some((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || code === 127;
+    })
+  ) {
+    return "令牌名称不能包含控制字符，请重新输入。";
+  }
+  const length = Array.from(value.trim()).length;
+  if (length === 0) return "填写脚本或集成名称。";
+  if (length > 64) return "名称最多 64 个字符。";
+  return null;
 }
 
 function reconciledNotice(action: "签发" | "吊销"): Notice {
@@ -200,10 +217,9 @@ export function ApiTokensPanel() {
     queryFn: () => fetchApiTokens(),
   });
   const [name, setName] = useState("");
-  const [scope, setScope] = useState<ApiTokenScope>("read_only");
+  const [nameEdited, setNameEdited] = useState(false);
+  const [scope, setScope] = useState<ApiTokenScope>(DEFAULT_SCOPE);
   const [days, setDays] = useState(String(DEFAULT_DAYS));
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [daysError, setDaysError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [issued, setIssued] = useState<IssuedApiToken | null>(null);
@@ -217,6 +233,14 @@ export function ApiTokensPanel() {
   const enterRejectedAuthority = useRejectedAuthorityEntry();
 
   const items = query.data ?? [];
+  const nameError = validateName(name);
+  const visibleNameError = nameEdited ? nameError : null;
+  const parsedDays = Number(days);
+  const daysError =
+    !Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 365
+      ? "有效期必须是 1–365 的整数天。"
+      : null;
+  const canIssue = busy === null && nameError === null && daysError === null;
 
   async function refresh(): Promise<boolean> {
     const result = await query.refetch();
@@ -233,32 +257,21 @@ export function ApiTokensPanel() {
   }
 
   async function submitIssue(): Promise<void> {
-    const normalizedName = name.trim();
-    const parsedDays = Number(days);
-    const nextNameError =
-      normalizedName.length === 0
-        ? "填写脚本或集成名称。"
-        : normalizedName.length > 64
-          ? "名称最多 64 个字符。"
-          : null;
-    const nextDaysError =
-      !Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 365
-        ? "有效期必须是 1–365 的整数天。"
-        : null;
-    setNameError(nextNameError);
-    setDaysError(nextDaysError);
-    if (nextNameError !== null || nextDaysError !== null) return;
+    if (!canIssue) return;
     setBusy({ kind: "issue" });
     setNotice(null);
     setCopyState(null);
     try {
       const result = await issueApiToken({
-        name: normalizedName,
+        name: name.trim(),
         scope,
         expiresInDays: parsedDays,
       });
       setIssued(result);
       setName("");
+      setNameEdited(false);
+      setScope(DEFAULT_SCOPE);
+      setDays(String(DEFAULT_DAYS));
       await refresh();
       setNotice({
         tone: "success",
@@ -375,18 +388,24 @@ export function ApiTokensPanel() {
               name="api-token-name"
               type="text"
               value={name}
-              maxLength={64}
               autoComplete="off"
               disabled={busy !== null}
-              aria-invalid={nameError !== null || undefined}
+              aria-invalid={visibleNameError !== null || undefined}
+              aria-describedby={
+                visibleNameError !== null ? "api-token-name-error" : undefined
+              }
               onChange={(event) => {
                 setName(event.target.value);
-                setNameError(null);
+                setNameEdited(true);
               }}
             />
-            {nameError !== null && (
-              <p className="mf-settings-field-error" role="alert">
-                {nameError}
+            {visibleNameError !== null && (
+              <p
+                id="api-token-name-error"
+                className="mf-settings-field-error"
+                role="alert"
+              >
+                {visibleNameError}
               </p>
             )}
           </div>
@@ -424,19 +443,23 @@ export function ApiTokensPanel() {
               value={days}
               disabled={busy !== null}
               aria-invalid={daysError !== null || undefined}
-              onChange={(event) => {
-                setDays(event.target.value);
-                setDaysError(null);
-              }}
+              aria-describedby={
+                daysError !== null ? "api-token-days-error" : undefined
+              }
+              onChange={(event) => setDays(event.target.value)}
             />
             {daysError !== null && (
-              <p className="mf-settings-field-error" role="alert">
+              <p
+                id="api-token-days-error"
+                className="mf-settings-field-error"
+                role="alert"
+              >
                 {daysError}
               </p>
             )}
           </div>
           <div className="mf-actions">
-            <Button type="submit" disabled={busy !== null}>
+            <Button type="submit" disabled={!canIssue}>
               {busy?.kind === "issue" ? "签发中…" : "签发令牌"}
             </Button>
           </div>
