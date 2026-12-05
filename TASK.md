@@ -1,161 +1,30 @@
-# Task 61.1 — 从空 Active 进入新版整理规则清单
+# NO ACTIVE IMPLEMENTATION TASK
 
-Authority: [Slice 61](SLICE.md) RO-1、RO-2 的只读部分、RO-5 的识别查看开卡、RO-7，
-以及 AC-01、AC-03、AC-05 的对应部分。按 A 合同修订 `f60fc63e` 继续同一 Task，
-保留原 Base 和 B 复核结论。遵循[开发流程](docs/development-workflow.md)。
+B 独立复核 **PASS**：Task 61.1 — 从空 Active 进入新版整理规则清单。
+完整范围 `a8ed2ae1d56d3e1b9b026247466c36dae105d51d..7b791eb34736efbfe7c3127cd5a9874b9408deb2`。
+开发指导及交接保留于 `2e5ea8c5:TASK.md`；本次仅调整获授权的存储浏览器用例，不改产品代码。
 
-```text
-Task ID: 61.1
-Task Type: SLICE
-Parent Slice: 61
-Status: READY FOR B REVIEW
-Task Base: a8ed2ae1d56d3e1b9b026247466c36dae105d51d
-Difficulty: High
-Test Level: T4
-Planner / Reviewer: B
-```
+## 交付与验收
 
-## Goal
+- 首次设置并初始化空 Active 后，从侧栏进入五个整理规则标签。已有配置可从同一行打开只读详情，
+  核对实际条件、策略和目标；慢读在同一张卡切换，失败或超时关闭后可从原行重试。
+  系统设置不再展示规则对象或就绪区；仍可预览系统字段、下载完整配置包，重新导入后回规则清单核对。
+- 「存储管理 → 本地媒体 → 更多 → 复制」的过期配置拒绝后，点击「重新读取」读回复制源，原输入保留，
+  「保存副本」恢复可用；重读不发写请求。测试不再等待已移除的提示。
+- T4：浏览器全量 **345 通过**；Web 单测 **1,941 通过**；Python **2,405 通过、7 跳过**。
+  真实应用 Rules **30 通过**、Settings **18 通过**、Automation 移除专项 **2 通过**。
+  类型、lint、格式、Python 静态检查、生产构建、Wheel 安装及 Docker 四服务安全验收通过。
+  本次仅变更浏览器测试，构建摘要一致，复用未受影响的门禁结果。
+- 本地证据在 Git common dir：`validation-evidence/2e5ea8c5/task61.1-b-storage/`（最终浏览器日志、候选和构建摘要）、
+  `validation-evidence/f614f7e0/task61.1-b-automation/`（Python、Web、自动化专项和复用范围）、
+  `validation-evidence/c46503bf/task61.1-b/`（真实 Rules、Settings 及视觉证据）、
+  `validation-evidence/38999b90/task61.1-b/`（构建和 Wheel）、
+  `validation-evidence/54b7a316/task61.1-b-authorized-test/`（Docker）。
 
-从全新实例首次设置并初始化空 Active 后，操作员进入五标签整理规则页。
-页面从真实 Active 显示配置和策略；可从一行识别配置进入只读表单，刷新／返回不串对象。
-首次初始化仍在系统设置完成，操作员随后从共享侧栏进入整理规则。系统设置内容区只呈现系统设置及通用
-配置工具。缺失 Active、读取失败和空 Active 各有明确状态与下一步。
+## Slice 61 复点
 
-## 新版设计基准
+RO-1 五标签、RO-7 系统设置界面退役已交付。RO-2 仅交付聚合只读查看，RO-5 仅完成识别配置「查看」开卡；
+RO-2 的统一写入、RO-3 识别选库和运行时消费、RO-4 四类策略表单、RO-5 其余操作开卡、RO-6 提交反馈和回执仍未交付。
+全新部署拒绝旧数据及新版格式的配置包与备份往返仍待验收。当前通过的是过渡格式配置包往返。
 
-对照 [Slice 固定稿](SLICE.md#用户目标与授权) `bed63a69…be771`。本次换版只改 RO-6／AC-04 的提交反馈，
-「查看」的样式、开卡时序和恢复不变。B61.1-04 至 -08 已复验。
-六类写操作的统一 8 秒收卡提示、首次刷新只核对一次、不恢复本次表单或草稿，留接续 Task。
-
-## 唯一入口与显示范围
-
-- 整理规则专用导航、对象、规则族就绪、计数和缺口从 `/configuration` 主内容区退出。共享侧栏仍提供
-  「整理规则」，Settings 保留整实例初始化、通用设置及其诊断。
-- 系统设置页内 JSON 预览只显示系统配置字段。完整脱敏配置包通过现有导出动作下载，保留全部规则数据，
-  通用导入继续核对并发布完整配置。本 Task 验证现行过渡格式的包往返，新版格式及备份恢复在接续 Task 验证。
-
-## 开发指导
-
-1. 在 `ConfigurationPage.tsx` 移除 `RuleReadinessPanel`、缺失就绪数据的替代区和 Settings 中返回规则的专用链接。
-   在 `settings-return.ts` 与认证续接的地址白名单移除 Rules 专用参数，保留存储和两个文件页面的返回路径。
-   在 `RulesWorkspacePage.tsx` 保留无 Active 时前往系统设置初始化的入口，按普通系统设置路径导航。初始化后侧栏可
-   打开默认识别标签，浏览器返回原规则地址时重读同一标签。
-2. 在现有配置工具里复用系统设置字段投影生成页内 JSON 预览。沿现有配置包导出接口下载完整包，移除系统设置中
-   展开完整包正文的展示。下载失败沿现有提示恢复。通用导入、配置身份与命令就绪诊断继续使用现有服务。
-3. 保留 B61.1-03 的修复。识别清单行、`view` 地址、认证续接和详情 GET 使用同一个精确 ID。让 `..` 作为数据抵达详情接口，
-   让真实 ID 中的字面引号通过同一套导航编解码往返。后端从同一次精确 Active 读对象的身份、匹配组、四项策略引用与
-   目标，并沿用只读权限、未知对象 404 和不可用状态。保留双会话自动重读、旧内容标识与失败恢复。
-4. 以现有 `operations_inventory_harness.py` 和正式配置发布 API 在临时 SQLite 准备非空 Active，替换特殊 ID 浏览器用例中
-   对 Settings 页面发布的依赖。从真实整理规则清单点击「查看」，验证地址、详情、刷新、重新登录和返回。另跑真实首次
-   初始化与 Settings 包往返，复用现有 Playwright 配置。
-5. 仅调整识别配置「查看」的首次开卡。清单单击及合法深链共用同一路径：从发起本次查看起，前 0.5 秒不
-   显示过程，读取就绪直接打开完整卡；慢读在原清单上打开紧凑「加载中」卡，出现后至少保留 2 秒，再在
-   同一遮罩和卡壳过渡到真实详情。普通读取失败显示「加载失败」，8 秒仍未读完显示「加载超时」；关闭回
-   原清单，重开才发起新读。复用现有卡壳、焦点管理和减动效，保留 401 认证续接、403 拒绝和 404 对象
-   不存在的准确状态与返回路径。按精确对象、账号和本次开卡隔离迟到响应；同一入口重复点击不延长期限。
-   已打开卡片观察到新 Active 时，继续同 ID 自动重读并标明旧内容，不重新播放开卡过程。
-6. 按固定设计稿 1:1 实现「查看」的可见状态。紧凑卡的宽高上限为 424 × 194 px，并按稿受视口约束；
-   卡内居中显示 36 px 转圈（850 ms 一圈、匀速）或红色叉号及对应短文案，标题、关闭控件、遮罩和布局按稿。
-   进入完整详情时，同卡宽高用 280 ms 过渡；加载态缩到 94% 淡出、详情从下方 5 px 淡入，交接用 240 ms。两者均用稿中的
-   `cubic-bezier(.24,.65,.35,1)`。按稿保留正常进场、失败/超时切换与关闭退场，不以现有组件默认动效替代。
-   减动效按稿去掉旋转、尺寸和内容过渡，仍保留可读状态。
-
-### 本轮修复验收
-
-**B61.1-08 已复验通过。** 仍从「配置 JSON」按钮进入；同一「系统配置 JSON」预览在展开前不显示，
-展开后读到 Active 的 `zh-CN`，收起后移除。产品代码未改。本 Task 没有新增开发修复项。
-
-## Acceptance
-
-- [ ] 新实例从首次设置到空 Active，再从侧栏进入五标签。由元数据策略标签进入 Settings 初始化后，浏览器返回原标签
-  并显示真实空态。没有 Active、读取失败和成功读取空清单各有明确文案和恢复。
-- [ ] 非空 Active 识别同一 ID 一行，查看卡有准确类型身份、匹配、策略和目标；
-  缺失或不唯一不造数据。复制、编辑、启停及删除识别配置暂不出现假入口。
-- [ ] `..`、`"2026"`（含双引号）、`特别篇` 和 `show.A+1` 从实际清单打开精确对象，刷新及重新登录可恢复原对象，
-  关闭回清单。未知对象、非法查询、读取失败和身份切换使用正确状态。查看、恢复和重新读取均零变更，已证实的旧卡片
-  不会冒充当前 Active。四类策略既有编辑与发布可用。
-- [ ] 「查看」快读只出现完整卡；慢读 0.5 秒后出紧凑卡、加载态至少持续 2 秒、同卡过渡且背景不跳。
-  读取失败或 8 秒超时可关闭并从原入口重开；关闭、超时、切换对象或身份后迟到响应不得开旧卡或串内容。
-  在关闭退场期间也保持关闭时的画面。验证桌面、390 px 与矮窗的关闭、ESC、焦点返回和减动效。
-  同 ID 的 Active 重读保留；另一会话发布后原对象不存在时，归还滚动与键盘操作，可用 Tab 到达「返回清单」并继续。
-- [ ] 「查看」在同视口、同主题、同状态下与稿 1:1：完整详情、加载、失败、超时的卡片尺寸、位置、
-  字体、文案、图标和控件一致；遮罩、进退场、展开、内容淡入淡出的节奏和轨迹一致，无改用通用加载样式。
-  展开「条件组」后可核对稿中的只读条件表单和「匹配设置」，再收起或关闭返回原行。
-- [ ] 桌面和 390 px 下，空或非空 Active 的 Settings 主内容区均无整理规则链接、对象、就绪、数量或缺口。通用诊断和
-  配置身份可读，页内 JSON 只显示系统配置。完整配置包可下载、再次导入，并从 `/rules` 核对识别 ID、条件及引用。
-
-## Tests
-
-### Developer — affected tests
-
-- Developer：`.venv/bin/python -m unittest discover -s tests -p 'test_v2_rules_workspace*.py'` 核对 Rules 读契约和权限。
-  在 `web/` 运行 `npm run test -- run src/features/rules src/features/configuration src/shared/navigation/settings-return.test.ts src/shared/navigation/destination-model.test.ts`、
-  `npm run typecheck`、`npm run build` 和变更文件的格式检查，核对两页、返回地址和配置工具。
-- Developer：在 `web/` 运行
-  `npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts -g '新版识别配置|新版规则清单'`，
-  以及 `npm run test:e2e -- --config=playwright.python.automation.config.ts configuration-settings.python.spec.ts -g '规则入口退役|配置包往返|desktop Settings applies the log retention'`。
-  复用现有用例框架，新增用例标题使用对应筛选词。核对 `git diff --check`。本轮测试时间少于本轮总投入的一半。
-- Developer：用可控时钟覆盖 0.5／2／8 秒边界，用真实浏览器延迟或阻断同一详情 GET 检查完整卡、
-  同卡交接、失败、超时、关闭后重开、迟到丢弃及零写请求。调整原「慢读不开空卡」用例，继续覆盖跨对象
-  迟到和 404 返回清单，而不是要求慢读始终不开卡。
-- Developer：在同主题、同视口记录新版固定稿与实际页面的状态截图和动画录屏或连续关键帧，核对快读进场、
-  慢读展开与交接、失败/超时和关闭。覆盖桌面、390 px、矮窗、两种主题及减动效；交接给出对照证据位置。
-### B — acceptance and full regression
-
-- 先用独立临时库复验 B61.1-03、查看开卡与 Settings 退役旅程，再审查完整 Base..候选、桌面及窄屏、权限和零写入，
-  独立对照实际画面及过渡，再执行适用的 [T4 门禁](docs/development-workflow.md#shared-full-regression-commands)。
-
-## Non-goals
-
-新版规则持久化、运行时目标切换、四类表单定稿、其余开卡和六类写操作的新反馈与回执、旧 Rules 写接口退役
-不在本 Task；部署和数据迁移边界不变。
-
-## Developer 交接
-
-仅修 B61.1-08。测试源码 `d26338c0e279764f0bffac7561dfb1786c9c08e9`，
-本轮从干净的 `main@8c0f3f19` 开始，未改产品代码。
-
-- Node 与真实 Python 的 Settings 用例统一定位「系统配置 JSON」，保留「配置 JSON」按钮入口。
-  Node 用例核对展开前不存在、展开后读取 Active 的 `zh-CN`、收起后移除；真实用例继续核对日志保留值和配置包往返。
-- `web/` 下 Node 单例 1 项通过；默认端口 4173 已占用，复用原测试配置和服务，仅改用隔离端口 4197。
-  真实 Python/API/SQLite Settings 筛选 3 项通过。生产构建、变更文件 ESLint/Prettier、
-  `git diff --check` 和治理检查通过。
-- 日志、临时端口配置与产物摘要在 Git common dir 的 `validation-evidence/8c0f3f19/task61.1-b61.1-08/`。
-  自动化断言不在本轮；T4 全量门禁及 Docker 复验留给 B。
-
-## B 复核
-
-```text
-Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..cc70f7e92ccfe4252fce553ec323d2f5d0815dc5
-Decision: T4 INCOMPLETE — NOT PASS
-Task blockers: 无待 Developer 修复项
-Slice Required Outcomes / Surfaces all satisfied: NO
-Next: READY FOR B REVIEW；存储浏览器用例修正待授权，B 负责补齐 T4
-```
-
-- **真实浏览器：** 复用生产构建上 Rules 30 项、Settings 18 项通过的结果，涵盖首次初始化、识别精确查看、
-  开卡动效、系统设置 JSON 预览和完整配置包往返。核对构建 SHA-256 没有变化。
-- **授权的自动化测试：** `74def70f` 核对新建后取消回原清单；`cc70f7e9` 核对浅色主题下
-  「自动化统计」的任务计数（桌面及 390 px 的对比度、窄屏无溢出、零写入），并把移除单测改为
-  从实际清单滚动加载、确认后读回、丢回执时刷新核对。真实浏览器复验焦点返回与丢回执不重发，2 项通过。
-  三处修正均未改产品代码。
-- **全量与静态检查：** Python 2,405 通过、7 跳过；Web 单测 1,941 项全过。Web 类型、lint、格式和完整范围
-  `git diff --check` 通过。复用生产构建、Wheel 安装验收及 Docker 四服务安全结果。
-- **浏览器全量 344 通过、1 失败：** 存储管理 → 本地媒体 → 更多 → 复制。首次保存遇到依赖失败，
-  再次保存因另一操作发布新 Active 被拒绝，卡片保留输入。点击「重新读取」，复制源没变化，页面清掉旧错误
-  并恢复「保存副本」，只发读取请求。浏览器用例仍等待 `46cab743` 删除的「复制源配置未变化」提示。
-  该用例未改；获授权后只更新此断言，验证输入保留、保存重新可用、重读零写入。
-- 本轮全量、构建摘要与 trace 在 Git common dir 的 `validation-evidence/f614f7e0/task61.1-b-automation/`；
-  Rules 和 Settings 在 `validation-evidence/c46503bf/task61.1-b/`；Docker 在
-  `validation-evidence/54b7a316/task61.1-b-authorized-test/`。
-
-Slice 复点：RO-1 五标签、RO-7 系统设置退役已接通；RO-2 和 RO-5 的只读链路已复验，原子写入和其他开卡
-尚未交付。RO-3 运行时选库、RO-4 四类策略表单、RO-6 提交与核对、AC-01 的旧输入拒绝及新版配置包和备份往返
-仍待后续。Task 61.1 留在 B 复核，不开新 Task。
-
-## 已合入的独立验收记录
-
-自动化与存储反馈候选已合入；分支上的 B 验收记录见
-[`1b8dbaa8:TASK.md`](https://github.com/kentinya/mediaflow/blob/1b8dbaa8e33c41d69ee1bc7a64ecdc08a8f8f2bc/TASK.md)。
-该验收不改变 Task 61.1 的状态。
+Next Action: NEXT TASK；优先规划统一识别配置发布与运行时选库。Slice 61 保持 ACTIVE，本轮不启动下一 Task。
