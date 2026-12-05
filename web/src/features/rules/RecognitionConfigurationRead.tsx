@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   fetchRecognitionConfiguration,
@@ -18,6 +18,7 @@ import {
   RECOGNITION_POLICY_FIELDS,
   type RecognitionCondition,
   type RecognitionConfigurationDetail,
+  type RecognitionConfigurationView as RecognitionConfigurationRead,
 } from "../../entities/rules/recognition-configuration";
 import {
   CONDITION_FIELD_LABELS,
@@ -244,11 +245,70 @@ const DESTINATION_LABELS = {
   unavailable: "目标媒体库不可用",
 } as const;
 
+/**
+ * The read that produced the card body, paired with the Active identity it
+ * was read from. `syncing` covers the automatic read after the inventory
+ * observed a newer Active; `stale` keeps the last proven version labelled
+ * until the operator rereads it.
+ */
+interface Provenance {
+  readonly active: RecognitionConfigurationRead["active"];
+  readonly state: "current" | "syncing" | "stale";
+  readonly failure: string | null;
+}
+
+function PreviousVersionNotice({
+  provenance,
+  retrying,
+  onReread,
+}: {
+  readonly provenance: Provenance;
+  readonly retrying: boolean;
+  readonly onReread: () => void;
+}) {
+  if (provenance.state === "current") return null;
+  const syncing = provenance.state === "syncing";
+  return (
+    <div
+      className={`mf-recognition-version-notice ${syncing ? "mf-recognition-syncing" : "mf-rules-save-unknown"}`}
+      role={syncing ? "status" : "alert"}
+    >
+      <p>
+        {`当前卡片仍是 Active 版本 ${provenance.active.version}（序号 ${provenance.active.sequence}）的内容，`}
+        {syncing ? "正在按同一 ID 重新读取。" : "它已不是当前 Active。"}
+      </p>
+      <p className="mf-rules-durable">
+        {syncing
+          ? "读取期间卡片保持原位置，不会写入配置或启动媒体工作。"
+          : `${provenance.failure ?? "当前 Active 已更新，卡片内容尚未重新读到。"}本次只读取，没有改写配置。`}
+      </p>
+      {!syncing && (
+        <div className="mf-actions">
+          <button
+            type="button"
+            className="mf-button mf-button-secondary"
+            disabled={retrying}
+            onClick={onReread}
+          >
+            {retrying ? "重新读取中..." : "重新读取"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RecognitionViewCard({
   configuration,
+  provenance,
+  retrying,
+  onReread,
   onClose,
 }: {
   readonly configuration: RecognitionConfigurationDetail;
+  readonly provenance: Provenance;
+  readonly retrying: boolean;
+  readonly onReread: () => void;
   readonly onClose: () => void;
 }) {
   const titleId = useId();
@@ -286,6 +346,11 @@ function RecognitionViewCard({
         </button>
       }
     >
+      <PreviousVersionNotice
+        provenance={provenance}
+        retrying={retrying}
+        onReread={onReread}
+      />
       <section className="mf-recognition-view-section">
         <div className="mf-recognition-section-head">
           <SectionTitle number="01">基本信息</SectionTitle>
@@ -396,12 +461,26 @@ function RecognitionViewCard({
   );
 }
 
-/** Raw route IDs and tokens each have their own read; pending reads mount no card. */
+/**
+ * Raw route IDs and tokens each have their own read; pending reads mount no card.
+ *
+ * The card body is the last successful detail read, paired with the Active
+ * identity it came from. When the surrounding inventory observes a newer
+ * Active, the same ID is read again along the existing detail GET; only that
+ * answer replaces the body, and the last proven version stays explicitly
+ * labelled until it arrives. A read failure never rewrites the configuration.
+ */
 export function RecognitionConfigurationView({
   objectId,
+  observedActive,
   onClose,
 }: {
   readonly objectId: string;
+  /** The latest exact Active observed by the surrounding inventory. */
+  readonly observedActive: {
+    readonly version: number;
+    readonly sequence: number;
+  } | null;
   readonly onClose: () => void;
 }) {
   const token = useAuthToken();
@@ -417,18 +496,96 @@ export function RecognitionConfigurationView({
     refetchOnReconnect: false,
   });
   useAuthorizedReadAuthorityRecovery(query);
-  if (!query.isFetchedAfterMount || token === null) return null;
-  if (query.error)
-    return (
-      <ReadFailure
-        error={query.error}
-        retry={() => void query.refetch()}
-        retrying={query.isFetching}
-        onNotFound={onClose}
-      />
-    );
-  if (!query.data) return null;
+  // The observed Active identity this card already reread for. One newer
+  // observation is one read; a failed read waits for the operator's own
+  // retry instead of repeating itself.
+  const retriedFor = useRef<string | null>(null);
+  // The observation whose automatic read already settled. It is state, not a
+  // ref, because the card states whether that read is still running.
+  const [settledFor, setSettledFor] = useState<string | null>(null);
+
+  // The query keeps the last successful body across a failed refetch, so the
+  // card keeps its proven content while the attempt is reported separately.
+  const body = query.data;
+  const rereadFailure = body !== undefined ? query.error : null;
+  const superseded =
+    body !== undefined &&
+    observedActive !== null &&
+    (body.active.version < observedActive.version ||
+      body.active.sequence < observedActive.sequence);
+  const observedIdentity =
+    observedActive === null
+      ? null
+      : `${observedActive.version}:${observedActive.sequence}`;
+  const rereading = body !== undefined && query.isFetching;
+
+  // The inventory observed one newer Active: read this same ID again along
+  // the existing detail GET. A failed attempt records that observation, so
+  // only the operator's own reread repeats it.
+  const refetchDetail = query.refetch;
+  const fetchingDetail = query.isFetching;
+  useEffect(() => {
+    if (!superseded || fetchingDetail) return;
+    if (observedIdentity === null) return;
+    if (retriedFor.current === observedIdentity) return;
+    retriedFor.current = observedIdentity;
+    const identity = observedIdentity;
+    void refetchDetail().finally(() => setSettledFor(identity));
+  }, [superseded, observedIdentity, fetchingDetail, refetchDetail]);
+
+  if (token === null) return null;
+  if (body === undefined) {
+    if (!query.isFetchedAfterMount) return null;
+    if (query.error)
+      return (
+        <ReadFailure
+          error={query.error}
+          retry={() => void query.refetch()}
+          retrying={query.isFetching}
+          onNotFound={onClose}
+        />
+      );
+    return null;
+  }
+  if (rereadFailure instanceof RecognitionReadError) {
+    // A permission change or a removed object follows the existing read
+    // failure entry instead of leaving a stale body on screen.
+    if (rereadFailure.status === 404 || rereadFailure.status === 403)
+      return (
+        <ReadFailure
+          error={rereadFailure}
+          retry={() => void query.refetch()}
+          retrying={query.isFetching}
+          onNotFound={onClose}
+        />
+      );
+  }
+  // `syncing` while the same-ID read for the newly observed Active is still
+  // planned or running; `stale` once that attempt failed or settled without
+  // reaching the observed version.
+  const provenance: Provenance = superseded
+    ? {
+        active: body.active,
+        state:
+          rereadFailure === null && settledFor !== observedIdentity
+            ? "syncing"
+            : "stale",
+        failure:
+          rereadFailure === null
+            ? null
+            : rereadFailure instanceof RecognitionReadError &&
+                rereadFailure.status === 401
+              ? null
+              : "重新读取这条识别配置失败。",
+      }
+    : { active: body.active, state: "current", failure: null };
   return (
-    <RecognitionViewCard configuration={query.data.object} onClose={onClose} />
+    <RecognitionViewCard
+      configuration={body.object}
+      provenance={provenance}
+      retrying={rereading}
+      onReread={() => void refetchDetail()}
+      onClose={onClose}
+    />
   );
 }

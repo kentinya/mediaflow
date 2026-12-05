@@ -1603,6 +1603,7 @@ export function RulesWorkspacePage({
                 <RecognitionConfigurationView
                   key={viewId}
                   objectId={viewId}
+                  observedActive={data.active}
                   onClose={closeView}
                 />
               )}

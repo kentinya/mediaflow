@@ -118,6 +118,32 @@
   padding: 16px 0;
 }
 
+/* The card keeps the last proven read; a newer observed Active or a failed
+   reread is stated above the unchanged sections instead of replacing them. */
+.mf-recognition-version-notice {
+  display: grid;
+  gap: 4px;
+  margin: 14px 0 0;
+  padding: 9px 11px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.mf-recognition-version-notice p {
+  margin: 0;
+}
+
+.mf-recognition-version-notice .mf-actions {
+  margin-top: 2px;
+}
+
+.mf-recognition-syncing {
+  border: 1px solid var(--recognition-rule);
+  background: color-mix(in srgb, var(--theme-field) 70%, var(--theme-pop));
+  color: var(--theme-muted);
+}
+
 .mf-recognition-view-section + .mf-recognition-view-section {
   border-top: 1px solid var(--recognition-rule);
 }

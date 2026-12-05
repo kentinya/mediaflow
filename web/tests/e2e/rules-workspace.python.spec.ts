@@ -2022,4 +2022,123 @@ test.describe("新版整理规则 (real Python)", () => {
       page.getByRole("button", { name: "查看 Special · C" }),
     ).toBeVisible();
   });
+
+  test("新版识别配置：另一会话发布策略后查看卡自动读到同一策略的新名称", async ({
+    page,
+    browser,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 520 });
+    const viewCalls = recordApiCalls(page);
+    await connectOn(page, "/rules?view=C");
+    const card = page.getByRole("dialog", { name: "查看识别配置" });
+    await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
+    await expect(card.getByLabel("元数据策略")).toHaveValue(/ · C$/);
+    await expect(card.getByLabel("命名规则")).toHaveValue(/ · A$/);
+    const viewUrl = page.url();
+    expect(viewUrl).toMatch(/\/rules\?view=C$/);
+
+    const secondContext = await browser.newContext();
+    try {
+      const second = await secondContext.newPage();
+      await connectOn(second, "/rules?section=metadataPolicies");
+      const metadataRow = second
+        .getByRole("row")
+        .filter({ has: second.locator('code[title="ID C"]') });
+      await expect(metadataRow).toContainText("C");
+      await metadataRow
+        .getByRole("button", { name: "编辑", exact: true })
+        .click();
+      const metadataCard = second.getByRole("dialog", {
+        name: /编辑元数据策略/,
+      });
+      await expect(metadataCard).toBeVisible();
+      const newName = "查看会话重读元数据策略";
+      await metadataCard.getByLabel(/^名称/).fill(newName);
+      await metadataCard.getByRole("button", { name: "保存" }).click();
+      await expect(metadataCard).toHaveCount(0);
+      await expect(
+        second.getByText(/已发布为新的 Active,清单与就绪状态已刷新/),
+      ).toBeVisible();
+
+      // The first session keeps its exact address and card. Its own inventory
+      // poll observes the newer Active and rereads the same ID.
+      await expect(card.getByLabel("元数据策略")).toHaveValue(
+        new RegExp(`^${newName} · C$`),
+        { timeout: 20_000 },
+      );
+      expect(page.url()).toBe(viewUrl);
+      await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
+      await expect(card.getByLabel("命名规则")).toHaveValue(/ · A$/);
+      await expect(card.getByText(/当前卡片仍是 Active 版本/)).toHaveCount(0);
+
+      // A failing same-ID reread keeps the proven card and names the last
+      // proven version until the operator's own reread succeeds.
+      let failReread = true;
+      await page.route(`**${recognitionPath}/C`, async (route) => {
+        if (failReread) {
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { code: "service_unavailable" } }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+      const metadataRowAgain = second
+        .getByRole("row")
+        .filter({ has: second.locator('code[title="ID C"]') });
+      await metadataRowAgain
+        .getByRole("button", { name: "编辑", exact: true })
+        .click();
+      const metadataCardAgain = second.getByRole("dialog", {
+        name: /编辑元数据策略/,
+      });
+      await expect(metadataCardAgain).toBeVisible();
+      await metadataCardAgain.getByLabel(/^名称/).fill("重读前再次改名");
+      await metadataCardAgain.getByRole("button", { name: "保存" }).click();
+      await expect(metadataCardAgain).toHaveCount(0);
+      await expect(
+        second.getByText(/已发布为新的 Active,清单与就绪状态已刷新/),
+      ).toBeVisible();
+      const notice = card.getByRole("alert");
+      await expect(notice).toContainText(
+        /当前卡片仍是 Active 版本 .*它已不是当前 Active/,
+        { timeout: 20_000 },
+      );
+      await expect(notice).toContainText("重新读取这条识别配置失败。");
+      await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
+      expect(page.url()).toBe(viewUrl);
+      await page.screenshot({
+        path: testInfo.outputPath("recognition-view-stale-390.png"),
+        animations: "disabled",
+      });
+      const body = card.getByRole("region", { name: "识别配置详情" });
+      expect(
+        await body.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      ).toBe(true);
+
+      failReread = false;
+      await notice.getByRole("button", { name: "重新读取" }).click();
+      await expect(card.getByLabel("元数据策略")).toHaveValue(
+        /^重读前再次改名 · C$/,
+        { timeout: 20_000 },
+      );
+      await expect(card.getByText(/当前卡片仍是 Active 版本/)).toHaveCount(0);
+      expect(page.url()).toBe(viewUrl);
+
+      // The whole journey issued reads only; no card action wrote anything.
+      expect(
+        viewCalls.filter(
+          (call) =>
+            call.path.startsWith("/api/operations/rules") &&
+            call.method !== "GET",
+        ),
+      ).toEqual([]);
+    } finally {
+      await secondContext.close();
+    }
+  });
 });

@@ -7,7 +7,7 @@ Authority: [Slice 61](SLICE.md) RO-1, RO-2 的只读部分及 AC-01。遵循
 Task ID: 61.1
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: a8ed2ae1d56d3e1b9b026247466c36dae105d51d
 Difficulty: High
 Test Level: T4
@@ -58,17 +58,22 @@ Planner / Reviewer: B
 
 ## Developer 交接
 
-- 五标签从真实 Active 读取；识别一条一行，资料就绪后打开只读卡。查看、刷新、返回、
-  403/404/临时失败和迟到响应只有读取；核对了 SQLite 无新修订或任务。系统设置和资源库引用
-  入口指向新版清单，四类策略仍走现有发布命令。
-- Python 规则工作区 112 项通过，示例配置可加载；Web 受影响回归 288 项、读契约回归
-  54 项通过；生产构建的 Python/SQLite 浏览器检查 39 项、Web 假服务检查 23 项通过。
-  已对照定稿核对桌面及 390 px 截图。类型、构建、变更文件格式和 lint、治理及差异检查通过。
-- 本地证据：Git common dir 下 `validation-evidence/task61.1-developer/`。
-  初跑有并行共享 Playwright 产物目录冲突，已隔离重跑；资源库引用旧测试的硬编码总数在
-  父版本复现不符，现按实际预读结果核对准确总数，仍验证具体引用、双方入口及零写入。
-- 本检查点只读投影 Base 格式，不可单独发布。统一存储与运行时、识别写入、完整流程检查
-  的新入口、表单与回执，以及拒绝不兼容旧数据仍待接续 Task 与 Slice 验收。
+本轮修复 B61.1-01。候选不含提交，工作树相对 `7646ff80` 修改 5 个文件
+（`RecognitionConfigurationRead.tsx/.test.tsx`、`RulesWorkspacePage.tsx`、
+`recognition-configuration.css`、`rules-workspace.python.spec.ts`）。
+
+- 查看卡已接到清单的 Active 观测。详情读回自带的 Active 序号低于清单观测值时，沿同一
+  详情 GET 重读该 ID；未就绪前在原卡标为上一版并在就绪后原地更新，卡片、地址和焦点不变。
+  重读失败保留已证实内容、标为上一版并走「重新读取」；404/403 走既有读失败入口，401 走
+  既有权限恢复。查看侧全程只发 GET。
+- 验证：Python 规则工作区 112 项、`web/src/features/rules` 143 项、读契约与外壳 29 项、
+  生产构建下真实 Python/SQLite 浏览器规则旅程 5 项通过（含新增双会话旅程：另一会话保存
+  元数据策略后原会话卡片自动显示同一策略 ID 的新名称；重读 503 时标注上一版，点「重新读取」
+  恢复；查看侧无 POST）。类型、eslint、格式、构建、`git diff --check`、治理通过。
+  已看 390 px 上一版标注截图，卡片内容与按钮无横向溢出。
+- 证据：Git common dir 的 `validation-evidence/7646ff80/task61.1-developer-fix/`。
+- 仍待接续 Task 与 Slice 验收：统一识别配置写入、运行时目标切换、四类表单定稿、完整流程
+  检查入口与回执、拒绝不兼容旧库。本检查点仍只读投影 Base 格式，不可单独发布。
 
 ## B 复核
 
