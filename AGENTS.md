@@ -41,6 +41,8 @@ Current documents retain current rules and decisions; detailed development histo
   failure → recovery. Domain/repository/API/CLI alone cannot complete an ordinary Web journey.
 - User experience is the primary design criterion. Choose the most direct journey that preserves
   correctness, security, authority and data integrity. API/Web share application behavior and rules.
+- Keep interactions and feedback unobtrusive. Add controls, prompts or explanatory copy only when
+  they help the operator act, understand a meaningful state or outcome, or recover.
 - Explain failure stage, durable state, known effects, safe repeatability and the explicit next
   action. Raw exceptions and a generic Retry button do not constitute recovery.
 - Batch items keep independent state, results and recovery; successful siblings are not replayed.
@@ -161,6 +163,9 @@ affected tests; B owns full regression and acceptance gates.
   Read [Developer experience](docs/agent-experience/developer-implementation-role.md).
 
 ## Scope and workspace control
+
+Create a new Git branch only when the user explicitly writes “开一个不同Git分支”. This also
+applies to creating a branch when adding a worktree.
 
 Before Task planning or implementation run `python3 scripts/check_governance.py`. For Slice Tasks,
 committed `HEAD:SLICE.md` is the scope authority; an uncheckpointed Contract is a draft. Independent
