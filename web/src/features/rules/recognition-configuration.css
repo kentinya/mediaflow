@@ -105,8 +105,8 @@
   gap: 2px 7px;
   width: 100%;
   min-width: 0;
-  min-height: 40px;
-  padding: 5px 0;
+  min-height: 46px;
+  padding: 8px 8px 8px 11px;
   border: 0;
   background: none;
   color: var(--theme-ink);
@@ -139,11 +139,11 @@
   font-weight: 650;
 }
 
-.mf-recognition-match-list summary::-webkit-details-marker {
+.mf-recognition-match-list .mf-unified-rule-toggle::-webkit-details-marker {
   display: none;
 }
 
-.mf-recognition-match-list summary {
+.mf-recognition-match-list .mf-unified-rule-toggle {
   list-style: none;
 }
 
@@ -172,32 +172,37 @@
   display: none;
 }
 
-.mf-recognition-condition {
-  font-size: 13px;
-  overflow-wrap: anywhere;
+.mf-recognition-match-list .mf-rules-condition-row {
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
 }
 
-.mf-recognition-condition ul {
-  margin-block: 4px;
-  padding-inline-start: 18px;
+.mf-recognition-match-list .mf-rules-condition-row :is(label, input, select) {
+  min-width: 0;
 }
 
-.mf-recognition-match-settings {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin: 10px 0 0;
+.mf-recognition-match-settings,
+.mf-recognition-match-settings > fieldset {
+  margin-top: 7px;
+}
+
+.mf-recognition-match-settings > summary {
+  width: fit-content;
+  padding-block: 3px;
   color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 17px;
+  cursor: pointer;
 }
 
-.mf-recognition-match-settings > div {
-  display: flex;
-  gap: 5px;
+.mf-recognition-match-settings .mf-unified-grid > .mf-unified-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.mf-recognition-match-settings dd {
+.mf-recognition-match-settings .mf-unified-check input {
   margin: 0;
-  color: var(--theme-ink);
+  accent-color: var(--theme-primary);
 }
 
 /* The card keeps the last proven read; a newer observed Active or a failed

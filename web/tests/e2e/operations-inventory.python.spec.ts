@@ -4431,11 +4431,16 @@ test("Task55.1 mixed ResourceLibrary references open their current management en
   await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
   const config = page.getByRole("dialog", { name: "查看识别配置" });
   await config.getByText("条件组 1", { exact: false }).first().click();
+  const group = config.locator(".mf-unified-entry[open]");
   await expect(
-    config
-      .locator(".mf-recognition-match-list details[open]")
-      .getByText("资源库 ID 等于 source", { exact: true }),
-  ).toBeVisible();
+    group.getByRole("combobox", { name: "字段", exact: true }).first(),
+  ).toHaveValue("resource_library_id");
+  await expect(
+    group.getByRole("combobox", { name: "运算符", exact: true }).first(),
+  ).toHaveValue("equals");
+  await expect(group.getByLabel("值", { exact: true }).first()).toHaveValue(
+    "source",
+  );
   await config.getByRole("button", { name: "关闭查看" }).click();
   await expect(page).toHaveURL(/\/rules$/);
   await page.goBack();

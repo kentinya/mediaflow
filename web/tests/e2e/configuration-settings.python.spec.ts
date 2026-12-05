@@ -298,7 +298,9 @@ test("配置包往返：download the complete package, import it again and read 
     "A",
   );
   await card.getByText("条件组 1").click();
-  await expect(card.getByText("/C/", { exact: true })).toBeVisible();
+  await expect(card.getByLabel("值", { exact: true }).nth(1)).toHaveValue(
+    "/C/",
+  );
 });
 
 test("390px Settings applies the same direct publication and stays readable", async ({

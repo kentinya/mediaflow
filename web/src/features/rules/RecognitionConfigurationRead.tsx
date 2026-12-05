@@ -161,6 +161,7 @@ function ReadField({
   value,
   identity,
   objectId,
+  type = "text",
 }: {
   readonly label: ReactNode;
   readonly value: string;
@@ -171,6 +172,7 @@ function ReadField({
    */
   readonly identity?: string;
   readonly objectId?: boolean;
+  readonly type?: "text" | "number";
 }) {
   const title = identity === undefined ? value : `${value} · ${identity}`;
   return (
@@ -178,6 +180,7 @@ function ReadField({
       {label}
       <input
         className={objectId ? "mf-unified-object-id" : undefined}
+        type={type}
         value={value}
         title={title}
         data-object-identity={identity}
@@ -211,23 +214,17 @@ function SectionTitle({
 
 type Comparison = Extract<RecognitionCondition, { field: string }>;
 
-function comparisonParts(condition: Comparison) {
-  const operator = OPERATOR_LABELS[condition.operator] ?? condition.operator;
-  const field = CONDITION_FIELD_LABELS[condition.field] ?? condition.field;
-  const operand = (item: unknown) =>
+function comparisonValue(condition: Comparison, separator: string): string {
+  const operand = (item: string | number | boolean | null) =>
     item === null ? "空值" : item === "" ? "空字符串" : String(item);
-  return {
-    label: `${field} ${operator}`,
-    value: Array.isArray(condition.value)
-      ? condition.value.map(operand).join("、")
-      : operand(condition.value),
-  };
+  return typeof condition.value === "object" && condition.value !== null
+    ? condition.value.map(operand).join(separator)
+    : operand(condition.value);
 }
 
 function conditionPreview(condition: RecognitionCondition): string {
   if ("field" in condition) {
-    const { label, value } = comparisonParts(condition);
-    return `${label} ${value}`;
+    return `${CONDITION_FIELD_LABELS[condition.field]} ${OPERATOR_LABELS[condition.operator]} ${comparisonValue(condition, "、")}`;
   }
   const { operator, children } = condition;
   if (children.length === 0)
@@ -243,31 +240,93 @@ function conditionPreview(condition: RecognitionCondition): string {
   return preview.join(" · ");
 }
 
-function ConditionEvidence({
+function ReadChoice({
+  label,
+  value,
+  display,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly display: string;
+}) {
+  return (
+    <label>
+      {label}
+      <select value={value} title={display} disabled>
+        <option value={value}>{display}</option>
+      </select>
+    </label>
+  );
+}
+
+function ReadCheck({
+  label,
+  checked,
+  className,
+}: {
+  readonly label: string;
+  readonly checked: boolean;
+  readonly className: string;
+}) {
+  return (
+    <label className={className}>
+      <input type="checkbox" checked={checked} disabled />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+function ReadCondition({
   condition,
 }: {
   readonly condition: RecognitionCondition;
 }) {
-  if ("field" in condition) {
-    const { label, value } = comparisonParts(condition);
-    return (
-      <span>
-        {label} <code>{value}</code>
-        {condition.caseSensitive && "（区分大小写）"}
-      </span>
-    );
-  }
+  const comparison = "field" in condition;
   return (
-    <div>
-      <strong>{LOGICAL_OPERATOR_LABELS[condition.operator]}</strong>
-      {condition.children.length > 0 && (
-        <ul>
+    <div className="mf-rules-condition-builder">
+      <div className="mf-rules-condition-row">
+        <ReadChoice
+          label="条件类型"
+          value={comparison ? "atomic" : "logical"}
+          display={comparison ? "单个条件" : "条件组"}
+        />
+        {comparison ? (
+          <>
+            <ReadChoice
+              label="字段"
+              value={condition.field}
+              display={CONDITION_FIELD_LABELS[condition.field]}
+            />
+            <ReadChoice
+              label="运算符"
+              value={condition.operator}
+              display={OPERATOR_LABELS[condition.operator]}
+            />
+            <ReadField
+              label="值"
+              value={comparisonValue(condition, ", ")}
+              type={typeof condition.value === "number" ? "number" : "text"}
+            />
+            <ReadCheck
+              label="区分大小写"
+              checked={condition.caseSensitive}
+              className="mf-rules-flag mf-rules-flag-inline"
+            />
+          </>
+        ) : (
+          <ReadChoice
+            label="组合方式"
+            value={condition.operator}
+            display={LOGICAL_OPERATOR_LABELS[condition.operator]}
+          />
+        )}
+      </div>
+      {!comparison && condition.children.length > 0 && (
+        <div className="mf-rules-condition-children">
           {condition.children.map((child, index) => (
-            <li key={index}>
-              <ConditionEvidence condition={child} />
-            </li>
+            <ReadCondition key={index} condition={child} />
           ))}
-        </ul>
+        </div>
       )}
     </div>
   );
@@ -409,22 +468,33 @@ function RecognitionViewSections({
                       {conditionPreview(match.condition)}
                     </span>
                   </summary>
-                  <div className="mf-unified-match-editor mf-recognition-condition">
-                    <ConditionEvidence condition={match.condition} />
-                    <dl className="mf-recognition-match-settings">
-                      <div>
-                        <dt>优先级</dt>
-                        <dd>{match.priority}</dd>
-                      </div>
-                      <div>
-                        <dt>得分</dt>
-                        <dd>{match.score}</dd>
-                      </div>
-                      <div>
-                        <dt>命中后停止</dt>
-                        <dd>{match.stopOnMatch ? "是" : "否"}</dd>
-                      </div>
-                    </dl>
+                  <div className="mf-unified-match-editor">
+                    <ReadCondition condition={match.condition} />
+                    <details className="mf-recognition-match-settings" open>
+                      <summary>匹配设置</summary>
+                      <fieldset className="mf-unified-grid">
+                        <ReadField
+                          label="优先级"
+                          value={String(match.priority)}
+                          type="number"
+                        />
+                        <ReadField
+                          label="得分"
+                          value={String(match.score)}
+                          type="number"
+                        />
+                        <ReadCheck
+                          label="命中后停止"
+                          checked={match.stopOnMatch}
+                          className="mf-unified-check"
+                        />
+                        <ReadCheck
+                          label="参与匹配"
+                          checked={match.enabled}
+                          className="mf-unified-check"
+                        />
+                      </fieldset>
+                    </details>
                   </div>
                 </details>
               ))}

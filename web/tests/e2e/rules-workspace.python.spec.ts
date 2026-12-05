@@ -1986,7 +1986,9 @@ test.describe("新版整理规则 (real Python)", () => {
         animations: "disabled",
       });
       await card.getByText("条件组 1").click();
-      await expect(card.getByText("/C/", { exact: true })).toBeVisible();
+      await expect(card.getByLabel("值", { exact: true }).nth(1)).toHaveValue(
+        "/C/",
+      );
       const body = card.getByRole("region", { name: "识别配置详情" });
       expect(
         await body.evaluate(
@@ -2011,6 +2013,124 @@ test.describe("新版整理规则 (real Python)", () => {
             call.method !== "GET",
         ),
       ).toEqual([]);
+    });
+  }
+
+  for (const { width, height, scheme } of [
+    { width: 1440, height: 900, scheme: "dark" },
+    { width: 390, height: 520, scheme: "light" },
+  ]) {
+    test(`新版识别配置：条件组按稿只读展开（${width}px）`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height });
+      await page.goto("/configuration?panel=appearance");
+      await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+      await page
+        .getByRole("radio", {
+          name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+        })
+        .click();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-appearance-scheme",
+        scheme,
+      );
+      await connectOn(page, "/rules");
+      const calls = recordApiCalls(page);
+      const view = page.getByRole("button", {
+        name: "查看 Season probe · season-probe",
+        exact: true,
+      });
+      await view.click();
+      const card = page.getByRole("dialog", { name: "查看识别配置" });
+      await expect(card.getByLabel("ID", { exact: true })).toHaveValue(
+        "season-probe",
+      );
+      const group = card.locator(".mf-unified-entry").filter({
+        has: page.getByText("条件组 1", { exact: true }),
+      });
+      const toggle = group.locator(":scope > summary");
+      await expect(toggle).toContainText("/SeasonProbe/");
+      await toggle.press("Enter");
+      const combination = group.getByRole("combobox", {
+        name: "组合方式",
+        exact: true,
+      });
+      await expect(combination).toHaveValue("and");
+      await expect(combination).toBeDisabled();
+      const types = group.getByRole("combobox", {
+        name: "条件类型",
+        exact: true,
+      });
+      await expect(types).toHaveCount(4);
+      await expect(types.first()).toHaveValue("logical");
+      for (const [index, [field, operator, value]] of [
+        ["resource_library_id", "equals", "source"],
+        ["path", "contains", "/SeasonProbe/"],
+        ["extension", "in", "mkv"],
+      ].entries()) {
+        const fieldControl = group
+          .getByRole("combobox", { name: "字段", exact: true })
+          .nth(index);
+        const operatorControl = group
+          .getByRole("combobox", { name: "运算符", exact: true })
+          .nth(index);
+        const valueControl = group.getByLabel("值", { exact: true }).nth(index);
+        const caseSensitive = group
+          .getByRole("checkbox", { name: "区分大小写", exact: true })
+          .nth(index);
+        await expect(types.nth(index + 1)).toHaveValue("atomic");
+        await expect(types.nth(index + 1)).toBeDisabled();
+        await expect(fieldControl).toHaveValue(field);
+        await expect(fieldControl).toBeDisabled();
+        await expect(operatorControl).toHaveValue(operator);
+        await expect(operatorControl).toBeDisabled();
+        await expect(valueControl).toHaveValue(value);
+        await expect(valueControl).not.toBeEditable();
+        await expect(caseSensitive).toBeDisabled();
+        await expect(caseSensitive).not.toBeChecked();
+      }
+      const priority = group.getByRole("spinbutton", { name: "优先级" });
+      const score = group.getByRole("spinbutton", { name: "得分" });
+      await expect(priority).toBeVisible();
+      await expect(priority).toHaveValue("122");
+      await expect(priority).not.toBeEditable();
+      await expect(score).toHaveValue("100");
+      await expect(score).not.toBeEditable();
+      for (const name of ["命中后停止", "参与匹配"]) {
+        const check = group.getByRole("checkbox", { name, exact: true });
+        await expect(check).toBeChecked();
+        await expect(check).toBeDisabled();
+      }
+      const body = card.getByRole("region", { name: "识别配置详情" });
+      expect(
+        await body.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      ).toBe(true);
+      for (const [anchor, filename] of [
+        [combination, "condition-fields.png"],
+        [priority, "match-settings.png"],
+      ] as const) {
+        await anchor.scrollIntoViewIfNeeded();
+        await card.screenshot({
+          path: testInfo.outputPath(filename),
+          animations: "disabled",
+        });
+      }
+      await toggle.press("Space");
+      await expect(combination).toBeHidden();
+      await expect(toggle).toContainText("/SeasonProbe/");
+      await card.getByRole("button", { name: "关闭", exact: true }).click();
+      await expect(card).toHaveCount(0);
+      await expect(view).toBeFocused();
+      await expect(page).toHaveURL(/\/rules$/);
+      expect(calls).toContainEqual({
+        method: "GET",
+        path: recognitionPath,
+        search: "?id=season-probe",
+      });
+      expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
     });
   }
 
@@ -2453,8 +2573,12 @@ test.describe("新版整理规则 (real Python)", () => {
             .first()
             .click();
           await expect(
-            card.getByText("/电影/", { exact: true }).first(),
-          ).toBeVisible();
+            card
+              .locator(".mf-unified-entry")
+              .first()
+              .getByLabel("值", { exact: true })
+              .nth(1),
+          ).toHaveValue("/电影/");
         }
         if (item.id === "特别篇") {
           await expect(card.getByLabel("命名规则")).toHaveAttribute(
