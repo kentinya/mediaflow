@@ -19349,7 +19349,7 @@ html[data-appearance-scheme]
    it: the same 780px width, 17px radius, gradient header, 26px gutter and the
    01–04 section rhythm. Only the field geometry lives here; no card action or
    business rule is expressed in CSS. */
-.mf-modal-card.mf-unified-card {
+.mf-modal-card.mf-rules-form-card.mf-unified-card {
   --config-gutter: 26px;
   --config-rule: color-mix(in srgb, var(--theme-edge) 75%, transparent);
   width: min(780px, 100%);
@@ -19383,7 +19383,7 @@ html[data-appearance-scheme]
   background: none;
 }
 
-.mf-unified-card > .mf-modal-footer {
+.mf-rules-form-card.mf-unified-card > .mf-modal-footer {
   gap: 7px;
   min-height: 55px;
   padding: 8px var(--config-gutter);
@@ -19398,6 +19398,12 @@ html[data-appearance-scheme]
 
 .mf-unified-card > .mf-modal-footer > .mf-button-primary {
   min-width: 77px;
+}
+
+/* The read column of this card follows the design's own gutter; every other
+   Rules form keeps its existing padding. */
+.mf-unified-card .mf-rules-card-scroll {
+  padding: 0 var(--config-gutter) 15px;
 }
 
 .mf-unified-fields {
@@ -19595,17 +19601,16 @@ html[data-appearance-scheme]
 }
 
 @media (max-width: 680px) {
-  .mf-unified-card {
+  .mf-modal-card.mf-rules-form-card.mf-unified-card {
     --config-gutter: 14px;
     border-radius: 13px;
   }
 
-  .mf-unified-card > .mf-modal-header {
-    padding-top: 12px;
-    padding-bottom: 10px;
+  .mf-rules-form-card.mf-unified-card > .mf-modal-header {
+    padding: 12px var(--config-gutter) 10px;
   }
 
-  .mf-unified-card > .mf-modal-header h2 {
+  .mf-rules-form-card.mf-unified-card > .mf-modal-header h2 {
     font-size: 19px;
   }
 
@@ -20001,6 +20006,12 @@ html[data-appearance-scheme]
     width: min(760px, calc(100vw - 32px));
   }
 
+  /* The unified card keeps its own geometry: the design's 390px card is
+     358px wide, i.e. the 4px narrow layer padding without that 16px inset. */
+  .mf-modal-card.mf-unified-card {
+    width: min(780px, 100%);
+  }
+
   .mf-rules-subdialog {
     width: min(520px, 100%);
     max-height: calc(100dvh - 48px);
@@ -20055,9 +20066,29 @@ html[data-appearance-scheme]
     padding: 8px 12px;
   }
 
+  /* The unified rules card keeps its own design metrics instead. */
+  .mf-rules-form-card.mf-unified-card > .mf-modal-header {
+    padding: 12px var(--config-gutter) 10px;
+  }
+
+  .mf-rules-form-card.mf-unified-card > .mf-modal-header h2 {
+    font-size: 19px;
+  }
+
+  .mf-rules-form-card.mf-unified-card > .mf-modal-footer {
+    min-height: 55px;
+    padding: 8px var(--config-gutter);
+  }
+
   .mf-rules-card-scroll {
     padding: 12px 12px 15px;
     row-gap: 12px;
+  }
+
+  /* The unified card's read column is inset by its own 14px gutter only; the
+     design keeps just the 10px bottom inset below it. */
+  .mf-unified-card .mf-rules-card-scroll {
+    padding: 0 var(--config-gutter) 10px;
   }
 
   .mf-rules-card-tabs {

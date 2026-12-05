@@ -386,13 +386,21 @@ describe("新版识别配置读取", () => {
   it("follows the read failure entry when the same-ID reread finds the object removed", async () => {
     const nextActive = { status: "ACTIVE", version: 3, sequence: 3 };
     let details = 0;
+    let removed = false;
     const fetchImpl = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         expect(init?.method ?? "GET").toBe("GET");
         const url = String(input);
         if (url.endsWith("/inventory"))
-          return json({ ...rulesPayload, active: nextActive });
-        if (url === endpoint) return json({ active, items: [row] });
+          return json({
+            ...rulesPayload,
+            active: removed ? nextActive : active,
+          });
+        if (url === endpoint)
+          return json({
+            active: removed ? nextActive : active,
+            items: removed ? [] : [row],
+          });
         if (url === `${endpoint}?id=show.A%2B1`) {
           details += 1;
           if (details === 1) return json({ active, object });
@@ -408,6 +416,7 @@ describe("新版识别配置读取", () => {
     renderApp("/rules?view=show.A%2B1");
     const card = await screen.findByRole("dialog", { name: "查看识别配置" });
     expect(within(card).getByLabelText("名称")).toHaveValue("剧集识别");
+    removed = true;
     await act(async () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
@@ -415,9 +424,15 @@ describe("新版识别配置读取", () => {
     const failure = await screen.findByRole("alert");
     expect(failure).toHaveTextContent("当前清单中没有这条识别配置。");
     expect(screen.queryByRole("dialog")).toBeNull();
-    await userEvent.click(
-      within(failure).getByRole("button", { name: "返回清单" }),
-    );
+    expect(document.body.style.overflow).not.toBe("hidden");
+    expect(document.querySelectorAll("[inert]")).toHaveLength(0);
+    const back = within(failure).getByRole("button", { name: "返回清单" });
+    await waitFor(() => expect(back).toHaveFocus());
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).not.toBe(back);
+    await userEvent.tab();
+    expect(back).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(
       fetchImpl.mock.calls.filter(([, init]) => init?.method === "POST"),
@@ -678,6 +693,51 @@ describe("新版识别配置读取", () => {
     expect(
       card.querySelector(".mf-recognition-opening-status.is-leaving"),
     ).toBe(null);
+  });
+
+  it("keeps the picture the operator closed on when the answer arrives during the exit", async () => {
+    let resolveHeld!: (response: Response) => void;
+    const held = new Promise<Response>((resolveDone) => {
+      resolveHeld = resolveDone;
+    });
+    let detailReads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/inventory")) return json(rulesPayload);
+        if (url === endpoint) return json({ active, items: [row] });
+        if (url === `${endpoint}?id=show.A%2B1`) {
+          detailReads += 1;
+          return detailReads === 1 ? held : json({ active, object });
+        }
+        return json({ principal_id: "viewer" });
+      }),
+    );
+    authStore.setToken("viewer");
+    renderApp("/rules");
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "查看 剧集识别 · show.A+1",
+      }),
+    );
+    const loading = await screen.findByRole("dialog", {
+      name: "查看识别配置",
+    });
+    expect(within(loading).getByRole("status")).toHaveTextContent("加载中");
+    expect(loading).toHaveClass("mf-recognition-opening-short");
+    await userEvent.click(
+      within(loading).getByRole("button", { name: "关闭查看" }),
+    );
+    await act(async () => resolveHeld(json({ active, object })));
+    expect(loading.closest(".mf-modal-layer-exiting")).not.toBeNull();
+    expect(within(loading).queryByLabelText("ID")).toBeNull();
+    expect(within(loading).getByRole("status")).toHaveTextContent("加载中");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      screen.getByRole("button", { name: "查看 剧集识别 · show.A+1" }),
+    ).toBeInTheDocument();
+    expect(detailReads).toBe(1);
   });
 
   it("keeps the loading mark when a slow read settles before its minimum", async () => {

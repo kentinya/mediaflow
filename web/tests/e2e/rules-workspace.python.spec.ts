@@ -2196,6 +2196,166 @@ test.describe("新版整理规则 (real Python)", () => {
     ).toEqual([]);
   });
 
+  test("新版识别配置：三个关闭入口都不接纳退场期间到达的真实详情", async ({
+    page,
+  }, testInfo) => {
+    await connectOn(page, "/rules");
+    const entry = page.getByRole("button", { name: "查看 Special · C" });
+    await expect(entry).toBeVisible();
+    const now = new Date();
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(new Date(now.getTime() + 1_000));
+
+    const calls = recordApiCalls(page);
+    const detail = (url: string) => {
+      const parsed = new URL(url);
+      return parsed.pathname === recognitionPath && parsed.search === "?id=C";
+    };
+    const card = page.getByRole("dialog", { name: "查看识别配置" });
+    const layer = page.locator(".mf-modal-layer-exiting");
+    for (const action of ["关闭", "关闭查看", "Escape"]) {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route(
+        `**${recognitionPath}?id=C`,
+        async (route) => {
+          const response = await route.fetch();
+          await held;
+          await route.fulfill({ response });
+        },
+        { times: 1 },
+      );
+      const response = page.waitForResponse((value) => detail(value.url()));
+      await entry.click();
+      await page.clock.runFor(2_650);
+      await expect(card.getByRole("status")).toHaveText("加载中");
+
+      if (action === "Escape") await page.keyboard.press(action);
+      else
+        await card.getByRole("button", { name: action, exact: true }).click();
+      await expect(layer).toHaveCount(1);
+      release();
+      const read = await response;
+      expect(read.ok()).toBe(true);
+      await read.finished();
+      await page.clock.runFor(80);
+      await expect(layer.getByRole("status")).toHaveText("加载中");
+      await expect(layer.getByLabel("ID", { exact: true })).toHaveCount(0);
+      await expect(layer.getByRole("alert")).toHaveCount(0);
+      if (action === "关闭") {
+        await page.screenshot({
+          path: testInfo.outputPath("late-answer-in-exit.png"),
+        });
+      }
+      await page.clock.runFor(100);
+      await expect(card).toHaveCount(0);
+      await expect(page).toHaveURL(/\/rules$/);
+      await expect(entry).toBeFocused();
+    }
+
+    await entry.click();
+    await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
+    expect(
+      calls.filter(
+        (call) =>
+          call.path === recognitionPath &&
+          call.search === "?id=C" &&
+          call.method === "GET",
+      ),
+    ).toHaveLength(4);
+    expect(
+      calls.filter(
+        (call) =>
+          call.path.startsWith("/api/operations/rules") &&
+          call.method !== "GET",
+      ),
+    ).toEqual([]);
+  });
+
+  test("新版识别配置：另一会话发布不含原对象的 Active 后可用键盘返回并查看其余对象", async ({
+    page,
+    request,
+    browser,
+  }, testInfo) => {
+    // Two real sessions share one runtime. The second one publishes an Active
+    // that no longer contains the viewed identity through the same managed
+    // import/validate/activate path the runtime uses; the first session keeps
+    // its exact address and card until its own inventory poll observes it.
+    const base = "http://127.0.0.1:4183";
+    const seeded = await request.post(
+      `${base}/__harness__/seed-published-recognition-identities`,
+    );
+    expect(seeded.ok(), await seeded.text()).toBe(true);
+    const secondContext = await browser.newContext();
+    try {
+      const second = await secondContext.newPage();
+      await connectOn(second, "/rules");
+      await expect(
+        second.getByRole("button", { name: "查看 Special · 特别篇" }),
+      ).toBeVisible();
+
+      await page.setViewportSize({ width: 390, height: 520 });
+      await connectOn(page, "/rules");
+      const calls = recordApiCalls(page);
+      await page.getByRole("button", { name: "查看 Special · 特别篇" }).click();
+      const card = page.getByRole("dialog", { name: "查看识别配置" });
+      await expect(card.getByLabel("ID", { exact: true })).toHaveValue(
+        "特别篇",
+      );
+      // The open card owns the page while it is visible.
+      await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
+
+      // The second session publishes the bootstrap Active, which carries no
+      // 特别篇 identity.
+      const restored = await request.post(
+        `${base}/__harness__/restore-published-baseline`,
+      );
+      expect(restored.ok(), await restored.text()).toBe(true);
+      await page.bringToFront();
+
+      const alert = page
+        .getByRole("alert")
+        .filter({ hasText: "当前清单中没有这条识别配置。" });
+      const back = alert.getByRole("button", { name: "返回清单" });
+      await expect(back).toBeFocused({ timeout: 20_000 });
+      await expect(card).toHaveCount(0);
+      // The invisible card releases the page with it.
+      await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
+      await expect(page.locator(".mf-rules-family[inert]")).toHaveCount(0);
+      await page.keyboard.press("Shift+Tab");
+      await expect(back).not.toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(back).toBeFocused();
+      await page.screenshot({
+        path: testInfo.outputPath("removed-return-focused.png"),
+      });
+
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(/\/rules$/);
+      await expect(alert).toHaveCount(0);
+      // The remaining list is operable again: another identity opens by
+      // keyboard from its own row.
+      const remaining = page.getByRole("button", {
+        name: "查看 Normal Movie · A",
+      });
+      await remaining.focus();
+      await page.keyboard.press("Enter");
+      await expect(card.getByLabel("ID", { exact: true })).toHaveValue("A");
+      expect(
+        calls.filter(
+          (call) =>
+            call.path.startsWith("/api/operations/rules") &&
+            call.method !== "GET",
+        ),
+      ).toEqual([]);
+    } finally {
+      await request.post(`${base}/__harness__/restore-published-baseline`);
+      await secondContext.close();
+    }
+  });
+
   test("新版规则清单：特殊识别 ID 从真实清单查看、刷新和重新登录", async ({
     page,
     request,
@@ -2414,9 +2574,11 @@ test.describe("新版整理规则 (real Python)", () => {
         await expect(card.getByRole("status")).toContainText("加载中");
         // The design's compact stage: 424×194, its 36 px spinner turning once
         // per 850 ms at a constant speed.
-        const loadingBox = await card.boundingBox();
-        expect(loadingBox?.width).toBeLessThanOrEqual(424);
-        expect(loadingBox?.height).toBeLessThanOrEqual(194);
+        await expect(card).toHaveCSS(
+          "width",
+          scene.name === "390" ? "358px" : "424px",
+        );
+        await expect(card).toHaveCSS("height", "194px");
         expect(
           await page
             .locator(".mf-recognition-opening-spinner")
@@ -2427,9 +2589,10 @@ test.describe("新版整理规则 (real Python)", () => {
                 style.height,
                 style.animationDuration,
                 style.animationTimingFunction,
+                style.borderTopColor,
               ];
             }),
-        ).toEqual(["36px", "36px", "0.85s", "linear"]);
+        ).toEqual(["36px", "36px", "0.85s", "linear", "rgb(128, 101, 235)"]);
         await page.screenshot({
           path: testInfo.outputPath(
             `opening-loading-${scene.name}-${theme}.png`,
@@ -2447,10 +2610,37 @@ test.describe("新版整理规则 (real Python)", () => {
           ),
         ).toBe("0.28s, 0.28s");
         const readyBox = await card.boundingBox();
-        if (scene.name === "1440") {
-          expect(readyBox?.width).toBe(780);
-          expect(readyBox?.height).toBe(720);
-        }
+        expect(readyBox).toEqual(
+          scene.name === "390"
+            ? { x: 4, y: 18, width: 382, height: 484 }
+            : scene.name === "short"
+              ? { x: 330, y: 24, width: 780, height: 364 }
+              : { x: 330, y: 90, width: 780, height: 720 },
+        );
+        const closeBox = await card
+          .getByRole("button", { name: "关闭查看" })
+          .boundingBox();
+        expect(closeBox).toEqual({
+          x: scene.name === "390" ? 336 : 1048,
+          y: scene.name === "390" ? 31 : scene.name === "short" ? 43 : 109,
+          width: 35,
+          height: 35,
+        });
+        const basicFields = await card
+          .locator(".mf-unified-grid")
+          .first()
+          .boundingBox();
+        expect(
+          basicFields && {
+            x: basicFields.x,
+            y: basicFields.y,
+            width: basicFields.width,
+          },
+        ).toEqual({
+          x: scene.name === "390" ? 19 : 357,
+          y: scene.name === "390" ? 122 : scene.name === "short" ? 143 : 209,
+          width: scene.name === "390" ? 352 : 726,
+        });
         await page.screenshot({
           path: testInfo.outputPath(`opening-ready-${scene.name}-${theme}.png`),
           animations: "disabled",
@@ -2559,15 +2749,75 @@ test.describe("新版整理规则 (real Python)", () => {
       await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
       await expect(card.getByRole("status")).toContainText("加载中");
       await frame(`${size.name}-loading`);
+      const motion = card.evaluate(
+        (element) =>
+          new Promise<
+            {
+              time: number;
+              size: number[];
+              loadHeight: number | null;
+              bodyHeight: number;
+              loadTop: number | null;
+              opacity: number;
+            }[]
+          >((done) => {
+            const frames: Parameters<typeof done>[0] = [];
+            const shell = element as HTMLElement;
+            const surface = shell.querySelector<HTMLElement>(
+              ".mf-recognition-opening-surface",
+            )!;
+            let start: number | undefined;
+            const sample = (time: number) => {
+              const entering = shell.querySelector<HTMLElement>(
+                ".mf-recognition-opening-content.is-entering",
+              );
+              if (entering) {
+                start ??= time;
+                const loader = surface.querySelector<HTMLElement>(
+                  ".mf-recognition-opening-status.is-leaving",
+                );
+                frames.push({
+                  time: time - start,
+                  size: [shell.offsetWidth, shell.offsetHeight],
+                  loadHeight: loader?.offsetHeight ?? null,
+                  bodyHeight: surface.offsetHeight,
+                  loadTop: loader?.offsetTop ?? null,
+                  opacity: Number(getComputedStyle(entering).opacity),
+                });
+                if (time - start >= 300) return done(frames);
+              }
+              requestAnimationFrame(sample);
+            };
+            requestAnimationFrame(sample);
+          }),
+      );
       release();
       await expect(card.getByLabel("ID", { exact: true })).toHaveValue("A");
-      await frame(`${size.name}-handoff-0`);
-      await page.waitForTimeout(90);
-      await frame(`${size.name}-handoff-90`);
-      await page.waitForTimeout(90);
-      await frame(`${size.name}-handoff-180`);
-      await page.waitForTimeout(100);
-      await frame(`${size.name}-handoff-280`);
+      await frame(`${size.name}-handoff-start`);
+      await page.waitForTimeout(75);
+      await frame(`${size.name}-handoff-mid`);
+      const trajectory = await motion;
+      await frame(`${size.name}-handoff-settled`);
+      await testInfo.attach(`handoff-${size.name}.json`, {
+        body: JSON.stringify(trajectory, null, 2),
+        contentType: "application/json",
+      });
+      const overlap = trajectory.filter((sample) => sample.loadHeight !== null);
+      expect(overlap.length).toBeGreaterThan(3);
+      expect(
+        overlap.every(
+          (sample) =>
+            sample.loadTop === 0 &&
+            sample.loadHeight === Math.min(75, sample.bodyHeight),
+        ),
+      ).toBe(true);
+      expect(overlap.some((sample) => sample.bodyHeight > 150)).toBe(true);
+      expect(trajectory[0].opacity).toBeLessThan(0.5);
+      expect(trajectory.at(-1)).toMatchObject({
+        size: size.name === "390" ? [382, 484] : [780, 720],
+        loadHeight: null,
+        opacity: 1,
+      });
       await card.getByRole("button", { name: "关闭查看" }).click();
       await expect(card).toHaveCount(0);
     }
@@ -2592,6 +2842,10 @@ test.describe("新版整理规则 (real Python)", () => {
     // The leaving loading mark finishes its own exit before the settled state
     // is captured.
     await page.waitForTimeout(350);
+    await expect(card.locator(".mf-recognition-opening-error")).toHaveCSS(
+      "color",
+      "rgb(223, 70, 79)",
+    );
     await frame("1440-failed");
     await card.getByRole("button", { name: "关闭查看" }).click();
     await expect(card).toHaveCount(0);
@@ -2617,9 +2871,7 @@ test.describe("新版整理规则 (real Python)", () => {
     keepOpen();
     await card.getByRole("button", { name: "关闭查看" }).click();
     await expect(card).toHaveCount(0);
-    // Seven frames per viewport (ready, closing, loading, four handoff steps)
-    // plus the failure and timeout states.
-    expect(shots.length).toBe(16);
+    expect(shots).toHaveLength(14);
   });
 
   test("新版识别配置：另一会话发布策略后查看卡自动读到同一策略的新名称", async ({

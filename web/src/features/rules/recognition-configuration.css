@@ -258,9 +258,9 @@
   position: absolute;
   inset: 0;
   display: grid;
-  gap: 7px;
-  align-content: center;
+  place-content: center;
   justify-items: center;
+  gap: 7px;
   color: var(--theme-muted);
   font-size: 12px;
   line-height: 1.4;
@@ -271,8 +271,8 @@
   width: 36px;
   height: 36px;
   border: 3px solid
-    color-mix(in srgb, var(--theme-primary-high, #6a56dc) 22%, transparent);
-  border-top-color: var(--theme-primary-high, #6a56dc);
+    color-mix(in srgb, var(--theme-accent, #8065eb) 22%, transparent);
+  border-top-color: var(--theme-accent, #8065eb);
   border-radius: 50%;
   animation: mf-recognition-opening-spin 850ms linear infinite;
 }
@@ -282,7 +282,7 @@
   height: 36px;
   border-radius: 50%;
   background: color-mix(in srgb, currentColor 13%, transparent);
-  color: var(--theme-bad);
+  color: #df464f;
 }
 
 .mf-recognition-opening-status.is-leaving {
@@ -326,17 +326,20 @@
 }
 
 /* One short read stage: only real content makes the same card grow. */
-.mf-modal-card.mf-unified-card.mf-recognition-opening-short {
+.mf-modal-card.mf-rules-form-card.mf-unified-card.mf-recognition-opening-short {
   width: min(424px, 100vw - 32px);
   height: min(194px, calc(100dvh - 24px));
   max-height: min(194px, calc(100dvh - 24px));
 }
 
-.mf-modal-card.mf-unified-card.mf-recognition-opening-short
-  > .mf-modal-body.mf-rules-card-body
-  > .mf-scroll-frame {
-  flex: 1 1 auto;
-  min-height: 0;
+/* While the card hands the compact stage over to the real details, the
+   leaving loading mark stays in the header-height band at the top of the
+   body instead of following the growing card into the middle of the details. */
+.mf-modal-card.mf-unified-card.mf-recognition-opening-transition:not(
+    .mf-recognition-opening-short
+  )
+  .mf-recognition-opening-status.is-leaving {
+  max-height: 75px;
 }
 
 .mf-modal-card.mf-unified-card.mf-recognition-opening-transition {
@@ -430,7 +433,7 @@
 }
 
 @media (max-height: 425px) {
-  .mf-modal-card.mf-unified-card.mf-recognition-opening-short {
+  .mf-modal-card.mf-rules-form-card.mf-unified-card.mf-recognition-opening-short {
     height: min(194px, calc(100dvh - 16px));
     max-height: min(194px, calc(100dvh - 16px));
   }

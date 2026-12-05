@@ -556,11 +556,6 @@ function openingSubject(token: string | null, objectId: string): string {
   return `${token ?? ""}|${objectId}`;
 }
 
-/**
- * The page-level entry for a card whose same-ID reread lost the object (404)
- * or the permission (403): the card closes, the exact list stays behind, and
- * the next action is the explicit return.
- */
 function ReadFailureEntry({
   reason,
   onBack,
@@ -568,11 +563,16 @@ function ReadFailureEntry({
   readonly reason: string;
   readonly onBack: () => void;
 }) {
+  const backRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    backRef.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <div className="mf-rules-state" role="alert">
       <p>{reason}</p>
       <button
         type="button"
+        ref={backRef}
         className="mf-button mf-button-secondary"
         onClick={onBack}
       >
@@ -598,7 +598,6 @@ export function RecognitionConfigurationView({
   const token = useAuthToken();
   const titleId = useId();
   const { closing, beginClose } = useModalCardExit();
-  const close = () => beginClose(onClose);
   const enterRejectedAuthority = useRejectedAuthorityEntry();
 
   const subject = openingSubject(token, objectId);
@@ -622,14 +621,21 @@ export function RecognitionConfigurationView({
     null,
   );
 
-  // The shared layer only owns the keyboard, background and scroll lifecycle
-  // once the card is actually on screen; before that the list keeps them.
-  const { layerRef } = useModalLayer({
-    active: mounted,
-    scrollLock: mounted,
-    onEscape: close,
-    fallbackFocusId: "rules-family-title",
+  // The opened card follows a newer observed Active along the same detail GET.
+  // The query is enabled only by those explicit rereads, so the opening itself
+  // is never replayed and a failed reread keeps the proven body.
+  const reread = useQuery({
+    queryKey: ["rules-recognition-configuration", token, objectId],
+    queryFn: async () =>
+      readModel(await fetchRecognitionConfiguration(token, objectId)),
+    enabled: false,
+    retry: false,
+    gcTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
+  useAuthorizedReadAuthorityRecovery(reread);
 
   useEffect(() => {
     if (token === null) return undefined;
@@ -681,21 +687,6 @@ export function RecognitionConfigurationView({
     return () => started.cancel();
   }, [objectId, token, enterRejectedAuthority]);
 
-  // The opened card follows a newer observed Active along the same detail GET.
-  // The query is enabled only by those explicit rereads, so the opening itself
-  // is never replayed and a failed reread keeps the proven body.
-  const reread = useQuery({
-    queryKey: ["rules-recognition-configuration", token, objectId],
-    queryFn: async () =>
-      readModel(await fetchRecognitionConfiguration(token, objectId)),
-    enabled: false,
-    retry: false,
-    gcTime: 0,
-    refetchOnMount: "always",
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-  useAuthorizedReadAuthorityRecovery(reread);
   const readyBody = opening?.kind === "ready" ? opening.body : null;
   const current = reread.data ?? readyBody;
   const retriedFor = useRef<string | null>(null);
@@ -709,74 +700,14 @@ export function RecognitionConfigurationView({
     observedActive === null
       ? null
       : `${observedActive.version}:${observedActive.sequence}`;
-  const refetchDetail = reread.refetch;
-  const fetchingDetail = reread.isFetching;
-  useEffect(() => {
-    if (!superseded || fetchingDetail) return;
-    if (observedIdentity === null) return;
-    if (retriedFor.current === observedIdentity) return;
-    retriedFor.current = observedIdentity;
-    const identity = observedIdentity;
-    void refetchDetail().finally(() => setSettledFor(identity));
-  }, [superseded, observedIdentity, fetchingDetail, refetchDetail]);
-
-  // The leaving loading mark keeps its own 240 ms exit while the content fades
-  // in and the card grows.
-  const [spinnerExited, setSpinnerExited] = useState(false);
-  const shown = painted.subject === subject && painted.shown;
-  const crossfade =
-    shown &&
-    opening !== null &&
-    opening.kind !== "reading" &&
-    opening.kind !== "loading";
-  useEffect(() => {
-    if (!crossfade) return undefined;
-    const timer = setTimeout(
-      () => setSpinnerExited(true),
-      OPENING_CROSSFADE_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [crossfade]);
-
-  if (token === null || opening === null || !mounted) return null;
-
-  // A missing object or a denied read is stated exactly where it happens: the
-  // list stays behind, no card is fabricated, and the explicit return is the
-  // next action. It also covers a same-ID reread that no longer finds the
-  // object or may no longer read it.
   const terminalReadFailure = [
-    opening.kind === "failed" ? opening.error : null,
+    opening?.kind === "failed" ? opening.error : null,
     reread.error,
   ].find(
     (error): error is RecognitionReadError =>
       error instanceof RecognitionReadError &&
       (error.status === 404 || error.status === 403),
   );
-  if (terminalReadFailure !== undefined)
-    return (
-      <ReadFailureEntry
-        reason={
-          terminalReadFailure.status === 404
-            ? "当前清单中没有这条识别配置。"
-            : "当前账号无权查看识别配置。"
-        }
-        onBack={onClose}
-      />
-    );
-
-  const loading = opening.kind === "loading";
-  const compact = opening.kind !== "ready";
-  const shellClassName = [
-    "mf-rules-form-card",
-    "mf-rules-form-card-complex",
-    "mf-unified-card",
-    compact ? "mf-recognition-opening-short" : "",
-    shown && opening.kind === "ready"
-      ? "mf-recognition-opening-transition"
-      : "",
-  ]
-    .filter((value) => value !== "")
-    .join(" ");
   const provenance: Provenance | null =
     current === null
       ? null
@@ -794,6 +725,88 @@ export function RecognitionConfigurationView({
               ? null
               : "重新读取这条识别配置失败。",
         };
+  const picture = { opening, current, provenance, retrying: reread.isFetching };
+  // Finish the opening at close intent; only its last picture plays the exit.
+  const [exitPicture, setExitPicture] = useState<typeof picture | null>(null);
+  const close = () => {
+    if (closing) return;
+    openingRef.current?.cancel();
+    setExitPicture(picture);
+    beginClose(onClose);
+  };
+  const presented = exitPicture ?? picture;
+  const readFailure = exitPicture === null ? terminalReadFailure : undefined;
+  const cardVisible = mounted && readFailure === undefined;
+  const { layerRef } = useModalLayer({
+    active: cardVisible,
+    scrollLock: cardVisible,
+    onEscape: close,
+    fallbackFocusId: "rules-family-title",
+  });
+
+  const refetchDetail = reread.refetch;
+  const fetchingDetail = reread.isFetching;
+  useEffect(() => {
+    if (!superseded || fetchingDetail || closing || readFailure) return;
+    if (observedIdentity === null) return;
+    if (retriedFor.current === observedIdentity) return;
+    retriedFor.current = observedIdentity;
+    const identity = observedIdentity;
+    void refetchDetail().finally(() => setSettledFor(identity));
+  }, [
+    superseded,
+    observedIdentity,
+    fetchingDetail,
+    refetchDetail,
+    closing,
+    readFailure,
+  ]);
+
+  // The leaving loading mark keeps its own 240 ms exit while the content fades
+  // in and the card grows.
+  const [spinnerExited, setSpinnerExited] = useState(false);
+  const shown = painted.subject === subject && painted.shown;
+  const crossfade =
+    shown &&
+    presented.opening !== null &&
+    presented.opening.kind !== "reading" &&
+    presented.opening.kind !== "loading";
+  useEffect(() => {
+    if (!crossfade) return undefined;
+    const timer = setTimeout(
+      () => setSpinnerExited(true),
+      OPENING_CROSSFADE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [crossfade]);
+
+  if (token === null || presented.opening === null || !mounted) return null;
+
+  if (readFailure !== undefined)
+    return (
+      <ReadFailureEntry
+        reason={
+          readFailure.status === 404
+            ? "当前清单中没有这条识别配置。"
+            : "当前账号无权查看识别配置。"
+        }
+        onBack={onClose}
+      />
+    );
+
+  const loading = presented.opening.kind === "loading";
+  const compact = presented.opening.kind !== "ready";
+  const shellClassName = [
+    "mf-rules-form-card",
+    "mf-rules-form-card-complex",
+    "mf-unified-card",
+    compact ? "mf-recognition-opening-short" : "",
+    shown && presented.opening.kind === "ready"
+      ? "mf-recognition-opening-transition"
+      : "",
+  ]
+    .filter((value) => value !== "")
+    .join(" ");
   const loadingLeaving = crossfade && !spinnerExited;
 
   return (
@@ -806,6 +819,7 @@ export function RecognitionConfigurationView({
       description={null}
       closeLabel="关闭查看"
       closeDisabled={closing}
+      keepCloseStyle
       onRequestClose={close}
       size="form"
       cardClassName={shellClassName}
@@ -814,7 +828,7 @@ export function RecognitionConfigurationView({
         <button
           type="button"
           className="mf-button mf-button-primary mf-recognition-opening-dismiss"
-          disabled={closing}
+          aria-disabled={closing}
           onClick={close}
         >
           关闭
@@ -824,28 +838,30 @@ export function RecognitionConfigurationView({
       <div className="mf-recognition-opening-surface">
         {loading ? <OpeningState kind="loading" /> : null}
         {loadingLeaving ? <OpeningState kind="loading" leaving /> : null}
-        {opening.kind === "ready" ? (
+        {presented.opening.kind === "ready" ? (
           <div
             className={`mf-recognition-opening-content${crossfade ? " is-entering" : ""}`}
           >
-            {current !== null && provenance !== null ? (
+            {presented.current !== null && presented.provenance !== null ? (
               <RecognitionViewSections
-                configuration={current.object}
-                provenance={provenance}
-                retrying={reread.isFetching}
+                configuration={presented.current.object}
+                provenance={presented.provenance}
+                retrying={presented.retrying}
                 onReread={() => {
+                  if (closing) return;
                   retriedFor.current = null;
                   void refetchDetail();
                 }}
               />
             ) : null}
           </div>
-        ) : opening.kind === "failed" || opening.kind === "timeout" ? (
+        ) : presented.opening.kind === "failed" ||
+          presented.opening.kind === "timeout" ? (
           <div
             className={`mf-recognition-opening-content${crossfade ? " is-entering" : ""}`}
           >
             <OpeningState
-              kind={opening.kind === "timeout" ? "timeout" : "failed"}
+              kind={presented.opening.kind === "timeout" ? "timeout" : "failed"}
             />
           </div>
         ) : null}
