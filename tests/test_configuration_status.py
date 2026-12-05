@@ -445,30 +445,162 @@ class ConfigurationPublicationTests(unittest.TestCase):
         payload = b"".join(api(environ, lambda value, headers: statuses.append(value)))
         return int(statuses[0].split()[0]), json.loads(payload)
 
-    def test_initialize_with_no_credentials_or_media(self) -> None:
+    def _boot(self, config: Path):
+        bindings = []
+        stderr = io.StringIO()
+        with patch(
+            "mediaflow.production_wsgi.serve",
+            side_effect=lambda app, **_: bindings.append(app._runtime_binding),
+        ):
+            code = run_api_entry(config, stderr=stderr, skip_preflight=False)
+        self.assertEqual(0, code, stderr.getvalue())
+        self.assertEqual(1, len(bindings))
+        return bindings[0]
+
+    def _bootstrap(self, root: Path):
+        database = root / "configuration.sqlite3"
+        bootstrap = {"version": 1, "persistence": {"databasePath": str(database)}}
+        config = root / "bootstrap.json"
+        config.write_text(json.dumps(bootstrap), encoding="utf-8")
+        return database, bootstrap, config
+
+    def test_startup_publishes_once_and_both_apis_consume_the_winner(self) -> None:
+        from mediaflow.infrastructure.sqlite_configuration_management import (
+            SQLiteConfigurationRepository,
+        )
+
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
-            database = Path(directory) / "configuration.sqlite3"
-            bootstrap = {"version": 1, "persistence": {"databasePath": str(database)}}
+            database, bootstrap, config = self._bootstrap(Path(directory))
+            barrier = threading.Barrier(2, timeout=5)
+            publish = SQLiteConfigurationRepository.publish_revision_with_audit
+
+            def commit(repository, *args):
+                barrier.wait()
+                return publish(repository, *args)
+
+            bindings = []
+            outputs = [io.StringIO(), io.StringIO()]
+            with (
+                patch.object(SQLiteConfigurationRepository, "publish_revision_with_audit", commit),
+                patch(
+                    "mediaflow.production_wsgi.serve",
+                    side_effect=lambda app, **_: bindings.append(app._runtime_binding),
+                ),
+                patch.object(
+                    RuntimeConfiguration,
+                    "create_storages",
+                    side_effect=AssertionError("default publication constructed Storage"),
+                ),
+                ThreadPoolExecutor(max_workers=2) as pool,
+            ):
+                futures = [
+                    pool.submit(run_api_entry, config, stderr=stderr, skip_preflight=False)
+                    for stderr in outputs
+                ]
+                self.assertEqual(
+                    [0, 0],
+                    [future.result(timeout=15) for future in futures],
+                    [stderr.getvalue() for stderr in outputs],
+                )
+            self.assertEqual(2, len(bindings))
             with self._api(database, bootstrap) as api:
-                status, initialized = self._request(api, "POST", "/api/configuration/initialize")
-                self.assertEqual(201, status, initialized)
-                self.assertEqual(initialized["businessState"], "EMPTY_ACTIVE")
-                self.assertEqual(initialized["nextAction"], "配置已激活，媒体业务尚未配置")
-                _, current = self._request(api, "GET", "/api/configuration")
-                self.assertEqual(initialized["revisionId"], current["active"]["revisionId"])
-                self.assertEqual(current["businessState"], "EMPTY_ACTIVE")
-                status, refused = self._request(api, "POST", "/api/configuration/initialize")
-                self.assertEqual(409, status, refused)
+                code, current = self._request(api, "GET", "/api/configuration/status")
+                self.assertEqual(200, code)
+                self.assertTrue(current["runtimeConfigured"])
+                self.assertEqual("EMPTY_ACTIVE", current["businessState"])
+                self.assertIn("配置已激活，媒体业务尚未配置", current["nextAction"])
+                self.assertTrue(
+                    all(
+                        item["state"] == "UNCONFIGURED" for item in current["capabilities"].values()
+                    )
+                )
+                active = current["active"]
+                repository = api._configuration_service.repository
+                self.assertEqual(1, len(repository.list_revisions()))
+                self.assertEqual(
+                    [("activate", "system")],
+                    [
+                        (item.action, item.actor)
+                        for item in repository.list_revision_audits(active["revisionId"])
+                    ],
+                )
+                self.assertEqual(
+                    404, self._request(api, "POST", "/api/configuration/initialize")[0]
+                )
                 self.assertEqual(api._repository.list_tasks(), ())
+                self.assertEqual(api._repository.list_deliveries(), ())
+            bindings.append(self._boot(config))
+            for binding in bindings:
+                self.assertEqual(active["revisionId"], binding.snapshot_id)
+                self.assertEqual(active["digest"], binding.snapshot_digest)
+                self.assertEqual(100, binding.maximum_active_jobs)
+
+    def test_startup_commit_failure_rolls_back_and_restart_publishes(self) -> None:
+        from mediaflow.infrastructure.sqlite_configuration_management import (
+            SQLiteConfigurationRepository,
+        )
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
+            database, _, config = self._bootstrap(Path(directory))
+            stderr = io.StringIO()
+            with (
+                patch.object(
+                    SQLiteConfigurationRepository,
+                    "_insert_audit",
+                    side_effect=sqlite3.OperationalError("fixture write failure"),
+                ),
+                patch("mediaflow.production_wsgi.serve") as serve,
+            ):
+                self.assertEqual(2, run_api_entry(config, stderr=stderr, skip_preflight=False))
+                serve.assert_not_called()
+            self.assertIn(
+                "default configuration publication failed (OperationalError)", stderr.getvalue()
+            )
+            self.assertIn("then restart the API", stderr.getvalue())
+            with SQLiteConfigurationRepository(database) as repository:
+                self.assertIsNone(repository.get_active_revision())
+                self.assertFalse(repository.has_managed_activation())
+                self.assertEqual((), repository.list_revisions())
+            binding = self._boot(config)
+            with SQLiteConfigurationRepository(database) as repository:
+                (active,) = repository.list_revisions()
+                self.assertEqual(binding.snapshot_id, active.revision_id)
+                (audit,) = repository.list_revision_audits(active.revision_id)
+                self.assertEqual(("activate", "system"), (audit.action, audit.actor))
+
+    def test_startup_preserves_missing_or_corrupt_previously_published_active(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
+            database, bootstrap, config = self._bootstrap(Path(directory))
+            initial = self._boot(config)
+            with sqlite3.connect(database) as connection:
+                connection.execute(
+                    "UPDATE managed_configuration_revisions SET digest=? WHERE revision_id=?",
+                    ("a" * 64, initial.snapshot_id),
+                )
+            self.assertIsNone(self._boot(config).snapshot_id)
+            with self._api(database, bootstrap) as api:
+                _, status = self._request(api, "GET", "/api/configuration/status")
+                self.assertTrue(status["recoveryRequired"])
+                self.assertEqual(status["active"]["revisionId"], initial.snapshot_id)
+                self.assertEqual(len(status["revisions"]), 1)
+            with sqlite3.connect(database) as connection:
+                connection.execute(
+                    "DELETE FROM managed_configuration_revisions WHERE status='active'"
+                )
+            self.assertIsNone(self._boot(config).snapshot_id)
+            with self._api(database, bootstrap) as api:
+                _, status = self._request(api, "GET", "/api/configuration/status")
+                self.assertTrue(status["recoveryRequired"])
+                self.assertIsNone(status["active"])
+                self.assertEqual(status["lastKnownActive"]["revisionId"], initial.snapshot_id)
+                self.assertEqual(len(status["revisions"]), 0)
 
     def test_two_document_publications_on_one_baseline_have_one_winner(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            database = root / "configuration.sqlite3"
-            bootstrap = {"version": 1, "persistence": {"databasePath": str(database)}}
+            database, bootstrap, config = self._bootstrap(root)
+            self._boot(config)
             with self._api(database, bootstrap) as left, self._api(database, bootstrap) as right:
-                code, first = self._request(left, "POST", "/api/configuration/initialize")
-                self.assertEqual(code, 201, first)
                 left_service = left._configuration_service
                 right_service = right._configuration_service
                 baseline = left_service.active()
@@ -529,8 +661,8 @@ class ConfigurationPublicationTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            database = root / "configuration.sqlite3"
-            bootstrap = {"version": 1, "persistence": {"databasePath": str(database)}}
+            database, bootstrap, config = self._bootstrap(root)
+            self._boot(config)
             document = make_deployment_configuration()
             document["storages"][0]["rootPath"] = str(root / "incoming")
             document["storages"][1]["rootPath"] = str(root / "organized")
@@ -544,8 +676,17 @@ class ConfigurationPublicationTests(unittest.TestCase):
                     "mediaflow.infrastructure.metadata_provider_bootstrap.TMDBClient"
                 ) as tmdb_client,
             ):
+                baseline = api._configuration_service.active()
                 status, published = self._request(
-                    api, "POST", "/api/configuration/publish", {"document": document}
+                    api,
+                    "POST",
+                    "/api/configuration/publish",
+                    {
+                        "document": document,
+                        "expectedActiveRevisionId": baseline.revision_id,
+                        "expectedActiveVersion": baseline.revision_sequence,
+                        "expectedActiveDigest": baseline.digest,
+                    },
                 )
                 self.assertEqual(200, status, published)
                 self.assertTrue(published["published"])
@@ -593,8 +734,8 @@ class ConfigurationPublicationTests(unittest.TestCase):
     def test_full_document_credentials_follow_changed_enabled_objects_and_bindings(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            database = root / "configuration.sqlite3"
-            bootstrap = {"version": 1, "persistence": {"databasePath": str(database)}}
+            database, bootstrap, config = self._bootstrap(root)
+            self._boot(config)
             document = example_document()
             document["persistence"]["databasePath"] = str(database)
             for storage in document["storages"]:
@@ -623,8 +764,9 @@ class ConfigurationPublicationTests(unittest.TestCase):
             ):
                 endpoint = "/api/configuration/publish"
                 service = api._configuration_service
+                startup = service.active()
 
-                def publish(candidate, active=None):
+                def publish(candidate, active=startup):
                     body = {"document": candidate}
                     if active:
                         body.update(
@@ -634,7 +776,7 @@ class ConfigurationPublicationTests(unittest.TestCase):
                         )
                     return self._request(api, "POST", endpoint, body)
 
-                def refused(candidate, kind, object_id, names, *, active=None, any_of=False):
+                def refused(candidate, kind, object_id, names, *, active=startup, any_of=False):
                     status, response = publish(candidate, active)
                     self.assertEqual(422, status, response)
                     error = response["error"]
@@ -645,7 +787,7 @@ class ConfigurationPublicationTests(unittest.TestCase):
                     self.assertEqual(error["details"]["anyOf"], any_of)
                     self.assertEqual(
                         error["details"]["durableState"],
-                        "active_preserved" if active else "no_active_configuration_no_change",
+                        "active_preserved",
                     )
                     self.assertIn("apply the same input again", error["details"]["nextAction"])
                     self.assertNotIn(fixture_secret, json.dumps(response))
@@ -662,7 +804,7 @@ class ConfigurationPublicationTests(unittest.TestCase):
                 refused(document, "Storage", "remote-source", ["TASK631_STORAGE_CREDENTIAL"])
                 os.environ["TASK631_STORAGE_CREDENTIAL"] = fixture_secret
                 refused(document, "Webhook", "operations-webhook", ["TASK631_SIGNING_CREDENTIAL"])
-                self.assertEqual(service.repository.list_revisions(), ())
+                self.assertEqual(service.repository.list_revisions(), (startup,))
                 os.environ["TASK631_SIGNING_CREDENTIAL"] = fixture_secret
                 status, first = publish(document)
                 self.assertEqual(200, status, first)

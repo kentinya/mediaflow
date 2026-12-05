@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
 from mediaflow.domain.configuration_integrity import canonical_document_digest
@@ -177,12 +179,13 @@ class RetiredRemoteExecutionConfigurationTests(unittest.TestCase):
             self.assertIsNone(service.active())
             self.assertEqual((), repository.list_tasks())
 
-            status, imported = request(
-                api,
-                "/api/configuration/publish",
-                method="POST",
-                document={"document": document},
-            )
+            with patch.dict(os.environ, {"TMDB_TOKEN": "fixture-token"}):
+                status, imported = request(
+                    api,
+                    "/api/configuration/publish",
+                    method="POST",
+                    document={"document": document},
+                )
             self.assertEqual(200, status, imported)
             self.assertEqual("active", imported["status"])
             active = service.active()

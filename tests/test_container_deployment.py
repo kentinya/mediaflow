@@ -1148,7 +1148,10 @@ class ContainerArtifactTests(unittest.TestCase):
                 json.dumps(configuration, ensure_ascii=False), encoding="utf-8"
             )
 
-            with _deployment_api(database, bootstrap) as api:
+            with (
+                _deployment_api(database, bootstrap) as api,
+                patch.dict(os.environ, {"TMDB_TOKEN": "fixture-token"}),
+            ):
                 status, published = _api_json(
                     api,
                     "/api/configuration/publish",
@@ -1211,7 +1214,13 @@ class ContainerArtifactTests(unittest.TestCase):
                 document["storages"] = [*document["storages"], storage]
                 return document
 
-            with _deployment_api(database, bootstrap) as api:
+            with (
+                _deployment_api(database, bootstrap) as api,
+                patch.dict(
+                    os.environ,
+                    {"TMDB_TOKEN": "fixture-token", "OPENLIST_TOKEN": "fixture-openlist-token"},
+                ),
+            ):
                 # The retired spelling must fail closed with the exact correction.
                 retired = dict(example)
                 retired.update(retired.pop("options"))

@@ -17,7 +17,10 @@ from mediaflow.domain.configuration_management import (
     ConfigurationVersionConflict,
 )
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
-from mediaflow.infrastructure.runtime_configuration import load_managed_runtime_configuration
+from mediaflow.infrastructure.runtime_configuration import (
+    load_managed_runtime_configuration,
+    load_management_bootstrap,
+)
 from mediaflow.infrastructure.sqlite_configuration_management import SQLiteConfigurationRepository
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 from mediaflow.interfaces.service_api import MediaFlowApi
@@ -196,13 +199,9 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                     ),
                 ):
                     environment.pop("MF_GUIDED_SMB_PASSWORD", None)
-                    status, draft = request(
-                        api,
-                        "/api/configuration/initialize",
-                        method="POST",
-                        body={},
-                    )
-                    self.assertEqual(status, 201, draft)
+                    draft = service.publish_default_on_startup(
+                        load_management_bootstrap(bootstrap)
+                    ).summary()
                     revision_id = draft["revisionId"]
                     version = draft["version"]
                     for value in self._storage_values(root):
@@ -289,12 +288,9 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                     management_only=True,
                 )
                 api = self._api(repository, runtime_repository, service, bootstrap)
-                _, draft = request(
-                    api,
-                    "/api/configuration/initialize",
-                    method="POST",
-                    body={},
-                )
+                draft = service.publish_default_on_startup(
+                    load_management_bootstrap(bootstrap)
+                ).summary()
                 value = self._storage_values(root)[-1]
                 status, created = request(
                     api,
@@ -375,12 +371,9 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                     management_only=True,
                 )
                 api = self._api(repository, runtime_repository, service, bootstrap)
-                _, draft = request(
-                    api,
-                    "/api/configuration/initialize",
-                    method="POST",
-                    body={},
-                )
+                draft = service.publish_default_on_startup(
+                    load_management_bootstrap(bootstrap)
+                ).summary()
                 bad = self._storage_values(root)[1]
                 bad["options"] = dict(bad["options"], unknownField="rejected")
                 status, response = request(
@@ -446,12 +439,9 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                     management_only=True,
                 )
                 api = self._api(repository, runtime_repository, service, bootstrap)
-                _, draft = request(
-                    api,
-                    "/api/configuration/initialize",
-                    method="POST",
-                    body={},
-                )
+                draft = service.publish_default_on_startup(
+                    load_management_bootstrap(bootstrap)
+                ).summary()
                 revision_id = draft["revisionId"]
                 referenced = self._storage_values(root)[0]
                 referenced["id"] = "referenced"

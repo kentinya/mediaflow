@@ -1941,3 +1941,68 @@ test("[Task63.1] Settings retains a refused document and reconciles an offline p
   expect(verified.length).toBeGreaterThanOrEqual(2);
   expect([...new Set(verified)]).toEqual(submissions);
 });
+
+test("[Task63.1] two JSON imports on one Active keep the losing input after conflict", async ({
+  browser,
+  page,
+  request,
+}) => {
+  const before = await activeSettings(request);
+  const document = await activeDocument(request, before.revisionId);
+  delete document._examples;
+  const firstValue = nextRetention(retentionOf(before));
+  const secondValue = nextRetention(firstValue);
+  const inputFor = (value: number) =>
+    JSON.stringify({
+      ...document,
+      operationalLogging: {
+        ...(document as { operationalLogging?: object }).operationalLogging,
+        retentionDays: value,
+      },
+    });
+  const beforeClick = async (tab: Page, value: number) => {
+    await connectOn(tab, "/configuration");
+    await openSection(tab, "配置工具");
+    await tab.getByLabel("导入完整配置 JSON").fill(inputFor(value));
+  };
+  const apply = async (tab: Page) => {
+    const response = tab.waitForResponse(
+      (event) => new URL(event.url()).pathname === PUBLISH_PATH,
+    );
+    await tab.getByRole("button", { name: "核对并应用" }).click();
+    return response;
+  };
+
+  const other = await browser.newContext();
+  try {
+    const second = await other.newPage();
+    await beforeClick(page, firstValue);
+    await beforeClick(second, secondValue);
+    const winner = await apply(page);
+    expect(winner.status()).toBe(200);
+    await expect(
+      page.getByText("完整配置已发布", { exact: true }),
+    ).toBeVisible();
+    const after = await activeSettings(request);
+    expect(retentionOf(after)).toBe(firstValue);
+    expect(after.revisionVersion).toBe(before.revisionVersion + 1);
+
+    const conflict = await apply(second);
+    expect(conflict.status()).toBe(409);
+    expect(conflict.request().postDataJSON()).toMatchObject({
+      expectedActiveRevisionId: before.revisionId,
+      expectedActiveVersion: before.revisionVersion,
+      expectedActiveDigest: before.revisionDigest,
+    });
+    await expect(
+      second.getByText("完整配置未发布", { exact: true }),
+    ).toBeVisible();
+    await expect(second.getByLabel("导入完整配置 JSON")).toHaveValue(
+      inputFor(secondValue),
+    );
+    await expectActiveSequence(second, after.revisionVersion);
+    expect((await activeSettings(request)).revisionId).toBe(after.revisionId);
+  } finally {
+    await other.close();
+  }
+});

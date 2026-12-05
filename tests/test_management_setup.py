@@ -41,7 +41,17 @@ from mediaflow.interfaces.service_api import MediaFlowApi
 from tests.resident_entry_fixtures import run_api_entry, serve_once
 
 
-def request(api, path, *, method="GET", token="admin-token", body=None, cookie=None, origin=None):
+def request(
+    api,
+    path,
+    *,
+    method="GET",
+    token="admin-token",
+    body=None,
+    cookie=None,
+    origin=None,
+    response_headers=None,
+):
     raw = b"" if body is None else json.dumps(body).encode("utf-8")
     query = ""
     if "?" in path:
@@ -67,7 +77,13 @@ def request(api, path, *, method="GET", token="admin-token", body=None, cookie=N
         environ["HTTP_ORIGIN"] = origin or "http://127.0.0.1"
     elif origin is not None:
         environ["HTTP_ORIGIN"] = origin
-    value = b"".join(api(environ, lambda status, headers: statuses.append(status)))
+
+    def start_response(status, headers):
+        statuses.append(status)
+        if response_headers is not None:
+            response_headers.update(headers)
+
+    value = b"".join(api(environ, start_response))
     return int(statuses[0].split()[0]), json.loads(value)
 
 
@@ -239,78 +255,76 @@ class ManagementSetupTests(unittest.TestCase):
             self.assertTrue(admin[key]["ready"])
             self.assertTrue(admin[key]["authorized"])
 
+    def _boot_default(self) -> dict:
+        config = Path(self.directory.name, "bootstrap.json")
+        config.write_text(json.dumps(self.bootstrap), encoding="utf-8")
+        stderr = io.StringIO()
+        with patch("mediaflow.production_wsgi.serve"):
+            self.assertEqual(
+                0, run_api_entry(config, stderr=stderr, skip_preflight=False), stderr.getvalue()
+            )
+        return self.service.active().summary()
+
     def test_api_serve_starts_from_minimal_bootstrap_without_runtime_objects(self) -> None:
-        class Server:
-            app = None
-            health = None
-            readiness = None
-            configuration = None
-            activated = None
-            scan_service_ready = False
+        def serve(app, **_):
+            code, health = request(app, "/health", token=None)
+            self.assertEqual(200, code)
+            self.assertTrue(health["processAlive"])
+            self.assertTrue(health["firstAdministratorRequired"])
+            self.assertFalse(health["configurationRequired"])
+            service = app._configuration_service
+            (initial,) = service.repository.list_revisions()
+            self.assertEqual(initial.revision_id, app._runtime_binding.snapshot_id)
+            self.assertEqual(initial.digest, app._runtime_binding.snapshot_digest)
+            self.assertFalse(hasattr(app, "_file_catalog"))
+            self.assertFalse(hasattr(app, "_file_index"))
 
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return None
-
-            def serve_forever(self):
-                cookie = f"mediaflow_session={admin_grant.token}"
-                self.health = request(self.app, "/health", token=None)
-                self.readiness = request(
-                    self.app, "/api/management/readiness", token=None, cookie=cookie
-                )
-                self.configuration = request(
-                    self.app, "/api/configuration", token=None, cookie=cookie
-                )
-                _, created = request(
-                    self.app,
-                    "/api/configuration/initialize",
-                    method="POST",
-                    body={},
-                    token=None,
-                    cookie=cookie,
-                    origin="http://127.0.0.1",
-                )
-                self.activated = (201, created)
-                self.scan_service_ready = False
+            setup_code, _ = AccountService(app._repository).issue_first_admin_code()
+            credentials = {"username": "admin", "password": "correct-horse"}
+            code, bootstrap = request(
+                app,
+                "/api/auth/bootstrap",
+                method="POST",
+                token=None,
+                body={**credentials, "code": setup_code},
+            )
+            self.assertEqual(201, code, bootstrap)
+            headers = {}
+            code, login = request(
+                app,
+                "/api/auth/login",
+                method="POST",
+                token=None,
+                body=credentials,
+                response_headers=headers,
+            )
+            self.assertEqual(200, code, login)
+            cookie = headers["Set-Cookie"].split(";", 1)[0]
+            code, readiness = request(app, "/api/management/readiness", cookie=cookie)
+            self.assertEqual(200, code)
+            self.assertTrue(readiness["managementReady"])
+            self.assertFalse(readiness["setupRequired"])
+            self.assertTrue(readiness["runtimeConfigured"])
+            for _ in range(2):
+                code, current = request(app, "/api/configuration/status", cookie=cookie)
+                self.assertEqual(200, code)
+                self.assertTrue(current["emptyActive"])
+                self.assertEqual(initial.revision_id, current["active"]["revisionId"])
+            self.assertEqual(1, len(service.repository.list_revisions()))
+            self.assertEqual((), app._repository.list_tasks())
+            self.assertEqual((), app._repository.list_deliveries())
 
         with tempfile.TemporaryDirectory() as directory:
-            bootstrap = json.loads(json.dumps(self.bootstrap))
-            database = str(Path(directory, "api.sqlite3"))
-            bootstrap["persistence"]["databasePath"] = database
+            bootstrap = {
+                "version": 1,
+                "persistence": {"databasePath": str(Path(directory, "api.sqlite3"))},
+            }
             config = Path(directory, "bootstrap.json")
             config.write_text(json.dumps(bootstrap), encoding="utf-8")
-            with SQLiteTaskRepository(database) as task_repository:
-                now = datetime.now(UTC)
-                task_repository.create_account(
-                    Account(
-                        "fresh-admin",
-                        "admin",
-                        (ApiRole.ADMIN,),
-                        True,
-                        now,
-                        now,
-                        now,
-                    ),
-                    hash_password("correct-horse"),
-                )
-                admin_grant = AccountService(task_repository).login(
-                    username="admin", password="correct-horse", remember=False
-                )
-            server = Server()
-
-            def make_server(_host, _port, app):
-                server.app = app
-                return server
-
+            stderr = io.StringIO()
             with (
-                patch.dict(
-                    os.environ,
-                    {"MF_ADMIN_TOKEN": "admin-token", "MF_VIEWER_TOKEN": "viewer-token"},
-                    clear=True,
-                ),
-                patch("mediaflow.production_wsgi.serve", side_effect=serve_once(make_server)),
+                patch.dict(os.environ, {}, clear=True),
+                patch("mediaflow.production_wsgi.serve", side_effect=serve) as server,
                 patch(
                     "mediaflow.infrastructure.runtime_configuration.RuntimeConfiguration.create_storages",
                     side_effect=AssertionError("fresh API must not construct Storage"),
@@ -320,114 +334,49 @@ class ManagementSetupTests(unittest.TestCase):
                     side_effect=AssertionError("fresh API must not construct Provider"),
                 ),
             ):
-                status = run_api_entry(
-                    config,
-                    stdout=io.StringIO(),
-                    stderr=io.StringIO(),
-                    skip_preflight=False,
-                )
-
-        self.assertEqual(status, 0)
-        self.assertIsNotNone(server.app)
-        # The API starts from management-only authority: no Storage, Provider,
-        # discovery or per-file catalog is constructed before an Active exists.
-        self.assertFalse(hasattr(server.app, "_file_catalog"))
-        self.assertFalse(hasattr(server.app, "_file_index"))
-        self.assertEqual(server.activated[0], 201)
-        self.assertFalse(server.scan_service_ready)
-        self.assertEqual(server.health[0], 200)
-        self.assertEqual(server.health[1]["status"], "ok")
-        self.assertIs(server.health[1]["processAlive"], True)
-        self.assertIs(server.health[1]["firstAdministratorRequired"], False)
-        self.assertIs(server.health[1]["configurationRequired"], True)
-        self.assertEqual(server.readiness[0], 200)
-        self.assertTrue(server.readiness[1]["managementReady"])
-        self.assertTrue(server.readiness[1]["setupRequired"])
-        self.assertIsNone(server.configuration[1]["active"])
+                status = run_api_entry(config, stderr=stderr, skip_preflight=False)
+            self.assertEqual(status, 0, stderr.getvalue())
+            server.assert_called_once()
 
     def test_storage_workspace_reports_the_published_empty_baseline(self) -> None:
-        route = "/api/operations/storage-management/inventory"
-        status, before = request(self.api, route, token="admin-token")
+        created = self._boot_default()
+        status, inventory = request(self.api, "/api/operations/storage-management/inventory")
         self.assertEqual(status, 200)
-        self.assertFalse(before["available"])
-        self.assertTrue(before["setup"]["setupRequired"])
-        self.assertNotIn("setupDraftExists", before["setup"])
+        self.assertFalse(inventory["setup"]["setupRequired"])
+        self.assertNotIn("setupDraftExists", inventory["setup"])
+        self.assertEqual(inventory["active"]["revisionId"], created["revisionId"])
+        self.assertEqual(inventory["items"], [])
+        self.assertEqual(len(self.configuration_repository.list_revisions()), 1)
 
-        status, created = request(
-            self.api,
-            "/api/configuration/initialize",
-            method="POST",
-            body=None,
+    def test_a_read_only_principal_can_read_empty_active_but_cannot_publish(self) -> None:
+        created = self._boot_default()
+        status, viewer = request(
+            self.api, "/api/operations/storage-management/inventory", token="viewer-token"
         )
-        self.assertEqual(status, 201, created)
-        self.assertEqual(created["status"], "active")
-
-        status, after = request(self.api, route, token="admin-token")
         self.assertEqual(status, 200)
-        self.assertFalse(after["setup"]["setupRequired"])
-        self.assertNotIn("setupDraftExists", after["setup"])
-        self.assertIsNotNone(after["active"])
-        self.assertEqual(after["active"]["revisionId"], created["revisionId"])
-        self.assertEqual(after["items"], [])
-
-        status, replay = request(
-            self.api,
-            "/api/configuration/initialize",
-            method="POST",
-            body={},
-        )
-        self.assertEqual(status, 409)
-        self.assertEqual(
-            replay["error"]["details"]["durableState"], "active_configuration_preserved"
-        )
-        self.assertFalse(
-            any(
-                revision.status.value in {"draft", "validated"}
-                for revision in self.configuration_repository.list_revisions()
-            )
-        )
-
-    def test_a_read_only_principal_is_told_to_ask_an_administrator(self) -> None:
-        """A viewer can read the setup state but never start it.
-
-        The Storage empty state shows the viewer the same truthful recovery
-        guidance without any control it cannot use, so the permission decision
-        stays backend-authoritative.
-        """
-
-        route = "/api/operations/storage-management/inventory"
-        status, denied = request(
-            self.api,
-            "/api/configuration/initialize",
-            method="POST",
-            body=None,
-            token="viewer-token",
-        )
-        self.assertEqual(status, 403)
-        status, viewer = request(self.api, route, token="viewer-token")
-        self.assertEqual(status, 200)
-        self.assertTrue(viewer["setup"]["setupRequired"])
+        self.assertFalse(viewer["setup"]["setupRequired"])
         self.assertFalse(viewer["canStartSetup"])
         self.assertFalse(viewer["canManage"])
-        # The viewer still gets the recovery route so the guidance is actionable.
-        self.assertEqual(viewer["setup"]["setupPath"], "/configuration")
-
-    def test_first_draft_preserves_only_bootstrap_refs_and_is_resumable(self) -> None:
-        status, created = request(
+        self.assertEqual(viewer["active"]["revisionId"], created["revisionId"])
+        status, _ = request(
             self.api,
-            "/api/configuration/initialize",
+            "/api/configuration/publish",
             method="POST",
-            body=None,
+            token="viewer-token",
+            body={"document": self.service.active().document},
         )
-        self.assertEqual(status, 201)
+        self.assertEqual(status, 403)
+        self.assertEqual(len(self.configuration_repository.list_revisions()), 1)
+
+    def test_startup_document_preserves_defaults_and_has_no_business_objects(self) -> None:
+        created = self._boot_default()
         self.assertEqual(created["status"], "active")
         self.assertEqual(created["schemaVersion"], 1)
         revision = self.service.require(created["revisionId"])
         document = revision.document
         self.assertEqual(document["persistence"], self.bootstrap["persistence"])
         self.assertNotIn("principals", document.get("api", {}))
-        self.assertEqual(document["setup"]["kind"], "first_runtime_setup")
-        self.assertFalse(document["setup"]["runtimeReady"])
+        self.assertNotIn("setup", document)
         self.assertEqual(document["storages"], [])
         self.assertEqual(document["resourceLibraries"], [])
         self.assertEqual(document["mediaLibraries"], [])
@@ -438,75 +387,36 @@ class ManagementSetupTests(unittest.TestCase):
         self.assertNotIn("rootPath", json.dumps(document))
         self.assertNotIn("historyPath", json.dumps(document))
         self.assertNotIn("https://", json.dumps(document))
-        self.assertNotIn("must-not-persist", json.dumps(document))
-        audits = self.configuration_repository.list_revision_audits(revision.revision_id)
-        self.assertTrue(any(item.action == "activate" for item in audits))
 
-        status, configuration = request(self.api, "/api/configuration/status")
-        self.assertEqual(status, 200)
-        self.assertNotIn("setupDraft", configuration)
-        self.assertFalse(configuration["setupRequired"])
-        self.assertEqual(configuration["active"]["revisionId"], revision.revision_id)
-
-        status, conflict = request(
-            self.api,
-            "/api/configuration/initialize",
-            method="POST",
-            body={},
-        )
-        self.assertEqual(status, 409)
-        self.assertEqual(
-            conflict["error"]["details"]["durableState"], "active_configuration_preserved"
-        )
-        self.assertEqual(len(self.configuration_repository.list_revisions()), 1)
-
-    def test_settings_json_excludes_deployment_authority_for_draft_and_active(self) -> None:
-        """The Draft/Active JSON shown in Settings carries no deployment authority.
-
-        Reproduction of the reviewed blocker: on the fresh management-only
-        instance, create the first Draft and read the revision JSON; then
-        activate the empty baseline and read the Active JSON.  Both must
-        preserve the immutable revision identity and every managed family while
-        excluding ``persistence.databasePath`` and ``api.principals``.
-        """
-
-        status, created = request(
-            self.api, "/api/configuration/initialize", method="POST", body=None
-        )
-        self.assertEqual(status, 201)
+    def test_settings_json_excludes_deployment_authority_for_startup_active(self) -> None:
+        """The published defaults read back without deployment authority."""
+        created = self._boot_default()
         revision_id = created["revisionId"]
 
-        status, draft_detail = request(self.api, f"/api/configuration/revisions/{revision_id}")
+        status, detail = request(self.api, f"/api/configuration/revisions/{revision_id}")
         self.assertEqual(status, 200)
-        draft_document = draft_detail["document"]
-        self.assertNotIn("persistence", draft_document)
-        self.assertNotIn("principals", draft_document.get("api", {}))
-        encoded = json.dumps(draft_detail, ensure_ascii=False)
+        document = detail["document"]
+        self.assertNotIn("persistence", document)
+        self.assertNotIn("principals", document.get("api", {}))
+        encoded = json.dumps(detail, ensure_ascii=False)
         self.assertNotIn(self.database, encoded)
         self.assertNotIn("MF_ADMIN_TOKEN", encoded)
         self.assertNotIn("MF_VIEWER_TOKEN", encoded)
         # The immutable revision identity is preserved separately.
-        self.assertEqual(draft_detail["revisionId"], revision_id)
-        self.assertEqual(draft_detail["version"], created["version"])
-        self.assertEqual(draft_detail["digest"], created["digest"])
+        self.assertEqual(detail["revisionId"], revision_id)
+        self.assertEqual(detail["version"], created["version"])
+        self.assertEqual(detail["digest"], created["digest"])
         # Every managed family is preserved, including managed System Settings
         # that live inside ``api``.
-        self.assertEqual(draft_document["setup"]["kind"], "first_runtime_setup")
-        self.assertEqual(draft_document["storages"], [])
-        self.assertEqual(draft_document["resourceLibraries"], [])
-        self.assertEqual(draft_document["mediaLibraries"], [])
-        self.assertEqual(draft_document["recognitionTypes"], [])
-        self.assertEqual(draft_document["automationTaskDefinitions"], [])
-        self.assertNotIn("remoteExecution", draft_document.get("api", {}))
+        self.assertNotIn("setup", document)
+        self.assertEqual(document["storages"], [])
+        self.assertEqual(document["resourceLibraries"], [])
+        self.assertEqual(document["mediaLibraries"], [])
+        self.assertEqual(document["recognitionTypes"], [])
+        self.assertEqual(document["automationTaskDefinitions"], [])
+        self.assertNotIn("remoteExecution", document.get("api", {}))
 
-        status, active_detail = request(self.api, f"/api/configuration/revisions/{revision_id}")
-        self.assertEqual(status, 200)
-        active_document = active_detail["document"]
-        self.assertNotIn("persistence", active_document)
-        self.assertNotIn("principals", active_document.get("api", {}))
-        self.assertNotIn(self.database, json.dumps(active_detail, ensure_ascii=False))
-        self.assertEqual(active_detail["status"], "active")
-        self.assertEqual(active_detail["revisionId"], revision_id)
+        self.assertEqual(detail["status"], "active")
 
     def test_retired_principal_authority_is_rejected_for_every_submission(self) -> None:
         """Current deployments have no JSON principal authority.
@@ -516,10 +426,7 @@ class ManagementSetupTests(unittest.TestCase):
         ``api.tokenEnv`` is retired input and fails before persistence.
         """
 
-        status, created = request(
-            self.api, "/api/configuration/initialize", method="POST", body=None
-        )
-        self.assertEqual(status, 201)
+        created = self._boot_default()
         revision_id = created["revisionId"]
         status, detail = request(self.api, f"/api/configuration/revisions/{revision_id}")
         self.assertEqual(status, 200)
@@ -598,10 +505,7 @@ class ManagementSetupTests(unittest.TestCase):
         permission projection.
         """
 
-        status, created = request(
-            self.api, "/api/configuration/initialize", method="POST", body=None
-        )
-        self.assertEqual(status, 201)
+        created = self._boot_default()
         revision_id = created["revisionId"]
 
         # While it is still a correctable Draft, the escalation edit is
@@ -767,10 +671,7 @@ class ManagementSetupTests(unittest.TestCase):
         foreign identity.
         """
 
-        status, created = request(
-            self.api, "/api/configuration/initialize", method="POST", body=None
-        )
-        self.assertEqual(status, 201)
+        created = self._boot_default()
         revision_id = created["revisionId"]
         status, package = request(
             self.api,
@@ -814,10 +715,7 @@ class ManagementSetupTests(unittest.TestCase):
         than persisting a document that can no longer validate or authenticate.
         """
 
-        status, created = request(
-            self.api, "/api/configuration/initialize", method="POST", body=None
-        )
-        self.assertEqual(status, 201)
+        created = self._boot_default()
         revision_id = created["revisionId"]
         status, detail = request(self.api, f"/api/configuration/revisions/{revision_id}")
         self.assertEqual(status, 200)
@@ -837,14 +735,6 @@ class ManagementSetupTests(unittest.TestCase):
         self.assertNotIn("principals", stored.get("api", {}))
 
     def test_read_only_and_workflow_admission_are_safe(self) -> None:
-        status, denied = request(
-            self.api,
-            "/api/configuration/initialize",
-            method="POST",
-            token="viewer-token",
-            body={},
-        )
-        self.assertEqual(status, 403)
         status, visible = request(self.api, "/api/configuration", token="viewer-token")
         self.assertEqual(status, 200)
         self.assertFalse(visible["canManageConfiguration"])

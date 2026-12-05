@@ -286,7 +286,7 @@ describe("V2 configuration direct publication", () => {
     expect(walls[0].getAttribute("data-scene")).toBe("aurora");
 
     await userEvent.click(screen.getByRole("button", { name: "运行设置" }));
-    expect(await screen.findByText("需要初始化")).toBeVisible();
+    expect(await screen.findByText("默认配置未发布")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "外观设置" }));
     expect(screen.getByRole("radio", { name: /极光蓝湾/ })).toBeChecked();
   });
@@ -417,29 +417,13 @@ describe("V2 configuration direct publication", () => {
     ).toBe(false);
   });
 
-  it("initializes an empty configuration through the current entry", async () => {
-    let initialized = false;
-    const calls: string[] = [];
+  it("reads the empty startup Active without a configuration write", async () => {
+    const calls: RequestInit[] = [];
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
-      calls.push(input);
+      if (input.startsWith("/api/configuration") && init) calls.push(init);
       if (input.includes("/operations/automation/settings"))
         return automationUnavailable();
       if (input.endsWith("/auth/principal")) return principal();
-      if (
-        input === "/api/configuration/initialize" &&
-        init?.method === "POST"
-      ) {
-        initialized = true;
-        return response(
-          {
-            revisionId: "active-1",
-            status: "active",
-            initialized: true,
-          },
-          201,
-        );
-      }
-      if (!initialized) return response(setupStatus());
       if (input.includes("/objects")) return objectsProjection();
       if (input.includes("/revisions/active-1")) return revisionDetail();
       if (input.includes("/system/settings")) return response(activeSettings());
@@ -447,17 +431,16 @@ describe("V2 configuration direct publication", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     authStore.setToken("admin-token");
-    renderApp("/configuration");
+    renderApp("/configuration?panel=tools");
 
-    await userEvent.click(
-      await screen.findByRole("button", { name: "初始化为空配置" }),
-    );
-    expect(await screen.findByText("配置已初始化")).toBeVisible();
-    expect(calls).toContain("/api/configuration/initialize");
-    expect(calls.some((path) => path.includes("/drafts"))).toBe(false);
     expect(
-      await screen.findByText("空配置已生效", { exact: false }),
+      await screen.findByText("配置已激活，媒体业务尚未配置"),
     ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "初始化为空配置" })).toBeNull();
+    expect(screen.getByRole("region", { name: "导入配置" })).toBeVisible();
+    expect(
+      calls.every((call) => call.method === undefined || call.method === "GET"),
+    ).toBe(true);
   });
 
   it("keeps the old Active and input after a stale apply conflict", async () => {
@@ -988,7 +971,7 @@ describe("V2 configuration direct publication", () => {
     });
   });
 
-  it("imports the first complete document without an invented baseline", async () => {
+  it("imports a complete document against the Active it read", async () => {
     const writes: Array<Record<string, unknown>> = [];
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       if (input.includes("/operations/automation/settings"))
@@ -997,18 +980,21 @@ describe("V2 configuration direct publication", () => {
       if (input === "/api/configuration/publish" && init?.method === "POST") {
         writes.push(JSON.parse(String(init.body)) as Record<string, unknown>);
         return response({
-          revisionId: "first-active",
+          revisionId: "successor-active",
           status: "active",
           published: true,
         });
       }
       if (init?.method === "POST" || init?.method === "PUT")
         return response({ error: { code: "unexpected_write" } }, 500);
-      return response(setupStatus());
+      if (input.includes("/objects")) return objectsProjection();
+      if (input.includes("/revisions/active-1")) return revisionDetail();
+      if (input.includes("/system/settings")) return response(activeSettings());
+      return response(activeStatus({ emptyActive: true }));
     });
     vi.stubGlobal("fetch", fetchMock);
     authStore.setToken("admin-token");
-    renderApp("/configuration");
+    renderApp("/configuration?panel=tools");
     const importPanel = await screen.findByRole("region", {
       name: "导入配置",
     });
@@ -1024,6 +1010,9 @@ describe("V2 configuration direct publication", () => {
     expect(writes).toHaveLength(1);
     expect(writes[0]).toEqual({
       document: { locale: "zh-CN" },
+      expectedActiveRevisionId: "active-1",
+      expectedActiveVersion: 4,
+      expectedActiveDigest: "digest-1",
       submissionId: expect.any(String),
     });
   });

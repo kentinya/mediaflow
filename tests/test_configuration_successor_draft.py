@@ -8,9 +8,11 @@ Validated revision behind.
 
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
@@ -44,12 +46,13 @@ class RetiredDraftAndDirectPublicationTests(unittest.TestCase):
             configuration_service=self.service,
             bootstrap_document=self.document,
         )
-        status, self.active = request(
-            self.api,
-            "/api/configuration/publish",
-            method="POST",
-            body={"document": self.document},
-        )
+        with patch.dict(os.environ, {"TMDB_TOKEN": "fixture-token"}):
+            status, self.active = request(
+                self.api,
+                "/api/configuration/publish",
+                method="POST",
+                body={"document": self.document},
+            )
         self.assertEqual(status, 200, self.active)
 
     def tearDown(self) -> None:

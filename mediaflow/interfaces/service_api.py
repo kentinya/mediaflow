@@ -1118,7 +1118,6 @@ class MediaFlowApi:
             )
             is_library_save = self._is_page_local_save(path, method)
             is_document_publish = method == "POST" and path in {
-                "/api/configuration/initialize",
                 "/api/configuration/publish",
                 "/api/configuration/packages",
             }
@@ -3072,67 +3071,6 @@ class MediaFlowApi:
                 200,
                 self._configuration_status_document(principal),
             )
-        if parts == ["api", "configuration", "initialize"]:
-            if method != "POST":
-                return self._error(start_response, 405, "method_not_allowed", "POST required")
-            self._require_empty_query(environ, "configuration initialization")
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_service is None or self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration service is unavailable",
-                )
-            document = self._optional_document(environ)
-            if document:
-                raise ValueError("empty configuration initialization accepts no document")
-            status = self._configuration_service.status_document()
-            if status.get("managedActivation") is True:
-                raise ConfigurationFirstDraftConflict(
-                    "managed configuration already exists; initialize is closed",
-                    durable_state="active_configuration_preserved",
-                    next_action="open Settings and apply the intended configuration change",
-                )
-            from mediaflow.application.configuration_snapshot import (
-                build_first_setup_starter_document,
-            )
-            from mediaflow.infrastructure.runtime_configuration import (
-                load_minimal_management_bootstrap,
-            )
-
-            starter = build_first_setup_starter_document(
-                load_minimal_management_bootstrap(self._bootstrap_document)
-            )
-            prepared: list[_ApiRuntimeBinding] = []
-
-            def prepare_initial_configuration(candidate):
-                if candidate.base_active_revision_id is not None:
-                    raise ConfigurationFirstDraftConflict(
-                        "managed configuration already exists; initialize is closed",
-                        durable_state="active_configuration_preserved",
-                        next_action="open Settings and apply the intended configuration change",
-                    )
-                prepared.append(self._prepare_runtime_binding_for_revision(candidate))
-
-            with self._runtime_binding_lock:
-                revision = self._configuration_objects.publish_document(
-                    starter,
-                    actor=principal.principal_id,
-                    before_publish=prepare_initial_configuration,
-                )
-                if len(prepared) != 1:
-                    raise RuntimeSnapshotUnavailable(
-                        "the initialized runtime binding was not prepared; no Active was published",
-                        reason="runtime_unavailable",
-                    )
-                self._publish_runtime_binding(prepared[0])
-            response = revision.summary()
-            response["initialized"] = True
-            response["businessState"] = "EMPTY_ACTIVE"
-            response["nextAction"] = "配置已激活，媒体业务尚未配置"
-            return self._response(start_response, 201, response)
         if parts == ["api", "configuration", "publish"]:
             if method != "POST":
                 return self._error(start_response, 405, "method_not_allowed", "POST required")

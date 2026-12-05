@@ -13,6 +13,7 @@ import ipaddress
 import os
 import re
 import signal
+import sqlite3
 import sys
 import threading
 import time
@@ -1547,13 +1548,32 @@ def main(
         error_output.write(f"mediaflow service error: {error}\n")
         return 2
     try:
+        bootstrap = load_management_bootstrap(document)
         if arguments.service == "api":
+            try:
+                with SQLiteConfigurationRepository(database_path) as repository:
+                    published = ManagedConfigurationService(
+                        repository,
+                        bootstrap_database_path=database_path,
+                        bootstrap_document=document,
+                    ).publish_default_on_startup(bootstrap)
+            except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+                error_output.write(
+                    "mediaflow service error: default configuration publication failed "
+                    f"({type(error).__name__}). Check the data directory permissions, "
+                    "available disk space and SQLite availability, then restart the API.\n"
+                )
+                return 2
             try:
                 configuration = _configuration(configured_path)
             except RuntimeSnapshotUnavailable:
-                configuration = load_management_bootstrap(document)
+                if published is not None:
+                    raise
+                # Keep management available for explicit recovery of a previously
+                # published configuration; never substitute the defaults.
+                configuration = bootstrap
         else:
-            configuration = load_management_bootstrap(document)
+            configuration = bootstrap
         return _service_runner(
             arguments.service,
             configuration,

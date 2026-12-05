@@ -50,7 +50,6 @@ import {
   fetchRevisionObjects,
   fetchSystemSettings,
   importConfigurationPackage,
-  initializeConfiguration,
   publishConfiguration,
   reconcileSystemSettings,
   saveSystemSettings,
@@ -287,7 +286,7 @@ const RULE_READINESS_LABELS: Readonly<Record<string, string>> = {
   MALFORMED: "Active 规则无法解析",
 };
 
-type MutationAction = "initialize" | "save-settings" | "export" | "import";
+type MutationAction = "save-settings" | "export" | "import";
 
 export interface ConfigurationMutationFailureView {
   readonly title: string;
@@ -299,7 +298,6 @@ export interface ConfigurationMutationFailureView {
 }
 
 const ACTION_FAILURE_TITLES: Readonly<Record<MutationAction, string>> = {
-  initialize: "空配置未能初始化",
   "save-settings": "设置未保存",
   export: "配置包未能导出",
   import: "配置未发布",
@@ -340,14 +338,6 @@ export function configurationMutationFailure(
     }
     if (error instanceof ConfigurationConflictError) {
       const conflictVersion = numberValue(details.currentVersion);
-      if (action === "initialize") {
-        return {
-          title,
-          message: "已存在生效配置；本次没有初始化。请读取当前生效配置后继续。",
-          verifyRequired: false,
-          currentVersion: null,
-        };
-      }
       if (
         action === "save-settings" &&
         details.durableState === "active_preserved" &&
@@ -357,6 +347,14 @@ export function configurationMutationFailure(
         return {
           title,
           message: `另一会话已发布新的生效配置（序号 ${conflictVersion}）；本次没有发布，当前生效配置保持为该发布。您的输入已保留，表单会同步最新生效值，请核对后再次应用。`,
+          verifyRequired: false,
+          currentVersion: conflictVersion,
+        };
+      }
+      if (action === "import") {
+        return {
+          title,
+          message: "本次未发布，输入已保留。请核对当前生效配置后再应用。",
           verifyRequired: false,
           currentVersion: conflictVersion,
         };
@@ -487,6 +485,20 @@ interface StatusModel {
   readonly statusLabel: string;
 }
 
+function documentImportBaseline(data: ConfigurationStatus | undefined) {
+  const active = asRecord(data?.active);
+  const revisionId = revisionIdOf(active);
+  const version =
+    numberValue(active?.revisionSequence) ?? numberValue(active?.version);
+  const digest = text(active?.digest, "");
+  if (revisionId === null || version === null || digest === "") return null;
+  return {
+    expectedActiveRevisionId: revisionId,
+    expectedActiveVersion: version,
+    expectedActiveDigest: digest,
+  };
+}
+
 function readStatusModel(data: ConfigurationStatus | undefined): StatusModel {
   const activeRecord = asRecord(data?.active);
   const activeId = revisionIdOf(activeRecord);
@@ -502,7 +514,7 @@ function readStatusModel(data: ConfigurationStatus | undefined): StatusModel {
   const statusLabel = activeUnavailable
     ? "生效配置不可用，需要恢复"
     : setupRequired
-      ? "需要初始化"
+      ? "默认配置未发布"
       : data?.emptyActive === true
         ? "空配置已生效"
         : activeHealthy
@@ -685,14 +697,7 @@ interface Notice {
 
 interface BusyState {
   readonly kind:
-    | "create"
-    | "save"
-    | "validate"
-    | "activate"
-    | "export"
-    | "import"
-    | "verify"
-    | "check";
+    "save" | "validate" | "activate" | "export" | "import" | "verify" | "check";
   readonly revisionId?: string;
   readonly groupId?: string;
   readonly checkId?: string;
@@ -953,6 +958,8 @@ export function ConfigurationPage() {
   const [replacementError, setReplacementError] = useState<string | null>(null);
   const [importMode, setImportMode] = useState<"json" | "package">("json");
   const [jsonImportText, setJsonImportText] = useState("");
+  const [jsonImportBaseline, setJsonImportBaseline] =
+    useState<ReturnType<typeof documentImportBaseline>>(null);
   const [packageImportText, setPackageImportText] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
   const [busy, setBusy] = useState<BusyState | null>(null);
@@ -1393,44 +1400,6 @@ export function ConfigurationPage() {
     return failure;
   };
 
-  const selectRevision = (revisionId: string | null) => {
-    if (busy !== null) return;
-    setSelectionId(revisionId);
-    setInspectorTab("json");
-    setReadNotice(null);
-    if (revisionId !== null && viewsRef.current[revisionId] !== undefined) {
-      void loadRevision(revisionId);
-    }
-  };
-
-  const initializeEmpty = async () => {
-    if (!model.canManage || busy !== null || awaitingVerification) return;
-    setBusy({ kind: "create" });
-    setNotice(null);
-    setReadNotice(null);
-    try {
-      const result = await initializeConfiguration(token);
-      const revisionId = text(result.revisionId, "");
-      setNotice({
-        tone: "success",
-        title: "配置已初始化",
-        text: "空配置已发布为当前生效快照；可以继续配置 Storage、资源库和媒体业务。",
-      });
-      void client.invalidateQueries({ queryKey: QUERY_KEY });
-      await query.refetch();
-      if (revisionId !== "") {
-        selectRevision(revisionId);
-      } else {
-        await loadRevision(String(result.revisionId ?? ""));
-      }
-    } catch (error) {
-      writeFailure(error, "initialize");
-      void client.invalidateQueries({ queryKey: QUERY_KEY });
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const updateFieldInput = (field: SettingField, value: string) => {
     if (selectionId === null || selectedView === null) return;
     // Typing pins this form to the exact Active it was typed against. A status
@@ -1776,6 +1745,12 @@ export function ConfigurationPage() {
         );
         return;
       }
+      if (
+        pending.kind === "configuration" &&
+        pending.label === "完整配置导入"
+      ) {
+        setJsonImportBaseline(documentImportBaseline(currentData));
+      }
       setAwaitingVerification(false);
       setPendingApply(null);
       writePendingApply(principalId, null);
@@ -2058,6 +2033,11 @@ export function ConfigurationPage() {
       );
       return;
     }
+    const importBaseline = jsonImportBaseline ?? documentImportBaseline(data);
+    if (importMode === "json" && importBaseline === null) {
+      setImportError("请刷新并读取当前生效配置后再应用。");
+      return;
+    }
     const submissionId = newApplySubmissionId();
     if (submissionId === null) {
       setImportError(
@@ -2094,20 +2074,13 @@ export function ConfigurationPage() {
           }；请核对上方表单和诊断中的真实状态。`,
         });
       } else {
-        const body: Record<string, unknown> = {
+        const published = await publishConfiguration(token, {
           document: parsed,
+          ...importBaseline,
           submissionId,
-        };
-        if (model.activeHealthy && model.activeId !== null) {
-          body.expectedActiveRevisionId = model.activeId;
-          if (model.activeVersion !== null) {
-            body.expectedActiveVersion = model.activeVersion;
-          }
-          const digest = text(model.activeRecord?.digest, "");
-          if (digest !== "") body.expectedActiveDigest = digest;
-        }
-        const published = await publishConfiguration(token, body);
+        });
         setJsonImportText("");
+        setJsonImportBaseline(null);
         setNotice({
           tone: "success",
           title: "完整配置已发布",
@@ -2141,6 +2114,13 @@ export function ConfigurationPage() {
         setPendingApply(null);
         writePendingApply(principalId, null);
         setAwaitingVerification(false);
+        if (
+          error instanceof ConfigurationConflictError &&
+          importMode === "json"
+        ) {
+          const refreshed = await query.refetch();
+          setJsonImportBaseline(documentImportBaseline(refreshed.data));
+        }
         setNotice({
           tone: "error",
           title:
@@ -2320,28 +2300,11 @@ export function ConfigurationPage() {
                 {(model.setupRequired || model.emptyActive) && (
                   <section aria-label="配置状态摘要">
                     <StatusBanner variant="info" title={model.statusLabel}>
-                      {model.setupRequired && (
-                        <>
-                          <p>
-                            {showManage
-                              ? "先初始化配置，或导入已有配置。"
-                              : "请联系管理员初始化配置。"}
-                          </p>
-                          {showManage && (
-                            <div className="mf-actions">
-                              <Button
-                                type="button"
-                                disabled={busy !== null || awaitingVerification}
-                                onClick={() => void initializeEmpty()}
-                              >
-                                {busy?.kind === "create"
-                                  ? "初始化中…"
-                                  : "初始化为空配置"}
-                              </Button>
-                            </div>
-                          )}
-                        </>
-                      )}
+                      <p>
+                        {model.emptyActive
+                          ? "配置已激活，媒体业务尚未配置"
+                          : "请管理员检查 API 启动日志，修正问题后重启服务。"}
+                      </p>
                     </StatusBanner>
                   </section>
                 )}
@@ -2406,7 +2369,7 @@ export function ConfigurationPage() {
                 >
                   {selectedView === null ? (
                     <StatusBanner variant="info" title="配置不可编辑">
-                      <p>请先完成上方的配置初始化或恢复。</p>
+                      <p>请查看上方的配置状态和恢复说明。</p>
                     </StatusBanner>
                   ) : (
                     <section
@@ -2931,7 +2894,7 @@ export function ConfigurationPage() {
                       )}
                     </section>
                   )}
-                  {!model.activeUnavailable && (
+                  {model.activeHealthy && (
                     <section
                       className="mf-panel mf-settings-import"
                       aria-labelledby="settings-import-title"
@@ -3002,7 +2965,18 @@ export function ConfigurationPage() {
                             disabled={busy !== null || awaitingVerification}
                             onChange={(event) => {
                               if (importMode === "json") {
-                                setJsonImportText(event.target.value);
+                                const value = event.target.value;
+                                if (
+                                  value.trim() === "" ||
+                                  jsonImportText.trim() === ""
+                                ) {
+                                  setJsonImportBaseline(
+                                    value.trim() === ""
+                                      ? null
+                                      : documentImportBaseline(data),
+                                  );
+                                }
+                                setJsonImportText(value);
                               } else {
                                 setPackageImportText(event.target.value);
                               }

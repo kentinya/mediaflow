@@ -449,7 +449,7 @@ class ManagedConfigurationService:
         if empty_active:
             next_action = "配置已激活，媒体业务尚未配置；前往 Storage 或资源库配置"
         elif setup_required:
-            next_action = "initialize configuration, then configure media capabilities"
+            next_action = "start the API service to publish the default configuration"
         elif managed_activation and not runtime_configured:
             next_action = "inspect configuration status and publish an explicit replacement"
         else:
@@ -884,6 +884,21 @@ class ManagedConfigurationService:
         self._record_audit(audit)
         return created
 
+    def publish_default_on_startup(self, bootstrap) -> ManagedConfigurationRevision | None:
+        """Publish the empty defaults once, before the API starts serving."""
+
+        if self._has_managed_activation():
+            return None
+        document = build_first_setup_starter_document(bootstrap)
+        del document["setup"]  # Draft-only metadata, not a runtime setting.
+        try:
+            return self.publish_document(document, actor="system", first_publication=True)
+        except ConfigurationActivationConflict as error:
+            if error.current_revision_id is None:
+                raise
+            # The startup caller will read the winner through the runtime loader.
+            return None
+
     def publish_document(
         self,
         document: object,
@@ -894,6 +909,7 @@ class ManagedConfigurationService:
         expected_active_digest: str | None = None,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
         replace_active: bool = False,
+        first_publication: bool = False,
         audit_context: dict[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Locally validate and atomically publish one complete document."""
@@ -918,6 +934,12 @@ class ManagedConfigurationService:
             current_version = (active.revision_sequence or active.version) if active else None
             current_digest = active.digest if active is not None else None
         previously_published = current_revision_id is not None or self._has_managed_activation()
+        if first_publication and previously_published:
+            raise ConfigurationActivationConflict(
+                "managed configuration has already been published",
+                current_revision_id=current_revision_id
+                or (self._last_known_active() or {}).get("revisionId"),
+            )
         baseline = None
         if active is not None:
             try:
