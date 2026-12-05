@@ -21,7 +21,10 @@ from mediaflow.application.classification import (
     ClassificationPolicyRegistry,
     ClassificationPreviewService,
 )
-from mediaflow.application.configuration_snapshot import ManagedConfigurationService
+from mediaflow.application.configuration_snapshot import (
+    STORAGE_SECRET_ENV_FIELDS,
+    ManagedConfigurationService,
+)
 from mediaflow.application.conflict_resolution import ConflictResolutionError, ConflictResolver
 from mediaflow.application.media_parser import MediaParserService
 from mediaflow.application.naming import (
@@ -378,13 +381,6 @@ class ConfigurationObjectService:
         "multipartThreshold",
         "multipartPartSize",
     }
-    _STORAGE_SECRET_ENV_FIELDS = {
-        "openlist": ("tokenEnv",),
-        "smb": ("usernameEnv", "passwordEnv"),
-        "s3": ("accessKeyEnv", "secretKeyEnv", "sessionTokenEnv"),
-        "r2": ("accessKeyEnv", "secretKeyEnv", "sessionTokenEnv"),
-        "s3-compatible": ("accessKeyEnv", "secretKeyEnv", "sessionTokenEnv"),
-    }
     _RESOURCE_FIELDS = {
         "id",
         "name",
@@ -677,16 +673,11 @@ class ConfigurationObjectService:
         expected_active_revision_id: str | None = None,
         expected_active_version: int | None = None,
         expected_active_digest: str | None = None,
-        run_checks: bool = True,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
         replace_active: bool = False,
         audit_context: dict[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
-        """Publish one complete candidate through the shared checked boundary."""
-
-        def readiness(revision: ManagedConfigurationRevision) -> None:
-            if run_checks:
-                self._checked_successor_evidence(revision, actor=actor)
+        """Publish one complete candidate through the shared local validator."""
 
         return self._managed.publish_document(
             document,
@@ -694,7 +685,6 @@ class ConfigurationObjectService:
             expected_active_revision_id=expected_active_revision_id,
             expected_active_version=expected_active_version,
             expected_active_digest=expected_active_digest,
-            readiness=readiness,
             before_publish=before_publish,
             replace_active=replace_active,
             audit_context=audit_context,
@@ -9075,7 +9065,7 @@ class ConfigurationObjectService:
         # the Storage object level.  Project those fields into the same safe form
         # used by guided managed objects while retaining the canonical document.
         provider_fields = {
-            field for fields in cls._STORAGE_SECRET_ENV_FIELDS.values() for field in fields
+            field for fields in STORAGE_SECRET_ENV_FIELDS.values() for field in fields
         }
         provider_fields.update(
             {
@@ -9105,7 +9095,7 @@ class ConfigurationObjectService:
         cls, storage_type: str, options: Mapping[str, object]
     ) -> list[dict[str, object]]:
         readiness = []
-        for field in cls._STORAGE_SECRET_ENV_FIELDS.get(storage_type, ()):
+        for field in STORAGE_SECRET_ENV_FIELDS.get(storage_type, ()):
             env_name = options.get(field)
             if not isinstance(env_name, str) or not env_name:
                 continue

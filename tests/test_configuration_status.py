@@ -5,7 +5,10 @@ import json
 import os
 import sqlite3
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -442,87 +445,133 @@ class ConfigurationPublicationTests(unittest.TestCase):
         payload = b"".join(api(environ, lambda value, headers: statuses.append(value)))
         return int(statuses[0].split()[0]), json.loads(payload)
 
-    def test_initialize_publish_checks_and_explicit_replacement(self) -> None:
-        """The current configuration entrance keeps every publication rule.
+    def test_initialize_with_no_credentials_or_media(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
+            database = Path(directory) / "configuration.sqlite3"
+            bootstrap = {"version": 1, "persistence": {"databasePath": str(database)}}
+            with self._api(database, bootstrap) as api:
+                status, initialized = self._request(api, "POST", "/api/configuration/initialize")
+                self.assertEqual(201, status, initialized)
+                self.assertEqual(initialized["businessState"], "EMPTY_ACTIVE")
+                self.assertEqual(initialized["nextAction"], "配置已激活，媒体业务尚未配置")
+                _, current = self._request(api, "GET", "/api/configuration")
+                self.assertEqual(initialized["revisionId"], current["active"]["revisionId"])
+                self.assertEqual(current["businessState"], "EMPTY_ACTIVE")
+                status, refused = self._request(api, "POST", "/api/configuration/initialize")
+                self.assertEqual(409, status, refused)
+                self.assertEqual(api._repository.list_tasks(), ())
 
-        The retired CLI ``config initialize/publish`` pair is replaced by the
-        System Settings/API publication surface the Web uses: an empty
-        initialization, a checked publication that refuses missing Storage
-        roots, an explicit replacement of an unavailable Active, and the store
-        origin the first publication records.
-        """
+    def test_two_document_publications_on_one_baseline_have_one_winner(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / "configuration.sqlite3"
+            bootstrap = {"version": 1, "persistence": {"databasePath": str(database)}}
+            with self._api(database, bootstrap) as left, self._api(database, bootstrap) as right:
+                code, first = self._request(left, "POST", "/api/configuration/initialize")
+                self.assertEqual(code, 201, first)
+                left_service = left._configuration_service
+                right_service = right._configuration_service
+                baseline = left_service.active()
+                barrier = threading.Barrier(2, timeout=5)
 
+                def synchronized_commit(repository):
+                    publish = repository.publish_revision_with_audit
+
+                    def publish_at_barrier(*args):
+                        barrier.wait()
+                        return publish(*args)
+
+                    return publish_at_barrier
+
+                def apply(api, candidate):
+                    return self._request(
+                        api,
+                        "POST",
+                        "/api/configuration/publish",
+                        {
+                            "document": {**baseline.document, "historyPath": str(root / candidate)},
+                            "expectedActiveRevisionId": baseline.revision_id,
+                            "expectedActiveVersion": baseline.revision_sequence,
+                            "expectedActiveDigest": baseline.digest,
+                        },
+                    )
+
+                with (
+                    patch.object(
+                        left_service.repository,
+                        "publish_revision_with_audit",
+                        side_effect=synchronized_commit(left_service.repository),
+                    ),
+                    patch.object(
+                        right_service.repository,
+                        "publish_revision_with_audit",
+                        side_effect=synchronized_commit(right_service.repository),
+                    ),
+                    ThreadPoolExecutor(max_workers=2) as pool,
+                ):
+                    submitted = (
+                        pool.submit(apply, left, "left.jsonl"),
+                        pool.submit(apply, right, "right.jsonl"),
+                    )
+                    results = dict(future.result(timeout=10) for future in submitted)
+                self.assertEqual(set(results), {200, 409}, results)
+                winner = results[200]
+                conflict = results[409]["error"]
+                self.assertEqual(conflict["code"], "configuration_conflict")
+                self.assertEqual(conflict["details"]["currentRevisionId"], winner["revisionId"])
+                self.assertEqual(conflict["details"]["durableState"], "active_winner_preserved")
+                self.assertEqual(left_service.active().digest, winner["digest"])
+                self.assertEqual(right_service.active().digest, winner["digest"])
+                self.assertEqual(len(left_service.repository.list_revisions()), 2)
+
+    def test_publish_and_explicit_replacement_with_missing_media_mounts(self) -> None:
         from scripts.make_deployment_config import make_deployment_configuration
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             database = root / "configuration.sqlite3"
-            bootstrap = {
-                "version": 1,
-                "persistence": {"databasePath": str(database)},
-            }
-            with self._api(database, bootstrap) as api:
-                status, initialized = self._request(api, "POST", "/api/configuration/initialize")
-                self.assertEqual(201, status, initialized)
-                self.assertTrue(initialized["initialized"])
-                status, current = self._request(api, "GET", "/api/configuration")
-                self.assertEqual(200, status, current)
-                self.assertIsNotNone(current["active"])
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            database = root / "configuration.sqlite3"
-            bootstrap = {
-                "version": 1,
-                "persistence": {"databasePath": str(database)},
-            }
+            bootstrap = {"version": 1, "persistence": {"databasePath": str(database)}}
             document = make_deployment_configuration()
             document["storages"][0]["rootPath"] = str(root / "incoming")
             document["storages"][1]["rootPath"] = str(root / "organized")
-            with self._api(database, bootstrap) as api:
-                # Missing target roots are a real check failure, not a publication.
-                status, failed = self._request(
-                    api, "POST", "/api/configuration/publish", {"document": document}
-                )
-                self.assertGreaterEqual(status, 400, failed)
-                status, current = self._request(api, "GET", "/api/configuration")
-                self.assertIsNone(current["active"])
-
-                (root / "incoming").mkdir()
-                (root / "organized" / "Movies").mkdir(parents=True)
-                (root / "organized" / "TV Shows").mkdir()
+            with (
+                self._api(database, bootstrap) as api,
+                patch.dict(os.environ, {"TMDB_TOKEN": "local-fixture-token"}, clear=True),
+                patch.object(api._configuration_objects, "storage_check") as storage_check,
+                patch.object(api._configuration_objects, "recognition_strategy_test") as strategy,
+                patch.object(api._configuration_objects, "destination_precheck") as destination,
+                patch(
+                    "mediaflow.infrastructure.metadata_provider_bootstrap.TMDBClient"
+                ) as tmdb_client,
+            ):
                 status, published = self._request(
                     api, "POST", "/api/configuration/publish", {"document": document}
                 )
                 self.assertEqual(200, status, published)
                 self.assertTrue(published["published"])
-                status, current = self._request(api, "GET", "/api/configuration")
+                _, current = self._request(api, "GET", "/api/configuration")
                 self.assertEqual(current["active"]["revisionId"], published["revisionId"])
+                self.assertEqual(current["active"]["digest"], published["digest"])
 
-                # The first publication created the file and recorded this
-                # build's origin; the runtime repository the API process owns
-                # also recorded its own current schema marker.
                 with sqlite3.connect(database) as connection:
                     markers = dict(
-                        connection.execute(
-                            "SELECT component, version FROM schema_version"
-                        ).fetchall()
+                        connection.execute("SELECT component, version FROM schema_version")
                     )
-                self.assertEqual(markers["configuration_management"], CONFIGURATION_SCHEMA_VERSION)
-                self.assertEqual(markers["store_origin"], SCHEMA_VERSION)
-                self.assertEqual(markers.get("runtime"), SCHEMA_VERSION)
-
-                # A corrupt/missing Active requires the explicit replacement flag.
-                with sqlite3.connect(database) as connection:
+                    self.assertEqual(
+                        markers["configuration_management"], CONFIGURATION_SCHEMA_VERSION
+                    )
+                    self.assertEqual(markers["store_origin"], SCHEMA_VERSION)
+                    self.assertEqual(markers.get("runtime"), SCHEMA_VERSION)
                     connection.execute(
                         "DELETE FROM managed_configuration_revisions WHERE status='active'"
                     )
                 status, refused = self._request(
                     api, "POST", "/api/configuration/publish", {"document": document}
                 )
-                self.assertGreaterEqual(status, 400, refused)
-                status, current = self._request(api, "GET", "/api/configuration")
+                self.assertEqual(503, status, refused)
+                _, current = self._request(api, "GET", "/api/configuration")
                 self.assertIsNone(current["active"])
+                self.assertTrue(current["recoveryRequired"])
                 status, replacement = self._request(
                     api,
                     "POST",
@@ -530,8 +579,166 @@ class ConfigurationPublicationTests(unittest.TestCase):
                     {"document": document, "replaceActive": True},
                 )
                 self.assertEqual(200, status, replacement)
-                status, current = self._request(api, "GET", "/api/configuration")
+                _, current = self._request(api, "GET", "/api/configuration")
                 self.assertEqual(current["active"]["revisionId"], replacement["revisionId"])
+                self.assertEqual(current["active"]["digest"], replacement["digest"])
+                self.assertEqual(api._repository.list_tasks(), ())
+                self.assertFalse((root / "incoming").exists())
+                self.assertFalse((root / "organized").exists())
+                storage_check.assert_not_called()
+                strategy.assert_not_called()
+                destination.assert_not_called()
+                tmdb_client.assert_not_called()
+
+    def test_full_document_credentials_follow_changed_enabled_objects_and_bindings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / "configuration.sqlite3"
+            bootstrap = {"version": 1, "persistence": {"databasePath": str(database)}}
+            document = example_document()
+            document["persistence"]["databasePath"] = str(database)
+            for storage in document["storages"]:
+                storage["rootPath"] = str(root / storage["id"])
+            document["storages"].append(
+                {
+                    "id": "remote-source",
+                    "type": "openlist",
+                    "rootPath": "/media",
+                    "options": {
+                        "baseUrl": "https://storage.example.invalid",
+                        "tokenEnv": "TASK631_STORAGE_CREDENTIAL",
+                    },
+                }
+            )
+            document["webhooks"][0]["enabled"] = True
+            document["webhooks"][0]["secretEnv"] = "TASK631_SIGNING_CREDENTIAL"
+            fixture_secret = "task-631-fixture-secret-not-for-output"
+            with (
+                self._api(database, bootstrap) as api,
+                patch.dict(
+                    os.environ, {"TMDB_TOKEN": "", "TASK631_SIGNING_CREDENTIAL": ""}, clear=True
+                ),
+                patch("mediaflow.infrastructure.webhook.UrllibWebhookTransport.send") as send,
+                patch.object(api._configuration_objects, "storage_check") as storage_check,
+            ):
+                endpoint = "/api/configuration/publish"
+                service = api._configuration_service
+
+                def publish(candidate, active=None):
+                    body = {"document": candidate}
+                    if active:
+                        body.update(
+                            expectedActiveRevisionId=active.revision_id,
+                            expectedActiveVersion=active.revision_sequence,
+                            expectedActiveDigest=active.digest,
+                        )
+                    return self._request(api, "POST", endpoint, body)
+
+                def refused(candidate, kind, object_id, names, *, active=None, any_of=False):
+                    status, response = publish(candidate, active)
+                    self.assertEqual(422, status, response)
+                    error = response["error"]
+                    self.assertEqual(error["code"], "configuration_credential_missing")
+                    self.assertEqual(error["details"]["objectKind"], kind)
+                    self.assertEqual(error["details"]["objectId"], object_id)
+                    self.assertEqual(error["details"]["environmentVariables"], names)
+                    self.assertEqual(error["details"]["anyOf"], any_of)
+                    self.assertEqual(
+                        error["details"]["durableState"],
+                        "active_preserved" if active else "no_active_configuration_no_change",
+                    )
+                    self.assertIn("apply the same input again", error["details"]["nextAction"])
+                    self.assertNotIn(fixture_secret, json.dumps(response))
+                    self.assertEqual(service.active(), active)
+
+                refused(
+                    document,
+                    "MetadataPolicy",
+                    "A",
+                    ["TMDB_ACCESS_TOKEN", "TMDB_TOKEN"],
+                    any_of=True,
+                )
+                os.environ["TMDB_ACCESS_TOKEN"] = fixture_secret
+                refused(document, "Storage", "remote-source", ["TASK631_STORAGE_CREDENTIAL"])
+                os.environ["TASK631_STORAGE_CREDENTIAL"] = fixture_secret
+                refused(document, "Webhook", "operations-webhook", ["TASK631_SIGNING_CREDENTIAL"])
+                self.assertEqual(service.repository.list_revisions(), ())
+                os.environ["TASK631_SIGNING_CREDENTIAL"] = fixture_secret
+                status, first = publish(document)
+                self.assertEqual(200, status, first)
+                first_active = service.active()
+                self.assertEqual(first_active.revision_id, first["revisionId"])
+                status, readback = self._request(
+                    api, "GET", f"/api/configuration/revisions/{first_active.revision_id}"
+                )
+                self.assertEqual(200, status, readback)
+                self.assertNotIn(fixture_secret, json.dumps(readback))
+                os.environ.clear()
+
+                # No business object changed, so the missing older credentials
+                # do not prevent an unrelated complete JSON publication.
+                unrelated = deepcopy(document)
+                unrelated["operationalLogging"]["retentionDays"] = 31
+                status, saved = publish(unrelated, first_active)
+                self.assertEqual(200, status, saved)
+                current = service.active()
+                self.assertEqual(current.digest, saved["digest"])
+
+                # An enabled library rebind reaches the unchanged remote Storage.
+                rebind = deepcopy(unrelated)
+                rebind["resourceLibraries"][0]["storageId"] = "remote-source"
+                refused(
+                    rebind,
+                    "Storage",
+                    "remote-source",
+                    ["TASK631_STORAGE_CREDENTIAL"],
+                    active=current,
+                )
+
+                # An enabled recognition binding can also introduce a use of
+                # an existing credential consumer without editing that consumer.
+                rebind_policy = deepcopy(unrelated)
+                rebind_policy["recognitionTypePolicies"][0]["metadataPolicy"] = "B"
+                refused(
+                    rebind_policy,
+                    "MetadataPolicy",
+                    "B",
+                    ["TMDB_ACCESS_TOKEN", "TMDB_TOKEN"],
+                    active=current,
+                    any_of=True,
+                )
+
+                # A disabled library does not put its Storage into use. A
+                # disabled Webhook copy needs no signing value until enabled.
+                rebind["resourceLibraries"][0]["enabled"] = False
+                rebind["webhooks"][0]["enabled"] = False
+                rebind["webhooks"].append(
+                    {**rebind["webhooks"][0], "id": "disabled-copy", "secretEnv": "TASK631_COPY"}
+                )
+                status, disabled = publish(rebind, current)
+                self.assertEqual(200, status, disabled)
+                current = service.active()
+                enable_copy = deepcopy(rebind)
+                enable_copy["webhooks"][1]["enabled"] = True
+                refused(enable_copy, "Webhook", "disabled-copy", ["TASK631_COPY"], active=current)
+                enabled_library = deepcopy(rebind)
+                enabled_library["resourceLibraries"][0]["enabled"] = True
+                refused(
+                    enabled_library,
+                    "Storage",
+                    "remote-source",
+                    ["TASK631_STORAGE_CREDENTIAL"],
+                    active=current,
+                )
+                enabled_library["storages"][-1]["enabled"] = False
+                status, invalid = publish(enabled_library, current)
+                self.assertEqual(400, status, invalid)
+                self.assertIn("references disabled Storage", invalid["error"]["message"])
+                self.assertEqual(service.active(), current)
+                self.assertEqual(api._repository.list_tasks(), ())
+                self.assertEqual(api._repository.list_deliveries(), ())
+                send.assert_not_called()
+                storage_check.assert_not_called()
 
     def test_retired_draft_commands_have_no_runtime_surface(self) -> None:
         """The retired Draft lifecycle commands and the CLI that carried them are gone."""

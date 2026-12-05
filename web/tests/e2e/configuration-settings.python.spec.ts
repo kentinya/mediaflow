@@ -22,6 +22,7 @@ import { accountForToken, E2E_ACCOUNT_PASSWORD, submitSignIn } from "./auth";
 
 const ADMIN_TOKEN = "harness-admin-token";
 const SETTINGS_PATH = "/api/system/settings";
+const PUBLISH_PATH = "/api/configuration/publish";
 const RETENTION_PATH = "operationalLogging.retentionDays";
 
 interface SettingsProjection {
@@ -44,6 +45,19 @@ async function activeSettings(
   });
   expect(response.ok()).toBe(true);
   return (await response.json()) as SettingsProjection;
+}
+
+async function activeDocument(request: APIRequestContext, revisionId: string) {
+  const response = await request.get(
+    `/api/configuration/revisions/${encodeURIComponent(revisionId)}`,
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  expect(response.ok()).toBe(true);
+  return (await response.json()).document as {
+    _examples?: unknown;
+    storages: { id: string; type: string; rootPath: string }[];
+    webhooks?: Record<string, unknown>[];
+  };
 }
 
 function retentionOf(settings: SettingsProjection): number {
@@ -1816,4 +1830,114 @@ test("[Task60.4] Explore and Rules keep one content edge on the configured fixtu
   await checkWidth(1440);
   await checkWidth(1920);
   await checkWidth(390);
+});
+
+test("[Task63.1] Settings retains a refused document and reconciles an offline publication without replay", async ({
+  page,
+  request,
+}) => {
+  const initial = await activeSettings(request);
+  const original = await activeDocument(request, initial.revisionId);
+  // The sample's inert examples take the harness document over the JSON
+  // endpoint's body limit. Keep the complete runtime configuration.
+  delete original._examples;
+  const candidate = structuredClone(original);
+  const source = candidate.storages.find(
+    (storage) => storage.type === "local",
+  )!;
+  source.rootPath += "/task631-missing-mount";
+  const refused = JSON.stringify({
+    ...candidate,
+    webhooks: [
+      ...(candidate.webhooks ?? []),
+      {
+        id: "task631-webhook",
+        url: "https://receiver.example.invalid/webhook",
+        secretEnv: "TASK631_BROWSER_SIGNING_SECRET",
+        events: ["task.completed"],
+        enabled: true,
+      },
+    ],
+  });
+  await connectOn(page, "/configuration");
+  await openSection(page, "配置工具");
+  const input = page.getByLabel("导入完整配置 JSON");
+  const apply = page.getByRole("button", { name: "核对并应用" });
+
+  await input.fill(refused);
+  const refusal = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === PUBLISH_PATH,
+  );
+  await apply.click();
+  expect((await refusal).status()).toBe(422);
+  await expect(
+    page
+      .getByRole("region", { name: "导入配置" })
+      .getByRole("alert")
+      .filter({ hasText: /Webhook「task631-webhook」缺少部署凭据/ })
+      .filter({ hasText: /TASK631_BROWSER_SIGNING_SECRET.+再次应用/ }),
+  ).toBeVisible();
+  await expect(input).toHaveValue(refused);
+  expect((await activeSettings(request)).revisionId).toBe(initial.revisionId);
+
+  const submissions: string[] = [];
+  const verified: string[] = [];
+  let committedRevisionId: string | undefined;
+  await page.route(`**${PUBLISH_PATH}`, async (route) => {
+    submissions.push(route.request().postDataJSON().submissionId);
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    committedRevisionId = (await response.json()).revisionId as string;
+    await route.abort();
+  });
+  let reconnect = false;
+  await page.route("**/api/system/settings/reconcile?**", async (route) => {
+    verified.push(
+      new URL(route.request().url()).searchParams.get("submissionId") ?? "",
+    );
+    if (reconnect) await route.continue();
+    else await route.abort();
+  });
+
+  await input.fill(JSON.stringify(candidate));
+  await apply.click();
+  await expect(page.getByText(/无法完成只读核实；写入保持阻止/)).toBeVisible();
+  await expect(apply).toBeDisabled();
+  const committed = await activeSettings(request);
+  expect(committed.revisionId).toBe(committedRevisionId);
+  expect(committed.revisionVersion).toBe(initial.revisionVersion + 1);
+  const readback = await activeDocument(request, committed.revisionId);
+  expect(readback.storages.find(({ id }) => id === source.id)?.rootPath).toBe(
+    source.rootPath,
+  );
+
+  // A separate session publishes against the real new Active while the
+  // original browser still cannot verify its lost answer.
+  const restored = await request.post(PUBLISH_PATH, {
+    headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+    data: {
+      document: original,
+      expectedActiveRevisionId: committed.revisionId,
+      expectedActiveVersion: committed.revisionVersion,
+      expectedActiveDigest: committed.revisionDigest,
+    },
+  });
+  expect(restored.status()).toBe(200);
+  const latest = await activeSettings(request);
+  expect(latest.revisionVersion).toBe(committed.revisionVersion + 1);
+  reconnect = true;
+  await page.getByRole("button", { name: "核实当前状态" }).click();
+  await expect(
+    page.getByText("已确认本次请求曾发布，但之后有新的生效值替代了它。"),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      new RegExp(
+        `发布的配置为 ${committed.revisionId}.*当前生效配置为 ${latest.revisionId}`,
+      ),
+    ),
+  ).toBeVisible();
+  expect(submissions).toHaveLength(1);
+  expect(verified.length).toBeGreaterThanOrEqual(2);
+  expect([...new Set(verified)]).toEqual(submissions);
 });

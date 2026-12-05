@@ -1,14 +1,13 @@
 # Task 63.1 — 整份配置本地校验后原子发布
 
-用户已授权激活 Task 63.1；当前为待实施的活动 Task，Developer 开始实施时转为
-IN PROGRESS。范围仍以已提交的 [Slice 63](SLICE.md) RO-1、RO-2、RO-4 和
+用户已授权实施 Task 63.1。范围以已提交的 [Slice 63](SLICE.md) RO-1、RO-2、RO-4 和
 AC-02、AC-03、AC-05 的整份发布部分为准；A 仅代 B 规划，后续由 B 独立验收。
 
 ```text
 Task ID: 63.1
 Task Type: SLICE
 Parent Slice: 63
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: cf0f293c0ef6bc69e4da1018431501eb28c8966b
 Difficulty: High
 Test Level: T4
@@ -117,3 +116,9 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts configuratio
 不切换规则、存储、两类库的单项命令或 Webhook 表单／签名测试门槛，不改系统设置和
 自动化的业务逻辑。不改显式诊断、实际整理和投递、持久化 schema、包格式、部署或
 发布回执协议。Slice 63 仍须在后续 Task 完成其余入口后才能验收。
+
+## Developer 交接
+
+Task 受影响回归 244 项、真实 Python / SQLite 浏览器 5 项已通过。额外验证发现 4 个现有测试文件的
+首发夹具未提供新门槛所需的部署凭据：原 HEAD 的 6 个抽查用例均通过，候选在清空凭据后均以 422
+拒绝，补入本地测试值后均通过。夹具超出当前改动清单，交 B 复核并请 A 确认调整范围。

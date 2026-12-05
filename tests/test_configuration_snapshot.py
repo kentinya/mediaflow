@@ -1639,6 +1639,34 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                 status, first = publish_document(api, document)
                 self.assertEqual(status, 200)
                 first_active = service.require(first["revisionId"])
+                files_endpoint = "/api/resource-libraries/source/files/commands"
+
+                def create_directory(name):
+                    status, admitted = request(
+                        api,
+                        files_endpoint,
+                        method="POST",
+                        body=json.dumps(
+                            {"operation": "create_directory", "parentPath": "", "name": name}
+                        ).encode(),
+                    )
+                    self.assertEqual(status, 200, admitted)
+                    return runtime_repository.get_task(admitted["taskId"])
+
+                old_task = create_directory("before-publication")
+                self.assertEqual(old_task.configuration_snapshot_id, first_active.revision_id)
+                with patch.object(
+                    configuration_repository, "_insert_audit", side_effect=sqlite3.OperationalError
+                ):
+                    status, failed = publish_document(
+                        api,
+                        {**document, "historyPath": str(root / "not-committed.jsonl")},
+                        expected=first_active,
+                    )
+                self.assertEqual(status, 500, failed)
+                self.assertEqual(service.active(), first_active)
+                self.assertEqual(configuration_repository.list_revisions(), (first_active,))
+
                 status, second = publish_document(
                     api,
                     {**document, "historyPath": str(root / "first-history.jsonl")},
@@ -1646,6 +1674,13 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                 )
                 self.assertEqual(status, 200)
                 second_active = service.require(second["revisionId"])
+                self.assertEqual(runtime_repository.list_tasks(), (old_task,))
+                new_task = create_directory("after-publication")
+                self.assertEqual(new_task.configuration_snapshot_id, second_active.revision_id)
+                self.assertEqual(new_task.configuration_snapshot_digest, second_active.digest)
+                old_pin = runtime_repository.get_task(old_task.task_id)
+                self.assertEqual(old_pin.configuration_snapshot_id, first_active.revision_id)
+                self.assertEqual(old_pin.configuration_snapshot_digest, first_active.digest)
                 status, conflict = publish_document(
                     api,
                     {**document, "historyPath": str(root / "stale.jsonl")},
@@ -2570,7 +2605,11 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                     ("{malformed",),
                 )
                 repository._connection.commit()
-            with SQLiteConfigurationRepository(runtime) as repository:
+            with (
+                SQLiteConfigurationRepository(runtime) as repository,
+                SQLiteTaskRepository(runtime) as tasks,
+                patch.dict(os.environ, {}, clear=True),
+            ):
                 service = ManagedConfigurationService(
                     repository,
                     bootstrap_database_path=str(runtime),
@@ -2578,6 +2617,43 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                 status = service.status_document()
                 self.assertEqual(status["health"], "UNAVAILABLE")
                 self.assertEqual(status["lastKnownActive"]["revisionId"], active.revision_id)
+                api = MediaFlowApi(
+                    tasks,
+                    principals=(
+                        ResolvedApiPrincipal("admin", "admin-token", frozenset(ApiPermission)),
+                        ResolvedApiPrincipal(
+                            "viewer", "viewer-token", frozenset({ApiPermission.READ})
+                        ),
+                    ),
+                    configuration_service=service,
+                    bootstrap_document=document,
+                )
+                status, denied = publish_document(api, document, replace=True, token="viewer-token")
+                self.assertEqual(status, 403, denied)
+                status, refused = publish_document(api, document, replace=True)
+                self.assertEqual(status, 422, refused)
+                self.assertEqual(refused["error"]["code"], "configuration_credential_missing")
+                self.assertEqual(
+                    refused["error"]["details"]["durableState"],
+                    "managed_active_unavailable_no_change",
+                )
+                self.assertEqual(service.last_known_active()["revisionId"], active.revision_id)
+                self.assertEqual(
+                    repository._connection.execute(
+                        "SELECT payload FROM managed_configuration_revisions WHERE status='active'"
+                    ).fetchone()[0],
+                    "{malformed",
+                )
+                os.environ["TMDB_ACCESS_TOKEN"] = "fixture-provider-token"
+                status, replacement = publish_document(api, document, replace=True)
+                self.assertEqual(status, 200, replacement)
+                repaired = service.active()
+                self.assertEqual(repaired.base_active_revision_id, active.revision_id)
+                self.assertEqual(repaired.revision_id, replacement["revisionId"])
+                status, conflict = publish_document(api, document, replace=True)
+                self.assertEqual(status, 409, conflict)
+                self.assertEqual(service.active(), repaired)
+                self.assertEqual(tasks.list_tasks(), ())
 
     def test_digest_corrupt_active_can_be_replaced_after_revalidation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -506,12 +506,19 @@ class WebhookUrlLegacyProjectionTests(unittest.TestCase):
                         events=["task.completed"],
                     ),
                 ]
-                status, corrected = request(
-                    harness.api,
-                    "/api/configuration/publish",
-                    method="POST",
-                    body=json.dumps({"document": document}).encode(),
-                )
+                with patch.dict(
+                    os.environ,
+                    {
+                        "TMDB_ACCESS_TOKEN": "fixture-provider-token",
+                        "MEDIAFLOW_WEBHOOK_SECRET": "fixture-signing-secret",
+                    },
+                ):
+                    status, corrected = request(
+                        harness.api,
+                        "/api/configuration/publish",
+                        method="POST",
+                        body=json.dumps({"document": document, "replaceActive": True}).encode(),
+                    )
                 self.assertEqual(status, 200, corrected)
                 self.assertNotIn(SENTINEL, json.dumps(corrected))
                 updated = harness.configuration.require(corrected["revisionId"])

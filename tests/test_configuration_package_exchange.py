@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
 from mediaflow.application.task_runtime import PersistentTaskCoordinator
@@ -391,6 +393,50 @@ class PackageExchangeApiTests(unittest.TestCase):
         )
         self.assertEqual(code, 422)
         self.assertEqual(refused["error"]["code"], "invalid_request")
+
+    def test_import_changed_business_section_checks_only_new_credentials(self) -> None:
+        api, service, tasks, active = self._bootstrap()
+        code, package = request(api, "/api/configuration/packages/export/configuration")
+        self.assertEqual(code, 200)
+        document = package["payload"]["document"]
+        document["storages"][0] = {
+            "id": document["storages"][0]["id"],
+            "type": "openlist",
+            "rootPath": "/media",
+            "options": {
+                "baseUrl": "https://storage.example.invalid",
+                "tokenEnv": "TASK631_PACKAGE_STORAGE",
+            },
+        }
+        package["payload"]["documentDigest"] = canonical_digest(document)
+        package["packageDigest"] = canonical_digest(package["payload"])
+        endpoint = "/api/configuration/packages"
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(api._configuration_objects, "storage_check") as storage_check,
+            patch.object(api._configuration_objects, "destination_precheck") as destination,
+        ):
+            code, refused = request(api, endpoint, method="POST", body={"package": package})
+            self.assertEqual(code, 422, refused)
+            self.assertEqual(refused["error"]["code"], "configuration_credential_missing")
+            details = refused["error"]["details"]
+            self.assertEqual(details["objectId"], document["storages"][0]["id"])
+            self.assertEqual(details["environmentVariables"], ["TASK631_PACKAGE_STORAGE"])
+            self.assertEqual(service.active(), active)
+
+            # The unchanged policy family does not require a TMDB credential.
+            os.environ["TASK631_PACKAGE_STORAGE"] = "test-package-storage-secret"
+            code, imported = request(api, endpoint, method="POST", body={"package": package})
+            self.assertEqual(code, 200, imported)
+            code, readback = request(api, "/api/configuration/status")
+            self.assertEqual(code, 200, readback)
+            self.assertEqual(readback["active"]["revisionId"], imported["revision"]["revisionId"])
+            self.assertEqual(readback["active"]["digest"], imported["revision"]["digest"])
+            self.assertEqual(service.active().document["storages"], document["storages"])
+            self.assertEqual(tasks.list_tasks(), ())
+            self.assertEqual(tasks.list_deliveries(), ())
+            storage_check.assert_not_called()
+            destination.assert_not_called()
 
     def test_stale_package_fails_closed_with_current_active_evidence(self) -> None:
         api, service, _, first = self._bootstrap()

@@ -39,7 +39,10 @@ from mediaflow.application.automation_workspace_commands import (
     AutomationWorkspaceCommandService,
 )
 from mediaflow.application.configuration_objects import ConfigurationObjectService
-from mediaflow.application.configuration_snapshot import ManagedConfigurationService
+from mediaflow.application.configuration_snapshot import (
+    ConfigurationPublicationCredentialMissing,
+    ManagedConfigurationService,
+)
 from mediaflow.application.direct_file_commands import (
     DirectFileCommandService,
     DirectFileError,
@@ -1114,6 +1117,11 @@ class MediaFlowApi:
                 409,
             )
             is_library_save = self._is_page_local_save(path, method)
+            is_document_publish = method == "POST" and path in {
+                "/api/configuration/initialize",
+                "/api/configuration/publish",
+                "/api/configuration/packages",
+            }
             details = {
                 key: value
                 for key, value in {
@@ -1123,14 +1131,16 @@ class MediaFlowApi:
                     "currentDigest": error.current_digest,
                     "durableState": (
                         "active_winner_preserved"
-                        if is_library_save and error.current_revision_id
+                        if (is_library_save or is_document_publish) and error.current_revision_id
                         else (
                             "draft_preserved_active_unchanged"
                             if error.current_revision_id
                             else "draft_preserved"
                         )
                     ),
-                    "candidateState": ("not_published" if is_library_save else None),
+                    "candidateState": (
+                        "not_published" if is_library_save or is_document_publish else None
+                    ),
                     "sideEffects": "none",
                     "retrySafe": True,
                     "nextAction": (
@@ -1381,7 +1391,11 @@ class MediaFlowApi:
                     else "repair or replace the unavailable Active configuration, then retry Save"
                 )
                 if is_library_save
-                else "inspect configuration status and stage a replacement Draft"
+                else (
+                    "read configuration status and apply an explicit full replacement"
+                    if method == "POST" and path == "/api/configuration/publish"
+                    else "inspect configuration status and stage a replacement Draft"
+                )
             )
             details = {
                 key: value
@@ -1404,6 +1418,34 @@ class MediaFlowApi:
                 "configuration_unavailable",
                 str(error),
                 details=details,
+            )
+        except ConfigurationPublicationCredentialMissing as error:
+            self._safe_audit(
+                environ,
+                request_id,
+                locals().get("principal"),
+                method,
+                path,
+                "configuration",
+                "denied",
+                422,
+            )
+            return self._error(
+                start_response,
+                422,
+                "configuration_credential_missing",
+                str(error),
+                details={
+                    "objectKind": error.object_kind,
+                    "objectId": error.object_id,
+                    "environmentVariables": list(error.environment_variables),
+                    "anyOf": error.any_of,
+                    "durableState": error.durable_state,
+                    "sideEffects": "none",
+                    "retrySafe": True,
+                    "nextAction": "set the indicated deployment environment credentials, "
+                    "reload the service environment, then apply the same input again",
+                },
             )
         except PackageExchangeError as error:
             self._safe_audit(
@@ -3064,13 +3106,21 @@ class MediaFlowApi:
                 load_minimal_management_bootstrap(self._bootstrap_document)
             )
             prepared: list[_ApiRuntimeBinding] = []
+
+            def prepare_initial_configuration(candidate):
+                if candidate.base_active_revision_id is not None:
+                    raise ConfigurationFirstDraftConflict(
+                        "managed configuration already exists; initialize is closed",
+                        durable_state="active_configuration_preserved",
+                        next_action="open Settings and apply the intended configuration change",
+                    )
+                prepared.append(self._prepare_runtime_binding_for_revision(candidate))
+
             with self._runtime_binding_lock:
                 revision = self._configuration_objects.publish_document(
                     starter,
                     actor=principal.principal_id,
-                    before_publish=lambda candidate: prepared.append(
-                        self._prepare_runtime_binding_for_revision(candidate)
-                    ),
+                    before_publish=prepare_initial_configuration,
                 )
                 if len(prepared) != 1:
                     raise RuntimeSnapshotUnavailable(
