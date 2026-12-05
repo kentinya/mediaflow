@@ -8,6 +8,7 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -594,6 +595,114 @@ class ConfigurationPublicationTests(unittest.TestCase):
                 self.assertIsNone(status["active"])
                 self.assertEqual(status["lastKnownActive"]["revisionId"], initial.snapshot_id)
                 self.assertEqual(len(status["revisions"]), 0)
+
+    def test_startup_serves_explicit_recovery_for_unreadable_active(self) -> None:
+        from mediaflow.application.accounts import AccountService
+        from mediaflow.domain.resident_services import ResidentServiceStatus
+        from tests.test_management_setup import request as session_request
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
+            database, _, config = self._bootstrap(Path(directory))
+            credentials = {"username": "admin", "password": "correct-horse"}
+            stderr = io.StringIO()
+
+            def setup_admin(app, **_):
+                setup_code, _ = AccountService(app._repository).issue_first_admin_code()
+                code, result = session_request(
+                    app,
+                    "/api/auth/bootstrap",
+                    method="POST",
+                    token=None,
+                    body={**credentials, "code": setup_code},
+                )
+                self.assertEqual(201, code, result)
+                (registration,) = app._repository.list_resident_services()
+                self.assertEqual(
+                    app._runtime_binding.snapshot_id, registration.configuration_snapshot_id
+                )
+
+            with patch("mediaflow.production_wsgi.serve", side_effect=setup_admin) as serve:
+                self.assertEqual(
+                    0, run_api_entry(config, stderr=stderr, skip_preflight=False), stderr.getvalue()
+                )
+                serve.assert_called_once()
+
+            rows_query = (
+                "SELECT revision_id, status, digest, payload FROM managed_configuration_revisions"
+            )
+            with closing(sqlite3.connect(database)) as connection, connection:
+                ((revision_id, _, digest, payload),) = connection.execute(rows_query).fetchall()
+                connection.execute(
+                    "UPDATE managed_configuration_revisions SET payload=? WHERE revision_id=?",
+                    ("{malformed", revision_id),
+                )
+                damaged_rows = connection.execute(rows_query).fetchall()
+            document = json.loads(payload)
+            document["automation"]["maximumActiveJobs"] = 101
+            applied = {}
+
+            def recover(app, **_):
+                self.assertIsNone(app._runtime_binding.snapshot_id)
+                (registration,) = [
+                    item
+                    for item in app._repository.list_resident_services()
+                    if item.status == ResidentServiceStatus.LIVE
+                ]
+                self.assertIsNone(registration.configuration_snapshot_id)
+
+                headers = {}
+                code, login = session_request(
+                    app,
+                    "/api/auth/login",
+                    method="POST",
+                    token=None,
+                    body=credentials,
+                    response_headers=headers,
+                )
+                self.assertEqual(200, code, login)
+                cookie = headers["Set-Cookie"].split(";", 1)[0]
+                status_path = "/api/configuration/status"
+                code, current = session_request(app, status_path, cookie=cookie)
+                self.assertEqual(200, code, current)
+                self.assertTrue(current["recoveryRequired"])
+                self.assertTrue(current["canActivateConfiguration"])
+                self.assertFalse(current["runtimeConfigured"])
+                self.assertIsNone(current["active"])
+                self.assertEqual(revision_id, current["lastKnownActive"]["revisionId"])
+                self.assertEqual(digest, current["lastKnownActive"]["digest"])
+                with closing(sqlite3.connect(database)) as connection:
+                    self.assertEqual(damaged_rows, connection.execute(rows_query).fetchall())
+
+                code, replacement = session_request(
+                    app,
+                    "/api/configuration/publish",
+                    method="POST",
+                    cookie=cookie,
+                    body={"document": document, "replaceActive": True},
+                )
+                self.assertEqual(200, code, replacement)
+                self.assertNotEqual(revision_id, replacement["revisionId"])
+                code, current = session_request(app, status_path, cookie=cookie)
+                self.assertEqual(200, code, current)
+                self.assertFalse(current["recoveryRequired"])
+                self.assertTrue(current["runtimeConfigured"])
+                self.assertEqual(replacement["revisionId"], current["active"]["revisionId"])
+                self.assertEqual(replacement["digest"], current["active"]["digest"])
+                self.assertEqual(replacement["revisionId"], app._runtime_binding.snapshot_id)
+                self.assertEqual(replacement["digest"], app._runtime_binding.snapshot_digest)
+                self.assertEqual(101, app._runtime_binding.maximum_active_jobs)
+                applied.update(replacement)
+
+            stderr = io.StringIO()
+            with patch("mediaflow.production_wsgi.serve", side_effect=recover) as serve:
+                self.assertEqual(
+                    0, run_api_entry(config, stderr=stderr, skip_preflight=False), stderr.getvalue()
+                )
+                serve.assert_called_once()
+            restarted = self._boot(config)
+            self.assertEqual(applied["revisionId"], restarted.snapshot_id)
+            self.assertEqual(applied["digest"], restarted.snapshot_digest)
+            self.assertEqual(101, restarted.maximum_active_jobs)
 
     def test_two_document_publications_on_one_baseline_have_one_winner(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

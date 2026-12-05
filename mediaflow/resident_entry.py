@@ -1124,7 +1124,7 @@ def _serve_api(
     )
 
     runtime = build_resident_runtime(configuration.database_path)
-    active_reference = _managed_snapshot_reference(configured_path)
+    snapshot_id = None if management_only else configuration.configuration_snapshot_id
     instance_id = resident_instance_id("api")
     with (
         SQLiteTaskRepository(configuration.database_path) as repository,
@@ -1135,7 +1135,7 @@ def _serve_api(
             "api",
             instance_id,
             heartbeat_interval_seconds=5.0,
-            snapshot_id=active_reference[0] if active_reference is not None else None,
+            snapshot_id=snapshot_id,
         )
         resident_services = ResidentServiceService(
             repository, runtime_schema_version=SCHEMA_VERSION
@@ -1149,7 +1149,9 @@ def _serve_api(
         app = MediaFlowApi(
             repository,
             account_service=AccountService(repository),
-            maximum_active_jobs=getattr(configuration, "automation_maximum_active_jobs", 100),
+            maximum_active_jobs=(
+                None if management_only else configuration.automation_maximum_active_jobs
+            ),
             system_status=(
                 None if management_only else build_configuration_snapshot(configuration)
             ),
@@ -1157,7 +1159,7 @@ def _serve_api(
                 getattr(configuration, "strategy", None), "metadata_policies", ()
             ),
             configuration_service=configuration_service,
-            configuration_snapshot_id=getattr(configuration, "configuration_snapshot_id", None),
+            configuration_snapshot_id=snapshot_id,
             configuration_snapshot_digest=getattr(
                 configuration, "configuration_snapshot_digest", None
             ),
