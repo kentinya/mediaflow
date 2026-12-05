@@ -107,7 +107,9 @@ still produce RecognitionType C. Cover this in automated tests.
   year, season, episode, episodes, episode_title, provider, provider_id, resolution, source,
   video_codec, audio, hdr, version, release_group and ext.
 - ClassificationPolicy selects MediaLibrary and relative path using RecognitionType, MediaType,
-  title/year/genre/country/language, filename tags, ResourceLibrary and Provider/ProviderID.
+  title/year/genre/country/language, filename tags, ResourceLibrary and Provider/ProviderID. For
+  the Slice 61 fresh-deployment contract, RecognitionConfiguration owns MediaLibrary selection
+  instead; ClassificationPolicy supplies the safe relative path and the planner combines the two.
 - Target = MediaLibrary.RootPath + Classification.RelativePath + Naming.Directory + Naming.Filename.
   For example `/Media` + `A` + `The Matrix (1999)/The Matrix (1999).mkv`.
 - Scanner, Parser, Recognition, Metadata, Naming, Classification and Planner never mutate Storage.

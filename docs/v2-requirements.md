@@ -782,3 +782,16 @@ apply together. No new Provider, Storage operation, schema, permission/publicati
 rule domain, execution engine or recovery model is selected. Other pages and the accepted Slice53
 journey keep their behavior. Backend/API retirement, broad inventory/Overview redesign and
 production release remain deferred.
+
+## TARGET — Unified Rules Workspace (Slice 61)
+
+**V2-RULES-013:** For a fresh installation, the approved five-tab Rules journey replaces the seven
+inventories and separate recognition authoring in V2-RULES-001/003/004/010. One recognition
+configuration owns the stable recognition identity, match groups, four policy references and target
+MediaLibrary. Classification rules author only safe relative paths; planning joins the selected library,
+classification path and naming output. Preserve recognition competition and identity under policy reuse.
+The approved silent card transitions, reference preflight and exact read-only receipt reconciliation
+replace the old loading/manual-reconciliation presentation. Preserve atomic checked publication, typed
+fields and applicable testing, authorization and immutable pins within a new deployment. Prior database
+and rule-shape migration are excluded. The [active Slice Contract](../SLICE.md) owns the precise
+replacement boundaries and acceptance; CURRENT remains unchanged until acceptance.

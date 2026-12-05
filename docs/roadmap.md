@@ -47,9 +47,11 @@ only in [the development workflow](development-workflow.md).
 | 59 — Files Manual Organize Journey and Task Center | Follow the approved design for preparation, Files review and confirmation, and Task Center list and detail. Show preparation steps from actual state and open grouped problem files for direct same-task recovery | PASS / CLOSED | Accepted Slice 58 and baseline `212acdef5d97c14a01353b22c103d44b911d6147`; independent A Final Review on 2026-11-28 through `608f7e37f5fadcae9afd83e045b1b336bdb426b8` |
 | 60 — Unified Web Entry and Site Appearance | Unify Web authentication and nine workspaces with browser-local appearance. Align first screens, specified scrolling surfaces and System Settings with the approved designs. | PASS / CLOSED | Accepted Slice 59 and subsequent baseline `4ad87c3e04accf724b609ff5644cd685c7cb33a3`. A Final Review on 2026-11-29 through `c8c5ce2f66fb7ed3b8008fe40c2bb87a43f06dac`. |
 
+| 61 — Unified Rules Workspace and Recognition Configuration | Ship the approved five-tab Rules workspace, atomic recognition configuration, recognition-owned destination and exact non-replay feedback on a fresh deployment | ACTIVE | Accepted main baseline `d4314c7f209fa3975b76d9d9783e0b3a231ab333`; user authorized on 2026-12-05; no upgrade/migration |
+
 ## Current boundary
 
-[Slice 60](../SLICE.md) is **PASS / CLOSED**. A selects the next large Slice. [Current Task status](../TASK.md)
+[Slice 61](../SLICE.md) is **ACTIVE** for fresh deployment only. [Current Task status](../TASK.md)
 
 ## Accepted boundary references
 
