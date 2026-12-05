@@ -127,7 +127,7 @@ Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..74def70fcfed104c0a6ef34ddcff
 Decision: T4 INCOMPLETE — NOT PASS
 Task blockers: 无待 Developer 修复项
 Slice Required Outcomes / Surfaces all satisfied: NO
-Next: READY FOR B REVIEW；默认测试端口空闲后由 B 继续 T4
+Next: READY FOR B REVIEW；由 B 按默认入口补齐 T4 全量回归
 ```
 
 - **Settings：** 生产构建通过；Node 预览 1 项、真实 Python/SQLite Settings 3 项通过，
@@ -137,7 +137,9 @@ Next: READY FOR B REVIEW；默认测试端口空闲后由 B 继续 T4
   Settings 预览在同一分片通过。生产构建字节与上一轮一致。
 - **T4 未完成：** 另一工作树的浏览器回归占用 `4173`。在替代端口跑「整理意图 → 保存选择」时，
   保存请求返回 200，但该测试把夹具和请求记录读到固定的 `4173`，因此读不到本次保存。
-  保留 trace，停止全量，不改该测试或产品。待端口释放后按默认入口重跑，补齐其余门禁与 Docker 安全验收。
+  保留 trace，停止该轮，不改该测试或产品。待补跑默认端口上的浏览器全量回归及未完成的 Python、Web 单测。
+- Docker 四服务安全验收通过：改用可挂载的隔离临时目录，核对首次设置、静态页面、权限拒绝、
+  Worker 重启及真实整理任务完成。
 - 当前日志在 Git common dir 的 `validation-evidence/54b7a316/task61.1-b-authorized-test/`；
   前轮 Settings 及真实自动化验证在 `validation-evidence/0ef83663/task61.1-b/`。
 
