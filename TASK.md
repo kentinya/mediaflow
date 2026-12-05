@@ -8,7 +8,7 @@ RO-1、RO-2、RO-4 及 AC-01、AC-02、AC-04 的对应部分为准。
 Task ID: 62.1
 Task Type: SLICE
 Parent Slice: 62
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: be4f4f2e560d522b244338fad6cbc959658ace3b
 Difficulty: High
 Test Level: T4
@@ -96,3 +96,46 @@ Planner / Reviewer: A FOR B (PLANNING ONLY) / B
 令牌发布 checked Enabled 后的 Scheduler／Worker 活校验、令牌运行一次的完整链路、
 过期／吊销后的自动化停止、可见状态和显式重新授权，以及 Slice 61 集成验收均留在父 Slice。
 不改规则模型、自动化页面布局、账号体系或主线工作树。
+
+## B 复核 — FIX REQUIRED
+
+```text
+Reviewed: be4f4f2e560d522b244338fad6cbc959658ace3b..6e3f5d174eb8656069102838bbaf7f49c5cc93c3
+Decision: FIX REQUIRED
+Slice Required Outcomes / Surfaces all satisfied: NO
+Next: SAME TASK FIX LOOP
+```
+
+### 阻塞项与开发指导
+
+1. **连续签发时，新表单默认成了管理员。** 在 API 令牌页签发管理员令牌并点击「我已保存」，
+   接着只填名称给监控脚本签发，第二枚仍是管理员，实际能读取安全审计。确认签发成功后，
+   在原表单把下一次签发恢复为「只读／90 天」；本次被拒绝时保留输入，回包不明仍先读列表。
+   浏览器验收：先改用管理员和自定义有效期签发，再在同页只填新名称签发。核对第二枚是只读、
+   有效期 90 天，能读任务、不能读安全审计。管理员仍可按原方式主动选择，无需新增确认。
+2. **名称被拒绝后，页面没有指出该改哪一项。** 从脚本清单粘贴名称，若其中带制表符，
+   后端不创建令牌；页面却只提示检查名称、权限和有效期。沿用 `ApiTokensPanel.tsx` 的名称字段
+   校验和输入保留，提示「令牌名称不能包含制表符等控制字符，请重新输入名称」。
+   继续保留后端的名称校验。复用空库首设用例，断言名称旁的提示和无新记录；
+   改正名称后签发，列表只新增一枚。不要显示后端异常原文。
+
+本轮 Developer 在 `web/` 运行：
+
+- `npm run test:e2e -- web-account-auth.python.spec.ts -g 'empty instance completes first-administrator' --output=test-results/slice62-task1-fix-account`：
+  覆盖两项返工；先 `npm run build`，再以更新后的生产构建运行。
+- `npm run test:e2e -- --config=playwright.python.automation.config.ts configuration-settings.python.spec.ts -g 'token|issuance' --output=test-results/slice62-task1-fix-settings`：
+  复验窄屏、丢回包读回和同会话吊销。另跑 `npm run typecheck`、变更文件的格式检查和 `git diff --check`。
+  B 对修正候选负责完整 T4 门禁。
+
+### 已核对的交付
+
+- 独立 Python 定向用例 35 项、真实浏览器 Settings 5 项及首次设置 1 项通过。
+  两档的业务权限、明确确认后文件结果、令牌不能管理凭证、失效 Bearer 不回退和丢回包读回已核对。
+- 使用 Slice Base 生成的运行库（含旧分析令牌）、仅配置库和两类离线备份：四服务及恢复均拒绝，
+  源摘要不变，恢复未建目标库。同版本重开、恢复和配置包隔离的定向用例通过。安装 wheel 与 Docker
+  四服务发布检查通过；Docker 首次因本机临时目录未共享失败，换共享目录后通过。
+- 两项浏览器阻塞已独立复现；本候选的 Python／Web 全量运行已停止，未作通过结论。
+  日志与无明文截图位于本工作树 Git 目录的 `validation-evidence/6e3f5d17/task62-1-b/`。
+- RO-1 的两档 Web 签发须先修复上面两项。RO-2 的普通业务权限边界已核对。
+  RO-3 的令牌自动化执行、失效停止和重新授权尚未交付。RO-4 已核对隔离候选的数据边界，
+  Slice 61 集成候选仍待验证。当前不创建新 Task，不提交 A 终审。
