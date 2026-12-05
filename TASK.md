@@ -8,7 +8,7 @@ Task 62.1 的验收记录。交付 RO-2 已受理工作边界、RO-3 自动化�
 Task ID: 62.2
 Task Type: SLICE
 Parent Slice: 62
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: d7913eb3e2df3f291abb8fd89e57e62b70460ba8
 Difficulty: High
 Test Level: T4
@@ -106,6 +106,45 @@ Planner / Reviewer: B
 
 不扩展账号或令牌档位，不新增授权页面、计划状态、接口或跨版本迁移；沿用运行库和配置包版本
 边界，不提升旧令牌权限。不改规则模型、整理算法或主线工作树；本 Task 不做 Slice 61 集成。
+
+## B 复核：FIX REQUIRED
+
+复核范围：`d7913eb3e2df3f291abb8fd89e57e62b70460ba8..25d20d7c75a4a86d3f8f3973501e7053acb543f9`。
+
+**P1：任务中心的「继续分析」在写入队列时漏查当前令牌。** 脚本从资源库提交整理，或在自动化
+执行「运行一次」。任务等待识别选择时，脚本保存识别类型，然后请求继续分析。管理员在系统
+设置吊销该令牌，吊销先于本次分析入队完成。两个入口均返回 202，把原任务从等待人工处理改为
+已排队。已保存的选择仍在，本轮未修改媒体文件；但这次分析尚未被受理，不属于原任务已有的授权。
+
+### 本轮开发指导
+
+1. 沿用 `POST /api/tasks/{taskId}/items/{itemId}/recovery/continue`。自动化任务走
+   `ManualTaskContinuationService` 的 `requeue_scheduled_task`，资源库任务走
+   `MediaDiscoveryService` 的 `requeue_scheduled_analysis`。把发起本次命令的令牌身份传到
+   两个现有排队提交处，复用 `require_live_api_token`，在写入同一事务内核验该动作的
+   `SUBMIT_DRY_RUN`。用此次请求人，不用原任务提交者；不改变原任务的身份和快照。
+2. 吊销或到期先完成，返回 401；令牌仍有效但权限已移除，返回 403。保留原任务、选择、摘要
+   和既有结果，提示用有权限的凭证回到同一条目继续。分析先入队则按原证据运行；
+   后续执行确认仍走现有入口，不自动执行、不新建任务。
+3. 复用已有签发、任务、Worker 和恢复夹具：从资源库整理及「运行一次」各走一次
+   等待识别 → 保存选择 → 继续分析。覆盖吊销先提交和分析先入队两种顺序，以及权限移除的
+   403；拒绝后由 Web 管理员继续原任务，核对重新生成的摘要、没有未经确认的文件效果、
+   原任务和原快照不变。
+
+Developer 本轮受影响测试（根目录）：
+`.venv/bin/python -m unittest tests.test_api_token_automation_authority tests.test_api_token_business_authority tests.test_v2_automation_run_once.RunOnceApiTests.test_recognition_decision_continues_analysis_summary_and_execution_on_one_task tests.test_manual_task_engine.ManualTaskDiscoveryTests.test_native_summary_is_confirmable_on_the_same_task_from_the_center`，
+另运行改动文件的静态检查、`python3 scripts/check_governance.py` 和 `git diff --check`。
+
+B 实测令牌业务与自动化定向套件 9 项、原恢复与停用定向回归 5 项通过。独立复现中，
+首次 Files 提交正确拒绝已失去分析权限的令牌，两条「继续分析」均未拒绝提交前已吊销的令牌。
+本地 Git 证据：`validation-evidence/25d20d7c/task62-2-b/`，见
+`token-authority.log`、`affected-journeys.log` 和 `admission-review-files.log`。
+T4 全量门禁待修正候选。
+
+Slice 复评：RO-1 保留 62.1 验收，管理员令牌说明已更新；RO-2 普通业务权限、已受理整理
+和普通文件效果定向通过，另行继续分析阻塞；RO-3 发布、到期／吊销后保留计划和运行一次
+的定向用例通过，完整验收待修正；RO-4 同版本备份恢复的定向用例通过，最终门禁与集成仍待进行。
+下一步：留在 Task 62.2，不新增 Task，不提交 A 终审。
 
 ## 上一 Task 复核
 
