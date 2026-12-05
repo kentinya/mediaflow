@@ -1,9 +1,8 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task 63.1 — 整份配置本地校验后原子发布
 
-## Task 63.1 草案 — 整份配置本地校验后原子发布
-
-用户授权 A 代 B 规划首个 Task，未授权实施。范围以已提交的 [Slice 63](SLICE.md)
-RO-1、RO-2、RO-4 和 AC-02、AC-03、AC-05 的整份发布部分为准；后续由 B 独立验收。
+用户已授权激活 Task 63.1；当前为待实施的活动 Task，Developer 开始实施时转为
+IN PROGRESS。范围仍以已提交的 [Slice 63](SLICE.md) RO-1、RO-2、RO-4 和
+AC-02、AC-03、AC-05 的整份发布部分为准；A 仅代 B 规划，后续由 B 独立验收。
 
 ```text
 Task ID: 63.1
@@ -13,10 +12,10 @@ Status: PLANNED
 Task Base: cf0f293c0ef6bc69e4da1018431501eb28c8966b
 Difficulty: High
 Test Level: T4
-Planner / Reviewer: B
+Planner / Reviewer: A FOR B (PLANNING ONLY) / B
 ```
 
-### 目标与旅程
+## 目标与旅程
 
 管理员在「系统设置 → 配置工具」首次初始化空配置，或在「导入配置」粘贴完整 JSON
 ／便携配置包并选择「核对并应用」。Active 不可用时继续走现有显式完整替换。
@@ -25,7 +24,7 @@ Planner / Reviewer: B
 版本再决定；若回包丢失，完整发布、导入和替换沿用原请求的只读核对，不自动重发。
 空初始化成功仍显示媒体业务尚未配置。
 
-### 实施步骤
+## 实施步骤
 
 1. `configuration_objects.py` 的 `publish_document` 目前通过 `readiness` 调用
    `_checked_successor_evidence`；`package_exchange.py` 根据业务区段差异传
@@ -44,7 +43,7 @@ Planner / Reviewer: B
    `service_api.py` 仅按需接线或映射缺凭据错误；若原页面无法正确显示拒绝原因，
    或出现要求先探测的提交提示，才最小调整 `ConfigurationPage.tsx`。
 
-### 文件范围
+## 文件范围
 
 - 拟改产品：`mediaflow/application/configuration_snapshot.py`、
   `mediaflow/application/configuration_objects.py`、`mediaflow/application/package_exchange.py`。
@@ -57,7 +56,7 @@ Planner / Reviewer: B
   才调整 `tests/test_configuration_objects.py`、`tests/test_webhook_url_security.py`
   或 `scripts/operations_inventory_harness.py`；不弱化安全断言。其他文件不改。
 
-### 验收标准
+## 验收标准
 
 - [ ] 空库可无部署业务凭据、无挂载初始化；首次及后续完整 JSON、变更业务区段的合法
   便携包与既有显式恢复入口可发布。Storage 根路径探测、TMDB 请求、Webhook 发送、
@@ -72,7 +71,7 @@ Planner / Reviewer: B
   并区分「本次已发布」与「目前仍为 Active」。发布后新准入使用新快照，已受理工作
   保留原 pin。系统设置和自动化设置的既有本地应用不被无关缺项阻断。
 
-### Developer — 受影响测试
+## Developer — 受影响测试
 
 - 仓库根，覆盖初始化／恢复、凭据差异、包完整性、并发／事务、回执、pin，
   以及保留的对象诊断、安全和设置门槛：
@@ -99,7 +98,7 @@ Planner / Reviewer: B
   检查浏览器用例，若改配置页面也对该文件执行 Prettier 检查。提交前运行
   `python3 scripts/check_governance.py` 和 `git diff --check`。
 
-### B — 独立验收与全量回归
+## B — 独立验收与全量回归
 
 在提交候选上运行 [T4 门禁](docs/development-workflow.md#shared-full-regression-commands)
 及真实 Web 用例（在 `web/`，使用 T4 门禁生成的候选构建）：
@@ -113,7 +112,7 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts configuratio
 导入与显式恢复。用可计数的本地替身证明零探测，而不只以 HTTP 成功作为证据；
 检查权限、事务、精确回执及新旧 pin。记录候选范围、实际结果和脱敏证据。
 
-### 非目标
+## 非目标
 
 不切换规则、存储、两类库的单项命令或 Webhook 表单／签名测试门槛，不改系统设置和
 自动化的业务逻辑。不改显式诊断、实际整理和投递、持久化 schema、包格式、部署或

@@ -8,10 +8,10 @@ Status: ACTIVE
 Base SHA: d4314c7f209fa3975b76d9d9783e0b3a231ab333
 Implementation Head: NOT SET
 Working Branch: slice/63-local-config-publication
-Development Authorization: USER AUTHORIZED 2026-12-06 — SLICE ACTIVATION AND FIRST-TASK PLANNING ONLY
+Development Authorization: USER AUTHORIZED — SLICE ACTIVATION, FIRST-TASK PLANNING AND TASK 63.1 ONLY
 Risk: High
 Target Test Level: T4
-Next Action: FIRST TASK PLAN IN TASK.md; IMPLEMENTATION REQUIRES USER AUTHORIZATION
+Next Action: DEVELOPER IMPLEMENTS TASK 63.1 WHEN STARTED
 ```
 
 ## 用户目标与授权
@@ -20,7 +20,8 @@ Next Action: FIRST TASK PLAN IN TASK.md; IMPLEMENTATION REQUIRES USER AUTHORIZAT
 通过后照常原子生效。覆盖所有配置保存与发布，包括单项管理、首次初始化、完整 JSON、便携配置包和损坏
 Active 的完整替换。远端不可用和测试未通过不阻断合法提交；所需部署凭据缺失仍明确拒绝。
 不新增测试入口，不改整理过程。用户授权激活 Slice 63，并由 A 代 B 规划首个 Task；
-角色例外仅限本次规划，B 独立验收与 A 终审不变。未授权实施、推送或部署。
+角色例外仅限本次规划，B 独立验收与 A 终审不变。用户另行授权激活 Task 63.1，
+实施范围仅限该 Task；其余 Task、推送和部署不在本次授权内。
 
 规划从已接受的 `d4314c7f209fa3975b76d9d9783e0b3a231ab333` 创建独立分支及工作树，
 工作区和 Git 可写、起始工作树干净、治理通过。不纳入 `main` 上的 Slice 61，也不纳入
