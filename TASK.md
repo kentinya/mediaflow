@@ -8,7 +8,7 @@ Authority: [Slice 61](SLICE.md) RO-1、RO-2 的只读部分、RO-5 的识别查�
 Task ID: 61.1
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: a8ed2ae1d56d3e1b9b026247466c36dae105d51d
 Difficulty: High
 Test Level: T4
@@ -114,21 +114,16 @@ Planner / Reviewer: B
 
 ## Developer 交接
 
-仅修 B61.1-07。已验证源码 `e0f2c09689c69a0ca83b55cc76216853e790548b`；
-Task Base 仍为 `a8ed2ae1d56d3e1b9b026247466c36dae105d51d`，本轮从干净的 `main@5bb0ab90` 开始。
+仅修 B61.1-08。测试源码 `d26338c0e279764f0bffac7561dfb1786c9c08e9`，
+本轮从干净的 `main@8c0f3f19` 开始，未改产品代码。
 
-- 「查看 → 条件组」按实际详情的条件树分层展示类型、组合方式、字段、运算符、值与区分大小写。
-  「匹配设置」默认展开，优先级、得分和两个勾选状态均只读。收起保留摘要，关闭回原行。
-  详情接口、策略编辑、开卡时序和 Active 重读未改。
-- 真实 Python/API/临时 SQLite：从清单查看 `season-probe`，桌面和 390 px 均核对优先级 122、得分 100，
-  两个已勾选的禁用控件、键盘开合、焦点返回和零写请求。Rules 筛选首轮 10 项通过、
-  2 项因组合框使用了不匹配的精确标签定位而失败；改用组合框角色后在同一真实 harness 的独立配置下
-  重跑这 2 项，均通过。Settings 筛选 3 项、资源库引用入口 1 项通过。
-- Python Rules 116 项、Web 受影响测试 244 项通过；生产构建、类型、变更文件 ESLint/Prettier、
-  `git diff --check` 和治理检查通过。B 的 T4 全量门禁未运行。
-- 证据：Git common dir 的 `validation-evidence/5bb0ab90/task61.1-b61.1-07/`。
-  `source.txt` 记录源码与产物摘要，`visual/` 有 1440×900 深色及 390×520 浅色的稿／成品截图；
-  `geometry.json` 中两组视口的 21 个字段度量及显示状态一致。未做整卡像素差分，未核对其他浏览器。
+- Node 与真实 Python 的 Settings 用例统一定位「系统配置 JSON」，保留「配置 JSON」按钮入口。
+  Node 用例核对展开前不存在、展开后读取 Active 的 `zh-CN`、收起后移除；真实用例继续核对日志保留值和配置包往返。
+- `web/` 下 Node 单例 1 项通过；默认端口 4173 已占用，复用原测试配置和服务，仅改用隔离端口 4197。
+  真实 Python/API/SQLite Settings 筛选 3 项通过。生产构建、变更文件 ESLint/Prettier、
+  `git diff --check` 和治理检查通过。
+- 日志、临时端口配置与产物摘要在 Git common dir 的 `validation-evidence/8c0f3f19/task61.1-b61.1-08/`。
+  自动化断言不在本轮；T4 全量门禁及 Docker 复验留给 B。
 
 ## B 复核
 
