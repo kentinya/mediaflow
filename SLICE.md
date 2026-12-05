@@ -4,14 +4,14 @@
 Slice ID: 63
 Name: Local Validation for All Configuration Saves and Publications
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: PLANNED
+Status: ACTIVE
 Base SHA: d4314c7f209fa3975b76d9d9783e0b3a231ab333
 Implementation Head: NOT SET
 Working Branch: slice/63-local-config-publication
-Development Authorization: PLANNING ONLY — USER AUTHORIZED 2026-12-06
+Development Authorization: USER AUTHORIZED 2026-12-06 — SLICE ACTIVATION AND FIRST-TASK PLANNING ONLY
 Risk: High
 Target Test Level: T4
-Next Action: AWAITS USER AUTHORIZATION TO ACTIVATE
+Next Action: FIRST TASK PLAN IN TASK.md; IMPLEMENTATION REQUIRES USER AUTHORIZATION
 ```
 
 ## 用户目标与授权
@@ -19,7 +19,8 @@ Next Action: AWAITS USER AUTHORIZATION TO ACTIVATE
 操作员使用现有 Web 或 API 保存或发布配置，服务端只做本地校验和适用的凭据存在性检查，
 通过后照常原子生效。覆盖所有配置保存与发布，包括单项管理、首次初始化、完整 JSON、便携配置包和损坏
 Active 的完整替换。远端不可用和测试未通过不阻断合法提交；所需部署凭据缺失仍明确拒绝。
-只规划这一项，不新增测试入口，不改整理过程，也不授权实施、推送或部署。
+不新增测试入口，不改整理过程。用户授权激活 Slice 63，并由 A 代 B 规划首个 Task；
+角色例外仅限本次规划，B 独立验收与 A 终审不变。未授权实施、推送或部署。
 
 规划从已接受的 `d4314c7f209fa3975b76d9d9783e0b3a231ab333` 创建独立分支及工作树，
 工作区和 Git 可写、起始工作树干净、治理通过。不纳入 `main` 上的 Slice 61，也不纳入
@@ -147,4 +148,4 @@ B 按 [T4 门禁](docs/development-workflow.md#shared-full-regression-commands)�
 
 ## Closure Packet and A Final Review
 
-待授权激活、实施及 B 验收后填写。当前没有实施 Task 或验收结论。
+待实施与 B 验收后填写。当前无实施检查点或验收结论。

@@ -8,7 +8,7 @@ workflow authority. Closure rules live only in
 
 ## Current development pointer
 
-[Slice 63](../SLICE.md) is **PLANNED** on its isolated branch. The latest accepted closure on
+[Slice 63](../SLICE.md) is **ACTIVE** on its isolated branch. The latest accepted closure on
 this baseline remains Slice 60. [Current Task status](../TASK.md)
 
 ## Latest accepted closure — Slice 60
