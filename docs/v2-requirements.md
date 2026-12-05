@@ -114,7 +114,7 @@ links and package formats are rejected. [Configuration guide](configuration.md)
 ## TARGET — Local validation for all configuration saves and publications (Slice 63)
 
 **V2-CONFIG-005:** Every existing Web/API configuration save and publication uses local
-server-side validation and atomic publication, including object lifecycle commands, initial setup,
+server-side validation and atomic publication, including object lifecycle commands,
 full JSON, configuration package import, corrupt Active replacement, and Webhook publication.
 Check that applicable deployment credentials are present; unrelated missing credentials do not
 block a command, and disablement or removal does not require credentials for the object leaving use.
@@ -124,6 +124,13 @@ delivery remain unchanged. Keep backend permissions, validation of references an
 applicability and package integrity, exact baseline fencing, immutable Active, redacted audit,
 existing pins and exact request reconciliation. The [Slice 63 Contract](../SLICE.md) defines
 credential scope and acceptance. CURRENT stays unchanged until acceptance.
+
+For a supported deployment that has never published configuration, production API startup
+automatically publishes the existing empty-business defaults once, with a system audit.
+Administrator setup is unchanged; the Settings page reads that Active without a manual
+initialization action. Full JSON import updates Active. Restarts reuse existing Active, and a
+missing or corrupt previously published Active requires explicit replacement. This supersedes
+the manual first publication in `V2-SETUP-001/002` once accepted.
 
 ## CURRENT — Complete V1 and migration residue retirement (Slice55 PASS / CLOSED)
 

@@ -11,17 +11,19 @@ Working Branch: slice/63-local-config-publication
 Development Authorization: USER AUTHORIZED — SLICE ACTIVATION, FIRST-TASK PLANNING AND TASK 63.1 ONLY
 Risk: High
 Target Test Level: T4
-Next Action: DEVELOPER IMPLEMENTS TASK 63.1 WHEN STARTED
+Next Action: B REPLANS TASK 63.1 AGAINST THIS CONTRACT
 ```
 
 ## 用户目标与授权
 
 操作员使用现有 Web 或 API 保存或发布配置，服务端只做本地校验和适用的凭据存在性检查，
-通过后照常原子生效。覆盖所有配置保存与发布，包括单项管理、首次初始化、完整 JSON、便携配置包和损坏
-Active 的完整替换。远端不可用和测试未通过不阻断合法提交；所需部署凭据缺失仍明确拒绝。
+通过后照常原子生效。新实例启动时由系统自动发布第一版默认 Active，管理员无需手动初始化。
+覆盖单项管理、完整 JSON、便携配置包和损坏 Active 的完整替换。远端不可用和测试未通过
+不阻断合法提交；所需部署凭据缺失仍明确拒绝。
 不新增测试入口，不改整理过程。用户授权激活 Slice 63，并由 A 代 B 规划首个 Task；
-角色例外仅限本次规划，B 独立验收与 A 终审不变。用户另行授权激活 Task 63.1，
-实施范围仅限该 Task；其余 Task、推送和部署不在本次授权内。
+当时的角色例外仅限首个 Task 规划。用户另行授权激活 Task 63.1，
+实施范围仅限该 Task；其余 Task、推送和部署不在本次授权内。用户随后要求改为系统自动首发，
+授权当前 B 以 A 身份修订本合同；此授权不构成验收或 A 终审。
 
 规划从已接受的 `d4314c7f209fa3975b76d9d9783e0b3a231ab333` 创建独立分支及工作树，
 工作区和 Git 可写、起始工作树干净、治理通过。不纳入 `main` 上的 Slice 61，也不纳入
@@ -39,14 +41,15 @@ Active 的完整替换。远端不可用和测试未通过不阻断合法提交�
 本地凭据存在性检查；远端签名测试与 TMDB 测试本身仍是独立诊断。
 
 [V2-CONFIG-005](docs/v2-requirements.md#target--local-validation-for-all-configuration-saves-and-publications-slice-63)
-只替代配置保存和发布所需的检查；`REQ-CONFIG-003–010/012`、`REQ-API-002`、`V2-SETUP-001/002`、
-`V2-CONFIG-001–004` 及[通知旅程](docs/product-experience.md#notification-definitions-and-deliveries)中
-未被明确替代的原子发布、引用、授权、凭据和运行时要求保留。验收前不把本目标写成 CURRENT。
+替代配置保存和发布所需的远端检查，以及 `V2-SETUP-001/002` 中由管理员显式首发的要求。
+`REQ-CONFIG-003–010/012`、`REQ-API-002`、`V2-CONFIG-001–004` 及
+[通知旅程](docs/product-experience.md#notification-definitions-and-deliveries)中未被明确替代的
+原子发布、引用、授权、凭据和运行时要求保留。验收前不把本目标写成 CURRENT。
 
 ## Required Outcomes and Surfaces
 
 1. **所有现有保存和发布入口使用同一规则。** 整理规则、存储、两类库（含 Files 快捷添加）、系统设置、自动化
-   定义与设置、通知定义的普通保存及已有启停、复制、移除，首次空 Active 初始化、完整 JSON 首次或后续发布、
+   定义与设置、通知定义的普通保存及已有启停、复制、移除，系统默认配置首发、完整 JSON 发布、
    便携配置包导入及显式完整替换，均只做服务端本地校验。同一命令的 Web、API 与底层发布不互相绕过。
    零联网鉴权、零 Storage／目标路径可达性探测，不要求曾通过识别策略、目标预检、签名测试或其他诊断。
    保留整文档结构与业务约束、字段／路径安全、引用保护、RBAC、精确并发基线、配置包格式／完整性／来源
@@ -54,17 +57,25 @@ Active 的完整替换。远端不可用和测试未通过不阻断合法提交�
 2. **凭据只查本地是否存在。** 有可验证的 Active 时，检查本次保存、启用、导入或整份发布新增、改动并投入使用的
    对象及其相关新增、改绑或启用依赖所需凭据，不因无关旧对象缺凭据拒绝；保留 MetadataPolicy 保存的
    TMDB 凭据规则（`TMDB_ACCESS_TOKEN` 或 `TMDB_TOKEN`）。覆盖 Storage、Provider 和适用的 Webhook
-   签名凭据。首次完整发布或无可靠 Active 的显式完整替换，以候选配置中将启用且需要凭据的对象及其声明的
-   必要依赖为检查范围；空初始化不要求业务凭据。停用、移除不要求补齐退出使用对象的凭据；停用副本仍可
+   签名凭据。无可靠 Active 的显式完整替换，以候选配置中将启用且需要凭据的对象及其声明的
+   必要依赖为检查范围；系统默认配置不要求业务凭据。停用、移除不要求补齐退出使用对象的凭据；停用副本仍可
    保存待配置。缺项指出对象、可公开的变量名和下一步，不读取远端、不回显凭据值。
 3. **现有界面直接提交，测试与发布独立。** 保留 Webhook 签名测试按钮、权限、与测试表单的绑定及结果展示，
    但未测、测试失败或改动使结果过期，均不锁住合法的保存；前端与后端均不要求测试凭证。保留本地 URL
    安全规则和实际投递、测试时的网络安全及授权边界。其他手动测试和诊断继续按原行为运行；保存不自动执行它们，
    也不把保存成功描述为连接已验证。必要的提示调整只解释缺凭据或如何提交，不改页面布局及提交方式。
 4. **原子生效不变。** 一次提交完整不可变快照及脱敏审计；仅在成功后读回真实 Active，后续新准入使用新 Active，
-   已受理工作保留原 pin。非法输入、缺本次所需凭据、越权、过期或提交失败保留旧 Active；首次失败仍未初始化。
+   已受理工作保留原 pin。非法输入、缺本次所需凭据、越权、过期或提交失败保留旧 Active。
    损坏 Active 只能走现有授权的显式替换，失败不覆盖旧状态。原有表单恢复和回执核对保持，丢回执不重发。
    发布及本地校验不启动任务、不触发计划、不发送通知、不写媒体。
+5. **新实例无需手动初始化。** 生产 API 启动，在现有数据库适用性和维护租约检查通过后，
+   对从未发布过配置的数据库使用现有空业务默认配置原子发布第一版，由系统记审计。
+   保留系统运行设置默认值，不生成存储、库、整理规则、自动化定义或 Webhook。
+   不依赖账号、挂载或业务凭据；同库并发启动只发布一版，重启读回同一版。
+   首发失败不留半成品，指出启动失败原因和处理办法；修正后重启。曾有发布记录但 Active
+   缺失或损坏时不补写默认值，仍由管理员显式替换。
+   创建管理员和登录照旧；登录后在「配置工具」可直接看到已生效的空配置，不再提供手动
+   初始化按钮及其写入 API。完整 JSON 导入更新已生效的配置，不作为绕过启动的首发入口。
 
 ## 不改的范围
 
@@ -84,18 +95,20 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
 
 | 文件 | 仅允许改动 |
 |---|---|
-| `mediaflow/application/configuration_snapshot.py` | 整文档发布与对象激活共用的本地校验、凭据范围及错误；保留 Active 围栏、事务、审计和任务 pin。 |
+| `mediaflow/resident_entry.py` | 仅在现有生产 API 启动入口接入默认配置首发及读回；不改其他 resident、部署参数或维护入口。 |
+| `mediaflow/application/configuration_snapshot.py` | 默认配置首发、整文档发布与对象激活共用的本地校验、凭据范围及错误；保留 Active 围栏、事务、审计和任务 pin。 |
 | `mediaflow/application/configuration_objects.py` | 通用对象及存储／两类库命令的发布门槛，从全量证据改为本地校验；复用现有凭据定义。只读检查、策略测试、目标预检的诊断实现不改。 |
 | `mediaflow/application/rules_workspace_commands.py` | 规则命令接入同一门槛，保留本地引用校验和 TMDB 凭据规则；不改单项测试、完整流程检查和规则模型。 |
 | `mediaflow/application/package_exchange.py` | 去除配置导入触发远端检查的分支；保留包格式、摘要、基线、权限与导出行为。 |
-| `mediaflow/interfaces/service_api.py` | 仅配置保存／发布入口的接线、Webhook 不再要求签名测试证据、缺凭据错误映射。保留权限、API 路径、回执与运行时采用；不改测试和投递接口。 |
+| `mediaflow/interfaces/service_api.py` | 配置保存／发布入口接线，退役手动初始化写入，发布冲突和缺凭据反馈，Webhook 不再要求签名测试证据。保留其余 API 路径、权限、回执与运行时采用。 |
+| `web/src/features/configuration/ConfigurationPage.tsx`、`web/src/shared/api/configuration-api.ts` | 去掉手动初始化和对应请求；显示已生效的空配置及适用的失败恢复提示。仅按需调整完整 JSON 的基线与反馈；保留原导入和显式替换入口。 |
 | `web/src/features/operations/NotificationNewPage.tsx`、`web/src/features/operations/NotificationEditorPage.tsx`、`web/src/shared/api/api-client.ts` | 只解除 Webhook 提交对测试证据的依赖，修正因此失效的提示；共享客户端只改 Webhook 新建和更新的请求。签名测试、表单布局、回执不改。 |
 
 其他产品代码只在对应问题被复现时允许最小改动：
 
 - `web/src/entities/rules/rules-form.ts`、`web/src/features/rules/RulesWorkspacePage.tsx`、
   `web/src/features/storage/StorageManagementPage.tsx`、`web/src/features/library/StorageFilesPage.tsx`、
-  `web/src/features/library/MediaLibraryFilesPage.tsx`、`web/src/features/configuration/ConfigurationPage.tsx`：
+  `web/src/features/library/MediaLibraryFilesPage.tsx`：
   仅补无法正确呈现的本地拒绝原因和下一步，或移除当前提交仍依赖探测的提示；不改页面结构、确认、读取与动效。
 - 系统设置与自动化本来已走本地发布，先验证共享入口即可；不改 `system_settings.py`、
   `automation_settings.py`、`automation_workspace_commands.py` 或自动化界面。
@@ -112,15 +125,25 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
   若旧发布门槛退役直接影响夹具或旧断言，才同步改 `tests/test_configuration_destination_activation.py`、
   `tests/test_webhook_management.py`、`tests/test_webhook_url_security.py` 和
   `scripts/operations_inventory_harness.py` 中相应的发布部分；保留诊断证据、端点安全和权限断言。
+- 默认配置首发复用 `test_configuration_status.py` 的生产启动夹具；仅调整
+  `tests/test_management_setup.py`、`tests/test_guided_storage_lifecycle.py` 和
+  `scripts/docker_empty_baseline_smoke_test.py` 中直接依赖手动首发的用例。
+  `tests/test_configuration_successor_draft.py`、`tests/test_execution_authorization.py`、
+  `tests/test_v2_automation_operations.py`、`tests/test_container_deployment.py` 只补齐现有
+  成功发布夹具的本地凭据，保留原断言。
 - Web 单测优先复用 `web/src/features/operations/NotificationRouter.test.tsx`、
   `web/src/features/rules/RulesWorkspacePage.test.tsx`、
   `web/src/features/storage/StorageManagementPage.test.tsx`、
   `web/src/features/library/MediaLibraryConfigDialogs.test.tsx`；浏览器用例限定在 `web/tests/e2e/` 的
   `notifications.spec.ts`、`operations-inventory.python.spec.ts`、`rules-workspace.python.spec.ts`、
   `storage-dialog.python.spec.ts`、`configuration-settings.python.spec.ts`。
+  默认配置首发另允许 `web/src/features/configuration/ConfigurationPage.test.tsx`、
+  `web/tests/e2e/rules-readiness.spec.ts`、`web/tests/e2e/storage-management.spec.ts` 与
+  `web/tests/fake-server.mjs` 更新原手动首发的夹具和断言。
   只改配置提交断言或与之直接相关的夹具；既有诊断、执行、回执和安全回归不得削弱。
 - 治理文件限 `SLICE.md`、`TASK.md`、`docs/roadmap.md`、`docs/progress.md`。
-  验收通过后才更新 `docs/v2-requirements.md`、`docs/requirements.md`、`docs/architecture.md`、
+  合同修订同步更新 `docs/v2-requirements.md` 的 TARGET。验收通过后才更新现行
+  `docs/v2-requirements.md`、`docs/requirements.md`、`docs/architecture.md`、
   `docs/product-experience.md`、`docs/configuration.md`、`docs/deployment.md` 中被替代的现行说明；
   不改旧 Slice 的验收记录。
 
@@ -129,9 +152,9 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
 - **AC-01：所有单项操作离线可提交。** 用生产 Web、真实 API 与临时 SQLite 走规则、存储、两类库、
   系统设置、自动化和通知的已有配置入口，覆盖适用的保存、复制、启用、停用、移除。在受控的依赖断网、
   超时或无诊断证据下，具备所需凭据的合法命令成功且零探测、零发送、零工作受理、零媒体写入；读回实际新 Active。
-- **AC-02：整份发布和恢复走同一边界。** 覆盖空初始化、首次／后续完整 JSON、修改业务区段的便携配置包导入、
+- **AC-02：整份发布和恢复走同一边界。** 覆盖系统默认首发、完整 JSON、修改业务区段的便携配置包导入、
   损坏 Active 的显式替换。无连通性时合法候选仍能生效，不探测根路径；缺适用凭据、无权替换、陈旧或损坏的包、
-  不兼容或无效文档仍在写入前拒绝，不回退、不覆盖旧数据。空初始化不依赖任何 Provider 或媒体挂载。
+  不兼容或无效文档仍在写入前拒绝，不回退、不覆盖旧数据。
 - **AC-03：凭据与引用边界。** 覆盖 Storage、TMDB 两个变量的替代关系与 Webhook 签名凭据；空值和缺失、
   新绑定或启用、无可信基线的完整候选、无关老对象缺项和停用副本各按相应条款验证。
   缺凭据的对象允许按原引用规则停用、移除；有引用阻断仍拒绝并指出相关对象。响应与审计不含凭据值。
@@ -140,6 +163,10 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
   仍走原权限、安全检查和故障处理。
 - **AC-05：完整性与连续性。** 非法字段、路径或引用、权限、并发换版、提交失败、回包丢失均走原恢复路径；
   不发生半发布、陈旧覆盖或重复提交。核对已受理工作的原 pin 与后续新准入的实际快照。
+- **AC-06：首启后直接可配置。** 用生产启动入口、临时 SQLite 和现有 Web 验证：新实例无挂载、
+  无凭据也能自动生成一份真实 Active 和系统审计；并发启动、重启和登录均不增发。
+  从「配置工具」直接查看默认值、提交完整 JSON，旧手动写入不再可用。首发提交失败后修正并重启只生成一版；
+  曾发布过但丢失或损坏的 Active 不会自动被默认值替换。
 
 ## Final validation
 
@@ -149,4 +176,4 @@ B 按 [T4 门禁](docs/development-workflow.md#shared-full-regression-commands)�
 
 ## Closure Packet and A Final Review
 
-待实施与 B 验收后填写。当前无实施检查点或验收结论。
+待 B 提交 Closure Packet。未进入 A 终审。
