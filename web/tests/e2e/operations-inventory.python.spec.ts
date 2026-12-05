@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   expect,
   test,
@@ -5000,6 +5001,213 @@ test("PATCH-20261111-2 policy-permitted overwrite still needs exact same-page de
     "conflict_overwrite",
     /处理目标冲突/,
   );
+});
+
+for (const kind of ["resource", "media"] as const) {
+  test(`[Task63.2] ${kind} Files add and edit before the directory exists`, async ({
+    page,
+  }) => {
+    const isResource = kind === "resource";
+    const label = isResource ? "资源库" : "媒体库";
+    const namespace = `${kind}-libraries`;
+    const id = `offline-${kind}`;
+    const addedName = `未挂载的${label}`;
+    const editedName = `已修改的${label}`;
+    const root = `missing-${crypto.randomUUID()}`;
+    const storageId = isResource ? "source-storage" : "media-target";
+    const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+    await page.goto(isResource ? "/resourcelib/files" : "/medialib/files");
+    await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+    await page.getByRole("button", { name: `+ 添加${label}` }).click();
+    const add = page.getByRole("dialog", { name: `添加${label}` });
+    await add.getByLabel("名称 *").fill(addedName);
+    await add.getByLabel(`${label} ID *`).fill(id);
+    await add.getByRole("button", { name: "下一步" }).click();
+    await add.getByLabel("Storage *").selectOption(storageId);
+    await add.getByLabel(`${label}根路径 *`).fill(root);
+    await add.getByRole("button", { name: "下一步" }).click();
+
+    const added = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === `/api/${namespace}`,
+    );
+    await add.getByRole("button", { name: "保存", exact: true }).click();
+    expect((await added).status()).toBe(200);
+    await expect(add).toHaveCount(0);
+    await expect(
+      page.getByText(/未在 .+ 找到该目录|存储暂不可用，无法读取/),
+    ).toBeVisible();
+
+    // Restore the missing directory inside the harness's temporary Storage.
+    const storage = await page.request.get(`/api/storages/${storageId}/edit`, {
+      headers,
+    });
+    expect(storage.ok()).toBe(true);
+    mkdirSync(join((await storage.json()).storage.rootPath, root));
+    await page.reload();
+
+    await page
+      .getByRole("button", { name: `${label}操作 ${addedName}` })
+      .click();
+    await page.getByRole("menuitem", { name: `编辑${label}` }).click();
+    const edit = page.getByRole("dialog", { name: `编辑${label}` });
+    await expect(edit.getByLabel("名称 *")).toHaveValue(addedName);
+    await edit.getByLabel("名称 *").fill(editedName);
+    await edit.getByRole("button", { name: "下一步" }).click();
+    const editedRoot = `edit-${root}`;
+    await expect(edit.getByLabel(`${label}根路径 *`)).toHaveValue(root);
+    await edit.getByLabel(`${label}根路径 *`).fill(editedRoot);
+    await edit.getByRole("button", { name: "下一步" }).click();
+    const edited = page.waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" &&
+        new URL(response.url()).pathname === `/api/${namespace}/${id}`,
+    );
+    await edit.getByRole("button", { name: /保存/ }).click();
+    expect((await edited).status()).toBe(200);
+    await expect(edit).toHaveCount(0);
+
+    const current = await page.request.get(`/api/${namespace}/${id}/edit`, {
+      headers,
+    });
+    expect(current.ok()).toBe(true);
+    expect(
+      (await current.json())[isResource ? "resourceLibrary" : "mediaLibrary"],
+    ).toMatchObject({
+      id,
+      name: editedName,
+      [isResource ? "storagePath" : "rootPath"]: editedRoot,
+    });
+    await page.reload();
+    await expect(
+      page.getByText(/未在 .+ 找到该目录|存储暂不可用，无法读取/),
+    ).toBeVisible();
+  });
+}
+
+test("[Task63.2] a matching publication from another request does not confirm a lost library Save", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/medialib/files?mediaLibraryId=movies");
+  await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+  await page.getByRole("button", { name: "媒体库操作 Movies" }).click();
+  await page.getByRole("menuitem", { name: "编辑媒体库" }).click();
+  const edit = page.getByRole("dialog", { name: "编辑媒体库" });
+  const name = "另一请求发布的媒体库";
+  await edit.getByLabel("名称 *").fill(name);
+  await edit.getByRole("button", { name: "下一步" }).click();
+  await edit.getByRole("button", { name: "下一步" }).click();
+
+  let browserWrites = 0;
+  await page.route(/\/api\/media-libraries\/movies$/, async (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    browserWrites += 1;
+    // The browser's write never reaches the API; a separate client publishes
+    // the same intent through the existing API before the operator reads back.
+    const other = await request.put("/api/media-libraries/movies", {
+      headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+      data: route.request().postDataJSON(),
+    });
+    expect(other.status()).toBe(200);
+    await route.abort("failed");
+  });
+  await edit.getByRole("button", { name: /保存/ }).click();
+  await expect(edit.getByText("保存结果待核对")).toBeVisible();
+  await edit.getByRole("button", { name: "核对当前配置" }).click();
+  await expect(edit.getByText(/原请求结果仍未确认/)).toBeVisible();
+  expect(browserWrites).toBe(1);
+});
+
+test("[Task63.2] new Files work takes the published snapshot while admitted work keeps its pin", async ({
+  page,
+  request,
+}) => {
+  const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+  const restored = await request.post("/__harness__/restore-source-media");
+  expect(restored.ok()).toBe(true);
+  const worker = await request.post("/__harness__/register-manual-worker");
+  expect(worker.ok()).toBe(true);
+  await connect(page, ADMIN_TOKEN);
+
+  const readTask = async (id: string) => {
+    const response = await request.get(`/api/tasks/${id}`, { headers });
+    expect(response.ok()).toBe(true);
+    return (await response.json()) as {
+      configuration_snapshot_id: string;
+      configuration_snapshot_digest: string;
+    };
+  };
+  const admit = async (filename: string) => {
+    await openOrganizingSource(page);
+    await page.getByRole("checkbox", { name: `选择 ${filename}` }).check();
+    await page.getByRole("button", { name: "批量整理" }).click();
+    await expect(page).toHaveURL(/organizeDiscovery=/);
+    const id = new URL(page.url()).searchParams.get("organizeDiscovery");
+    const response = await request.get(
+      `/api/operations/organize/discoveries/${id}`,
+      { headers },
+    );
+    expect(response.ok()).toBe(true);
+    const { organizeTaskId } = await response.json();
+    expect(organizeTaskId).toBeTruthy();
+    await page
+      .getByRole("dialog", { name: "整理所选文件" })
+      .getByRole("button", { name: "关闭整理弹窗" })
+      .click();
+    return organizeTaskId as string;
+  };
+
+  const originalTask = await admit("Three.2003.mkv");
+  const current = await request.get("/api/storages/source-storage/edit", {
+    headers,
+  });
+  expect(current.ok()).toBe(true);
+  const { active, storage } = await current.json();
+  const pin = {
+    configuration_snapshot_id: active.revisionId,
+    configuration_snapshot_digest: active.digest,
+  };
+  expect(await readTask(originalTask)).toMatchObject(pin);
+
+  const saved = await request.post("/api/storages", {
+    headers,
+    data: {
+      storageId: "task63-pin-storage",
+      name: "新快照测试存储",
+      type: "local",
+      rootPath: join(storage.rootPath, `missing-${crypto.randomUUID()}`),
+      enabled: true,
+      readOnly: false,
+      options: {},
+      expectedRevisionId: active.revisionId,
+      expectedVersion: active.revisionSequence,
+      expectedDigest: active.digest,
+    },
+  });
+  expect(saved.status()).toBe(200);
+  const next = (await saved.json()).active;
+  expect(next.revisionId).not.toBe(active.revisionId);
+  expect(await readTask(originalTask)).toMatchObject(pin);
+
+  // Free the single organizing slot through the real Task cancellation API.
+  const cancelled = await request.post(`/api/tasks/${originalTask}/cancel`, {
+    headers,
+  });
+  expect(cancelled.ok()).toBe(true);
+  await page.getByRole("link", { name: "任务中心", exact: true }).click();
+  const newTask = await admit("Two.2002.mkv");
+  expect(newTask).not.toBe(originalTask);
+  expect(await readTask(newTask)).toMatchObject({
+    configuration_snapshot_id: next.revisionId,
+    configuration_snapshot_digest: next.digest,
+  });
+  expect(await readTask(originalTask)).toMatchObject(pin);
+  const finished = await request.post(`/api/tasks/${newTask}/cancel`, {
+    headers,
+  });
+  expect(finished.ok()).toBe(true);
 });
 
 test("the Notifications page edits the real published Webhook and reads it back", async ({

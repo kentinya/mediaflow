@@ -5,7 +5,7 @@
  * six-column inventory table with name above ID, and a fresh detail whose
  * exact-Active View intent runs one bounded Connection/Read check. Task 39.2
  * adds the typed four-step Add/Edit drawer whose page-local
- * Save publishes one checked Active successor through the same application
+ * Save publishes one Active successor through the same application
  * command the API exposes. All data derives from the exact immutable Active
  * snapshot via `/api/operations/storage-management/*` and
  * `/api/storages*`; no recursive Storage read, scan, Provider call,
@@ -122,6 +122,9 @@ function lifecycleFailureMessage(
 ): string {
   const label =
     action === "copy" ? "复制" : action === "remove" ? "移除" : "状态变更";
+  if (code === "configuration_credential_missing") {
+    return `${label}未完成：${details?.nextAction ?? "请补齐部署凭据并重新加载服务环境后再操作。"}`;
+  }
   if (code === "storage_disable_referenced") {
     return "停用未完成：仍有已启用的库使用此存储，当前 Active 没有变化。请先在文件或媒体库中改绑或停用对应库，再重新读取并确认。";
   }
@@ -1468,6 +1471,7 @@ export function storageSaveFailure(
     readonly failureCategory?: string;
     readonly affectedStorageId?: string;
     readonly affectedStorageName?: string;
+    readonly nextAction?: string;
   },
 ): StorageSaveFailureView {
   if (STORAGE_UNKNOWN_OUTCOME_CODES.has(code)) {
@@ -1524,8 +1528,7 @@ export function storageSaveFailure(
       };
     case "storage_disable_referenced":
       return {
-        message:
-          "停用未完成:仍有已启用的库使用此存储,当前配置没有变化。请先在文件或媒体库中改绑或停用对应库,再重新读取并确认。",
+        message: `未保存：仍有已启用的库使用此存储，当前配置没有变化。${details?.nextAction ?? "请先改绑或停用对应库，再保存。"}`,
         refreshAuthoritativeState: true,
         unknownOutcome: false,
       };
@@ -1579,6 +1582,12 @@ export function storageSaveFailure(
             ? "保存失败:Active 已被其他变更替换,本次候选未保存;当前获胜的 Active 仍为权威。请刷新后核对再重试。"
             : "保存失败:Active 配置在打开表单后已变化,本次候选未保存;请刷新当前状态后重试。",
         refreshAuthoritativeState: true,
+        unknownOutcome: false,
+      };
+    case "configuration_credential_missing":
+      return {
+        message: `未保存，原配置和输入已保留。${details?.nextAction ?? "请补齐部署凭据并重新加载服务环境后再次保存。"}`,
+        refreshAuthoritativeState: false,
         unknownOutcome: false,
       };
     case "storage_storage_check_failed": {

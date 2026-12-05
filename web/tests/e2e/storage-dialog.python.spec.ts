@@ -57,7 +57,7 @@ test.beforeEach(async ({ page }) => {
   await page.request.post("/__harness__/restore-source-media");
 });
 
-test("views, adds and edits through centered cards with exact readback", async ({
+test("[Task63.2] views, adds and edits a missing mount through centered cards", async ({
   page,
 }) => {
   const mutations: string[] = [];
@@ -140,6 +140,8 @@ test("views, adds and edits through centered cards with exact readback", async (
   await expect(edit.getByLabel("存储 ID *")).toHaveValue(storageId);
   await edit.getByLabel("名称 *").fill("浏览器存储卡已编辑");
   await edit.getByRole("button", { name: "下一步" }).click();
+  const missingRoot = `/tmp/mediaflow-task63-2-${crypto.randomUUID()}`;
+  await edit.getByLabel("根路径 *").fill(missingRoot);
   await edit.getByRole("button", { name: "下一步" }).click();
   await edit.getByRole("button", { name: "下一步" }).click();
   const putBefore = mutations.filter((entry) =>
@@ -162,7 +164,84 @@ test("views, adds and edits through centered cards with exact readback", async (
     .click();
   const reopened = card(page, `编辑存储 ${storageId}`);
   await expect(reopened.getByLabel("名称 *")).toHaveValue("浏览器存储卡已编辑");
+  await reopened.getByRole("button", { name: "下一步" }).click();
+  await expect(reopened.getByLabel("根路径 *")).toHaveValue(missingRoot);
   await reopened.getByRole("button", { name: "取消" }).click();
+  expect(mutations.filter((entry) => entry.endsWith("/check"))).toHaveLength(1);
+
+  const check = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.endsWith(`/${storageId}/check`),
+  );
+  await page.getByRole("button", { name: "查看 浏览器存储卡已编辑" }).click();
+  expect(await (await check).json()).toMatchObject({
+    status: "failed",
+    failureCategory: "not_found",
+  });
+  await expect(
+    page.getByRole("dialog", { name: "存储详情 浏览器存储卡已编辑" }),
+  ).toContainText(missingRoot);
+});
+
+test("[Task63.2] missing SMB credentials name the variables and retain the input", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 840 });
+  await openStorage(page);
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  const form = card(page, "添加存储");
+  await form.getByLabel("名称 *").fill("缺凭据的 SMB");
+  await form.getByLabel("存储 ID *").fill("offline-smb");
+  await form.getByLabel("存储类型 *").selectOption("smb");
+  await form.getByRole("button", { name: "下一步" }).click();
+  await form.getByLabel("根路径 *").fill("media");
+  await form.getByLabel(/主机地址/).fill("nas.invalid");
+  await form.getByLabel(/共享名称/).fill("movies");
+  await form.getByLabel(/用户名环境变量/).fill("MF_TASK63_MISSING_USER");
+  await form.getByLabel(/密码环境变量/).fill("MF_TASK63_MISSING_PASSWORD");
+  await form.getByRole("button", { name: "下一步" }).click();
+  await form.getByRole("button", { name: "下一步" }).click();
+  const rejection = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/storages",
+  );
+  await form.getByRole("button", { name: "保存", exact: true }).click();
+  expect((await rejection).status()).toBe(422);
+  await expect(
+    form.getByText(
+      /未保存，原配置和输入已保留.*offline-smb.*MF_TASK63_MISSING_USER.*MF_TASK63_MISSING_PASSWORD.*重新加载服务环境/,
+    ),
+  ).toBeVisible();
+  await expect(
+    form.getByRole("button", { name: "保存", exact: true }),
+  ).toBeEnabled();
+  await expect(form.getByText("缺凭据的 SMB", { exact: true })).toBeVisible();
+  await expect(page.getByRole("row", { name: /offline-smb/ })).toHaveCount(0);
+});
+
+test("[Task63.2] editing a referenced Storage cannot disable it", async ({
+  page,
+}) => {
+  await openStorage(page);
+  await page.getByRole("button", { name: "编辑 Source", exact: true }).click();
+  const edit = card(page, "编辑存储 source-storage");
+  await edit.getByRole("button", { name: "下一步" }).click();
+  await edit.getByRole("button", { name: "下一步" }).click();
+  await edit.getByRole("checkbox", { name: /启用/ }).uncheck();
+  await edit.getByRole("button", { name: "下一步" }).click();
+  const refused = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      new URL(response.url()).pathname === "/api/storages/source-storage",
+  );
+  await edit.getByRole("button", { name: "保存并激活" }).click();
+  expect((await refused).status()).toBe(409);
+  await expect(edit.getByText(/请先改绑或停用资源库「source」/)).toBeVisible();
+  const current = await page.request.get("/api/storages/source-storage/edit", {
+    headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+  });
+  expect(current.ok()).toBe(true);
+  expect((await current.json()).storage.enabled).toBe(true);
 });
 
 test("keeps Add and Edit rail and one form viewport aligned at both widths", async ({

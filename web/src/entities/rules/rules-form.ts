@@ -816,6 +816,7 @@ export function ruleFailureCopy(code: string): string {
     rules_reference_disabled:
       "引用了已停用的媒体库,请启用它或改指到已启用的媒体库。",
     rules_validation_failed: "完整配置校验未通过,请按提示修正后重新保存。",
+    configuration_credential_missing: "缺少部署凭据。",
     rules_evidence_failed: "只读检查未通过,发布被阻止;旧 Active 保持不变。",
     rules_runtime_failed: "发布未能完成,旧 Active 仍在使用;请核实后重试。",
     rules_persistence_failed:

@@ -839,6 +839,10 @@ function Inventory({
       }
       return;
     }
+    if (outcome.code === "configuration_credential_missing") {
+      setFailure(outcome.details?.nextAction ?? ruleFailureCopy(outcome.code));
+      return;
+    }
     setFailure(
       `${ruleFailureCopy(outcome.code)} 本次未自动重放；可重新读取引用影响后再决定。`,
     );

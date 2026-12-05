@@ -27,27 +27,31 @@ from tests.test_configuration_objects import example_document, request
 
 
 class ReadOnlyStorage:
-    """A provider-neutral fake that proves Save only performs reads."""
+    """Provider-neutral fake that counts reads and refuses mutations."""
 
     def __init__(self, storage_id: str) -> None:
         self.storage_id = storage_id
         self.name = storage_id
         self.read_only = True
         self.fail = False
+        self.reads = 0
         self.mutations: list[str] = []
         self.capabilities = StorageCapabilities()
 
     def stat(self, path: str) -> StorageEntry:
+        self.reads += 1
         if self.fail:
             raise PermissionError(f"{self.storage_id} read denied")
         return StorageEntry(path, path, StorageEntryType.DIRECTORY, 0, datetime.now(UTC))
 
     def list(self, path: str):
+        self.reads += 1
         if self.fail:
             raise PermissionError(f"{self.storage_id} read denied")
         return ()
 
     def exists(self, path: str) -> bool:
+        self.reads += 1
         if self.fail:
             raise PermissionError(f"{self.storage_id} read denied")
         return True
@@ -619,7 +623,7 @@ class ResourceLibraryActivationTests(unittest.TestCase):
             self.assertEqual(response["error"]["details"]["durableState"], "active_preserved")
             self.assertEqual(service.active().revision_id, active.revision_id)
 
-    def test_failed_read_only_check_and_runtime_binding_preserve_old_active(self) -> None:
+    def test_failed_runtime_binding_preserves_old_active(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = ReadOnlyStorage("source-storage")
@@ -629,19 +633,9 @@ class ResourceLibraryActivationTests(unittest.TestCase):
                 storage_adapters={"source-storage": source, "media-target": target},
             )
             _repository, service, _objects, active, _runtime_repository, api = values
-            source.fail = True
-            status, response = request(
-                api,
-                "/api/resource-libraries",
-                method="POST",
-                body=self._save_body(),
-            )
-            self.assertEqual(status, 409)
-            self.assertEqual(response["error"]["code"], "resource_library_storage_check_failed")
-            self.assertEqual(service.active().revision_id, active.revision_id)
-            self.assertIn("active_preserved", response["error"]["details"]["durableState"])
-            self.assertEqual(source.mutations, [])
-            source.fail = False
+            status, response = request(api, "/api/resource-libraries/source/files")
+            self.assertEqual(status, 200, response)
+            self.assertEqual(api._runtime_binding.snapshot_id, active.revision_id)
             with patch.object(
                 api,
                 "_build_runtime_binding",
@@ -689,18 +683,26 @@ class ResourceLibraryActivationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             values = self._active_api(root)
-            _repository, service, objects, active, _runtime_repository, api = values
+            _repository, service, _objects, active, _runtime_repository, api = values
+
+            competitor = MediaFlowApi(
+                _runtime_repository,
+                principals=(
+                    ResolvedApiPrincipal("competitor", "admin-token", frozenset(ApiPermission)),
+                ),
+                configuration_service=service,
+                bootstrap_document=active.document,
+            )
 
             def competing_winner(_revision) -> object:
-                competitor = service.create_successor_draft(actor="competitor")
-                validated = service.validate(competitor.revision_id, actor="competitor")
-                self._evidence_gates(objects, validated)
-                winner = objects.activate_checked(
-                    validated.revision_id,
-                    expected_version=validated.version,
-                    actor="competitor",
+                status, body = request(
+                    competitor,
+                    "/api/resource-libraries",
+                    method="POST",
+                    body=self._save_body(resourceLibraryId="winning-library"),
                 )
-                return winner
+                self.assertEqual(status, 200, body)
+                return service.active()
 
             with patch.object(
                 api,
@@ -885,7 +887,7 @@ class ResourceLibraryActivationTests(unittest.TestCase):
             self.assertEqual(source.mutations, [])
             self.assertEqual(target.mutations, [])
 
-    def test_real_check_failure_then_explicit_retry_succeeds_without_auto_replay(self) -> None:
+    def test_offline_storage_saves_then_browse_reports_read_failure(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = ReadOnlyStorage("source-storage")
@@ -896,28 +898,26 @@ class ResourceLibraryActivationTests(unittest.TestCase):
             )
             _repository, service, _objects, active, _runtime_repository, api = values
             source.fail = True
-            status, response = request(
+            reads = source.reads + target.reads
+            status, saved = request(
                 api,
                 "/api/resource-libraries",
                 method="POST",
-                body=self._save_body(resourceLibraryId="retry-library"),
+                body=self._save_body(resourceLibraryId="offline-library"),
             )
-            self.assertEqual(status, 409)
-            self.assertEqual(response["error"]["code"], "resource_library_storage_check_failed")
-            self.assertEqual(service.active().revision_id, active.revision_id)
-
+            self.assertEqual(status, 200, saved)
+            self.assertEqual(source.reads + target.reads, reads)
+            successor = service.active()
+            self.assertNotEqual(successor.revision_id, active.revision_id)
+            browse = "/api/resource-libraries/offline-library/files"
+            status, error = request(api, browse)
+            self.assertGreaterEqual(status, 400, error)
+            self.assertGreater(source.reads + target.reads, reads)
             source.fail = False
-            status, response = request(
-                api,
-                "/api/resource-libraries",
-                method="POST",
-                body=self._save_body(resourceLibraryId="retry-library"),
-            )
-            self.assertEqual(status, 200)
-            self.assertEqual(response["resourceLibrary"]["id"], "retry-library")
-            self.assertNotEqual(service.active().revision_id, active.revision_id)
-            self.assertEqual(source.mutations, [])
-            self.assertEqual(target.mutations, [])
+            status, result = request(api, browse)
+            self.assertEqual(status, 200, result)
+            self.assertEqual(service.active(), successor)
+            self.assertEqual(source.mutations + target.mutations, [])
 
     def test_save_creates_no_work_provider_requests_or_organizer_execution(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -928,14 +928,14 @@ class ResourceLibraryActivationTests(unittest.TestCase):
                 root,
                 storage_adapters={"source-storage": source, "media-target": target},
             )
-            _repository, service, objects, active, runtime_repository, api = values
+            _repository, service, _objects, active, runtime_repository, api = values
             connection = runtime_repository._connection
             before_counts = {
                 table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-                for table in ("tasks",)
+                for table in ("tasks", "notification_deliveries")
             }
             provider_factory = patch.object(
-                objects,
+                api._configuration_objects,
                 "_metadata_provider_registry_factory",
                 side_effect=AssertionError("Save must not request Metadata"),
             )
@@ -952,6 +952,7 @@ class ResourceLibraryActivationTests(unittest.TestCase):
                 "mediaflow.application.library_pipeline.ResourceLibraryScanner.scan_all",
                 side_effect=AssertionError("Save must not invoke Scan"),
             )
+            reads = source.reads + target.reads
             with provider_factory, task_create, organizer_execute, scanner:
                 status, response = request(
                     api,
@@ -965,9 +966,10 @@ class ResourceLibraryActivationTests(unittest.TestCase):
             self.assertNotEqual(service.active().revision_id, active.revision_id)
             after_counts = {
                 table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-                for table in ("tasks",)
+                for table in ("tasks", "notification_deliveries")
             }
             self.assertEqual(after_counts, before_counts)
+            self.assertEqual(source.reads + target.reads, reads)
             self.assertEqual(source.mutations, [])
             self.assertEqual(target.mutations, [])
 

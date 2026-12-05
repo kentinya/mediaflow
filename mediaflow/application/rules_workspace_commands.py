@@ -10,9 +10,8 @@ It deliberately composes the existing authorities instead of duplicating them:
   :class:`ConfigurationObjectService` / :class:`ManagedConfigurationService`, so a V2
   Save can never accept, reject or normalize a field differently from V1, the API,
   the CLI or the runtime;
-* the applicable Slice 40 exact-successor read-only evidence gates stay the shared
-  ``_checked_successor_evidence`` plus ``activate_checked`` admission gates;
-* publication is one checked atomic activation of the exact validated successor, so a
+* publication locally validates the exact successor and its applicable deployment
+  credentials before atomic activation, so a
   known failure keeps the previous Active authoritative and an unknown outcome stays a
   state-verification problem rather than an automatic replay.
 
@@ -33,7 +32,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from mediaflow.application.configuration_objects import ConfigurationObjectService
-from mediaflow.application.configuration_snapshot import ManagedConfigurationService
+from mediaflow.application.configuration_snapshot import (
+    ConfigurationPublicationCredentialMissing,
+    ManagedConfigurationService,
+)
 from mediaflow.application.naming import SUPPORTED_VARIABLES
 from mediaflow.domain.classification import ClassificationError
 from mediaflow.domain.configuration_management import (
@@ -44,7 +46,6 @@ from mediaflow.domain.configuration_management import (
     ConfigurationVersionConflict,
     ManagedConfigurationRevision,
     ManagedConfigurationStatus,
-    ResourceLibrarySaveError,
     RulesWorkspaceSaveError,
     RuntimeSnapshotUnavailable,
 )
@@ -404,7 +405,6 @@ class RulesWorkspaceCommandService:
             expected_digest=expected_digest,
             object_id=object_id,
             action="preview",
-            for_publication=False,
         )
         del spec, composed
         return self._managed.validate(draft.revision_id, actor=actor)
@@ -440,7 +440,6 @@ class RulesWorkspaceCommandService:
             expected_digest=expected_digest,
             object_id=object_id,
             action="analysis",
-            for_publication=False,
         )
         return draft
 
@@ -455,7 +454,6 @@ class RulesWorkspaceCommandService:
         expected_digest: str,
         object_id: str | None,
         action: str,
-        for_publication: bool,
     ) -> tuple[_FamilySpec, ManagedConfigurationRevision, dict[str, object]]:
         """Compose one non-Active candidate; never validates or persists the graph."""
 
@@ -522,9 +520,7 @@ class RulesWorkspaceCommandService:
         # this the form's own projection could not be analysed at all.
         self._prepare_candidate(spec, merged, stored)
         composed = self._normalize_or_reject(spec, merged)
-        self._validate_references(
-            spec, composed, active.document, object_id, for_publication=for_publication
-        )
+        self._validate_references(spec, composed, active.document, object_id)
 
         draft = self._managed.stage_successor_draft(
             actor=actor,
@@ -1214,9 +1210,7 @@ class RulesWorkspaceCommandService:
             self._validate_form_fields(spec, merged)
             self._prepare_candidate(spec, merged, stored)
             composed = self._normalize_or_reject(spec, merged)
-            self._validate_references(
-                spec, composed, active.document, object_id, for_publication=True
-            )
+            self._validate_references(spec, composed, active.document, object_id)
 
         try:
             draft = self._managed.stage_successor_draft(
@@ -1244,140 +1238,126 @@ class RulesWorkspaceCommandService:
             ) from error
 
         try:
-            edited = self._objects.mutate(
-                draft.revision_id,
-                spec.kind,
-                object_id=object_id,
-                value=composed,
-                expected_version=draft.version,
-                actor=actor,
-                delete=delete,
-                audit_action=audit_action,
-                audit_metadata={
-                    **(audit_metadata or {}),
-                    "candidate": None if composed is None else copy.deepcopy(dict(composed)),
-                },
-            )
-        except (ConfigurationVersionConflict, ConfigurationActivationConflict):
-            raise
-        except ConfigurationObjectReferenced as error:
-            raise RulesWorkspaceSaveError(
-                "rules_object_referenced",
-                str(error),
-                status=409,
-                object_kind=spec.family,
-                object_id=object_id,
-                stage="reference",
-                durable_state="active_unchanged",
-                side_effects="none",
-                next_action=(
-                    "repoint or remove the listed dependents first, then retry the removal"
-                ),
-                reference_items=tuple(
-                    item.document()
-                    for item in (
-                        error.reference_evidence.items
-                        if error.reference_evidence is not None
-                        else ()
-                    )
-                ),
-            ) from error
-        except Exception as error:
-            raise RulesWorkspaceSaveError(
-                "rules_persistence_failed",
-                (
-                    "the configuration candidate could not be persisted; the previous Active "
-                    "remains in use"
-                ),
-                status=503,
-                revision_id=draft.revision_id,
-                object_kind=spec.family,
-                object_id=object_id,
-                stage="persist",
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry",
-            ) from error
-
-        try:
-            validated = self._managed.validate(edited.revision_id, actor=actor)
-        except (ConfigurationVersionConflict, ConfigurationActivationConflict):
-            raise
-        except Exception as error:
-            raise RulesWorkspaceSaveError(
-                "rules_persistence_failed",
-                (
-                    "the successor configuration could not be validated; the previous Active "
-                    "remains in use"
-                ),
-                status=503,
-                revision_id=edited.revision_id,
-                object_kind=spec.family,
-                object_id=object_id,
-                stage="validate",
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry",
-            ) from error
-        if validated.status is not ManagedConfigurationStatus.VALIDATED:
-            raise RulesWorkspaceSaveError(
-                "rules_validation_failed",
-                (
-                    "the successor configuration failed complete whole-document validation; "
-                    "the previous Active remains in use"
-                ),
-                status=422,
-                revision_id=validated.revision_id,
-                object_kind=spec.family,
-                object_id=object_id,
-                stage="validate",
-                durable_state="active_preserved",
-                next_action=self._validation_next_action(validated),
-            )
-
-        self._objects._checked_successor_evidence(validated, actor=actor, code_prefix="rules")
-
-        try:
-            return self._objects.activate_checked(
-                validated.revision_id,
-                expected_version=validated.version,
-                actor=actor,
-                before_publish=before_publish,
-            )
-        except RulesWorkspaceSaveError:
-            raise
-        except ResourceLibrarySaveError:
-            raise
-        except ConfigurationActivationConflict as error:
-            if error.current_revision_id is not None:
+            try:
+                edited = self._objects.mutate(
+                    draft.revision_id,
+                    spec.kind,
+                    object_id=object_id,
+                    value=composed,
+                    expected_version=draft.version,
+                    actor=actor,
+                    delete=delete,
+                    audit_action=audit_action,
+                    audit_metadata={
+                        **(audit_metadata or {}),
+                        "candidate": None if composed is None else copy.deepcopy(dict(composed)),
+                    },
+                )
+            except (ConfigurationVersionConflict, ConfigurationActivationConflict):
                 raise
-            raise RulesWorkspaceSaveError(
-                "rules_evidence_failed",
-                (
-                    "checked activation admission failed; the previous Active remains in use "
-                    "and the candidate was not published"
-                ),
-                revision_id=validated.revision_id,
-                object_kind=spec.family,
-                object_id=object_id,
-                stage="activate",
-                durable_state="active_preserved",
-                next_action=(
-                    error.next_action or "refresh the current Active configuration and retry Save"
-                ),
-            ) from error
-        except ConfigurationVersionConflict:
-            raise
-        except Exception as error:
-            raise RulesWorkspaceSaveError(
-                "rules_persistence_failed",
-                ("the successor could not be published; the previous Active remains in use"),
-                status=503,
-                revision_id=validated.revision_id,
-                object_kind=spec.family,
-                object_id=object_id,
-                stage="activate",
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry Save",
-            ) from error
+            except ConfigurationObjectReferenced as error:
+                raise RulesWorkspaceSaveError(
+                    "rules_object_referenced",
+                    str(error),
+                    status=409,
+                    object_kind=spec.family,
+                    object_id=object_id,
+                    stage="reference",
+                    durable_state="active_unchanged",
+                    side_effects="none",
+                    next_action=(
+                        "repoint or remove the listed dependents first, then retry the removal"
+                    ),
+                    reference_items=tuple(
+                        item.document()
+                        for item in (
+                            error.reference_evidence.items
+                            if error.reference_evidence is not None
+                            else ()
+                        )
+                    ),
+                ) from error
+            except Exception as error:
+                raise RulesWorkspaceSaveError(
+                    "rules_persistence_failed",
+                    (
+                        "the configuration candidate could not be persisted; the previous Active "
+                        "remains in use"
+                    ),
+                    status=503,
+                    revision_id=draft.revision_id,
+                    object_kind=spec.family,
+                    object_id=object_id,
+                    stage="persist",
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry",
+                ) from error
+
+            try:
+                validated = self._managed.validate(edited.revision_id, actor=actor)
+            except (ConfigurationVersionConflict, ConfigurationActivationConflict):
+                raise
+            except Exception as error:
+                raise RulesWorkspaceSaveError(
+                    "rules_persistence_failed",
+                    (
+                        "the successor configuration could not be validated; the previous Active "
+                        "remains in use"
+                    ),
+                    status=503,
+                    revision_id=edited.revision_id,
+                    object_kind=spec.family,
+                    object_id=object_id,
+                    stage="validate",
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry",
+                ) from error
+            if validated.status is not ManagedConfigurationStatus.VALIDATED:
+                raise RulesWorkspaceSaveError(
+                    "rules_validation_failed",
+                    (
+                        "the successor configuration failed complete whole-document validation; "
+                        "the previous Active remains in use"
+                    ),
+                    status=422,
+                    revision_id=validated.revision_id,
+                    object_kind=spec.family,
+                    object_id=object_id,
+                    stage="validate",
+                    durable_state="active_preserved",
+                    next_action=self._validation_next_action(validated),
+                )
+
+            try:
+                return self._managed.publish_validated_successor(
+                    validated,
+                    active=active,
+                    actor=actor,
+                    before_publish=before_publish,
+                )
+            except (
+                ConfigurationActivationConflict,
+                ConfigurationVersionConflict,
+                ConfigurationPublicationCredentialMissing,
+                RulesWorkspaceSaveError,
+                RuntimeSnapshotUnavailable,
+                ValueError,
+            ):
+                raise
+            except Exception as error:
+                raise RulesWorkspaceSaveError(
+                    "rules_persistence_failed",
+                    ("the successor could not be published; the previous Active remains in use"),
+                    status=503,
+                    revision_id=validated.revision_id,
+                    object_kind=spec.family,
+                    object_id=object_id,
+                    stage="activate",
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry Save",
+                ) from error
+        finally:
+            self._managed.release_transient_revision(draft.revision_id)
 
     # ------------------------------------------------------------------
     # Helpers
@@ -1701,8 +1681,6 @@ class RulesWorkspaceCommandService:
         value: Mapping[str, object],
         document: Mapping[str, object],
         object_id: str | None,
-        *,
-        for_publication: bool,
     ) -> None:
         """Reject declared references this deployment cannot honor.
 
@@ -1711,12 +1689,6 @@ class RulesWorkspaceCommandService:
         both are real runtime authorities, so accepting a dangling reference would let a
         published Active configuration silently under-deliver downstream.
 
-        ``for_publication`` distinguishes the two authorities. Save publishes, so it
-        additionally requires that the referenced Provider actually has a deployment
-        credential. An explicit offline object test must not: RO-4 requires offline
-        Metadata validation to work without a live credential or Provider construction,
-        and the credential's availability is reported to the operator as an independent
-        readiness fact instead of being turned into a local-test failure.
         """
 
         if spec.family == "recognitionRules":
@@ -1804,26 +1776,6 @@ class RulesWorkspaceCommandService:
                     next_action=(
                         "choose a configured provider, or deploy the Provider the policy needs, "
                         "then save again"
-                    ),
-                )
-            secret_fields = metadata_provider_secret_env_fields(provider_id)
-            if (
-                for_publication
-                and secret_fields
-                and not any(os.environ.get(field) for field in secret_fields)
-            ):
-                raise RulesWorkspaceSaveError(
-                    "rules_provider_secret_unavailable",
-                    (f"Metadata Provider {provider_id!r} has no configured deployment credential"),
-                    status=409,
-                    object_kind=spec.family,
-                    object_id=_bounded(value.get("id"), MAX_RULES_OBJECT_ID_LENGTH),
-                    stage="reference",
-                    durable_state="active_preserved",
-                    side_effects="none",
-                    next_action=(
-                        "set one approved Provider credential environment variable, then "
-                        "refresh readiness and save again"
                     ),
                 )
             return

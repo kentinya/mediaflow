@@ -1128,6 +1128,62 @@ test.describe("Rules workspace experience (real Python)", () => {
     }
   });
 
+  test("[Task63.2] saves and enables a TMDB policy with local validation only", async ({
+    page,
+  }) => {
+    // An explicitly empty token overrides the existing harness default.
+    const missingCredentials =
+      process.env.TMDB_ACCESS_TOKEN === "" && !process.env.TMDB_TOKEN;
+    const calls = recordApiCalls(page);
+    await connectOn(page, "/rules?section=metadataPolicies");
+    await page.getByRole("button", { name: "添加元数据策略" }).click();
+    const dialog = page.getByRole("dialog", { name: "添加元数据策略" });
+    const id = "offline-metadata-policy";
+    const name = "仅保存元数据策略";
+    await dialog.getByLabel(/^ID/).fill(id);
+    await dialog.getByLabel(/^名称/).fill(name);
+    const save = dialog.getByRole("button", { name: "保存", exact: true });
+    if (missingCredentials) {
+      await save.click();
+      const feedback = dialog.getByRole("alert").filter({
+        hasText: "TMDB_ACCESS_TOKEN 或 TMDB_TOKEN",
+      });
+      await expect(feedback).toContainText(id);
+      await expect(dialog.getByLabel(/^ID/)).toHaveValue(id);
+      await expect(dialog.getByLabel(/^名称/)).toHaveValue(name);
+    }
+    await dialog.getByRole("checkbox", { name: "启用", exact: true }).uncheck();
+    await save.click();
+    await expect(dialog).toHaveCount(0);
+    const row = page.getByRole("row", { name: /offline-metadata-policy/ });
+    await expect(row).toContainText(name);
+    await expect(row).toContainText("已停用");
+    await row.getByRole("button", { name: "启用", exact: true }).click();
+    await page
+      .getByRole("group", { name: "确认启用对象" })
+      .getByRole("button", { name: "确认", exact: true })
+      .click();
+    if (missingCredentials) {
+      const feedback = page.getByRole("alert").filter({
+        hasText: "TMDB_ACCESS_TOKEN 或 TMDB_TOKEN",
+      });
+      await expect(feedback).toContainText(id);
+      await expect(row).toContainText("已停用");
+    } else {
+      await expect(row).toContainText("已启用");
+    }
+    expect(
+      calls.filter((entry) => entry.path.includes("/analysis/")),
+    ).toHaveLength(0);
+    expect(
+      calls.filter(
+        (entry) =>
+          entry.method === "POST" &&
+          entry.path.endsWith("/objects/metadataPolicies"),
+      ),
+    ).toHaveLength(missingCredentials ? 2 : 1);
+  });
+
   test("metadata policies expose two independent diagnostics without an automatic Provider call", async ({
     page,
   }) => {

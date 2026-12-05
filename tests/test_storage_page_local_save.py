@@ -7,7 +7,6 @@ import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from mediaflow.application.configuration_objects import ConfigurationObjectService
@@ -45,7 +44,7 @@ SECRET_SENTINELS = {
 
 
 class ZeroMutationStorage:
-    """Provider-neutral fake that proves Save only ever performs reads."""
+    """Counts Storage reads and refuses writes."""
 
     def __init__(self, storage_id: str) -> None:
         self.storage_id = storage_id
@@ -59,9 +58,9 @@ class ZeroMutationStorage:
         self.fail = False
 
     def _read(self, operation: str, path: str) -> None:
+        self.read_calls.append(f"{operation}:{path}")
         if self.fail:
             raise PermissionError(f"{self.storage_id} read denied")
-        self.read_calls.append(f"{operation}:{path}")
 
     def stat(self, path: str) -> StorageEntry:
         self._read("stat", path)
@@ -878,40 +877,9 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertIsNone(self.storage_of("local-new"))
         self.assertIsNone(self.storage_of("notes-storage"))
 
-    def test_failed_read_only_evidence_preserves_prior_active(self) -> None:
-        # Only this scenario lets real Storage I/O decide the outcome: the API's
-        # own checked-publication service drops the fake adapter so the successor
-        # read-only check attempts the (missing) Local root.
+    def test_missing_mount_saves_then_explicit_view_check_reports_not_found(self) -> None:
         self.api._configuration_objects._storage_adapters["source-storage"] = None
-        winner = self.configuration.active().revision_id
-        status, failure = request(
-            self.api,
-            f"{SAVE_ROUTE}/source-storage",
-            method="PUT",
-            body=edit_body(
-                self.form_identity("source-storage"),
-                "source-storage",
-                name="Missing Mount",
-                type="local",
-                rootPath=str(self.root / "does-not-exist"),
-            ),
-        )
-        self.assertEqual(status, 409, failure)
-        self.assertEqual(failure["error"]["code"], "storage_storage_check_failed")
-        self.assertEqual(failure["error"]["details"]["durableState"], "active_preserved")
-        self.assertEqual(failure["error"]["details"]["failureCategory"], "not_found")
-        self.assertEqual(failure["error"]["details"]["affectedStorageId"], "source-storage")
-        self.assertEqual(failure["error"]["details"]["affectedStorageName"], "Missing Mount")
-        self.assertIn(
-            "make the configured root available",
-            failure["error"]["details"]["nextAction"],
-        )
-        self.assertEqual(self.configuration.active().revision_id, winner)
-        self.assertEqual(self.storage_of("source-storage")["rootPath"], str(self.root / "source"))
-        self.assertEqual(self.source.mutations, [])
-        self.assertEqual(self.target.mutations, [])
-
-        self.api._configuration_objects._storage_adapters["source-storage"] = self.source
+        path = self.root / "does-not-exist"
         status, saved = request(
             self.api,
             f"{SAVE_ROUTE}/source-storage",
@@ -919,16 +887,37 @@ class StoragePageLocalSaveTests(unittest.TestCase):
             body=edit_body(
                 self.form_identity("source-storage"),
                 "source-storage",
-                name="Recovered Source",
-                type="local",
-                rootPath=str(self.root / "source"),
+                name="Missing Mount",
+                rootPath=str(path),
             ),
         )
         self.assertEqual(status, 200, saved)
-        self.assertEqual(saved["storage"]["name"], "Recovered Source")
+        active = saved["active"]
+        self.assertEqual(self.configuration.active().revision_id, active["revisionId"])
+        self.assertEqual(self.api._runtime_binding.snapshot_id, active["revisionId"])
+        self.assertEqual(self.storage_of("source-storage")["rootPath"], str(path))
+        self.assertEqual(self.source.read_calls + self.target.read_calls, [])
+        self.assertIsNone(
+            self.configuration_repository.get_storage_setup_check(
+                active["revisionId"], "source-storage"
+            )
+        )
+        route = "/api/operations/storage-management/storage/source-storage/check"
+        authority = {
+            "expectedRevisionId": active["revisionId"],
+            "expectedVersion": active["revisionSequence"],
+        }
+        status, check = request(self.api, route, method="POST", body=authority)
+        self.assertEqual(status, 200, check)
+        self.assertEqual(check["status"], "failed")
+        self.assertEqual(check["failureCategory"], "not_found")
 
-    # ------------------------------------------------------------------
-    # Authority, audit, evidence retention and application boundary
+        path.mkdir()
+        status, check = request(self.api, route, method="POST", body=authority)
+        self.assertEqual(status, 200, check)
+        self.assertEqual(check["status"], "passed")
+        self.assertEqual(self.configuration.active().revision_id, active["revisionId"])
+        self.assertEqual(self.source.mutations + self.target.mutations, [])
 
     def test_save_is_backend_authoritative_and_records_redacted_audit(self) -> None:
         status, denied = request(
@@ -1015,33 +1004,29 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual(status, 200, browse)
         self.assertEqual(self.source.mutations, [])
 
-    def test_checked_activation_retains_offline_strategy_and_destination_gates(self) -> None:
-        status, created = request(
-            self.api,
-            SAVE_ROUTE,
-            method="POST",
-            body=self.add_body(rootPath=str(self.root / "source"), name="Gated Local"),
-        )
+    def test_publication_does_not_invoke_or_store_diagnostics(self) -> None:
+        objects = self.api._configuration_objects
+        with (
+            patch.object(
+                objects, "recognition_strategy_test", wraps=objects.recognition_strategy_test
+            ) as strategy,
+            patch.object(
+                objects, "destination_precheck", wraps=objects.destination_precheck
+            ) as destination,
+            patch.object(objects, "storage_check", wraps=objects.storage_check) as storage,
+        ):
+            status, created = request(
+                self.api, SAVE_ROUTE, method="POST", body=self.add_body(name="Offline Local")
+            )
         self.assertEqual(status, 200, created)
+        for probe in (strategy, destination, storage):
+            probe.assert_not_called()
         revision = self.configuration.active()
         detail = self.objects.revision_detail(revision.revision_id)
-        strategy = detail["recognitionStrategyTest"]
-        self.assertIsNotNone(strategy)
-        self.assertEqual(strategy["status"], "completed")
-        # The strategy evidence binds to this exact successor and is current,
-        # proving the offline calculation ran for the published document.
-        self.assertEqual(strategy["revisionId"], revision.revision_id)
-        self.assertFalse(strategy["stale"])
-        precheck = detail["destinationPrecheck"]
-        self.assertIsNotNone(precheck)
-        self.assertEqual(precheck["status"], "completed")
-        self.assertEqual(precheck["revisionId"], revision.revision_id)
-        self.assertFalse(precheck["stale"])
-        checks = {item["storageId"]: item for item in detail["storageChecks"]}
-        self.assertEqual(checks["source-storage"]["status"], "passed")
-        self.assertEqual(checks["media-target"]["status"], "passed")
-        self.assertFalse(checks["source-storage"]["stale"])
-        # Those gates are read-only calculations: no media work exists.
+        self.assertIsNone(detail["recognitionStrategyTest"])
+        self.assertIsNone(detail["destinationPrecheck"])
+        self.assertEqual(detail["storageChecks"], [])
+        self.assertEqual(self.source.read_calls + self.target.read_calls, [])
         connection = sqlite3.connect(self.root / "runtime.sqlite3")
         try:
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
@@ -1049,12 +1034,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
             connection.close()
 
     def test_disabling_a_referenced_storage_is_blocked_by_full_validation(self) -> None:
-        """Disabling cannot leave an enabled library bound to a disabled Storage.
-
-        The bound destination Storage is the edit target, so full successor
-        validation plus its own read-only check reject the change and the
-        previous Active keeps both the enabled Storage and the enabled library.
-        """
+        """Disabling cannot leave an enabled library bound to a disabled Storage."""
 
         winner = self.configuration.active().revision_id
         status, response = request(
@@ -1070,8 +1050,9 @@ class StoragePageLocalSaveTests(unittest.TestCase):
             ),
         )
         self.assertEqual(status, 409, response)
-        self.assertEqual(response["error"]["code"], "storage_storage_check_failed")
-        self.assertIn("disabled", str(response["error"]["details"]["nextAction"]))
+        self.assertEqual(response["error"]["code"], "storage_disable_referenced")
+        self.assertIn("movies", response["error"]["details"]["nextAction"])
+        self.assertEqual(self.source.read_calls + self.target.read_calls, [])
         self.assertEqual(self.configuration.active().revision_id, winner)
         self.assertIsNot(self.storage_of("media-target").get("enabled"), False)
         self.assertEqual(self.target.mutations, [])
@@ -1079,11 +1060,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
     def test_unavailable_secret_reference_fails_closed_with_recovery(self) -> None:
         """A missing deployment-owned credential blocks publication safely.
 
-        The bound destination Storage is switched to SMB referencing an
-        environment variable the deployment never injected: the read-only check
-        fails as `missing_secret` before any adapter or provider call, the
-        previous Active and Storage contents stay exactly as they were, and the
-        projection never leaks the reference value.
+        Switching to SMB requires the named deployment variable before any adapter call.
         """
 
         winner = self.configuration.active().revision_id
@@ -1105,10 +1082,14 @@ class StoragePageLocalSaveTests(unittest.TestCase):
                 },
             ),
         )
-        self.assertEqual(status, 409, response)
-        self.assertEqual(response["error"]["code"], "storage_storage_check_failed")
-        self.assertEqual(response["error"]["details"]["durableState"], "active_preserved")
-        self.assertIn("missing_secret", str(response["error"]["details"]["nextAction"]))
+        self.assertEqual(status, 422, response)
+        self.assertEqual(response["error"]["code"], "configuration_credential_missing")
+        details = response["error"]["details"]
+        self.assertEqual(details["durableState"], "active_preserved")
+        self.assertEqual(details["objectId"], "media-target")
+        self.assertEqual(details["environmentVariables"], ["MF_ABSENT_PASSWORD_REFERENCE"])
+        self.assertIn("MF_ABSENT_PASSWORD_REFERENCE", details["nextAction"])
+        self.assertEqual(self.source.read_calls + self.target.read_calls, [])
         # The prior Active is untouched: the destination remains the Local root.
         self.assertEqual(self.configuration.active().revision_id, winner)
         persisted = self.storage_of("media-target")
@@ -1123,58 +1104,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         for entry in response["error"].values():
             self.assertNotIn("hunter", json.dumps(entry, default=str))
 
-    def test_evidence_persistence_and_runtime_failures_keep_active_and_retry(self) -> None:
-        """Every failed admission preserves the prior Active and mutates nothing."""
-
-        api_objects = self.api._configuration_objects
-        # A failed read-only Storage check for the exact successor. Only a
-        # Enabled Storage being saved also requires a root check, so this journey
-        # edits the bound destination Storage and denies its root read.
-        self.target.fail = True
-        status, response = request(
-            self.api,
-            f"{SAVE_ROUTE}/media-target",
-            method="PUT",
-            body=edit_body(
-                self.form_identity("media-target"),
-                "media-target",
-                name="Bound Destination",
-                rootPath=str(self.root / "target"),
-            ),
-        )
-        self.assertEqual(status, 409, response)
-        self.assertEqual(response["error"]["code"], "storage_storage_check_failed")
-        self.assertEqual(response["error"]["details"]["durableState"], "active_preserved")
-        self.assertEqual(self.configuration.active().revision_id, self.active.revision_id)
-        self.target.fail = False
-
-        # A failed offline Recognition Strategy Test.
-        failed_strategy = SimpleNamespace(
-            status=ConfigurationStrategyTestStatus.FAILED, result=None
-        )
-        with patch.object(api_objects, "recognition_strategy_test", return_value=failed_strategy):
-            status, response = request(
-                self.api, SAVE_ROUTE, method="POST", body=self.add_body(storageId="strategy-fail")
-            )
-        self.assertEqual(status, 409, response)
-        self.assertEqual(response["error"]["code"], "storage_strategy_test_failed")
-        self.assertEqual(self.configuration.active().revision_id, self.active.revision_id)
-
-        # A failed read-only destination precheck.
-        failed_destination = SimpleNamespace(
-            status=ConfigurationDestinationPrecheckStatus.FAILED, result=None
-        )
-        with patch.object(api_objects, "destination_precheck", return_value=failed_destination):
-            status, response = request(
-                self.api,
-                SAVE_ROUTE,
-                method="POST",
-                body=self.add_body(storageId="destination-fail"),
-            )
-        self.assertEqual(status, 409, response)
-        self.assertEqual(response["error"]["code"], "storage_destination_check_failed")
-        self.assertEqual(self.configuration.active().revision_id, self.active.revision_id)
-
+    def test_persistence_and_validation_failures_keep_active(self) -> None:
         # A successor-create persistence failure.
         with patch.object(
             self.configuration_repository,
@@ -1209,22 +1139,6 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual(status, 422, response)
         self.assertEqual(response["error"]["code"], "storage_validation_failed")
 
-        # A runtime-binding failure after a successful activation attempt.
-        with patch.object(
-            api_objects,
-            "activate_checked",
-            side_effect=RuntimeError("simulated activation persistence failure"),
-        ):
-            status, response = request(
-                self.api,
-                SAVE_ROUTE,
-                method="POST",
-                body=self.add_body(storageId="activation-failure"),
-            )
-        self.assertEqual(status, 503, response)
-        self.assertEqual(response["error"]["code"], "storage_persistence_failed")
-        self.assertEqual(self.configuration.active().revision_id, self.active.revision_id)
-
         # The process runtime binding stays the previous usable Active.
         self.assertEqual(self.api._runtime_binding.snapshot_id, self.active.revision_id)
         # None of the failed admissions mutated Storage or created workflow work.
@@ -1234,7 +1148,6 @@ class StoragePageLocalSaveTests(unittest.TestCase):
             "create-failure",
             "validate-failure",
             "invalid-status",
-            "activation-failure",
         ):
             self.assertIsNone(self.storage_of(storage_id))
 
@@ -1350,15 +1263,17 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual(self.configuration.active().revision_id, self.active.revision_id)
 
     def test_known_failure_then_explicit_retry_publishes_once(self) -> None:
-        self.source.fail = True
-        status, response = request(
-            self.api, SAVE_ROUTE, method="POST", body=self.add_body(storageId="retry-storage")
-        )
-        self.assertEqual(status, 409, response)
+        with patch.object(
+            self.configuration_repository, "_insert_audit", side_effect=OSError("write failed")
+        ):
+            status, response = request(
+                self.api, SAVE_ROUTE, method="POST", body=self.add_body(storageId="retry-storage")
+            )
+        self.assertEqual(status, 503, response)
+        self.assertEqual(response["error"]["code"], "storage_persistence_failed")
         self.assertEqual(self.configuration.active().revision_id, self.active.revision_id)
-
-        # The operator repairs the named condition and submits explicitly again.
-        self.source.fail = False
+        self.assertEqual(len(self.configuration_repository.list_revisions()), 1)
+        self.assertEqual(self.configuration._transient_revisions, {})
         status, response = request(
             self.api, SAVE_ROUTE, method="POST", body=self.add_body(storageId="retry-storage")
         )
@@ -1777,30 +1692,40 @@ class StoragePageLocalSaveTests(unittest.TestCase):
                 app_body(rootPath=str(self.root / "source")), actor="operator"
             )
 
-    def test_unreferenced_add_requires_read_check_and_preserves_physical_contents(self):
+    def test_absent_mount_saves_and_missing_secret_rejects_without_media_writes(self):
         marker = self.root / "source" / "keep.mkv"
         marker.write_bytes(b"unchanged media")
-        cases = [
-            self.add_body(rootPath=str(self.root / "missing-mount")),
-            self.add_body(
-                type="smb",
-                rootPath="media",
-                options={
-                    "host": "nas.invalid",
-                    "share": "media",
-                    "usernameEnv": "SMB_USER",
-                    "passwordEnv": "MF_MISSING_STORAGE_SECRET",
-                },
-            ),
-        ]
-        for candidate in cases:
-            with self.subTest(provider=candidate["type"]):
+        status, saved = request(
+            self.api,
+            SAVE_ROUTE,
+            method="POST",
+            body=self.add_body(rootPath=str(self.root / "missing-mount")),
+        )
+        self.assertEqual(status, 200, saved)
+        active = self.configuration.active()
+        candidate = self.add_body(
+            storageId="remote-new",
+            type="smb",
+            rootPath="media",
+            options={
+                "host": "nas.invalid",
+                "share": "media",
+                "usernameEnv": "SMB_USER",
+                "passwordEnv": "MF_MISSING_STORAGE_SECRET",
+            },
+        )
+        with patch.dict(os.environ):
+            for secret in (None, ""):
+                if secret is None:
+                    os.environ.pop("MF_MISSING_STORAGE_SECRET", None)
+                else:
+                    os.environ["MF_MISSING_STORAGE_SECRET"] = secret
                 status, rejected = request(self.api, SAVE_ROUTE, method="POST", body=candidate)
-                self.assertEqual(status, 409, rejected)
-                self.assertEqual(rejected["error"]["code"], "storage_storage_check_failed")
-                self.assertEqual(self.configuration.active().revision_id, self.active.revision_id)
-                self.assertEqual(marker.read_bytes(), b"unchanged media")
-                self.assertIsNone(self.storage_of(candidate["storageId"]))
+                self.assertEqual(status, 422, rejected)
+                self.assertEqual(rejected["error"]["code"], "configuration_credential_missing")
+                self.assertEqual(self.configuration.active(), active)
+                self.assertIsNone(self.storage_of("remote-new"))
+        self.assertEqual(marker.read_bytes(), b"unchanged media")
         self.assertFalse((self.root / "missing-mount").exists())
 
     def test_edit_rejects_null_unsupported_option(self):
@@ -1817,6 +1742,147 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         )
         self.assertEqual(status, 400, rejected)
         self.assertEqual(self.configuration.active().revision_id, self.active.revision_id)
+
+    def test_revision_object_api_rejects_an_older_active_with_same_document_version(self):
+        for storage_id in ("first", "winner"):
+            status, result = request(
+                self.api, SAVE_ROUTE, method="POST", body=self.add_body(storageId=storage_id)
+            )
+            self.assertEqual(status, 200, result)
+            if storage_id == "first":
+                first = result["active"]
+        winner = self.configuration.active()
+        self.assertEqual(first["version"], winner.version)
+        value = {
+            "id": "first",
+            "name": "Updated by object API",
+            "type": "local",
+            "rootPath": str(self.root / "still-missing"),
+        }
+        with patch.object(self.api._configuration_objects, "storage_check") as probe:
+            status, result = request(
+                self.api,
+                f"/api/configuration/revisions/{first['revisionId']}/objects/storages/first",
+                method="PUT",
+                body={"expectedVersion": first["version"], "object": value},
+            )
+            self.assertEqual(status, 409, result)
+            self.assertEqual(result["error"]["code"], "configuration_version_conflict")
+            self.assertEqual(self.configuration.active(), winner)
+
+            status, result = request(
+                self.api,
+                f"/api/configuration/revisions/{winner.revision_id}/objects/storages/first",
+                method="PUT",
+                body={"expectedVersion": winner.version, "object": value},
+            )
+            self.assertEqual(status, 200, result)
+            probe.assert_not_called()
+        self.assertEqual(self.storage_of("first")["rootPath"], value["rootPath"])
+        self.assertEqual(self.api._runtime_binding.snapshot_id, result["revisionId"])
+        self.assertIsNotNone(self.storage_of("winner"))
+
+    def test_old_missing_remote_credential_only_blocks_new_use(self):
+        secret_reference = "MF_TASK63_TEST_OPENLIST"
+        with patch.dict(os.environ):
+            os.environ[secret_reference] = "test-only-credential"
+            status, result = request(
+                self.api,
+                SAVE_ROUTE,
+                method="POST",
+                body=self.add_body(
+                    storageId="offline-openlist",
+                    type="openlist",
+                    rootPath="/",
+                    options={"tokenEnv": secret_reference, "baseUrl": "https://offline.invalid"},
+                ),
+            )
+            self.assertEqual(status, 200, result)
+            del os.environ[secret_reference]
+
+            status, result = request(
+                self.api, SAVE_ROUTE, method="POST", body=self.add_body(storageId="unrelated")
+            )
+            self.assertEqual(status, 200, result)
+            winner = self.configuration.active()
+            for namespace, library in (
+                (
+                    "resource-libraries",
+                    {"resourceLibraryId": "new-source", "storagePath": "incoming"},
+                ),
+                ("media-libraries", {"mediaLibraryId": "new-target", "rootPath": "Movies"}),
+            ):
+                status, result = request(
+                    self.api,
+                    f"/api/{namespace}",
+                    method="POST",
+                    body={
+                        **library,
+                        "name": "New library",
+                        "storageId": "offline-openlist",
+                        "enabled": True,
+                    },
+                )
+                self.assertEqual(status, 422, result)
+                self.assertEqual(
+                    result["error"]["code"], "configuration_credential_missing", result
+                )
+                self.assertEqual(
+                    result["error"]["details"]["environmentVariables"], [secret_reference]
+                )
+                self.assertEqual(self.configuration.active(), winner)
+
+            def authority():
+                active = self.configuration.active()
+                return {
+                    "expectedRevisionId": active.revision_id,
+                    "expectedVersion": active.revision_sequence,
+                    "expectedDigest": active.digest,
+                }
+
+            status, result = request(
+                self.api,
+                f"{SAVE_ROUTE}/offline-openlist/copy",
+                method="POST",
+                body={
+                    **authority(),
+                    "candidate": add_body(
+                        storageId="disabled-copy",
+                        type="openlist",
+                        rootPath="/",
+                        enabled=False,
+                        options={
+                            "tokenEnv": secret_reference,
+                            "baseUrl": "https://offline.invalid",
+                        },
+                    ),
+                },
+            )
+            self.assertEqual(status, 200, result)
+            status, result = request(
+                self.api,
+                f"{SAVE_ROUTE}/disabled-copy/enable",
+                method="POST",
+                body={**authority(), "enabled": True},
+            )
+            self.assertEqual(status, 422, result)
+            self.assertFalse(self.storage_of("disabled-copy")["enabled"])
+
+            status, result = request(
+                self.api,
+                f"{SAVE_ROUTE}/offline-openlist/disable",
+                method="POST",
+                body={**authority(), "enabled": False},
+            )
+            self.assertEqual(status, 200, result)
+            status, result = request(
+                self.api,
+                f"{SAVE_ROUTE}/offline-openlist",
+                method="DELETE",
+                body=authority(),
+            )
+            self.assertEqual(status, 200, result)
+            self.assertEqual(self.source.read_calls + self.target.read_calls, [])
 
     def test_storage_save_command_is_stale_safe_at_application_boundary(self) -> None:
         stale_revision = self.configuration.active()

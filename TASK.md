@@ -1,14 +1,13 @@
 # Task 63.2 — 规则、存储和两类库单项保存只做本地校验
 
-用户已授权规划并激活下一 Task。63.2 是当前活动 Task，Developer 开始实施时转为
-`IN PROGRESS`。范围以已提交的 [Slice 63](SLICE.md) RO-1、RO-2、RO-4 和
+63.2 是当前活动 Task。范围以已提交的 [Slice 63](SLICE.md) RO-1、RO-2、RO-4 和
 AC-01、AC-03、AC-05 的相应部分为准。[开发流程](docs/development-workflow.md)规定交接和验收。
 
 ```text
 Task ID: 63.2
 Task Type: SLICE
 Parent Slice: 63
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: b8ec61cf4df4901a1080637aa7713e0169183f59
 Difficulty: High
 Test Level: T4
@@ -145,3 +144,7 @@ Webhook 签名测试不再阻断表单提交是另一交付，本 Task 不改通
 
 Developer 提交确切候选 SHA、改动与实际受影响测试结果后转为 `READY FOR B REVIEW`。
 B 记录审查范围及 `PASS`／`FIX REQUIRED`，并重评 Slice 63 已交付和未交付结果。
+
+- 单项写入协议没有请求级回执查询。已验证另一请求发布相同值时，媒体库核对仅显示当前值，未确认原请求、未重发。原请求的精确核对仍待决。
+- 存储确认步骤仍显示旧的「保存前会检查配置及连接」提示，来自当前允许清单之外的 `StorageEditDrawer.tsx`。
+- 媒体库根路径改为不存在后，同页列表曾继续显示旧目录；重新进入会按新 Active 报读取失败。同页刷新未改。

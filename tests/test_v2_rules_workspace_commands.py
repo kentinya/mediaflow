@@ -1017,18 +1017,38 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertIn("MediaLibrary", str(caught.exception))
         self.assert_active_unchanged(before)
 
-    def test_metadata_save_fails_closed_when_provider_secret_is_unavailable(self) -> None:
+    def test_metadata_save_checks_credentials_locally_and_accepts_either_variable(self) -> None:
         before = self.configuration.active()
+        route = "/api/operations/rules/objects/metadataPolicies"
+        candidate = {"id": "offline-metadata", "name": "Offline metadata", "providerId": "tmdb"}
         with patch.dict(os.environ, {"TMDB_ACCESS_TOKEN": "", "TMDB_TOKEN": ""}):
-            with self.assertRaises(RulesWorkspaceSaveError) as caught:
-                self.save(
-                    "metadataPolicies",
-                    {"id": "missing-secret", "name": "Missing secret", "providerId": "tmdb"},
+            status, result = self.request(
+                "POST", route, {**self.wire_authority(), "object": candidate}
+            )
+            self.assertEqual(status, 422, result)
+            self.assertEqual(result["error"]["code"], "configuration_credential_missing")
+            details = result["error"]["details"]
+            self.assertEqual(details["objectId"], candidate["id"])
+            self.assertEqual(details["environmentVariables"], ["TMDB_ACCESS_TOKEN", "TMDB_TOKEN"])
+            self.assertTrue(details["anyOf"])
+            self.assertEqual(details["durableState"], "active_preserved")
+            self.assert_active_unchanged(before)
+            self.assertEqual(self.configuration._transient_revisions, {})
+            for index, name in enumerate(details["environmentVariables"]):
+                with patch.dict(os.environ, {name: "local-test-credential"}):
+                    status, result = self.request(
+                        "POST",
+                        route,
+                        {
+                            **self.wire_authority(),
+                            "object": {**candidate, "id": f"offline-metadata-{index}"},
+                        },
+                    )
+                self.assertEqual(status, 200, result)
+                self.assertNotIn("local-test-credential", json.dumps(result))
+                self.assertEqual(
+                    self.api._runtime_binding.snapshot_id, self.configuration.active().revision_id
                 )
-        self.assertEqual(caught.exception.code, "rules_provider_secret_unavailable")
-        self.assertEqual(caught.exception.stage, "reference")
-        self.assertEqual(caught.exception.durable_state, "active_preserved")
-        self.assert_active_unchanged(before)
 
     def test_disabled_media_library_reference_is_blocked_not_substituted(self) -> None:
         document = copy.deepcopy(self.baseline_document)
@@ -1150,28 +1170,13 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
 
         ids = {item["id"] for item in self.active_section("recognitionTypes")}
         published = sorted({"race-a", "race-b"} & ids)
-        # Publication is linearized by the repository fence: the resulting Active is
-        # one immutable successor that never mixes two candidates. Either both wrote
-        # onto one serial chain, or the loser was refused with its own durable state.
-        self.assertEqual(len(published), len(results), (results, errors))
+        self.assertEqual(len(published), 1, (results, errors))
+        self.assertEqual(len(results), 1)
+        self.assertEqual(len(errors), 1)
+        self.assertIn(
+            errors[0], {"ConfigurationVersionConflict", "ConfigurationActivationConflict"}
+        )
         self.assertEqual(self.configuration.active().status.value, "active")
-        if published != ["race-a", "race-b"]:
-            self.assertTrue(errors)
-            # A loser is refused by concurrency fencing, a duplicate identity, or the
-            # single bounded read-only check slot — all retry-safe, never a silent
-            # partial publication.
-            self.assertTrue(
-                set(errors)
-                <= {
-                    "rules_invalid_request",
-                    "rules_duplicate",
-                    "rules_storage_check_failed",
-                    "rules_evidence_failed",
-                    "ConfigurationVersionConflict",
-                    "ConfigurationActivationConflict",
-                },
-                errors,
-            )
         baseline = {item["id"] for item in example_document()["recognitionTypes"]}
         self.assertTrue(baseline <= ids, (baseline, ids))
 

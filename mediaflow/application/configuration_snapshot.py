@@ -1079,6 +1079,46 @@ class ManagedConfigurationService:
         finally:
             self._drop_transient(revision.revision_id)
 
+    def publish_validated_successor(
+        self,
+        revision: ManagedConfigurationRevision,
+        *,
+        active: ManagedConfigurationRevision | None,
+        actor: str,
+        before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
+    ) -> ManagedConfigurationRevision:
+        """Publish an object candidate against the Active used to compose it."""
+
+        baseline = None
+        if active is not None:
+            try:
+                baseline = self.load_published_runtime(active.document)
+            except (ValueError, TypeError, KeyError) as error:
+                raise RuntimeSnapshotUnavailable(
+                    "managed Active configuration is not runtime-consumable; "
+                    "explicit replacement is required",
+                    revision_id=active.revision_id,
+                    version=active.revision_sequence or active.version,
+                    digest=active.digest,
+                    reason="runtime_invalid",
+                ) from error
+        _validate_publication_dependencies(
+            self._loader(copy.deepcopy(revision.document)),
+            baseline,
+            durable_state=(
+                "active_preserved" if active is not None else "no_active_configuration_no_change"
+            ),
+        )
+        if before_publish is not None:
+            before_publish(revision)
+        return self._publish_prepared(
+            revision,
+            actor=actor,
+            previous=active,
+            evidence=(),
+            audit_context=self.transient_audit_context(revision.revision_id),
+        )
+
     def _publish_prepared(
         self,
         revision: ManagedConfigurationRevision,

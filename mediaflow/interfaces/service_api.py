@@ -1432,6 +1432,7 @@ class MediaFlowApi:
                 "denied",
                 422,
             )
+            names = (" 或 " if error.any_of else "、").join(error.environment_variables)
             return self._error(
                 start_response,
                 422,
@@ -1445,8 +1446,10 @@ class MediaFlowApi:
                     "durableState": error.durable_state,
                     "sideEffects": "none",
                     "retrySafe": True,
-                    "nextAction": "set the indicated deployment environment credentials, "
-                    "reload the service environment, then apply the same input again",
+                    "nextAction": (
+                        f"{error.object_kind}「{error.object_id}」缺少部署凭据。"
+                        f"请设置 {names}，重新加载服务环境后再次保存。"
+                    ),
                 },
             )
         except PackageExchangeError as error:
@@ -3968,7 +3971,7 @@ class MediaFlowApi:
                     action="create",
                 )
             else:
-                revision = self._configuration_objects.publish_object(
+                revision = self._publish_configuration_object(
                     kind,
                     object_id=None,
                     value=value,
@@ -4034,7 +4037,7 @@ class MediaFlowApi:
                     raise ValueError(f"{label} copied id must be a string")
                 if new_name is not None and not isinstance(new_name, str):
                     raise ValueError(f"{label} copied name must be a string")
-                revision = self._configuration_objects.publish_object(
+                revision = self._publish_configuration_object(
                     kind,
                     object_id=parts[6],
                     value=None,
@@ -4048,7 +4051,7 @@ class MediaFlowApi:
             else:
                 if set(document) != {"expectedVersion"}:
                     raise ValueError(f"{label} enable/disable requires expectedVersion")
-                revision = self._configuration_objects.publish_object(
+                revision = self._publish_configuration_object(
                     kind,
                     object_id=parts[6],
                     value=None,
@@ -4148,7 +4151,7 @@ class MediaFlowApi:
                     action="update",
                 )
             else:
-                revision = self._configuration_objects.publish_object(
+                revision = self._publish_configuration_object(
                     kind,
                     object_id=parts[6],
                     value=value,
@@ -4213,7 +4216,7 @@ class MediaFlowApi:
             expected = document["expectedVersion"]
             if isinstance(expected, bool) or not isinstance(expected, int):
                 raise ValueError("configuration expectedVersion must be an integer")
-            revision = self._configuration_objects.publish_object(
+            revision = self._publish_configuration_object(
                 kind,
                 object_id=parts[6],
                 value=None,
@@ -8049,6 +8052,26 @@ class MediaFlowApi:
         if ApiPermission.EXECUTE_MANUAL_ORGANIZE not in principal.permissions:
             raise ApiPermissionDenied("principal lacks execute_manual_organize permission")
 
+    def _publish_configuration_object(self, kind: ConfigurationObjectKind, **kwargs):
+        if kind not in ConfigurationObjectService.LOCAL_PUBLICATION_KINDS:
+            return self._configuration_objects.publish_object(kind, **kwargs)
+        with self._runtime_binding_lock:
+            self._refresh_configuration_binding_locked()
+            prepared = []
+            try:
+                revision = self._configuration_objects.publish_object(
+                    kind,
+                    **kwargs,
+                    before_publish=lambda rev: prepared.append(
+                        self._prepare_runtime_binding_for_revision(rev)
+                    ),
+                )
+            except (ConfigurationActivationConflict, ConfigurationVersionConflict):
+                self._refresh_configuration_binding_locked()
+                raise
+            self._publish_runtime_binding(prepared[0])
+            return revision
+
     def _prepare_runtime_binding_for_revision(self, revision):
         """Build a candidate runtime binding before publishing its Active pointer."""
 
@@ -8111,9 +8134,7 @@ class MediaFlowApi:
                 status=503,
                 revision_id=getattr(revision, "revision_id", None),
                 durable_state="active_preserved",
-                side_effects=(
-                    "successor_draft_and_read_only_evidence_retained; Active pointer unchanged"
-                ),
+                side_effects="none",
                 next_action="correct the runtime configuration, refresh, and retry Save",
             ) from error
 
