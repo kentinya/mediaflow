@@ -6880,19 +6880,12 @@ export async function removeStorage(
     "DELETE",
     `${STORAGE_COMMAND_BASE}/${encodeURIComponent(options.storageId)}`,
     { ...options.authority },
-    (payload) => ({
-      removed: {
-        id: String(
-          (payload as Record<string, unknown>).removed &&
-            (
-              (payload as Record<string, unknown>).removed as Record<
-                string,
-                unknown
-              >
-            ).id,
-        ),
-      },
-    }),
+    (payload) => {
+      const id = (payload as { removed?: { id?: unknown } }).removed?.id;
+      if (id !== options.storageId)
+        throw new Error("Invalid Storage removal receipt");
+      return { removed: { id } };
+    },
     fetchImpl,
   );
 }
@@ -7902,6 +7895,7 @@ export interface AutomationRunOnceReadResult {
   readonly code: string | null;
   readonly model?: AutomationRunOnceModel;
   readonly nextAction?: string | null;
+  readonly details?: AutomationMutationFailureDetails;
 }
 
 function runOnceFailure(
@@ -7909,11 +7903,13 @@ function runOnceFailure(
   payload: unknown,
 ): AutomationRunOnceReadResult {
   const failure = discoveryErrorResult(status, payload);
+  const error = optionalRecord(optionalRecord(payload)?.["error"]);
   return {
     ok: false,
     status,
     code: failure.code,
     nextAction: failure.nextAction,
+    ...failureDetailsSpread(error?.["details"]),
   };
 }
 

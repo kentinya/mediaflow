@@ -143,8 +143,8 @@ async function runOnceFromList(page: Page, name: string): Promise<string> {
   const response = await admission;
   const taskId = ((await response.json()) as { taskId?: string }).taskId;
   await expect(
-    page.getByRole("button", { name: "查看本次任务" }),
-  ).toBeVisible();
+    page.locator(".mf-automation-success-toast").getByRole("status"),
+  ).toHaveText("已受理");
   if (!taskId) throw new Error("admitted list link has no Task identity");
   expect(taskId).toMatch(/^[0-9a-f-]{36}$/);
   expect(page.url()).toContain("/operations/automation");
@@ -210,7 +210,7 @@ test("the inventory ignores retired Web filters and reads real metrics and rows"
           call.path === "/api/operations/automation/task-definitions",
       )
       .map((call) => new URL(call.url, page.url()).search),
-  ).toEqual(["?sort=name&limit=20"]);
+  ).toEqual(["?sort=published&limit=20"]);
   const inventoryResponse = await page.request.get(
     "/api/operations/automation/task-definitions",
     { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
@@ -761,9 +761,11 @@ test("two technical failures retain independent evidence without false resolutio
   }
 });
 
-test("the name-ordered list retains real latest results", async ({ page }) => {
+test("the newest-first task list retains real latest results", async ({
+  page,
+}) => {
   // Two definitions, one of which is genuinely run once and one that is never
-  // run. Fixed name ordering must not hide the manual result or fabricate a
+  // run. Newest-first ordering must not hide the manual result or fabricate a
   // result for the never-run definition.
   await publishDefinition(page, {
     sourceScope: "电影",
@@ -795,7 +797,7 @@ test("the name-ordered list retains real latest results", async ({ page }) => {
   await expect(neverRow.getByText("尚无执行")).toBeVisible();
 
   const rows = page.getByRole("table", { name: "自动化任务" }).getByRole("row");
-  // The fixed name order is preserved.
+  // The newly published task precedes the older task.
   await expect
     .poll(async () => {
       const names = await rows.allInnerTexts();
@@ -805,7 +807,7 @@ test("the name-ordered list retains real latest results", async ({ page }) => {
       const never = names.findIndex((value) =>
         value.includes("z-review-never"),
       );
-      return manual >= 0 && never >= 0 && manual < never;
+      return manual >= 0 && never >= 0 && never < manual;
     })
     .toBe(true);
   await expect(

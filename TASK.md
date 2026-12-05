@@ -137,3 +137,9 @@ Next: SAME TASK FIX LOOP
 - Slice 61 结果复点。五标签、首次初始化和只读查看已接通，详情地址待本 Task 修复。
   统一识别配置写入、独立目标库和 Rules／Files／Automation 消费、四类策略表单定稿、操作反馈和原请求核对、
   全新部署的格式边界和新版配置与备份往返仍待接续。继续同一 Task。
+
+## 已合入的独立验收记录
+
+自动化与存储反馈候选已合入；分支上的 B 验收记录见
+[`1b8dbaa8:TASK.md`](https://github.com/kentinya/mediaflow/blob/1b8dbaa8e33c41d69ee1bc7a64ecdc08a8f8f2bc/TASK.md)。
+该验收不改变 Task 61.1 的状态。

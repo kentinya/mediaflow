@@ -19,7 +19,7 @@ export function AutomationRunOnceConfirmDialog({
   readonly resourceLibraryName: string | null;
   readonly submitting: boolean;
   readonly onCancel: () => void;
-  readonly onConfirm: () => Promise<() => void>;
+  readonly onConfirm: () => Promise<(() => void) | undefined>;
 }) {
   const titleId = useId();
   const cancelRef = useRef<HTMLButtonElement | null>(null);
@@ -30,7 +30,9 @@ export function AutomationRunOnceConfirmDialog({
     exit.beginClose(onCancel);
   };
   async function confirm() {
+    if (locked) return;
     const complete = await onConfirm();
+    if (complete === undefined) return;
     exit.beginClose(() => {
       onCancel();
       complete();
@@ -61,6 +63,7 @@ export function AutomationRunOnceConfirmDialog({
       description="确认后才会提交本次运行，不会启用或修改定时计划。"
       closeLabel="关闭运行确认"
       closeDisabled={locked}
+      keepCloseStyle
       onRequestClose={requestClose}
       size="detail"
       cardClassName="mf-automation-confirm-card"
@@ -73,7 +76,7 @@ export function AutomationRunOnceConfirmDialog({
             ref={cancelRef}
             type="button"
             className="mf-button mf-button-secondary"
-            disabled={locked}
+            aria-disabled={locked || undefined}
             onClick={requestClose}
           >
             取消
@@ -81,7 +84,7 @@ export function AutomationRunOnceConfirmDialog({
           <button
             type="button"
             className="mf-button mf-button-primary"
-            disabled={locked}
+            aria-disabled={locked || undefined}
             onClick={() => void confirm()}
           >
             确认运行

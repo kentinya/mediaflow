@@ -1292,6 +1292,7 @@ export interface AutomationDefinitionsPage {
   readonly metrics: AutomationMetricsModel;
   /** Full-population published/enabled/Draft aggregates (page-independent). */
   readonly inventoryCounts: AutomationInventoryCountsModel;
+  readonly capacityReached: boolean;
   /** Newest original admitted run per definition, keyed by definition ID. */
   readonly latestAdmittedRuns: Readonly<
     Record<string, AutomationLatestRunModel>
@@ -1331,6 +1332,7 @@ export function normalizeAutomationDefinitionsPage(
     total: count(source, "total"),
     truncated: flag(source, "truncated"),
     metrics: normalizeAutomationMetrics(source["metrics"]),
+    capacityReached: source["capacityReached"] === true,
     inventoryCounts:
       normalizeInventoryCounts(source["inventoryCounts"]) ??
       normalizeInventoryCounts(

@@ -1,3 +1,4 @@
+import { readOpeningCard } from "../../shared/ui/card-opening-read";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   StorageActiveIdentity,
@@ -27,9 +28,7 @@ export interface StorageDetailNotice {
 
 export interface StorageDetailReadState {
   readonly detail: StorageDetailModel | null;
-  readonly reading: boolean;
   readonly failed: boolean;
-  readonly failureMessage: string | null;
   readonly notice: StorageDetailNotice | null;
 }
 
@@ -469,9 +468,7 @@ function evidenceIsNewer(
 
 const INITIAL_STATE: StorageDetailReadState = {
   detail: null,
-  reading: false,
   failed: false,
-  failureMessage: null,
   notice: null,
 };
 
@@ -486,19 +483,14 @@ export function useStorageDetailCheck(
   intent: StorageViewIntent | null,
   onActiveChange: () => void,
 ): StorageDetailReadState & {
-  readonly retry: () => void;
   readonly withdraw: () => void;
 } {
-  const [retryCount, setRetryCount] = useState(0);
   const intentId = intent?.intentId ?? null;
   const [stateIntentId, setStateIntentId] = useState(intentId);
-  const [state, setState] = useState<StorageDetailReadState>(() => ({
-    ...INITIAL_STATE,
-    reading: intent !== null,
-  }));
+  const [state, setState] = useState<StorageDetailReadState>(INITIAL_STATE);
   if (stateIntentId !== intentId) {
     setStateIntentId(intentId);
-    setState({ ...INITIAL_STATE, reading: intent !== null });
+    setState(INITIAL_STATE);
   }
   const intentRef = useRef(intent);
   const activeChangeRef = useRef(onActiveChange);
@@ -517,6 +509,7 @@ export function useStorageDetailCheck(
   useEffect(() => {
     if (intent === null) return undefined;
     let cancelled = false;
+    const opening = new AbortController();
     const principalId = intent.principalId;
     const generation = authStore.getGeneration();
     const openedAttempt = getAttempt(
@@ -577,9 +570,7 @@ export function useStorageDetailCheck(
           setState((previous) => ({
             ...previous,
             detail: refreshed,
-            reading: false,
             failed: false,
-            failureMessage: null,
           }));
           return;
         }
@@ -754,14 +745,15 @@ export function useStorageDetailCheck(
 
     void (async () => {
       try {
-        const detail = await fetchStorageDetail(principalId, intent.storageId);
+        const detail = await readOpeningCard(
+          (read) => fetchStorageDetail(principalId, intent.storageId, read),
+          opening.signal,
+        );
         if (!isCurrent()) return;
         setState((previous) => ({
           ...previous,
           detail,
-          reading: false,
           failed: false,
-          failureMessage: null,
         }));
         if (
           detail.storage.id !== intent.storageId ||
@@ -854,13 +846,7 @@ export function useStorageDetailCheck(
         if (rejected) activeChangeRef.current();
         setState({
           detail: null,
-          reading: false,
           failed: true,
-          failureMessage: rejected
-            ? "该存储已不在当前 Active 配置中。请关闭详情，待清单读回后重新选择。"
-            : openedAttempt?.phase === "unknown"
-              ? "无法读取该存储的详情，上次检查结果仍未知。请确认 MediaFlow 服务可用后重新读取；系统不会重发检查。"
-              : "无法读取该存储的详情；已有配置未被本次读取修改。请确认当前 Active 与 API 可用后重试，或返回存储清单。",
           notice: null,
         });
       }
@@ -868,16 +854,13 @@ export function useStorageDetailCheck(
 
     return () => {
       cancelled = true;
+      opening.abort();
       unsubscribe();
     };
-  }, [intent, retryCount]);
+  }, [intent]);
 
   return {
     ...state,
-    retry: () => {
-      setState((previous) => ({ ...previous, reading: true }));
-      setRetryCount((value) => value + 1);
-    },
     withdraw,
   };
 }

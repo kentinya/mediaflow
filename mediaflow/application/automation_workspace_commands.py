@@ -51,6 +51,7 @@ from mediaflow.domain.organizer import ConflictStrategy
 from mediaflow.domain.security import ApiPermission
 from mediaflow.infrastructure.strategy_user_configuration import parse_organize_policy
 
+AUTOMATION_DEFINITION_CAP = 10_000
 MAX_DEFINITION_ID_LENGTH = 64
 MAX_DEFINITION_NAME_LENGTH = 120
 MAX_DEFINITION_SCOPE_LENGTH = AutomationTaskDefinition.MAX_SCOPE_LENGTH
@@ -1987,6 +1988,17 @@ class AutomationWorkspaceCommandService:
         before_publish: Callable[[ManagedConfigurationRevision], object] | None,
     ) -> ManagedConfigurationRevision:
         definition_id = str(normalized.get("id"))
+        if object_id is None and len(self._active_ids(active)) >= AUTOMATION_DEFINITION_CAP:
+            raise AutomationDefinitionSaveError(
+                "automation_definition_capacity",
+                "the Automation definition limit has been reached",
+                status=409,
+                definition_id=definition_id,
+                stage="compose",
+                durable_state="active_unchanged",
+                side_effects="none",
+                next_action="remove an unused Automation definition before adding another",
+            )
         draft = self._successor(active)
         try:
             edited = self._objects.mutate(

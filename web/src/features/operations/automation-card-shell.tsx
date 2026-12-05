@@ -11,7 +11,14 @@
  * leave and reopen.
  */
 
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Button } from "../../shared/ui/Button";
 import {
   useBodyScrollLock,
@@ -33,6 +40,7 @@ export function prefersReducedMotion(): boolean {
 }
 
 export interface AutomationCardExitOptions {
+  readonly ready?: boolean;
   readonly onClose: () => void;
   /**
    * Whether leaving now would abandon an in-flight command or unsaved input.
@@ -94,6 +102,7 @@ export function useAutomationCardExit(
   options: AutomationCardExitOptions,
 ): AutomationCardExit {
   const { onClose, shouldBlockLeave, hasUnsavedInput, isSubmitting } = options;
+  const ready = options.ready ?? true;
   const layerRef = useRef<HTMLDivElement | null>(null);
   const invokerRef = useRef<Element | null>(
     typeof document === "undefined" ? null : document.activeElement,
@@ -176,6 +185,7 @@ export function useAutomationCardExit(
   // invoker is captured at mount; focus returns to it when the card unmounts,
   // or to the fallback list entry after a route-level open/close.
   useEffect(() => {
+    if (!ready) return;
     const layer = layerRef.current;
     const focusables = () =>
       Array.from(
@@ -184,7 +194,12 @@ export function useAutomationCardExit(
         ) ?? [],
       ).filter((element) => element.offsetParent !== null);
     const handleKey = (event: KeyboardEvent) => {
-      if (!interactiveRef.current) return;
+      // The directory picker is a sibling of the form inside this layer.
+      if (
+        !interactiveRef.current ||
+        layer?.querySelector(":scope > [data-modal-card]")
+      )
+        return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -214,7 +229,7 @@ export function useAutomationCardExit(
     return () => {
       document.removeEventListener("keydown", handleKey, true);
     };
-  }, []);
+  }, [ready]);
 
   // The card owns the viewport while open: background scrolling and
   // interaction stop, and the sibling list surface is inert. The shared lock
@@ -223,9 +238,10 @@ export function useAutomationCardExit(
   // state so an interrupted close cannot leave a lock or padding behind. The
   // suspended form stays mounted behind the confirmation, so this lock spans
   // both cards and releases only when the journey really ends.
-  useBodyScrollLock();
+  useBodyScrollLock(ready);
 
   useEffect(() => {
+    if (!ready) return;
     const layer = layerRef.current;
     const parent = layer?.parentElement;
     if (layer === null || parent === null || parent === undefined) return;
@@ -235,16 +251,22 @@ export function useAutomationCardExit(
     );
     const previous = siblings.map((child) => child.hasAttribute("inert"));
     for (const sibling of siblings) sibling.setAttribute("inert", "");
+    if (layer && !layer.contains(document.activeElement)) {
+      layer
+        .querySelector<HTMLElement>(".mf-automation-create-close")
+        ?.focus({ preventScroll: true });
+    }
     return () => {
       siblings.forEach((sibling, index) => {
         if (!previous[index]) sibling.removeAttribute("inert");
       });
     };
-  }, []);
+  }, [ready]);
 
-  useEffect(
-    () => () => {
-      const invoker = invokerRef.current;
+  useEffect(() => {
+    if (!ready) return;
+    const invoker = invokerRef.current;
+    return () => {
       if (
         invoker instanceof HTMLElement &&
         invoker !== document.body &&
@@ -261,10 +283,8 @@ export function useAutomationCardExit(
           entry?.focus({ preventScroll: true });
         }, 0);
       }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
+    };
+  }, [ready, options.focusReturnId]);
 
   const resetExit = () => {
     exit.reset();
@@ -308,6 +328,17 @@ export interface AutomationCardShellProps {
   readonly hidden?: boolean;
   readonly inert?: boolean;
   readonly children: ReactNode;
+}
+
+const AutomationCardLayerContext = createContext<{
+  readonly layerRef: RefObject<HTMLDivElement | null>;
+  readonly active: boolean;
+} | null>(null);
+
+export function useAutomationCardLayer() {
+  const layer = useContext(AutomationCardLayerContext);
+  if (layer === null) throw new Error("Automation fields require a card layer");
+  return layer;
 }
 
 /** The card layer, backdrop, dialog section and Chinese header. */
@@ -364,13 +395,21 @@ export function AutomationCardShell({
             type="button"
             className="mf-automation-create-close"
             aria-label={closeLabel}
-            disabled={closeDisabled}
-            onClick={onRequestClose}
+            aria-disabled={closeDisabled || undefined}
+            onClick={() => {
+              if (!closeDisabled) onRequestClose();
+            }}
           >
             ×
           </button>
         </header>
-        <div className="mf-automation-create-body">{children}</div>
+        <div className="mf-automation-create-body">
+          <AutomationCardLayerContext.Provider
+            value={{ layerRef, active: !closing && !hidden && !inert }}
+          >
+            {children}
+          </AutomationCardLayerContext.Provider>
+        </div>
       </section>
     </div>
   );

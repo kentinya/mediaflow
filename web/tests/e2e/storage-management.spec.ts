@@ -1170,7 +1170,7 @@ test.describe("Storage management", () => {
     await copy.getByRole("button", { name: "保存副本" }).click();
     await expect(copy.getByText(/复制源或当前 Active 已变化/)).toBeVisible();
     await expect(copy.getByRole("button", { name: "保存副本" })).toBeDisabled();
-    await copy.getByRole("button", { name: "核实当前状态" }).click();
+    await copy.getByRole("button", { name: "重新读取" }).click();
     await expect(copy.getByText(/复制源配置未变化/)).toBeVisible();
     await expect(copy.getByRole("button", { name: "保存副本" })).toBeEnabled();
     await expect(copy.getByText("retained-stale-copy-recheck")).toBeVisible();
@@ -1438,6 +1438,8 @@ test.describe("Storage management", () => {
           await expect.poll(() => readingDetail).toBe(true);
           await expect(card).toHaveCount(0);
           await expect(more).toHaveText("更多");
+          await expect(more).not.toHaveAttribute("aria-disabled");
+          await expect(page.locator(".mf-modal-layer")).toHaveCount(0);
           expect(writes).toBe(0);
           detail.release();
 
@@ -1453,6 +1455,7 @@ test.describe("Storage management", () => {
           ).toBeDisabled();
           expect(await snapshot()).toEqual(ready);
           await expect(more).toHaveText("更多");
+          await expect(more).not.toHaveAttribute("aria-disabled");
           await page.keyboard.press("Enter");
           await page.keyboard.press("Escape");
           await expect(card).toBeVisible();
@@ -1497,7 +1500,7 @@ test.describe("Storage management", () => {
     });
   }
 
-  test("removal verification marks only the original status cell after the card fades", async ({
+  test("starts the removal fade two seconds after confirmation with only an upper-right warning", async ({
     page,
   }) => {
     await resetStorage(page);
@@ -1518,64 +1521,52 @@ test.describe("Storage management", () => {
     const columns = page.getByRole("columnheader");
     const headers = await columns.allTextContents();
     const neighborTop = (await neighbor.boundingBox())!.y;
-    const marker = page.getByText("移除待确认", { exact: true });
+    const warning = page.getByText("结果暂未确认，请刷新页面核对。");
     const paused = await page.addStyleTag({
       content:
         ".mf-modal-layer-exiting > .mf-modal-backdrop { animation-play-state: paused; }",
     });
     let writes = 0;
-    let exactReads = 0;
-    let listUnavailable = true;
+    let finishWrite = () => {};
+    const heldWrite = new Promise<void>((resolve) => {
+      finishWrite = resolve;
+    });
     await page.route("**/api/storages/openlist-media", async (route) => {
       writes += 1;
+      await heldWrite;
       await route.abort("connectionreset");
     });
-    await page.route("**/api/storages/openlist-media/edit", async (route) => {
-      exactReads += 1;
-      await route.continue();
-    });
-    await page.route(
-      /\/api\/operations\/storage-management\/inventory.*$/,
-      async (route) => {
-        if (listUnavailable) await route.abort("connectionreset");
-        else await route.continue();
-      },
-    );
 
-    await confirm.click();
-    await expect(page.locator(".mf-modal-layer-exiting")).toHaveCount(1);
-    await expect(remove.getByRole("alert")).toHaveCount(0);
-    await expect(marker).toHaveCount(0);
-    expect((await neighbor.boundingBox())!.y).toBe(neighborTop);
-    await paused.evaluate((style) => (style as HTMLStyleElement).remove());
+    await page.clock.install();
+    // Advance off real time so the deadline is measured from the actual click.
+    await page.clock.pauseAt(new Date(Date.now() + 1000));
+    try {
+      await confirm.click({ force: true });
+      await expect.poll(() => writes).toBe(1);
+      await page.clock.runFor(1999);
+      await expect(remove).toBeVisible();
+      await expect(remove.getByRole("alert")).toHaveCount(0);
+      await expect(warning).toHaveCount(0);
+      await expect(page.locator(".mf-modal-layer-exiting")).toHaveCount(0);
+      await page.clock.runFor(1);
+      await expect(page.locator(".mf-modal-layer-exiting")).toHaveCount(1);
+      await expect(warning).toBeVisible();
+      expect((await neighbor.boundingBox())!.y).toBe(neighborTop);
+    } finally {
+      finishWrite();
+      await paused.evaluate((style) => (style as HTMLStyleElement).remove());
+      await page.clock.resume();
+    }
 
     await expect(remove).toHaveCount(0);
-    await expect(marker).toHaveCount(1);
-    const statusCell = row.getByRole("cell").filter({ has: marker });
-    await expect(statusCell).toHaveText(/已启用.*移除待确认/);
+    await expect(row.getByText("已启用", { exact: true })).toBeVisible();
     expect(await columns.allTextContents()).toEqual(headers);
     expect((await neighbor.boundingBox())!.y).toBe(neighborTop);
-    expect(
-      await marker.evaluate((element) => {
-        const cell = element.closest("td")!;
-        return (
-          element.getBoundingClientRect().right <=
-          cell.getBoundingClientRect().right
-        );
-      }),
-    ).toBe(true);
-    await expect(page.getByText("有待核对的存储操作")).toHaveCount(0);
-    await expect(page.getByText(/^已核对：/)).toHaveCount(0);
-
-    listUnavailable = false;
-    await page.getByRole("button", { name: "重新读取" }).click();
-    await expect.poll(() => exactReads).toBe(2);
-    await expect(marker).toHaveCount(1);
-    await more.click();
+    await expect(page.getByText("移除待确认")).toHaveCount(0);
     await expect(
-      row.getByRole("menuitem", { name: "移除配置" }),
-    ).toBeDisabled();
-    await expect(row.getByRole("menuitem", { name: "复制" })).toBeEnabled();
+      page.getByRole("button", { name: "核对移除结果" }),
+    ).toHaveCount(0);
+    await expect(page.getByText(/^已核对：/)).toHaveCount(0);
     expect(writes).toBe(1);
   });
 
@@ -1957,7 +1948,7 @@ test.describe("Storage management", () => {
     });
     await copy.getByRole("button", { name: "保存副本" }).click();
     await expect(copy.getByText(/复制源或当前 Active 已变化/)).toBeVisible();
-    await copy.getByRole("button", { name: "核实当前状态" }).click();
+    await copy.getByRole("button", { name: "重新读取" }).click();
     await expect(copy.getByRole("button", { name: "保存副本" })).toBeEnabled();
     await expect(copy.getByText("bounded-copy")).toBeVisible();
   });
@@ -2529,6 +2520,8 @@ test.describe("Storage management", () => {
           return {
             label: primary.textContent?.trim() ?? null,
             width: Math.round(primary.getBoundingClientRect().width),
+            color: getComputedStyle(primary).color,
+            background: getComputedStyle(primary).backgroundColor,
             bodyTop: Math.round(formTop - box.top),
             bodyHeight: body?.clientHeight ?? 0,
             // Absolute page position of the confirmation summary the operator
@@ -2560,8 +2553,10 @@ test.describe("Storage management", () => {
       // confirmation summary and the footer never move across the states.
       expect(pending.label).toBe(scenario.primary);
       expect(after.label).toBe(scenario.primary);
-      expect(pending.width).toBe(before.width);
       expect(pending).toMatchObject({
+        width: before.width,
+        color: before.color,
+        background: before.background,
         bodyTop: before.bodyTop,
         bodyHeight: before.bodyHeight,
         summaryTop: before.summaryTop,
@@ -2636,10 +2631,16 @@ test.describe("Storage management", () => {
     expect(row).toBeVisible();
   });
 
-  for (const action of ["edit", "copy", "edit without motion"] as const) {
+  for (const action of [
+    "add",
+    "edit",
+    "copy",
+    "edit without motion",
+  ] as const) {
     test(`storage feedback waits for the ${action} save exit before highlighting`, async ({
       page,
     }) => {
+      const adding = action === "add";
       const copying = action === "copy";
       const reducedMotion = action === "edit without motion";
       await page.emulateMedia({
@@ -2648,12 +2649,21 @@ test.describe("Storage management", () => {
       await resetStorage(page);
       await connect(page);
       await openStorageManagement(page);
-      const name = copying ? "平稳退场副本" : "平稳退场编辑";
+      const name = adding
+        ? "平稳退场新增"
+        : copying
+          ? "平稳退场副本"
+          : "平稳退场编辑";
       const source = page.getByRole("row").filter({ hasText: "本地媒体" });
       const drawer = copying
         ? page.getByRole("dialog", { name: "复制存储" })
-        : storageDrawer(page, "local-media");
-      if (copying) {
+        : adding
+          ? storageDrawer(page)
+          : storageDrawer(page, "local-media");
+      if (adding) {
+        await page.getByRole("button", { name: "+ 添加存储" }).click();
+        await fillLocalAdd(drawer, "smooth-add", "/media/stable", name);
+      } else if (copying) {
         await source.getByLabel(/更多操作/).click();
         await source.getByRole("menuitem", { name: "复制" }).click();
         await fillCopy(drawer, "smooth-copy", name);
@@ -2666,8 +2676,8 @@ test.describe("Storage management", () => {
       }
 
       // Keep the write pending and pause only the real CSS backdrop exit.
-      // The ready list may update, but neither an elapsed JS timer nor the
-      // card animation finishing can remove a still-opaque backdrop.
+      // The readback must not update the visible table while the backdrop
+      // is still opaque, even if the card animation itself finishes.
       const paused = await page.addStyleTag({
         content:
           ".mf-modal-layer-exiting > .mf-modal-backdrop { animation-play-state: paused; }",
@@ -2676,10 +2686,12 @@ test.describe("Storage management", () => {
       const pending = new Promise<void>((resolve) => {
         releaseWrite = resolve;
       });
-      const path = copying
-        ? "/api/storages/local-media/copy"
-        : "/api/storages/local-media";
-      const method = copying ? "POST" : "PUT";
+      const path = adding
+        ? "/api/storages"
+        : copying
+          ? "/api/storages/local-media/copy"
+          : "/api/storages/local-media";
+      const method = adding || copying ? "POST" : "PUT";
       let writes = 0;
       await page.route(`**${path}`, async (route) => {
         if (route.request().method() === method) {
@@ -2710,8 +2722,16 @@ test.describe("Storage management", () => {
           request.method() === method &&
           new URL(request.url()).pathname === path,
       );
+      const readback = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname ===
+          "/api/operations/storage-management/inventory",
+      );
       await drawer
-        .getByRole("button", { name: copying ? "保存副本" : "保存并激活" })
+        .getByRole("button", {
+          name: adding ? "保存" : copying ? "保存副本" : "保存并激活",
+          exact: true,
+        })
         .click();
       await arrived;
       const during = await background();
@@ -2719,7 +2739,7 @@ test.describe("Storage management", () => {
       expect(during).toEqual(before);
 
       const toast = page.getByText(
-        `已${copying ? "复制" : "保存"}存储「${name}」。`,
+        `已${adding ? "添加" : copying ? "复制" : "保存"}存储「${name}」。`,
       );
       const row = page
         .locator(".mf-storage-table tbody tr")
@@ -2728,12 +2748,13 @@ test.describe("Storage management", () => {
         ".mf-modal-layer-exiting > .mf-modal-backdrop",
       );
       await expect(toast).toBeVisible();
-      await expect(row).toHaveCount(1);
+      expect((await readback).ok()).toBe(true);
       if (!reducedMotion) {
         // Longer than the previous 160ms timeout, while the animation is paused.
         await page.waitForTimeout(250);
         await expect(backdrop).toHaveCSS("opacity", "1");
         await expect(drawer).toHaveCount(1);
+        await expect(row).toHaveCount(0);
         await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
         await paused.evaluate((style) => (style as HTMLStyleElement).remove());
       }
@@ -2800,7 +2821,7 @@ test.describe("Storage management", () => {
     // in place and no row is inserted optimistically.
     const toast = page.getByText("已保存存储「NAS 媒体慢读名称」。");
     await expect(toast).toBeVisible();
-    await expect(page.getByText("已保存，正在更新清单。")).toBeVisible();
+    await expect(page.getByText(/正在更新清单/)).toHaveCount(0);
     await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
     await expect(
       page.getByRole("row").filter({ hasText: "NAS 媒体" }),
@@ -2950,7 +2971,7 @@ test.describe("Storage management", () => {
     // The confirmed write keeps its short message; the waiting reread keeps the
     // last page, its paging block and the table where the operator was reading.
     await expect(page.getByText("已保存存储「末页读回名称」。")).toBeVisible();
-    await expect(page.getByText("已保存，正在更新清单。")).toBeVisible();
+    await expect(page.getByText(/正在更新清单/)).toHaveCount(0);
     await expect(
       page.getByRole("row").filter({ hasText: "本地存储 101" }),
     ).toBeVisible();
@@ -3045,7 +3066,7 @@ test.describe("Storage management", () => {
     await expect(
       drawer.getByRole("button", { name: "保存并激活" }),
     ).toBeDisabled();
-    await drawer.getByRole("button", { name: "核实当前状态" }).click();
+    await drawer.getByRole("button", { name: "重新读取" }).click();
     await expect(drawer.getByText(/已核实当前存储/)).toBeVisible();
     await expect(
       drawer.getByRole("button", { name: "保存并激活" }),
@@ -3073,7 +3094,7 @@ test.describe("Storage management", () => {
     ).toBeVisible();
   });
 
-  test("an unknown Save outcome requires explicit state verification", async ({
+  test("an unknown Add closes without requiring manual verification", async ({
     page,
   }) => {
     await resetStorage(page, "?saveFail=unknown");
@@ -3094,21 +3115,15 @@ test.describe("Storage management", () => {
     await drawer.getByRole("button", { name: "保存" }).click();
 
     await expect(
-      drawer.getByText(/请先核实当前 Active 状态，再决定是否再次提交/),
+      page.getByText("结果暂未确认，请刷新页面核对。"),
     ).toBeVisible();
-    // Save is blocked until the operator verifies the durable state.
-    const saveButton = drawer.getByRole("button", {
-      name: "保存",
-      exact: true,
-    });
-    await expect(saveButton).toBeDisabled();
+    await expect(drawer).toHaveCount(0);
     await expect(
-      drawer.getByRole("button", { name: "核实当前状态" }),
-    ).toBeEnabled();
-
-    await drawer.getByRole("button", { name: "核实当前状态" }).click();
-    await expect(saveButton).toBeEnabled();
-    // Verification only re-read state; it never replayed the write.
+      page.getByRole("button", { name: "核实当前状态" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("row").filter({ hasText: "local-unknown" }),
+    ).toHaveCount(0);
     expect(submits).toHaveLength(1);
   });
 

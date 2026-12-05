@@ -395,6 +395,34 @@ async function openCopyCard(
   return dialog;
 }
 
+function copyWrites(calls: Call[]) {
+  return calls.filter(
+    (call) =>
+      call.method === "POST" &&
+      call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
+  );
+}
+
+function copyReads(calls: Call[]) {
+  return calls.filter(
+    (call) =>
+      call.method === "GET" &&
+      call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`),
+  );
+}
+
+function retainedCopy() {
+  const value = window.sessionStorage.getItem(
+    `${LIST_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
+  );
+  return value === null
+    ? null
+    : (JSON.parse(value) as {
+        candidateId: string;
+        requestId: string;
+      });
+}
+
 afterEach(() => {
   cleanup();
   authStore.clearToken();
@@ -452,28 +480,22 @@ describe("Automation list Copy", () => {
       itemLimit: 7,
       enabled: false,
     };
+    let published = false;
     const calls = recordingFetch((call) => {
       if (
         call.method === "POST" &&
         call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
       ) {
+        published = true;
         return jsonResponse(copyPublication(editedCopy));
       }
-      if (call.url.includes("cursor=page-2")) {
-        return jsonResponse({
-          ...listDocument([editedCopy]),
-          total: 2,
-          previous_cursor: "page-1",
-        });
-      }
-      return baseResponder({
-        ...listDocument(),
-        total: 2,
-        truncated: true,
-        next_cursor: "page-2",
-      })(call);
+      return baseResponder(
+        listDocument(
+          published ? [editedCopy, definitionDocument()] : undefined,
+        ),
+      )(call);
     });
-    const { table, router } = await renderConnected();
+    const { table } = await renderConnected();
     const dialog = await openCopyCard(user, table);
     const name = within(dialog).getByLabelText(/任务名称/);
     await user.clear(name);
@@ -481,7 +503,12 @@ describe("Automation list Copy", () => {
     const limit = within(dialog).getByLabelText(/处理上限/);
     await user.clear(limit);
     await user.type(limit, "7");
-    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method !== "GET" && !call.url.endsWith("/schedule-preview"),
+      ),
+    ).toHaveLength(0);
 
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     await waitFor(() =>
@@ -509,27 +536,15 @@ describe("Automation list Copy", () => {
         itemLimit: 7,
       },
     });
-    // The copy is on the next page. Its absence from the original page must
-    // not persist as a toast claim when the operator turns the page.
     expect(
-      await screen.findByText(
-        /已保存停用副本「Edited copy」；来源任务和运行授权保持不变。/,
-      ),
+      await screen.findByText("已保存停用副本「Edited copy」。"),
     ).toBeVisible();
-    expect(
-      await screen.findByText(/本页未显示该任务，可翻页查看/),
-    ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "下一页" }));
-    expect(
-      await screen.findByText("Edited copy", { exact: true }),
-    ).toBeVisible();
-    expect(screen.queryByText(/本页未显示该任务/)).toBeNull();
-    await user.click(screen.getByRole("button", { name: "编辑副本" }));
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe(
-        `/operations/automation/lifecycle/${COPY_ID}`,
-      ),
-    );
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const rows = table.getAllByRole("row");
+    expect(within(rows[1]!).getByText("Edited copy")).toBeVisible();
+    expect(within(rows[2]!).getByText("Nightly automation")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "下一页" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "编辑副本" })).toBeNull();
   });
 
   it("keeps the submitted copy form while Save is in flight", async () => {
@@ -558,27 +573,31 @@ describe("Automation list Copy", () => {
     // result and must not replace the card with a reconciliation block.
     expect(dialog.querySelector("form")).toBe(form);
     expect(within(dialog).getByLabelText(/任务名称/)).toBe(name);
-    expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
+    const save = within(dialog).getByRole("button", { name: "保存" });
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(save).toBeEnabled();
     expect(within(dialog).queryByText("复制结果待核对")).toBeNull();
     expect(within(dialog).queryByText("正在保存…")).toBeNull();
-    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    await user.click(save);
+    await user.type(name, "not accepted");
+    expect(name).toHaveValue("Nightly automation（副本）");
+    expect(copyWrites(calls)).toHaveLength(1);
+    expect(copyReads(calls)).toHaveLength(0);
 
-    completeCopy?.(jsonResponse({ error: { code: "unavailable" } }, 503));
-    // Only after the response ends unknown does the read-only reconciliation
-    // entry appear. It floats over the pinned footer; the submitted form keeps
-    // its exact node and the primary action stays closed for a repeat command.
-    expect(await within(dialog).findByText("复制结果待核对")).toBeVisible();
+    completeCopy?.(
+      jsonResponse({ error: { code: "configuration_version_conflict" } }, 409),
+    );
+    expect(await within(dialog).findByText("复制未生效")).toBeVisible();
     expect(dialog.querySelector("form")).toBe(form);
     expect(within(dialog).getByLabelText(/任务名称/)).toBe(name);
-    expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
-    expect(
-      within(dialog).getByRole("button", { name: "核对复制结果" }),
-    ).toBeVisible();
-    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    expect(name).toHaveValue("Nightly automation（副本）");
+    expect(copyWrites(calls)).toHaveLength(1);
+    expect(copyReads(calls)).toHaveLength(0);
   });
 
   it("keeps a lost response pending and reconciles the exact submitted candidate", async () => {
     const user = userEvent.setup();
+    let stored: ReturnType<typeof retainedCopy> = null;
     const calls = recordingFetch((call) => {
       if (
         call.method === "POST" &&
@@ -590,6 +609,7 @@ describe("Automation list Copy", () => {
         call.method === "GET" &&
         call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`)
       ) {
+        stored = retainedCopy();
         return jsonResponse(
           copyIntentDocument({
             committed: true,
@@ -617,181 +637,56 @@ describe("Automation list Copy", () => {
     const { table } = await renderConnected();
     const dialog = await openCopyCard(user, table);
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
-    expect(await within(dialog).findByText("复制结果待核对")).toBeVisible();
     expect(
-      calls.filter(
-        (call) =>
-          call.method === "POST" &&
-          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
-      ),
-    ).toHaveLength(1);
-
-    const stored = JSON.parse(
-      String(
-        window.sessionStorage.getItem(
-          `${LIST_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-        ),
-      ),
-    ) as { candidateId: string; requestId: string };
-    expect(stored.candidateId).toBe(COPY_ID);
-    expect(stored.requestId).toMatch(/^copy-[0-9a-f]{32}$/);
-    await user.click(
-      within(dialog).getByRole("button", { name: "核对复制结果" }),
-    );
-    expect(
-      await screen.findByRole("button", { name: "编辑副本" }),
+      await screen.findByText("已核对：已复制「Frozen tab copy」。"),
     ).toBeVisible();
     expect(
-      screen.getByText(/当前保存状态与本次发布一致，来源任务保持不变。/),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole("heading", {
-        name: /本次复制已发布，副本之后已变更|本次复制已发布，副本当前已移除/,
-      }),
+      within(dialog).queryByRole("button", { name: "核对复制结果" }),
     ).toBeNull();
-    const reconcile = calls.find(
-      (call) =>
-        call.method === "GET" &&
-        call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`),
-    );
-    expect(reconcile?.url).toContain(`candidateId=${COPY_ID}`);
-    expect(reconcile?.url).toContain(`requestId=${stored.requestId}`);
-    expect(
-      calls.filter(
-        (call) =>
-          call.method === "POST" &&
-          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
-      ),
-    ).toHaveLength(1);
-    expect(
-      window.sessionStorage.getItem(
-        `${LIST_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-      ),
-    ).toBeNull();
-  });
+    expect(screen.queryByText("结果暂未确认，请刷新页面核对。")).toBeNull();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
 
-  it("reports a later renamed and enabled copy separately from the committed result", async () => {
-    const user = userEvent.setup();
-    const calls = recordingFetch((call) => {
-      if (
-        call.method === "POST" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
-      ) {
-        return jsonResponse({ error: { code: "unavailable" } }, 503);
-      }
-      if (
-        call.method === "GET" &&
-        call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`)
-      ) {
-        return jsonResponse(
-          copyIntentDocument({
-            committed: true,
-            committedDefinitionId: COPY_ID,
-            committedName: "Frozen tab copy",
-            currentDefinitionState: "modified",
-            currentDefinition: {
-              id: COPY_ID,
-              name: "Enabled renamed copy",
-              enabled: true,
-            },
-            observedCommands: 1,
-            lastObserved: {
-              auditId: "audit-copy-modified",
-              action: "copy",
-              occurredAt: "2026-03-15T20:00:00+00:00",
-              candidateId: COPY_ID,
-              published: true,
-            },
-          }),
-        );
-      }
-      return baseResponder()(call);
+    const [post] = copyWrites(calls);
+    expect(copyWrites(calls)).toHaveLength(1);
+    expect(copyReads(calls)).toHaveLength(1);
+    expect(post?.body?.requestId).toMatch(/^copy-[0-9a-f]{32}$/);
+    expect(stored).toMatchObject({
+      candidateId: COPY_ID,
+      requestId: post?.body?.requestId,
     });
-    const { table, router } = await renderConnected();
-    const dialog = await openCopyCard(user, table);
-    await user.click(within(dialog).getByRole("button", { name: "保存" }));
-    expect(await within(dialog).findByText("复制结果待核对")).toBeVisible();
-    await user.click(within(dialog).getByRole("button", { name: "关闭" }));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "复制自动化任务" }),
-      ).toBeNull(),
+    expect(copyReads(calls)[0]?.url).toContain(`candidateId=${COPY_ID}`);
+    expect(copyReads(calls)[0]?.url).toContain(
+      `requestId=${String(post?.body?.requestId)}`,
     );
-
-    await user.click(
-      sourceRow(table).getByRole("button", { name: "核对复制结果" }),
+    expect(copyReads(calls)[0]?.url).toContain(
+      `expectedRevisionId=${ACTIVE_REVISION}`,
     );
-    await waitFor(() =>
-      expect(
-        calls.some(
-          (call) =>
-            call.method === "GET" &&
-            call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`),
-        ),
-      ).toBe(true),
-    );
-    await waitFor(() =>
-      expect(
-        window.sessionStorage.getItem(
-          `${LIST_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`,
-        ),
-      ).toBeNull(),
-    );
-    expect(
-      await screen.findByText(
-        "已从持久证据确认本次复制发布了停用副本「Frozen tab copy」。",
-      ),
-    ).toBeVisible();
-    expect(
-      screen.getByText(
-        "该副本之后已被修改，当前名称为「Enabled renamed copy」，当前已启用。",
-      ),
-    ).toBeVisible();
-    expect(
-      screen.getByText(
-        "系统不会重新发布这次复制。请编辑当前副本核对后再决定。",
-      ),
-    ).toBeVisible();
-    expect(document.querySelector(".mf-automation-success-toast")).toBeNull();
-    const edit = screen.getByRole("button", { name: "编辑当前副本" });
-    expect(edit).toBeVisible();
-    await user.click(edit);
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe(
-        `/operations/automation/lifecycle/${COPY_ID}`,
-      ),
-    );
-    expect(
-      calls.filter(
-        (call) =>
-          call.method === "POST" &&
-          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
-      ),
-    ).toHaveLength(1);
+    expect(copyReads(calls)[0]?.url).toContain(`expectedDigest=${DIGEST}`);
+    expect(retainedCopy()).toBeNull();
   });
 
   it.each([
     [
-      "absent",
-      "该副本当前已不在生效配置中（可能已被移除）。",
-      "系统不会重新发布这次复制。请刷新任务列表核对当前状态。",
+      "modified",
+      { id: COPY_ID, name: "Enabled renamed copy", enabled: true },
+      "副本曾保存为「Frozen tab copy」；当前为「Enabled renamed copy」，已启用。",
     ],
+    ["absent", null, "副本曾保存为「Frozen tab copy」；当前不在任务列表。"],
     [
       "unreadable",
-      "当前保存状态暂时无法读取。",
-      "系统不会重新发布这次复制。请刷新任务列表核对后再决定下一步。",
+      null,
+      "副本曾保存为「Frozen tab copy」；当前状态暂无法确认，请刷新查看。",
     ],
   ] as const)(
-    "keeps a committed copy's %s current state visible without an edit entry",
-    async (currentDefinitionState, currentStateText, nextStateText) => {
+    "distinguishes the committed copy from the %s current state without an extra action",
+    async (currentDefinitionState, currentDefinition, feedback) => {
       const user = userEvent.setup();
       const calls = recordingFetch((call) => {
         if (
           call.method === "POST" &&
           call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
-        ) {
+        )
           return jsonResponse({ error: { code: "unavailable" } }, 503);
-        }
         if (
           call.method === "GET" &&
           call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`)
@@ -802,7 +697,7 @@ describe("Automation list Copy", () => {
               committedDefinitionId: COPY_ID,
               committedName: "Frozen tab copy",
               currentDefinitionState,
-              currentDefinition: null,
+              currentDefinition,
               observedCommands: 1,
               lastObserved: {
                 auditId: `audit-copy-${currentDefinitionState}`,
@@ -819,48 +714,23 @@ describe("Automation list Copy", () => {
       const { table } = await renderConnected();
       const dialog = await openCopyCard(user, table);
       await user.click(within(dialog).getByRole("button", { name: "保存" }));
-      expect(await within(dialog).findByText("复制结果待核对")).toBeVisible();
-      await user.click(within(dialog).getByRole("button", { name: "关闭" }));
-      await waitFor(() =>
-        expect(
-          screen.queryByRole("dialog", { name: "复制自动化任务" }),
-        ).toBeNull(),
-      );
-
-      await user.click(
-        sourceRow(table).getByRole("button", { name: "核对复制结果" }),
-      );
-      await waitFor(() =>
-        expect(
-          calls.some(
-            (call) =>
-              call.method === "GET" &&
-              call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`),
-          ),
-        ).toBe(true),
-      );
+      expect(await screen.findByText(feedback)).toBeVisible();
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
       expect(
-        await screen.findByText(
-          "已从持久证据确认本次复制发布了停用副本「Frozen tab copy」。",
-        ),
-      ).toBeVisible();
-      expect(screen.getByText(currentStateText)).toBeVisible();
-      expect(screen.getByText(nextStateText)).toBeVisible();
-      expect(document.querySelector(".mf-automation-success-toast")).toBeNull();
-      expect(screen.queryByRole("button", { name: "编辑当前副本" })).toBeNull();
+        screen.queryByRole("button", { name: /编辑当前副本|核对复制结果/ }),
+      ).toBeNull();
       expect(
-        calls.filter(
-          (call) =>
-            call.method === "POST" &&
-            call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
-        ),
-      ).toHaveLength(1);
+        screen.queryByText("已核对：已复制「Frozen tab copy」。"),
+      ).toBeNull();
+      expect(copyWrites(calls)).toHaveLength(1);
+      expect(copyReads(calls)).toHaveLength(1);
+      expect(retainedCopy()).toBeNull();
     },
   );
 
-  it("keeps an empty first reconciliation pending until the original request commits", async () => {
+  it("keeps empty evidence pending at the deadline and verifies only the original request on reload", async () => {
     const user = userEvent.setup();
-    let copyIntentReads = 0;
+    let committed = false;
     const calls = recordingFetch((call) => {
       if (
         call.method === "POST" &&
@@ -872,8 +742,7 @@ describe("Automation list Copy", () => {
         call.method === "GET" &&
         call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`)
       ) {
-        copyIntentReads += 1;
-        return copyIntentReads === 1
+        return !committed
           ? jsonResponse(copyIntentDocument())
           : jsonResponse(
               copyIntentDocument({
@@ -902,36 +771,41 @@ describe("Automation list Copy", () => {
     const { table } = await renderConnected();
     const dialog = await openCopyCard(user, table);
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
-    expect(await within(dialog).findByText("复制结果待核对")).toBeVisible();
-    await user.click(
-      within(dialog).getByRole("button", { name: "核对复制结果" }),
-    );
+    await waitFor(() => expect(copyReads(calls).length).toBeGreaterThan(0));
+    const pending = retainedCopy();
+    expect(pending?.candidateId).toBe(COPY_ID);
     expect(
-      await within(dialog).findByText(/本次核对还没有看到原提交记录/),
+      within(dialog).queryByRole("button", { name: "核对复制结果" }),
+    ).toBeNull();
+    expect(
+      screen.queryByText("已核对：已复制「Frozen tab copy」。"),
+    ).toBeNull();
+    expect(
+      await screen.findByText(
+        "结果暂未确认，请刷新页面核对。",
+        {},
+        { timeout: 3_000 },
+      ),
     ).toBeVisible();
-    expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(retainedCopy()).toEqual(pending);
+    // Repeated intent before refresh must not open another form or write again.
+    await user.click(sourceRow(table).getByRole("button", { name: "复制" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const readCount = copyReads(calls).length;
+    committed = true;
+    cleanup(); // New router and query cache; the tab's session storage survives.
+    await renderConnected();
     expect(
-      calls.filter(
-        (call) =>
-          call.method === "POST" &&
-          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
-      ),
-    ).toHaveLength(1);
-
-    await user.click(
-      within(dialog).getByRole("button", { name: "核对复制结果" }),
-    );
-    expect(await screen.findByText(/Frozen tab copy/)).toBeVisible();
-    expect(
-      calls.filter(
-        (call) =>
-          call.method === "POST" &&
-          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
-      ),
-    ).toHaveLength(1);
+      await screen.findByText("已核对：已复制「Frozen tab copy」。"),
+    ).toBeVisible();
+    expect(copyReads(calls)).toHaveLength(readCount + 1);
+    expect(copyReads(calls).at(-1)?.url).toBe(copyReads(calls)[0]?.url);
+    expect(copyWrites(calls)).toHaveLength(1);
+    expect(retainedCopy()).toBeNull();
   });
 
-  it("refreshes the same list page after a concurrent refusal", async () => {
+  it("keeps the refused copy input and reads the peer values and fence on reopen", async () => {
     const user = userEvent.setup();
     const savedRevision = {
       revisionId: "revision-active-2",
@@ -949,10 +823,15 @@ describe("Automation list Copy", () => {
         call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
       ) {
         copyAttempts += 1;
-        concurrentLimit = 9;
+        if (copyAttempts === 1) {
+          concurrentLimit = 9;
+          return jsonResponse(
+            { error: { code: "configuration_version_conflict" } },
+            409,
+          );
+        }
         return jsonResponse(
-          { error: { code: "configuration_version_conflict" } },
-          409,
+          copyPublication(call.body?.object as Record<string, unknown>),
         );
       }
       if (
@@ -995,82 +874,84 @@ describe("Automation list Copy", () => {
     expect(await within(dialog).findByText("复制未生效")).toBeVisible();
     // The refused card keeps the values the operator submitted.
     expect(within(dialog).getByLabelText(/处理上限/)).toHaveValue("12");
-    await waitFor(() => expect(listReads).toBeGreaterThan(1));
+    expect(listReads).toBe(1);
+    expect(copyWrites(calls)).toHaveLength(1);
+    expect(copyWrites(calls)[0]?.body?.expectedRevisionId).toBe(
+      ACTIVE_REVISION,
+    );
     await user.click(
-      within(dialog).getByRole("button", {
-        name: "关闭复制自动化任务",
-      }),
+      within(dialog).getByRole("button", { name: "关闭复制自动化任务" }),
     );
-    await waitFor(() =>
-      expect(sourceRow(table).getByRole("cell", { name: "9" })).toBeVisible(),
-    );
-    expect(copyAttempts).toBe(1);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+
+    const reopened = await openCopyCard(user, table);
+    expect(within(reopened).getByLabelText(/处理上限/)).toHaveValue("9");
+    expect(copyWrites(calls)).toHaveLength(1);
+    await user.click(within(reopened).getByRole("button", { name: "保存" }));
     expect(
-      calls.filter(
-        (call) =>
-          call.method === "POST" &&
-          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`),
-      ),
-    ).toHaveLength(1);
+      await screen.findByText("已保存停用副本「Nightly automation（副本）」。"),
+    ).toBeVisible();
+    expect(copyWrites(calls)).toHaveLength(2);
+    expect(copyWrites(calls)[1]?.body).toMatchObject({
+      expectedRevisionId: savedRevision.revisionId,
+      expectedVersion: savedRevision.revisionSequence,
+      expectedDigest: savedRevision.digest,
+      object: { id: COPY_ID, enabled: false, itemLimit: 9 },
+    });
   });
 
-  it("reads the confirmed copy back once and reports success only in the page toast", async () => {
+  it("reads the confirmed copy back once and highlights that actual row", async () => {
     const user = userEvent.setup();
+    const copy = definitionDocument({
+      id: COPY_ID,
+      name: "Read back",
+      itemLimit: 9,
+    });
     let listReads = 0;
-    const copies: string[] = [];
-    recordingFetch((call) => {
+    let published = false;
+    const calls = recordingFetch((call) => {
       if (
         call.method === "POST" &&
         call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
       ) {
-        copies.push(call.url);
-        return jsonResponse(
-          copyPublication(
-            definitionDocument({ id: COPY_ID, name: "Read back" }),
-          ),
-        );
+        published = true;
+        return jsonResponse(copyPublication(copy));
       }
       if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
         listReads += 1;
         return jsonResponse(
-          listDocument([
-            definitionDocument(),
-            definitionDocument({
-              id: COPY_ID,
-              name: "Read back",
-              itemLimit: 9,
-            }),
-          ]),
+          listDocument(published ? [copy, definitionDocument()] : undefined),
         );
       }
       return baseResponder()(call);
     });
     const { table } = await renderConnected();
-    const readsBeforeSubmit = listReads;
     const dialog = await openCopyCard(user, table);
+    const readsBeforeSubmit = listReads;
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     expect(
-      await screen.findByText(
-        "已保存停用副本「Read back」；来源任务和运行授权保持不变。",
-      ),
+      await screen.findByText("已保存停用副本「Read back」。"),
     ).toBeVisible();
-    // The confirmed command triggers exactly one list read-back, and the new
-    // row is that real result: no temporary badge, colour or row-height mark.
+    expect(table.queryByText("Read back")).toBeNull();
+    expect(listReads).toBe(readsBeforeSubmit);
+
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const copiedRow = await table.findByRole("row", { name: /Read back/ });
     await waitFor(() =>
-      expect(screen.getByText("Read back", { exact: true })).toBeVisible(),
+      expect(copiedRow).toHaveAttribute("data-created", "true"),
     );
-    await waitFor(() => expect(listReads - readsBeforeSubmit).toBe(1));
-    const copiedRow = screen
-      .getByText("Read back", { exact: true })
-      .closest("tr") as HTMLElement;
-    expect(within(copiedRow).queryByText("刚刚复制")).toBeNull();
-    expect(copiedRow.getAttribute("data-created")).toBeNull();
-    expect(copies).toHaveLength(1);
+    expect(sourceRow(table).queryByText("刚刚复制")).toBeNull();
+    expect(
+      sourceRow(table).getByRole("button", { name: "复制" }).closest("tr"),
+    ).not.toHaveAttribute("data-created");
+    expect(listReads - readsBeforeSubmit).toBe(1);
+    expect(copyWrites(calls)).toHaveLength(1);
   });
 
   it("writes the confirmed copy back after the shared card exit, not by unmounting the card", async () => {
     const user = userEvent.setup();
     const copies: string[] = [];
+    let listReads = 0;
     recordingFetch((call) => {
       if (
         call.method === "POST" &&
@@ -1083,10 +964,13 @@ describe("Automation list Copy", () => {
           ),
         );
       }
+      if (call.url.startsWith("/api/operations/automation/task-definitions?"))
+        listReads += 1;
       return baseResponder()(call);
     });
     const { table } = await renderConnected();
     const dialog = await openCopyCard(user, table);
+    const readsBeforeSubmit = listReads;
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     // The confirmed Save leaves the way Cancel does: the submitted card plays
     // the shared exit while the primary action stays disabled and the form
@@ -1099,7 +983,8 @@ describe("Automation list Copy", () => {
     const exiting = screen.getByRole("dialog", { name: "复制自动化任务" });
     expect(
       within(exiting).getByRole("button", { name: "保存" }),
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(listReads).toBe(readsBeforeSubmit);
     expect(within(exiting).getByLabelText(/任务名称/)).toHaveValue(
       "Nightly automation（副本）",
     );
@@ -1109,10 +994,9 @@ describe("Automation list Copy", () => {
       ).toBeNull(),
     );
     expect(
-      await screen.findByText(
-        "已保存停用副本「Exit copy」；来源任务和运行授权保持不变。",
-      ),
+      await screen.findByText("已保存停用副本「Exit copy」。"),
     ).toBeVisible();
+    await waitFor(() => expect(listReads - readsBeforeSubmit).toBe(1));
     expect(copies).toHaveLength(1);
   });
 

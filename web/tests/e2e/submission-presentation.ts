@@ -128,7 +128,11 @@ export async function sampleSubmissionCard(
         footerHeight: footer === null ? null : footer.offsetHeight,
         footerNote,
         primaryText: primary?.textContent?.trim() ?? null,
-        primaryDisabled: primary === null ? null : primary.disabled,
+        primaryDisabled:
+          primary === null
+            ? null
+            : primary.disabled ||
+              primary.getAttribute("aria-disabled") === "true",
         progressCopy: progress.filter((copy) => text.includes(copy)),
         attentionChildren: attentionNode?.childElementCount ?? 0,
       };
@@ -192,7 +196,11 @@ export async function startExitSampler(page: Page): Promise<void> {
       samples.push({
         dialog: dialog !== null,
         primaryText: primary?.textContent?.trim() ?? null,
-        primaryDisabled: primary === null ? null : primary.disabled,
+        primaryDisabled:
+          primary === null
+            ? null
+            : primary.disabled ||
+              primary.getAttribute("aria-disabled") === "true",
         footerNote:
           footer
             ?.querySelector<HTMLElement>(".mf-automation-create-footer-note")

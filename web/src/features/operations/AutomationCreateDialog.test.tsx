@@ -219,11 +219,16 @@ function directoryEntry(name: string, path: string, traversable = true) {
 function renderDialog() {
   const onClose = vi.fn();
   const onCreated = vi.fn();
+  const onReceiptPending = vi.fn();
   authStore.setToken(TOKEN);
   renderWithProviders(
-    <AutomationCreateDialog onClose={onClose} onCreated={onCreated} />,
+    <AutomationCreateDialog
+      onClose={onClose}
+      onCreated={onCreated}
+      onReceiptPending={onReceiptPending}
+    />,
   );
-  return { onClose, onCreated };
+  return { onClose, onCreated, onReceiptPending };
 }
 
 async function expectReady() {
@@ -411,90 +416,47 @@ describe("AutomationCreateDialog", () => {
     expect(creates[1].body?.expectedRevisionId).toBe("active-create-peer");
   });
 
-  it("retains an unknown create outcome and reconciles it without a second create", async () => {
+  it("checks the original publication automatically after a lost create reply", async () => {
+    const submitted = definition();
     const calls = recordingFetch((call) => {
       if (call.url === "/api/auth/principal") return jsonResponse(principal());
-      if (
-        call.url === "/api/operations/automation/definitions" &&
-        call.method === "GET"
-      ) {
-        return jsonResponse(authority());
+      if (call.url === "/api/operations/automation/definitions") {
+        return call.method === "GET"
+          ? jsonResponse(authority())
+          : jsonResponse({ error: { code: "unavailable" } }, 503);
       }
-      if (
-        call.url === "/api/operations/automation/definitions" &&
-        call.method === "POST"
-      ) {
-        throw new Error("response lost");
-      }
-      if (call.url.endsWith("/publication-intent") && call.method === "POST") {
+      if (call.url.endsWith("/publication-intent")) {
         return jsonResponse({
           state: "published",
+          currentDefinitionState: "current",
+          currentDefinition: { ...submitted, id: call.url.split("/").at(-2) },
           publication: publication(),
         });
       }
       return undefined;
     });
-    const { onCreated } = renderDialog();
+    const { onCreated, onReceiptPending } = renderDialog();
     await expectReady();
-    await userEvent.type(screen.getByLabelText(/任务名称/), "未知结果任务");
+    await userEvent.type(screen.getByLabelText(/任务名称/), "夜间整理");
     await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
     await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
-    await screen.findByText("创建结果待核对");
-    expect(screen.getByRole("button", { name: "核对本次创建" })).toBeVisible();
-
-    await userEvent.click(screen.getByRole("button", { name: "核对本次创建" }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
-    const creates = calls.filter(
-      (call) =>
-        call.method === "POST" &&
-        call.url === "/api/operations/automation/definitions",
+    expect(onReceiptPending).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "核对本次创建" })).toBeNull();
+    const submittedCall = calls.find(
+      (call) => call.method === "POST" && call.url.endsWith("/definitions"),
     );
-    expect(creates).toHaveLength(1);
-    const reconcile = calls.find((call) =>
+    const evidence = calls.filter((call) =>
       call.url.endsWith("/publication-intent"),
     );
-    expect(reconcile?.body?.object).toMatchObject({
-      id: expect.stringMatching(/^automation-[0-9a-f]{24}$/),
-      enabled: false,
+    expect(evidence).toHaveLength(1);
+    expect(evidence[0]?.body).toMatchObject({
+      action: "create",
+      object: (submittedCall?.body as { object?: unknown } | null)?.object,
     });
   });
 
-  it("keeps the submitted footer note when a create outcome is still unconfirmed", async () => {
-    recordingFetch((call) => {
-      if (call.url === "/api/auth/principal") return jsonResponse(principal());
-      if (
-        call.url === "/api/operations/automation/definitions" &&
-        call.method === "GET"
-      ) {
-        return jsonResponse(authority());
-      }
-      if (
-        call.url === "/api/operations/automation/definitions" &&
-        call.method === "POST"
-      ) {
-        throw new Error("response lost");
-      }
-      return undefined;
-    });
-    renderDialog();
-    await expectReady();
-    await userEvent.type(screen.getByLabelText(/任务名称/), "待核对页脚");
-    await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
-    const submittedNote = "创建后未启用，可在列表中启用或运行一次。";
-    expect(screen.getByText(submittedNote)).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
-    await screen.findByText("创建结果待核对");
-    // The unconfirmed result is explained by the floating message; the
-    // submitted footer keeps its own words so the reading column and the
-    // footer do not move after the response ends.
-    expect(screen.getByText(submittedNote)).toBeVisible();
-    expect(
-      screen.queryByText("请先核对上次创建结果；系统不会自动重发创建命令。"),
-    ).toBeNull();
-    expect(screen.getByRole("button", { name: "核对本次创建" })).toBeVisible();
-  });
-
-  it("keeps the directory picker bounded and clears an old library scope visibly", async () => {
+  it("uses a bounded directory card and clears the old scope without a banner", async () => {
     const calls = recordingFetch((call) => {
       if (call.url === "/api/auth/principal") return jsonResponse(principal());
       if (
@@ -515,21 +477,32 @@ describe("AutomationCreateDialog", () => {
     });
     renderDialog();
     await expectReady();
+    await userEvent.selectOptions(
+      screen.getByLabelText("来源范围"),
+      "subdirectory",
+    );
+    expect(screen.getByRole("button", { name: "浏览目录" })).toBeDisabled();
     await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
     await userEvent.selectOptions(
       screen.getByLabelText("来源范围"),
       "subdirectory",
     );
-    await userEvent.click(screen.getByRole("button", { name: "浏览目录" }));
-    await screen.findByText("电影");
-    expect(screen.getByText("不可遍历")).toBeVisible();
-    const movieRow = screen.getByText("电影").closest("li");
+    const browse = screen.getByRole("button", { name: "浏览目录" });
+    await userEvent.click(browse);
+    const picker = await screen.findByRole("dialog", {
+      name: "选择来源子目录",
+    });
+    const blocked = within(picker).getByText("blocked").closest("li")!;
+    expect(within(blocked).getByText("不可遍历")).toBeVisible();
+    expect(within(blocked).queryByRole("button")).toBeNull();
+    const movieRow = within(picker).getByText("电影").closest("li");
     expect(movieRow).not.toBeNull();
     await userEvent.click(
       within(movieRow as HTMLElement).getByRole("button", {
         name: "选择此目录",
       }),
     );
+    await waitFor(() => expect(picker).not.toBeInTheDocument());
     expect(screen.getByLabelText("来源子目录")).toHaveValue("电影");
     expect(
       calls.some((call) =>
@@ -537,11 +510,85 @@ describe("AutomationCreateDialog", () => {
       ),
     ).toBe(true);
 
-    // Switching the library clears the old relative scope and says so.
+    await userEvent.click(browse);
+    await screen.findByRole("dialog", { name: "选择来源子目录" });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "选择来源子目录" }),
+      ).toBeNull(),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(browse).toHaveFocus();
+    expect(screen.getByLabelText("来源子目录")).toHaveValue("电影");
+
     await userEvent.selectOptions(screen.getByLabelText(/资源库/), "other");
     expect(screen.getByLabelText("来源范围")).toHaveValue("root");
-    expect(screen.queryByLabelText("来源子目录")).toBeNull();
-    expect(screen.getByText(/原资源子目录已清空/)).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "来源子目录" })).toBeNull();
+    expect(screen.queryByText(/原资源子目录已清空/)).toBeNull();
+    await userEvent.selectOptions(
+      screen.getByLabelText("来源范围"),
+      "subdirectory",
+    );
+    expect(screen.getByLabelText("来源子目录")).toHaveValue("");
+  });
+
+  it("shows only the next run and keeps it while enabling and disabling", async () => {
+    let resolvePreview!: (response: Response) => void;
+    const calls = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") return jsonResponse(principal());
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "GET"
+      ) {
+        return jsonResponse(authority());
+      }
+      if (call.url.endsWith("/schedule-preview")) {
+        return new Promise<Response>((resolve) => {
+          resolvePreview = resolve;
+        });
+      }
+      return undefined;
+    });
+    renderDialog();
+    await expectReady();
+    await userEvent.type(screen.getByLabelText(/任务名称/), "预览任务");
+    await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
+    await waitFor(() => expect(resolvePreview).toBeDefined());
+
+    const toggle = screen.getByRole("switch", { name: "启用定时计划" });
+    await userEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(screen.getByRole("button", { name: "创建并启用" })).toBeVisible();
+    resolvePreview(
+      jsonResponse({
+        scheduleType: "interval",
+        timezone: null,
+        intervalSeconds: 3600,
+        cron: null,
+        upcoming: [
+          { at: "2027-01-02T10:00:00+00:00" },
+          { at: "2027-01-02T11:00:00+00:00" },
+        ],
+        notes: [],
+        zeroMutation: true,
+      }),
+    );
+    const upcomingTime = await screen.findByText(/2027/);
+    expect(upcomingTime).toHaveAttribute(
+      "datetime",
+      "2027-01-02T10:00:00+00:00",
+    );
+
+    await userEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "创建任务" })).toBeVisible();
+    expect(upcomingTime).toBeVisible();
+    await userEvent.click(toggle);
+    expect(upcomingTime).toBeVisible();
+    expect(
+      calls.filter((call) => call.url.endsWith("/schedule-preview")),
+    ).toHaveLength(1);
   });
 
   it("invalidates an old preview immediately and ignores its late response", async () => {
@@ -671,7 +718,7 @@ describe("AutomationCreateDialog", () => {
       }
       return undefined;
     });
-    const { onCreated } = renderDialog();
+    const { onCreated, onClose, onReceiptPending } = renderDialog();
     await expectReady();
     await userEvent.type(screen.getByLabelText(/任务名称/), "进行中的任务");
     await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
@@ -680,7 +727,10 @@ describe("AutomationCreateDialog", () => {
     // The in-flight card keeps the submitted presentation: the primary button
     // keeps its own words and the retained command is not yet an unknown result.
     await waitFor(() => expect(releaseCreate).not.toBeNull());
-    expect(screen.getByRole("button", { name: "创建任务" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "创建任务" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.queryByText("创建中…")).toBeNull();
     expect(screen.queryByRole("button", { name: "核对本次创建" })).toBeNull();
     expect(screen.queryByText("上次创建结果待核对")).toBeNull();
@@ -712,8 +762,11 @@ describe("AutomationCreateDialog", () => {
         headers: { "Content-Type": "application/json" },
       }),
     );
-    await screen.findByText("创建结果待核对");
-    expect(screen.getByRole("button", { name: "核对本次创建" })).toBeVisible();
+    await waitFor(() => expect(onReceiptPending).toHaveBeenCalledTimes(1), {
+      timeout: 2_500,
+    });
+    expect(screen.queryByRole("button", { name: "核对本次创建" })).toBeNull();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(onCreated).not.toHaveBeenCalled();
   });
 
@@ -765,16 +818,7 @@ describe("AutomationCreateDialog", () => {
     expect(
       attention.closest("[data-automation-create-attention]"),
     ).not.toBeNull();
-    expect(
-      screen.getByText(
-        "后端返回码：automation_definition_invalid_field（仅用于诊断）",
-      ),
-    ).toBeVisible();
-    expect(
-      screen
-        .getByText("后端拒绝了当前时间计划")
-        .closest(".mf-automation-create-scroll"),
-    ).not.toBeNull();
+    expect(screen.queryByText(/后端返回码/)).toBeNull();
     // The correction is located at the exact schedule control, not at a raw code.
     await waitFor(() => expect(cron).toHaveFocus());
     expect(screen.getByLabelText("Cron 表达式")).toHaveValue("0 8 * * *");
@@ -828,7 +872,10 @@ describe("AutomationCreateDialog", () => {
     expect(name).toHaveValue("在途快照");
     await userEvent.click(enable);
     expect(enable).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "创建任务" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "创建任务" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.queryByText("创建中…")).toBeNull();
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
 
@@ -901,88 +948,6 @@ describe("AutomationCreateDialog", () => {
     expect(screen.getByLabelText(/任务名称/)).toHaveValue("重复身份任务");
     // Field-level validation hints are separate from the message layer.
     expect(screen.queryByText("有 1 处输入需要修正")).toBeNull();
-  });
-
-  it("keeps a pending create decision reachable after its message is dismissed", async () => {
-    recordingFetch((call) => {
-      if (call.url === "/api/auth/principal") return jsonResponse(principal());
-      if (
-        call.url === "/api/operations/automation/definitions" &&
-        call.method === "GET"
-      ) {
-        return jsonResponse(authority());
-      }
-      if (
-        call.url === "/api/operations/automation/definitions" &&
-        call.method === "POST"
-      ) {
-        return jsonResponse({ error: { code: "transport_lost" } }, 503);
-      }
-      return undefined;
-    });
-    renderDialog();
-    await expectReady();
-    await userEvent.type(screen.getByLabelText(/任务名称/), "未知结果任务");
-    await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
-    await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
-
-    const message = await screen.findByRole("group", { name: "提交反馈" });
-    expect(within(message).getByText("创建结果待核对")).toBeVisible();
-    await userEvent.click(
-      within(message).getByRole("button", { name: "关闭提交提示" }),
-    );
-    // Closing the message never releases the repeat-submit protection and
-    // never loses the read-only reconciliation entry.
-    expect(screen.queryByRole("group", { name: "提交反馈" })).toBeNull();
-    await userEvent.click(
-      screen.getByRole("button", { name: "查看待处理提示" }),
-    );
-    expect(await screen.findByText("创建结果待核对")).toBeVisible();
-    expect(screen.getByRole("button", { name: "核对本次创建" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "创建任务" })).toBeNull();
-  });
-
-  it("keeps a restored pending create read-only so later input is not discarded", async () => {
-    recordingFetch((call) => {
-      if (call.url === "/api/auth/principal") return jsonResponse(principal());
-      if (
-        call.url === "/api/operations/automation/definitions" &&
-        call.method === "GET"
-      ) {
-        return jsonResponse(authority());
-      }
-      if (
-        call.url === "/api/operations/automation/definitions" &&
-        call.method === "POST"
-      ) {
-        throw new Error("response lost");
-      }
-      return undefined;
-    });
-    const first = renderDialog();
-    await expectReady();
-    await userEvent.type(screen.getByLabelText(/任务名称/), "丢响应任务");
-    await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
-    await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
-    await screen.findByText("创建结果待核对");
-    // Closing the card keeps the retained command; the list reopens the same
-    // identity through the persisted session entry.
-    await userEvent.click(screen.getByRole("button", { name: "关闭" }));
-    await waitFor(() => expect(first.onClose).toHaveBeenCalledTimes(1));
-    cleanup();
-
-    renderDialog();
-    await expectReady();
-    await screen.findByText("上次创建结果待核对");
-    // The restored form is the exact submitted command: it cannot accept input
-    // the single create command will never carry, and reconciliation stays the
-    // only action.
-    expect(screen.getByLabelText(/任务名称/)).toHaveValue("丢响应任务");
-    expect(screen.getByLabelText(/任务名称/)).toBeDisabled();
-    expect(screen.getByLabelText(/资源库/)).toBeDisabled();
-    expect(screen.getByLabelText("启用定时计划")).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "创建任务" })).toBeNull();
-    expect(screen.getByRole("button", { name: "核对本次创建" })).toBeVisible();
   });
 
   it("asks before discarding edited input and keeps editing when asked", async () => {

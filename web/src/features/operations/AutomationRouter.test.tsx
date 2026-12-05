@@ -376,7 +376,7 @@ describe("V2 Automation journey", () => {
     recordingFetch((call) => {
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=name&limit=20"
+        "/api/operations/automation/task-definitions?sort=published&limit=20"
       ) {
         return jsonResponse(listDocument());
       }
@@ -424,7 +424,7 @@ describe("V2 Automation journey", () => {
     recordingFetch((call) => {
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=name&limit=20"
+        "/api/operations/automation/task-definitions?sort=published&limit=20"
       ) {
         return jsonResponse(
           listDocument({
@@ -464,7 +464,7 @@ describe("V2 Automation journey", () => {
     recordingFetch((call) => {
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=name&limit=20"
+        "/api/operations/automation/task-definitions?sort=published&limit=20"
       ) {
         return jsonResponse(
           listDocument({
@@ -492,13 +492,24 @@ describe("V2 Automation journey", () => {
     ).toBeVisible();
   });
 
-  it("reaches the whole population through the server page cursor", async () => {
+  it("appends the server batch when the list end enters view", async () => {
+    let intersect: IntersectionObserverCallback | undefined;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: IntersectionObserverCallback) {
+          intersect = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
     recordingFetch((call) => {
       // The page read carries the submitted limit, so the next request is the
       // one the backend minted its cursor for.
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=name&limit=20"
+        "/api/operations/automation/task-definitions?sort=published&limit=20"
       ) {
         return jsonResponse(
           listDocument({
@@ -517,7 +528,7 @@ describe("V2 Automation journey", () => {
       }
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=name&limit=20&cursor=page-2"
+        "/api/operations/automation/task-definitions?sort=published&limit=20&cursor=page-2"
       ) {
         return jsonResponse(
           listDocument({
@@ -539,17 +550,18 @@ describe("V2 Automation journey", () => {
     renderApp("/operations/automation");
 
     await screen.findByRole("heading", { name: "自动化" });
-    // The count is the full population total, not the rows on this page.
-    expect(await screen.findByText(/共 3 个自动化任务/)).toBeVisible();
-    expect(screen.getByText(/Second automation/)).toBeVisible();
-    const next = screen.getByRole("button", { name: "下一页" });
-    expect(next).toBeEnabled();
-    await userEvent.setup().click(next);
-    // The second page is a real server read of the remaining row.
+    await screen.findByText("Second automation");
+    expect(screen.queryByText(/共 3 个自动化任务/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "下一页" })).toBeNull();
+    expect(screen.getByText("Nightly automation")).toBeVisible();
+    expect(screen.queryByText("Third automation")).toBeNull();
+    await waitFor(() => expect(intersect).toBeDefined());
+    intersect?.(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      {} as IntersectionObserver,
+    );
     await screen.findByText("Third automation");
-    // The second page replaces the first: the operator never sees a merge of
-    // two different pages.
-    expect(screen.queryByText(/Nightly automation/)).toBeNull();
+    expect(screen.getByText("Nightly automation")).toBeVisible();
   });
 
   it("renders no create entry when the backend withholds the action", async () => {
@@ -568,7 +580,7 @@ describe("V2 Automation journey", () => {
     recordingFetch((call) => {
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=name&limit=20"
+        "/api/operations/automation/task-definitions?sort=published&limit=20"
       ) {
         return jsonResponse(page);
       }
@@ -586,7 +598,7 @@ describe("V2 Automation journey", () => {
     recordingFetch((call) => {
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=name&limit=20"
+        "/api/operations/automation/task-definitions?sort=published&limit=20"
       ) {
         return jsonResponse(listDocument());
       }
@@ -781,7 +793,7 @@ describe("V2 Automation journey", () => {
       }
       if (
         call.url ===
-          "/api/operations/automation/task-definitions?sort=name&limit=20" &&
+          "/api/operations/automation/task-definitions?sort=published&limit=20" &&
         call.method === "GET"
       ) {
         return jsonResponse(listDocument());
@@ -818,7 +830,7 @@ describe("V2 Automation journey", () => {
         (call) =>
           call.method === "GET" &&
           call.url ===
-            "/api/operations/automation/task-definitions?sort=name&limit=20",
+            "/api/operations/automation/task-definitions?sort=published&limit=20",
       ),
     ).toBe(true);
     expect(
@@ -903,7 +915,7 @@ describe("V2 Automation journey", () => {
       if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
         listReads += 1;
         expect(call.url).toBe(
-          "/api/operations/automation/task-definitions?sort=name&limit=20",
+          "/api/operations/automation/task-definitions?sort=published&limit=20",
         );
         return jsonResponse(
           createdPublished
