@@ -1170,10 +1170,31 @@ test.describe("Storage management", () => {
     await copy.getByRole("button", { name: "保存副本" }).click();
     await expect(copy.getByText(/复制源或当前 Active 已变化/)).toBeVisible();
     await expect(copy.getByRole("button", { name: "保存副本" })).toBeDisabled();
+
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (
+        path.startsWith("/api/") &&
+        !["GET", "HEAD"].includes(request.method())
+      ) {
+        writes.push(`${request.method()} ${path}`);
+      }
+    });
+    const sourceRead = page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        new URL(response.url()).pathname === "/api/storages/local-media/edit",
+    );
     await copy.getByRole("button", { name: "重新读取" }).click();
-    await expect(copy.getByText(/复制源配置未变化/)).toBeVisible();
+    expect((await sourceRead).status()).toBe(200);
     await expect(copy.getByRole("button", { name: "保存副本" })).toBeEnabled();
+    await expect(copy.getByText(/复制源或当前 Active 已变化/)).toHaveCount(0);
+    await expect(
+      copy.getByText("Retained Stale Copy", { exact: true }),
+    ).toBeVisible();
     await expect(copy.getByText("retained-stale-copy-recheck")).toBeVisible();
+    expect(writes).toEqual([]);
   });
 
   test("Copy, Disable and Remove complete from the real More menu with short success messages", async ({
