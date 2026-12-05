@@ -599,6 +599,7 @@ class TaskSchedulingService:
         stage: TaskMachineStage | None = None,
         eligible_at: datetime | None = None,
         continuation_actor: str | None = None,
+        api_token_id: str | None = None,
         now: datetime | None = None,
     ) -> TaskSchedulingState:
         """Re-admit this Task's remaining machine work after a human boundary.
@@ -621,6 +622,7 @@ class TaskSchedulingService:
             stage=stage,
             queue_eligible_at=eligible_at,
             continuation_actor=continuation_actor,
+            api_token_id=api_token_id,
         )
 
     # -- Fenced publication --------------------------------------------------

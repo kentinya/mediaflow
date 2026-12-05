@@ -27,7 +27,6 @@ WORKSPACE = "/api/operations/automation"
 DETAIL = f"{WORKSPACE}/task-definitions/{_DEFINITION['id']}"
 ONCE = f"{DETAIL}/run-once"
 CONFIG = business.CONFIG
-TOKENS = business.TOKENS
 RECORDS = f"{WORKSPACE}/records?definition={_DEFINITION['id']}"
 
 
@@ -48,26 +47,6 @@ class ApiTokenAutomationAuthorityTests(business.ApiTokenFixture):
             },
             token=token,
         )
-
-    def _set_token_state(self, api, runtime, token, state):
-        if state == "revoked":
-            self._call(api, "POST", f"{TOKENS}/{token['tokenId']}/revoke", 200, {})
-        elif state == "expired":
-            before_now = datetime.now(UTC) - timedelta(seconds=1)
-            with runtime._connection:
-                runtime._connection.execute(
-                    "UPDATE api_tokens SET expires_at=? WHERE token_id=?",
-                    (before_now.isoformat(), token["tokenId"]),
-                )
-        else:
-            with runtime._connection:
-                runtime._connection.execute(
-                    "UPDATE api_tokens SET permissions_json=? WHERE token_id=?",
-                    (json.dumps([ApiPermission.READ.value]), token["tokenId"]),
-                )
-
-    def _issue(self, api, label):
-        return self._call(api, "POST", TOKENS, 201, {"name": label, "scope": "admin"})
 
     def _evidence(self, managed, runtime, token):
         active = managed.active()
@@ -281,6 +260,38 @@ class ApiTokenAutomationAuthorityTests(business.ApiTokenFixture):
             self.assertEqual(active.revision_id, later.configuration_snapshot_id)
             rows = self._call(api, "GET", RECORDS, 200, token=reader)["items"]
             self.assertTrue(any(row["recordOutcome"]["successItems"] == 1 for row in rows), rows)
+
+    def _run_once_recovery(self, *, change_first):
+        self.document["recognitionRules"] = []
+        with self._open(self.database) as (api, runtime, managed, accounts):
+            _, admin = self._start(api, accounts)
+            self._create(api, managed, admin, enabled=False)
+            admitted = self._call(
+                api, "POST", ONCE, 202, {"admissionRequestId": str(uuid4())}, token=admin
+            )
+            task_id = admitted["taskId"]
+
+            def work():
+                finished = self._work(runtime.get_task(task_id))
+                self.assertIsNotNone(finished)
+                self.assertEqual(task_id, finished.task_id)
+
+            work()
+            self._check_recovery_requeue(
+                api,
+                runtime,
+                task_id,
+                admin,
+                requeue_method="requeue_scheduled_task",
+                work=work,
+                change_first=change_first,
+            )
+
+    def test_run_once_recovery_checks_current_token_at_requeue(self):
+        self._run_once_recovery(change_first=True)
+
+    def test_run_once_recovery_analysis_survives_revocation_after_requeue(self):
+        self._run_once_recovery(change_first=False)
 
     def test_disabled_run_once_keeps_the_original_request_after_expiry_and_restore(self):
         with self._open(self.database) as (api, runtime, managed, accounts):

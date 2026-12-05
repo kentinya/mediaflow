@@ -792,13 +792,15 @@ class TaskSchedulingRepository(Protocol):
         now: datetime,
         stage: TaskMachineStage | None = None,
         queue_eligible_at: datetime | None = None,
+        continuation_actor: str | None = None,
+        api_token_id: str | None = None,
     ) -> TaskSchedulingState:
         """Re-admit one Task's remaining machine work after a human boundary.
 
         The transition checks the accepted control revision and the Task's
-        original configuration pin, and re-checks the shared capacity in the
-        same transaction.  At full capacity nothing is written and
-        :class:`TaskQueueFull` is raised.
+        original configuration pin, and re-checks the current Bearer authority
+        and shared capacity in the same transaction. At full capacity nothing
+        is written and :class:`TaskQueueFull` is raised.
         """
         ...
 

@@ -2395,7 +2395,12 @@ class MediaDiscoveryService:
         return self._request_control(discovery_id, actor=actor, expected_version=expected_version)
 
     def request_analysis(
-        self, discovery_id: str, *, actor: str, expected_version: int
+        self,
+        discovery_id: str,
+        *,
+        actor: str,
+        expected_version: int,
+        api_token_id: str | None = None,
     ) -> MediaDiscovery:
         """Re-enter the durable analysis stage after an operator correction.
 
@@ -2427,6 +2432,7 @@ class MediaDiscoveryService:
         return self._enter_analysis(
             discovery,
             actor=actor,
+            api_token_id=api_token_id,
             message=(
                 "the resident Worker is re-running the complete zero-mutation analysis "
                 "under the same pinned configuration"
@@ -2795,7 +2801,12 @@ class MediaDiscoveryService:
         )
 
     def _enter_analysis(
-        self, discovery: MediaDiscovery, *, actor: str, message: str
+        self,
+        discovery: MediaDiscovery,
+        *,
+        actor: str,
+        message: str,
+        api_token_id: str | None = None,
     ) -> MediaDiscovery:
         """Publish one versioned ANALYZING stage for a frozen preparation."""
 
@@ -2817,7 +2828,7 @@ class MediaDiscoveryService:
             ),
         )
         if self._kernel_task_id(discovery) is not None:
-            return self._requeue_kernel_analysis(discovery, updated)
+            return self._requeue_kernel_analysis(discovery, updated, api_token_id=api_token_id)
         return self._adopt_prechange_analysis(
             discovery,
             updated=updated,
@@ -2950,7 +2961,7 @@ class MediaDiscoveryService:
         )
 
     def _requeue_kernel_analysis(
-        self, discovery: MediaDiscovery, updated: MediaDiscovery
+        self, discovery: MediaDiscovery, updated: MediaDiscovery, *, api_token_id: str | None
     ) -> MediaDiscovery:
         """Atomically re-register the same Task's analysis and its discovery.
 
@@ -2959,7 +2970,9 @@ class MediaDiscoveryService:
         authority is consumed and no automatic continuation is registered.
         """
 
-        return self._requeue_kernel_discovery(discovery, updated, stage=TaskMachineStage.ANALYSIS)
+        return self._requeue_kernel_discovery(
+            discovery, updated, stage=TaskMachineStage.ANALYSIS, api_token_id=api_token_id
+        )
 
     def _requeue_kernel_discovery(
         self,
@@ -2967,6 +2980,7 @@ class MediaDiscoveryService:
         updated: MediaDiscovery,
         *,
         stage: TaskMachineStage,
+        api_token_id: str | None,
     ) -> MediaDiscovery:
         """Atomically re-register the same Task's bounded machine stage."""
 
@@ -2984,6 +2998,7 @@ class MediaDiscoveryService:
                 capacity=self._shared_capacity(runtime),
                 now=self._clock(),
                 stage=stage,
+                api_token_id=api_token_id,
             )
         except TaskQueueFull as full:
             raise DiscoveryError(

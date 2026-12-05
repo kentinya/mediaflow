@@ -169,6 +169,7 @@ class ManualTaskContinuationService:
         *,
         expected_checkpoint_version: str,
         actor: str,
+        api_token_id: str | None = None,
     ) -> NativeTaskContinuation:
         """Re-register the same Task's remaining analysis after a saved decision.
 
@@ -211,6 +212,7 @@ class ManualTaskContinuationService:
                 item_id,
                 checkpoint,
                 actor=actor,
+                api_token_id=api_token_id,
             )
         pin = checkpoint.configuration
         if (
@@ -230,6 +232,7 @@ class ManualTaskContinuationService:
                 discovery.discovery_id,
                 actor=actor,
                 expected_version=discovery.version,
+                api_token_id=api_token_id,
             )
         except DiscoveryError as error:
             raise ManualTaskContinuationError(
@@ -255,6 +258,7 @@ class ManualTaskContinuationService:
         checkpoint,
         *,
         actor: str,
+        api_token_id: str | None,
     ) -> NativeTaskContinuation:
         """Re-enter one kernel-admitted Task's own zero-mutation analysis.
 
@@ -335,6 +339,7 @@ class ManualTaskContinuationService:
                 # summary; the original Scheduler/Run once admission principal
                 # stays the Task's separate scheduling provenance.
                 continuation_actor=actor,
+                api_token_id=api_token_id,
             )
         except TaskQueueFull as error:
             raise ManualTaskContinuationError(

@@ -18781,6 +18781,7 @@ class SQLiteTaskRepository:
         stage: TaskMachineStage | None = None,
         queue_eligible_at: datetime | None = None,
         continuation_actor: str | None = None,
+        api_token_id: str | None = None,
     ) -> TaskSchedulingState:
         """Re-admit human-waiting or safely paused work of the same Task.
 
@@ -18812,6 +18813,10 @@ class SQLiteTaskRepository:
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
+                if api_token_id is not None:
+                    require_live_api_token(
+                        self._connection, api_token_id, ApiPermission.SUBMIT_DRY_RUN
+                    )
                 state = self._scheduled_state_locked(task_id)
                 if state is None:
                     raise TaskControlRejected(
@@ -18904,6 +18909,7 @@ class SQLiteTaskRepository:
         capacity: int,
         now: datetime,
         stage: TaskMachineStage = TaskMachineStage.ANALYSIS,
+        api_token_id: str | None = None,
     ) -> MediaDiscovery:
         """Re-register one human-waiting Task's analysis and its discovery atomically.
 
@@ -18923,6 +18929,10 @@ class SQLiteTaskRepository:
         with self._lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
+                if api_token_id is not None:
+                    require_live_api_token(
+                        self._connection, api_token_id, ApiPermission.SUBMIT_DRY_RUN
+                    )
                 state = self._scheduled_state_locked(task_id)
                 if state is None:
                     raise TaskControlRejected(

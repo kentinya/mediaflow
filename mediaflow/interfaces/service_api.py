@@ -879,7 +879,11 @@ class MediaFlowApi:
                 details={
                     "durableState": "no_new_work_admitted",
                     "sideEffects": "none",
-                    "nextAction": "use a current credential with permission and review the work",
+                    "nextAction": (
+                        "use a current credential with permission to continue this same item"
+                        if self._audit_route(path).endswith("/recovery/continue")
+                        else "use a current credential with permission and review the work"
+                    ),
                 },
             )
         except ApiPermissionDenied as error:
@@ -6424,6 +6428,9 @@ class MediaFlowApi:
                         parts[4],
                         expected_checkpoint_version=expected,
                         actor=principal.principal_id,
+                        api_token_id=principal.token_id
+                        if isinstance(principal, AuthenticatedApiToken)
+                        else None,
                     )
                 except ManualTaskContinuationError as error:
                     return self._error(
