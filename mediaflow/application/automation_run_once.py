@@ -113,6 +113,7 @@ class AutomationRunOnceService:
         definition_id,
         *,
         actor,
+        api_token=False,
         admission_request_id=None,
         expected_definition_fingerprint=None,
         expected_revision_id=None,
@@ -137,23 +138,24 @@ class AutomationRunOnceService:
             or len(admission_request_id) > 200
         ):
             raise AutomationRunOnceError("one bounded request identity is required", status=400)
-        authority = getattr(self, "_permission_authority", None)
-        if authority is None:
-            raise AutomationRunOnceError(
-                "current execution permission authority is unavailable", status=503
-            )
         from mediaflow.domain.security import ApiPermission
 
-        try:
-            allowed = authority.has_permission(actor, ApiPermission.EXECUTE_MANUAL_ORGANIZE)
-        except Exception as error:
-            raise AutomationRunOnceError(
-                "current execution permission could not be read", status=503
-            ) from error
-        if allowed is not True:
-            raise AutomationRunOnceError(
-                "current principal cannot execute organizing work", status=403
-            )
+        if not api_token:
+            authority = getattr(self, "_permission_authority", None)
+            if authority is None:
+                raise AutomationRunOnceError(
+                    "current execution permission authority is unavailable", status=503
+                )
+            try:
+                allowed = authority.has_permission(actor, ApiPermission.EXECUTE_MANUAL_ORGANIZE)
+            except Exception as error:
+                raise AutomationRunOnceError(
+                    "current execution permission could not be read", status=503
+                ) from error
+            if allowed is not True:
+                raise AutomationRunOnceError(
+                    "current principal cannot execute organizing work", status=403
+                )
         previous = self.find_execution(actor, admission_request_id)
         if previous is not None:
             if previous.definition_id != definition_id:
@@ -251,6 +253,7 @@ class AutomationRunOnceService:
                 task,
                 state,
                 capacity=capacity,
+                **({"api_token": True} if api_token else {}),
                 display=RunDisplayContext(
                     source_scope=definition.source_scope,
                     origin_definition_id=definition.definition_id,

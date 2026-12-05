@@ -1293,7 +1293,7 @@ describe("V2 configuration direct publication", () => {
       "admin",
     );
     expect(within(panel).getByLabelText("权限")).toHaveAccessibleDescription(
-      "可修改业务配置、确认并执行文件操作。",
+      "可修改业务配置、确认并执行文件操作、启用定时计划和运行一次。",
     );
     const days = within(panel).getByLabelText("有效期（天）");
     await userEvent.clear(days);

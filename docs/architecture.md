@@ -69,6 +69,13 @@ Checked Enabled publication verifies the live token and commits scoped scheduled
 Scheduler and Worker check that intent, the live definition and applicable administrator authority
 without depending on the publishing token's later state or permissions. Cancellation and schedule
 disable/removal keep their existing effects. Audit retains the actual actor without storing secrets.
+
+SQLite serializes token validation with Active publication or Task admission on the committing
+connection. The activation audit binds the publishing token and issuing administrator separately to
+the same scope digest. Run once binds the original token/request/Task in the existing admission
+bindings; ordinary Files commands retain their token/request in the pinned transfer evidence,
+and manual organizing retains the actor in its consumed exact execution authorization.
+
 [Slice 62](../SLICE.md) owns acceptance; the CURRENT contract above is unchanged until acceptance.
 
 Task 62.1 checks the two scopes against the existing business actions. Publishing a new or changed

@@ -19,6 +19,7 @@ from mediaflow.domain.security import ApiPermission
 class ExecutionPrincipal:
     principal_id: str
     trusted_local: bool = False
+    administrator_account_id: str | None = None
 
 
 class ScheduleContinuityStopped(RuntimeError):
@@ -90,7 +91,10 @@ def publication_intents(
     old = definitions(previous.document) if previous else {}
     retained = activation_evidence(repository, previous) if previous else None
     retained_intents = retained.after.get("automationExecutionIntents", {}) if retained else {}
+    token_owner = getattr(permission_authority, "token_owner", None)
+    account_id = token_owner(actor) if token_owner is not None else None
     result = {}
+    grants_schedule = False
     for key, definition in definitions(revision.document).items():
         if not definition.enabled:
             continue
@@ -107,7 +111,10 @@ def publication_intents(
                 "context": digest,
             }
             continue
-        if permission_authority is not None:
+        if account_id is not None:
+            # The publishing transaction checks both live authorities.
+            grants_schedule = True
+        elif permission_authority is not None:
             try:
                 allowed = permission_authority.has_permission(
                     actor, ApiPermission.GRANT_UNATTENDED_EXECUTION
@@ -138,8 +145,9 @@ def publication_intents(
             "principalId": actor if permission_authority is not None else f"local:{os.getuid()}",
             "trustedLocal": permission_authority is None,
             "context": digest,
+            **({"administratorAccountId": account_id} if account_id is not None else {}),
         }
-    return result
+    return result, (account_id, grants_schedule) if account_id is not None else None
 
 
 def resolve_principal(managed, job, definition):
@@ -151,7 +159,11 @@ def resolve_principal(managed, job, definition):
         return ExecutionPrincipal(audit.actor)
     if evidence.get("context") != context(revision.document, definition):
         raise RuntimeError("execution intent does not match the pinned effective scope")
-    return ExecutionPrincipal(evidence["principalId"], evidence.get("trustedLocal") is True)
+    return ExecutionPrincipal(
+        evidence["principalId"],
+        evidence.get("trustedLocal") is True,
+        evidence.get("administratorAccountId"),
+    )
 
 
 def live_definition(managed, definition_id):

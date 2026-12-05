@@ -576,9 +576,9 @@ Browser pages use the account session cookie. Scripts use a token issued from
 choices are `只读` (`read_only`, default) and `管理员` (`admin`), with 90 days of
 default validity. Copy the plaintext when it is issued. Later reads show the name, scope,
 expiry and active/expired/revoked state, not the plaintext. The administrator scope can
-publish business configuration and execute file operations through their existing checks
-and confirmations. Managing credentials, granting scheduled execution and starting Run once
-require a Web administrator session at this checkpoint.
+publish business configuration, confirm file operations, enable scheduled plans and start Run
+once through the existing checked API commands. Managing credentials requires a Web administrator
+session.
 
 Call an existing business API exactly as the Web client does, replacing the
 cookie with the issued bearer credential:
@@ -596,8 +596,14 @@ recorded in `GET /api/security-audit` under the token's stable ID, method and
 route, so the administrator can confirm what a script actually did. Look the
 token up in the Settings list by name and issue time when a creation response
 is lost. Rotate by issuing and verifying the new token first, then revoking the
-old one separately. Revoking a script token does not stop an already enabled
-scheduled plan or invalidate the administrator's Web session.
+old one separately. Expiry, revocation or permission changes stop later requests, not work
+already admitted or schedules already enabled. Analysis alone does not authorize file effects:
+confirm them separately with current permission. If a work submission loses its response, look
+up the work in Task Center, Automation execution records or the originating library's operation
+status before submitting anything else. Use a UUID as `admissionRequestId` for Run once;
+request lookup is scoped to the original token. For Copy, Move and Delete, supply a UUID as
+`requestId` in the existing confirmation command to read back its task by that identifier.
+Stop future scheduled work by disabling or removing the plan, not by revoking its publishing token.
 
 Restart one service without replacing state:
 

@@ -2640,3 +2640,143 @@ test("the removal return lands on a rendered list control", async ({
   ).toBeFocused();
   expect(deletes).toBe(1);
 });
+
+test("token admitted work and enabled plans survive revocation from Settings", async ({
+  page,
+}) => {
+  await page.request.post("/__harness__/restore-source-media");
+  await connectOn(page, "/configuration?panel=tokens");
+  const panel = page.getByRole("region", { name: "API 令牌" });
+  await panel.getByLabel("令牌名称").fill("automation-script");
+  await panel.getByLabel("权限").selectOption("admin");
+  await expect(panel.getByLabel("权限")).toHaveAccessibleDescription(
+    "可修改业务配置、确认并执行文件操作、启用定时计划和运行一次。",
+  );
+  await panel.getByRole("button", { name: "签发令牌" }).click();
+  const plaintext = (await panel.getByLabel("新令牌明文").innerText()).trim();
+  const headers = { Authorization: `Bearer ${plaintext}` };
+  await panel.getByRole("button", { name: "我已保存" }).click();
+
+  const status = await page.request.get("/api/configuration/status", {
+    headers,
+  });
+  expect(status.status()).toBe(200);
+  const { active } = (await status.json()) as {
+    active: {
+      revisionId: string;
+      revisionSequence?: number;
+      version: number;
+      digest: string;
+    };
+  };
+  const definitionId = "browser-token-automation";
+  const name = "Token automation";
+  const definitionPath = `/api/operations/automation/task-definitions/${definitionId}`;
+  const created = await page.request.post(
+    "/api/operations/automation/definitions",
+    {
+      headers,
+      data: {
+        expectedRevisionId: active.revisionId,
+        expectedVersion: active.revisionSequence ?? active.version,
+        expectedDigest: active.digest,
+        object: {
+          id: definitionId,
+          name,
+          mode: "automatic-organization",
+          resourceLibraryId: "source",
+          sourceScope: "电影",
+          intervalSeconds: 3600,
+          itemLimit: 5,
+        },
+        enabled: true,
+      },
+    },
+  );
+  expect(created.status()).toBe(200);
+  expect((await harnessState(page, definitionId)).occurrenceTotal).toBe(0);
+  const schedulerPath = `/__harness__/run-automation-scheduler-tick?definitionId=${definitionId}`;
+  const scheduled = await page.request.post(schedulerPath);
+  expect(await scheduled.json()).toMatchObject({
+    emitted: [definitionId],
+    occurrenceTotal: 1,
+  });
+  const once = await page.request.post(`${definitionPath}/run-once`, {
+    headers,
+    data: { admissionRequestId: globalThis.crypto.randomUUID() },
+  });
+  expect(once.status()).toBe(202);
+  const { taskId } = (await once.json()) as { taskId: string };
+  const detail = await page.request.get(definitionPath);
+  const { definition } = (await detail.json()) as {
+    definition: { nextRunAt: string | null };
+  };
+  expect(definition.nextRunAt).not.toBeNull();
+
+  await panel
+    .getByRole("button", { name: "吊销令牌 automation-script" })
+    .click();
+  await panel
+    .getByRole("button", { name: "确认吊销 automation-script" })
+    .click();
+  await expect(
+    panel.getByText("已吊销 automation-script", { exact: true }),
+  ).toBeVisible();
+  await expect(panel.getByText(/已受理任务和已启用计划不受影响/)).toBeVisible();
+  expect((await page.request.get(definitionPath, { headers })).status()).toBe(
+    401,
+  );
+
+  await page.goto("/operations/automation");
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByText(name, { exact: true }) });
+  await expect(
+    row.getByRole("cell", { name: "启用", exact: true }),
+  ).toBeVisible();
+  const observed = await page.request.get(definitionPath);
+  expect((await observed.json()).definition.nextRunAt).toBe(
+    definition.nextRunAt,
+  );
+
+  const worked = await page.request.post(
+    `/__harness__/run-automation-run-once-worker?discoveryId=${taskId}`,
+  );
+  const result = (await worked.json()) as {
+    taskId: string;
+    status: string;
+    successItemIds: string[];
+  };
+  expect(result.taskId).toBe(taskId);
+  expect(result.status).toBe("completed");
+  expect(result.successItemIds.length).toBeGreaterThan(0);
+
+  await page.goto("/operations/automation?tab=records");
+  const records = page.getByRole("region", {
+    name: "自动化执行记录",
+    exact: true,
+  });
+  await page.getByLabel("定义").fill(definitionId);
+  await page.getByLabel("定义").press("Enter");
+  await expect(
+    records
+      .getByRole("row")
+      .filter({ hasText: name })
+      .filter({ hasText: "完成" }),
+  ).toHaveCount(1);
+
+  await page.goto(`/operations/automation/lifecycle/${definitionId}`);
+  await saveEnabledChoice(page, false);
+  await expect(
+    row.getByRole("cell", { name: "停用", exact: true }),
+  ).toBeVisible();
+  const tick = await page.request.post(schedulerPath);
+  expect(await tick.json()).toMatchObject({ emitted: [], occurrenceTotal: 1 });
+  const stopped = await page.request.post(
+    `/__harness__/run-automation-definition-worker?definitionId=${definitionId}`,
+  );
+  expect(await stopped.json()).toMatchObject({
+    ran: true,
+    taskStatus: "failed",
+  });
+});

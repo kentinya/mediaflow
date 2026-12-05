@@ -656,6 +656,7 @@ class TaskSchedulingRepository(Protocol):
         *,
         capacity: int,
         display: RunDisplayContext | None = None,
+        api_token: bool = False,
     ) -> ScheduledTaskAdmission:
         """Commit the Task, its admission evidence, its slot and its dedupe key.
 

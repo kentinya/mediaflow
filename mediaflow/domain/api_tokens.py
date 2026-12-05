@@ -14,6 +14,8 @@ from enum import StrEnum
 
 from mediaflow.domain.security import ROLE_PERMISSIONS, ApiPermission, ApiRole
 
+API_TOKEN_RUN_ONCE_ADMISSION = "api-token-run-once"
+
 
 class ApiTokenScope(StrEnum):
     READ_ONLY = "read_only"
@@ -22,9 +24,7 @@ class ApiTokenScope(StrEnum):
 
 SCOPE_PERMISSIONS = {
     ApiTokenScope.READ_ONLY: frozenset({ApiPermission.READ}),
-    # Scheduled execution authorization still requires a Web administrator in Task 62.1.
-    ApiTokenScope.ADMIN: ROLE_PERMISSIONS[ApiRole.ADMIN]
-    - {ApiPermission.GRANT_UNATTENDED_EXECUTION},
+    ApiTokenScope.ADMIN: ROLE_PERMISSIONS[ApiRole.ADMIN],
 }
 
 
@@ -32,6 +32,18 @@ class ApiTokenStatus(StrEnum):
     ACTIVE = "active"
     EXPIRED = "expired"
     REVOKED = "revoked"
+
+
+class ApiTokenAdmissionError(RuntimeError):
+    def __init__(self, permission: ApiPermission | None = None) -> None:
+        self.permission = permission
+        self.status = 401 if permission is None else 403
+        self.code = "unauthorized" if permission is None else "forbidden"
+        super().__init__(
+            "the API token is no longer valid"
+            if permission is None
+            else f"current authority lacks {permission.value} permission"
+        )
 
 
 @dataclass(frozen=True)

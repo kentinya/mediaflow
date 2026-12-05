@@ -13,7 +13,7 @@ from unittest.mock import patch
 from mediaflow.application.accounts import AccountService
 from mediaflow.application.api_tokens import ApiTokenService
 from mediaflow.domain.accounts import Account, AccountAuthenticationError
-from mediaflow.domain.security import ROLE_PERMISSIONS, ApiPermission, ApiRole
+from mediaflow.domain.security import ROLE_PERMISSIONS, ApiRole
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION, SQLiteTaskRepository
 from mediaflow.interfaces.service_api import MediaFlowApi
 
@@ -703,7 +703,7 @@ class WebAccountAuthTests(unittest.TestCase):
         self.assertEqual(201, status, admin_token)
         self.assertEqual("admin", admin_token["scope"])
         self.assertEqual(
-            ROLE_PERMISSIONS[ApiRole.ADMIN] - {ApiPermission.GRANT_UNATTENDED_EXECUTION},
+            ROLE_PERMISSIONS[ApiRole.ADMIN],
             set(admin_token["permissions"]),
         )
 

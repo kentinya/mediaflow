@@ -10,18 +10,21 @@ import time
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
 
 from mediaflow.application.accounts import AccountService
 from mediaflow.application.automation_execution_intent import activation_evidence
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
 from mediaflow.application.manual_task_engine import ManualTaskEngineWorker
 from mediaflow.application.task_scheduling import TaskSchedulingService
+from mediaflow.domain.security import ApiPermission
 from mediaflow.infrastructure.sqlite_configuration_management import SQLiteConfigurationRepository
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 from mediaflow.interfaces.service_api import MediaFlowApi
-from tests.test_configuration_package_exchange import canonical_digest
+from mediaflow.resident_entry import _files_transfer_worker_context
 from tests.test_sqlite_restore import run_host
-from tests.test_v2_automation_operations import _DEFINITION, _document, _provider_registry_factory
+from tests.test_v2_automation_operations import _document, _provider_registry_factory
 from tests.test_web_account_auth import ORIGIN, request, set_cookie
 
 FILES = "/api/resource-libraries/source/files"
@@ -29,13 +32,12 @@ ORGANIZE = "/api/operations/organize"
 TOKENS = "/api/auth/tokens"
 CONFIG = "/api/configuration"
 AUDIT = "/api/security-audit"
-DEFINITIONS = "/api/automation/task-definitions"
 SOURCE_PATH = "Folder/C/One.2001.mkv"
 MEDIA_BYTES = b"isolated synthetic media"
 PASSWORD = "test-password-62"
 
 
-class ApiTokenBusinessAuthorityTests(unittest.TestCase):
+class ApiTokenFixture(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -125,6 +127,8 @@ class ApiTokenBusinessAuthorityTests(unittest.TestCase):
             for path in folder.rglob("*")
         }
 
+
+class ApiTokenBusinessAuthorityTests(ApiTokenFixture):
     def test_issued_bearers_keep_business_permissions_and_exact_execution_gates(self):
         with self._open(self.database) as (api, runtime, managed, accounts):
             reader, admin = self._start(api, accounts)
@@ -258,7 +262,60 @@ class ApiTokenBusinessAuthorityTests(unittest.TestCase):
                     (), runtime.list_manual_executions_for_preview(preview["previewId"])
                 )
 
-            self._call(api, "POST", execute_path, 202, command, token=admin)
+            # Remove permission after authentication but before the exact
+            # authorization would be consumed. The preparation remains readable.
+            admit = runtime.admit_manual_execution
+
+            def remove_execution_permission(*args, **kwargs):
+                with runtime._connection:
+                    runtime._connection.execute(
+                        "UPDATE api_tokens SET permissions_json=? WHERE token_id=?",
+                        (
+                            json.dumps(
+                                [
+                                    p.value
+                                    for p in ApiPermission
+                                    if p
+                                    not in (
+                                        ApiPermission.EXECUTE_MANUAL_ORGANIZE,
+                                        ApiPermission.CANCEL_JOB,
+                                    )
+                                ]
+                            ),
+                            admin["tokenId"],
+                        ),
+                    )
+                return admit(*args, **kwargs)
+
+            with patch.object(runtime, "admit_manual_execution", remove_execution_permission):
+                self._call(api, "POST", execute_path, 403, command, token=admin)
+            self.assertEqual(before, self._media())
+            self.assertEqual((), runtime.list_manual_executions_for_preview(preview["previewId"]))
+            self._call(api, "POST", execute_path, 403, command, token=admin)
+            self._call(
+                api,
+                "POST",
+                f"/api/tasks/{task.task_id}/cancel",
+                403,
+                {"expectedUpdatedAt": control["lifecycle"]["version"]},
+                token=admin,
+            )
+            self._call(api, "GET", f"{ORGANIZE}/previews/{preview['previewId']}", 200, token=reader)
+
+            with runtime._connection:
+                runtime._connection.execute(
+                    "UPDATE api_tokens SET permissions_json=? WHERE token_id=?",
+                    (json.dumps([p.value for p in ApiPermission]), admin["tokenId"]),
+                )
+            admitted = self._call(api, "POST", execute_path, 202, command, token=admin)
+            self.assertEqual(
+                admin["tokenId"],
+                runtime.list_manual_executions_for_preview(preview["previewId"])[0].actor,
+            )
+            self.assertEqual(task.task_id, admitted["taskId"])
+            audit = self._call(api, "GET", AUDIT, 200, token=admin)
+            self._call(api, "POST", f"{TOKENS}/{admin['tokenId']}/revoke", 200, {})
+            self._call(api, "POST", execute_path, 401, command, token=admin)
             self.assertEqual(before, self._media())
             self.assertIsNotNone(worker.run_next())
             outcome = self._call(
@@ -281,100 +338,102 @@ class ApiTokenBusinessAuthorityTests(unittest.TestCase):
             )
             self.assertIsNone(worker.run_next())
 
-            audit = self._call(api, "GET", AUDIT, 200, token=admin)
             for token in (admin, reader):
                 self.assertNotIn(token["token"], json.dumps(audit))
                 self.assertIn(token["tokenId"], {item["principal_id"] for item in audit["items"]})
 
-    def test_automation_entry_rejects_token_grants_and_keeps_existing_authority(self):
+    def test_files_transfer_and_delete_keep_admission_after_revocation(self):
         with self._open(self.database) as (api, runtime, managed, accounts):
             reader, admin = self._start(api, accounts)
-            first = managed.active()
-            definition = {**_DEFINITION, "enabled": True}
-            create = {
-                "revisionId": first.revision_id,
-                "expectedVersion": first.version,
-                "object": definition,
-            }
-            candidate = {**first.document, "automationTaskDefinitions": [definition]}
-            publish = {
-                "document": candidate,
-                "expectedActiveRevisionId": first.revision_id,
-                "expectedActiveVersion": first.version,
-                "expectedActiveDigest": first.digest,
-            }
-            package = self._call(
-                api, "GET", f"{CONFIG}/packages/export/configuration", 200, token=admin
-            )
-            package["payload"]["document"]["automationTaskDefinitions"] = [definition]
-            package["payload"]["documentDigest"] = canonical_digest(package["payload"]["document"])
-            package["packageDigest"] = canonical_digest(package["payload"])
-            for path, body in (
-                (DEFINITIONS, create),
-                (f"{CONFIG}/publish", publish),
-                (f"{CONFIG}/packages", {"package": package}),
-            ):
-                refused = self._call(api, "POST", path, 403, body, token=admin)
-                self.assertEqual(
-                    "automation_execution_permission_required", refused["error"]["code"]
-                )
-                self.assertEqual(first, managed.active())
-                self.assertEqual((), runtime.list_tasks())
-
-            self._call(api, "POST", DEFINITIONS, 200, create)
+            alternate = self._call(api, "POST", TOKENS, 201, {"name": "other", "scope": "admin"})
+            source_dir = self.root / "source" / "Media"
+            destination = source_dir / "Copied"
+            destination.mkdir()
+            trash = source_dir / "remove.txt"
+            trash.write_text("confirmed for deletion", encoding="utf-8")
             active = managed.active()
-            previous_intents = activation_evidence(managed.repository, active).after[
-                "automationExecutionIntents"
-            ]
-            self.assertEqual(1, len(previous_intents))
-            update = {
-                "revisionId": active.revision_id,
-                "expectedVersion": active.version,
-                "object": {**definition, "itemLimit": definition["itemLimit"] + 1},
-            }
-            self._call(api, "PUT", f"{DEFINITIONS}/{definition['id']}", 403, update, token=admin)
-            detail_path = f"/api/operations/automation/task-definitions/{definition['id']}"
-            token_detail = self._call(api, "GET", detail_path, 200, token=admin)
-            action = token_detail["definition"]["actions"]["runOnce"]
-            self.assertFalse(action["available"])
-            self.assertEqual("Run once requires an administrator Web session", action["reason"])
-            once = action["path"]
-            command = {"admissionRequestId": "token-run-once"}
-            for token in (reader, admin):
-                self._call(api, "POST", once, 403, command, token=token, cookie=self.cookie)
-            self.assertEqual((), runtime.list_tasks())
-            self.assertEqual(active, managed.active())
-
-            self._call(api, "POST", once, 202, {"admissionRequestId": "web-run-once"})
-            original_tasks = runtime.list_tasks()
-            self.assertEqual(1, len(original_tasks))
-            self.assertEqual(active.revision_id, original_tasks[0].configuration_snapshot_id)
-            unchanged = self._call(
-                api, "GET", f"{CONFIG}/packages/export/configuration", 200, token=admin
-            )
-            self._call(api, "POST", f"{CONFIG}/packages", 200, {"package": unchanged}, token=admin)
-            successor = managed.active()
-            self.assertNotEqual(successor.revision_id, active.revision_id)
-            self.assertEqual(
-                previous_intents,
-                activation_evidence(managed.repository, successor).after[
-                    "automationExecutionIntents"
-                ],
-            )
-            self.assertEqual(original_tasks, runtime.list_tasks())
-            task_path = f"/api/tasks/{original_tasks[0].task_id}"
-            detail = self._call(api, "GET", task_path, 200, token=admin)
-            cancelled = self._call(
+            transfer = f"{FILES}/transfers"
+            impact = self._call(
                 api,
-                "POST",
-                f"{task_path}/cancel",
+                "GET",
+                f"{FILES}/transfer-impact?path={SOURCE_PATH}&to=source&toPath=Copied"
+                "&operation=copy&conflict=fail",
                 200,
-                {"expectedUpdatedAt": detail["lifecycle"]["version"]},
                 token=admin,
             )
-            self.assertEqual("cancelled", cancelled["lifecycle"]["state"])
-            self.assertEqual(MEDIA_BYTES, self.source.read_bytes())
-            self.assertEqual([], list(self.target.rglob("*.mkv")))
+            copy_id = str(uuid4())
+            payload = {
+                "operation": "copy",
+                "paths": [SOURCE_PATH],
+                "destinationResourceLibraryId": "source",
+                "destinationDirectory": "Copied",
+                "conflictMode": "fail",
+                "manifestDigest": impact["manifestDigest"],
+                "requestId": copy_id,
+            }
+            self._call(api, "POST", transfer, 403, payload, token=reader)
+            # Revoke through the real HTTP command just before the normal write.
+            doomed = self._call(api, "POST", TOKENS, 201, {"name": "doomed", "scope": "admin"})
+            admit = runtime.admit_files_transfer
+
+            def revoke_then_admit(*args, **kwargs):
+                self._call(api, "POST", f"{TOKENS}/{doomed['tokenId']}/revoke", 200, {})
+                return admit(*args, **kwargs)
+
+            with patch.object(runtime, "admit_files_transfer", revoke_then_admit):
+                self._call(api, "POST", transfer, 401, payload, token=doomed)
+            self._call(api, "GET", f"{transfer}/{copy_id}", 404)
+            self.assertEqual((), runtime.list_tasks())
+            self._call(api, "POST", transfer, 202, payload, token=admin)
+            copied = self._call(api, "GET", f"{transfer}/{copy_id}", 200)
+            self.assertEqual(copy_id, copied["taskId"])
+            self.assertEqual("QUEUED", copied["status"])
+
+            delete_id = str(uuid4())
+            impact = self._call(
+                api, "GET", f"{FILES}/delete-impact?path=remove.txt", 200, token=admin
+            )
+            command = {
+                "operation": "delete",
+                "paths": ["remove.txt"],
+                "confirmationDigest": impact["scopeDigest"],
+                "requestId": delete_id,
+            }
+            self._call(api, "POST", f"{FILES}/commands", 202, command, token=admin)
+            self._call(api, "POST", f"{FILES}/commands", 409, command, token=alternate)
+            self.assertTrue(trash.exists())
+            self.assertEqual([], list(destination.iterdir()))
+            for task_id in (copy_id, delete_id):
+                task = runtime.get_task(task_id)
+                self.assertEqual(active.revision_id, task.configuration_snapshot_id)
+                row = runtime.get_files_transfer_for_task(task_id)
+                evidence = json.loads(row.authority_json)
+                self.assertEqual(admin["tokenId"], evidence["apiTokenId"])
+                self.assertEqual(task_id, evidence["requestId"])
+                self.assertNotIn(admin["token"], row.authority_json)
+            self._call(api, "POST", f"{TOKENS}/{admin['tokenId']}/revoke", 200, {})
+            self._call(api, "POST", f"{FILES}/commands", 401, command, token=admin)
+
+        bootstrap = self.root / "worker-bootstrap.json"
+        bootstrap.write_text(json.dumps(self._bootstrap(self.database)), encoding="utf-8")
+        with (
+            self._open(self.database) as (api, runtime, managed, _),
+            SQLiteTaskRepository(self.database) as worker_repository,
+            _files_transfer_worker_context(
+                managed.load_published_runtime(active.document), str(bootstrap), worker_repository
+            ) as worker,
+        ):
+            finished = [worker.run_next(), worker.run_next()]
+            self.assertEqual({copy_id, delete_id}, {transfer.task_id for transfer in finished})
+            self.assertIsNone(worker.run_next())
+            self.assertTrue(self.source.exists())
+            self.assertEqual(MEDIA_BYTES, (destination / self.source.name).read_bytes())
+            self.assertFalse(trash.exists())
+            copied = self._call(api, "GET", f"{FILES}/transfers/{copy_id}", 200)
+            deleted = self._call(api, "GET", f"{FILES}/deletes/{delete_id}", 200)
+            self.assertEqual("SUCCESS", copied["status"])
+            self.assertEqual("SUCCESS", deleted["status"])
+            self.assertEqual(2, len(runtime.list_tasks()))
 
     def test_reopen_and_host_restore_preserve_token_permissions_active_and_audit(self):
         with self._open(self.database) as (api, runtime, managed, accounts):

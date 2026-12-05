@@ -9,9 +9,11 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from mediaflow.domain.api_tokens import ApiTokenAdmissionError
 from mediaflow.domain.configuration_management import (
     DEPLOYMENT_LOCATION_KEY_NAME,
     STORAGE_BROWSER_CURSOR_KEY_NAME,
+    AutomationDefinitionSaveError,
     ClassificationPreviewEvidence,
     ConfigurationActivationConflict,
     ConfigurationChangeAudit,
@@ -44,6 +46,7 @@ from mediaflow.domain.configuration_management import (
     validate_configuration_object_id,
     validate_storage_configuration,
 )
+from mediaflow.domain.security import ApiPermission
 from mediaflow.infrastructure.sqlite_applicability import (
     STORE_ORIGIN_COMPONENT,
     assert_supported_database,
@@ -55,6 +58,7 @@ from mediaflow.infrastructure.sqlite_configuration_schema import (
 )
 from mediaflow.infrastructure.sqlite_initialization import execute_script
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
+from mediaflow.infrastructure.sqlite_token_authority import require_live_api_token
 
 
 class SQLiteConfigurationRepository:
@@ -881,6 +885,8 @@ class SQLiteConfigurationRepository:
         revision: ManagedConfigurationRevision,
         audit: ConfigurationChangeAudit,
         evidence: tuple[object, ...] = (),
+        *,
+        token_publication: tuple[str, bool] | None = None,
     ) -> ManagedConfigurationRevision:
         """Publish one complete Active snapshot in a single transaction.
 
@@ -919,6 +925,7 @@ class SQLiteConfigurationRepository:
                         "configuration revision already exists; apply again from current Active",
                         revision_id=revision.revision_id,
                     )
+                self._require_token_publication(audit.actor, token_publication)
                 created = self._insert_revision(revision)
                 for item in evidence:
                     self._insert_published_evidence(item)
@@ -1101,11 +1108,40 @@ class SQLiteConfigurationRepository:
             ),
         )
 
+    def _require_token_publication(
+        self, actor: str, token_publication: tuple[str, bool] | None
+    ) -> None:
+        if token_publication is None:
+            return
+        account_id, grants_schedule = token_publication
+        permissions = (ApiPermission.MANAGE_CONFIGURATION, ApiPermission.ACTIVATE_CONFIGURATION)
+        if grants_schedule:
+            permissions += (ApiPermission.GRANT_UNATTENDED_EXECUTION,)
+        try:
+            require_live_api_token(self._connection, actor, *permissions, account_id=account_id)
+        except ApiTokenAdmissionError as error:
+            code = (
+                "automation_execution_permission_required"
+                if error.permission is ApiPermission.GRANT_UNATTENDED_EXECUTION
+                else error.code
+            )
+            raise AutomationDefinitionSaveError(
+                code,
+                str(error),
+                status=error.status,
+                stage="authority",
+                durable_state="active_preserved",
+                side_effects="none",
+                next_action="check current credentials and review the candidate before publishing",
+            ) from error
+
     def activate_revision(
         self,
         revision_id: str,
         expected_version: int,
         audit: ConfigurationChangeAudit,
+        *,
+        token_publication: tuple[str, bool] | None = None,
     ) -> ManagedConfigurationRevision:
         with self._lock:
             self._connection.execute("BEGIN IMMEDIATE")
@@ -1167,6 +1203,7 @@ class SQLiteConfigurationRepository:
                     raise ConfigurationActivationConflict(
                         "configuration revision is already Active", revision_id=revision_id
                     )
+                self._require_token_publication(audit.actor, token_publication)
                 if current_active:
                     self._connection.execute(
                         "UPDATE managed_configuration_revisions SET status=?, updated_at=? "

@@ -306,8 +306,8 @@ export function ApiTokensPanel() {
         title: `已吊销 ${result.name}`,
         text:
           result.revokedAt === null
-            ? "后端已确认吊销；列表重读后核对当前状态。"
-            : `已从 ${timeLabel(result.revokedAt)} 起拒绝这枚令牌；其他令牌和定时计划不受影响。${
+            ? "令牌已吊销，不能再发起请求。已受理任务和已启用计划不受影响。"
+            : `令牌自 ${timeLabel(result.revokedAt)} 起不能发起请求。已受理任务和已启用计划不受影响。${
                 listReconciled
                   ? "列表已重新读取。"
                   : "列表重读未成功，请重新读取核对状态。"
@@ -427,7 +427,7 @@ export function ApiTokensPanel() {
             </select>
             {scope === "admin" && (
               <p id="api-token-scope-help" className="mf-dashboard-meta">
-                可修改业务配置、确认并执行文件操作。
+                可修改业务配置、确认并执行文件操作、启用定时计划和运行一次。
               </p>
             )}
           </div>

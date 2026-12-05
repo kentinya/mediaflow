@@ -365,7 +365,7 @@ test("390px touch Settings keeps the token card in view and revokes from the scr
 
     await panel.getByLabel("权限").selectOption("admin");
     await expect(panel.getByLabel("权限")).toHaveAccessibleDescription(
-      "可修改业务配置、确认并执行文件操作。",
+      "可修改业务配置、确认并执行文件操作、启用定时计划和运行一次。",
     );
     await panel.getByLabel("令牌名称").fill("narrow-manager");
     await panel.getByRole("button", { name: "签发令牌" }).tap();
@@ -601,7 +601,7 @@ test("desktop Settings issues scoped tokens, reconciles a lost answer and revoke
   await panel.getByLabel("权限").selectOption("admin");
   await panel.getByLabel("有效期（天）").fill("30");
   await expect(panel.getByLabel("权限")).toHaveAccessibleDescription(
-    "可修改业务配置、确认并执行文件操作。",
+    "可修改业务配置、确认并执行文件操作、启用定时计划和运行一次。",
   );
   await panel.getByRole("button", { name: "签发令牌" }).click();
   await expect(
