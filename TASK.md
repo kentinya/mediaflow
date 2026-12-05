@@ -123,20 +123,23 @@ Planner / Reviewer: B
 ## B 复核
 
 ```text
-Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..0ef8366356398e00a3e71598b739c2214602ab2e
-Decision: T4 GATE FAILED — NOT PASS
-Task blockers: 无待 Developer 修复项；自动化旧断言不在本 Task
+Reviewed: a8ed2ae1d56d3e1b9b026247466c36dae105d51d..74def70fcfed104c0a6ef34ddcffa1d2e3d1bfc2
+Decision: T4 INCOMPLETE — NOT PASS
+Task blockers: 无待 Developer 修复项
 Slice Required Outcomes / Surfaces all satisfied: NO
-Next: READY FOR B REVIEW；确认自动化测试修正范围后继续 T4
+Next: READY FOR B REVIEW；默认测试端口空闲后由 B 继续 T4
 ```
 
 - **Settings：** 生产构建通过；Node 预览 1 项、真实 Python/SQLite Settings 3 项通过，
   包括按需查看、系统设置规则入口退役和配置包往返。
-- **T4 失败原因：** `automation.spec.ts` 仍要求「新建自动化任务」的默认地址带
-  `tab=definitions`，当前默认地址省略该参数。真实 Python/SQLite 从该按钮打开新建卡、
-  取消返回原列表和保存后读回新任务，2 项通过。旧断言来自已合入的自动化范围，本 Task 不改。
-- 本轮没有重跑完整 T4；全量回归和 Docker 四服务安全验收由 B 继续。当前日志和失败 trace 在
-  Git common dir 的 `validation-evidence/0ef83663/task61.1-b/`；上轮记录在 `8c0f3f19:TASK.md`。
+- **独立门禁修正：** 经用户授权，B 在 `74def70f` 只更新 `automation.spec.ts` 的一条旧断言。
+  从「新建自动化任务」打开卡片、取消后回同一清单，且无写入。单例及回归分片均通过；
+  Settings 预览在同一分片通过。生产构建字节与上一轮一致。
+- **T4 未完成：** 另一工作树的浏览器回归占用 `4173`。在替代端口跑「整理意图 → 保存选择」时，
+  保存请求返回 200，但该测试把夹具和请求记录读到固定的 `4173`，因此读不到本次保存。
+  保留 trace，停止全量，不改该测试或产品。待端口释放后按默认入口重跑，补齐其余门禁与 Docker 安全验收。
+- 当前日志在 Git common dir 的 `validation-evidence/54b7a316/task61.1-b-authorized-test/`；
+  前轮 Settings 及真实自动化验证在 `validation-evidence/0ef83663/task61.1-b/`。
 
 Slice 复点：RO-1 五标签、RO-7 系统设置退役已接通；RO-2 和 RO-5 的只读链路已复验，原子写入和其他开卡
 尚未交付。RO-3 运行时选库、RO-4 四类策略表单、RO-6 提交与核对、AC-01 的旧输入拒绝及新版配置包和备份往返
