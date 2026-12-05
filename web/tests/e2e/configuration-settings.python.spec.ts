@@ -115,12 +115,13 @@ test("desktop Settings applies the log retention directly and reads the exact Ac
   const current = retentionOf(before);
   const next = nextRetention(current);
   const retention = page.getByLabel("日志保留天数");
+  const activeJson = page.getByLabel("系统配置 JSON", { exact: true });
 
   await expect(retention).toHaveValue(String(current));
   // The retired draft lifecycle has no remaining button or always-visible JSON
   // panel on this page.
   await expect(page.getByRole("button", { name: /草稿/ })).toHaveCount(0);
-  await expect(page.getByLabel("配置 JSON", { exact: true })).toHaveCount(0);
+  await expect(activeJson).toHaveCount(0);
 
   await applyLogRetention(page, next);
   await expect.poll(() => publishes.length).toBe(1);
@@ -148,7 +149,6 @@ test("desktop Settings applies the log retention directly and reads the exact Ac
   ).toHaveCount(0);
   await expect(page.getByRole("link", { name: /整理规则/ })).toHaveCount(0);
   await page.getByRole("button", { name: "配置 JSON", exact: true }).click();
-  const activeJson = page.getByLabel("系统配置 JSON", { exact: true });
   await expect(activeJson).toHaveValue(
     new RegExp(`"operationalLogging\\.retentionDays"\\s*:\\s*${next}`),
   );

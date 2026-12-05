@@ -76,6 +76,7 @@ test.describe("Settings direct publication", () => {
     page,
   }) => {
     await openSettings(page);
+    const activeJson = page.getByLabel("系统配置 JSON", { exact: true });
     await expect(page.getByLabel("配置状态摘要")).toHaveCount(0);
     // The retired configuration refresh entry is gone; the scoped-token card's
     // own "刷新列表" action is a different, exact name.
@@ -87,7 +88,7 @@ test.describe("Settings direct publication", () => {
     ).toHaveCount(0);
     await openSection(page, "API 令牌");
     await expect(page.getByText("尚未签发 API 令牌。")).toBeVisible();
-    await expect(page.getByLabel("配置 JSON", { exact: true })).toHaveCount(0);
+    await expect(activeJson).toHaveCount(0);
 
     await openSection(page, "常规设置");
     await expect(page.getByLabel("系统语言")).toHaveValue("zh-CN");
@@ -97,12 +98,11 @@ test.describe("Settings direct publication", () => {
     await expect(page.getByLabel("Database location")).toHaveCount(0);
 
     await expectActiveSequence(page, 4);
+    await expect(activeJson).toHaveCount(0);
     await page.getByRole("button", { name: "配置 JSON", exact: true }).click();
-    await expect(page.getByLabel("配置 JSON", { exact: true })).toHaveValue(
-      /zh-CN/,
-    );
+    await expect(activeJson).toHaveValue(/zh-CN/);
     await page.getByRole("button", { name: "收起配置内容" }).click();
-    await expect(page.getByLabel("配置 JSON", { exact: true })).toHaveCount(0);
+    await expect(activeJson).toHaveCount(0);
   });
 
   test("one group apply sends the exact baseline and publishes once", async ({
