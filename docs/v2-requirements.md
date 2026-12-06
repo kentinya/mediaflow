@@ -841,12 +841,11 @@ classification path and naming output. Preserve recognition competition and iden
 The approved card experience delays progress until 0.5 seconds, keeps it visible for at least 2 seconds
 once shown, and distinguishes an 8-second read timeout from an unconfirmed write. Match the approved
 reference for displayed states and animation, with the Slice's updated refresh behavior taking
-precedence. Keep reference preflight and exact read-only receipt checks while waiting. After a
-submission timeout, each refresh reads the current inventory without replay and silently retains
-the same account's last successfully read inventory if the Rules read cannot connect. The first
-refresh also checks the original result once, showing the reference notice for confirmed applied
-or confirmed not applied and no notice when the outcome remains unknown. The result check does not
-block a new explicit command after refresh. Preserve atomic
+precedence. Keep reference preflight and exact read-only receipt checks while waiting for Add,
+Edit or Copy. All six write actions close at the 8-second timeout and show only
+`操作超时，请以实际页面为准`. Reload reads the current inventory without checking or replaying the
+old command, issuing a late result notice, or falling back to a cross-reload inventory cache.
+Operators can reopen and explicitly submit again without first reloading. Preserve atomic
 publication, typed fields, authorization and immutable pins within a new
 deployment. Apply local validation at publication under `V2-CONFIG-005`. The Rules complete-flow
 check verifies rule decisions, configured destination references and target path composition without
