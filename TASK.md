@@ -7,7 +7,7 @@ AC-01、AC-03、AC-05 的相应部分为准。[开发流程](docs/development-wo
 Task ID: 63.2
 Task Type: SLICE
 Parent Slice: 63
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: b8ec61cf4df4901a1080637aa7713e0169183f59
 Difficulty: High
 Test Level: T4
@@ -64,7 +64,7 @@ Planner / Reviewer: B
   `test_configuration_destination_activation.py` 只改直接依赖旧保存门槛的夹具或断言。
   `test_configuration_status.py`、`test_configuration_classification.py`、
   `test_configuration_naming.py` 仅限上轮已复核的三个用例。
-  本轮只改 `test_guided_storage_lifecycle.py` 中下列两个用例的本地凭据夹具。
+  `test_guided_storage_lifecycle.py` 仅限已复核的两个成功请求的本地凭据夹具。
 - Web 单测和浏览器复用下列命令列出的 Developer 测试文件。浏览器使用现有真实 Python／
   SQLite 夹具与临时路径；仅在旧门槛直接影响发布夹具时调整 `scripts/operations_inventory_harness.py`
   的发布部分。
@@ -147,52 +147,38 @@ Webhook 签名测试不再阻断表单提交是另一交付，本 Task 不改通
 
 ## B 复核 — FIX REQUIRED
 
-复核范围：`b8ec61cf4df4901a1080637aa7713e0169183f59..7ddef2623fa1eaeec46eb6a9d25244b32018bf29`。
+复核范围：`b8ec61cf4df4901a1080637aa7713e0169183f59..3effa1724cc8382a2a0ec7ab98c97971f253b2ff`。
 Base 和 T4 不变。
 
-- 上轮命名、分类、完整 JSON 三项已修正，清除外部 TMDB 变量后四个受影响模块 101 项通过。
-  相比 `4109078c`，产品、Web、验收脚本和构建输入未变，复用真实单项保存 8 项、存储浏览器 17 项、
-  两类库丢包与并发恢复 4 项、桌面／窄屏结果及源码外安装 wheel。独立补跑了规则界面剩余的布局用例。
-  本轮 Docker 发布安全与两套实际部署通过，静态检查通过。
-- Python 全量发现通用 Storage API 的两个旧成功用例缺少本次所需的部署凭据：新增启用的 SMB、
-  S3 兼容存储时返回 422，旧 Active 保留。两项在 Task Base 均通过；只给原成功创建／启用请求
-  提供测试占位值后，两项原断言均通过。这是本 Task 的直接测试回归，不是产品拒绝有误。
-- 自动化设置套件 3 项失败在 Task Base 按原顺序复现，不纳入返工。确认上述本 Task 阻塞后，
-  停止未完成的 Python、Web 全量和真实设置套件；未完成的门禁由 B 继续验证。
-  日志：工作树 Git 目录 `validation-evidence/7ddef2623fa1eaeec46eb6a9d25244b32018bf29/b-task63.2/`。
+- 两项 Storage 测试返工通过，原请求和断言未变。清除外部 TMDB 变量后独立复跑 106 项通过。
+- Python 全量 2,414 项：2,406 通过、7 跳过、1 错误。规则的离线元数据测试仍能在缺凭据时通过，
+  但同一用例把保存拒绝断言写成了旧的规则专用错误。原用例在 Task Base 通过；本候选独立验证
+  现有 API 的离线测试返回 200 且零 Provider 调用，保存返回 422、指出对象和两种可用变量，并保留旧 Active。
+- Web 单测 1,933 项、全量浏览器 346 项、真实配置页 18 项、自动化生命周期 30 项和静态检查通过。
+  复用产品及构建输入未变的单项保存、
+  存储、规则、Files 恢复、桌面／窄屏、源码外 wheel 和 Docker 证据。
+  自动化设置套件 3 项旧失败在 Task Base 复现，不纳入返工。
+  日志：工作树 Git 目录 `validation-evidence/3effa1724cc8382a2a0ec7ab98c97971f253b2ff/b-task63.2/`。
 
-### Developer — 本轮返工指导
+### Developer — 返工指导（待 A 批准文件范围）
 
-合同修订 `79e8b9b8` 已放行 `tests/test_guided_storage_lifecycle.py` 的以下两个凭据夹具。
-在同一 Task 修正，不改产品；Base、状态和 T4 不变。
-
-1. `test_all_kinds_api_rbac_readiness_defaults_and_no_external_operation`：给六种存储的合法
-   创建补齐本地占位凭据；创建完成后再移除 `MF_GUIDED_SMB_PASSWORD`，使原查看步骤仍验证
-   密码未设置。保留权限、默认值、无外部操作和不泄露断言。
-2. `test_storage_lifecycle_copy_edit_enable_disable_and_stale_version`：只在原 S3 兼容存储的
-   成功创建和副本启用请求内补齐 Access、Secret、Session 三个占位变量。保留复制为停用、
-   编辑、停用、陈旧版本拒绝和实际 Active 核对。
-
-仓库根验证两个用例，不为全套测试预设凭据：
+A 批准 `tests/test_v2_rules_object_analysis.py` 的
+`test_offline_metadata_works_without_a_credential_while_save_still_gates` 后，只改该用例的保存段：
+用现有 `self.harness.request` 向 `POST /api/operations/rules/objects/metadataPolicies`
+提交原候选及当前基线，断言 422、`configuration_credential_missing`、对象 ID、
+`TMDB_ACCESS_TOKEN` 或 `TMDB_TOKEN`，以及旧 Active 保留。原离线诊断和无发布断言不变；
+不改产品或诊断逻辑。
 
 ```sh
 env -u TMDB_ACCESS_TOKEN -u TMDB_TOKEN .venv/bin/python -m unittest \
-  tests.test_guided_storage_lifecycle.GuidedStorageLifecycleTests.test_all_kinds_api_rbac_readiness_defaults_and_no_external_operation \
-  tests.test_guided_storage_lifecycle.GuidedStorageLifecycleTests.test_storage_lifecycle_copy_edit_enable_disable_and_stale_version
+  tests.test_v2_rules_object_analysis tests.test_v2_rules_workspace_commands
 ```
 
 ### Slice 63 重评
 
 - **RO-1、RO-2、RO-4：** 63.1 已接受整份 JSON、便携包和损坏 Active 的显式替换；63.2 已验证
-  单项本地保存、缺凭据拒绝、快照连续性和媒体库同页读回。仍需修正两项直接受影响的测试并完成 T4；
+  单项本地保存、缺凭据拒绝、快照连续性和媒体库同页读回。仍需修正一项直接受影响的测试并完成 T4；
   系统设置和自动化沿用原本地发布，剩余集成回归由 B 核对。
 - **RO-3：** 存储确认卡已区分发布与检查。Webhook 新建与编辑仍被签名测试结果拦住，未交付；
   显式测试与实际投递按原路径。
 - **RO-5：** 63.1 已接受自动首发、重启复用及损坏配置恢复；本次未改变首发路径。
-
-### Developer 返工交接
-
-仅修改两个 Storage API 用例的占位凭据。六种存储创建后仍验证 SMB 密码缺失；
-S3 兼容凭据仅注入原成功创建和启用请求。原请求与断言保留。
-清除外部 TMDB 环境变量后，两个指定用例通过；Ruff、治理和差异检查通过。
-日志位于工作树 Git 目录 `validation-evidence/task63.2-guided-storage-fix/`，T4 交 B 复核。
