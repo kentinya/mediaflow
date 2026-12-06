@@ -840,9 +840,12 @@ MediaLibrary. Classification rules author only safe relative paths; planning joi
 classification path and naming output. Preserve recognition competition and identity under policy reuse.
 The approved card experience delays progress until 0.5 seconds, keeps it visible for at least 2 seconds
 once shown, and distinguishes an 8-second read timeout from an unconfirmed write. Match the approved
-reference for both displayed states and animation at the same viewport and theme. Keep reference
-preflight and separate save and lifecycle recovery, using exact read-only receipt evidence without
-replay. Preserve atomic publication, typed fields, authorization and immutable pins within a new
+reference for displayed states and animation, with the Slice's updated refresh behavior taking
+precedence. Keep reference preflight and exact read-only receipt checks while waiting. After a
+submission timeout, refreshing reads the current inventory without replay or result notices, and
+retains the same account's last successfully read inventory if the Rules read cannot connect.
+An unresolved submission does not block a new explicit command after refresh. Preserve atomic
+publication, typed fields, authorization and immutable pins within a new
 deployment. Apply local validation at publication under `V2-CONFIG-005`. The Rules complete-flow
 check verifies rule decisions, configured destination references and target path composition without
 accessing Storage; a passing result does not establish reachability. Separate Storage diagnostics
