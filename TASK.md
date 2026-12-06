@@ -8,7 +8,7 @@
 Task ID: 61.2
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 27bb3062d774b5cba75171bbc5f8d32215e1b992
 Difficulty: High
 Test Level: T4
@@ -173,6 +173,12 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 再跑变更文件的 Ruff 和 `git diff --check`。B 在修正候选上完成 T4。
 
 **Slice 61 复点：** AC-01/05 已有首发、五标签、设置退役和包往返交付；AC-02 已复验规则竞争与 Files 目标，待本 Task 门禁完成。AC-03 尚需其余开卡、策略卡和视觉动效验收；AC-04 的六类操作反馈与核对尚未交付；AC-06 留待组合验收。不新增 Task。
+
+## Developer 回归入口修正交接
+
+- 命名策略编辑入口覆盖点号 ID、编码及非法路径边界；三类已退役的识别编辑入口单独验证 404。
+- 从现有配置包导出入口取得当前 Active 的合法配置包，改 Webhook URL 并重算摘要后提交；验证 `422 literal_secret_rejected` 与 `webhook_url_credential`，响应不回显凭据，Active 和修订数不变。
+- 三个受影响套件共 42 项通过；Ruff、治理及空白检查通过。修正前复现、验证命令和源码身份见本地 `.git/validation-evidence/task61.2-developer-current-entries/`。本轮只改回归测试，T4 由 B 完成。
 
 ## Slice 61 末尾 — 完成 Slice 62 的组合验收
 

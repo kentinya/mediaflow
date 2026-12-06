@@ -261,7 +261,7 @@ class V2UiStaticTests(unittest.TestCase):
             for path in (
                 "/",
                 "/explore",
-                "/rules/edit/recognitionTypes/proof.js",
+                "/rules/edit/namingPolicies/season.01",
                 "/assets/index-abc123.js",
             ):
                 status, _, _ = request(self.api, path)
@@ -299,21 +299,34 @@ class V2UiStaticTests(unittest.TestCase):
         of any such edit route must serve the SPA entry document instead of
         being misread as an unknown asset file."""
 
-        for path in (
-            "/rules/edit/recognitionTypes/proof.type",
-            "/rules/edit/namingPolicies/season.01",
-            "/rules/edit/recognitionTypes/proof.js",
-            "/rules/edit/recognitionTypes/proof.env",
-            "/rules/edit/recognitionTypes/proof.type.bak",
-            "/rules/edit/recognitionTypes/proof+type",
-            "/rules/edit/recognitionTypes/proof%40type",
-            "/rules/edit/recognitionTypes/proof%20type",
-            f"/rules/edit/recognitionTypes/{'a' * 64}",
+        for object_id in (
+            "season.01",
+            "proof.type",
+            "proof.js",
+            "proof.env",
+            "proof.type.bak",
+            "proof+type",
+            "proof%2Btype",
+            "proof%40type",
+            "proof%20type",
+            "a" * 64,
         ):
-            status, headers, body = request(self.api, path)
-            self.assertEqual(status, 200, path)
-            self.assertEqual(headers["Content-Type"], "text/html; charset=utf-8", path)
-            self.assertEqual(body, INDEX_BYTES, path)
+            path = f"/rules/edit/namingPolicies/{object_id}"
+            with self.subTest(path=path):
+                status, headers, body = request(self.api, path)
+                self.assertEqual(status, 200)
+                self.assertEqual(headers["Content-Type"], "text/html; charset=utf-8")
+                self.assertEqual(body, INDEX_BYTES)
+
+    def test_retired_recognition_edit_routes_return_404(self) -> None:
+        for path in (
+            "/rules/edit/recognitionTypes/A",
+            "/rules/edit/recognitionRules/movie-library",
+            "/rules/edit/typeBindings/type-A",
+        ):
+            with self.subTest(path=path):
+                status, _, _ = request(self.api, path)
+                self.assertEqual(status, 404)
 
     def test_rules_edit_route_allowlist_stays_narrow(self) -> None:
         """Only the supported rules edit shape falls back to the entry doc;
@@ -323,13 +336,13 @@ class V2UiStaticTests(unittest.TestCase):
         for path in (
             "/rules/edit/notAFamily/proof.type",
             "/rules/edit/notAFamily/ordinary-id",
-            "/rules/other/recognitionTypes/proof.type",
-            "/rules/edit/recognitionTypes/proof!.js",
-            "/rules/edit/recognitionTypes/-invalid.js",
-            "/rules/edit/recognitionTypes/bad%ZZ.js",
-            "/rules/edit/recognitionTypes/proof%2Ftype.js",
-            "/rules/edit/recognitionTypes/proof%5Ctype.js",
-            f"/rules/edit/recognitionTypes/{'a' * 65}",
+            "/rules/other/namingPolicies/season.01",
+            "/rules/edit/namingPolicies/proof!.js",
+            "/rules/edit/namingPolicies/-invalid.js",
+            "/rules/edit/namingPolicies/bad%ZZ.js",
+            "/rules/edit/namingPolicies/proof%2Ftype.js",
+            "/rules/edit/namingPolicies/proof%5Ctype.js",
+            f"/rules/edit/namingPolicies/{'a' * 65}",
             "/../../etc/passwd",
             "/notes.md",
             "/rules/edit/notAFamily/proof.type.bak",
@@ -340,12 +353,12 @@ class V2UiStaticTests(unittest.TestCase):
         # behavior), never an identity-bearing route; a deeper dotted final
         # segment is refused rather than served as an asset or the entry
         # document; and a deeper extensionless route stays generic fallthrough.
-        status, _, body = request(self.api, "/rules/edit/recognitionTypes")
+        status, _, body = request(self.api, "/rules/edit/namingPolicies")
         self.assertEqual(status, 200)
         self.assertEqual(body, INDEX_BYTES)
-        status, _, _ = request(self.api, "/rules/edit/recognitionTypes/proof.type/extra.js")
+        status, _, _ = request(self.api, "/rules/edit/namingPolicies/season.01/extra.js")
         self.assertEqual(status, 404)
-        status, _, body = request(self.api, "/rules/edit/recognitionTypes/proof.type/extra")
+        status, _, body = request(self.api, "/rules/edit/namingPolicies/season.01/extra")
         self.assertEqual(status, 200)
         self.assertEqual(body, INDEX_BYTES)
         (self.root / "notes.md").write_bytes(b"private note")

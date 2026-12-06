@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import io
 import json
 import os
@@ -29,6 +28,7 @@ from mediaflow.domain.notification import (
     NotificationEventType,
     WebhookDefinition,
 )
+from mediaflow.domain.package_exchange import CONFIGURATION_PACKAGE_SCHEMA_VERSION, canonical_digest
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.infrastructure.runtime_configuration import load_runtime_configuration
 from mediaflow.infrastructure.sqlite_configuration_management import (
@@ -97,16 +97,6 @@ def request(
     payload = b"".join(api(environment, lambda status, headers: statuses.append(status)))
     parsed = json.loads(payload) if payload else {}
     return int(statuses[0].split()[0]), parsed
-
-
-def canonical_digest(document: dict) -> str:
-    encoded = json.dumps(
-        document,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 class WebhookSecurityHarness:
@@ -728,55 +718,33 @@ class WebhookUrlCompatibilityTests(unittest.TestCase):
             finally:
                 harness.close()
 
-    def test_package_import_rejects_unsafe_webhook_url_and_preserves_draft(self) -> None:
+    def test_package_import_rejects_unsafe_webhook_url_and_preserves_active(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = WebhookSecurityHarness(directory)
-            revision_id = harness.draft.revision_id
             try:
-                document = harness.configuration.require(revision_id).document
-                incoming = copy.deepcopy(document)
-                incoming["webhooks"][0]["url"] = (
-                    f"https://example.invalid/hooks?authorization={SENTINEL}"
+                validated = harness.configuration.validate(
+                    harness.draft.revision_id, actor="bootstrap"
                 )
-                package = {
-                    "packageKind": "mediaflow.configuration.v1",
-                    "packageSchemaVersion": 1,
-                    "packageVersion": 1,
-                    "generatedAt": NOW.isoformat(),
-                    "producer": {"id": "test", "version": "0"},
-                    "source": {
-                        "revisionId": revision_id,
-                        "revisionSequence": 1,
-                        "version": 1,
-                        "status": "draft",
-                        "digest": canonical_digest(incoming),
-                        "baseActiveRevisionId": None,
-                        "createdAt": NOW.isoformat(),
-                        "updatedAt": NOW.isoformat(),
-                    },
-                    "currentness": {
-                        "currentActiveRevisionId": None,
-                        "currentActiveVersion": None,
-                        "currentActiveDigest": None,
-                        "sourceIsCurrent": False,
-                        "authority": "NONE",
-                    },
-                    "validation": {
-                        "status": "draft",
-                        "validationErrors": [],
-                        "validatedAt": None,
-                        "managedDocumentSchemaVersion": 1,
-                        "packageSchemaVersion": 1,
-                    },
-                    "redaction": {"scope": "test", "entries": [], "entryCount": 0},
-                    "payload": {
-                        "schemaVersion": 1,
-                        "revisionDigest": canonical_digest(incoming),
-                        "documentDigest": canonical_digest(incoming),
-                        "document": incoming,
-                    },
-                }
-                package["packageDigest"] = canonical_digest(package["payload"])
+                active = harness.configuration.activate(
+                    validated.revision_id,
+                    expected_version=validated.version,
+                    actor="bootstrap",
+                )
+                status, package = request(
+                    harness.api, "/api/configuration/packages/export/configuration"
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(
+                    package["packageSchemaVersion"], CONFIGURATION_PACKAGE_SCHEMA_VERSION
+                )
+                payload = package["payload"]
+                self.assertEqual(
+                    payload["schemaVersion"], MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION
+                )
+                webhook = payload["document"]["webhooks"][0]
+                webhook["url"] = f"https://example.invalid/hooks?authorization={SENTINEL}"
+                payload["documentDigest"] = canonical_digest(payload["document"])
+                package["packageDigest"] = canonical_digest(payload)
                 status, response = request(
                     harness.api,
                     "/api/configuration/packages",
@@ -784,13 +752,14 @@ class WebhookUrlCompatibilityTests(unittest.TestCase):
                     body=json.dumps({"package": package}).encode(),
                 )
                 self.assertEqual(status, 422)
+                self.assertEqual(response["error"]["code"], "literal_secret_rejected")
                 self.assertNotIn(SENTINEL, json.dumps(response))
-                revision = harness.configuration.require(revision_id)
-                self.assertEqual(revision.version, 1)
-                self.assertEqual(
-                    revision.document["webhooks"][0]["url"],
-                    "https://example.invalid/mediaflow/events",
+                self.assertIn(
+                    {"field": f"webhooks.{webhook['id']}.url", "kind": "webhook_url_credential"},
+                    response["error"]["details"]["issues"],
                 )
+                self.assertEqual(harness.configuration.active(), active)
+                self.assertEqual(len(harness.config_repository.list_revisions()), 1)
             finally:
                 harness.close()
 
