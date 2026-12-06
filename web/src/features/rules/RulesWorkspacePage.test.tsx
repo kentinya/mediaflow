@@ -1363,7 +1363,7 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
       within(dialog).getByRole("columnheader", { name: "匹配条件" }),
     ).toBeVisible();
     expect(
-      within(dialog).getByRole("columnheader", { name: "目标位置" }),
+      within(dialog).getByRole("columnheader", { name: "相对路径" }),
     ).toBeVisible();
   });
 
@@ -1492,7 +1492,10 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
       await user.click(
         within(subdialog).getByRole("button", { name: "添加并继续" }),
       );
-      expect(within(subdialog).getByText(/可继续添加/)).toBeVisible();
+      expect(
+        screen.getByText(`已添加「${name}」到草稿`, { exact: true }),
+      ).toBeVisible();
+      expect(subdialog).toBeVisible();
     }
     await user.click(within(subdialog).getByRole("button", { name: "取消" }));
     // Repeating one template later must still produce a different stable ID.

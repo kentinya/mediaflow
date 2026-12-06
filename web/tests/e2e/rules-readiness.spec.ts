@@ -584,11 +584,21 @@ test.describe("Rules reference-aligned workspace presentation", () => {
       await expect(
         drawer.getByRole("button", { name: "关闭规则表单" }),
       ).toBeVisible();
-      const footerButtons = drawer.locator(".mf-modal-footer button");
+      const footer = drawer.locator(".mf-modal-footer");
+      const cancel = footer.getByRole("button", { name: "取消", exact: true });
+      const save = footer.getByRole("button", { name: "保存", exact: true });
+      const footerButtons = footer.getByRole("button");
       await expect(footerButtons).toHaveCount(2);
-      await expect(footerButtons.nth(0)).toHaveText("取消");
-      await expect(footerButtons.nth(1)).toHaveText("保存");
-      await drawer.getByRole("button", { name: "取消" }).click();
+      await expect(footerButtons.nth(0)).toHaveAccessibleName("取消");
+      await expect(footerButtons.nth(1)).toHaveAccessibleName("保存");
+      await expect(cancel).toBeInViewport();
+      await expect(save).toBeInViewport();
+      await drawer.locator(".mf-rules-card-scroll").evaluate((body) => {
+        body.scrollTop = body.scrollHeight;
+      });
+      await expect(cancel).toBeInViewport();
+      await expect(save).toBeInViewport();
+      await cancel.click();
       await expect(drawer).toHaveCount(0);
       // Closing without input never armed a discard warning.
       await expect(page.getByRole("dialog")).toHaveCount(0);

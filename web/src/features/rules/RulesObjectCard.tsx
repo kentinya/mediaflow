@@ -187,6 +187,7 @@ export function RulesObjectCard({
   observedActive,
   onClose,
   onOutcome,
+  onDraftRuleAdded,
 }: {
   session: RulePolicyAction;
   token: string | null;
@@ -194,6 +195,7 @@ export function RulesObjectCard({
   canManage: boolean;
   observedActive: RulesWorkspaceModel["active"];
   onClose: () => void;
+  onDraftRuleAdded: (name: string) => void;
   onOutcome: (
     notice: RecognitionNotice,
     reread: boolean,
@@ -784,6 +786,7 @@ export function RulesObjectCard({
                           !canManage || locked || rereading || reviewingCurrent
                         }
                         onSubdialogChange={setSubdialogOpen}
+                        onDraftRuleAdded={onDraftRuleAdded}
                         onChange={(field, value) => {
                           const next = { ...formValues, [field]: value };
                           if (

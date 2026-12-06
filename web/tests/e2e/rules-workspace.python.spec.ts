@@ -1212,11 +1212,15 @@ test.describe("Rules workspace experience (real Python)", () => {
       const second = await secondContext.newPage();
       const secondDialog = await openMetadataEdit(second);
       await secondDialog.getByLabel(/^名称/).fill("第二会话元数据策略");
-      await secondDialog.getByLabel("语言").fill("en-US");
+      await secondDialog
+        .getByRole("textbox", { name: "语言", exact: true })
+        .fill("en-US");
       await secondDialog.getByRole("button", { name: "保存" }).click();
       await expect(secondDialog).toHaveCount(0);
       await expect(
-        second.getByText(/已发布为新的 Active,清单与就绪状态已刷新/),
+        second
+          .getByRole("status")
+          .filter({ hasText: "「第二会话元数据策略」已保存" }),
       ).toBeVisible();
 
       // The first session's own inventory polling observes the new published
@@ -1281,11 +1285,15 @@ test.describe("Rules workspace experience (real Python)", () => {
         .poll(() => failedInventoryReads, { timeout: 15_000 })
         .toBeGreaterThanOrEqual(2);
       const secondDialogAgain = await openMetadataEdit(second);
-      await secondDialogAgain.getByLabel("语言").fill("ja-JP");
+      await secondDialogAgain
+        .getByRole("textbox", { name: "语言", exact: true })
+        .fill("ja-JP");
       await secondDialogAgain.getByRole("button", { name: "保存" }).click();
       await expect(secondDialogAgain).toHaveCount(0);
       await expect(
-        second.getByText(/已发布为新的 Active,清单与就绪状态已刷新/),
+        second
+          .getByRole("status")
+          .filter({ hasText: "「第二会话元数据策略」已保存" }),
       ).toBeVisible();
 
       const conflicted = page.waitForResponse(
@@ -1556,11 +1564,23 @@ test.describe("Rules workspace experience (real Python)", () => {
 
   test("四类策略：分类添加子卡在窄屏、矮窗和减动效中保留页脚", async ({
     page,
-  }) => {
+  }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 520 });
     await connectOn(page, "/rules?section=classificationPolicies");
-    await page.getByRole("button", { name: "添加分类规则" }).click();
+    await page.goto("/configuration?panel=appearance");
+    await page.getByRole("radio", { name: /影院深色/ }).click();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-appearance-scheme",
+      "dark",
+    );
+    await page.goto("/rules?section=classificationPolicies");
+    const calls = recordApiCalls(page);
     const dialog = page.getByRole("dialog", { name: "添加分类规则" });
+    const draftNotice = page
+      .getByRole("status")
+      .filter({ hasText: "已添加「国漫」到草稿" });
+    const openPolicy = () =>
+      page.getByRole("button", { name: "添加分类规则" }).click();
     const openSubdialog = async () => {
       await dialog.getByRole("button", { name: "添加规则" }).click();
       const subdialog = dialog.getByRole("dialog", { name: "添加规则" });
@@ -1600,8 +1620,38 @@ test.describe("Rules workspace experience (real Python)", () => {
       { width: 390, height: 300 },
     ]) {
       await page.setViewportSize(viewport);
+      await openPolicy();
       const subdialog = await openSubdialog();
-      await subdialog.getByRole("button", { name: "动画电影" }).click();
+      const preset = subdialog.getByRole("button", { name: "国漫" });
+      await expect(preset).toContainText("相对目录：国漫");
+      await preset.click();
+      await expect(subdialog.getByText(/建议相对路径/)).toHaveCount(0);
+      const basics = subdialog.getByRole("heading", { name: "基本信息" });
+      const enable = subdialog.getByRole("checkbox", { name: "启用此规则" });
+      await expect(enable).toBeChecked();
+      await subdialog
+        .getByRole("textbox", { name: "名称", exact: true })
+        .scrollIntoViewIfNeeded();
+      const headingBox = (await basics.boundingBox())!;
+      const switchBox = (await enable.boundingBox())!;
+      expect(switchBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
+      expect(
+        Math.abs(
+          switchBox.y +
+            switchBox.height / 2 -
+            headingBox.y -
+            headingBox.height / 2,
+        ),
+      ).toBeLessThan(3);
+      const capture = (state: string) =>
+        page.screenshot({
+          path: testInfo.outputPath(
+            `dark-390x${viewport.height}-classification-${state}.png`,
+          ),
+          animations: "disabled",
+        });
+      await expect(draftNotice).toHaveCount(0);
+      await capture("add");
       await assertNestedCardAndFooter(subdialog);
       const choiceLayout = await subdialog.evaluate((card) => {
         const body = card.querySelector(".mf-rules-subdialog-body");
@@ -1620,19 +1670,51 @@ test.describe("Rules workspace experience (real Python)", () => {
         choiceLayout.clientWidth + 1,
       );
       expect(Math.max(...choiceLayout.chipHeights)).toBeLessThanOrEqual(32);
-      await subdialog.getByRole("button", { name: "取消" }).click();
+      await subdialog
+        .getByRole("button", { name: "添加", exact: true })
+        .click();
       await expect(subdialog).toHaveCount(0);
+      await expect(draftNotice).toBeVisible();
+      const row = dialog
+        .getByRole("row")
+        .filter({ hasText: "mainland-animation" });
+      await expect(row).toContainText("优先级 120");
+      await expect(
+        row.getByRole("cell").filter({ hasText: "相对路径" }),
+      ).toContainText("国漫");
+      const edit = row.getByRole("button", { name: "编辑规则 1" });
+      await edit.scrollIntoViewIfNeeded();
+      await capture("list");
+      await edit.click();
+      const editor = dialog.getByRole("group", { name: "规则编辑 1" });
+      await expect(
+        editor.getByRole("checkbox", { name: "启用此规则" }),
+      ).toBeChecked();
+      await editor
+        .getByRole("textbox", { name: "名称", exact: true })
+        .scrollIntoViewIfNeeded();
+      await capture("edit");
+      await editor.getByRole("button", { name: "应用" }).click();
+      await dialog.getByRole("button", { name: "关闭规则表单" }).click();
+      const discard = page.getByRole("alertdialog", {
+        name: "放弃未保存的修改？",
+      });
+      await discard.getByRole("button", { name: "放弃并关闭" }).click();
+      await expect(discard).toHaveCount(0);
+      await expect(dialog).toHaveCount(0);
     }
 
     // The same boundary, fixed footer and scroll remain usable with the
     // reduced-motion preference.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 390, height: 300 });
+    await openPolicy();
     const reduced = await openSubdialog();
     await assertNestedCardAndFooter(reduced);
     await reduced.getByRole("button", { name: "取消" }).click();
     await expect(reduced).toHaveCount(0);
     await discardOpenCard(page);
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
   });
 
   test("四类策略：分类页长标签可读，整标签用键盘移除，取消不改已保存值", async ({
@@ -1701,6 +1783,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     ].entries()) {
       await page.setViewportSize(viewport);
       await connectOn(page, "/rules?section=classificationPolicies");
+      const calls = recordApiCalls(page);
       await page.getByRole("button", { name: "添加分类规则" }).click();
       const dialog = page.getByRole("dialog", { name: "添加分类规则" });
       const id = `harness-long-choice-${index}`;
@@ -1744,8 +1827,11 @@ test.describe("Rules workspace experience (real Python)", () => {
       await subdialog
         .getByRole("button", { name: "添加", exact: true })
         .click();
+      const writes = () => calls.filter((call) => call.method !== "GET");
+      expect(writes()).toHaveLength(0);
       await dialog.getByRole("button", { name: "保存", exact: true }).click();
       await expect(dialog).toHaveCount(0);
+      expect(writes()).toHaveLength(1);
 
       const row = page.getByRole("row", { name: new RegExp(name) });
       await expect(row).toBeVisible();
@@ -3507,7 +3593,7 @@ test.describe("新版整理规则 (real Python)", () => {
       await metadataCard.getByRole("button", { name: "保存" }).click();
       await expect(metadataCard).toHaveCount(0);
       await expect(
-        second.getByText(/已发布为新的 Active,清单与就绪状态已刷新/),
+        second.getByRole("status").filter({ hasText: `「${newName}」已保存` }),
       ).toBeVisible();
 
       // The first session keeps its exact address and card. Its own inventory
@@ -3555,7 +3641,9 @@ test.describe("新版整理规则 (real Python)", () => {
       await metadataCardAgain.getByRole("button", { name: "保存" }).click();
       await expect(metadataCardAgain).toHaveCount(0);
       await expect(
-        second.getByText(/已发布为新的 Active,清单与就绪状态已刷新/),
+        second
+          .getByRole("status")
+          .filter({ hasText: "「重读前再次改名」已保存" }),
       ).toBeVisible();
       const notice = card.getByRole("alert");
       await expect(notice).toContainText(

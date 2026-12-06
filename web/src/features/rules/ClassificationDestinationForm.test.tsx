@@ -132,7 +132,12 @@ describe("classification destination authoring", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "添加规则" }));
     const subdialog = await screen.findByRole("dialog", { name: "添加规则" });
-    await user.click(within(subdialog).getByRole("button", { name: "国漫" }));
+    const template = within(subdialog).getByRole("button", { name: "国漫" });
+    expect(template).toHaveTextContent("相对目录：国漫");
+    await user.click(template);
+    expect(
+      within(subdialog).getByRole("checkbox", { name: "启用此规则" }),
+    ).toBeChecked();
 
     // The candidate card is a real editable rule, not only a template picker.
     expect(within(subdialog).getByLabelText("名称")).toHaveValue("国漫");
@@ -171,6 +176,10 @@ describe("classification destination authoring", () => {
       expect(screen.queryByRole("dialog", { name: "添加规则" })).toBeNull(),
     );
     expect(screen.getByRole("row", { name: /自定义动画电影/ })).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "已添加「自定义动画电影」到草稿",
+    );
+    expect(saves).toHaveLength(0);
 
     // Inline cancel restores the outer draft value; apply keeps the edit.
     await user.click(screen.getByRole("button", { name: "编辑规则 2" }));
@@ -196,6 +205,15 @@ describe("classification destination authoring", () => {
     await user.type(appliedName, "已应用动画电影");
     await user.click(screen.getByRole("button", { name: "应用" }));
     expect(screen.getByText("已应用动画电影")).toBeVisible();
+    expect(saves).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]?.object).toMatchObject({
+      rules: [
+        { id: "action-movie" },
+        { name: "已应用动画电影", result: { path: ["动画电影"] } },
+      ],
+    });
   });
 
   it("asks before discarding an edited add-rule candidate and keeps it on continue editing", async () => {

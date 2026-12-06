@@ -399,7 +399,7 @@ export function RulesWorkspacePage({
     generation: number;
   } | null>(null);
   const [recognitionFeedback, setRecognitionNotice] = useState<
-    (RecognitionNotice & { generation: number }) | null
+    (RecognitionNotice & { generation: number; draftRule?: boolean }) | null
   >(() => {
     const message = policyReturnNotice;
     policyReturnNotice = null;
@@ -755,10 +755,21 @@ export function RulesWorkspacePage({
   return (
     <section className="mf-rules-page mf-rules-workspace">
       {recognitionNotice &&
+        (!recognitionNotice.draftRule || policyEntry !== null) &&
         createPortal(
-          <div className="mf-recognition-toast-position">
+          <div
+            className={
+              recognitionNotice.draftRule
+                ? "mf-storage-success-feedback"
+                : "mf-recognition-toast-position"
+            }
+          >
             <div
-              className={`mf-recognition-toast ${recognitionNotice.tone ?? ""}`}
+              className={
+                recognitionNotice.draftRule
+                  ? "mf-storage-success-toast"
+                  : `mf-recognition-toast ${recognitionNotice.tone ?? ""}`
+              }
               role={recognitionNotice.tone === "error" ? "alert" : "status"}
             >
               {recognitionNotice.tone !== "warning" && (
@@ -766,7 +777,11 @@ export function RulesWorkspacePage({
                   {recognitionNotice.tone === "error" ? "×" : "✓"}
                 </span>
               )}
-              {recognitionNotice.message}
+              {recognitionNotice.draftRule ? (
+                <span>{recognitionNotice.message}</span>
+              ) : (
+                recognitionNotice.message
+              )}
             </div>
           </div>,
           document.body,
@@ -942,6 +957,13 @@ export function RulesWorkspacePage({
             canManage={query.data.canManage}
             onClose={closePolicy}
             onOutcome={onPolicyOutcome}
+            onDraftRuleAdded={(name) =>
+              setRecognitionNotice({
+                message: `已添加「${name}」到草稿`,
+                generation: authGeneration,
+                draftRule: true,
+              })
+            }
             observedActive={query.data.active}
           />
         )}

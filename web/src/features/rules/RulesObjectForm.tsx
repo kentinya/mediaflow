@@ -402,8 +402,10 @@ export function RulesObjectForm({
   disabled,
   onChange,
   onSubdialogChange = () => {},
+  onDraftRuleAdded,
 }: Props & {
   readonly onSubdialogChange?: (open: boolean) => void;
+  readonly onDraftRuleAdded: (name: string) => void;
 }) {
   const limits = authority.limits;
   const issue = (field: string) => issues.get(field);
@@ -790,6 +792,7 @@ export function RulesObjectForm({
             disabled={disabled}
             onChange={onChange}
             onSubdialogChange={onSubdialogChange}
+            onDraftRuleAdded={onDraftRuleAdded}
           />
         </div>
       </Section>,
@@ -973,7 +976,7 @@ const TEMPLATES: readonly ClassificationTemplate[] = [
   {
     id: "animation-movie",
     name: "动画电影",
-    summary: "电影 · 动画 · 动画电影",
+    summary: "电影 · 动画",
     mediaTypes: ["movie"],
     conditions: { genres: ["Animation"] },
     priority: 110,
@@ -982,7 +985,7 @@ const TEMPLATES: readonly ClassificationTemplate[] = [
   {
     id: "mainland-tv",
     name: "国产剧",
-    summary: "剧集 · 中国大陆 · 国产剧",
+    summary: "剧集 · 中国大陆",
     mediaTypes: ["tv"],
     conditions: { countries: ["CN"] },
     priority: 100,
@@ -991,7 +994,7 @@ const TEMPLATES: readonly ClassificationTemplate[] = [
   {
     id: "mainland-animation",
     name: "国漫",
-    summary: "剧集 · 中国大陆 · 动画 · 国漫",
+    summary: "剧集 · 中国大陆 · 动画",
     mediaTypes: ["tv"],
     conditions: { countries: ["CN"], genres: ["Animation"] },
     priority: 120,
@@ -1000,7 +1003,7 @@ const TEMPLATES: readonly ClassificationTemplate[] = [
   {
     id: "chinese-movie",
     name: "华语电影",
-    summary: "电影 · 中国大陆/香港/台湾 · 华语电影",
+    summary: "电影 · 中国大陆/香港/台湾",
     mediaTypes: ["movie"],
     conditions: { countries: ["CN", "HK", "TW"] },
     priority: 90,
@@ -1009,7 +1012,7 @@ const TEMPLATES: readonly ClassificationTemplate[] = [
   {
     id: "documentary",
     name: "纪录片",
-    summary: "电影与剧集 · 纪录片 · 纪录片",
+    summary: "电影与剧集 · 纪录片",
     mediaTypes: ["movie", "tv"],
     conditions: { genres: ["Documentary"] },
     priority: 130,
@@ -1018,7 +1021,7 @@ const TEMPLATES: readonly ClassificationTemplate[] = [
   {
     id: "western-tv",
     name: "欧美剧",
-    summary: "剧集 · 美国/英国/法国 · 欧美剧",
+    summary: "剧集 · 美国/英国/法国",
     mediaTypes: ["tv"],
     conditions: { countries: ["US", "GB", "FR"] },
     priority: 70,
@@ -1027,7 +1030,7 @@ const TEMPLATES: readonly ClassificationTemplate[] = [
   {
     id: "jp-kr-tv",
     name: "日韩剧",
-    summary: "剧集 · 日本/韩国 · 日韩剧",
+    summary: "剧集 · 日本/韩国",
     mediaTypes: ["tv"],
     conditions: { countries: ["JP", "KR"] },
     priority: 90,
@@ -1036,7 +1039,7 @@ const TEMPLATES: readonly ClassificationTemplate[] = [
   {
     id: "foreign-movie",
     name: "外语电影",
-    summary: "电影 · 英语/日语/韩语/法语 · 外语电影",
+    summary: "电影 · 英语/日语/韩语/法语",
     mediaTypes: ["movie"],
     conditions: { languages: ["en", "ja", "ko", "fr"] },
     priority: 50,
@@ -1250,7 +1253,20 @@ function ClassificationRuleEditor({
     }));
   return (
     <>
-      <h4 className="mf-rules-subhead">基本信息</h4>
+      <div className="mf-classification-rule-basics">
+        <h4 className="mf-rules-subhead">基本信息</h4>
+        <label className="mf-rules-switch mf-unified-enable">
+          <input
+            type="checkbox"
+            checked={rule.enabled !== false}
+            disabled={disabled}
+            onChange={(event) =>
+              onChange((item) => ({ ...item, enabled: event.target.checked }))
+            }
+          />
+          <span>启用此规则</span>
+        </label>
+      </div>
       <div className="mf-rules-rule-grid">
         <label>
           名称
@@ -1305,7 +1321,7 @@ function ClassificationRuleEditor({
             }
           />
         </label>
-        <label>
+        <label className="mf-rules-field-full">
           规则描述
           <input
             type="text"
@@ -1315,17 +1331,6 @@ function ClassificationRuleEditor({
               onChange((item) => ({ ...item, description: event.target.value }))
             }
           />
-        </label>
-        <label className="mf-rules-flag mf-rules-flag-inline">
-          <input
-            type="checkbox"
-            checked={rule.enabled !== false}
-            disabled={disabled}
-            onChange={(event) =>
-              onChange((item) => ({ ...item, enabled: event.target.checked }))
-            }
-          />
-          <span>启用此规则</span>
         </label>
       </div>
       <h4 className="mf-rules-subhead">匹配条件</h4>
@@ -1494,8 +1499,10 @@ function ClassificationRules({
   disabled,
   onChange,
   onSubdialogChange,
+  onDraftRuleAdded,
 }: Omit<NestedProps, "authority"> & {
   readonly onSubdialogChange: (open: boolean) => void;
+  readonly onDraftRuleAdded: (name: string) => void;
 }) {
   const rules = readRules(values);
   const [openIndex, setOpenIndex] = useState<number | null>(null);
@@ -1515,7 +1522,6 @@ function ClassificationRules({
   );
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const discardButtonRef = useRef<HTMLButtonElement | null>(null);
-  const [dialogNotice, setDialogNotice] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [openBaseline, setOpenBaseline] = useState<RuleRow | null>(null);
   const dialogTimer = useRef<number | null>(null);
@@ -1610,7 +1616,6 @@ function ClassificationRules({
     setPreset("blank");
     seedCandidate("blank");
     setDialogError(null);
-    setDialogNotice(null);
     setDialogClosing(false);
     setDialogOpen(true);
   };
@@ -1624,7 +1629,6 @@ function ClassificationRules({
     setDialogOpen(false);
     setDialogClosing(false);
     setDialogError(null);
-    setDialogNotice(null);
     setConfirmDiscard(false);
     setCandidate(null);
     setCandidateBaseline(null);
@@ -1654,7 +1658,6 @@ function ClassificationRules({
     setPreset(nextPreset);
     seedCandidate(nextPreset);
     setDialogError(null);
-    setDialogNotice(null);
   };
 
   const addRule = (keepOpen: boolean) => {
@@ -1675,10 +1678,10 @@ function ClassificationRules({
     next.id = id;
     const newRules = [...rules, next];
     write(newRules);
-    const label =
-      typeof next.name === "string" && next.name !== "" ? next.name : id;
+    onDraftRuleAdded(
+      typeof next.name === "string" && next.name !== "" ? next.name : id,
+    );
     if (keepOpen) {
-      setDialogNotice(`已添加「${label}」，可继续添加。`);
       const nextCandidate = buildClassificationRule(preset, newRules);
       setCandidate(nextCandidate);
       setCandidateBaseline(
@@ -1693,7 +1696,6 @@ function ClassificationRules({
       }, 0);
       return;
     }
-    setDialogNotice(`已添加「${label}」。`);
     closeAddDialog(true);
   };
 
@@ -1727,14 +1729,13 @@ function ClassificationRules({
   }, [dialogOpen, confirmDiscard]);
 
   const openRule = openIndex !== null ? rules[openIndex] : undefined;
-  const selectedTemplate = TEMPLATES.find((item) => item.id === preset) ?? null;
   return (
     <div className="mf-rules-nested">
       <div className="mf-rules-nested-head">
         <span className="mf-rules-field-hint">共 {rules.length} 条</span>
         <button
           type="button"
-          className="mf-button mf-button-primary mf-rules-inner-add"
+          className="mf-button mf-rules-inner-add"
           disabled={disabled}
           ref={addButtonRef}
           onClick={openAddDialog}
@@ -1805,7 +1806,7 @@ function ClassificationRules({
                   匹配条件
                 </th>
                 <th role="columnheader" scope="col">
-                  目标位置
+                  相对路径
                 </th>
                 <th role="columnheader" scope="col">
                   操作
@@ -1823,6 +1824,12 @@ function ClassificationRules({
                     }
                   >
                     <td role="cell" className="mf-classification-rule-priority">
+                      <span
+                        className="mf-classification-cell-label"
+                        aria-hidden="true"
+                      >
+                        优先级{" "}
+                      </span>
                       {typeof rule.priority === "number" ? rule.priority : 0}
                     </td>
                     <td role="cell" className="mf-classification-rule-identity">
@@ -1858,7 +1865,7 @@ function ClassificationRules({
                         className="mf-classification-cell-label"
                         aria-hidden="true"
                       >
-                        目标位置
+                        相对路径
                       </span>
                       <span className="mf-classification-path">
                         {relativePathText(resultOf(rule)) || "未填写"}
@@ -2038,15 +2045,12 @@ function ClassificationRules({
                     onClick={() => choosePreset(template.id)}
                   >
                     <strong>{template.name}</strong>
-                    <small>{template.summary}</small>
+                    <small>
+                      {template.summary} · 相对目录：{template.path}
+                    </small>
                   </button>
                 ))}
               </div>
-              {selectedTemplate ? (
-                <p className="mf-rules-field-hint" role="status">
-                  建议相对路径 {selectedTemplate.path}
-                </p>
-              ) : null}
               <ClassificationRuleEditor
                 rule={candidate}
                 disabled={disabled}
@@ -2061,11 +2065,6 @@ function ClassificationRules({
               {dialogError ? (
                 <p className="mf-rules-field-error" role="alert">
                   {dialogError}
-                </p>
-              ) : null}
-              {dialogNotice ? (
-                <p className="mf-rules-verified" role="status">
-                  {dialogNotice}
                 </p>
               ) : null}
             </ScrollRegion>

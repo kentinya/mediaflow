@@ -609,6 +609,9 @@ describe("AppShell", () => {
         const url = String(input);
         // The inventory background loads; the object/authority reads fail, so
         // the unified edit card states the failure itself.
+        if (url.endsWith("/auth/principal")) {
+          return Response.json({ principal_id: "shell-test-account" });
+        }
         if (url.endsWith("/inventory")) {
           return new Response(JSON.stringify(rulesPayload), {
             status: 200,
@@ -627,9 +630,11 @@ describe("AppShell", () => {
     // failed read is stated inside that card — while the shared registry
     // shell must not add a second Rules title above the inventory background.
     const card = await screen.findByRole("dialog", {
-      name: "编辑命名规则 · A",
+      name: "编辑命名规则",
     });
-    expect(await within(card).findByRole("alert")).toBeVisible();
+    expect(await within(card).findByRole("alert")).toHaveTextContent(
+      "加载失败",
+    );
     // Exactly one Rules title: the inventory background's own content header.
     // The registry shell itself never renders a second Rules heading above it.
     expect(screen.getAllByRole("heading", { name: "整理规则" })).toHaveLength(
