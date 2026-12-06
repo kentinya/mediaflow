@@ -38,7 +38,10 @@ from mediaflow.application.automation_workspace_commands import (
     AUTOMATION_DEFINITION_FORM_FIELDS,
     AutomationWorkspaceCommandService,
 )
-from mediaflow.application.configuration_objects import ConfigurationObjectService
+from mediaflow.application.configuration_objects import (
+    ConfigurationObjectService,
+    WebhookIdentifierInUse,
+)
 from mediaflow.application.configuration_snapshot import (
     ConfigurationPublicationCredentialMissing,
     ManagedConfigurationService,
@@ -1236,6 +1239,30 @@ class MediaFlowApi:
                 "configuration_version_conflict",
                 str(error),
                 details=details,
+            )
+        except WebhookIdentifierInUse as error:
+            self._safe_audit(
+                environ,
+                request_id,
+                locals().get("principal"),
+                method,
+                path,
+                "configuration",
+                "conflict",
+                409,
+            )
+            return self._error(
+                start_response,
+                409,
+                "webhook_id_already_exists",
+                str(error),
+                details={
+                    "field": "id",
+                    "durableState": "active_preserved",
+                    "sideEffects": "none",
+                    "retrySafe": True,
+                    "nextAction": "请更换标识符，再保存。",
+                },
             )
         except NotificationDeliveryConflict as error:
             self._safe_audit(

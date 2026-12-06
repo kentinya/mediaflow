@@ -184,6 +184,10 @@ def __getattr__(name: str) -> object:
 _V2_SETTINGS_PATH = "/configuration"
 
 
+class WebhookIdentifierInUse(ValueError):
+    """The current publication baseline already contains the requested Webhook ID."""
+
+
 class _DestinationPreviewFailure(ValueError):
     def __init__(self, category: str, message: str) -> None:
         super().__init__(message)
@@ -3057,6 +3061,8 @@ class ConfigurationObjectService:
             if object_id is not None and normalized_id != object_id:
                 raise ValueError("configuration object ID cannot change during update")
             if object_id is None and normalized_id in current_by_id:
+                if kind is ConfigurationObjectKind.WEBHOOK_DEFINITION and audit_action is None:
+                    raise WebhookIdentifierInUse("the Webhook identifier is already in use")
                 raise ValueError(f"{kind.value} {normalized_id!r} already exists")
             if object_id is not None and object_id not in current_by_id:
                 raise LookupError(f"{kind.value} {object_id!r} was not found")

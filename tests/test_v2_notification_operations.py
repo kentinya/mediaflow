@@ -534,16 +534,34 @@ class WebhookMutationJourneyTests(unittest.TestCase):
                 version = current.version
                 route = f"/api/configuration/revisions/{revision_id}/objects/webhooks"
 
-                status, _collision = _request(
+                duplicate_submission = "duplicate-webhook-creation"
+                status, collision = _request(
                     harness.api,
                     route,
                     method="POST",
                     body={
-                        "object": created_form,
+                        "object": {
+                            **created_form,
+                            "url": "https://example.invalid/hooks/different-receiver",
+                        },
                         "expectedVersion": version,
+                        "submissionId": duplicate_submission,
                     },
                 )
-                self.assertEqual(status, 400)
+                self.assertEqual(status, 409, collision)
+                self.assertEqual(collision["error"]["code"], "webhook_id_already_exists")
+                details = collision["error"]["details"]
+                self.assertEqual(details["field"], "id")
+                self.assertEqual(details["durableState"], "active_preserved")
+                self.assertEqual(details["nextAction"], "请更换标识符，再保存。")
+                self.assertEqual(harness.configuration.active(), current)
+                status, receipt = _request(
+                    harness.api,
+                    "/api/system/settings/reconcile",
+                    query=f"submissionId={duplicate_submission}",
+                )
+                self.assertEqual(status, 200, receipt)
+                self.assertEqual(receipt["state"], "NOT_COMMITTED")
 
                 for action, expected_flag in (("enable", True), ("disable", False)):
                     current = harness.configuration.active()

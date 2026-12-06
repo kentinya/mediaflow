@@ -5651,11 +5651,15 @@ test("[Task63.3] a new Notification publication reconciles after a full reload w
   ).toBeVisible();
 });
 
-test("[Task63.3] recovers a concurrent Webhook creation conflict", async ({
+test("[Task63.3] recovers a concurrent Webhook creation conflict with the same identifier", async ({
   page,
   browser,
-}) => {
-  const webhookId = "concurrent-webhook";
+}, testInfo) => {
+  const webhookId = "library-alerts";
+  const recoveryId = "library-alerts-second";
+  const originalEndpoint = "https://example.invalid/hooks/winner";
+  const retainedEndpoint = "https://example.invalid/hooks/concurrent";
+  const firstApi = recordApiCalls(page);
   const secondContext = await browser.newContext();
   try {
     await connect(page, ADMIN_TOKEN);
@@ -5666,9 +5670,7 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict", async ({
     await page.getByRole("link", { name: "新建 Webhook" }).click();
     await expect(page).toHaveURL(/\/operations\/notifications\/webhooks\/new$/);
     await page.getByLabel("标识符").fill(webhookId);
-    await page
-      .getByLabel("HTTPS 接收地址")
-      .fill("https://example.invalid/hooks/concurrent");
+    await page.getByLabel("HTTPS 接收地址").fill(retainedEndpoint);
     await page.getByLabel("密钥环境变量引用").fill("MEDIAFLOW_WEBHOOK_SECRET");
     await page.getByRole("checkbox").first().check();
     await page
@@ -5679,15 +5681,14 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict", async ({
 
     // Publish a Webhook from a second browser before saving the first form.
     const secondPage = await secondContext.newPage();
+    const secondApi = recordApiCalls(secondPage);
     await connect(secondPage, ADMIN_TOKEN);
     await secondPage
       .getByRole("link", { name: "Notifications", exact: true })
       .click();
     await secondPage.getByRole("link", { name: "新建 Webhook" }).click();
-    await secondPage.getByLabel("标识符").fill("winning-webhook");
-    await secondPage
-      .getByLabel("HTTPS 接收地址")
-      .fill("https://example.invalid/hooks/winner");
+    await secondPage.getByLabel("标识符").fill(webhookId);
+    await secondPage.getByLabel("HTTPS 接收地址").fill(originalEndpoint);
     await secondPage
       .getByLabel("密钥环境变量引用")
       .fill("MEDIAFLOW_WEBHOOK_SECRET");
@@ -5714,6 +5715,9 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict", async ({
     await page.getByRole("button", { name: "保存", exact: true }).click();
     const refusal = await refused;
     expect(refusal.status()).toBe(409);
+    expect(await refusal.json()).toMatchObject({
+      error: { code: "configuration_version_conflict" },
+    });
     expect(refusal.url()).toBe(winnerResponse.url());
     expect(refusal.request().postDataJSON().expectedVersion).toBe(
       winnerResponse.request().postDataJSON().expectedVersion,
@@ -5725,21 +5729,23 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict", async ({
       page.getByRole("button", { name: "读取最新配置" }),
     ).toBeVisible();
 
-    // The refused request created nothing. The full form, including the
-    // advanced fields, is still the operator's input.
+    // Only the winner published; the losing form keeps its own receiver.
     const refusedList = await page.request.get(
       "/api/operations/notifications/webhooks",
     );
     expect(refusedList.ok()).toBe(true);
-    const refusedItems = (
-      (await refusedList.json()) as {
-        readonly items: readonly { readonly id: string }[];
-      }
-    ).items;
-    expect(refusedItems.map((item) => item.id)).not.toContain(webhookId);
+    const winnerRevision = (await winnerResponse.json()).revisionId;
+    const refusedState = (await refusedList.json()) as {
+      readonly activeConfiguration: { readonly revisionId: string };
+      readonly items: readonly { readonly id: string; readonly url: string }[];
+    };
+    expect(refusedState.activeConfiguration.revisionId).toBe(winnerRevision);
+    expect(
+      refusedState.items.filter((item) => item.id === webhookId),
+    ).toMatchObject([{ id: webhookId, url: originalEndpoint }]);
     await expect(page.getByLabel("标识符")).toHaveValue(webhookId);
     await expect(page.getByLabel("HTTPS 接收地址")).toHaveValue(
-      "https://example.invalid/hooks/concurrent",
+      retainedEndpoint,
     );
     await expect(page.getByLabel("密钥环境变量引用")).toHaveValue(
       "MEDIAFLOW_WEBHOOK_SECRET",
@@ -5776,12 +5782,32 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict", async ({
     await expect(page.getByText(/已读取最新配置/)).toBeVisible();
     expect(writesAfterConflict).toEqual([]);
     await expect(page.getByLabel("最大尝试次数")).toHaveValue("7");
+    const idField = page.getByLabel("标识符");
+    const duplicate = page.getByText("标识符已被占用。请更换标识符，再保存。", {
+      exact: true,
+    });
+    await expect(duplicate).toBeVisible();
+    await expect(idField).toHaveAttribute("aria-invalid", "true");
     await expect(
       page.getByRole("button", { name: "发送签名测试" }),
     ).toBeEnabled();
-    await expect(
-      page.getByRole("button", { name: "保存", exact: true }),
-    ).toBeEnabled();
+    const save = page.getByRole("button", { name: "保存", exact: true });
+    await expect(save).toBeDisabled();
+    await duplicate.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: testInfo.outputPath("duplicate-webhook-identifier.png"),
+    });
+    await idField.fill(recoveryId);
+    await expect(duplicate).toHaveCount(0);
+    await expect(page.getByLabel("HTTPS 接收地址")).toHaveValue(
+      retainedEndpoint,
+    );
+    await expect(page.getByLabel("密钥环境变量引用")).toHaveValue(
+      "MEDIAFLOW_WEBHOOK_SECRET",
+    );
+    await expect(page.getByRole("checkbox").first()).toBeChecked();
+    await expect(save).toBeEnabled();
+    expect(writesAfterConflict).toEqual([]);
 
     const published = page.waitForResponse(
       (response) =>
@@ -5790,33 +5816,50 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict", async ({
           new URL(response.url()).pathname,
         ),
     );
-    await page.getByRole("button", { name: "保存", exact: true }).click();
-    expect((await published).status()).toBe(200);
+    await save.click();
+    const recovered = await published;
+    expect(recovered.status()).toBe(200);
+    expect(recovered.request().postDataJSON()).toMatchObject({
+      object: {
+        id: recoveryId,
+        url: retainedEndpoint,
+        secretEnv: "MEDIAFLOW_WEBHOOK_SECRET",
+        events: ["task.completed"],
+        maxAttempts: 7,
+      },
+    });
     expect(writesAfterConflict).toHaveLength(1);
     expect(writesAfterConflict[0]).toMatch(/^POST .*\/objects\/webhooks$/);
     await expect(page).toHaveURL(
-      new RegExp(`/operations/notifications/webhooks/${webhookId}$`),
+      new RegExp(`/operations/notifications/webhooks/${recoveryId}$`),
     );
-    const dialog = page.getByRole("dialog", { name: `Webhook ${webhookId}` });
+    const dialog = page.getByRole("dialog", { name: `Webhook ${recoveryId}` });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("定义已发布", { exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(
-      page.locator(".mf-notification-list-card").filter({ hasText: webhookId }),
+      page.locator(`#notification-definition-${recoveryId}`),
     ).toHaveCount(1);
     const publishedList = await page.request.get(
       "/api/operations/notifications/webhooks",
     );
     expect(publishedList.ok()).toBe(true);
-    const publishedItems = (
-      (await publishedList.json()) as {
-        readonly items: readonly { readonly id: string }[];
-      }
-    ).items;
-    expect(publishedItems.filter((item) => item.id === webhookId)).toHaveLength(
-      1,
+    const after = (await publishedList.json()) as typeof refusedState;
+    expect(after.activeConfiguration.revisionId).toBe(
+      (await recovered.json()).revisionId,
     );
+    expect(after.items.filter((item) => item.id === webhookId)).toMatchObject([
+      { id: webhookId, url: originalEndpoint },
+    ]);
+    expect(after.items.filter((item) => item.id === recoveryId)).toMatchObject([
+      { id: recoveryId, url: retainedEndpoint },
+    ]);
+    expect(
+      [...firstApi, ...secondApi].filter(
+        ({ method, path }) => method === "POST" && path.endsWith("/test"),
+      ),
+    ).toEqual([]);
   } finally {
     await secondContext.close();
   }

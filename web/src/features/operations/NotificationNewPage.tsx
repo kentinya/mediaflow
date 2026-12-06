@@ -84,6 +84,10 @@ export function NotificationNewPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [webhookId, setWebhookId] = useState("");
+  const [idRefusal, setIdRefusal] = useState<{
+    readonly id: string;
+    readonly revisionId: string;
+  } | null>(null);
   const [form, setForm] = useState<WebhookFormValues>(INITIAL_FORM);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [showIssues, setShowIssues] = useState(false);
@@ -199,6 +203,12 @@ export function NotificationNewPage() {
       setPendingApply(null);
       setAwaitingVerification(false);
       setShowIssues(true);
+      if (result.code === "webhook_id_already_exists") {
+        setIdRefusal({ id: input.webhookId, revisionId: input.revisionId });
+        setRefusalStage(null);
+        setError(null);
+        return;
+      }
       if (result.status === 409) {
         setTestResult(null);
         setRefusalStage("create");
@@ -284,6 +294,7 @@ export function NotificationNewPage() {
     onClose: closeCard,
     onDiscard: () => {
       setWebhookId("");
+      setIdRefusal(null);
       setForm(INITIAL_FORM);
       setTouched(new Set());
       setShowIssues(false);
@@ -448,8 +459,8 @@ export function NotificationNewPage() {
       const version = latest.activeConfiguration?.version ?? "未知";
       setError(
         refusedTest
-          ? `已读取最新配置（版本 ${version}）。本次签名测试没有发出。可以保存保留的输入，也可以重新测试。`
-          : `已读取最新配置（版本 ${version}）。可以保存保留的输入。`,
+          ? `已读取最新配置（版本 ${version}）。本次签名测试没有发出。`
+          : `已读取最新配置（版本 ${version}）。`,
       );
     } catch {
       setError(readFailed);
@@ -473,6 +484,18 @@ export function NotificationNewPage() {
     page !== null && create?.available === true && activeConfiguration !== null;
   const revisionId = activeConfiguration?.revisionId ?? null;
   const revisionVersion = activeConfiguration?.version ?? null;
+  const identifier = webhookId.trim();
+  const invalidIdentifier = !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(
+    identifier,
+  );
+  const identifierInUse =
+    (idRefusal?.id === identifier && idRefusal.revisionId === revisionId) ||
+    livePage?.items.some((item) => item.document.id === identifier) === true;
+  const identifierIssue = identifierInUse
+    ? "标识符已被占用。请更换标识符，再保存。"
+    : (showIssues || touched.has("id")) && invalidIdentifier
+      ? "标识符必须是以字母或数字开头的 1–64 个 URI 安全字符。"
+      : null;
   const testContext = JSON.stringify([
     revisionId,
     revisionVersion,
@@ -518,7 +541,8 @@ export function NotificationNewPage() {
                   pendingApply !== null ||
                   readLatestRequired ||
                   issues.length > 0 ||
-                  webhookId.trim().length === 0
+                  identifier.length === 0 ||
+                  identifierInUse
                 }
               >
                 {createMutation.isPending ? "保存中…" : "保存"}
@@ -611,7 +635,8 @@ export function NotificationNewPage() {
                   busy ||
                   readDegraded ||
                   awaitingVerification ||
-                  pendingApply !== null
+                  pendingApply !== null ||
+                  identifierInUse
                 ) {
                   return;
                 }
@@ -639,9 +664,7 @@ export function NotificationNewPage() {
                   setError("请修正标有说明的字段后再保存。");
                   return;
                 }
-                if (
-                  !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(webhookId.trim())
-                ) {
+                if (invalidIdentifier) {
                   setError(
                     "标识符必须是以字母或数字开头的 1–64 个 URI 安全字符。",
                   );
@@ -755,11 +778,11 @@ export function NotificationNewPage() {
                       maxLength={64}
                       autoCapitalize="off"
                       spellCheck={false}
-                      aria-invalid={
-                        (showIssues || touched.has("id")) &&
-                        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(
-                          webhookId.trim(),
-                        )
+                      aria-invalid={identifierIssue !== null}
+                      aria-describedby={
+                        identifierIssue === null
+                          ? undefined
+                          : "notification-new-id-issue"
                       }
                       onChange={(event) => {
                         setWebhookId(event.target.value);
@@ -771,14 +794,14 @@ export function NotificationNewPage() {
                     <p className="mf-notification-field-help">
                       1–64 个字母、数字、点、下划线或连字符；创建后不能修改。
                     </p>
-                    {(showIssues || touched.has("id")) &&
-                      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(
-                        webhookId.trim(),
-                      ) && (
-                        <p className="mf-notification-field-error">
-                          标识符必须是以字母或数字开头的 1–64 个 URI 安全字符。
-                        </p>
-                      )}
+                    {identifierIssue !== null && (
+                      <p
+                        className="mf-notification-field-error"
+                        id="notification-new-id-issue"
+                      >
+                        {identifierIssue}
+                      </p>
+                    )}
                   </div>
                   <div className="mf-notification-field mf-notification-field-full">
                     <label htmlFor="notification-new-url">HTTPS 接收地址</label>
