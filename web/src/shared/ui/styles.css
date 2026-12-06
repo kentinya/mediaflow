@@ -6764,6 +6764,10 @@ tr[aria-selected="true"] {
   background: var(--theme-panel);
 }
 
+.mf-rules-card:disabled {
+  cursor: default;
+}
+
 .mf-rules-card.is-active {
   background: var(--theme-field);
 }
@@ -6782,6 +6786,12 @@ tr[aria-selected="true"] {
   border: 1px solid var(--theme-edge);
   border-radius: 8px;
   background: var(--theme-panel);
+}
+
+.mf-rules-entry-wait {
+  min-block-size: 42px;
+  color: var(--theme-muted);
+  font-size: 12px;
 }
 
 .mf-rules-family-head {

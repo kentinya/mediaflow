@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Link,
   useLocation,
@@ -12,6 +18,7 @@ import {
   useAuthGeneration,
   useAuthToken,
   useRejected,
+  useSessionStatus,
 } from "../../shared/api/auth-context";
 import { fetchRulesInventory } from "../../shared/api/api-client";
 import { ApiReadError } from "../../shared/api/api-errors";
@@ -104,12 +111,18 @@ const SECTION_ICONS: Readonly<
 function FamilyNavigation({
   section,
   onSelect,
+  pending,
 }: {
   readonly section: Section;
   readonly onSelect: (next: Section) => void;
+  readonly pending: boolean;
 }) {
   return (
-    <nav className="mf-rules-nav mf-rules-five-sections" aria-label="规则分类">
+    <nav
+      className="mf-rules-nav mf-rules-five-sections"
+      aria-label="规则分类"
+      aria-hidden={pending || undefined}
+    >
       {SECTIONS.map((family) => {
         const recognition = family === "recognition";
         const label = recognition ? RECOGNITION_LABEL : LABELS[family];
@@ -121,6 +134,7 @@ function FamilyNavigation({
             aria-label={label}
             aria-describedby={`mf-rules-card-${family}-desc`}
             aria-current={section === family ? "page" : undefined}
+            disabled={pending}
             onClick={() => onSelect(family)}
           >
             <Icon name={SECTION_ICONS[family]} />
@@ -134,6 +148,31 @@ function FamilyNavigation({
         );
       })}
     </nav>
+  );
+}
+
+function FamilyHeading({
+  section,
+  children,
+  pending,
+}: {
+  readonly section: Section;
+  readonly children?: ReactNode;
+  readonly pending?: boolean;
+}) {
+  const recognition = section === "recognition";
+  return (
+    <div className="mf-rules-family-head" aria-hidden={pending || undefined}>
+      <h2 id="rules-family-title" tabIndex={-1}>
+        {recognition ? RECOGNITION_LABEL : LABELS[section]}
+      </h2>
+      <p>
+        {recognition
+          ? "设置匹配条件、使用策略和目标媒体库。"
+          : RULE_FAMILY_INVENTORY_DESCRIPTIONS[section]}
+      </p>
+      {children}
+    </div>
   );
 }
 
@@ -337,6 +376,7 @@ export function RulesWorkspacePage({
   const token = useAuthToken();
   const authGeneration = useAuthGeneration();
   const rejected = useRejected();
+  const restoring = useSessionStatus() === "restoring";
   const navigate = useNavigate();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -507,12 +547,9 @@ export function RulesWorkspacePage({
     recognitionInventory.isFetching,
     recognitionInventory.error,
   ]);
-  // Slice52 RO-3: the header above is the stable chrome; the Active-rules
-  // status line inside it appears only when the inventory read is genuinely
-  // slow, so a fast or cached return starts directly on the workspace body.
-  const showInventoryWait = useReadReveal(
-    query.data === undefined && !query.isError,
-  );
+  const showFrame = restoring || (token !== null && !boundaryQuery.isError);
+  const opening = showFrame && (restoring || query.data === undefined);
+  const showInventoryWait = useReadReveal(opening);
 
   // The one open card subject, strictly bounded by mode + family + ID.
   const addressedPolicy =
@@ -847,136 +884,132 @@ export function RulesWorkspacePage({
           </div>
         </div>
       )}
-      <AuthorizedReadBoundary
-        query={boundaryQuery}
-        unavailableTitle="整理规则暂不可用"
-      >
-        {({ data, isPending }) => {
-          const header = (
-            <PageHeader
-              className="mf-rules-header"
-              title={RULES_WORKSPACE_TITLE}
-              headingLevel={1}
-              description="配置媒体识别与整理策略。"
-            />
-          );
-          if (isPending || data === undefined)
+      {showFrame && (
+        <>
+          <PageHeader
+            className="mf-rules-header"
+            title={RULES_WORKSPACE_TITLE}
+            headingLevel={1}
+            description="配置媒体识别与整理策略。"
+          />
+          <FamilyNavigation
+            section={section}
+            onSelect={goToSection}
+            pending={opening}
+          />
+        </>
+      )}
+      {opening && (
+        <div className="mf-rules-family">
+          <FamilyHeading section={section} pending />
+          <div className="mf-rules-entry-wait">
+            {showInventoryWait && (
+              <p className="mf-wait-reveal" role="status">
+                正在读取 Active 规则...
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+      {!restoring && (
+        <AuthorizedReadBoundary
+          query={boundaryQuery}
+          unavailableTitle="整理规则暂不可用"
+        >
+          {({ data, isPending }) => {
+            if (isPending || data === undefined) return null;
+            if (!data.available) return <Availability model={data} />;
+            const recognition = section === "recognition";
+            const label = recognition ? RECOGNITION_LABEL : LABELS[section];
             return (
               <>
-                {header}
-                {showInventoryWait ? (
-                  <div className="mf-rules-state mf-wait-reveal" role="status">
-                    正在读取 Active 规则...
-                  </div>
-                ) : null}
-              </>
-            );
-          if (data !== undefined && !data.available)
-            return (
-              <>
-                {header}
-                <FamilyNavigation section={section} onSelect={goToSection} />
-                <Availability model={data} />
-              </>
-            );
-          const recognition = section === "recognition";
-          const label = recognition ? RECOGNITION_LABEL : LABELS[section];
-          return (
-            <>
-              {header}
-              <FamilyNavigation section={section} onSelect={goToSection} />
-              <section
-                className="mf-rules-family"
-                aria-labelledby="rules-family-title"
-              >
-                <div className="mf-rules-family-head">
-                  <h2 id="rules-family-title" tabIndex={-1}>
-                    {label}
-                  </h2>
-                  <p>
-                    {recognition
-                      ? "设置匹配条件、使用策略和目标媒体库。"
-                      : RULE_FAMILY_INVENTORY_DESCRIPTIONS[section]}
-                  </p>
-                  {data.canManage &&
-                    (recognition || data.actions[section].create) && (
-                      <button
-                        type="button"
-                        className="mf-button mf-button-primary mf-rules-add"
-                        data-rules-list-entry={recognition ? undefined : "add"}
-                        disabled={recognition && principalId === null}
-                        onClick={() =>
-                          recognition
-                            ? openRecognition({ action: "create" })
-                            : openCreate(section)
-                        }
-                      >
-                        <span aria-hidden="true">+</span> 添加{label}
-                      </button>
-                    )}
-                </div>
-                {recognition ? (
-                  <RecognitionConfigurationInventory
-                    query={recognitionInventory}
-                    expectedRows={
-                      data.sections.recognitionConfigurations.length
-                    }
-                    onView={openView}
-                    onAction={
-                      data.canManage && principalId !== null
-                        ? openRecognition
-                        : undefined
-                    }
-                  />
-                ) : (
-                  <Inventory
-                    family={section}
-                    items={data.sections[section]}
-                    model={data}
-                    canManage={data.canManage}
-                    onAdd={openCreate}
-                    onCopy={openCopy}
-                    onEdit={openEdit}
-                    onLifecycle={openPolicy}
+                <section
+                  className="mf-rules-family"
+                  aria-labelledby="rules-family-title"
+                >
+                  <FamilyHeading section={section}>
+                    {data.canManage &&
+                      (recognition || data.actions[section].create) && (
+                        <button
+                          type="button"
+                          className="mf-button mf-button-primary mf-rules-add"
+                          data-rules-list-entry={
+                            recognition ? undefined : "add"
+                          }
+                          disabled={recognition && principalId === null}
+                          onClick={() =>
+                            recognition
+                              ? openRecognition({ action: "create" })
+                              : openCreate(section)
+                          }
+                        >
+                          <span aria-hidden="true">+</span> 添加{label}
+                        </button>
+                      )}
+                  </FamilyHeading>
+                  {recognition ? (
+                    <RecognitionConfigurationInventory
+                      query={recognitionInventory}
+                      expectedRows={
+                        data.sections.recognitionConfigurations.length
+                      }
+                      onView={openView}
+                      onAction={
+                        data.canManage && principalId !== null
+                          ? openRecognition
+                          : undefined
+                      }
+                    />
+                  ) : (
+                    <Inventory
+                      family={section}
+                      items={data.sections[section]}
+                      model={data}
+                      canManage={data.canManage}
+                      onAdd={openCreate}
+                      onCopy={openCopy}
+                      onEdit={openEdit}
+                      onLifecycle={openPolicy}
+                    />
+                  )}
+                </section>
+                {viewId !== null && (
+                  <RecognitionConfigurationView
+                    key={viewId}
+                    objectId={viewId}
+                    observedActive={data?.active ?? null}
+                    onClose={closeView}
                   />
                 )}
-              </section>
-              {viewId !== null && (
-                <RecognitionConfigurationView
-                  key={viewId}
-                  objectId={viewId}
-                  observedActive={data?.active ?? null}
-                  onClose={closeView}
-                />
-              )}
-              {recognitionEntry !== null &&
-                principalId !== null &&
-                data?.canManage && (
-                  <RecognitionConfigurationCard
-                    key={JSON.stringify([
-                      authGeneration,
-                      recognitionEntry.action,
-                      recognitionEntry.id,
-                    ])}
-                    entry={recognitionEntry}
-                    token={token}
-                    principal={principalId}
-                    canManage={data.canManage}
-                    observedActive={data.active}
-                    recovery={
-                      recovery?.entry.action === recognitionEntry.action &&
-                      recovery.entry.id === recognitionEntry.id
-                        ? recovery
-                        : null
-                    }
-                    onClose={closeRecognition}
-                    onOutcome={onRecognitionCardOutcome}
-                  />
-                )}
-            </>
-          );
-        }}
-      </AuthorizedReadBoundary>
+                {recognitionEntry !== null &&
+                  principalId !== null &&
+                  data?.canManage && (
+                    <RecognitionConfigurationCard
+                      key={JSON.stringify([
+                        authGeneration,
+                        recognitionEntry.action,
+                        recognitionEntry.id,
+                      ])}
+                      entry={recognitionEntry}
+                      token={token}
+                      principal={principalId}
+                      canManage={data.canManage}
+                      observedActive={data.active}
+                      recovery={
+                        recovery?.entry.action === recognitionEntry.action &&
+                        recovery.entry.id === recognitionEntry.id
+                          ? recovery
+                          : null
+                      }
+                      onClose={closeRecognition}
+                      onOutcome={onRecognitionCardOutcome}
+                    />
+                  )}
+              </>
+            );
+          }}
+        </AuthorizedReadBoundary>
+      )}
       {policyEntry !== null &&
         principalId !== null &&
         hasCurrentReadAccess &&

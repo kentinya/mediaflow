@@ -5038,6 +5038,84 @@ test("识别配置写入：清单断连显示读取失败，恢复后读取当�
 });
 
 for (const width of [1440, 390]) {
+  test(`浏览器刷新：从会话恢复到识别清单保持规则框架（${width}px）`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await connectOn(page, "/rules");
+    const list = page.getByRole("list", { name: "识别配置清单" });
+    const tabs = page.locator(".mf-rules-nav");
+    await expect(list).toBeVisible();
+    const settledTabs = (await tabs.boundingBox())!;
+
+    const holdRead = async (url: string) => {
+      let release!: () => void;
+      let arrived!: () => void;
+      const started = new Promise<void>((resolve) => {
+        arrived = resolve;
+      });
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route(url, async (route) => {
+        const response = await route.fetch();
+        arrived();
+        await held;
+        await route.fulfill({ response });
+      });
+      return { started, release };
+    };
+    const session = await holdRead("**/api/auth/status");
+    const inventory = await holdRead("**/api/operations/rules/inventory");
+    const recognition = await holdRead(`**${recognitionPath}`);
+    const calls = recordApiCalls(page);
+    const assertFrame = async () => {
+      await expect(
+        page.getByRole("heading", { name: "整理规则", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("Not connected", { exact: true }),
+      ).toHaveCount(0);
+      await expect(page.getByText("暂无识别配置。")).toHaveCount(0);
+      await expect(list).toHaveCount(0);
+      expect((await tabs.boundingBox())!.y).toBeCloseTo(settledTabs.y, 0);
+    };
+    try {
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await session.started;
+      await assertFrame();
+      await expect(tabs.getByText("命名规则")).toBeVisible();
+      await expect(tabs.locator("button:enabled")).toHaveCount(0);
+      expect(
+        calls.filter((call) => call.path.startsWith("/api/operations/rules/")),
+      ).toEqual([]);
+
+      session.release();
+      await inventory.started;
+      await assertFrame();
+      await expect(tabs.locator("button:enabled")).toHaveCount(0);
+
+      inventory.release();
+      await recognition.started;
+      await assertFrame();
+      await expect(
+        page.getByRole("heading", { name: "识别配置", exact: true }),
+      ).toBeVisible();
+      recognition.release();
+      await expect(list).toBeVisible();
+      await expect(
+        tabs.getByRole("button", { name: "命名规则" }),
+      ).toBeEnabled();
+      expect((await tabs.boundingBox())!.y).toBeCloseTo(settledTabs.y, 0);
+      expect(calls.every((call) => call.method === "GET")).toBe(true);
+    } finally {
+      session.release();
+      inventory.release();
+      recognition.release();
+      await page.unrouteAll({ behavior: "wait" });
+    }
+  });
+
   test(`切回识别配置：同一 Active 重读在途时保留清单（${width}px）`, async ({
     page,
   }) => {
