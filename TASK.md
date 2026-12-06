@@ -110,27 +110,7 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts automation-l
 旧 63.4 结果不替代改动后的门禁。测试墙钟时间少于本轮复核时间的一半，时间不足则保留未跑门禁，不出 PASS。
 不改诊断、实际运行、Scheduler／Worker、RBAC、持久化或部署；不新增入口。
 
-## B 复核 — FIX REQUIRED
-
-完整复核 `a2ae52e16970b0a3fa67ffbea3cf44ecc1a2499f..58aa7b9a35c09c05f99738c351e17f30e5dfdf80`。
-现场通过 7 项 Python 专项和 6 项真实 Chromium 用例；核对了缺凭据的保存、Active 读回、显式存储诊断及原请求回执。
-证据见工作树 Git 目录 `validation-evidence/58aa7b9a35c09c05f99738c351e17f30e5dfdf80/b-task63.5/`。
-T4 全量门禁待修正后执行。
-
-**P1（RO-4 / AC-05）：完整 JSON 被拒绝后，页面没有指出要修正的字段。** 在「系统设置 → 配置工具」
-导入含 Webhook 的完整 JSON；如果 `secretEnv` 填成带空格的名字，API 拒绝且 Active 不变，页面仅提示
-「后端拒绝了本次操作；请核对当前配置后重试」。输入仍在，但用户不知道该修正的是提交文本里的环境变量名。
-
-### Developer — 同一 Task 修正
-
-1. 沿用完整 JSON 发布错误和配置工具的提示。对这个已确认的字段格式错误返回可识别的字段原因，页面说明
-   Webhook 的 `secretEnv` 需要合法的环境变量名、本次未发布；修正保留的 JSON 后再次应用。
-   不显示提交的凭据内容，不查询凭据值；合法变量名即使未设置也继续可发布。
-2. 更新 `configuration-settings.python.spec.ts` 中现有的 `[Task63.5]` 用例：断言拒绝原因点到字段、输入仍在且 Active 不变，
-   将原输入中的变量名修正后应用，保留缺凭据成功读回、丢回包与同一请求只读核对的原断言。
-   运行本 Task 的配置工具浏览器命令及所改后端／Web 的直接受影响检查。
-
-### Developer — 修正交接
+### Developer — 后续交接
 
 完整 JSON 发布仍以 400 拒绝非法 `secretEnv`，并返回字段和格式原因，不回显输入值。配置工具指出要修正
 的字段、保留 JSON；变量名合法但未设置时仍可发布。并发基线和丢回包核对不变。
@@ -138,3 +118,12 @@ T4 全量门禁待修正后执行。
 受影响的 Python 用例 73 个、配置工具 Web 单测 27 个、真实 Chromium 用例 2 个通过。构建、类型检查和
 改动文件检查通过。日志位于 Git 公共目录的 `validation-evidence/task-63.5-developer-fix/`。
 T4 全量回归和独立验收交 B。
+
+## B 复核 — 全量验收待完成
+
+已检查完整 `a2ae52e16970b0a3fa67ffbea3cf44ecc1a2499f..a61b50f542bc1fb1faf684d004f2d94982268263`。
+独立运行 7 项 Python 专项和 7 项真实 Chromium 用例，均通过。非法完整 JSON 保留生效配置和输入；修正后由原入口发布，
+即使凭据未设置也成功；丢回包只核对原请求。SMB 保存后可读回，主动查看仍报告凭据缺失。
+
+未发现需退回 Developer 的阻塞。字段提示不是放行条件。T4 全量回归与 Slice 63 全部结果的最终复评待完成；
+证据见工作树 Git 目录 `validation-evidence/a61b50f542bc1fb1faf684d004f2d94982268263/b-task63.5/`。
