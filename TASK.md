@@ -1,6 +1,6 @@
 # Task 61.2 — 发布新版规则，按识别配置选库
 
-用户于 2026-12-06 授权激活。Developer 开始实施时转为 `IN PROGRESS`，提交候选后交 B 独立复核。
+用户于 2026-12-06 授权激活。首次 B 复核要求在本 Task 内修正，见下方开发指导。
 依据 [Slice 61](SLICE.md) RO-2／RO-3／RO-7、AC-01／AC-02／AC-05 的配置格式、发布与运行时部分，
 对照 2026-12-06 离线稿核对现有分类保存入口。
 
@@ -8,7 +8,7 @@
 Task ID: 61.2
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 27bb3062d774b5cba75171bbc5f8d32215e1b992
 Difficulty: High
 Test Level: T4
@@ -140,6 +140,24 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 - 真实 Automation 准入和 Worker 结果确认 C 共享 A 的命名、分类策略时维持 C。发布改库前受理的任务写入原库，之后受理的任务写入新库。当前主机备份、核验和恢复读回原任务快照及两次结果。
 - 从 Task Base 启动生产 API 并创建旧库、文档、包和备份，候选用原入口拒绝旧输入。旧库和备份的 SHA-256 与修改时间一致。候选从恢复库重启后读到同一 Active 和识别配置 C。
 - 复现脚本及运行日志在本地 Git 目录 `.git/validation-evidence/task61.2-developer/`。全回归、Wheel、Docker 四服务和独立验收由 B 在此候选上执行。
+
+## B 复核 — FIX REQUIRED
+
+- 审查范围：`27bb3062d774b5cba75171bbc5f8d32215e1b992..c6af22fb8a0e899ff7bab3283b566c7b5351a841`。
+- 独立跑通 11 项专项用例：并发首发、旧库拒绝、缺损 Active 不重发、无凭据导入、两库读回、分类保存及单项测试、失效库拒绝和 Automation 原目标保留。另从现有完整流程 API 复现下列两个阻塞；日志在 `.git/validation-evidence/c6af22fb8a0e899ff7bab3283b566c7b5351a841/task61.2-b-review/`。T4 留待修正候选。
+
+### 本轮修正开发指导
+
+1. **恢复跨配置的同级竞争。** 在 `strategy_user_configuration.py` 与 `RecognitionRuleEngine` 中区分配置内组序和跨配置同级顺序。优先级先决定顺序；同一配置保留组序，跨配置保留原来按组 ID 的稳定仲裁，不以 `recognitionConfigurations` 数组位置决定谁先停止。组 ID 相同时用配置 ID 区分。沿用已有停止、得分和歧义处理，不加字段或改配置格式。
+   - 验收：导入示例规则，从完整流程 API 检查 `电视剧/C/Example.Show.S01E01.mkv`，同优先级的 C 与 B 都满足条件，C 的 `special-library` 先命中停止，仍选 C 的库；只交换配置在文档里的位置、重新导入，结果不变。另核对同配置组序，以及不开停止时的得分和歧义。
+2. **完整流程检查报告实际目标是否可用。** 从 `RulesObjectAnalysisService.complete_flow` 对已生成的计划复用现有目的地预检的有界只读探测。用同一发布快照和实际计划选中的媒体库、Storage 与目标路径，不另外选库或重算样本。不可达时在目的地阶段说明哪一个库不可用，提示恢复连接后重跑；不返回「检查通过」。分类单项测试和发布继续不探测。
+   - 验收：从配置包把 C 指向测试 OpenList 目标，未注入凭据仍可发布。注入测试凭据后运行完整流程，目标服务返回 503 时要报告该库不可达；恢复服务并重新检查同一 Active，核对通过及实际目标路径。导入与检查都不创建工作或写媒体。
+
+**Developer 受影响测试：** 补在现有运行时、完整流程及发布用例中。从根目录运行
+`.venv/bin/python -m unittest tests.test_runtime_strategy_configuration tests.test_v2_rules_object_analysis tests.test_configuration_destination_precheck tests.test_configuration_destination_activation`，
+另跑此次修改直接影响的用例、变更 Python 文件的 Ruff 和 `git diff --check`。B 对新候选先复验两条操作，再跑本 Task T4。
+
+**Slice 61 复点：** AC-01/05 已有首发、五标签和设置退役交付，包、旧输入与恢复还需最终验证；AC-02 的新版发布及选库已有交付，竞争和完整流程检查待修；AC-03 仍需其余开卡、策略卡及视觉动效验收；AC-04 的六类写操作反馈与核对尚未交付；AC-06 留待组合验收。下一步是同一 Task 修正，不创建新 Task。
 
 ## Slice 61 末尾 — 完成 Slice 62 的组合验收
 
