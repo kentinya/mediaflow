@@ -485,12 +485,11 @@ interface StatusModel {
   readonly statusLabel: string;
 }
 
-function documentImportBaseline(data: ConfigurationStatus | undefined) {
-  const active = asRecord(data?.active);
-  const revisionId = revisionIdOf(active);
+function documentImportBaseline(revision: Record<string, unknown> | null) {
+  const revisionId = revisionIdOf(revision);
   const version =
-    numberValue(active?.revisionSequence) ?? numberValue(active?.version);
-  const digest = text(active?.digest, "");
+    numberValue(revision?.revisionSequence) ?? numberValue(revision?.version);
+  const digest = text(revision?.digest, "");
   if (revisionId === null || version === null || digest === "") return null;
   return {
     expectedActiveRevisionId: revisionId,
@@ -498,6 +497,25 @@ function documentImportBaseline(data: ConfigurationStatus | undefined) {
     expectedActiveDigest: digest,
   };
 }
+
+type DocumentImportBaseline = ReturnType<typeof documentImportBaseline>;
+
+function sameDocumentBaseline(
+  left: DocumentImportBaseline,
+  right: DocumentImportBaseline,
+): boolean {
+  return (
+    left !== null &&
+    right !== null &&
+    left.expectedActiveRevisionId === right.expectedActiveRevisionId &&
+    left.expectedActiveVersion === right.expectedActiveVersion &&
+    left.expectedActiveDigest === right.expectedActiveDigest
+  );
+}
+
+const JSON_IMPORT_LABEL = "完整配置导入";
+const JSON_IMPORT_REPLACEMENT =
+  "生效配置已更新。请从「配置内容 → 配置 JSON」复制当前配置，合入你的改动，清空旧稿后粘贴新稿。";
 
 function readStatusModel(data: ConfigurationStatus | undefined): StatusModel {
   const activeRecord = asRecord(data?.active);
@@ -566,6 +584,7 @@ interface RevisionView {
   readonly detailState: LoadState;
   readonly settingsState: LoadState;
   readonly json: string | null;
+  readonly jsonBaseline: DocumentImportBaseline;
   readonly settings: Record<string, unknown> | null;
   readonly readError: string | null;
   readonly packageJson: string | null;
@@ -590,6 +609,7 @@ function emptyView(revisionId: string): RevisionView {
     detailState: "idle",
     settingsState: "idle",
     json: null,
+    jsonBaseline: null,
     settings: null,
     readError: null,
     packageJson: null,
@@ -959,7 +979,9 @@ export function ConfigurationPage() {
   const [importMode, setImportMode] = useState<"json" | "package">("json");
   const [jsonImportText, setJsonImportText] = useState("");
   const [jsonImportBaseline, setJsonImportBaseline] =
-    useState<ReturnType<typeof documentImportBaseline>>(null);
+    useState<DocumentImportBaseline>(null);
+  const [jsonImportConflict, setJsonImportConflict] = useState(false);
+  const copiedJsonBaseline = useRef<DocumentImportBaseline>(null);
   const [packageImportText, setPackageImportText] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
   const [busy, setBusy] = useState<BusyState | null>(null);
@@ -1107,6 +1129,7 @@ export function ConfigurationPage() {
               detail === null ? "error" : json === null ? "empty" : "ready",
             settingsState: settingsOk ? "ready" : "error",
             json,
+            jsonBaseline: json === null ? null : documentImportBaseline(detail),
             // A failed settings read keeps the last known document only as
             // retained input context behind an explicit error; it is never
             // presented as a fresh read and cannot be saved from.
@@ -1157,6 +1180,16 @@ export function ConfigurationPage() {
 
   const data = query.data;
   const model = useMemo(() => readStatusModel(data), [data]);
+  const activeImportBaseline = documentImportBaseline(model.activeRecord);
+  const jsonImportMatchesActive = sameDocumentBaseline(
+    jsonImportBaseline,
+    activeImportBaseline,
+  );
+  const jsonImportNeedsReplacement =
+    jsonImportConflict ||
+    (jsonImportBaseline !== null &&
+      activeImportBaseline !== null &&
+      !jsonImportMatchesActive);
   const showManage = model.canManage;
   // The appearance section only needs a confirmed Web session: it is its own
   // browser-local surface and never depends on the configuration-status read,
@@ -1308,6 +1341,9 @@ export function ConfigurationPage() {
           ...currentView,
           revisionId: nextActiveId,
           digest: nextAuthority.digest,
+          detailState: "loading",
+          json: null,
+          jsonBaseline: null,
         },
       }));
     }
@@ -1704,6 +1740,14 @@ export function ConfigurationPage() {
     }
   };
 
+  const clearJsonImport = () => {
+    setJsonImportText("");
+    setJsonImportBaseline(null);
+    setJsonImportConflict(false);
+    copiedJsonBaseline.current = null;
+    setImportError(null);
+  };
+
   const verifyApplicationOutcome = async (pending: PendingApply) => {
     if (busy !== null || verificationInFlightRef.current) return;
     verificationInFlightRef.current = true;
@@ -1711,8 +1755,10 @@ export function ConfigurationPage() {
     setBusy({ kind: "verify" });
     setReadNotice(null);
     try {
+      const isJsonImport =
+        pending.kind === "configuration" && pending.label === JSON_IMPORT_LABEL;
       const result = await reconcileSystemSettings(token, pending.submissionId);
-      const refreshed = await query.refetch();
+      const refreshed = await query.refetch({ throwOnError: isJsonImport });
       const currentData = refreshed.data;
       const currentActive = asRecord(currentData?.active);
       const currentActiveId = revisionIdOf(currentActive);
@@ -1739,23 +1785,21 @@ export function ConfigurationPage() {
         currentRevisionId: currentActiveId,
         currentVersion,
       });
-      if (result.state === "UNRESOLVED") {
+      const committed =
+        result.state === "COMMITTED" || result.state === "SUPERSEDED";
+      if (
+        result.state === "UNRESOLVED" ||
+        (isJsonImport && !committed && result.state !== "NOT_COMMITTED")
+      ) {
         setReadNotice(
           "无法证明本次请求的持久结果；写入保持阻止。当前生效值已按真实读回显示，系统没有重新发布。",
         );
         return;
       }
-      if (
-        pending.kind === "configuration" &&
-        pending.label === "完整配置导入"
-      ) {
-        setJsonImportBaseline(documentImportBaseline(currentData));
-      }
+      if (isJsonImport && committed) clearJsonImport();
       setAwaitingVerification(false);
       setPendingApply(null);
       writePendingApply(principalId, null);
-      const committed =
-        result.state === "COMMITTED" || result.state === "SUPERSEDED";
       const currentCopy =
         currentActiveId === null
           ? "当前没有可用的生效配置"
@@ -1786,7 +1830,9 @@ export function ConfigurationPage() {
             pending.kind === "configuration"
               ? `${pending.label}未发布`
               : "本次应用未发布",
-          text: `已通过同一请求身份的持久证据确认本次没有发布；${currentCopy}，当前生效值保持原样。你的输入仍在对应位置，可核对后再次明确应用。`,
+          text: isJsonImport
+            ? `已确认本次没有发布；${currentCopy}。`
+            : `已通过同一请求身份的持久证据确认本次没有发布；${currentCopy}，当前生效值保持原样。你的输入仍在对应位置，可核对后再次明确应用。`,
         });
       }
     } catch {
@@ -1999,6 +2045,12 @@ export function ConfigurationPage() {
 
   const applyConfigurationImport = async () => {
     if (busy !== null || awaitingVerification) return;
+    const importBaseline = jsonImportBaseline;
+    if (
+      importMode === "json" &&
+      (jsonImportNeedsReplacement || !jsonImportMatchesActive)
+    )
+      return;
     const importText =
       importMode === "json" ? jsonImportText : packageImportText;
     if (!model.canManage || !model.canActivate) {
@@ -2028,11 +2080,6 @@ export function ConfigurationPage() {
       );
       return;
     }
-    const importBaseline = jsonImportBaseline ?? documentImportBaseline(data);
-    if (importMode === "json" && importBaseline === null) {
-      setImportError("请刷新并读取当前生效配置后再应用。");
-      return;
-    }
     const submissionId = newApplySubmissionId();
     if (submissionId === null) {
       setImportError(
@@ -2040,7 +2087,8 @@ export function ConfigurationPage() {
       );
       return;
     }
-    const label = importMode === "package" ? "脱敏配置包导入" : "完整配置导入";
+    const label =
+      importMode === "package" ? "脱敏配置包导入" : JSON_IMPORT_LABEL;
     const pending: PendingConfigurationPublication = {
       kind: "configuration",
       submissionId,
@@ -2050,6 +2098,7 @@ export function ConfigurationPage() {
     setBusy({ kind: "import" });
     setImportError(null);
     setNotice(null);
+    if (importMode === "json") setReconciliation(null);
     try {
       if (importMode === "package") {
         const imported = await importConfigurationPackage(
@@ -2074,8 +2123,7 @@ export function ConfigurationPage() {
           ...importBaseline,
           submissionId,
         });
-        setJsonImportText("");
-        setJsonImportBaseline(null);
+        clearJsonImport();
         setNotice({
           tone: "success",
           title: "完整配置已发布",
@@ -2092,7 +2140,11 @@ export function ConfigurationPage() {
       verifiedSubmissionRef.current = submissionId;
       await refreshAfterPublication();
     } catch (error) {
-      const message = importFailureMessage(error);
+      const jsonConflict =
+        importMode === "json" && error instanceof ConfigurationConflictError;
+      const message = jsonConflict
+        ? "生效配置已更新，本次未发布。"
+        : importFailureMessage(error);
       setImportError(message);
       if (configurationMutationFailure(error, "import").verifyRequired) {
         setPendingApply(pending);
@@ -2109,12 +2161,10 @@ export function ConfigurationPage() {
         setPendingApply(null);
         writePendingApply(principalId, null);
         setAwaitingVerification(false);
-        if (
-          error instanceof ConfigurationConflictError &&
-          importMode === "json"
-        ) {
-          const refreshed = await query.refetch();
-          setJsonImportBaseline(documentImportBaseline(refreshed.data));
+        if (jsonConflict) {
+          setJsonImportConflict(true);
+          copiedJsonBaseline.current = null;
+          await query.refetch();
         }
         setNotice({
           tone: "error",
@@ -2829,6 +2879,24 @@ export function ConfigurationPage() {
                                   readOnly
                                   value={selectedView.json ?? ""}
                                   rows={16}
+                                  onCopy={({ currentTarget }) => {
+                                    if (
+                                      jsonImportNeedsReplacement &&
+                                      model.activeHealthy &&
+                                      !query.isError &&
+                                      selectedView.detailState === "ready" &&
+                                      currentTarget.selectionStart === 0 &&
+                                      currentTarget.selectionEnd ===
+                                        currentTarget.value.length &&
+                                      sameDocumentBaseline(
+                                        selectedView.jsonBaseline,
+                                        activeImportBaseline,
+                                      )
+                                    ) {
+                                      copiedJsonBaseline.current =
+                                        selectedView.jsonBaseline;
+                                    }
+                                  }}
                                 />
                               )}
                             </>
@@ -2962,14 +3030,23 @@ export function ConfigurationPage() {
                               if (importMode === "json") {
                                 const value = event.target.value;
                                 if (
-                                  value.trim() === "" ||
+                                  value.trim() !== "" &&
                                   jsonImportText.trim() === ""
                                 ) {
-                                  setJsonImportBaseline(
-                                    value.trim() === ""
-                                      ? null
-                                      : documentImportBaseline(data),
-                                  );
+                                  if (!jsonImportNeedsReplacement) {
+                                    setJsonImportBaseline(activeImportBaseline);
+                                  } else if (
+                                    copiedJsonBaseline.current !== null &&
+                                    event.nativeEvent instanceof InputEvent &&
+                                    event.nativeEvent.inputType ===
+                                      "insertFromPaste"
+                                  ) {
+                                    setJsonImportBaseline(
+                                      copiedJsonBaseline.current,
+                                    );
+                                    setJsonImportConflict(false);
+                                    copiedJsonBaseline.current = null;
+                                  }
                                 }
                                 setJsonImportText(value);
                               } else {
@@ -2978,10 +3055,21 @@ export function ConfigurationPage() {
                               setImportError(null);
                             }}
                           />
-                          {importError !== null && (
+                          {importMode === "json" &&
+                          jsonImportNeedsReplacement &&
+                          !awaitingVerification ? (
                             <p className="mf-settings-field-error" role="alert">
-                              {importError}
+                              {JSON_IMPORT_REPLACEMENT}
                             </p>
+                          ) : (
+                            importError !== null && (
+                              <p
+                                className="mf-settings-field-error"
+                                role="alert"
+                              >
+                                {importError}
+                              </p>
+                            )
                           )}
                           <div className="mf-actions">
                             <Button
@@ -2990,7 +3078,9 @@ export function ConfigurationPage() {
                                 busy !== null ||
                                 awaitingVerification ||
                                 (importMode === "json"
-                                  ? jsonImportText.trim() === ""
+                                  ? jsonImportText.trim() === "" ||
+                                    jsonImportNeedsReplacement ||
+                                    !jsonImportMatchesActive
                                   : packageImportText.trim() === "")
                               }
                               onClick={() => void applyConfigurationImport()}
