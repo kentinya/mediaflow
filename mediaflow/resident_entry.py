@@ -13,6 +13,7 @@ import ipaddress
 import os
 import re
 import signal
+import sqlite3
 import sys
 import threading
 import time
@@ -1123,7 +1124,7 @@ def _serve_api(
     )
 
     runtime = build_resident_runtime(configuration.database_path)
-    active_reference = _managed_snapshot_reference(configured_path)
+    snapshot_id = None if management_only else configuration.configuration_snapshot_id
     instance_id = resident_instance_id("api")
     with (
         SQLiteTaskRepository(configuration.database_path) as repository,
@@ -1134,7 +1135,7 @@ def _serve_api(
             "api",
             instance_id,
             heartbeat_interval_seconds=5.0,
-            snapshot_id=active_reference[0] if active_reference is not None else None,
+            snapshot_id=snapshot_id,
         )
         resident_services = ResidentServiceService(
             repository, runtime_schema_version=SCHEMA_VERSION
@@ -1148,7 +1149,9 @@ def _serve_api(
         app = MediaFlowApi(
             repository,
             account_service=AccountService(repository),
-            maximum_active_jobs=getattr(configuration, "automation_maximum_active_jobs", 100),
+            initial_maximum_active_jobs=(
+                100 if management_only else configuration.automation_maximum_active_jobs
+            ),
             system_status=(
                 None if management_only else build_configuration_snapshot(configuration)
             ),
@@ -1156,7 +1159,7 @@ def _serve_api(
                 getattr(configuration, "strategy", None), "metadata_policies", ()
             ),
             configuration_service=configuration_service,
-            configuration_snapshot_id=getattr(configuration, "configuration_snapshot_id", None),
+            configuration_snapshot_id=snapshot_id,
             configuration_snapshot_digest=getattr(
                 configuration, "configuration_snapshot_digest", None
             ),
@@ -1547,13 +1550,32 @@ def main(
         error_output.write(f"mediaflow service error: {error}\n")
         return 2
     try:
+        bootstrap = load_management_bootstrap(document)
         if arguments.service == "api":
+            try:
+                with SQLiteConfigurationRepository(database_path) as repository:
+                    published = ManagedConfigurationService(
+                        repository,
+                        bootstrap_database_path=database_path,
+                        bootstrap_document=document,
+                    ).publish_default_on_startup(bootstrap)
+            except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+                error_output.write(
+                    "mediaflow service error: default configuration publication failed "
+                    f"({type(error).__name__}). Check the data directory permissions, "
+                    "available disk space and SQLite availability, then restart the API.\n"
+                )
+                return 2
             try:
                 configuration = _configuration(configured_path)
             except RuntimeSnapshotUnavailable:
-                configuration = load_management_bootstrap(document)
+                if published is not None:
+                    raise
+                # Keep management available for explicit recovery of a previously
+                # published configuration; never substitute the defaults.
+                configuration = bootstrap
         else:
-            configuration = load_management_bootstrap(document)
+            configuration = bootstrap
         return _service_runner(
             arguments.service,
             configuration,

@@ -296,7 +296,7 @@ test("the signed test sends exactly one bound request and never touches deliveri
   expect(encoded).not.toMatch(/Bearer |digest|X-MediaFlow-Signature/i);
 });
 
-test("the editor tests the exact form and applies it without draft routes", async ({
+test("[Task63.3] the editor can save a changed endpoint after an explicit test", async ({
   page,
 }) => {
   const mutations: string[] = [];
@@ -346,6 +346,9 @@ test("the editor tests the exact form and applies it without draft routes", asyn
   await page.route(
     `**/api/configuration/revisions/*/objects/webhooks/${WEBHOOK_ID}`,
     async (route) => {
+      const submitted = route.request().postDataJSON();
+      expect(submitted).not.toHaveProperty("testEvidenceId");
+      expect(submitted.object.url).toBe("https://example.invalid/hooks/saved");
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -359,7 +362,7 @@ test("the editor tests the exact form and applies it without draft routes", asyn
           digest: "operator-hidden",
           webhook: {
             id: WEBHOOK_ID,
-            url: "https://example.invalid/hooks/edited",
+            url: "https://example.invalid/hooks/saved",
             events: ["task.completed", "task.failed"],
             enabled: true,
             secretEnv: "MEDIAFLOW_WEBHOOK_SECRET",
@@ -380,10 +383,12 @@ test("the editor tests the exact form and applies it without draft routes", asyn
     .fill("https://example.invalid/hooks/edited");
   await page.getByRole("button", { name: "发送签名测试" }).click();
   await expect(page.getByText(/签名测试成功/)).toBeVisible();
+  await page
+    .getByLabel("HTTPS 接收地址")
+    .fill("https://example.invalid/hooks/saved");
+  await expect(page.getByText(/签名测试成功/)).toHaveCount(0);
   await page.getByRole("button", { name: "保存" }).click();
-  await expect(
-    page.getByText(/更改已通过检查并发布为新的生效配置/),
-  ).toBeVisible();
+  await expect(page.getByText(/更改已发布为新的生效配置/)).toBeVisible();
 
   expect(mutations.filter((item) => item.includes("/test"))).toHaveLength(1);
   expect(
@@ -394,7 +399,7 @@ test("the editor tests the exact form and applies it without draft routes", asyn
   expect(mutations.filter((item) => item.startsWith("PUT ")).length).toBe(1);
 });
 
-test("the create form tests the current values before one direct apply", async ({
+test("[Task63.3] the create form saves once without a signature test", async ({
   page,
 }) => {
   const mutations: string[] = [];
@@ -404,44 +409,11 @@ test("the create form tests the current values before one direct apply", async (
     }
   });
   await page.route(
-    "**/api/operations/notifications/webhooks/*/test",
-    async (route) => {
-      const body = route.request().postDataJSON() as {
-        webhook?: { id?: string; url?: string; events?: string[] };
-      };
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          testId: "e2e-test-new",
-          testEvidenceId: "e2e-evidence-new",
-          webhook: {
-            id: body.webhook?.id ?? "new-webhook",
-            url: body.webhook?.url ?? "https://example.invalid/hooks/new",
-            events: body.webhook?.events ?? ["task.completed"],
-            enabled: true,
-            secretEnv: "MEDIAFLOW_WEBHOOK_SECRET",
-          },
-          revision: {
-            revisionId: ACTIVE_REVISION,
-            version: 3,
-            status: "active",
-          },
-          outcome: "success",
-          category: "http_204",
-          responseStatus: 204,
-          message: "delivered",
-          durableState: "no_delivery_created_no_configuration_change",
-          sideEffects: "none",
-          retrySafe: true,
-          nextAction: "apply the tested form",
-        }),
-      });
-    },
-  );
-  await page.route(
     "**/api/configuration/revisions/*/objects/webhooks",
     async (route) => {
+      expect(route.request().postDataJSON()).not.toHaveProperty(
+        "testEvidenceId",
+      );
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -475,14 +447,14 @@ test("the create form tests the current values before one direct apply", async (
     .fill("https://example.invalid/hooks/new");
   await page.getByLabel("密钥环境变量引用").fill("MEDIAFLOW_WEBHOOK_SECRET");
   await page.getByRole("checkbox").first().check();
-  await expect(page.getByRole("button", { name: "保存" })).toBeDisabled();
-  await page.getByRole("button", { name: "发送签名测试" }).click();
-  await expect(page.getByText(/签名测试成功/)).toBeVisible();
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page).toHaveURL(
     new RegExp(`/operations/notifications/webhooks/new-webhook$`),
   );
-  expect(mutations.filter((item) => item.includes("/test"))).toHaveLength(1);
+  expect(
+    mutations.filter((item) => item.endsWith("/objects/webhooks")),
+  ).toHaveLength(1);
+  expect(mutations.filter((item) => item.includes("/test"))).toHaveLength(0);
   expect(
     mutations.filter((item) =>
       /\/validate|\/activate|successor|\/draft/.test(item),

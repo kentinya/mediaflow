@@ -305,15 +305,21 @@ class WebhookUrlManagedApiTests(unittest.TestCase):
     def test_typed_create_rejects_unsafe_url_before_persistence(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = WebhookSecurityHarness(directory)
-            revision_id = harness.draft.revision_id
             try:
+                validated = harness.configuration.validate(
+                    harness.draft.revision_id, actor="bootstrap"
+                )
+                active = harness.configuration.activate(
+                    validated.revision_id, expected_version=validated.version, actor="bootstrap"
+                )
+                revision_id = active.revision_id
                 unsafe = f"https://example.invalid/hooks?token={SENTINEL}"
                 status, response = request(
                     harness.api,
                     f"/api/configuration/revisions/{revision_id}/objects/webhooks",
                     method="POST",
                     body=json.dumps(
-                        {"object": webhook_document(url=unsafe), "expectedVersion": 1}
+                        {"object": webhook_document(url=unsafe), "expectedVersion": active.version}
                     ).encode(),
                 )
                 self.assertEqual(status, 400)
@@ -321,7 +327,8 @@ class WebhookUrlManagedApiTests(unittest.TestCase):
                 self.assertNotIn(SENTINEL, encoded)
                 self.assertNotIn(unsafe, encoded)
                 revision = harness.configuration.require(revision_id)
-                self.assertEqual(revision.version, 1)
+                self.assertEqual(revision.version, active.version)
+                self.assertEqual(harness.configuration.active(), active)
                 self.assertEqual(
                     [item["id"] for item in revision.document["webhooks"]],
                     ["operations-webhook"],
@@ -372,7 +379,9 @@ class WebhookUrlManagedApiTests(unittest.TestCase):
             harness = WebhookSecurityHarness(directory)
             try:
                 legacy = harness.seed_revision(
-                    webhook_urls=(f"https://example.invalid/hooks?token={SENTINEL}",)
+                    webhook_urls=(f"https://example.invalid/hooks?token={SENTINEL}",),
+                    status=ManagedConfigurationStatus.ACTIVE,
+                    activated_at=NOW,
                 )
                 status, copy_result = request(
                     harness.api,
@@ -381,7 +390,7 @@ class WebhookUrlManagedApiTests(unittest.TestCase):
                     method="POST",
                     body=json.dumps({"expectedVersion": legacy.version}).encode(),
                 )
-                self.assertEqual(status, 400)
+                self.assertEqual(status, 503)
                 self.assertNotIn(SENTINEL, json.dumps(copy_result))
                 status, enable_result = request(
                     harness.api,
@@ -390,8 +399,9 @@ class WebhookUrlManagedApiTests(unittest.TestCase):
                     method="POST",
                     body=json.dumps({"expectedVersion": legacy.version}).encode(),
                 )
-                self.assertEqual(status, 400)
+                self.assertEqual(status, 503)
                 self.assertNotIn(SENTINEL, json.dumps(enable_result))
+                self.assertEqual(harness.configuration.active(), legacy)
             finally:
                 harness.close()
 
@@ -486,10 +496,8 @@ class WebhookUrlLegacyProjectionTests(unittest.TestCase):
                     method="PUT",
                     body=json.dumps({"object": safe_a, "expectedVersion": legacy.version}).encode(),
                 )
-                # Direct object publication cannot prove a successful probe of
-                # this form while the Active runtime still carries the unsafe
-                # sibling URL; the Active stays unchanged.
-                self.assertEqual(status, 409, blocked)
+                # An unsafe Active must be explicitly replaced as a whole.
+                self.assertEqual(status, 503, blocked)
                 self.assertNotIn(SENTINEL, json.dumps(blocked))
                 self.assertEqual(harness.configuration.active().revision_id, revision_id)
 
@@ -506,12 +514,19 @@ class WebhookUrlLegacyProjectionTests(unittest.TestCase):
                         events=["task.completed"],
                     ),
                 ]
-                status, corrected = request(
-                    harness.api,
-                    "/api/configuration/publish",
-                    method="POST",
-                    body=json.dumps({"document": document}).encode(),
-                )
+                with patch.dict(
+                    os.environ,
+                    {
+                        "TMDB_ACCESS_TOKEN": "fixture-provider-token",
+                        "MEDIAFLOW_WEBHOOK_SECRET": "fixture-signing-secret",
+                    },
+                ):
+                    status, corrected = request(
+                        harness.api,
+                        "/api/configuration/publish",
+                        method="POST",
+                        body=json.dumps({"document": document, "replaceActive": True}).encode(),
+                    )
                 self.assertEqual(status, 200, corrected)
                 self.assertNotIn(SENTINEL, json.dumps(corrected))
                 updated = harness.configuration.require(corrected["revisionId"])
@@ -617,18 +632,19 @@ class WebhookUrlCompatibilityTests(unittest.TestCase):
                     self.assertEqual(status, 200, tested)
                 finally:
                     service._transport = original_transport
-                status, created = request(
-                    harness.api,
-                    f"/api/configuration/revisions/{active.revision_id}/objects/webhooks",
-                    method="POST",
-                    body=json.dumps(
-                        {
-                            "object": safe_document,
-                            "expectedVersion": active.version,
-                            "testEvidenceId": tested["testEvidenceId"],
-                        }
-                    ).encode(),
-                )
+                with patch.dict(os.environ, {"MEDIAFLOW_WEBHOOK_SECRET": "env-secret-992"}):
+                    status, created = request(
+                        harness.api,
+                        f"/api/configuration/revisions/{active.revision_id}/objects/webhooks",
+                        method="POST",
+                        body=json.dumps(
+                            {
+                                "object": safe_document,
+                                "expectedVersion": active.version,
+                                "testEvidenceId": tested["testEvidenceId"],
+                            }
+                        ).encode(),
+                    )
                 self.assertEqual(status, 200)
                 revision_id = created["revisionId"]
                 with patch.dict(os.environ, {"MEDIAFLOW_WEBHOOK_SECRET": "env-secret-992"}):

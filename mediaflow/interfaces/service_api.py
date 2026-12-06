@@ -39,8 +39,14 @@ from mediaflow.application.automation_workspace_commands import (
     AUTOMATION_DEFINITION_FORM_FIELDS,
     AutomationWorkspaceCommandService,
 )
-from mediaflow.application.configuration_objects import ConfigurationObjectService
-from mediaflow.application.configuration_snapshot import ManagedConfigurationService
+from mediaflow.application.configuration_objects import (
+    ConfigurationObjectService,
+    WebhookIdentifierInUse,
+)
+from mediaflow.application.configuration_snapshot import (
+    InvalidWebhookSecretReference,
+    ManagedConfigurationService,
+)
 from mediaflow.application.direct_file_commands import (
     DirectFileCommandService,
     DirectFileError,
@@ -169,7 +175,6 @@ from mediaflow.domain.media_discovery import (
 from mediaflow.domain.notification import (
     NotificationDeliveryConflict,
     NotificationDeliveryStatus,
-    WebhookDefinition,
 )
 from mediaflow.domain.operations_run import (
     DISCOVERY_COMMAND_LABEL,
@@ -416,6 +421,7 @@ class MediaFlowApi:
         principals: tuple[ResolvedApiPrincipal, ...] = (),
         account_service: AccountService | None = None,
         maximum_active_jobs: int | None = None,
+        initial_maximum_active_jobs: int = 100,
         system_status=None,
         metadata_policies=(),
         configuration_service: ManagedConfigurationService | None = None,
@@ -758,7 +764,9 @@ class MediaFlowApi:
         self._runtime_binding = self._build_runtime_binding(
             snapshot_id=configuration_snapshot_id,
             snapshot_digest=configuration_snapshot_digest,
-            maximum_active_jobs=100 if maximum_active_jobs is None else maximum_active_jobs,
+            maximum_active_jobs=(
+                initial_maximum_active_jobs if maximum_active_jobs is None else maximum_active_jobs
+            ),
             system_status=system_status,
             metadata_policies=tuple(metadata_policies),
         )
@@ -1175,6 +1183,10 @@ class MediaFlowApi:
                 409,
             )
             is_library_save = self._is_page_local_save(path, method)
+            is_document_publish = method == "POST" and path in {
+                "/api/configuration/publish",
+                "/api/configuration/packages",
+            }
             details = {
                 key: value
                 for key, value in {
@@ -1184,14 +1196,16 @@ class MediaFlowApi:
                     "currentDigest": error.current_digest,
                     "durableState": (
                         "active_winner_preserved"
-                        if is_library_save and error.current_revision_id
+                        if (is_library_save or is_document_publish) and error.current_revision_id
                         else (
                             "draft_preserved_active_unchanged"
                             if error.current_revision_id
                             else "draft_preserved"
                         )
                     ),
-                    "candidateState": ("not_published" if is_library_save else None),
+                    "candidateState": (
+                        "not_published" if is_library_save or is_document_publish else None
+                    ),
                     "sideEffects": "none",
                     "retrySafe": True,
                     "nextAction": (
@@ -1286,6 +1300,30 @@ class MediaFlowApi:
                 "configuration_version_conflict",
                 str(error),
                 details=details,
+            )
+        except WebhookIdentifierInUse as error:
+            self._safe_audit(
+                environ,
+                request_id,
+                locals().get("principal"),
+                method,
+                path,
+                "configuration",
+                "conflict",
+                409,
+            )
+            return self._error(
+                start_response,
+                409,
+                "webhook_id_already_exists",
+                str(error),
+                details={
+                    "field": "id",
+                    "durableState": "active_preserved",
+                    "sideEffects": "none",
+                    "retrySafe": True,
+                    "nextAction": "请更换标识符，再保存。",
+                },
             )
         except NotificationDeliveryConflict as error:
             self._safe_audit(
@@ -1442,7 +1480,11 @@ class MediaFlowApi:
                     else "repair or replace the unavailable Active configuration, then retry Save"
                 )
                 if is_library_save
-                else "inspect configuration status and stage a replacement Draft"
+                else (
+                    "read configuration status and apply an explicit full replacement"
+                    if method == "POST" and path == "/api/configuration/publish"
+                    else "inspect configuration status and stage a replacement Draft"
+                )
             )
             details = {
                 key: value
@@ -1644,6 +1686,15 @@ class MediaFlowApi:
                 400,
                 "invalid_request",
                 redact_manual_text(error),
+                details=(
+                    {
+                        "objectKind": "Webhook",
+                        "field": "secretEnv",
+                        "reason": "invalid_environment_variable_name",
+                    }
+                    if isinstance(error, InvalidWebhookSecretReference)
+                    else None
+                ),
             )
         except Exception:
             # One bounded, secret-free diagnostic only: the operator-facing JSON
@@ -3098,59 +3149,6 @@ class MediaFlowApi:
                 200,
                 self._configuration_status_document(principal),
             )
-        if parts == ["api", "configuration", "initialize"]:
-            if method != "POST":
-                return self._error(start_response, 405, "method_not_allowed", "POST required")
-            self._require_empty_query(environ, "configuration initialization")
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_service is None or self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration service is unavailable",
-                )
-            document = self._optional_document(environ)
-            if document:
-                raise ValueError("empty configuration initialization accepts no document")
-            status = self._configuration_service.status_document()
-            if status.get("managedActivation") is True:
-                raise ConfigurationFirstDraftConflict(
-                    "managed configuration already exists; initialize is closed",
-                    durable_state="active_configuration_preserved",
-                    next_action="open Settings and apply the intended configuration change",
-                )
-            from mediaflow.application.configuration_snapshot import (
-                build_first_setup_starter_document,
-            )
-            from mediaflow.infrastructure.runtime_configuration import (
-                load_minimal_management_bootstrap,
-            )
-
-            starter = build_first_setup_starter_document(
-                load_minimal_management_bootstrap(self._bootstrap_document)
-            )
-            prepared: list[_ApiRuntimeBinding] = []
-            with self._runtime_binding_lock:
-                revision = self._configuration_objects.publish_document(
-                    starter,
-                    actor=principal.principal_id,
-                    before_publish=lambda candidate: prepared.append(
-                        self._prepare_runtime_binding_for_revision(candidate)
-                    ),
-                )
-                if len(prepared) != 1:
-                    raise RuntimeSnapshotUnavailable(
-                        "the initialized runtime binding was not prepared; no Active was published",
-                        reason="runtime_unavailable",
-                    )
-                self._publish_runtime_binding(prepared[0])
-            response = revision.summary()
-            response["initialized"] = True
-            response["businessState"] = "EMPTY_ACTIVE"
-            response["nextAction"] = "配置已激活，媒体业务尚未配置"
-            return self._response(start_response, 201, response)
         if parts == ["api", "configuration", "publish"]:
             if method != "POST":
                 return self._error(start_response, 405, "method_not_allowed", "POST required")
@@ -4025,17 +4023,10 @@ class MediaFlowApi:
                 }
             submission_id = None
             if webhook_kind:
-                if self._webhook_tests is None:
-                    return self._error(
-                        start_response,
-                        503,
-                        "service_unavailable",
-                        "managed Webhook publication service is unavailable",
-                    )
                 webhook_id = value.get("id")
                 if not isinstance(webhook_id, str) or not webhook_id:
                     raise ValueError("Webhook definition requires a non-empty id")
-                revision, submission_id = self._publish_checked_webhook_object(
+                revision, submission_id = self._publish_webhook_object(
                     document=document,
                     expected=expected,
                     value=value,
@@ -4045,7 +4036,7 @@ class MediaFlowApi:
                     action="create",
                 )
             else:
-                revision = self._configuration_objects.publish_object(
+                revision = self._publish_configuration_object(
                     kind,
                     object_id=None,
                     value=value,
@@ -4054,19 +4045,16 @@ class MediaFlowApi:
                     action="save",
                     source_revision_id=parts[3],
                 )
-            self._refresh_configuration_binding()
+            if not webhook_kind:
+                self._refresh_configuration_binding()
             response = revision.summary()
             response["publishedFromRevisionId"] = parts[3]
             response["publishedFromVersion"] = expected
             if submission_id is not None:
                 response["submissionId"] = submission_id
             if kind is ConfigurationObjectKind.STORAGE:
-                storages = self._configuration_objects.revision_detail(revision.revision_id)[
-                    "objects"
-                ]["storages"]
-                response["storage"] = next(
-                    (item for item in storages if item.get("id") == value.get("id")),
-                    None,
+                response["storage"] = self._configuration_objects.storage_write_projection(
+                    revision, value["id"]
                 )
             elif kind is ConfigurationObjectKind.SCHEDULE:
                 values = revision.document.get("automationTaskDefinitions", [])
@@ -4111,7 +4099,7 @@ class MediaFlowApi:
                     raise ValueError(f"{label} copied id must be a string")
                 if new_name is not None and not isinstance(new_name, str):
                     raise ValueError(f"{label} copied name must be a string")
-                revision = self._configuration_objects.publish_object(
+                revision = self._publish_configuration_object(
                     kind,
                     object_id=parts[6],
                     value=None,
@@ -4125,7 +4113,7 @@ class MediaFlowApi:
             else:
                 if set(document) != {"expectedVersion"}:
                     raise ValueError(f"{label} enable/disable requires expectedVersion")
-                revision = self._configuration_objects.publish_object(
+                revision = self._publish_configuration_object(
                     kind,
                     object_id=parts[6],
                     value=None,
@@ -4208,14 +4196,7 @@ class MediaFlowApi:
                 }
             submission_id = None
             if webhook_kind:
-                if self._webhook_tests is None:
-                    return self._error(
-                        start_response,
-                        503,
-                        "service_unavailable",
-                        "managed Webhook publication service is unavailable",
-                    )
-                revision, submission_id = self._publish_checked_webhook_object(
+                revision, submission_id = self._publish_webhook_object(
                     document=document,
                     expected=expected,
                     value=value,
@@ -4225,7 +4206,7 @@ class MediaFlowApi:
                     action="update",
                 )
             else:
-                revision = self._configuration_objects.publish_object(
+                revision = self._publish_configuration_object(
                     kind,
                     object_id=parts[6],
                     value=value,
@@ -4234,19 +4215,16 @@ class MediaFlowApi:
                     action="save",
                     source_revision_id=parts[3],
                 )
-            self._refresh_configuration_binding()
+            if not webhook_kind:
+                self._refresh_configuration_binding()
             response = revision.summary()
             response["publishedFromRevisionId"] = parts[3]
             response["publishedFromVersion"] = expected
             if submission_id is not None:
                 response["submissionId"] = submission_id
             if kind is ConfigurationObjectKind.STORAGE:
-                storages = self._configuration_objects.revision_detail(revision.revision_id)[
-                    "objects"
-                ]["storages"]
-                response["storage"] = next(
-                    (item for item in storages if item.get("id") == parts[6]),
-                    None,
+                response["storage"] = self._configuration_objects.storage_write_projection(
+                    revision, parts[6]
                 )
             elif kind is ConfigurationObjectKind.SCHEDULE:
                 response["automationTaskDefinition"] = next(
@@ -4290,7 +4268,7 @@ class MediaFlowApi:
             expected = document["expectedVersion"]
             if isinstance(expected, bool) or not isinstance(expected, int):
                 raise ValueError("configuration expectedVersion must be an integer")
-            revision = self._configuration_objects.publish_object(
+            revision = self._publish_configuration_object(
                 kind,
                 object_id=parts[6],
                 value=None,
@@ -8143,6 +8121,26 @@ class MediaFlowApi:
         if ApiPermission.EXECUTE_MANUAL_ORGANIZE not in principal.permissions:
             raise ApiPermissionDenied("principal lacks execute_manual_organize permission")
 
+    def _publish_configuration_object(self, kind: ConfigurationObjectKind, **kwargs):
+        if kind not in ConfigurationObjectService.LOCAL_PUBLICATION_KINDS:
+            return self._configuration_objects.publish_object(kind, **kwargs)
+        with self._runtime_binding_lock:
+            self._refresh_configuration_binding_locked()
+            prepared = []
+            try:
+                revision = self._configuration_objects.publish_object(
+                    kind,
+                    **kwargs,
+                    before_publish=lambda rev: prepared.append(
+                        self._prepare_runtime_binding_for_revision(rev)
+                    ),
+                )
+            except (ConfigurationActivationConflict, ConfigurationVersionConflict):
+                self._refresh_configuration_binding_locked()
+                raise
+            self._publish_runtime_binding(prepared[0])
+            return revision
+
     def _prepare_runtime_binding_for_revision(self, revision):
         """Build a candidate runtime binding before publishing its Active pointer."""
 
@@ -8205,9 +8203,7 @@ class MediaFlowApi:
                 status=503,
                 revision_id=getattr(revision, "revision_id", None),
                 durable_state="active_preserved",
-                side_effects=(
-                    "successor_draft_and_read_only_evidence_retained; Active pointer unchanged"
-                ),
+                side_effects="none",
                 next_action="correct the runtime configuration, refresh, and retry Save",
             ) from error
 
@@ -16950,7 +16946,10 @@ class MediaFlowApi:
             start_response,
             200,
             {
-                "storage": self._configuration_objects.storage_form_document(storage),
+                "storage": {
+                    **self._configuration_objects.storage_configuration_document(storage),
+                    "secretReadiness": [],
+                },
                 "active": revision.summary(),
                 "configuration": {
                     "authority": "MANAGED",
@@ -17450,10 +17449,10 @@ class MediaFlowApi:
                 ),
                 "sideEffects": "none",
                 "durableOutcome": (
-                    "the tested definition is validated and published as the new "
+                    "the definition is validated and published as the new "
                     "immutable Active configuration"
                 ),
-                "nextAction": "apply the tested form; it becomes effective immediately",
+                "nextAction": "save the form to publish the definition",
             },
             "copy": {
                 "available": publish_reason is None,
@@ -17469,7 +17468,7 @@ class MediaFlowApi:
                     "a copied, disabled Webhook definition is validated and published "
                     "as the new immutable Active configuration"
                 ),
-                "nextAction": "open the copied definition, test it, then apply",
+                "nextAction": "open the disabled copy to edit it",
             },
             "enable": {
                 "available": publish_reason is None,
@@ -17616,7 +17615,7 @@ class MediaFlowApi:
                         ),
                         "sideEffects": "none",
                         "durableOutcome": (
-                            "the tested Webhook definition is validated and published "
+                            "the Webhook definition is validated and published "
                             "as a new immutable Active configuration"
                         ),
                         "nextAction": "apply the definition; it becomes effective immediately",
@@ -17780,7 +17779,7 @@ class MediaFlowApi:
             },
         )
 
-    def _publish_checked_webhook_object(
+    def _publish_webhook_object(
         self,
         *,
         document: dict,
@@ -17791,38 +17790,15 @@ class MediaFlowApi:
         webhook_id: str,
         action: str,
     ) -> tuple[object, str | None]:
-        """Publish one tested Webhook form only with matching probe evidence.
+        """Publish one Webhook form and retain its exact submission outcome."""
 
-        The evidence gate, candidate composition, activation and audit all run
-        under the ordinary object publication boundary. A rejected test or a
-        stale baseline writes no successor; a known refusal still records the
-        exact request identity so a lost response can be reconciled as
-        not-committed.
-        """
-
-        if self._configuration_objects is None or self._webhook_tests is None:
-            raise RuntimeError("managed Webhook publication service is unavailable")
         submission_id = document.get("submissionId")
         if submission_id is not None and (
             not isinstance(submission_id, str) or not submission_id.strip()
         ):
             raise ValueError("submissionId must be a non-empty string")
-        evidence_id = document.get("testEvidenceId")
         try:
-            # Canonical definition validation owns invalid-input answers; the
-            # test-evidence gate adds the successful-probe requirement for an
-            # otherwise-valid form and runs before any candidate is staged.
-            WebhookDefinition.from_document(value)
-            self._webhook_tests.verify_evidence(
-                evidence_id,
-                webhook_id=webhook_id,
-                url=value.get("url"),
-                secret_env=value.get("secretEnv"),
-                baseline_revision_id=source_revision_id,
-                baseline_version=expected,
-                actor=principal.principal_id,
-            )
-            revision = self._configuration_objects.publish_object(
+            revision = self._publish_configuration_object(
                 ConfigurationObjectKind.WEBHOOK_DEFINITION,
                 object_id=(webhook_id if action == "update" else None),
                 value=value,
@@ -17842,7 +17818,7 @@ class MediaFlowApi:
                     stage="publish",
                     next_action=(
                         "review the reported condition and the current Active definition, "
-                        "then test and apply the intended form again deliberately"
+                        "then save the intended form again"
                     ),
                     kind="configuration_webhook",
                     object_id=webhook_id,
@@ -17850,7 +17826,6 @@ class MediaFlowApi:
                     extra={"code": type(error).__name__},
                 )
             raise
-        self._webhook_tests.consume_evidence(evidence_id)
         return revision, submission_id
 
     def _notification_delivery_operator_detail(

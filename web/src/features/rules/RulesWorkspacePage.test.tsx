@@ -1477,7 +1477,7 @@ describe("RulesWorkspacePage", () => {
     // The handoff is the ordinary Settings path: Rules carries no
     // rules-specific return parameter, path, identity, revision or token.
     const settingsLink = screen.getByRole("link", {
-      name: "前往系统设置初始化配置",
+      name: "前往系统设置查看配置状态",
     });
     expect(settingsLink).toHaveAttribute("href", "/configuration");
     expect(settingsLink.getAttribute("href")).not.toContain("returnTo=rules");
@@ -1528,7 +1528,7 @@ describe("RulesWorkspacePage", () => {
       await screen.findByRole("heading", { name: "尚无 Active 配置" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "前往系统设置初始化配置" }),
+      screen.getByRole("link", { name: "前往系统设置查看配置状态" }),
     ).toHaveAttribute("href", "/configuration");
     // The family route never opens the editor even without an Active.
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -1539,7 +1539,7 @@ describe("RulesWorkspacePage", () => {
     const familyAddress = router.history.location.href;
     await userEvent
       .setup()
-      .click(screen.getByRole("link", { name: "前往系统设置初始化配置" }));
+      .click(screen.getByRole("link", { name: "前往系统设置查看配置状态" }));
     await waitFor(() =>
       expect(router.history.location.pathname).toBe("/configuration"),
     );
@@ -1602,7 +1602,7 @@ describe("RulesWorkspacePage", () => {
       await screen.findByRole("heading", { name: "尚无 Active 配置" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "前往系统设置初始化配置" }),
+      screen.getByRole("link", { name: "前往系统设置查看配置状态" }),
     ).toHaveAttribute("href", "/configuration");
     // The family route never opens the editor even without an Active.
     expect(screen.queryByRole("dialog")).toBeNull();

@@ -21,7 +21,10 @@ from mediaflow.application.classification import (
     ClassificationPolicyRegistry,
     ClassificationPreviewService,
 )
-from mediaflow.application.configuration_snapshot import ManagedConfigurationService
+from mediaflow.application.configuration_snapshot import (
+    STORAGE_SECRET_ENV_FIELDS,
+    ManagedConfigurationService,
+)
 from mediaflow.application.conflict_resolution import ConflictResolutionError, ConflictResolver
 from mediaflow.application.media_parser import MediaParserService
 from mediaflow.application.naming import (
@@ -178,6 +181,10 @@ def __getattr__(name: str) -> object:
 # route.  It is a constant, never an operator-supplied redirect target, and it
 # carries no token, claim or revision identifier.
 _V2_SETTINGS_PATH = "/configuration"
+
+
+class WebhookIdentifierInUse(ValueError):
+    """The current publication baseline already contains the requested Webhook ID."""
 
 
 class _DestinationPreviewFailure(ValueError):
@@ -377,13 +384,6 @@ class ConfigurationObjectService:
         "pageSize",
         "multipartThreshold",
         "multipartPartSize",
-    }
-    _STORAGE_SECRET_ENV_FIELDS = {
-        "openlist": ("tokenEnv",),
-        "smb": ("usernameEnv", "passwordEnv"),
-        "s3": ("accessKeyEnv", "secretKeyEnv", "sessionTokenEnv"),
-        "r2": ("accessKeyEnv", "secretKeyEnv", "sessionTokenEnv"),
-        "s3-compatible": ("accessKeyEnv", "secretKeyEnv", "sessionTokenEnv"),
     }
     _RESOURCE_FIELDS = {
         "id",
@@ -677,16 +677,11 @@ class ConfigurationObjectService:
         expected_active_revision_id: str | None = None,
         expected_active_version: int | None = None,
         expected_active_digest: str | None = None,
-        run_checks: bool = True,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
         replace_active: bool = False,
         audit_context: dict[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
-        """Publish one complete candidate through the shared checked boundary."""
-
-        def readiness(revision: ManagedConfigurationRevision) -> None:
-            if run_checks:
-                self._checked_successor_evidence(revision, actor=actor)
+        """Publish one complete candidate through the shared local validator."""
 
         return self._managed.publish_document(
             document,
@@ -694,7 +689,6 @@ class ConfigurationObjectService:
             expected_active_revision_id=expected_active_revision_id,
             expected_active_version=expected_active_version,
             expected_active_digest=expected_active_digest,
-            readiness=readiness,
             before_publish=before_publish,
             replace_active=replace_active,
             audit_context=audit_context,
@@ -709,6 +703,22 @@ class ConfigurationObjectService:
 
         with self._publication_operation_lock:
             return self._publish_object_unlocked(kind, **kwargs)
+
+    LOCAL_PUBLICATION_KINDS = frozenset(
+        {
+            ConfigurationObjectKind.STORAGE,
+            ConfigurationObjectKind.RESOURCE_LIBRARY,
+            ConfigurationObjectKind.MEDIA_LIBRARY,
+            ConfigurationObjectKind.METADATA_POLICY,
+            ConfigurationObjectKind.RECOGNITION_RULE,
+            ConfigurationObjectKind.RECOGNITION_TYPE,
+            ConfigurationObjectKind.RECOGNITION_TYPE_POLICY,
+            ConfigurationObjectKind.NAMING_POLICY,
+            ConfigurationObjectKind.CLASSIFICATION_POLICY,
+            ConfigurationObjectKind.ORGANIZE_POLICY,
+            ConfigurationObjectKind.WEBHOOK_DEFINITION,
+        }
+    )
 
     def _publish_object_unlocked(
         self,
@@ -726,27 +736,24 @@ class ConfigurationObjectService:
         source_revision_id: str | None = None,
         audit_metadata: Mapping[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
-        """Apply one object command and publish the checked successor directly.
-
-        The candidate staging revision is not an operator-recoverable draft: a
-        validation, evidence or activation refusal removes it and its dedicated
-        evidence while the previous Active remains authoritative.
-        """
+        """Apply one object command and publish the transient successor directly."""
 
         if not isinstance(kind, ConfigurationObjectKind):
             raise ValueError("configuration object kind is required")
+        webhook = kind is ConfigurationObjectKind.WEBHOOK_DEFINITION
         source = None
-        if source_revision_id is not None:
+        if source_revision_id is not None and not webhook:
             try:
                 source = self._managed.require(source_revision_id)
             except LookupError:
                 source = None
+        active = self._managed.active()
+        original_source = source
         if source is not None and source.status not in {
             ManagedConfigurationStatus.DRAFT,
             ManagedConfigurationStatus.VALIDATED,
         }:
             source = None
-        active = self._managed.active()
         if active is None:
             if self._managed.has_managed_activation():
                 marker = self._managed.last_known_active() or {}
@@ -768,12 +775,25 @@ class ConfigurationObjectService:
             source.version if source is not None else (active.version if active is not None else 1)
         )
         current_version = active.version if active is not None else None
-        if expected_version not in {base_version, current_version}:
+        current_id = active.revision_id if active else None
+        stale_source = False
+        if webhook:
+            stale_source = source_revision_id != current_id
+        elif kind in self.LOCAL_PUBLICATION_KINDS:
+            if source is not None:
+                stale_source = source.base_active_revision_id != current_id
+            elif original_source is not None and original_source.revision_id != current_id:
+                # A legacy finalized source can share the published successor's
+                # version. An older Active with the same document version cannot.
+                stale_source = expected_version == original_source.version and not (
+                    active is not None
+                    and original_source.digest == active.digest
+                    and original_source.base_active_revision_id == active.base_active_revision_id
+                )
+        if stale_source or expected_version not in {base_version, current_version}:
             raise ConfigurationVersionConflict(
                 "the displayed configuration is stale; reload before saving",
-                revision_id=source.revision_id
-                if source is not None
-                else (active.revision_id if active is not None else None),
+                revision_id=current_id,
                 current_version=current_version,
                 current_digest=active.digest if active is not None else None,
                 durable_state="active_preserved",
@@ -786,21 +806,9 @@ class ConfigurationObjectService:
                 if source is not None
                 else (active.version if active is not None else 1)
             ),
-            base_active_revision_id=active.revision_id if active is not None else None,
+            base_active_revision_id=current_id,
             actor=actor,
         )
-        discard = getattr(self._repository, "discard_revision", None)
-
-        def _discard() -> None:
-            if callable(discard):
-                audit = self._managed._audit(
-                    draft,
-                    "publish_candidate_discarded",
-                    actor,
-                    {"revisionId": draft.revision_id, "status": "discarded"},
-                )
-                discard(draft.revision_id, audit)
-
         try:
             if action == "copy":
                 edited = self.copy_object(
@@ -838,19 +846,21 @@ class ConfigurationObjectService:
             if validated.status is not ManagedConfigurationStatus.VALIDATED:
                 detail = "; ".join(validated.validation_errors) or "validation failed"
                 raise ValueError(f"configuration candidate failed validation: {detail}")
-            if kind not in {
-                ConfigurationObjectKind.WEBHOOK_DEFINITION,
-                ConfigurationObjectKind.SCHEDULE,
-            }:
-                self._checked_successor_evidence(validated, actor=actor)
-            if before_publish is not None:
-                before_publish(validated)
             source_audit_context = self._managed.transient_audit_context(validated.revision_id)
-            published = self._managed.activate(
-                validated.revision_id,
-                expected_version=validated.version,
-                actor=actor,
-            )
+            if kind in self.LOCAL_PUBLICATION_KINDS:
+                published = self._managed.publish_validated_successor(
+                    validated, active=active, actor=actor, before_publish=before_publish
+                )
+            else:
+                if kind is not ConfigurationObjectKind.SCHEDULE:
+                    self._checked_successor_evidence(validated, actor=actor)
+                if before_publish is not None:
+                    before_publish(validated)
+                published = self._managed.activate(
+                    validated.revision_id,
+                    expected_version=validated.version,
+                    actor=actor,
+                )
             if source is not None:
                 self._managed.finalize_source_revision(
                     source.revision_id,
@@ -859,9 +869,8 @@ class ConfigurationObjectService:
                     audit_context=source_audit_context,
                 )
             return published
-        except Exception:
-            _discard()
-            raise
+        finally:
+            self._managed.release_transient_revision(draft.revision_id)
 
     def save_resource_library(
         self,
@@ -877,9 +886,7 @@ class ConfigurationObjectService:
         """Save one Files-page ResourceLibrary candidate as a managed successor.
 
         The command deliberately captures Active once, composes a fresh successor
-        from that immutable document, runs the existing read-only admission gates,
-        and delegates publication to the normal checked activation boundary.  It
-        never creates workflow work or calls a mutating Storage operation.
+        from that immutable document, validates it locally, and publishes atomically.
         """
 
         if not isinstance(candidate, Mapping):
@@ -1017,90 +1024,81 @@ class ConfigurationObjectService:
             ) from error
 
         try:
-            edited = self.mutate(
-                draft.revision_id,
-                ConfigurationObjectKind.RESOURCE_LIBRARY,
-                object_id=resource_id if edit else None,
-                value=normalized,
-                expected_version=draft.version,
-                actor=actor,
-                audit_action="files_resource_library_edit"
-                if edit
-                else "files_resource_library_save",
-                audit_metadata={"surface": "files", "candidate": normalized},
-            )
-        except (ConfigurationVersionConflict, ConfigurationActivationConflict, ValueError):
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "resource_library_persistence_failed",
-                "the ResourceLibrary candidate could not be persisted; the previous Active "
-                "remains in use",
-                status=503,
-                revision_id=draft.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry",
-            ) from error
-        try:
-            validated = self._managed.validate(edited.revision_id, actor=actor)
-        except (ConfigurationVersionConflict, ConfigurationActivationConflict):
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "resource_library_persistence_failed",
-                "the successor configuration could not be validated; the previous Active "
-                "remains in use",
-                status=503,
-                revision_id=edited.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry",
-            ) from error
-        if validated.status is not ManagedConfigurationStatus.VALIDATED:
-            raise ResourceLibrarySaveError(
-                "resource_library_validation_failed",
-                "the ResourceLibrary candidate failed complete configuration validation",
-                status=422,
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action="correct the ResourceLibrary fields, then retry the Save",
-            )
-
-        self._checked_successor_evidence(
-            validated, actor=actor, preferred_resource_id=str(normalized["id"])
-        )
-
-        try:
-            return self.activate_checked(
-                validated.revision_id,
-                expected_version=validated.version,
-                actor=actor,
-                before_publish=before_publish,
-            )
-        except ResourceLibrarySaveError:
-            raise
-        except ConfigurationActivationConflict as error:
-            if error.current_revision_id is not None:
+            try:
+                edited = self.mutate(
+                    draft.revision_id,
+                    ConfigurationObjectKind.RESOURCE_LIBRARY,
+                    object_id=resource_id if edit else None,
+                    value=normalized,
+                    expected_version=draft.version,
+                    actor=actor,
+                    audit_action="files_resource_library_edit"
+                    if edit
+                    else "files_resource_library_save",
+                    audit_metadata={"surface": "files", "candidate": normalized},
+                )
+            except (ConfigurationVersionConflict, ConfigurationActivationConflict, ValueError):
                 raise
-            raise ResourceLibrarySaveError(
-                "resource_library_evidence_failed",
-                "checked activation admission failed; the previous Active remains in use",
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action=(
-                    error.next_action or "refresh the current Active configuration and retry Save"
-                ),
-            ) from error
-        except ConfigurationVersionConflict:
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "resource_library_persistence_failed",
-                "the successor could not be published; the previous Active remains in use",
-                status=503,
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry Save",
-            ) from error
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "resource_library_persistence_failed",
+                    "the ResourceLibrary candidate could not be persisted; the previous Active "
+                    "remains in use",
+                    status=503,
+                    revision_id=draft.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry",
+                ) from error
+            try:
+                validated = self._managed.validate(edited.revision_id, actor=actor)
+            except (ConfigurationVersionConflict, ConfigurationActivationConflict):
+                raise
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "resource_library_persistence_failed",
+                    "the successor configuration could not be validated; the previous Active "
+                    "remains in use",
+                    status=503,
+                    revision_id=edited.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry",
+                ) from error
+            if validated.status is not ManagedConfigurationStatus.VALIDATED:
+                raise ResourceLibrarySaveError(
+                    "resource_library_validation_failed",
+                    "the ResourceLibrary candidate failed complete configuration validation",
+                    status=422,
+                    revision_id=validated.revision_id,
+                    durable_state="active_preserved",
+                    next_action="correct the ResourceLibrary fields, then retry the Save",
+                )
+
+            try:
+                return self._managed.publish_validated_successor(
+                    validated,
+                    active=active,
+                    actor=actor,
+                    before_publish=before_publish,
+                )
+            except (
+                ConfigurationActivationConflict,
+                ConfigurationVersionConflict,
+                ResourceLibrarySaveError,
+                RuntimeSnapshotUnavailable,
+                ValueError,
+            ):
+                raise
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "resource_library_persistence_failed",
+                    "the successor could not be published; the previous Active remains in use",
+                    status=503,
+                    revision_id=validated.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry Save",
+                ) from error
+        finally:
+            self._managed.release_transient_revision(draft.revision_id)
 
     def _checked_successor_evidence(
         self,
@@ -1507,97 +1505,89 @@ class ConfigurationObjectService:
             ) from error
 
         try:
-            edited = self.mutate(
-                draft.revision_id,
-                ConfigurationObjectKind.RESOURCE_LIBRARY,
-                object_id=resource_library_id,
-                value=None,
-                expected_version=draft.version,
-                actor=actor,
-                delete=True,
-                audit_action="files_resource_library_remove",
-                audit_metadata={
-                    "surface": "files",
-                    "removed": {
-                        "id": resource.get("id"),
-                        "name": resource.get("name"),
-                        "storageId": resource.get("storageId"),
-                        "storagePath": resource.get("storagePath", ""),
+            try:
+                edited = self.mutate(
+                    draft.revision_id,
+                    ConfigurationObjectKind.RESOURCE_LIBRARY,
+                    object_id=resource_library_id,
+                    value=None,
+                    expected_version=draft.version,
+                    actor=actor,
+                    delete=True,
+                    audit_action="files_resource_library_remove",
+                    audit_metadata={
+                        "surface": "files",
+                        "removed": {
+                            "id": resource.get("id"),
+                            "name": resource.get("name"),
+                            "storageId": resource.get("storageId"),
+                            "storagePath": resource.get("storagePath", ""),
+                        },
                     },
-                },
-            )
-        except (ConfigurationVersionConflict, ConfigurationActivationConflict, ValueError):
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "resource_library_persistence_failed",
-                "the removal could not be persisted; the previous Active remains in use",
-                status=503,
-                revision_id=draft.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry removal",
-            ) from error
-
-        try:
-            validated = self._managed.validate(edited.revision_id, actor=actor)
-        except (ConfigurationVersionConflict, ConfigurationActivationConflict):
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "resource_library_persistence_failed",
-                "the successor configuration could not be validated; the previous Active "
-                "remains in use",
-                status=503,
-                revision_id=edited.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry removal",
-            ) from error
-        if validated.status is not ManagedConfigurationStatus.VALIDATED:
-            raise ResourceLibrarySaveError(
-                "resource_library_validation_failed",
-                "the successor without the ResourceLibrary failed complete configuration "
-                "validation",
-                status=422,
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action="inspect the validation errors, then retry the removal",
-            )
-
-        self._checked_successor_evidence(validated, actor=actor, preferred_resource_id=None)
-
-        try:
-            return self.activate_checked(
-                validated.revision_id,
-                expected_version=validated.version,
-                actor=actor,
-                before_publish=before_publish,
-            )
-        except ResourceLibrarySaveError:
-            raise
-        except ConfigurationActivationConflict as error:
-            if error.current_revision_id is not None:
+                )
+            except (ConfigurationVersionConflict, ConfigurationActivationConflict, ValueError):
                 raise
-            raise ResourceLibrarySaveError(
-                "resource_library_evidence_failed",
-                "checked activation admission failed; the previous Active remains in use",
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action=(
-                    error.next_action
-                    or "refresh the current Active configuration and retry removal"
-                ),
-            ) from error
-        except ConfigurationVersionConflict:
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "resource_library_persistence_failed",
-                "the successor could not be published; the previous Active remains in use",
-                status=503,
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry removal",
-            ) from error
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "resource_library_persistence_failed",
+                    "the removal could not be persisted; the previous Active remains in use",
+                    status=503,
+                    revision_id=draft.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry removal",
+                ) from error
+
+            try:
+                validated = self._managed.validate(edited.revision_id, actor=actor)
+            except (ConfigurationVersionConflict, ConfigurationActivationConflict):
+                raise
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "resource_library_persistence_failed",
+                    "the successor configuration could not be validated; the previous Active "
+                    "remains in use",
+                    status=503,
+                    revision_id=edited.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry removal",
+                ) from error
+            if validated.status is not ManagedConfigurationStatus.VALIDATED:
+                raise ResourceLibrarySaveError(
+                    "resource_library_validation_failed",
+                    "the successor without the ResourceLibrary failed complete configuration "
+                    "validation",
+                    status=422,
+                    revision_id=validated.revision_id,
+                    durable_state="active_preserved",
+                    next_action="inspect the validation errors, then retry the removal",
+                )
+
+            try:
+                return self._managed.publish_validated_successor(
+                    validated,
+                    active=active,
+                    actor=actor,
+                    before_publish=before_publish,
+                )
+            except (
+                ConfigurationActivationConflict,
+                ConfigurationVersionConflict,
+                ResourceLibrarySaveError,
+                RuntimeSnapshotUnavailable,
+                ValueError,
+            ):
+                raise
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "resource_library_persistence_failed",
+                    "the successor could not be published; the previous Active remains in use",
+                    status=503,
+                    revision_id=validated.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry removal",
+                ) from error
+        finally:
+            self._managed.release_transient_revision(draft.revision_id)
 
     def _active_resource_library(self, active: ManagedConfigurationRevision, resource_library_id):
         resource = next(
@@ -1631,12 +1621,8 @@ class ConfigurationObjectService:
     ) -> ManagedConfigurationRevision:
         """Save one MediaLibrary-page candidate as a managed successor.
 
-        The command mirrors the ResourceLibrary Save boundary for the
-        MediaLibrary configuration section: it captures Active once, composes a
-        fresh successor from that immutable document, runs the shared read-only
-        admission gates, and publishes only through the checked activation
-        boundary.  It never creates workflow work, never calls a mutating
-        Storage operation, and never touches the ResourceLibrary section.
+        Compose the MediaLibrary successor from the captured Active, validate
+        locally, and publish without opening the destination Storage.
         """
 
         if not isinstance(candidate, Mapping):
@@ -1766,88 +1752,79 @@ class ConfigurationObjectService:
             ) from error
 
         try:
-            edited = self.mutate(
-                draft.revision_id,
-                ConfigurationObjectKind.MEDIA_LIBRARY,
-                object_id=media_id if edit else None,
-                value=normalized,
-                expected_version=draft.version,
-                actor=actor,
-                audit_action="media_library_edit" if edit else "media_library_save",
-                audit_metadata={"surface": "media", "candidate": normalized},
-            )
-        except (ConfigurationVersionConflict, ConfigurationActivationConflict, ValueError):
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "media_library_persistence_failed",
-                "the MediaLibrary candidate could not be persisted; the previous Active "
-                "remains in use",
-                status=503,
-                revision_id=draft.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry",
-            ) from error
-        try:
-            validated = self._managed.validate(edited.revision_id, actor=actor)
-        except (ConfigurationVersionConflict, ConfigurationActivationConflict):
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "media_library_persistence_failed",
-                "the successor configuration could not be validated; the previous Active "
-                "remains in use",
-                status=503,
-                revision_id=edited.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry",
-            ) from error
-        if validated.status is not ManagedConfigurationStatus.VALIDATED:
-            raise ResourceLibrarySaveError(
-                "media_library_validation_failed",
-                "the MediaLibrary candidate failed complete configuration validation",
-                status=422,
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action="correct the MediaLibrary fields, then retry the Save",
-            )
-
-        self._checked_successor_evidence(
-            validated, actor=actor, preferred_resource_id=None, code_prefix="media_library"
-        )
-
-        try:
-            return self.activate_checked(
-                validated.revision_id,
-                expected_version=validated.version,
-                actor=actor,
-                before_publish=before_publish,
-            )
-        except ResourceLibrarySaveError:
-            raise
-        except ConfigurationActivationConflict as error:
-            if error.current_revision_id is not None:
+            try:
+                edited = self.mutate(
+                    draft.revision_id,
+                    ConfigurationObjectKind.MEDIA_LIBRARY,
+                    object_id=media_id if edit else None,
+                    value=normalized,
+                    expected_version=draft.version,
+                    actor=actor,
+                    audit_action="media_library_edit" if edit else "media_library_save",
+                    audit_metadata={"surface": "media", "candidate": normalized},
+                )
+            except (ConfigurationVersionConflict, ConfigurationActivationConflict, ValueError):
                 raise
-            raise ResourceLibrarySaveError(
-                "media_library_evidence_failed",
-                "checked activation admission failed; the previous Active remains in use",
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action=(
-                    error.next_action or "refresh the current Active configuration and retry Save"
-                ),
-            ) from error
-        except ConfigurationVersionConflict:
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "media_library_persistence_failed",
-                "the successor could not be published; the previous Active remains in use",
-                status=503,
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry Save",
-            ) from error
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "media_library_persistence_failed",
+                    "the MediaLibrary candidate could not be persisted; the previous Active "
+                    "remains in use",
+                    status=503,
+                    revision_id=draft.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry",
+                ) from error
+            try:
+                validated = self._managed.validate(edited.revision_id, actor=actor)
+            except (ConfigurationVersionConflict, ConfigurationActivationConflict):
+                raise
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "media_library_persistence_failed",
+                    "the successor configuration could not be validated; the previous Active "
+                    "remains in use",
+                    status=503,
+                    revision_id=edited.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry",
+                ) from error
+            if validated.status is not ManagedConfigurationStatus.VALIDATED:
+                raise ResourceLibrarySaveError(
+                    "media_library_validation_failed",
+                    "the MediaLibrary candidate failed complete configuration validation",
+                    status=422,
+                    revision_id=validated.revision_id,
+                    durable_state="active_preserved",
+                    next_action="correct the MediaLibrary fields, then retry the Save",
+                )
+
+            try:
+                return self._managed.publish_validated_successor(
+                    validated,
+                    active=active,
+                    actor=actor,
+                    before_publish=before_publish,
+                )
+            except (
+                ConfigurationActivationConflict,
+                ConfigurationVersionConflict,
+                ResourceLibrarySaveError,
+                RuntimeSnapshotUnavailable,
+                ValueError,
+            ):
+                raise
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "media_library_persistence_failed",
+                    "the successor could not be published; the previous Active remains in use",
+                    status=503,
+                    revision_id=validated.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry Save",
+                ) from error
+        finally:
+            self._managed.release_transient_revision(draft.revision_id)
 
     def media_library_removal_evidence(self, media_library_id: str) -> dict[str, object]:
         """Bounded, secret-free MediaLibrary removal preview from Active.
@@ -2026,97 +2003,88 @@ class ConfigurationObjectService:
             ) from error
 
         try:
-            edited = self.mutate(
-                draft.revision_id,
-                ConfigurationObjectKind.MEDIA_LIBRARY,
-                object_id=media_library_id,
-                value=None,
-                expected_version=draft.version,
-                actor=actor,
-                delete=True,
-                audit_action="media_library_remove",
-                audit_metadata={
-                    "surface": "media",
-                    "removed": {
-                        "id": library.get("id"),
-                        "name": library.get("name"),
-                        "storageId": library.get("storageId"),
-                        "rootPath": library.get("rootPath", ""),
+            try:
+                edited = self.mutate(
+                    draft.revision_id,
+                    ConfigurationObjectKind.MEDIA_LIBRARY,
+                    object_id=media_library_id,
+                    value=None,
+                    expected_version=draft.version,
+                    actor=actor,
+                    delete=True,
+                    audit_action="media_library_remove",
+                    audit_metadata={
+                        "surface": "media",
+                        "removed": {
+                            "id": library.get("id"),
+                            "name": library.get("name"),
+                            "storageId": library.get("storageId"),
+                            "rootPath": library.get("rootPath", ""),
+                        },
                     },
-                },
-            )
-        except (ConfigurationVersionConflict, ConfigurationActivationConflict, ValueError):
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "media_library_persistence_failed",
-                "the removal could not be persisted; the previous Active remains in use",
-                status=503,
-                revision_id=draft.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry removal",
-            ) from error
-        try:
-            validated = self._managed.validate(edited.revision_id, actor=actor)
-        except (ConfigurationVersionConflict, ConfigurationActivationConflict):
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "media_library_persistence_failed",
-                "the successor configuration could not be validated; the previous Active "
-                "remains in use",
-                status=503,
-                revision_id=edited.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry removal",
-            ) from error
-        if validated.status is not ManagedConfigurationStatus.VALIDATED:
-            raise ResourceLibrarySaveError(
-                "media_library_validation_failed",
-                "the successor without the MediaLibrary failed complete configuration validation",
-                status=422,
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action="inspect the validation errors, then retry the removal",
-            )
-
-        self._checked_successor_evidence(
-            validated, actor=actor, preferred_resource_id=None, code_prefix="media_library"
-        )
-
-        try:
-            return self.activate_checked(
-                validated.revision_id,
-                expected_version=validated.version,
-                actor=actor,
-                before_publish=before_publish,
-            )
-        except ResourceLibrarySaveError:
-            raise
-        except ConfigurationActivationConflict as error:
-            if error.current_revision_id is not None:
+                )
+            except (ConfigurationVersionConflict, ConfigurationActivationConflict, ValueError):
                 raise
-            raise ResourceLibrarySaveError(
-                "media_library_evidence_failed",
-                "checked activation admission failed; the previous Active remains in use",
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action=(
-                    error.next_action
-                    or "refresh the current Active configuration and retry removal"
-                ),
-            ) from error
-        except ConfigurationVersionConflict:
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "media_library_persistence_failed",
-                "the successor could not be published; the previous Active remains in use",
-                status=503,
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry removal",
-            ) from error
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "media_library_persistence_failed",
+                    "the removal could not be persisted; the previous Active remains in use",
+                    status=503,
+                    revision_id=draft.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry removal",
+                ) from error
+            try:
+                validated = self._managed.validate(edited.revision_id, actor=actor)
+            except (ConfigurationVersionConflict, ConfigurationActivationConflict):
+                raise
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "media_library_persistence_failed",
+                    "the successor configuration could not be validated; the previous Active "
+                    "remains in use",
+                    status=503,
+                    revision_id=edited.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry removal",
+                ) from error
+            if validated.status is not ManagedConfigurationStatus.VALIDATED:
+                raise ResourceLibrarySaveError(
+                    "media_library_validation_failed",
+                    "the successor without the MediaLibrary failed complete configuration "
+                    "validation",
+                    status=422,
+                    revision_id=validated.revision_id,
+                    durable_state="active_preserved",
+                    next_action="inspect the validation errors, then retry the removal",
+                )
+
+            try:
+                return self._managed.publish_validated_successor(
+                    validated,
+                    active=active,
+                    actor=actor,
+                    before_publish=before_publish,
+                )
+            except (
+                ConfigurationActivationConflict,
+                ConfigurationVersionConflict,
+                ResourceLibrarySaveError,
+                RuntimeSnapshotUnavailable,
+                ValueError,
+            ):
+                raise
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "media_library_persistence_failed",
+                    "the successor could not be published; the previous Active remains in use",
+                    status=503,
+                    revision_id=validated.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry removal",
+                ) from error
+        finally:
+            self._managed.release_transient_revision(draft.revision_id)
 
     def _active_media_library(self, active: ManagedConfigurationRevision, media_library_id):
         library = next(
@@ -2157,16 +2125,8 @@ class ConfigurationObjectService:
         return storage
 
     @classmethod
-    def storage_form_document(cls, storage: Mapping[str, object]) -> dict[str, object]:
-        """Project one Storage object into the typed Add/Edit form contract.
-
-        Only the allowlisted form fields and the supported provider options
-        travel to the operator.  Option values are deployment-owned environment
-        variable *names* plus bounded provider settings; a literal credential
-        is rejected by the domain validator, so no secret value can appear in
-        prefill, confirmation or a Save response.  ``secretReadiness`` reports
-        each reference's SET/UNSET deployment state, never its value.
-        """
+    def storage_configuration_document(cls, storage: Mapping[str, object]) -> dict[str, object]:
+        """Project the typed Storage fields and options without deployment readiness."""
 
         storage_type = str(storage.get("type", "")).lower()
         options = cls._merged_storage_options(storage, {})
@@ -2191,8 +2151,26 @@ class ConfigurationObjectService:
             "readOnly": storage.get("readOnly", False) is True,
             "enabled": storage.get("enabled", True) is not False,
             "options": options,
-            "secretReadiness": cls._storage_secret_readiness(storage_type, options),
         }
+
+    @classmethod
+    def storage_form_document(cls, storage: Mapping[str, object]) -> dict[str, object]:
+        """Project the typed form with independent deployment readiness."""
+        config = cls.storage_configuration_document(storage)
+        return {
+            **config,
+            "secretReadiness": cls._storage_secret_readiness(config["type"], config["options"]),
+        }
+
+    @classmethod
+    def storage_write_projection(
+        cls, revision: ManagedConfigurationRevision, storage_id: str
+    ) -> dict[str, object] | None:
+        """Echo the target from the published revision, without a readiness read."""
+        for item in cls._canonical_objects(revision.document, "storages"):
+            if item["id"] == storage_id:
+                return {**cls._storage_object_document(item), "secretReadiness": []}
+        return None
 
     @classmethod
     def _merged_storage_options(
@@ -2266,15 +2244,9 @@ class ConfigurationObjectService:
     ) -> ManagedConfigurationRevision:
         """Save one Storage Add/Edit candidate as a managed successor.
 
-        The command mirrors the page-local ResourceLibrary and MediaLibrary
-        Save boundary for the Storage workspace: it captures the exact Active
-        snapshot used to open the form, composes one complete successor from
-        that immutable document, runs full dependency-graph validation plus
-        the applicable exact-successor read-only Storage checks, offline
-        Recognition Strategy Test and destination precheck, prepares the
-        runtime binding and publishes only through checked atomic activation.
-        It never creates workflow work, never calls a mutating Storage
-        operation and never returns a secret value.
+        Compose the Storage successor from the captured Active, validate
+        the configuration and deployment credentials, then publish without
+        checking connectivity.
         """
 
         if not isinstance(candidate, Mapping):
@@ -2381,6 +2353,8 @@ class ConfigurationObjectService:
                 side_effects="none",
                 next_action="choose a different Storage ID, then retry",
             )
+        if existing is not None and not enabled:
+            self._require_storage_can_disable(active, storage_id)
 
         raw: dict[str, object] = {
             "id": storage_id,
@@ -2423,91 +2397,80 @@ class ConfigurationObjectService:
             ) from error
 
         try:
-            edited = self.mutate(
-                draft.revision_id,
-                ConfigurationObjectKind.STORAGE,
-                object_id=storage_id if edit else None,
-                value=normalized,
-                expected_version=draft.version,
-                actor=actor,
-                audit_action="storage_edit" if edit else "storage_save",
-                audit_metadata={"surface": "storage", "candidate": normalized},
-            )
-        except (ConfigurationVersionConflict, ConfigurationActivationConflict, ValueError):
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "storage_persistence_failed",
-                "the Storage candidate could not be persisted; the previous Active remains in use",
-                status=503,
-                revision_id=draft.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry",
-            ) from error
-
-        try:
-            validated = self._managed.validate(edited.revision_id, actor=actor)
-        except (ConfigurationVersionConflict, ConfigurationActivationConflict):
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "storage_persistence_failed",
-                "the successor configuration could not be validated; the previous Active "
-                "remains in use",
-                status=503,
-                revision_id=edited.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry",
-            ) from error
-        if validated.status is not ManagedConfigurationStatus.VALIDATED:
-            raise ResourceLibrarySaveError(
-                "storage_validation_failed",
-                "the Storage candidate failed complete configuration validation",
-                status=422,
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action="correct the reported Storage fields, then retry the Save",
-            )
-
-        self._checked_successor_evidence(
-            validated,
-            actor=actor,
-            code_prefix="storage",
-            additional_storage_ids=(storage_id,) if enabled else (),
-        )
-
-        try:
-            return self.activate_checked(
-                validated.revision_id,
-                expected_version=validated.version,
-                actor=actor,
-                before_publish=before_publish,
-            )
-        except ResourceLibrarySaveError:
-            raise
-        except ConfigurationActivationConflict as error:
-            if error.current_revision_id is not None:
+            try:
+                edited = self.mutate(
+                    draft.revision_id,
+                    ConfigurationObjectKind.STORAGE,
+                    object_id=storage_id if edit else None,
+                    value=normalized,
+                    expected_version=draft.version,
+                    actor=actor,
+                    audit_action="storage_edit" if edit else "storage_save",
+                    audit_metadata={"surface": "storage", "candidate": normalized},
+                )
+            except (ConfigurationVersionConflict, ConfigurationActivationConflict, ValueError):
                 raise
-            raise ResourceLibrarySaveError(
-                "storage_evidence_failed",
-                "checked activation admission failed; the previous Active remains in use",
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action=(
-                    error.next_action or "refresh the current Active configuration and retry Save"
-                ),
-            ) from error
-        except ConfigurationVersionConflict:
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "storage_persistence_failed",
-                "the successor could not be published; the previous Active remains in use",
-                status=503,
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action="check configuration persistence health, then retry Save",
-            ) from error
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "storage_persistence_failed",
+                    "the Storage candidate could not be persisted; the previous Active "
+                    "remains in use",
+                    status=503,
+                    revision_id=draft.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry",
+                ) from error
+
+            try:
+                validated = self._managed.validate(edited.revision_id, actor=actor)
+            except (ConfigurationVersionConflict, ConfigurationActivationConflict):
+                raise
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "storage_persistence_failed",
+                    "the successor configuration could not be validated; the previous Active "
+                    "remains in use",
+                    status=503,
+                    revision_id=edited.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry",
+                ) from error
+            if validated.status is not ManagedConfigurationStatus.VALIDATED:
+                raise ResourceLibrarySaveError(
+                    "storage_validation_failed",
+                    "the Storage candidate failed complete configuration validation",
+                    status=422,
+                    revision_id=validated.revision_id,
+                    durable_state="active_preserved",
+                    next_action="correct the reported Storage fields, then retry the Save",
+                )
+
+            try:
+                return self._managed.publish_validated_successor(
+                    validated,
+                    active=active,
+                    actor=actor,
+                    before_publish=before_publish,
+                )
+            except (
+                ConfigurationActivationConflict,
+                ConfigurationVersionConflict,
+                ResourceLibrarySaveError,
+                RuntimeSnapshotUnavailable,
+                ValueError,
+            ):
+                raise
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "storage_persistence_failed",
+                    "the successor could not be published; the previous Active remains in use",
+                    status=503,
+                    revision_id=validated.revision_id,
+                    durable_state="active_preserved",
+                    next_action="check configuration persistence health, then retry Save",
+                ) from error
+        finally:
+            self._managed.release_transient_revision(draft.revision_id)
 
     def copy_storage_checked(
         self,
@@ -2638,11 +2601,7 @@ class ConfigurationObjectService:
                 )
             candidate["id"] = new_storage_id
             candidate["name"] = new_name
-        projected = self.storage_form_document(candidate)
-        save_candidate = {
-            key: projected[key]
-            for key in ("id", "name", "type", "rootPath", "readOnly", "enabled", "options")
-        }
+        save_candidate = self.storage_configuration_document(candidate)
         return self.save_storage(
             save_candidate,
             actor=actor,
@@ -2674,25 +2633,7 @@ class ConfigurationObjectService:
             action="enable" if enabled else "disable",
         )
         source = self._active_storage(active, storage_id)
-        if not enabled:
-            for section in ("resourceLibraries", "mediaLibraries"):
-                for item in self._canonical_objects(active.document, section):
-                    if item.get("storageId") == storage_id and item.get("enabled", True) is True:
-                        raise ResourceLibrarySaveError(
-                            "storage_disable_referenced",
-                            (
-                                f"cannot disable Storage {storage_id!r} while an enabled "
-                                f"{section} depends on it"
-                            ),
-                            status=409,
-                            durable_state="active_preserved",
-                            next_action=f"repoint or disable the affected {section}, then retry",
-                        )
-        projected = self.storage_form_document(source)
-        candidate = {
-            key: projected[key]
-            for key in ("id", "name", "type", "rootPath", "readOnly", "enabled", "options")
-        }
+        candidate = self.storage_configuration_document(source)
         candidate["enabled"] = enabled
         return self.save_storage(
             candidate,
@@ -2704,6 +2645,20 @@ class ConfigurationObjectService:
             edit=True,
         )
 
+    def _require_storage_can_disable(
+        self, active: ManagedConfigurationRevision, storage_id: str
+    ) -> None:
+        for section, label in (("resourceLibraries", "资源库"), ("mediaLibraries", "媒体库")):
+            for item in self._canonical_objects(active.document, section):
+                if item.get("storageId") == storage_id and item.get("enabled", True) is True:
+                    raise ResourceLibrarySaveError(
+                        "storage_disable_referenced",
+                        f"enabled {section} {item['id']!r} references Storage {storage_id!r}",
+                        status=409,
+                        durable_state="active_preserved",
+                        next_action=f"请先改绑或停用{label}「{item['id']}」，再保存。",
+                    )
+
     def remove_storage_checked(
         self,
         storage_id: str,
@@ -2714,7 +2669,7 @@ class ConfigurationObjectService:
         expected_digest: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
     ) -> ManagedConfigurationRevision:
-        """Remove only an unreferenced Storage configuration through checked activation."""
+        """Remove only an unreferenced Storage configuration through atomic publication."""
         active = self._require_storage_command_active(
             storage_id,
             expected_revision_id=expected_revision_id,
@@ -2723,69 +2678,80 @@ class ConfigurationObjectService:
             action="remove",
         )
         source = self._active_storage(active, storage_id)
+        draft = None
         try:
-            draft = self._managed.stage_successor_draft(
-                actor=actor,
-                expected_active_revision_id=active.revision_id,
-                expected_active_version=active.revision_sequence or active.version,
-                expected_active_digest=active.digest,
-                verified_active=active,
-            )
-            edited = self.mutate(
-                draft.revision_id,
-                ConfigurationObjectKind.STORAGE,
-                object_id=storage_id,
-                value=None,
-                expected_version=draft.version,
-                actor=actor,
-                delete=True,
-                audit_action="storage_remove",
-                audit_metadata={
-                    "surface": "storage",
-                    "removed": {"id": source.get("id"), "name": source.get("name")},
-                },
-            )
-            validated = self._managed.validate(edited.revision_id, actor=actor)
-        except ConfigurationObjectReferenced:
-            raise
-        except (ConfigurationVersionConflict, ConfigurationActivationConflict):
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "storage_persistence_failed",
-                "the Storage removal could not be prepared; the previous Active remains in use",
-                status=503,
-                durable_state="active_preserved",
-                next_action="refresh the current Active configuration and retry removal",
-            ) from error
-        if validated.status is not ManagedConfigurationStatus.VALIDATED:
-            raise ResourceLibrarySaveError(
-                "storage_validation_failed",
-                "the successor without the Storage failed complete configuration validation",
-                status=422,
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action="correct the blocking configuration, then retry removal",
-            )
-        self._checked_successor_evidence(validated, actor=actor, code_prefix="storage_removal")
-        try:
-            return self.activate_checked(
-                validated.revision_id,
-                expected_version=validated.version,
-                actor=actor,
-                before_publish=before_publish,
-            )
-        except ConfigurationActivationConflict:
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "storage_persistence_failed",
-                "the Storage successor could not be published; the previous Active remains in use",
-                status=503,
-                revision_id=validated.revision_id,
-                durable_state="active_preserved",
-                next_action="refresh the current Active configuration and retry removal",
-            ) from error
+            try:
+                draft = self._managed.stage_successor_draft(
+                    actor=actor,
+                    expected_active_revision_id=active.revision_id,
+                    expected_active_version=active.revision_sequence or active.version,
+                    expected_active_digest=active.digest,
+                    verified_active=active,
+                )
+                edited = self.mutate(
+                    draft.revision_id,
+                    ConfigurationObjectKind.STORAGE,
+                    object_id=storage_id,
+                    value=None,
+                    expected_version=draft.version,
+                    actor=actor,
+                    delete=True,
+                    audit_action="storage_remove",
+                    audit_metadata={
+                        "surface": "storage",
+                        "removed": {"id": source.get("id"), "name": source.get("name")},
+                    },
+                )
+                validated = self._managed.validate(edited.revision_id, actor=actor)
+            except ConfigurationObjectReferenced:
+                raise
+            except (ConfigurationVersionConflict, ConfigurationActivationConflict):
+                raise
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "storage_persistence_failed",
+                    "the Storage removal could not be prepared; the previous Active remains in use",
+                    status=503,
+                    durable_state="active_preserved",
+                    next_action="refresh the current Active configuration and retry removal",
+                ) from error
+            if validated.status is not ManagedConfigurationStatus.VALIDATED:
+                raise ResourceLibrarySaveError(
+                    "storage_validation_failed",
+                    "the successor without the Storage failed complete configuration validation",
+                    status=422,
+                    revision_id=validated.revision_id,
+                    durable_state="active_preserved",
+                    next_action="correct the blocking configuration, then retry removal",
+                )
+            try:
+                return self._managed.publish_validated_successor(
+                    validated,
+                    active=active,
+                    actor=actor,
+                    before_publish=before_publish,
+                )
+            except (
+                ConfigurationActivationConflict,
+                ConfigurationVersionConflict,
+                ResourceLibrarySaveError,
+                RuntimeSnapshotUnavailable,
+                ValueError,
+            ):
+                raise
+            except Exception as error:
+                raise ResourceLibrarySaveError(
+                    "storage_persistence_failed",
+                    "the Storage successor could not be published; the previous Active "
+                    "remains in use",
+                    status=503,
+                    revision_id=validated.revision_id,
+                    durable_state="active_preserved",
+                    next_action="refresh the current Active configuration and retry removal",
+                ) from error
+        finally:
+            if draft is not None:
+                self._managed.release_transient_revision(draft.revision_id)
 
     def _require_storage_command_active(
         self,
@@ -3090,6 +3056,8 @@ class ConfigurationObjectService:
             if object_id is not None and normalized_id != object_id:
                 raise ValueError("configuration object ID cannot change during update")
             if object_id is None and normalized_id in current_by_id:
+                if kind is ConfigurationObjectKind.WEBHOOK_DEFINITION and audit_action is None:
+                    raise WebhookIdentifierInUse("the Webhook identifier is already in use")
                 raise ValueError(f"{kind.value} {normalized_id!r} already exists")
             if object_id is not None and object_id not in current_by_id:
                 raise LookupError(f"{kind.value} {object_id!r} was not found")
@@ -9044,38 +9012,40 @@ class ConfigurationObjectService:
         redacted = []
         for item in result:
             if redact_remote:
-                # Storage definitions are editable through the typed form for every
-                # supported provider.  The projection is deliberately separate from
-                # the canonical document so readiness can reflect deployment state
-                # without becoming persisted configuration or a runtime side effect.
-                item = copy.deepcopy(item)
-                storage_type = str(item.get("type", "")).lower()
-                item.setdefault("readOnly", False)
-                item.setdefault("enabled", True)
-                options = cls._storage_options(item)
-                item["options"] = options
-                item["editability"] = "guided"
-                item = ManagedDocumentRedactor.redact(
-                    item,
-                    {
-                        "token",
-                        "password",
-                        "secret",
-                        "secretkey",
-                        "accesskey",
-                        "access_key",
-                        "secret_key",
-                        "sessiontoken",
-                        "session_token",
-                        "authorization",
-                        "username",
-                        "cookie",
-                        "api_key",
-                    },
+                item = cls._storage_object_document(item)
+                item["secretReadiness"] = cls._storage_secret_readiness(
+                    str(item.get("type", "")).lower(), item["options"]
                 )
-                item["secretReadiness"] = cls._storage_secret_readiness(storage_type, options)
             redacted.append(item)
         return redacted
+
+    @classmethod
+    def _storage_object_document(cls, item: Mapping[str, object]) -> dict[str, object]:
+        projected = {
+            "readOnly": False,
+            "enabled": True,
+            **item,
+            "options": cls._storage_options(item),
+            "editability": "guided",
+        }
+        return ManagedDocumentRedactor.redact(
+            projected,
+            {
+                "token",
+                "password",
+                "secret",
+                "secretkey",
+                "accesskey",
+                "access_key",
+                "secret_key",
+                "sessiontoken",
+                "session_token",
+                "authorization",
+                "username",
+                "cookie",
+                "api_key",
+            },
+        )
 
     @classmethod
     def _storage_options(cls, item: Mapping[str, object]) -> dict[str, object]:
@@ -9086,7 +9056,7 @@ class ConfigurationObjectService:
         # the Storage object level.  Project those fields into the same safe form
         # used by guided managed objects while retaining the canonical document.
         provider_fields = {
-            field for fields in cls._STORAGE_SECRET_ENV_FIELDS.values() for field in fields
+            field for fields in STORAGE_SECRET_ENV_FIELDS.values() for field in fields
         }
         provider_fields.update(
             {
@@ -9116,7 +9086,7 @@ class ConfigurationObjectService:
         cls, storage_type: str, options: Mapping[str, object]
     ) -> list[dict[str, object]]:
         readiness = []
-        for field in cls._STORAGE_SECRET_ENV_FIELDS.get(storage_type, ()):
+        for field in STORAGE_SECRET_ENV_FIELDS.get(storage_type, ()):
             env_name = options.get(field)
             if not isinstance(env_name, str) or not env_name:
                 continue

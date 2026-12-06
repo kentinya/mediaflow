@@ -2802,3 +2802,80 @@ test("token admitted work and enabled plans survive revocation from Settings", a
     taskStatus: "failed",
   });
 });
+
+test("[Task63.5] creates and enables an automation for SMB without deployment credentials", async ({
+  page,
+}) => {
+  const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+  const storageId = "task635-smb";
+  const resourceLibraryId = "task635-smb-source";
+  const storageAuthority = await page.request.get("/api/storages", { headers });
+  expect(storageAuthority.ok()).toBe(true);
+  const { active } = await storageAuthority.json();
+  const storage = await page.request.post("/api/storages", {
+    headers,
+    data: {
+      storageId,
+      name: "Offline SMB",
+      type: "smb",
+      rootPath: "media",
+      enabled: true,
+      readOnly: true,
+      options: {
+        host: "nas.invalid",
+        share: "media",
+        usernameEnv: "MF_TASK635_BROWSER_SMB_USER",
+        passwordEnv: "MF_TASK635_BROWSER_SMB_PASSWORD",
+      },
+      expectedRevisionId: active.revisionId,
+      expectedVersion: active.revisionSequence,
+      expectedDigest: active.digest,
+    },
+  });
+  expect(storage.status()).toBe(200);
+  const library = await page.request.post("/api/resource-libraries", {
+    headers,
+    data: {
+      resourceLibraryId,
+      name: "Offline SMB source",
+      storageId,
+      storagePath: "incoming",
+      enabled: true,
+    },
+  });
+  expect(library.status()).toBe(200);
+
+  await connectOn(page, "/operations/automation");
+  const api = recordApiCalls(page);
+  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await page.getByLabel(/任务名称/).fill("Offline SMB automation");
+  await page.getByLabel(/资源库/).selectOption(resourceLibraryId);
+  await page.getByLabel("处理上限").fill("5");
+  await page.getByLabel("启用定时计划").check();
+  await page.getByRole("button", { name: "创建并启用" }).click();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已创建并启用「Offline SMB automation」",
+  );
+
+  const published = await harnessState(page);
+  expect(published.definitions).toHaveLength(1);
+  expect(published.definitions[0]).toMatchObject({
+    enabled: true,
+    name: "Offline SMB automation",
+    resourceLibraryId,
+  });
+  expect(published.occurrenceTotal).toBe(0);
+  expect(api.filter(({ method }) => method === "POST")).toEqual([
+    { method: "POST", path: "/api/operations/automation/definitions" },
+  ]);
+
+  const readback = await page.request.get(
+    `/api/operations/automation/definitions/${published.definitions[0]!.id}`,
+    { headers },
+  );
+  expect(readback.status()).toBe(200);
+  expect(await readback.json()).toMatchObject({
+    active: { revisionId: published.activeRevisionId },
+    definition: { enabled: true, resourceLibraryId },
+  });
+});

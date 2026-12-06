@@ -384,8 +384,8 @@ export function StorageEditCard({
 
   const sameProvider = values.type === content.values.type;
   const secretReadiness = sameProvider ? content.secretReadiness : [];
-  const unsetReferences = secretReadiness.filter(
-    (entry) => entry.state === "UNSET",
+  const confirmationReadiness = secretReadiness.filter(
+    (entry) => values.options[entry.field] === entry.env,
   );
   const connectionFields = fieldsFor(values.type, "connection");
   const advancedFields = fieldsFor(values.type, "advanced");
@@ -847,23 +847,18 @@ export function StorageEditCard({
                   个受支持选项将按当前 Active 原样保留。
                 </p>
               )}
-              {secretReadiness.length > 0 && (
+              {confirmationReadiness.length > 0 && (
                 <p className="mf-storage-check-note">
                   凭据引用就绪:{" "}
-                  {secretReadiness
+                  {confirmationReadiness
                     .map((entry) => `${entry.env} (${entry.state})`)
                     .join(", ")}
                   ;凭据值不经过浏览器。
                 </p>
               )}
-              {unsetReferences.length > 0 && (
-                <p className="mf-storage-field-error" role="alert">
-                  部署尚未注入这些凭据引用:
-                  {unsetReferences.map((entry) => entry.env).join(", ")}
-                  。保存会因只读检查失败而保持旧 Active
-                  不变;请由部署注入该环境变量,或改为一个已注入的引用名后再保存。
-                </p>
-              )}
+              <p className="mf-files-drawer-note">
+                保存只校验配置，不检查凭据或连接。保存后可用「查看」检查连接和读取。
+              </p>
             </div>
           )}
         </ScrollRegion>

@@ -6,11 +6,11 @@ from uuid import uuid4
 
 from mediaflow.domain.configuration_management import (
     AutomationDefinitionSaveError,
+    ConfigurationActivationConflict,
     ConfigurationVersionConflict,
     ManagedConfigurationRevision,
     ManagedConfigurationStatus,
     RuntimeSnapshotUnavailable,
-    portable_managed_configuration_document,
 )
 from mediaflow.domain.package_exchange import (
     CONFIGURATION_PACKAGE_KIND,
@@ -33,10 +33,8 @@ from mediaflow.domain.security import SecurityAuditRecord
 class PackageExchangeService:
     """Shared export/import behavior for RO-4 package exchange.
 
-    The service only reads durable configuration/revision and Task/Result
-    repositories. It never reads media, contacts Providers/Storage, starts
-    workflow work, mutates Storage or changes Active. Configuration import
-    delegates Draft creation/editing to the managed revision authority.
+    Export reads durable revisions and Task/Results. Import delegates local
+    validation and publication to the managed revision authority.
     """
 
     def __init__(
@@ -388,25 +386,6 @@ class PackageExchangeService:
                 next_action="restore the managed publication service, then retry",
             )
         document = copy.deepcopy(parsed["document"])
-        current_projection = portable_managed_configuration_document(active.document)
-        checked_sections = {
-            "storages",
-            "resourceLibraries",
-            "mediaLibraries",
-            "recognitionTypes",
-            "recognitionRules",
-            "recognitionTypePolicies",
-            "metadataPolicies",
-            "namingPolicies",
-            "classificationPolicies",
-            "organizePolicies",
-        }
-        changed_sections = {
-            key
-            for key in set(document).union(current_projection)
-            if document.get(key) != current_projection.get(key)
-        }
-        requires_checks = bool(changed_sections.intersection(checked_sections))
         try:
             published = self._publisher(
                 document,
@@ -414,7 +393,6 @@ class PackageExchangeService:
                 expected_active_revision_id=active.revision_id,
                 expected_active_version=active.revision_sequence or active.version,
                 expected_active_digest=active.digest,
-                run_checks=requires_checks,
                 audit_context=(
                     {
                         "kind": "configuration_package",
@@ -428,6 +406,7 @@ class PackageExchangeService:
             )
         except (
             AutomationDefinitionSaveError,
+            ConfigurationActivationConflict,
             ConfigurationVersionConflict,
             RuntimeSnapshotUnavailable,
         ):

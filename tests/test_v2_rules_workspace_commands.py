@@ -1017,18 +1017,35 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertIn("MediaLibrary", str(caught.exception))
         self.assert_active_unchanged(before)
 
-    def test_metadata_save_fails_closed_when_provider_secret_is_unavailable(self) -> None:
-        before = self.configuration.active()
-        with patch.dict(os.environ, {"TMDB_ACCESS_TOKEN": "", "TMDB_TOKEN": ""}):
-            with self.assertRaises(RulesWorkspaceSaveError) as caught:
-                self.save(
-                    "metadataPolicies",
-                    {"id": "missing-secret", "name": "Missing secret", "providerId": "tmdb"},
-                )
-        self.assertEqual(caught.exception.code, "rules_provider_secret_unavailable")
-        self.assertEqual(caught.exception.stage, "reference")
-        self.assertEqual(caught.exception.durable_state, "active_preserved")
-        self.assert_active_unchanged(before)
+    def test_metadata_save_and_enable_do_not_require_a_token(self) -> None:
+        route = "/api/operations/rules/objects/metadataPolicies"
+        candidate = {
+            "id": "offline-metadata",
+            "name": "Offline metadata",
+            "providerId": "tmdb",
+            "enabled": False,
+        }
+        detail_route = f"{route}/{candidate['id']}"
+        with patch.dict(os.environ, {"TMDB_ACCESS_TOKEN": "", "TMDB_TOKEN": ""}, clear=True):
+            status, result = self.request(
+                "POST", route, {**self.wire_authority(), "object": candidate}
+            )
+            self.assertEqual(status, 200, result)
+            status, saved = self.request("GET", detail_route)
+            self.assertEqual(status, 200, saved)
+            self.assertFalse(saved["object"]["enabled"])
+            status, result = self.request(
+                "POST", f"{detail_route}/state/enable", {**self.wire_authority(), "enabled": True}
+            )
+            self.assertEqual(status, 200, result)
+            status, enabled = self.request("GET", detail_route)
+            self.assertEqual(status, 200, enabled)
+            self.assertTrue(enabled["object"]["enabled"])
+            self.assertEqual(
+                self.api._runtime_binding.snapshot_id, self.configuration.active().revision_id
+            )
+        self.assertEqual(self.configuration._transient_revisions, {})
+        self.assertEqual(self.provider_calls, [])
 
     def test_disabled_media_library_reference_is_blocked_not_substituted(self) -> None:
         document = copy.deepcopy(self.baseline_document)
@@ -1150,28 +1167,13 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
 
         ids = {item["id"] for item in self.active_section("recognitionTypes")}
         published = sorted({"race-a", "race-b"} & ids)
-        # Publication is linearized by the repository fence: the resulting Active is
-        # one immutable successor that never mixes two candidates. Either both wrote
-        # onto one serial chain, or the loser was refused with its own durable state.
-        self.assertEqual(len(published), len(results), (results, errors))
+        self.assertEqual(len(published), 1, (results, errors))
+        self.assertEqual(len(results), 1)
+        self.assertEqual(len(errors), 1)
+        self.assertIn(
+            errors[0], {"ConfigurationVersionConflict", "ConfigurationActivationConflict"}
+        )
         self.assertEqual(self.configuration.active().status.value, "active")
-        if published != ["race-a", "race-b"]:
-            self.assertTrue(errors)
-            # A loser is refused by concurrency fencing, a duplicate identity, or the
-            # single bounded read-only check slot — all retry-safe, never a silent
-            # partial publication.
-            self.assertTrue(
-                set(errors)
-                <= {
-                    "rules_invalid_request",
-                    "rules_duplicate",
-                    "rules_storage_check_failed",
-                    "rules_evidence_failed",
-                    "ConfigurationVersionConflict",
-                    "ConfigurationActivationConflict",
-                },
-                errors,
-            )
         baseline = {item["id"] for item in example_document()["recognitionTypes"]}
         self.assertTrue(baseline <= ids, (baseline, ids))
 

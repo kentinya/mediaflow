@@ -6988,8 +6988,6 @@ function rulesState(session) {
       available: true,
       reason: null,
       emptyActive: false,
-      // First setup publishes one empty managed Active through the existing
-      // /api/configuration/initialize route; there is no setup draft.
       published: null,
     };
     RULES_STATES.set(key, value);
@@ -7001,6 +6999,7 @@ function rulesState(session) {
 function currentRuleActive(state) {
   const base = state.published
     ? {
+        status: "ACTIVE",
         revisionId: state.published.revisionId,
         version: state.published.version,
         sequence: state.published.version,
@@ -7120,13 +7119,7 @@ function rulesInventoryDocument(state, token, searchParams) {
  */
 function configurationStatusDocument(state, token) {
   const readiness = currentRuleReadiness(state);
-  // The status document describes the same Active the inventory read reports;
-  // a session with no Active never borrows the shared fixture.
-  const active = state.available === false ? null : currentRuleActive(state);
-  // A no-Active instance reports the truthful management-bootstrap setup
-  // state, exactly like the real `ManagedConfigurationService.status_document()`:
-  // first setup is required, and the first-Draft lifecycle routes serve it
-  // below so the Settings journey can prove the originating-family return.
+  const active = readiness.active;
   if (active === null) {
     return {
       authority: "MANAGEMENT_BOOTSTRAP",
@@ -7145,8 +7138,7 @@ function configurationStatusDocument(state, token) {
       revisions: [],
       managedActivation: false,
       setupBlockers: [],
-      nextAction:
-        "initialize an empty configuration, then configure media capabilities",
+      nextAction: "start the API service to publish the default configuration",
       bootstrapMode: "MANAGEMENT_ONLY",
       canManageConfiguration: VIEWER_TOKENS.has(token),
       canActivateConfiguration: VIEWER_TOKENS.has(token),
@@ -7159,6 +7151,7 @@ function configurationStatusDocument(state, token) {
       revisionId: active.revisionId,
       version: active.version,
       revisionSequence: active.sequence,
+      digest: active.digest,
       status: "active",
     },
     lastKnownActive: null,
@@ -7175,7 +7168,7 @@ function configurationStatusDocument(state, token) {
     revisions: [],
     managedActivation: true,
     setupBlockers: [],
-    nextAction: null,
+    nextAction: state.emptyActive ? "配置已激活，媒体业务尚未配置" : null,
     bootstrapMode: "COMPATIBILITY",
     canManageConfiguration: VIEWER_TOKENS.has(token),
     canActivateConfiguration: VIEWER_TOKENS.has(token),
@@ -16487,7 +16480,8 @@ const server = createServer(async (req, res) => {
       session ?? `shared-${Math.random().toString(36).slice(2, 12)}`;
     const params = new URLSearchParams(url.search);
     const gaps = params.get("gaps");
-    const empty = params.get("empty") === "1";
+    const startup = params.get("startup") === "1";
+    const empty = startup || params.get("empty") === "1";
     const noActive = params.get("noActive") === "1";
     const zero = Object.fromEntries(
       Object.keys(RULES_FIXTURE.ruleReadiness.counts).map((key) => [key, 0]),
@@ -16526,8 +16520,10 @@ const server = createServer(async (req, res) => {
               },
             ]
           : [],
-      emptyActive: false,
-      published: null,
+      emptyActive: startup,
+      published: startup
+        ? { revisionId: "startup-active-e2e", version: 1 }
+        : null,
       // Per-session object lifecycle state for the Task 41.6 identity proof.
       objects: new Map(),
     });
@@ -17226,69 +17222,6 @@ const server = createServer(async (req, res) => {
       });
       return;
     }
-  }
-
-  // First setup publishes one empty managed Active. The direct publication
-  // routes below serve its exact Active identity back to Settings and Rules.
-  if (url.pathname === "/api/configuration/initialize") {
-    if (req.method !== "POST") {
-      sendJson(res, 405, { error: { code: "method_not_allowed" } });
-      return;
-    }
-    if (!KNOWN_TOKENS.has(token) || EXPIRED_TOKENS.has(token)) {
-      sendJson(res, 401, { error: { code: "unauthorized" } });
-      return;
-    }
-    if (!VIEWER_TOKENS.has(token)) {
-      sendJson(res, 403, { error: { code: "forbidden" } });
-      return;
-    }
-    const state = rulesState(session);
-    if (state.available || state.published !== null) {
-      sendJson(res, 409, {
-        error: {
-          code: "configuration_exists",
-          message: "managed configuration already exists",
-          details: {
-            durableState: "active_preserved",
-            sideEffects: "none",
-            retrySafe: true,
-            nextAction: "read the current Active configuration and continue",
-          },
-        },
-      });
-      return;
-    }
-    state.available = true;
-    state.reason = null;
-    state.emptyActive = true;
-    state.sections = Object.fromEntries(
-      Object.keys(RULES_FIXTURE.inventory.sections).map((key) => [key, []]),
-    );
-    state.state = "EMPTY";
-    state.counts = Object.fromEntries(
-      Object.keys(RULES_FIXTURE.ruleReadiness.counts).map((key) => [key, 0]),
-    );
-    state.enabledCounts = { ...state.counts };
-    state.gaps = [];
-    state.advance = 0;
-    state.setupDraft = null;
-    state.published = {
-      revisionId: "rules-setup-active-e2e",
-      version: 1,
-      validated: true,
-    };
-    RECORDED_MUTATIONS.push({
-      method: "POST",
-      objectType: "configuration_initialize",
-      path: url.pathname,
-    });
-    sendJson(res, 201, {
-      ...currentRuleActive(state),
-      created: true,
-      activated: true,
-    });
-    return;
   }
 
   // No-Active first-setup lifecycle (Task 41.5 correction): the same routes

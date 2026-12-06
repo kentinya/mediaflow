@@ -284,6 +284,11 @@ function resourceLibraryRefusal(
     };
   }
   switch (code) {
+    case "configuration_credential_missing":
+      return {
+        message: `未保存，原配置和输入已保留。${details?.nextAction ?? "请补齐部署凭据并重新加载服务环境后再次保存。"}`,
+        refreshAuthoritativeState: false,
+      };
     case "invalid_request":
       return {
         message:
@@ -3142,13 +3147,13 @@ export function StorageFilesPage() {
         );
         if (recovery.editing) {
           setVerifiedNotice(
-            "已核对：该资源库已不在当前 Active 中（可能已被移除），本次提交未发布；你的输入已保留。请关闭卡片并刷新资源库列表。",
+            "已核对：该资源库不在当前 Active 中；你的输入已保留。请关闭卡片并刷新资源库列表。",
           );
           setVerified("unavailable");
           return;
         }
         setVerifiedNotice(
-          "已核对：当前 Active 中没有该资源库 ID，本次添加未发布。你的输入已保留，可明确再次保存。",
+          "已核对：当前 Active 中没有该资源库 ID。你的输入已保留，可明确再次保存。",
         );
         return;
       }
@@ -3165,7 +3170,7 @@ export function StorageFilesPage() {
         null,
       );
       setVerifiedNotice(
-        `已核对：当前 Active 中的资源库已是本次提交的配置（${describeResourceLibrary(current, result.model.storages)}）。当前配置无需再次保存；关闭卡片即可继续。`,
+        `已核对：当前 Active 中的资源库已是本次提交的配置（${describeResourceLibrary(current, result.model.storages)}）。${recovery.mode === "unknown" ? "原请求结果仍未确认。" : ""}当前配置无需再次保存；关闭卡片即可继续。`,
       );
       setVerified("published");
       applyPublishedLibraryState(

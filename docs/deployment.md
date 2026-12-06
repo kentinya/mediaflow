@@ -42,8 +42,8 @@ installation, health, restart, backup, restore and failure-recovery procedures.
 - **No media mount is required to install or start MediaFlow.** The default
   `compose.yaml` declares only the application configuration file, the
   deployment environment file and `/data`. A fresh installation can therefore
-  start all four services, open V2 Settings and initialize a valid empty
-  baseline without any host media directory.
+  start all four services without any host media directory. On a fresh database,
+  API startup publishes the default empty Active before serving requests.
 - Local Storage is the one capability that needs real media. Adding it is an
   explicit deployment step: apply the committed `compose.media-mounts.yaml`
   overlay, which adds the two confined mounts at `/media/incoming` (read-only)
@@ -87,16 +87,14 @@ run the setup command on the deployment host.
 docker compose exec -T api python -m mediaflow.host_operations issue-setup-code
 ```
 
-Enter the code at `/` to create the sole administrator, then initialize an empty
-baseline in System Settings (`/configuration`). Configure Storage and libraries
-through the business pages afterwards.
+Enter the code at `/` to create the sole administrator. In `系统设置` (`/configuration`), read the
+automatically published Active under `配置工具`; no initialization action is needed. Configure
+Storage and libraries through their business pages.
 
-When `系统设置` (`/configuration`) shows `需要初始化`, choose `初始化为空配置` to publish a valid
-empty baseline. The page shows `空配置已生效` and lists the exact Active under `配置工具` → `诊断`.
-Initialization changes only the managed configuration. For later edits, use `运行设置` → `保存设置`
-or select a group in `常规设置` and choose `应用更改`. Each action validates the current form,
-runs the applicable checks and publishes atomically. A failed check or stale baseline preserves the
-published configuration and your input. If a response is lost, the page verifies the original request.
+For settings edits, use `运行设置` → `保存设置` or select a group in `常规设置` and choose `应用更改`.
+The server validates locally and publishes atomically. Invalid input or a stale baseline
+preserves the published configuration and your input. If a response is lost, the page verifies
+the original request without resending it.
 
 If you already have a Local Storage layout, generate a managed configuration input from the
 repository's example. [Example configuration](../config/strategy.example.json)
@@ -115,10 +113,11 @@ the [Storage configuration guide](configuration.md#storage-configuration-model).
 
 After `docker compose up -d` has started the project (with the media overlay when
 the deployment uses Local Storage), open the Web UI and use `系统设置` → `配置工具` →
-`导入配置`. Paste the generated document (or an eligible redacted package), review the checks and
-choose `核对并应用`. The same form runs the applicable read-only Storage, recognition-strategy and
-destination checks, then atomically publishes the new Active configuration; it creates no Task,
-delivery or media mutation, and the running services adopt the snapshot without a restart.
+`导入配置`. Paste the generated document (or an eligible redacted package) and choose
+`核对并应用`. The server validates locally, without probing dependencies or looking up deployment
+credentials. Full JSON import replaces the entire document against the reviewed Active.
+Publication creates no Task, delivery or media mutation, and the running services adopt the
+snapshot without a restart.
 
 To inspect the published JSON, use `配置工具` → `配置内容` → `配置 JSON`. If Settings shows
 `生效配置需要恢复`, paste a complete configuration in that banner and choose `应用完整替换`.
@@ -216,6 +215,12 @@ before the repository creates or rewrites a table and directs the operator to a
 new empty data directory. Preflight never scans media, calls a Provider, creates
 a Task, sends a notification, or mutates Storage.
 
+After applicability and maintenance lease checks, the API publishes the default empty business
+Active and system audit in one transaction if the database has never published. Concurrent
+startup and restart do not add another default publication. If the first publication fails,
+fix the reported data directory, disk or SQLite issue and restart. A previously published but
+unusable Active requires explicit replacement in System Settings; startup never substitutes defaults.
+
 Each Compose service also declares a bounded healthcheck. The healthcheck runs
 `python -m mediaflow.container_probe check --service <name>` inside the same
 container and repeats the read-only preflight. The API additionally requests
@@ -225,9 +230,8 @@ ResourceLibrary and MediaLibrary transfer commands.
 
 Published Storage roots are deliberately not part of this probe: the
 deployment configuration is a management-only bootstrap, so the probe never
-sees them. Media access declared by a published Active is validated by checked
-publication and reported by the authenticated Storage read check and the
-ordinary Storage surfaces. The API container stays healthy when a published media root becomes
+sees them. Publication validates root configuration locally, not access to the
+media. The authenticated Storage read check and ordinary Storage surfaces report access. The API container stays healthy when a published media root becomes
 unavailable. The Storage read check reports the storage failure, such as `permission_denied`
 when the container lacks read permission.
 
@@ -729,10 +733,9 @@ python3 scripts/docker_empty_baseline_smoke_test.py
 It runs two isolated stacks. The first uses the **default** topology: all four
 services start with only the bootstrap file, the environment file and `/data`;
 the resident services register and heartbeat; Scheduler and Notification Worker
-report themselves waiting with a bounded reason; the real Python-served
-`系统设置` page initializes the empty baseline, reloads and reads back the same
-Active identity. The page then shows the empty Active identity and creates no
-Task, delivery or mutation. An eligible Local Storage,
+report themselves waiting with a bounded reason. Production API startup publishes
+the empty Active; the real Python-served `系统设置` page shows it and reads back the same
+identity after reload. Startup publication and readback create no Task, delivery or mutation. An eligible Local Storage,
 ResourceLibrary, schedule and Webhook are published against a container-local
 isolated root; the **same** container identities produce an eligible occurrence
 and a signed delivery to a controlled local HTTPS receiver. The harness runs the

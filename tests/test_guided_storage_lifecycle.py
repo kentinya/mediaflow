@@ -17,7 +17,10 @@ from mediaflow.domain.configuration_management import (
     ConfigurationVersionConflict,
 )
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
-from mediaflow.infrastructure.runtime_configuration import load_managed_runtime_configuration
+from mediaflow.infrastructure.runtime_configuration import (
+    load_managed_runtime_configuration,
+    load_management_bootstrap,
+)
 from mediaflow.infrastructure.sqlite_configuration_management import SQLiteConfigurationRepository
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 from mediaflow.interfaces.service_api import MediaFlowApi
@@ -158,9 +161,14 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
             env_values = {
                 "MF_GUIDED_OPENLIST_TOKEN": f"value-{uuid4().hex}",
                 "MF_GUIDED_SMB_USER": f"value-{uuid4().hex}",
+                "MF_GUIDED_SMB_PASSWORD": f"value-{uuid4().hex}",
                 "MF_GUIDED_S3_ACCESS": f"value-{uuid4().hex}",
+                "MF_GUIDED_S3_SECRET": f"value-{uuid4().hex}",
+                "MF_GUIDED_R2_ACCESS": f"value-{uuid4().hex}",
                 "MF_GUIDED_R2_SECRET": f"value-{uuid4().hex}",
                 "MF_GUIDED_COMPAT_ACCESS": f"value-{uuid4().hex}",
+                "MF_GUIDED_COMPAT_SECRET": f"value-{uuid4().hex}",
+                "MF_GUIDED_COMPAT_SESSION": f"value-{uuid4().hex}",
             }
             with (
                 SQLiteConfigurationRepository(root / "configuration.sqlite3") as repository,
@@ -195,27 +203,31 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                         side_effect=AssertionError("network constructor reached"),
                     ),
                 ):
-                    environment.pop("MF_GUIDED_SMB_PASSWORD", None)
-                    status, draft = request(
-                        api,
-                        "/api/configuration/initialize",
-                        method="POST",
-                        body={},
-                    )
-                    self.assertEqual(status, 201, draft)
+                    draft = service.publish_default_on_startup(
+                        load_management_bootstrap(bootstrap)
+                    ).summary()
                     revision_id = draft["revisionId"]
                     version = draft["version"]
+                    environment.pop("MF_GUIDED_SMB_PASSWORD")
+                    environment.pop("MF_GUIDED_S3_ACCESS")
+                    environment["MF_GUIDED_R2_SECRET"] = ""
                     for value in self._storage_values(root):
-                        status, result = request(
-                            api,
-                            f"/api/configuration/revisions/{revision_id}/objects/storages",
-                            method="POST",
-                            body={"expectedVersion": version, "object": value},
+                        with patch.object(os.environ, "get", wraps=os.environ.get) as lookup:
+                            status, result = request(
+                                api,
+                                f"/api/configuration/revisions/{revision_id}/objects/storages",
+                                method="POST",
+                                body={"expectedVersion": version, "object": value},
+                            )
+                        self.assertFalse(
+                            {call.args[0] for call in lookup.call_args_list} & env_values.keys()
                         )
                         self.assertEqual(status, 200)
                         self.assertEqual(result["storage"]["id"], value["id"])
                         self.assertEqual(result["storage"]["type"], value["type"])
                         self.assertEqual(result["storage"]["editability"], "guided")
+                        self.assertEqual(result["storage"]["secretReadiness"], [])
+                        self.assertEqual(service.active().revision_id, result["revisionId"])
                         revision_id = result["revisionId"]
                         version = result["version"]
 
@@ -289,19 +301,22 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                     management_only=True,
                 )
                 api = self._api(repository, runtime_repository, service, bootstrap)
-                _, draft = request(
-                    api,
-                    "/api/configuration/initialize",
-                    method="POST",
-                    body={},
-                )
+                draft = service.publish_default_on_startup(
+                    load_management_bootstrap(bootstrap)
+                ).summary()
                 value = self._storage_values(root)[-1]
-                status, created = request(
-                    api,
-                    f"/api/configuration/revisions/{draft['revisionId']}/objects/storages",
-                    method="POST",
-                    body={"expectedVersion": draft["version"], "object": value},
-                )
+                env_values = {
+                    "MF_GUIDED_COMPAT_ACCESS": f"value-{uuid4().hex}",
+                    "MF_GUIDED_COMPAT_SECRET": f"value-{uuid4().hex}",
+                    "MF_GUIDED_COMPAT_SESSION": f"value-{uuid4().hex}",
+                }
+                with patch.dict(os.environ, env_values):
+                    status, created = request(
+                        api,
+                        f"/api/configuration/revisions/{draft['revisionId']}/objects/storages",
+                        method="POST",
+                        body={"expectedVersion": draft["version"], "object": value},
+                    )
                 self.assertEqual(status, 200)
                 revision_id = draft["revisionId"]
                 status, copied = request(
@@ -325,21 +340,33 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
 
                 edited = copy.deepcopy(copied["storage"])
                 edited["name"] = "Edited compatible"
-                status, changed = request(
-                    api,
-                    f"/api/configuration/revisions/{revision_id}/objects/storages/{edited['id']}",
-                    method="PUT",
-                    body={"expectedVersion": copied_again["version"], "object": edited},
+                with patch.object(os.environ, "get", wraps=os.environ.get) as lookup:
+                    status, changed = request(
+                        api,
+                        f"/api/configuration/revisions/{revision_id}/objects/storages/{edited['id']}",
+                        method="PUT",
+                        body={"expectedVersion": copied_again["version"], "object": edited},
+                    )
+                self.assertFalse(
+                    {call.args[0] for call in lookup.call_args_list} & env_values.keys()
                 )
                 self.assertEqual(status, 200)
                 self.assertEqual(changed["storage"]["name"], "Edited compatible")
-                status, enabled = request(
-                    api,
-                    f"/api/configuration/revisions/{revision_id}/objects/storages/{edited['id']}/enable",
-                    method="POST",
-                    body={"expectedVersion": changed["version"]},
+                with (
+                    patch.dict(os.environ, {"MF_GUIDED_COMPAT_SECRET": ""}),
+                    patch.object(os.environ, "get", wraps=os.environ.get) as lookup,
+                ):
+                    os.environ.pop("MF_GUIDED_COMPAT_ACCESS", None)
+                    status, enabled = request(
+                        api,
+                        f"/api/configuration/revisions/{revision_id}/objects/storages/{edited['id']}/enable",
+                        method="POST",
+                        body={"expectedVersion": changed["version"]},
+                    )
+                self.assertEqual(status, 200, enabled)
+                self.assertFalse(
+                    {call.args[0] for call in lookup.call_args_list} & env_values.keys()
                 )
-                self.assertEqual(status, 200)
                 self.assertTrue(enabled["storage"]["enabled"])
                 status, disabled = request(
                     api,
@@ -375,12 +402,9 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                     management_only=True,
                 )
                 api = self._api(repository, runtime_repository, service, bootstrap)
-                _, draft = request(
-                    api,
-                    "/api/configuration/initialize",
-                    method="POST",
-                    body={},
-                )
+                draft = service.publish_default_on_startup(
+                    load_management_bootstrap(bootstrap)
+                ).summary()
                 bad = self._storage_values(root)[1]
                 bad["options"] = dict(bad["options"], unknownField="rejected")
                 status, response = request(
@@ -446,12 +470,9 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                     management_only=True,
                 )
                 api = self._api(repository, runtime_repository, service, bootstrap)
-                _, draft = request(
-                    api,
-                    "/api/configuration/initialize",
-                    method="POST",
-                    body={},
-                )
+                draft = service.publish_default_on_startup(
+                    load_management_bootstrap(bootstrap)
+                ).summary()
                 revision_id = draft["revisionId"]
                 referenced = self._storage_values(root)[0]
                 referenced["id"] = "referenced"

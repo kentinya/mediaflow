@@ -5,9 +5,8 @@ This is the real-process proof of the resident-service journey: a fresh
 deployment with **no media mount at all** starts the API and all three resident
 services from management-only bootstrap, they register and heartbeat, the
 Scheduler and Notification Worker report themselves as waiting rather than
-failed, the real Python-served Settings page creates, reloads, validates and
-checked-activates an empty baseline, and an eligible configuration published
-afterwards is adopted by the *same* running processes — with an eligible
+failed, the real Python-served Settings page reads the default Active published
+at API startup. The *same* running processes adopt the next publication, with an eligible
 scheduled occurrence, a signed Webhook delivery and the container CLI loading
 its deployment environment through the official entrypoint, all without restart.
 
@@ -71,18 +70,17 @@ _RESIDENT_STATE_SCRIPT = ";".join(
     )
 )
 
-_EMPTY_BASELINE_SCRIPT = ";".join(
-    (
-        "import json",
-        "from mediaflow.application.configuration_snapshot import ("
-        "build_first_setup_starter_document)",
-        "from mediaflow.infrastructure.runtime_configuration import ("
-        "load_minimal_management_bootstrap)",
-        "document=json.load(open('/config/mediaflow.json',encoding='utf-8'))",
-        "print(json.dumps(build_first_setup_starter_document("
-        "load_minimal_management_bootstrap(document))))",
-    )
-)
+_STARTUP_PUBLICATION_SCRIPT = """
+import json
+from mediaflow.infrastructure.sqlite_configuration_management import SQLiteConfigurationRepository
+
+with SQLiteConfigurationRepository('/data/mediaflow.sqlite3') as repository:
+    (active,) = repository.list_revisions()
+    assert repository.get_active_revision() == active
+    (audit,) = repository.list_revision_audits(active.revision_id)
+    assert (audit.action, audit.actor) == ('activate', 'system')
+    print(json.dumps(active.summary()))
+"""
 
 
 #: Host addresses tried, in order, when addressing the host from a container.
@@ -622,15 +620,6 @@ class Stack:
             password=self.password,
         )
 
-    def activate(self, document: dict) -> dict:
-        """Publish one complete document through the real direct API."""
-
-        return self.json_api(
-            "/api/configuration/publish",
-            method="POST",
-            body={"document": document},
-        )
-
     def successor(self, mutate) -> dict:
         """Publish one complete successor of the current Active directly."""
 
@@ -674,8 +663,8 @@ def read_resident_state(stack: Stack) -> dict:
     return json.loads(result.stdout.strip().splitlines()[-1])
 
 
-def empty_baseline_document(stack: Stack) -> dict:
-    script = _EMPTY_BASELINE_SCRIPT
+def read_startup_publication(stack: Stack) -> dict:
+    script = _STARTUP_PUBLICATION_SCRIPT
     result = run(
         [*stack.compose, "exec", "-T", "api", "python", "-c", script],
         environment=stack.environment,
@@ -757,9 +746,9 @@ def assert_real_web_status(stack: Stack) -> None:
         try {
             const page = await browser.newPage({viewport:{width:390,height:844}});
             await page.goto(process.env.MF_TEST_BASE + '/');
-            await page.getByLabel('Login name').fill(process.env.MF_TEST_USERNAME);
-            await page.getByLabel('Password').fill(process.env.MF_TEST_PASSWORD);
-            await page.getByRole('button', {name:'Sign in', exact:true}).click();
+            await page.getByLabel('账号').fill(process.env.MF_TEST_USERNAME);
+            await page.getByLabel('密码', {exact:true}).fill(process.env.MF_TEST_PASSWORD);
+            await page.getByRole('button', {name:'登录', exact:true}).click();
             await expect(page.getByRole('region', {name:'探索'})).toBeVisible();
             await page.goto(process.env.MF_TEST_BASE + '/operations');
             await expect(page.getByRole('heading', {name:'任务中心'})).toBeVisible();
@@ -787,8 +776,8 @@ def assert_real_web_status(stack: Stack) -> None:
     print("   real Python-served Web signs in and renders the operations shell")
 
 
-def activate_empty_baseline_through_web(stack: Stack) -> dict:
-    """Initialize the empty baseline from the real Python-served Web page."""
+def read_empty_baseline_through_web(stack: Stack) -> dict:
+    """Read the startup Active from the real Python-served Web page."""
 
     code = r"""
         import {chromium, expect} from '@playwright/test';
@@ -806,41 +795,27 @@ def activate_empty_baseline_through_web(stack: Stack) -> dict:
                     /\/(tasks|jobs|scan|preview|organize)(\/|$)/.test(path))
                     writes.push(`${method} ${path}`);
             });
-            page.on('response', async response => {
-                const path = new URL(response.url()).pathname;
-                if (response.ok() && path.endsWith('/configuration/initialize'))
-                    active = await response.json();
-            });
             await page.goto(process.env.MF_TEST_BASE + '/');
-            await page.getByLabel('Login name').fill(process.env.MF_TEST_USERNAME);
-            await page.getByLabel('Password').fill(process.env.MF_TEST_PASSWORD);
-            await page.getByRole('button', {name:'Sign in', exact:true}).click();
+            await page.getByLabel('账号').fill(process.env.MF_TEST_USERNAME);
+            await page.getByLabel('密码', {exact:true}).fill(process.env.MF_TEST_PASSWORD);
+            await page.getByRole('button', {name:'登录', exact:true}).click();
             await expect(page.getByRole('region', {name:'探索'})).toBeVisible();
+            const response = page.waitForResponse(response =>
+                response.ok() && new URL(response.url()).pathname === '/api/configuration/status'
+            );
             await page.goto(process.env.MF_TEST_BASE + '/configuration');
-            await expect(page.getByText('需要初始化', {exact:true})).toBeVisible();
-            await expect(
-                page.getByRole('button', {name:'初始化为空配置'})
-            ).toBeVisible();
-            if (writes.length !== 0)
-                throw new Error('opening Settings wrote configuration or started work');
-            await page.getByRole('button', {name:'初始化为空配置'}).click();
-            await expect(page.getByText('配置已初始化')).toBeVisible();
-            await expect(page.getByText('空配置已生效', {exact:true})).toBeVisible();
-            if (writes.length !== 1 ||
-                !/^POST \/api\/configuration\/initialize$/.test(writes[0]))
-                throw new Error('the empty baseline was not initialized by one explicit action');
-            if (active === null || typeof active.revisionId !== 'string')
-                throw new Error('initialization did not identify the Active revision');
+            active = (await (await response).json()).active;
+            await page.getByRole('button', {name:'配置工具'}).click();
+            const banner = page.getByRole('region', {name:'配置状态摘要'});
+            await expect(banner).toContainText('配置已激活，媒体业务尚未配置');
+            await expect(page.getByRole('button', {name:'初始化为空配置'})).toHaveCount(0);
 
             await page.reload();
-            await expect(page.getByText('空配置已生效', {exact:true})).toBeVisible();
-            if (writes.length !== 1)
-                throw new Error('reload created another revision or submitted work');
-
-            // The diagnostics panel lives in the mounted-but-hidden 配置工具
-            // section, so the operator — and this acceptance — opens that
-            // section first, then expands the 诊断 details inside it.
             await page.getByRole('button', {name:'配置工具'}).click();
+            await expect(page.getByText('空配置已生效', {exact:true})).toBeVisible();
+            if (writes.length !== 0)
+                throw new Error('reading Settings wrote configuration or started work');
+
             await page.getByText('诊断', {exact:true}).click();
             const identity = page.locator(
                 'section.mf-settings-diagnostic-block').filter({hasText:'配置身份'});
@@ -882,12 +857,9 @@ def activate_empty_baseline_through_web(stack: Stack) -> dict:
         text=True,
     )
     if result.returncode:
-        raise RuntimeError("real Python-served empty initialization failed: " + result.stderr)
+        raise RuntimeError("real Python-served startup configuration read failed: " + result.stderr)
     evidence = json.loads(result.stdout.strip().splitlines()[-1])
-    print(
-        "   real Python-served Web initialized and reloaded empty Active "
-        f"{evidence['activeRevision']}"
-    )
+    print(f"   real Python-served Web read and reloaded empty Active {evidence['activeRevision']}")
     return evidence
 
 
@@ -919,12 +891,13 @@ def accept_media_free_stack(image: str, receiver: WebhookReceiver, keep: bool) -
         stack.up()
         stack.wait_healthy()
         stack.wait_api()
+        startup = read_startup_publication(stack)
         stack.bootstrap_admin()
         print("   all four services healthy without a media mount")
 
         readiness = stack.json_api("/api/management/readiness")
-        if readiness["runtimeConfigured"]:
-            raise RuntimeError("a fresh media-free deployment reported a configured runtime")
+        if not readiness["runtimeConfigured"] or readiness["setupRequired"]:
+            raise RuntimeError("the default Active was not consumed on startup")
         if readiness["managementReady"] is not True:
             raise RuntimeError("management is not ready on a fresh deployment")
         services = readiness["infrastructure"]["services"]
@@ -941,17 +914,15 @@ def accept_media_free_stack(image: str, receiver: WebhookReceiver, keep: bool) -
         if before != {"deliveries": 0, "tasks": 0}:
             raise RuntimeError(f"startup created durable work: {before}")
 
-        print("   activating an empty baseline through the real Python-served Web...")
-        activate_empty_baseline_through_web(stack)
+        evidence = read_empty_baseline_through_web(stack)
         status = stack.json_api("/api/configuration")
-        if not status["emptyActive"]:
-            raise RuntimeError("empty baseline activation did not publish an empty Active")
+        if not status["emptyActive"] or evidence["activeRevision"] != startup["revisionId"]:
+            raise RuntimeError("Settings did not read the empty startup Active")
         if "配置已激活，媒体业务尚未配置" not in (status.get("nextAction") or ""):
-            raise RuntimeError(f"empty activation message is wrong: {status.get('nextAction')}")
-        after_activation = read_durable_counts(stack)
-        if after_activation != {"deliveries": 0, "tasks": 0}:
-            raise RuntimeError(f"empty activation created durable work: {after_activation}")
-        print("   empty Active published; no media work, delivery or mutation started")
+            raise RuntimeError(f"empty Active message is wrong: {status.get('nextAction')}")
+        admit_json(stack, "/api/configuration/initialize", method="POST", body={}, expected=404)
+        if read_startup_publication(stack) != startup or read_durable_counts(stack) != before:
+            raise RuntimeError("viewing startup configuration changed configuration or work")
 
         identities = stack.process_ids()
         print("   publishing an eligible schedule + webhook without restarting...")
@@ -1186,7 +1157,6 @@ def accept_media_stack(image: str, keep: bool, receiver: WebhookReceiver) -> Non
         stack.wait_api()
         stack.bootstrap_admin()
         identities = stack.process_ids()
-        stack.activate(empty_baseline_document(stack))
         status = stack.json_api("/api/configuration")
         if not status["emptyActive"]:
             raise RuntimeError("media stack did not reach a valid empty Active")

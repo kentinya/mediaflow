@@ -11,9 +11,10 @@ operator guide, not a Phase or Task log. Large-Slice status is maintained in
 | Managed Configuration | Explicitly published immutable SQLite revision/digest; sole runtime authority after publication, with no JSON/draft/stale-cache fallback. |
 | Minimal management bootstrap (`MEDIAFLOW_CONFIG`) | Deployment-owned database locator keeps status/setup/recovery available without business Active or workflow defaults; accounts live in the database. |
 
-A fresh operator explicitly initializes an empty managed configuration in Web Settings and may
-publish a valid empty business baseline. Populated objects/references still validate; missing capability and corrupt
-prior Active are distinct states. See [the setup journey](product-experience.md#first-time-setup).
+Production API startup publishes the default empty business configuration once. System Settings
+reads that Active; there is no manual initialization. Populated objects and references still
+validate; an empty business configuration and corrupt prior Active are distinct states.
+See [the setup journey](product-experience.md#first-time-setup).
 
 ## Bootstrap configuration
 
@@ -31,8 +32,8 @@ host-issued one-time code (`python -m mediaflow.host_operations issue-setup-code
 Web sign-in page.
 
 It declares no Storage, ResourceLibrary, MediaLibrary, rule, policy or Webhook, so a fresh
-installation can start all services, expose status/recovery and initialize an empty configuration
-before any business object exists. Generate the same shape with
+installation can start all services and read the automatically published empty Active without
+mounts or business credentials. Generate the same shape with
 `python3 scripts/make_deployment_config.py --output config/mediaflow.json`; add
 `--database-path PATH` only when the durable locator differs from `/data/mediaflow.sqlite3`.
 
@@ -47,7 +48,7 @@ python3 scripts/make_deployment_config.py \
   --configuration-output config/mediaflow.activation.json
 ```
 
-Set the input's Local Storage roots and library paths to existing directories before publishing.
+For media access, point the input's Local Storage roots and library paths to directories visible to the services.
 
 To use a template, copy its object from `_examples` into the matching top-level array in the
 generated input and update its settings. Set the library's `storageId` to the new Storage ID.
@@ -59,15 +60,15 @@ redacted package) and choose `核对并应用`. The bootstrap named by `MEDIAFLO
 database for publication; use the same deployment when you start the services. For the container
 layout, the default is `/data/mediaflow.sqlite3`.
 
-The form validates the candidate, binds deployment authority and publishes atomically. It runs
-the same applicable read-only checks as the checked Web form: read-only checks for every referenced enabled
-Storage, the offline recognition strategy test, and the destination precheck. A failed check leaves
-the previous Active and the submitted input intact and names the correction. A typical recoverable
-first-setup case: while the target directory does not exist yet, the destination precheck fails —
-with `暂不可用` while the destination Storage root itself is not created or mounted, and with
-`目标库根路径不存在` once that root is reachable but the MediaLibrary root is still missing.
-Create the directories the candidate names or repair the corresponding mount, then apply again.
-After publication the page reports the new Active revision, version and digest.
+The server validates locally, binds deployment authority and publishes atomically. Save does not
+check credentials, connections or whether a media directory exists. Check access separately from
+Storage `查看`. After publication the page reads the new Active.
+
+Full JSON import replaces the entire configuration, without merging. If Active changes, the form
+keeps the original JSON and reads the current configuration. If the read fails, choose
+`读取当前配置`. To proceed, choose `确认整份覆盖并发布` against the version just reviewed; a further
+change refuses the write again. If the response is lost, the page checks the original request
+without resending it and shows its result separately from the current Active.
 
 Validating a document runs the same loader every service uses and never scans, contacts a Metadata
 Provider or mutates Storage:
@@ -102,27 +103,28 @@ Managed persistence contains current and historical published snapshots only:
 | `Active` | Explicitly published immutable snapshot consumed by the runtime. |
 | `Superseded` | Former Active revision retained for history and pinned-work inspection. |
 
-One apply command composes a candidate from the current Active, increments its optimistic edit
-version, recalculates its digest, revalidates references and runs applicable evidence, then
-publishes atomically. The in-memory candidate and its read-only evidence exist only for that command
-and are discarded on refusal; no Draft or validated revision row is written. Active and Superseded
-revisions remain immutable. A
+One apply command binds a candidate to the exact Active baseline, validates the whole document
+and references locally, and commits the next version, digest and audit atomically. A refused
+candidate is not persisted as a Draft or validated revision. Active and Superseded revisions remain
+immutable. A
 missing or invalid Active revision fails media work closed while status and explicit full-replacement
 recovery remain available through the bootstrap database locator.
 
 ### Files-page ResourceLibrary save
 
 `+ 添加资源库` submits one complete candidate. The backend merges exact current Active, validates
-references/applicable read-only evidence and atomically publishes runtime. No separate draft
-lifecycle clicks. Invalid/duplicate/stale fields, failed evidence or runtime publication preserve
+the document and references locally and atomically publishes runtime. No separate draft
+lifecycle clicks. Invalid/duplicate/stale input and publication failures preserve
 prior Active and correctable input; a failed command cannot display a saved library.
 
 ### Current page-local library editing
 
 ResourceLibrary/MediaLibrary card Edit loads exact Active, keeps ID immutable, edits name/enabled/
 Storage/kind-relative root and preserves hidden fields. Save uses optimistic concurrency, whole
-validation, applicable evidence and atomic binding. It changes configuration only, never creates/
+local validation and atomic binding. It changes configuration only, never creates/
 migrates/moves/deletes media; admitted work keeps its old pin. Removal is reference-safe and media-free.
+After a MediaLibrary Storage/root change, browse the new root; if reading fails, use `刷新` to
+retry the directory read, not Save.
 
 Ordinary configuration publication and recovery are Web paths: `系统设置` → `配置工具` for import
 and `核对并应用`, and the recovery banner's `应用完整替换` when Settings reports that the current
@@ -145,8 +147,8 @@ restore the file. [Backup and same-version recovery](deployment.md#backup-and-sa
 
 Web settings, business forms and `系统设置` → `配置工具` → `导入配置` share the same direct
 publication services. The import entry accepts either the complete configuration JSON or a
-previously exported redacted configuration package, checks it against the current Active baseline
-and publishes only after the operator selects `核对并应用`. Package import requires both
+previously exported redacted configuration package, binds it to the exact Active baseline
+and publishes only after explicit submission. Package import requires both
 configuration-management and activation permission, exactly like complete JSON publication. The
 read-only `配置 JSON` and `脱敏配置包` views remain available on demand. Imported packages/JSON are
 validated and published; they never create an inactive draft.
@@ -180,9 +182,8 @@ restart-only values; another snapshot's values cannot be labelled consumed.
 
 ## System Settings Web
 
-Open `系统设置` (`/configuration`) from the sidebar or a business page's setup/recovery
-link. Choose `运行设置`, `常规设置`, `外观设置`, `API 令牌` or `配置工具` at the top of the page.
-First setup and recovery appear when needed. In `运行设置`, the `运行参数生效状态` card shows
+Open `系统设置` (`/configuration`) from the sidebar or a business page's recovery link. Choose `运行设置`, `常规设置`, `外观设置`, `API 令牌` or `配置工具` at the top of the page.
+If prior Active is unusable, the page offers explicit replacement. In `运行设置`, the `运行参数生效状态` card shows
 published values, values currently used and adoption status side by side. Expand instance details
 for more evidence. Open `配置工具 → 诊断` for command readiness, rule-family counts, the current
 snapshot and runtime adoption evidence.
@@ -205,15 +206,15 @@ The two save paths use the same direct publication rule:
   choices, numbers are validated without truncation or blank-to-zero conversion, and fields that
   require a restart are marked.
 
-The backend binds the exact Active baseline and runs applicable checks in place. A failed check or
-stale baseline keeps the previous Active and the correctable input; there is no saved draft to
-resume. A valid empty baseline has no applicable checks to run.
+The backend binds the exact Active baseline and validates the candidate locally. Invalid input
+or a stale baseline keeps the previous Active and the correctable input; there is no stored draft
+to resume.
 
 `配置内容` is closed by default. The exact Active JSON and the separately generated redacted
 package identify their source and open on demand. Reads and exports do not publish configuration.
 An unknown write is verified automatically by the same request identity; the page keeps the
 application result and the current effective values distinct and never automatically replays the
-publish. Leaving unsaved input requires an explicit decision. A setup/recovery return goes back to
+publish. Leaving unsaved input requires an explicit decision. Returning from recovery goes back to
 the allowlisted source page and reads its current state.
 
 ## Native V2 organizing-rules management
@@ -247,8 +248,8 @@ inventory, not a separate complete-check block. Metadata offers independent conn
 named-media query diagnostics. Offline tests call no Provider/media Storage, explicit live
 Metadata uses the configured Provider, and neither grants execution or publication.
 [Product Experience](product-experience.md#object-scoped-tests-and-complete-flow-checks)
-defines each test's input/result/recovery; C remains C under A policy reuse. Save still checks the
-whole successor and applicable evidence, not merely local success.
+defines each test's input/result/recovery; C remains C under A policy reuse. Save validates the
+whole successor locally, independently of the test result.
 
 New Classification uses MediaLibrary ID plus safe path without a name/ID prefix; labelled legacy
 `library/path` remains until explicit impact-acknowledged checked conversion. Preserve its path and
@@ -384,10 +385,8 @@ for temporary AWS credentials. Remove that field if you use a long-lived key pai
 [Example configuration](../config/strategy.example.json)
 
 Adapters implement the Storage port and report capabilities. Unsupported Move, Copy, Delete,
-HardLink or SoftLink operations fail explicitly; there is no implicit fallback. The managed object
-editor does not probe or mutate a Storage while applying its checked candidate. The Files-page
-ResourceLibrary save is the explicit page-local exception: it runs the existing bounded checks and
-activation workflow as one backend command, and it still does not mutate media Storage.
+HardLink or SoftLink operations fail explicitly; there is no implicit fallback. Managed object Save, including
+the Files-page ResourceLibrary command, validates locally without probing or mutating Storage.
 
 ## Path model
 
@@ -414,18 +413,19 @@ inventory, detail and Edit. Local and other provider path validators retain thei
 The V2 Storage workspace accepts and displays both values through Save, Active inventory, detail and
 Edit, including entries saved before this correction. A failed list read remains a read/presentation
 failure and does not imply that Save rolled back; verify current Active state before any explicit
-new submission. For genuine setup-required state, the Storage page offers the current System
-Settings (`/configuration`) empty-configuration handoff and returns to refreshed Storage truth. No
-direct database edit, configuration reset or physical-file migration is required.
+new submission. If prior Active is unusable, follow System Settings (`/configuration`) recovery,
+then return to the refreshed Storage list. No direct database edit or physical-file migration is
+required.
 
 To configure OpenList from JSON, copy the object at `_examples.storages.openlist` into the generated
 `mediaflow.activation.json`'s top-level `storages` array. Set `rootPath` and `options.baseUrl`
-for your service, and provide `OPENLIST_TOKEN` in the deployment environment. Connection fields
+for your service. Set `OPENLIST_TOKEN` in the deployment environment before testing or using the
+connection. Connection fields
 belong under `Storage.options`. Set the ResourceLibrary's `storageId` to the new OpenList Storage ID
 and set `storagePath` relative to its root. Import the updated document through the same Web
 `配置工具` → `导入配置` path above.
-Publication checks the connection for a referenced OpenList Storage. If the check fails, correct
-the endpoint or credential and publish the same input again.
+Publication does not check the connection or read the token. Use Storage `查看` to check
+connectivity and credentials after publication.
 [Example configuration](../config/strategy.example.json)
 
 ### OpenList metadata and content reads
@@ -459,8 +459,8 @@ The current exact-revision evidence paths are:
 - managed Webhook endpoint testing bound to the exact revision/version/digest.
 
 Evidence is bounded, secret-free and tied to exact revision ID/version/digest. It records outcome,
-failure category, side-effect statement, retry safety and next action where applicable. Stale,
-missing or failed evidence cannot silently authorize checked activation.
+failure category, side-effect statement, retry safety and next action where applicable. It
+describes a diagnostic, not publication or execution authority.
 
 ### Read-only checks and previews
 
@@ -478,25 +478,22 @@ mutation.
 
 The Notification form works on the current object. An explicit signature test sends one request
 using exactly the current form's address and secret reference, and changing either invalidates that
-test. After the required test succeeds, `应用更改` validates and publishes that one object as the new
-Active, refusing sibling-definition or unrelated configuration changes. Ordinary checks and apply
-send no notification. The complete form context, explicit apply and concurrent/unknown-result
+test result. `保存` validates and publishes that one object as the new Active, refusing
+sibling-definition or unrelated configuration changes. Save does not require a test result or
+look up the signing secret, and sends no notification. The complete form context, explicit apply and concurrent/unknown-result
 recovery belong to the
 [notification journey](product-experience.md#notification-definitions-and-deliveries).
 
-### Checked activation
+<a name="checked-activation"></a>
 
-The guided checked path requires current evidence for the exact candidate:
+### Local validation and atomic publication
 
-1. the candidate is successfully validated;
-2. the applicable Recognition Strategy Test is complete;
-3. every applicable enabled Storage referenced by a ResourceLibrary or MediaLibrary has passed its
-   current provider-neutral read-only Storage check; and
-4. when a MediaLibrary destination is declared, the current provider-neutral destination precheck
-   is successful.
-
-Before publishing, the server rechecks the Active baseline, applicable candidate evidence and
-dependency validity. The new snapshot and publication audit are committed atomically.
+All existing configuration saves, imports and replacements follow the same rules. The server
+checks permissions, the exact Active baseline, document structure, fields, paths, declared
+references and package constraints where applicable. Credential references are validated as
+configuration, not resolved. The new snapshot and publication audit commit atomically. Neither
+publishing nor its write response looks up deployment credentials, probes dependencies or
+requires passing a diagnostic.
 
 ## Web and API surfaces
 
@@ -554,8 +551,7 @@ The Storage inventory (`GET /api/operations/storage-management/inventory`) print
 definitions and declared capabilities without constructing or connecting an adapter. The read-only
 check performs a bounded preflight for each selected Storage, isolates failures per Storage and never
 creates directories, writes, moves, copies or deletes media. A successful preflight is evidence of
-that read-only check only; it is not an execute authority and does not replace checked activation
-evidence.
+that read-only check only; it neither grants execute authority nor gates publication.
 
 ## Schema and compatibility markers
 

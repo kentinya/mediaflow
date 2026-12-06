@@ -22,6 +22,7 @@ import { accountForToken, E2E_ACCOUNT_PASSWORD, submitSignIn } from "./auth";
 
 const ADMIN_TOKEN = "harness-admin-token";
 const SETTINGS_PATH = "/api/system/settings";
+const PUBLISH_PATH = "/api/configuration/publish";
 const RETENTION_PATH = "operationalLogging.retentionDays";
 
 interface SettingsProjection {
@@ -46,8 +47,38 @@ async function activeSettings(
   return (await response.json()) as SettingsProjection;
 }
 
+async function activeDocument(request: APIRequestContext, revisionId: string) {
+  const response = await request.get(
+    `/api/configuration/revisions/${encodeURIComponent(revisionId)}`,
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  expect(response.ok()).toBe(true);
+  return (await response.json()).document as {
+    _examples?: unknown;
+    operationalLogging?: {
+      retentionDays?: number;
+      minimumLevel?: string;
+    };
+    storages: { id: string; type: string; rootPath: string }[];
+    webhooks?: Record<string, unknown>[];
+  };
+}
+
 function retentionOf(settings: SettingsProjection): number {
   return Number(settings.sections.Logging[RETENTION_PATH].value);
+}
+
+async function expectDisplayedRetention(
+  page: Page,
+  active: SettingsProjection,
+) {
+  const preview = page.getByLabel("系统配置 JSON", { exact: true });
+  await expect(preview).toHaveValue(
+    new RegExp(`"revisionId": "${active.revisionId}"`),
+  );
+  expect(retentionOf(JSON.parse(await preview.inputValue()))).toBe(
+    retentionOf(active),
+  );
 }
 
 function nextRetention(current: number): number {
@@ -2005,3 +2036,507 @@ test("[Task60.4] Explore and Rules keep one content edge on the configured fixtu
   await checkWidth(1920);
   await checkWidth(390);
 });
+
+for (const timing of ["current", "superseded", "superseded between reads"]) {
+  test(`[A63-01][Task63.1][Task63.4][Task63.5] Settings retains a refused document and reconciles a publication (${timing}) without credentials or replay`, async ({
+    browser,
+    page,
+    request,
+  }) => {
+    const replacedBeforeReceipt = timing === "superseded";
+    const replacedBetweenReads = timing === "superseded between reads";
+    const replaced = replacedBeforeReceipt || replacedBetweenReads;
+    const initial = await activeSettings(request);
+    const original = await activeDocument(request, initial.revisionId);
+    // The sample's inert examples take the harness document over the JSON
+    // endpoint's body limit. Keep the complete runtime configuration.
+    delete original._examples;
+    const candidate = structuredClone(original);
+    const source = candidate.storages.find(
+      (storage) => storage.type === "local",
+    )!;
+    source.rootPath += "/task631-missing-mount";
+    const remote = {
+      id: "task634-openlist",
+      type: "openlist",
+      rootPath: "/media",
+      options: {
+        baseUrl: "https://storage.example.invalid",
+        tokenEnv: "MF_TASK634_BROWSER_IMPORT",
+      },
+    };
+    candidate.storages.push(remote);
+    const webhook = {
+      id: "task631-webhook",
+      url: "https://receiver.example.invalid/webhook",
+      secretEnv: "TASK631_BROWSER_SIGNING_SECRET",
+      events: ["task.completed"],
+      enabled: true,
+    };
+    const badReference = "invalid env reference";
+    candidate.webhooks = [
+      ...(candidate.webhooks ?? []),
+      { ...webhook, secretEnv: badReference },
+    ];
+    const refused = JSON.stringify(candidate);
+    await connectOn(page, "/configuration");
+    await openSection(page, "配置工具");
+    const input = page.getByLabel("导入完整配置 JSON");
+    const apply = page.getByRole("button", { name: "核对并应用" });
+
+    await input.fill(refused);
+    const refusal = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === PUBLISH_PATH,
+    );
+    await apply.click();
+    const refusalResponse = await refusal;
+    expect(refusalResponse.status()).toBe(400);
+    const error = await refusalResponse.json();
+    expect(error).toMatchObject({
+      error: {
+        code: "invalid_request",
+        details: {
+          objectKind: "Webhook",
+          field: "secretEnv",
+          reason: "invalid_environment_variable_name",
+        },
+      },
+    });
+    expect(JSON.stringify(error)).not.toContain(badReference);
+    const alert = page
+      .getByRole("region", { name: "导入配置" })
+      .getByRole("alert")
+      .filter({ hasText: /Webhook 的 secretEnv 必须是合法的环境变量名/ });
+    await expect(alert).toContainText("本次未发布");
+    await expect(alert).toContainText("请在保留的 JSON 中修正后再次应用");
+    await expect(alert).not.toContainText(badReference);
+    await expect(input).toHaveValue(refused);
+    expect(await activeSettings(request)).toMatchObject({
+      revisionId: initial.revisionId,
+      revisionVersion: initial.revisionVersion,
+      revisionDigest: initial.revisionDigest,
+    });
+
+    const submissions: string[] = [];
+    const verified: string[] = [];
+    let committedRevisionId: string | undefined;
+    const publishPeerRetention = async (baseline: SettingsProjection) => {
+      const peerContext = await browser.newContext();
+      try {
+        const peer = await peerContext.newPage();
+        await openLogging(peer);
+        const next = nextRetention(retentionOf(baseline));
+        await applyLogRetention(peer, next);
+        const published = await activeSettings(request);
+        expect(published.revisionVersion).toBe(baseline.revisionVersion + 1);
+        expect(published.revisionId).not.toBe(baseline.revisionId);
+        expect(retentionOf(published)).toBe(next);
+        return published;
+      } finally {
+        await peerContext.close();
+      }
+    };
+    await page.route(`**${PUBLISH_PATH}`, async (route) => {
+      submissions.push(route.request().postDataJSON().submissionId);
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      committedRevisionId = (await response.json()).revisionId as string;
+      await route.abort();
+    });
+    let reconnect = false;
+    let peerActive: SettingsProjection | undefined;
+    await page.route("**/api/system/settings/reconcile?**", async (route) => {
+      verified.push(
+        new URL(route.request().url()).searchParams.get("submissionId") ?? "",
+      );
+      if (!reconnect) {
+        await route.abort();
+        return;
+      }
+      const receipt = await route.fetch();
+      expect(await receipt.json()).toMatchObject({
+        state: replacedBeforeReceipt ? "SUPERSEDED" : "COMMITTED",
+        committedRevisionId,
+        submissionId: submissions[0],
+      });
+      if (replacedBetweenReads) {
+        const active = await activeSettings(request);
+        expect(active.revisionId).toBe(committedRevisionId);
+        peerActive = await publishPeerRetention(active);
+      }
+      await route.fulfill({ response: receipt });
+    });
+
+    await input.fill(
+      (await input.inputValue()).replace(
+        JSON.stringify(badReference),
+        JSON.stringify(webhook.secretEnv),
+      ),
+    );
+    await apply.click();
+    await expect(
+      page.getByText(/无法完成只读核实；写入保持阻止/),
+    ).toBeVisible();
+    await expect(apply).toBeDisabled();
+    await expect(input).not.toHaveValue("");
+    const committed = await activeSettings(request);
+    expect(committed.revisionId).toBe(committedRevisionId);
+    expect(committed.revisionVersion).toBe(initial.revisionVersion + 1);
+    const readback = await activeDocument(request, committed.revisionId);
+    expect(readback.storages.find(({ id }) => id === source.id)?.rootPath).toBe(
+      source.rootPath,
+    );
+    expect(readback.storages.find(({ id }) => id === remote.id)).toMatchObject(
+      remote,
+    );
+
+    expect(
+      readback.webhooks?.find(({ id }) => id === webhook.id),
+    ).toMatchObject(webhook);
+
+    const restore = (baseline: SettingsProjection) =>
+      request.post(PUBLISH_PATH, {
+        headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+        data: {
+          document: original,
+          expectedActiveRevisionId: baseline.revisionId,
+          expectedActiveVersion: baseline.revisionVersion,
+          expectedActiveDigest: baseline.revisionDigest,
+        },
+      });
+    if (replacedBeforeReceipt)
+      expect((await restore(committed)).status()).toBe(200);
+    reconnect = true;
+    await page.getByRole("button", { name: "核实当前状态" }).click();
+    await expect(
+      page.getByText(
+        replaced
+          ? "已确认本次请求曾发布，但之后有新的生效值替代了它。"
+          : "已通过同一请求身份的持久证据确认：本次发布是当前生效值。",
+      ),
+    ).toBeVisible();
+    const latest = await activeSettings(request);
+    expect(latest.revisionVersion).toBe(
+      committed.revisionVersion + Number(replaced),
+    );
+    if (replacedBetweenReads) {
+      expect(latest).toEqual(peerActive);
+      await expect(
+        page.getByText("完整配置导入已发布，已被后续发布替换", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(/的结果：曾发布，当前生效值已更新/),
+      ).toBeVisible();
+      await expect(
+        page.getByText(
+          /本次发布是当前生效值|的结果：是当前生效值|is the current Active settings/,
+        ),
+      ).toHaveCount(0);
+    }
+    await expect(
+      page.getByText(
+        new RegExp(
+          `发布的配置为 ${committed.revisionId}.*当前生效配置为 ${latest.revisionId}`,
+        ),
+      ),
+    ).toBeVisible();
+    await expect(input).toHaveValue("");
+    await expect(apply).toBeDisabled();
+    await apply.press("Enter");
+    expect(submissions).toHaveLength(1);
+    expect(verified.length).toBeGreaterThanOrEqual(2);
+    expect([...new Set(verified)]).toEqual(submissions);
+    expect(await activeSettings(request)).toMatchObject({
+      revisionId: latest.revisionId,
+      revisionVersion: latest.revisionVersion,
+    });
+    let restoreBaseline = latest;
+    if (timing === "current") {
+      const finishedReads = verified.length;
+      const newer = await publishPeerRetention(latest);
+      const nextStatus = page.waitForResponse(
+        (event) =>
+          event.ok() &&
+          new URL(event.url()).pathname === "/api/configuration/status",
+      );
+      await page.context().setOffline(true);
+      await page.context().setOffline(false);
+      expect(await (await nextStatus).json()).toMatchObject({
+        active: {
+          revisionId: newer.revisionId,
+          revisionSequence: newer.revisionVersion,
+        },
+      });
+      await page
+        .getByRole("button", { name: "配置 JSON", exact: true })
+        .click();
+      await expectDisplayedRetention(page, newer);
+      const currentActiveText = `当前生效配置为 ${newer.revisionId}（序号 ${newer.revisionVersion}）`;
+      const result = page
+        .getByText("本次应用结果", { exact: true })
+        .locator("..");
+      await expect(result).toContainText(
+        "已确认本次请求曾发布，但之后有新的生效值替代了它。",
+      );
+      await expect(result).toContainText(
+        `发布的配置为 ${committed.revisionId}；${currentActiveText}`,
+      );
+      const completion = page
+        .getByText("完整配置导入已发布，已被后续发布替换", { exact: true })
+        .locator("..");
+      await expect(completion).toContainText(
+        `曾发布，当前生效值已更新；${currentActiveText}`,
+      );
+      await expect(
+        page.getByText(/本次发布是当前生效值|的结果：是当前生效值/),
+      ).toHaveCount(0);
+      await expect(input).toHaveValue("");
+      await expect(apply).toBeDisabled();
+      expect(submissions).toHaveLength(1);
+      expect(verified).toHaveLength(finishedReads);
+      expect(await activeSettings(request)).toMatchObject({
+        revisionId: newer.revisionId,
+        revisionVersion: newer.revisionVersion,
+      });
+      restoreBaseline = newer;
+    }
+    if (!replacedBeforeReceipt)
+      expect((await restore(restoreBaseline)).status()).toBe(200);
+  });
+}
+
+test("[A63-01][Task63.1] confirms an unchanged backup against exactly the reviewed Active", async ({
+  browser,
+  page,
+  request,
+}) => {
+  const before = await activeSettings(request);
+  const document = await activeDocument(request, before.revisionId);
+  delete document._examples;
+  const backup = JSON.stringify(document);
+  const originalValue = retentionOf(before);
+  const firstValue = nextRetention(originalValue);
+  const newestValue = nextRetention(firstValue);
+  const fence = (active: SettingsProjection) => ({
+    expectedActiveRevisionId: active.revisionId,
+    expectedActiveVersion: active.revisionVersion,
+    expectedActiveDigest: active.revisionDigest,
+  });
+
+  await openLogging(page);
+  const other = await browser.newContext();
+  try {
+    const importer = await other.newPage();
+    await connectOn(importer, "/configuration");
+    await openSection(importer, "配置工具");
+    const panel = importer.getByRole("region", { name: "导入配置" });
+    const input = panel.getByLabel("导入完整配置 JSON");
+    const confirm = panel.getByRole("button", { name: "确认整份覆盖并发布" });
+    const writes: Record<string, unknown>[] = [];
+    importer.on("request", (event) => {
+      if (
+        event.method() === "POST" &&
+        new URL(event.url()).pathname === PUBLISH_PATH
+      )
+        writes.push(event.postDataJSON() as Record<string, unknown>);
+    });
+    const publish = async (button: "核对并应用" | "确认整份覆盖并发布") => {
+      const response = importer.waitForResponse(
+        (event) =>
+          event.request().method() === "POST" &&
+          new URL(event.url()).pathname === PUBLISH_PATH,
+      );
+      await panel.getByRole("button", { name: button }).click();
+      return response;
+    };
+
+    await input.fill(backup);
+    await applyLogRetention(page, firstValue);
+    const firstWinner = await activeSettings(request);
+    expect(firstWinner.revisionVersion).toBe(before.revisionVersion + 1);
+    expect(retentionOf(firstWinner)).toBe(firstValue);
+    expect((await publish("核对并应用")).status()).toBe(409);
+    await expect(
+      importer.getByText("完整配置未发布", { exact: true }),
+    ).toBeVisible();
+    await expect(input).toHaveValue(backup);
+    expect(writes).toEqual([
+      { ...fence(before), document, submissionId: expect.any(String) },
+    ]);
+    await expect(panel.getByRole("status")).toContainText(
+      `整份覆盖配置序号 ${firstWinner.revisionVersion}，不会合并`,
+    );
+    await importer
+      .getByRole("region", { name: "配置内容" })
+      .getByRole("button", { name: "配置 JSON", exact: true })
+      .click();
+    await expectDisplayedRetention(importer, firstWinner);
+    expect(fence(await activeSettings(request))).toEqual(fence(firstWinner));
+
+    await applyLogRetention(page, newestValue);
+    const secondWinner = await activeSettings(request);
+    expect(secondWinner.revisionVersion).toBe(firstWinner.revisionVersion + 1);
+    expect(retentionOf(secondWinner)).toBe(newestValue);
+    const refresh = importer.waitForResponse(
+      (event) => new URL(event.url()).pathname === "/api/configuration/status",
+    );
+    await other.setOffline(true);
+    await other.setOffline(false);
+    expect((await refresh).ok()).toBe(true);
+    await expectDisplayedRetention(importer, secondWinner);
+    await panel.getByRole("button", { name: "脱敏配置包" }).click();
+    await panel.getByRole("button", { name: "完整配置 JSON" }).click();
+    await expect(input).toHaveValue(backup);
+    await expect(confirm).toBeEnabled();
+    await expect(panel.getByRole("status")).toContainText(
+      `整份覆盖配置序号 ${firstWinner.revisionVersion}，不会合并`,
+    );
+    expect(writes).toHaveLength(1);
+    expect(fence(await activeSettings(request))).toEqual(fence(secondWinner));
+
+    expect((await publish("确认整份覆盖并发布")).status()).toBe(409);
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).toEqual({
+      ...fence(firstWinner),
+      document,
+      submissionId: expect.any(String),
+    });
+    await expect(input).toHaveValue(backup);
+    await expect(panel.getByRole("status")).toContainText(
+      `整份覆盖配置序号 ${secondWinner.revisionVersion}，不会合并`,
+    );
+    expect(fence(await activeSettings(request))).toEqual(fence(secondWinner));
+
+    const restored = await publish("确认整份覆盖并发布");
+    expect(restored.status()).toBe(200);
+    expect(writes).toHaveLength(3);
+    expect(writes[2]).toEqual({
+      ...fence(secondWinner),
+      document,
+      submissionId: expect.any(String),
+    });
+    expect(new Set(writes.map(({ submissionId }) => submissionId)).size).toBe(
+      3,
+    );
+    const final = await activeSettings(request);
+    const publication = await restored.json();
+    expect(final.revisionId).toBe(publication.revisionId);
+    expect(final.revisionVersion).toBe(secondWinner.revisionVersion + 1);
+    expect(retentionOf(final)).toBe(originalValue);
+    expect(await activeDocument(request, final.revisionId)).toEqual(document);
+    await expect(input).toHaveValue("");
+    await expect(
+      importer.getByText("完整配置已发布", { exact: true }),
+    ).toBeVisible();
+    await expectDisplayedRetention(importer, final);
+  } finally {
+    await other.close();
+  }
+});
+
+for (const changed of [false, true]) {
+  test(`[A63-01] a lost JSON rejection keeps the draft ${changed ? "on its old Active" : "correctable on the same Active"}`, async ({
+    page,
+    request,
+  }) => {
+    const before = await activeSettings(request);
+    const document = await activeDocument(request, before.revisionId);
+    delete document._examples;
+    const fence = {
+      expectedActiveRevisionId: before.revisionId,
+      expectedActiveVersion: before.revisionVersion,
+      expectedActiveDigest: before.revisionDigest,
+    };
+    const next = nextRetention(retentionOf(before));
+    const draft = (retentionDays: number) =>
+      JSON.stringify({
+        ...document,
+        operationalLogging: { ...document.operationalLogging, retentionDays },
+      });
+    await connectOn(page, "/configuration");
+    await openSection(page, "配置工具");
+    const input = page.getByLabel("导入完整配置 JSON");
+    const apply = page.getByRole("button", { name: "核对并应用" });
+    const refused = draft(changed ? retentionOf(before) : 0);
+    await input.fill(refused);
+
+    if (changed) {
+      const winner = await request.post(PUBLISH_PATH, {
+        headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+        data: { ...fence, document: JSON.parse(draft(next)) },
+      });
+      expect(winner.status()).toBe(200);
+    }
+    const latest = await activeSettings(request);
+    const writes: Record<string, unknown>[] = [];
+    await page.route(`**${PUBLISH_PATH}`, async (route) => {
+      writes.push(route.request().postDataJSON() as Record<string, unknown>);
+      if (writes.length > 1) {
+        await route.continue();
+        return;
+      }
+      const reply = await route.fetch();
+      expect(reply.status()).toBe(changed ? 409 : 400);
+      await route.abort();
+    });
+    const receipt = page.waitForResponse(
+      (event) =>
+        new URL(event.url()).pathname === "/api/system/settings/reconcile",
+    );
+    await apply.click();
+    expect(await (await receipt).json()).toMatchObject({
+      state: "NOT_COMMITTED",
+      submissionId: writes[0].submissionId,
+    });
+    await expect(
+      page.getByText("完整配置导入未发布", { exact: true }),
+    ).toBeVisible();
+    await expect(input).toHaveValue(refused);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject(fence);
+    expect(await activeSettings(request)).toMatchObject({
+      revisionId: latest.revisionId,
+      revisionVersion: latest.revisionVersion,
+    });
+    if (changed) {
+      const confirm = page.getByRole("button", { name: "确认整份覆盖并发布" });
+      await expect(confirm).toBeEnabled();
+      expect(writes).toHaveLength(1);
+      expect((await activeSettings(request)).revisionVersion).toBe(
+        latest.revisionVersion,
+      );
+      const publication = page.waitForResponse(
+        (event) => new URL(event.url()).pathname === PUBLISH_PATH,
+      );
+      await confirm.click();
+      expect((await publication).status()).toBe(200);
+      expect(writes).toHaveLength(2);
+      expect(writes[1]).toMatchObject({
+        document: JSON.parse(refused),
+        expectedActiveRevisionId: latest.revisionId,
+        expectedActiveVersion: latest.revisionVersion,
+        expectedActiveDigest: latest.revisionDigest,
+      });
+      expect(writes[1].submissionId).not.toBe(writes[0].submissionId);
+      const final = await activeSettings(request);
+      expect(final.revisionVersion).toBe(latest.revisionVersion + 1);
+      expect(retentionOf(final)).toBe(retentionOf(before));
+      await expect(input).toHaveValue("");
+    } else {
+      await expect(apply).toBeEnabled();
+      await input.fill(draft(next));
+      await apply.click();
+      await expect(
+        page.getByText("完整配置已发布", { exact: true }),
+      ).toBeVisible();
+      expect(writes).toHaveLength(2);
+      expect(writes[1]).toMatchObject(fence);
+      expect(writes[1].submissionId).not.toBe(writes[0].submissionId);
+      const final = await activeSettings(request);
+      expect(final.revisionVersion).toBe(latest.revisionVersion + 1);
+      expect(retentionOf(final)).toBe(next);
+    }
+  });
+}

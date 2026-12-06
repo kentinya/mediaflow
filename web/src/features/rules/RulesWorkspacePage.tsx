@@ -160,14 +160,10 @@ function Availability({ model }: { readonly model: RulesWorkspaceModel }) {
       </h2>
       <p>
         {noActive
-          ? "请先在系统设置中初始化配置。"
+          ? "默认配置尚未发布，请查看配置状态。"
           : "未更改配置。请在系统设置中查看状态。"}
       </p>
-      {/* Settings is the ordinary whole-instance initialization surface: the
-          handoff is the plain Settings path, so Rules carries no rules-specific
-          return parameter and the browser's own history returns to this exact
-          address with its family. */}
-      <Link to="/configuration">前往系统设置初始化配置</Link>
+      <Link to="/configuration">前往系统设置查看配置状态</Link>
     </section>
   );
 }
@@ -747,6 +743,10 @@ function Inventory({
             : current,
         );
       }
+      return;
+    }
+    if (outcome.code === "configuration_credential_missing") {
+      setFailure(outcome.details?.nextAction ?? ruleFailureCopy(outcome.code));
       return;
     }
     setFailure(

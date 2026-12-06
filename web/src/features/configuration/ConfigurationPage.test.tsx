@@ -286,7 +286,7 @@ describe("V2 configuration direct publication", () => {
     expect(walls[0].getAttribute("data-scene")).toBe("aurora");
 
     await userEvent.click(screen.getByRole("button", { name: "运行设置" }));
-    expect(await screen.findByText("需要初始化")).toBeVisible();
+    expect(await screen.findByText("默认配置未发布")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "外观设置" }));
     expect(screen.getByRole("radio", { name: /极光蓝湾/ })).toBeChecked();
   });
@@ -417,29 +417,13 @@ describe("V2 configuration direct publication", () => {
     ).toBe(false);
   });
 
-  it("initializes an empty configuration through the current entry", async () => {
-    let initialized = false;
-    const calls: string[] = [];
+  it("reads the empty startup Active without a configuration write", async () => {
+    const calls: RequestInit[] = [];
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
-      calls.push(input);
+      if (input.startsWith("/api/configuration") && init) calls.push(init);
       if (input.includes("/operations/automation/settings"))
         return automationUnavailable();
       if (input.endsWith("/auth/principal")) return principal();
-      if (
-        input === "/api/configuration/initialize" &&
-        init?.method === "POST"
-      ) {
-        initialized = true;
-        return response(
-          {
-            revisionId: "active-1",
-            status: "active",
-            initialized: true,
-          },
-          201,
-        );
-      }
-      if (!initialized) return response(setupStatus());
       if (input.includes("/objects")) return objectsProjection();
       if (input.includes("/revisions/active-1")) return revisionDetail();
       if (input.includes("/system/settings")) return response(activeSettings());
@@ -447,17 +431,16 @@ describe("V2 configuration direct publication", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     authStore.setToken("admin-token");
-    renderApp("/configuration");
+    renderApp("/configuration?panel=tools");
 
-    await userEvent.click(
-      await screen.findByRole("button", { name: "初始化为空配置" }),
-    );
-    expect(await screen.findByText("配置已初始化")).toBeVisible();
-    expect(calls).toContain("/api/configuration/initialize");
-    expect(calls.some((path) => path.includes("/drafts"))).toBe(false);
     expect(
-      await screen.findByText("空配置已生效", { exact: false }),
+      await screen.findByText("配置已激活，媒体业务尚未配置"),
     ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "初始化为空配置" })).toBeNull();
+    expect(screen.getByRole("region", { name: "导入配置" })).toBeVisible();
+    expect(
+      calls.every((call) => call.method === undefined || call.method === "GET"),
+    ).toBe(true);
   });
 
   it("keeps the old Active and input after a stale apply conflict", async () => {
@@ -1033,7 +1016,7 @@ describe("V2 configuration direct publication", () => {
     });
   });
 
-  it("imports the first complete document without an invented baseline", async () => {
+  it("imports a complete document against the Active it read", async () => {
     const writes: Array<Record<string, unknown>> = [];
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       if (input.includes("/operations/automation/settings"))
@@ -1042,18 +1025,21 @@ describe("V2 configuration direct publication", () => {
       if (input === "/api/configuration/publish" && init?.method === "POST") {
         writes.push(JSON.parse(String(init.body)) as Record<string, unknown>);
         return response({
-          revisionId: "first-active",
+          revisionId: "successor-active",
           status: "active",
           published: true,
         });
       }
       if (init?.method === "POST" || init?.method === "PUT")
         return response({ error: { code: "unexpected_write" } }, 500);
-      return response(setupStatus());
+      if (input.includes("/objects")) return objectsProjection();
+      if (input.includes("/revisions/active-1")) return revisionDetail();
+      if (input.includes("/system/settings")) return response(activeSettings());
+      return response(activeStatus({ emptyActive: true }));
     });
     vi.stubGlobal("fetch", fetchMock);
     authStore.setToken("admin-token");
-    renderApp("/configuration");
+    renderApp("/configuration?panel=tools");
     const importPanel = await screen.findByRole("region", {
       name: "导入配置",
     });
@@ -1069,9 +1055,140 @@ describe("V2 configuration direct publication", () => {
     expect(writes).toHaveLength(1);
     expect(writes[0]).toEqual({
       document: { locale: "zh-CN" },
+      expectedActiveRevisionId: "active-1",
+      expectedActiveVersion: 4,
+      expectedActiveDigest: "digest-1",
       submissionId: expect.any(String),
     });
   });
+
+  it.each(["conflict", "reconnect"])(
+    "requires explicit whole-document overwrite after %s and a read of the winner",
+    async (entry) => {
+      const successor = {
+        revisionId: "active-2",
+        version: 5,
+        revisionSequence: 5,
+        digest: "digest-2",
+      };
+      let activeChanged = false;
+      let statusUnavailable = false;
+      let statusReads = 0;
+      const writes: Array<Record<string, unknown>> = [];
+      const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.includes("/operations/automation/settings"))
+          return automationUnavailable();
+        if (input.endsWith("/auth/principal")) return principal();
+        if (input.includes("/objects")) return objectsProjection();
+        if (input.includes("/revisions/active-1")) return revisionDetail();
+        if (input.includes("/revisions/active-2"))
+          return revisionDetail({
+            ...successor,
+            document: { locale: "en-US" },
+          });
+        if (input.includes("/system/settings"))
+          return response(activeSettings());
+        if (input === "/api/configuration/publish" && init?.method === "POST") {
+          writes.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+          if (activeChanged) return response({ revisionId: "active-3" });
+          activeChanged = true;
+          statusUnavailable = true;
+          return response({ error: { code: "configuration_conflict" } }, 409);
+        }
+        if (input === "/api/configuration/status") {
+          statusReads += 1;
+          if (statusUnavailable) return response({}, 503);
+        }
+        return response(
+          activeStatus(activeChanged ? { active: successor } : {}),
+        );
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      authStore.setToken("admin-token");
+      renderApp("/configuration?panel=tools");
+      const panel = () =>
+        within(screen.getByRole("region", { name: "导入配置" }));
+      const input = () => panel().getByLabelText("导入完整配置 JSON");
+      const read = () => panel().getByRole("button", { name: "读取当前配置" });
+      const confirm = () =>
+        panel().getByRole("button", { name: "确认整份覆盖并发布" });
+      const original =
+        '{"locale":"zh-CN","operationalLogging":{"retentionDays":30}}';
+      await screen.findByRole("region", { name: "导入配置" });
+      fireEvent.change(input(), { target: { value: original } });
+
+      if (entry === "conflict") {
+        await userEvent.click(
+          panel().getByRole("button", { name: "核对并应用" }),
+        );
+        expect(
+          await screen.findByText("生效配置已更新，本次未发布。"),
+        ).toBeVisible();
+        expect(writes).toHaveLength(1);
+        expect(writes[0]).toMatchObject({
+          document: JSON.parse(original),
+          expectedActiveRevisionId: "active-1",
+          expectedActiveVersion: 4,
+          expectedActiveDigest: "digest-1",
+        });
+        expect(
+          await screen.findByText("未能读取可用的生效配置，请重新读取。"),
+        ).toBeVisible();
+      } else {
+        activeChanged = true;
+        window.dispatchEvent(new Event("online"));
+        expect(
+          await screen.findByText("生效配置已更新，请先读取当前配置。"),
+        ).toBeVisible();
+        expect(writes).toHaveLength(0);
+        statusUnavailable = true;
+      }
+      const priorWrites = writes.length;
+      const priorReads = statusReads;
+      await userEvent.click(read());
+      expect(
+        await screen.findByText("未能读取可用的生效配置，请重新读取。"),
+      ).toBeVisible();
+      expect(statusReads).toBeGreaterThan(priorReads);
+      expect(writes).toHaveLength(priorWrites);
+      expect(input()).toHaveValue(original);
+      expect(
+        panel().queryByRole("button", { name: "确认整份覆盖并发布" }),
+      ).toBeNull();
+
+      statusUnavailable = false;
+      await userEvent.click(read());
+      expect(
+        await screen.findByText(/整份覆盖配置序号 5，不会合并/),
+      ).toBeVisible();
+      expect(input()).toHaveValue(original);
+      expect(writes).toHaveLength(priorWrites);
+
+      await userEvent.click(
+        panel().getByRole("button", { name: "脱敏配置包" }),
+      );
+      await userEvent.click(
+        panel().getByRole("button", { name: "完整配置 JSON" }),
+      );
+      expect(input()).toHaveValue(original);
+      fireEvent.change(input(), { target: { value: "" } });
+      expect(confirm()).toBeDisabled();
+      const edited = original.replace("30", "31");
+      fireEvent.change(input(), { target: { value: edited } });
+      expect(writes).toHaveLength(priorWrites);
+
+      await userEvent.click(confirm());
+      expect(await screen.findByText("完整配置已发布")).toBeVisible();
+      expect(writes).toHaveLength(priorWrites + 1);
+      expect(writes[priorWrites]).toMatchObject({
+        document: JSON.parse(edited),
+        expectedActiveRevisionId: "active-2",
+        expectedActiveVersion: 5,
+        expectedActiveDigest: "digest-2",
+      });
+      expect(input()).toHaveValue("");
+    },
+  );
 
   it("reconciles a lost full-document import without a second publish", async () => {
     let published = false;
@@ -1156,6 +1273,14 @@ describe("V2 configuration direct publication", () => {
       screen.getAllByText(/当前生效配置为 active-2/).length,
     ).toBeGreaterThan(0);
     expect(screen.getAllByText(/序号 5/).length).toBeGreaterThan(0);
+    expect(within(importPanel).getByLabelText("导入完整配置 JSON")).toHaveValue(
+      "",
+    );
+    const apply = within(importPanel).getByRole("button", {
+      name: "核对并应用",
+    });
+    expect(apply).toBeDisabled();
+    await userEvent.click(apply);
     expect(reconcileReads).toBe(1);
     expect(publishWrites).toBe(1);
     expect(submitted).toMatchObject({
@@ -1173,6 +1298,7 @@ describe("V2 configuration direct publication", () => {
 
   it("continues a pending import verification after reconnect", async () => {
     let committed = false;
+    let statusUnavailable = false;
     let reconcileReads = 0;
     let publishWrites = 0;
     let submitted: Record<string, unknown> | null = null;
@@ -1231,6 +1357,7 @@ describe("V2 configuration direct publication", () => {
             : activeSettings(),
         );
       }
+      if (statusUnavailable) throw new TypeError("status read failed");
       return response(
         committed
           ? activeStatus({
@@ -1262,9 +1389,26 @@ describe("V2 configuration direct publication", () => {
     ).toBeVisible();
     expect(reconcileReads).toBe(1);
     expect(publishWrites).toBe(1);
+    const json = within(importPanel).getByLabelText("导入完整配置 JSON");
+    const apply = within(importPanel).getByRole("button", {
+      name: "核对并应用",
+    });
+    expect(json).toHaveValue('{"locale":"ja-JP"}');
+    expect(apply).toBeDisabled();
 
     committed = true;
+    statusUnavailable = true;
     window.dispatchEvent(new Event("online"));
+    expect(await screen.findByText("配置状态不可用")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "核对并应用" })).toBeNull();
+    expect(publishWrites).toBe(1);
+    statusUnavailable = false;
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByLabelText("导入完整配置 JSON")).toHaveValue(
+      '{"locale":"ja-JP"}',
+    );
+    expect(screen.getByRole("button", { name: "核对并应用" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "核实当前状态" }));
 
     expect(
       await screen.findByText("完整配置导入已发布", { exact: false }),
@@ -1274,7 +1418,9 @@ describe("V2 configuration direct publication", () => {
     ).toBeGreaterThan(0);
     expect(screen.getAllByText(/序号 5/).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "核实当前状态" })).toBeNull();
-    expect(reconcileReads).toBe(2);
+    expect(screen.getByLabelText("导入完整配置 JSON")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "核对并应用" })).toBeDisabled();
+    expect(reconcileReads).toBe(3);
     expect(publishWrites).toBe(1);
     expect(submitted).toMatchObject({
       document: { locale: "ja-JP" },

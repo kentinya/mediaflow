@@ -617,13 +617,9 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         self.assert_no_activation(before)
         self.assert_zero_provider()
 
-    def test_offline_metadata_works_without_a_credential_while_save_still_gates(self) -> None:
-        # RO-4: offline metadata validation must not require a live credential or
-        # Provider construction, but publication still fails closed without one.
+    def test_offline_metadata_and_save_work_without_a_token(self) -> None:
         import os
         from unittest.mock import patch
-
-        from mediaflow.domain.configuration_management import RulesWorkspaceSaveError
 
         before = self.harness.configuration.active()
         with patch.dict(os.environ, {"TMDB_ACCESS_TOKEN": "", "TMDB_TOKEN": ""}):
@@ -639,13 +635,24 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
             }
             self.assertTrue(all(state == "UNSET" for state in states.values()))
             self.assertIn("未验证凭据", body["result"]["conclusion"])
-            with self.assertRaises(RulesWorkspaceSaveError) as caught:
-                self.harness.save(
-                    "metadataPolicies",
-                    {"id": "gated", "name": "Gated", "providerId": "tmdb"},
-                )
-            self.assertEqual(caught.exception.code, "rules_provider_secret_unavailable")
-        self.assert_no_activation(before)
+            self.assert_no_activation(before)
+            status, body = self.harness.request(
+                "POST",
+                f"{BASE}/objects/metadataPolicies",
+                {
+                    **self.authority(),
+                    "object": {"id": "offline", "name": "Offline", "providerId": "tmdb"},
+                },
+            )
+            self.assertEqual(status, 200, body)
+            status, readback = self.harness.request(
+                "GET", f"{BASE}/objects/metadataPolicies/offline"
+            )
+            self.assertEqual(status, 200, readback)
+            self.assertEqual(readback["object"]["providerId"], "tmdb")
+            self.assertTrue(readback["object"]["enabled"])
+            self.assertNotEqual(self.harness.configuration.active().revision_id, before.revision_id)
+        self.assert_zero_provider()
 
     def test_explicit_live_metadata_uses_this_policy_and_no_binding(self) -> None:
         provider = RecordingProvider()

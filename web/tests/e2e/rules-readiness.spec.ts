@@ -229,7 +229,7 @@ test.describe("Rules readiness and Settings handoff", () => {
     ).toBeVisible();
   });
 
-  test("a no-Active Settings keeps whole-instance initialization only", async ({
+  test("a no-Active Settings shows diagnostics without a manual initialization action", async ({
     page,
   }) => {
     await resetRules(page, "?noActive=1");
@@ -241,7 +241,7 @@ test.describe("Rules readiness and Settings handoff", () => {
     await expect(page.getByText("尚无 Active 配置").first()).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "初始化为空配置" }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "配置身份" })).toBeVisible();
   });
 
@@ -275,56 +275,40 @@ test.describe("Rules readiness and Settings handoff", () => {
     expect(page.url()).toContain("section=classificationPolicies");
   });
 
-  test("a no-Active family deep link keeps its family through setup and browser Back", async ({
+  test("[Task63.1] a family deep link and Settings read the same startup Active", async ({
     page,
   }) => {
-    // The B-review blocker journey: a family deep link on a no-Active
-    // instance must keep its originating family through the Settings handoff,
-    // through the first-activation publication, and back to the exact family
-    // inventory.
-    await resetRules(page, "?noActive=1");
+    await resetRules(page, "?startup=1");
     const traffic = recordApiTraffic(page);
-    await page.goto("/rules?section=metadataPolicies");
-    await connectAs(page);
-
-    // The no-Active state renders on the deep-linked family, and the Settings
-    // handoff is the ordinary path with no rules-specific return parameter.
-    await expect(
-      page.getByRole("heading", { name: "尚无 Active 配置" }),
-    ).toBeVisible();
-    const settingsLink = page.getByRole("link", {
-      name: "前往系统设置初始化配置",
+    await openRules(page, "?section=metadataPolicies");
+    const family = page.getByRole("heading", {
+      name: "元数据策略",
+      exact: true,
     });
-    await expect(settingsLink).toHaveAttribute("href", "/configuration");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-
-    await settingsLink.click();
+    await expect(family).toBeVisible();
+    await page.getByRole("link", { name: "Configuration" }).click();
     await expect(
       page.getByRole("heading", { name: "系统设置", exact: true }),
     ).toBeVisible();
-    expect(page.url()).not.toContain("returnTo");
-    expect(page.url()).not.toContain("returnSection");
-
-    // First setup publishes the empty managed Active directly from Settings.
-    await page.getByRole("button", { name: "初始化为空配置" }).click();
-    await expect(page.getByText("配置已初始化", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "配置工具" }).click();
     await expect(page.getByLabel("配置状态摘要")).toContainText("空配置已生效");
-
-    // The browser's own history returns to the originating family address,
-    // now backed by the published Active.
-    await page.goBack();
+    await expect(page.getByLabel("配置状态摘要")).toContainText(
+      "配置已激活，媒体业务尚未配置",
+    );
     await expect(
-      page.getByRole("heading", { name: "元数据策略", exact: true }),
-    ).toBeVisible();
-    expect(page.url()).toContain("section=metadataPolicies");
+      page.getByRole("button", { name: "初始化为空配置" }),
+    ).toHaveCount(0);
+    await page.getByText("诊断", { exact: true }).click();
+    await expect(page.getByRole("heading", { name: "配置身份" })).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "查看元数据策略" }),
+    ).toHaveCount(0);
+    await page.goBack();
+
+    await expect(family).toBeVisible();
+    await expect(page).toHaveURL(/section=metadataPolicies/);
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    // The only write in the whole journey is the explicit empty-configuration
-    // publication the operator pressed on Settings; the rules surface itself
-    // (deep link, handoff, return) issued reads exclusively.
-    const writes = traffic
-      .filter((entry) => !entry.startsWith("GET "))
-      .map((entry) => new URL(entry.split(" ")[1]!).pathname);
-    expect(writes).toEqual(["/api/configuration/initialize"]);
+    expect(traffic.filter((entry) => !entry.startsWith("GET "))).toEqual([]);
   });
 
   test("a read-only principal keeps the full inventory with no write control", async ({

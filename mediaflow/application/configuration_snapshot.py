@@ -84,6 +84,13 @@ def _business_capability_status(document: object) -> dict[str, object]:
 FIRST_SETUP_STARTER_DOCUMENT_VERSION = 1
 FIRST_SETUP_KIND = "first_runtime_setup"
 MAX_VALIDATION_ERRORS = 16
+STORAGE_SECRET_ENV_FIELDS = {
+    "openlist": ("tokenEnv",),
+    "smb": ("usernameEnv", "passwordEnv"),
+    "s3": ("accessKeyEnv", "secretKeyEnv", "sessionTokenEnv"),
+    "r2": ("accessKeyEnv", "secretKeyEnv", "sessionTokenEnv"),
+    "s3-compatible": ("accessKeyEnv", "secretKeyEnv", "sessionTokenEnv"),
+}
 _ENV_FIELD = re.compile(r"(?:env|environment)$", re.IGNORECASE)
 _SECRET_KEYS = {
     "token",
@@ -153,6 +160,46 @@ _FIRST_SETUP_BLOCKERS = (
 )
 
 
+def _enabled_library_storage_links(
+    runtime: RuntimeConfiguration,
+) -> set[tuple[str, str, str]]:
+    return {
+        (kind, library.library_id, library.storage_id)
+        for kind, libraries in (
+            ("ResourceLibrary", runtime.resource_libraries),
+            ("MediaLibrary", runtime.media_libraries),
+        )
+        for library in libraries
+        if library.enabled
+    }
+
+
+def _validate_publication_dependencies(
+    candidate: RuntimeConfiguration,
+    baseline: RuntimeConfiguration | None,
+) -> None:
+    previous_links = _enabled_library_storage_links(baseline) if baseline else set()
+    disabled = {item.storage_id for item in candidate.storage_definitions if not item.enabled}
+    previously_disabled = (
+        {item.storage_id for item in baseline.storage_definitions if not item.enabled}
+        if baseline
+        else set()
+    )
+    for kind, library_id, storage_id in sorted(_enabled_library_storage_links(candidate)):
+        if storage_id in disabled and (
+            (kind, library_id, storage_id) not in previous_links
+            or storage_id not in previously_disabled
+        ):
+            raise ValueError(
+                f"{kind} {library_id!r} is enabled and references disabled Storage "
+                f"{storage_id!r}; enable the Storage or disable or rebind the library"
+            )
+
+
+class InvalidWebhookSecretReference(ValueError):
+    """A full-document candidate has an invalid Webhook secretEnv field."""
+
+
 class ManagedConfigurationService:
     """Stages, validates, and atomically publishes runtime configuration revisions.
 
@@ -165,7 +212,7 @@ class ManagedConfigurationService:
         self,
         repository: ManagedConfigurationRepository,
         *,
-        loader: Callable[[object], object] = load_runtime_configuration,
+        loader: Callable[[object], RuntimeConfiguration] = load_runtime_configuration,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         bootstrap_database_path: str | None = None,
         bootstrap_document: object | None = None,
@@ -299,7 +346,7 @@ class ManagedConfigurationService:
         if empty_active:
             next_action = "配置已激活，媒体业务尚未配置；前往 Storage 或资源库配置"
         elif setup_required:
-            next_action = "initialize configuration, then configure media capabilities"
+            next_action = "start the API service to publish the default configuration"
         elif managed_activation and not runtime_configured:
             next_action = "inspect configuration status and publish an explicit replacement"
         else:
@@ -734,6 +781,21 @@ class ManagedConfigurationService:
         self._record_audit(audit)
         return created
 
+    def publish_default_on_startup(self, bootstrap) -> ManagedConfigurationRevision | None:
+        """Publish the empty defaults once, before the API starts serving."""
+
+        if self._has_managed_activation():
+            return None
+        document = build_first_setup_starter_document(bootstrap)
+        del document["setup"]  # Draft-only metadata, not a runtime setting.
+        try:
+            return self.publish_document(document, actor="system", first_publication=True)
+        except ConfigurationActivationConflict as error:
+            if error.current_revision_id is None:
+                raise
+            # The startup caller will read the winner through the runtime loader.
+            return None
+
     def publish_document(
         self,
         document: object,
@@ -742,18 +804,12 @@ class ManagedConfigurationService:
         expected_active_revision_id: str | None = None,
         expected_active_version: int | None = None,
         expected_active_digest: str | None = None,
-        readiness: Callable[[ManagedConfigurationRevision], object] | None = None,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
         replace_active: bool = False,
+        first_publication: bool = False,
         audit_context: dict[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
-        """Validate and publish one complete document in a single transaction.
-
-        The candidate and every read-only check exist only for this command.  A
-        refusal or a failure discards them with the command; no ``draft`` or
-        ``validated`` revision is ever persisted, and the final transaction
-        writes only the new Active snapshot, its evidence and its audit.
-        """
+        """Locally validate and atomically publish one complete document."""
 
         normalized = _canonical_document(document)
         normalized = _canonical_document(self._bind_deployment_authority(normalized))
@@ -761,15 +817,55 @@ class ManagedConfigurationService:
         now = self._clock()
         try:
             active = self._repository.get_active_revision()
-        except Exception:
-            if not replace_active:
+        except RuntimeSnapshotUnavailable as error:
+            if not replace_active or error.reason != "active_unreadable":
                 raise
+            # The authority marker supplies the unreadable row's fence, not
+            # its contents. The transaction still checks the actual Active row.
             active = None
-        current_revision_id = active.revision_id if active is not None else None
-        current_version = (
-            (active.revision_sequence or active.version) if active is not None else None
-        )
-        current_digest = active.digest if active is not None else None
+            current_revision_id = error.revision_id
+            current_version = error.version
+            current_digest = error.digest
+        else:
+            current_revision_id = active.revision_id if active is not None else None
+            current_version = (active.revision_sequence or active.version) if active else None
+            current_digest = active.digest if active is not None else None
+        previously_published = current_revision_id is not None or self._has_managed_activation()
+        if first_publication and previously_published:
+            raise ConfigurationActivationConflict(
+                "managed configuration has already been published",
+                current_revision_id=current_revision_id
+                or (self._last_known_active() or {}).get("revisionId"),
+            )
+        baseline = None
+        if active is not None:
+            try:
+                self.verify_integrity(active)
+                baseline = self.load_published_runtime(active.document)
+            except RuntimeSnapshotUnavailable:
+                if not replace_active:
+                    raise
+            except (ValueError, TypeError, KeyError) as error:
+                if not replace_active:
+                    raise RuntimeSnapshotUnavailable(
+                        "managed Active configuration is not runtime-consumable; "
+                        "explicit replacement is required",
+                        revision_id=current_revision_id,
+                        version=current_version,
+                        digest=current_digest,
+                        reason="runtime_invalid",
+                    ) from error
+        if replace_active and baseline is not None:
+            raise ConfigurationVersionConflict(
+                "Active is available; reload it before applying a new configuration",
+                revision_id=current_revision_id,
+                current_version=current_version,
+                current_digest=current_digest,
+                durable_state="active_preserved",
+                next_action="reload configuration status and use the current Active baseline",
+            )
+        if baseline is None:
+            active = None
         incoming_api = normalized.get("api")
         incoming_remote = (
             incoming_api.get("remoteExecution") if isinstance(incoming_api, dict) else None
@@ -782,7 +878,6 @@ class ManagedConfigurationService:
             reject_retired_remote_execution_input(normalized)
         normalized = _canonical_document(strip_retired_remote_execution(normalized))
         if active is not None:
-            self.verify_integrity(active)
             reject_retired_configuration_input(normalized, baseline=active.document)
             _reject_unsafe_webhook_urls(normalized, current=active.document)
             self._carry_current_deployment_locator_if_inherited(normalized, active.document)
@@ -795,7 +890,7 @@ class ManagedConfigurationService:
                 baseline=self._bootstrap_document,
             )
             _reject_unsafe_webhook_urls(normalized, current=None)
-        if active is None and self._has_managed_activation() and not replace_active:
+        if active is None and previously_published and not replace_active:
             marker = self._last_known_active() or {}
             raise RuntimeSnapshotUnavailable(
                 "managed Active configuration is unavailable; explicit replacement is required",
@@ -834,11 +929,16 @@ class ManagedConfigurationService:
                 next_action="reload configuration status, then apply the change again",
             )
         try:
-            self._loader(copy.deepcopy(normalized))
+            runtime = self._loader(copy.deepcopy(normalized))
         except Exception as error:
+            if isinstance(error, ValueError) and error.args == (
+                "Webhook secretEnv must be a valid environment variable name",
+            ):
+                raise InvalidWebhookSecretReference(str(error)) from error
             raise ValueError(
                 f"configuration candidate is not runtime-valid: {_bounded_error(error)}"
             ) from error
+        _validate_publication_dependencies(runtime, baseline)
         revision = ManagedConfigurationRevision(
             str(uuid4()),
             1,
@@ -854,13 +954,6 @@ class ManagedConfigurationService:
         )
         self._transient_revisions[revision.revision_id] = revision
         try:
-            evidence: tuple[object, ...] = ()
-            if readiness is not None:
-                collected = readiness(revision)
-                if collected is not None:
-                    evidence = (
-                        tuple(collected) if isinstance(collected, (tuple, list)) else (collected,)
-                    )
             if before_publish is not None:
                 before_publish(revision)
             if audit_context is not None:
@@ -868,17 +961,56 @@ class ManagedConfigurationService:
             return self._publish_prepared(
                 revision,
                 actor=actor,
-                evidence=evidence,
+                previous=active,
+                evidence=(),
                 audit_context=audit_context,
             )
         finally:
             self._drop_transient(revision.revision_id)
+
+    def publish_validated_successor(
+        self,
+        revision: ManagedConfigurationRevision,
+        *,
+        active: ManagedConfigurationRevision | None,
+        actor: str,
+        before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
+    ) -> ManagedConfigurationRevision:
+        """Publish an object candidate against the Active used to compose it."""
+
+        baseline = None
+        if active is not None:
+            try:
+                baseline = self.load_published_runtime(active.document)
+            except (ValueError, TypeError, KeyError) as error:
+                raise RuntimeSnapshotUnavailable(
+                    "managed Active configuration is not runtime-consumable; "
+                    "explicit replacement is required",
+                    revision_id=active.revision_id,
+                    version=active.revision_sequence or active.version,
+                    digest=active.digest,
+                    reason="runtime_invalid",
+                ) from error
+        _validate_publication_dependencies(
+            self._loader(copy.deepcopy(revision.document)),
+            baseline,
+        )
+        if before_publish is not None:
+            before_publish(revision)
+        return self._publish_prepared(
+            revision,
+            actor=actor,
+            previous=active,
+            evidence=(),
+            audit_context=self.transient_audit_context(revision.revision_id),
+        )
 
     def _publish_prepared(
         self,
         revision: ManagedConfigurationRevision,
         *,
         actor: str,
+        previous: ManagedConfigurationRevision | None,
         evidence: tuple[object, ...],
         audit_context: dict[str, object] | None = None,
         automation_intent_ids: tuple[str, ...] = (),
@@ -887,7 +1019,6 @@ class ManagedConfigurationService:
 
         from mediaflow.application.automation_execution_intent import publication_intents
 
-        previous = self._repository.get_active_revision()
         intents, token_publication = publication_intents(
             self._repository,
             previous,
@@ -910,8 +1041,12 @@ class ManagedConfigurationService:
             }
             if previous is not None
             else {
-                "authority": ConfigurationAuthority.MANAGEMENT_BOOTSTRAP.value,
-                "revisionId": None,
+                "authority": (
+                    ConfigurationAuthority.MANAGED.value
+                    if revision.base_active_revision_id is not None
+                    else ConfigurationAuthority.MANAGEMENT_BOOTSTRAP.value
+                ),
+                "revisionId": revision.base_active_revision_id,
             }
         )
         active_revision = ManagedConfigurationRevision(
@@ -1497,6 +1632,7 @@ class ManagedConfigurationService:
                         revision.revision_sequence,
                     ),
                     actor=actor,
+                    previous=self._repository.get_active_revision(),
                     evidence=self.transient_evidence(revision_id),
                     audit_context=self.transient_audit_context(revision_id),
                     automation_intent_ids=automation_intent_ids,

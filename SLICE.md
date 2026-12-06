@@ -11,7 +11,7 @@ Working Branch: main
 Development Authorization: USER AUTHORIZED 2026-12-05
 Risk: High
 Target Test Level: T4
-Next Action: CONFIRM TASK 61.2 BASE AFTER REQUIRED SLICE 63 CAPABILITIES LAND
+Next Action: CONFIRM TASK 61.2 BASE WHEN IMPLEMENTATION IS AUTHORIZED
 ```
 
 ## 用户目标与授权
@@ -42,12 +42,9 @@ Next Action: CONFIRM TASK 61.2 BASE AFTER REQUIRED SLICE 63 CAPABILITIES LAND
 
 ### 与 Slice 62、63 的集成边界
 
-- 依据 Slice 63 合同 `8db50034:SLICE.md`、Task 63.1 规划 `50530e9f:TASK.md` 及
-  `V2-CONFIG-005`。Slice 63 提供默认配置自动首发及本地发布门槛；Slice 61 负责新版规则文档、
-  识别配置选库及规则体验。63.1 只覆盖首发和整份发布，既有规则单项命令切换本地发布属 Slice 63 后续工作。
-- 上述能力是集成目标，不是当前 `main` 已交付的行为。63.1 尚未获 B PASS；本次不合入 63。
-  Task 61.1 的 PASS 保留。待所需共享能力验收并纳入实施基线，再确认 Task 61.2 的 Base；
-  不在 61 重做发布机制。
+- Slice 63 已 **PASS / CLOSED**（`5fbdb7fe:SLICE.md`），实现已合入 `main`。按
+  `V2-CONFIG-005` 复用默认配置自动首发及本地发布；Slice 61 只负责新版规则文档、识别配置选库及规则体验。
+  Task 61.1 的 PASS 不变；61.2 获实施授权后再记录实际 Base。
 - Slice 62 依据 `4126eaba:SLICE.md`（`V2-AUTH-010/011`）；其隔离分支在 `d4ec4231:TASK.md`
   记录 62.1、62.2 均获 B **PASS**，最新实施候选为 `a92b7ba9`。Slice 62 仍为 ACTIVE，无新开发 Task；
   现已合入 `main`，尚未进入 A 终审。
@@ -124,7 +121,7 @@ Next Action: CONFIRM TASK 61.2 BASE AFTER REQUIRED SLICE 63 CAPABILITIES LAND
   使用新数据目录，不覆盖旧数据。新版生成的配置导入导出、备份恢复和合法深链仍须可用。旧入口
   和接口的退役由正式 Contract 明示，不沿用旧编辑面作为第二套写入入口。
 - 完整 JSON、配置包、授权替换和规则单项写入按 Slice 63 的共享门槛校验本地结构、路径安全、引用、
-  权限、精确 Active、包完整性及本次适用的凭据是否存在。保存不探测远端或目标路径，不要求诊断通过；
+  权限、精确 Active、包完整性及凭据引用的格式。保存与写入回执不查询部署凭据、不探测远端或目标路径，不要求诊断通过；
   显式单项测试、完整流程检查、Files 和 Automation 的业务准入与实际执行保留原检查。保留脱敏审计。
   在新版部署内，已受理的 Task／Job／Automation 保持原快照，新准入使用新 Active；不跨版本接续旧任务。
   回执绑定真实发布证据，八秒的前端期限不取消已发出的命令，也不推断失败。规则保存不启动工作、不搬媒体。
@@ -151,8 +148,8 @@ Next Action: CONFIRM TASK 61.2 BASE AFTER REQUIRED SLICE 63 CAPABILITIES LAND
   刷新和重认证回到新版合法入口。不兼容数据库必须在首发前拒绝；旧文档、配置包及备份也须在写入前
   拒绝且不覆盖已有数据。曾发布但 Active 缺失或损坏不自动首发。新版包可导入导出，备份可恢复。
 - **AC-02：同一个对象贯穿运行。** 保存配置与策略，重开读回；校验缺库、失效策略、引用保护和
-  并发换版。远端不可达、未做诊断时，有适用凭据的合法配置仍能发布；缺本次适用凭据不改变 Active，
-  补齐后可重新提交。用共享分类策略、两个独立目标库验证实际路径，从 Rules 完整流程检查、Files DryRun
+  并发换版。部署凭据未注入、远端不可达或未做诊断时，合法配置仍能发布；引用或路径无效则不改变 Active，
+  修正后可重新提交。用共享分类策略、两个独立目标库验证实际路径，从 Rules 完整流程检查、Files DryRun
   和 Automation 的真实准入验证一致，显式检查仍能指出实际依赖故障；C 复用 A 的下游策略仍是 C。
   后续发布不改变已受理工作的 pin。
   检查和发布不启动媒体工作、不写 Storage。

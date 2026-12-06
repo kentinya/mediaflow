@@ -4,11 +4,10 @@ These regressions drive the real ``MediaFlowApi`` against a real managed
 configuration runtime and the real Webhook/notification services. They prove
 the new ``/api/operations/notifications/*`` read projections are bounded
 operator documents — no revision digests, no secret values, no delivery bodies,
-no signature material — with backend-authoritative actions and Draft state;
+no signature material — with backend-authoritative actions and published state;
 that the exact-revision signed test sends exactly one request and never
 creates a delivery or mutates configuration; that the Webhook-object-scoped
-checked activation publishes only the reviewed Webhook-only change and rejects
-sibling and general-configuration changes; that delivery list/detail truthfully
+publication applies only the submitted Webhook change; that delivery list/detail truthfully
 distinguish every durable status and lease state; that recovery is exact,
 optimistically fenced, permission-gated and isolated; and that the existing
 ``/api/notifications`` and configuration surfaces remain untouched for V1
@@ -20,6 +19,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -36,6 +36,7 @@ from mediaflow.domain.notification import (
     WebhookDefinition,
 )
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
+from mediaflow.infrastructure.local_storage import LocalStorage
 from mediaflow.infrastructure.sqlite_configuration_management import (
     SQLiteConfigurationRepository,
 )
@@ -71,6 +72,8 @@ def _document(root: Path) -> dict:
     value = json.loads(Path("config/strategy.example.json").read_text(encoding="utf-8"))
     value["persistence"]["databasePath"] = str(root / "runtime.sqlite3")
     value["historyPath"] = str(root / "history.jsonl")
+    for storage in value["storages"]:
+        storage["rootPath"] = str(root / storage["id"])
     # The canonical example stores Webhooks at the root; use the journey's
     # exact identity and deployment-owned secret reference.
     for item in value.get("webhooks", []):
@@ -209,44 +212,16 @@ class NotificationHarness:
     # ------------------------------------------------------------------
     # Journey helpers
 
-    def test_webhook_form(self, document: dict) -> tuple[object, str]:
-        """Run one explicit form test against the current Active baseline."""
-
-        active = self.configuration.active()
-        webhook_id = str(document.get("id") or WEBHOOK_ID)
-        service = self.api._webhook_tests
-        original_transport = service._transport
-        service._transport = FakeTransport(204)
-        try:
-            with patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE}):
-                status, tested = _request(
-                    self.api,
-                    f"{OPERATIONS_ROUTE}/{webhook_id}/test",
-                    method="POST",
-                    body={
-                        "webhook": document,
-                        "expectedRevisionId": active.revision_id,
-                        "expectedVersion": active.version,
-                    },
-                )
-            assert status == 200, tested
-            evidence_id = tested.get("testEvidenceId")
-            assert isinstance(evidence_id, str) and evidence_id, tested
-        finally:
-            service._transport = original_transport
-        return active, evidence_id
-
-    def open_webhook_draft(self, document: dict | None = None):
+    def publish_webhook(self, document: dict | None = None):
         """Publish one Webhook object directly and return the new Active identity.
 
-        The historical helper name is retained by these journey tests; no Draft
-        is created. A definition whose id matches the Active definition uses the
+        A definition whose id matches the Active definition uses the
         exact-bound edit route (which also migrates a legacy nested spelling to
         the canonical root section); any other id uses the create route.
         """
 
         stored = document or _webhook_document()
-        active, evidence_id = self.test_webhook_form(stored)
+        active = self.configuration.active()
         version = active.version
         if stored.get("id") == WEBHOOK_ID:
             route = (
@@ -256,16 +231,13 @@ class NotificationHarness:
         else:
             route = f"/api/configuration/revisions/{active.revision_id}/objects/webhooks"
             method = "POST"
-        status, response = _request(
-            self.api,
-            route,
-            method=method,
-            body={
-                "object": stored,
-                "expectedVersion": version,
-                "testEvidenceId": evidence_id,
-            },
-        )
+        with patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE}):
+            status, response = _request(
+                self.api,
+                route,
+                method=method,
+                body={"object": stored, "expectedVersion": version},
+            )
         assert status == 200, response
         assert response.get("webhook", {}).get("id"), response
         published = self.configuration.active()
@@ -441,7 +413,7 @@ class WebhookDefinitionsPageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
             try:
-                revision_id, _version = harness.open_webhook_draft(
+                revision_id, _version = harness.publish_webhook(
                     _webhook_document(id="copied-webhook", enabled=False)
                 )
                 status, page = _request(harness.api, OPERATIONS_ROUTE)
@@ -498,6 +470,7 @@ class RetiredWebhookEntryTests(unittest.TestCase):
 
 
 class WebhookMutationJourneyTests(unittest.TestCase):
+    @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE})
     def test_create_edit_enable_disable_and_copy_publish_directly(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
@@ -510,7 +483,6 @@ class WebhookMutationJourneyTests(unittest.TestCase):
                 # The exact-bound edit publishes immediately and migrates a
                 # legacy nested spelling to the canonical root section.
                 edited_form = _webhook_document(maxAttempts=7)
-                _active, evidence_id = harness.test_webhook_form(edited_form)
                 status, edited = _request(
                     harness.api,
                     f"{route}/{WEBHOOK_ID}",
@@ -518,7 +490,6 @@ class WebhookMutationJourneyTests(unittest.TestCase):
                     body={
                         "object": edited_form,
                         "expectedVersion": version,
-                        "testEvidenceId": evidence_id,
                     },
                 )
                 self.assertEqual(status, 200, edited)
@@ -534,7 +505,6 @@ class WebhookMutationJourneyTests(unittest.TestCase):
 
                 # A stale expectedVersion is rejected atomically.
                 stale_form = _webhook_document(enabled=False)
-                _active, stale_evidence = harness.test_webhook_form(stale_form)
                 status, _stale = _request(
                     harness.api,
                     f"{route}/{WEBHOOK_ID}",
@@ -542,14 +512,12 @@ class WebhookMutationJourneyTests(unittest.TestCase):
                     body={
                         "object": stale_form,
                         "expectedVersion": version - 1,
-                        "testEvidenceId": stale_evidence,
                     },
                 )
                 self.assertEqual(status, 409)
                 self.assertEqual(harness.configuration.active().revision_id, revision_id)
 
                 created_form = _webhook_document(id="created-webhook")
-                _active, created_evidence = harness.test_webhook_form(created_form)
                 status, created = _request(
                     harness.api,
                     route,
@@ -557,7 +525,6 @@ class WebhookMutationJourneyTests(unittest.TestCase):
                     body={
                         "object": created_form,
                         "expectedVersion": version,
-                        "testEvidenceId": created_evidence,
                     },
                 )
                 self.assertEqual(status, 200, created)
@@ -567,18 +534,34 @@ class WebhookMutationJourneyTests(unittest.TestCase):
                 version = current.version
                 route = f"/api/configuration/revisions/{revision_id}/objects/webhooks"
 
-                _active, collision_evidence = harness.test_webhook_form(created_form)
-                status, _collision = _request(
+                duplicate_submission = "duplicate-webhook-creation"
+                status, collision = _request(
                     harness.api,
                     route,
                     method="POST",
                     body={
-                        "object": created_form,
+                        "object": {
+                            **created_form,
+                            "url": "https://example.invalid/hooks/different-receiver",
+                        },
                         "expectedVersion": version,
-                        "testEvidenceId": collision_evidence,
+                        "submissionId": duplicate_submission,
                     },
                 )
-                self.assertEqual(status, 400)
+                self.assertEqual(status, 409, collision)
+                self.assertEqual(collision["error"]["code"], "webhook_id_already_exists")
+                details = collision["error"]["details"]
+                self.assertEqual(details["field"], "id")
+                self.assertEqual(details["durableState"], "active_preserved")
+                self.assertEqual(details["nextAction"], "请更换标识符，再保存。")
+                self.assertEqual(harness.configuration.active(), current)
+                status, receipt = _request(
+                    harness.api,
+                    "/api/system/settings/reconcile",
+                    query=f"submissionId={duplicate_submission}",
+                )
+                self.assertEqual(status, 200, receipt)
+                self.assertEqual(receipt["state"], "NOT_COMMITTED")
 
                 for action, expected_flag in (("enable", True), ("disable", False)):
                     current = harness.configuration.active()
@@ -616,6 +599,76 @@ class WebhookMutationJourneyTests(unittest.TestCase):
             finally:
                 harness.close()
 
+    def test_webhook_lifecycle_does_not_read_deployment_credentials(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ):
+            harness = NotificationHarness(directory)
+            new_env = "MEDIAFLOW_NEW_WEBHOOK_SECRET"
+            os.environ.pop(new_env, None)
+            new_id = "new-webhook"
+
+            def command(method, suffix="", **body):
+                active = harness.configuration.active()
+                with patch.object(os.environ, "get", wraps=os.environ.get) as lookup:
+                    result = _request(
+                        harness.api,
+                        f"/api/configuration/revisions/{active.revision_id}/objects/webhooks{suffix}",
+                        method=method,
+                        body={"expectedVersion": active.version, **body},
+                    )
+                self.assertFalse(
+                    {call.args[0] for call in lookup.call_args_list} & {SECRET_ENV, new_env}
+                )
+                return result
+
+            try:
+                harness.publish_webhook()
+                os.environ.pop(SECRET_ENV, None)
+                new_hook = _webhook_document(id=new_id, secretEnv=new_env)
+                status, added = command("POST", object=new_hook)
+                self.assertEqual(status, 200, added)
+                status, old = _request(harness.api, f"{OPERATIONS_ROUTE}/{WEBHOOK_ID}")
+                self.assertEqual(status, 200, old)
+                self.assertTrue(old["webhook"]["enabled"])
+                self.assertEqual(old["webhook"]["secretEnv"], SECRET_ENV)
+
+                os.environ[new_env] = ""
+                status, edited = command(
+                    "PUT", f"/{WEBHOOK_ID}", object=_webhook_document(secretEnv=new_env)
+                )
+                self.assertEqual(status, 200, edited)
+                status, copied = command("POST", f"/{new_id}/copy")
+                self.assertEqual(status, 200, copied)
+                copy_id = copied["object"]["id"]
+                self.assertFalse(copied["object"]["enabled"])
+                status, enabled = command("POST", f"/{copy_id}/enable")
+                self.assertEqual(status, 200, enabled)
+                self.assertTrue(enabled["object"]["enabled"])
+                status, readback = _request(harness.api, f"{OPERATIONS_ROUTE}/{copy_id}")
+                self.assertEqual(status, 200, readback)
+                self.assertTrue(readback["webhook"]["enabled"])
+                self.assertEqual(readback["webhook"]["secretEnv"], new_env)
+                self.assertEqual(readback["webhook"]["secretReadiness"][0]["state"], "UNSET")
+                self.assertEqual(harness.configuration.active().revision_id, enabled["revisionId"])
+                status, disabled = command("POST", f"/{copy_id}/disable")
+                self.assertEqual(status, 200, disabled)
+                self.assertFalse(disabled["object"]["enabled"])
+                status, removed = command("DELETE", f"/{new_id}")
+                self.assertEqual(status, 200, removed)
+                status, _not_found = _request(harness.api, f"{OPERATIONS_ROUTE}/{new_id}")
+                self.assertEqual(status, 404)
+                self.assertEqual(harness.transport.requests, [])
+                self.assertEqual(harness.repository.list_deliveries(), ())
+                self.assertEqual(harness.repository.list_tasks(), ())
+                self.assertNotIn(
+                    SECRET_VALUE, json.dumps([added, edited, copied, enabled, disabled, removed])
+                )
+                audits = harness.configuration_repository.list_recent_command_audits(
+                    ("activate",), limit=50
+                )
+                self.assertNotIn(SECRET_VALUE, repr(audits))
+            finally:
+                harness.close()
+
     def test_canonical_validator_rejects_hostile_documents(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
@@ -623,11 +676,6 @@ class WebhookMutationJourneyTests(unittest.TestCase):
                 active = harness.configuration.active()
                 revision_id = active.revision_id
                 route = f"/api/configuration/revisions/{revision_id}/objects/webhooks"
-                valid_form = _webhook_document()
-                _active, evidence_id = harness.test_webhook_form(valid_form)
-                # The evidence matches this address, so the canonical object
-                # validator is the boundary that refuses these structural
-                # changes.
                 structural = [
                     _webhook_document(unknownField=1),
                     _webhook_document(secret="value"),
@@ -643,12 +691,9 @@ class WebhookMutationJourneyTests(unittest.TestCase):
                         body={
                             "object": value,
                             "expectedVersion": active.version,
-                            "testEvidenceId": evidence_id,
                         },
                     )
                     self.assertEqual(status, 400, (value, error))
-                # Unsafe endpoints never produce successful test evidence and
-                # therefore cannot be applied.
                 probe_count = len(harness.transport.requests)
                 for value in (
                     _webhook_document(url="http://example.invalid/x"),
@@ -676,7 +721,6 @@ class WebhookMutationJourneyTests(unittest.TestCase):
                         body={
                             "object": value,
                             "expectedVersion": active.version,
-                            "testEvidenceId": evidence_id,
                         },
                     )
                     self.assertEqual(status, 400)
@@ -697,7 +741,7 @@ class WebhookTestJourneyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
             try:
-                revision_id, version = harness.open_webhook_draft()
+                revision_id, version = harness.publish_webhook()
                 status, retired = _request(harness.api, f"{OPERATIONS_ROUTE}/{WEBHOOK_ID}/draft")
                 self.assertEqual(status, 404)
                 self.assertEqual(retired["error"]["code"], "not_found")
@@ -800,7 +844,7 @@ class WebhookTestJourneyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
             try:
-                revision_id, version = harness.open_webhook_draft()
+                revision_id, version = harness.publish_webhook()
                 with patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE}):
                     status, error = _request(
                         harness.api,
@@ -839,8 +883,8 @@ class WebhookTestJourneyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
             try:
-                first_revision, first_version = harness.open_webhook_draft()
-                second_revision, _second_version = harness.open_webhook_draft()
+                first_revision, first_version = harness.publish_webhook()
+                second_revision, _second_version = harness.publish_webhook()
                 self.assertNotEqual(first_revision, second_revision)
                 self.assertEqual(harness.configuration.active().revision_id, second_revision)
 
@@ -895,7 +939,7 @@ class WebhookTestJourneyTests(unittest.TestCase):
                     with tempfile.TemporaryDirectory() as directory:
                         harness = NotificationHarness(directory, transport=transport)
                         try:
-                            revision_id, version = harness.open_webhook_draft()
+                            revision_id, version = harness.publish_webhook()
                             with patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE}):
                                 status, result = _request(
                                     harness.api,
@@ -918,13 +962,13 @@ class WebhookTestJourneyTests(unittest.TestCase):
 
 
 class WebhookDirectPublicationTests(unittest.TestCase):
+    @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE})
     def test_direct_edit_publishes_only_the_reviewed_webhook(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
             try:
+                harness.publish_webhook(_webhook_document(id="sibling-webhook", enabled=False))
                 before = harness.configuration.active()
-                tested, evidence_id = harness.test_webhook_form(_webhook_document(maxAttempts=9))
-                probes = len(harness.transport.requests)
                 status, published = _request(
                     harness.api,
                     f"/api/configuration/revisions/{before.revision_id}/objects/webhooks/{WEBHOOK_ID}",
@@ -932,24 +976,29 @@ class WebhookDirectPublicationTests(unittest.TestCase):
                     body={
                         "object": _webhook_document(maxAttempts=9),
                         "expectedVersion": before.version,
-                        "testEvidenceId": evidence_id,
                     },
                 )
                 self.assertEqual(status, 200, published)
                 self.assertEqual(published["webhook"]["maxAttempts"], 9)
-                # Applying the already-tested form never probes again.
-                self.assertEqual(len(harness.transport.requests), probes)
+                self.assertEqual(harness.transport.requests, [])
                 active = harness.configuration.active()
                 self.assertNotEqual(active.revision_id, before.revision_id)
                 self.assertEqual(
                     harness.configuration.require(before.revision_id).status.value,
                     "superseded",
                 )
-                section = active.document.get("webhooks")
-                if not isinstance(section, list):
-                    section = active.document.get("notifications", {}).get("webhooks", [])
-                updated = next(item for item in section if item.get("id") == WEBHOOK_ID)
-                self.assertEqual(updated["maxAttempts"], 9)
+                self.assertEqual(
+                    active.document,
+                    {
+                        **before.document,
+                        "webhooks": [
+                            published["webhook"] if item["id"] == WEBHOOK_ID else item
+                            for item in before.document["webhooks"]
+                        ],
+                    },
+                )
+                self.assertEqual(harness.repository.list_deliveries(), ())
+                self.assertEqual(harness.repository.list_tasks(), ())
                 self.assertFalse(
                     any(
                         revision.status.value in {"draft", "validated"}
@@ -959,92 +1008,106 @@ class WebhookDirectPublicationTests(unittest.TestCase):
             finally:
                 harness.close()
 
-    def test_changed_address_after_test_is_refused_without_publication(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            harness = NotificationHarness(directory)
-            try:
-                before = harness.configuration.active()
-                before_url = harness.active_webhook_definition().url
-                tested_address = _webhook_document(url="https://example.invalid/hooks/tested-a")
-                _active, evidence_id = harness.test_webhook_form(tested_address)
-                audits_before = len(
-                    harness.configuration_repository.list_recent_command_audits(
-                        ("activate",), limit=50
+    @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE, "MEDIAFLOW_NEXT_SIGNING_KEY": SECRET_VALUE})
+    def test_save_after_explicit_test_with_changed_address_and_secret_reference(self) -> None:
+        for diagnostic, outcome in ((204, "success"), (TimeoutError(), "failure")):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as directory:
+                transport = FakeTransport(diagnostic)
+                harness = NotificationHarness(directory, transport=transport)
+                try:
+                    before = harness.configuration.active()
+                    create = outcome == "failure"
+                    form = _webhook_document(
+                        id="saved-webhook" if create else WEBHOOK_ID,
+                        url="https://example.invalid/hooks/tested",
                     )
-                )
-                # The exact same test identity cannot publish a different
-                # address; the previously published definition stays Active.
-                status, rejected = _request(
-                    harness.api,
-                    f"/api/configuration/revisions/{before.revision_id}/objects/webhooks/{WEBHOOK_ID}",
-                    method="PUT",
-                    body={
-                        "object": _webhook_document(url="https://example.invalid/hooks/tested-b"),
-                        "expectedVersion": before.version,
-                        "testEvidenceId": evidence_id,
-                        "submissionId": "webhook-address-change",
-                    },
-                )
-                self.assertEqual(status, 409, rejected)
-                self.assertEqual(harness.configuration.active().revision_id, before.revision_id)
-                self.assertEqual(
-                    len(
-                        harness.configuration_repository.list_recent_command_audits(
-                            ("activate",), limit=50
+                    status, tested = _request(
+                        harness.api,
+                        f"{OPERATIONS_ROUTE}/{form['id']}/test",
+                        method="POST",
+                        body={
+                            "webhook": form,
+                            "expectedRevisionId": before.revision_id,
+                            "expectedVersion": before.version,
+                        },
+                    )
+                    self.assertEqual(status, 200, tested)
+                    self.assertEqual(tested["outcome"], outcome)
+                    self.assertEqual(harness.configuration.active(), before)
+                    self.assertEqual(len(transport.requests), 1)
+                    self.assertEqual(transport.requests[0].url, form["url"])
+                    self.assertIn("X-MediaFlow-Signature", transport.requests[0].headers)
+                    if outcome == "failure":
+                        self.assertEqual(tested["category"], "timeout")
+
+                    form["url"] = "https://example.invalid/hooks/saved"
+                    form["secretEnv"] = "MEDIAFLOW_NEXT_SIGNING_KEY"
+                    route = f"/api/configuration/revisions/{before.revision_id}/objects/webhooks"
+                    with patch.object(
+                        LocalStorage, "__init__", side_effect=AssertionError
+                    ) as storage:
+                        status, published = _request(
+                            harness.api,
+                            route if create else f"{route}/{WEBHOOK_ID}",
+                            method="POST" if create else "PUT",
+                            body={
+                                "object": form,
+                                "expectedVersion": before.version,
+                                **(
+                                    {"testEvidenceId": tested["testEvidenceId"]}
+                                    if not create
+                                    else {}
+                                ),
+                            },
                         )
-                    ),
-                    audits_before,
-                )
-                self.assertEqual(harness.active_webhook_definition().url, before_url)
+                    storage.assert_not_called()
+                    self.assertEqual(status, 200, published)
+                    status, detail = _request(harness.api, f"{OPERATIONS_ROUTE}/{form['id']}")
+                    self.assertEqual(status, 200, detail)
+                    self.assertEqual(
+                        detail["activeConfiguration"]["revisionId"], published["revisionId"]
+                    )
+                    self.assertEqual(detail["webhook"]["url"], form["url"])
+                    self.assertEqual(detail["webhook"]["secretEnv"], form["secretEnv"])
+                    self.assertEqual(len(transport.requests), 1)
+                    self.assertEqual(harness.repository.list_deliveries(), ())
+                    self.assertEqual(harness.repository.list_tasks(), ())
+                finally:
+                    harness.close()
 
-                # A probe of the new address succeeds, then that exact form
-                # publishes one new Active configuration.
-                tested_address = _webhook_document(url="https://example.invalid/hooks/tested-b")
-                _active, evidence_id = harness.test_webhook_form(tested_address)
-                status, published = _request(
-                    harness.api,
-                    f"/api/configuration/revisions/{before.revision_id}/objects/webhooks/{WEBHOOK_ID}",
-                    method="PUT",
-                    body={
-                        "object": tested_address,
-                        "expectedVersion": before.version,
-                        "testEvidenceId": evidence_id,
-                    },
-                )
-                self.assertEqual(status, 200, published)
-                current = harness.configuration.active()
-                self.assertNotEqual(current.revision_id, before.revision_id)
-                self.assertEqual(
-                    harness.active_webhook_definition().url,
-                    "https://example.invalid/hooks/tested-b",
-                )
-            finally:
-                harness.close()
-
-    def test_apply_without_successful_test_evidence_is_refused(self) -> None:
+    @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE})
+    def test_publish_failure_rolls_back_active_and_audit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
             try:
                 before = harness.configuration.active()
-                status, rejected = _request(
-                    harness.api,
-                    f"/api/configuration/revisions/{before.revision_id}/objects/webhooks/{WEBHOOK_ID}",
-                    method="PUT",
-                    body={
-                        "object": _webhook_document(maxAttempts=4),
-                        "expectedVersion": before.version,
-                    },
-                )
-                self.assertEqual(status, 409, rejected)
-                self.assertEqual(harness.configuration.active().revision_id, before.revision_id)
+                repo = harness.configuration_repository
+                prior = repo.list_revisions()
+                route = f"/api/configuration/revisions/{before.revision_id}/objects/webhooks"
+                # Fail the audit write inside the same SQLite transaction as publication.
+                with patch.object(repo, "_insert_audit", side_effect=sqlite3.OperationalError):
+                    status, failure = _request(
+                        harness.api,
+                        f"{route}/{WEBHOOK_ID}",
+                        method="PUT",
+                        body={
+                            "object": _webhook_document(maxAttempts=8),
+                            "expectedVersion": before.version,
+                        },
+                    )
+                self.assertEqual(status, 500, failure)
+                self.assertEqual(harness.configuration.active(), before)
+                self.assertEqual(repo.list_revisions(), prior)
+                self.assertEqual(harness.transport.requests, [])
             finally:
                 harness.close()
 
+    @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE})
     def test_stale_identity_and_version_are_rejected_without_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
             try:
-                first, evidence_id = harness.test_webhook_form(_webhook_document(maxAttempts=4))
+                first = harness.configuration.active()
                 status, published = _request(
                     harness.api,
                     f"/api/configuration/revisions/{first.revision_id}/objects/webhooks/{WEBHOOK_ID}",
@@ -1052,28 +1115,23 @@ class WebhookDirectPublicationTests(unittest.TestCase):
                     body={
                         "object": _webhook_document(maxAttempts=4),
                         "expectedVersion": first.version,
-                        "testEvidenceId": evidence_id,
                     },
                 )
                 self.assertEqual(status, 200, published)
                 second = harness.configuration.active()
-                # The old Active identity cannot publish again.
+                # Even the latest version paired with the previous URL identity is stale.
                 status, stale = _request(
                     harness.api,
                     f"/api/configuration/revisions/{first.revision_id}/objects/webhooks/{WEBHOOK_ID}",
                     method="PUT",
                     body={
                         "object": _webhook_document(maxAttempts=6),
-                        "expectedVersion": first.version,
-                        "testEvidenceId": evidence_id,
+                        "expectedVersion": second.version,
                     },
                 )
                 self.assertEqual(status, 409, stale)
                 self.assertEqual(harness.configuration.active().revision_id, second.revision_id)
                 # The current identity with a stale version is also refused.
-                _current, fresh_evidence = harness.test_webhook_form(
-                    _webhook_document(maxAttempts=6)
-                )
                 status, stale_version = _request(
                     harness.api,
                     f"/api/configuration/revisions/{second.revision_id}/objects/webhooks/{WEBHOOK_ID}",
@@ -1081,7 +1139,6 @@ class WebhookDirectPublicationTests(unittest.TestCase):
                     body={
                         "object": _webhook_document(maxAttempts=6),
                         "expectedVersion": first.version,
-                        "testEvidenceId": fresh_evidence,
                     },
                 )
                 self.assertEqual(status, 409, stale_version)
@@ -1094,7 +1151,6 @@ class WebhookDirectPublicationTests(unittest.TestCase):
             harness = NotificationHarness(directory)
             try:
                 before = harness.configuration.active()
-                _active, evidence_id = harness.test_webhook_form(_webhook_document(maxAttempts=9))
                 for token in (MANAGER_TOKEN, ACTIVATOR_TOKEN, VIEWER_TOKEN):
                     status, denied = _request(
                         harness.api,
@@ -1103,7 +1159,6 @@ class WebhookDirectPublicationTests(unittest.TestCase):
                         body={
                             "object": _webhook_document(maxAttempts=9),
                             "expectedVersion": before.version,
-                            "testEvidenceId": evidence_id,
                         },
                         token=token,
                     )
@@ -1112,13 +1167,13 @@ class WebhookDirectPublicationTests(unittest.TestCase):
             finally:
                 harness.close()
 
+    @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE})
     def test_submission_identity_reconciles_publish_and_not_committed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
             try:
                 before = harness.configuration.active()
                 form = _webhook_document(maxAttempts=6)
-                _active, evidence_id = harness.test_webhook_form(form)
                 status, published = _request(
                     harness.api,
                     f"/api/configuration/revisions/{before.revision_id}/objects/webhooks/{WEBHOOK_ID}",
@@ -1126,7 +1181,6 @@ class WebhookDirectPublicationTests(unittest.TestCase):
                     body={
                         "object": form,
                         "expectedVersion": before.version,
-                        "testEvidenceId": evidence_id,
                         "submissionId": "webhook-committed-submission",
                     },
                 )
@@ -1145,7 +1199,6 @@ class WebhookDirectPublicationTests(unittest.TestCase):
 
                 # A later publication makes this exact request SUPERSEDED,
                 # while the same request still never publishes again.
-                _active, evidence_id = harness.test_webhook_form(_webhook_document(maxAttempts=8))
                 status, later = _request(
                     harness.api,
                     f"/api/configuration/revisions/{committed.revision_id}/objects/webhooks/{WEBHOOK_ID}",
@@ -1153,7 +1206,6 @@ class WebhookDirectPublicationTests(unittest.TestCase):
                     body={
                         "object": _webhook_document(maxAttempts=8),
                         "expectedVersion": committed.version,
-                        "testEvidenceId": evidence_id,
                     },
                 )
                 self.assertEqual(status, 200, later)
@@ -1166,15 +1218,14 @@ class WebhookDirectPublicationTests(unittest.TestCase):
                 self.assertEqual(superseded["state"], "SUPERSEDED")
                 self.assertEqual(harness.configuration.active().revision_id, later["revisionId"])
 
-                # A refused submission with the same identity reports its
-                # terminal not-committed evidence without changing the Active.
+                # Matching the current values does not confirm a refused request.
                 status, refused = _request(
                     harness.api,
                     f"/api/configuration/revisions/{later['revisionId']}/objects/webhooks/{WEBHOOK_ID}",
                     method="PUT",
                     body={
-                        "object": _webhook_document(maxAttempts=9),
-                        "expectedVersion": later["version"],
+                        "object": _webhook_document(maxAttempts=8),
+                        "expectedVersion": committed.version,
                         "submissionId": "webhook-not-committed-submission",
                     },
                 )
@@ -1194,7 +1245,7 @@ class WebhookDirectPublicationTests(unittest.TestCase):
 
 class DeliveryProjectionTests(unittest.TestCase):
     def prepare_enabled_webhook(self, harness: NotificationHarness) -> None:
-        harness.open_webhook_draft()
+        harness.publish_webhook()
 
     def test_all_durable_statuses_and_lease_states_are_truthful(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1359,7 +1410,7 @@ class DeliveryProjectionTests(unittest.TestCase):
 
 class DeliveryRecoveryTests(unittest.TestCase):
     def prepare_enabled_webhook(self, harness: NotificationHarness) -> None:
-        harness.open_webhook_draft()
+        harness.publish_webhook()
 
     def _dead_letter_and_sibling(self, harness: NotificationHarness):
         dead = harness.publish_delivery("event-recover")
@@ -1567,7 +1618,7 @@ class DeliveryEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
             try:
-                harness.open_webhook_draft()
+                harness.publish_webhook()
                 dead = harness.publish_delivery("event-delivery-evidence")
                 harness.run_worker(transport=FakeTransport(400), attempts=1)
 
@@ -1608,7 +1659,7 @@ class RestartPersistenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
             try:
-                harness.open_webhook_draft()
+                harness.publish_webhook()
                 dead = harness.publish_delivery("event-restart")
                 harness.run_worker(transport=FakeTransport(400), attempts=1)
                 harness.repository.close()

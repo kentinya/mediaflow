@@ -443,12 +443,13 @@ class ManagedClassificationPolicyJourneyTests(unittest.TestCase):
                     self.assertLessEqual(len(response["error"]["message"]), 500)
                     self.assertEqual(managed.require(draft.revision_id).version, draft.version)
                     self.assertIsNone(repository.get_classification_preview(draft.revision_id))
-                status, created = request(
-                    api,
-                    collection,
-                    method="POST",
-                    body={"expectedVersion": draft.version, "object": policy()},
-                )
+                with patch.dict("os.environ", {"TMDB_TOKEN": "fixture-provider-token"}):
+                    status, created = request(
+                        api,
+                        collection,
+                        method="POST",
+                        body={"expectedVersion": draft.version, "object": policy()},
+                    )
                 self.assertEqual(status, 200)
                 self.assertEqual(created["status"], "active")
                 active = managed.active()

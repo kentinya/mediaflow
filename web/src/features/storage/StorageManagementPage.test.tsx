@@ -3087,10 +3087,29 @@ describe("Storage lifecycle actions", () => {
     );
   });
 
-  it("retains copy input across stale verification and requires an explicit Save again", async () => {
+  it("retains copy input when only deployment readiness changes during stale recovery and requires an explicit Save again", async () => {
     let stale = true;
     const fetchMock = stubWorkspace({
       items: [STORAGE_SMB],
+      editProjection: () =>
+        stale
+          ? SMB_EDIT_PROJECTION
+          : {
+              ...SMB_EDIT_PROJECTION,
+              active: {
+                ...SMB_EDIT_PROJECTION.active,
+                revisionId: "rev-2",
+                revisionSequence: 3,
+                digest: "digest-2",
+              },
+              storage: {
+                ...SMB_EDIT_PROJECTION.storage,
+                secretReadiness: STORAGE_SMB.secretReadiness.map((entry) => ({
+                  ...entry,
+                  state: "SET",
+                })),
+              },
+            },
       onSave: () => {
         if (stale) {
           stale = false;
@@ -4476,9 +4495,11 @@ describe("Storage Add/Edit drawer", () => {
     expect(summary).toMatch(
       /表单未展示的\s*1\s*个受支持选项将按当前 Active 原样保留/,
     );
-    // An unavailable deployment-owned credential reference is an actionable
-    // warning before Save, not a silent later failure.
-    expect(summary).toContain("部署尚未注入这些凭据引用:MF_NAS_PASSWORD");
+    expect(summary).toContain("MF_NAS_PASSWORD (UNSET)");
+    expect(summary).not.toContain("部署尚未注入这些凭据引用");
+    expect(summary).toContain(
+      "保存只校验配置，不检查凭据或连接。保存后可用「查看」检查连接和读取。",
+    );
 
     await userEvent.click(form.getByRole("button", { name: "保存并激活" }));
     await waitFor(() =>

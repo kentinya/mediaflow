@@ -469,23 +469,24 @@ class ManagedNamingPolicyJourneyTests(unittest.TestCase):
                         self.assertEqual(unchanged.digest, draft.digest)
                         self.assertEqual(unchanged.document, original_document)
                         self.assertIsNone(repository.get_naming_preview(draft.revision_id))
-                status, created = request(
-                    api,
-                    collection,
-                    method="POST",
-                    body={
-                        "expectedVersion": draft.version,
-                        "object": {
-                            "id": "managed-movie",
-                            "name": "Managed movie",
-                            "mediaTypeMode": "movie",
-                            "directoryTemplate": "{title} ({year})",
-                            "filenameTemplate": "{title} ({year}).{ext}",
-                            "missingVariableStrategy": "omit_token",
-                            "enabled": True,
+                with patch.dict("os.environ", {"TMDB_TOKEN": "fixture-provider-token"}):
+                    status, created = request(
+                        api,
+                        collection,
+                        method="POST",
+                        body={
+                            "expectedVersion": draft.version,
+                            "object": {
+                                "id": "managed-movie",
+                                "name": "Managed movie",
+                                "mediaTypeMode": "movie",
+                                "directoryTemplate": "{title} ({year})",
+                                "filenameTemplate": "{title} ({year}).{ext}",
+                                "missingVariableStrategy": "omit_token",
+                                "enabled": True,
+                            },
                         },
-                    },
-                )
+                    )
                 self.assertEqual(status, 200)
                 self.assertEqual(created["status"], "active")
                 active = managed.active()

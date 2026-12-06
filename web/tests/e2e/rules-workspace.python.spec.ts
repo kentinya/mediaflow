@@ -385,6 +385,47 @@ test.describe("Rules workspace experience (real Python)", () => {
     expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
   });
 
+  test("[Task63.4] saves and enables a TMDB policy with local validation only", async ({
+    page,
+  }) => {
+    const calls = recordApiCalls(page);
+    await connectOn(page, "/rules?section=metadataPolicies");
+    await page.getByRole("button", { name: "添加元数据策略" }).click();
+    const dialog = page.getByRole("dialog", { name: "添加元数据策略" });
+    const id = "offline-metadata-policy";
+    const name = "仅保存元数据策略";
+    await dialog.getByLabel(/^ID/).fill(id);
+    await dialog.getByLabel(/^名称/).fill(name);
+    const save = dialog.getByRole("button", { name: "保存", exact: true });
+    await save.click();
+    await expect(dialog).toHaveCount(0);
+    const row = page.getByRole("row", { name: /offline-metadata-policy/ });
+    await expect(row).toContainText(name);
+    await expect(row).toContainText("已启用");
+    await row.getByRole("button", { name: "停用", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "停用元数据策略" })
+      .getByRole("button", { name: "确认停用", exact: true })
+      .click();
+    await expect(row).toContainText("已停用");
+    await row.getByRole("button", { name: "启用", exact: true }).click();
+    await page
+      .getByRole("group", { name: "确认启用对象" })
+      .getByRole("button", { name: "确认", exact: true })
+      .click();
+    await expect(row).toContainText("已启用");
+    expect(
+      calls.filter((entry) => entry.path.includes("/analysis/")),
+    ).toHaveLength(0);
+    expect(
+      calls.filter(
+        (entry) =>
+          entry.method === "POST" &&
+          entry.path.endsWith("/objects/metadataPolicies"),
+      ),
+    ).toHaveLength(1);
+  });
+
   test("metadata policies expose two independent diagnostics without an automatic Provider call", async ({
     page,
   }) => {
@@ -1797,7 +1838,7 @@ const rulesTabs = [
 ];
 
 test.describe("新版整理规则 (real Python)", () => {
-  test("新版规则清单：首次设置、无 Active、显式初始化与五类真实空态", async ({
+  test("新版规则清单：启动自动首发、首次登录与五类真实空态", async ({
     page,
     request,
   }) => {
@@ -1855,22 +1896,11 @@ test.describe("新版整理规则 (real Python)", () => {
         .getByRole("button", { name: "Organizing rules" })
         .or(page.getByRole("link", { name: "Organizing rules" }))
         .click();
-      await expect(
-        page.getByRole("heading", { name: "尚无 Active 配置" }),
-      ).toBeVisible();
-      await expect(page.getByText("暂无识别配置。")).toHaveCount(0);
-      // The handoff is the ordinary Settings path: the family address rides
-      // the browser's own history, not a rules-specific return parameter.
-      const settingsHandoff = page.getByRole("link", {
-        name: "前往系统设置初始化配置",
-      });
-      await expect(settingsHandoff).toHaveAttribute("href", "/configuration");
-      await settingsHandoff.click();
-      // Settings owns whole-instance initialization only: no rule readiness,
-      // object, count or gap is part of its content area.
+      await expect(page.getByText("暂无识别配置。")).toBeVisible();
+      await page.getByRole("link", { name: "Configuration" }).click();
       await expect(
         page.getByRole("button", { name: "初始化为空配置" }),
-      ).toBeVisible();
+      ).toHaveCount(0);
       await page.getByRole("button", { name: "配置工具", exact: true }).click();
       await page
         .locator("summary")
@@ -1883,8 +1913,9 @@ test.describe("新版整理规则 (real Python)", () => {
       await expect(
         page.getByRole("heading", { name: "配置身份" }),
       ).toBeVisible();
-      await page.getByRole("button", { name: "初始化为空配置" }).click();
-      await expect(page.getByText("配置已初始化")).toBeVisible();
+      await expect(page.getByLabel("配置状态摘要")).toContainText(
+        "空配置已生效",
+      );
       // The shared sidebar still opens the workspace directly.
       await expect(
         page.getByRole("link", { name: "Organizing rules" }),

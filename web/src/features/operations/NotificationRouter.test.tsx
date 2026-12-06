@@ -271,29 +271,6 @@ describe("V2 Notification direct publication", () => {
     const { calls } = recordingFetch((call) => {
       if (
         call.method === "POST" &&
-        call.url === `/api/operations/notifications/webhooks/new-webhook/test`
-      ) {
-        return jsonResponse({
-          testId: "test-new",
-          testEvidenceId: "evidence-new",
-          webhook: webhookDocument({ id: "new-webhook" }),
-          revision: {
-            revisionId: ACTIVE_REVISION,
-            version: 3,
-            status: "active",
-          },
-          outcome: "success",
-          category: "http_204",
-          responseStatus: 204,
-          message: "delivered",
-          durableState: "no_delivery_created_no_configuration_change",
-          sideEffects: "none",
-          retrySafe: true,
-          nextAction: "apply the tested form",
-        });
-      }
-      if (
-        call.method === "POST" &&
         call.url ===
           `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks`
       ) {
@@ -322,8 +299,6 @@ describe("V2 Notification direct publication", () => {
     );
     const eventOptions = view.getAllByRole("checkbox");
     await userEvent.click(eventOptions[0]);
-    await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    expect(await view.findByText(/签名测试成功/)).toBeVisible();
     await userEvent.click(view.getByRole("button", { name: "保存" }));
     await waitFor(() => {
       const write = calls.find(
@@ -333,12 +308,13 @@ describe("V2 Notification direct publication", () => {
           call.method === "POST",
       );
       expect(write).toBeDefined();
+      expect(write?.body).not.toHaveProperty("testEvidenceId");
       expect(write?.body).toMatchObject({
         expectedVersion: 3,
-        testEvidenceId: "evidence-new",
       });
     });
     expect(calls.some((call) => call.url.includes("/successor"))).toBe(false);
+    expect(calls.some((call) => call.url.endsWith("/test"))).toBe(false);
   });
 
   it("keeps the first attempted leave when another navigation arrives during confirmation", async () => {
@@ -374,7 +350,7 @@ describe("V2 Notification direct publication", () => {
     expect(calls.some((call) => call.method !== "GET")).toBe(false);
   });
 
-  it("applies the Active form and never posts draft or activation routes", async () => {
+  it("saves after a failed diagnostic without draft or activation routes", async () => {
     const { calls } = recordingFetch((call) => {
       if (
         call.method === "POST" &&
@@ -382,7 +358,7 @@ describe("V2 Notification direct publication", () => {
       ) {
         return jsonResponse({
           testId: "test-edit",
-          testEvidenceId: "evidence-edit",
+          testEvidenceId: null,
           webhook: webhookDocument({
             url: "https://example.invalid/hooks/updated",
           }),
@@ -391,14 +367,14 @@ describe("V2 Notification direct publication", () => {
             version: 3,
             status: "active",
           },
-          outcome: "success",
-          category: "http_204",
-          responseStatus: 204,
-          message: "delivered",
+          outcome: "failure",
+          category: "timeout",
+          responseStatus: null,
+          message: "receiver timed out",
           durableState: "no_delivery_created_no_configuration_change",
           sideEffects: "none",
           retrySafe: true,
-          nextAction: "apply the tested form",
+          nextAction: "check the receiver",
         });
       }
       if (
@@ -423,7 +399,7 @@ describe("V2 Notification direct publication", () => {
     await userEvent.clear(url);
     await userEvent.type(url, "https://example.invalid/hooks/updated");
     await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    expect(await view.findByText(/签名测试成功/)).toBeVisible();
+    expect(await view.findByText(/签名测试失败/)).toBeVisible();
     await userEvent.click(view.getByRole("button", { name: "保存" }));
     await waitFor(() => {
       const write = calls.find(
@@ -433,9 +409,9 @@ describe("V2 Notification direct publication", () => {
             `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks/${WEBHOOK_ID}`,
       );
       expect(write).toBeDefined();
+      expect(write?.body).not.toHaveProperty("testEvidenceId");
       expect(write?.body).toMatchObject({
         expectedVersion: 3,
-        testEvidenceId: "evidence-edit",
         object: {
           url: "https://example.invalid/hooks/updated",
         },
@@ -503,24 +479,7 @@ describe("V2 Notification direct publication", () => {
             409,
           );
         }
-        return jsonResponse({
-          testId: "test-new-after-read",
-          testEvidenceId: "evidence-new-after-read",
-          webhook: webhookDocument({ id: "new-webhook" }),
-          revision: {
-            revisionId: NEW_REVISION,
-            version: 4,
-            status: "active",
-          },
-          outcome: "success",
-          category: "http_204",
-          responseStatus: 204,
-          message: "delivered",
-          durableState: "no_delivery_created_no_configuration_change",
-          sideEffects: "none",
-          retrySafe: true,
-          nextAction: "apply the tested form",
-        });
+        throw new Error("unexpected repeat of the diagnostic");
       }
       if (
         call.method === "POST" &&
@@ -552,7 +511,7 @@ describe("V2 Notification direct publication", () => {
     );
     await userEvent.click(view.getAllByRole("checkbox")[0]);
     await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    expect(await view.findByText(/本次测试请求没有发往接收方/)).toBeVisible();
+    expect(await view.findByText(/测试请求未发往接收方/)).toBeVisible();
     expect(view.getByText("签名测试没有发出", { exact: true })).toBeVisible();
     expect(view.getByLabelText("最大尝试次数")).toHaveValue("5");
     expect(view.getByRole("button", { name: "发送签名测试" })).toBeDisabled();
@@ -567,10 +526,6 @@ describe("V2 Notification direct publication", () => {
     expect(view.getByText(/本次签名测试没有发出/)).toBeVisible();
     expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
     expect(view.getByRole("button", { name: "发送签名测试" })).toBeEnabled();
-    expect(view.getByRole("button", { name: "保存" })).toBeDisabled();
-
-    await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    expect(await view.findByText(/签名测试成功/)).toBeVisible();
     expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
     await userEvent.click(view.getByRole("button", { name: "保存" }));
     await waitFor(() => {
@@ -583,9 +538,9 @@ describe("V2 Notification direct publication", () => {
       expect(write).toBeDefined();
       expect(write?.body).toMatchObject({
         expectedVersion: 4,
-        testEvidenceId: "evidence-new-after-read",
       });
     });
+    expect(calls.filter((call) => call.url.endsWith("/test"))).toHaveLength(1);
     expect(
       calls.filter(
         (call) =>
@@ -657,7 +612,7 @@ describe("V2 Notification direct publication", () => {
     );
     await userEvent.click(view.getAllByRole("checkbox")[0]);
     await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    expect(await view.findByText(/本次测试请求没有发往接收方/)).toBeVisible();
+    expect(await view.findByText(/测试请求未发往接收方/)).toBeVisible();
 
     await userEvent.click(view.getByRole("button", { name: "读取最新配置" }));
     expect(
@@ -678,7 +633,7 @@ describe("V2 Notification direct publication", () => {
     await userEvent.click(view.getByRole("button", { name: "读取最新配置" }));
     expect(await view.findByText(/已读取最新配置（版本 4）/)).toBeVisible();
     expect(view.getByRole("button", { name: "发送签名测试" })).toBeEnabled();
-    expect(view.getByRole("button", { name: "保存" })).toBeDisabled();
+    expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
     expect(readAttempts).toBe(2);
     expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
   });

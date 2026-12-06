@@ -459,9 +459,7 @@ class DestinationPrecheckActivationTests(unittest.TestCase):
                 self.assertEqual(stored.configuration_snapshot_id, activated.revision_id)
                 self.assertEqual(stored.configuration_snapshot_digest, activated.digest)
 
-    def test_set_to_unset_credential_readiness_blocks_checked_activation_through_api(
-        self,
-    ) -> None:
+    def test_changed_remote_storage_publishes_without_a_token_after_earlier_checks(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "source").mkdir()
@@ -537,28 +535,29 @@ class DestinationPrecheckActivationTests(unittest.TestCase):
                     bootstrap_document=document,
                 )
                 endpoint = "/api/configuration/publish"
+                changed = _canonical_document(document)
+                changed["storages"][1]["rootPath"] = "new-remote-media"
                 with patch.dict(
                     os.environ,
                     {"MEDIAFLOW_TEST_OPENLIST_TOKEN": ""},
                 ):
-                    status, blocked = request(
+                    status, published = request(
                         api,
                         endpoint,
                         method="POST",
                         body={
-                            "document": _canonical_document(document),
+                            "document": changed,
                             "expectedActiveRevisionId": activated.revision_id,
                             "expectedActiveVersion": activated.revision_sequence,
                             "expectedActiveDigest": activated.digest,
                         },
                     )
-                self.assertEqual(status, 409, blocked)
-                self.assertEqual(blocked["error"]["code"], "resource_library_storage_check_failed")
-                self.assertIn("media-target", repr(blocked))
-                self.assertEqual(blocked["error"]["details"]["durableState"], "active_preserved")
-                self.assertLessEqual(len(blocked["error"]["message"]), 384)
-                self.assertNotIn("unit-token", repr(blocked))
-                self.assertEqual(managed.active().revision_id, activated.revision_id)
+                self.assertEqual(status, 200, published)
+                current = managed.active()
+                self.assertEqual(current.revision_id, published["revisionId"])
+                self.assertEqual(current.base_active_revision_id, activated.revision_id)
+                self.assertEqual(current.document["storages"][1], changed["storages"][1])
+                self.assertNotIn("unit-token", repr(published))
                 self.assertFalse(
                     any(
                         revision.status.value in {"draft", "validated"}
@@ -983,11 +982,9 @@ class DestinationPrecheckActivationTests(unittest.TestCase):
                 # schema 54 adds the Task-owned scheduling facts.
                 self.assertEqual(RUNTIME_SCHEMA_VERSION, SCHEMA_VERSION)
 
-    def test_api_apply_requires_activation_authority_and_publishes_checked(self) -> None:
+    def test_api_apply_requires_activation_authority_and_publishes_without_checks(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "source").mkdir(parents=True, exist_ok=True)
-            (root / "target" / "Movies").mkdir(parents=True, exist_ok=True)
             document = self._document(root)
             with (
                 SQLiteConfigurationRepository(root / "configuration.sqlite3") as repository,
@@ -1031,13 +1028,16 @@ class DestinationPrecheckActivationTests(unittest.TestCase):
                 self.assertIsNone(managed.active())
                 self.assertEqual(repository.list_revisions(), ())
 
-                status, published = request(
-                    api,
-                    endpoint,
-                    method="POST",
-                    body={"document": document},
-                )
+                with patch.dict(os.environ, {"TMDB_ACCESS_TOKEN": "test-token"}):
+                    status, published = request(
+                        api,
+                        endpoint,
+                        method="POST",
+                        body={"document": document},
+                    )
                 self.assertEqual(status, 200, published)
                 self.assertTrue(published["published"])
                 self.assertEqual(published["status"], "active")
                 self.assertEqual(managed.active().revision_id, published["revisionId"])
+                self.assertIsNone(repository.get_destination_precheck(published["revisionId"]))
+                self._assert_runtime_empty(root / "runtime.sqlite3")

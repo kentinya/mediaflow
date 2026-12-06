@@ -57,7 +57,7 @@ test.beforeEach(async ({ page }) => {
   await page.request.post("/__harness__/restore-source-media");
 });
 
-test("views, adds and edits through centered cards with exact readback", async ({
+test("[Task63.2][Task63.5] views, adds and edits a missing mount through centered cards", async ({
   page,
 }) => {
   const mutations: string[] = [];
@@ -140,8 +140,15 @@ test("views, adds and edits through centered cards with exact readback", async (
   await expect(edit.getByLabel("存储 ID *")).toHaveValue(storageId);
   await edit.getByLabel("名称 *").fill("浏览器存储卡已编辑");
   await edit.getByRole("button", { name: "下一步" }).click();
+  const missingRoot = `/tmp/mediaflow-task63-2-${crypto.randomUUID()}`;
+  await edit.getByLabel("根路径 *").fill(missingRoot);
   await edit.getByRole("button", { name: "下一步" }).click();
   await edit.getByRole("button", { name: "下一步" }).click();
+  await expect(
+    edit.getByText(
+      "保存只校验配置，不检查凭据或连接。保存后可用「查看」检查连接和读取。",
+    ),
+  ).toBeVisible();
   const putBefore = mutations.filter((entry) =>
     entry.startsWith("PUT /api/storages"),
   ).length;
@@ -162,7 +169,160 @@ test("views, adds and edits through centered cards with exact readback", async (
     .click();
   const reopened = card(page, `编辑存储 ${storageId}`);
   await expect(reopened.getByLabel("名称 *")).toHaveValue("浏览器存储卡已编辑");
+  await reopened.getByRole("button", { name: "下一步" }).click();
+  await expect(reopened.getByLabel("根路径 *")).toHaveValue(missingRoot);
   await reopened.getByRole("button", { name: "取消" }).click();
+  expect(mutations.filter((entry) => entry.endsWith("/check"))).toHaveLength(1);
+
+  const check = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.endsWith(`/${storageId}/check`),
+  );
+  await page.getByRole("button", { name: "查看 浏览器存储卡已编辑" }).click();
+  expect(await (await check).json()).toMatchObject({
+    status: "failed",
+    failureCategory: "not_found",
+  });
+  await expect(
+    page.getByRole("dialog", { name: "存储详情 浏览器存储卡已编辑" }),
+  ).toContainText(missingRoot);
+});
+
+test("[Task63.4][Task63.5] adds OpenList without a token and reads back its readiness", async ({
+  page,
+}) => {
+  await openStorage(page);
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  const form = card(page, "添加存储");
+  const tokenEnv = "MF_TASK634_BROWSER_OPENLIST";
+  const name = "未注入令牌的 OpenList";
+  await form.getByLabel("名称 *").fill(name);
+  await form.getByLabel("存储 ID *").fill("offline-openlist");
+  await form.getByLabel("存储类型 *").selectOption("openlist");
+  await form.getByRole("button", { name: "下一步" }).click();
+  await form.getByLabel(/服务地址/).fill("https://storage.example.invalid");
+  await form.getByLabel(/令牌环境变量/).fill(tokenEnv);
+  await form.getByRole("button", { name: "下一步" }).click();
+  await form.getByRole("button", { name: "下一步" }).click();
+  await expect(
+    form.getByText(/保存只校验配置，不检查凭据或连接/),
+  ).toBeVisible();
+  await form.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  const row = page.getByRole("row", { name: /offline-openlist/ });
+  await expect(row).toContainText(name);
+  await row.getByRole("button", { name: `编辑 ${name}` }).click();
+  const edit = card(page, "编辑存储 offline-openlist");
+  await edit.getByRole("button", { name: /4 确认/ }).click();
+  await expect(
+    edit.getByText(`凭据引用就绪: ${tokenEnv} (UNSET)`, { exact: false }),
+  ).toBeVisible();
+  await expect(edit.getByText(/部署尚未注入这些凭据引用/)).toHaveCount(0);
+});
+
+test("[Task63.5] SMB saves without credentials and View reports their absence", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 840 });
+  await openStorage(page);
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  const form = card(page, "添加存储");
+  await form.getByLabel("名称 *").fill("缺凭据的 SMB");
+  await form.getByLabel("存储 ID *").fill("offline-smb");
+  await form.getByLabel("存储类型 *").selectOption("smb");
+  await form.getByRole("button", { name: "下一步" }).click();
+  await form.getByLabel("根路径 *").fill("media");
+  await form.getByLabel(/主机地址/).fill("nas.invalid");
+  await form.getByLabel(/共享名称/).fill("movies");
+  await form.getByLabel(/用户名环境变量/).fill("MF_TASK63_MISSING_USER");
+  await form.getByLabel(/密码环境变量/).fill("MF_TASK63_MISSING_PASSWORD");
+  await form.getByRole("button", { name: "下一步" }).click();
+  await form.getByRole("button", { name: "下一步" }).click();
+  await expect(
+    form.getByText(
+      "保存只校验配置，不检查凭据或连接。保存后可用「查看」检查连接和读取。",
+    ),
+  ).toBeVisible();
+  const checks: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && path.endsWith("/offline-smb/check"))
+      checks.push(path);
+  });
+  const published = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/storages",
+  );
+  await form.getByRole("button", { name: "保存", exact: true }).click();
+  const response = await published;
+  expect(response.status()).toBe(200);
+  const saved = await response.json();
+  expect(saved.storage).toMatchObject({
+    id: "offline-smb",
+    enabled: true,
+    options: {
+      usernameEnv: "MF_TASK63_MISSING_USER",
+      passwordEnv: "MF_TASK63_MISSING_PASSWORD",
+    },
+    secretReadiness: [],
+  });
+  await expect(form).toHaveCount(0);
+  const row = page.getByRole("row", { name: /offline-smb/ });
+  await expect(row).toContainText("缺凭据的 SMB");
+  expect(checks).toHaveLength(0);
+
+  const check = page.waitForResponse(
+    (result) =>
+      result.request().method() === "POST" &&
+      new URL(result.url()).pathname.endsWith("/offline-smb/check"),
+  );
+  await row.getByRole("button", { name: "查看 缺凭据的 SMB" }).click();
+  const checked = await check;
+  expect(checked.request().postDataJSON()).toMatchObject({
+    expectedRevisionId: saved.active.revisionId,
+  });
+  expect(await checked.json()).toMatchObject({
+    status: "failed",
+    failureCategory: "missing_secret",
+  });
+  const detail = card(page, "存储详情 缺凭据的 SMB");
+  await expect(
+    detail.getByRole("alert", { name: "存储详情问题" }),
+  ).toContainText("请修正凭据引用或部署凭据，再重新查看。");
+  for (const field of ["usernameEnv", "passwordEnv"]) {
+    await expect(
+      detail
+        .getByRole("listitem")
+        .filter({ hasText: field })
+        .getByText("缺失", { exact: true }),
+    ).toBeVisible();
+  }
+  expect(checks).toHaveLength(1);
+});
+
+test("[Task63.2] editing a referenced Storage cannot disable it", async ({
+  page,
+}) => {
+  await openStorage(page);
+  await page.getByRole("button", { name: "编辑 Source", exact: true }).click();
+  const edit = card(page, "编辑存储 source-storage");
+  await edit.getByRole("button", { name: "下一步" }).click();
+  await edit.getByRole("button", { name: "下一步" }).click();
+  await edit.getByRole("checkbox", { name: /启用/ }).uncheck();
+  await edit.getByRole("button", { name: "下一步" }).click();
+  const refused = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      new URL(response.url()).pathname === "/api/storages/source-storage",
+  );
+  await edit.getByRole("button", { name: "保存并激活" }).click();
+  expect((await refused).status()).toBe(409);
+  await expect(edit.getByText(/请先改绑或停用资源库「source」/)).toBeVisible();
+  const current = await page.request.get("/api/storages/source-storage/edit", {
+    headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+  });
+  expect(current.ok()).toBe(true);
+  expect((await current.json()).storage.enabled).toBe(true);
 });
 
 test("keeps Add and Edit rail and one form viewport aligned at both widths", async ({

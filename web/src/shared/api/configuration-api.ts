@@ -177,18 +177,6 @@ export const fetchConfigurationStatus = (
     fetchImpl,
   );
 
-/** Explicitly publish an empty managed configuration for a new instance. */
-export const initializeConfiguration = (
-  token: string | null,
-  fetchImpl?: FetchLike,
-) =>
-  request<Record<string, unknown>>(
-    token,
-    "/api/configuration/initialize",
-    { method: "POST", body: "{}" },
-    fetchImpl,
-  );
-
 /** Validate and atomically publish one complete configuration document. */
 export const publishConfiguration = (
   token: string | null,

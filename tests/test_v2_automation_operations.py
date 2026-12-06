@@ -18,11 +18,13 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from mediaflow.application.automation import IntervalScheduler
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
@@ -230,12 +232,13 @@ class AutomationOperatorJourneyTests(unittest.TestCase):
                     bootstrap_document=document,
                 )
                 publishing_api._fixture_session_cookies = session_cookies
-                status, active = _request(
-                    publishing_api,
-                    "/api/configuration/publish",
-                    method="POST",
-                    body={"document": document},
-                )
+                with patch.dict(os.environ, {"TMDB_TOKEN": "fixture-token"}):
+                    status, active = _request(
+                        publishing_api,
+                        "/api/configuration/publish",
+                        method="POST",
+                        body={"document": document},
+                    )
                 self.assertEqual(status, 200, active)
                 api = MediaFlowApi(
                     runtime,
@@ -475,12 +478,13 @@ class AutomationDisabledScheduleJourneyTests(unittest.TestCase):
                     bootstrap_document=document,
                 )
                 api._fixture_session_cookies = {ADMIN_TOKEN: accounts.cookie("admin")}
-                status, active = _request(
-                    api,
-                    "/api/configuration/publish",
-                    method="POST",
-                    body={"document": document},
-                )
+                with patch.dict(os.environ, {"TMDB_TOKEN": "fixture-token"}):
+                    status, active = _request(
+                        api,
+                        "/api/configuration/publish",
+                        method="POST",
+                        body={"document": document},
+                    )
                 self.assertEqual(200, status, active)
                 value = SimpleNamespace(
                     api=api,

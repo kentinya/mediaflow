@@ -2,7 +2,7 @@
  * V2 Webhook definition create card.
  *
  * The card opens over the Notification definition list. It composes the
- * existing managed configuration object route: the tested bounded document is
+ * existing managed configuration object route: the bounded document is
  * validated and published as the new immutable Active at its advertised
  * optimistic version. Only canonical Webhook fields are submitted; the
  * server's canonical validator rejects unknown fields, literal secrets, unsafe
@@ -41,6 +41,7 @@ import {
   webhookFormIssues,
   type WebhookFormValues,
   isUnknownCommandResult,
+  unknownTestMessage,
 } from "./notification-presentation";
 import {
   NotificationCard,
@@ -83,6 +84,10 @@ export function NotificationNewPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [webhookId, setWebhookId] = useState("");
+  const [idRefusal, setIdRefusal] = useState<{
+    readonly id: string;
+    readonly revisionId: string;
+  } | null>(null);
   const [form, setForm] = useState<WebhookFormValues>(INITIAL_FORM);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [showIssues, setShowIssues] = useState(false);
@@ -90,7 +95,6 @@ export function NotificationNewPage() {
   const [testResult, setTestResult] = useState<{
     readonly context: string;
     readonly success: boolean;
-    readonly evidenceId: string | null;
     readonly message: string;
   } | null>(null);
   const [pendingApply, setPendingApply] =
@@ -131,14 +135,12 @@ export function NotificationNewPage() {
       expectedVersion: number;
       object: Record<string, unknown>;
       webhookId: string;
-      testEvidenceId: string;
       submissionId: string;
     }) =>
       createWebhookDefinition(token, {
         revisionId: input.revisionId,
         expectedVersion: input.expectedVersion,
         object: input.object,
-        testEvidenceId: input.testEvidenceId,
         submissionId: input.submissionId,
       }),
     retry: false,
@@ -201,22 +203,28 @@ export function NotificationNewPage() {
       setPendingApply(null);
       setAwaitingVerification(false);
       setShowIssues(true);
+      if (result.code === "webhook_id_already_exists") {
+        setIdRefusal({ id: input.webhookId, revisionId: input.revisionId });
+        setRefusalStage(null);
+        setError(null);
+        return;
+      }
       if (result.status === 409) {
-        // The baseline version or the tested evidence is no longer current.
-        // Keep every input, drop the stale test conclusion and require an
-        // explicit read plus a fresh signed test before another submission.
         setTestResult(null);
         setRefusalStage("create");
         setReadLatestRequired(true);
         setError(
-          "定义没有发布：本次没有创建。配置在你编辑期间已经变化，或签名测试证据与当前表单不一致。请先读取最新配置，读取后须对当前表单重新完成签名测试才能保存；服务端保留了胜出的版本。",
+          "配置在你填写期间已更新，本次没有创建。请读取最新配置，再保存保留的输入。",
         );
         return;
       }
       setRefusalStage(null);
       setReadLatestRequired(false);
       setError(
-        `定义没有发布（${result.code}）。修正表单后重试；系统没有自动重试。`,
+        result.code === "configuration_credential_missing" &&
+          result.details?.nextAction
+          ? result.details.nextAction
+          : `定义没有发布（${result.code}）。修正表单后重试。`,
       );
     },
   });
@@ -245,7 +253,6 @@ export function NotificationNewPage() {
         setTestResult({
           context: input.context,
           success: result.model.outcome === "success",
-          evidenceId: result.model.testEvidenceId,
           message:
             result.model.outcome === "success"
               ? `签名测试成功。${result.model.message} 下一步：${result.model.nextAction}`
@@ -254,20 +261,23 @@ export function NotificationNewPage() {
         return;
       }
       if (result.code === "configuration_version_conflict") {
-        // The signed test is bound to the exact revision the form was opened
-        // against. Nothing was sent to the receiver, so keep every input and
-        // require an explicit read plus a fresh test before saving.
         setTestResult(null);
         setRefusalStage("test");
         setReadLatestRequired(true);
-        setError(
-          "签名测试没有发出：生效配置在你编辑期间已经变化，本次测试请求没有发往接收方。请先读取最新配置，读取成功后对当前表单重新完成签名测试；通过后才能保存。",
-        );
+        setError("生效配置已更新，测试请求未发往接收方。请先读取最新配置。");
         return;
       }
       setRefusalStage(null);
       setReadLatestRequired(false);
-      setError(`测试没有执行（${result.code}）。系统没有自动重试。`);
+      if (isUnknownCommandResult(result.status, result.code)) {
+        setTestResult({
+          context: input.context,
+          success: false,
+          message: unknownTestMessage(),
+        });
+        return;
+      }
+      setError(`测试没有执行（${result.code}）。`);
     },
   });
 
@@ -284,6 +294,7 @@ export function NotificationNewPage() {
     onClose: closeCard,
     onDiscard: () => {
       setWebhookId("");
+      setIdRefusal(null);
       setForm(INITIAL_FORM);
       setTouched(new Set());
       setShowIssues(false);
@@ -430,8 +441,8 @@ export function NotificationNewPage() {
     if (query.isFetching || busy) return;
     const refusedTest = refusalStage === "test";
     const readFailed = refusedTest
-      ? "签名测试没有发出：读取最新配置失败，表单输入仍保留。恢复读取后重试；读取成功后需对当前表单重新完成签名测试。"
-      : "定义没有创建：读取最新配置失败，表单输入仍保留。恢复读取后重试；读取成功后需对当前表单重新完成签名测试。";
+      ? "签名测试没有发出：读取最新配置失败，表单输入仍保留。恢复读取后重试。"
+      : "定义没有创建：读取最新配置失败，表单输入仍保留。恢复读取后重试。";
     try {
       const refreshed = await query.refetch();
       // A failed refetch keeps the last successful data, so the read outcome
@@ -448,8 +459,8 @@ export function NotificationNewPage() {
       const version = latest.activeConfiguration?.version ?? "未知";
       setError(
         refusedTest
-          ? `已读取最新配置（版本 ${version}）。本次签名测试没有发出；请对当前表单重新完成签名测试后再保存。`
-          : `已读取最新配置（版本 ${version}）。本次没有创建；请对当前表单重新完成签名测试后再保存。`,
+          ? `已读取最新配置（版本 ${version}）。本次签名测试没有发出。`
+          : `已读取最新配置（版本 ${version}）。`,
       );
     } catch {
       setError(readFailed);
@@ -457,13 +468,6 @@ export function NotificationNewPage() {
   };
 
   const issues = webhookFormIssues(form);
-  const testContext = `${form.url}\u0000${form.secretEnv}`;
-  const testedForCurrentForm =
-    testResult !== null &&
-    testResult.success &&
-    testResult.evidenceId !== null &&
-    testResult.context === testContext &&
-    webhookId.trim().length > 0;
   const fieldIssue = (field: string): string | null =>
     showIssues || touched.has(field)
       ? webhookFormIssueFor(issues, field as (typeof ALL_FORM_FIELDS)[number])
@@ -480,6 +484,25 @@ export function NotificationNewPage() {
     page !== null && create?.available === true && activeConfiguration !== null;
   const revisionId = activeConfiguration?.revisionId ?? null;
   const revisionVersion = activeConfiguration?.version ?? null;
+  const identifier = webhookId.trim();
+  const invalidIdentifier = !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(
+    identifier,
+  );
+  const identifierInUse =
+    (idRefusal?.id === identifier && idRefusal.revisionId === revisionId) ||
+    livePage?.items.some((item) => item.document.id === identifier) === true;
+  const identifierIssue = identifierInUse
+    ? "标识符已被占用。请更换标识符，再保存。"
+    : (showIssues || touched.has("id")) && invalidIdentifier
+      ? "标识符必须是以字母或数字开头的 1–64 个 URI 安全字符。"
+      : null;
+  const testContext = JSON.stringify([
+    revisionId,
+    revisionVersion,
+    webhookId.trim(),
+    form.url,
+    form.secretEnv,
+  ]);
 
   const title = "新建 Webhook";
   const titleId = "notification-new-title";
@@ -513,9 +536,13 @@ export function NotificationNewPage() {
                 form="notification-new-form"
                 disabled={
                   busy ||
+                  readDegraded ||
                   awaitingVerification ||
                   pendingApply !== null ||
-                  !testedForCurrentForm
+                  readLatestRequired ||
+                  issues.length > 0 ||
+                  identifier.length === 0 ||
+                  identifierInUse
                 }
               >
                 {createMutation.isPending ? "保存中…" : "保存"}
@@ -608,15 +635,16 @@ export function NotificationNewPage() {
                   busy ||
                   readDegraded ||
                   awaitingVerification ||
-                  pendingApply !== null
+                  pendingApply !== null ||
+                  identifierInUse
                 ) {
                   return;
                 }
                 if (readLatestRequired) {
                   setError(
                     refusalStage === "test"
-                      ? "本次签名测试没有发出。请先读取最新配置，再对当前表单重新完成签名测试。"
-                      : "本次没有创建。请先读取最新配置，再对当前表单重新完成签名测试。",
+                      ? "本次签名测试没有发出。请先读取最新配置。"
+                      : "本次没有创建。请先读取最新配置。",
                   );
                   return;
                 }
@@ -636,15 +664,7 @@ export function NotificationNewPage() {
                   setError("请修正标有说明的字段后再保存。");
                   return;
                 }
-                if (!testedForCurrentForm) {
-                  setError(
-                    "应用前必须对当前地址和签名引用成功完成一次签名测试。",
-                  );
-                  return;
-                }
-                if (
-                  !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(webhookId.trim())
-                ) {
+                if (invalidIdentifier) {
                   setError(
                     "标识符必须是以字母或数字开头的 1–64 个 URI 安全字符。",
                   );
@@ -670,7 +690,6 @@ export function NotificationNewPage() {
                   expectedVersion: revisionVersion,
                   object: buildWebhookObject(webhookId.trim(), form),
                   webhookId: webhookId.trim(),
-                  testEvidenceId: testResult.evidenceId,
                   submissionId,
                 });
               }}
@@ -759,14 +778,15 @@ export function NotificationNewPage() {
                       maxLength={64}
                       autoCapitalize="off"
                       spellCheck={false}
-                      aria-invalid={
-                        (showIssues || touched.has("id")) &&
-                        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(
-                          webhookId.trim(),
-                        )
+                      aria-invalid={identifierIssue !== null}
+                      aria-describedby={
+                        identifierIssue === null
+                          ? undefined
+                          : "notification-new-id-issue"
                       }
                       onChange={(event) => {
                         setWebhookId(event.target.value);
+                        setTestResult(null);
                         markTouched("id");
                       }}
                       onBlur={() => markTouched("id")}
@@ -774,14 +794,14 @@ export function NotificationNewPage() {
                     <p className="mf-notification-field-help">
                       1–64 个字母、数字、点、下划线或连字符；创建后不能修改。
                     </p>
-                    {(showIssues || touched.has("id")) &&
-                      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(
-                        webhookId.trim(),
-                      ) && (
-                        <p className="mf-notification-field-error">
-                          标识符必须是以字母或数字开头的 1–64 个 URI 安全字符。
-                        </p>
-                      )}
+                    {identifierIssue !== null && (
+                      <p
+                        className="mf-notification-field-error"
+                        id="notification-new-id-issue"
+                      >
+                        {identifierIssue}
+                      </p>
+                    )}
                   </div>
                   <div className="mf-notification-field mf-notification-field-full">
                     <label htmlFor="notification-new-url">HTTPS 接收地址</label>
@@ -798,6 +818,7 @@ export function NotificationNewPage() {
                       aria-describedby="notification-new-url-help"
                       onChange={(event) => {
                         setForm({ ...form, url: event.target.value });
+                        setTestResult(null);
                         markTouched("url");
                       }}
                       onBlur={() => markTouched("url")}
@@ -829,6 +850,7 @@ export function NotificationNewPage() {
                       aria-invalid={fieldIssue("secretEnv") !== null}
                       onChange={(event) => {
                         setForm({ ...form, secretEnv: event.target.value });
+                        setTestResult(null);
                         markTouched("secretEnv");
                       }}
                       onBlur={() => markTouched("secretEnv")}
@@ -998,7 +1020,7 @@ export function NotificationNewPage() {
               <section className="mf-notification-form-section">
                 <h3>签名测试</h3>
                 <p className="mf-notification-field-help">
-                  向接收地址发送一条测试消息。修改地址或密钥后，请重新测试。
+                  签名测试会向接收地址发送一条测试消息，不影响保存。修改地址或密钥后，测试结果不再适用。
                 </p>
                 <div className="mf-notification-actions">
                   <Button
@@ -1035,11 +1057,6 @@ export function NotificationNewPage() {
                   >
                     <p>{testResult.message}</p>
                   </StatusBanner>
-                )}
-                {!testedForCurrentForm && (
-                  <p className="mf-notification-inline-reason">
-                    测试成功后即可保存。
-                  </p>
                 )}
               </section>
             </form>

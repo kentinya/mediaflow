@@ -1875,51 +1875,33 @@ test.describe("Storage management", () => {
     ).toHaveAttribute("href", "/configuration?returnTo=storage");
   });
 
-  test("the setup handoff initializes one empty Active in Settings and returns to inventory", async ({
+  test("[Task63.1] Storage and Settings read the empty startup Active without writes", async ({
     page,
   }) => {
-    await resetStorage(page, "?noActive=1");
+    await resetStorage(page);
+    await page.request.post("/__test__/reset-rules?startup=1");
     await connect(page);
     await openStorageManagement(page);
+    const empty = page.getByText("当前 Active 配置中没有存储对象。");
+    await expect(empty).toBeVisible();
 
-    const setupWrites: string[] = [];
+    const writes: string[] = [];
     page.on("request", (request) => {
-      if (
-        request.method() !== "GET" &&
-        request.url().includes("/api/configuration")
-      )
-        setupWrites.push(
-          `${request.method()} ${new URL(request.url()).pathname}`,
-        );
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith("/api/") && request.method() !== "GET") {
+        writes.push(`${request.method()} ${path}`);
+      }
     });
-    await page.getByRole("link", { name: "去完成设置" }).click();
-    await expect(page).toHaveURL(/\/configuration\?returnTo=storage$/);
-    const statusSummary = page.getByRole("region", {
-      name: "配置状态摘要",
-    });
+    await page.getByRole("link", { name: "Configuration" }).click();
+    await page.getByRole("button", { name: "配置工具" }).click();
+    await expect(page.getByLabel("配置状态摘要")).toContainText("空配置已生效");
     await expect(
-      statusSummary.getByText("需要初始化", { exact: true }),
-    ).toBeVisible();
-    await expect(
-      statusSummary.getByRole("button", { name: "初始化为空配置" }),
-    ).toBeVisible();
-    // Merely opening Settings is a read. Initialization is a separate, visible
-    // operator action that publishes the empty Active exactly once.
-    expect(setupWrites).toEqual([]);
-    await statusSummary.getByRole("button", { name: "初始化为空配置" }).click();
-    await expect(page.getByText("配置已初始化", { exact: true })).toBeVisible();
-    await expect(
-      statusSummary.getByText("空配置已生效", { exact: true }),
-    ).toBeVisible();
-    expect(setupWrites).toEqual(["POST /api/configuration/initialize"]);
-
-    await page.getByRole("link", { name: "返回上一页" }).click();
-    await expect(page).toHaveURL(/\/storage$/);
-    await expect(page.getByRole("heading", { name: "存储管理" })).toBeVisible();
+      page.getByRole("button", { name: "初始化为空配置" }),
+    ).toHaveCount(0);
+    await openStorageManagement(page);
+    await expect(empty).toBeVisible();
     await expect(page.getByText("尚未完成首次设置")).toHaveCount(0);
-    await expect(
-      page.getByText("当前 Active 配置中没有存储对象。"),
-    ).toBeVisible();
+    expect(writes).toEqual([]);
   });
 
   test("setup navigation and return start no configuration or media work", async ({
