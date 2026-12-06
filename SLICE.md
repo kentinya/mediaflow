@@ -4,14 +4,14 @@
 Slice ID: 64
 Name: Storage Management Workspace and Operation Feedback
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: PLANNED
+Status: ACTIVE
 Base SHA: 045d42fbf89208895ee15b86d869d59370a9896f
 Implementation Head: NOT SET
 Working Branch: main
-Development Authorization: PLANNING ONLY
+Development Authorization: USER AUTHORIZED SLICE ACTIVATION AND FIRST TASK PLANNING
 Risk: High
 Target Test Level: T4
-Next Action: USER AUTHORIZES ACTIVATION
+Next Action: PLAN AND ACTIVATE TASK 64.1
 ```
 
 ## 用户目标与验收基准
@@ -27,7 +27,7 @@ Next Action: USER AUTHORIZES ACTIVATION
   对照进场、同卡切换及展开、主按钮等待、提示、退场和清单接入的顺序、位移、透明度、时长与缓动。
   未展示的权限和异常保持真实可恢复，不用样例伪造生效或失败。
 - 规划基线为上方已提交的 `main`，起始工作树干净，工作区与 Git 可写。Slice 39／50／61–63 与独立修正的
-  验收不重开。本规划不授权实施；`TASK.md` 保持无活动 Task。
+  验收不重开。用户授权激活 Slice 并由本轮代理代 B 规划和激活首个 Task；本轮不实施、不代行评审。
 - 依照 [当前存储旅程](docs/product-experience.md#storage-management-and-root-recovery)、
   [配置发布／存储合同](docs/architecture.md#storage-abstraction)、
   `REQ-STO-001–007`、`REQ-CONFIG-005/006/008/009`、`V2-UX-007/008`、
@@ -91,7 +91,7 @@ Next Action: USER AUTHORIZES ACTIVATION
 
 ## 最终验证与交接
 
-B 激活后再按实际代码划分 Task；建议按「清单、开卡与查看」「三种表单保存与原请求核对」
+Slice 激活后由 B 按实际代码划分 Task；建议按「清单、开卡与查看」「三种表单保存与原请求核对」
 「启停／移除与引用保护」评估，非 Task 授权。Developer 只跑直接受影响的验证；
 B 负责 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)，加现有 Storage 单测、命令与权限回归、
 `web/tests/e2e/storage-management.spec.ts`、`web/tests/e2e/storage-dialog.python.spec.ts` 的正式链路。

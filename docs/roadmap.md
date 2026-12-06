@@ -49,11 +49,11 @@ only in [the development workflow](development-workflow.md).
 | 61 — Unified Rules Workspace and Recognition Configuration | Ship the five-tab Rules workspace, retire Rules surfaces in System Settings, and deliver atomic recognition configuration, recognition-owned destination and exact non-replay feedback on a fresh deployment | PASS / CLOSED | Accepted main baseline `d4314c7f209fa3975b76d9d9783e0b3a231ab333`; independent A Final Review on 2026-12-06 through `fde0ae2410d751f7dbfc3f14e254e299e775e3b4`; no upgrade/migration |
 | 62 — Single Web Administrator and Two API Token Scopes | Offer read-only and administrator API tokens; preserve admitted work and enabled schedules across token changes | PASS / CLOSED | Independent A Final Review on 2026-12-06 through isolated implementation `a92b7ba90cf5073fa33d3c5942afdfe01252cc1b` and combined candidate `fde0ae2410d751f7dbfc3f14e254e299e775e3b4` |
 | 63 — Local Validation for All Configuration Saves and Publications | Automatically publish default Active on first startup; validate all saves, imports, replacements and Webhook changes locally and publish atomically without diagnostic probes or evidence | PASS / CLOSED | Independent A Final Review on 2026-12-06, Base `d4314c7f209fa3975b76d9d9783e0b3a231ab333` through implementation `bf37cfcfbb55a08dec2127dbfeb169fd54be916e`; integrated into main |
-| 64 — Storage Management Workspace and Operation Feedback | Rebuild the Storage management page 1:1 against the pinned offline design: inventory, all cards, operation timing, feedback, and readback; preserve local checked publication and read-only diagnostics | PLANNED | Accepted Storage foundations in Slices 39 and 50, and published configuration/authority in Slices 62–63 |
+| 64 — Storage Management Workspace and Operation Feedback | Rebuild the Storage management page 1:1 against the pinned offline design: inventory, all cards, operation timing, feedback, and readback; preserve local checked publication and read-only diagnostics | ACTIVE | Accepted Storage foundations in Slices 39 and 50, and published configuration/authority in Slices 62–63 |
 
 ## Current boundary
 
-[Slice 64](../SLICE.md) is **PLANNED**. No active implementation Task; activation awaits user authorization.
+[Slice 64](../SLICE.md) is **ACTIVE**. See [current Task](../TASK.md).
 
 ## Accepted boundary references
 
