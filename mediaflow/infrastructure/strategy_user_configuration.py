@@ -471,6 +471,26 @@ RECOGNITION_REFERENCE_SECTIONS = {
     "organizePolicy": "organizePolicies",
     "mediaLibraryId": "mediaLibraries",
 }
+_RECOGNITION_NAME_LIMIT = 512
+_RECOGNITION_DESCRIPTION_LIMIT = 1024
+
+
+class RecognitionFieldError(ValueError):
+    def __init__(
+        self,
+        message: str,
+        *,
+        field: str,
+        reason: str,
+        condition_group: int | None = None,
+        max_length: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.issue: dict[str, str | int] = {"field": field, "reason": reason}
+        if condition_group is not None:
+            self.issue["conditionGroup"] = condition_group
+        if max_length is not None:
+            self.issue["maxLength"] = max_length
 
 
 def _recognition_id(value: Mapping[str, Any], field: str) -> str:
@@ -488,8 +508,19 @@ def _recognition_type(value: Mapping[str, Any]) -> RecognitionType:
         raise ValueError(
             f"unsupported recognition configuration fields: {sorted(set(value) - supported)}"
         )
-    if len(name) > 512 or not isinstance(description, str) or len(description) > 1024:
-        raise ValueError("recognition configuration name or description is too long or invalid")
+    if not isinstance(description, str):
+        raise ValueError("recognition configuration description must be a string")
+    for field, text, limit in (
+        ("name", name, _RECOGNITION_NAME_LIMIT),
+        ("description", description, _RECOGNITION_DESCRIPTION_LIMIT),
+    ):
+        if len(text) > limit:
+            raise RecognitionFieldError(
+                f"recognition configuration {field} exceeds {limit} characters",
+                field=field,
+                reason="too_long",
+                max_length=limit,
+            )
     return RecognitionType(
         _recognition_id(value, "id"), name, description, _boolean(value, "enabled", True)
     )
@@ -499,10 +530,10 @@ def validate_recognition_configuration(value: Mapping[str, Any]) -> None:
     _recognition_matches(value, _recognition_type(value))
 
 
-class RecognitionMatchValueError(ValueError):
-    def __init__(self, group: int, error: RecognitionConditionValueError) -> None:
-        super().__init__(f"recognition group {group}: {error}")
-        self.issue = {"conditionGroup": group, "field": error.field.value, "reason": error.reason}
+class _EmptyRecognitionCondition(ValueError):
+    def __init__(self, depth: int) -> None:
+        super().__init__("recognition condition requires children")
+        self.reason = "empty_group" if depth == 0 else "empty_subgroup"
 
 
 def _recognition_matches(
@@ -522,8 +553,15 @@ def _match_rule(
     group_id = _recognition_id(value, "id")
     try:
         condition = parse_recognition_condition(value.get("condition"))
-    except RecognitionConditionValueError as error:
-        raise RecognitionMatchValueError(order + 1, error) from error
+    except (RecognitionConditionValueError, _EmptyRecognitionCondition) as error:
+        raise RecognitionFieldError(
+            f"recognition group {order + 1}: {error}",
+            field=error.field.value
+            if isinstance(error, RecognitionConditionValueError)
+            else "condition",
+            reason=error.reason,
+            condition_group=order + 1,
+        ) from error
     return RecognitionRule(
         group_id,
         group_id,
@@ -572,12 +610,12 @@ def parse_recognition_condition(value: object, *, depth: int = 0) -> Recognition
     if set(value) - {"operator", "children"}:
         raise ValueError("recognition match condition has unsupported logical fields")
     operator = LogicalOperator(_string(value, "operator"))
+    children = _objects(value, "children", required=False)
+    if operator is not LogicalOperator.ALWAYS and not children:
+        raise _EmptyRecognitionCondition(depth)
     return LogicalCondition(
         operator,
-        tuple(
-            parse_recognition_condition(child, depth=depth + 1)
-            for child in _objects(value, "children", required=False)
-        ),
+        tuple(parse_recognition_condition(child, depth=depth + 1) for child in children),
     )
 
 

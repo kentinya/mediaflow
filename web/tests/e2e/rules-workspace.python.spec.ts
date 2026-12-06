@@ -3052,7 +3052,9 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   await expect(edit.getByLabel("ID", { exact: true })).toHaveValue(id);
   await edit.getByRole("button", { name: /添加条件组/ }).click();
   await edit.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(edit.getByRole("alert")).toContainText("字段不合法");
+  await expect(edit.getByRole("alert")).toContainText(
+    "条件组 1 未添加条件。请添加条件或移除该组。",
+  );
   await edit.getByRole("button", { name: "添加条件", exact: true }).click();
   await edit.getByLabel("匹配值", { exact: true }).fill("Task61.3.Rules");
   await edit.getByLabel("优先级", { exact: true }).fill("190");
@@ -3150,6 +3152,90 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   await expect(
     policyImpact.getByRole("button", { name: "确认移除" }),
   ).toHaveCount(0);
+});
+
+test("识别配置写入：定位空条件组与超长字段，在原卡修正后发布", async ({
+  page,
+}, testInfo) => {
+  await connectOn(page, "/rules");
+  const currentActive = async () => {
+    const response = await page.request.get(recognitionPath);
+    expect(response.ok()).toBe(true);
+    return (await response.json()).active as {
+      version: number;
+      sequence: number;
+    };
+  };
+  const before = await currentActive();
+  const id = "field-review-61-3";
+  const card = await addRecognition(page, id, "条件与描述修正");
+  const save = card.getByRole("button", { name: "保存", exact: true });
+  const feedback = card.getByRole("alert");
+  const addGroup = card.getByRole("button", { name: /添加条件组/ });
+  const addCondition = card.getByRole("button", {
+    name: "添加条件",
+    exact: true,
+  });
+  const operand = card.getByRole("textbox", { name: "匹配值", exact: true });
+  await addGroup.click();
+  await addCondition.click();
+  await operand.fill("FirstReviewSample");
+  await addGroup.click();
+  await save.click();
+  await expect(feedback).toContainText(
+    "条件组 2 未添加条件。请添加条件或移除该组。",
+  );
+  expect(await currentActive()).toEqual(before);
+  await page.screenshot({
+    path: testInfo.outputPath("empty-second-group.png"),
+    animations: "disabled",
+  });
+
+  await addCondition.click();
+  await operand.fill("SecondReviewSample");
+  const name = card.getByLabel("名称", { exact: true });
+  await name.fill("名".repeat(513));
+  await save.click();
+  await expect(feedback).toContainText("名称最多 512 个字符。请缩短后保存。");
+  expect(await currentActive()).toEqual(before);
+  await name.fill("条件与描述修正");
+  await card.getByText("描述（选填）", { exact: true }).click();
+  const description = card.getByLabel("描述", { exact: true });
+  const longDescription = "述".repeat(1170);
+  await description.fill(longDescription);
+  await save.click();
+  await expect(feedback).toContainText("描述最多 1024 个字符。请缩短后保存。");
+  await expect(description).toHaveValue(longDescription);
+  await expect(name).toHaveValue("条件与描述修正");
+  await expect(operand).toHaveValue("SecondReviewSample");
+  expect(await currentActive()).toEqual(before);
+  await expect(recognitionRow(page, id)).toHaveCount(0);
+  await page.screenshot({
+    path: testInfo.outputPath("description-too-long.png"),
+    animations: "disabled",
+  });
+
+  await description.fill("两组条件已核对");
+  await saveRecognition(card);
+  await expect(recognitionRow(page, id)).toContainText("条件与描述修正");
+  expect((await currentActive()).sequence).toBe(before.sequence + 1);
+  await recognitionAction(page, id, "查看").click();
+  const view = page.getByRole("dialog", { name: "查看识别配置" });
+  await expect(view.getByLabel("ID", { exact: true })).toHaveValue(id);
+  for (const [group, text] of [
+    [1, "FirstReviewSample"],
+    [2, "SecondReviewSample"],
+  ] as const) {
+    const section = view.locator("details").filter({
+      has: page.getByText(`条件组 ${group}`, { exact: true }),
+    });
+    await section.locator(":scope > summary").click();
+    await expect(section.getByLabel("值", { exact: true })).toHaveValue(text);
+  }
+  await page.screenshot({
+    path: testInfo.outputPath("published-two-groups.png"),
+    animations: "disabled",
+  });
 });
 
 test("识别完整流程：实际命中身份和目标库，切页保留草稿和样本", async ({

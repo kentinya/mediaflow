@@ -224,7 +224,14 @@ export type RecognitionReceipt =
       code: string;
       field?: string;
       conditionGroup?: number;
-      reason?: "missing_value" | "invalid_regex" | "unsafe_regex";
+      reason?:
+        | "missing_value"
+        | "invalid_regex"
+        | "unsafe_regex"
+        | "empty_group"
+        | "empty_subgroup"
+        | "too_long";
+      maxLength?: number;
     }
   | { state: "UNRESOLVED" };
 
@@ -243,7 +250,7 @@ export function normalizeRecognitionReceipt(
   }
   if (source.state === "NOT_COMMITTED") {
     const failure = readRecord(source.failure, "recognition.refusal");
-    const { conditionGroup, reason } = failure;
+    const { conditionGroup, reason, maxLength } = failure;
     return {
       state: "NOT_COMMITTED",
       code: normalizeBoundedText(failure.code, "code", 128),
@@ -257,8 +264,16 @@ export function normalizeRecognitionReceipt(
         : {}),
       ...(reason === "missing_value" ||
       reason === "invalid_regex" ||
-      reason === "unsafe_regex"
+      reason === "unsafe_regex" ||
+      reason === "empty_group" ||
+      reason === "empty_subgroup" ||
+      reason === "too_long"
         ? { reason }
+        : {}),
+      ...(typeof maxLength === "number" &&
+      Number.isSafeInteger(maxLength) &&
+      maxLength > 0
+        ? { maxLength }
         : {}),
     };
   }

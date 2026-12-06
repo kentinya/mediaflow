@@ -93,18 +93,30 @@ type CardFeedback = {
 type ConfigurationCheck = "none" | "needed" | "changed";
 
 function saveRejection(failure: Failure): CardFeedback {
-  const { code, conditionGroup, reason, field } = failure;
-  if (conditionGroup !== undefined && reason !== undefined) {
+  const { code, conditionGroup, reason, field, maxLength } = failure;
+  if (
+    reason === "too_long" &&
+    maxLength !== undefined &&
+    (field === "name" || field === "description")
+  ) {
+    const label = field === "name" ? "名称" : "描述";
+    return { message: `${label}最多 ${maxLength} 个字符。请缩短后保存。` };
+  }
+  if (conditionGroup !== undefined) {
     const label = field && CONDITION_FIELD_LABELS[field];
     const location = `条件组 ${conditionGroup}${label ? `「${label}」` : ""}`;
-    return {
-      message:
-        reason === "missing_value"
-          ? `请填写${location}的匹配值。`
-          : reason === "unsafe_regex"
-            ? `请简化${location}的正则表达式（最多 256 字符）。`
-            : `请修正${location}的正则表达式。`,
-    };
+    switch (reason) {
+      case "empty_group":
+        return { message: `${location} 未添加条件。请添加条件或移除该组。` };
+      case "empty_subgroup":
+        return { message: `${location} 有空子组。请添加条件或移除空子组。` };
+      case "missing_value":
+        return { message: `请填写${location}的匹配值。` };
+      case "unsafe_regex":
+        return { message: `请简化${location}的正则表达式（最多 256 字符）。` };
+      case "invalid_regex":
+        return { message: `请修正${location}的正则表达式。` };
+    }
   }
   switch (code) {
     case "configuration_version_conflict":

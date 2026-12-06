@@ -62,7 +62,7 @@ from mediaflow.infrastructure.metadata_provider_bootstrap import (
 from mediaflow.infrastructure.runtime_configuration import recognition_reference_failure
 from mediaflow.infrastructure.strategy_user_configuration import (
     RECOGNITION_REFERENCE_SECTIONS,
-    RecognitionMatchValueError,
+    RecognitionFieldError,
 )
 
 RECOGNITION_FAMILY = "recognitionConfigurations"
@@ -1652,18 +1652,22 @@ class RulesWorkspaceCommandService:
                 durable_state="active_unchanged",
                 side_effects="none",
                 next_action=f"correct the reported {spec.label} field, then save again",
-                field_issue=error.issue if isinstance(error, RecognitionMatchValueError) else None,
+                field_issue=error.issue if isinstance(error, RecognitionFieldError) else None,
             ) from error
 
     def _validate_form_fields(self, spec: _FamilySpec, value: Mapping[str, object]) -> None:
         """Cheap structural guards that keep a malformed body from reaching normalization."""
 
-        for field in ("description", "name", "providerId"):
-            raw = value.get(field)
-            if isinstance(raw, str) and len(raw) > 4096:
-                raise self._invalid(
-                    spec, "compose", f"{spec.label} {field} is too long", object_id=value.get("id")
-                )
+        if spec.family != RECOGNITION_FAMILY:
+            for field in ("description", "name", "providerId"):
+                raw = value.get(field)
+                if isinstance(raw, str) and len(raw) > 4096:
+                    raise self._invalid(
+                        spec,
+                        "compose",
+                        f"{spec.label} {field} is too long",
+                        object_id=value.get("id"),
+                    )
         templates = value.get("directoryTemplate")
         if isinstance(templates, str) and len(templates) > 4096:
             raise self._invalid(

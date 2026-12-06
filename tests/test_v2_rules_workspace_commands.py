@@ -626,6 +626,67 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
             candidate["matches"],
         )
 
+    def test_recognition_empty_group_and_text_limits_have_exact_correction_receipts(self):
+        endpoint = f"{BASE}/recognition-configurations"
+        before = self.configuration.active()
+        candidate = {
+            **self.recognition_editor("create")["object"],
+            "id": "checked-fields",
+            "name": "名" * 512,
+            "description": "述" * 1024,
+        }
+        condition = {"field": "filename", "operator": "contains", "value": "FirstMatch"}
+        empty = {"operator": "and", "children": []}
+        candidate["matches"] = [
+            {"id": "first", "condition": condition},
+            {"id": "second", "condition": {"operator": "always"}},
+        ]
+        for invalid, issue in (
+            (
+                {"matches": [candidate["matches"][0], {"id": "second", "condition": empty}]},
+                {"field": "condition", "reason": "empty_group", "conditionGroup": 2},
+            ),
+            (
+                {
+                    "matches": [
+                        candidate["matches"][0],
+                        {
+                            "id": "second",
+                            "condition": {"operator": "or", "children": [condition, empty]},
+                        },
+                    ]
+                },
+                {"field": "condition", "reason": "empty_subgroup", "conditionGroup": 2},
+            ),
+            (
+                {"name": "名" * 513},
+                {"field": "name", "reason": "too_long", "maxLength": 512},
+            ),
+            (
+                {"description": "述" * 1170},
+                {"field": "description", "reason": "too_long", "maxLength": 1024},
+            ),
+        ):
+            with self.subTest(issue=issue):
+                command = self.recognition_command("create", candidate={**candidate, **invalid})
+                status, result = self.request("POST", endpoint, command)
+                self.assertEqual(status, 400, result)
+                self.assertEqual(
+                    result["failure"],
+                    {"code": "rules_invalid_field", "stage": "compose", "status": 400, **issue},
+                )
+                self.assertEqual(self.recognition_receipt(command), result)
+                self.assert_active_unchanged(before)
+
+        corrected = self.recognition_command("create", candidate=candidate)
+        self.assertEqual(self.request("POST", endpoint, corrected)[0], 200)
+        self.assertEqual(
+            self.configuration.active().revision_sequence, before.revision_sequence + 1
+        )
+        saved = self.recognition_editor("edit", candidate["id"])["object"]
+        for field in ("name", "description", "matches"):
+            self.assertEqual(saved[field], candidate[field])
+
     def test_recognition_publication_refuses_by_stage_and_reconciles_without_active(self):
         endpoint = f"{BASE}/recognition-configurations"
         create = self.recognition_command("create", candidate={"id": "stage", "name": "Stage"})

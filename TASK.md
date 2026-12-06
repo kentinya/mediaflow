@@ -8,7 +8,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -297,4 +297,14 @@ AC-06 待规则功能齐备。Slice 继续 ACTIVE，不开始下一 Task。
 窄屏恢复已修，识别字段反馈仍阻塞 AC-04，四类策略的按稿交付仍未完成（AC-03／04）。
 AC-06 留到规则功能齐备；Slice 保持 ACTIVE，不开始下一 Task。
 
-Next Action: DEVELOPER FIX
+### Developer 四次修正交接
+
+- 起点 `main@81211897bc4bf13afec76a3b577044188463732a`，工作树干净。候选为本交接所在提交，B 仍从 Task Base 审查。
+- 添加、编辑、复制共用字段反馈：空组指出序号及补条件或移除的做法，名称与描述分别指出 512、1024 字符上限。
+  拒绝保留草稿，Active 不变；空组仍不等于「始终匹配」。
+- 受影响 Python 四模块 121 项通过；生产 Web／真实 Python／SQLite 浏览器专项 4 项通过：编辑空组及六类操作、
+  完整流程、无关换版核对，以及新增的添加旅程（3 次拒绝不发布，原卡修正后只发布一次，清单重开读回两组条件）。
+  新增用例前两轮分别因输入和读回定位失败，修正定位后通过。生产构建、TypeScript、Ruff、变更文件 ESLint／Prettier 通过。
+- 日志、计时和截图见 `.git/validation-evidence/task61.3-fourth-fix-developer/`。T4 和完整视觉动效留待 B 独立验收。
+
+Next Action: B REVIEW
