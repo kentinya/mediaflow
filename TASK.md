@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -29,7 +29,8 @@ Planner / Reviewer: B
 不刷新也能重新开卡、读取当前配置并显式保存。刷新只读当前清单；断连显示原读取失败界面。
 
 Task Base 的识别清单只有查看。当前候选已接入六类动作和完整流程检查，并按新版处理超时和刷新。
-得分拒绝反馈和启停后的键盘焦点已复验，等待 B 完成 T4 验收。四类策略按稿交付留给后续 Task。
+得分拒绝反馈和启停后的键盘焦点已复验。本轮须修正编辑卡描述的默认折叠状态，以及全量回归中的对象类型清单。
+四类策略按稿交付留给后续 Task。
 
 ### 开发指导
 
@@ -605,4 +606,47 @@ Python 52 项通过，包括识别命令和 Automation 受理后保留原目标�
 键盘焦点及得分纠错专项通过；识别最终验收、四类策略按稿表单与反馈仍待完成（AC-03／04）。
 AC-06 在规则齐备后执行；Slice 保持 ACTIVE，不开启下一 Task。
 
-Next Action: B COMPLETE T4 ACCEPTANCE
+### B 独立 T4 复审 — FIX REQUIRED
+
+审查完整 `f32c42a79ddc295642f963a6ec8b5f201bef609b..ebade98fd835653ec1863d96759efe1c0d333f0d`。
+起点 `main@b47c99c9` 工作树干净；与候选只差上方 Task 记录，执行输入和生产 Web 产物未变。本轮 T4 单独运行。
+
+#### 返工指导与验收
+
+1. **P1／AC-03：编辑带描述的识别配置，描述不应自动展开。** 从「整理规则 → 识别配置」打开
+   「Normal Movie · A」的「编辑」。候选自动展开「描述（选填）」，显示 `Standard movie library`；
+   固定稿的同一编辑卡默认折叠。390×520 深色界面的「匹配条件」下移约 59px，1440×380 浅色界面的「匹配条件」
+   被推到首屏之外，而固定稿首屏能看到该标题。
+   在 `RecognitionConfigurationForm.tsx` 去掉按描述内容设置 `open` 的做法，让可编辑卡的原生折叠区默认收起，
+   由用户展开；保留描述值、保存和切换标签行为，不改只读查看的默认展示。
+   在现有 `rules-workspace.python.spec.ts` 从清单编辑已有描述的行，核对默认折叠、展开读回旧值，
+   修改后显式保存，再从同一行重开、展开读取新值；对照上述两组视口及主题。将用例命名为「编辑已有描述」，
+   在 `web/` 跑 `npm run typecheck`、`npm run build`、变更文件的 ESLint／Prettier 和
+   `npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts -g '编辑已有描述'`。
+2. **T4 回归：对象类型清单漏掉正式识别配置。** 从清单添加、保存、再查看可以读回已发布的条目；
+   服务端使用正式类型 `recognition_configuration`。但 `tests/test_configuration_management.py` 中的
+   `test_required_object_kinds_are_present` 仍用旧集合。精确 Base 的同一断言通过，候选唯一新增差项是该类型。
+   把该类型加进期望集合，保留精确集合断言，不改产品对象类型。根目录跑
+   `.venv/bin/python -m unittest -v tests.test_configuration_management tests.test_v2_rules_workspace_commands`。
+
+#### 已运行验证
+
+- Python 全量 2,378 项：2,370 通过、7 跳过、1 失败，即上面的对象类型断言；单项在 Base 与候选分别复验。
+- Vitest 全量 120 文件、1,922 项通过。默认 Chromium 首跑记录 314 项通过后进程中断；按同一清单补跑
+  尚未出结果的 31 项全部通过，合计覆盖 345 项。静态检查与生产构建沿用此候选的上一轮证据。
+- 生产 Web／真实 Python／SQLite：Rules 套件首跑 39 通过、1 项在最后的减动效分支耗尽用例时间，
+  用原断言单项重跑通过。既有添加与移除用例，加上从清单发起的编辑、复制、启用、停用四项响应中断复验，
+  覆盖六类操作超时；收卡后仍能继续操作，刷新不核对旧回执或补提示。Automation、系统设置退役和配置包往返专项 4 项通过。
+- Wheel 构建、源码外安装消费和样例通过。Docker 首次临时目录不能被容器挂载；改用可挂载临时目录复验，
+  空业务和挂载启动、重启故障与发布安全通过。
+
+日志、截图和产物摘要在本地
+`.git/validation-evidence/ebade98fd835653ec1863d96759efe1c0d333f0d/b61.3-t4/`。
+编辑卡对照见其中 `reference/` 与 `actual/` 的 `390-dark-edit.png` 和 `short-light-edit.png`。
+
+**Slice 61 复点：** 五标签、首发及备份沿用前序证据，系统设置退役及配置包往返本轮通过（AC-01／05）。
+完整流程的识别身份、目标库与 Automation 原目标快照已有通过证据；本轮复验了 Automation 真实消费（AC-02）。
+编辑卡仍阻塞 AC-03；六类超时专项通过，AC-04 未作最终通过结论。四类策略按稿表单与反馈仍待交付（AC-03／04）。
+AC-06 在规则齐备后执行；Slice 保持 ACTIVE，不开启下一 Task。修正后由 B 在新候选上复验并完成 T4。
+
+Next Action: DEVELOPER CORRECT TASK 61.3
