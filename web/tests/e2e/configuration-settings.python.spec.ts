@@ -1832,7 +1832,7 @@ test("[Task60.4] Explore and Rules keep one content edge on the configured fixtu
   await checkWidth(390);
 });
 
-test("[Task63.1] Settings retains a refused document and reconciles an offline publication without replay", async ({
+test("[Task63.1][Task63.4] Settings retains a refused document and reconciles a publication without a token or replay", async ({
   page,
   request,
 }) => {
@@ -1846,6 +1846,16 @@ test("[Task63.1] Settings retains a refused document and reconciles an offline p
     (storage) => storage.type === "local",
   )!;
   source.rootPath += "/task631-missing-mount";
+  const remote = {
+    id: "task634-openlist",
+    type: "openlist",
+    rootPath: "/media",
+    options: {
+      baseUrl: "https://storage.example.invalid",
+      tokenEnv: "MF_TASK634_BROWSER_IMPORT",
+    },
+  };
+  candidate.storages.push(remote);
   const refused = JSON.stringify({
     ...candidate,
     webhooks: [
@@ -1909,6 +1919,9 @@ test("[Task63.1] Settings retains a refused document and reconciles an offline p
   const readback = await activeDocument(request, committed.revisionId);
   expect(readback.storages.find(({ id }) => id === source.id)?.rootPath).toBe(
     source.rootPath,
+  );
+  expect(readback.storages.find(({ id }) => id === remote.id)).toMatchObject(
+    remote,
   );
 
   // A separate session publishes against the real new Active while the

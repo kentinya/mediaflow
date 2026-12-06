@@ -8,7 +8,7 @@ Task 63.3 已通过 B 复核，结果见 `ed1842a8`。
 Task ID: 63.4
 Task Type: SLICE
 Parent Slice: 63
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: ed1842a856bf2b4c7e0b2acda7b30fcbc86ecaa5
 Difficulty: Medium
 Test Level: T4

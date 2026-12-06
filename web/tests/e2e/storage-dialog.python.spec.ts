@@ -146,7 +146,7 @@ test("[Task63.2] views, adds and edits a missing mount through centered cards", 
   await edit.getByRole("button", { name: "下一步" }).click();
   await expect(
     edit.getByText(
-      "保存只校验配置和本次所需的部署凭据，不测试连接。保存后可用「查看」检查连接和读取。",
+      "保存校验配置和本次所需的非令牌凭据，不检查令牌是否已设置，也不测试连接。保存后可用「查看」检查连接和读取。",
     ),
   ).toBeVisible();
   const putBefore = mutations.filter((entry) =>
@@ -185,6 +185,38 @@ test("[Task63.2] views, adds and edits a missing mount through centered cards", 
   await expect(
     page.getByRole("dialog", { name: "存储详情 浏览器存储卡已编辑" }),
   ).toContainText(missingRoot);
+});
+
+test("[Task63.4] adds OpenList without a token and reads back its readiness", async ({
+  page,
+}) => {
+  await openStorage(page);
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  const form = card(page, "添加存储");
+  const tokenEnv = "MF_TASK634_BROWSER_OPENLIST";
+  const name = "未注入令牌的 OpenList";
+  await form.getByLabel("名称 *").fill(name);
+  await form.getByLabel("存储 ID *").fill("offline-openlist");
+  await form.getByLabel("存储类型 *").selectOption("openlist");
+  await form.getByRole("button", { name: "下一步" }).click();
+  await form.getByLabel(/服务地址/).fill("https://storage.example.invalid");
+  await form.getByLabel(/令牌环境变量/).fill(tokenEnv);
+  await form.getByRole("button", { name: "下一步" }).click();
+  await form.getByRole("button", { name: "下一步" }).click();
+  await expect(
+    form.getByText(/不检查令牌是否已设置，也不测试连接/),
+  ).toBeVisible();
+  await form.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  const row = page.getByRole("row", { name: /offline-openlist/ });
+  await expect(row).toContainText(name);
+  await row.getByRole("button", { name: `编辑 ${name}` }).click();
+  const edit = card(page, "编辑存储 offline-openlist");
+  await edit.getByRole("button", { name: /4 确认/ }).click();
+  await expect(
+    edit.getByText(`凭据引用就绪: ${tokenEnv} (UNSET)`, { exact: false }),
+  ).toBeVisible();
+  await expect(edit.getByText(/部署尚未注入这些凭据引用/)).toHaveCount(0);
 });
 
 test("[Task63.2] missing SMB credentials name the variables and retain the input", async ({

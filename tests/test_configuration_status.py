@@ -950,7 +950,7 @@ class ConfigurationPublicationTests(unittest.TestCase):
             document["storages"][1]["rootPath"] = str(root / "organized")
             with (
                 self._api(database, bootstrap) as api,
-                patch.dict(os.environ, {"TMDB_TOKEN": "local-fixture-token"}, clear=True),
+                patch.dict(os.environ, {}, clear=True),
                 patch.object(api._configuration_objects, "storage_check") as storage_check,
                 patch.object(api._configuration_objects, "recognition_strategy_test") as strategy,
                 patch.object(api._configuration_objects, "destination_precheck") as destination,
@@ -1033,13 +1033,33 @@ class ConfigurationPublicationTests(unittest.TestCase):
                     },
                 }
             )
+            document["storages"].append(
+                {
+                    "id": "s3-source",
+                    "type": "s3",
+                    "rootPath": "media",
+                    "options": {
+                        "bucket": "media-bucket",
+                        "region": "us-east-1",
+                        "accessKeyEnv": "TASK634_ACCESS_KEY",
+                        "secretKeyEnv": "TASK634_SECRET_KEY",
+                        "sessionTokenEnv": "TASK634_SESSION_TOKEN",
+                    },
+                }
+            )
             document["webhooks"][0]["enabled"] = True
             document["webhooks"][0]["secretEnv"] = "TASK631_SIGNING_CREDENTIAL"
             fixture_secret = "task-631-fixture-secret-not-for-output"
             with (
                 self._api(database, bootstrap) as api,
                 patch.dict(
-                    os.environ, {"TMDB_TOKEN": "", "TASK631_SIGNING_CREDENTIAL": ""}, clear=True
+                    os.environ,
+                    {
+                        "TMDB_TOKEN": "",
+                        "TASK631_SIGNING_CREDENTIAL": "",
+                        "TASK634_SECRET_KEY": fixture_secret,
+                    },
+                    clear=True,
                 ),
                 patch("mediaflow.infrastructure.webhook.UrllibWebhookTransport.send") as send,
                 patch.object(api._configuration_objects, "storage_check") as storage_check,
@@ -1058,7 +1078,7 @@ class ConfigurationPublicationTests(unittest.TestCase):
                         )
                     return self._request(api, "POST", endpoint, body)
 
-                def refused(candidate, kind, object_id, names, *, active=startup, any_of=False):
+                def refused(candidate, kind, object_id, names, *, active=startup):
                     status, response = publish(candidate, active)
                     self.assertEqual(422, status, response)
                     error = response["error"]
@@ -1066,12 +1086,12 @@ class ConfigurationPublicationTests(unittest.TestCase):
                     self.assertEqual(error["details"]["objectKind"], kind)
                     self.assertEqual(error["details"]["objectId"], object_id)
                     self.assertEqual(error["details"]["environmentVariables"], names)
-                    self.assertEqual(error["details"]["anyOf"], any_of)
+                    self.assertFalse(error["details"]["anyOf"])
                     self.assertEqual(
                         error["details"]["durableState"],
                         "active_preserved",
                     )
-                    credential_names = (" 或 " if any_of else "、").join(names)
+                    credential_names = "、".join(names)
                     self.assertIn(
                         f"请设置 {credential_names}，重新加载服务环境后再次保存",
                         error["details"]["nextAction"],
@@ -1079,16 +1099,8 @@ class ConfigurationPublicationTests(unittest.TestCase):
                     self.assertNotIn(fixture_secret, json.dumps(response))
                     self.assertEqual(service.active(), active)
 
-                refused(
-                    document,
-                    "MetadataPolicy",
-                    "A",
-                    ["TMDB_ACCESS_TOKEN", "TMDB_TOKEN"],
-                    any_of=True,
-                )
-                os.environ["TMDB_ACCESS_TOKEN"] = fixture_secret
-                refused(document, "Storage", "remote-source", ["TASK631_STORAGE_CREDENTIAL"])
-                os.environ["TASK631_STORAGE_CREDENTIAL"] = fixture_secret
+                refused(document, "Storage", "s3-source", ["TASK634_ACCESS_KEY"])
+                os.environ["TASK634_ACCESS_KEY"] = fixture_secret
                 refused(document, "Webhook", "operations-webhook", ["TASK631_SIGNING_CREDENTIAL"])
                 self.assertEqual(service.repository.list_revisions(), (startup,))
                 os.environ["TASK631_SIGNING_CREDENTIAL"] = fixture_secret
@@ -1100,6 +1112,10 @@ class ConfigurationPublicationTests(unittest.TestCase):
                     api, "GET", f"/api/configuration/revisions/{first_active.revision_id}"
                 )
                 self.assertEqual(200, status, readback)
+                self.assertEqual(readback["document"]["storages"], document["storages"])
+                self.assertEqual(
+                    readback["document"]["metadataPolicies"], document["metadataPolicies"]
+                )
                 self.assertNotIn(fixture_secret, json.dumps(readback))
                 os.environ.clear()
 
@@ -1112,50 +1128,50 @@ class ConfigurationPublicationTests(unittest.TestCase):
                 current = service.active()
                 self.assertEqual(current.digest, saved["digest"])
 
-                # An enabled library rebind reaches the unchanged remote Storage.
+                # Rebinding to OpenList needs no token, unlike using S3 without access keys.
                 rebind = deepcopy(unrelated)
                 rebind["resourceLibraries"][0]["storageId"] = "remote-source"
+                rebind_s3 = deepcopy(rebind)
+                rebind_s3["resourceLibraries"][0]["storageId"] = "s3-source"
                 refused(
-                    rebind,
+                    rebind_s3,
                     "Storage",
-                    "remote-source",
-                    ["TASK631_STORAGE_CREDENTIAL"],
+                    "s3-source",
+                    ["TASK634_ACCESS_KEY", "TASK634_SECRET_KEY"],
                     active=current,
                 )
-
-                # An enabled recognition binding can also introduce a use of
-                # an existing credential consumer without editing that consumer.
-                rebind_policy = deepcopy(unrelated)
-                rebind_policy["recognitionTypePolicies"][0]["metadataPolicy"] = "B"
-                refused(
-                    rebind_policy,
-                    "MetadataPolicy",
-                    "B",
-                    ["TMDB_ACCESS_TOKEN", "TMDB_TOKEN"],
-                    active=current,
-                    any_of=True,
+                rebind["recognitionTypePolicies"][0]["metadataPolicy"] = "B"
+                status, rebound = publish(rebind, current)
+                self.assertEqual(200, status, rebound)
+                current = service.active()
+                self.assertEqual(current.revision_id, rebound["revisionId"])
+                self.assertEqual(
+                    current.document["resourceLibraries"][0]["storageId"], "remote-source"
+                )
+                self.assertEqual(
+                    current.document["recognitionTypePolicies"][0]["metadataPolicy"], "B"
                 )
 
                 # A disabled library does not put its Storage into use. A
                 # disabled Webhook copy needs no signing value until enabled.
-                rebind["resourceLibraries"][0]["enabled"] = False
-                rebind["webhooks"][0]["enabled"] = False
-                rebind["webhooks"].append(
-                    {**rebind["webhooks"][0], "id": "disabled-copy", "secretEnv": "TASK631_COPY"}
+                rebind_s3["resourceLibraries"][0]["enabled"] = False
+                rebind_s3["webhooks"][0]["enabled"] = False
+                rebind_s3["webhooks"].append(
+                    {**rebind_s3["webhooks"][0], "id": "disabled-copy", "secretEnv": "TASK631_COPY"}
                 )
-                status, disabled = publish(rebind, current)
+                status, disabled = publish(rebind_s3, current)
                 self.assertEqual(200, status, disabled)
                 current = service.active()
-                enable_copy = deepcopy(rebind)
+                enable_copy = deepcopy(rebind_s3)
                 enable_copy["webhooks"][1]["enabled"] = True
                 refused(enable_copy, "Webhook", "disabled-copy", ["TASK631_COPY"], active=current)
-                enabled_library = deepcopy(rebind)
+                enabled_library = deepcopy(rebind_s3)
                 enabled_library["resourceLibraries"][0]["enabled"] = True
                 refused(
                     enabled_library,
                     "Storage",
-                    "remote-source",
-                    ["TASK631_STORAGE_CREDENTIAL"],
+                    "s3-source",
+                    ["TASK634_ACCESS_KEY", "TASK634_SECRET_KEY"],
                     active=current,
                 )
                 enabled_library["storages"][-1]["enabled"] = False

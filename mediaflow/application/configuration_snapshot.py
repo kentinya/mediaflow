@@ -33,7 +33,6 @@ from mediaflow.domain.notification import (
     unsafe_webhook_url_items,
     webhook_url_items,
 )
-from mediaflow.infrastructure.metadata_provider_bootstrap import metadata_provider_secret_env_fields
 from mediaflow.infrastructure.runtime_configuration import (
     RuntimeConfiguration,
     is_minimal_management_bootstrap,
@@ -237,13 +236,10 @@ def _publication_credentials(
             names = tuple(
                 options[field]
                 for field in STORAGE_SECRET_ENV_FIELDS.get(storage.storage_type, ())
-                if options.get(field) is not None
+                if field not in {"tokenEnv", "sessionTokenEnv"} and options.get(field) is not None
             )
             if names:
                 credentials["Storage", storage.storage_id] = (storage, names, False)
-    for policy in runtime.strategy.metadata_policies:
-        if policy.enabled and (names := metadata_provider_secret_env_fields(policy.provider_id)):
-            credentials["MetadataPolicy", policy.policy_id] = (policy, names, True)
     for webhook in runtime.webhooks:
         if webhook.enabled:
             credentials["Webhook", webhook.webhook_id] = (webhook, (webhook.secret_env,), False)

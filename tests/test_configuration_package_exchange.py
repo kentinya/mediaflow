@@ -394,8 +394,8 @@ class PackageExchangeApiTests(unittest.TestCase):
         self.assertEqual(code, 422)
         self.assertEqual(refused["error"]["code"], "invalid_request")
 
-    def test_import_changed_business_section_checks_only_new_credentials(self) -> None:
-        api, service, tasks, active = self._bootstrap()
+    def test_import_changed_storage_without_a_token(self) -> None:
+        api, service, tasks, _ = self._bootstrap()
         code, package = request(api, "/api/configuration/packages/export/configuration")
         self.assertEqual(code, 200)
         document = package["payload"]["document"]
@@ -416,16 +416,6 @@ class PackageExchangeApiTests(unittest.TestCase):
             patch.object(api._configuration_objects, "storage_check") as storage_check,
             patch.object(api._configuration_objects, "destination_precheck") as destination,
         ):
-            code, refused = request(api, endpoint, method="POST", body={"package": package})
-            self.assertEqual(code, 422, refused)
-            self.assertEqual(refused["error"]["code"], "configuration_credential_missing")
-            details = refused["error"]["details"]
-            self.assertEqual(details["objectId"], document["storages"][0]["id"])
-            self.assertEqual(details["environmentVariables"], ["TASK631_PACKAGE_STORAGE"])
-            self.assertEqual(service.active(), active)
-
-            # The unchanged policy family does not require a TMDB credential.
-            os.environ["TASK631_PACKAGE_STORAGE"] = "test-package-storage-secret"
             code, imported = request(api, endpoint, method="POST", body={"package": package})
             self.assertEqual(code, 200, imported)
             code, readback = request(api, "/api/configuration/status")

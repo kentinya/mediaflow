@@ -1782,10 +1782,10 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual(self.api._runtime_binding.snapshot_id, result["revisionId"])
         self.assertIsNotNone(self.storage_of("winner"))
 
-    def test_old_missing_remote_credential_only_blocks_new_use(self):
+    def test_missing_openlist_token_does_not_block_save_rebinding_or_enable(self):
         secret_reference = "MF_TASK63_TEST_OPENLIST"
         with patch.dict(os.environ):
-            os.environ[secret_reference] = "test-only-credential"
+            os.environ.pop(secret_reference, None)
             status, result = request(
                 self.api,
                 SAVE_ROUTE,
@@ -1798,39 +1798,9 @@ class StoragePageLocalSaveTests(unittest.TestCase):
                 ),
             )
             self.assertEqual(status, 200, result)
-            del os.environ[secret_reference]
-
-            status, result = request(
-                self.api, SAVE_ROUTE, method="POST", body=self.add_body(storageId="unrelated")
+            self.assertEqual(
+                self.storage_of("offline-openlist")["options"]["tokenEnv"], secret_reference
             )
-            self.assertEqual(status, 200, result)
-            winner = self.configuration.active()
-            for namespace, library in (
-                (
-                    "resource-libraries",
-                    {"resourceLibraryId": "new-source", "storagePath": "incoming"},
-                ),
-                ("media-libraries", {"mediaLibraryId": "new-target", "rootPath": "Movies"}),
-            ):
-                status, result = request(
-                    self.api,
-                    f"/api/{namespace}",
-                    method="POST",
-                    body={
-                        **library,
-                        "name": "New library",
-                        "storageId": "offline-openlist",
-                        "enabled": True,
-                    },
-                )
-                self.assertEqual(status, 422, result)
-                self.assertEqual(
-                    result["error"]["code"], "configuration_credential_missing", result
-                )
-                self.assertEqual(
-                    result["error"]["details"]["environmentVariables"], [secret_reference]
-                )
-                self.assertEqual(self.configuration.active(), winner)
 
             def authority():
                 active = self.configuration.active()
@@ -1859,14 +1829,46 @@ class StoragePageLocalSaveTests(unittest.TestCase):
                 },
             )
             self.assertEqual(status, 200, result)
+            self.assertFalse(self.storage_of("disabled-copy")["enabled"])
+            os.environ[secret_reference] = ""
             status, result = request(
                 self.api,
                 f"{SAVE_ROUTE}/disabled-copy/enable",
                 method="POST",
                 body={**authority(), "enabled": True},
             )
-            self.assertEqual(status, 422, result)
-            self.assertFalse(self.storage_of("disabled-copy")["enabled"])
+            self.assertEqual(status, 200, result)
+            self.assertTrue(self.storage_of("disabled-copy")["enabled"])
+
+            for route, key, library in (
+                (
+                    "/api/resource-libraries/source",
+                    "resourceLibrary",
+                    {"resourceLibraryId": "source", "storagePath": "incoming"},
+                ),
+                (
+                    "/api/media-libraries/movies",
+                    "mediaLibrary",
+                    {"mediaLibraryId": "movies", "rootPath": "Movies"},
+                ),
+            ):
+                status, result = request(
+                    self.api,
+                    route,
+                    method="PUT",
+                    body={
+                        **authority(),
+                        **library,
+                        "name": "Rebound library",
+                        "storageId": "disabled-copy",
+                        "enabled": True,
+                    },
+                )
+                self.assertEqual(status, 200, result)
+                status, readback = request(self.api, f"{route}/edit")
+                self.assertEqual(status, 200, readback)
+                self.assertEqual(readback[key]["storageId"], "disabled-copy")
+                self.assertEqual(readback["active"], result["active"])
 
             status, result = request(
                 self.api,
@@ -1883,6 +1885,9 @@ class StoragePageLocalSaveTests(unittest.TestCase):
             )
             self.assertEqual(status, 200, result)
             self.assertEqual(self.source.read_calls + self.target.read_calls, [])
+            self.assertEqual(self.source.mutations + self.target.mutations, [])
+            self.assertEqual(self.api._repository.list_tasks(), ())
+            self.assertEqual(self.api._repository.list_deliveries(), ())
 
     def test_storage_save_command_is_stale_safe_at_application_boundary(self) -> None:
         stale_revision = self.configuration.active()

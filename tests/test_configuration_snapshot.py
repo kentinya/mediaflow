@@ -2628,11 +2628,17 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                     configuration_service=service,
                     bootstrap_document=document,
                 )
+                document["webhooks"][0]["enabled"] = True
+                document["webhooks"][0]["secretEnv"] = "TASK634_REPLACEMENT_SIGNING_SECRET"
                 status, denied = publish_document(api, document, replace=True, token="viewer-token")
                 self.assertEqual(status, 403, denied)
                 status, refused = publish_document(api, document, replace=True)
                 self.assertEqual(status, 422, refused)
                 self.assertEqual(refused["error"]["code"], "configuration_credential_missing")
+                self.assertEqual(
+                    refused["error"]["details"]["environmentVariables"],
+                    ["TASK634_REPLACEMENT_SIGNING_SECRET"],
+                )
                 self.assertEqual(
                     refused["error"]["details"]["durableState"],
                     "managed_active_unavailable_no_change",
@@ -2644,12 +2650,15 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                     ).fetchone()[0],
                     "{malformed",
                 )
-                os.environ["TMDB_ACCESS_TOKEN"] = "fixture-provider-token"
+                os.environ["TASK634_REPLACEMENT_SIGNING_SECRET"] = "fixture-signing-secret"
                 status, replacement = publish_document(api, document, replace=True)
                 self.assertEqual(status, 200, replacement)
                 repaired = service.active()
                 self.assertEqual(repaired.base_active_revision_id, active.revision_id)
                 self.assertEqual(repaired.revision_id, replacement["revisionId"])
+                self.assertEqual(
+                    repaired.document["metadataPolicies"], document["metadataPolicies"]
+                )
                 status, conflict = publish_document(api, document, replace=True)
                 self.assertEqual(status, 409, conflict)
                 self.assertEqual(service.active(), repaired)

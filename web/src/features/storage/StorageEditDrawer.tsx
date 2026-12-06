@@ -401,7 +401,10 @@ export function StorageEditCard({
     (entry) => values.options[entry.field] === entry.env,
   );
   const unsetReferences = confirmationReadiness.filter(
-    (entry) => entry.state === "UNSET",
+    (entry) =>
+      entry.state === "UNSET" &&
+      entry.field !== "tokenEnv" &&
+      entry.field !== "sessionTokenEnv",
   );
   const connectionFields = fieldsFor(values.type, "connection");
   const advancedFields = fieldsFor(values.type, "advanced");
@@ -986,7 +989,7 @@ export function StorageEditCard({
                 </p>
               )}
               <p className="mf-files-drawer-note">
-                保存只校验配置和本次所需的部署凭据，不测试连接。保存后可用「查看」检查连接和读取。
+                保存校验配置和本次所需的非令牌凭据，不检查令牌是否已设置，也不测试连接。保存后可用「查看」检查连接和读取。
               </p>
             </div>
           )}
