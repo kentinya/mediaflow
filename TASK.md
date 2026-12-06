@@ -65,6 +65,7 @@ Planner / Reviewer: B
   `test_configuration_status.py`、`test_configuration_classification.py`、
   `test_configuration_naming.py` 仅限上轮已复核的三个用例。
   `test_guided_storage_lifecycle.py` 仅限已复核的两个成功请求的本地凭据夹具。
+  本轮只改 `test_v2_rules_object_analysis.py` 中返工指导所列用例的保存段。
 - Web 单测和浏览器复用下列命令列出的 Developer 测试文件。浏览器使用现有真实 Python／
   SQLite 夹具与临时路径；仅在旧门槛直接影响发布夹具时调整 `scripts/operations_inventory_harness.py`
   的发布部分。
@@ -160,10 +161,10 @@ Base 和 T4 不变。
   自动化设置套件 3 项旧失败在 Task Base 复现，不纳入返工。
   日志：工作树 Git 目录 `validation-evidence/3effa1724cc8382a2a0ec7ab98c97971f253b2ff/b-task63.2/`。
 
-### Developer — 返工指导（待 A 批准文件范围）
+### Developer — 本轮返工指导
 
-A 批准 `tests/test_v2_rules_object_analysis.py` 的
-`test_offline_metadata_works_without_a_credential_while_save_still_gates` 后，只改该用例的保存段：
+合同修订 `d46d8192` 已放行 `tests/test_v2_rules_object_analysis.py` 的
+`test_offline_metadata_works_without_a_credential_while_save_still_gates`。继续同一 Task，只改该用例的保存段：
 用现有 `self.harness.request` 向 `POST /api/operations/rules/objects/metadataPolicies`
 提交原候选及当前基线，断言 422、`configuration_credential_missing`、对象 ID、
 `TMDB_ACCESS_TOKEN` 或 `TMDB_TOKEN`，以及旧 Active 保留。原离线诊断和无发布断言不变；
