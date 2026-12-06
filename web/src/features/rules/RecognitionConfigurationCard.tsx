@@ -10,8 +10,8 @@ import { isRecognitionObjectId } from "../../entities/rules/recognition-configur
 import { CONDITION_FIELD_LABELS } from "../../entities/rules/recognition-condition-labels";
 import type { RulesWorkspaceModel } from "../../entities/rules/rules-workspace";
 import {
+  fetchRecognitionConfigurations,
   fetchRecognitionEditor,
-  fetchRuleActiveAuthority,
 } from "../../shared/api/api-client";
 import { authStore } from "../../shared/api/auth-store";
 import { newRequestId } from "../../shared/api/request-id";
@@ -111,7 +111,6 @@ function saveRejection(failure: Failure): CardFeedback {
       return {
         title: "配置已更新，未保存",
         message: "输入已保留。请先核对当前配置。",
-        tone: "warning",
       };
     case "rules_object_not_found":
       return {
@@ -436,7 +435,7 @@ export function RecognitionConfigurationCard({
       preflight: form
         ? undefined
         : async () => {
-            const latest = await fetchRuleActiveAuthority(token);
+            const latest = await fetchRecognitionConfigurations(token);
             if (latest.ok) return null;
             if (latest.status === 401) return "unauthorized";
             if (latest.status === 403) return "forbidden";
@@ -617,7 +616,7 @@ export function RecognitionConfigurationCard({
                     <div
                       role="tablist"
                       aria-label="识别配置视图"
-                      className="mf-rules-card-tabs mf-recognition-tabs"
+                      className="mf-recognition-tabs"
                     >
                       <button
                         id={`${titleId}-settings-tab`}

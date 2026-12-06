@@ -8,7 +8,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -208,4 +208,17 @@ Developer 继续使用上文受影响测试；补现有用例的确认前读取�
 写入、共享策略下的识别身份与路径、Files／Automation 原快照（AC-02）已有通过的链路，但确认仍读取凭据；
 识别清单、卡片及操作反馈（AC-03／04）仍有上述阻塞，四类策略也未完成按稿验收。AC-06 留到规则功能齐备。
 
-Next Action: SAME TASK FIX LOOP
+### Developer 二次修正交接
+
+- 本轮从 `main@7267f86f5b3f8c6261359dc2fbfc7bb73d1c17dc` 开始，工作树干净。候选为本交接所在提交，
+  审查范围仍从 Task Base 起算。
+- 确认启用、停用、移除只重读当前识别清单，不读凭据就绪，也不替换开卡基线。六类操作的真实请求均未访问
+  `form-authority`；确认读失败零 POST；并发换版和对象已移除仍由原命令回执区分。
+- 390×520 深色对照固定稿：名称、ID、状态和五个动作同行；长身份可从查看卡核对。编辑双标签为
+  104×36px、选中下划线；换版反馈在标签下、输入上。用 Tab、Enter 和空格切回设置，焦点和草稿均保留。
+- 指定 Python 三模块 105 项、指定 Vitest 7 文件 151 项通过；最终生产 Web／真实 Python／SQLite
+  浏览器专项 8 项通过。TypeScript、变更文件 Prettier／ESLint 和生产构建通过。
+  本地日志、两批计时及 390×520 离线稿与生产截图见 `.git/validation-evidence/task61.3-second-fix-developer/`。
+- 完整流程内容区沿用原实现（窄屏单列），本轮只核对标签、键盘及草稿。T4 和完整视觉动效留待 B 独立验收。
+
+Next Action: B REVIEW

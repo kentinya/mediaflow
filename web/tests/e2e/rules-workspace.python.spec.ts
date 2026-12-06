@@ -1789,6 +1789,25 @@ test.describe("新版整理规则 (real Python)", () => {
           (element) => element.scrollWidth <= element.clientWidth,
         ),
       ).toBe(true);
+      const tv = recognitionRow(page, "B").filter({
+        has: page.getByRole("heading", { name: "TV", exact: true }),
+      });
+      const tvName = tv.getByRole("heading", { name: "TV", exact: true });
+      await expect(tvName).toBeVisible();
+      await expect(tv.getByText("B", { exact: true })).toBeVisible();
+      await expect(tv.getByRole("button")).toHaveCount(5);
+      const rowBox = (await tv.boundingBox())!;
+      const nameBox = (await tvName.boundingBox())!;
+      const center = nameBox.y + nameBox.height / 2;
+      for (const item of [
+        tv.getByText("B", { exact: true }),
+        tv.getByText("已启用", { exact: true }),
+        ...(await tv.getByRole("button").all()),
+      ]) {
+        const box = (await item.boundingBox())!;
+        expect(Math.abs(box.y + box.height / 2 - center)).toBeLessThan(2);
+        expect(box.x + box.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+      }
       await view.scrollIntoViewIfNeeded();
       const before = await page.evaluate(() => window.scrollY);
       await page.screenshot({
@@ -3111,6 +3130,9 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
       (call) => call.method === "POST" && call.path === recognitionPath,
     ),
   ).toHaveLength(11);
+  expect(calls.filter((call) => call.path.endsWith("/form-authority"))).toEqual(
+    [],
+  );
 
   await page
     .getByRole("navigation", { name: "规则分类" })
@@ -3233,6 +3255,10 @@ test("识别配置写入：原卡核对无关换版，拒绝覆盖同一对象",
 }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 520 });
   await connectOn(page, "/rules");
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-appearance-scheme",
+    "dark",
+  );
   const calls = recordApiCalls(page);
   const id = "recheck-61-3";
   await saveRecognition(await addRecognition(page, id, "原配置"));
@@ -3242,13 +3268,28 @@ test("识别配置写入：原卡核对无关换版，拒绝覆盖同一对象",
     await connectOn(other, "/rules");
     const card = page.getByRole("dialog", { name: "编辑识别配置" });
     const settings = card.getByRole("tab", { name: "设置", exact: true });
+    const flow = card.getByRole("tab", { name: "完整流程检查", exact: true });
     const draft = card.getByLabel("名称", { exact: true });
     const save = card.getByRole("button", { name: "保存", exact: true });
     const verify = card.getByRole("button", {
       name: "核对当前配置",
       exact: true,
     });
-    await recognitionAction(page, id, "编辑").click();
+    const edit = recognitionAction(page, id, "编辑");
+    await edit.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("list-390x520.png") });
+    await edit.click();
+    await expect(draft).toHaveValue("原配置");
+    await expect(settings).toHaveCSS("width", "104px");
+    await expect(settings).toHaveCSS("height", "36px");
+    await expect(flow).toHaveCSS("width", "104px");
+    await expect(flow).toHaveCSS("height", "36px");
+    await expect(settings).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(settings).toHaveCSS("box-shadow", /-2px.*inset/);
+    await page.screenshot({
+      path: testInfo.outputPath("edit-390x520.png"),
+      animations: "disabled",
+    });
     await draft.fill("保留并发布此输入");
     await saveRecognition(
       await addRecognition(other, "recheck-other-61-3", "无关的新配置"),
@@ -3267,6 +3308,27 @@ test("识别配置写入：原卡核对无关换版，拒绝覆盖同一对象",
       path: testInfo.outputPath("stale-edit-390x520.png"),
       animations: "disabled",
     });
+    const flowBox = await flow.boundingBox();
+    await settings.press("Tab");
+    await expect(flow).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(flow).toBeFocused();
+    await expect(flow).toHaveAttribute("aria-selected", "true");
+    await expect(flow).toHaveCSS("box-shadow", /-2px.*inset/);
+    expect(await flow.boundingBox()).toEqual(flowBox);
+    await expect(
+      card.getByText("检查已发布配置", { exact: true }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("flow-390x520.png"),
+      animations: "disabled",
+    });
+    await page.keyboard.press("Shift+Tab");
+    await expect(settings).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(settings).toHaveAttribute("aria-selected", "true");
+    await expect(feedback).toContainText("配置已更新");
+    await expect(draft).toHaveValue("保留并发布此输入");
     calls.length = 0;
     await verify.click();
     await expect(card.getByRole("status")).toContainText("已核对当前配置");
@@ -3316,8 +3378,9 @@ test("识别配置写入：确认前只读失败不提交，已被移除不报�
   await expect(button).toBeVisible();
   const calls = recordApiCalls(page);
   await page.route(
-    "**/api/operations/rules/form-authority",
+    (url) => url.pathname === recognitionPath && url.search === "",
     async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
       const upstream = await route.fetch();
       expect(upstream.ok()).toBe(true);
       await route.abort("failed");
@@ -3331,8 +3394,16 @@ test("识别配置写入：确认前只读失败不提交，已被移除不报�
   await expect(remove).toHaveCount(0);
   await expect(recognitionRow(page, id)).toBeVisible();
   expect(
-    calls.filter((call) => call.path.endsWith("/form-authority")),
+    calls.filter(
+      (call) =>
+        call.path === recognitionPath &&
+        call.method === "GET" &&
+        call.search === "",
+    ),
   ).toHaveLength(1);
+  expect(calls.filter((call) => call.path.endsWith("/form-authority"))).toEqual(
+    [],
+  );
   expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
   await page.screenshot({
     path: testInfo.outputPath("preflight-390x520.png"),

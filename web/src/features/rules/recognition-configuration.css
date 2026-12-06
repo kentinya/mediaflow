@@ -402,7 +402,6 @@
   }
 
   .mf-recognition-row-identity h3 {
-    max-width: 100%;
     font-size: 13px;
   }
 
@@ -457,6 +456,16 @@
 
 .mf-recognition-family-head > button {
   grid-area: 1 / 2 / 3 / 3;
+}
+
+@media (max-width: 680px) {
+  .mf-recognition-family-head {
+    display: block;
+  }
+
+  .mf-recognition-family-head > button {
+    margin-top: 12px;
+  }
 }
 
 .mf-recognition-empty {
@@ -529,16 +538,32 @@
   min-height: 0;
 }
 
-.mf-recognition-edit-panes .mf-recognition-tabs {
+.mf-recognition-tabs {
   grid-row: 1;
-  position: static;
-  margin: 0;
+  display: flex;
+  gap: 14px;
   padding-inline: var(--config-gutter, 26px);
+  border-bottom: 1px solid var(--config-rule);
+  background: var(--theme-pop);
 }
 
-.mf-recognition-tabs button {
-  width: min(128px, 40vw);
-  min-width: 0;
+.mf-recognition-tabs > button {
+  flex: 0 0 104px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--theme-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mf-recognition-tabs > button[aria-selected="true"] {
+  color: var(--theme-accent-ink);
+  box-shadow: inset 0 -2px var(--theme-primary-high);
 }
 
 .mf-recognition-edit-panes .mf-rules-complete-flow {
@@ -750,15 +775,6 @@
 }
 
 @media (max-width: 680px) {
-  .mf-recognition-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .mf-recognition-row .mf-rules-actions {
-    grid-column: 1 / -1;
-    justify-content: flex-end;
-  }
-
   .mf-recognition-edit-panes .mf-rules-complete-flow-inputs {
     grid-template-columns: minmax(0, 1fr);
   }
