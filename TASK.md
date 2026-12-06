@@ -62,8 +62,9 @@ Planner / Reviewer: B
   `test_storage_page_local_save.py`、`test_resource_library_activation.py`、
   `test_media_library_activation.py`、`test_v2_rules_workspace_commands.py`；
   `test_configuration_destination_activation.py` 只改直接依赖旧保存门槛的夹具或断言。
-  本轮另允许 `test_configuration_status.py`、`test_configuration_classification.py`、
-  `test_configuration_naming.py` 中返工指导列出的三个用例。
+  `test_configuration_status.py`、`test_configuration_classification.py`、
+  `test_configuration_naming.py` 仅限上轮已复核的三个用例。
+  本轮只改 `test_guided_storage_lifecycle.py` 中下列两个用例的本地凭据夹具。
 - Web 单测和浏览器复用下列命令列出的 Developer 测试文件。浏览器使用现有真实 Python／
   SQLite 夹具与临时路径；仅在旧门槛直接影响发布夹具时调整 `scripts/operations_inventory_harness.py`
   的发布部分。
@@ -160,10 +161,10 @@ Base 和 T4 不变。
   停止未完成的 Python、Web 全量和真实设置套件；未完成的门禁由 B 继续验证。
   日志：工作树 Git 目录 `validation-evidence/7ddef2623fa1eaeec46eb6a9d25244b32018bf29/b-task63.2/`。
 
-### Developer — 返工指导（待 A 批准文件范围）
+### Developer — 本轮返工指导
 
-当前合同只允许 `tests/test_guided_storage_lifecycle.py` 改首发相关夹具。A 批准以下两个
-现有用例的凭据夹具后，在同一 Task 修正，不改产品：
+合同修订 `79e8b9b8` 已放行 `tests/test_guided_storage_lifecycle.py` 的以下两个凭据夹具。
+在同一 Task 修正，不改产品；Base、状态和 T4 不变。
 
 1. `test_all_kinds_api_rbac_readiness_defaults_and_no_external_operation`：给六种存储的合法
    创建补齐本地占位凭据；创建完成后再移除 `MF_GUIDED_SMB_PASSWORD`，使原查看步骤仍验证
