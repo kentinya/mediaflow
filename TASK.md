@@ -7,7 +7,7 @@ AC-01、AC-03、AC-05 的相应部分为准。[开发流程](docs/development-wo
 Task ID: 63.2
 Task Type: SLICE
 Parent Slice: 63
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: b8ec61cf4df4901a1080637aa7713e0169183f59
 Difficulty: High
 Test Level: T4
@@ -183,3 +183,10 @@ env -u TMDB_ACCESS_TOKEN -u TMDB_TOKEN .venv/bin/python -m unittest \
 - **RO-3：** 存储确认卡已区分发布与检查。Webhook 新建与编辑仍被签名测试结果拦住，未交付；
   显式测试与实际投递按原路径。
 - **RO-5：** 63.1 已接受自动首发、重启复用及损坏配置恢复；本次未改变首发路径。
+
+### Developer 返工交接
+
+原元数据候选经现有规则保存 API 返回 422，响应指出对象 ID 和二选一的 TMDB 环境变量。
+离线诊断仍通过，旧 Active 保留，零 Provider 调用。未改产品。
+清除外部 TMDB 变量后，两个指定模块 147 项通过；Ruff、治理和差异检查通过。
+日志在工作树 Git 目录 `validation-evidence/task63.2-metadata-refusal-fix/`。T4 待 B 复核。

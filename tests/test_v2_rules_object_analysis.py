@@ -623,8 +623,6 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         import os
         from unittest.mock import patch
 
-        from mediaflow.domain.configuration_management import RulesWorkspaceSaveError
-
         before = self.harness.configuration.active()
         with patch.dict(os.environ, {"TMDB_ACCESS_TOKEN": "", "TMDB_TOKEN": ""}):
             status, body = self.analyze(
@@ -639,13 +637,24 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
             }
             self.assertTrue(all(state == "UNSET" for state in states.values()))
             self.assertIn("未验证凭据", body["result"]["conclusion"])
-            with self.assertRaises(RulesWorkspaceSaveError) as caught:
-                self.harness.save(
-                    "metadataPolicies",
-                    {"id": "gated", "name": "Gated", "providerId": "tmdb"},
-                )
-            self.assertEqual(caught.exception.code, "rules_provider_secret_unavailable")
+            status, body = self.harness.request(
+                "POST",
+                f"{BASE}/objects/metadataPolicies",
+                {
+                    **self.authority(),
+                    "object": {"id": "gated", "name": "Gated", "providerId": "tmdb"},
+                },
+            )
+            self.assertEqual(status, 422, body)
+            error = body["error"]
+            self.assertEqual(error["code"], "configuration_credential_missing")
+            details = error["details"]
+            self.assertEqual(details["objectId"], "gated")
+            self.assertEqual(details["environmentVariables"], ["TMDB_ACCESS_TOKEN", "TMDB_TOKEN"])
+            self.assertTrue(details["anyOf"])
+            self.assertEqual(details["durableState"], "active_preserved")
         self.assert_no_activation(before)
+        self.assert_zero_provider()
 
     def test_explicit_live_metadata_uses_this_policy_and_no_binding(self) -> None:
         provider = RecordingProvider()
