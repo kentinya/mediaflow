@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -29,7 +29,7 @@ Planner / Reviewer: B
 不刷新也能重新开卡、读取当前配置并显式保存。刷新只读当前清单；断连显示原读取失败界面。
 
 Task Base 的识别清单只有查看。当前候选已接入六类动作和完整流程检查，并按新版处理超时和刷新。
-本轮待修的是得分不合法时的原卡反馈；四类策略按稿交付留给后续 Task。
+得分不合法时的原卡反馈已复验；本轮待修的是启停成功后清单换按钮时的键盘焦点。四类策略按稿交付留给后续 Task。
 
 ### 开发指导
 
@@ -553,4 +553,31 @@ AC-06 在规则齐备后执行。Slice 保持 ACTIVE，不开启下一 Task。
   变更文件 ESLint／Prettier、治理及空白检查通过。并行构建与测试耗时约 18 秒。
 - 日志、截图及源码身份见 `.git/validation-evidence/task61.3-score-developer/`。完整操作矩阵、视觉验收和 T4 交 B 独立复核。
 
-Next Action: B REVIEW
+### B 得分修正复审 — FIX REQUIRED
+
+审查完整 `f32c42a79ddc295642f963a6ec8b5f201bef609b..3c871a1b628a3cca3bf43a3b1ec56ff4c8861319`。起点 `main` 工作树干净。
+得分修正通过：第二组填 `-1` 时，原卡明确指出组号和得分，输入及生效配置不变；改成 `1` 显式保存仅发布一版，重开查看读回 `1`。
+
+**P1／AC-03：键盘停用成功后焦点丢失。** 在「整理规则 → 识别配置」用 Enter 打开「Normal Movie」的停用卡，
+用 Escape 关闭时焦点能回「停用」。重开并用 Enter 确认后，卡片关闭，清单读回「已停用」，但此时没有控件获得焦点。
+须再按一次 Tab 才能看到焦点落在同一行的「启用」上；未满足收卡后焦点返回的要求。
+
+#### 本轮开发指导与验收
+
+1. 在 `RecognitionConfigurationRead.tsx` 让同一行的「启用／停用」占用同一个 React 列表键。
+   Active 读回时更新原按钮的动作、文案和无障碍名称，保留现有收卡焦点交接；不改发布、刷新或移除后回标题的行为。
+2. 在现有「六个按钮」真实浏览器用例中，用键盘打开和确认停用。等待清单读回「已停用」后，不先按 Tab，
+   确认同一行的「启用」已有焦点；用 Enter 重开并确认启用，读回「已启用」且焦点在「停用」，取消时回触发按钮。
+   在 `web/` 跑 `npm run typecheck`、`npm run build` 和
+   `npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts -g '六个按钮|定位空条件组'`。
+
+生产构建、治理和范围空白检查通过。Python 命令及识别测试 66 项、生产 Web／真实 Python／SQLite 浏览器专项 3 项通过；
+独立键盘复现 1 项因停用后未恢复焦点失败。构建与测试约 22 秒，少于本轮用时一半。
+日志、截图和 trace 在 `.git/validation-evidence/3c871a1b628a3cca3bf43a3b1ec56ff4c8861319/b61.3/`。B 在修正候选上完成 T4 和其余验收。
+
+**Slice 61 复点：** AC-01／05 保留首发、配置包／备份和系统设置退役证据。AC-02 复验完整流程的识别身份和目标库，
+Files、Automation 及已受理工作用原快照沿用前序证据。AC-03 的键盘焦点未通过；AC-04 的得分失败恢复已通过专项。
+四类策略的按稿表单、反馈和剩余视觉／动作验收仍待完成（AC-03／04）；AC-06 待规则齐备。
+Slice 保持 ACTIVE，不开启下一 Task。
+
+Next Action: DEVELOPER CORRECT TASK 61.3
