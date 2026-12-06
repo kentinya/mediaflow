@@ -169,19 +169,28 @@ function recognitionRow(value: unknown): RecognitionConfigurationRow {
   return identity;
 }
 
+export function normalizeRecognitionConfigurationRows(
+  rows: unknown,
+): readonly RecognitionConfigurationRow[] {
+  if (
+    !Array.isArray(rows) ||
+    rows.length > RULES_INVENTORY_LIMITS.recognitionConfigurations
+  )
+    throw new Error("invalid recognition index");
+  const items = rows.map(recognitionRow);
+  if (new Set(items.map((item) => item.id)).size !== items.length)
+    throw new Error("duplicate recognition ID");
+  return items;
+}
+
 export function normalizeRecognitionConfigurationIndex(
   payload: unknown,
 ): RecognitionConfigurationIndex {
   const source = readRecord(payload, "recognition.index");
-  if (
-    !Array.isArray(source.items) ||
-    source.items.length > RULES_INVENTORY_LIMITS.recognitionConfigurations
-  )
-    throw new Error("invalid recognition index");
-  const items = source.items.map(recognitionRow);
-  if (new Set(items.map((item) => item.id)).size !== items.length)
-    throw new Error("duplicate recognition ID");
-  return { active: activeRead(source.active), items };
+  return {
+    active: activeRead(source.active),
+    items: normalizeRecognitionConfigurationRows(source.items),
+  };
 }
 
 function operand(value: unknown): Operand {

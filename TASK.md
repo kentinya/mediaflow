@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -332,4 +332,16 @@ AC-06 留到规则功能齐备；Slice 保持 ACTIVE，不开始下一 Task。
   刷新更新清单，断连静默回退；首次核对保留两种已确认提示，不阻止同一目标再次显式提交。按开发指导第 6–7 项修正。
 - Base 不变；B 对新候选独立审查完整 Base..Head，T4 尚未完成。
 
-Next Action: DEVELOPER FIX
+### Developer 刷新修正交接
+
+- 起点 `main@25416f99bcbdbd6b2e4f9252a4752bfd05728bfc`，工作树干净。候选为本交接所在提交，B 从原 Task Base 审查。
+- 识别清单刷新读当前数据；规则读取断连时静默显示同一已确认身份的上次清单，恢复读取即更新。
+  仅缓存显示行，不提供权限或保存基线，其他规则标签和 401／403 处理沿用原流程。
+- 超时后首次刷新消耗旧标记，只读核对一次：确认结果沿用原提示，未知不提示。无需等核对就能从清单开新卡，
+  读当前配置后用同一 ID 显式提交；不恢复旧卡和草稿，不重放。
+- 生产 Web／真实 Python／SQLite 四个超时专项通过；缓存用例首轮测试在退出登录尚未完成时误跳过登录，
+  改为等待真实登录页后复跑通过。Vitest 82 项、Python 106 项通过，生产构建、TypeScript、
+  变更文件 ESLint／Prettier 和空白检查通过。证据：`.git/validation-evidence/task61.3-refresh-fix-developer/`。
+- 完整视觉和全量 T4 留 B 独立验收。
+
+Next Action: B REVIEW

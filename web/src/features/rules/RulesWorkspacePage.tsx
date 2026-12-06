@@ -16,6 +16,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { authStore } from "../../shared/api/auth-store";
 import {
+  useAuthAccount,
   useAuthGeneration,
   useAuthToken,
   useRejected,
@@ -26,6 +27,7 @@ import {
   fetchRulesInventory,
   reconcileRecognitionCommand,
   removeRuleObject,
+  RulesWorkspaceApiError,
   setRuleObjectEnabled,
   type RulesCommandResult,
 } from "../../shared/api/api-client";
@@ -69,11 +71,11 @@ import {
 import {
   claimRefreshReads,
   clearRecognitionLoginRecovery,
-  forgetRecognition,
   isRecognitionPending,
   isRecognitionPendingFromPreviousPage,
   recognitionLoginRecovery,
 } from "./recognition-command-feedback";
+import { readRecognitionInventoryCache } from "./recognition-inventory-cache";
 import { createPortal } from "react-dom";
 import { RulesObjectCard } from "./RulesObjectCard";
 import { usePrincipalIdentity } from "../operations/principal-identity-query";
@@ -1177,6 +1179,7 @@ export function RulesWorkspacePage({
   readonly editSession?: RulesCardSession | null;
 } = {}) {
   const token = useAuthToken();
+  const cachePrincipal = useAuthAccount()?.principalId ?? null;
   const authGeneration = useAuthGeneration();
   const rejected = useRejected();
   const navigate = useNavigate();
@@ -1248,12 +1251,11 @@ export function RulesWorkspacePage({
   }, [editPending, navigate]);
 
   useEffect(() => {
-    if (principalId === null || token === null) return;
+    if (principalId === null || token === null || editPending) return;
     for (const previous of claimRefreshReads(principalId)) {
       void reconcileRecognitionCommand(token, previous.submissionId).then(
         (result) => {
           if (result.state === "UNRESOLVED") return;
-          forgetRecognition(principalId, previous.submissionId);
           if (authStore.getGeneration() !== authGeneration) return;
           setRecognitionNotice({
             generation: authGeneration,
@@ -1278,7 +1280,7 @@ export function RulesWorkspacePage({
         },
       );
     }
-  }, [principalId, token, authGeneration, queryClient]);
+  }, [principalId, token, authGeneration, queryClient, editPending]);
   const [pending, setPending] = useState<PendingListCommand | null>(null);
   const [notice, setNotice] = useState<string | null>(() => {
     const value = rulesNoticeMemory;
@@ -1337,9 +1339,19 @@ export function RulesWorkspacePage({
     (query.error.category === "unauthorized" ||
       query.error.category === "forbidden")
   );
+  const quietRecognitionRead =
+    section === "recognition" &&
+    cachePrincipal !== null &&
+    query.error instanceof RulesWorkspaceApiError &&
+    query.error.connectionFailed &&
+    readRecognitionInventoryCache(cachePrincipal) !== undefined;
   const staleRead =
-    query.isError && query.data !== undefined && hasCurrentReadAccess;
-  const boundaryQuery = staleRead ? { ...query, isError: false } : query;
+    query.isError &&
+    query.data !== undefined &&
+    hasCurrentReadAccess &&
+    !quietRecognitionRead;
+  const boundaryQuery =
+    staleRead || quietRecognitionRead ? { ...query, isError: false } : query;
   // Slice52 RO-3: the header above is the stable chrome; the Active-rules
   // status line inside it appears only when the inventory read is genuinely
   // slow, so a fast or cached return starts directly on the workspace body.
@@ -1687,7 +1699,7 @@ export function RulesWorkspacePage({
               description="配置媒体识别与整理策略。"
             />
           );
-          if (isPending || data === undefined)
+          if ((isPending || data === undefined) && !quietRecognitionRead)
             return (
               <>
                 {header}
@@ -1698,7 +1710,7 @@ export function RulesWorkspacePage({
                 ) : null}
               </>
             );
-          if (!data.available)
+          if (data !== undefined && !data.available)
             return (
               <>
                 {header}
@@ -1734,7 +1746,7 @@ export function RulesWorkspacePage({
                       ? "设置匹配条件、使用策略和目标媒体库。"
                       : RULE_FAMILY_INVENTORY_DESCRIPTIONS[section]}
                   </p>
-                  {section === "recognition" && data.canManage && (
+                  {section === "recognition" && data?.canManage && (
                     <button
                       type="button"
                       className="mf-button mf-button-primary mf-rules-add"
@@ -1747,14 +1759,15 @@ export function RulesWorkspacePage({
                 </div>
                 {section === "recognition" ? (
                   <RecognitionConfigurationInventory
+                    cachePrincipal={cachePrincipal}
                     onView={openView}
                     onAction={
-                      data.canManage && principalId !== null
+                      data?.canManage && principalId !== null
                         ? openRecognition
                         : undefined
                     }
                   />
-                ) : (
+                ) : data !== undefined ? (
                   <>
                     {data.canManage && data.actions[section].create && (
                       <div className="mf-rules-family-actions">
@@ -1782,19 +1795,19 @@ export function RulesWorkspacePage({
                       onCommanded={handleCommanded}
                     />
                   </>
-                )}
+                ) : null}
               </section>
               {viewId !== null && (
                 <RecognitionConfigurationView
                   key={viewId}
                   objectId={viewId}
-                  observedActive={data.active}
+                  observedActive={data?.active ?? null}
                   onClose={closeView}
                 />
               )}
               {recognitionEntry !== null &&
                 principalId !== null &&
-                data.canManage &&
+                data?.canManage &&
                 !editPending && (
                   <RecognitionConfigurationCard
                     key={JSON.stringify([
@@ -1817,7 +1830,7 @@ export function RulesWorkspacePage({
                     onOutcome={onRecognitionOutcome}
                   />
                 )}
-              {dialogSession !== null ? (
+              {dialogSession !== null && data !== undefined ? (
                 <RulesObjectCard
                   key={rulesCardSubject(dialogSession)}
                   session={dialogSession}

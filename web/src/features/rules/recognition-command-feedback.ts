@@ -78,7 +78,9 @@ export function isRecognitionPending(
   entry: RecognitionEntry,
   targetId?: string,
 ) {
-  const entries = readPendingRecognition(principal);
+  const entries = readPendingRecognition(principal).filter((entry) =>
+    issuedHere.has(entry.submissionId),
+  );
   if (entry.action === "create" || entry.action === "copy") {
     return (
       targetId !== undefined &&
@@ -139,18 +141,12 @@ export function forgetRecognition(
 
 export function claimRefreshReads(principal: string): PendingRecognition[] {
   const entries = readPendingRecognition(principal);
-  const toCheck = entries.filter(
+  const current = entries.filter((entry) => issuedHere.has(entry.submissionId));
+  if (current.length === entries.length) return [];
+  writePending(principal, current);
+  return entries.filter(
     (entry) => !entry.checked && !issuedHere.has(entry.submissionId),
   );
-  if (toCheck.length > 0) {
-    writePending(
-      principal,
-      entries.map((entry) =>
-        toCheck.includes(entry) ? { ...entry, checked: true } : entry,
-      ),
-    );
-  }
-  return toCheck;
 }
 
 /** Send once; only the read of that same submission may race the response. */
