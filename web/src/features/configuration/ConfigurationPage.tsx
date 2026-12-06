@@ -523,8 +523,6 @@ function sameDocumentBaseline(
 }
 
 const JSON_IMPORT_LABEL = "完整配置导入";
-const JSON_IMPORT_REPLACEMENT =
-  "生效配置已更新。请从「配置内容 → 配置 JSON」复制当前配置，合入你的改动，清空旧稿后粘贴新稿。";
 
 function readStatusModel(data: ConfigurationStatus | undefined): StatusModel {
   const activeRecord = asRecord(data?.active);
@@ -560,6 +558,12 @@ function readStatusModel(data: ConfigurationStatus | undefined): StatusModel {
     canActivate: data?.canActivateConfiguration !== false,
     statusLabel,
   };
+}
+
+function activeDocumentBaseline(model: StatusModel): DocumentImportBaseline {
+  return model.activeHealthy
+    ? documentImportBaseline(model.activeRecord)
+    : null;
 }
 
 function jsonImportReadback(
@@ -612,7 +616,6 @@ interface RevisionView {
   readonly detailState: LoadState;
   readonly settingsState: LoadState;
   readonly json: string | null;
-  readonly jsonBaseline: DocumentImportBaseline;
   readonly settings: Record<string, unknown> | null;
   readonly readError: string | null;
   readonly packageJson: string | null;
@@ -637,7 +640,6 @@ function emptyView(revisionId: string): RevisionView {
     detailState: "idle",
     settingsState: "idle",
     json: null,
-    jsonBaseline: null,
     settings: null,
     readError: null,
     packageJson: null,
@@ -775,7 +777,14 @@ function verifiedPublicationNotice(
 
 interface BusyState {
   readonly kind:
-    "save" | "validate" | "activate" | "export" | "import" | "verify" | "check";
+    | "save"
+    | "validate"
+    | "activate"
+    | "export"
+    | "import"
+    | "read-import"
+    | "verify"
+    | "check";
   readonly revisionId?: string;
   readonly groupId?: string;
   readonly checkId?: string;
@@ -1037,8 +1046,9 @@ export function ConfigurationPage() {
   const [jsonImportText, setJsonImportText] = useState("");
   const [jsonImportBaseline, setJsonImportBaseline] =
     useState<DocumentImportBaseline>(null);
-  const [jsonImportConflict, setJsonImportConflict] = useState(false);
-  const copiedJsonBaseline = useRef<DocumentImportBaseline>(null);
+  const [jsonImportReview, setJsonImportReview] = useState<
+    DocumentImportBaseline | "read"
+  >(null);
   const [packageImportText, setPackageImportText] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
   const [busy, setBusy] = useState<BusyState | null>(null);
@@ -1186,7 +1196,6 @@ export function ConfigurationPage() {
               detail === null ? "error" : json === null ? "empty" : "ready",
             settingsState: settingsOk ? "ready" : "error",
             json,
-            jsonBaseline: json === null ? null : documentImportBaseline(detail),
             // A failed settings read keeps the last known document only as
             // retained input context behind an explicit error; it is never
             // presented as a fresh read and cannot be saved from.
@@ -1253,16 +1262,19 @@ export function ConfigurationPage() {
           reconciliation,
         )
       : null);
-  const activeImportBaseline = documentImportBaseline(model.activeRecord);
+  const activeImportBaseline = activeDocumentBaseline(model);
   const jsonImportMatchesActive = sameDocumentBaseline(
     jsonImportBaseline,
     activeImportBaseline,
   );
-  const jsonImportNeedsReplacement =
-    jsonImportConflict ||
-    (jsonImportBaseline !== null &&
-      activeImportBaseline !== null &&
-      !jsonImportMatchesActive);
+  const jsonImportNeedsReview =
+    jsonImportReview !== null ||
+    (jsonImportBaseline !== null && !jsonImportMatchesActive);
+  const reviewedBaseline =
+    jsonImportReview === "read" ? null : jsonImportReview;
+  // The displayed review stays pinned even if a background read sees a successor.
+  const jsonImportConfirmation =
+    activeImportBaseline !== null && !query.isError ? reviewedBaseline : null;
   const showManage = model.canManage;
   // The appearance section only needs a confirmed Web session: it is its own
   // browser-local surface and never depends on the configuration-status read,
@@ -1416,7 +1428,6 @@ export function ConfigurationPage() {
           digest: nextAuthority.digest,
           detailState: "loading",
           json: null,
-          jsonBaseline: null,
         },
       }));
     }
@@ -1816,9 +1827,18 @@ export function ConfigurationPage() {
   const clearJsonImport = () => {
     setJsonImportText("");
     setJsonImportBaseline(null);
-    setJsonImportConflict(false);
-    copiedJsonBaseline.current = null;
+    setJsonImportReview(null);
     setImportError(null);
+  };
+
+  const readJsonImportReview = async () => {
+    setJsonImportReview("read");
+    const result = await query.refetch();
+    if (result.isSuccess) {
+      setJsonImportReview(
+        activeDocumentBaseline(readStatusModel(result.data)) ?? "read",
+      );
+    }
   };
 
   const verifyApplicationOutcome = async (pending: PendingApply) => {
@@ -1900,6 +1920,18 @@ export function ConfigurationPage() {
           ),
         );
       } else {
+        if (isJsonImport) {
+          const submittedBaseline = reviewedBaseline ?? jsonImportBaseline;
+          const currentBaseline = activeDocumentBaseline(
+            readStatusModel(currentData),
+          );
+          if (
+            submittedBaseline !== null &&
+            !sameDocumentBaseline(submittedBaseline, currentBaseline)
+          ) {
+            setJsonImportReview(currentBaseline ?? "read");
+          }
+        }
         const currentCopy = reconciledActiveText(readback);
         setNotice({
           tone: "warning",
@@ -2122,18 +2154,32 @@ export function ConfigurationPage() {
 
   const applyConfigurationImport = async () => {
     if (busy !== null || awaitingVerification) return;
-    const importBaseline = jsonImportBaseline;
-    if (
-      importMode === "json" &&
-      (jsonImportNeedsReplacement || !jsonImportMatchesActive)
-    )
-      return;
-    const importText =
-      importMode === "json" ? jsonImportText : packageImportText;
     if (!model.canManage || !model.canActivate) {
       setImportError("当前账号没有管理并激活配置的权限；本次没有发布。");
       return;
     }
+    const importBaseline = jsonImportConfirmation ?? jsonImportBaseline;
+    if (
+      importMode === "json" &&
+      jsonImportNeedsReview &&
+      jsonImportConfirmation === null
+    ) {
+      setBusy({ kind: "read-import" });
+      try {
+        await readJsonImportReview();
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
+    if (
+      importMode === "json" &&
+      jsonImportConfirmation === null &&
+      (query.isError || !jsonImportMatchesActive)
+    )
+      return;
+    const importText =
+      importMode === "json" ? jsonImportText : packageImportText;
     let parsed: unknown;
     try {
       parsed = JSON.parse(importText);
@@ -2238,17 +2284,13 @@ export function ConfigurationPage() {
         setPendingApply(null);
         writePendingApply(principalId, null);
         setAwaitingVerification(false);
-        if (jsonConflict) {
-          setJsonImportConflict(true);
-          copiedJsonBaseline.current = null;
-          await query.refetch();
-        }
         setNotice({
           tone: "error",
           title:
             importMode === "package" ? "脱敏配置包未导入" : "完整配置未发布",
           text: message,
         });
+        if (jsonConflict) await readJsonImportReview();
       }
     } finally {
       setBusy(null);
@@ -2289,6 +2331,144 @@ export function ConfigurationPage() {
       </main>
     );
   }
+
+  const showJsonImportRecovery =
+    section === "tools" &&
+    importMode === "json" &&
+    jsonImportNeedsReview &&
+    !awaitingVerification &&
+    showManage &&
+    model.canActivate;
+  const configurationImport = (
+    <section
+      className="mf-panel mf-settings-import"
+      aria-labelledby="settings-import-title"
+    >
+      <header className="mf-settings-section-head">
+        <div>
+          <h2 id="settings-import-title">导入配置</h2>
+          <p>粘贴要导入的配置。</p>
+        </div>
+      </header>
+      {!showManage || !model.canActivate ? (
+        <p className="mf-settings-readonly">
+          当前账号没有管理并激活配置的权限，不能导入配置。
+        </p>
+      ) : (
+        <>
+          <div
+            className="mf-settings-inspector-tabs"
+            role="group"
+            aria-label="导入配置种类"
+          >
+            <button
+              type="button"
+              className="mf-settings-inspector-tab"
+              aria-pressed={importMode === "json"}
+              onClick={() => {
+                setImportMode("json");
+                setImportError(null);
+              }}
+            >
+              完整配置 JSON
+            </button>
+            <button
+              type="button"
+              className="mf-settings-inspector-tab"
+              aria-pressed={importMode === "package"}
+              disabled={!model.activeHealthy || query.isError}
+              onClick={() => {
+                setImportMode("package");
+                setImportError(null);
+              }}
+            >
+              脱敏配置包
+            </button>
+          </div>
+          <label className="mf-settings-import-label" htmlFor="settings-import">
+            {importMode === "json" ? "完整配置 JSON" : "脱敏配置包 JSON"}
+          </label>
+          <ScrollTextarea
+            id="settings-import"
+            className="mf-settings-json"
+            aria-label={
+              importMode === "json" ? "导入完整配置 JSON" : "导入脱敏配置包"
+            }
+            rows={12}
+            spellCheck={false}
+            value={importMode === "json" ? jsonImportText : packageImportText}
+            disabled={busy !== null || awaitingVerification}
+            onChange={(event) => {
+              if (importMode === "json") {
+                const value = event.target.value;
+                if (
+                  value.trim() !== "" &&
+                  jsonImportText.trim() === "" &&
+                  !jsonImportNeedsReview
+                ) {
+                  setJsonImportBaseline(activeImportBaseline);
+                }
+                setJsonImportText(value);
+              } else {
+                setPackageImportText(event.target.value);
+              }
+              setImportError(null);
+            }}
+          />
+          {importError !== null && (
+            <p className="mf-settings-field-error" role="alert">
+              {importError}
+            </p>
+          )}
+          {importMode === "json" &&
+            jsonImportNeedsReview &&
+            !awaitingVerification &&
+            busy === null && (
+              <p className="mf-settings-group-note" role="status">
+                {jsonImportConfirmation !== null
+                  ? `生效配置已更新。本次将整份覆盖配置序号 ${jsonImportConfirmation.expectedActiveVersion}，不会合并。可在「配置内容」查看当前 JSON。`
+                  : jsonImportReview === "read" ||
+                      query.isError ||
+                      !model.activeHealthy
+                    ? "未能读取可用的生效配置，请重新读取。"
+                    : "生效配置已更新，请先读取当前配置。"}
+              </p>
+            )}
+          <div className="mf-actions">
+            <Button
+              type="button"
+              disabled={
+                busy !== null ||
+                awaitingVerification ||
+                (importMode === "json"
+                  ? jsonImportText.trim() === "" ||
+                    (!jsonImportNeedsReview && !jsonImportMatchesActive)
+                  : packageImportText.trim() === "")
+              }
+              onClick={() => void applyConfigurationImport()}
+            >
+              {busy?.kind === "import"
+                ? "正在核对并发布…"
+                : busy?.kind === "read-import"
+                  ? "正在读取当前配置…"
+                  : importMode === "json" &&
+                      jsonImportNeedsReview &&
+                      !awaitingVerification
+                    ? jsonImportConfirmation === null
+                      ? "读取当前配置"
+                      : "确认整份覆盖并发布"
+                    : "核对并应用"}
+            </Button>
+          </div>
+          {importMode === "package" && (
+            <p className="mf-settings-group-note">
+              请使用从当前配置导出的备份包。
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
 
   return (
     <main className="mf-page mf-settings-page">
@@ -2344,7 +2524,13 @@ export function ConfigurationPage() {
         <AppearancePanel />
       </div>
       <div hidden={section === "appearance"}>
-        <AuthorizedReadBoundary query={query} unavailableTitle="配置状态不可用">
+        <AuthorizedReadBoundary
+          query={query}
+          unavailableTitle="配置状态不可用"
+          renderUnavailable={
+            showJsonImportRecovery ? () => configurationImport : undefined
+          }
+        >
           {({ isPending }) => {
             if (isPending || !data)
               return showStatusWait ? (
@@ -2954,24 +3140,6 @@ export function ConfigurationPage() {
                                   readOnly
                                   value={selectedView.json ?? ""}
                                   rows={16}
-                                  onCopy={({ currentTarget }) => {
-                                    if (
-                                      jsonImportNeedsReplacement &&
-                                      model.activeHealthy &&
-                                      !query.isError &&
-                                      selectedView.detailState === "ready" &&
-                                      currentTarget.selectionStart === 0 &&
-                                      currentTarget.selectionEnd ===
-                                        currentTarget.value.length &&
-                                      sameDocumentBaseline(
-                                        selectedView.jsonBaseline,
-                                        activeImportBaseline,
-                                      )
-                                    ) {
-                                      copiedJsonBaseline.current =
-                                        selectedView.jsonBaseline;
-                                    }
-                                  }}
                                 />
                               )}
                             </>
@@ -3032,148 +3200,8 @@ export function ConfigurationPage() {
                       )}
                     </section>
                   )}
-                  {model.activeHealthy && (
-                    <section
-                      className="mf-panel mf-settings-import"
-                      aria-labelledby="settings-import-title"
-                    >
-                      <header className="mf-settings-section-head">
-                        <div>
-                          <h2 id="settings-import-title">导入配置</h2>
-                          <p>粘贴要导入的配置。</p>
-                        </div>
-                      </header>
-                      {!showManage || !model.canActivate ? (
-                        <p className="mf-settings-readonly">
-                          当前账号没有管理并激活配置的权限，不能导入配置。
-                        </p>
-                      ) : (
-                        <>
-                          <div
-                            className="mf-settings-inspector-tabs"
-                            role="group"
-                            aria-label="导入配置种类"
-                          >
-                            <button
-                              type="button"
-                              className="mf-settings-inspector-tab"
-                              aria-pressed={importMode === "json"}
-                              onClick={() => {
-                                setImportMode("json");
-                                setImportError(null);
-                              }}
-                            >
-                              完整配置 JSON
-                            </button>
-                            <button
-                              type="button"
-                              className="mf-settings-inspector-tab"
-                              aria-pressed={importMode === "package"}
-                              onClick={() => {
-                                setImportMode("package");
-                                setImportError(null);
-                              }}
-                            >
-                              脱敏配置包
-                            </button>
-                          </div>
-                          <label
-                            className="mf-settings-import-label"
-                            htmlFor="settings-import"
-                          >
-                            {importMode === "json"
-                              ? "完整配置 JSON"
-                              : "脱敏配置包 JSON"}
-                          </label>
-                          <ScrollTextarea
-                            id="settings-import"
-                            className="mf-settings-json"
-                            aria-label={
-                              importMode === "json"
-                                ? "导入完整配置 JSON"
-                                : "导入脱敏配置包"
-                            }
-                            rows={12}
-                            spellCheck={false}
-                            value={
-                              importMode === "json"
-                                ? jsonImportText
-                                : packageImportText
-                            }
-                            disabled={busy !== null || awaitingVerification}
-                            onChange={(event) => {
-                              if (importMode === "json") {
-                                const value = event.target.value;
-                                if (
-                                  value.trim() !== "" &&
-                                  jsonImportText.trim() === ""
-                                ) {
-                                  if (!jsonImportNeedsReplacement) {
-                                    setJsonImportBaseline(activeImportBaseline);
-                                  } else if (
-                                    copiedJsonBaseline.current !== null &&
-                                    event.nativeEvent instanceof InputEvent &&
-                                    event.nativeEvent.inputType ===
-                                      "insertFromPaste"
-                                  ) {
-                                    setJsonImportBaseline(
-                                      copiedJsonBaseline.current,
-                                    );
-                                    setJsonImportConflict(false);
-                                    copiedJsonBaseline.current = null;
-                                  }
-                                }
-                                setJsonImportText(value);
-                              } else {
-                                setPackageImportText(event.target.value);
-                              }
-                              setImportError(null);
-                            }}
-                          />
-                          {importMode === "json" &&
-                          jsonImportNeedsReplacement &&
-                          !awaitingVerification ? (
-                            <p className="mf-settings-field-error" role="alert">
-                              {JSON_IMPORT_REPLACEMENT}
-                            </p>
-                          ) : (
-                            importError !== null && (
-                              <p
-                                className="mf-settings-field-error"
-                                role="alert"
-                              >
-                                {importError}
-                              </p>
-                            )
-                          )}
-                          <div className="mf-actions">
-                            <Button
-                              type="button"
-                              disabled={
-                                busy !== null ||
-                                awaitingVerification ||
-                                (importMode === "json"
-                                  ? jsonImportText.trim() === "" ||
-                                    jsonImportNeedsReplacement ||
-                                    !jsonImportMatchesActive
-                                  : packageImportText.trim() === "")
-                              }
-                              onClick={() => void applyConfigurationImport()}
-                            >
-                              {busy?.kind === "import"
-                                ? "正在核对并发布…"
-                                : "核对并应用"}
-                            </Button>
-                          </div>
-                          {importMode === "package" && (
-                            <p className="mf-settings-group-note">
-                              请使用从当前配置导出的备份包。
-                            </p>
-                          )}
-                        </>
-                      )}
-                    </section>
-                  )}
+                  {(model.activeHealthy || showJsonImportRecovery) &&
+                    configurationImport}
                   <details className="mf-panel mf-settings-diagnostics">
                     <summary>诊断</summary>
                     {commandReadiness !== null && (

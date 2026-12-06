@@ -4,14 +4,14 @@
 Task ID: 63.1
 Task Type: SLICE
 Parent Slice: 63
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: cf0f293c0ef6bc69e4da1018431501eb28c8966b
 B Reviewed Head: 96b83a3faa3eacd6ad06aca7020a8ac01fe6e64e
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED — A63-01 CORRECTION ONLY
-Next Action: DEVELOPER STARTS A63-01 AND SETS TASK 63.1 IN PROGRESS
+Next Action: B REVIEWS A63-01 AND RUNS T4
 ```
 
 依据已提交的 [A63-01 退回验收](SLICE.md#a-final-review--fix-required)，在原 Task 修正 RO-4／AC-05。
@@ -74,6 +74,14 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts configuratio
 ```
 
 在仓库根运行 `python3 scripts/check_governance.py`、`git diff --check`；提交候选与实际受影响测试结果。
+
+### Developer — 审查交接
+
+完整 JSON 冲突后保留正文，原按钮只读核对后提供明确的整份覆盖；确认提交锁定核对版，后台读回不换版。
+真实双会话验证两次 409 均不改 Active，确认第二个胜出版本后原样恢复，只新增一份发布。
+配置页单测 29 项、真实浏览器回归 8 项，类型检查、格式检查和生产构建均通过。
+原始日志和构建摘要位于工作树 Git 目录 `validation-evidence/<本次候选 SHA>/developer-a63-01-overwrite/`。
+T4 和独立验收由 B 执行。
 
 ### B — acceptance and full regression
 

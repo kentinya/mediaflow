@@ -24,7 +24,6 @@ const ADMIN_TOKEN = "harness-admin-token";
 const SETTINGS_PATH = "/api/system/settings";
 const PUBLISH_PATH = "/api/configuration/publish";
 const RETENTION_PATH = "operationalLogging.retentionDays";
-const MINIMUM_LEVEL_PATH = "operationalLogging.minimumLevel";
 
 interface SettingsProjection {
   readonly revisionId: string;
@@ -2109,7 +2108,7 @@ for (const timing of ["current", "superseded", "superseded between reads"]) {
   });
 }
 
-test("[A63-01][Task63.1] two JSON imports keep the losing draft and merge against the copied Active", async ({
+test("[A63-01][Task63.1] confirms an unchanged backup against exactly the reviewed Active", async ({
   browser,
   page,
   request,
@@ -2117,162 +2116,128 @@ test("[A63-01][Task63.1] two JSON imports keep the losing draft and merge agains
   const before = await activeSettings(request);
   const document = await activeDocument(request, before.revisionId);
   delete document._examples;
-  const firstValue = nextRetention(retentionOf(before));
+  const backup = JSON.stringify(document);
+  const originalValue = retentionOf(before);
+  const firstValue = nextRetention(originalValue);
   const newestValue = nextRetention(firstValue);
-  const beforeLevel = before.sections.Logging[MINIMUM_LEVEL_PATH].value;
-  const secondLevel = beforeLevel === "DEBUG" ? "INFO" : "DEBUG";
-  const withLogging = (
-    base: typeof document,
-    changes: NonNullable<typeof document.operationalLogging>,
-  ) =>
-    JSON.stringify({
-      ...base,
-      operationalLogging: { ...base.operationalLogging, ...changes },
-    });
-  const beforeClick = async (tab: Page, draft: string) => {
-    await connectOn(tab, "/configuration");
-    await openSection(tab, "配置工具");
-    await tab.getByLabel("导入完整配置 JSON").fill(draft);
-  };
-  const apply = async (tab: Page) => {
-    const response = tab.waitForResponse(
-      (event) => new URL(event.url()).pathname === PUBLISH_PATH,
-    );
-    await tab.getByRole("button", { name: "核对并应用" }).click();
-    return response;
-  };
+  const fence = (active: SettingsProjection) => ({
+    expectedActiveRevisionId: active.revisionId,
+    expectedActiveVersion: active.revisionVersion,
+    expectedActiveDigest: active.revisionDigest,
+  });
 
+  await openLogging(page);
   const other = await browser.newContext();
   try {
-    const second = await other.newPage();
-    const oldDraft = withLogging(document, { minimumLevel: secondLevel });
-    const secondInput = second.getByLabel("导入完整配置 JSON");
-    const secondApply = second.getByRole("button", { name: "核对并应用" });
-    const writes: unknown[] = [];
-    second.on("request", (event) => {
+    const importer = await other.newPage();
+    await connectOn(importer, "/configuration");
+    await openSection(importer, "配置工具");
+    const panel = importer.getByRole("region", { name: "导入配置" });
+    const input = panel.getByLabel("导入完整配置 JSON");
+    const confirm = panel.getByRole("button", { name: "确认整份覆盖并发布" });
+    const writes: Record<string, unknown>[] = [];
+    importer.on("request", (event) => {
       if (
         event.method() === "POST" &&
         new URL(event.url()).pathname === PUBLISH_PATH
       )
-        writes.push(event.postDataJSON());
+        writes.push(event.postDataJSON() as Record<string, unknown>);
     });
-    await beforeClick(
-      page,
-      withLogging(document, { retentionDays: firstValue }),
-    );
-    await beforeClick(second, oldDraft);
-    const winner = await apply(page);
-    expect(winner.status()).toBe(200);
-    await expect(
-      page.getByText("完整配置已发布", { exact: true }),
-    ).toBeVisible();
-    const after = await activeSettings(request);
-    expect(retentionOf(after)).toBe(firstValue);
-    expect(after.revisionVersion).toBe(before.revisionVersion + 1);
-
-    const conflict = await apply(second);
-    expect(conflict.status()).toBe(409);
-    expect(conflict.request().postDataJSON()).toMatchObject({
-      expectedActiveRevisionId: before.revisionId,
-      expectedActiveVersion: before.revisionVersion,
-      expectedActiveDigest: before.revisionDigest,
-    });
-    await expect(
-      second.getByText("完整配置未发布", { exact: true }),
-    ).toBeVisible();
-    await expect(secondInput).toHaveValue(oldDraft);
-    const importPanel = second.getByRole("region", { name: "导入配置" });
-    const refresh = async () => {
-      const read = second.waitForResponse(
+    const publish = async (button: "核对并应用" | "确认整份覆盖并发布") => {
+      const response = importer.waitForResponse(
         (event) =>
-          new URL(event.url()).pathname === "/api/configuration/status",
+          event.request().method() === "POST" &&
+          new URL(event.url()).pathname === PUBLISH_PATH,
       );
-      await other.setOffline(true);
-      await other.setOffline(false);
-      expect((await read).ok()).toBe(true);
+      await panel.getByRole("button", { name: button }).click();
+      return response;
     };
-    await refresh();
-    await importPanel.getByRole("button", { name: "脱敏配置包" }).click();
-    await importPanel.getByRole("button", { name: "完整配置 JSON" }).click();
-    await expect(secondInput).toHaveValue(oldDraft);
-    await expect(secondApply).toBeDisabled();
-    await secondApply.press("Enter");
-    expect(writes).toHaveLength(1);
-    expect(await activeSettings(request)).toMatchObject({
-      revisionId: after.revisionId,
-      revisionVersion: after.revisionVersion,
-    });
 
-    await other.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await second
+    await input.fill(backup);
+    await applyLogRetention(page, firstValue);
+    const firstWinner = await activeSettings(request);
+    expect(firstWinner.revisionVersion).toBe(before.revisionVersion + 1);
+    expect(retentionOf(firstWinner)).toBe(firstValue);
+    expect((await publish("核对并应用")).status()).toBe(409);
+    await expect(
+      importer.getByText("完整配置未发布", { exact: true }),
+    ).toBeVisible();
+    await expect(input).toHaveValue(backup);
+    expect(writes).toEqual([
+      { ...fence(before), document, submissionId: expect.any(String) },
+    ]);
+    await expect(panel.getByRole("status")).toContainText(
+      `整份覆盖配置序号 ${firstWinner.revisionVersion}，不会合并`,
+    );
+    await importer
+      .getByRole("region", { name: "配置内容" })
       .getByRole("button", { name: "配置 JSON", exact: true })
       .click();
-    const displayed = second.getByLabel("配置 JSON", { exact: true });
-    const copy = async (retentionDays: number) => {
+    const displayed = importer.getByLabel("配置 JSON", { exact: true });
+    const expectDisplayedRetention = async (value: number) => {
       await expect(displayed).toHaveValue(
-        new RegExp(`"retentionDays": ${retentionDays}\\b`),
+        new RegExp(`"retentionDays": ${value}\\b`),
       );
-      await displayed.press("ControlOrMeta+A");
-      await displayed.press("ControlOrMeta+C");
-      return JSON.parse(
-        await second.evaluate(() => navigator.clipboard.readText()),
-      ) as typeof document;
     };
-    const pasteEdited = async (base: typeof document) => {
-      const edited = withLogging(base, { minimumLevel: secondLevel });
-      await second.evaluate(
-        (value) => navigator.clipboard.writeText(value),
-        edited,
-      );
-      await secondInput.fill("");
-      await secondInput.press("ControlOrMeta+V");
-      await expect(secondInput).toHaveValue(edited);
-    };
-    const copied = await copy(firstValue);
-    expect(copied.operationalLogging?.retentionDays).toBe(firstValue);
+    await expectDisplayedRetention(firstValue);
+    expect(fence(await activeSettings(request))).toEqual(fence(firstWinner));
 
-    await page
-      .getByLabel("导入完整配置 JSON")
-      .fill(withLogging(document, { retentionDays: newestValue }));
-    expect((await apply(page)).status()).toBe(200);
-    await expect(
-      page.getByText("完整配置已发布", { exact: true }),
-    ).toBeVisible();
-    const latest = await activeSettings(request);
-    expect(latest.revisionVersion).toBe(after.revisionVersion + 1);
-    await refresh();
-    await expect(displayed).toHaveValue(
-      new RegExp(`"retentionDays": ${newestValue}\\b`),
+    await applyLogRetention(page, newestValue);
+    const secondWinner = await activeSettings(request);
+    expect(secondWinner.revisionVersion).toBe(firstWinner.revisionVersion + 1);
+    expect(retentionOf(secondWinner)).toBe(newestValue);
+    const refresh = importer.waitForResponse(
+      (event) => new URL(event.url()).pathname === "/api/configuration/status",
     );
-    await pasteEdited(copied);
-    await expect(secondApply).toBeDisabled();
-    await secondApply.press("Enter");
+    await other.setOffline(true);
+    await other.setOffline(false);
+    expect((await refresh).ok()).toBe(true);
+    await expectDisplayedRetention(newestValue);
+    await panel.getByRole("button", { name: "脱敏配置包" }).click();
+    await panel.getByRole("button", { name: "完整配置 JSON" }).click();
+    await expect(input).toHaveValue(backup);
+    await expect(confirm).toBeEnabled();
+    await expect(panel.getByRole("status")).toContainText(
+      `整份覆盖配置序号 ${firstWinner.revisionVersion}，不会合并`,
+    );
     expect(writes).toHaveLength(1);
-    expect(await activeSettings(request)).toMatchObject({
-      revisionId: latest.revisionId,
-      revisionVersion: latest.revisionVersion,
-    });
+    expect(fence(await activeSettings(request))).toEqual(fence(secondWinner));
 
-    await pasteEdited(await copy(newestValue));
-    const merged = await apply(second);
-    expect(merged.status()).toBe(200);
+    expect((await publish("确认整份覆盖并发布")).status()).toBe(409);
     expect(writes).toHaveLength(2);
-    expect(writes[1]).toMatchObject({
-      expectedActiveRevisionId: latest.revisionId,
-      expectedActiveVersion: latest.revisionVersion,
-      expectedActiveDigest: latest.revisionDigest,
-      document: {
-        operationalLogging: {
-          retentionDays: newestValue,
-          minimumLevel: secondLevel,
-        },
-      },
+    expect(writes[1]).toEqual({
+      ...fence(firstWinner),
+      document,
+      submissionId: expect.any(String),
     });
+    await expect(input).toHaveValue(backup);
+    await expect(panel.getByRole("status")).toContainText(
+      `整份覆盖配置序号 ${secondWinner.revisionVersion}，不会合并`,
+    );
+    expect(fence(await activeSettings(request))).toEqual(fence(secondWinner));
+
+    const restored = await publish("确认整份覆盖并发布");
+    expect(restored.status()).toBe(200);
+    expect(writes).toHaveLength(3);
+    expect(writes[2]).toEqual({
+      ...fence(secondWinner),
+      document,
+      submissionId: expect.any(String),
+    });
+    expect(new Set(writes.map(({ submissionId }) => submissionId)).size).toBe(
+      3,
+    );
     const final = await activeSettings(request);
-    expect(final.revisionVersion).toBe(latest.revisionVersion + 1);
-    expect(retentionOf(final)).toBe(newestValue);
-    expect(final.sections.Logging[MINIMUM_LEVEL_PATH].value).toBe(secondLevel);
-    await expect(secondInput).toHaveValue("");
+    const publication = await restored.json();
+    expect(final.revisionId).toBe(publication.revisionId);
+    expect(final.revisionVersion).toBe(secondWinner.revisionVersion + 1);
+    expect(retentionOf(final)).toBe(originalValue);
+    expect(await activeDocument(request, final.revisionId)).toEqual(document);
+    await expect(input).toHaveValue("");
+    await expect(
+      importer.getByText("完整配置已发布", { exact: true }),
+    ).toBeVisible();
+    await expectDisplayedRetention(originalValue);
   } finally {
     await other.close();
   }
@@ -2301,7 +2266,7 @@ for (const changed of [false, true]) {
     await openSection(page, "配置工具");
     const input = page.getByLabel("导入完整配置 JSON");
     const apply = page.getByRole("button", { name: "核对并应用" });
-    const refused = draft(changed ? next : 0);
+    const refused = draft(changed ? retentionOf(before) : 0);
     await input.fill(refused);
 
     if (changed) {
@@ -2343,12 +2308,29 @@ for (const changed of [false, true]) {
       revisionVersion: latest.revisionVersion,
     });
     if (changed) {
-      await expect(apply).toBeDisabled();
-      await apply.press("Enter");
+      const confirm = page.getByRole("button", { name: "确认整份覆盖并发布" });
+      await expect(confirm).toBeEnabled();
       expect(writes).toHaveLength(1);
       expect((await activeSettings(request)).revisionVersion).toBe(
         latest.revisionVersion,
       );
+      const publication = page.waitForResponse(
+        (event) => new URL(event.url()).pathname === PUBLISH_PATH,
+      );
+      await confirm.click();
+      expect((await publication).status()).toBe(200);
+      expect(writes).toHaveLength(2);
+      expect(writes[1]).toMatchObject({
+        document: JSON.parse(refused),
+        expectedActiveRevisionId: latest.revisionId,
+        expectedActiveVersion: latest.revisionVersion,
+        expectedActiveDigest: latest.revisionDigest,
+      });
+      expect(writes[1].submissionId).not.toBe(writes[0].submissionId);
+      const final = await activeSettings(request);
+      expect(final.revisionVersion).toBe(latest.revisionVersion + 1);
+      expect(retentionOf(final)).toBe(retentionOf(before));
+      await expect(input).toHaveValue("");
     } else {
       await expect(apply).toBeEnabled();
       await input.fill(draft(next));
