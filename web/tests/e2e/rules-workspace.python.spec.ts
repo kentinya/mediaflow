@@ -3873,253 +3873,337 @@ test("识别配置写入：慢读同卡、丢回执只核对原提交", async ({
   ).toHaveLength(1);
 });
 
-for (const outcome of [
-  "committed",
-  "refused",
-  "unseen-commit",
-  "not-delivered",
-] as const) {
-  test(`识别配置写入：8 秒返回、刷新一次核对（${outcome}）`, async ({
-    page,
-    browser,
-  }, testInfo) => {
-    await connectOn(page, "/rules");
-    const calls = recordApiCalls(page);
-    const id = outcome === "refused" ? "A" : `timeout-61-3-${outcome}`;
-    const writes = () =>
-      calls.filter(
-        (call) => call.method === "POST" && call.path === recognitionPath,
-      );
-    const lookups = () =>
-      calls.filter((call) => call.path === `${recognitionPath}/submission`);
-    const originalName =
-      outcome === "committed" ? "蓝光电影识别" : "超时前输入";
-    const original = await addRecognition(page, id, originalName);
-    let upstreamStatus: number | undefined;
-    let refreshedReceipt: unknown;
-    let refreshing = false;
-    const mutation = async (route: import("@playwright/test").Route) => {
-      if (route.request().method() !== "POST") return route.continue();
-      if (outcome !== "not-delivered")
-        upstreamStatus = (await route.fetch()).status();
-      await route.abort("failed");
-    };
-    const dropLookup = async (route: import("@playwright/test").Route) => {
-      const real = await route.fetch();
-      if (refreshing) refreshedReceipt = await real.json();
-      await route.abort("failed");
-    };
-    const receiptPattern = `**${recognitionPath}/submission?*`;
-    await page.route(`**${recognitionPath}`, mutation);
-    await page.route(receiptPattern, dropLookup);
-    await original.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(page.getByText("返回超时，请刷新页面核对。")).toBeVisible();
-    await expect(original).toHaveCount(0);
-    expect(upstreamStatus).toBe(
-      outcome === "not-delivered"
-        ? undefined
-        : outcome === "refused"
-          ? 409
-          : 200,
-    );
-    expect(writes()).toHaveLength(1);
+test("识别配置写入：停用开卡就绪、断连与超时的连续帧对照", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  await connectOn(page, "/rules");
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-appearance-scheme",
+    "dark",
+  );
+  const calls = recordApiCalls(page);
+  const entry = recognitionAction(page, "A", "停用");
+  const card = page.getByRole("dialog", { name: "停用识别配置" });
+  const matchesRead = (url: URL) =>
+    url.pathname === `${recognitionPath}/editor` &&
+    url.searchParams.get("action") === "disable" &&
+    url.searchParams.get("id") === "A";
 
-    await page.unroute(`**${recognitionPath}`, mutation);
-    if (outcome === "committed") {
-      const otherContext = await browser.newContext();
-      try {
-        const other = await otherContext.newPage();
-        await connectOn(other, "/rules");
-        await recognitionAction(other, id, "编辑").click();
-        const edit = other.getByRole("dialog", { name: "编辑识别配置" });
-        await edit.getByLabel("名称", { exact: true }).fill("另一会话改名");
-        await saveRecognition(edit);
-        await expect(recognitionRow(other, id)).toContainText("另一会话改名");
-      } finally {
-        await otherContext.close();
-      }
-    }
-    const lookupPath = `${recognitionPath}/submission`;
-    calls.length = 0;
-    if (outcome === "unseen-commit") {
-      refreshing = true;
-      const failedRead = page.waitForEvent(
-        "requestfailed",
-        (request) => new URL(request.url()).pathname === lookupPath,
-      );
-      await page.reload();
-      await failedRead;
-      expect(refreshedReceipt).toMatchObject({ state: "COMMITTED" });
-      await page.unroute(receiptPattern, dropLookup);
-      await expect(recognitionRow(page, id)).toContainText("超时前输入");
-      await expect(page.locator(".mf-recognition-toast")).toHaveCount(0);
-    } else if (outcome === "not-delivered") {
-      await page.unroute(receiptPattern, dropLookup);
-      let finishReceipt!: () => void;
-      const receiptHeld = new Promise<void>((resolve) => {
-        finishReceipt = resolve;
+  for (const [outcome, label] of [
+    ["ready", "停用后，新任务不再使用这条配置匹配文件。"],
+    ["failed", "加载失败"],
+    ["timeout", "加载超时"],
+  ] as const) {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let upstreamStatus = 0;
+    await page.route(
+      matchesRead,
+      async (route) => {
+        const response = await route.fetch();
+        upstreamStatus = response.status();
+        await held;
+        if (outcome === "failed") await route.abort("failed");
+        else await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
+
+    try {
+      await entry.click();
+      await expect(card.getByRole("status")).toHaveText("加载中");
+      await expect.poll(() => upstreamStatus).toBe(200);
+      await page.screenshot({
+        path: testInfo.outputPath(`${outcome}-loading.png`),
       });
-      let started!: () => void;
-      const readStarted = new Promise<void>((resolve) => {
-        started = resolve;
+      const motion = card.evaluate(
+        (shell, label) =>
+          new Promise<
+            {
+              time: number;
+              opacity: number;
+              y: number;
+              leaving: number;
+              size: number[];
+            }[]
+          >((done) => {
+            const frames: Parameters<typeof done>[0] = [];
+            let start: number | undefined;
+            const sample = (time: number) => {
+              const next = Array.from(
+                shell.querySelectorAll(".mf-recognition-opening-surface > *"),
+              ).find((node) => node.textContent?.includes(label));
+              if (next) {
+                start ??= time;
+                const style = getComputedStyle(next);
+                const loader = shell.querySelector(
+                  ".mf-recognition-opening-status.is-leaving",
+                );
+                frames.push({
+                  time: time - start,
+                  opacity: Number(style.opacity),
+                  y:
+                    style.transform === "none"
+                      ? 0
+                      : new DOMMatrixReadOnly(style.transform).m42,
+                  leaving:
+                    loader === null
+                      ? 0
+                      : Number(getComputedStyle(loader).opacity),
+                  size: [
+                    (shell as HTMLElement).offsetWidth,
+                    (shell as HTMLElement).offsetHeight,
+                  ],
+                });
+                if (time - start >= 300) return done(frames);
+              }
+              requestAnimationFrame(sample);
+            };
+            requestAnimationFrame(sample);
+          }),
+        label,
+      );
+      if (outcome !== "timeout") release();
+      await expect(card.getByText(label, { exact: true })).toBeVisible();
+      await page.screenshot({
+        path: testInfo.outputPath(`${outcome}-handoff.png`),
       });
-      await page.route(
-        receiptPattern,
-        async (route) => {
-          const real = await route.fetch();
-          expect(await real.json()).toMatchObject({ state: "UNRESOLVED" });
-          started();
-          await receiptHeld;
-          await route.fulfill({ response: real });
-        },
-        { times: 1 },
+      const frames = await motion;
+      await writeFile(
+        testInfo.outputPath(`${outcome}-frames.json`),
+        JSON.stringify(frames, null, 2),
       );
-      const read = page.waitForResponse(
-        (response) => new URL(response.url()).pathname === lookupPath,
-      );
-      try {
-        await page.reload();
-        await readStarted;
-        await expect(original).toHaveCount(0);
-        await expect(recognitionRow(page, id)).toHaveCount(0);
-        expect(writes()).toHaveLength(0);
-        expect(lookups()).toHaveLength(1);
-        const retry = await addRecognition(page, id, "本次输入");
-        await saveRecognition(retry);
-        expect(writes()).toHaveLength(1);
-        await expect(recognitionRow(page, id)).toContainText("本次输入");
-        await recognitionAction(page, id, "查看").click();
-        const saved = page.getByRole("dialog", { name: "查看识别配置" });
-        await expect(saved.getByLabel("名称", { exact: true })).toHaveValue(
-          "本次输入",
-        );
-        await page.screenshot({
-          path: testInfo.outputPath("same-id-saved.png"),
-          animations: "disabled",
-        });
-      } finally {
-        finishReceipt();
-      }
-      await read;
-      await expect(
-        page.getByText("已确认：本次操作未生效，已舍弃。"),
-      ).toHaveCount(0);
-    } else {
-      await page.unroute(receiptPattern, dropLookup);
-      const read = page.waitForResponse(
-        (response) => new URL(response.url()).pathname === lookupPath,
-      );
-      await page.reload();
-      expect(await (await read).json()).toMatchObject({
-        state: outcome === "committed" ? "COMMITTED" : "NOT_COMMITTED",
-      });
-      await expect(
-        page.getByText(
-          outcome === "committed"
-            ? `「${originalName}」添加成功`
-            : "已确认：本次操作未生效，已舍弃。",
+      expect(frames[0]).toMatchObject({ size: [382, 194] });
+      expect(frames[0].opacity).toBeLessThan(0.5);
+      expect(frames[0].y).toBeGreaterThan(2.5);
+      expect(frames[0].leaving).toBeGreaterThan(0.5);
+      expect(
+        frames.some(
+          ({ opacity, leaving }) =>
+            opacity > 0 && opacity < 1 && leaving > 0 && leaving < 1,
         ),
-      ).toBeVisible();
-      if (outcome === "committed") {
-        await expect(recognitionRow(page, id)).toContainText("另一会话改名");
-        await page.screenshot({
-          path: testInfo.outputPath("confirmed-original-success.png"),
-          animations: "disabled",
-        });
+      ).toBe(true);
+      expect(
+        frames.every(({ size }) => size[0] === 382 && size[1] === 194),
+      ).toBe(true);
+      expect(frames.at(-1)).toMatchObject({ opacity: 1, y: 0, leaving: 0 });
+      await page.screenshot({
+        path: testInfo.outputPath(`${outcome}-settled.png`),
+      });
+
+      const confirm = card.getByRole("button", { name: "确认停用" });
+      if (outcome === "timeout") {
+        const lateRead = page.waitForResponse((response) =>
+          matchesRead(new URL(response.url())),
+        );
+        release();
+        expect((await lateRead).status()).toBe(200);
+        await expect(card.getByRole("alert")).toHaveText("加载超时");
       }
+      if (outcome !== "ready") await expect(confirm).toHaveCount(0);
+      await card
+        .getByRole("button", {
+          name: outcome === "ready" ? "取消" : "关闭",
+          exact: true,
+        })
+        .click();
+      await expect(card).toHaveCount(0);
+      if (outcome !== "ready") {
+        await entry.click();
+        await expect(confirm).toBeVisible();
+        await card.getByRole("button", { name: "取消", exact: true }).click();
+        await expect(card).toHaveCount(0);
+      }
+    } finally {
+      release();
     }
-    await expect(original).toHaveCount(0);
-    expect(lookups()).toHaveLength(1);
-    expect(writes()).toHaveLength(outcome === "not-delivered" ? 1 : 0);
-    expect(
-      await page.evaluate(() =>
-        Object.keys(sessionStorage)
-          .filter((key) => key.startsWith("mediaflow.rules.recognition."))
-          .map((key) => sessionStorage.getItem(key)),
-      ),
-    ).toEqual([]);
-    calls.length = 0;
+  }
+  expect(calls.filter((call) => call.method === "POST")).toEqual([]);
+});
+
+test("识别配置写入：添加超时后不刷新，以相同 ID 显式保存", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  await connectOn(page, "/rules");
+  const calls = recordApiCalls(page);
+  const id = "timeout-reopen-61-3";
+  const original = await addRecognition(page, id, "未送到服务端的输入");
+  const postPattern = `**${recognitionPath}`;
+  let originalSubmission: string | undefined;
+  const dropPost = async (route: import("@playwright/test").Route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    originalSubmission = route.request().postDataJSON().submissionId;
+    await route.abort("failed");
+  };
+  await page.route(postPattern, dropPost);
+  const receipt = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `${recognitionPath}/submission`,
+  );
+  await original.getByRole("button", { name: "保存", exact: true }).click();
+  expect(await (await receipt).json()).toMatchObject({ state: "UNRESOLVED" });
+  const toast = page.locator(".mf-recognition-toast");
+  await expect(toast).toHaveText("操作超时，请以实际页面为准");
+  await expect(toast).toHaveCSS("opacity", "1");
+  await expect(original).toHaveCount(0);
+  expect(originalSubmission).toBeDefined();
+  expect(
+    calls.filter(
+      (call) => call.path === recognitionPath && call.method === "POST",
+    ),
+  ).toHaveLength(1);
+  await expect(recognitionRow(page, id)).toHaveCount(0);
+  await page.screenshot({
+    path: testInfo.outputPath("add-timeout.png"),
+    animations: "disabled",
+  });
+  const receiptReads = () =>
+    calls.filter((call) => call.path === `${recognitionPath}/submission`);
+  const beforeReopen = receiptReads().length;
+  await page.unroute(postPattern, dropPost);
+
+  const retry = await addRecognition(page, id, "本次输入");
+  const next = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname === recognitionPath &&
+      request.method() === "POST",
+  );
+  await saveRecognition(retry);
+  expect((await next).postDataJSON().submissionId).not.toBe(originalSubmission);
+  await expect(recognitionRow(page, id)).toContainText("本次输入");
+  expect(receiptReads()).toHaveLength(beforeReopen);
+  const writes = () =>
+    calls.filter(
+      (call) => call.path === recognitionPath && call.method === "POST",
+    );
+  expect(writes()).toHaveLength(2);
+  await page.reload();
+  await expect(recognitionRow(page, id)).toContainText("本次输入");
+  await expect(original).toHaveCount(0);
+  await expect(toast).toHaveCount(0);
+  expect(receiptReads()).toHaveLength(beforeReopen);
+  expect(writes()).toHaveLength(2);
+});
+
+test("识别配置写入：移除超时只提示一次，迟到成功和两次刷新不查回执", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  await connectOn(page, "/rules");
+  const id = "timeout-remove-61-3";
+  await saveRecognition(await addRecognition(page, id, "迟到的移除"));
+  const calls = recordApiCalls(page);
+  await recognitionAction(page, id, "移除").click();
+  const remove = page.getByRole("dialog", { name: "移除识别配置" });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let upstreamStatus = 0;
+  await page.route(`**${recognitionPath}`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    upstreamStatus = response.status();
+    await held;
+    await route.fulfill({ response });
+  });
+  const toast = page.locator(".mf-recognition-toast");
+  try {
+    await remove.getByRole("button", { name: "确认移除" }).click();
+    await expect.poll(() => upstreamStatus).toBe(200);
+    await expect(toast).toHaveText("操作超时，请以实际页面为准");
+    await expect(toast).toHaveCSS("opacity", "1");
+    await expect(remove).toHaveCount(0);
+    await page.screenshot({
+      path: testInfo.outputPath("remove-timeout.png"),
+      animations: "disabled",
+    });
+    const late = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === recognitionPath &&
+        response.request().method() === "POST",
+    );
+    release();
+    expect(await (await late).json()).toMatchObject({ state: "COMMITTED" });
+    await expect(recognitionRow(page, id)).toHaveCount(0);
+    await expect(page.getByText("「迟到的移除」已移除")).toHaveCount(0);
+  } finally {
+    release();
+  }
+  const writes = () =>
+    calls.filter(
+      (call) => call.path === recognitionPath && call.method === "POST",
+    );
+  const receipts = () =>
+    calls.filter((call) => call.path === `${recognitionPath}/submission`);
+  expect(writes()).toHaveLength(1);
+  expect(receipts()).toHaveLength(0);
+  for (let refresh = 0; refresh < 2; refresh++) {
+    const reread = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === recognitionPath &&
+        response.request().method() === "GET",
+    );
     await page.reload();
+    expect((await reread).ok()).toBe(true);
     await expect(
       page.getByRole("list", { name: "识别配置清单" }),
     ).toBeVisible();
-    expect(lookups()).toHaveLength(0);
-    expect(writes()).toHaveLength(0);
-  });
-}
+    await expect(recognitionRow(page, id)).toHaveCount(0);
+    await expect(remove).toHaveCount(0);
+    await expect(toast).toHaveCount(0);
+    expect(writes()).toHaveLength(1);
+    expect(receipts()).toHaveLength(0);
+  }
+});
 
-test("识别配置写入：清单断连静默沿用同身份缓存，恢复后读取当前清单", async ({
+test("识别配置写入：清单断连显示读取失败，恢复后读取当前清单", async ({
   page,
   browser,
 }, testInfo) => {
   await connectOn(page, "/rules");
   await expect(recognitionRow(page, "A")).toBeVisible();
-  const inventoryPath = "/api/operations/rules/inventory";
   const calls = recordApiCalls(page);
   const dropRead = async (route: import("@playwright/test").Route) => {
-    if (route.request().method() === "GET") await route.abort("failed");
-    else await route.continue();
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await route.abort("failed");
   };
   const otherContext = await browser.newContext();
-  const addedId = "refresh-current-61-3";
   try {
-    await page.route(`**${inventoryPath}`, dropRead);
     await page.route(`**${recognitionPath}`, dropRead);
     await page.reload();
-    await expect(recognitionRow(page, "A")).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "添加识别配置", exact: true }),
-    ).toHaveCount(0);
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("alert")).toContainText(
+      "暂时无法读取识别配置。",
+    );
+    await expect(recognitionRow(page, "A")).toHaveCount(0);
     await expect(page.locator(".mf-recognition-toast")).toHaveCount(0);
     await page.screenshot({
-      path: testInfo.outputPath("cached-inventory.png"),
+      path: testInfo.outputPath("inventory-read-failure.png"),
       animations: "disabled",
     });
 
     const other = await otherContext.newPage();
+    const id = "refresh-current-61-3";
     await connectOn(other, "/rules");
-    await saveRecognition(await addRecognition(other, addedId, "另一会话发布"));
-    await expect(recognitionRow(other, addedId)).toBeVisible();
-    await expect(recognitionRow(page, addedId)).toHaveCount(0);
-
-    await page.unroute(`**${inventoryPath}`, dropRead);
+    await saveRecognition(await addRecognition(other, id, "另一会话发布"));
+    await expect(recognitionRow(other, id)).toBeVisible();
     await page.unroute(`**${recognitionPath}`, dropRead);
-    await page.reload();
-    await expect(recognitionRow(page, addedId)).toContainText("另一会话发布");
+    await page.getByRole("button", { name: "重新读取", exact: true }).click();
+    await expect(recognitionRow(page, id)).toContainText("另一会话发布");
     await expect(page.getByRole("alert")).toHaveCount(0);
-
-    await page.route(`**${recognitionPath}`, dropRead);
-    await page.reload();
-    await expect(recognitionRow(page, addedId)).toBeVisible();
-    await expect(page.getByRole("alert")).toHaveCount(0);
-    await expect(page.locator(".mf-recognition-toast")).toHaveCount(0);
     expect(
       calls.filter(
         (call) =>
-          call.path === `${recognitionPath}/submission` ||
-          (call.path === recognitionPath && call.method === "POST"),
+          call.method === "POST" ||
+          call.path === `${recognitionPath}/submission`,
       ),
     ).toEqual([]);
-
-    await page.getByRole("button", { name: "Account menu" }).click();
-    await page.getByRole("menuitem", { name: "Sign out" }).click();
-    await expect(
-      page.getByRole("heading", { name: "登录", exact: true }),
-    ).toBeVisible();
-    await submitSignIn(page, "readonly");
-    await expect(
-      page.getByRole("button", { name: "Account menu" }),
-    ).toBeVisible();
-    const failedRead = page.waitForEvent(
-      "requestfailed",
-      (request) => new URL(request.url()).pathname === recognitionPath,
-    );
-    await page.goto("/rules");
-    await failedRead;
-    await expect(page.getByText("暂时无法读取识别配置。")).toBeVisible();
-    await expect(recognitionRow(page, addedId)).toHaveCount(0);
-    await expect(recognitionRow(page, "A")).toHaveCount(0);
   } finally {
     await otherContext.close();
   }

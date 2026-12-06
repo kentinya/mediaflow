@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -498,4 +498,16 @@ Slice 保持 ACTIVE，不开始下一 Task。
 取代此前的首次刷新核对和跨刷新缓存回退要求。上面的开卡失败／超时交接修正照旧。
 已从新版离线稿的添加入口核对超时提示、收卡后无需刷新可重开、刷新不恢复旧卡或补提示；未改产品代码。
 
-Next Action: SAME TASK FIX LOOP
+### Developer 新版超时与开卡交接
+
+- 起点 `main@766f409eb31554937ea275e51f58cce24da99bce`，工作树干净。本交接所在提交为候选，Task Base 不变。
+- 六类操作超时只提示「操作超时，请以实际页面为准」。只有添加、编辑、复制在等待期核对原回执；超时停止核对，
+  不取消已发出的写入。刷新只读当前清单；断连沿用原读取失败界面。收卡后同 ID 可直接重开并显式提交。
+- 从真实入口覆盖添加请求未送达后同 ID 保存、移除已发布但响应迟到、刷新不补提示/不查回执/不重发，以及断连后恢复读回。
+  停用慢读的就绪、断连和超时均从下方 5px 淡入，转圈同时退场，卡片保持 382×194px；关闭和重开不发送 POST。
+- 生产 Web／真实 Python／SQLite 浏览器专项 10 项通过，补充刷新及通知截图断言后复验其中两项通过；Vitest 151 项、
+  Python 命令测试 51 项通过。构建、类型、变更文件 ESLint／Prettier、治理与空白检查通过。
+- 源码身份、运行日志、耗时、固定稿与实际截图及逐帧数据见 `.git/validation-evidence/task61.3-timeout-handoff-developer/`。
+  浏览器未逐一制造六种写入超时；其余动作的超时矩阵、完整视觉动效及全量 T4 交 B 独立验收。
+
+Next Action: B REVIEW

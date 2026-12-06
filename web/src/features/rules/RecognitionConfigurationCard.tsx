@@ -31,10 +31,7 @@ import { RecognitionConfigurationForm } from "./RecognitionConfigurationForm";
 import { OpeningState } from "./RecognitionConfigurationRead";
 import { RulesCompleteFlowCheck } from "./RulesCompleteFlowCheck";
 import {
-  forgetRecognition,
-  isRecognitionPending,
   RECOGNITION_RETURN_TIMEOUT,
-  rememberRecognition,
   retainRecognitionForLogin,
   type RecognitionLoginRecovery,
   waitForRecognitionCommand,
@@ -67,8 +64,6 @@ function rejection({ code, field }: Failure): string {
       return "新配置无法切换生效。原配置仍在使用，请检查服务状态。";
     case "preflight_unavailable":
       return "无法读取最新配置，本次未提交。请稍后重新打开确认。";
-    case "session_storage_unavailable":
-      return "本次未提交。请允许本站使用会话存储，再刷新页面。";
     case "rules_validation_failed":
       return "完整配置校验未通过。请修正有误的配置后再提交。";
     case "forbidden":
@@ -421,13 +416,6 @@ export function RecognitionConfigurationCard({
       setFeedback({ message: "请填写名称和有效的 ID。" });
       return;
     }
-    if (isRecognitionPending(principal, entry, candidate.id)) {
-      if (action === "create" || action === "copy")
-        setFeedback({
-          message: "此 ID 的上次提交仍未确认。请更换 ID 后保存。",
-        });
-      return;
-    }
     const submissionId = newRequestId();
     if (submissionId === null) {
       setFeedback({ message: "暂不能提交。请刷新页面后重开卡片。" });
@@ -456,6 +444,7 @@ export function RecognitionConfigurationCard({
       token,
       submissionId,
       command,
+      reconcile: form,
       preflight: form
         ? undefined
         : async () => {
@@ -465,18 +454,8 @@ export function RecognitionConfigurationCard({
             if (latest.status === 403) return "forbidden";
             return "preflight_unavailable";
           },
-      onDispatch: () =>
-        rememberRecognition(
-          principal,
-          entry,
-          candidate.id,
-          submissionId,
-          successMessage,
-        ),
       onSlow: () => setShowProgress(true),
       onOutcome: (result, dispatched) => {
-        if (result !== "timeout" && dispatched)
-          forgetRecognition(principal, submissionId);
         if (result !== "timeout" && result.state === "NOT_COMMITTED") {
           const { code } = result;
           if (code === "unauthorized" && dispatched) {
@@ -630,8 +609,13 @@ export function RecognitionConfigurationCard({
         <div className="mf-recognition-opening-surface">
           {opening.state === "loading" && <OpeningState kind="loading" />}
           {leavingMark && <OpeningState kind="loading" leaving />}
-          {opening.state === "failed" && <OpeningState kind="failed" />}
-          {opening.state === "timeout" && <OpeningState kind="timeout" />}
+          {(opening.state === "failed" || opening.state === "timeout") && (
+            <div
+              className={`mf-recognition-opening-content${shown ? " is-entering" : ""}`}
+            >
+              <OpeningState kind={opening.state} />
+            </div>
+          )}
           {ready && model && candidate && (
             <div
               className={`mf-recognition-opening-content${shown ? " is-entering" : ""}`}

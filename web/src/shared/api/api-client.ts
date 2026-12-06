@@ -6313,10 +6313,7 @@ export class StorageManagementApiError extends ApiReadError {
 }
 
 export class RulesWorkspaceApiError extends ApiReadError {
-  constructor(
-    category: ApiReadErrorCategory,
-    readonly connectionFailed = false,
-  ) {
+  constructor(category: ApiReadErrorCategory) {
     super(category);
     this.name = "RulesWorkspaceApiError";
   }
@@ -6351,7 +6348,7 @@ export async function fetchRulesInventory(
       headers: operationsHeaders(token),
     });
   } catch {
-    throw new RulesWorkspaceApiError("unavailable", true);
+    throw new RulesWorkspaceApiError("unavailable");
   }
   if (response.status === 401) throw new RulesWorkspaceApiError("unauthorized");
   if (response.status === 403) throw new RulesWorkspaceApiError("forbidden");

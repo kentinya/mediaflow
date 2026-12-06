@@ -29,14 +29,6 @@ export type RecognitionEntry =
   | { action: "copy"; id: string }
   | { action: "enable" | "disable" | "remove"; id: string; rowName: string };
 
-export function isRecognitionAction(
-  value: unknown,
-): value is RecognitionAction {
-  return (
-    typeof value === "string" && Object.hasOwn(RECOGNITION_ACTION_LABELS, value)
-  );
-}
-
 export const RECOGNITION_REFERENCES = [
   ...RECOGNITION_POLICY_FIELDS,
   ["mediaLibraryId", "目标媒体库", "folder"],

@@ -16,7 +16,6 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { authStore } from "../../shared/api/auth-store";
 import {
-  useAuthAccount,
   useAuthGeneration,
   useAuthToken,
   useRejected,
@@ -25,9 +24,7 @@ import {
   fetchRuleActiveAuthority,
   fetchRuleImpact,
   fetchRulesInventory,
-  reconcileRecognitionCommand,
   removeRuleObject,
-  RulesWorkspaceApiError,
   setRuleObjectEnabled,
   type RulesCommandResult,
 } from "../../shared/api/api-client";
@@ -66,13 +63,9 @@ import {
   type RecognitionNotice,
 } from "./RecognitionConfigurationCard";
 import {
-  claimRefreshReads,
   clearRecognitionLoginRecovery,
-  isRecognitionPending,
-  isRecognitionPendingFromPreviousPage,
   recognitionLoginRecovery,
 } from "./recognition-command-feedback";
-import { readRecognitionInventoryCache } from "./recognition-inventory-cache";
 import { createPortal } from "react-dom";
 import { RulesObjectCard } from "./RulesObjectCard";
 import { usePrincipalIdentity } from "../operations/principal-identity-query";
@@ -1176,7 +1169,6 @@ export function RulesWorkspacePage({
   readonly editSession?: RulesCardSession | null;
 } = {}) {
   const token = useAuthToken();
-  const cachePrincipal = useAuthAccount()?.principalId ?? null;
   const authGeneration = useAuthGeneration();
   const rejected = useRejected();
   const navigate = useNavigate();
@@ -1218,10 +1210,6 @@ export function RulesWorkspacePage({
     recognitionEditId === null
       ? null
       : { action: "edit", id: recognitionEditId };
-  const editPending =
-    principalId !== null &&
-    addressedEdit !== null &&
-    isRecognitionPendingFromPreviousPage(principalId, addressedEdit);
   const recognitionEntry =
     section === "recognition" && viewId === null
       ? (addressedEdit ??
@@ -1236,44 +1224,6 @@ export function RulesWorkspacePage({
     return () => clearTimeout(timer);
   }, [recognitionNotice]);
 
-  // A reload during a submission must not recreate the edit form.
-  useEffect(() => {
-    if (!editPending) return;
-    void navigate({
-      to: "/rules",
-      search: undefined,
-      replace: true,
-      resetScroll: false,
-    });
-  }, [editPending, navigate]);
-
-  useEffect(() => {
-    if (principalId === null || token === null || editPending) return;
-    for (const previous of claimRefreshReads(principalId)) {
-      void reconcileRecognitionCommand(token, previous.submissionId).then(
-        (result) => {
-          if (result.state === "UNRESOLVED") return;
-          if (authStore.getGeneration() !== authGeneration) return;
-          setRecognitionNotice({
-            generation: authGeneration,
-            message:
-              result.state === "COMMITTED"
-                ? previous.successMessage
-                : "已确认：本次操作未生效，已舍弃。",
-            ...(result.state === "NOT_COMMITTED"
-              ? { tone: "warning" as const }
-              : {}),
-          });
-          void queryClient.invalidateQueries({
-            queryKey: ["rules-recognition-configurations", token],
-          });
-          void queryClient.invalidateQueries({
-            queryKey: ["rules-workspace", token],
-          });
-        },
-      );
-    }
-  }, [principalId, token, authGeneration, queryClient, editPending]);
   const [pending, setPending] = useState<PendingListCommand | null>(null);
   const [notice, setNotice] = useState<string | null>(() => {
     const value = rulesNoticeMemory;
@@ -1332,19 +1282,9 @@ export function RulesWorkspacePage({
     (query.error.category === "unauthorized" ||
       query.error.category === "forbidden")
   );
-  const quietRecognitionRead =
-    section === "recognition" &&
-    cachePrincipal !== null &&
-    query.error instanceof RulesWorkspaceApiError &&
-    query.error.connectionFailed &&
-    readRecognitionInventoryCache(cachePrincipal) !== undefined;
   const staleRead =
-    query.isError &&
-    query.data !== undefined &&
-    hasCurrentReadAccess &&
-    !quietRecognitionRead;
-  const boundaryQuery =
-    staleRead || quietRecognitionRead ? { ...query, isError: false } : query;
+    query.isError && query.data !== undefined && hasCurrentReadAccess;
+  const boundaryQuery = staleRead ? { ...query, isError: false } : query;
   // Slice52 RO-3: the header above is the stable chrome; the Active-rules
   // status line inside it appears only when the inventory read is genuinely
   // slow, so a fast or cached return starts directly on the workspace body.
@@ -1516,18 +1456,6 @@ export function RulesWorkspacePage({
 
   const openRecognition = (entry: RecognitionEntry) => {
     if (principalId === null) return;
-    if (
-      entry.action !== "create" &&
-      entry.action !== "copy" &&
-      isRecognitionPending(principalId, entry)
-    ) {
-      setRecognitionNotice({
-        generation: authGeneration,
-        message: "上次提交仍未确认，不能重复提交。",
-        tone: "warning",
-      });
-      return;
-    }
     setRecognitionNotice(null);
     if (entry.action === "edit") {
       void navigate({
@@ -1692,7 +1620,7 @@ export function RulesWorkspacePage({
               description="配置媒体识别与整理策略。"
             />
           );
-          if ((isPending || data === undefined) && !quietRecognitionRead)
+          if (isPending || data === undefined)
             return (
               <>
                 {header}
@@ -1752,7 +1680,6 @@ export function RulesWorkspacePage({
                 </div>
                 {section === "recognition" ? (
                   <RecognitionConfigurationInventory
-                    cachePrincipal={cachePrincipal}
                     onView={openView}
                     onAction={
                       data?.canManage && principalId !== null
@@ -1800,8 +1727,7 @@ export function RulesWorkspacePage({
               )}
               {recognitionEntry !== null &&
                 principalId !== null &&
-                data?.canManage &&
-                !editPending && (
+                data?.canManage && (
                   <RecognitionConfigurationCard
                     key={JSON.stringify([
                       authGeneration,

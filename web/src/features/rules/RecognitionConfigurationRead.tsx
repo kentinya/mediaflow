@@ -55,10 +55,6 @@ import {
   startRecognitionOpening,
   type RecognitionOpeningOutcome,
 } from "./recognition-view-opening";
-import {
-  cacheRecognitionInventory,
-  readRecognitionInventoryCache,
-} from "./recognition-inventory-cache";
 import "./recognition-configuration.css";
 
 /** How long the leaving loading mark stays for its own 240 ms exit. */
@@ -90,11 +86,9 @@ function EnabledState({ enabled }: { readonly enabled: boolean }) {
 }
 
 export function RecognitionConfigurationInventory({
-  cachePrincipal,
   onView,
   onAction,
 }: {
-  readonly cachePrincipal: string | null;
   readonly onView: (id: string) => void;
   readonly onAction?: (entry: RecognitionEntry) => void;
 }) {
@@ -108,19 +102,9 @@ export function RecognitionConfigurationInventory({
     refetchInterval: 5000,
   });
   useAuthorizedReadAuthorityRecovery(query);
-  useEffect(() => {
-    if (cachePrincipal !== null && query.isSuccess)
-      cacheRecognitionInventory(cachePrincipal, query.data.items);
-  }, [cachePrincipal, query.isSuccess, query.data]);
-  const cachedRows =
-    cachePrincipal !== null &&
-    query.error instanceof RecognitionReadError &&
-    query.error.status === 0
-      ? readRecognitionInventoryCache(cachePrincipal)
-      : undefined;
-  if (query.error && cachedRows === undefined)
+  if (query.error)
     return <InventoryReadFailure error={query.error} query={query} />;
-  const rows = cachedRows ?? query.data?.items;
+  const rows = query.data?.items;
   if (rows === undefined || token === null) return null;
   if (rows.length === 0)
     return (
