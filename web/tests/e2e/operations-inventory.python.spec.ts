@@ -5262,14 +5262,11 @@ test("[Task63.2] new Files work takes the published snapshot while admitted work
   expect(finished.ok()).toBe(true);
 });
 
-test("the Notifications page edits the real published Webhook and reads it back", async ({
+test("[Task63.3] Notifications saves and reads back a changed endpoint after a real signature test", async ({
   page,
   browser,
 }) => {
   const api = recordApiCalls(page);
-  // The real backend performs the signed test through the harness local
-  // transport, records the evidence, and the direct publication verifies it.
-  // No browser route substitutes the test outcome.
   await connect(page, ADMIN_TOKEN);
   const definitionsRead = page.waitForResponse(
     (response) =>
@@ -5300,7 +5297,10 @@ test("the Notifications page edits the real published Webhook and reads it back"
   await expect(page.getByText("通知定义暂时不可用")).toHaveCount(0);
   await expect(page.getByText("operations-webhook").first()).toBeVisible();
 
-  await page.getByRole("link", { name: "编辑定义" }).click();
+  await page
+    .locator("#notification-definition-operations-webhook")
+    .getByRole("link", { name: "编辑定义", exact: true })
+    .click();
   const dialog = page.getByRole("dialog", {
     name: "编辑 Webhook operations-webhook",
   });
@@ -5309,6 +5309,8 @@ test("the Notifications page edits the real published Webhook and reads it back"
     .locator("summary")
     .filter({ hasText: /^超时与重试$/ })
     .click();
+  const address = dialog.getByLabel("HTTPS 接收地址");
+  const originalEndpoint = await address.inputValue();
   const attempts = dialog.getByLabel("最大尝试次数");
   await expect(attempts).toBeVisible();
   await attempts.fill("7");
@@ -5323,6 +5325,10 @@ test("the Notifications page edits the real published Webhook and reads it back"
     ),
   ).toHaveLength(1);
 
+  const endpoint = "https://example.invalid/hooks/edited-after-test";
+  await address.fill(endpoint);
+  await expect(dialog.getByText(/签名测试成功/)).toHaveCount(0);
+
   const publish = page.waitForResponse(
     (candidate) =>
       candidate.request().method() === "PUT" &&
@@ -5334,10 +5340,20 @@ test("the Notifications page edits the real published Webhook and reads it back"
       ),
   );
   await dialog.getByRole("button", { name: "保存" }).click();
-  expect((await publish).status()).toBe(200);
-  await expect(
-    dialog.getByText(/更改已通过检查并发布为新的生效配置/),
-  ).toBeVisible();
+  const published = await publish;
+  expect(published.status()).toBe(200);
+  expect(published.request().postDataJSON()).not.toHaveProperty(
+    "testEvidenceId",
+  );
+  const active = await published.json();
+  const read = await page.request.get(
+    "/api/operations/notifications/webhooks/operations-webhook",
+  );
+  expect(await read.json()).toMatchObject({
+    activeConfiguration: { revisionId: active.revisionId },
+    webhook: { url: endpoint, maxAttempts: 7 },
+  });
+  await expect(dialog.getByText(/更改已发布为新的生效配置/)).toBeVisible();
   expect(
     api.filter(
       (entry) =>
@@ -5384,10 +5400,104 @@ test("the Notifications page edits the real published Webhook and reads it back"
   } finally {
     await viewerContext.close();
   }
+  // Later delivery fixtures pin the original shared receiver.
+  await card.getByRole("link", { name: "编辑定义", exact: true }).click();
+  await address.fill(originalEndpoint);
+  const restored = page.waitForResponse(
+    (candidate) =>
+      candidate.request().method() === "PUT" &&
+      new URL(candidate.url()).pathname.endsWith(
+        "/objects/webhooks/operations-webhook",
+      ),
+  );
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  expect((await restored).status()).toBe(200);
+  await expect(dialog.getByText(/更改已发布为新的生效配置/)).toBeVisible();
   expect(api.filter((entry) => entry.path.startsWith("/api/jobs"))).toEqual([]);
 });
 
-test("the Notification editor verifies a lost apply response after reconnect without republishing", async ({
+test("[Task63.3] missing signing credentials leave the form and Active unchanged", async ({
+  page,
+}, testInfo) => {
+  const api = recordApiCalls(page);
+  const webhookId = "missing-signing-key-webhook";
+  const signingEnv = "MEDIAFLOW_TASK63_UNSET_SIGNING_KEY";
+  const readActive = async () => {
+    const response = await page.request.get(
+      "/api/operations/notifications/webhooks",
+    );
+    expect(response.ok()).toBe(true);
+    return await response.json();
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await connect(page, ADMIN_TOKEN);
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("link", { name: "Notifications", exact: true }).click();
+  await expect(page).toHaveURL(/\/operations\/notifications$/);
+  const before = await readActive();
+  await page.getByRole("link", { name: "新建 Webhook" }).click();
+  const dialog = page.getByRole("dialog", { name: "新建 Webhook" });
+  await dialog.getByLabel("标识符").fill(webhookId);
+  const url = "https://example.invalid/hooks/missing-signing-key";
+  await dialog.getByLabel("HTTPS 接收地址").fill(url);
+  await dialog.getByLabel("密钥环境变量引用").fill(signingEnv);
+  await dialog.getByRole("checkbox").first().check();
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(
+    dialog.getByText(new RegExp(`请设置 ${signingEnv}.*再次保存`)),
+  ).toBeVisible();
+  await expect(dialog.getByLabel("HTTPS 接收地址")).toHaveValue(url);
+  await expect(dialog.getByLabel("密钥环境变量引用")).toHaveValue(signingEnv);
+  expect((await readActive()).activeConfiguration).toEqual(
+    before.activeConfiguration,
+  );
+  await dialog
+    .getByText(new RegExp(`请设置 ${signingEnv}`))
+    .scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: testInfo.outputPath("missing-signing-key-create.png"),
+  });
+
+  await dialog.getByRole("checkbox", { name: "启用这个 Webhook" }).uncheck();
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: `Webhook ${webhookId}` });
+  await expect(detail.getByText("定义已发布", { exact: true })).toBeVisible();
+  const disabled = await readActive();
+  expect(
+    disabled.items.find((item: { id: string }) => item.id === webhookId),
+  ).toMatchObject({
+    enabled: false,
+    url,
+  });
+  await detail.getByRole("button", { name: "启用定义", exact: true }).click();
+  const guidance = detail.getByText(
+    new RegExp(`请设置 ${signingEnv}.*再次启用`),
+  );
+  await expect(guidance).toBeVisible();
+  expect(await readActive()).toEqual(disabled);
+  await guidance.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: testInfo.outputPath("missing-signing-key-enable.png"),
+  });
+  await detail.getByRole("button", { name: "编辑定义", exact: true }).click();
+  const edit = page.getByRole("dialog", { name: `编辑 Webhook ${webhookId}` });
+  const enabled = edit.getByRole("checkbox", { name: "启用这个 Webhook" });
+  await enabled.check();
+  await edit.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(
+    edit.getByText(new RegExp(`请设置 ${signingEnv}.*再次保存`)),
+  ).toBeVisible();
+  await expect(enabled).toBeChecked();
+  expect(await readActive()).toEqual(disabled);
+
+  expect(
+    api.filter(
+      ({ method, path }) => method === "POST" && path.endsWith("/test"),
+    ),
+  ).toHaveLength(0);
+});
+
+test("[Task63.3] the Notification editor verifies a lost apply response after reconnect without republishing", async ({
   page,
 }) => {
   let publishRequests = 0;
@@ -5406,7 +5516,8 @@ test("the Notification editor verifies a lost apply response after reconnect wit
       publishRequests += 1;
       // The real Python server accepts and publishes the request; only the
       // browser response is lost.
-      await route.fetch();
+      const published = await route.fetch();
+      expect(published.status()).toBe(200);
       await route.abort("failed");
     },
   );
@@ -5415,17 +5526,7 @@ test("the Notification editor verifies a lost apply response after reconnect wit
     if (reconcileReads === 1) {
       firstReconcileSeen?.();
       firstReconcileSeen = null;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          state: "UNRESOLVED",
-          committed: false,
-          submissionId: "notification-lost-response",
-          current: null,
-          nextAction: "no terminal durable outcome can be proven yet",
-        }),
-      });
+      await route.abort("failed");
       return;
     }
     await route.continue();
@@ -5433,7 +5534,10 @@ test("the Notification editor verifies a lost apply response after reconnect wit
 
   await connect(page, ADMIN_TOKEN);
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
-  await page.getByRole("link", { name: "编辑定义" }).click();
+  await page
+    .locator("#notification-definition-operations-webhook")
+    .getByRole("link", { name: "编辑定义", exact: true })
+    .click();
   const dialog = page.getByRole("dialog", {
     name: "编辑 Webhook operations-webhook",
   });
@@ -5444,14 +5548,10 @@ test("the Notification editor verifies a lost apply response after reconnect wit
     .click();
   const attempts = dialog.getByLabel("最大尝试次数");
   await attempts.fill("8");
-  await dialog.getByRole("button", { name: "发送签名测试" }).click();
-  await expect(dialog.getByText(/签名测试成功/)).toBeVisible();
   await dialog.getByRole("button", { name: "保存" }).click();
   await firstReconcile;
   await expect(dialog.getByText("应用结果待核实")).toBeVisible();
-  await expect(
-    dialog.getByText(/当前仍无法证明本次请求的持久结果/),
-  ).toBeVisible();
+  await expect(dialog.getByText(/无法完成只读核实/)).toBeVisible();
   await expect(
     dialog.getByRole("button", { name: "核实当前状态" }),
   ).toBeEnabled();
@@ -5474,7 +5574,7 @@ test("the Notification editor verifies a lost apply response after reconnect wit
   await expect(card.getByText(/最大尝试 8 次/)).toBeVisible();
 });
 
-test("a new Notification publication reconciles after a full reload without republishing", async ({
+test("[Task63.3] a new Notification publication reconciles after a full reload without republishing", async ({
   page,
 }) => {
   const webhookId = "reload-webhook";
@@ -5494,7 +5594,8 @@ test("a new Notification publication reconciles after a full reload without repu
       publishRequests += 1;
       // The real Python server publishes the definition; only the browser
       // response is lost.
-      await route.fetch();
+      const published = await route.fetch();
+      expect(published.status()).toBe(200);
       await route.abort("failed");
     },
   );
@@ -5503,19 +5604,7 @@ test("a new Notification publication reconciles after a full reload without repu
     if (reconcileReads === 1) {
       firstReconcileSeen?.();
       firstReconcileSeen = null;
-      const submissionId =
-        new URL(route.request().url()).searchParams.get("submissionId") ?? "";
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          state: "UNRESOLVED",
-          committed: false,
-          submissionId,
-          current: null,
-          nextAction: "no terminal durable outcome can be proven yet",
-        }),
-      });
+      await route.abort("failed");
       return;
     }
     await route.continue();
@@ -5532,16 +5621,13 @@ test("a new Notification publication reconciles after a full reload without repu
     .fill("https://example.invalid/hooks/reload");
   await page.getByLabel("密钥环境变量引用").fill("MEDIAFLOW_WEBHOOK_SECRET");
   await page.getByRole("checkbox").first().check();
-  await page.getByRole("button", { name: "发送签名测试" }).click();
-  await expect(page.getByText(/签名测试成功/)).toBeVisible();
   await page.getByRole("button", { name: "保存" }).click();
   await firstReconcile;
   await expect(page.getByText("应用结果待核实")).toBeVisible();
   expect(publishRequests).toBe(1);
 
-  // The full reload starts with an empty create form and loses the memory-only
-  // token. Reconnecting with the same principal must find the retained request
-  // by account and entry, verify it read-only, and open the published definition.
+  // Reload the existing entry. The same account recovers the saved request
+  // identity and opens the published definition without submitting again.
   await page.reload();
   await reconnectAtCurrentRoute(page, ADMIN_TOKEN);
   await expect(page).toHaveURL(
@@ -5565,7 +5651,7 @@ test("a new Notification publication reconciles after a full reload without repu
   ).toBeVisible();
 });
 
-test("recovers a concurrent Webhook creation conflict", async ({
+test("[Task63.3] recovers a concurrent Webhook creation conflict", async ({
   page,
   browser,
 }) => {
@@ -5590,29 +5676,32 @@ test("recovers a concurrent Webhook creation conflict", async ({
       .filter({ hasText: /^超时与重试$/ })
       .click();
     await page.getByLabel("最大尝试次数").fill("7");
-    await page.getByRole("button", { name: "发送签名测试" }).click();
-    await expect(page.getByText(/签名测试成功/)).toBeVisible();
 
-    // A second real browser session publishes ordinary log retention, moving
-    // the Active revision this create form and its tested evidence are bound
-    // to. No browser route substitutes the resulting server refusal.
+    // Publish a Webhook from a second browser before saving the first form.
     const secondPage = await secondContext.newPage();
     await connect(secondPage, ADMIN_TOKEN);
-    await secondPage.goto("/configuration");
-    await expect(
-      secondPage.getByRole("heading", { name: "系统设置", exact: true }),
-    ).toBeVisible();
     await secondPage
-      .getByRole("navigation", { name: "设置分区" })
-      .getByRole("button", { name: "常规设置", exact: true })
+      .getByRole("link", { name: "Notifications", exact: true })
       .click();
-    await secondPage.getByRole("button", { name: "日志", exact: true }).click();
-    const retention = secondPage.getByLabel("日志保留天数");
-    const current = Number(await retention.inputValue());
-    await retention.fill(String(current < 3650 ? current + 1 : current - 1));
-    await secondPage.getByRole("button", { name: "应用更改" }).click();
+    await secondPage.getByRole("link", { name: "新建 Webhook" }).click();
+    await secondPage.getByLabel("标识符").fill("winning-webhook");
+    await secondPage
+      .getByLabel("HTTPS 接收地址")
+      .fill("https://example.invalid/hooks/winner");
+    await secondPage
+      .getByLabel("密钥环境变量引用")
+      .fill("MEDIAFLOW_WEBHOOK_SECRET");
+    await secondPage.getByRole("checkbox").first().check();
+    const winner = secondPage.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/objects/webhooks"),
+    );
+    await secondPage.getByRole("button", { name: "保存", exact: true }).click();
+    const winnerResponse = await winner;
+    expect(winnerResponse.status()).toBe(200);
     await expect(
-      secondPage.getByText("更改已应用", { exact: true }),
+      secondPage.getByText("定义已发布", { exact: true }),
     ).toBeVisible();
 
     const refused = page.waitForResponse(
@@ -5623,8 +5712,15 @@ test("recovers a concurrent Webhook creation conflict", async ({
         ),
     );
     await page.getByRole("button", { name: "保存", exact: true }).click();
-    expect((await refused).status()).toBe(409);
-    await expect(page.getByText(/定义没有发布：本次没有创建/)).toBeVisible();
+    const refusal = await refused;
+    expect(refusal.status()).toBe(409);
+    expect(refusal.url()).toBe(winnerResponse.url());
+    expect(refusal.request().postDataJSON().expectedVersion).toBe(
+      winnerResponse.request().postDataJSON().expectedVersion,
+    );
+    await expect(
+      page.getByText(/配置在你填写期间已更新，本次没有创建/),
+    ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "读取最新配置" }),
     ).toBeVisible();
@@ -5685,12 +5781,6 @@ test("recovers a concurrent Webhook creation conflict", async ({
     ).toBeEnabled();
     await expect(
       page.getByRole("button", { name: "保存", exact: true }),
-    ).toBeDisabled();
-
-    await page.getByRole("button", { name: "发送签名测试" }).click();
-    await expect(page.getByText(/签名测试成功/)).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "保存", exact: true }),
     ).toBeEnabled();
 
     const published = page.waitForResponse(
@@ -5702,6 +5792,8 @@ test("recovers a concurrent Webhook creation conflict", async ({
     );
     await page.getByRole("button", { name: "保存", exact: true }).click();
     expect((await published).status()).toBe(200);
+    expect(writesAfterConflict).toHaveLength(1);
+    expect(writesAfterConflict[0]).toMatch(/^POST .*\/objects\/webhooks$/);
     await expect(page).toHaveURL(
       new RegExp(`/operations/notifications/webhooks/${webhookId}$`),
     );
@@ -5730,7 +5822,104 @@ test("recovers a concurrent Webhook creation conflict", async ({
   }
 });
 
-test("recovers a concurrent Webhook creation conflict at the signed test", async ({
+test("[Task63.3] two editors keep the losing input until an explicit save against the winner", async ({
+  page,
+  browser,
+}, testInfo) => {
+  const secondContext = await browser.newContext();
+  try {
+    const secondPage = await secondContext.newPage();
+    const openEditor = async (tab: Page) => {
+      await connect(tab, ADMIN_TOKEN);
+      await tab
+        .getByRole("link", { name: "Notifications", exact: true })
+        .click();
+      await tab
+        .locator("#notification-definition-operations-webhook")
+        .getByRole("link", { name: "编辑定义", exact: true })
+        .click();
+      return tab.getByRole("dialog", {
+        name: "编辑 Webhook operations-webhook",
+      });
+    };
+    const submitEditor = async (tab: Page, card: Locator) => {
+      const response = tab.waitForResponse(
+        (candidate) =>
+          candidate.request().method() === "PUT" &&
+          new URL(candidate.url()).pathname.endsWith(
+            "/objects/webhooks/operations-webhook",
+          ),
+      );
+      await card.getByRole("button", { name: "保存", exact: true }).click();
+      return await response;
+    };
+    const api = recordApiCalls(page);
+    const editor = await openEditor(page);
+    const secondEditor = await openEditor(secondPage);
+    for (const card of [editor, secondEditor]) {
+      await card
+        .locator("summary")
+        .filter({ hasText: /^超时与重试$/ })
+        .click();
+    }
+    const attempts = editor.getByLabel("最大尝试次数");
+    const baselineAttempts = Number(await attempts.inputValue());
+    const localAttempts = baselineAttempts === 6 ? 7 : 6;
+    const remoteAttempts = baselineAttempts === 9 ? 10 : 9;
+    await attempts.fill(String(localAttempts));
+    await secondEditor.getByLabel("最大尝试次数").fill(String(remoteAttempts));
+    const winner = await submitEditor(secondPage, secondEditor);
+    expect(winner.status()).toBe(200);
+    const rejected = await submitEditor(page, editor);
+    expect(rejected.status()).toBe(409);
+    expect(rejected.url()).toBe(winner.url());
+    expect(rejected.request().postDataJSON().expectedVersion).toBe(
+      winner.request().postDataJSON().expectedVersion,
+    );
+    await expect(editor.getByText(/配置已更新，本次未保存/)).toBeVisible();
+    await expect(attempts).toHaveValue(String(localAttempts));
+    await expect(
+      editor.getByRole("button", { name: "保存", exact: true }),
+    ).toBeDisabled();
+    await editor.getByRole("button", { name: "读取最新当前定义" }).click();
+    const keep = editor.getByRole("button", { name: "保留本地输入并重新保存" });
+    await expect(keep).toBeVisible();
+    await expect(editor.getByText(/请读取最新当前定义/)).toHaveCount(0);
+    await keep.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("edit-conflict.png") });
+    await keep.click();
+    await expect(attempts).toHaveValue(String(localAttempts));
+    expect(api.filter(({ method }) => method === "PUT")).toHaveLength(1);
+
+    const saved = await submitEditor(page, editor);
+    expect(saved.status()).toBe(200);
+    const winningRevision = await winner.json();
+    expect(new URL(saved.url()).pathname).toContain(
+      `/revisions/${winningRevision.revisionId}/`,
+    );
+    expect(saved.request().postDataJSON().expectedVersion).toBe(
+      winningRevision.version,
+    );
+    await expect(editor.getByText(/更改已发布为新的生效配置/)).toBeVisible();
+    const read = await page.request.get(
+      "/api/operations/notifications/webhooks/operations-webhook",
+    );
+    expect(read.ok()).toBe(true);
+    expect(await read.json()).toMatchObject({
+      activeConfiguration: { revisionId: (await saved.json()).revisionId },
+      webhook: { maxAttempts: localAttempts },
+    });
+    expect(
+      api.filter(
+        ({ method, path }) => method === "POST" && path.endsWith("/test"),
+      ),
+    ).toHaveLength(0);
+  } finally {
+    await secondContext.close();
+  }
+});
+
+test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed test", async ({
   page,
   browser,
 }) => {
@@ -5802,7 +5991,7 @@ test("recovers a concurrent Webhook creation conflict at the signed test", async
     await expect(
       page.getByText("签名测试没有发出", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByText(/本次测试请求没有发往接收方/)).toBeVisible();
+    await expect(page.getByText(/测试请求未发往接收方/)).toBeVisible();
 
     // The refusal created nothing and kept the whole form, including the
     // advanced fields. Only the explicit read may follow.
@@ -5864,25 +6053,6 @@ test("recovers a concurrent Webhook creation conflict at the signed test", async
     ).toBeEnabled();
     await expect(
       page.getByRole("button", { name: "保存", exact: true }),
-    ).toBeDisabled();
-
-    const retested = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname ===
-          `/api/operations/notifications/webhooks/${webhookId}/test`,
-    );
-    await page.getByRole("button", { name: "发送签名测试" }).click();
-    const retestRequest = (await (await retested).request().postDataJSON()) as {
-      readonly expectedRevisionId?: string;
-      readonly expectedVersion?: number;
-    };
-    expect(retestRequest.expectedVersion).toBe(
-      refreshedPayload.activeConfiguration?.version,
-    );
-    await expect(page.getByText(/签名测试成功/)).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "保存", exact: true }),
     ).toBeEnabled();
 
     const published = page.waitForResponse(
@@ -5895,6 +6065,8 @@ test("recovers a concurrent Webhook creation conflict at the signed test", async
     await page.getByRole("button", { name: "保存", exact: true }).click();
     const publishedResponse = await published;
     expect(publishedResponse.status()).toBe(200);
+    expect(writesAfterRefusal).toHaveLength(1);
+    expect(writesAfterRefusal[0]).toMatch(/^POST .*\/objects\/webhooks$/);
     const publishRequest = (await publishedResponse
       .request()
       .postDataJSON()) as {

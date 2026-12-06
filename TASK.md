@@ -1,13 +1,13 @@
 # Task 63.3 — Webhook 保存与签名测试分离
 
-用户已授权激活 Task 63.3。Developer 开始实施时转为 `IN PROGRESS`。
+用户已授权实施 Task 63.3。
 两处文件改动已由 A 在 `16c68c1b` 放行；Task Base 不变。
 
 ```text
 Task ID: 63.3
 Task Type: SLICE
 Parent Slice: 63
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: 1a6c1694513af539b1e8711563c84304136eb08f
 Difficulty: High
 Test Level: T4

@@ -214,6 +214,14 @@ export function NotificationDetailPage() {
         );
         return;
       }
+      if (
+        input.kind === "enable" &&
+        result.code === "configuration_credential_missing" &&
+        result.details?.nextAction
+      ) {
+        setError(result.details.nextAction);
+        return;
+      }
       setError(
         result.status === 409
           ? "定义在动作执行前已经变化。重新读取定义后再试；服务端保留了胜出的版本。"

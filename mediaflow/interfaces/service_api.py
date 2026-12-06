@@ -167,7 +167,6 @@ from mediaflow.domain.media_discovery import (
 from mediaflow.domain.notification import (
     NotificationDeliveryConflict,
     NotificationDeliveryStatus,
-    WebhookDefinition,
 )
 from mediaflow.domain.operations_run import (
     DISCOVERY_COMMAND_LABEL,
@@ -1433,6 +1432,9 @@ class MediaFlowApi:
                 422,
             )
             names = (" 或 " if error.any_of else "、").join(error.environment_variables)
+            retry_action = (
+                "启用" if error.object_kind == "Webhook" and path.endswith("/enable") else "保存"
+            )
             return self._error(
                 start_response,
                 422,
@@ -1448,7 +1450,7 @@ class MediaFlowApi:
                     "retrySafe": True,
                     "nextAction": (
                         f"{error.object_kind}「{error.object_id}」缺少部署凭据。"
-                        f"请设置 {names}，重新加载服务环境后再次保存。"
+                        f"请设置 {names}，重新加载服务环境后再次{retry_action}。"
                     ),
                 },
             )
@@ -3951,17 +3953,10 @@ class MediaFlowApi:
                 }
             submission_id = None
             if webhook_kind:
-                if self._webhook_tests is None:
-                    return self._error(
-                        start_response,
-                        503,
-                        "service_unavailable",
-                        "managed Webhook publication service is unavailable",
-                    )
                 webhook_id = value.get("id")
                 if not isinstance(webhook_id, str) or not webhook_id:
                     raise ValueError("Webhook definition requires a non-empty id")
-                revision, submission_id = self._publish_checked_webhook_object(
+                revision, submission_id = self._publish_webhook_object(
                     document=document,
                     expected=expected,
                     value=value,
@@ -3980,7 +3975,8 @@ class MediaFlowApi:
                     action="save",
                     source_revision_id=parts[3],
                 )
-            self._refresh_configuration_binding()
+            if not webhook_kind:
+                self._refresh_configuration_binding()
             response = revision.summary()
             response["publishedFromRevisionId"] = parts[3]
             response["publishedFromVersion"] = expected
@@ -4134,14 +4130,7 @@ class MediaFlowApi:
                 }
             submission_id = None
             if webhook_kind:
-                if self._webhook_tests is None:
-                    return self._error(
-                        start_response,
-                        503,
-                        "service_unavailable",
-                        "managed Webhook publication service is unavailable",
-                    )
-                revision, submission_id = self._publish_checked_webhook_object(
+                revision, submission_id = self._publish_webhook_object(
                     document=document,
                     expected=expected,
                     value=value,
@@ -4160,7 +4149,8 @@ class MediaFlowApi:
                     action="save",
                     source_revision_id=parts[3],
                 )
-            self._refresh_configuration_binding()
+            if not webhook_kind:
+                self._refresh_configuration_binding()
             response = revision.summary()
             response["publishedFromRevisionId"] = parts[3]
             response["publishedFromVersion"] = expected
@@ -17323,10 +17313,10 @@ class MediaFlowApi:
                 ),
                 "sideEffects": "none",
                 "durableOutcome": (
-                    "the tested definition is validated and published as the new "
+                    "the definition is validated and published as the new "
                     "immutable Active configuration"
                 ),
-                "nextAction": "apply the tested form; it becomes effective immediately",
+                "nextAction": "save the form to publish the definition",
             },
             "copy": {
                 "available": publish_reason is None,
@@ -17342,7 +17332,7 @@ class MediaFlowApi:
                     "a copied, disabled Webhook definition is validated and published "
                     "as the new immutable Active configuration"
                 ),
-                "nextAction": "open the copied definition, test it, then apply",
+                "nextAction": "open the disabled copy to edit it",
             },
             "enable": {
                 "available": publish_reason is None,
@@ -17489,7 +17479,7 @@ class MediaFlowApi:
                         ),
                         "sideEffects": "none",
                         "durableOutcome": (
-                            "the tested Webhook definition is validated and published "
+                            "the Webhook definition is validated and published "
                             "as a new immutable Active configuration"
                         ),
                         "nextAction": "apply the definition; it becomes effective immediately",
@@ -17653,7 +17643,7 @@ class MediaFlowApi:
             },
         )
 
-    def _publish_checked_webhook_object(
+    def _publish_webhook_object(
         self,
         *,
         document: dict,
@@ -17664,38 +17654,15 @@ class MediaFlowApi:
         webhook_id: str,
         action: str,
     ) -> tuple[object, str | None]:
-        """Publish one tested Webhook form only with matching probe evidence.
+        """Publish one Webhook form and retain its exact submission outcome."""
 
-        The evidence gate, candidate composition, activation and audit all run
-        under the ordinary object publication boundary. A rejected test or a
-        stale baseline writes no successor; a known refusal still records the
-        exact request identity so a lost response can be reconciled as
-        not-committed.
-        """
-
-        if self._configuration_objects is None or self._webhook_tests is None:
-            raise RuntimeError("managed Webhook publication service is unavailable")
         submission_id = document.get("submissionId")
         if submission_id is not None and (
             not isinstance(submission_id, str) or not submission_id.strip()
         ):
             raise ValueError("submissionId must be a non-empty string")
-        evidence_id = document.get("testEvidenceId")
         try:
-            # Canonical definition validation owns invalid-input answers; the
-            # test-evidence gate adds the successful-probe requirement for an
-            # otherwise-valid form and runs before any candidate is staged.
-            WebhookDefinition.from_document(value)
-            self._webhook_tests.verify_evidence(
-                evidence_id,
-                webhook_id=webhook_id,
-                url=value.get("url"),
-                secret_env=value.get("secretEnv"),
-                baseline_revision_id=source_revision_id,
-                baseline_version=expected,
-                actor=principal.principal_id,
-            )
-            revision = self._configuration_objects.publish_object(
+            revision = self._publish_configuration_object(
                 ConfigurationObjectKind.WEBHOOK_DEFINITION,
                 object_id=(webhook_id if action == "update" else None),
                 value=value,
@@ -17715,7 +17682,7 @@ class MediaFlowApi:
                     stage="publish",
                     next_action=(
                         "review the reported condition and the current Active definition, "
-                        "then test and apply the intended form again deliberately"
+                        "then save the intended form again"
                     ),
                     kind="configuration_webhook",
                     object_id=webhook_id,
@@ -17723,7 +17690,6 @@ class MediaFlowApi:
                     extra={"code": type(error).__name__},
                 )
             raise
-        self._webhook_tests.consume_evidence(evidence_id)
         return revision, submission_id
 
     def _notification_delivery_operator_detail(

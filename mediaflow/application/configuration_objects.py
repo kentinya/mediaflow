@@ -713,6 +713,7 @@ class ConfigurationObjectService:
             ConfigurationObjectKind.NAMING_POLICY,
             ConfigurationObjectKind.CLASSIFICATION_POLICY,
             ConfigurationObjectKind.ORGANIZE_POLICY,
+            ConfigurationObjectKind.WEBHOOK_DEFINITION,
         }
     )
 
@@ -736,8 +737,9 @@ class ConfigurationObjectService:
 
         if not isinstance(kind, ConfigurationObjectKind):
             raise ValueError("configuration object kind is required")
+        webhook = kind is ConfigurationObjectKind.WEBHOOK_DEFINITION
         source = None
-        if source_revision_id is not None:
+        if source_revision_id is not None and not webhook:
             try:
                 source = self._managed.require(source_revision_id)
             except LookupError:
@@ -772,7 +774,9 @@ class ConfigurationObjectService:
         current_version = active.version if active is not None else None
         current_id = active.revision_id if active else None
         stale_source = False
-        if kind in self.LOCAL_PUBLICATION_KINDS:
+        if webhook:
+            stale_source = source_revision_id != current_id
+        elif kind in self.LOCAL_PUBLICATION_KINDS:
             if source is not None:
                 stale_source = source.base_active_revision_id != current_id
             elif original_source is not None and original_source.revision_id != current_id:
@@ -845,10 +849,7 @@ class ConfigurationObjectService:
                     validated, active=active, actor=actor, before_publish=before_publish
                 )
             else:
-                if kind not in {
-                    ConfigurationObjectKind.WEBHOOK_DEFINITION,
-                    ConfigurationObjectKind.SCHEDULE,
-                }:
+                if kind is not ConfigurationObjectKind.SCHEDULE:
                     self._checked_successor_evidence(validated, actor=actor)
                 if before_publish is not None:
                     before_publish(validated)

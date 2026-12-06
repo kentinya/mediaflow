@@ -768,18 +768,19 @@ class NotificationDeliveryCompatibilityTests(unittest.TestCase):
                     self.assertEqual(status, 200, tested)
                 finally:
                     service._transport = original_transport
-                status, created = request(
-                    harness.api,
-                    f"/api/configuration/revisions/{active.revision_id}/objects/webhooks",
-                    method="POST",
-                    body=json.dumps(
-                        {
-                            "object": webhook_document(),
-                            "expectedVersion": active.version,
-                            "testEvidenceId": tested["testEvidenceId"],
-                        }
-                    ).encode(),
-                )
+                with patch.dict(os.environ, {"MEDIAFLOW_WEBHOOK_SECRET": "top-secret-value"}):
+                    status, created = request(
+                        harness.api,
+                        f"/api/configuration/revisions/{active.revision_id}/objects/webhooks",
+                        method="POST",
+                        body=json.dumps(
+                            {
+                                "object": webhook_document(),
+                                "expectedVersion": active.version,
+                                "testEvidenceId": tested["testEvidenceId"],
+                            }
+                        ).encode(),
+                    )
                 self.assertEqual(status, 200, created)
                 active = harness.configuration.active()
                 # A durable delivery exists for the same Webhook id.

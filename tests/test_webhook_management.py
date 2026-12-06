@@ -147,38 +147,8 @@ class WebhookManagementHarness:
         self.repository.close()
         self.config_repository.close()
 
-    def test_webhook_form(self, document):
-        """Run one explicit form test against the current Active baseline."""
-
-        active = self.configuration.active()
-        if active is None:
-            active = _activate(self)
-        service = self.api._webhook_tests
-        original = service._transport
-        service._transport = FakeTransport(204)
-        try:
-            with patch.dict(os.environ, {"MEDIAFLOW_WEBHOOK_SECRET": "top-secret-value"}):
-                status, result = request(
-                    self.api,
-                    f"/api/operations/notifications/webhooks/{document['id']}/test",
-                    method="POST",
-                    body=json.dumps(
-                        {
-                            "webhook": document,
-                            "expectedRevisionId": active.revision_id,
-                            "expectedVersion": active.version,
-                        }
-                    ).encode(),
-                )
-        finally:
-            service._transport = original
-        if status != 200:
-            raise AssertionError(result)
-        return result["testEvidenceId"]
-
     def create_webhook(self, document):
         active = self.configuration.active() or _activate(self)
-        evidence = self.test_webhook_form(document)
         status, response = request(
             self.api,
             f"/api/configuration/revisions/{active.revision_id}/objects/webhooks",
@@ -187,7 +157,6 @@ class WebhookManagementHarness:
                 {
                     "object": document,
                     "expectedVersion": active.version,
-                    "testEvidenceId": evidence,
                 }
             ).encode(),
         )
@@ -195,7 +164,6 @@ class WebhookManagementHarness:
 
     def update_webhook(self, document):
         active = self.configuration.active() or _activate(self)
-        evidence = self.test_webhook_form(document)
         status, response = request(
             self.api,
             f"/api/configuration/revisions/{active.revision_id}/objects/webhooks/{document['id']}",
@@ -204,7 +172,6 @@ class WebhookManagementHarness:
                 {
                     "object": document,
                     "expectedVersion": active.version,
-                    "testEvidenceId": evidence,
                 }
             ).encode(),
         )
@@ -330,6 +297,7 @@ class WebhookManagementTests(unittest.TestCase):
             finally:
                 harness.close()
 
+    @patch.dict(os.environ, {"MEDIAFLOW_WEBHOOK_SECRET": "top-secret-value"})
     def test_accepted_historical_webhook_copy_and_enable_write_current_events(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = WebhookManagementHarness(directory)
@@ -381,6 +349,7 @@ class WebhookManagementTests(unittest.TestCase):
             finally:
                 harness.close()
 
+    @patch.dict(os.environ, {"MEDIAFLOW_WEBHOOK_SECRET": "top-secret-value"})
     def test_typed_lifecycle_create_edit_copy_enable_disable_delete(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = WebhookManagementHarness(directory)
@@ -443,6 +412,7 @@ class WebhookManagementTests(unittest.TestCase):
             finally:
                 harness.close()
 
+    @patch.dict(os.environ, {"MEDIAFLOW_WEBHOOK_SECRET": "top-secret-value"})
     def test_revision_authority_stale_writes_and_direct_active_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = WebhookManagementHarness(directory)
@@ -452,7 +422,6 @@ class WebhookManagementTests(unittest.TestCase):
                 self.assertEqual(status, 200, created)
                 revision_id = created["revisionId"]
                 # Stale write with an old version fails closed.
-                evidence = harness.test_webhook_form(webhook_document())
                 status, stale = request(
                     harness.api,
                     f"/api/configuration/revisions/{revision_id}/objects/webhooks/ops-webhook",
@@ -461,7 +430,6 @@ class WebhookManagementTests(unittest.TestCase):
                         {
                             "object": webhook_document(),
                             "expectedVersion": active.version,
-                            "testEvidenceId": evidence,
                         }
                     ).encode(),
                 )
@@ -545,6 +513,7 @@ class WebhookManagementTests(unittest.TestCase):
             finally:
                 harness.close()
 
+    @patch.dict(os.environ, {"MEDIAFLOW_WEBHOOK_SECRET": "top-secret-value"})
     def test_explicit_test_success_sends_one_signed_request_without_side_effects(self) -> None:
         transport = FakeTransport(204)
         with tempfile.TemporaryDirectory() as directory:
@@ -615,6 +584,7 @@ class WebhookManagementTests(unittest.TestCase):
             finally:
                 harness.close()
 
+    @patch.dict(os.environ, {"MEDIAFLOW_WEBHOOK_SECRET": "top-secret-value"})
     def test_explicit_test_failure_categories_and_stale_rejection(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = WebhookManagementHarness(
@@ -685,6 +655,7 @@ class WebhookManagementTests(unittest.TestCase):
             finally:
                 harness.close()
 
+    @patch.dict(os.environ, {"MEDIAFLOW_WEBHOOK_SECRET": "top-secret-value"})
     def test_timeout_and_non_2xx_have_deterministic_failure_semantics(self) -> None:
         cases = (
             (TimeoutError("timeout"), "timeout"),

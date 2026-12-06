@@ -5947,8 +5947,6 @@ export interface CreateWebhookDefinitionOptions {
   readonly revisionId: string;
   readonly expectedVersion: number;
   readonly object: Record<string, unknown>;
-  /** The successful probe that binds this exact form and baseline. */
-  readonly testEvidenceId: string;
   /** The operator request identity a lost response is reconciled by. */
   readonly submissionId?: string;
 }
@@ -5973,7 +5971,6 @@ export async function createWebhookDefinition(
     {
       object: options.object,
       expectedVersion: options.expectedVersion,
-      testEvidenceId: options.testEvidenceId,
       ...(options.submissionId === undefined
         ? {}
         : { submissionId: options.submissionId }),
@@ -5997,8 +5994,6 @@ export interface SaveWebhookDefinitionOptions {
   readonly webhookId: string;
   readonly expectedVersion: number;
   readonly object: Record<string, unknown>;
-  /** The successful probe that binds this exact form and baseline. */
-  readonly testEvidenceId: string;
   /** The operator request identity a lost response is reconciled by. */
   readonly submissionId?: string;
 }
@@ -6021,7 +6016,6 @@ export async function saveWebhookDefinition(
     {
       object: options.object,
       expectedVersion: options.expectedVersion,
-      testEvidenceId: options.testEvidenceId,
       ...(options.submissionId === undefined
         ? {}
         : { submissionId: options.submissionId }),

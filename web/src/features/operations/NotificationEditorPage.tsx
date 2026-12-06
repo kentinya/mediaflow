@@ -3,7 +3,7 @@
  *
  * The card reads the exact published Active definition with its optimistic
  * version and keeps the saved baseline, unsaved input and the signed-test
- * evidence visibly separate. Applying the tested form validates and publishes
+ * evidence visibly separate. Saving the form validates and publishes
  * one new Active configuration directly; there is no draft save or activation
  * step. Unsaved input is never submitted as if it were the baseline, stale test
  * evidence is discarded when the input or version changes, and a late response
@@ -106,6 +106,9 @@ export function NotificationEditorPage() {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<WebhookFormValues | null>(null);
   const [baseline, setBaseline] = useState<SavedDefinition | null>(null);
+  const [conflictingRevisionId, setConflictingRevisionId] = useState<
+    string | null
+  >(null);
   const [remote, setRemote] = useState<RemoteDefinition | null>(null);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [showIssues, setShowIssues] = useState(false);
@@ -115,7 +118,6 @@ export function NotificationEditorPage() {
   const [testResult, setTestResult] = useState<{
     readonly context: string;
     readonly success: boolean;
-    readonly evidenceId: string | null;
     readonly message: string;
   } | null>(null);
   const [pendingApply, setPendingApply] =
@@ -179,7 +181,7 @@ export function NotificationEditorPage() {
     currentForm !== null &&
     baseline !== null &&
     !sameWebhookForm(currentForm, baseline.values);
-  const clearEvidence = () => {
+  const clearTestResult = () => {
     setTestResult(null);
   };
 
@@ -202,7 +204,7 @@ export function NotificationEditorPage() {
       setRemote(null);
       if (hasLocalEdits) {
         setSavedNotice(null);
-        clearEvidence();
+        clearTestResult();
         return;
       }
       setBaseline(null);
@@ -222,13 +224,13 @@ export function NotificationEditorPage() {
       setForm(values);
       setRemote(null);
       setSavedNotice(null);
-      clearEvidence();
+      clearTestResult();
       return;
     }
     if (previous.revisionId !== server.revisionId) {
       if (hasLocalEdits) {
         setSavedNotice(null);
-        clearEvidence();
+        clearTestResult();
         setRemote({ ...server, kind: "revision" });
         return;
       }
@@ -236,7 +238,7 @@ export function NotificationEditorPage() {
       setForm(values);
       setRemote(null);
       setSavedNotice(null);
-      clearEvidence();
+      clearTestResult();
       return;
     }
     if (server.revisionVersion < previous.revisionVersion) {
@@ -291,7 +293,6 @@ export function NotificationEditorPage() {
       expectedVersion: number;
       object: Record<string, unknown>;
       values: WebhookFormValues;
-      testEvidenceId: string;
       submissionId: string;
     }) =>
       saveWebhookDefinition(token, {
@@ -299,7 +300,6 @@ export function NotificationEditorPage() {
         webhookId,
         expectedVersion: input.expectedVersion,
         object: input.object,
-        testEvidenceId: input.testEvidenceId,
         submissionId: input.submissionId,
       }),
     retry: false,
@@ -325,9 +325,9 @@ export function NotificationEditorPage() {
         setSavedNotice(
           editedDuringSave
             ? `已应用提交时的内容并发布新的生效快照；保存请求处理期间你继续输入的内容仍保留为未保存修改。`
-            : `更改已通过检查并发布为新的生效配置；需要重启的字段会在重启后采用。`,
+            : `更改已发布为新的生效配置。`,
         );
-        clearEvidence();
+        clearTestResult();
         setPendingApply(null);
         setAwaitingVerification(false);
         setReconciliation(null);
@@ -374,10 +374,19 @@ export function NotificationEditorPage() {
         return;
       }
       setShowIssues(true);
+      if (result.status === 409) {
+        clearTestResult();
+        setConflictingRevisionId(input.revisionId);
+        setError(
+          "配置已更新，本次未保存。请读取最新当前定义，再选择是否保留本地输入。",
+        );
+        return;
+      }
       setError(
-        result.status === 409
-          ? "应用没有执行：配置在你编辑期间已经变化，或签名测试证据与当前表单不一致。重新读取并对当前表单完成一次签名测试后再应用；服务端保留了胜出的版本。"
-          : `更改没有发布（${result.code}）。服务端校验拒绝了表单或配置版本已过期；重新读取后修正，系统没有自动重试。`,
+        result.code === "configuration_credential_missing" &&
+          result.details?.nextAction
+          ? result.details.nextAction
+          : `更改没有发布（${result.code}）。请核对表单和当前定义。`,
       );
     },
   });
@@ -407,7 +416,6 @@ export function NotificationEditorPage() {
         setTestResult({
           context: input.context,
           success: model.outcome === "success",
-          evidenceId: model.testEvidenceId,
           message:
             model.outcome === "success"
               ? `签名测试成功。${model.message} 下一步：${model.nextAction}`
@@ -511,9 +519,7 @@ export function NotificationEditorPage() {
         local !== null &&
         !sameWebhookForm(local, submitted);
       if (state === "COMMITTED" || state === "SUPERSEDED") {
-        // The exact baseline moved; an earlier probe cannot authorize a later
-        // form again, so require a fresh test before any next apply.
-        clearEvidence();
+        clearTestResult();
         const readCaughtUp =
           current !== null &&
           currentValues !== null &&
@@ -663,7 +669,7 @@ export function NotificationEditorPage() {
     setForm(next);
     setError(null);
     setSavedNotice(null);
-    clearEvidence();
+    clearTestResult();
   };
 
   const adoptRemote = () => {
@@ -675,18 +681,16 @@ export function NotificationEditorPage() {
     setShowIssues(false);
     setError(null);
     setSavedNotice(null);
-    clearEvidence();
+    clearTestResult();
   };
 
   const keepLocalAgainstRemote = () => {
     if (remote === null) return;
-    // Explicit choice: keep the local input but bind subsequent saves to the
-    // newest durable version. Test/validate/publish still refuse until the
-    // input is saved; nothing is silently submitted.
     setBaseline(remote);
     setRemote(null);
+    setError(null);
     setSavedNotice(null);
-    clearEvidence();
+    clearTestResult();
   };
 
   const discardRetainedLocalInput = () => {
@@ -699,7 +703,7 @@ export function NotificationEditorPage() {
     setShowIssues(false);
     setError(null);
     setSavedNotice(null);
-    clearEvidence();
+    clearTestResult();
   };
 
   const canTest =
@@ -707,11 +711,6 @@ export function NotificationEditorPage() {
     baseline !== null &&
     webhookFormIssues(currentForm).length === 0 &&
     definition?.actions.test.available === true;
-  const testedForCurrentForm =
-    testResult !== null &&
-    testResult.success &&
-    testResult.evidenceId !== null &&
-    testResult.context === testContext;
   const title =
     definition === null
       ? "编辑 Webhook 定义"
@@ -729,17 +728,19 @@ export function NotificationEditorPage() {
     const element = formScrollRef.current?.parentElement;
     if (retainedLocalInput && element != null) element.scrollTop = 0;
   }, [retainedLocalInput]);
+  const needsLatestDefinition =
+    baseline !== null && baseline.revisionId === conflictingRevisionId;
   const saveDisabled =
     busy ||
     readDegraded ||
     remote !== null ||
+    needsLatestDefinition ||
     definition === null ||
     baseline === null ||
     currentForm === null ||
     readOnlyDefinition ||
     !saveAvailable ||
     !dirty ||
-    !testedForCurrentForm ||
     awaitingVerification ||
     pendingApply !== null ||
     issues.length > 0;
@@ -761,7 +762,7 @@ export function NotificationEditorPage() {
               ? "当前生效配置不包含这个 Webhook 定义。"
               : readOnlyDefinition
                 ? "当前账号只能查看这个定义，不能应用修改或发送测试。"
-                : "点击「应用更改」后，后端会校验并原子发布新的生效配置。"
+                : "保存后，新定义成为生效配置。"
         }
         closeDisabled={busy}
         onRequestClose={guard.attemptClose}
@@ -783,7 +784,7 @@ export function NotificationEditorPage() {
                 id={SAVE_BUTTON_ID}
                 disabled={saveDisabled}
               >
-                {saveMutation.isPending ? "正在应用…" : "保存"}
+                {saveMutation.isPending ? "保存中…" : "保存"}
               </Button>
             )}
           </>
@@ -986,12 +987,12 @@ export function NotificationEditorPage() {
                   busy ||
                   readDegraded ||
                   definition === null ||
+                  readOnlyDefinition ||
                   remote !== null ||
                   !dirty ||
                   awaitingVerification ||
                   pendingApply !== null ||
-                  testResult?.evidenceId === null ||
-                  testResult?.evidenceId === undefined
+                  needsLatestDefinition
                 ) {
                   return;
                 }
@@ -1016,7 +1017,6 @@ export function NotificationEditorPage() {
                   expectedVersion: baseline.revisionVersion,
                   object: buildWebhookObject(webhookId, values),
                   values,
-                  testEvidenceId: testResult.evidenceId,
                   submissionId,
                 });
               }}
@@ -1165,11 +1165,12 @@ export function NotificationEditorPage() {
                   </div>
                 </StatusBanner>
               )}
-              {error !== null && (
-                <StatusBanner variant="error" title="当前定义操作没有完成">
-                  <p>{error}</p>
-                </StatusBanner>
-              )}
+              {error !== null &&
+                !(needsLatestDefinition && remote !== null) && (
+                  <StatusBanner variant="error" title="当前定义操作没有完成">
+                    <p>{error}</p>
+                  </StatusBanner>
+                )}
               {definition?.document.validationError !== null &&
                 definition?.document.validationError !== undefined && (
                   <StatusBanner variant="error" title="当前定义检查发现">
@@ -1376,7 +1377,7 @@ export function NotificationEditorPage() {
                 <section className="mf-notification-form-section">
                   <h3>签名测试</h3>
                   <p className="mf-notification-field-help">
-                    向接收地址发送一条测试消息。修改地址或密钥后，请重新测试。
+                    签名测试会向接收地址发送一条测试消息，不影响保存。修改地址或密钥后，测试结果不再适用。
                   </p>
                   <div className="mf-notification-actions">
                     <Button
@@ -1412,11 +1413,6 @@ export function NotificationEditorPage() {
                         <p>{testResult.message}</p>
                       </StatusBanner>
                     )}
-                  {!testedForCurrentForm && (
-                    <p className="mf-notification-inline-reason">
-                      测试成功后即可保存。
-                    </p>
-                  )}
                 </section>
               )}
             </form>
