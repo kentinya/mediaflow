@@ -1,8 +1,7 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task 63.3 — Webhook 保存与签名测试分离
 
-## Task 63.3 草案 — Webhook 保存与签名测试分离
-
-待授权实施。A 已在 `16c68c1b` 放行下列两处文件改动，Task Base 不变。Task 63.2 的验收记录保留在 Task Base。
+用户已授权激活 Task 63.3。Developer 开始实施时转为 `IN PROGRESS`。
+两处文件改动已由 A 在 `16c68c1b` 放行；Task Base 不变。
 
 ```text
 Task ID: 63.3
