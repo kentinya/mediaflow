@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -457,4 +457,16 @@ AC-02 本轮复验完整流程的识别身份和目标库，Files／Automation �
 **Slice 61 复点：** AC-01／02／05 沿用前序首发、识别选库、运行时快照、配置包往返与系统设置退役的证据。优先级的原卡恢复专项通过；
 AC-03 的慢读交接仍阻塞，四类策略的按稿表单和反馈仍未验收（AC-03／04）。AC-06 待规则功能齐备后执行。Slice 保持 ACTIVE，不开始下一 Task。
 
-Next Action: SAME TASK FIX LOOP
+### Developer 慢读修正交接
+
+- 起点 `main@222cabbf4916b2b60b2476b47d0ba7bb33cb141a`，工作树干净。本交接所在提交为候选，Task Base 不变。
+- 启用、停用、移除从加载起使用紧凑确认卡，读取失败和超时沿用同一卡。等待时显示触发行名称及 ID，读取成功以编辑读取为准；
+  行名称不进入命令或校验。原开卡时序、引用阻断及发布链不变。
+- 从 390×520 深色清单点停用，延后真实 200 响应，实测加载与确认是同一卡、均为 382×194px，标题及关闭按钮位置不变。
+  确认前和取消均未发 POST；重开显式确认后清单读回「已停用」。加载与确认截图已对照固定稿。
+- 生产 Web／真实 Python／SQLite 浏览器专项 3 项、Vitest 18 项通过；构建、TypeScript、变更文件 ESLint／Prettier、治理及空白检查通过。
+  首轮类型检查未能缩窄联合类型，拆分类型后复验通过，浏览器运行使用的生产资产与最终重建 SHA-256 一致。
+  构建与测试墙钟去重约 33 秒，日志、截图和源码身份见 `.git/validation-evidence/task61.3-lifecycle-slow-open-developer/`。
+- 生命周期读失败、超时未单独做页面截图复验；完整视觉动效和全量 T4 交 B 独立验收。
+
+Next Action: B REVIEW

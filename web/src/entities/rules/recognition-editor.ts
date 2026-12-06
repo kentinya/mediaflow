@@ -25,7 +25,9 @@ export const RECOGNITION_ACTION_LABELS = {
 export type RecognitionAction = keyof typeof RECOGNITION_ACTION_LABELS;
 export type RecognitionEntry =
   | { action: "create"; id?: undefined }
-  | { action: Exclude<RecognitionAction, "create">; id: string };
+  | { action: "edit"; id: string }
+  | { action: "copy"; id: string }
+  | { action: "enable" | "disable" | "remove"; id: string; rowName: string };
 
 export function isRecognitionAction(
   value: unknown,

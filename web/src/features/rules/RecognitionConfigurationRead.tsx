@@ -169,7 +169,13 @@ export function RecognitionConfigurationInventory({
                   type="button"
                   data-rules-list-entry={`${action}:${item.id}`}
                   aria-label={`${RECOGNITION_ACTION_LABELS[action]} ${item.name} · ${item.id}`}
-                  onClick={() => onAction({ action, id: item.id })}
+                  onClick={() =>
+                    onAction(
+                      action === "edit" || action === "copy"
+                        ? { action, id: item.id }
+                        : { action, id: item.id, rowName: item.name },
+                    )
+                  }
                 >
                   {RECOGNITION_ACTION_LABELS[action]}
                 </button>

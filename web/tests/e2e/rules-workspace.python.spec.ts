@@ -3144,15 +3144,72 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   await expect(page.getByText("「配置写入证明 副本」复制成功")).toBeVisible();
   await expect(recognitionRow(page, copyId).getByText("已停用")).toBeVisible();
 
-  await recognitionAction(page, id, "停用").click();
   const disable = page.getByRole("dialog", { name: "停用识别配置" });
+  const disableGeometry = async () => ({
+    card: await disable.boundingBox(),
+    title: await disable.getByRole("heading").boundingBox(),
+    close: await disable
+      .getByRole("button", { name: "关闭停用" })
+      .boundingBox(),
+  });
+  const beforeCancel = posts();
+  let releaseRead!: () => void;
+  const heldRead = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  let readStatus = 0;
+  await page.route(
+    (url) =>
+      url.pathname === `${recognitionPath}/editor` &&
+      url.searchParams.get("action") === "disable" &&
+      url.searchParams.get("id") === id,
+    async (route) => {
+      const real = await route.fetch();
+      readStatus = real.status();
+      await heldRead;
+      await route.fulfill({ response: real });
+    },
+    { times: 1 },
+  );
+  const loading = await test.step("停用：等待真实开卡读取", async () => {
+    try {
+      await recognitionAction(page, id, "停用").click();
+      await expect(disable.getByRole("status")).toHaveText("加载中");
+      await expect.poll(() => readStatus).toBe(200);
+      await expect(disable.locator("header p")).toHaveText(
+        `配置写入证明 · ${id}`,
+      );
+      await expect(
+        disable.getByRole("button", { name: "确认停用" }),
+      ).toHaveCount(0);
+      expect(posts()).toBe(beforeCancel);
+      expect(await dimensions(disable)).toEqual([382, 194]);
+      await page.screenshot({
+        path: testInfo.outputPath("confirm-停用-loading-390-dark.png"),
+        animations: "disabled",
+      });
+      return {
+        geometry: await disableGeometry(),
+        card: await disable.elementHandle(),
+      };
+    } finally {
+      releaseRead();
+    }
+  });
   await captureConfirmation(
     disable,
     "停用",
     "配置写入证明",
     "停用后，新任务不再使用这条配置匹配文件。",
   );
-  const beforeCancel = posts();
+  await expect(disable.getByRole("status")).toHaveCount(0);
+  expect(await disableGeometry()).toEqual(loading.geometry);
+  expect(
+    await loading.card?.evaluate(
+      (element) => element === document.querySelector('[role="dialog"]'),
+    ),
+  ).toBe(true);
+  expect(posts()).toBe(beforeCancel);
   await disable.getByRole("button", { name: "取消", exact: true }).click();
   await expect(disable).toHaveCount(0);
   expect(posts()).toBe(beforeCancel);

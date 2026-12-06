@@ -526,9 +526,10 @@ export function RecognitionConfigurationCard({
   if (!visible) return null;
 
   const ready = opening.state === "ready";
-  const compact = ready && !form && !blocked;
-  const identity =
-    compact && candidate ? `${candidate.name} · ${candidate.id}` : null;
+  const compact = !form && !blocked;
+  const identity = compact
+    ? `${model?.object.name ?? entry.rowName} · ${entry.id}`
+    : null;
   const title = `${verb}识别配置`;
   const canSubmit =
     ready && !blocked && canManage && check === "none" && !rereading;
@@ -556,7 +557,7 @@ export function RecognitionConfigurationCard({
           compact
             ? "mf-recognition-confirm"
             : "mf-rules-form-card mf-rules-form-card-complex mf-unified-card",
-          !ready || compact ? "mf-recognition-opening-short" : "",
+          !ready && !compact ? "mf-recognition-opening-short" : "",
           shown ? "mf-recognition-opening-transition" : "",
         ].join(" ")}
         bodyClassName="mf-rules-card-body"
