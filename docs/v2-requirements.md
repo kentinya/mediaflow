@@ -120,10 +120,13 @@ Check that applicable deployment credentials are present; unrelated missing cred
 block a command, and disablement or removal does not require credentials for the object leaving use.
 Publication never initiates a dependency probe, contacts a Provider or sends a Webhook, and does not
 require successful diagnostic evidence. Explicit diagnostics, media execution and notification
-delivery remain unchanged. Keep backend permissions, validation of references and safe paths,
+delivery remain unchanged. Storage confirmation explains that Save does not test the connection;
+the existing View action still checks it. When a saved MediaLibrary change points to a new root,
+the same page reads that root. If it is unavailable, use the existing browse recovery without
+submitting Save again. Keep backend permissions, validation of references and safe paths,
 applicability and package integrity, exact baseline fencing, immutable Active, redacted audit,
-existing pins and exact request reconciliation. The [Slice 63 Contract](../SLICE.md) defines
-credential scope and acceptance. CURRENT stays unchanged until acceptance.
+work pins and exact request reconciliation where already supported. The [Slice 63 Contract](../SLICE.md)
+defines credential scope and acceptance. CURRENT stays unchanged until acceptance.
 
 For a supported deployment that has never published configuration, production API startup
 automatically publishes the existing empty-business defaults once, with a system audit.

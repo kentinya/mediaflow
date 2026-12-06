@@ -8,10 +8,10 @@ Status: ACTIVE
 Base SHA: d4314c7f209fa3975b76d9d9783e0b3a231ab333
 Implementation Head: NOT SET
 Working Branch: slice/63-local-config-publication
-Development Authorization: USER AUTHORIZED — SLICE ACTIVATION, FIRST-TASK PLANNING AND TASK 63.1 ONLY
+Development Authorization: USER AUTHORIZED — SLICE ACTIVATION, FIRST-TASK PLANNING AND TASK 63.1; TASK 63.2 CONTRACT AMENDMENT ONLY
 Risk: High
 Target Test Level: T4
-Next Action: B REPLANS TASK 63.1 AGAINST THIS CONTRACT
+Next Action: B CONTINUES TASK 63.2 UNDER THE REVISED FILE BOUNDARY
 ```
 
 ## 用户目标与授权
@@ -23,7 +23,8 @@ Next Action: B REPLANS TASK 63.1 AGAINST THIS CONTRACT
 不新增测试入口，不改整理过程。用户授权激活 Slice 63，并由 A 代 B 规划首个 Task；
 当时的角色例外仅限首个 Task 规划。用户另行授权激活 Task 63.1，
 实施范围仅限该 Task；其余 Task、推送和部署不在本次授权内。用户随后要求改为系统自动首发，
-授权当前 B 以 A 身份修订本合同；此授权不构成验收或 A 终审。
+授权当时的 B 以 A 身份修订本合同。本次用户授权 B 以 A 身份修订 Task 63.2 对应的文件边界，
+仅限存储确认文案与媒体库保存后读回。角色例外不包含产品实施或 A 终审。
 
 规划从已接受的 `d4314c7f209fa3975b76d9d9783e0b3a231ab333` 创建独立分支及工作树，
 工作区和 Git 可写、起始工作树干净、治理通过。不纳入 `main` 上的 Slice 61，也不纳入
@@ -63,10 +64,13 @@ Next Action: B REPLANS TASK 63.1 AGAINST THIS CONTRACT
 3. **现有界面直接提交，测试与发布独立。** 保留 Webhook 签名测试按钮、权限、与测试表单的绑定及结果展示，
    但未测、测试失败或改动使结果过期，均不锁住合法的保存；前端与后端均不要求测试凭证。保留本地 URL
    安全规则和实际投递、测试时的网络安全及授权边界。其他手动测试和诊断继续按原行为运行；保存不自动执行它们，
-   也不把保存成功描述为连接已验证。必要的提示调整只解释缺凭据或如何提交，不改页面布局及提交方式。
+   也不把保存成功描述为连接已验证。存储确认卡说明保存不检查连接，连接可用性由现有「查看」检查。
+   必要的提示调整只解释缺凭据或如何提交，不改页面布局及提交方式。
 4. **原子生效不变。** 一次提交完整不可变快照及脱敏审计；仅在成功后读回真实 Active，后续新准入使用新 Active，
    已受理工作保留原 pin。非法输入、缺本次所需凭据、越权、过期或提交失败保留旧 Active。
    损坏 Active 只能走现有授权的显式替换，失败不覆盖旧状态。原有表单恢复和回执核对保持，丢回执不重发。
+   媒体库改绑 Storage 或更改根路径并保存生效后，在同页读取新根，不继续展示旧目录。
+   若新根不可读，显示已有读取错误，处理后用现有「刷新」重读，不重发保存。
    发布及本地校验不启动任务、不触发计划、不发送通知、不写媒体。
 5. **新实例无需手动初始化。** 生产 API 启动，在现有数据库适用性和维护租约检查通过后，
    对从未发布过配置的数据库使用现有空业务默认配置原子发布第一版，由系统记审计。
@@ -81,6 +85,7 @@ Next Action: B REPLANS TASK 63.1 AGAINST THIS CONTRACT
 
 - 不新增按钮、页面或必做测试；不改现有 TMDB 单项测试、存储「查看」只读检查、完整流程检查和 Webhook
   签名测试的实际行为。仅取消它们作为配置提交的门槛。
+- 不为原本仅核对当前值的单项写入新增请求级回执；保留已有精确回执。
 - 不改主机离线 SQLite 备份／恢复（复制已有发布状态，不是配置发布）、导出、账号与 API 令牌管理。
   不改业务准入、自动化执行授权、媒体执行、通知投递及各自故障恢复，不改 RBAC、配置包格式或持久化 schema。
   不扩大可写范围或更动历史快照。
@@ -109,7 +114,11 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
 - `web/src/entities/rules/rules-form.ts`、`web/src/features/rules/RulesWorkspacePage.tsx`、
   `web/src/features/storage/StorageManagementPage.tsx`、`web/src/features/library/StorageFilesPage.tsx`、
   `web/src/features/library/MediaLibraryFilesPage.tsx`：
-  仅补无法正确呈现的本地拒绝原因和下一步，或移除当前提交仍依赖探测的提示；不改页面结构、确认、读取与动效。
+  仅补无法正确呈现的本地拒绝原因和下一步，或移除当前提交仍依赖探测的提示；不改页面结构、确认与动效。
+  读取仅允许 `MediaLibraryFilesPage.tsx` 在已确认的保存改变 Storage 或根路径后重读新根，
+  复用现有目录读取与失败恢复；单纯改名留在原目录。
+- `web/src/features/storage/StorageEditDrawer.tsx`：仅改确认步骤的保存说明和缺凭据提示；
+  不改确认操作、布局、请求或「查看」诊断。
 - 系统设置与自动化本来已走本地发布，先验证共享入口即可；不改 `system_settings.py`、
   `automation_settings.py`、`automation_workspace_commands.py` 或自动化界面。
   不改 Storage／TMDB／Webhook 适配器和显式测试服务、运行时加载器、Worker／Scheduler、执行器、
