@@ -1,6 +1,6 @@
 # Task 61.2 — 发布新版规则，按识别配置选库
 
-用户于 2026-12-06 授权激活。首次 B 复核要求在本 Task 内修正，见下方开发指导。
+用户于 2026-12-06 授权激活。本轮 B 复核见下方验收结果和修正指导。
 依据 [Slice 61](SLICE.md) RO-2／RO-3／RO-7、AC-01／AC-02／AC-05 的配置格式、发布与运行时部分，
 对照 2026-12-06 离线稿核对现有分类保存入口。
 
@@ -8,7 +8,7 @@
 Task ID: 61.2
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 27bb3062d774b5cba75171bbc5f8d32215e1b992
 Difficulty: High
 Test Level: T4
@@ -142,30 +142,31 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 - 从 Task Base 启动生产 API 并创建旧库、文档、包和备份，候选用原入口拒绝旧输入。旧库和备份的 SHA-256 与修改时间一致。候选从恢复库重启后读到同一 Active 和识别配置 C。
 - 复现脚本及运行日志在本地 Git 目录 `.git/validation-evidence/task61.2-developer/`。全回归、Wheel、Docker 四服务和独立验收由 B 在此候选上执行。
 
-## B 复核 — FIX REQUIRED
-
-- 审查范围：`27bb3062d774b5cba75171bbc5f8d32215e1b992..c6af22fb8a0e899ff7bab3283b566c7b5351a841`。
-- 独立跑通 11 项专项用例：并发首发、旧库拒绝、缺损 Active 不重发、无凭据导入、两库读回、分类保存及单项测试、失效库拒绝和 Automation 原目标保留。另从现有完整流程 API 复现跨配置竞争问题；日志在 `.git/validation-evidence/c6af22fb8a0e899ff7bab3283b566c7b5351a841/task61.2-b-review/`。T4 留待修正候选。
-- 按已同步的 Slice AC-02，完整流程检查只验证整理规则，不验证 Storage 可达性。B 撤回该阻塞；已确认测试 OpenList 离线时仍返回规则计划，且没有发出 Storage 请求。Task Base 和 T4 不变，修正继续留在本 Task。
-
-### 本轮修正开发指导
-
-**恢复跨配置的同级竞争。** 在 `strategy_user_configuration.py` 与 `RecognitionRuleEngine` 中区分配置内组序和跨配置同级顺序。优先级先决定顺序；同一配置保留组序，跨配置保留原来按组 ID 的稳定仲裁，不以 `recognitionConfigurations` 数组位置决定谁先停止。组 ID 相同时用配置 ID 区分。沿用已有停止、得分和歧义处理，不加字段或改配置格式。
-
-- 验收：导入示例规则，从完整流程 API 检查 `电视剧/C/Example.Show.S01E01.mkv`，同优先级的 C 与 B 都满足条件，C 的 `special-library` 先命中停止，仍选 C 的库；只交换配置在文档里的位置、重新导入，结果不变。另核对同配置组序，以及不开停止时的得分和歧义。
-
-**Developer 受影响测试：** 补在现有运行时和完整流程用例中。从根目录运行
-`.venv/bin/python -m unittest tests.test_recognition tests.test_runtime_strategy_configuration tests.test_v2_rules_object_analysis`，
-另跑此次修改直接影响的用例、变更 Python 文件的 Ruff 和 `git diff --check`。B 对新候选先复验跨配置竞争，再跑本 Task T4。
-
-**Slice 61 复点：** AC-01/05 已有首发、五标签和设置退役交付，包、旧输入与恢复还需最终验证；AC-02 的新版发布及选库已有交付，跨配置竞争待修；AC-03 仍需其余开卡、策略卡及视觉动效验收；AC-04 的六类写操作反馈与核对尚未交付；AC-06 留待组合验收。下一步是同一 Task 修正，不创建新 Task。
-
 ## Developer 修正交接
 
 - 同优先级下，各配置按本地组序提供下一个启用组，跨配置按组 ID、配置 ID 仲裁；优先级、停止、得分和歧义规则不变。
 - 从现有完整 JSON 发布入口导入示例，再仅交换 B/C 顺序发布新版。两版从完整流程 API 检查同一路径，均命中 C 的 `special-library`，目标仍在 `movies`。
 - 本轮 109 项受影响测试通过，覆盖识别、运行时加载、Rules 完整流程、Files 分析和 Automation 运行一次。Ruff、治理和空白检查通过。修正前复现、命令和源码身份见本地 `.git/validation-evidence/task61.2-developer-cross-configuration-order/`。
 - B 在新候选上复验跨配置竞争并执行 T4；本轮未跑全量回归、Wheel 或 Docker 四服务。
+
+## B 复核 — FIX REQUIRED
+
+- 审查范围：`27bb3062d774b5cba75171bbc5f8d32215e1b992..52edb4fe64b461bd2d3bc69f681016982aaab52f`。
+- 原阻塞已修复：发布示例配置再只交换 B/C 顺序，两次完整流程检查都识别 C 并选 `movies`。专项 3 项、生产 Web／Python 9 项、旧版本拒绝及新版备份恢复、wheel 安装验收通过。完整流程检查不探测 Storage，按 AC-02 验收。
+- Python 回归发现新版配置切换遗漏了既有用例；Web 格式门禁拒绝本 Task 改动的两个文件。日志在 `.git/validation-evidence/52edb4fe64b461bd2d3bc69f681016982aaab52f/task61.2-b-review/`。
+- 确认阻塞后停止全量 Python 和 Vitest，两项均未完成；默认全量 E2E、Docker 四服务及发布安全检查未跑。B 在修正候选上完成 T4。
+
+### 本轮修正开发指导
+
+1. **让既有回归用例覆盖新版配置。** `test_automation_settings_management.py` 的样本用当前 schema 版本常量写入同版 Active，仍验证三项设置保存和原数据保留；真实旧版样本继续验证拒绝。`test_configuration_management.py` 的必备对象断言改为核对新版对象集合，不再要求已退役的三种识别对象。
+2. **用同一个目标路径验证 Files 全程。** 开发测试策略去掉旧 `library` 字段时也丢掉了示例目录的一段。对需要保持同一目标的回归，把原完整相对目录写入新版 `path`；不要把旧字段或隐式前缀加回运行时。核对预置冲突、分析摘要、实际落盘和任务证据所指路径一致，C 仍为 C。按真实 API 结果核对 Web 的 manual-operations 共享夹具，仅更新合同有意改变的字段；元数据测试改断言纯分类的命中和相对路径。
+3. **修复格式门禁。** 在 `web/` 用 Prettier 格式化 `src/features/library/MediaLibraryFilesPage.tsx` 与 `tests/fixtures/rules-form-authority.json`，不改行为。
+
+**Developer 受影响测试：** 从根目录运行
+`.venv/bin/python -m unittest tests.test_automation_settings_management tests.test_configuration_management tests.test_manual_operations_contract tests.test_manual_organize_execution tests.test_metadata tests.test_operations_run_detail_plan_evidence`，
+以及修正涉及的其余失败用例。对变更文件做 Ruff／Prettier 和 `git diff --check`。B 负责全回归和剩余 T4 门禁。
+
+**Slice 61 复点：** AC-01/05 的首发、五标签、设置退役和包往返已专项跑通；AC-02 的跨配置竞争已复验，完整回归仍有上述缺口；AC-03 尚需其余开卡、策略卡及视觉动效验收；AC-04 的六类写操作反馈与核对尚未交付；AC-06 留待组合验收。下一步仍是 Task 61.2 修正。
 
 ## Slice 61 末尾 — 完成 Slice 62 的组合验收
 
