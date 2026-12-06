@@ -8,7 +8,7 @@ Task 63.4 的 B PASS 按原合同保留；复核记录及按新合同重评的�
 Task ID: 63.5
 Task Type: SLICE
 Parent Slice: 63
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: a2ae52e16970b0a3fa67ffbea3cf44ecc1a2499f
 Difficulty: Medium
 Test Level: T4
@@ -109,3 +109,23 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts automation-l
 失败与核对路径，再复评全部 Slice 结果。执行 [T4](docs/development-workflow.md#shared-full-regression-commands)；
 旧 63.4 结果不替代改动后的门禁。测试墙钟时间少于本轮复核时间的一半，时间不足则保留未跑门禁，不出 PASS。
 不改诊断、实际运行、Scheduler／Worker、RBAC、持久化或部署；不新增入口。
+
+## B 复核 — FIX REQUIRED
+
+完整复核 `a2ae52e16970b0a3fa67ffbea3cf44ecc1a2499f..58aa7b9a35c09c05f99738c351e17f30e5dfdf80`。
+现场通过 7 项 Python 专项和 6 项真实 Chromium 用例；核对了缺凭据的保存、Active 读回、显式存储诊断及原请求回执。
+证据见工作树 Git 目录 `validation-evidence/58aa7b9a35c09c05f99738c351e17f30e5dfdf80/b-task63.5/`。
+T4 全量门禁待修正后执行。
+
+**P1（RO-4 / AC-05）：完整 JSON 被拒绝后，页面没有指出要修正的字段。** 在「系统设置 → 配置工具」
+导入含 Webhook 的完整 JSON；如果 `secretEnv` 填成带空格的名字，API 拒绝且 Active 不变，页面仅提示
+「后端拒绝了本次操作；请核对当前配置后重试」。输入仍在，但用户不知道该修正的是提交文本里的环境变量名。
+
+### Developer — 同一 Task 修正
+
+1. 沿用完整 JSON 发布错误和配置工具的提示。对这个已确认的字段格式错误返回可识别的字段原因，页面说明
+   Webhook 的 `secretEnv` 需要合法的环境变量名、本次未发布；修正保留的 JSON 后再次应用。
+   不显示提交的凭据内容，不查询凭据值；合法变量名即使未设置也继续可发布。
+2. 更新 `configuration-settings.python.spec.ts` 中现有的 `[Task63.5]` 用例：断言拒绝原因点到字段、输入仍在且 Active 不变，
+   将原输入中的变量名修正后应用，保留缺凭据成功读回、丢回包与同一请求只读核对的原断言。
+   运行本 Task 的配置工具浏览器命令及所改后端／Web 的直接受影响检查。
