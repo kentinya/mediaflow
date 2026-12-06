@@ -580,37 +580,42 @@ test("a referenced library cannot be removed and offers the handoff", async ({
 }) => {
   await resetMediaLibrary(page, "?referenced=movies");
   await openMediaLibrary(page);
+  await selectLibrary(page, "115网盘");
   await openRemovalDialog(page, "115网盘");
+  const dialog = page.getByRole("dialog", { name: "移除媒体库" });
+  const reference = dialog.getByRole("link", { name: "识别配置 · A" });
 
-  await expect(page.getByRole("alert")).toContainText(
+  await expect(dialog.getByRole("alert")).toContainText(
     "仍被 1 个托管配置对象引用，不能移除",
   );
+  await expect(reference).toBeVisible();
   await expect(
-    page.getByText("classificationPolicies · movies-policy"),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "移除媒体库", exact: true }),
+    dialog.getByRole("button", { name: "移除媒体库", exact: true }),
   ).toBeDisabled();
   await expect(
-    page.getByRole("button", { name: "前往整理规则处理这些引用" }),
+    dialog.getByRole("button", { name: "前往整理规则查看引用" }),
   ).toBeVisible();
 
   // Cancelling keeps the still-referenced library configured and browseable.
-  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
   await expect(card(page, "115网盘")).toBeVisible();
   await expect(page.getByRole("table")).toBeVisible();
 
-  // The correction action reaches the real current rules management entry.
-  // It carries no removed /review address and the referenced library remains.
   await openRemovalDialog(page, "115网盘");
-  await page.getByRole("button", { name: "前往整理规则处理这些引用" }).click();
-  await expect(page).toHaveURL(/\/rules$/);
-  await expect(
-    page.getByRole("heading", { name: "整理规则", exact: true }),
-  ).toBeVisible();
+  await reference.click();
+  await expect(page).toHaveURL(/\/rules\?view=A$/);
+  const config = page.getByRole("dialog", { name: "查看识别配置" });
+  await expect(config.getByLabel("ID", { exact: true })).toHaveValue("A");
+  await expect(config.getByLabel("目标媒体库")).toHaveAttribute(
+    "data-object-identity",
+    "movies",
+  );
   await page.goBack();
-  await expect(page).toHaveURL(/\/medialib\/files/);
+  await expect(page).toHaveURL(/\/medialib\/files\?mediaLibraryId=movies/);
   await expect(card(page, "115网盘")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "媒体库操作 115网盘" }),
+  ).toBeVisible();
 });
 
 test("a stale removal confirmation keeps the dialog open for safe re-review", async ({

@@ -8,7 +8,7 @@
 Task ID: 61.2
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 27bb3062d774b5cba75171bbc5f8d32215e1b992
 Difficulty: High
 Test Level: T4
@@ -217,6 +217,20 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 **Slice 61 复点：** AC-01/05 的新版首发、五标签、设置退役和包往返已有证据；AC-02 的跨配置竞争、
 仅规则完整流程、分类保存和运行时选库已复验，绑定预演仍待修正。AC-03 的其余开卡、策略卡和视觉动效，
 AC-04 的六类操作反馈与核对，AC-06 的组合验收尚未完成。不启动后续 Task 或 A 终审。
+
+## Developer 绑定预演与引用回归修正交接
+
+- 绑定预演从本次候选解析新版识别配置。C 使用 A 的命名和分类策略，结果仍为 C；
+  未保存的候选只影响本次结果，来源库、Active、持久修订和 Storage 不变。
+  两条绑定预演仍拒绝路径样本及与所选配置不一致的识别身份。
+- 从资源库和媒体库现有移除弹窗验证引用阻断。识别引用读回配置 A，媒体库使用弹窗里的精确链接；
+  混合引用仍可查看自动化定义，浏览器返回保留库。配置工具下载与真实导出逐字节一致，保留
+  `3600.0`，页面不展开规则对象；实际下载、导入及规则读回通过。
+- Python 54 项、Vitest 29 项、Chromium 5 项（默认 3 项、真实 Python 2 项）通过。
+  Web 构建、TypeScript、变更文件 Ruff／Prettier、治理和空白检查通过。
+  命令、日志、源码差异和构建摘要位于本地 `.git/validation-evidence/task61.2-developer-bound-previews/`。
+- B 复核本候选并执行全量 T4，保留对 Files Copy 心跳隔离和 Storage 卡返回焦点的复查。
+  无名称 Storage 的既有媒体库移除预览问题不在本次修正范围。
 
 ## Slice 61 末尾 — 完成 Slice 62 的组合验收
 

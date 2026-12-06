@@ -4373,7 +4373,7 @@ test("Task55.1 tab=settings is an ordinary unknown Automation tab", async ({
 /**
  * Task55.1 / Slice55 RO-1: the real existing mixed references that block a
  * ResourceLibrary removal lead to the current management surface for each
- * referenced kind. The fixture includes recognition rules and automation
+ * referenced kind. The fixture includes recognition configurations and automation
  * definitions, so the dialog must expose both destinations. Reading either destination
  * changes nothing and browser Back keeps the exact library context.
  */
@@ -4413,7 +4413,7 @@ test("Task55.1 mixed ResourceLibrary references open their current management en
       `该资源库仍被 ${references.total} 个托管配置对象引用，不能删除：`,
     ),
   ).toBeVisible();
-  await expect(dialog.getByText(/整理规则 · movie-library/)).toBeVisible();
+  await expect(dialog.getByText("识别配置 · A", { exact: true })).toBeVisible();
   await expect(
     dialog.getByText(/自动化定义 · harness-scheduled/),
   ).toBeVisible();
@@ -4431,6 +4431,7 @@ test("Task55.1 mixed ResourceLibrary references open their current management en
   ).toBeVisible();
   await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
   const config = page.getByRole("dialog", { name: "查看识别配置" });
+  await expect(config.getByLabel("ID", { exact: true })).toHaveValue("A");
   await config.getByText("条件组 1", { exact: false }).first().click();
   const group = config.locator(".mf-unified-entry[open]");
   await expect(

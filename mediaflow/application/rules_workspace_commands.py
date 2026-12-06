@@ -72,7 +72,6 @@ from mediaflow.domain.recognition import (
     ConditionField,
     ConditionOperator,
     LogicalOperator,
-    RecognitionType,
 )
 from mediaflow.infrastructure.metadata_provider_bootstrap import (
     SUPPORTED_METADATA_PROVIDER_IDS,
@@ -497,7 +496,7 @@ class RulesWorkspaceCommandService:
         recognition_type: str,
         sample: Mapping[str, object],
     ):
-        """Resolve NamingPolicy from the exact candidate type binding."""
+        """Resolve NamingPolicy from the exact candidate's recognition configuration."""
         policy_id = self._bound_policy_id(revision_id, recognition_type, policy="naming")
         bound_sample = self._bind_preview_sample(sample, recognition_type)
         return self.preview_naming(
@@ -519,7 +518,7 @@ class RulesWorkspaceCommandService:
         recognition_type: str,
         sample: Mapping[str, object],
     ):
-        """Resolve ClassificationPolicy from the exact candidate type binding."""
+        """Resolve ClassificationPolicy from the exact candidate's recognition configuration."""
         policy_id = self._bound_policy_id(revision_id, recognition_type, policy="classification")
         bound_sample = self._bind_preview_sample(sample, recognition_type)
         return self.preview_classification(
@@ -556,8 +555,7 @@ class RulesWorkspaceCommandService:
         ):
             raise ValueError("RecognitionType must be bounded and non-empty")
         revision = self._managed.require(revision_id)
-        resolver, _organize_policies = self._objects._policy_resolution_catalog(revision.document)
-        resolved = resolver.resolve(RecognitionType(recognition_type, recognition_type))
+        resolved, _ = self._objects._resolve_draft_recognition(revision.document, recognition_type)
         if policy == "naming":
             return resolved.naming_policy_id
         if policy == "classification":

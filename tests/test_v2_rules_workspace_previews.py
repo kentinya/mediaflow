@@ -11,22 +11,30 @@ class RulesWorkspacePreviewApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.harness = RulesWorkspaceCommandTests()
         self.harness.setUp()
+        self.addCleanup(self.harness.doCleanups)
 
     def tearDown(self) -> None:
         self.harness.tearDown()
 
     def authority(self) -> dict[str, object]:
-        active = self.harness.configuration.active()
-        assert active is not None
-        return {
-            "expectedRevisionId": active.revision_id,
-            "expectedVersion": active.revision_sequence or active.version,
-            "expectedDigest": active.digest,
-        }
+        return self.harness.wire_authority()
 
-    def candidate(self, family: str, object_id: str) -> dict[str, object]:
-        projection = self.harness.commands.edit_projection(family, object_id)
+    def candidate(self, family: str, object_id: str) -> dict:
+        status, projection = self.harness.request(
+            "GET", f"/api/operations/rules/objects/{family}/{object_id}"
+        )
+        self.assertEqual(status, 200, projection)
         return {"family": family, "objectId": object_id, "values": projection["object"]}
+
+    def preview_state(self):
+        return (
+            self.authority(),
+            self.harness.config_repo.list_revisions(limit=100),
+            {
+                storage_id: (list(adapter.reads), list(adapter.mutations))
+                for storage_id, adapter in self.harness.adapters.items()
+            },
+        )
 
     def test_naming_preview_is_exact_revision_bound_and_zero_mutation(self) -> None:
         before_active = self.harness.configuration.active()
@@ -116,8 +124,12 @@ class RulesWorkspacePreviewApiTests(unittest.TestCase):
         self.assertIn("stale", body["error"]["message"].lower())
 
     def test_strategy_uses_distinct_source_library_and_exact_edited_candidate(self) -> None:
-        candidate = self.candidate("recognitionTypes", "C")
-        candidate["values"] = {**candidate["values"], "name": "Candidate C"}
+        before = self.preview_state()
+        original = self.candidate("metadataPolicies", "C")
+        candidate = {
+            **original,
+            "values": {**original["values"], "name": "Candidate C metadata"},
+        }
         status, body = self.harness.request(
             "POST",
             "/api/operations/rules/previews/strategy",
@@ -125,18 +137,25 @@ class RulesWorkspacePreviewApiTests(unittest.TestCase):
                 **self.authority(),
                 "candidate": candidate,
                 "resourceLibraryId": "source",
-                "syntheticPath": "The Matrix (1999).mkv",
+                "syntheticPath": "/C/Special.C.2025.mkv",
                 "liveMetadata": False,
             },
         )
-        self.assertEqual(status, 200)
+        self.assertEqual(status, 200, body)
         self.assertEqual(body["status"], "completed")
-        # The exact edited candidate was consumed by this request. Its check
-        # result remains in the response, but the candidate is released instead
-        # of becoming a readable configuration revision.
+        self.assertEqual(body["candidateState"], "check_only")
+        self.assertNotEqual(body["revisionDigest"], self.authority()["expectedDigest"])
         with self.assertRaises(LookupError):
             self.harness.configuration.require(body["revisionId"])
-        self.assertEqual(body["result"]["source"]["resourceLibraryId"], "source")
+        result = body["result"]
+        self.assertEqual(result["source"]["resourceLibraryId"], "source")
+        self.assertEqual(result["recognition"]["recognitionType"], "C")
+        self.assertEqual(result["policy"]["namingPolicy"], "A")
+        self.assertEqual(result["policy"]["classificationPolicy"], "A")
+        self.assertEqual(result["effectiveMetadataPolicy"]["name"], "Candidate C metadata")
+        self.assertEqual(self.candidate("metadataPolicies", "C"), original)
+        self.assertTrue(result["recognitionTypePreserved"])
+        self.assertEqual(self.preview_state(), before)
 
     def test_invalid_create_candidate_is_actionable_and_does_not_activate(self) -> None:
         before = self.harness.configuration.active()
@@ -238,6 +257,7 @@ class RulesWorkspacePreviewApiTests(unittest.TestCase):
         self.assertEqual(body["error"]["code"], "configuration_version_conflict")
 
     def test_type_c_bound_previews_use_policy_a_without_changing_type(self) -> None:
+        before = self.preview_state()
         sample = {
             "title": "Special C",
             "mediaType": "movie",
@@ -245,36 +265,62 @@ class RulesWorkspacePreviewApiTests(unittest.TestCase):
             "year": 2025,
             "extension": "mkv",
         }
-        for kind, result_key in (
-            ("naming", "appliedPolicyId"),
-            ("classification", "appliedPolicyId"),
+        for kind, family, output, original, candidate_output in (
+            (
+                "naming",
+                "namingPolicies",
+                "filename",
+                "Special C (2025).mkv",
+                "Preview Special C.mkv",
+            ),
+            (
+                "classification",
+                "classificationPolicies",
+                "relativePath",
+                "Movies/其他电影",
+                "Preview",
+            ),
         ):
-            kind_sample = (
-                sample
-                if kind == "naming"
-                else {key: value for key, value in sample.items() if key != "extension"}
-            )
-            status, body = self.harness.request(
-                "POST",
-                f"/api/operations/rules/previews/{kind}",
-                {
+            with self.subTest(kind=kind):
+                kind_sample = dict(sample)
+                if kind == "classification":
+                    del kind_sample["extension"]
+                candidate = self.candidate(family, "A")
+                values = dict(candidate["values"])
+                if kind == "naming":
+                    values["filenameTemplate"] = "Preview {title}.{ext}"
+                else:
+                    values["rules"] = [self.harness.classification_rule(path=("Preview",))]
+                request = {
                     **self.authority(),
-                    "candidate": self.candidate("recognitionTypes", "C"),
-                    "policySelection": {
-                        "mode": "binding",
-                        "recognitionType": "C",
-                    },
+                    "policySelection": {"mode": "binding", "recognitionType": "C"},
                     "sample": kind_sample,
-                },
-            )
-            self.assertEqual(status, 200, kind)
-            self.assertEqual(body["status"], "completed", kind)
-            self.assertEqual(body["result"][result_key], "A", kind)
-            self.assertEqual(body["result"]["recognitionType"], "C", kind)
+                }
+                for submitted, expected in (
+                    ({**candidate, "values": values}, candidate_output),
+                    (self.candidate(family, "A"), original),
+                ):
+                    status, body = self.harness.request(
+                        "POST",
+                        f"/api/operations/rules/previews/{kind}",
+                        {**request, "candidate": submitted},
+                    )
+                    self.assertEqual(status, 200, body)
+                    self.assertEqual(body["status"], "completed")
+                    self.assertEqual(body["result"]["appliedPolicyId"], "A")
+                    self.assertEqual(body["result"]["recognitionType"], "C")
+                    self.assertEqual(body["result"][output], expected)
+                    with self.assertRaises(LookupError):
+                        self.harness.configuration.require(body["revisionId"])
+        self.assertEqual(self.preview_state(), before)
 
     def test_bound_previews_reject_path_and_mismatched_typed_identity(self) -> None:
-        for kind in ("naming", "classification"):
-            candidate = self.candidate("recognitionTypes", "C")
+        before = self.preview_state()
+        for kind, family in (
+            ("naming", "namingPolicies"),
+            ("classification", "classificationPolicies"),
+        ):
+            candidate = self.candidate(family, "A")
             base = {
                 **self.authority(),
                 "candidate": candidate,
@@ -290,6 +336,7 @@ class RulesWorkspacePreviewApiTests(unittest.TestCase):
             )
             self.assertEqual(status, 400, kind)
             self.assertEqual(body["error"]["code"], "invalid_request", kind)
+            self.assertIn("requires a typed sample", body["error"]["message"])
 
             sample = {
                 "title": "Special C",
@@ -306,6 +353,8 @@ class RulesWorkspacePreviewApiTests(unittest.TestCase):
             )
             self.assertEqual(status, 400, kind)
             self.assertEqual(body["error"]["code"], "invalid_request", kind)
+            self.assertIn("must match the selected binding", body["error"]["message"])
+        self.assertEqual(self.preview_state(), before)
 
     def test_organize_explanation_composes_destination_verdict_without_authority(self) -> None:
         status, body = self.harness.request(

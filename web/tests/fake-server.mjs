@@ -1076,8 +1076,8 @@ function mediaRemovalPreviewDocument(mediaLibraryId, state) {
           total: 1,
           items: [
             {
-              section: "classificationPolicies",
-              id: "movies-policy",
+              section: "recognitionConfigurations",
+              id: RULES_FIXTURE.recognitionConfiguration.id,
               field: "mediaLibraryId",
             },
           ],
@@ -1609,23 +1609,27 @@ function resourceLibraryReferenceItems(resourceLibraryId, state) {
     id,
     field: "resourceLibraryId",
   });
+  const recognition = item(
+    "recognitionConfigurations",
+    RULES_FIXTURE.recognitionConfiguration.id,
+  );
   if (state.referenceMode === "automation") {
     return [item("automationTaskDefinitions", E2E_AUTOMATION_REFERENCE_ID)];
   }
   if (state.referenceMode === "mixed") {
     return [
-      item("recognitionConfigurations", "movie-library"),
+      recognition,
       item("automationTaskDefinitions", E2E_AUTOMATION_REFERENCE_ID),
     ];
   }
   if (state.referenceMode === "rules") {
-    return [item("recognitionConfigurations", "movie-library")];
+    return [recognition];
   }
   if (state.referenceMode === "none") {
     return [];
   }
   return (E2E_FAKE_REFERENCES.get(resourceLibraryId) ?? 0) > 0
-    ? [item("recognitionConfigurations", "movie-library")]
+    ? [recognition]
     : [];
 }
 
@@ -8654,8 +8658,7 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // Read-only list fixture for the five-tab shell. Details are exercised by
-  // the real Python browser suite, not by a simulated aggregate API here.
+  // Read-only Rules inventory and the exact detail used by library references.
   if (url.pathname === "/api/operations/rules/recognition-configurations") {
     if (req.method !== "GET") {
       sendJson(res, 405, { error: { code: "method_not_allowed" } });
@@ -8672,6 +8675,21 @@ const server = createServer(async (req, res) => {
     );
     if (!inventory.active) {
       sendJson(res, 503, { error: { code: "configuration_unavailable" } });
+      return;
+    }
+    const id = url.searchParams.get("id");
+    if (id !== null) {
+      const object = RULES_FIXTURE.recognitionConfiguration;
+      if (
+        id !== object.id ||
+        !inventory.sections.recognitionConfigurations.some(
+          (row) => row.id === id,
+        )
+      ) {
+        sendJson(res, 404, { error: { code: "not_found" } });
+        return;
+      }
+      sendJson(res, 200, { active: inventory.active, object });
       return;
     }
     sendJson(res, 200, {

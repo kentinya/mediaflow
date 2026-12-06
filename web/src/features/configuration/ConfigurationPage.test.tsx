@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { authStore } from "../../shared/api/auth-store";
 import { renderApp } from "../../../tests/utils";
+import packageJson from "../../../tests/fixtures/configuration-download.json.txt?raw";
 
 const response = (payload: unknown, status = 200) =>
   new Response(JSON.stringify(payload), {
@@ -135,9 +136,7 @@ const objectsProjection = () =>
       storages: [],
       resourceLibraries: [],
       mediaLibraries: [],
-      recognitionTypes: [],
-      recognitionRules: [],
-      recognitionTypePolicies: [],
+      recognitionConfigurations: [],
       metadataPolicies: [],
       namingPolicies: [],
       classificationPolicies: [],
@@ -781,6 +780,9 @@ describe("V2 configuration direct publication", () => {
   });
 
   it("shows only system settings on the page and downloads the complete package", async () => {
+    const { payload } = JSON.parse(packageJson) as {
+      payload: { document: Record<string, unknown> };
+    };
     const fetchMock = baseFetch();
     fetchMock.mockImplementation(async (input: string) => {
       if (input.includes("/operations/automation/settings"))
@@ -788,20 +790,17 @@ describe("V2 configuration direct publication", () => {
       if (input.endsWith("/auth/principal")) return principal();
       if (input.endsWith("/auth/tokens")) return response({ items: [] });
       if (input.includes("packages/export"))
-        return response({
-          packageKind: "mediaflow.configuration.v1",
-          document: {
-            locale: "zh-CN",
-            recognitionTypes: [{ id: "C", name: "Special" }],
-          },
+        return new Response(packageJson, {
+          headers: { "Content-Type": "application/json" },
         });
       if (input.includes("/objects")) return objectsProjection();
-      if (input.includes("/revisions/active-1")) return revisionDetail();
+      if (input.includes("/revisions/active-1"))
+        return revisionDetail({ document: payload.document });
       if (input.includes("/system/settings")) return response(activeSettings());
       return response(activeStatus());
     });
     vi.stubGlobal("fetch", fetchMock);
-    const downloads: { readonly filename: string; readonly blob: Blob }[] = [];
+    const downloads: string[] = [];
     const createObjectURL = vi
       .spyOn(URL, "createObjectURL")
       .mockImplementation(() => "blob:mediaflow-settings");
@@ -811,10 +810,7 @@ describe("V2 configuration direct publication", () => {
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(function mockDownload(this: HTMLAnchorElement) {
-        downloads.push({
-          filename: this.download,
-          blob: { text: async () => "" } as unknown as Blob,
-        });
+        downloads.push(this.download);
       });
     authStore.setToken("admin-token");
     renderApp("/configuration?panel=tools");
@@ -834,7 +830,7 @@ describe("V2 configuration direct publication", () => {
     expect((activeJson as HTMLTextAreaElement).value).toContain("zh-CN");
     // The on-page preview carries the system-settings projection only.
     expect((activeJson as HTMLTextAreaElement).value).not.toContain(
-      "recognitionTypes",
+      "recognitionConfigurations",
     );
     await userEvent.click(
       screen.getByRole("button", { name: "下载完整配置包" }),
@@ -846,21 +842,19 @@ describe("V2 configuration direct publication", () => {
       (await screen.findAllByText(/已下载完整配置包/, { exact: false })).length,
     ).toBeGreaterThan(0);
     await waitFor(() => expect(downloads).toHaveLength(1));
-    expect(downloads[0]?.filename).toMatch(
-      /^mediaflow-configuration-.*\.json$/,
-    );
+    expect(downloads[0]).toMatch(/^mediaflow-configuration-.*\.json$/);
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledTimes(1);
-    // The downloaded bytes are the complete package the API returned.
-    const downloaded = await (
-      createObjectURL.mock.calls[0]![0] as unknown as Blob
-    ).text();
-    expect(downloaded).toContain("recognitionTypes");
-    expect(downloaded).toContain('"id": "C"');
+    // The captured export includes a fractional spelling the importer checks.
+    expect(packageJson).toMatch(/"intervalSeconds"\s*:\s*3600\.0/);
+    const blob = createObjectURL.mock.calls[0]![0] as unknown as Blob;
+    expect(Array.from(new Uint8Array(await blob.arrayBuffer()))).toEqual(
+      Array.from(new TextEncoder().encode(packageJson)),
+    );
     // The complete package still leaves with every rule object inside it; it
     // is simply never expanded as page text.
     expect(screen.queryByLabelText("脱敏配置包")).toBeNull();
-    expect(screen.queryByText(/recognitionTypes/)).toBeNull();
+    expect(screen.queryByText(/recognitionConfigurations|Special/)).toBeNull();
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining(

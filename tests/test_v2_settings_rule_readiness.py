@@ -475,6 +475,14 @@ class RulesReadinessFixtureContractTests(unittest.TestCase):
                 self.assertEqual(inventory_status, 200)
                 _status, status = request(api, STATUS_ROUTE, token="viewer-token")
                 self.assertEqual(inventory, fixture["inventory"])
+                detail_status, detail = request(
+                    api,
+                    "/api/operations/rules/recognition-configurations",
+                    token="viewer-token",
+                    query="id=A",
+                )
+                self.assertEqual(detail_status, 200)
+                self.assertEqual(detail["object"], fixture["recognitionConfiguration"])
                 readiness = json.loads(
                     json.dumps(status["ruleReadiness"]).replace(
                         service.active().revision_id,

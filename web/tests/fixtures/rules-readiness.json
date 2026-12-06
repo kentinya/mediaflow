@@ -230,6 +230,73 @@
       ]
     }
   },
+  "recognitionConfiguration": {
+    "bindingState": "bound",
+    "description": "Standard movie library",
+    "destination": {
+      "library": {
+        "enabled": true,
+        "id": "movies",
+        "name": "Movies",
+        "rootPath": "Movies"
+      },
+      "state": "available"
+    },
+    "enabled": true,
+    "id": "A",
+    "matches": [
+      {
+        "condition": {
+          "children": [
+            {
+              "field": "resource_library_id",
+              "operator": "equals",
+              "value": "source"
+            },
+            {
+              "field": "path",
+              "operator": "contains",
+              "value": "/电影/"
+            },
+            {
+              "field": "extension",
+              "operator": "in",
+              "value": ["mkv", "mp4"]
+            }
+          ],
+          "operator": "and"
+        },
+        "enabled": true,
+        "id": "movie-library",
+        "priority": 100,
+        "score": 100,
+        "stopOnMatch": true
+      }
+    ],
+    "name": "Normal Movie",
+    "policies": {
+      "classificationPolicy": {
+        "enabled": true,
+        "id": "A",
+        "name": "Movie classification"
+      },
+      "metadataPolicy": {
+        "enabled": true,
+        "id": "A",
+        "name": "A"
+      },
+      "namingPolicy": {
+        "enabled": true,
+        "id": "A",
+        "name": "Movie naming"
+      },
+      "organizePolicy": {
+        "enabled": true,
+        "id": "A",
+        "name": "A"
+      }
+    }
+  },
   "ruleReadiness": {
     "active": {
       "revisionId": "rules-active-rev-e2e-001",

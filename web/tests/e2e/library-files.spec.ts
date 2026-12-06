@@ -1525,7 +1525,7 @@ test("referenced ResourceLibrary removal stays blocked with bounded evidence", a
   await page.getByRole("menuitem", { name: "删除资源库" }).click();
   const dialog = page.getByRole("dialog", { name: "删除资源库" });
   await expect(dialog.getByText(/仍被 1/)).toBeVisible();
-  await expect(dialog.getByText(/整理规则 · movie-library/)).toBeVisible();
+  await expect(dialog.getByText("识别配置 · A", { exact: true })).toBeVisible();
   await expect(
     dialog.getByRole("button", { name: "删除资源库", exact: true }),
   ).toBeDisabled();
@@ -1542,9 +1542,11 @@ test("referenced ResourceLibrary removal stays blocked with bounded evidence", a
   await expect(
     page.getByRole("heading", { name: "整理规则", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "查看 Normal Movie · A" }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
+  const config = page.getByRole("dialog", { name: "查看识别配置" });
+  await expect(config.getByLabel("ID", { exact: true })).toHaveValue("A");
+  await config.getByRole("button", { name: "关闭查看" }).click();
+  await expect(page).toHaveURL(/\/rules$/);
   expect(writes).toEqual([]);
   await page.goBack();
   await expect(page).toHaveURL(/\/resourcelib\/files/);
@@ -1645,7 +1647,7 @@ test("mixed ResourceLibrary references expose both current management entries", 
   await page.getByRole("menuitem", { name: "删除资源库" }).click();
   const dialog = page.getByRole("dialog", { name: "删除资源库" });
   await expect(dialog.getByText(/仍被 2/)).toBeVisible();
-  await expect(dialog.getByText(/整理规则 · movie-library/)).toBeVisible();
+  await expect(dialog.getByText("识别配置 · A", { exact: true })).toBeVisible();
   await expect(
     dialog.getByText(/自动化定义 · automation-def-e2e-001/),
   ).toBeVisible();
@@ -1655,9 +1657,11 @@ test("mixed ResourceLibrary references expose both current management entries", 
 
   await dialog.getByRole("button", { name: "前往识别配置查看引用" }).click();
   await expect(page).toHaveURL(/\/rules$/);
-  await expect(
-    page.getByRole("button", { name: "查看 Normal Movie · A" }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
+  const config = page.getByRole("dialog", { name: "查看识别配置" });
+  await expect(config.getByLabel("ID", { exact: true })).toHaveValue("A");
+  await config.getByRole("button", { name: "关闭查看" }).click();
+  await expect(page).toHaveURL(/\/rules$/);
   await page.goBack();
   await expect(page).toHaveURL(/\/resourcelib\/files/);
   await expect(
