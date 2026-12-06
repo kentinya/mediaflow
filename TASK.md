@@ -29,7 +29,7 @@ Planner / Reviewer: B
 不刷新也能重新开卡、读取当前配置并显式保存。刷新只读当前清单；断连显示原读取失败界面。
 
 Task Base 的识别清单只有查看。当前候选已接入六类动作和完整流程检查，并按新版处理超时和刷新。
-得分不合法时的原卡反馈已复验；本轮待修的是启停成功后清单换按钮时的键盘焦点。四类策略按稿交付留给后续 Task。
+得分拒绝反馈和启停后的键盘焦点已复验，等待 B 完成 T4 验收。四类策略按稿交付留给后续 Task。
 
 ### 开发指导
 
@@ -589,4 +589,20 @@ Slice 保持 ACTIVE，不开启下一 Task。
 - 构建、TypeScript、变更文件 ESLint／Prettier、治理及空白检查通过。证据见
   `.git/validation-evidence/task61.3-keyboard-focus-developer/`。完整操作矩阵、视觉验收和 T4 交 B 复核。
 
-Next Action: B REVIEW
+### B 键盘焦点复验 — 待完成 T4
+
+审查完整 `f32c42a79ddc295642f963a6ec8b5f201bef609b..ebade98fd835653ec1863d96759efe1c0d333f0d`。起点 `main` 工作树干净。
+用键盘打开停用卡，Escape 取消回到「停用」；确认后清单读回「已停用」，焦点直接留在同一行的「启用」。
+接着按 Enter 启用，读回「已启用」，焦点回到「停用」。移除成功后仍回清单标题。上一轮焦点阻塞已解除。
+
+真实 Python／SQLite 浏览器专项 3 项通过，包括六类动作、得分失败恢复和完整流程选库；
+Python 52 项通过，包括识别命令和 Automation 受理后保留原目标库。治理、空白、Python／Web 静态检查、样例和生产构建通过。
+证据在 `.git/validation-evidence/ebade98fd835653ec1863d96759efe1c0d333f0d/b61.3/`。
+本轮无开发返工项。Task 保持 READY FOR B REVIEW；全量测试、剩余真实动作／视觉矩阵和适用打包安全门禁由 B 完成后再决定 PASS。
+
+**Slice 61 复点：** 首发、合法配置包／备份往返和系统设置退役沿用前序证据（AC-01／05）。
+完整流程仍按实际识别身份和目标库规划，Automation 原目标快照复验通过（AC-02）。
+键盘焦点及得分纠错专项通过；识别最终验收、四类策略按稿表单与反馈仍待完成（AC-03／04）。
+AC-06 在规则齐备后执行；Slice 保持 ACTIVE，不开启下一 Task。
+
+Next Action: B COMPLETE T4 ACCEPTANCE
