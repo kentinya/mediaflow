@@ -8,7 +8,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -164,4 +164,20 @@ Developer 在现有 `tests.test_v2_rules_workspace_commands` 增补已注册识�
 - AC-03／04：只读开卡、识别写入和精确回执已有部分证据；原卡换版恢复、四类策略表单与反馈及整套视觉动效尚未验完。
 - AC-06：待规则功能齐备，在同一候选完成 Slice 62 组合验收。
 
-Next Action: SAME TASK FIX LOOP
+### Developer 修正交接
+
+- 本轮从 `main@f6dccec7879bc1d7922f91792c7dafd8707fa96c` 开始，工作树干净。候选为本交接所在提交，
+  独立审查范围仍从 Task Base 起算。
+- 空匹配值不能发布，原回执定位到条件组和字段；显式「始终匹配」语义不变。真实完整流程检查对照了
+  修正并启用后的命中和不命中样本。换版后从原卡只读核对，对象未变才保留输入并换基线，保存仍须再次点击。
+- 生命周期在最终确认前读取生效配置，读失败不发送命令。已发送的命令依原回执区分对象已移除、
+  Active 不可用、写入失败和切换失败；一般服务错误无确证时仍走原请求核对。真实会话撤销后原 POST 返回
+  401；从共享入口重新登录，同一身份只读核对后再显式保存。
+- 指定 Python 三模块加 `tests.test_recognition` 共 120 项通过；指定 Vitest 7 文件、151 项通过。
+  生产 Web／真实 Python／SQLite 用 `-g '识别配置写入|识别完整流程'` 跑 10 项通过，
+  含三种超时刷新结论。截图对照修正反馈遮挡输入后，重新构建并复验完整流程、原卡核对、确认前失败与真实
+  401 共 4 项通过。Ruff、变更文件 Prettier／ESLint、TypeScript 和生产构建通过。
+- 证据：`.git/validation-evidence/task61.3-fix-developer/`，含结果、计时、390×520 深色离线稿与生产截图。
+  同期检查按墙钟去重，三批约 120 秒。六类动作的全状态逐一验收、跨身份恢复、两主题全套视觉动效及 T4 由 B 复核。
+
+Next Action: B REVIEW

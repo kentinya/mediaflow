@@ -15,7 +15,11 @@ import {
 } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { authStore } from "../../shared/api/auth-store";
-import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
+import {
+  useAuthGeneration,
+  useAuthToken,
+  useRejected,
+} from "../../shared/api/auth-context";
 import {
   fetchRuleActiveAuthority,
   fetchRuleImpact,
@@ -27,6 +31,7 @@ import {
 } from "../../shared/api/api-client";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
+import { AuthStateBanner } from "../../shared/auth/AuthStateBanner";
 import { ModalCardShell, useModalLayer } from "../../shared/ui/modal-card";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
@@ -63,9 +68,11 @@ import {
 } from "./RecognitionConfigurationCard";
 import {
   claimRefreshReads,
+  clearRecognitionLoginRecovery,
   forgetRecognition,
   isRecognitionPending,
   isRecognitionPendingFromPreviousPage,
+  recognitionLoginRecovery,
 } from "./recognition-command-feedback";
 import { createPortal } from "react-dom";
 import { RulesObjectCard } from "./RulesObjectCard";
@@ -1171,6 +1178,7 @@ export function RulesWorkspacePage({
 } = {}) {
   const token = useAuthToken();
   const authGeneration = useAuthGeneration();
+  const rejected = useRejected();
   const navigate = useNavigate();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -1205,6 +1213,7 @@ export function RulesWorkspacePage({
       ? recognitionFeedback
       : null;
   const principalId = principal.resolved ? principal.principalId : null;
+  const recovery = recognitionLoginRecovery(principalId);
   const addressedEdit: RecognitionEntry | null =
     recognitionEditId === null
       ? null
@@ -1218,7 +1227,7 @@ export function RulesWorkspacePage({
       ? (addressedEdit ??
         (recognitionCard?.generation === authGeneration
           ? recognitionCard.entry
-          : null))
+          : (recovery?.entry ?? null)))
       : null;
 
   useEffect(() => {
@@ -1523,6 +1532,7 @@ export function RulesWorkspacePage({
   };
 
   const closeRecognition = () => {
+    clearRecognitionLoginRecovery(principalId);
     setRecognitionCard(null);
     if (recognitionEditId !== null) closeCard();
   };
@@ -1599,6 +1609,17 @@ export function RulesWorkspacePage({
       principal.resolved &&
       hasRuleDraft(principal.principalId, family),
   );
+
+  const entryNotice = rejected ? authStore.getEntryNotice() : null;
+  if (entryNotice?.title === "登录已过期") {
+    return (
+      <AuthStateBanner
+        variant="unauthorized"
+        title={entryNotice.title}
+        message={`${entryNotice.message}${entryNotice.nextAction}`}
+      />
+    );
+  }
 
   return (
     <section className="mf-rules-page mf-rules-workspace">
@@ -1782,6 +1803,12 @@ export function RulesWorkspacePage({
                     principal={principalId}
                     canManage={data.canManage}
                     observedActive={data.active}
+                    recovery={
+                      recovery?.entry.action === recognitionEntry.action &&
+                      recovery.entry.id === recognitionEntry.id
+                        ? recovery
+                        : null
+                    }
                     onClose={closeRecognition}
                     onOutcome={onRecognitionOutcome}
                   />

@@ -27,7 +27,7 @@ export async function submitSignIn(
   username: E2EAccountName = "viewer",
   password: string = E2E_ACCOUNT_PASSWORD,
 ): Promise<void> {
-  const signIn = page.getByRole("heading", { name: "登录" });
+  const signIn = page.getByRole("heading", { name: "登录", exact: true });
   const authenticated = page.getByRole("button", { name: "Account menu" });
   await expect(signIn.or(authenticated).first()).toBeVisible();
   if (!(await signIn.isVisible())) {

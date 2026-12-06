@@ -585,6 +585,7 @@ class RulesWorkspaceSaveError(ResourceLibrarySaveError):
         retry_safe: bool = True,
         next_action: str = "correct the reported condition, then retry or refresh Active state",
         reference_items: tuple[Mapping[str, object], ...] = (),
+        field_issue: Mapping[str, object] | None = None,
     ) -> None:
         super().__init__(
             code,
@@ -600,6 +601,7 @@ class RulesWorkspaceSaveError(ResourceLibrarySaveError):
         self.object_id = object_id
         self.stage = stage
         self.reference_items = tuple(reference_items)
+        self.field_issue = field_issue
 
     @property
     def details(self) -> dict[str, object]:

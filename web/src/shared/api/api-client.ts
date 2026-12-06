@@ -7385,14 +7385,13 @@ export async function submitRecognitionCommand(
         body: JSON.stringify({ ...command, submissionId }),
       },
     );
-    const payload: unknown = await response.json();
     if (response.status === 401 || response.status === 403) {
       return {
         state: "NOT_COMMITTED",
         code: response.status === 401 ? "unauthorized" : "forbidden",
       };
     }
-    return normalizeRecognitionReceipt(payload, submissionId);
+    return normalizeRecognitionReceipt(await response.json(), submissionId);
   } catch {
     return { state: "UNRESOLVED" };
   }

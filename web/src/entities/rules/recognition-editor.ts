@@ -64,6 +64,7 @@ export type RecognitionReferenceOption = {
 };
 export interface RecognitionEditorModel {
   active: ActiveAuthorityIdentity;
+  subjectDigest: string | null;
   object: RecognitionCandidate;
   referencesByField: Record<
     ReferenceField,
@@ -100,6 +101,14 @@ export function normalizeRecognitionEditor(
     (entry.action !== "create" && entry.action !== "copy" && id !== entry.id)
   )
     throw new Error("recognition editor identity mismatch");
+  const subjectDigest = source.subjectDigest;
+  if (
+    entry.action === "create"
+      ? subjectDigest !== null
+      : typeof subjectDigest !== "string" ||
+        !/^[a-f0-9]{64}$/.test(subjectDigest)
+  )
+    throw new Error("invalid recognition subject digest");
   const fields = RECOGNITION_REFERENCES.map(([field]) => field);
   const catalogs = readRecord(
     source.referencesByField,
@@ -140,6 +149,7 @@ export function normalizeRecognitionEditor(
     throw new Error("invalid recognition editor");
   return {
     active: authorityIdentity(readRecord(source.active, "recognition.active")),
+    subjectDigest: subjectDigest as string | null,
     object: {
       id,
       name:
@@ -209,7 +219,13 @@ export function normalizeRecognitionEditor(
 
 export type RecognitionReceipt =
   | { state: "COMMITTED"; revisionId: string }
-  | { state: "NOT_COMMITTED"; code: string; field?: string }
+  | {
+      state: "NOT_COMMITTED";
+      code: string;
+      field?: string;
+      conditionGroup?: number;
+      reason?: "missing_value" | "invalid_regex" | "unsafe_regex";
+    }
   | { state: "UNRESOLVED" };
 
 export function normalizeRecognitionReceipt(
@@ -227,10 +243,23 @@ export function normalizeRecognitionReceipt(
   }
   if (source.state === "NOT_COMMITTED") {
     const failure = readRecord(source.failure, "recognition.refusal");
+    const { conditionGroup, reason } = failure;
     return {
       state: "NOT_COMMITTED",
       code: normalizeBoundedText(failure.code, "code", 128),
-      ...(typeof failure.field === "string" ? { field: failure.field } : {}),
+      ...(typeof failure.field === "string" && failure.field.length <= 64
+        ? { field: failure.field }
+        : {}),
+      ...(typeof conditionGroup === "number" &&
+      Number.isSafeInteger(conditionGroup) &&
+      conditionGroup > 0
+        ? { conditionGroup }
+        : {}),
+      ...(reason === "missing_value" ||
+      reason === "invalid_regex" ||
+      reason === "unsafe_regex"
+        ? { reason }
+        : {}),
     };
   }
   return { state: "UNRESOLVED" };

@@ -521,16 +521,16 @@
   display: grid;
   height: 100%;
   min-height: 0;
-  position: relative;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
 }
 
 .mf-recognition-edit-panes > .mf-rules-card-scroll-frame {
-  grid-row: 2;
+  grid-row: 3;
   min-height: 0;
 }
 
 .mf-recognition-edit-panes .mf-recognition-tabs {
+  grid-row: 1;
   position: static;
   margin: 0;
   padding-inline: var(--config-gutter, 26px);
@@ -615,16 +615,13 @@
 }
 
 .mf-recognition-refusal {
-  position: absolute;
-  inset: 8px 0 auto;
-  z-index: 5;
+  grid-row: 2;
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) auto;
   align-items: start;
   gap: 8px;
   width: min(432px, 100% - 18px);
-  max-height: calc(100% - 16px);
-  margin-inline: auto;
+  margin: 8px auto 0;
   padding: 10px 12px;
   overflow: auto;
   border: 1px solid color-mix(in srgb, var(--theme-bad) 55%, var(--theme-edge));
@@ -633,6 +630,22 @@
   box-shadow: 0 12px 32px #0e142859;
   font-size: 13px;
   animation: mf-recognition-refusal-enter 170ms ease-out both;
+}
+
+.mf-recognition-refusal.warning {
+  border-color: color-mix(in srgb, var(--theme-warn) 55%, var(--theme-edge));
+}
+
+.mf-recognition-refusal.warning > span {
+  color: var(--theme-warn);
+}
+
+.mf-recognition-refusal.success > span {
+  color: var(--theme-ok);
+}
+
+.mf-recognition-refusal.success {
+  border-color: color-mix(in srgb, var(--theme-ok) 55%, var(--theme-edge));
 }
 
 .mf-recognition-refusal > span {

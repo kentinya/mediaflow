@@ -134,6 +134,13 @@ def condition_operators_for(field: ConditionField) -> set[ConditionOperator]:
     return COLLECTION_OPERATORS
 
 
+class RecognitionConditionValueError(ValueError):
+    def __init__(self, field: ConditionField, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
+        self.reason = reason
+
+
 @dataclass(frozen=True)
 class AtomicCondition:
     field: ConditionField
@@ -154,21 +161,32 @@ class AtomicCondition:
             ConditionOperator.CONTAINS_ANY,
             ConditionOperator.CONTAINS_ALL,
         }
-        if self.operator in collection_operators and (
+        collection = self.operator in collection_operators
+        if collection and (
             isinstance(self.value, (str, bytes))
             or not isinstance(self.value, (tuple, list, set, frozenset))
         ):
             raise ValueError(f"operator {self.operator} requires a collection value")
         if self.operator is ConditionOperator.BETWEEN and len(self.value) != 2:
             raise ValueError("between requires exactly two bounds")
+        if self.field not in NUMERIC_FIELDS:
+            operands = self.value if collection else [self.value]
+            if not operands or any(isinstance(item, str) and not item.strip() for item in operands):
+                raise RecognitionConditionValueError(
+                    self.field, "missing_value", "recognition condition requires a matching value"
+                )
         if self.operator is ConditionOperator.REGEX:
             pattern = str(self.value)
             if len(pattern) > 256 or _looks_like_dangerous_regex(pattern):
-                raise ValueError("regex exceeds safety limits")
+                raise RecognitionConditionValueError(
+                    self.field, "unsafe_regex", "regex exceeds safety limits"
+                )
             try:
                 compiled = re.compile(pattern, 0 if self.case_sensitive else re.IGNORECASE)
             except re.error as error:
-                raise ValueError(f"invalid regex: {error}") from error
+                raise RecognitionConditionValueError(
+                    self.field, "invalid_regex", "invalid regex"
+                ) from error
             object.__setattr__(self, "_compiled_regex", compiled)
 
 

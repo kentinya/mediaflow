@@ -7,8 +7,13 @@ import {
   type RecognitionReceipt,
 } from "../../entities/rules/recognition-editor";
 import { isRecognitionObjectId } from "../../entities/rules/recognition-configuration";
+import { CONDITION_FIELD_LABELS } from "../../entities/rules/recognition-condition-labels";
 import type { RulesWorkspaceModel } from "../../entities/rules/rules-workspace";
-import { fetchRecognitionEditor } from "../../shared/api/api-client";
+import {
+  fetchRecognitionEditor,
+  fetchRuleActiveAuthority,
+} from "../../shared/api/api-client";
+import { authStore } from "../../shared/api/auth-store";
 import { newRequestId } from "../../shared/api/request-id";
 import { useRejectedAuthorityEntry } from "../../shared/auth/AuthorizedReadBoundary";
 import {
@@ -30,6 +35,8 @@ import {
   isRecognitionPending,
   RECOGNITION_RETURN_TIMEOUT,
   rememberRecognition,
+  retainRecognitionForLogin,
+  type RecognitionLoginRecovery,
   waitForRecognitionCommand,
 } from "./recognition-command-feedback";
 import { startRecognitionOpening } from "./recognition-view-opening";
@@ -39,7 +46,7 @@ type Failure = Extract<RecognitionReceipt, { state: "NOT_COMMITTED" }>;
 function rejection({ code, field }: Failure): string {
   switch (code) {
     case "configuration_version_conflict":
-      return "配置已更新。请关闭卡片，重新打开后核对当前配置。";
+      return "配置已更新。请刷新清单后重新确认。";
     case "rules_duplicate":
       return "ID 已存在。请更换 ID，或回清单编辑已有配置。";
     case "rules_reference_unavailable": {
@@ -51,18 +58,83 @@ function rejection({ code, field }: Failure): string {
     case "rules_object_referenced":
       return "仍有引用。请重新打开查看引用并先处理依赖。";
     case "rules_object_not_found":
-      return "当前清单中已没有这条识别配置。请返回清单。";
+      return "对象已被其他操作移除。请刷新清单后重新选择。";
+    case "configuration_unavailable":
+      return "生效配置不可用。请先在系统设置恢复生效配置，再重新读取。";
+    case "rules_persistence_failed":
+      return "配置写入失败，本次未发布。请检查配置存储后再操作。";
+    case "rules_runtime_failed":
+      return "新配置无法切换生效。原配置仍在使用，请检查服务状态。";
+    case "preflight_unavailable":
+      return "无法读取最新配置，本次未提交。请稍后重新打开确认。";
+    case "session_storage_unavailable":
+      return "本次未提交。请允许本站使用会话存储，再刷新页面。";
     case "rules_validation_failed":
       return "完整配置校验未通过。请修正有误的配置后再提交。";
     case "forbidden":
+      return "当前账号没有提交权限。请联系管理员。";
     case "unauthorized":
-      return "当前账号没有提交权限。请重新登录后打开卡片。";
+      return "登录已过期，本次未执行。请重新登录。";
     case "rules_invalid_field":
     case "rules_invalid_request":
     case "rules_id_immutable":
       return "字段不合法。请检查基本信息、条件组和匹配设置。";
     default:
       return "本次未发布。请核对当前配置后重新打开卡片。";
+  }
+}
+
+type CardFeedback = {
+  message: string;
+  title?: string;
+  tone?: "warning" | "success";
+  signIn?: boolean;
+};
+type ConfigurationCheck = "none" | "needed" | "changed";
+
+function saveRejection(failure: Failure): CardFeedback {
+  const { code, conditionGroup, reason, field } = failure;
+  if (conditionGroup !== undefined && reason !== undefined) {
+    const label = field && CONDITION_FIELD_LABELS[field];
+    const location = `条件组 ${conditionGroup}${label ? `「${label}」` : ""}`;
+    return {
+      message:
+        reason === "missing_value"
+          ? `请填写${location}的匹配值。`
+          : reason === "unsafe_regex"
+            ? `请简化${location}的正则表达式（最多 256 字符）。`
+            : `请修正${location}的正则表达式。`,
+    };
+  }
+  switch (code) {
+    case "configuration_version_conflict":
+      return {
+        title: "配置已更新，未保存",
+        message: "输入已保留。请先核对当前配置。",
+        tone: "warning",
+      };
+    case "rules_object_not_found":
+      return {
+        title: "对象已不在清单",
+        message: "本次未保存。请关闭表单，刷新清单后核对。",
+      };
+    case "configuration_unavailable":
+      return {
+        title: "生效配置不可用",
+        message: "请先在系统设置恢复生效配置，再重新读取。",
+      };
+    case "rules_persistence_failed":
+      return {
+        title: "配置写入失败",
+        message: "本次未发布。请检查配置存储，恢复后再保存。",
+      };
+    case "rules_runtime_failed":
+      return {
+        title: "新配置无法切换生效",
+        message: "原配置仍在使用。请检查服务状态，恢复后再试。",
+      };
+    default:
+      return { message: rejection(failure) };
   }
 }
 
@@ -82,6 +154,7 @@ export function RecognitionConfigurationCard({
   principal,
   canManage,
   observedActive,
+  recovery,
   onClose,
   onOutcome,
 }: {
@@ -90,6 +163,7 @@ export function RecognitionConfigurationCard({
   principal: string;
   canManage: boolean;
   observedActive: RulesWorkspaceModel["active"];
+  recovery: RecognitionLoginRecovery | null;
   onClose: () => void;
   onOutcome: (
     notice: RecognitionNotice,
@@ -104,11 +178,21 @@ export function RecognitionConfigurationCard({
   const [modelOverride, setModelOverride] =
     useState<RecognitionEditorModel | null>(null);
   const [draft, setDraft] = useState<RecognitionEditorModel["object"] | null>(
-    null,
+    recovery?.draft ?? null,
   );
   const [tab, setTab] = useState<"settings" | "flow">("settings");
-  const [failure, setFailure] = useState<string | null>(null);
-  const [requiresReopen, setRequiresReopen] = useState(false);
+  const [feedback, setFeedback] = useState<CardFeedback | null>(
+    recovery === null
+      ? null
+      : {
+          title: "登录已恢复",
+          message: "上次未执行。输入已保留，请先核对当前配置。",
+          tone: "warning",
+        },
+  );
+  const [check, setCheck] = useState<ConfigurationCheck>(
+    recovery ? "needed" : "none",
+  );
   const [showProgress, setShowProgress] = useState(false);
   const [locked, setLocked] = useState(false);
   const [rereading, setRereading] = useState(false);
@@ -126,6 +210,7 @@ export function RecognitionConfigurationCard({
   const candidate = draft ?? model?.object;
   const blocked = !form && model !== null && model.references.length > 0;
   const visible = opening.state !== "reading";
+  const subjectDigest = recovery?.subjectDigest ?? model?.subjectDigest ?? null;
 
   useEffect(() => {
     const started = startRecognitionOpening(
@@ -225,12 +310,82 @@ export function RecognitionConfigurationCard({
 
   const rereadReferences = async () => {
     setRereading(true);
-    setFailure(null);
+    setFeedback(null);
     const response = await fetchRecognitionEditor(token, entry);
     if (closingCard.current) return;
     setRereading(false);
     if (response.ok) setModelOverride(response.model);
-    else setFailure("未能重新读取引用。请稍后重新读取。");
+    else setFeedback({ message: "未能重新读取引用。请稍后重新读取。" });
+  };
+
+  const signInAgain = () => {
+    if (form && candidate) {
+      retainRecognitionForLogin({
+        principal,
+        entry,
+        draft: candidate,
+        subjectDigest,
+      });
+    }
+    authStore.setEntryNotice({
+      kind: "warning",
+      title: "登录已过期",
+      message: "本次未执行。",
+      nextAction: form
+        ? "请重新登录后核对当前配置。"
+        : "请重新登录后从清单重新选择。",
+    });
+    closingCard.current = true;
+    authRejected();
+  };
+
+  const checkCurrent = async () => {
+    if (!candidate || rereading) return;
+    setRereading(true);
+    const response = await fetchRecognitionEditor(token, entry);
+    if (closingCard.current) return;
+    setRereading(false);
+    if (!response.ok) {
+      if (response.status === 404) {
+        setCheck("changed");
+        setFeedback(
+          saveRejection({
+            state: "NOT_COMMITTED",
+            code: "rules_object_not_found",
+          }),
+        );
+      } else if (response.status === 401) {
+        setFeedback({
+          title: "登录已过期",
+          message: "请重新登录后核对当前配置。",
+          signIn: true,
+        });
+      } else {
+        setFeedback({
+          title: "无法读取最新配置",
+          message: "输入已保留，请稍后重新核对。",
+          tone: "warning",
+        });
+      }
+      return;
+    }
+    if (response.model.subjectDigest !== subjectDigest) {
+      setCheck("changed");
+      setFeedback({
+        title: action === "copy" ? "复制源已更新" : "当前对象已更新",
+        message: "输入已保留。请关闭卡片后重新打开，核对对方修改再继续。",
+        tone: "warning",
+      });
+      return;
+    }
+    setDraft((input) => input ?? candidate);
+    setModelOverride(response.model);
+    setCheck("none");
+    setFeedback({
+      title: "已核对当前配置",
+      message: "输入已保留。请确认后保存。",
+      tone: "success",
+    });
   };
 
   const submit = () => {
@@ -239,7 +394,8 @@ export function RecognitionConfigurationCard({
       !candidate ||
       !canManage ||
       blocked ||
-      requiresReopen ||
+      check !== "none" ||
+      rereading ||
       lockedRef.current ||
       closingCard.current ||
       isRecognitionPending(principal, entry)
@@ -249,12 +405,12 @@ export function RecognitionConfigurationCard({
       form &&
       (!isRecognitionObjectId(candidate.id) || !candidate.name.trim())
     ) {
-      setFailure("请填写名称和有效的 ID。");
+      setFeedback({ message: "请填写名称和有效的 ID。" });
       return;
     }
     const submissionId = newRequestId();
     if (submissionId === null) {
-      setFailure("暂不能提交。请刷新页面后重开卡片。");
+      setFeedback({ message: "暂不能提交。请刷新页面后重开卡片。" });
       return;
     }
     const command = {
@@ -267,35 +423,56 @@ export function RecognitionConfigurationCard({
       new TextEncoder().encode(JSON.stringify({ ...command, submissionId }))
         .length > 16384
     ) {
-      setFailure("配置内容超过 16 KB。请精简条件组或描述。");
-      return;
-    }
-    try {
-      rememberRecognition(principal, entry, submissionId);
-    } catch {
-      setFailure("请允许本站使用会话存储，再刷新页面。");
+      setFeedback({ message: "配置内容超过 16 KB。请精简条件组或描述。" });
       return;
     }
     lockedRef.current = true;
     setLocked(true);
-    setFailure(null);
+    setFeedback(null);
     submitRef.current = waitForRecognitionCommand({
       token,
       submissionId,
       command,
+      preflight: form
+        ? undefined
+        : async () => {
+            const latest = await fetchRuleActiveAuthority(token);
+            if (latest.ok) return null;
+            if (latest.status === 401) return "unauthorized";
+            if (latest.status === 403) return "forbidden";
+            return "preflight_unavailable";
+          },
+      onDispatch: () => rememberRecognition(principal, entry, submissionId),
       onSlow: () => setShowProgress(true),
-      onOutcome: (result) => {
-        if (result !== "timeout") forgetRecognition(principal, submissionId);
-        if (result !== "timeout" && result.state === "NOT_COMMITTED" && form) {
-          setShowProgress(false);
-          setLocked(false);
-          lockedRef.current = false;
-          setRequiresReopen(
-            result.code === "configuration_version_conflict" ||
-              result.code === "rules_object_not_found",
-          );
-          setFailure(rejection(result));
-          return;
+      onOutcome: (result, dispatched) => {
+        if (result !== "timeout" && dispatched)
+          forgetRecognition(principal, submissionId);
+        if (result !== "timeout" && result.state === "NOT_COMMITTED") {
+          const { code } = result;
+          if (code === "unauthorized" && dispatched) {
+            signInAgain();
+            return;
+          }
+          if (
+            form ||
+            (!dispatched && (code === "unauthorized" || code === "forbidden"))
+          ) {
+            setShowProgress(false);
+            setLocked(false);
+            lockedRef.current = false;
+            if (
+              code === "configuration_version_conflict" ||
+              code === "configuration_unavailable"
+            )
+              setCheck("needed");
+            if (code === "rules_object_not_found") setCheck("changed");
+            setFeedback(
+              code === "unauthorized"
+                ? { message: rejection(result), signIn: true }
+                : saveRejection(result),
+            );
+            return;
+          }
         }
         const notice: RecognitionNotice =
           result === "timeout"
@@ -309,7 +486,7 @@ export function RecognitionConfigurationCard({
           result.state === "COMMITTED";
         closingCard.current = true;
         beginClose(() => {
-          onOutcome(notice, result !== "timeout", removed);
+          onOutcome(notice, result !== "timeout" && dispatched, removed);
           onClose();
         });
       },
@@ -325,7 +502,7 @@ export function RecognitionConfigurationCard({
     ready &&
     !blocked &&
     canManage &&
-    !requiresReopen &&
+    check === "none" &&
     !rereading &&
     (form ? tab === "settings" : true);
   const primaryLabel = form ? "保存" : `确认${verb}`;
@@ -376,6 +553,29 @@ export function RecognitionConfigurationCard({
             >
               {dismissLabel}
             </button>
+            {ready && tab === "settings" && feedback?.signIn && (
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                onClick={signInAgain}
+              >
+                重新登录
+              </button>
+            )}
+            {ready &&
+              form &&
+              tab === "settings" &&
+              check === "needed" &&
+              !feedback?.signIn && (
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  disabled={rereading}
+                  onClick={() => void checkCurrent()}
+                >
+                  {rereading ? "正在核对" : "核对当前配置"}
+                </button>
+              )}
             {ready && !blocked && (tab === "settings" || !form) && (
               <button
                 type="button"
@@ -443,18 +643,23 @@ export function RecognitionConfigurationCard({
                       </button>
                     </div>
                   )}
-                  {failure && (
-                    <div className="mf-recognition-refusal" role="alert">
-                      <span aria-hidden="true">!</span>
+                  {feedback && tab === "settings" && (
+                    <div
+                      className={`mf-recognition-refusal ${feedback.tone ?? ""}`}
+                      role={feedback.tone === "success" ? "status" : "alert"}
+                    >
+                      <span aria-hidden="true">
+                        {feedback.tone === "success" ? "✓" : "!"}
+                      </span>
                       <div>
-                        <strong>未保存</strong>
-                        <p>{failure}</p>
+                        <strong>{feedback.title ?? "未保存"}</strong>
+                        <p>{feedback.message}</p>
                       </div>
                       <button
                         type="button"
                         className="mf-modal-close"
                         aria-label="关闭保存提示"
-                        onClick={() => setFailure(null)}
+                        onClick={() => setFeedback(null)}
                       >
                         ×
                       </button>
@@ -516,8 +721,10 @@ export function RecognitionConfigurationCard({
                         ))}
                       </ul>
                       {model.truncated && <p>仅显示部分引用。</p>}
-                      {failure && <p role="alert">{failure}</p>}
+                      {feedback && <p role="alert">{feedback.message}</p>}
                     </>
+                  ) : feedback ? (
+                    <p role="alert">{feedback.message}</p>
                   ) : (
                     <p>
                       {action === "enable"

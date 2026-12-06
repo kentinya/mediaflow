@@ -3138,7 +3138,6 @@ test("识别完整流程：实际命中身份和目标库，切页保留草稿�
   const add = await addRecognition(page, "flow-61-3", "完整流程证明");
   await add.getByRole("button", { name: /添加条件组/ }).click();
   await add.getByRole("button", { name: "添加条件", exact: true }).click();
-  await add.getByLabel("匹配值", { exact: true }).fill("Identification61");
   await add.getByLabel("优先级", { exact: true }).fill("190");
   await add.getByLabel("命中后停止", { exact: true }).check();
   for (const field of ["元数据策略", "命名规则", "分类规则", "整理策略"]) {
@@ -3152,6 +3151,13 @@ test("识别完整流程：实际命中身份和目标库，切页保留草稿�
   const tvRoot = (
     await add.getByText(/库根目录由媒体库设置：/).textContent()
   )?.split("：")[1];
+  await add.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(add.getByRole("alert")).toContainText(
+    "请填写条件组 1「文件名」的匹配值",
+  );
+  await expect(add.getByLabel("优先级", { exact: true })).toHaveValue("190");
+  await expect(recognitionRow(page, "flow-61-3")).toHaveCount(0);
+  await add.getByLabel("匹配值", { exact: true }).fill("Identification61");
   await saveRecognition(add);
   await recognitionAction(page, "flow-61-3", "启用").click();
   await page.getByRole("button", { name: "确认启用" }).click();
@@ -3196,6 +3202,16 @@ test("识别完整流程：实际命中身份和目标库，切页保留草稿�
     card.getByText(result.result.plan.target, { exact: true }),
   ).toBeVisible();
   await expect(card.getByText("tv", { exact: true })).toBeVisible();
+  await sample.fill("Movies/电影/Other65.2001.mkv");
+  const miss = page.waitForResponse((reply) =>
+    new URL(reply.url()).pathname.endsWith("/rules/complete-flow"),
+  );
+  await card
+    .getByRole("button", { name: "重新运行完整流程检查", exact: true })
+    .click();
+  const other = await (await miss).json();
+  expect(other.result.recognition.recognitionType).not.toBe("flow-61-3");
+  await expect(card.getByText("flow-61-3", { exact: true })).toHaveCount(0);
   expect(
     calls
       .filter(
@@ -3205,8 +3221,196 @@ test("识别完整流程：实际命中身份和目标库，切页保留草稿�
   ).toEqual([
     recognitionPath,
     recognitionPath,
+    recognitionPath,
+    "/api/operations/rules/complete-flow",
     "/api/operations/rules/complete-flow",
   ]);
+});
+
+test("识别配置写入：原卡核对无关换版，拒绝覆盖同一对象", async ({
+  page,
+  browser,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  await connectOn(page, "/rules");
+  const calls = recordApiCalls(page);
+  const id = "recheck-61-3";
+  await saveRecognition(await addRecognition(page, id, "原配置"));
+  const otherContext = await browser.newContext();
+  try {
+    const other = await otherContext.newPage();
+    await connectOn(other, "/rules");
+    const card = page.getByRole("dialog", { name: "编辑识别配置" });
+    const settings = card.getByRole("tab", { name: "设置", exact: true });
+    const draft = card.getByLabel("名称", { exact: true });
+    const save = card.getByRole("button", { name: "保存", exact: true });
+    const verify = card.getByRole("button", {
+      name: "核对当前配置",
+      exact: true,
+    });
+    await recognitionAction(page, id, "编辑").click();
+    await draft.fill("保留并发布此输入");
+    await saveRecognition(
+      await addRecognition(other, "recheck-other-61-3", "无关的新配置"),
+    );
+    await save.click();
+    const feedback = card.getByRole("alert");
+    await expect(feedback).toContainText("配置已更新");
+    await expect(save).toBeDisabled();
+    await expect(verify).toBeVisible();
+    const box = await settings.boundingBox();
+    const alertBox = await feedback.boundingBox();
+    const inputBox = await draft.boundingBox();
+    expect(alertBox!.y).toBeGreaterThanOrEqual(box!.y + box!.height);
+    expect(inputBox!.y).toBeGreaterThanOrEqual(alertBox!.y + alertBox!.height);
+    await page.screenshot({
+      path: testInfo.outputPath("stale-edit-390x520.png"),
+      animations: "disabled",
+    });
+    calls.length = 0;
+    await verify.click();
+    await expect(card.getByRole("status")).toContainText("已核对当前配置");
+    await expect(draft).toHaveValue("保留并发布此输入");
+    await expect(save).toBeEnabled();
+    expect(
+      calls.filter((call) => call.path === `${recognitionPath}/editor`),
+    ).toHaveLength(1);
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+    await saveRecognition(card);
+    await expect(recognitionRow(page, id)).toContainText("保留并发布此输入");
+
+    await recognitionAction(page, id, "编辑").click();
+    await draft.fill("不覆盖对方");
+    await recognitionAction(other, id, "编辑").click();
+    const otherCard = other.getByRole("dialog", { name: "编辑识别配置" });
+    await otherCard.getByLabel("名称", { exact: true }).fill("对方的新名称");
+    await saveRecognition(otherCard);
+    await save.click();
+    await expect(feedback).toContainText("配置已更新");
+    await verify.click();
+    await expect(feedback).toContainText("当前对象已更新");
+    await expect(draft).toHaveValue("不覆盖对方");
+    await expect(save).toBeDisabled();
+    await card.getByRole("button", { name: "取消", exact: true }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "放弃并关闭" })
+      .click();
+    await expect(recognitionRow(other, id)).toContainText("对方的新名称");
+  } finally {
+    await otherContext.close();
+  }
+});
+
+test("识别配置写入：确认前只读失败不提交，已被移除不报成功", async ({
+  page,
+  browser,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  await connectOn(page, "/rules");
+  const id = "preflight-61-3";
+  await saveRecognition(await addRecognition(page, id, "确认前核对"));
+  await recognitionAction(page, id, "移除").click();
+  const remove = page.getByRole("dialog", { name: "移除识别配置" });
+  const button = remove.getByRole("button", { name: "确认移除" });
+  await expect(button).toBeVisible();
+  const calls = recordApiCalls(page);
+  await page.route(
+    "**/api/operations/rules/form-authority",
+    async (route) => {
+      const upstream = await route.fetch();
+      expect(upstream.ok()).toBe(true);
+      await route.abort("failed");
+    },
+    { times: 1 },
+  );
+  await button.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "无法读取最新配置，本次未提交",
+  );
+  await expect(remove).toHaveCount(0);
+  await expect(recognitionRow(page, id)).toBeVisible();
+  expect(
+    calls.filter((call) => call.path.endsWith("/form-authority")),
+  ).toHaveLength(1);
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  await page.screenshot({
+    path: testInfo.outputPath("preflight-390x520.png"),
+    animations: "disabled",
+  });
+
+  await recognitionAction(page, id, "移除").click();
+  await expect(button).toBeVisible();
+  const otherContext = await browser.newContext();
+  try {
+    const other = await otherContext.newPage();
+    await connectOn(other, "/rules");
+    await recognitionAction(other, id, "移除").click();
+    await other.getByRole("button", { name: "确认移除" }).click();
+    await expect(recognitionRow(other, id)).toHaveCount(0);
+    await button.click();
+    await expect(page.getByRole("alert")).toContainText(
+      "未移除：对象已被其他操作移除",
+    );
+    await expect(recognitionRow(page, id)).toHaveCount(0);
+    expect(
+      calls.filter(
+        (call) => call.path === recognitionPath && call.method === "POST",
+      ),
+    ).toHaveLength(1);
+  } finally {
+    await otherContext.close();
+  }
+});
+
+test("识别配置写入：原提交收到真实 401，登录后原输入只读核对", async ({
+  page,
+}) => {
+  await connectOn(page, "/rules");
+  const id = "auth-recheck-61-3";
+  const calls = recordApiCalls(page);
+  const add = await addRecognition(page, id, "过期前输入");
+  const expiresOnSubmit = async (route: import("@playwright/test").Route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const logout = await page.request.post("/api/auth/logout", {
+      headers: { Origin: new URL(route.request().url()).origin },
+      data: {},
+    });
+    expect(logout.ok()).toBe(true);
+    await route.continue();
+  };
+  await page.route(`**${recognitionPath}`, expiresOnSubmit);
+  const rejected = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === recognitionPath,
+  );
+  const save = add.getByRole("button", { name: "保存", exact: true });
+  await save.click();
+  expect((await rejected).status()).toBe(401);
+  await page.unroute(`**${recognitionPath}`, expiresOnSubmit);
+  await expect(page.getByText("登录已过期", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Sign in again", exact: true }).click();
+  await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+  await expect(add.getByLabel("名称", { exact: true })).toHaveValue(
+    "过期前输入",
+  );
+  await expect(save).toBeDisabled();
+  await expect(recognitionRow(page, id)).toHaveCount(0);
+  await add.getByRole("button", { name: "核对当前配置" }).click();
+  await expect(add.getByRole("status")).toContainText("已核对当前配置");
+  expect(
+    calls.filter(
+      (call) => call.path === recognitionPath && call.method === "POST",
+    ),
+  ).toHaveLength(1);
+  await saveRecognition(add);
+  await expect(recognitionRow(page, id)).toContainText("过期前输入");
+  expect(
+    calls.filter(
+      (call) => call.path === recognitionPath && call.method === "POST",
+    ),
+  ).toHaveLength(2);
 });
 
 test("识别配置写入：慢读同卡、丢回执只核对原提交", async ({

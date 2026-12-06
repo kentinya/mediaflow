@@ -42,6 +42,7 @@ from mediaflow.domain.recognition import (
     LogicalCondition,
     LogicalOperator,
     RecognitionCondition,
+    RecognitionConditionValueError,
     RecognitionRule,
     RecognitionType,
     RecognitionTypePolicy,
@@ -498,6 +499,12 @@ def validate_recognition_configuration(value: Mapping[str, Any]) -> None:
     _recognition_matches(value, _recognition_type(value))
 
 
+class RecognitionMatchValueError(ValueError):
+    def __init__(self, group: int, error: RecognitionConditionValueError) -> None:
+        super().__init__(f"recognition group {group}: {error}")
+        self.issue = {"conditionGroup": group, "field": error.field.value, "reason": error.reason}
+
+
 def _recognition_matches(
     value: Mapping[str, Any], recognition_type: RecognitionType
 ) -> tuple[RecognitionRule, ...]:
@@ -513,10 +520,14 @@ def _match_rule(
     if set(value) - supported:
         raise ValueError(f"unsupported recognition match fields: {sorted(set(value) - supported)}")
     group_id = _recognition_id(value, "id")
+    try:
+        condition = parse_recognition_condition(value.get("condition"))
+    except RecognitionConditionValueError as error:
+        raise RecognitionMatchValueError(order + 1, error) from error
     return RecognitionRule(
         group_id,
         group_id,
-        parse_recognition_condition(value.get("condition")),
+        condition,
         recognition_type.type_id,
         _boolean(value, "enabled", True),
         _integer(value, "priority", 0),
@@ -538,6 +549,10 @@ def parse_recognition_condition(value: object, *, depth: int = 0) -> Recognition
         operator = ConditionOperator(_string(value, "operator"))
         operand = value.get("value")
         values = operand if isinstance(operand, list) else [operand]
+        if not values or operand is None:
+            raise RecognitionConditionValueError(
+                field, "missing_value", "recognition condition requires a matching value"
+            )
         if field in NUMERIC_FIELDS:
             if not values or any(
                 isinstance(item, bool) or not isinstance(item, (int, float)) for item in values

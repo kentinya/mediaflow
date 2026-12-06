@@ -1796,6 +1796,10 @@ class MediaFlowApi:
         ):
             return self._error(start_response, 404, "not_found", "route was not found")
         configuration_route = parts[:2] == ["api", "configuration"]
+        recognition_path = ["api", "operations", "rules", "recognition-configurations"]
+        recognition_submission_route = (method == "POST" and parts == recognition_path) or (
+            method == "GET" and parts == [*recognition_path, "submission"]
+        )
         automation_definition_route = parts[:3] == [
             "api",
             "automation",
@@ -1853,7 +1857,8 @@ class MediaFlowApi:
         )
         resource_library_save_route = parts == ["api", "resource-libraries"] and method == "POST"
         if (
-            self._is_management_only_setup()
+            not recognition_submission_route
+            and self._is_management_only_setup()
             and self._is_workflow_producing_route(method, parts)
             and not resource_library_save_route
         ):
@@ -1861,6 +1866,7 @@ class MediaFlowApi:
         binding = self._runtime_binding
         if (
             not configuration_route
+            and not recognition_submission_route
             and not management_readiness_route
             and not automation_definition_route
             and not task_read_route
@@ -8614,6 +8620,9 @@ class MediaFlowApi:
                 return "/api/operations/rules/inventory"
             if len(parts) == 4 and parts[3] == "recognition-configurations":
                 return "/api/operations/rules/recognition-configurations"
+            if len(parts) == 5 and parts[3] == "recognition-configurations":
+                if parts[4] in {"editor", "submission"}:
+                    return f"/api/operations/rules/recognition-configurations/{parts[4]}"
             if len(parts) == 4 and parts[3] == "form-authority":
                 return "/api/operations/rules/form-authority"
             if len(parts) == 5 and parts[3] == "previews":
@@ -16450,6 +16459,8 @@ class MediaFlowApi:
             result = {"code": error.code, "status": error.status, "stage": error.stage}
             if error.code == "rules_reference_unavailable":
                 result["field"] = str(error).split(" ", 1)[0]
+            if isinstance(error, RulesWorkspaceSaveError) and error.field_issue is not None:
+                result.update(error.field_issue)
             return result
         if isinstance(error, (ConfigurationActivationConflict, ConfigurationVersionConflict)):
             return {"code": "configuration_version_conflict", "status": 409, "stage": "activate"}
@@ -16861,6 +16872,7 @@ class MediaFlowApi:
                 "rules_runtime_failed",
                 str(error),
                 status=error.status,
+                stage="bind",
                 revision_id=error.revision_id,
                 durable_state=error.durable_state,
                 side_effects=error.side_effects,

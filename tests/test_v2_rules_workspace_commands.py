@@ -20,6 +20,7 @@ import copy
 import io
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -575,6 +576,124 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertEqual(status, 409, reply)
         self.assertEqual(reply["failure"]["field"], "mediaLibraryId")
         self.assert_active_unchanged(before)
+
+    def test_recognition_empty_values_and_regex_have_exact_correction_receipts(self):
+        endpoint = f"{BASE}/recognition-configurations"
+        before = self.configuration.active()
+        candidate = self.recognition_editor("copy", "A")["object"]
+        candidate["id"] = "checked-operand"
+        candidate["matches"] = [
+            {"id": "always", "condition": {"operator": "always"}, "enabled": False},
+            {"id": "match", "condition": None, "priority": 190, "stopOnMatch": True},
+        ]
+        condition = {"field": "filename", "operator": "contains", "value": ""}
+        invalid_operands = (
+            ("contains", "", "missing_value"),
+            ("contains", "  ", "missing_value"),
+            ("in", ["test", ""], "missing_value"),
+            ("regex", "[", "invalid_regex"),
+            ("regex", "(a+)+$", "unsafe_regex"),
+        )
+        for operator, value, reason in invalid_operands:
+            with self.subTest(operator=operator, reason=reason):
+                candidate["matches"][1]["condition"] = {
+                    "operator": "not",
+                    "children": [{**condition, "operator": operator, "value": value}],
+                }
+                command = self.recognition_command("copy", subject="A", candidate=candidate)
+                status, result = self.request("POST", endpoint, command)
+                self.assertEqual(status, 400, result)
+                self.assertEqual(
+                    result["failure"],
+                    {
+                        "code": "rules_invalid_field",
+                        "stage": "compose",
+                        "status": 400,
+                        "field": "filename",
+                        "conditionGroup": 2,
+                        "reason": reason,
+                    },
+                )
+                self.assertEqual(self.recognition_receipt(command), result)
+                self.assert_active_unchanged(before)
+        candidate["matches"][1]["condition"] = {**condition, "value": "ConfirmedMatch"}
+        corrected = self.recognition_command("copy", subject="A", candidate=candidate)
+        self.assertEqual(self.request("POST", endpoint, corrected)[0], 200)
+        enable = self.recognition_command("enable", subject=candidate["id"])
+        self.assertEqual(self.request("POST", endpoint, enable)[0], 200)
+        self.assertEqual(
+            self.recognition_editor("edit", candidate["id"])["object"]["matches"],
+            candidate["matches"],
+        )
+
+    def test_recognition_publication_refuses_by_stage_and_reconciles_without_active(self):
+        endpoint = f"{BASE}/recognition-configurations"
+        create = self.recognition_command("create", candidate={"id": "stage", "name": "Stage"})
+        status, published = self.request("POST", endpoint, create)
+        self.assertEqual(status, 200, published)
+        before = self.configuration.active()
+
+        for target, method, error, expected in (
+            (
+                self.config_repo,
+                "_insert_revision",
+                sqlite3.OperationalError("database full"),
+                "rules_persistence_failed",
+            ),
+            (
+                self.api,
+                "_build_runtime_binding",
+                RuntimeError("binding unavailable"),
+                "rules_runtime_failed",
+            ),
+        ):
+            with self.subTest(expected=expected):
+                command = self.recognition_command("remove", subject="stage")
+                with patch.object(target, method, side_effect=error):
+                    status, result = self.request("POST", endpoint, command)
+                self.assertEqual(status, 503, result)
+                self.assertEqual(result["failure"]["code"], expected)
+                self.assertEqual(self.recognition_receipt(command), result)
+                self.assertEqual(self.request("POST", endpoint, command), (503, result))
+                self.assert_active_unchanged(before)
+
+        missing_active = self.recognition_command("remove", subject="stage")
+        with patch.object(self.configuration, "active", return_value=None):
+            status, result = self.request("POST", endpoint, missing_active)
+            self.assertEqual(status, 503, result)
+            self.assertEqual(result["failure"]["code"], "configuration_unavailable")
+            self.assertEqual(self.recognition_receipt(missing_active), result)
+            self.assertEqual(self.recognition_receipt(create), published)
+        self.assert_active_unchanged(before)
+
+        unknown = self.recognition_command("remove", subject="stage")
+        with patch.object(
+            self.config_repo,
+            "get_configuration_audit",
+            side_effect=sqlite3.OperationalError("read unavailable"),
+        ):
+            status, result = self.request("POST", endpoint, unknown)
+            self.assertEqual(status, 500, result)
+            self.assertEqual(self.recognition_receipt(unknown)["state"], "UNRESOLVED")
+        self.assertEqual(self.recognition_receipt(unknown)["state"], "UNRESOLVED")
+        self.assert_active_unchanged(before)
+
+    def test_recognition_original_commands_refuse_a_concurrently_removed_subject(self):
+        endpoint = f"{BASE}/recognition-configurations"
+        create = self.recognition_command("create", candidate={"id": "removed", "name": "Removed"})
+        self.assertEqual(self.request("POST", endpoint, create)[0], 200)
+        remove = self.recognition_command("remove", subject="removed")
+        stale = self.recognition_command(
+            "edit", subject="removed", candidate={"id": "removed", "name": "Stale"}
+        )
+        self.assertEqual(self.request("POST", endpoint, remove)[0], 200)
+        before = self.configuration.active()
+        for command in (stale, {**remove, "submissionId": str(uuid4())}):
+            status, result = self.request("POST", endpoint, command)
+            self.assertEqual(status, 404, result)
+            self.assertEqual(result["failure"]["code"], "rules_object_not_found")
+            self.assertEqual(self.recognition_receipt(command), result)
+            self.assert_active_unchanged(before)
 
     def test_classification_save_and_complete_flow_keep_the_recognition_owned_library(self):
         document = example_document()

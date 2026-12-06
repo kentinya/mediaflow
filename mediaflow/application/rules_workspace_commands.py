@@ -19,6 +19,7 @@ from mediaflow.application.recognition_configuration_projection import (
 )
 from mediaflow.application.recognition_submission import RecognitionSubmission
 from mediaflow.domain.classification import ClassificationError
+from mediaflow.domain.configuration_integrity import canonical_document_digest
 from mediaflow.domain.configuration_management import (
     AutomationDefinitionSaveError,
     ConfigurationActivationConflict,
@@ -59,7 +60,10 @@ from mediaflow.infrastructure.metadata_provider_bootstrap import (
     metadata_provider_secret_env_fields,
 )
 from mediaflow.infrastructure.runtime_configuration import recognition_reference_failure
-from mediaflow.infrastructure.strategy_user_configuration import RECOGNITION_REFERENCE_SECTIONS
+from mediaflow.infrastructure.strategy_user_configuration import (
+    RECOGNITION_REFERENCE_SECTIONS,
+    RecognitionMatchValueError,
+)
 
 RECOGNITION_FAMILY = "recognitionConfigurations"
 RECOGNITION_FORM_ACTIONS = {"create", "edit", "copy"}
@@ -861,12 +865,14 @@ class RulesWorkspaceCommandService:
         if action not in RECOGNITION_ACTIONS or (action == "create") != (object_id is None):
             raise ValueError("recognition editor requires a valid action and subject")
         active = self._require_active_read("recognition editor")
+        subject_digest = None
         if object_id is None:
             value = {"id": "", "name": "", "description": "", "enabled": False, "matches": []}
             references = None
         else:
             self._identifier(spec, object_id, "read")
             stored = self._stored_object(active, spec, object_id)
+            subject_digest = canonical_document_digest(dict(stored))
             value = self._form_projection(spec, stored)
             references = (
                 self._impact(spec, stored, active, disabling=action == "disable")
@@ -884,6 +890,7 @@ class RulesWorkspaceCommandService:
         return {
             "object": value,
             "references": references,
+            "subjectDigest": subject_digest,
             "active": active.summary(),
             "referencesByField": {
                 field: [
@@ -939,8 +946,8 @@ class RulesWorkspaceCommandService:
             command["expectedDigest"],
         )
         active = self._capture_active(spec, action)
-        self._assert_current_authority(spec, active, *expected)
         stored = self._stored_object(active, spec, subject) if subject is not None else None
+        self._assert_current_authority(spec, active, *expected)
         if action in RECOGNITION_FORM_ACTIONS:
             candidate = command["object"]
             if not isinstance(candidate, dict):
@@ -1645,6 +1652,7 @@ class RulesWorkspaceCommandService:
                 durable_state="active_unchanged",
                 side_effects="none",
                 next_action=f"correct the reported {spec.label} field, then save again",
+                field_issue=error.issue if isinstance(error, RecognitionMatchValueError) else None,
             ) from error
 
     def _validate_form_fields(self, spec: _FamilySpec, value: Mapping[str, object]) -> None:

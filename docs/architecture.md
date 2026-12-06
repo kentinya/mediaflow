@@ -98,6 +98,9 @@ policy commands. The configuration audit ledger carries the actor-scoped submiss
 and canonical command digest. One audit identity fences both publication and terminal refusal:
 the publication audit commits with the successor; reconciliation reads that audit identity,
 not a comparison with today's Active. The list is read separately from current Active.
+Receipt reads do not resolve the current runtime binding. After a version refusal or
+reauthentication, the recognition form reads a new editor projection and can pair its
+retained input with that Active only when the original object or copy source is unchanged.
 
 Runtime schema and store origin 62 mark this fresh-deployment format. The existing applicability
 check rejects previous stores and backups before opening them for writes. Tasks retain their original
