@@ -226,6 +226,7 @@ function Inventory({
     <>
       <ScrollRegion
         className="mf-rules-table-wrap"
+        scrollMemoryKey={`rules-inventory:${family}`}
         label="规则表格，可横向滚动"
         focusable
       >
@@ -428,7 +429,7 @@ export function RulesWorkspacePage({
   }, [recognitionNotice]);
 
   const [policyCard, setPolicyCard] = useState<{
-    entry: RulePolicyAction;
+    entry: RulePolicyAction | null;
     generation: number;
   } | null>(null);
   const policyRecovery = policyLoginRecovery(principalId);
@@ -505,9 +506,10 @@ export function RulesWorkspacePage({
       : readRulesDialogSession(searchParams, section));
   const policyEntry =
     addressedPolicy ??
-    (policyCard?.generation === authGeneration &&
-    policyCard.entry.family === section
-      ? policyCard.entry
+    (policyCard?.generation === authGeneration
+      ? policyCard.entry?.family === section
+        ? policyCard.entry
+        : null
       : policyRecovery?.entry.family === section
         ? policyRecovery.entry
         : null);
@@ -705,7 +707,7 @@ export function RulesWorkspacePage({
 
   const closePolicy = () => {
     clearPolicyLoginRecovery(principalId);
-    setPolicyCard(null);
+    setPolicyCard({ entry: null, generation: authGeneration });
     if (addressedPolicy !== null) closeCard();
   };
 

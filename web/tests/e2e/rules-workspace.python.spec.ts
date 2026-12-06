@@ -291,11 +291,20 @@ test.describe("Rules workspace experience (real Python)", () => {
     });
     const row = page.getByRole("row", { name: /lost-policy-receipt/ });
     await expect(row).toBeVisible();
-    await row.getByRole("button", { name: "编辑", exact: true }).click();
+    const editEntry = row.getByRole("button", { name: "编辑", exact: true });
+    const list = page.getByRole("region", { name: "规则表格，可横向滚动" });
+    await editEntry.scrollIntoViewIfNeeded();
+    const offset = await list.evaluate((element) => element.scrollLeft);
+    expect(offset).toBeGreaterThan(0);
+    await editEntry.click();
     const edit = page.getByRole("dialog", { name: /编辑命名规则/ });
     await edit.getByLabel(/^名称/).fill("后续已修改");
     await edit.getByRole("button", { name: "保存", exact: true }).click();
     await expect(row).toContainText("后续已修改");
+    await expect(editEntry).toBeFocused();
+    await expect
+      .poll(() => list.evaluate((element) => element.scrollLeft))
+      .toBe(offset);
     const receipts = calls.filter((call) =>
       call.path.endsWith("/objects/submission"),
     );
