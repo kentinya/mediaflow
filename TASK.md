@@ -1,36 +1,139 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-## Task 63.2 — 规则、存储和两类库单项保存只做本地校验 · B PASS
+## Task 63.3 草案 — Webhook 保存与签名测试分离
 
-完整复核 `b8ec61cf4df4901a1080637aa7713e0169183f59..e05d598d5385696db9e92a47bb156e6edebd3adc`。T4，无 Task 阻塞。
+仅规划，待授权实施。Task 63.2 的验收记录保留在本草案的 Task Base。
 
-- 整理规则离线诊断不调用 TMDB。保存缺凭据时指出策略和两个可选变量，保留原配置和输入；
-  补齐任一个并重新加载服务环境后即可保存。本轮修复只更新合同允许的测试保存段，产品未变。
-- 存储挂载未就绪也能保存；需要检查连接时用「查看」。媒体库改根保存后同页读取新根，
-  目录未就绪时显示读取错误，修好后只重试读取。资源库、媒体库和通用对象入口走同一本地校验。
-- 已核对原子发布与脱敏审计、权限和引用拒绝、并发只允许一方生效、失败保留旧配置、
-  回包丢失只读核对，以及新任务用新快照、已受理任务保留原快照。
+```text
+Task ID: 63.3
+Task Type: SLICE
+Parent Slice: 63
+Status: PLANNED
+Task Base: 1a6c1694513af539b1e8711563c84304136eb08f
+Difficulty: High
+Test Level: T4
+Planner / Reviewer: B
+```
 
-### 验证
+依据已提交的 [Slice 63](SLICE.md) RO-1–4、AC-01/03/04/05 和 [V2-CONFIG-005](docs/v2-requirements.md#target--local-validation-for-all-configuration-saves-and-publications-slice-63)。
 
-- 候选清除外部 TMDB 变量后：相关 Python 用例 147 项通过；全量 2,414 项，
-  2,407 通过、0 失败、7 项因缺专用 SMB／S3／OpenList 或 Storage 耐久测试环境而跳过。
-  治理、差异、Ruff、编译、样例加载及依赖检查通过。
-- 复用执行输入未变的 B 验证：Web 单测 1,933、全量浏览器 346、真实配置页 18、自动化生命周期 30，
-  以及真实存储 17、规则 27（分两次完成）、Task 重点 8、两类库并发与回包恢复 4；
-  桌面／窄屏检查、Web 静态与生产构建、源码外 wheel、Docker 两种部署及发布安全均通过。
-- 真实自动化设置 12 项通过、3 项在 Task Base 与候选均复现：诊断区的同一版本 ID 匹配多处、
-  改额度后旧测试未等到整理概要、确认后仍在「文件」而旧测试预期跳转。不是本 Task 引入，未改。
-- 日志：工作树 Git 目录 `validation-evidence/e05d598d5385696db9e92a47bb156e6edebd3adc/b-task63.2/`；
-  `reused-evidence.txt` 记录匹配候选、产物与原日志。
+## 目标与旅程
 
-### Slice 63 重评
+管理员从「通知 → 新建 Webhook」或已有定义的「编辑定义」进入原表单。填写合法的 HTTPS 接收地址、
+密钥变量和订阅事件后直接保存；未测、接收端超时或测试后改了地址，都不要求先通过签名测试。
+保存后列表和详情读回新配置，不把已保存当成已验证连接。「发送签名测试」仍单独检查当前表单；
+测试失败后可以处理接收端，也可以先保存合规配置。
 
-- **RO-1、RO-2、RO-4：** 63.1 已接受完整 JSON、便携配置包和损坏 Active 显式替换；
-  63.2 已通过规则、存储、两类库的单项本地发布、凭据范围、快照连续性和同页读回。
-  系统设置与自动化沿用原本地发布，已核对保存、回执恢复和运行时采用。通知定义部分仍待交付。
-- **RO-3：** 存储确认卡已区分保存与检查。通知新建和编辑仍要求签名测试通过才允许保存，
-  API 同样要求测试证据。合法表单未测或测试失败时可直接保存，是下一项交付。
-- **RO-5：** 63.1 已接受生产自动首发、重启沿用原版和损坏配置显式恢复；本次未改变首发路径。
+缺本次启用所需的密钥时，保留旧配置和表单，提示要设置的变量；补齐并重新加载服务环境后再保存或启用。
+并发冲突时读回当前配置，再决定是否按保留的输入提交，不要求重测。丢回包时先核对原请求，不重发。
 
-Slice 63 保持 **ACTIVE**。本轮未启动下一 Task，不进入 A 终审。
+**现状已核对：** `NotificationNewPage.tsx` 和 `NotificationEditorPage.tsx` 用签名测试结果控制提交，
+两个保存 API 经 `_publish_checked_webhook_object` 校验证据。使用现有 API 和临时 SQLite 实测：
+签名变量已设置但未测，合法编辑仍返回 409；复制产生的停用定义在签名变量缺失时却能启用。
+上述请求均未调用通知传输。
+
+## Developer — 开发指导
+
+1. 在 `configuration_objects.py` 让 Webhook 新建、编辑、复制、启用、停用和现有 API 移除
+   统一使用 `publish_validated_successor`。复用 `configuration_snapshot.py` 已有 Webhook 凭据规则：
+   新建或修改后启用、从停用转为启用时检查当前变量非空；无关旧定义缺项不拦提交，
+   停用定义及停用副本可保存，停用和移除不查退出使用的密钥。继续使用领域 URL／字段校验、
+   引用规则及整份候选校验。不改凭据算法、诊断服务或传输。
+2. 在 `service_api.py` 保留现有
+   `POST /api/configuration/revisions/{revisionId}/objects/webhooks`、
+   `PUT /api/configuration/revisions/{revisionId}/objects/webhooks/{id}` 及同一路径下现有生命周期动作。
+   新建和编辑改用现有本地对象发布和运行时准备路径，不调用签名测试服务，也不读取或消费测试凭证。
+   已有 API 请求中的 `testEvidenceId` 可省略；旧客户端仍传时忽略该字段。保留管理和发布权限，
+   在通用对象发布中用 URL 的修订 ID 与 `expectedVersion` 绑定操作者看到的 Active，
+   不以最新版本替换提交基线；由现有事务围栏决定并发胜者。
+   保留成功响应、`submissionId` 的原子审计和已知拒绝回执，以及 `GET /api/system/settings/reconcile` 的精确核对；
+   不将后来读到的同值当成原请求成功。缺密钥复用 `configuration_credential_missing`，不回显密钥。
+   更新新建、编辑和复制的动作说明，去掉保存前必测的描述。
+3. 在两张表单解除保存按钮和提交处理对 `testedForCurrentForm`／`testEvidenceId` 的依赖；
+   在 `api-client.ts` 仅去掉新建和编辑请求的该字段。保留原字段校验、权限、并发选择、未保存退出和回执流程。
+   签名测试按钮、调用与结果展示留在原位；改地址或密钥引用后，旧结果不代表当前输入。
+   缺密钥时在原卡片显示服务端 `nextAction`；并发时沿用现有读取和保留输入操作，读回成功后不用重测。
+   不让保存自动测试，也不让测试失败或结果未知成为保存条件。
+4. 测试保留原签名、URL 安全、权限及投递断言。只把旧用例的发布前置测试改为直接发布，
+   给原本应成功的启用或保存补局部测试密钥。显式诊断失败用现有 transport 替身；浏览器从通知菜单、
+   新建或编辑卡进入。区分请求计数和实际发送次数，不新增探测入口或测试工具。
+
+## 文件范围
+
+- 产品：`mediaflow/application/configuration_objects.py`、`mediaflow/interfaces/service_api.py`；
+  `web/src/features/operations/NotificationNewPage.tsx`、`NotificationEditorPage.tsx`、
+  `web/src/shared/api/api-client.ts`。只改上述 Webhook 发布相关行为。
+- 测试：`tests/test_v2_notification_operations.py`、`tests/test_webhook_management.py`、
+  `tests/test_webhook_url_security.py`、`web/src/features/operations/NotificationRouter.test.tsx`、
+  `web/tests/e2e/notifications.spec.ts`、`web/tests/e2e/operations-inventory.python.spec.ts` 的相关发布用例。
+  复用已有临时 SQLite 和通知浏览器夹具。
+- **待 A 放行两处：** `NotificationDetailPage.tsx` 的「启用定义」走同一 API，
+  但 422 目前只显示错误码。只需让该失败提示显示已有 `nextAction`，不改动作或布局。
+  `tests/test_notification_delivery_management.py::test_definition_test_isolation_remains_with_delivery_recovery_surface`
+  在局部密钥作用域之外提交启用状态的创建请求；只需让该请求使用同一局部测试密钥，保留前后两次显式诊断、
+  投递隔离及回读断言。两处都不在现有文件清单，先提交合同修订再改。
+
+## 验收
+
+- [ ] 真实 Web 与 API：新建、编辑可在未测、显式测试失败、或测试后修改地址／密钥引用时直接保存合法表单。
+  逐项读回新 Active 和定义，其他定义不变；保存前后传输、投递、任务与 Storage 调用没有增加。
+  显式测试仍按原权限发一条绑定当前表单的签名请求，不新增投递、不发布配置，过期版本测试不发送。
+- [ ] 新建或修改启用定义、以及详情页「启用定义」，缺失或空值均拒绝并保留原 Active；
+  界面点明变量和补齐后的操作。补齐后无需先测试即可启用；无关旧定义缺项不影响本次，
+  停用副本仍可保存、停用及现有 API 移除不要求原密钥。响应、日志和审计无密钥值。
+- [ ] 非法 URL／字段、越权、引用阻断（若适用）和陈旧基线不发布。两会话同一基线只发布一次，
+  败方保留输入，读取胜出版本并明确提交后才能保存；提交失败不留半成品。
+  断开保存回包后，经重连或重载核对原请求的成功、后来被替换或明确拒绝；核对只读，不重发。
+- [ ] 通知 Worker 按原有路径采用已发布定义；已经存在的投递不被改写或静默改投接收端。
+  完整 JSON、便携包、损坏 Active 显式替换及自动首发沿用已有路径。
+
+## 测试
+
+### Developer — 新增与直接受影响
+
+从仓库根运行：
+
+```sh
+env -u MEDIAFLOW_WEBHOOK_SECRET -u MEDIAFLOW_NOTIFICATION_TEST_SECRET .venv/bin/python -m unittest -v \
+  tests.test_v2_notification_operations tests.test_webhook_management tests.test_webhook_url_security \
+  tests.test_notification_delivery_management.NotificationDeliveryCompatibilityTests.test_definition_test_isolation_remains_with_delivery_recovery_surface
+python3 scripts/check_governance.py
+git diff --check
+```
+
+在 `web/`，用相关单测和已存在的两类浏览器套件覆盖发布、诊断、缺项、并发与回包恢复。
+真实浏览器记录现有请求；发送次数和接收端超时用现有 Python 传输替身验证，不扩充测试服务。
+将本 Task 直接改变的真实用例标为 `[Task63.3]`。
+
+```sh
+npm run typecheck
+npm run test -- run src/features/operations/NotificationRouter.test.tsx
+npm run build
+npm run test:e2e -- notifications.spec.ts --output=test-results/task63.3-notifications
+npm run test:e2e -- --config=playwright.python.config.ts operations-inventory.python.spec.ts \
+  -g 'Task63[.]3' --output=test-results/task63.3-native
+```
+
+Ruff／Prettier 检查所改文件，提交候选和实际结果供 B 复核。
+
+### B — 独立验收与全量回归
+
+审查完整 Task Base..候选。先用上面的真实通知旅程核对不测试也能保存、失败后保留输入、
+两会话与丢回包的读回，并在桌面和 390px 窄屏查看反馈和恢复按钮。
+用原生套件中既有死信恢复用例核对投递身份与接收方：
+
+```sh
+npm run test:e2e -- --config=playwright.python.config.ts operations-inventory.python.spec.ts \
+  -g 'Task63[.]3|the dead-letter delivery the browser requeues' --output=test-results/task63.3-b-native
+```
+
+执行适用的 [T4 门禁](docs/development-workflow.md#shared-full-regression-commands)，
+复核 JSON／配置包／显式替换、首发、已接受的单项保存及运行时采用。先核对候选与已有证据的执行输入；
+全量包含的用例不重复跑，匹配结果用于 Slice 最终验证。各轮测试时间少于该轮总耗时的 50%。
+Task PASS 后重评全部 Slice 结果；齐备时提交 Closure Packet，不另拆 Task。
+
+## 非目标
+
+不新增 Webhook 删除按钮、测试入口、持久状态或回执协议。不改签名测试与实际投递的权限和网络安全、
+Worker／投递恢复、配置包格式、数据库结构、页面布局、其他单项配置及整理流程。
+不处理 Task 63.2 已确认与本 Slice 无关的自动化设置旧失败。
