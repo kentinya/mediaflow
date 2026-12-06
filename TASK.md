@@ -46,7 +46,8 @@ Next Action: Slice 62、63 实现已合入；待授权后确认 61.2 基线。�
 ## Task 61.2 草案 — 发布新版规则，按识别配置选库
 
 依据：[Slice 61](SLICE.md) RO-2/RO-3/RO-7、AC-01/AC-02/AC-05 的配置格式、发布与运行时部分；
-保留 Task 61.1 的五标签、识别查看与系统设置退役结果。
+保留 Task 61.1 的五标签、识别查看与系统设置退役结果。对照 2026-12-06 离线稿核对现有分类保存入口；
+六类明确拒绝的卡内提示／收卡提示仍由后续 Web Task 实现，不在本 Task 增加入口。
 本草案复用已合入的 Slice 62 实现（`a92b7ba9`，复核见 `d4ec4231:TASK.md`）和
 Slice 63 自动首发及本地发布（关闭记录 `5fbdb7fe:SLICE.md`）。B 在获授权启动 61.2 后确认实际 Base。
 本草案不授权实施。62 的组合验收留在 61 末尾，不并入 61.2。
@@ -56,7 +57,7 @@ Task ID: 61.2
 Task Type: SLICE
 Parent Slice: 61
 Status: DRAFT — PLANNING ONLY
-Planning Reference: d561b49f457f0c9a3f125569d2a4de35e5023ee1
+Planning Reference: 47c9cab852abbf4256e981bbdf31665c7c26b797
 Task Base: NOT SET
 Difficulty: High
 Test Level: T4
@@ -102,7 +103,8 @@ Planner / Reviewer: B
 3. **切换 Rules 的既有入口。** 现有识别清单和详情直接读同一份新版 Active；保留精确 ID、刷新、
    重认证、只读开卡和真实引用影响。策略引用和媒体库停用／移除保护从聚合读取。分类表单、内部规则
    卡和单项测试改为仅保存／显示相对目录，删除选库和旧目标转换；保留已有条件、诊断和保存入口，
-   分类保存复用 63 的规则单项本地发布门槛。
+   分类保存复用 63 的规则单项本地发布门槛。沿用后端明确区分分类路径校验失败和 Active 版本冲突的结果；
+   改分类相对目录不承担识别配置的目标库校验，后者在整份新版配置发布时处理。
    复用 `service_api.py` 的规则读写入口：识别清单及详情要求 `READ`，分类保存仍要求
    `MANAGE_CONFIGURATION` 和 `ACTIVATE_CONFIGURATION`，沿用精确 Active 与实际请求身份的审计。
    Web 用现有会话，脚本用现有 Bearer 认证，不加脚本专用发布路由，不重写认证和任务准入。
@@ -129,6 +131,8 @@ Planner / Reviewer: B
 - [ ] 空匹配、停用且未配齐的条目、匹配组优先级／得分／停止／歧义、越界路径、失效策略及目标库、
   引用阻断均有准确结论。用现有配置包导入和分类保存验证：凭据未注入、远端不可达或未做诊断时仍可发布合法配置，
   提交不查询凭据、不探测；无效引用、越权或双会话换版导致的过期提交不改变 Active，修正后能重新提交。
+  在「分类规则 → 编辑」改相对目录，另一会话先保存一条命名规则，本卡提交按版本冲突拒绝并保留输入；
+  核对当前配置后再保存，读回分类相对目录和另一会话发布的命名规则。
   显式完整流程检查仍报告远端故障。发布、完整流程检查、规则查看和 Files 分析零媒体写入；发布不创建工作。
 - [ ] 以 Base 实际创建的库和导出的配置包、文档、备份为旧输入，从已有入口验证拒绝。
   旧库文件及已有内容不变，不生成替代库；旧包／文档导入不改变 Active。新版在临时目录下
@@ -147,8 +151,8 @@ Planner / Reviewer: B
 - `test_v2_rules_workspace.py`、`test_configuration_package_exchange.py`、`test_sqlite_restore.py`：
   新版读回、引用、包往返及旧格式拒绝；`test_manual_organize_preview.py`、`test_v2_automation_run_once.py`
   中新增／修改及直接受影响的原生链路用例（用 `-k` 指定），核对实际规划、原 pin 和执行权限。
-- 在 `web/tests/e2e/rules-workspace.python.spec.ts` 改用既有生产启动、管理员创建和侧栏入口验证
-  自动首发后的五类空态，替换原场景的手动初始化步骤。在 `web/` 跑
+- 在 `web/tests/e2e/rules-workspace.python.spec.ts` 复用「新版规则清单」的生产启动、管理员创建和侧栏入口，
+  验证新版文档自动首发后的五类空态。在 `web/` 跑
   `npm run test -- run src/features/rules src/shared/api/rules-workspace-api.test.ts`、
   `npm run typecheck`、`npm run build`；复用现有浏览器配置跑本次改动的分类编辑、识别查看、
   配置包往返用例：`npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts -g '新版识别配置|新版规则清单|classification|add-rule sub-dialog'`，
