@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -430,4 +430,31 @@ AC-02 本轮复验完整流程的识别身份和目标库，Files／Automation �
   两轮构建与测试墙钟去重约 29 秒。日志、截图和源码身份见 `.git/validation-evidence/task61.3-compact-priority-developer/`。
 - 本轮对照了 390×520 深色确认卡截图；两主题多视口完整视觉与动效、全量 T4 交 B 独立验收。
 
-Next Action: B REVIEW
+### B 复审 — FIX REQUIRED
+
+审查完整 `f32c42a79ddc295642f963a6ec8b5f201bef609b..b6eb966fca8b437b8e638e9c164841c56601d839`。`main` 起始工作树干净。
+上轮两项修正已复验：窄屏确认卡就绪后为 382×194px，停用提交慢返时主按钮尺寸不变；第二组的优先级填 `1.5` 会收到具体提示，
+改成 `2` 后只发布一版，从清单重开能读回。
+
+**P1／AC-03：停用确认卡在慢读结束时横向跳宽。** 在 390×520 深色页面从「整理规则 → 识别配置」点一条已启用配置的「停用」。
+将实际编辑读取的 200 响应延后约 1.2 秒，生产页面先用 358×194px 的表单卡显示「加载中」，读完切换成 382×194px 的确认卡。
+固定稿同一旅程从加载到确认都为 382×194px，名称、ID 与卡片边缘保持位置，只在卡内切换内容。测试中点「取消」，没有发送写请求。
+
+#### 本轮开发指导与验收
+
+1. 在 `RecognitionConfigurationCard.tsx` 和 `recognition-configuration.css` 让启用、停用、移除从开卡起沿用同一套紧凑确认卡布局，
+   无引用阻断时由加载直接切换到确认，不改卡片边缘、标题或关闭位置；读取失败和超时也留在这张卡里。等待时用触发行的名称和 ID 作展示，
+   就绪后以真实读取为准；不把行信息用作确认校验。保留现有 0.5 秒、2 秒、8 秒时序，只有确有阻断明细需要时才展开。其他表单和发布链不改。
+2. 在现有「六个按钮」浏览器用例延后真实的停用开卡读取，核对 390×520 同一张卡的加载与确认尺寸、标题位置和内容交接；确认前没有 POST。
+   再从同一卡取消、重开并确认，核对实际停用后清单读回。对照固定稿留加载与确认截图，沿用现有生产 Web／真实 Python 启动配置；
+   在 `web/` 跑 `npm run typecheck`、`npm run build` 和
+   `npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts -g '六个按钮|慢读同卡|定位空条件组'`。
+
+生产构建、治理、空白检查、规则工作区命令测试 51 项、生产 Web／真实 Python／SQLite 浏览器专项 2 项通过；另独立复现上述慢读偏差。
+日志及截图在 `.git/validation-evidence/b6eb966fca8b437b8e638e9c164841c56601d839/b61.3-compact-priority/`。
+测试与构建约 21 秒。全量 T4 与完整视觉验收仍待修正候选。
+
+**Slice 61 复点：** AC-01／02／05 沿用前序首发、识别选库、运行时快照、配置包往返与系统设置退役的证据。优先级的原卡恢复专项通过；
+AC-03 的慢读交接仍阻塞，四类策略的按稿表单和反馈仍未验收（AC-03／04）。AC-06 待规则功能齐备后执行。Slice 保持 ACTIVE，不开始下一 Task。
+
+Next Action: SAME TASK FIX LOOP
