@@ -10,8 +10,8 @@ B Reviewed Head: 96b83a3faa3eacd6ad06aca7020a8ac01fe6e64e
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
-Implementation Authorization: CORRECTION PLANNED; WAIT FOR ACTIVATION
-Next Action: ACTIVATE TASK 63.1 FOR A63-01
+Implementation Authorization: USER AUTHORIZED — A63-01 CORRECTION ONLY
+Next Action: DEVELOPER STARTS A63-01 AND SETS TASK 63.1 IN PROGRESS
 ```
 
 依据已提交的 [A63-01 退回验收](SLICE.md#a-final-review--fix-required)，在原 Task 修正 RO-4／AC-05。
