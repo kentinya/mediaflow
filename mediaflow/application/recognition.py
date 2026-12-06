@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
+from heapq import heapify, heappop, heappush
 from typing import Any
 
 from mediaflow.domain.recognition import (
@@ -92,6 +94,33 @@ def _bounded_condition_text(value: Any) -> str:
     return text[:CONDITION_TRACE_TEXT_LIMIT]
 
 
+def _ordered_rules(rules: tuple[RecognitionRule, ...]) -> Iterator[RecognitionRule]:
+    def head(rule: RecognitionRule, remaining: Iterator[RecognitionRule]):
+        key = (-rule.priority, rule.rule_id, rule.output_recognition_type_id)
+        return key, rule, remaining
+
+    groups: dict[tuple[int, str], list[RecognitionRule]] = defaultdict(list)
+    pending = []
+    for rule in rules:
+        if not rule.enabled:
+            continue
+        if rule.match_order is None:
+            pending.append(head(rule, iter(())))
+        else:
+            groups[rule.priority, rule.output_recognition_type_id].append(rule)
+
+    # At a given priority, only the next group in each configuration competes by ID.
+    for group in groups.values():
+        remaining = iter(sorted(group, key=lambda rule: rule.match_order or 0))
+        pending.append(head(next(remaining), remaining))
+    heapify(pending)
+    while pending:
+        _, rule, remaining = heappop(pending)
+        yield rule
+        if (following := next(remaining, None)) is not None:
+            heappush(pending, head(following, remaining))
+
+
 class RecognitionRuleEngine:
     def __init__(
         self,
@@ -109,22 +138,11 @@ class RecognitionRuleEngine:
                 raise ValueError(f"rule {rule.rule_id!r} references a missing recognition type")
             if not output.enabled:
                 raise ValueError(f"rule {rule.rule_id!r} references a disabled recognition type")
-        self._rules = tuple(
-            sorted(
-                rules,
-                key=lambda rule: (
-                    -rule.priority,
-                    rule.rule_id if rule.match_order is None else "",
-                    rule.match_order or 0,
-                ),
-            )
-        )
+        self._rules = tuple(_ordered_rules(rules))
 
     def recognize(self, context: RecognitionContext) -> RecognitionResult:
         matches: list[tuple[RecognitionRule, tuple[RecognitionEvidence, ...]]] = []
         for rule in self._rules:
-            if not rule.enabled:
-                continue
             condition = self._evaluate(rule.condition, context, rule.rule_id)
             if condition.matched:
                 matches.append((rule, condition.evidence))

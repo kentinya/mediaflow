@@ -85,8 +85,10 @@ is due at the end of Slice 61. The accepted CURRENT contract above is unchanged 
 ## TARGET — Unified recognition configuration (Slice 61)
 
 Managed document and configuration package schema 2 store each recognition identity, its ordered
-match groups, policy references and MediaLibrary in `recognitionConfigurations`. Classification
-returns a safe relative path. Planning joins the recognition configuration's library root,
+match groups, policy references and MediaLibrary in `recognitionConfigurations`. Recognition
+evaluates higher priorities first. At each priority, the next enabled group from each configuration
+competes by group ID, then configuration ID; each configuration keeps its own group order.
+Classification returns a safe relative path. Planning joins the recognition configuration's library root,
 classification path and naming output. The Rules complete-flow check uses the same rule decisions
 and path composition against the exact Active, without constructing Storage adapters or probing
 the destination. Separate Storage diagnostics and work admission or execution keep their checks.

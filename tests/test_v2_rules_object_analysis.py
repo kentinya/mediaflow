@@ -770,6 +770,47 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         self.assert_no_activation(before)
         self.assert_zero_provider()
 
+    def test_complete_flow_keeps_the_same_destination_after_reordering_configurations(self) -> None:
+        document = copy.deepcopy(self.harness.baseline_document)
+        a, b, c = document["recognitionConfigurations"]
+        for configurations in ([a, b, c], [a, c, b]):
+            document["recognitionConfigurations"] = configurations
+            authority = self.authority()
+            status, published = self.harness.request(
+                "POST",
+                "/api/configuration/publish",
+                {
+                    "document": document,
+                    "expectedActiveRevisionId": authority["expectedRevisionId"],
+                    "expectedActiveVersion": authority["expectedVersion"],
+                    "expectedActiveDigest": authority["expectedDigest"],
+                },
+            )
+            self.assertEqual(status, 200, published)
+            self.assertTrue(published["published"])
+            self.assertEqual(self.authority()["expectedRevisionId"], published["revisionId"])
+            self.assertNotEqual(
+                self.authority()["expectedRevisionId"], authority["expectedRevisionId"]
+            )
+
+            with self.subTest(order=[item["id"] for item in configurations]):
+                status, body = self._complete_flow(syntheticPath="电视剧/C/Example.Show.S01E01.mkv")
+                self.assertEqual(status, 200, body)
+                self.assertEqual(body["outcome"], "valid", body["result"])
+                result = body["result"]
+                recognition = result["recognition"]
+                self.assertEqual(recognition["recognitionType"], "C")
+                self.assertEqual(recognition["ruleId"], "special-library")
+                self.assertEqual(
+                    [match["ruleId"] for match in recognition["matchedRules"]], ["special-library"]
+                )
+                self.assertEqual(result["plan"]["mediaLibraryId"], "movies")
+                self.assertEqual(
+                    result["plan"]["target"],
+                    "Movies/Movies/Anime/Example Movie (2024) [tmdbid-synthetic]/"
+                    "Example Movie (2024).mkv",
+                )
+
     def test_complete_flow_reports_unrecognized_as_blocker(self) -> None:
         before = self.harness.configuration.active()
         status, body = self._complete_flow(syntheticPath="totally/Unknown.File.mkv")
@@ -830,8 +871,8 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         from mediaflow.application.metadata import MetadataProviderRegistry
 
         provider = RecordingProvider(fail=True)
-        self.harness.api._configuration_objects._metadata_provider_registry_factory = (
-            lambda ids: MetadataProviderRegistry((provider,))
+        self.harness.api._configuration_objects._metadata_provider_registry_factory = lambda ids: (
+            MetadataProviderRegistry((provider,))
         )
         before = self.harness.configuration.active()
         status, body = self._complete_flow(liveMetadata=True, syntheticIdentity=None)

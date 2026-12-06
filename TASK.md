@@ -8,7 +8,7 @@
 Task ID: 61.2
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 27bb3062d774b5cba75171bbc5f8d32215e1b992
 Difficulty: High
 Test Level: T4
@@ -159,6 +159,13 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 另跑此次修改直接影响的用例、变更 Python 文件的 Ruff 和 `git diff --check`。B 对新候选先复验跨配置竞争，再跑本 Task T4。
 
 **Slice 61 复点：** AC-01/05 已有首发、五标签和设置退役交付，包、旧输入与恢复还需最终验证；AC-02 的新版发布及选库已有交付，跨配置竞争待修；AC-03 仍需其余开卡、策略卡及视觉动效验收；AC-04 的六类写操作反馈与核对尚未交付；AC-06 留待组合验收。下一步是同一 Task 修正，不创建新 Task。
+
+## Developer 修正交接
+
+- 同优先级下，各配置按本地组序提供下一个启用组，跨配置按组 ID、配置 ID 仲裁；优先级、停止、得分和歧义规则不变。
+- 从现有完整 JSON 发布入口导入示例，再仅交换 B/C 顺序发布新版。两版从完整流程 API 检查同一路径，均命中 C 的 `special-library`，目标仍在 `movies`。
+- 本轮 109 项受影响测试通过，覆盖识别、运行时加载、Rules 完整流程、Files 分析和 Automation 运行一次。Ruff、治理和空白检查通过。修正前复现、命令和源码身份见本地 `.git/validation-evidence/task61.2-developer-cross-configuration-order/`。
+- B 在新候选上复验跨配置竞争并执行 T4；本轮未跑全量回归、Wheel 或 Docker 四服务。
 
 ## Slice 61 末尾 — 完成 Slice 62 的组合验收
 

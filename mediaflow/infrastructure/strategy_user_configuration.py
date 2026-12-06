@@ -88,8 +88,8 @@ def load_strategy_configuration(
     for configuration, recognition_type in zip(configurations, types, strict=True):
         groups = _objects(configuration, "matches")
         _unique(groups, lambda group: _recognition_id(group, "id"), "recognition match")
-        for group in groups:
-            rule = _match_rule(group, recognition_type, len(rules))
+        for match_order, group in enumerate(groups):
+            rule = _match_rule(group, recognition_type, match_order)
             if recognition_type.enabled:
                 rules.append(rule)
     organize_policies = _organize_policies(document, base, require_complete)

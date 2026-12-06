@@ -139,9 +139,12 @@ class RuntimeStrategyConfigurationTests(unittest.TestCase):
         c["matches"][0]["score"] = 4
         self.assertEqual(recognize().recognition_type_id, "C")
         a["matches"][0]["stopOnMatch"] = True
-        stopped = recognize()
-        self.assertEqual(stopped.recognition_type_id, "A")
-        self.assertEqual([match.rule_id for match in stopped.matched_rules], ["z"])
+        for configurations in ([a, b, c], [c, b, a]):
+            self.document["recognitionConfigurations"] = configurations
+            with self.subTest(order=[item["id"] for item in configurations]):
+                stopped = recognize()
+                self.assertEqual(stopped.recognition_type_id, "A")
+                self.assertEqual([match.rule_id for match in stopped.matched_rules], ["z"])
         a["matches"][0]["stopOnMatch"] = False
         a["matches"][0]["priority"] = 5
         self.assertEqual(recognize().recognition_type_id, "A")
@@ -149,6 +152,25 @@ class RuntimeStrategyConfigurationTests(unittest.TestCase):
         c["enabled"] = False
         c.pop("metadataPolicy")
         self.assertEqual(recognize().status, RecognitionStatus.UNRECOGNIZED)
+
+    def test_same_priority_compares_the_next_enabled_group_of_each_configuration(self) -> None:
+        a, b, c = self.document["recognitionConfigurations"]
+        always = {"condition": {"operator": "always"}, "priority": 4}
+        a["matches"] = [
+            {**always, "id": "zz-disabled", "enabled": False},
+            {**always, "id": "first"},
+            {**always, "id": "z"},
+            {**always, "id": "earlier-id"},
+        ]
+        b["matches"] = []
+        c["matches"] = [{**always, "id": "middle", "stopOnMatch": True, "score": 3}]
+
+        runtime = load_runtime_configuration(self.document)
+        result = strategy_runner_from_configuration(runtime.strategy).run_path("One.mkv")
+        self.assertEqual(result.recognition.recognition_type_id, "C")
+        self.assertEqual(
+            [match.rule_id for match in result.recognition.matched_rules], ["first", "middle"]
+        )
 
     def test_validation_fails_fast_for_invalid_catalogs(self) -> None:
         cases = []
