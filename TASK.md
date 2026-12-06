@@ -162,27 +162,18 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 - 从现有配置包导出入口取得当前 Active 的合法配置包，改 Webhook URL 并重算摘要后提交；验证 `422 literal_secret_rejected` 与 `webhook_url_credential`，响应不回显凭据，Active 和修订数不变。
 - 三个受影响套件共 42 项通过；Ruff、治理及空白检查通过。修正前复现、验证命令和源码身份见本地 `.git/validation-evidence/task61.2-developer-current-entries/`。本轮只改回归测试，T4 由 B 完成。
 
-## B 复核 — FIX REQUIRED
-
-- 审查范围：`27bb3062d774b5cba75171bbc5f8d32215e1b992..42d977eafe9b2591f3a34a0b1ca4ab7861196b94`。
-- 独立复跑上轮修正：42 项通过。现行命名策略入口保留合法 ID、编码与拒绝边界；旧识别编辑入口返回 404。当前版本配置包导入到达 Webhook 凭据校验，拒绝后 Active 不变。
-- 真实 Web／Python 8 项通过，覆盖首发后的五类空态、桌面／窄屏识别查看和刷新、分类相对目录保存与并发换版恢复、现有单项测试及分类子卡。Rules 默认浏览器回归的 12 项均已执行，11 项通过、1 项失败：命名规则空态用例仍期待旧的类型策略说明。
-- 全量 Python、Vitest、默认 E2E 其余套件、Wheel 与 Docker 门禁本轮未跑。证据在 `.git/validation-evidence/42d977eafe9b2591f3a34a0b1ca4ab7861196b94/task61.2-b-review/`。
-
-### 本轮修正开发指导
-
-在 `web/tests/e2e/rules-readiness.spec.ts` 更新既有命名规则空态用例：登录后打开「整理规则 → 命名规则」，
-核对说明「供识别配置选择目录和文件命名模板」。保留空清单、无虚构对象及无全局依赖提示的断言；
-不恢复旧文案，不改产品代码。Developer 在 `web/` 运行
-`npm run test:e2e -- rules-readiness.spec.ts` 和 `npm exec -- prettier --check tests/e2e/rules-readiness.spec.ts`，
-提交前运行 `git diff --check`。B 负责剩余 T4。
-
-**Slice 61 复点：** AC-01/05 的首发、五标签、设置退役和包往返已有专项证据；AC-02 的规则竞争、分类保存和 Files 目标已复验，完整流程不探测 Storage。AC-03 尚需其余开卡、策略卡和视觉动效验收；AC-04 的六类写操作反馈与核对尚未交付；AC-06 留待组合验收。不新增 Task。
-
 ## Developer 命名规则空态回归交接
 
 - 从登录后的「整理规则 → 命名规则」验证当前说明、空清单及没有全局依赖提示。只改现有浏览器用例，产品代码不变。
 - 默认 Chromium 中 `rules-readiness.spec.ts` 的 12 项全部通过；Web 构建、Prettier、治理及空白检查通过。日志、构建摘要和源码身份在本地 `.git/validation-evidence/task61.2-developer-naming-empty-state/`。剩余 T4 由 B 执行。
+
+## B 复核 — 修正通过，T4 待完成
+
+- 审查范围：`27bb3062d774b5cba75171bbc5f8d32215e1b992..b3160a86377439033136d781340b306a2739a689`。本次候选只更新现有 E2E 用例和交接。B 独立复跑 Rules 浏览器回归，12 项全部通过：登录后打开「整理规则 → 命名规则」，空清单显示新版说明，没有默认对象或全局依赖提示。
+- 当版 Wheel 构建和源码外安装验收通过。全量 Python、Vitest、默认 E2E 与 Docker 构建已启动，未跑完；默认 E2E 35 项通过、1 项中断、309 项未执行。Docker 四服务、重启和发布安全检查尚未执行。详细日志在 `.git/validation-evidence/b3160a86377439033136d781340b306a2739a689/task61.2-b-review/`。
+- 本轮未确认新的修正项，维持 `READY FOR B REVIEW`。B 在同一候选上补齐剩余 T4，不交回 Developer。
+
+**Slice 61 复点：** AC-01/05 的首发、五标签、设置退役和包往返已有专项证据；AC-02 的规则竞争、分类保存和 Files 目标已复验，完整流程不探测 Storage。AC-03 尚需其余开卡、策略卡和视觉动效验收；AC-04 的六类操作反馈与核对尚未交付；AC-06 留待组合验收。
 
 ## Slice 61 末尾 — 完成 Slice 62 的组合验收
 
