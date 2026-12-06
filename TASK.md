@@ -1,10 +1,6 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task 61.3 — 在整理规则中管理识别配置
 
-以下是 B 的规划草案；用户本轮只要求规划。Task 61.2 的 PASS 与 T4 证据见
-`f32c42a79ddc295642f963a6ec8b5f201bef609b:TASK.md`。
-
-## Task 61.3 草案 — 在整理规则中管理识别配置
-
+用户已授权激活。Task 61.2 的 PASS 与 T4 证据见 `f32c42a79ddc295642f963a6ec8b5f201bef609b:TASK.md`。
 依据已提交 [Slice 61](SLICE.md) 的交付结果 1–3、5–6 及 AC-01–04 中识别配置部分；
 按合同固定的 2026-12-06 离线稿验收。
 
@@ -12,14 +8,15 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: PLANNED
+Status: IN PROGRESS
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 ```
 
-规划基线：`main`，工作树干净，工作区和 Git 可写，治理检查通过。
+激活前 `main` 为 `c7ef16a67666f2d2ce8e1b190201b5d2734c0282`，与 Task Base 只差规划草案。
+激活前工作树干净，工作区和 Git 可写，治理检查通过。
 
 ### 目标与旅程
 
@@ -102,4 +99,4 @@ Planner / Reviewer: B
 ### 不在本 Task
 
 四类策略的重新排版、开卡与提交反馈接入；分类表单、已有策略引用卡和单项诊断保持现状。Slice 62 的组合验收按合同留在
-Slice 61 末尾。无旧库迁移、工作准入改造或部署。本草案不启动实施；Developer 交接与 B 结论待实际候选。
+Slice 61 末尾。无旧库迁移、工作准入改造或部署。Developer 实施后交接候选，由 B 独立验收。
