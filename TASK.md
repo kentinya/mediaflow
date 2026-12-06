@@ -1,192 +1,36 @@
-# Task 63.2 — 规则、存储和两类库单项保存只做本地校验
+# NO ACTIVE IMPLEMENTATION TASK
 
-63.2 是当前活动 Task。范围以已提交的 [Slice 63](SLICE.md) RO-1、RO-2、RO-4、RO-3 的存储提示和
-AC-01、AC-03、AC-05 的相应部分为准。[开发流程](docs/development-workflow.md)规定交接和验收。
+## Task 63.2 — 规则、存储和两类库单项保存只做本地校验 · B PASS
 
-```text
-Task ID: 63.2
-Task Type: SLICE
-Parent Slice: 63
-Status: READY FOR B REVIEW
-Task Base: b8ec61cf4df4901a1080637aa7713e0169183f59
-Difficulty: High
-Test Level: T4
-Planner / Reviewer: B
-```
+完整复核 `b8ec61cf4df4901a1080637aa7713e0169183f59..e05d598d5385696db9e92a47bb156e6edebd3adc`。T4，无 Task 阻塞。
 
-## 目标与旅程
+- 整理规则离线诊断不调用 TMDB。保存缺凭据时指出策略和两个可选变量，保留原配置和输入；
+  补齐任一个并重新加载服务环境后即可保存。本轮修复只更新合同允许的测试保存段，产品未变。
+- 存储挂载未就绪也能保存；需要检查连接时用「查看」。媒体库改根保存后同页读取新根，
+  目录未就绪时显示读取错误，修好后只重试读取。资源库、媒体库和通用对象入口走同一本地校验。
+- 已核对原子发布与脱敏审计、权限和引用拒绝、并发只允许一方生效、失败保留旧配置、
+  回包丢失只读核对，以及新任务用新快照、已受理任务保留原快照。
 
-管理员在「存储管理」打开存储编辑卡，把 Local 根路径改成尚未挂载的绝对路径。
-当前保存会尝试读取新路径并因挂载缺失拒绝。改后，一次保存即发布并读回实际生效的新路径；
-点「查看」或进入文件页时正常读取，仍明确报告挂载不可用，操作员挂载后重新查看即可。
-若改为需要部署凭据的远端存储且变量未设置，保存保留旧配置和卡内输入，指出对象与变量名，
-补齐服务环境后用原表单保存。保存成功不代表连接已经验证。
+### 验证
 
-整理规则和「文件／媒体库」的添加、编辑也走同一发布规则；复制、启停、移除只覆盖各入口已有的动作。
-引用阻断显示涉及的对象；另一会话先保存时保留输入、读回新 Active 后再由操作员决定。
-丢回包沿用现有核对，不自动重发。
-
-## Developer — 开发指导
-
-1. 在 `configuration_snapshot.py` 把整份发布已有的 `_validate_publication_dependencies`
-   接入本 Task 的单项候选。同一次命令捕获并验证的 Active 用于合成、凭据差异和提交围栏；
-   不拿后来读到的新版本作差异基线。复用规范化加载器，在运行时准备和事务提交前检查适用凭据。
-   使用已有 transient 候选和原子发布，保留候选清理、对象审计、已有的请求关联及实际运行时绑定。
-   通用对象 API 保留原版本／来源合同；不接受陈旧表单对胜出版本的覆盖。
-2. 在 `configuration_objects.py` 切换 `save_storage`、`remove_storage_checked`、
-   `save_resource_library`、`remove_resource_library`、`save_media_library`、
-   `remove_media_library`；Storage 复制和启停随 `save_storage` 生效。
-   `_publish_object_unlocked` 中现有 `/api/configuration/revisions/{id}/objects/…`
-   对存储、两类库和规则的写入也走本地门槛。替换保存中的 `_checked_successor_evidence` 和
-   `activate_checked` 门槛，不修改显式诊断本身。保留字段、路径、类型、引用与权限校验，
-   尤其是启用库阻止停用 Storage，任何库引用阻止移除 Storage。
-3. 在 `rules_workspace_commands.py` 的 `_publish` 切换相同门槛。保留隐藏字段、可选 Provider、
-   分类目标及其他规则引用校验；MetadataPolicy 的部署凭据由共用判断负责，两个 TMDB 变量任一有值
-   即可。新增、修改后投入使用、启用及新增／改绑的相关依赖纳入检查；无关的旧缺项、停用副本、
-   停用和移除不补查退出使用的凭据。不要将规则发布的旧凭据判断继续作为第二道门槛。
-4. 沿 `service_api.py` 已有的 `ConfigurationPublicationCredentialMissing` 返回结构报告缺项，
-   不把它包装成持久化失败。只在实测不能正确展示缺项或仍提示必须先探测的入口修正提示：
-   `rules-form.ts`、`RulesWorkspacePage.tsx`、`StorageManagementPage.tsx`、
-   `StorageFilesPage.tsx`、`MediaLibraryFilesPage.tsx` 中相应文件。保留原卡片、输入恢复、
-   成功读回和提交结果核对，不改布局、动作或请求协议。
-5. 原测试中把 Storage 读失败、策略测试或目标预检当作保存失败的断言，改验同一提交成功且零探测；
-   另用原诊断入口验证该故障仍可发现。并发与失败注入移到已有的运行时准备／提交边界，
-   保留运行时绑定失败、回包丢失、权限、引用和无副作用断言。不新增测试工具。
-
-## 文件范围
-
-- 后端产品限上述四个 `mediaflow/application/`、`mediaflow/interfaces/` 下指明的文件；
-  Web 限上述五个既有界面文件对应的反馈，以及本轮返工指导列出的确认文案和目录读回。
-  其余产品文件不改。
-- 后端测试限 `tests/` 下的 `test_configuration_snapshot.py`、`test_configuration_objects.py`、
-  `test_storage_page_local_save.py`、`test_resource_library_activation.py`、
-  `test_media_library_activation.py`、`test_v2_rules_workspace_commands.py`；
-  `test_configuration_destination_activation.py` 只改直接依赖旧保存门槛的夹具或断言。
-  `test_configuration_status.py`、`test_configuration_classification.py`、
-  `test_configuration_naming.py` 仅限上轮已复核的三个用例。
-  `test_guided_storage_lifecycle.py` 仅限已复核的两个成功请求的本地凭据夹具。
-  本轮只改 `test_v2_rules_object_analysis.py` 中返工指导所列用例的保存段。
-- Web 单测和浏览器复用下列命令列出的 Developer 测试文件。浏览器使用现有真实 Python／
-  SQLite 夹具与临时路径；仅在旧门槛直接影响发布夹具时调整 `scripts/operations_inventory_harness.py`
-  的发布部分。
-
-## 验收
-
-- [ ] 通过真实 Web 和 API 使用规则、存储、资源库和媒体库现有单项动作，含 Files 添加与通用对象写入。
-  挂载缺失、远端不可用、未测或测试失败都不拦合法保存。一次提交原子写入快照和脱敏审计，读回
-  实际的新 Active。计数验证发布本身零 Storage／Provider 探测、零通知、零任务受理、零媒体写入。
-- [ ] 新增、改绑、修改或启用时缺本次所需的 Storage／TMDB 凭据，检查缺失和空值，拒绝时旧 Active
-  与表单输入保留，说明对象、可公开的变量名和补齐后如何重提。两种 TMDB 变量分别可用。
-  无关旧对象缺项不拦提交，未启用副本可保存，停用和移除按原引用规则处理。响应与审计不含凭据值。
-- [ ] 非法字段／路径、引用阻断或权限不足均不发布。两会话从同一 Active 保存只有一方成功；
-  运行时准备或提交失败保留旧 Active，修正后可由操作员再次保存。丢回包沿用现有只读核对，
-  不把当前值当成原请求回执，不自动重发。新受理工作使用新 Active，原工作保留 pin。
-- [ ] 存储「查看」、显式 TMDB 测试、识别策略／目标预检及完整流程检查仍能报告原诊断结果。
-  文件页进入已保存但尚不可用的根路径时报告读取失败，不把该失败显示成配置未保存。
-
-## 测试
-
-按 [测试分工](docs/development-workflow.md#6-test-levels)执行。
-
-### Developer — 新增／修改与直接受影响测试
-
-在仓库根验证单项发布、凭据、引用、更新冲突、事务失败、显式诊断和共用校验的整份发布回归：
-
-```sh
-.venv/bin/python -m unittest \
-  tests.test_configuration_snapshot tests.test_configuration_objects \
-  tests.test_storage_page_local_save tests.test_resource_library_activation \
-  tests.test_media_library_activation tests.test_v2_rules_workspace_commands \
-  tests.test_configuration_destination_activation tests.test_configuration_package_exchange
-```
-
-在 `web/` 复用 Storage、Rules 和 Files 现有入口，对新增或修改的真实浏览器场景加 `[Task63.2]`。
-覆盖缺挂载仍可保存、缺凭据拒绝保留输入、读回已发布状态及两类库的添加／编辑。后端用会计数的
-本地替身证明 Save 没有执行探测，浏览器验证可见结果。
-
-```sh
-npm run typecheck
-npm run test -- run src/features/rules/RulesWorkspacePage.test.tsx src/features/storage/StorageManagementPage.test.tsx src/features/library/MediaLibraryConfigDialogs.test.tsx
-npm run build
-for spec in storage-dialog rules-workspace operations-inventory; do
-  npm run test:e2e -- --config=playwright.python.config.ts "${spec}.python.spec.ts" \
-    -g 'Task63[.]2' --output="test-results/slice63-task2-dev-${spec}" || exit 1
-done
-```
-
-对改动的 Python 文件运行 `.venv/bin/ruff check` 和 `.venv/bin/ruff format --check`，
-对改动的 Web 文件在 `web/` 运行 `npx prettier --check`；提交前运行
-`python3 scripts/check_governance.py`、`git diff --check`。记录实际结果并提交候选供 B 审查。
-
-### B — acceptance and full regression
-
-审查完整 Task Base..Head，先复现真实保存和拒绝场景，再执行
-[适用 T4 门禁](docs/development-workflow.md#shared-full-regression-commands)。
-独立核对有无外部调用、精确并发基线、事务失败、现有回执恢复和新旧工作分别消费的快照。
-用桌面和窄屏查看保存反馈、原卡输入及后续读取失败。构建生产 Web 后，在 `web/` 逐条运行，
-每组启用独立临时数据库，避免前一组发布改变下一组夹具的 Active：
-
-```sh
-npm run test:e2e -- --config=playwright.python.config.ts storage-dialog.python.spec.ts --output=test-results/slice63-task2-b-storage
-npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts --output=test-results/slice63-task2-b-rules
-npm run test:e2e -- --config=playwright.python.config.ts operations-inventory.python.spec.ts -g 'Task63[.]2' --output=test-results/slice63-task2-b-files-publish
-npm run test:e2e -- --config=playwright.direct-files.python.config.ts direct-files.python.spec.ts -g 'library save recovery' --output=test-results/slice63-task2-b-files
-npm run test:e2e -- --config=playwright.python.automation.config.ts configuration-settings.python.spec.ts --output=test-results/slice63-task2-b-settings
-npm run test:e2e -- --config=playwright.python.automation.config.ts automation-settings.python.spec.ts --output=test-results/slice63-task2-b-automation-settings
-npm run test:e2e -- --config=playwright.python.automation.config.ts automation-lifecycle.python.spec.ts --output=test-results/slice63-task2-b-automation-lifecycle
-```
-
-后三组验证整份配置、系统设置和自动化沿用原本地发布，包括回执恢复及运行时采用；
-仅使用临时数据、替身或本地服务。
-
-## 非目标
-
-Webhook 签名测试不再阻断表单提交是另一交付，本 Task 不改通知。系统设置、自动化只做回归，
-不改业务。保留 63.1 已通过的自动首发、整份发布及恢复行为。不改诊断行为、适配器、
-工作准入或执行、SQLite schema、页面结构；不新增动作或入口。不为原本只核对当前值的单项命令
-补做请求级回执；已有的精确回执照常保留。
-
-## B 复核 — FIX REQUIRED
-
-复核范围：`b8ec61cf4df4901a1080637aa7713e0169183f59..3effa1724cc8382a2a0ec7ab98c97971f253b2ff`。
-Base 和 T4 不变。
-
-- 两项 Storage 测试返工通过，原请求和断言未变。清除外部 TMDB 变量后独立复跑 106 项通过。
-- Python 全量 2,414 项：2,406 通过、7 跳过、1 错误。规则的离线元数据测试仍能在缺凭据时通过，
-  但同一用例把保存拒绝断言写成了旧的规则专用错误。原用例在 Task Base 通过；本候选独立验证
-  现有 API 的离线测试返回 200 且零 Provider 调用，保存返回 422、指出对象和两种可用变量，并保留旧 Active。
-- Web 单测 1,933 项、全量浏览器 346 项、真实配置页 18 项、自动化生命周期 30 项和静态检查通过。
-  复用产品及构建输入未变的单项保存、
-  存储、规则、Files 恢复、桌面／窄屏、源码外 wheel 和 Docker 证据。
-  自动化设置套件 3 项旧失败在 Task Base 复现，不纳入返工。
-  日志：工作树 Git 目录 `validation-evidence/3effa1724cc8382a2a0ec7ab98c97971f253b2ff/b-task63.2/`。
-
-### Developer — 本轮返工指导
-
-合同修订 `d46d8192` 已放行 `tests/test_v2_rules_object_analysis.py` 的
-`test_offline_metadata_works_without_a_credential_while_save_still_gates`。继续同一 Task，只改该用例的保存段：
-用现有 `self.harness.request` 向 `POST /api/operations/rules/objects/metadataPolicies`
-提交原候选及当前基线，断言 422、`configuration_credential_missing`、对象 ID、
-`TMDB_ACCESS_TOKEN` 或 `TMDB_TOKEN`，以及旧 Active 保留。原离线诊断和无发布断言不变；
-不改产品或诊断逻辑。
-
-```sh
-env -u TMDB_ACCESS_TOKEN -u TMDB_TOKEN .venv/bin/python -m unittest \
-  tests.test_v2_rules_object_analysis tests.test_v2_rules_workspace_commands
-```
+- 候选清除外部 TMDB 变量后：相关 Python 用例 147 项通过；全量 2,414 项，
+  2,407 通过、0 失败、7 项因缺专用 SMB／S3／OpenList 或 Storage 耐久测试环境而跳过。
+  治理、差异、Ruff、编译、样例加载及依赖检查通过。
+- 复用执行输入未变的 B 验证：Web 单测 1,933、全量浏览器 346、真实配置页 18、自动化生命周期 30，
+  以及真实存储 17、规则 27（分两次完成）、Task 重点 8、两类库并发与回包恢复 4；
+  桌面／窄屏检查、Web 静态与生产构建、源码外 wheel、Docker 两种部署及发布安全均通过。
+- 真实自动化设置 12 项通过、3 项在 Task Base 与候选均复现：诊断区的同一版本 ID 匹配多处、
+  改额度后旧测试未等到整理概要、确认后仍在「文件」而旧测试预期跳转。不是本 Task 引入，未改。
+- 日志：工作树 Git 目录 `validation-evidence/e05d598d5385696db9e92a47bb156e6edebd3adc/b-task63.2/`；
+  `reused-evidence.txt` 记录匹配候选、产物与原日志。
 
 ### Slice 63 重评
 
-- **RO-1、RO-2、RO-4：** 63.1 已接受整份 JSON、便携包和损坏 Active 的显式替换；63.2 已验证
-  单项本地保存、缺凭据拒绝、快照连续性和媒体库同页读回。仍需修正一项直接受影响的测试并完成 T4；
-  系统设置和自动化沿用原本地发布，剩余集成回归由 B 核对。
-- **RO-3：** 存储确认卡已区分发布与检查。Webhook 新建与编辑仍被签名测试结果拦住，未交付；
-  显式测试与实际投递按原路径。
-- **RO-5：** 63.1 已接受自动首发、重启复用及损坏配置恢复；本次未改变首发路径。
+- **RO-1、RO-2、RO-4：** 63.1 已接受完整 JSON、便携配置包和损坏 Active 显式替换；
+  63.2 已通过规则、存储、两类库的单项本地发布、凭据范围、快照连续性和同页读回。
+  系统设置与自动化沿用原本地发布，已核对保存、回执恢复和运行时采用。通知定义部分仍待交付。
+- **RO-3：** 存储确认卡已区分保存与检查。通知新建和编辑仍要求签名测试通过才允许保存，
+  API 同样要求测试证据。合法表单未测或测试失败时可直接保存，是下一项交付。
+- **RO-5：** 63.1 已接受生产自动首发、重启沿用原版和损坏配置显式恢复；本次未改变首发路径。
 
-### Developer 返工交接
-
-原元数据候选经现有规则保存 API 返回 422，响应指出对象 ID 和二选一的 TMDB 环境变量。
-离线诊断仍通过，旧 Active 保留，零 Provider 调用。未改产品。
-清除外部 TMDB 变量后，两个指定模块 147 项通过；Ruff、治理和差异检查通过。
-日志在工作树 Git 目录 `validation-evidence/task63.2-metadata-refusal-fix/`。T4 待 B 复核。
+Slice 63 保持 **ACTIVE**。本轮未启动下一 Task，不进入 A 终审。
