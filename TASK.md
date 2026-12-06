@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -469,4 +469,33 @@ AC-03 的慢读交接仍阻塞，四类策略的按稿表单和反馈仍未验�
   构建与测试墙钟去重约 33 秒，日志、截图和源码身份见 `.git/validation-evidence/task61.3-lifecycle-slow-open-developer/`。
 - 生命周期读失败、超时未单独做页面截图复验；完整视觉动效和全量 T4 交 B 独立验收。
 
-Next Action: B REVIEW
+### B 复审 — FIX REQUIRED
+
+审查完整 `f32c42a79ddc295642f963a6ec8b5f201bef609b..7b9a2b9548c775e2c83e92d8bc248c5d29a12865`。`main` 起始工作树干净。
+上轮阻塞已修复：390×520 深色下从清单点「停用」，加载与确认始终为同一张 382×194px 的卡，标题和关闭位置不动。
+取消不提交；重开后显式确认才能停用，清单读回「已停用」。
+
+**P1／AC-03：加载转超时时，两套状态重叠。** 从同一行点「停用」，实际开卡读取迟迟未返回。界面进入「加载超时」时，红叉和超时文字
+在转圈仍可见时就完整出现。固定稿中，转圈退场的同时超时内容从下方 5px 淡入，卡片不动。浏览器逐帧对照确认候选只动画化了
+加载退场，慢读断连后的「加载失败」同样直接出现。两种情况下关闭后都能重开确认，确认前无写请求。
+
+#### 本轮开发指导与验收
+
+1. 在 `RecognitionConfigurationCard.tsx` 对齐只读查看卡已用的交接：当加载态已显示，失败和超时与就绪内容一样使用同卡正文的
+   240ms 淡入和位移，转圈仍按原时序退场。快读失败仍直接开失败卡，减动效直接切换。加载、就绪、失败和超时保持本轮已修好的确认卡布局；
+   不改读取期限、关闭重开、引用检查或提交行为。
+2. 用现有 `rules-workspace.python.spec.ts` 的真实 Rules 开卡入口，在同一组复验慢读成功、读取断连和超时；断连丢弃真实读取响应，
+   超时延迟真实响应。对照固定稿连续关键帧确认正文交接，不只断言文字出现。关闭再重开能读到确认卡，未确认不发 POST。
+   在 `web/` 执行 `npm run build` 和
+   `npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts -g '六个按钮|慢读同卡|连续帧对照'`，
+   报告受影响浏览器结果与对照证据。B 保留完整视觉和 T4 门禁。
+
+生产构建、治理、范围空白检查及真实 Python／SQLite 浏览器专项 7 项通过，包括完整流程、并发换版和真实重新登录。
+独立浏览器在真实入口复现上述交接偏差。测试与构建约 43 秒。截图及逐帧记录在
+`.git/validation-evidence/7b9a2b9548c775e2c83e92d8bc248c5d29a12865/b61.3-slow-open/`；本轮未执行全量 T4。
+
+**Slice 61 复点：** AC-01／05 保留首发、配置包往返及系统设置退役证据。AC-02 本轮复验识别身份和目标库，Files／Automation 与原快照
+仍沿用前序证据。AC-03／04 的识别写入专项通过，但开卡失败交接仍阻塞视觉验收，四类策略按稿表单和反馈尚未验收。AC-06 待规则齐备。
+Slice 保持 ACTIVE，不开始下一 Task。
+
+Next Action: SAME TASK FIX LOOP
