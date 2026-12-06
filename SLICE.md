@@ -8,7 +8,7 @@ Status: ACTIVE
 Base SHA: d4314c7f209fa3975b76d9d9783e0b3a231ab333
 Implementation Head: NOT SET
 Working Branch: slice/63-local-config-publication
-Development Authorization: USER AUTHORIZED — SLICE ACTIVATION, FIRST-TASK PLANNING AND TASK 63.1; CONTRACT AMENDMENTS FOR TASK 63.2, TASK 63.3 AND FULL-DOCUMENT TOKEN CHECKS
+Development Authorization: USER AUTHORIZED — SLICE ACTIVATION, FIRST-TASK PLANNING AND TASK 63.1; CONTRACT AMENDMENTS FOR TASK 63.2, TASK 63.3 AND DEPLOYMENT TOKEN CHECKS
 Risk: High
 Target Test Level: T4
 Next Action: B REASSESSES TASK 63.3 AND FOLLOW-UP WORK UNDER THE AMENDED CONTRACT
@@ -19,14 +19,14 @@ Next Action: B REASSESSES TASK 63.3 AND FOLLOW-UP WORK UNDER THE AMENDED CONTRAC
 操作员使用现有 Web 或 API 保存或发布配置，服务端只做本地校验，通过后照常原子生效。
 新实例启动时由系统自动发布第一版默认 Active，管理员无需手动初始化。
 覆盖单项管理、完整 JSON、便携配置包和损坏 Active 的完整替换。远端不可用和测试未通过不阻断合法提交；
-整份发布不因缺少部署令牌而拒绝，其余凭据按下列范围检查。
+所有配置发布均不因缺少部署令牌而拒绝，其余凭据按下列范围检查。
 不新增测试入口，不改整理过程。用户授权激活 Slice 63，并由 A 代 B 规划首个 Task；
 当时的角色例外仅限首个 Task 规划。用户另行授权激活 Task 63.1，
 实施范围仅限该 Task；其余 Task、推送和部署不在本次授权内。用户随后要求改为系统自动首发，
 授权当时的 B 以 A 身份修订本合同。用户授权 B 以 A 身份修订 Task 63.2 的文件边界，
 仅限存储确认文案、媒体库保存后读回、下列 API 用例的本地凭据夹具，以及离线元数据用例的保存拒绝断言。
 用户授权 B 以 A 身份修订 Task 63.3 的文件边界，仅限 Webhook 详情页启用时的缺凭据提示，
-以及下列投递隔离用例的创建请求夹具。用户另授权 B 以 A 身份修订整份发布的令牌规则。
+以及下列投递隔离用例的创建请求夹具。用户另授权 B 以 A 身份修订配置发布的令牌规则，适用于整份及单项发布。
 角色例外仅限合同修订，不包含实施或 A 终审。
 
 规划从已接受的 `d4314c7f209fa3975b76d9d9783e0b3a231ab333` 创建独立分支及工作树，
@@ -58,13 +58,14 @@ Next Action: B REASSESSES TASK 63.3 AND FOLLOW-UP WORK UNDER THE AMENDED CONTRAC
    零联网鉴权、零 Storage／目标路径可达性探测，不要求曾通过识别策略、目标预检、签名测试或其他诊断。
    保留整文档结构与业务约束、字段／路径安全、引用保护、RBAC、精确并发基线、配置包格式／完整性／来源
    及适用性校验；不新加发布模式、接口或原来不支持的动作。启用中的库仍阻止停用其存储，任何库引用仍阻止移除其存储。
-2. **整份发布不查令牌是否存在。** 完整 JSON、便携配置包导入及显式完整替换，不检查部署令牌变量是否存在或非空，
-   包括 OpenList 令牌、S3/R2/S3 兼容存储的会话令牌及 TMDB 的 `TMDB_ACCESS_TOKEN` / `TMDB_TOKEN`。
+2. **所有配置发布都不查令牌是否存在。** 单项保存、设置保存、已有启用和改绑动作、完整 JSON、便携配置包导入
+   及显式完整替换都不检查部署令牌变量是否存在或非空，包括 OpenList 令牌、S3/R2/S3 兼容存储的会话令牌
+   及 TMDB 的 `TMDB_ACCESS_TOKEN` / `TMDB_TOKEN`。
    令牌仍通过配置中的环境变量引用提供；保留字段校验，明文令牌不允许写入配置。显式诊断和实际使用凭据的行为不变。
    SMB 用户名及密码、S3/R2 等的访问密钥和 Webhook 签名密钥仍按原规则检查。
-   单项命令及设置保存的凭据规则不变，即使它们在内部也发布一份完整快照。有可验证的 Active 时，只检查本次
-   新增、改动并投入使用的对象及其相关新增、改绑或启用依赖的适用凭据；无可靠 Active 的显式完整替换，
-   按候选配置中将启用的对象及其必要依赖检查仍适用的非令牌凭据。系统默认配置不要求业务凭据。
+   有可验证的 Active 时，只检查本次新增、改动并投入使用的对象及其相关新增、改绑或启用依赖的适用非令牌凭据；
+   无可靠 Active 的显式完整替换，按候选配置中将启用的对象及其必要依赖检查适用的非令牌凭据。
+   系统默认配置不要求业务凭据。
    停用和移除不要求补齐退出使用对象的凭据；停用副本仍可保存待配置。拒绝时指出对象、变量名和下一步，
    不回显凭据值。
 3. **现有界面直接提交，测试与发布独立。** 保留 Webhook 签名测试按钮、权限、与测试表单的绑定及结果展示，
@@ -107,10 +108,10 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
 | 文件 | 仅允许改动 |
 |---|---|
 | `mediaflow/resident_entry.py` | 仅在现有生产 API 启动入口接入默认配置首发及读回；不改其他 resident、部署参数或维护入口。 |
-| `mediaflow/application/configuration_snapshot.py` | 默认配置首发、整文档发布与对象激活的本地校验、凭据范围及错误；仅对操作者提交整份配置的入口跳过令牌检查，不按内部快照大小区分。保留 Active 围栏、事务、审计和任务 pin。 |
-| `mediaflow/application/configuration_objects.py` | 通用对象及存储／两类库命令的发布门槛，从全量证据改为本地校验；接入整文档发布的令牌规则。只读检查、策略测试、目标预检的诊断实现不改。 |
-| `mediaflow/application/rules_workspace_commands.py` | 规则命令接入同一门槛，保留本地引用校验和 TMDB 凭据规则；不改单项测试、完整流程检查和规则模型。 |
-| `mediaflow/application/package_exchange.py` | 去除配置导入触发远端检查的分支，接入整文档发布的令牌规则；保留包格式、摘要、基线、权限与导出行为。 |
+| `mediaflow/application/configuration_snapshot.py` | 默认配置首发、整文档发布与对象激活的本地校验、凭据范围及错误；统一取消发布门槛中的令牌检查。保留 Active 围栏、事务、审计和任务 pin。 |
+| `mediaflow/application/configuration_objects.py` | 通用对象及存储／两类库命令的发布门槛，从全量证据改为本地校验。只读检查、策略测试、目标预检的诊断实现不改。 |
+| `mediaflow/application/rules_workspace_commands.py` | 规则命令接入同一门槛，保留本地引用校验和 TMDB 就绪状态；不改单项测试、完整流程检查和规则模型。 |
+| `mediaflow/application/package_exchange.py` | 去除配置导入触发远端检查的分支；保留包格式、摘要、基线、权限与导出行为。 |
 | `mediaflow/interfaces/service_api.py` | 配置保存／发布入口接线，退役手动初始化写入，发布冲突和缺凭据反馈，Webhook 不再要求签名测试证据。保留其余 API 路径、权限、回执与运行时采用。 |
 | `web/src/features/configuration/ConfigurationPage.tsx`、`web/src/shared/api/configuration-api.ts` | 去掉手动初始化和对应请求；显示已生效的空配置及适用的失败恢复提示。仅按需调整完整 JSON 的基线与反馈；保留原导入和显式替换入口。 |
 | `web/src/features/operations/NotificationNewPage.tsx`、`web/src/features/operations/NotificationEditorPage.tsx`、`web/src/shared/api/api-client.ts` | 只解除 Webhook 提交对测试证据的依赖，修正因此失效的提示；共享客户端只改 Webhook 新建和更新的请求。签名测试、表单布局、回执不改。 |
@@ -151,7 +152,7 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
   仅为原有成功创建和启用请求补齐测试局部的 Storage 占位凭据。保留原请求、凭据就绪检查及其他断言。
 - `tests/test_v2_rules_object_analysis.py` 的
   `test_offline_metadata_works_without_a_credential_while_save_still_gates`：
-  仅用现有保存 API 核对原候选的缺凭据拒绝。保留离线诊断、零 Provider 调用和未发布断言。
+  改用现有保存 API 核对缺令牌仍可保存和读回；保留离线诊断不发布、零 Provider 调用的断言。
 - `tests/test_notification_delivery_management.py` 的
   `test_definition_test_isolation_remains_with_delivery_recovery_surface`：
   仅为原有启用状态的创建请求补同一局部签名密钥；保留两次显式签名测试、投递隔离和回读断言。
@@ -181,14 +182,15 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
 
 - **AC-01：所有单项操作离线可提交。** 用生产 Web、真实 API 与临时 SQLite 走规则、存储、两类库、
   系统设置、自动化和通知的已有配置入口，覆盖适用的保存、复制、启用、停用、移除。在受控的依赖断网、
-  超时或无诊断证据下，具备所需凭据的合法命令成功且零探测、零发送、零工作受理、零媒体写入；读回实际新 Active。
+  超时或无诊断证据下，具备仍适用的非令牌凭据的合法命令成功且零探测、零发送、零工作受理、零媒体写入；
+  读回实际新 Active。
 - **AC-02：整份发布和恢复走同一边界。** 覆盖系统默认首发、完整 JSON、修改业务区段的便携配置包导入、
   损坏 Active 的显式替换。管理员从「系统设置 → 配置工具」提交结构合法、令牌未配置的完整配置，仍能成功并读回
   新 Active；配置包导入和显式替换同样不查令牌，不探测根路径，也不显示连接已验证。
   缺仍适用的非令牌凭据、无权替换、陈旧或损坏的包、不兼容或无效文档仍在写入前拒绝。
-- **AC-03：凭据与引用边界。** 覆盖整份发布时令牌缺失、空值与同一存储仍缺非令牌凭据（如 S3 访问密钥）的区别；
-  单项命令继续验证 Storage、TMDB 两个变量的替代关系和 Webhook 签名凭据。分别核对新增、改绑、启用、无可信
-  基线的完整替换、无关老对象缺项和停用副本。
+- **AC-03：凭据与引用边界。** 单项保存、启用、改绑和整份发布都覆盖令牌缺失或空值；实际读回新 Active。
+  同一 S3 存储缺会话令牌不拦提交，缺适用的访问密钥仍拒绝；保留 SMB 凭据和 Webhook 签名密钥的拒绝路径。
+  分别核对无可信基线的完整替换、无关老对象缺项和停用副本。
   缺凭据的对象允许按原引用规则停用、移除；有引用阻断仍拒绝并指出相关对象。响应与审计不含凭据值。
 - **AC-04：测试不再拦发布，诊断和运行照旧。** Webhook 未测、测试失败、测试后修改表单均能直接保存合法输入；
   保存零发送，显式签名测试仍按原权限和表单范围发送。其他诊断仍可发现断网或配置欠缺；真实整理与通知投递
