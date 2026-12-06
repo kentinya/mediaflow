@@ -6,6 +6,11 @@ whole project or make unrelated refactors.
 
 Do not add defensive language or excessive explanations to plans, reviews, handoffs, replies, or product copy.
 
+Answer questions about MediaFlow behavior from the actual code and configuration. Trace the real
+path from an existing user or service entry point, and use test results only when verified.
+If the evidence does not establish the answer, say what is unconfirmed. Do not guess behavior,
+invent entry points, or use scenarios that cannot occur in real usage.
+
 ## Read before work
 
 Read this file, [Development Workflow](docs/development-workflow.md), committed `HEAD:SLICE.md`,
