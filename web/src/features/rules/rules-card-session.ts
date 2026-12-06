@@ -56,6 +56,16 @@ export function readRulesDialogSession(
   return { mode: "copy", family, sourceId: source };
 }
 
+export function rulesDialogSearch(
+  session: Exclude<RulesCardSession, { mode: "edit" }>,
+): Record<string, string> {
+  return {
+    section: session.family,
+    dialog: session.mode,
+    ...(session.mode === "copy" ? { source: session.sourceId } : {}),
+  };
+}
+
 /**
  * The inventory's own local presentation, remembered across the one route
  * change an Edit card makes (the workspace remounts behind the edit route).

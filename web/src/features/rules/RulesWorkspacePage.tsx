@@ -57,12 +57,13 @@ import {
   peekRulesList,
   readRulesDialogSession,
   rememberRulesList,
+  rulesDialogSearch,
+  rulesCardSubject,
   type RulesCardSession,
 } from "./rules-card-session";
 import {
-  clearPolicyLoginRecovery,
-  discardPolicyLoginRecoveryForOtherPrincipal,
-  policyLoginRecovery,
+  discardOtherPrincipalPolicyDraft,
+  otherPrincipalPolicySubject,
   policySubject,
   type RulePolicyAction,
 } from "./rules-policy-session";
@@ -429,13 +430,9 @@ export function RulesWorkspacePage({
   }, [recognitionNotice]);
 
   const [policyCard, setPolicyCard] = useState<{
-    entry: RulePolicyAction | null;
+    entry: RulePolicyAction;
     generation: number;
   } | null>(null);
-  const policyRecovery = policyLoginRecovery(principalId);
-  useEffect(() => {
-    discardPolicyLoginRecoveryForOtherPrincipal(principalId);
-  }, [principalId]);
   // Same-key reads cannot overlap in TanStack Query, but an older response
   // may still settle after a newer one if a transport ignores cancellation.
   // The generation guard keeps that late snapshot from replacing the current
@@ -504,15 +501,29 @@ export function RulesWorkspacePage({
     (section === "recognition"
       ? null
       : readRulesDialogSession(searchParams, section));
-  const policyEntry =
-    addressedPolicy ??
-    (policyCard?.generation === authGeneration
-      ? policyCard.entry?.family === section
+  const otherPolicySubject =
+    principalId === null ? null : otherPrincipalPolicySubject(principalId);
+  const foreignCard =
+    addressedPolicy !== null &&
+    rulesCardSubject(addressedPolicy) === otherPolicySubject;
+  const policyEntry = foreignCard
+    ? null
+    : (addressedPolicy ??
+      (policyCard?.generation === authGeneration &&
+      policyCard.entry.family === section
         ? policyCard.entry
-        : null
-      : policyRecovery?.entry.family === section
-        ? policyRecovery.entry
-        : null);
+        : null));
+  useEffect(() => {
+    if (principalId === null || otherPolicySubject === null) return;
+    discardOtherPrincipalPolicyDraft(principalId);
+    if (foreignCard)
+      void navigate({
+        to: "/rules",
+        search: rulesSectionSearch(section),
+        replace: true,
+        resetScroll: false,
+      });
+  }, [principalId, otherPolicySubject, foreignCard, navigate, section]);
 
   // Restore the remembered scroll before the first paint of this inventory
   // instance, and — only when a plain list return consumes the memory — hand
@@ -614,13 +625,23 @@ export function RulesWorkspacePage({
   };
 
   const openCreate = (family: RuleFormFamily, focusEntry = "add") => {
+    setRecognitionNotice(null);
     rememberListPosition(focusEntry, null);
-    openPolicy({ mode: "create", family });
+    void navigate({
+      to: "/rules",
+      search: rulesDialogSearch({ mode: "create", family }),
+      resetScroll: false,
+    });
   };
 
   const openCopy = (family: RuleFormFamily, sourceId: string) => {
+    setRecognitionNotice(null);
     rememberListPosition(`copy:${sourceId}`, null);
-    openPolicy({ mode: "copy", family, sourceId });
+    void navigate({
+      to: "/rules",
+      search: rulesDialogSearch({ mode: "copy", family, sourceId }),
+      resetScroll: false,
+    });
   };
 
   const openEdit = (family: RuleFormFamily, objectId: string) => {
@@ -706,8 +727,7 @@ export function RulesWorkspacePage({
   };
 
   const closePolicy = () => {
-    clearPolicyLoginRecovery(principalId);
-    setPolicyCard({ entry: null, generation: authGeneration });
+    setPolicyCard(null);
     if (addressedPolicy !== null) closeCard();
   };
 

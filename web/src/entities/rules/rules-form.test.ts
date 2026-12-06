@@ -41,6 +41,37 @@ describe("classification relative paths", () => {
   });
 });
 
+describe("naming templates with loader defaults", () => {
+  it("allows unconfigured templates but reports invalid configured ones", () => {
+    const movie = {
+      id: "movie",
+      name: "Movie",
+      mediaTypeMode: "movie",
+      directoryTemplate: "{{Movies}} {title}",
+    };
+    expect(validateRuleCandidate("namingPolicies", movie, authority)).toEqual(
+      [],
+    );
+    for (const template of [
+      "",
+      "{title",
+      "{title}}",
+      "{title:02}",
+      "{unknown}",
+      "Movies/{title}",
+    ])
+      expect(
+        validateRuleCandidate(
+          "namingPolicies",
+          { ...movie, episodeFilenameTemplate: template },
+          authority,
+        ),
+      ).toEqual([
+        expect.objectContaining({ field: "episodeFilenameTemplate" }),
+      ]);
+  });
+});
+
 describe("MetadataPolicy typed form fields", () => {
   it("never offers or submits the legacy media type control", () => {
     expect(authority.families.metadataPolicies.fields).not.toContain(

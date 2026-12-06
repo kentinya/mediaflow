@@ -486,6 +486,11 @@ export function parseTemplatePlaceholders(template: string): readonly {
 }[] {
   const found: { name: string; format: string; conversion: boolean }[] = [];
   for (let index = 0; index < template.length; index += 1) {
+    if (template[index] === "}") {
+      if (template[index + 1] === "}") index += 1;
+      else found.push({ name: "", format: "", conversion: false });
+      continue;
+    }
     if (template[index] !== "{") continue;
     if (template[index + 1] === "{") {
       // `{{` is an escaped literal brace, exactly as the backend formatter treats it.
@@ -493,8 +498,11 @@ export function parseTemplatePlaceholders(template: string): readonly {
       continue;
     }
     const end = template.indexOf("}", index + 1);
-    const body =
-      end === -1 ? template.slice(index + 1) : template.slice(index + 1, end);
+    if (end === -1) {
+      found.push({ name: "", format: "", conversion: false });
+      break;
+    }
+    const body = template.slice(index + 1, end);
     const colon = body.indexOf(":");
     const bang = body.indexOf("!");
     const nameEnd = Math.min(
@@ -506,7 +514,6 @@ export function parseTemplatePlaceholders(template: string): readonly {
       format: colon === -1 ? "" : body.slice(colon + 1),
       conversion: bang !== -1,
     });
-    if (end === -1) break;
     index = end;
   }
   return found;
@@ -514,6 +521,19 @@ export function parseTemplatePlaceholders(template: string): readonly {
 
 function asText(value: RuleFormValue | undefined): string {
   return typeof value === "string" ? value : "";
+}
+
+export function namingTemplateValue(
+  field: string,
+  value: Readonly<Record<string, RuleFormValue>>,
+  authority: RuleFormAuthority,
+): string {
+  const configured = value[field];
+  return asText(
+    configured === undefined
+      ? authority.families.namingPolicies.values[field]
+      : configured,
+  );
 }
 
 function asNumber(value: RuleFormValue | undefined): number | null {
@@ -605,21 +625,30 @@ export function validateRuleCandidate(
   }
   if (family === "namingPolicies") {
     for (const field of authority.enums.namingTemplates) {
-      const template = asText(value[field]);
+      const template = namingTemplateValue(field, value, authority);
       if (template === "") {
         issues.push({ field, message: "命名模板不能为空。" });
         continue;
       }
-      if (template.length > 4096)
+      if (new TextEncoder().encode(template).length > 4096)
         issues.push({ field, message: "命名模板过长。" });
       // Mirrors the backend renderer: one naming template is a single relative
       // component, so any path separator is rejected before the Save travels.
-      if (template.includes("/") || template.includes("\\"))
+      if (
+        /^[A-Za-z]:/.test(template) ||
+        template.includes("/") ||
+        template.includes("\\") ||
+        template.includes("\0")
+      )
         issues.push({
           field,
-          message: "命名模板只能是单个相对组件,不能包含路径分隔符。",
+          message: "命名模板必须是单个相对路径组件。",
         });
       for (const placeholder of parseTemplatePlaceholders(template)) {
+        if (placeholder.name === "") {
+          issues.push({ field, message: "命名模板中的花括号格式无效。" });
+          continue;
+        }
         if (placeholder.conversion) {
           issues.push({ field, message: "命名模板不支持类型转换符 !s/!r。" });
         }

@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -484,6 +484,7 @@ test.describe("Rules workspace experience (real Python)", () => {
             "操作超时，请以实际页面为准",
           );
           await expect(card).toHaveCount(0);
+          await expect(tab).toHaveURL(/\/rules\?section=namingPolicies$/);
           await tab.screenshot({
             path: testInfo.outputPath(`期限-${verb}.png`),
           });
@@ -698,16 +699,28 @@ test.describe("Rules workspace experience (real Python)", () => {
     }
   });
 
-  test("四类策略：重复 ID 留原卡，复制源被移除后不发布副本", async ({
+  test("四类策略：重复 ID 后刷新并修正，复制源被移除后不发布副本", async ({
     page,
     browser,
   }) => {
     const path = "/rules?section=namingPolicies";
-    const source = "policy-copy-source-proof";
+    const source = "123";
     const collection = "/api/operations/rules/objects/namingPolicies";
     await connectOn(page, path);
     const row = await addNamingPolicy(page, source, "复制原值");
     const calls = recordApiCalls(page);
+    const statuses: number[] = [];
+    page.on("response", (response) => {
+      if (
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === collection
+      )
+        statuses.push(response.status());
+    });
+    const active = async () =>
+      (await (await page.request.get("/api/operations/rules/inventory")).json())
+        .active;
+    const originalActive = await active();
     await page
       .getByRole("button", { name: "添加命名规则", exact: true })
       .click();
@@ -716,26 +729,56 @@ test.describe("Rules workspace experience (real Python)", () => {
     await add.getByLabel(/^名称/).fill("重复添加");
     await add.getByRole("button", { name: "保存", exact: true }).click();
     await expect(add.getByRole("alert")).toContainText("ID 已存在");
+    await page.reload();
+    await expect(add.getByRole("alert")).toContainText("ID 已存在");
     await expect(add.getByLabel(/^名称/)).toHaveValue("重复添加");
     await add.getByRole("button", { name: "取消", exact: true }).click();
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "放弃并关闭" })
       .click();
+    await expect(page).toHaveURL(/\/rules\?section=namingPolicies$/);
+    await page
+      .getByRole("button", { name: "添加命名规则", exact: true })
+      .click();
+    await expect(add.getByLabel(/^名称/)).toHaveValue("");
+    await add.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(add).toHaveCount(0);
+
     await row.getByRole("button", { name: "复制", exact: true }).click();
     const copy = page.getByRole("dialog", { name: /^复制命名规则/ });
     const copyId = copy.getByLabel(/^ID/);
     await copyId.fill(source);
+    await copy.getByLabel(/^名称/).fill("待修正副本");
     const save = copy.getByRole("button", { name: "保存", exact: true });
     await save.click();
     await expect(copy.getByRole("alert")).toContainText("ID 已存在");
+    await page.reload();
+    await expect(copy.getByRole("alert")).toContainText("ID 已存在");
+    await expect(copyId).toHaveValue(source);
+    await expect(copy.getByLabel(/^名称/)).toHaveValue("待修正副本");
+    expect(await active()).toEqual(originalActive);
+    expect(statuses).toEqual([409, 409]);
+    expect(
+      calls.filter((call) => call.path.endsWith("/objects/submission")),
+    ).toHaveLength(0);
+    await copyId.fill("policy-copy-corrected");
+    await save.click();
+    await expect(copy).toHaveCount(0);
+    const corrected = page.getByRole("row").filter({
+      has: page.locator('code[title="ID policy-copy-corrected"]'),
+    });
+    await expect(corrected).toContainText("待修正副本");
+
+    await row.getByRole("button", { name: "复制", exact: true }).click();
+    await expect(copy.getByLabel(/^名称/)).not.toHaveValue("待修正副本");
     await copyId.fill("policy-copy-new-proof");
     const otherContext = await browser.newContext();
     try {
       const other = await otherContext.newPage();
       await connectOn(other, path);
-      const otherRow = other.getByRole("row", {
-        name: /policy-copy-source-proof/,
+      const otherRow = other.getByRole("row").filter({
+        has: other.locator(`code[title="ID ${source}"]`),
       });
       await otherRow.getByRole("button", { name: "移除", exact: true }).click();
       await other
@@ -755,9 +798,120 @@ test.describe("Rules workspace experience (real Python)", () => {
         calls.filter(
           (call) => call.method === "POST" && call.path === collection,
         ),
-      ).toHaveLength(3);
+      ).toHaveLength(4);
+      expect(statuses).toEqual([409, 409, 200, 404]);
     } finally {
       await otherContext.close();
+    }
+  });
+
+  test("四类策略：示例 A／B 编辑刷新，改名保留原模板", async ({
+    page,
+    browser,
+  }) => {
+    const path = "/rules?section=namingPolicies";
+    const collection = "/api/operations/rules/objects/namingPolicies";
+    const example: {
+      namingPolicies: ({ id: string; mediaTypeMode: string } & Record<
+        string,
+        string
+      >)[];
+    } = JSON.parse(
+      await readFile(resolve("../config/strategy.example.json"), "utf-8"),
+    );
+    const templates: Record<string, RegExp> = {
+      directoryTemplate: /^电影目录模板/,
+      filenameTemplate: /^电影文件名模板/,
+      seriesDirectoryTemplate: /^剧集目录模板/,
+      seasonDirectoryTemplate: /^季度目录模板/,
+      episodeFilenameTemplate: /^单集文件名模板/,
+      multiEpisodeFileTemplate: /^多集文件名模板/,
+    };
+    await connectOn(page, path);
+    const calls = recordApiCalls(page);
+    const card = page.getByRole("dialog", { name: /^编辑命名规则/ });
+    const name = card.getByLabel(/^名称/);
+    const save = card.getByRole("button", { name: "保存", exact: true });
+    const row = (id: string) =>
+      page.getByRole("row").filter({
+        has: page.locator(`code[title="ID ${id}"]`),
+      });
+    const other = await browser.newContext();
+    try {
+      for (const { id, mediaTypeMode, ...original } of example.namingPolicies) {
+        const title = `示例 ${id} 改名`;
+        await row(id)
+          .getByRole("button", { name: "编辑", exact: true })
+          .click();
+        await expect(card.getByLabel("应用方式")).toHaveValue(mediaTypeMode);
+        for (const [field, label] of Object.entries(templates))
+          if (field in original)
+            await expect(card.getByLabel(label)).toHaveValue(original[field]);
+        await name.fill(title);
+
+        if (id === "B") {
+          const second = await other.newPage();
+          await connectOn(second, path);
+          await addNamingPolicy(second, "policy-refresh-other", "另一会话发布");
+        }
+        await page.reload();
+        await expect(name).toHaveValue(title);
+        if (id === "A") {
+          expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
+          const movieDirectory = card.getByLabel(templates.directoryTemplate);
+          await movieDirectory.fill("{title");
+          await save.click();
+          await expect(movieDirectory).toHaveAttribute("aria-invalid", "true");
+          await expect(card.getByRole("alert")).toContainText("花括号格式无效");
+          expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
+          await movieDirectory.fill(original.directoryTemplate);
+          await expect(
+            card.getByLabel(templates.seasonDirectoryTemplate),
+          ).toHaveValue("Season {season:02}");
+        } else {
+          await expect(save).toBeDisabled();
+          const testTab = card.getByRole("tab", { name: "单项测试" });
+          await expect(testTab).toBeDisabled();
+          await card.getByRole("button", { name: "核对当前配置" }).click();
+          await expect(card.getByRole("status")).toContainText(
+            "已核对当前配置",
+          );
+          await expect(name).toHaveValue(title);
+          await expect(testTab).toBeEnabled();
+        }
+
+        const written = page.waitForResponse(
+          (response) =>
+            response.request().method() === "PUT" &&
+            new URL(response.url()).pathname === `${collection}/${id}`,
+        );
+        await save.click();
+        const reply = await written;
+        expect(reply.status()).toBe(200);
+        expect((await reply.json()).state).toBe("COMMITTED");
+        await expect(row(id)).toContainText(title);
+        await expect(card).toHaveCount(0);
+        await page.reload();
+        await expect(card).toHaveCount(0);
+        await row(id)
+          .getByRole("button", { name: "编辑", exact: true })
+          .click();
+        await expect(name).toHaveValue(title);
+        await expect(card.getByLabel("应用方式")).toHaveValue(mediaTypeMode);
+        for (const [field, label] of Object.entries(templates))
+          if (field in original)
+            await expect(card.getByLabel(label)).toHaveValue(original[field]);
+        await card.getByRole("button", { name: "取消", exact: true }).click();
+        await expect(card).toHaveCount(0);
+      }
+      expect(
+        calls.filter((call) => call.method === "PUT").map((call) => call.path),
+      ).toEqual([`${collection}/A`, `${collection}/B`]);
+      expect(
+        calls.filter((call) => call.path.endsWith("/objects/submission")),
+      ).toHaveLength(0);
+    } finally {
+      await other.close();
     }
   });
 

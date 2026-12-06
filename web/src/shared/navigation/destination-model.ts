@@ -13,7 +13,10 @@ import {
   isRulesObjectId,
   readRecognitionViewId,
 } from "../../entities/rules/recognition-configuration";
-import { exactSearchStringToken } from "./exact-search-value";
+import {
+  exactSearchStringToken,
+  readExactSearchString,
+} from "./exact-search-value";
 import {
   isSafeOperationsSourceScope,
   parseOperationsReturnContext,
@@ -948,10 +951,10 @@ export function allowlistedDestinationSearch(
     if (allowed.has("section") && dialog === "create") {
       allowed.set("dialog", "create");
     } else if (allowed.has("section") && dialog === "copy") {
-      const source = current.get("source");
+      const source = readExactSearchString(current.get("source") ?? "");
       if (source !== null && isRulesObjectId(source)) {
         allowed.set("dialog", "copy");
-        allowed.set("source", source);
+        allowed.set("source", exactSearchStringToken(source));
       }
     }
     return allowed.toString().length > 0 ? allowed.toString() : null;

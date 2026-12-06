@@ -1,4 +1,7 @@
-import type { RuleFormFamily } from "../../entities/rules/rules-form";
+import type {
+  ActiveAuthorityIdentity,
+  RuleFormFamily,
+} from "../../entities/rules/rules-form";
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
 import type { FormValues } from "./RulesObjectForm";
 import { rulesCardSubject, type RulesCardSession } from "./rules-card-session";
@@ -26,32 +29,78 @@ export function policySubject(entry: RulePolicyAction) {
     : `${entry.mode}|${entry.family}|${entry.objectId}`;
 }
 
-interface PolicyLoginRecovery {
-  principal: string;
-  entry: RulesCardSession;
-  draft: FormValues;
+export interface PolicyDraftRead {
+  baseline: ActiveAuthorityIdentity;
   subjectDigest: string | null;
 }
 
-let recovery: PolicyLoginRecovery | null = null;
-registerPrincipalSessionDataCleaner(() => {
-  recovery = null;
-});
-
-export function retainPolicyForLogin(next: PolicyLoginRecovery) {
-  recovery = next;
+interface PolicyDraft {
+  principal: string;
+  subject: string;
+  values: FormValues;
+  read: PolicyDraftRead;
+  refusal?: string;
 }
 
-export function policyLoginRecovery(principal: string | null) {
-  return recovery?.principal === principal ? recovery : null;
+const DRAFT_KEY = "mediaflow.rules.policy-draft";
+
+function readDraft(): PolicyDraft | null {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY);
+    return raw === null ? null : (JSON.parse(raw) as PolicyDraft);
+  } catch {
+    return null;
+  }
 }
 
-export function clearPolicyLoginRecovery(principal: string | null) {
-  if (recovery?.principal === principal) recovery = null;
+function removeDraft() {
+  try {
+    sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // The form remains editable when browser storage is unavailable.
+  }
 }
 
-export function discardPolicyLoginRecoveryForOtherPrincipal(
-  principal: string | null,
+registerPrincipalSessionDataCleaner(removeDraft);
+
+export function readPolicyDraft(principal: string, entry: RulesCardSession) {
+  const draft = readDraft();
+  return draft?.principal === principal &&
+    draft.subject === rulesCardSubject(entry)
+    ? draft
+    : null;
+}
+
+export function storePolicyDraft(
+  principal: string,
+  entry: RulesCardSession,
+  values: FormValues,
+  { baseline, subjectDigest }: PolicyDraftRead,
+  refusal?: string,
 ) {
-  if (principal !== null && recovery?.principal !== principal) recovery = null;
+  const draft: PolicyDraft = {
+    principal,
+    subject: rulesCardSubject(entry),
+    values,
+    read: { baseline, subjectDigest },
+    refusal,
+  };
+  try {
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // The form keeps its current input in memory.
+  }
+}
+
+export function clearPolicyDraft(principal: string, entry: RulesCardSession) {
+  if (readPolicyDraft(principal, entry)) removeDraft();
+}
+
+export function otherPrincipalPolicySubject(principal: string) {
+  const draft = readDraft();
+  return draft && draft.principal !== principal ? draft.subject : null;
+}
+
+export function discardOtherPrincipalPolicyDraft(principal: string) {
+  if (otherPrincipalPolicySubject(principal) !== null) removeDraft();
 }

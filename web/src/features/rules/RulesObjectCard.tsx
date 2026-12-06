@@ -50,10 +50,11 @@ import {
 } from "./recognition-command-feedback";
 import { startRecognitionOpening } from "./recognition-view-opening";
 import {
+  clearPolicyDraft,
   isPolicyForm,
-  policyLoginRecovery,
-  policySubject,
-  retainPolicyForLogin,
+  readPolicyDraft,
+  storePolicyDraft,
+  type PolicyDraftRead,
   type RulePolicyAction,
 } from "./rules-policy-session";
 
@@ -66,12 +67,10 @@ const VERB = {
   remove: "移除",
 };
 
-interface PolicyOpeningData {
+interface PolicyOpeningData extends PolicyDraftRead {
   name: string;
-  baseline: ActiveAuthorityIdentity;
   authority?: RuleFormAuthority;
   values?: FormValues;
-  subjectDigest: string | null;
   references?: RuleReferenceImpact;
 }
 
@@ -209,26 +208,27 @@ export function RulesObjectCard({
   const titleId = useId();
   const authRejected = useRejectedAuthorityEntry();
   const { closing, beginClose } = useModalCardExit();
-  const recovery = policyLoginRecovery(principal);
-  const login =
-    recovery && policySubject(session) === policySubject(recovery.entry)
-      ? recovery
-      : null;
-  const loginSubjectDigest = useRef(login?.subjectDigest);
+  const [restored] = useState(() =>
+    canManage && isPolicyForm(session)
+      ? readPolicyDraft(principal, session)
+      : null,
+  );
+  const pairedRead = useRef<PolicyDraftRead | null>(restored?.read ?? null);
+  const retainedRefusal = useRef(restored?.refusal);
   const [opening, setOpening] = useState<Opening>({ kind: "reading" });
   const [override, setOverride] = useState<PolicyOpeningData | null>(null);
   const model = override ?? (opening.kind === "ready" ? opening.model : null);
-  const [draft, setDraft] = useState<FormValues | null>(login?.draft ?? null);
+  const [draft, setDraft] = useState<FormValues | null>(
+    restored?.values ?? null,
+  );
   const values = draft ?? model?.values;
   const [check, setCheck] = useState<"none" | "needed" | "changed" | "missing">(
-    login ? "needed" : "none",
+    "none",
   );
   const [comparison, setComparison] = useState<PolicyOpeningData | null>(null);
   const [reviewingCurrent, setReviewingCurrent] = useState(false);
   const [rereading, setRereading] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(
-    login ? "上次未执行。输入已保留，请先核对当前配置。" : null,
-  );
+  const [feedback, setFeedback] = useState<string | null>(null);
   const [focusFeedback, setFocusFeedback] = useState(0);
   const [signInNeeded, setSignInNeeded] = useState(false);
   const [issues, setIssues] = useState<ReadonlyMap<string, string>>(new Map());
@@ -258,6 +258,26 @@ export function RulesObjectCard({
           authRejected();
           return;
         }
+        if (result.kind === "ready" && restored) {
+          const code = authorityMatches(
+            restored.read.baseline,
+            result.value.baseline,
+          )
+            ? restored.refusal
+            : "configuration_version_conflict";
+          if (restored.refusal === "unauthorized") {
+            setCheck("needed");
+            setFeedback("上次未执行。输入已保留，请先核对当前配置。");
+          } else if (code) {
+            if (
+              code === "configuration_version_conflict" ||
+              code === "configuration_unavailable"
+            )
+              setCheck("needed");
+            if (code === "rules_object_not_found") setCheck("missing");
+            setFeedback(policyFailure(code, family));
+          }
+        }
         const shown = result.kind === "timeout" || result.shown;
         setLeavingMark(shown);
         setOpening(
@@ -273,7 +293,7 @@ export function RulesObjectCard({
       started.cancel();
       submissionCancel.current?.();
     };
-  }, [authRejected, token]);
+  }, [authRejected, family, restored, token]);
 
   useEffect(() => {
     if (!leavingMark) return;
@@ -282,23 +302,45 @@ export function RulesObjectCard({
   }, [leavingMark]);
 
   const dirty =
-    !!draft && JSON.stringify(draft) !== JSON.stringify(model?.values);
+    !!draft &&
+    (check !== "none" ||
+      JSON.stringify(draft) !== JSON.stringify(model?.values));
+  const clearDraft = () => {
+    pairedRead.current = null;
+    retainedRefusal.current = undefined;
+    if (isPolicyForm(session)) clearPolicyDraft(principal, session);
+    setDraft(null);
+  };
+  const retainDraft = (
+    candidate: FormValues,
+    read: PolicyDraftRead,
+    refusal?: string,
+  ) => {
+    if (!isPolicyForm(session)) return;
+    pairedRead.current = read;
+    retainedRefusal.current = refusal;
+    storePolicyDraft(principal, session, candidate, read, refusal);
+    setDraft(candidate);
+  };
   const formRef = useRef<HTMLDivElement | null>(null);
   const navigation = useRetainedFormNavigation({
     shouldBlock: () => !ended.current && (lockedRef.current || dirty),
     isBusy: () => lockedRef.current,
+    enableBeforeUnload: () => !ended.current && lockedRef.current,
   });
   const handoff = useFormExitHandoff({
     isDirty: () => dirty,
     isBusy: () => lockedRef.current,
     formRef,
-    onDiscard: () => setDraft(null),
+    onDiscard: clearDraft,
     onContinue: navigation.clear,
     exit: (intent, kind) => {
       ended.current = true;
       openingCancel.current?.();
-      if (kind === "clean") beginClose(intent);
-      else intent();
+      if (kind === "clean") {
+        clearDraft();
+        beginClose(intent);
+      } else intent();
     },
   });
   const pendingNav = useRef({ navigation, handoff });
@@ -337,14 +379,8 @@ export function RulesObjectCard({
   }, [focusFeedback]);
 
   const signInAgain = () => {
-    if (isPolicyForm(session) && values) {
-      retainPolicyForLogin({
-        principal,
-        entry: session,
-        draft: values,
-        subjectDigest: model?.subjectDigest ?? null,
-      });
-    }
+    const basis = pairedRead.current ?? model;
+    if (values && basis) retainDraft(values, basis, "unauthorized");
     authStore.setEntryNotice({
       kind: "warning",
       title: "登录已过期",
@@ -358,6 +394,7 @@ export function RulesObjectCard({
   };
 
   const reread = async () => {
+    const basis = pairedRead.current ?? model;
     setRereading(true);
     try {
       const latest = await readPolicyCard(token, session);
@@ -366,13 +403,14 @@ export function RulesObjectCard({
         setOverride(latest);
         setFeedback(null);
       } else if (
-        mode === "create" ||
-        (latest.subjectDigest !== null &&
-          latest.subjectDigest ===
-            (loginSubjectDigest.current ?? model?.subjectDigest))
+        values &&
+        basis &&
+        (mode === "create" ||
+          authorityMatches(latest.baseline, basis.baseline) ||
+          (latest.subjectDigest !== null &&
+            latest.subjectDigest === basis.subjectDigest))
       ) {
-        setDraft((current) => current ?? model?.values ?? null);
-        loginSubjectDigest.current = undefined;
+        retainDraft(values, latest);
         setOverride(latest);
         setCheck("none");
         setFeedback("已核对当前配置。输入已保留，请确认后保存。");
@@ -496,18 +534,24 @@ export function RulesObjectCard({
             form ||
             (!dispatched && (code === "unauthorized" || code === "forbidden"))
           ) {
+            if (form && values) retainDraft(values, model, code);
             lockedRef.current = false;
             setLocked(false);
             setProgress(false);
             setFeedback(policyFailure(code, family));
             setFocusFeedback((count) => count + 1);
             if (code === "unauthorized") setSignInNeeded(true);
-            if (code === "rules_object_not_found") setCheck("missing");
+            if (code === "rules_object_not_found") {
+              setCheck("missing");
+              setPanel("settings");
+            }
             if (
               code === "configuration_version_conflict" ||
               code === "configuration_unavailable"
-            )
+            ) {
               setCheck("needed");
+              setPanel("settings");
+            }
             if (code === "rules_invalid_field" || code === "rules_duplicate")
               setPanel("settings");
             return;
@@ -526,6 +570,7 @@ export function RulesObjectCard({
                   tone: "error",
                 };
         ended.current = true;
+        if (form) clearPolicyDraft(principal, session);
         beginClose(() => {
           onOutcome(
             notice,
@@ -620,9 +665,8 @@ export function RulesObjectCard({
                     setReviewingCurrent(true);
                     setPanel("settings");
                   } else if (comparison) {
-                    loginSubjectDigest.current = undefined;
                     setOverride(comparison);
-                    setDraft(null);
+                    clearDraft();
                     setComparison(null);
                     setFeedback(null);
                     setIssues(new Map());
@@ -690,7 +734,11 @@ export function RulesObjectCard({
                           role="tab"
                           aria-selected={panel === tab}
                           aria-controls={`${titleId}-${tab}`}
-                          disabled={locked || reviewingCurrent}
+                          disabled={
+                            locked ||
+                            reviewingCurrent ||
+                            (tab === "test" && check !== "none")
+                          }
                           onClick={() => setPanel(tab)}
                         >
                           {tab === "settings" ? "设置" : "单项测试"}
@@ -732,11 +780,24 @@ export function RulesObjectCard({
                         values={formValues}
                         issues={reviewingCurrent ? new Map() : issues}
                         editing={mode === "edit"}
-                        disabled={!canManage || locked || reviewingCurrent}
+                        disabled={
+                          !canManage || locked || rereading || reviewingCurrent
+                        }
                         onSubdialogChange={setSubdialogOpen}
                         onChange={(field, value) => {
                           const next = { ...formValues, [field]: value };
-                          setDraft(next);
+                          if (
+                            check === "none" &&
+                            JSON.stringify(next) ===
+                              JSON.stringify(model.values)
+                          )
+                            clearDraft();
+                          else
+                            retainDraft(
+                              next,
+                              pairedRead.current ?? model,
+                              retainedRefusal.current,
+                            );
                           if (issues.size) {
                             const remaining = validateRuleCandidate(
                               family,

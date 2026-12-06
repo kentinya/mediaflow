@@ -67,6 +67,7 @@ interface RetainedNavigationTarget {
 
 interface UseRetainedFormNavigationOptions {
   readonly shouldBlock: () => boolean;
+  readonly enableBeforeUnload?: () => boolean;
   /** A command in flight always wins; its navigation is dropped, not held. */
   readonly isBusy?: () => boolean;
 }
@@ -93,8 +94,13 @@ export function useRetainedFormNavigation(
   });
 
   const shouldBlock = useCallback(() => optionsRef.current.shouldBlock(), []);
+  const enableBeforeUnload = useCallback(
+    () => optionsRef.current.enableBeforeUnload?.() ?? true,
+    [],
+  );
   const blocker = useBlocker({
     shouldBlockFn: shouldBlock,
+    enableBeforeUnload,
     withResolver: true,
   });
   const blockerRef = useRef(blocker);

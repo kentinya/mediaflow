@@ -27,6 +27,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  namingTemplateValue,
   type RuleFormAuthority,
   type RuleFormFamily,
   type RuleFormValue,
@@ -469,7 +470,7 @@ export function RulesObjectForm({
       error={issue(field)}
       required={required}
       disabled={disabled}
-      value={textOf(values[field])}
+      value={namingTemplateValue(field, values, authority)}
       variables={authority.enums.namingVariables}
       onChange={(next) => onChange(field, next)}
     />

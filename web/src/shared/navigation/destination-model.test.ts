@@ -347,6 +347,12 @@ describe("destination model", () => {
           "section=namingPolicies&dialog=copy&source=C&revision=sha256:abc",
         ),
       ).toBe("section=namingPolicies&dialog=copy&source=C");
+      expect(
+        allowlistedDestinationSearch(
+          "/rules",
+          "section=namingPolicies&dialog=copy&source=%22123%22",
+        ),
+      ).toBe("section=namingPolicies&dialog=copy&source=%22123%22");
       // The source keeps exactly the backend rules identifier contract,
       // including `+`, internal space, `@` and dots.
       for (const source of [
