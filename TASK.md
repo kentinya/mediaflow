@@ -10,7 +10,7 @@
 Task ID: 61.4
 Task Type: SLICE
 Parent Slice: 61
-Status: IN PROGRESS
+Status: FIX REQUIRED
 Task Base: 07785fc3af4670b265203b98c8f14ef165727dd5
 Difficulty: High
 Test Level: T4
@@ -97,4 +97,35 @@ Developer 和 B 正常轮次测试少于各自轮次用时的一半；未完成�
 不重做 Task 61.3 已验收的识别界面，不改选库、规则计算、Provider、Storage、Files、Automation 或系统设置语义；
 不做旧库迁移、部署或令牌功能开发。四类策略完成后，AC-06 由 B 在同一候选执行 Slice 61／62 组合验收。
 
-Next Action: DEVELOPER IMPLEMENT TASK 61.4
+### B 复核 — FIX REQUIRED
+
+- 范围 `07785fc3af4670b265203b98c8f14ef165727dd5..2e449b4252f47530a5b9a94ce129884fea7b502d`。从干净的 `main` 开始复核。
+- P1 · 恢复正常编辑与明确拒绝后的输入。编辑命名规则改名后刷新，同一张卡读回的是已发布名称。
+  从命名规则行复制，使用重复 ID 保存，真实 API 返回 409，卡内保留输入。刷新后卡片消失，重开副本只显示初始值。
+  全程只有第一次提交，生效配置保持原版。
+- P1 · 让示例中的单类型命名规则可以编辑。在命名规则清单编辑示例 A，仅改名称并保存，卡片要求补齐四项剧集模板，
+  点击保存没有发出请求。A 的应用方式是电影，名称修改应能沿现有保存入口生效并在同一行读回。
+
+#### 本轮开发指导
+
+1. 在 `RulesWorkspacePage.tsx` 恢复添加、复制的可返回地址，继续使用现有 Edit 地址。在 `RulesObjectCard.tsx`
+   恢复同一登录身份、同一表单的可纠正输入，并与原对象或复制源及生效版本一起保存。普通刷新或明确拒绝后刷新，
+   从同一入口继续输入。版本已变时沿原卡核对后再保存。明确放弃、发布成功或八秒超时时删除该次候选和开卡地址；
+   超时后刷新只读清单。
+2. 在 `validateRuleCandidate` 与 `RulesObjectForm.tsx` 按现有命名加载器的默认值和模板校验处理未配置项。
+   支持当前配置示例里的电影 A 和剧集 B，改名时保留已配置模板和应用方式。真正非法的模板在对应字段提示，
+   继续使用现有策略发布与回执。
+3. Developer 跑 `web/` 的
+   `npm run test -- run src/features/rules/RulesEditPage.test.tsx src/features/rules/RulesWorkspacePage.test.tsx`、
+   `npm run typecheck` 和 `npm run build`。在已有生产浏览器用例中覆盖普通编辑刷新、复制重复 ID 后刷新并改正、
+   示例 A／B 改名保存及原模板读回。用 `npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts -g '四类策略.*(刷新|重复 ID|示例)'`
+   复验这些旅程、六类超时与刷新。记录实际写入次数和结果。
+
+本轮生产 Web／Python／SQLite 专项 2 项通过，覆盖开卡后新增引用拒绝旧移除确认、四类策略截图生成和整理策略保存读回。
+另核对了窄屏深色命名卡和固定稿，并复现以上两项阻塞。证据位于本地
+`.git/validation-evidence/2e449b4252f47530a5b9a94ce129884fea7b502d/b-task61.4/`。
+
+Slice 61 仍为 ACTIVE。首启与五标签、配置包和设置退役、识别选库及下游消费沿用前序 Task 的验收记录。
+四类策略的恢复和编辑阻塞 AC-02／04。候选的完整视觉与动效、T4 和 Slice 62 组合 AC-06 待 B 复核修正候选。
+
+Next Action: DEVELOPER CORRECT TASK 61.4
