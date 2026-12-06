@@ -79,7 +79,7 @@ and manual organizing retains the actor in its consumed exact execution authoriz
 Unchanged schedules keep their original authorization across unrelated publication. Isolated
 Slice 62 used runtime schema and store origin 61; the accepted integrated candidate uses 62.
 Configuration schema stays 12. Applicability checks precede writes; older stores and backups
-are not converted. [Combined acceptance](../SLICE.md#a-final-review--slice-62--pass--closed).
+are not converted. [Combined acceptance](https://github.com/kentinya/mediaflow/blob/e553aae7c5723bd7e6182bc11dabee28db66330b/SLICE.md#a-final-review--slice-62--pass--closed).
 
 ## CURRENT — Unified recognition configuration (Slice 61 PASS / CLOSED)
 

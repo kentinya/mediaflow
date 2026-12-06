@@ -89,7 +89,7 @@ Runtime settings show published values and confirmed use separately under `V2-TA
 
 `V2-AUTH-003–005/007–009` and `REQ-SAFE-005/006/008` continue to govern the single Web
 administrator, per-action authorization and execution boundaries. This replaces the former
-analysis scope. [Combined acceptance and separate Slice 62 decision](../SLICE.md#a-final-review--slice-62--pass--closed).
+analysis scope. [Combined acceptance and separate Slice 62 decision](https://github.com/kentinya/mediaflow/blob/e553aae7c5723bd7e6182bc11dabee28db66330b/SLICE.md#a-final-review--slice-62--pass--closed).
 
 | ID | Requirement | Acceptance meaning |
 |---|---|---|
@@ -862,5 +862,5 @@ and object displays, including rules in on-page configuration previews. The shar
 Rules directly. A fresh database gets an empty-business Active at production API startup after
 applicability and lease checks, replacing manual initialization. Account setup, general diagnostics,
 complete configuration-package transfer and explicit authorized recovery remain available.
-See the [accepted contract](../SLICE.md#a-final-review--pass--closed) and
+See the [accepted contract](https://github.com/kentinya/mediaflow/blob/e553aae7c5723bd7e6182bc11dabee28db66330b/SLICE.md#a-final-review--pass--closed) and
 [operator journey](product-experience.md#recognition-and-rules).

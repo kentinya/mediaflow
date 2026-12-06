@@ -8,17 +8,17 @@ workflow authority. Closure rules live only in
 
 ## Current development pointer
 
-[Slices 61 and 62](../SLICE.md) are **PASS / CLOSED**. [No active implementation Task](../TASK.md).
+[Slice 64](../SLICE.md) is **PLANNED**. [No active implementation Task](../TASK.md).
 
 ## Latest accepted closures — Slices 61 and 62
 
 - **Slice 61:** Five Rules tabs, one recognition identity and destination, classification-relative
   paths, storage-free Rules complete-flow checks, and exact, non-replaying command feedback.
   System Settings keeps general diagnostics and complete package transfer.
-  [Independent A Final Review](../SLICE.md#a-final-review--pass--closed).
+  [Independent A Final Review](https://github.com/kentinya/mediaflow/blob/e553aae7c5723bd7e6182bc11dabee28db66330b/SLICE.md#a-final-review--pass--closed).
 - **Slice 62:** Two scoped API tokens under the sole Web administrator. New requests check current
   authority; admitted work and enabled schedules continue within their original authorized scope.
-  [Independent A Final Review](../SLICE.md#a-final-review--slice-62--pass--closed).
+  [Independent A Final Review](https://github.com/kentinya/mediaflow/blob/e553aae7c5723bd7e6182bc11dabee28db66330b/SLICE.md#a-final-review--slice-62--pass--closed).
 
 Both were accepted on the combined candidate for fresh deployment and same-version reopen/restore.
 B Closure Packets: `bd94d54a:TASK.md` (combined) and `d4ec4231:TASK.md` (isolated Slice 62).

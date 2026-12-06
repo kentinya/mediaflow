@@ -949,7 +949,7 @@ Earlier rule shapes and database versions are unsupported, not converted.
 <a name="current--organizing-rules-dialogs-and-readability-slice54-pass--closed"></a>
 
 [Slice 54's accepted card foundation](https://github.com/kentinya/mediaflow/blob/05b51268f60f8cc932f6c71d9cfa1efac1227b3e/SLICE.md#a-final-review--pass--closed)
-is retained where the [Slice 61 acceptance](../SLICE.md#a-final-review--pass--closed) did not replace it.
+is retained where the [Slice 61 acceptance](https://github.com/kentinya/mediaflow/blob/e553aae7c5723bd7e6182bc11dabee28db66330b/SLICE.md#a-final-review--pass--closed) did not replace it.
 
 ## Real Storage Files
 
