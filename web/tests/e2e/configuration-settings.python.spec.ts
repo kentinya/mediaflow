@@ -1863,14 +1863,12 @@ test("[Task63.1][Task63.4][Task63.5] Settings retains a refused document and rec
     events: ["task.completed"],
     enabled: true,
   };
-  candidate.webhooks = [...(candidate.webhooks ?? []), webhook];
-  const refused = JSON.stringify({
-    ...candidate,
-    webhooks: [
-      ...(original.webhooks ?? []),
-      { ...webhook, secretEnv: "invalid env reference" },
-    ],
-  });
+  const badReference = "invalid env reference";
+  candidate.webhooks = [
+    ...(candidate.webhooks ?? []),
+    { ...webhook, secretEnv: badReference },
+  ];
+  const refused = JSON.stringify(candidate);
   await connectOn(page, "/configuration");
   await openSection(page, "配置工具");
   const input = page.getByLabel("导入完整配置 JSON");
@@ -1881,15 +1879,33 @@ test("[Task63.1][Task63.4][Task63.5] Settings retains a refused document and rec
     (response) => new URL(response.url()).pathname === PUBLISH_PATH,
   );
   await apply.click();
-  expect((await refusal).status()).toBe(400);
-  await expect(
-    page
-      .getByRole("region", { name: "导入配置" })
-      .getByRole("alert")
-      .filter({ hasText: /后端拒绝了本次操作/ }),
-  ).toBeVisible();
+  const refusalResponse = await refusal;
+  expect(refusalResponse.status()).toBe(400);
+  const error = await refusalResponse.json();
+  expect(error).toMatchObject({
+    error: {
+      code: "invalid_request",
+      details: {
+        objectKind: "Webhook",
+        field: "secretEnv",
+        reason: "invalid_environment_variable_name",
+      },
+    },
+  });
+  expect(JSON.stringify(error)).not.toContain(badReference);
+  const alert = page
+    .getByRole("region", { name: "导入配置" })
+    .getByRole("alert")
+    .filter({ hasText: /Webhook 的 secretEnv 必须是合法的环境变量名/ });
+  await expect(alert).toContainText("本次未发布");
+  await expect(alert).toContainText("请在保留的 JSON 中修正后再次应用");
+  await expect(alert).not.toContainText(badReference);
   await expect(input).toHaveValue(refused);
-  expect((await activeSettings(request)).revisionId).toBe(initial.revisionId);
+  expect(await activeSettings(request)).toMatchObject({
+    revisionId: initial.revisionId,
+    revisionVersion: initial.revisionVersion,
+    revisionDigest: initial.revisionDigest,
+  });
 
   const submissions: string[] = [];
   const verified: string[] = [];
@@ -1910,7 +1926,12 @@ test("[Task63.1][Task63.4][Task63.5] Settings retains a refused document and rec
     else await route.abort();
   });
 
-  await input.fill(JSON.stringify(candidate));
+  await input.fill(
+    (await input.inputValue()).replace(
+      JSON.stringify(badReference),
+      JSON.stringify(webhook.secretEnv),
+    ),
+  );
   await apply.click();
   await expect(page.getByText(/无法完成只读核实；写入保持阻止/)).toBeVisible();
   await expect(apply).toBeDisabled();

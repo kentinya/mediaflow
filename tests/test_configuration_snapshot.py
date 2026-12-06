@@ -2633,9 +2633,20 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                 status, denied = publish_document(api, document, replace=True, token="viewer-token")
                 self.assertEqual(status, 403, denied)
                 invalid = json.loads(json.dumps(document))
-                invalid["webhooks"][0]["secretEnv"] = "invalid env reference"
+                bad_reference = "invalid env reference"
+                invalid["webhooks"][0]["secretEnv"] = bad_reference
                 status, refused = publish_document(api, invalid, replace=True)
                 self.assertEqual(status, 400, refused)
+                self.assertEqual(refused["error"]["code"], "invalid_request")
+                self.assertEqual(
+                    refused["error"]["details"],
+                    {
+                        "objectKind": "Webhook",
+                        "field": "secretEnv",
+                        "reason": "invalid_environment_variable_name",
+                    },
+                )
+                self.assertNotIn(bad_reference, json.dumps(refused))
                 self.assertEqual(service.last_known_active()["revisionId"], active.revision_id)
                 self.assertEqual(
                     repository._connection.execute(

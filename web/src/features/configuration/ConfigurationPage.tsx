@@ -1893,17 +1893,12 @@ export function ConfigurationPage() {
   const importFailureMessage = (error: unknown): string => {
     if (
       error instanceof ConfigurationApiError &&
-      error.code === "configuration_credential_missing"
+      error.code === "invalid_request" &&
+      error.details?.objectKind === "Webhook" &&
+      error.details.field === "secretEnv" &&
+      error.details.reason === "invalid_environment_variable_name"
     ) {
-      const details = error.details;
-      const kind = text(details?.objectKind, "");
-      const id = text(details?.objectId, "");
-      const variables = stringList(details?.environmentVariables);
-      const names =
-        details?.anyOf === true
-          ? `${variables.join(" 或 ")}（设置任一项）`
-          : variables.join("、");
-      return `${kind}「${id}」缺少部署凭据：${names}。本次未发布，输入已保留。请设置所列环境变量并重新加载服务环境，再次应用。`;
+      return "Webhook 的 secretEnv 必须是合法的环境变量名：以英文字母或下划线开头，只含英文字母、数字和下划线。本次未发布，请在保留的 JSON 中修正后再次应用。";
     }
     const failure = configurationMutationFailure(error, "import");
     const nextAction =

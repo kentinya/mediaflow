@@ -43,6 +43,7 @@ from mediaflow.application.configuration_objects import (
     WebhookIdentifierInUse,
 )
 from mediaflow.application.configuration_snapshot import (
+    InvalidWebhookSecretReference,
     ManagedConfigurationService,
 )
 from mediaflow.application.direct_file_commands import (
@@ -1624,6 +1625,15 @@ class MediaFlowApi:
                 400,
                 "invalid_request",
                 redact_manual_text(error),
+                details=(
+                    {
+                        "objectKind": "Webhook",
+                        "field": "secretEnv",
+                        "reason": "invalid_environment_variable_name",
+                    }
+                    if isinstance(error, InvalidWebhookSecretReference)
+                    else None
+                ),
             )
         except Exception:
             # One bounded, secret-free diagnostic only: the operator-facing JSON

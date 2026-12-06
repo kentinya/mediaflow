@@ -8,7 +8,7 @@ Task 63.4 的 B PASS 按原合同保留；复核记录及按新合同重评的�
 Task ID: 63.5
 Task Type: SLICE
 Parent Slice: 63
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: a2ae52e16970b0a3fa67ffbea3cf44ecc1a2499f
 Difficulty: Medium
 Test Level: T4
@@ -129,3 +129,12 @@ T4 全量门禁待修正后执行。
 2. 更新 `configuration-settings.python.spec.ts` 中现有的 `[Task63.5]` 用例：断言拒绝原因点到字段、输入仍在且 Active 不变，
    将原输入中的变量名修正后应用，保留缺凭据成功读回、丢回包与同一请求只读核对的原断言。
    运行本 Task 的配置工具浏览器命令及所改后端／Web 的直接受影响检查。
+
+### Developer — 修正交接
+
+完整 JSON 发布仍以 400 拒绝非法 `secretEnv`，并返回字段和格式原因，不回显输入值。配置工具指出要修正
+的字段、保留 JSON；变量名合法但未设置时仍可发布。并发基线和丢回包核对不变。
+
+受影响的 Python 用例 73 个、配置工具 Web 单测 27 个、真实 Chromium 用例 2 个通过。构建、类型检查和
+改动文件检查通过。日志位于 Git 公共目录的 `validation-evidence/task-63.5-developer-fix/`。
+T4 全量回归和独立验收交 B。

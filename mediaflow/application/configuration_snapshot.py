@@ -196,6 +196,10 @@ def _validate_publication_dependencies(
             )
 
 
+class InvalidWebhookSecretReference(ValueError):
+    """A full-document candidate has an invalid Webhook secretEnv field."""
+
+
 class ManagedConfigurationService:
     """Stages, validates, and atomically publishes runtime configuration revisions.
 
@@ -927,6 +931,10 @@ class ManagedConfigurationService:
         try:
             runtime = self._loader(copy.deepcopy(normalized))
         except Exception as error:
+            if isinstance(error, ValueError) and error.args == (
+                "Webhook secretEnv must be a valid environment variable name",
+            ):
+                raise InvalidWebhookSecretReference(str(error)) from error
             raise ValueError(
                 f"configuration candidate is not runtime-valid: {_bounded_error(error)}"
             ) from error
