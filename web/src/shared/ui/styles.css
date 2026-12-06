@@ -20502,3 +20502,181 @@ html[data-appearance-scheme="dark"]
   min-width: 24px;
   min-height: 24px;
 }
+
+/* --- One bounded card opening (Slice64) ---------------------------------- */
+/* Every operator-invoked read-only card shares this opening: the first half
+   second shows nothing, a fast read opens the complete card directly, a slow
+   read paints one compact 424x194 loading card whose mark stays for at least
+   two seconds, and the same card then hands over to the real content. The
+   compact shell matches the approved design. */
+.mf-card-opening-surface,
+.mf-card-opening-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+
+.mf-card-opening-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 7px;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.mf-card-opening-spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid
+    color-mix(in srgb, var(--theme-accent, #8065eb) 22%, transparent);
+  border-top-color: var(--theme-accent, #8065eb);
+  border-radius: 50%;
+  animation: mf-card-opening-spin 850ms linear infinite;
+}
+
+.mf-card-opening-error {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  color: #df464f;
+}
+
+.mf-card-opening-status.is-leaving {
+  z-index: 1;
+  pointer-events: none;
+  animation: mf-card-opening-out 240ms cubic-bezier(0.24, 0.65, 0.35, 1) both;
+}
+
+.mf-card-opening-content.is-entering {
+  animation: mf-card-opening-in 240ms cubic-bezier(0.24, 0.65, 0.35, 1) both;
+}
+
+.mf-card-opening-dismiss {
+  margin-inline-start: auto;
+}
+
+@keyframes mf-card-opening-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mf-card-opening-out {
+  to {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes mf-card-opening-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The compact opening card: one 424x194 shell. */
+.mf-modal-card.mf-card-opening-compact {
+  width: min(424px, 100vw - 32px);
+  height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+}
+
+.mf-modal-card.mf-card-opening-compact > .mf-modal-header > div {
+  min-width: 0;
+}
+
+/* The detail and form openings keep their own header rhythm; the lifecycle
+   opening keeps its compact confirmation header — all at the same 424x194
+   shell. */
+.mf-modal-card.mf-card-opening-compact.is-detail > .mf-modal-header {
+  padding: 12px 14px 10px;
+}
+
+.mf-modal-card.mf-card-opening-compact.is-detail > .mf-modal-header h2 {
+  font-size: 19px;
+  line-height: 1.3;
+}
+
+.mf-modal-card.mf-card-opening-compact.is-drawer > .mf-modal-header {
+  padding: 12px 14px 10px;
+}
+
+.mf-modal-card.mf-card-opening-compact.is-drawer > .mf-modal-header h2 {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.mf-modal-card.mf-card-opening-compact.is-lifecycle > .mf-modal-header {
+  padding: 10px 14px 8px;
+}
+
+.mf-modal-card.mf-card-opening-compact.is-lifecycle > .mf-modal-header h2 {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.mf-modal-card.mf-card-opening-compact > .mf-modal-header p {
+  overflow: hidden;
+  margin-top: 2px;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mf-modal-card.mf-card-opening-compact .mf-card-opening-body {
+  padding: 0;
+}
+
+.mf-modal-card.mf-card-opening-compact > .mf-modal-footer {
+  min-height: 52px;
+  padding: 8px 14px;
+}
+
+.mf-modal-card.mf-card-opening-compact.is-lifecycle > .mf-modal-footer {
+  min-height: 53px;
+  padding: 7px 14px 8px;
+}
+
+/* While the same card hands the compact stage over to real content, the
+   leaving loading mark stays in the header band instead of following the
+   growing card into the middle of the details. */
+.mf-card-opening-expanding .mf-card-opening-status.is-leaving,
+.mf-modal-card.mf-card-opening-compact.mf-card-opening-expanding
+  .mf-card-opening-status.is-leaving {
+  max-height: 75px;
+}
+
+.mf-card-opening-transition {
+  transition:
+    height 280ms cubic-bezier(0.24, 0.65, 0.35, 1),
+    width 280ms cubic-bezier(0.24, 0.65, 0.35, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-card-opening-spinner,
+  .mf-card-opening-content.is-entering,
+  .mf-card-opening-transition {
+    animation: none;
+    transition: none;
+  }
+
+  .mf-card-opening-status.is-leaving {
+    display: none;
+    animation: none;
+  }
+}

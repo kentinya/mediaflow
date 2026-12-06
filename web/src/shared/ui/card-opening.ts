@@ -1,0 +1,127 @@
+/**
+ * One bounded opening for an operator-invoked read-only card.
+ *
+ * From the moment the operator asks for the card, the first half second shows
+ * no process at all: a read that finishes inside that window opens the
+ * complete card directly. A slower read shows one compact loading card, which
+ * stays on screen for at least two seconds, and only then hands the same card
+ * over to the real content. A read that has not finished within eight seconds
+ * is reported as a timeout, and one that fails is reported as a failure.
+ *
+ * One opening delivers exactly one outcome. Closing, leaving the page or
+ * switching to another subject cancels it and aborts its transport, and an
+ * answer that arrives after the cancel, the timeout or another subject is
+ * dropped instead of opening a stale card. Every read of one opening shares
+ * the same deadline and signal.
+ */
+
+export const CARD_OPENING_REVEAL_MS = 500;
+export const CARD_OPENING_MINIMUM_MS = 2_000;
+export const CARD_OPENING_DEADLINE_MS = 8_000;
+/** One frame of allowance keeps the painted indicator visible for its minimum. */
+export const CARD_OPENING_PAINT_ALLOWANCE_MS = 20;
+/** How long the leaving loading mark keeps its own exit. */
+export const CARD_OPENING_CROSSFADE_MS = 240;
+
+export type CardOpeningOutcome<T> =
+  | {
+      readonly kind: "ready";
+      readonly value: T;
+      /** The compact loading card was already on screen for this outcome. */
+      readonly shown: boolean;
+    }
+  | {
+      readonly kind: "failed";
+      readonly error: unknown;
+      readonly shown: boolean;
+    }
+  | { readonly kind: "timeout" };
+
+export interface CardOpening {
+  /** Stop the opening; no further loading or outcome is delivered. */
+  cancel(): void;
+}
+
+type Timer = ReturnType<typeof setTimeout>;
+
+export function startCardOpening<T>(
+  read: (signal: AbortSignal) => Promise<T>,
+  onLoading: () => void,
+  onOutcome: (outcome: CardOpeningOutcome<T>) => void,
+): CardOpening {
+  const started = performance.now();
+  const timers: Timer[] = [];
+  const controller = new AbortController();
+  let settled = false;
+  let shown = false;
+  let minimumElapsed = false;
+  let waitingOutcome: (() => void) | null = null;
+
+  const stopTimers = () => {
+    for (const timer of timers) clearTimeout(timer);
+    timers.length = 0;
+  };
+
+  const deliver = (outcome: CardOpeningOutcome<T>) => {
+    settled = true;
+    stopTimers();
+    if (outcome.kind !== "ready") controller.abort();
+    onOutcome(outcome);
+  };
+
+  timers.push(
+    setTimeout(
+      () => {
+        shown = true;
+        onLoading();
+        // The painted indicator keeps its own minimum time even when the
+        // answer already arrived: the handoff waits for this one timer.
+        timers.push(
+          setTimeout(() => {
+            minimumElapsed = true;
+            const pending = waitingOutcome;
+            waitingOutcome = null;
+            pending?.();
+          }, CARD_OPENING_MINIMUM_MS + CARD_OPENING_PAINT_ALLOWANCE_MS),
+        );
+      },
+      Math.max(0, CARD_OPENING_REVEAL_MS - (performance.now() - started)),
+    ),
+  );
+
+  timers.push(
+    setTimeout(
+      () => {
+        if (settled) return;
+        deliver({ kind: "timeout" });
+      },
+      Math.max(0, CARD_OPENING_DEADLINE_MS - (performance.now() - started)),
+    ),
+  );
+
+  const settle = (outcome: CardOpeningOutcome<T>) => {
+    if (settled) return;
+    if (!shown || minimumElapsed) {
+      deliver(outcome);
+      return;
+    }
+    waitingOutcome = () => deliver(outcome);
+  };
+
+  void Promise.resolve()
+    .then(() => read(controller.signal))
+    .then(
+      (value) => settle({ kind: "ready", value, shown }),
+      (error: unknown) => settle({ kind: "failed", error, shown }),
+    );
+
+  return {
+    cancel: () => {
+      if (settled) return;
+      settled = true;
+      stopTimers();
+      waitingOutcome = null;
+      controller.abort();
+    },
+  };
+}

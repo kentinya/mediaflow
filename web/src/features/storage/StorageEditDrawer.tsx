@@ -25,6 +25,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../../shared/ui/Icons";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { ModalCardShell, useModalLayer } from "../../shared/ui/modal-card";
+import {
+  CardOpeningSurface,
+  type CardOpeningViewPhase,
+} from "../../shared/ui/CardOpening";
 import { useConfirmedStorageExit } from "./confirmed-storage-exit";
 import {
   FormDiscardConfirmation,
@@ -98,6 +102,16 @@ export function copyStorageContent(
 
 interface Props {
   readonly open: boolean;
+  /**
+   * The slow/compact stage of this opening. `ready` renders the full form;
+   * `reading` is the first half second, which shows nothing.
+   */
+  readonly opening: {
+    readonly phase: CardOpeningViewPhase | "ready" | "reading";
+    readonly shown: boolean;
+    /** What this opening will become, before its content is ready. */
+    readonly kind: "add" | "edit" | "copy";
+  };
   readonly editing: boolean;
   readonly copying: boolean;
   readonly copySourceId?: string;
@@ -198,6 +212,7 @@ function OptionInput({
 
 export function StorageEditCard({
   open,
+  opening,
   editing,
   copying,
   copySourceId,
@@ -307,7 +322,26 @@ export function StorageEditCard({
     [values, editing],
   );
 
-  if (!open) return null;
+  const openingPhase = opening.phase;
+  // A failed or timed-out opening is its own compact card and has no form
+  // behind it. `reading` shows nothing at all during the first half second;
+  // a ready opening is the real opened form.
+  if (!open && (openingPhase === "ready" || openingPhase === "reading")) {
+    return null;
+  }
+  const compactOpening = openingPhase !== "ready";
+  const openingTitle =
+    opening.kind === "edit"
+      ? "编辑存储"
+      : opening.kind === "copy"
+        ? "复制存储"
+        : "添加存储";
+  const openingCloseLabel =
+    opening.kind === "edit"
+      ? "关闭编辑存储"
+      : opening.kind === "copy"
+        ? "关闭复制存储"
+        : "关闭添加存储";
   const actionsLocked = saving || closing || !handoff.formActive;
 
   const setOption = (key: string, value: StorageFieldValue) => {
@@ -433,436 +467,470 @@ export function StorageEditCard({
       inert={handoff.formInert}
       busy={saving}
       title={
-        editing
-          ? "编辑存储"
-          : copying
-            ? `复制存储 · ${copySourceName ?? content.values.name}`
-            : "添加存储"
+        compactOpening
+          ? openingTitle
+          : editing
+            ? "编辑存储"
+            : copying
+              ? `复制存储 · ${copySourceName ?? content.values.name}`
+              : "添加存储"
       }
       titleId="mf-storage-edit-title"
       accessibleName={
-        editing
-          ? `编辑存储 ${content.values.id}`
-          : copying
-            ? "复制存储"
-            : "添加存储"
+        compactOpening
+          ? openingTitle
+          : editing
+            ? `编辑存储 ${content.values.id}`
+            : copying
+              ? "复制存储"
+              : "添加存储"
       }
       description={null}
-      closeLabel={
-        editing ? "关闭编辑存储" : copying ? "关闭复制存储" : "关闭添加存储"
-      }
+      closeLabel={openingCloseLabel}
       closeDisabled={actionsLocked}
       keepCloseStyle
       onRequestClose={attemptClose}
       size="form"
-      cardClassName="mf-storage-drawer"
+      cardClassName={[
+        "mf-storage-drawer",
+        compactOpening ? "mf-card-opening-compact is-drawer" : "",
+        opening.shown && !compactOpening ? "mf-card-opening-transition" : "",
+        opening.shown && compactOpening ? "mf-card-opening-expanding" : "",
+      ]
+        .filter((value) => value !== "")
+        .join(" ")}
       footer={
-        <>
+        openingPhase !== "ready" ? (
           <button
             type="button"
-            className="mf-button mf-button-secondary"
+            className="mf-button mf-button-primary mf-card-opening-dismiss"
             onClick={attemptClose}
             aria-disabled={actionsLocked || undefined}
           >
-            取消
+            关闭
           </button>
-          {step > 1 && (
+        ) : (
+          <>
             <button
               type="button"
               className="mf-button mf-button-secondary"
-              onClick={goBack}
+              onClick={attemptClose}
               aria-disabled={actionsLocked || undefined}
             >
-              上一步
+              取消
             </button>
-          )}
-          {step < 4 ? (
-            <button
-              type="button"
-              className="mf-button mf-button-primary"
-              onClick={goNext}
-              aria-disabled={actionsLocked || undefined}
-            >
-              下一步
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="mf-button mf-button-primary"
-              onClick={save}
-              disabled={authorityRefreshRequired}
-              aria-disabled={actionsLocked || undefined}
-              aria-busy={saving}
-              title={
-                authorityRefreshRequired ? "请先重新读取当前配置" : undefined
-              }
-            >
-              {editing ? "保存并激活" : copying ? "保存副本" : "保存"}
-            </button>
-          )}
-        </>
+            {step > 1 && (
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                onClick={goBack}
+                aria-disabled={actionsLocked || undefined}
+              >
+                上一步
+              </button>
+            )}
+            {step < 4 ? (
+              <button
+                type="button"
+                className="mf-button mf-button-primary"
+                onClick={goNext}
+                aria-disabled={actionsLocked || undefined}
+              >
+                下一步
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="mf-button mf-button-primary"
+                onClick={save}
+                disabled={authorityRefreshRequired}
+                aria-disabled={actionsLocked || undefined}
+                aria-busy={saving}
+                title={
+                  authorityRefreshRequired ? "请先重新读取当前配置" : undefined
+                }
+              >
+                {editing ? "保存并激活" : copying ? "保存副本" : "保存"}
+              </button>
+            )}
+          </>
+        )
       }
     >
-      <div className="mf-storage-card-grid">
-        {/*
-         * Save feedback floats above the form instead of entering the
-         * scrolling step body: a rejected save or a changed
-         * copy source must not shift the confirmation the operator is
-         * reading, nor resize the footer.
-         */}
-        {(saveError !== null ||
-          authorityRefreshRequired ||
-          copySourceReview !== null) && (
-          <section
-            className={
-              saveError === null
-                ? "mf-storage-save-layer"
-                : "mf-storage-save-layer is-error"
-            }
-            role={saveError === null ? "status" : "alert"}
-            aria-label="保存结果"
-          >
-            {saveError !== null && <p>{saveError}</p>}
-            {authorityRefreshRequired && (
-              <div className="mf-storage-save-next">
-                <p>请先重新读取当前配置。</p>
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary"
-                  onClick={onRefreshAuthority}
-                >
-                  重新读取
-                </button>
-              </div>
-            )}
-            {copySourceReview !== null && (
-              <div className="mf-storage-save-next">
-                <p>
-                  当前复制源已变化。可核对其最新名称、类型与根路径后采用，或保留当前输入并重新绑定到最新
-                  Active。
-                </p>
-                <dl className="mf-files-drawer-summary">
-                  <div>
-                    <dt>当前源名称</dt>
-                    <dd>{copySourceReview.values.name}</dd>
-                  </div>
-                  <div>
-                    <dt>当前源类型</dt>
-                    <dd>
-                      {
-                        STORAGE_PROVIDER_PRESENTATION[
-                          copySourceReview.values.type
-                        ].label
-                      }
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>当前源根路径</dt>
-                    <dd>
-                      {copySourceReview.values.type !== "local" &&
-                      copySourceReview.values.rootPath === ""
-                        ? "提供商根目录"
-                        : copySourceReview.values.rootPath}
-                    </dd>
-                  </div>
-                </dl>
-                <div className="mf-actions">
-                  <button
-                    type="button"
-                    className="mf-button mf-button-primary"
-                    onClick={onAdoptCopySource}
-                  >
-                    采用当前源设置
-                  </button>
+      {openingPhase === "ready" ? (
+        <div className="mf-storage-card-grid">
+          {/*
+           * Save feedback floats above the form instead of entering the
+           * scrolling step body: a rejected save or a changed
+           * copy source must not shift the confirmation the operator is
+           * reading, nor resize the footer.
+           */}
+          {(saveError !== null ||
+            authorityRefreshRequired ||
+            copySourceReview !== null) && (
+            <section
+              className={
+                saveError === null
+                  ? "mf-storage-save-layer"
+                  : "mf-storage-save-layer is-error"
+              }
+              role={saveError === null ? "status" : "alert"}
+              aria-label="保存结果"
+            >
+              {saveError !== null && <p>{saveError}</p>}
+              {authorityRefreshRequired && (
+                <div className="mf-storage-save-next">
+                  <p>请先重新读取当前配置。</p>
                   <button
                     type="button"
                     className="mf-button mf-button-secondary"
-                    onClick={onKeepCopyInput}
+                    onClick={onRefreshAuthority}
                   >
-                    保留我的输入
+                    重新读取
                   </button>
+                </div>
+              )}
+              {copySourceReview !== null && (
+                <div className="mf-storage-save-next">
+                  <p>
+                    当前复制源已变化。可核对其最新名称、类型与根路径后采用，或保留当前输入并重新绑定到最新
+                    Active。
+                  </p>
+                  <dl className="mf-files-drawer-summary">
+                    <div>
+                      <dt>当前源名称</dt>
+                      <dd>{copySourceReview.values.name}</dd>
+                    </div>
+                    <div>
+                      <dt>当前源类型</dt>
+                      <dd>
+                        {
+                          STORAGE_PROVIDER_PRESENTATION[
+                            copySourceReview.values.type
+                          ].label
+                        }
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>当前源根路径</dt>
+                      <dd>
+                        {copySourceReview.values.type !== "local" &&
+                        copySourceReview.values.rootPath === ""
+                          ? "提供商根目录"
+                          : copySourceReview.values.rootPath}
+                      </dd>
+                    </div>
+                  </dl>
+                  <div className="mf-actions">
+                    <button
+                      type="button"
+                      className="mf-button mf-button-primary"
+                      onClick={onAdoptCopySource}
+                    >
+                      采用当前源设置
+                    </button>
+                    <button
+                      type="button"
+                      className="mf-button mf-button-secondary"
+                      onClick={onKeepCopyInput}
+                    >
+                      保留我的输入
+                    </button>
+                  </div>
+                </div>
+              )}
+              {saveError !== null && (
+                <button
+                  type="button"
+                  className="mf-modal-close"
+                  aria-label="关闭提示"
+                  onClick={onDismissSaveError}
+                >
+                  ×
+                </button>
+              )}
+            </section>
+          )}
+          <ol className="mf-files-drawer-steps" aria-label="存储配置步骤">
+            {STORAGE_DRAWER_STEPS.map((label, index) => {
+              const number = index + 1;
+              return (
+                <li
+                  key={label}
+                  className={step === number ? "is-active" : undefined}
+                >
+                  <button
+                    type="button"
+                    aria-disabled={actionsLocked || undefined}
+                    onClick={() => goToStep(number)}
+                  >
+                    <span>{number}</span> {label}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <ScrollRegion
+            className="mf-files-drawer-body"
+            frameClassName="mf-drawer-scroll"
+            axis="both"
+          >
+            {step === 1 && (
+              <div className="mf-files-drawer-panel">
+                <h3>基本信息</h3>
+                <label htmlFor="mf-storage-name">名称 *</label>
+                <input
+                  id="mf-storage-name"
+                  ref={firstFieldRef}
+                  maxLength={120}
+                  value={values.name}
+                  disabled={saving}
+                  aria-invalid={fieldErrors.name !== undefined}
+                  onChange={(event) => {
+                    setFieldErrors({});
+                    setValues((current) => ({
+                      ...current,
+                      name: event.target.value,
+                    }));
+                  }}
+                />
+                <small>请输入易于识别的名称</small>
+                {fieldErrors.name !== undefined && (
+                  <small className="mf-storage-field-error" role="alert">
+                    {fieldErrors.name}
+                  </small>
+                )}
+                <label htmlFor="mf-storage-id">存储 ID *</label>
+                <input
+                  id="mf-storage-id"
+                  maxLength={64}
+                  value={values.id}
+                  disabled={editing || saving}
+                  aria-invalid={fieldErrors.id !== undefined}
+                  onChange={(event) => {
+                    setFieldErrors({});
+                    setValues((current) => ({
+                      ...current,
+                      id: event.target.value,
+                    }));
+                  }}
+                />
+                <small>
+                  仅支持小写字母、数字、下划线和连字符,创建后不可修改
+                </small>
+                {fieldErrors.id !== undefined && (
+                  <small className="mf-storage-field-error" role="alert">
+                    {fieldErrors.id}
+                  </small>
+                )}
+                <label htmlFor="mf-storage-type">存储类型 *</label>
+                <select
+                  id="mf-storage-type"
+                  value={values.type}
+                  disabled={saving}
+                  onChange={(event) =>
+                    changeType(event.target.value as StorageProviderType)
+                  }
+                >
+                  {STORAGE_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {STORAGE_PROVIDER_PRESENTATION[type].label}
+                    </option>
+                  ))}
+                </select>
+                <div
+                  className="mf-storage-provider-choices"
+                  aria-label="存储类型说明"
+                >
+                  {STORAGE_TYPES.map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      aria-pressed={values.type === type}
+                      disabled={saving}
+                      onClick={() => {
+                        if (values.type !== type) changeType(type);
+                      }}
+                    >
+                      <Icon name="storage" />
+                      <span>
+                        <strong>
+                          {STORAGE_PROVIDER_PRESENTATION[type].label}
+                        </strong>
+                        <small>
+                          {STORAGE_PROVIDER_PRESENTATION[type].description}
+                        </small>
+                      </span>
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
-            {saveError !== null && (
-              <button
-                type="button"
-                className="mf-modal-close"
-                aria-label="关闭提示"
-                onClick={onDismissSaveError}
-              >
-                ×
-              </button>
-            )}
-          </section>
-        )}
-        <ol className="mf-files-drawer-steps" aria-label="存储配置步骤">
-          {STORAGE_DRAWER_STEPS.map((label, index) => {
-            const number = index + 1;
-            return (
-              <li
-                key={label}
-                className={step === number ? "is-active" : undefined}
-              >
-                <button
-                  type="button"
-                  aria-disabled={actionsLocked || undefined}
-                  onClick={() => goToStep(number)}
-                >
-                  <span>{number}</span> {label}
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-        <ScrollRegion
-          className="mf-files-drawer-body"
-          frameClassName="mf-drawer-scroll"
-          axis="both"
-        >
-          {step === 1 && (
-            <div className="mf-files-drawer-panel">
-              <h3>基本信息</h3>
-              <label htmlFor="mf-storage-name">名称 *</label>
-              <input
-                id="mf-storage-name"
-                ref={firstFieldRef}
-                maxLength={120}
-                value={values.name}
-                disabled={saving}
-                aria-invalid={fieldErrors.name !== undefined}
-                onChange={(event) => {
-                  setFieldErrors({});
-                  setValues((current) => ({
-                    ...current,
-                    name: event.target.value,
-                  }));
-                }}
-              />
-              <small>请输入易于识别的名称</small>
-              {fieldErrors.name !== undefined && (
-                <small className="mf-storage-field-error" role="alert">
-                  {fieldErrors.name}
-                </small>
-              )}
-              <label htmlFor="mf-storage-id">存储 ID *</label>
-              <input
-                id="mf-storage-id"
-                maxLength={64}
-                value={values.id}
-                disabled={editing || saving}
-                aria-invalid={fieldErrors.id !== undefined}
-                onChange={(event) => {
-                  setFieldErrors({});
-                  setValues((current) => ({
-                    ...current,
-                    id: event.target.value,
-                  }));
-                }}
-              />
-              <small>仅支持小写字母、数字、下划线和连字符,创建后不可修改</small>
-              {fieldErrors.id !== undefined && (
-                <small className="mf-storage-field-error" role="alert">
-                  {fieldErrors.id}
-                </small>
-              )}
-              <label htmlFor="mf-storage-type">存储类型 *</label>
-              <select
-                id="mf-storage-type"
-                value={values.type}
-                disabled={saving}
-                onChange={(event) =>
-                  changeType(event.target.value as StorageProviderType)
-                }
-              >
-                {STORAGE_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {STORAGE_PROVIDER_PRESENTATION[type].label}
-                  </option>
-                ))}
-              </select>
-              <div
-                className="mf-storage-provider-choices"
-                aria-label="存储类型说明"
-              >
-                {STORAGE_TYPES.map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    aria-pressed={values.type === type}
-                    disabled={saving}
-                    onClick={() => {
-                      if (values.type !== type) changeType(type);
-                    }}
-                  >
-                    <Icon name="storage" />
-                    <span>
-                      <strong>
-                        {STORAGE_PROVIDER_PRESENTATION[type].label}
-                      </strong>
-                      <small>
-                        {STORAGE_PROVIDER_PRESENTATION[type].description}
-                      </small>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {step === 2 && (
-            <div className="mf-files-drawer-panel">
-              <h3>连接配置</h3>
-              <p className="mf-files-drawer-helper">
-                {values.type === "local"
-                  ? "本地根路径是 MediaFlow 执行环境内的目录,由部署挂载并受后端约束"
-                  : "远程根路径是提供商内的逻辑相对路径,不代表任意主机路径"}
-              </p>
-              <label htmlFor="mf-storage-root">根路径 *</label>
-              <input
-                id="mf-storage-root"
-                maxLength={4096}
-                value={values.rootPath}
-                disabled={saving}
-                aria-invalid={fieldErrors.rootPath !== undefined}
-                onChange={(event) => {
-                  setFieldErrors({});
-                  setValues((current) => ({
-                    ...current,
-                    rootPath: event.target.value,
-                  }));
-                }}
-              />
-              <small>
-                {values.type === "local"
-                  ? "例如 /media/incoming"
-                  : "例如 media(留空表示提供商根)"}
-              </small>
-              {fieldErrors.rootPath !== undefined && (
-                <small className="mf-storage-field-error" role="alert">
-                  {fieldErrors.rootPath}
-                </small>
-              )}
-              {connectionFields.length === 0 ? (
-                <p className="mf-storage-provider-description">
-                  本地存储不需要额外的连接参数。
+            {step === 2 && (
+              <div className="mf-files-drawer-panel">
+                <h3>连接配置</h3>
+                <p className="mf-files-drawer-helper">
+                  {values.type === "local"
+                    ? "本地根路径是 MediaFlow 执行环境内的目录,由部署挂载并受后端约束"
+                    : "远程根路径是提供商内的逻辑相对路径,不代表任意主机路径"}
                 </p>
-              ) : (
-                connectionFields.map((field) => (
-                  <OptionInput
-                    key={field.key}
-                    fieldKey={field.key}
-                    label={field.label}
-                    hint={optionHint(field.key, field.kind, field.hint)}
-                    kind={field.kind}
-                    value={values.options[field.key] ?? null}
-                    error={fieldErrors[field.key]}
-                    disabled={saving}
-                    onChange={(value) => setOption(field.key, value)}
-                  />
-                ))
-              )}
-              {connectionFields.some((field) => field.kind === "env") && (
-                <p className="mf-storage-check-note">
-                  凭据由部署注入环境变量;本页只登记变量名称,永不接收或显示凭据值。
-                </p>
-              )}
-            </div>
-          )}
-          {step === 3 && (
-            <div className="mf-files-drawer-panel">
-              <h3>高级设置</h3>
-              <label className="mf-files-toggle" htmlFor="mf-storage-enabled">
-                <span>状态</span>
+                <label htmlFor="mf-storage-root">根路径 *</label>
                 <input
-                  id="mf-storage-enabled"
-                  type="checkbox"
-                  checked={values.enabled}
-                  disabled={saving || copying}
-                  onChange={(event) =>
-                    setValues((current) => ({
-                      ...current,
-                      enabled: event.target.checked,
-                    }))
-                  }
-                />
-                <span>{values.enabled ? "启用" : "停用"}</span>
-              </label>
-              <small>
-                {copying
-                  ? "副本固定为停用。"
-                  : "停用后仍可管理配置,但不会被新的库绑定使用"}
-              </small>
-              <label className="mf-files-toggle" htmlFor="mf-storage-readonly">
-                <span>只读</span>
-                <input
-                  id="mf-storage-readonly"
-                  type="checkbox"
-                  checked={values.readOnly}
+                  id="mf-storage-root"
+                  maxLength={4096}
+                  value={values.rootPath}
                   disabled={saving}
-                  onChange={(event) =>
+                  aria-invalid={fieldErrors.rootPath !== undefined}
+                  onChange={(event) => {
+                    setFieldErrors({});
                     setValues((current) => ({
                       ...current,
-                      readOnly: event.target.checked,
-                    }))
-                  }
+                      rootPath: event.target.value,
+                    }));
+                  }}
                 />
-                <span>{values.readOnly ? "只读" : "可写"}</span>
-              </label>
-              <small>只读意图由规划与执行边界强制,不改变现有文件</small>
-              {advancedFields.length === 0 ? (
-                <p className="mf-storage-provider-description">
-                  本地存储没有额外的高级参数。
-                </p>
-              ) : (
-                advancedFields.map((field) => (
-                  <OptionInput
-                    key={field.key}
-                    fieldKey={field.key}
-                    label={field.label}
-                    hint={optionHint(field.key, field.kind, field.hint)}
-                    kind={field.kind}
-                    value={values.options[field.key] ?? null}
-                    error={fieldErrors[field.key]}
-                    disabled={saving}
-                    onChange={(value) => setOption(field.key, value)}
+                <small>
+                  {values.type === "local"
+                    ? "例如 /media/incoming"
+                    : "例如 media(留空表示提供商根)"}
+                </small>
+                {fieldErrors.rootPath !== undefined && (
+                  <small className="mf-storage-field-error" role="alert">
+                    {fieldErrors.rootPath}
+                  </small>
+                )}
+                {connectionFields.length === 0 ? (
+                  <p className="mf-storage-provider-description">
+                    本地存储不需要额外的连接参数。
+                  </p>
+                ) : (
+                  connectionFields.map((field) => (
+                    <OptionInput
+                      key={field.key}
+                      fieldKey={field.key}
+                      label={field.label}
+                      hint={optionHint(field.key, field.kind, field.hint)}
+                      kind={field.kind}
+                      value={values.options[field.key] ?? null}
+                      error={fieldErrors[field.key]}
+                      disabled={saving}
+                      onChange={(value) => setOption(field.key, value)}
+                    />
+                  ))
+                )}
+                {connectionFields.some((field) => field.kind === "env") && (
+                  <p className="mf-storage-check-note">
+                    凭据由部署注入环境变量;本页只登记变量名称,永不接收或显示凭据值。
+                  </p>
+                )}
+              </div>
+            )}
+            {step === 3 && (
+              <div className="mf-files-drawer-panel">
+                <h3>高级设置</h3>
+                <label className="mf-files-toggle" htmlFor="mf-storage-enabled">
+                  <span>状态</span>
+                  <input
+                    id="mf-storage-enabled"
+                    type="checkbox"
+                    checked={values.enabled}
+                    disabled={saving || copying}
+                    onChange={(event) =>
+                      setValues((current) => ({
+                        ...current,
+                        enabled: event.target.checked,
+                      }))
+                    }
                   />
-                ))
-              )}
-            </div>
-          )}
-          {step === 4 && (
-            <div className="mf-files-drawer-panel">
-              <h3>确认</h3>
-              <dl className="mf-files-drawer-summary">
-                {summary.map((entry) => (
-                  <div key={`${entry.label}-${entry.value}`}>
-                    <dt>{entry.label}</dt>
-                    <dd>{entry.value}</dd>
-                  </div>
-                ))}
-              </dl>
-              {sameProvider && content.unexposedOptions.length > 0 && (
-                <p className="mf-storage-check-note">
-                  表单未展示的 {content.unexposedOptions.length}{" "}
-                  个受支持选项将按当前 Active 原样保留。
+                  <span>{values.enabled ? "启用" : "停用"}</span>
+                </label>
+                <small>
+                  {copying
+                    ? "副本固定为停用。"
+                    : "停用后仍可管理配置,但不会被新的库绑定使用"}
+                </small>
+                <label
+                  className="mf-files-toggle"
+                  htmlFor="mf-storage-readonly"
+                >
+                  <span>只读</span>
+                  <input
+                    id="mf-storage-readonly"
+                    type="checkbox"
+                    checked={values.readOnly}
+                    disabled={saving}
+                    onChange={(event) =>
+                      setValues((current) => ({
+                        ...current,
+                        readOnly: event.target.checked,
+                      }))
+                    }
+                  />
+                  <span>{values.readOnly ? "只读" : "可写"}</span>
+                </label>
+                <small>只读意图由规划与执行边界强制,不改变现有文件</small>
+                {advancedFields.length === 0 ? (
+                  <p className="mf-storage-provider-description">
+                    本地存储没有额外的高级参数。
+                  </p>
+                ) : (
+                  advancedFields.map((field) => (
+                    <OptionInput
+                      key={field.key}
+                      fieldKey={field.key}
+                      label={field.label}
+                      hint={optionHint(field.key, field.kind, field.hint)}
+                      kind={field.kind}
+                      value={values.options[field.key] ?? null}
+                      error={fieldErrors[field.key]}
+                      disabled={saving}
+                      onChange={(value) => setOption(field.key, value)}
+                    />
+                  ))
+                )}
+              </div>
+            )}
+            {step === 4 && (
+              <div className="mf-files-drawer-panel">
+                <h3>确认</h3>
+                <dl className="mf-files-drawer-summary">
+                  {summary.map((entry) => (
+                    <div key={`${entry.label}-${entry.value}`}>
+                      <dt>{entry.label}</dt>
+                      <dd>{entry.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {sameProvider && content.unexposedOptions.length > 0 && (
+                  <p className="mf-storage-check-note">
+                    表单未展示的 {content.unexposedOptions.length}{" "}
+                    个受支持选项将按当前 Active 原样保留。
+                  </p>
+                )}
+                {confirmationReadiness.length > 0 && (
+                  <p className="mf-storage-check-note">
+                    凭据引用就绪:{" "}
+                    {confirmationReadiness
+                      .map((entry) => `${entry.env} (${entry.state})`)
+                      .join(", ")}
+                    ;凭据值不经过浏览器。
+                  </p>
+                )}
+                <p className="mf-files-drawer-note">
+                  保存只校验配置，不检查凭据或连接。保存后可用「查看」检查连接和读取。
                 </p>
-              )}
-              {confirmationReadiness.length > 0 && (
-                <p className="mf-storage-check-note">
-                  凭据引用就绪:{" "}
-                  {confirmationReadiness
-                    .map((entry) => `${entry.env} (${entry.state})`)
-                    .join(", ")}
-                  ;凭据值不经过浏览器。
-                </p>
-              )}
-              <p className="mf-files-drawer-note">
-                保存只校验配置，不检查凭据或连接。保存后可用「查看」检查连接和读取。
-              </p>
-            </div>
-          )}
-        </ScrollRegion>
-      </div>
+              </div>
+            )}
+          </ScrollRegion>
+        </div>
+      ) : (
+        <CardOpeningSurface
+          phase={openingPhase === "reading" ? "loading" : openingPhase}
+          shown={opening.shown}
+        >
+          {null}
+        </CardOpeningSurface>
+      )}
     </ModalCardShell>,
   );
 }

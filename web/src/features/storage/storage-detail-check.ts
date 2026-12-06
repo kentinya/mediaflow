@@ -1,4 +1,4 @@
-import { readOpeningCard } from "../../shared/ui/card-opening-read";
+import { startCardOpening } from "../../shared/ui/card-opening";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   StorageActiveIdentity,
@@ -26,10 +26,17 @@ export interface StorageDetailNotice {
   readonly summary: string;
 }
 
+export type StorageDetailOpeningPhase =
+  "reading" | "loading" | "ready" | "failed" | "timeout";
+
 export interface StorageDetailReadState {
   readonly detail: StorageDetailModel | null;
   readonly failed: boolean;
   readonly notice: StorageDetailNotice | null;
+  /** From the request onward: no card, compact card, or the full detail. */
+  readonly phase: StorageDetailOpeningPhase;
+  /** The compact loading card was already on screen for this outcome. */
+  readonly shown: boolean;
 }
 
 type CheckFailureKind =
@@ -470,6 +477,8 @@ const INITIAL_STATE: StorageDetailReadState = {
   detail: null,
   failed: false,
   notice: null,
+  phase: "reading",
+  shown: false,
 };
 
 /**
@@ -509,7 +518,9 @@ export function useStorageDetailCheck(
   useEffect(() => {
     if (intent === null) return undefined;
     let cancelled = false;
-    const opening = new AbortController();
+    let opening: ReturnType<
+      typeof startCardOpening<StorageDetailModel>
+    > | null = null;
     const principalId = intent.principalId;
     const generation = authStore.getGeneration();
     const openedAttempt = getAttempt(
@@ -743,118 +754,141 @@ export function useStorageDetailCheck(
       })();
     };
 
-    void (async () => {
-      try {
-        const detail = await readOpeningCard(
-          (read) => fetchStorageDetail(principalId, intent.storageId, read),
-          opening.signal,
-        );
-        if (!isCurrent()) return;
+    const acceptDetail = (detail: StorageDetailModel, shown: boolean) => {
+      setState((previous) => ({
+        ...previous,
+        detail,
+        failed: false,
+        phase: "ready",
+        shown,
+      }));
+      if (
+        detail.storage.id !== intent.storageId ||
+        !sameActive(detail.activeConfiguration, intent.active)
+      ) {
+        publishNotice(failureNotice("active"));
+        activeChangeRef.current();
+        return;
+      }
+      if (!detail.storage.enabled || !detail.actions.check?.available) {
+        publishNotice(null);
+        return;
+      }
+      const current = getAttempt(principalId, intent.storageId, intent.active);
+      if (current !== null) {
+        if (current.phase === "running") {
+          return;
+        }
+        if (current.phase === "unknown" || current.retryBlocked) {
+          // Read-only reconciliation of an unresolved or server-blocked
+          // attempt: this View's own detail read is the whole reconciliation
+          // and never admits another POST.
+          const evidence = detail.latestCheck;
+          if (evidence !== null && evidenceIsNewer(detail, current)) {
+            applyEvidence(current, evidence);
+          } else {
+            publishNotice(
+              current.phase === "unknown"
+                ? UNKNOWN_NOTICE
+                : attemptNotice(current),
+            );
+          }
+          return;
+        }
+        if (reusedAttempt) {
+          // The adopted attempt concluded while this View's detail read was
+          // in flight: its own result is this View's result, not a new check.
+          publishNotice(attemptNotice(current));
+          return;
+        }
+      }
+      if (!admitsNewCheck()) return;
+      const unsafeEvidence = detail.latestCheck;
+      if (
+        unsafeEvidence !== null &&
+        unsafeEvidence.status !== "passed" &&
+        !unsafeEvidence.retrySafe &&
+        unsafeEvidence.current &&
+        !unsafeEvidence.stale &&
+        unsafeEvidence.storageId === intent.storageId &&
+        unsafeEvidence.revisionId === intent.active.revisionId &&
+        unsafeEvidence.revisionVersion === intent.active.version
+      ) {
+        // The server already holds an outcome it forbids re-running for this
+        // exact Active — for example evidence written by another tab or an
+        // earlier session. Admit no new POST: adopt that evidence as this
+        // View's conclusion, exactly like the reconciliation of an attempt
+        // this tab still owns.
+        const blocked: CheckAttempt = {
+          key: attemptKey(principalId, intent.storageId, intent.active),
+          principalId,
+          storageId: intent.storageId,
+          active: intent.active,
+          baselineCheckedAt: null,
+          generation,
+          phase: "unknown",
+          failureKind: null,
+          retryBlocked: true,
+        };
+        putAttempt(blocked);
+        applyEvidence(blocked, unsafeEvidence);
+        return;
+      }
+      runCheck(detail);
+    };
+
+    opening = startCardOpening<StorageDetailModel>(
+      (signal) =>
+        fetchStorageDetail(principalId, intent.storageId, (url, init) =>
+          fetch(url, { ...init, signal }),
+        ),
+      () =>
         setState((previous) => ({
           ...previous,
-          detail,
-          failed: false,
-        }));
-        if (
-          detail.storage.id !== intent.storageId ||
-          !sameActive(detail.activeConfiguration, intent.active)
-        ) {
-          publishNotice(failureNotice("active"));
-          activeChangeRef.current();
-          return;
-        }
-        if (!detail.storage.enabled || !detail.actions.check?.available) {
-          publishNotice(null);
-          return;
-        }
-        const current = getAttempt(
-          principalId,
-          intent.storageId,
-          intent.active,
-        );
-        if (current !== null) {
-          if (current.phase === "running") {
-            return;
-          }
-          if (current.phase === "unknown" || current.retryBlocked) {
-            // Read-only reconciliation of an unresolved or server-blocked
-            // attempt: this View's own detail read is the whole reconciliation
-            // and never admits another POST.
-            const evidence = detail.latestCheck;
-            if (evidence !== null && evidenceIsNewer(detail, current)) {
-              applyEvidence(current, evidence);
-            } else {
-              publishNotice(
-                current.phase === "unknown"
-                  ? UNKNOWN_NOTICE
-                  : attemptNotice(current),
-              );
-            }
-            return;
-          }
-          if (reusedAttempt) {
-            // The adopted attempt concluded while this View's detail read was
-            // in flight: its own result is this View's result, not a new check.
-            publishNotice(attemptNotice(current));
-            return;
-          }
-        }
-        if (!admitsNewCheck()) return;
-        const unsafeEvidence = detail.latestCheck;
-        if (
-          unsafeEvidence !== null &&
-          unsafeEvidence.status !== "passed" &&
-          !unsafeEvidence.retrySafe &&
-          unsafeEvidence.current &&
-          !unsafeEvidence.stale &&
-          unsafeEvidence.storageId === intent.storageId &&
-          unsafeEvidence.revisionId === intent.active.revisionId &&
-          unsafeEvidence.revisionVersion === intent.active.version
-        ) {
-          // The server already holds an outcome it forbids re-running for
-          // this exact Active — for example evidence written by another tab
-          // or an earlier session. Admit no new POST: adopt that evidence as
-          // this View's conclusion, exactly like the reconciliation of an
-          // attempt this tab still owns.
-          const blocked: CheckAttempt = {
-            key: attemptKey(principalId, intent.storageId, intent.active),
-            principalId,
-            storageId: intent.storageId,
-            active: intent.active,
-            baselineCheckedAt: null,
-            generation,
-            phase: "unknown",
-            failureKind: null,
-            retryBlocked: true,
-          };
-          putAttempt(blocked);
-          applyEvidence(blocked, unsafeEvidence);
-          return;
-        }
-        runCheck(detail);
-      } catch (error) {
+          phase: "loading",
+        })),
+      (outcome) => {
         if (!isCurrent()) return;
-        if (
-          error instanceof ApiReadError &&
-          error.category === "unauthorized"
-        ) {
-          authStore.clearRejectedAuthority();
+        if (outcome.kind === "timeout") {
+          setState({
+            detail: null,
+            failed: true,
+            notice: null,
+            phase: "timeout",
+            shown: true,
+          });
           return;
         }
-        const rejected =
-          error instanceof ApiReadError && error.category === "rejected";
-        if (rejected) activeChangeRef.current();
-        setState({
-          detail: null,
-          failed: true,
-          notice: null,
-        });
-      }
-    })();
+        if (outcome.kind === "failed") {
+          if (
+            outcome.error instanceof ApiReadError &&
+            outcome.error.category === "unauthorized"
+          ) {
+            authStore.clearRejectedAuthority();
+            return;
+          }
+          if (
+            outcome.error instanceof ApiReadError &&
+            outcome.error.category === "rejected"
+          ) {
+            activeChangeRef.current();
+          }
+          setState({
+            detail: null,
+            failed: true,
+            notice: null,
+            phase: "failed",
+            shown: outcome.shown,
+          });
+          return;
+        }
+        acceptDetail(outcome.value, outcome.shown);
+      },
+    );
 
     return () => {
       cancelled = true;
-      opening.abort();
+      opening?.cancel();
       unsubscribe();
     };
   }, [intent]);

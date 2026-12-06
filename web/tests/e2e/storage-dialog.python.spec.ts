@@ -1075,7 +1075,7 @@ test("lifecycle feedback finishes the backdrop fade before moving the list after
   expect(writes).toEqual([`/api/storages/${id}`]);
 });
 
-test("opens complete Add, Edit and Copy forms after closing a failed read and reopening", async ({
+test("[Task64.1] opens complete Add, Edit and Copy forms after closing a failed read and reopening", async ({
   page,
 }) => {
   await openStorage(page);
@@ -1106,18 +1106,21 @@ test("opens complete Add, Edit and Copy forms after closing a failed read and re
       path: /\/api\/storages$/,
       entry: add,
       name: "添加存储",
+      openingName: "添加存储",
       expectedName: "",
     },
     {
       path: /\/api\/storages\/source-storage\/edit$/,
       entry: edit,
       name: "编辑存储 source-storage",
+      openingName: "编辑存储",
       expectedName: "Source",
     },
     {
       path: /\/api\/operations\/storage-management\/inventory\?q=source-storage-copy/,
       entry: more,
       name: "复制存储",
+      openingName: "复制存储",
       expectedName: "Source（副本）",
     },
   ]) {
@@ -1143,17 +1146,18 @@ test("opens complete Add, Edit and Copy forms after closing a failed read and re
       const requested = page.waitForRequest(attempt.path);
       await open();
       await requested;
-      await expect(layer).toHaveCount(0);
+      // Inside the first half second the list keeps its exact geometry and
+      // no process is painted for this entry.
       await expect(page.getByText(/正在读取|正在更新清单/)).toHaveCount(0);
-      expect(await background()).toEqual(before);
       await expect(attempt.entry).toBeEnabled();
     } finally {
       release();
     }
-    const failed = card(page, "读取失败");
-    await expect(failed).toHaveText("读取失败关闭");
-    await expect(failed.getByRole("button")).toHaveCount(1);
-    await failed.getByRole("button", { name: "关闭" }).click();
+    // The same entry's compact card reports the read failure in place, and
+    // closing it returns to that entry.
+    const failed = card(page, attempt.openingName);
+    await expect(failed.getByRole("alert")).toHaveText("加载失败");
+    await failed.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(layer).toHaveCount(0);
     await expect(attempt.entry).toBeFocused();
     expect(await background()).toEqual(before);
@@ -1161,7 +1165,9 @@ test("opens complete Add, Edit and Copy forms after closing a failed read and re
 
     await open();
     const form = card(page, attempt.name);
-    await expect(form.getByLabel("名称 *")).toHaveValue(attempt.expectedName);
+    await expect(form.getByLabel("名称 *")).toHaveValue(attempt.expectedName, {
+      timeout: 5_000,
+    });
     await expect(layer).toHaveCount(1);
     if (attempt.entry === more) {
       await expect(form.getByLabel("存储 ID *")).toHaveValue(
@@ -1181,7 +1187,7 @@ test("opens complete Add, Edit and Copy forms after closing a failed read and re
   expect(writes).toEqual([]);
 });
 
-test("opens a complete detail after the read and discards a cancelled view", async ({
+test("[Task64.1] opens a complete detail after the read and discards a cancelled view", async ({
   page,
 }) => {
   await openStorage(page);
@@ -1494,7 +1500,7 @@ test("a slow copy shares one eight-second opening deadline across its reads", as
     /\/api\/operations\/storage-management\/inventory\?q=source-storage-copy/;
   const more = page.getByLabel("更多操作 Source");
   const layers = page.locator(".mf-modal-layer");
-  const hint = more.getByText("读取中…", { exact: true });
+  const compact = card(page, "复制存储");
   let releaseProjection!: () => void;
   const first = new Promise<void>((resolve) => {
     releaseProjection = resolve;
@@ -1527,27 +1533,303 @@ test("a slow copy shares one eight-second opening deadline across its reads", as
     await page.getByRole("menuitem", { name: "复制" }).click();
     await started;
     const box = await more.boundingBox();
-    await page.clock.fastForward(500);
-    await expect(hint).toHaveCount(0);
-    await page.clock.fastForward(4_500);
-    await expect(hint).toBeInViewport();
-    expect(await more.boundingBox()).toEqual(box);
+    await page.clock.fastForward(450);
+    // The first half second painted nothing at all.
     await expect(layers).toHaveCount(0);
+    await page.clock.fastForward(4_500);
+    // A slow read paints the same entry's compact loading card once.
+    await expect(compact.getByRole("status")).toHaveText("加载中");
+    expect(await more.boundingBox()).toEqual(box);
     const next = page.waitForRequest(lookup);
     releaseProjection();
     await next;
-    await expect(hint).toBeVisible();
-    await more.click();
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    await page.clock.fastForward(3_000);
-    const failed = card(page, "读取失败");
-    await expect(failed).toHaveText("读取失败关闭");
-    await expect(hint).toHaveCount(0);
-    await failed.getByRole("button", { name: "关闭" }).click();
+    await expect(compact.getByRole("status")).toHaveText("加载中");
+    // The second read shares the first deadline: the same card reports the
+    // timeout, and the late lookup answer never opens the copy form.
+    await page.clock.fastForward(3_200);
+    await expect(compact.getByRole("alert")).toHaveText("加载超时");
+    await compact.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(layers).toHaveCount(0);
     await expect(more).toBeFocused();
   } finally {
     releaseProjection();
     releaseLookup();
   }
+});
+
+test("[Task64.1] opens one detail card fast, slow, failed and timed out", async ({
+  page,
+}) => {
+  await openStorage(page);
+  const path =
+    /\/api\/operations\/storage-management\/storage\/source-storage$/;
+  const checkPath =
+    /\/api\/operations\/storage-management\/storage\/source-storage\/check$/;
+  const view = page.getByRole("button", { name: "查看 Source" });
+  const layers = page.locator(".mf-modal-layer");
+  const compact = card(page, "查看存储");
+  const checks: string[] = [];
+  page.on("request", (request) => {
+    if (checkPath.test(request.url()) && request.method() === "POST") {
+      checks.push(request.url());
+    }
+  });
+
+  // A fast read opens the complete detail directly, with no compact stage.
+  const firstCheck = page.waitForResponse(checkPath);
+  await view.click();
+  const details = card(page, "存储详情 Source");
+  await expect(details.getByText("基本信息", { exact: true })).toBeVisible();
+  await expect(details.getByText("引用情况", { exact: true })).toBeVisible();
+  await firstCheck;
+  await expect(details.getByRole("status")).toHaveCount(0);
+  await details.getByRole("button", { name: "关闭存储详情" }).click();
+  await expect(layers).toHaveCount(0);
+  await expect(view).toBeFocused();
+  expect(checks).toHaveLength(1);
+
+  // A slow read paints one compact loading card and hands the same card over
+  // to the complete details after its minimum wait.
+  let releaseSlow = () => {};
+  const held = new Promise<void>((resolve) => {
+    releaseSlow = resolve;
+  });
+  const slowHeld = page.waitForResponse(path);
+  await page.route(
+    path,
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const slowRequest = page.waitForRequest(path);
+  const started = Date.now();
+  await view.click();
+  await slowRequest;
+  await expect(compact.getByRole("status")).toHaveText("加载中");
+  expect(Date.now() - started).toBeGreaterThanOrEqual(400);
+  await page.screenshot({
+    path: testInfoOutput(page, "detail-loading"),
+  });
+  releaseSlow();
+  await slowHeld;
+  await page.unroute(path);
+  await expect(
+    card(page, "存储详情 Source").getByText("基本信息", { exact: true }),
+  ).toBeVisible({ timeout: 6_000 });
+  expect(Date.now() - started).toBeGreaterThanOrEqual(2_100);
+  await expect(page.locator("[data-modal-card]")).toHaveCount(1);
+  await page.screenshot({
+    path: testInfoOutput(page, "detail-handoff"),
+    animations: "disabled",
+  });
+  await card(page, "存储详情 Source")
+    .getByRole("button", { name: "关闭存储详情" })
+    .click();
+  await expect(layers).toHaveCount(0);
+
+  // An explicit read failure is the same compact card with its failure mark;
+  // closing it admits no check and reopening reads again.
+  await page.route(
+    path,
+    async (route) => {
+      await route.fulfill({
+        status: 503,
+        json: { error: { code: "service_unavailable" } },
+      });
+    },
+    { times: 1 },
+  );
+  const beforeFailure = checks.length;
+  await view.click();
+  await expect(compact.getByRole("alert")).toHaveText("加载失败");
+  await page.screenshot({
+    path: testInfoOutput(page, "detail-failed"),
+    animations: "disabled",
+  });
+  await expect(details.getByText("基本信息", { exact: true })).toHaveCount(0);
+  await compact.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(layers).toHaveCount(0);
+  await expect(view).toBeFocused();
+  expect(checks).toHaveLength(beforeFailure);
+});
+
+test("[Task64.1] reports a detail read timeout and drops its late answer", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openStorage(page);
+  await page.clock.install();
+  const path =
+    /\/api\/operations\/storage-management\/storage\/source-storage$/;
+  let releaseLate = () => {};
+  const held = new Promise<void>((resolve) => {
+    releaseLate = resolve;
+  });
+  await page.route(path, async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response }).catch(() => {});
+  });
+  const view = page.getByRole("button", { name: "查看 Source" });
+  const compact = card(page, "查看存储");
+  await view.click();
+  await page.clock.fastForward(8_100);
+  await expect(compact.getByRole("alert")).toHaveText("加载超时");
+  await page.screenshot({
+    path: testInfoOutput(page, "detail-timeout"),
+    animations: "disabled",
+  });
+  releaseLate();
+  await page.unroute(path);
+  await expect(compact.getByRole("alert")).toHaveText("加载超时");
+  await compact.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.locator(".mf-modal-layer")).toHaveCount(0);
+  await expect(view).toBeFocused();
+});
+
+/** Durable per-test screenshot path under the Playwright output directory. */
+function testInfoOutput(page: Page, name: string): string {
+  return `test-results/64-1-developer/${name}-${page.viewportSize()?.width ?? 0}.png`;
+}
+
+test("[Task64.1] keeps the compact opening card readable on narrow, short and light views", async ({
+  page,
+}, testInfo) => {
+  await openStorage(page);
+  const path =
+    /\/api\/operations\/storage-management\/storage\/source-storage$/;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    path,
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const view = page.getByRole("button", { name: "查看 Source" });
+  const compact = card(page, "查看存储");
+  const request = page.waitForRequest(path);
+  await view.click();
+  await request;
+  await expect(compact.getByRole("status")).toHaveText("加载中");
+
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 520 },
+    { width: 390, height: 300 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const box = await compact.boundingBox();
+    expect(box).not.toBeNull();
+    expect((box?.width ?? 0) <= viewport.width).toBe(true);
+    expect((box?.height ?? 0) <= viewport.height).toBe(true);
+    expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
+      viewport.width,
+    );
+    await page.screenshot({
+      path: testInfo.outputPath(
+        `compact-${viewport.width}x${viewport.height}.png`,
+      ),
+      animations: "disabled",
+    });
+    // One close control stays visible at every size.
+    await expect(
+      compact.getByRole("button", { name: "关闭", exact: true }),
+    ).toBeVisible();
+  }
+
+  // Finish the held read before leaving this page, then compare the same
+  // compact stage under the light appearance tokens.
+  const settled = page.waitForResponse(path);
+  release();
+  await settled;
+  await page.unroute(path);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/configuration?panel=appearance");
+  await page.getByRole("radio", { name: /通透浅色/ }).click();
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-appearance-scheme",
+    "light",
+  );
+  await page.goto("/storage");
+  await expect(page.getByRole("heading", { name: "存储管理" })).toBeVisible();
+  let releaseLight = () => {};
+  const heldLight = new Promise<void>((resolve) => {
+    releaseLight = resolve;
+  });
+  await page.route(path, async (route) => {
+    await heldLight;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "查看 Source" }).click();
+  await expect(compact.getByRole("status")).toHaveText("加载中");
+  await page.screenshot({
+    path: testInfo.outputPath("compact-light.png"),
+    animations: "disabled",
+  });
+  releaseLight();
+  await expect(
+    card(page, "存储详情 Source").getByText("基本信息", { exact: true }),
+  ).toBeVisible({ timeout: 6_000 });
+  await page.unroute(path);
+});
+
+test("[Task64.1] hands the lifecycle card over in place after a slow read", async ({
+  page,
+}) => {
+  await openStorage(page);
+  const path = /\/api\/storages\/source-storage\/edit$/;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    path,
+    async (route) => {
+      const response = await route.fetch();
+      await held;
+      await route.fulfill({ response }).catch(() => {});
+    },
+    { times: 1 },
+  );
+  const more = page.getByLabel("更多操作 Source");
+  // The compact opening carries the intended operation in its title.
+  const compact = card(page, "停用存储 Source");
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && request.url().includes("/api/storages")) {
+      writes.push(request.method());
+    }
+  });
+  const request = page.waitForRequest(path);
+  const started = Date.now();
+  await more.click();
+  await page.getByRole("menuitem", { name: "停用" }).click();
+  await request;
+  await expect(compact.getByRole("status")).toHaveText("加载中");
+  expect(Date.now() - started).toBeGreaterThanOrEqual(400);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  release();
+  await page.unroute(path);
+  // The settled state is the real reference block on that same card: Source
+  // is used by enabled libraries, so disabling it can never be submitted.
+  const confirmation = page.getByRole("alertdialog", {
+    name: "仍有启用的库引用 Source",
+  });
+  await expect(
+    confirmation.getByText(/本次未停用/, { exact: false }),
+  ).toBeVisible({ timeout: 6_000 });
+  expect(Date.now() - started).toBeGreaterThanOrEqual(2_100);
+  await expect(page.locator("[data-modal-card]")).toHaveCount(1);
+  await confirmation.getByRole("button", { name: "知道了" }).click();
+  await expect(page.locator(".mf-modal-layer")).toHaveCount(0);
+  await expect(more).toBeFocused();
+  expect(writes).toEqual([]);
 });

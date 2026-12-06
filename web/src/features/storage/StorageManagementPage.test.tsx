@@ -1101,11 +1101,14 @@ describe("Storage management journey", () => {
       name: "查看 Local source",
     });
     await userEvent.click(view);
-    const failed = await screen.findByRole("dialog", { name: "读取失败" });
+    const failed = await screen.findByRole("dialog", { name: "查看存储" });
     expect(storageCheckPosts(fetchMock)).toHaveLength(0);
     const close = within(failed).getByRole("button", { name: "关闭" });
-    expect(within(failed).getAllByRole("button")).toEqual([close]);
-    expect(failed).toHaveTextContent(/^读取失败关闭$/);
+    expect(within(failed).getAllByRole("button")).toEqual([
+      within(failed).getByRole("button", { name: "关闭查看存储" }),
+      close,
+    ]);
+    expect(within(failed).getByRole("alert")).toHaveTextContent("加载失败");
     await userEvent.click(close);
     await waitFor(() => expect(failed).not.toBeInTheDocument());
     expect(view).toHaveFocus();
@@ -3723,10 +3726,15 @@ describe("Storage lifecycle actions", () => {
     const more = await screen.findByLabelText("更多操作 R2 media");
     await userEvent.click(more);
     await userEvent.click(screen.getByRole("menuitem", { name: "启用" }));
-    const failed = await screen.findByRole("dialog", { name: "读取失败" });
+    const failed = await screen.findByRole("dialog", {
+      name: "启用存储 R2 media",
+    });
     const close = within(failed).getByRole("button", { name: "关闭" });
-    expect(within(failed).getAllByRole("button")).toEqual([close]);
-    expect(failed).toHaveTextContent(/^读取失败关闭$/);
+    expect(within(failed).getAllByRole("button")).toEqual([
+      within(failed).getByRole("button", { name: "关闭启用存储" }),
+      close,
+    ]);
+    expect(within(failed).getByRole("alert")).toHaveTextContent("加载失败");
     await userEvent.click(close);
     await waitFor(() => expect(failed).not.toBeInTheDocument());
     expect(more).toHaveFocus();
@@ -4819,11 +4827,14 @@ describe("Storage Add/Edit drawer", () => {
     renderApp("/storage");
     const entry = await screen.findByRole("button", { name: "编辑 NAS 媒体" });
     await userEvent.click(entry);
-    const failed = await screen.findByRole("dialog", { name: "读取失败" });
+    const failed = await screen.findByRole("dialog", { name: "编辑存储" });
     const close = within(failed).getByRole("button", { name: "关闭" });
     expect(screen.getAllByRole("dialog")).toEqual([failed]);
-    expect(within(failed).getAllByRole("button")).toEqual([close]);
-    expect(failed).toHaveTextContent(/^读取失败关闭$/);
+    expect(within(failed).getAllByRole("button")).toEqual([
+      within(failed).getByRole("button", { name: "关闭编辑存储" }),
+      close,
+    ]);
+    expect(within(failed).getByRole("alert")).toHaveTextContent("加载失败");
     await userEvent.click(close);
     await waitFor(() => expect(failed).not.toBeInTheDocument());
     expect(entry).toHaveFocus();
@@ -5117,9 +5128,17 @@ describe("Storage centered cards and More menu", () => {
 
     const entry = await screen.findByRole("button", { name: "+ 添加存储" });
     await userEvent.click(entry);
+    // The first half second stays silent, with the list still interactive.
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(entry.closest("[inert]")).toBeNull();
     expect(entry).toBeEnabled();
+    // A slower read then paints the same entry's compact loading card, and
+    // the list behind it is no longer the interactive surface.
+    const loading = await screen.findByRole("dialog", { name: "添加存储" });
+    expect(within(loading).getByRole("status")).toHaveTextContent("加载中");
+    // The compact card owns the interaction now: the page behind it is the
+    // same list, and no other dialog was created for this entry.
+    expect(screen.getAllByRole("dialog")).toEqual([loading]);
 
     resolveAuthority(
       jsonResponse({
@@ -5128,8 +5147,12 @@ describe("Storage centered cards and More menu", () => {
       }),
     );
     const card = await screen.findByRole("dialog", { name: "添加存储" });
-    expect(within(card).getByLabelText("名称 *")).toBeVisible();
-    expect(within(card).queryByText(/正在读取/)).toBeNull();
+    // The compact mark keeps its own minimum before the same card hands over
+    // to the complete form.
+    await within(card).findByLabelText("名称 *", undefined, {
+      timeout: 4_000,
+    });
+    expect(within(card).queryByText("加载中")).toBeNull();
   });
 
   it("discards a late edit projection after switching to another object", async () => {
@@ -5494,4 +5517,109 @@ describe("Storage More command boundary", () => {
       ),
     ).toHaveLength(1);
   });
+});
+
+// ---------------------------------------------------------------------------
+// Task 64.1 — one compact opening card for every read-only entry.
+
+describe("Storage opening feedback", () => {
+  const UNREFERENCED = { ...STORAGE_R2, enabled: true };
+
+  it("shows no process in the first half second and hands the lifecycle card over in place", async () => {
+    let resolveAuthority: (response: Response) => void = () => {};
+    const authority = new Promise<Response>((resolve) => {
+      resolveAuthority = resolve;
+    });
+    const fetchMock = stubWorkspace({
+      items: [UNREFERENCED],
+      detail: detailPayload(UNREFERENCED),
+    });
+    const innerFetch = fetchMock.getMockImplementation() as unknown as (
+      input: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/storages" && (init?.method ?? "GET") === "GET") {
+        return authority;
+      }
+      return innerFetch(input, init);
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    const more = await screen.findByLabelText("更多操作 R2 media");
+    await userEvent.click(more);
+    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    // Nothing is painted during the silent first half second.
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // The same card reports the slow read and then the real confirmation.
+    const loading = await screen.findByRole(
+      "dialog",
+      { name: "停用存储 R2 media" },
+      { timeout: 3_000 },
+    );
+    expect(within(loading).getByRole("status")).toHaveTextContent("加载中");
+    resolveAuthority(
+      jsonResponse({
+        active: SMB_EDIT_PROJECTION.active,
+        sideEffects: "none",
+      }),
+    );
+    await within(loading).findByRole(
+      "button",
+      { name: "确认停用" },
+      { timeout: 4_000 },
+    );
+    expect(screen.getAllByRole("dialog")).toEqual([loading]);
+    expect(within(loading).getByText(/共 \d+ 项库引用/)).toBeVisible();
+  });
+
+  it("reports a timed-out lifecycle read on the same compact card", async () => {
+    const user = userEvent.setup();
+    {
+      const fetchMock = stubWorkspace({
+        items: [UNREFERENCED],
+        detail: detailPayload(UNREFERENCED),
+      });
+      const innerFetch = fetchMock.getMockImplementation() as unknown as (
+        input: string,
+        init?: RequestInit,
+      ) => Promise<Response>;
+      fetchMock.mockImplementation(
+        async (input: string, init?: RequestInit) => {
+          const url = String(input);
+          if (url === "/api/storages" && (init?.method ?? "GET") === "GET") {
+            return new Promise<Response>(() => {});
+          }
+          return innerFetch(input, init);
+        },
+      );
+      authStore.setToken(TOKEN);
+      renderApp("/storage");
+      const more = await screen.findByLabelText("更多操作 R2 media");
+      await user.click(more);
+      await user.click(screen.getByRole("menuitem", { name: "停用" }));
+      await waitFor(
+        () =>
+          expect(
+            screen.getByRole("dialog", { name: "停用存储 R2 media" }),
+          ).toBeInTheDocument(),
+        { timeout: 3_000 },
+      );
+      // The shared opening deadline expires while everything else settles.
+      await new Promise((resolveDone) => setTimeout(resolveDone, 8_200));
+      const compact = screen.getByRole("dialog", {
+        name: "停用存储 R2 media",
+      });
+      expect(within(compact).getByRole("alert")).toHaveTextContent("加载超时");
+      await userEvent.click(
+        within(compact).getByRole("button", { name: "关闭" }),
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(more).toHaveFocus();
+      expect(commandCalls(fetchMock, "POST")).toHaveLength(0);
+    }
+  }, 15_000);
 });
