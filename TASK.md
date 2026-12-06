@@ -7,7 +7,7 @@ AC-01、AC-03、AC-05 的相应部分为准。[开发流程](docs/development-wo
 Task ID: 63.2
 Task Type: SLICE
 Parent Slice: 63
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: b8ec61cf4df4901a1080637aa7713e0169183f59
 Difficulty: High
 Test Level: T4
@@ -144,53 +144,49 @@ Webhook 签名测试不再阻断表单提交是另一交付，本 Task 不改通
 
 ## B 复核 — FIX REQUIRED
 
-复核范围：`b8ec61cf4df4901a1080637aa7713e0169183f59..ef3c252bc2f26c567aaa36b16ae6cec593902ad9`。
-回到同一 Task，Base 不变。
+复核范围：`b8ec61cf4df4901a1080637aa7713e0169183f59..4109078c2a032ed55fa24d0386c37676add397a0`。
+回到同一 Task，Base 和 T4 不变。
 
-- 生产 Web 构建通过。真实 Python／SQLite 浏览器 `[Task63.2]` 场景 8/8 通过，包括缺挂载保存、
-  缺 SMB 凭据保留输入、规则保存与启用、两类库添加与编辑、已受理及新工作使用各自的快照。
-- 后端受影响测试 189 项，5 项失败，均在 `test_configuration_objects.py`。已有通用对象请求返回
-  `configuration_credential_missing`，指向夹具 MetadataPolicy `A`。仅为这五项提供本地占位
-  `TMDB_TOKEN` 后，五项原断言均通过。
-- 独立浏览器核对：修改媒体库根路径后，新根读回为 404，同页仍显示旧目录，刷新才显示读取失败；
-  窄屏存储确认卡仍提示保存前检查连接。单项命令缺少请求级回执早于本 Task，不列为阻塞。
-  日志和截图在工作树 Git 目录
-  `validation-evidence/ef3c252bc2f26c567aaa36b16ae6cec593902ad9/b-task63.2/`。
-  已有阻塞，本候选未跑 T4 全量门禁。
+- 上轮三项均已修正。真实 Python／SQLite 的 `[Task63.2]` 8 项、存储卡 17 项、
+  两类库丢包与并发恢复 4 项通过。独立核对桌面媒体库保存新根后立即读到失败，未展示旧目录；
+  窄屏存储确认卡明确区分保存与「查看」。无外部 TMDB 凭据的通用对象模块 72 项通过。
+- Python 全量发现三项本 Task 造成的测试回归，已逐条复现，三项在 Task Base 均通过。
+  命名和分类的通用 API 成功场景在无 Active 夹具上发布整份候选，返回 422、指出 MetadataPolicy
+  `A` 缺凭据；提供本地占位变量后，两项原断言均通过。完整 JSON 缺凭据场景返回了正确的拒绝和下一步，
+  原测试仍匹配已替换的英文提示。
+- Python/Web 静态检查、生产构建和源码外安装 wheel 均通过。已定位上述阻塞后停止未完成的全量跑。
+  系统设置视觉、自动化额度浏览器的失败记录留给 B 继续核对；Docker 环境无法从容器访问测试接收方，
+  发布安全脚本也未能挂载本机临时路径，均不交给 Developer 改产品。
+  日志和截图：工作树 Git 目录 `validation-evidence/4109078c2a032ed55fa24d0386c37676add397a0/b-task63.2/`。
 
 ### Developer — 本轮返工指导
 
-1. 在 `tests/test_configuration_objects.py` 的五个失败夹具中，用测试局部的占位环境变量为
-   带有 TMDB 策略的合法候选补齐部署凭据。沿用原对象写入入口和原断言；不在全套测试预设变量，
-   不改发布规则。仓库根执行
-   `env -u TMDB_ACCESS_TOKEN -u TMDB_TOKEN .venv/bin/python -m unittest tests.test_configuration_objects`。
-2. **发布后在本页读取新根。** 在 `MediaLibraryFilesPage.tsx` 的成功发布分支，
-   根路径或 Storage 改变时，读该媒体库的新根，不把同 ID 的旧目录继续显示为当前内容。
-   新根不可读时显示现有读取错误和下一步；准备好目录后只重试读取，不重发保存。
-   纯改名仍留在原目录。
-3. **确认卡与实际行为一致。** 仅改 `StorageEditDrawer.tsx` 确认步骤的说明与缺凭据提示：
-   保存不测试连接，连接可用性用现有「查看」检查；按适用的凭据规则说明如何补齐变量。
-   不改确认步骤、布局、提交或诊断。
+1. 在 `tests/test_configuration_status.py` 的
+   `test_full_document_credentials_follow_changed_enabled_objects_and_bindings` 中，按现有反馈
+   核对缺失变量及「补齐、重新加载服务环境、再保存」的下一步，保留拒绝状态、旧 Active、
+   变量二选一、无探测和不泄露断言。该测试文件在 Slice 清单内，纳入本轮 Task。
+2. 在 `tests/test_configuration_classification.py` 的
+   `test_authenticated_api_rejections_and_success_share_service` 和
+   `tests/test_configuration_naming.py` 的
+   `test_authenticated_api_and_web_surface_share_the_application_service` 的合法发布夹具中，
+   分别提供测试局部的占位 TMDB 凭据。保留原请求、非法输入断言和成功后的 Active 核对。
+   这两个文件待 A 提交最小测试范围修订后再改。
 
-B 按已提交的合同修订 `29b6abeb` 继续同一 Task：第 2–3 项已纳入文件边界，Task Base、
-状态和 T4 不变。继续使用合同内已有测试文件。
+不改产品代码、不为全套测试预设凭据。仓库根执行：
 
-在已列出的真实浏览器场景补齐：媒体库改根后不刷新页面即看到新根的读取结果、目录恢复后只读重试；
-存储确认卡与保存行为一致。保留现有丢包不重发的断言。复用 `[Task63.2]` 命令及上述受影响测试交接，
-不跑全量门禁。
+```sh
+env -u TMDB_ACCESS_TOKEN -u TMDB_TOKEN .venv/bin/python -m unittest \
+  tests.test_configuration_status tests.test_configuration_classification \
+  tests.test_configuration_naming tests.test_configuration_objects
+```
 
 ### Slice 63 重评
 
-- **RO-1、RO-2、RO-4：** 63.1 已接受整份 JSON、便携包和损坏 Active 的显式替换；63.2 已证明
-  单项本地保存、适用凭据拒绝及快照连续性；媒体库目录读回、存储确认反馈及 API 夹具尚待修正。
-  系统设置和自动化保留原本地发布入口，集成回归待做。
-- **RO-3：** Webhook 新建与编辑仍被签名测试结果拦住，未交付；显式测试与实际投递按原路径。
+- **RO-1、RO-2、RO-4：** 63.1 已接受整份 JSON、便携包和损坏 Active 的显式替换；63.2 已验证
+  单项本地保存、缺凭据拒绝、快照连续性和媒体库同页读回。仍需修正三项直接受影响的测试并完成 T4；
+  系统设置和自动化沿用原本地发布，剩余集成回归由 B 核对。
+- **RO-3：** 存储确认卡已区分发布与检查。Webhook 新建与编辑仍被签名测试结果拦住，未交付；
+  显式测试与实际投递按原路径。
 - **RO-5：** 63.1 已接受自动首发、重启复用及损坏配置恢复；本次未改变首发路径。
 
-### Developer 返工交接
-
-- 五个通用对象用例各自注入测试占位凭据，原请求和断言保留。清除外部 TMDB 环境变量后，
-  对象模块 72 项、其余计划内七个模块 183 项通过。
-- 真实浏览器验证媒体库改根后同页读取，目录恢复后「重试」只读不重发，纯改名留在原目录；
-  存储确认卡明确保存不测试连接。生产浏览器共 8 项通过，含原丢包与快照 pin 回归。
-- 新候选交 B 复核；T4 未执行。本轮日志见工作树 Git 目录 `validation-evidence/task63.2-fix/`。
+下一步：同一 Task 修正受影响测试，B 完成 T4 后再作通过决定。Slice 保持 ACTIVE。
