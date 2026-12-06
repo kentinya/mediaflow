@@ -5036,3 +5036,48 @@ test("识别配置写入：清单断连显示读取失败，恢复后读取当�
     await otherContext.close();
   }
 });
+
+for (const width of [1440, 390]) {
+  test(`切回识别配置：同一 Active 重读在途时保留清单（${width}px）`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await connectOn(page, "/rules");
+    const tabs = page.getByRole("navigation", { name: "规则分类" });
+    const panel = page.getByRole("region", { name: "识别配置", exact: true });
+    const list = panel.getByRole("list", { name: "识别配置清单" });
+    await expect(list).toBeVisible();
+    const originalHeight = (await panel.boundingBox())!.height;
+    await tabs.getByRole("button", { name: "命名规则" }).click();
+    await expect(list).toHaveCount(0);
+
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const url = `**${recognitionPath}`;
+    try {
+      await page.route(url, async (route) => {
+        const response = await route.fetch();
+        await held;
+        await route.fulfill({ response });
+      });
+      const started = page.waitForRequest(url);
+      const finished = page.waitForResponse(url);
+      await tabs.getByRole("button", { name: "识别配置" }).click();
+      expect((await started).method()).toBe("GET");
+      await expect(recognitionRow(page, "A")).toBeVisible();
+      expect((await panel.boundingBox())!.height).toBeCloseTo(
+        originalHeight,
+        0,
+      );
+      await expect(panel.getByRole("status")).toHaveCount(0);
+      release();
+      expect((await finished).ok()).toBe(true);
+      await expect(recognitionRow(page, "A")).toBeVisible();
+    } finally {
+      release();
+      await page.unrouteAll({ behavior: "wait" });
+    }
+  });
+}

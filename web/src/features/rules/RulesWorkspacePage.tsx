@@ -33,6 +33,7 @@ import type { RuleFormFamily } from "../../entities/rules/rules-form";
 import {
   RecognitionConfigurationInventory,
   RecognitionConfigurationView,
+  useRecognitionInventory,
 } from "./RecognitionConfigurationRead";
 import { readRecognitionViewId } from "../../entities/rules/recognition-configuration";
 import type { RecognitionEntry } from "../../entities/rules/recognition-editor";
@@ -452,6 +453,60 @@ export function RulesWorkspacePage({
   const staleRead =
     query.isError && query.data !== undefined && hasCurrentReadAccess;
   const boundaryQuery = staleRead ? { ...query, isError: false } : query;
+  const recognitionInventory = useRecognitionInventory(
+    section === "recognition",
+    hasCurrentReadAccess && query.data?.available ? query.data.active : null,
+  );
+  const recognitionReturnFocus = useRef<{
+    generation: number;
+    entry: string | null;
+  } | null>(null);
+  useEffect(() => {
+    const pending = recognitionReturnFocus.current;
+    if (pending === null) return;
+    if (
+      pending.generation !== authGeneration ||
+      section !== "recognition" ||
+      recognitionInventory.error
+    ) {
+      recognitionReturnFocus.current = null;
+      return;
+    }
+    if (
+      recognitionEntry !== null ||
+      viewId !== null ||
+      recognitionInventory.rows === undefined ||
+      recognitionInventory.isFetching
+    )
+      return;
+    // When a publication replaces the list during close, the modal's
+    // immediate return falls back to the heading. Only hand it back from
+    // there (or the body), not from a control the operator moved to.
+    const frame = window.requestAnimationFrame(() => {
+      if (recognitionReturnFocus.current !== pending) return;
+      recognitionReturnFocus.current = null;
+      const focused = document.activeElement;
+      if (focused !== document.body && focused?.id !== "rules-family-title")
+        return;
+      const entry = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          ".mf-recognition-inventory [data-rules-list-entry]",
+        ),
+      ).find((entry) => entry.dataset.rulesListEntry === pending.entry);
+      (entry ?? document.getElementById("rules-family-title"))?.focus({
+        preventScroll: true,
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    authGeneration,
+    section,
+    recognitionEntry,
+    viewId,
+    recognitionInventory.rows,
+    recognitionInventory.isFetching,
+    recognitionInventory.error,
+  ]);
   // Slice52 RO-3: the header above is the stable chrome; the Active-rules
   // status line inside it appears only when the inventory read is genuinely
   // slow, so a fast or cached return starts directly on the workspace body.
@@ -565,6 +620,7 @@ export function RulesWorkspacePage({
   }, [policyEntry]);
 
   const goToSection = (next: Section) => {
+    recognitionReturnFocus.current = null;
     setPolicyCard(null);
     setRecognitionCard(null);
     setRecognitionNotice(null);
@@ -630,6 +686,7 @@ export function RulesWorkspacePage({
 
   const openRecognition = (entry: RecognitionEntry) => {
     if (principalId === null) return;
+    recognitionReturnFocus.current = null;
     setRecognitionNotice(null);
     if (entry.action === "edit") {
       void navigate({
@@ -670,7 +727,25 @@ export function RulesWorkspacePage({
       );
   };
 
+  const onRecognitionCardOutcome = (
+    message: RecognitionNotice,
+    reread: boolean,
+    removed?: boolean,
+  ) => {
+    if (reread && recognitionEntry?.id !== undefined) {
+      const { action, id } = recognitionEntry;
+      recognitionReturnFocus.current = {
+        generation: authGeneration,
+        entry: removed
+          ? null
+          : `${action === "enable" || action === "disable" ? "toggle" : action}:${id}`,
+      };
+    }
+    onRecognitionOutcome(message, reread, removed);
+  };
+
   const openView = (id: string) => {
+    recognitionReturnFocus.current = null;
     void navigate({
       to: "/rules",
       search: { view: id },
@@ -842,6 +917,10 @@ export function RulesWorkspacePage({
                 </div>
                 {recognition ? (
                   <RecognitionConfigurationInventory
+                    query={recognitionInventory}
+                    expectedRows={
+                      data.sections.recognitionConfigurations.length
+                    }
                     onView={openView}
                     onAction={
                       data.canManage && principalId !== null
@@ -891,7 +970,7 @@ export function RulesWorkspacePage({
                         : null
                     }
                     onClose={closeRecognition}
-                    onOutcome={onRecognitionOutcome}
+                    onOutcome={onRecognitionCardOutcome}
                   />
                 )}
             </>

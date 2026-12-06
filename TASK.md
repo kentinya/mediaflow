@@ -1,4 +1,4 @@
-# Task RULES-LAYOUT — 统一整理规则页签布局和空态
+# Task RULES-LAYOUT — 统一整理规则页签布局、空态与切换体验
 
 Authority: 用户确认的独立 Web 修正；遵循 [Development Workflow](docs/development-workflow.md#31-independent-minor-bugs)。
 
@@ -8,7 +8,7 @@ Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
 Status: READY FOR B REVIEW
 Task Base: e553aae7c5723bd7e6182bc11dabee28db66330b
-Difficulty: Low
+Difficulty: Medium
 Test Level: T2
 Planner / Reviewer: B
 ```
@@ -17,7 +17,9 @@ Planner / Reviewer: B
 
 从侧栏「整理规则」进入 `/rules` 并切换页签。现有四个策略页签把「添加」单独放在工具行，
 空清单显示独立说明卡。统一收进「识别配置」的标题、描述与添加布局，复用紧凑空态。
-仅改 Web 展示；保留现有策略表格、字段、引用、权限、卡片、读写、错误与恢复路径。
+用户补充修正「识别配置」切换时清单先消失后撑开：只在当前工作区、当前会话保留清单读取，
+切回时复用仍适用的结果并后台重读；不改四个策略页签的读取。保持原清单接口、会话隔离和错误恢复。
+仅改 Web；保留现有策略表格、字段、引用、权限、卡片与写入路径。
 不改 Settings、API、运行态或已接受的 Slice。
 
 ## Acceptance
@@ -26,6 +28,8 @@ Planner / Reviewer: B
 - 真正为空时显示「暂无…。」；有创建权限时保留精确入口「添加第一条…」。不再显示旧说明卡、Active/Draft 或依赖说明。
 - 「添加第一条…」打开相同的策略表单；关闭未修改的表单后焦点返回触发按钮。只读不显示写入口。
 - 非空时现有表格列和操作不变；不可用/读取失败不冒充空清单。
+- 从策略页切回「识别配置」时，确认未见更新的 Active 就保留清单和高度，等待后台 GET；
+  首次或已见更新版本而无可用清单时留出清单位置。读取失败维持重试，过期会话不复用旧清单，整页刷新不复用。
 
 ## Required Tests
 
@@ -35,10 +39,15 @@ Planner / Reviewer: B
   `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/rules-workspace.python.spec.ts -g '启动自动首发'`，
   覆盖 1440/390px、可操作空态与新部署实际清单。`git diff --check`。
 - B: 独立检查 Base..候选并复现首发空态、非空表格与只读入口，运行上述 T2 相关回归与静态检查。
+- 切换修正：Developer 将 `src/features/rules/RecognitionConfigurationRead.test.tsx` 加入单测，
+  浏览器过滤改为 `-g '切回识别配置|清单断连|启动自动首发|六个按钮、真实条件|原卡核对无关换版'`，
+  复核识别发布后的焦点返回。静态检查按类型检查与改动文件的 lint/格式执行。
+  B 检查实际在途帧与 Active 更新、读失败、会话改变时的清单处理。
 
 ## Developer Completion Report
 
-- 提交本文件的 checkpoint 是本次候选。五页签共用标题区和紧凑空态；策略表格、表单和权限不变。
-- 在独立暂存快照上跑上述命令：74 项单测、20 项 Chromium 测试、1 项隔离 Python/SQLite 浏览器测试通过；
-  类型检查、lint、格式与构建通过。日志：`.git/validation-evidence/e553aae7c5723bd7e6182bc11dabee28db66330b/rules-layout/`。
-- 本地测试站已更新，既有 Settings 改动仍留在工作区，未纳入本提交。待 B 独立复核。
+- 候选包含五页签的布局/空态修正及识别清单防闪；保持保存后同行回焦，移除后回到标题。
+- 隔离候选：98 项单测、20 项 Chromium 模拟 API 测试、6 项真实 Python/SQLite 浏览器测试通过，
+  类型检查、改动文件 lint/格式与构建通过。并行单测曾有一项分类模板计数失败，未改断言，
+  候选单独重跑 98 项通过。日志：`.git/validation-evidence/f20bd7fa82c28f64166fc1150dcb831c3f887241/recognition-switch/`。
+- 本地测试站已更新，既有 Settings 改动仍留在工作区，未纳入候选。待 B 独立复核。

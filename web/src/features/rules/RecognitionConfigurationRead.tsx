@@ -15,14 +15,21 @@
  * as no longer current until it does. A read failure never rewrites the
  * configuration.
  */
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   fetchRecognitionConfiguration,
   fetchRecognitionConfigurations,
   type RulesRead,
 } from "../../shared/api/api-client";
-import { useAuthToken } from "../../shared/api/auth-context";
+import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import { ApiReadError } from "../../shared/api/api-errors";
 import {
   useAuthorizedReadAuthorityRecovery,
@@ -35,10 +42,12 @@ import {
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
+import { useReadReveal } from "../../shared/ui/read-reveal";
 import {
   RECOGNITION_POLICY_FIELDS,
   type RecognitionCondition,
   type RecognitionConfigurationDetail,
+  type RecognitionConfigurationIndex,
   type RecognitionConfigurationView as RecognitionConfigurationRead,
 } from "../../entities/rules/recognition-configuration";
 import {
@@ -86,27 +95,77 @@ function EnabledState({ enabled }: { readonly enabled: boolean }) {
   );
 }
 
-export function RecognitionConfigurationInventory({
-  onView,
-  onAction,
-}: {
-  readonly onView: (id: string) => void;
-  readonly onAction?: (entry: RecognitionEntry) => void;
-}) {
+export function useRecognitionInventory(
+  visible: boolean,
+  observedActive: RecognitionConfigurationIndex["active"] | null,
+) {
   const token = useAuthToken();
+  const generation = useAuthGeneration();
+  const enabled = token !== null && visible && observedActive !== null;
+  const isOlder = (active: RecognitionConfigurationIndex["active"]) =>
+    observedActive !== null &&
+    (active.version < observedActive.version ||
+      active.sequence < observedActive.sequence);
   const query = useQuery({
-    queryKey: ["rules-recognition-configurations", token],
-    queryFn: async () => readModel(await fetchRecognitionConfigurations(token)),
-    enabled: token !== null,
+    queryKey: ["rules-recognition-configurations", token, generation],
+    queryFn: async () => {
+      const index = readModel(await fetchRecognitionConfigurations(token));
+      if (isOlder(index.active)) throw new RecognitionReadError(503);
+      return index;
+    },
+    enabled,
     retry: false,
+    // The workspace keeps this observer across tabs, but not across leaving
+    // the workspace or reloading. A disabled observer does not poll.
     gcTime: 0,
     refetchInterval: 5000,
   });
   useAuthorizedReadAuthorityRecovery(query);
+  const obsolete = query.data !== undefined && isOlder(query.data.active);
+  const { error, isFetching, refetch } = query;
+  useEffect(() => {
+    // The workspace can observe a publication while a list read is in flight.
+    // Finish that read before requesting the newer revision.
+    if (enabled && obsolete && !isFetching && error === null) void refetch();
+  }, [enabled, obsolete, isFetching, error, refetch]);
+  return {
+    rows: obsolete ? undefined : query.data?.items,
+    error,
+    isFetching,
+    refetch,
+  };
+}
+
+export function RecognitionConfigurationInventory({
+  query,
+  expectedRows,
+  onView,
+  onAction,
+}: {
+  readonly query: ReturnType<typeof useRecognitionInventory>;
+  readonly expectedRows: number;
+  readonly onView: (id: string) => void;
+  readonly onAction?: (entry: RecognitionEntry) => void;
+}) {
+  const { rows } = query;
+  const showWait = useReadReveal(!query.error && rows === undefined);
   if (query.error)
     return <InventoryReadFailure error={query.error} query={query} />;
-  const rows = query.data?.items;
-  if (rows === undefined || token === null) return null;
+  if (rows === undefined)
+    return (
+      <div
+        className="mf-recognition-inventory-wait"
+        style={
+          { "--mf-recognition-expected-rows": expectedRows } as CSSProperties
+        }
+      >
+        {showWait && (
+          <p className="mf-wait-reveal" role="status">
+            正在读取识别配置…
+          </p>
+        )}
+      </div>
+    );
   if (rows.length === 0)
     return (
       <RulesInventoryEmpty
@@ -148,7 +207,7 @@ export function RecognitionConfigurationInventory({
                       : action
                   }
                   type="button"
-                  data-rules-list-entry={`${action}:${item.id}`}
+                  data-rules-list-entry={`${action === "disable" || action === "enable" ? "toggle" : action}:${item.id}`}
                   aria-label={`${RECOGNITION_ACTION_LABELS[action]} ${item.name} · ${item.id}`}
                   onClick={() =>
                     onAction(

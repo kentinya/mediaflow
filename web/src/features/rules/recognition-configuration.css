@@ -16,6 +16,23 @@
   border-right: 0;
 }
 
+.mf-recognition-inventory,
+.mf-recognition-inventory-wait {
+  --mf-recognition-row-height: 47px;
+}
+
+.mf-recognition-inventory-wait {
+  min-block-size: max(
+    42px,
+    calc(
+      var(--mf-recognition-row-height) * var(--mf-recognition-expected-rows) +
+        2px
+    )
+  );
+  color: var(--theme-muted);
+  font-size: 12px;
+}
+
 .mf-recognition-inventory {
   display: grid;
   min-width: 0;
@@ -33,7 +50,7 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-  min-height: 47px;
+  min-height: var(--mf-recognition-row-height);
   padding: 6px 12px;
 }
 
@@ -384,9 +401,13 @@
 }
 
 @media (max-width: 680px) {
+  .mf-recognition-inventory,
+  .mf-recognition-inventory-wait {
+    --mf-recognition-row-height: 43px;
+  }
+
   .mf-recognition-row {
     gap: 6px;
-    min-height: 43px;
     padding: 4px 6px;
   }
 

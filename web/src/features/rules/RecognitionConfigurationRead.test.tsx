@@ -305,6 +305,97 @@ describe("新版识别配置读取", () => {
     expect(within(card).getByLabelText("描述")).toHaveValue("");
   });
 
+  it("does not show an older list on tab return after observing a publication, and allows a failed read to be retried", async () => {
+    const nextActive = {
+      ...active,
+      version: active.version + 1,
+      sequence: active.sequence + 1,
+    };
+    let workspaceActive = active;
+    let reads = 0;
+    let release!: (response: Response) => void;
+    const held = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/inventory"))
+          return json({ ...rulesPayload, active: workspaceActive });
+        if (url === endpoint) {
+          reads += 1;
+          if (reads === 1) return json({ active, items: [row] });
+          if (reads === 2) return held;
+          return json({ active: nextActive, items: [] });
+        }
+        if (url === "/api/auth/status")
+          return json({ error: { code: "not_found" } }, 404);
+        return json({ principal_id: "viewer" });
+      }),
+    );
+
+    authStore.setToken("viewer");
+    const { queryClient } = renderApp("/rules");
+    await screen.findByRole("button", { name: "查看 剧集识别 · show.A+1" });
+    const user = userEvent.setup();
+    const tabs = within(screen.getByRole("navigation", { name: "规则分类" }));
+    await user.click(tabs.getByRole("button", { name: "命名规则" }));
+    workspaceActive = nextActive;
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryData(["rules-workspace", "viewer"]),
+      ).toMatchObject({ active: nextActive });
+    });
+    expect(reads).toBe(1);
+    await user.click(tabs.getByRole("button", { name: "识别配置" }));
+    const inventory = within(
+      await screen.findByRole("region", { name: "识别配置" }),
+    );
+    expect(inventory.queryByText(row.name)).toBeNull();
+    expect(inventory.queryByText("暂无识别配置。")).toBeNull();
+    expect(await inventory.findByText("正在读取识别配置…")).toBeVisible();
+    await act(async () => release(json({}, 503)));
+    expect(await inventory.findByRole("alert")).toHaveTextContent(
+      "暂时无法读取识别配置。",
+    );
+    expect(inventory.queryByRole("list")).toBeNull();
+    await user.click(inventory.getByRole("button", { name: "重新读取" }));
+    expect(await inventory.findByText("暂无识别配置。")).toBeVisible();
+    expect(inventory.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not carry the list into a new login for the same account", async () => {
+    let reads = 0;
+    let release!: (response: Response) => void;
+    const held = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/inventory")) return json(rulesPayload);
+        if (url === endpoint) {
+          reads += 1;
+          return reads === 1 ? json({ active, items: [row] }) : held;
+        }
+        return json({ principal_id: "viewer" });
+      }),
+    );
+    authStore.setToken("viewer");
+    renderApp("/rules");
+    await screen.findByRole("button", { name: "查看 剧集识别 · show.A+1" });
+    act(() => authStore.setToken("viewer"));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.queryByText(row.name)).toBeNull();
+    await act(async () => release(json({ active, items: [] })));
+    expect(await screen.findByText("暂无识别配置。")).toBeVisible();
+  });
+
   it("rereads the same ID when the inventory observes a newer Active and keeps the old body labelled on failure", async () => {
     const nextActive = { status: "ACTIVE", version: 2, sequence: 2 };
     let details = 0;
@@ -318,7 +409,11 @@ describe("新版识别配置读取", () => {
             ...rulesPayload,
             active: failReread ? nextActive : rulesPayload.active,
           });
-        if (url === endpoint) return json({ active, items: [row] });
+        if (url === endpoint)
+          return json({
+            active: failReread ? nextActive : active,
+            items: [row],
+          });
         if (url === `${endpoint}?id=show.A%2B1`) {
           details += 1;
           if (details === 1) return json({ active, object });
