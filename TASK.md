@@ -8,7 +8,7 @@
 Task ID: 61.2
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 27bb3062d774b5cba75171bbc5f8d32215e1b992
 Difficulty: High
 Test Level: T4
@@ -100,7 +100,7 @@ Planner / Reviewer: B
 
 ## 测试与交接
 
-**Developer — 受影响测试。** 从仓库根目录使用
+**Developer — 新增／修改与直接受影响测试。** 从仓库根目录使用
 `.venv/bin/python -m unittest discover -s tests -p '<文件名或模式>'` 运行本次修改和直接受影响的用例：
 
 - `test_runtime_strategy_configuration.py`、`test_recognition.py`、`test_classification_destination_contract.py`：
@@ -119,7 +119,7 @@ Planner / Reviewer: B
   `npm run test:e2e -- --config=playwright.python.automation.config.ts configuration-settings.python.spec.ts -g '配置包往返'`。
   Python 变更文件跑 Ruff，交接前跑 `git diff --check`。交接精确候选 SHA 和实际结果。
 
-**B — 独立验收。** 审查完整 Task Base..候选。先从生产启动验证新库自动首发、旧库不被写入，
+**B — 独立验收与完整回归。** 审查完整 Task Base..候选。先从生产启动验证新库自动首发、旧库不被写入，
 从配置包和分类保存验证可离线发布且零探测，再核对共享分类分别落到两库、发布前后原 pin 与新准入的区别。
 跑生产 Web／真实 Python／临时 SQLite：复用
 `playwright.python.config.ts` 的 Rules、`manual-organize-dialog.python.spec.ts`，
@@ -167,13 +167,56 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 - 从登录后的「整理规则 → 命名规则」验证当前说明、空清单及没有全局依赖提示。只改现有浏览器用例，产品代码不变。
 - 默认 Chromium 中 `rules-readiness.spec.ts` 的 12 项全部通过；Web 构建、Prettier、治理及空白检查通过。日志、构建摘要和源码身份在本地 `.git/validation-evidence/task61.2-developer-naming-empty-state/`。剩余 T4 由 B 执行。
 
-## B 复核 — 修正通过，T4 待完成
+## B 复核 — FIX REQUIRED
 
-- 审查范围：`27bb3062d774b5cba75171bbc5f8d32215e1b992..b3160a86377439033136d781340b306a2739a689`。本次候选只更新现有 E2E 用例和交接。B 独立复跑 Rules 浏览器回归，12 项全部通过：登录后打开「整理规则 → 命名规则」，空清单显示新版说明，没有默认对象或全局依赖提示。
-- 当版 Wheel 构建和源码外安装验收通过。全量 Python、Vitest、默认 E2E 与 Docker 构建已启动，未跑完；默认 E2E 35 项通过、1 项中断、309 项未执行。Docker 四服务、重启和发布安全检查尚未执行。详细日志在 `.git/validation-evidence/b3160a86377439033136d781340b306a2739a689/task61.2-b-review/`。
-- 本轮未确认新的修正项，维持 `READY FOR B REVIEW`。B 在同一候选上补齐剩余 T4，不交回 Developer。
+- 审查范围：`27bb3062d774b5cba75171bbc5f8d32215e1b992..b3160a86377439033136d781340b306a2739a689`。
+  执行时 HEAD 为 `13168bfd`，候选之后仅更新 Task 复核记录。用户批准本次独立 T4 窗口，不受测试耗时比例限制。
+- **按识别配置预演中断。** 管理员脚本读取当前命名或分类策略 A，用识别配置 C 发起既有绑定预演，
+  两条 API 均返回 500，拿不到预演结果。Active、持久修订和媒体未改变。用当前命名策略候选调用既有
+  策略预演返回 200，原先报错的测试还在从退役的识别类型编辑读取候选。
+- **回归仍断在旧表示。** 文件页删除被引用的资源库、媒体库页移除被引用的媒体库时，现行结果指向
+  识别配置，不再指向旧匹配组或分类策略。真实浏览器验证了资源库的识别配置／自动化跳转和返回，
+  也验证了有名称的 Storage 上媒体库引用链接打开正确的识别配置。配置工具真实下载并重新导入通过，
+  单测仍要求旧规则字段和浏览器重新排版后的 JSON。测试分工标题由 B 在本记录中改回模板用语。
 
-**Slice 61 复点：** AC-01/05 的首发、五标签、设置退役和包往返已有专项证据；AC-02 的规则竞争、分类保存和 Files 目标已复验，完整流程不探测 Storage。AC-03 尚需其余开卡、策略卡和视觉动效验收；AC-04 的六类操作反馈与核对尚未交付；AC-06 留待组合验收。
+### Developer 修正指导
+
+1. 在 `rules_workspace_commands.py::_bound_policy_id` 用现有新版识别配置解析，从本次预演的精确
+   候选取得 C 引用的策略，不恢复旧对象或旧解析入口。更新 `test_v2_rules_workspace_previews.py` 的三个
+   旧用例：从当前策略对象读取合法候选，跑已注册的策略／命名／分类预演。验证 C 使用 A 但仍是 C，
+   未保存的候选只用于本次预演，来源库不变；绑定预演拒绝路径样本和不匹配的识别类型。预演不改变
+   Active、不留下候选修订、不写媒体。保留 Rules 完整流程不探测 Storage 的边界。
+2. 同步 `fake-server.mjs` 的库引用夹具与新版识别清单：引用实际存在的配置 ID，不再引用旧
+   `movie-library` 或 `movies-policy`。修正 `library-files.spec.ts`、`medialib-config.spec.ts` 的三个
+   失败场景和 `operations-inventory.python.spec.ts` 的混合引用场景。保留删除不可提交、打开正确的
+   识别配置、可查自动化引用和 Back 回同一库的检查；媒体库用弹窗已有的精确引用链接核对目标。
+3. 更新 `ConfigurationPage.test.tsx` 的下载场景：夹具用新版配置和原始 JSON 文本，验证下载字节不被改写
+   （包含 `3600.0`），配置工具页面不展开规则对象。保留真实配置包往返用例。
+4. Developer 跑 `.venv/bin/python -m unittest -v tests.test_v2_rules_workspace_previews`；
+   在 `web/` 跑 `npm run test -- run src/features/configuration/ConfigurationPage.test.tsx` 和 `npm run build`。
+   用默认 Playwright 配置跑上述三个库引用用例，用 `playwright.python.config.ts` 跑真实混合引用，
+   用 `playwright.python.automation.config.ts` 跑真实配置包往返；交接实际结果和候选 SHA。全量由 B 执行。
+
+### 本轮证据
+
+- Python 2,364 项：5 项未过、7 项跳过。三项是旧预演用例，一项是已修正的分工标题；
+  Files Copy 的 Worker 心跳隔离用例在全量中失败，候选和精确 Base 单跑均通过。跳过的是未配置的
+  专用真实 SMB／OpenList／S3 和 Storage 耐久环境。
+- Vitest 1,921 通过、1 失败（下载断言）。默认 Chromium 341 通过、4 失败（三项库引用和一项
+  新增 Storage 卡的返回焦点）。焦点用例候选和精确 Base 单跑均通过；两项全量失败记录保留，B 在下一候选
+  复核这两个不稳定用例，不交给 Developer 改断言。
+- 生产构建、静态检查、新版 Wheel 源码外安装、Docker 四服务、重启故障和发布安全通过。原生 Rules、
+  Files、Automation、设置专项 14 项通过，另有一项资源库旧引用断言失败。Base 实物拒绝、同版
+  备份恢复和「运行一次」的旧任务留旧库、新任务用新库均通过。Rules 完整流程用同一 Active 在
+  目标目录移除前后得出相同的 C、库和路径，零 Storage 读写。
+- 使用示例的无名称 Storage 时，媒体库移除预览在精确 Base 和候选都不显示；给该 Storage 命名后，
+  新版引用正常打开指定配置。该已有问题不纳入本次修正。
+- 日志：`.git/validation-evidence/b3160a86377439033136d781340b306a2739a689/task61.2-b-t4/`；
+  Wheel 及 Rules 默认浏览器 12 项证据在同一 SHA 下的 `task61.2-b-review/`。
+
+**Slice 61 复点：** AC-01/05 的新版首发、五标签、设置退役和包往返已有证据；AC-02 的跨配置竞争、
+仅规则完整流程、分类保存和运行时选库已复验，绑定预演仍待修正。AC-03 的其余开卡、策略卡和视觉动效，
+AC-04 的六类操作反馈与核对，AC-06 的组合验收尚未完成。不启动后续 Task 或 A 终审。
 
 ## Slice 61 末尾 — 完成 Slice 62 的组合验收
 
