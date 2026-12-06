@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -381,4 +381,40 @@ AC-03／04 的识别反馈仍有上述阻塞，四类策略的按稿交付还未
   保留明确未生效、未知、同 ID 再提交的用例，本轮未重跑这三种超时分支。
   日志和截图见 `.git/validation-evidence/task61.3-success-notice-developer/`。全量 T4 与完整视觉验收留 B。
 
-Next Action: B REVIEW
+### B 复审 — FIX REQUIRED
+
+审查完整 `f32c42a79ddc295642f963a6ec8b5f201bef609b..4bdabe3eb899281c43ae1d4c74e446217f9ab48f`。
+`main` 起始工作树干净，工作区与 Git 可写。`22abf92b` 修复上轮阻塞：添加成功但回执丢失，
+即使另一会话随后改名，首次刷新也会显示原名称的添加成功提示，清单独立显示新名称。已确认未生效、结果未知、断连缓存及同 ID 新提交均通过。
+
+**P1／AC-03：识别配置的生命周期确认卡未按稿。** 在 390×520 深色页面从清单点「停用」，固定稿的卡宽 382px，
+名称和 ID 在标题下，停用效果在正文居中，页脚是取消与确认；生产页面卡宽 358px，把对象身份和效果都堆在左对齐正文，
+关卡按钮和页脚样式也不同。这不是实际配置名称长度造成的变化：识别确认卡使用了编辑卡的布局。
+
+**P1／AC-04：优先级拒绝未指出修改位置。** 从「添加识别配置」填写名称、ID 和文件名条件，在「匹配设置」把优先级填成 `1.5` 并保存。
+服务端明确拒绝且未发布，原卡却只说「字段不合法。请检查基本信息、条件组和匹配设置。」现有整数校验没有把字段与组号传给回执。
+在原卡改成 `2` 后显式保存，只发布一次，从清单能打开保存后的识别配置。
+
+#### 本轮开发指导与验收
+
+1. 在 `RecognitionConfigurationCard.tsx` 和 `recognition-configuration.css` 让启用、停用、移除的无阻断确认态复用紧凑确认卡的布局，
+   与固定稿对齐标题下的真实名称和 ID、居中的动作说明、左右留白、关闭和页脚按钮。不调整编辑卡或共享模态结构；保留现有读卡、
+   最终点击前的只读核对、提交锁与退场。由清单真实打开三类确认卡，同视口核对；至少从「停用」走完打开、取消、重开、确认和清单读回，
+   并核对慢返期间按钮不变宽、仅切换进度内容。
+2. 在 `strategy_user_configuration.py` 将识别条件组现有的优先级整数校验接入 `RecognitionFieldError`，经原提交回执传出组号和优先级，
+   在识别表单指出「条件组 N 的优先级须为整数」，保留输入。不把小数取整或自动替换。复用现有命令测试检查拒绝后 Active 不变；
+   在「定位空条件组与超长字段」浏览器旅程覆盖小数优先级、原卡修正、仅一次发布和重开读回。
+3. Developer 从根目录运行 `.venv/bin/python -m unittest -v tests.test_v2_rules_workspace_commands`；
+   在 `web/` 运行 `npm run typecheck`、`npm run build` 和
+   `npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts -g '六个按钮|定位空条件组'`，
+   对照确认卡截图并报告实际结果。B 在修正候选上复核完整范围，执行原定 T4 门禁。
+
+本轮生产构建、治理、空白检查、三个 Python 模块 106 项和生产 Web／真实 Python／SQLite 浏览器 10 项通过。
+独立浏览器另复现两项阻塞。日志和截图在 `.git/validation-evidence/4bdabe3eb899281c43ae1d4c74e446217f9ab48f/b61.3-original-notice/`。
+测试与构建约 71 秒；确认阻塞后未执行全量 T4，也未宣告完整视觉验收通过。
+
+**Slice 61 复点：** AC-01 的首发、登录与合法入口和 AC-05 的配置工具、包往返及系统设置退役沿用前序证据；
+AC-02 本轮复验完整流程的识别身份和目标库，Files／Automation 及原快照保留 61.2 证据。AC-03／04 的识别管理仍有上述阻塞，
+四类策略按稿开卡和提交反馈未验收。AC-06 待规则功能齐备后进行。Slice 保持 ACTIVE，本轮不开始下一 Task。
+
+Next Action: SAME TASK FIX LOOP
