@@ -196,12 +196,9 @@ test.describe("Rules object identity", () => {
       page.getByRole("heading", { name: "命名规则", exact: true }),
     ).toBeVisible();
 
-    // Create through the one explicit create-drawer entry (the empty-state
-    // command; the toolbar carries the same action for a non-empty list).
+    // Create directly from the empty inventory.
     await page
-      .getByText("尚无命名规则配置")
-      .locator("xpath=ancestor::div[1]")
-      .getByRole("button", { name: "添加命名规则" })
+      .getByRole("button", { name: "添加第一条命名规则", exact: true })
       .click();
     const drawer = page.getByRole("dialog", { name: "添加命名规则" });
     await drawer.getByLabel(/^ID/).fill("proof+type");
@@ -424,10 +421,10 @@ test.describe("Rules object identity", () => {
         scheme,
       );
 
-      const trigger = page
-        .getByText("尚无命名规则配置")
-        .locator("xpath=ancestor::div[1]")
-        .getByRole("button", { name: "添加命名规则" });
+      const trigger = page.getByRole("button", {
+        name: "添加第一条命名规则",
+        exact: true,
+      });
       await trigger.click();
       const drawer = page.getByRole("dialog", { name: "添加命名规则" });
       await expect(drawer).toBeVisible();

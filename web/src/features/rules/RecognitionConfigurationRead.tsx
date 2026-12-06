@@ -55,6 +55,7 @@ import {
   startRecognitionOpening,
   type RecognitionOpeningOutcome,
 } from "./recognition-view-opening";
+import { RulesInventoryEmpty } from "./RulesInventoryEmpty";
 import "./recognition-configuration.css";
 
 /** How long the leaving loading mark stays for its own 240 ms exit. */
@@ -108,18 +109,10 @@ export function RecognitionConfigurationInventory({
   if (rows === undefined || token === null) return null;
   if (rows.length === 0)
     return (
-      <div className="mf-recognition-empty">
-        <p>暂无识别配置。</p>
-        {onAction && (
-          <button
-            type="button"
-            className="mf-button mf-button-secondary"
-            onClick={() => onAction({ action: "create" })}
-          >
-            添加第一条识别配置
-          </button>
-        )}
-      </div>
+      <RulesInventoryEmpty
+        label="识别配置"
+        onAdd={onAction ? () => onAction({ action: "create" }) : undefined}
+      />
     );
   return (
     <ul className="mf-recognition-inventory" aria-label="识别配置清单">

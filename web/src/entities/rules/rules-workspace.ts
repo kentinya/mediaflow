@@ -145,17 +145,6 @@ export const RULE_FAMILY_ONBOARDING_ORDER = [
   "recognitionConfigurations",
 ] as const satisfies readonly RuleFamily[];
 
-/** What each family depends on before it can enter the runtime chain. */
-export const RULE_FAMILY_DEPENDENCY_GUIDANCE: Readonly<
-  Record<RuleFamily, string>
-> = {
-  recognitionConfigurations: "启用前请选择四项策略和目标媒体库。",
-  metadataPolicies: "供识别配置选择元数据查询和匹配方式。",
-  namingPolicies: "供识别配置选择目录和文件命名模板。",
-  classificationPolicies: "供识别配置选择相对目录规则。",
-  organizePolicies: "供识别配置选择整理操作与冲突处理方式。",
-};
-
 export interface RuleInventoryItem {
   readonly id: string;
   readonly name: string;

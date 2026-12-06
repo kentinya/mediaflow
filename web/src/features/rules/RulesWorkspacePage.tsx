@@ -22,19 +22,14 @@ import {
   isRulesPolicyFamily,
   RULES_POLICY_FAMILIES,
   RULE_FAMILY_CARD_DESCRIPTIONS,
-  RULE_FAMILY_DEPENDENCY_GUIDANCE,
   RULE_FAMILY_INVENTORY_DESCRIPTIONS,
   RULE_FAMILY_LABELS as LABELS,
   RULES_WORKSPACE_TITLE,
-  type RuleFamily,
   type RuleInventoryItem,
   type RulesWorkspaceModel,
   type RulesPolicyFamily,
 } from "../../entities/rules/rules-workspace";
-import {
-  RULE_FORM_FAMILIES,
-  type RuleFormFamily,
-} from "../../entities/rules/rules-form";
+import type { RuleFormFamily } from "../../entities/rules/rules-form";
 import {
   RecognitionConfigurationInventory,
   RecognitionConfigurationView,
@@ -51,6 +46,7 @@ import {
 } from "./recognition-command-feedback";
 import { createPortal } from "react-dom";
 import { RulesObjectCard } from "./RulesObjectCard";
+import { RulesInventoryEmpty } from "./RulesInventoryEmpty";
 import { usePrincipalIdentity } from "../operations/principal-identity-query";
 import {
   clearRulesList,
@@ -78,14 +74,6 @@ declare module "@tanstack/history" {
 }
 
 type Section = "recognition" | RulesPolicyFamily;
-
-const FORM_FAMILY_SET: ReadonlySet<string> = new Set(RULE_FORM_FAMILIES);
-
-function isFormFamily(
-  family: RuleFamily,
-): family is RuleFamily & RuleFormFamily {
-  return FORM_FAMILY_SET.has(family);
-}
 
 export function readRulesSection(
   search: Record<string, unknown> | null | undefined,
@@ -180,7 +168,7 @@ function Inventory({
   onEdit,
   onLifecycle,
 }: {
-  readonly family: RuleFamily;
+  readonly family: RulesPolicyFamily;
   readonly items: readonly RuleInventoryItem[];
   readonly model: RulesWorkspaceModel;
   readonly canManage: boolean;
@@ -190,37 +178,17 @@ function Inventory({
   readonly onLifecycle: (action: RulePolicyAction) => void;
 }) {
   const actions = model.actions[family];
-  const authored = isFormFamily(family) && actions.create && actions.edit;
+  const authored = actions.create && actions.edit;
   const showState = family !== "organizePolicies";
   if (items.length === 0) {
     return (
-      <>
-        <div className="mf-rules-empty">
-          <h2>尚无{LABELS[family]}配置</h2>
-          <p>
-            当前 Active 配置中未包含任何{LABELS[family]}。访问本页不会创建
-            Draft,也没有改变任何配置。
-          </p>
-          <p>{RULE_FAMILY_DEPENDENCY_GUIDANCE[family]}</p>
-          {authored && canManage ? (
-            <div className="mf-actions">
-              <button
-                type="button"
-                className="mf-button mf-button-primary"
-                data-rules-list-entry="add:empty"
-                onClick={() => onAdd(family as RuleFormFamily, "add:empty")}
-              >
-                添加{LABELS[family]}
-              </button>
-            </div>
-          ) : (
-            <p>
-              {actions.blocker ??
-                "当前身份只能查看;创建与修改需要配置管理与激活权限。"}
-            </p>
-          )}
-        </div>
-      </>
+      <RulesInventoryEmpty
+        label={LABELS[family]}
+        listEntry="add:empty"
+        onAdd={
+          authored && canManage ? () => onAdd(family, "add:empty") : undefined
+        }
+      />
     );
   }
   return (
@@ -293,9 +261,7 @@ function Inventory({
                         type="button"
                         data-edit-entry={item.id}
                         data-rules-list-entry={`edit:${item.id}`}
-                        onClick={() =>
-                          onEdit(family as RuleFormFamily, item.id)
-                        }
+                        onClick={() => onEdit(family, item.id)}
                       >
                         编辑
                       </button>
@@ -304,9 +270,7 @@ function Inventory({
                       <button
                         type="button"
                         data-rules-list-entry={`copy:${item.id}`}
-                        onClick={() =>
-                          onCopy(family as RuleFormFamily, item.id)
-                        }
+                        onClick={() => onCopy(family, item.id)}
                       >
                         复制
                       </button>
@@ -319,7 +283,7 @@ function Inventory({
                         onClick={() =>
                           onLifecycle({
                             mode: item.enabled ? "disable" : "enable",
-                            family: family as RuleFormFamily,
+                            family,
                             objectId: item.id,
                             rowName: item.name,
                           })
@@ -335,7 +299,7 @@ function Inventory({
                         onClick={() =>
                           onLifecycle({
                             mode: "remove",
-                            family: family as RuleFormFamily,
+                            family,
                             objectId: item.id,
                             rowName: item.name,
                           })
@@ -840,6 +804,8 @@ export function RulesWorkspacePage({
                 <Availability model={data} />
               </>
             );
+          const recognition = section === "recognition";
+          const label = recognition ? RECOGNITION_LABEL : LABELS[section];
           return (
             <>
               {header}
@@ -848,66 +814,53 @@ export function RulesWorkspacePage({
                 className="mf-rules-family"
                 aria-labelledby="rules-family-title"
               >
-                <div
-                  className={`mf-rules-family-head${section === "recognition" ? " mf-recognition-family-head" : ""}`}
-                >
+                <div className="mf-rules-family-head">
                   <h2 id="rules-family-title" tabIndex={-1}>
-                    {section === "recognition"
-                      ? RECOGNITION_LABEL
-                      : LABELS[section]}
+                    {label}
                   </h2>
                   <p>
-                    {section === "recognition"
+                    {recognition
                       ? "设置匹配条件、使用策略和目标媒体库。"
                       : RULE_FAMILY_INVENTORY_DESCRIPTIONS[section]}
                   </p>
-                  {section === "recognition" && data?.canManage && (
-                    <button
-                      type="button"
-                      className="mf-button mf-button-primary mf-rules-add"
-                      disabled={principalId === null}
-                      onClick={() => openRecognition({ action: "create" })}
-                    >
-                      <span aria-hidden="true">+</span> 添加识别配置
-                    </button>
-                  )}
+                  {data.canManage &&
+                    (recognition || data.actions[section].create) && (
+                      <button
+                        type="button"
+                        className="mf-button mf-button-primary mf-rules-add"
+                        data-rules-list-entry={recognition ? undefined : "add"}
+                        disabled={recognition && principalId === null}
+                        onClick={() =>
+                          recognition
+                            ? openRecognition({ action: "create" })
+                            : openCreate(section)
+                        }
+                      >
+                        <span aria-hidden="true">+</span> 添加{label}
+                      </button>
+                    )}
                 </div>
-                {section === "recognition" ? (
+                {recognition ? (
                   <RecognitionConfigurationInventory
                     onView={openView}
                     onAction={
-                      data?.canManage && principalId !== null
+                      data.canManage && principalId !== null
                         ? openRecognition
                         : undefined
                     }
                   />
-                ) : data !== undefined ? (
-                  <>
-                    {data.canManage && data.actions[section].create && (
-                      <div className="mf-rules-family-actions">
-                        <button
-                          type="button"
-                          className="mf-button mf-button-primary mf-rules-add"
-                          data-rules-list-entry="add"
-                          onClick={() => openCreate(section)}
-                        >
-                          <span aria-hidden="true">+</span> 添加
-                          {LABELS[section]}
-                        </button>
-                      </div>
-                    )}
-                    <Inventory
-                      family={section}
-                      items={data.sections[section]}
-                      model={data}
-                      canManage={data.canManage}
-                      onAdd={openCreate}
-                      onCopy={openCopy}
-                      onEdit={openEdit}
-                      onLifecycle={openPolicy}
-                    />
-                  </>
-                ) : null}
+                ) : (
+                  <Inventory
+                    family={section}
+                    items={data.sections[section]}
+                    model={data}
+                    canManage={data.canManage}
+                    onAdd={openCreate}
+                    onCopy={openCopy}
+                    onEdit={openEdit}
+                    onLifecycle={openPolicy}
+                  />
+                )}
               </section>
               {viewId !== null && (
                 <RecognitionConfigurationView

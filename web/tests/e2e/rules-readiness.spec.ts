@@ -175,30 +175,67 @@ test.describe("Rules readiness and Settings handoff", () => {
     }
   });
 
-  test("an empty Active explains naming rules without inventing objects", async ({
-    page,
-  }) => {
-    await resetRules(page, "?empty=1");
-    await openRules(page);
-    await page
-      .getByRole("navigation", { name: "规则分类" })
-      .getByRole("button", { name: "命名规则", exact: true })
-      .click();
-    const inventory = page.getByRole("region", { name: "命名规则" });
-    await expect(
-      inventory.getByRole("heading", { name: "尚无命名规则配置" }),
-    ).toBeVisible();
-    await expect(
-      inventory.getByText("供识别配置选择目录和文件命名模板。", {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(inventory.getByText(/访问本页不会创建/)).toBeVisible();
-    await expect(inventory.getByRole("row")).toHaveCount(0);
-    await expect(
-      page.getByRole("heading", { name: "按依赖顺序补齐" }),
-    ).toHaveCount(0);
-  });
+  for (const width of [1440, 390]) {
+    test(`all five empty inventories share the same layout at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await resetRules(page, "?empty=1");
+      await openRules(page);
+      const nav = page.getByRole("navigation", { name: "规则分类" });
+
+      for (const name of [
+        "识别配置",
+        "元数据策略",
+        "命名规则",
+        "分类规则",
+        "整理策略",
+      ]) {
+        await nav.getByRole("button", { name, exact: true }).click();
+        const inventory = page.getByRole("region", { name, exact: true });
+        const title = inventory.getByRole("heading", { name, exact: true });
+        const description = inventory.locator(".mf-rules-family-head > p");
+        const headerAdd = inventory.getByRole("button", {
+          name: `添加${name}`,
+          exact: true,
+        });
+        const emptyMessage = inventory.getByText(`暂无${name}。`, {
+          exact: true,
+        });
+        const firstAdd = inventory.getByRole("button", {
+          name: `添加第一条${name}`,
+          exact: true,
+        });
+        await expect(firstAdd).toBeEnabled();
+        const [h, p, add, empty, first] = await Promise.all(
+          [title, description, headerAdd, emptyMessage, firstAdd].map(
+            async (element) => {
+              await expect(element).toBeVisible();
+              return (await element.boundingBox())!;
+            },
+          ),
+        );
+        expect(h.x).toBeCloseTo(p.x, 0);
+        if (width === 390) {
+          expect(add.x).toBeCloseTo(h.x, 0);
+          expect(add.y).toBeGreaterThan(p.y + p.height);
+        } else {
+          expect(add.x).toBeGreaterThan(p.x + p.width);
+          expect(add.y).toBeLessThan(p.y);
+        }
+        expect(empty.x).toBeCloseTo(h.x, 0);
+        expect(first.x).toBeGreaterThan(empty.x + empty.width);
+        expect(first.y).toBeGreaterThan(
+          Math.max(p.y + p.height, add.y + add.height),
+        );
+        expect(first.x + first.width).toBeLessThan(width);
+        await expect(inventory.getByRole("row")).toHaveCount(0);
+        await expect(
+          inventory.getByText(/访问本页不会创建|供识别配置选择/),
+        ).toHaveCount(0);
+      }
+    });
+  }
 
   test("Settings shows no rule readiness, object or count in its content area", async ({
     page,

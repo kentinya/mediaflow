@@ -2425,9 +2425,20 @@ test.describe("新版整理规则 (real Python)", () => {
       });
       for (const name of rulesTabs.slice(1)) {
         await nav.getByRole("button", { name }).click();
+        const inventory = page.getByRole("region", { name, exact: true });
         await expect(
-          page.getByRole("heading", { name: `尚无${name}配置` }),
+          inventory.getByText(`暂无${name}。`, { exact: true }),
         ).toBeVisible();
+        const addFirst = inventory.getByRole("button", {
+          name: `添加第一条${name}`,
+          exact: true,
+        });
+        await addFirst.click();
+        const form = page.getByRole("dialog", { name: `添加${name}` });
+        await expect(form).toBeVisible();
+        await form.getByRole("button", { name: "关闭规则表单" }).click();
+        await expect(form).toHaveCount(0);
+        await expect(addFirst).toBeFocused();
       }
       await expect(page.getByRole("searchbox")).toHaveCount(0);
       await expect(page.getByLabel("筛选状态")).toHaveCount(0);

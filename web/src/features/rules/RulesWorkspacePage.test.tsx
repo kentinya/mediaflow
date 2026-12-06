@@ -711,14 +711,14 @@ describe("RulesWorkspacePage", () => {
     expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
-  it("policies expose their typed create journey and dependency guidance", async () => {
+  it("uses the recognition empty state for each policy with no automatic writes", async () => {
     const empty = Object.fromEntries(
       Object.keys(rulesPayload.sections).map((key) => [key, []]),
     );
     const emptyCounts = Object.fromEntries(
       Object.keys(rulesPayload.sections).map((key) => [key, 0]),
     );
-    stubRules({
+    const { calls } = stubRules({
       inventory: {
         ...rulesPayload,
         active: { status: "ACTIVE", version: 1, sequence: 1 },
@@ -737,18 +737,21 @@ describe("RulesWorkspacePage", () => {
     expect(screen.getByRole("heading", { name: "整理规则" })).toBeVisible();
     const user = userEvent.setup();
     expect(await screen.findByText("暂无识别配置。")).toBeVisible();
-    // Four policy families retain their real typed forms.
     for (const tab of ["元数据策略", "命名规则", "分类规则", "整理策略"]) {
       await user.click(screen.getByRole("button", { name: tab }));
+      const inventory = within(screen.getByRole("region", { name: tab }));
+      expect(inventory.getByText(`暂无${tab}。`)).toBeVisible();
       expect(
-        screen.getByRole("heading", { name: `尚无${tab}配置` }),
+        inventory.getByRole("button", { name: `添加${tab}` }),
       ).toBeVisible();
-      // The toolbar and the empty state offer the same native create action.
-      const addButtons = screen.getAllByRole("button", { name: `添加${tab}` });
-      expect(addButtons.length).toBeGreaterThan(0);
-      expect(screen.queryByText(`去配置工作流添加${tab}`)).toBeNull();
+      expect(
+        inventory.getByRole("button", { name: `添加第一条${tab}` }),
+      ).toBeVisible();
+      expect(inventory.queryByText(/Active|Draft|供识别配置选择/)).toBeNull();
+      expect(inventory.queryByRole("table")).toBeNull();
       expect(screen.queryByRole("dialog")).toBeNull();
     }
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
   it("stays operable by keyboard and narrow layout on the drawer path", async () => {
@@ -1070,13 +1073,14 @@ describe("RulesWorkspacePage section state", () => {
     expect(document.body.textContent).not.toContain("secret");
   });
 
-  it("keeps dependency guidance inside an empty family without invented objects", async () => {
+  it("keeps empty inventories readable without offering a write action to a viewer", async () => {
     const empty = Object.fromEntries(
       Object.keys(rulesPayload.sections).map((key) => [key, []]),
     );
     stubRules({
       inventory: {
         ...rulesPayload,
+        canManage: false,
         readiness: { state: "EMPTY", gaps: [] },
         overview: {
           relationship: [],
@@ -1092,10 +1096,9 @@ describe("RulesWorkspacePage section state", () => {
     });
     authStore.setToken("rules-token");
     renderApp("/rules?section=namingPolicies");
-    await screen.findByRole("heading", { name: "尚无命名规则配置" });
-    // The actionable dependency explanation stays at the empty family it
-    // belongs to; no default object or example is generated.
-    expect(screen.getByText(/供识别配置选择目录和文件命名模板/)).toBeVisible();
+    expect(await screen.findByText("暂无命名规则。")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^添加/ })).toBeNull();
+    expect(screen.queryByRole("row")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -1179,20 +1182,17 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     ).not.toHaveAttribute("aria-current");
   });
 
-  it("keeps the inventory title/description and the Add row distinct, with no filters", async () => {
+  it("places Add in the inventory heading and keeps the table without filters", async () => {
     stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules?section=namingPolicies");
     await screen.findByRole("heading", { name: "命名规则" });
 
-    // The title/description row is separate from the action row.
     const title = screen.getByRole("heading", { name: "命名规则" });
-    expect(title.closest(".mf-rules-family-head")).not.toBeNull();
-    const actionRow = screen
-      .getByRole("button", { name: "添加命名规则" })
-      .closest(".mf-rules-family-actions");
-    expect(actionRow).not.toBeNull();
-    expect(actionRow?.firstElementChild).toHaveClass("mf-rules-add");
+    const heading = title.closest(".mf-rules-family-head");
+    expect(heading).not.toBeNull();
+    const add = screen.getByRole("button", { name: "添加命名规则" });
+    expect(add.parentElement).toBe(heading);
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.queryByRole("combobox", { name: "筛选状态" })).toBeNull();
     // A full-width table follows, with the real per-family columns.

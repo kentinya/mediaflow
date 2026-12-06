@@ -77,13 +77,6 @@
   background: var(--theme-raise);
 }
 
-.mf-recognition-empty {
-  margin: 0;
-  padding-block: 4px;
-  color: var(--theme-muted);
-  font-size: 12px;
-}
-
 /* --- The read-only 查看 card: the approved Rules design ------------------- */
 
 /* The card keeps the approved unified geometry (780px, 17px radius, the
@@ -441,37 +434,6 @@
     height: min(194px, calc(100dvh - 16px));
     max-height: min(194px, calc(100dvh - 16px));
   }
-}
-
-.mf-recognition-family-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 10px;
-}
-
-.mf-recognition-family-head > p {
-  grid-column: 1;
-}
-
-.mf-recognition-family-head > button {
-  grid-area: 1 / 2 / 3 / 3;
-}
-
-@media (max-width: 680px) {
-  .mf-recognition-family-head {
-    display: block;
-  }
-
-  .mf-recognition-family-head > button {
-    margin-top: 12px;
-  }
-}
-
-.mf-recognition-empty {
-  display: flex;
-  align-items: center;
-  gap: 12px;
 }
 
 .mf-recognition-editor-fields {
