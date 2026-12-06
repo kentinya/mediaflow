@@ -4,14 +4,14 @@
 Slice ID: 63
 Name: Local Validation for All Configuration Saves and Publications
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: READY FOR A REVIEW
+Status: FIX REQUIRED
 Base SHA: d4314c7f209fa3975b76d9d9783e0b3a231ab333
 Implementation Head: 96b83a3faa3eacd6ad06aca7020a8ac01fe6e64e
 Working Branch: slice/63-local-config-publication
-Development Authorization: NO ACTIVE IMPLEMENTATION TASK; A FINAL REVIEW NEXT
+Development Authorization: EXISTING SLICE SCOPE ONLY; B CORRECTION PLAN REQUIRED BEFORE DEVELOPER WORK
 Risk: High
 Target Test Level: T4
-Next Action: A FINAL REVIEW OF ENTIRE SLICE BASE..IMPLEMENTATION HEAD
+Next Action: B CONTINUES TASK 63.1 FOR A63-01 AND RESUBMITS THE SLICE
 ```
 
 ## 用户目标与授权
@@ -199,36 +199,33 @@ B 按 [T4 门禁](docs/development-workflow.md#shared-full-regression-commands)�
 
 ## Closure Packet and A Final Review
 
-B 已验收 Task 63.1–63.5（含 A63-01 修正），并重评全部结果。
-[本轮复核与 Closure Packet](TASK.md#slice-63-closure-packet)。待 A 独立终审；Slice 尚未关闭。
+B 的复核与 Closure Packet 保留在 `01417c32b60d7aba6d89573ea356216244a35ced:TASK.md`。
+原 A 退回记录见 `41119b2763ca074571cc928bc46493480adfe16f:SLICE.md`。
 
 ### A Final Review — FIX REQUIRED
 
-以下结论仅针对上次候选。2026-12-06 独立审查
-`d4314c7f209fa3975b76d9d9783e0b3a231ab333..a61b50f542bc1fb1faf684d004f2d94982268263`。
-Base 是首个 Slice 提交的父提交；候选到交接 HEAD 只改 `SLICE.md`、`TASK.md`。
-审查在 `slice/63-local-config-publication` 进行，工作区及 Git 可写，保留原有 `AGENTS.md` 改动。
+2026-12-06 复审完整范围
+`d4314c7f209fa3975b76d9d9783e0b3a231ab333..96b83a3faa3eacd6ad06aca7020a8ac01fe6e64e`。
+原 Base 不变，最后一次 A 退回后的执行输入变更限于完整 JSON 恢复及其测试；
+实现 Head 到 B 交接只改 `SLICE.md`、`TASK.md`。保留工作区原有 `AGENTS.md` 改动。
 
-**A63-01（P1，RO-4／AC-05）：完整 JSON 导入在恢复时把旧正文绑定到新 Active，允许覆盖或重复发布。**
-从「系统设置 → 配置工具 → 导入配置 → 完整配置 JSON」用生产 Web、真实 Python API 和临时 SQLite 实测：
+**已修正：** 旧稿不会在只读刷新时自动换基线；丢回包确认已发布后，原稿清空，不重发。
+同页读到后续发布时，回执仍指向原请求，并准确区分当前 Active。B 的 T4 原始结果及候选制品核对完毕；
+A 独立运行 17 项 Python 专项和 8 项真实浏览器回归，均通过。
 
-- 两个管理员会话各改一个不同日志字段。会话 A 保存日志保留天数 30 → 31 后，会话 B 的整份导入先收到
-  409，输入保持。B 未改输入，再点原「核对并应用」，同一正文带上胜出版本的基线并收到 200；
-  读回新 Active，A 的 31 天被覆盖回 30 天。
-- 服务器提交成功后只断开该次回包。页面按原请求证据确认「本次发布是当前生效值」，
-  但原正文仍可提交。再点原按钮，收到 200，新建了第二份相同配置的发布记录。
+**A63-01 剩余阻塞（P1，RO-4／AC-05）：确认整份覆盖被强制变成复制并合并。**
+从生产 Web 的「系统设置 → 配置工具 → 导入配置」实测：管理员用一份完整 JSON 做原样恢复，
+另一会话先把日志保留期从 30 保存为 31，导入如期收到 409。管理员看到最新配置中的 31 天，
+清空后粘贴要恢复的完整 JSON，按钮仍禁用，并要求复制当前 JSON 和合入改动。刷新重入后粘贴同一正文，
+真实 API 接受并读回 30 天。问题是当前页的恢复入口要求剪贴板动作，并非服务端拒绝整份替换。
+`f1640642`（2026-12-06）把全选复制当前 JSON、清空及粘贴设为恢复条件。
 
-`9a835efc`（2026-12-06）在 `ConfigurationPage.tsx` 的冲突刷新和回执核对中改写
-`jsonImportBaseline`，却没有对应地更新正文或结束已确认的提交。服务端围栏首次正确拒绝，
-第二次收到的是前端换过基线的新请求。B 的原浏览器证据覆盖首次拒绝和只读核对，没有继续检查恢复后的原按钮。
+**退回验收：** 完整导入是替换，不要求合并。首次并发冲突应拒绝并保留输入；读回并明确告知当前
+配置已变后，用户可以从原入口明确确认整份覆盖，以该次读回为围栏。没有确认不得提交；
+若确认前又发生发布，仍由服务端拒绝。不把复制、清空、粘贴或重进页面当作确认。
+保留本轮已修正的回执及不重发行为。由 B 在[原 Task 63.1](TASK.md)规划和复核。
 
-**退回验收：** 保留冲突输入，但只读刷新不得给旧正文换基线；从现有入口核对并处理当前配置后，
-用户有意提交的完整正文仍可发布。回执确认曾发布时结束该提交，不把它留为未提交输入；
-继续区分原请求结果与当前 Active。未确认时只读核对、不重发，明确未提交时保留可修正输入。
-由 B 在[原 Task 63.1](TASK.md)内规划与复核，不扩大范围。
-
-**证据：** 核对了 B 的完整回归、发布安全、产物及 Python 文档门禁补验。A 的 17 项 Python
-专项、19 项现有真实浏览器用例通过；其中 Operations 首次误用另一夹具端口，换其原有配置后 11 项通过。
-上述两条新增复核均复现失败。复跑脚本、日志和 trace 位于工作树 Git 目录下
-`validation-evidence/a61b50f542bc1fb1faf684d004f2d94982268263/a-final-review/`。
+原始复跑与对照日志位于工作树 Git 目录下
+`validation-evidence/96b83a3faa3eacd6ad06aca7020a8ac01fe6e64e/a-final-review/`，
+含 `whole-document-restore.log`、`native-regression.log`、`python-focused.log`。
 Slice 未关闭，CURRENT 与验收账本不变。
