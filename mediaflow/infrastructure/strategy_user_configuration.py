@@ -46,6 +46,7 @@ from mediaflow.domain.recognition import (
     RecognitionRule,
     RecognitionType,
     RecognitionTypePolicy,
+    validate_recognition_score,
 )
 
 
@@ -571,6 +572,16 @@ def _match_rule(
             reason="not_integer",
             condition_group=order + 1,
         ) from error
+    score = value.get("score", 1)
+    try:
+        validate_recognition_score(score)
+    except ValueError as error:
+        raise RecognitionFieldError(
+            f"recognition group {order + 1}: {error}",
+            field="score",
+            reason="not_non_negative_number",
+            condition_group=order + 1,
+        ) from error
     return RecognitionRule(
         group_id,
         group_id,
@@ -578,7 +589,7 @@ def _match_rule(
         recognition_type.type_id,
         _boolean(value, "enabled", True),
         priority,
-        _number(value, "score", 1),
+        float(score),
         _boolean(value, "stopOnMatch", False),
         match_order=order,
     )

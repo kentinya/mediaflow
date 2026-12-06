@@ -638,8 +638,8 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         condition = {"field": "filename", "operator": "contains", "value": "FirstMatch"}
         empty = {"operator": "and", "children": []}
         candidate["matches"] = [
-            {"id": "first", "condition": condition},
-            {"id": "second", "condition": {"operator": "always"}, "priority": 2},
+            {"id": "first", "condition": condition, "score": 0},
+            {"id": "second", "condition": {"operator": "always"}, "priority": 2, "score": 1},
         ]
         for invalid, issue in (
             (
@@ -666,6 +666,15 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
                     ]
                 },
                 {"field": "priority", "reason": "not_integer", "conditionGroup": 2},
+            ),
+            (
+                {
+                    "matches": [
+                        candidate["matches"][0],
+                        {**candidate["matches"][1], "score": -1},
+                    ]
+                },
+                {"field": "score", "reason": "not_non_negative_number", "conditionGroup": 2},
             ),
             (
                 {"name": "名" * 513},

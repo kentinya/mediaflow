@@ -225,6 +225,7 @@ export type RecognitionReceipt =
         | "empty_group"
         | "empty_subgroup"
         | "not_integer"
+        | "not_non_negative_number"
         | "too_long";
       maxLength?: number;
     }
@@ -263,6 +264,7 @@ export function normalizeRecognitionReceipt(
       reason === "empty_group" ||
       reason === "empty_subgroup" ||
       reason === "not_integer" ||
+      reason === "not_non_negative_number" ||
       reason === "too_long"
         ? { reason }
         : {}),

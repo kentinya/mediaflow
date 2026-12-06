@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -544,4 +544,13 @@ Slice 保持 ACTIVE，不开始下一 Task。
 本轮停用慢读交接和超时刷新专项通过；得分恢复阻塞 AC-04，四类策略按稿表单、反馈及完整视觉验收仍待交付（AC-03／04）。
 AC-06 在规则齐备后执行。Slice 保持 ACTIVE，不开启下一 Task。
 
-Next Action: DEVELOPER CORRECT TASK 61.3
+### Developer 得分复验交接
+
+- 起点 `main@8a4f80e289548b22e5fb72c6b22bba01eddf4a4a`，工作树干净。本交接所在提交为候选，Task Base 不变。
+- 识别条件组沿用原非负数校验；拒绝回执带 `score` 和组号，原卡提示「条件组 2 的得分须为非负数」。评分及发布规则不变。
+- 从真实添加卡填第二组 `-1`，拒绝后输入保留、Active 不变；改为 `1` 后显式保存，Active 仅增一版，从同一清单行重开查看读回 `1`。
+- Python 命令测试 51 项、识别领域测试 15 项、生产 Web／真实 Python／SQLite 浏览器专项 2 项通过；生产构建、类型、Ruff、
+  变更文件 ESLint／Prettier、治理及空白检查通过。并行构建与测试耗时约 18 秒。
+- 日志、截图及源码身份见 `.git/validation-evidence/task61.3-score-developer/`。完整操作矩阵、视觉验收和 T4 交 B 独立复核。
+
+Next Action: B REVIEW

@@ -207,6 +207,11 @@ class LogicalCondition:
 RecognitionCondition = AtomicCondition | LogicalCondition
 
 
+def validate_recognition_score(score: object) -> None:
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or score < 0:
+        raise ValueError("rule score must be a non-negative number")
+
+
 @dataclass(frozen=True)
 class RecognitionRule:
     rule_id: str
@@ -230,12 +235,7 @@ class RecognitionRule:
             raise ValueError("rule id, name, and output recognition type id must not be empty")
         if isinstance(self.priority, bool) or not isinstance(self.priority, int):
             raise ValueError("rule priority must be an integer")
-        if (
-            isinstance(self.score, bool)
-            or not isinstance(self.score, (int, float))
-            or self.score < 0
-        ):
-            raise ValueError("rule score must be a non-negative number")
+        validate_recognition_score(self.score)
 
 
 @dataclass(frozen=True)

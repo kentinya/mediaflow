@@ -3380,6 +3380,22 @@ test("识别配置写入：定位空条件组与超长字段，在原卡修正�
     animations: "disabled",
   });
   await priority.fill("2");
+
+  const score = card.getByRole("spinbutton", { name: "得分", exact: true });
+  await score.fill("-1");
+  await save.click();
+  await expect(feedback).toContainText("条件组 2 的得分须为非负数。");
+  await expect(score).toHaveValue("-1");
+  await expect(priority).toHaveValue("2");
+  await expect(operand).toHaveValue("SecondReviewSample");
+  expect(await currentActive()).toEqual(before);
+  await expect(recognitionRow(page, id)).toHaveCount(0);
+  await page.screenshot({
+    path: testInfo.outputPath("negative-score.png"),
+    animations: "disabled",
+  });
+
+  await score.fill("1");
   await saveRecognition(card);
   await expect(recognitionRow(page, id)).toContainText("条件与描述修正");
   expect((await currentActive()).sequence).toBe(before.sequence + 1);
@@ -3395,10 +3411,14 @@ test("识别配置写入：定位空条件组与超长字段，在原卡修正�
     });
     await section.locator(":scope > summary").click();
     await expect(section.getByLabel("值", { exact: true })).toHaveValue(text);
-    if (group === 2)
+    if (group === 2) {
       await expect(
         section.getByRole("spinbutton", { name: "优先级", exact: true }),
       ).toHaveValue("2");
+      await expect(
+        section.getByRole("spinbutton", { name: "得分", exact: true }),
+      ).toHaveValue("1");
+    }
   }
   await page.screenshot({
     path: testInfo.outputPath("published-two-groups.png"),

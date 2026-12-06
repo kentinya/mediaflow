@@ -101,6 +101,9 @@ function saveRejection(failure: Failure): CardFeedback {
     if (reason === "not_integer" && field === "priority") {
       return { message: `条件组 ${conditionGroup} 的优先级须为整数。` };
     }
+    if (reason === "not_non_negative_number" && field === "score") {
+      return { message: `条件组 ${conditionGroup} 的得分须为非负数。` };
+    }
     const label = field && CONDITION_FIELD_LABELS[field];
     const location = `条件组 ${conditionGroup}${label ? `「${label}」` : ""}`;
     switch (reason) {
