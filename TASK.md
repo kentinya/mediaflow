@@ -55,8 +55,8 @@ Planner / Reviewer: B
    继续由后端验证原包完整性。
 2. **让规划组合目标。** 分类领域模型、分类编辑与单项测试只消费安全相对目录；分类不查询
    Storage。沿 `policies.py`、`strategy_test.py`、`library_pipeline.py`、`organizer.py`
-   把已选识别 ID 的目标送进现有规划；实际规划和显式诊断的目的地预检用这条配置的库根，
-   不把预检接回发布。同步 `configuration_objects.py` 的目的地诊断、`manual_organize_preview.py`
+   把已选识别 ID 的目标送进现有规划。Rules 完整流程检查只核对规则、目标库引用和路径推导，不探测 Storage；
+   独立的目的地诊断仍用这条配置的库根。同步 `configuration_objects.py` 的目的地诊断、`manual_organize_preview.py`
    以及实际消费这条计划的 Files、Worker、Automation。配置内的分类恢复选择只改变相对目录，
    复用原任务 pin；证据里的媒体库来自识别配置，缺库或停用不换库。保留显式执行和逐项结果链。
 3. **切换 Rules 的既有入口。** 现有识别清单和详情直接读同一份新版 Active；保留精确 ID、刷新、
@@ -92,7 +92,8 @@ Planner / Reviewer: B
   提交不查询凭据、不探测；无效引用、越权或双会话换版导致的过期提交不改变 Active，修正后能重新提交。
   在「分类规则 → 编辑」改相对目录，另一会话先保存一条命名规则，本卡提交按版本冲突拒绝并保留输入；
   核对当前配置后再保存，读回分类相对目录和另一会话发布的命名规则。
-  显式完整流程检查仍报告远端故障。发布、完整流程检查、规则查看和 Files 分析零媒体写入；发布不创建工作。
+  完整流程检查在目标 Storage 离线时仍能核对合法规则和推导路径，结论不代表目标可达；查连通性用独立 Storage 诊断。
+  发布、完整流程检查、规则查看和 Files 分析零媒体写入；发布不创建工作。
 - [ ] 以 Base 实际创建的库和导出的配置包、文档、备份为旧输入，从已有入口验证拒绝。
   旧库文件及已有内容不变，不生成替代库；旧包／文档导入不改变 Active。新版在临时目录下
   备份、核验、非覆盖恢复并重启，能读回 Active、同一任务的 pin 和结果。用 Base 注册的入口确认旧规则入口已退役。
@@ -144,20 +145,20 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 ## B 复核 — FIX REQUIRED
 
 - 审查范围：`27bb3062d774b5cba75171bbc5f8d32215e1b992..c6af22fb8a0e899ff7bab3283b566c7b5351a841`。
-- 独立跑通 11 项专项用例：并发首发、旧库拒绝、缺损 Active 不重发、无凭据导入、两库读回、分类保存及单项测试、失效库拒绝和 Automation 原目标保留。另从现有完整流程 API 复现下列两个阻塞；日志在 `.git/validation-evidence/c6af22fb8a0e899ff7bab3283b566c7b5351a841/task61.2-b-review/`。T4 留待修正候选。
+- 独立跑通 11 项专项用例：并发首发、旧库拒绝、缺损 Active 不重发、无凭据导入、两库读回、分类保存及单项测试、失效库拒绝和 Automation 原目标保留。另从现有完整流程 API 复现跨配置竞争问题；日志在 `.git/validation-evidence/c6af22fb8a0e899ff7bab3283b566c7b5351a841/task61.2-b-review/`。T4 留待修正候选。
+- 用户明确完整流程检查只验证整理规则，不验证 Storage 可达性。B 撤回该阻塞；已确认测试 OpenList 离线时仍返回规则计划，且没有发出 Storage 请求。Slice AC-02 的诊断措辞由 A 同步；独立 Storage 诊断、Files 与 Automation 的既有检查不变。
 
 ### 本轮修正开发指导
 
-1. **恢复跨配置的同级竞争。** 在 `strategy_user_configuration.py` 与 `RecognitionRuleEngine` 中区分配置内组序和跨配置同级顺序。优先级先决定顺序；同一配置保留组序，跨配置保留原来按组 ID 的稳定仲裁，不以 `recognitionConfigurations` 数组位置决定谁先停止。组 ID 相同时用配置 ID 区分。沿用已有停止、得分和歧义处理，不加字段或改配置格式。
-   - 验收：导入示例规则，从完整流程 API 检查 `电视剧/C/Example.Show.S01E01.mkv`，同优先级的 C 与 B 都满足条件，C 的 `special-library` 先命中停止，仍选 C 的库；只交换配置在文档里的位置、重新导入，结果不变。另核对同配置组序，以及不开停止时的得分和歧义。
-2. **完整流程检查报告实际目标是否可用。** 从 `RulesObjectAnalysisService.complete_flow` 对已生成的计划复用现有目的地预检的有界只读探测。用同一发布快照和实际计划选中的媒体库、Storage 与目标路径，不另外选库或重算样本。不可达时在目的地阶段说明哪一个库不可用，提示恢复连接后重跑；不返回「检查通过」。分类单项测试和发布继续不探测。
-   - 验收：从配置包把 C 指向测试 OpenList 目标，未注入凭据仍可发布。注入测试凭据后运行完整流程，目标服务返回 503 时要报告该库不可达；恢复服务并重新检查同一 Active，核对通过及实际目标路径。导入与检查都不创建工作或写媒体。
+**恢复跨配置的同级竞争。** 在 `strategy_user_configuration.py` 与 `RecognitionRuleEngine` 中区分配置内组序和跨配置同级顺序。优先级先决定顺序；同一配置保留组序，跨配置保留原来按组 ID 的稳定仲裁，不以 `recognitionConfigurations` 数组位置决定谁先停止。组 ID 相同时用配置 ID 区分。沿用已有停止、得分和歧义处理，不加字段或改配置格式。
 
-**Developer 受影响测试：** 补在现有运行时、完整流程及发布用例中。从根目录运行
-`.venv/bin/python -m unittest tests.test_runtime_strategy_configuration tests.test_v2_rules_object_analysis tests.test_configuration_destination_precheck tests.test_configuration_destination_activation`，
-另跑此次修改直接影响的用例、变更 Python 文件的 Ruff 和 `git diff --check`。B 对新候选先复验两条操作，再跑本 Task T4。
+- 验收：导入示例规则，从完整流程 API 检查 `电视剧/C/Example.Show.S01E01.mkv`，同优先级的 C 与 B 都满足条件，C 的 `special-library` 先命中停止，仍选 C 的库；只交换配置在文档里的位置、重新导入，结果不变。另核对同配置组序，以及不开停止时的得分和歧义。
 
-**Slice 61 复点：** AC-01/05 已有首发、五标签和设置退役交付，包、旧输入与恢复还需最终验证；AC-02 的新版发布及选库已有交付，竞争和完整流程检查待修；AC-03 仍需其余开卡、策略卡及视觉动效验收；AC-04 的六类写操作反馈与核对尚未交付；AC-06 留待组合验收。下一步是同一 Task 修正，不创建新 Task。
+**Developer 受影响测试：** 补在现有运行时和完整流程用例中。从根目录运行
+`.venv/bin/python -m unittest tests.test_recognition tests.test_runtime_strategy_configuration tests.test_v2_rules_object_analysis`，
+另跑此次修改直接影响的用例、变更 Python 文件的 Ruff 和 `git diff --check`。B 对新候选先复验跨配置竞争，再跑本 Task T4。
+
+**Slice 61 复点：** AC-01/05 已有首发、五标签和设置退役交付，包、旧输入与恢复还需最终验证；AC-02 的新版发布及选库已有交付，跨配置竞争待修；AC-03 仍需其余开卡、策略卡及视觉动效验收；AC-04 的六类写操作反馈与核对尚未交付；AC-06 留待组合验收。下一步是同一 Task 修正，不创建新 Task。
 
 ## Slice 61 末尾 — 完成 Slice 62 的组合验收
 
