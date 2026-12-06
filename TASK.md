@@ -8,7 +8,7 @@
 Task ID: 61.2
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 27bb3062d774b5cba75171bbc5f8d32215e1b992
 Difficulty: High
 Test Level: T4
@@ -156,29 +156,28 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 - 362 项受影响的 Python 回归、38 项 Web 单测通过；变更文件 Ruff、Prettier、治理和空白检查通过。命令、源码身份和日志在本地 `.git/validation-evidence/task61.2-developer-regression-fix/`。
 - B 在修正候选上跑全量 Python、Vitest、默认 E2E、Wheel、Docker 四服务及发布安全门禁。
 
-## B 复核 — FIX REQUIRED
-
-- 审查范围：`27bb3062d774b5cba75171bbc5f8d32215e1b992..fabee51b8534744697fd47e7b9b2875bf067f908`。
-- 上轮问题复验通过：Automation 设置、对象集合、Files 目标路径和正式任务证据、元数据分类及规则竞争共 227 项通过。全仓 Ruff、Prettier、Web 生产构建、示例加载、依赖和空白检查通过。完整流程检查仍只验规则和路径，不探测 Storage。
-- 两项现有回归用例未随新版切换：合法点号 ID 的 Web 刷新测试仍期待旧识别编辑入口成功；配置包测试仍用旧版样本，虽然返回 422，却未进入 Webhook 凭据校验。
-- 确认阻塞后停止全量 Python 和默认 E2E；后者 42 项通过、1 项中断、302 项未跑。Vitest 全量、当版原生浏览器矩阵、Wheel 和 Docker 门禁尚未完成。证据在 `.git/validation-evidence/fabee51b8534744697fd47e7b9b2875bf067f908/task61.2-b-review/`。
-
-### 本轮修正开发指导
-
-1. **在保留的策略编辑入口验证点号 ID。** 在 `tests/test_v2_ui.py` 中，以已有的 `namingPolicies/season.01` 为正例，用现行命名策略入口继续覆盖合法 ID、编码和拒绝边界。把退役的识别编辑链接单独断言为 404；识别查看仍用现有 `/rules?view=…` 旅程。不要恢复旧编辑路由。
-2. **确实走到配置包的 Webhook 凭据校验。** `tests/test_webhook_url_security.py` 的配置包样本用当前包和文档版本常量、正确摘要；断言 `422 literal_secret_rejected` 以及 `webhook_url_credential`，并保留秘密不回显、原配置不变的校验。旧包仍由现有旧版拒绝用例覆盖。
-
-**Developer 受影响测试：** 从根目录运行
-`.venv/bin/python -m unittest tests.test_v2_ui tests.test_webhook_url_security tests.test_configuration_package_exchange`，
-再跑变更文件的 Ruff 和 `git diff --check`。B 在修正候选上完成 T4。
-
-**Slice 61 复点：** AC-01/05 已有首发、五标签、设置退役和包往返交付；AC-02 已复验规则竞争与 Files 目标，待本 Task 门禁完成。AC-03 尚需其余开卡、策略卡和视觉动效验收；AC-04 的六类操作反馈与核对尚未交付；AC-06 留待组合验收。不新增 Task。
-
 ## Developer 回归入口修正交接
 
 - 命名策略编辑入口覆盖点号 ID、编码及非法路径边界；三类已退役的识别编辑入口单独验证 404。
 - 从现有配置包导出入口取得当前 Active 的合法配置包，改 Webhook URL 并重算摘要后提交；验证 `422 literal_secret_rejected` 与 `webhook_url_credential`，响应不回显凭据，Active 和修订数不变。
 - 三个受影响套件共 42 项通过；Ruff、治理及空白检查通过。修正前复现、验证命令和源码身份见本地 `.git/validation-evidence/task61.2-developer-current-entries/`。本轮只改回归测试，T4 由 B 完成。
+
+## B 复核 — FIX REQUIRED
+
+- 审查范围：`27bb3062d774b5cba75171bbc5f8d32215e1b992..42d977eafe9b2591f3a34a0b1ca4ab7861196b94`。
+- 独立复跑上轮修正：42 项通过。现行命名策略入口保留合法 ID、编码与拒绝边界；旧识别编辑入口返回 404。当前版本配置包导入到达 Webhook 凭据校验，拒绝后 Active 不变。
+- 真实 Web／Python 8 项通过，覆盖首发后的五类空态、桌面／窄屏识别查看和刷新、分类相对目录保存与并发换版恢复、现有单项测试及分类子卡。Rules 默认浏览器回归的 12 项均已执行，11 项通过、1 项失败：命名规则空态用例仍期待旧的类型策略说明。
+- 全量 Python、Vitest、默认 E2E 其余套件、Wheel 与 Docker 门禁本轮未跑。证据在 `.git/validation-evidence/42d977eafe9b2591f3a34a0b1ca4ab7861196b94/task61.2-b-review/`。
+
+### 本轮修正开发指导
+
+在 `web/tests/e2e/rules-readiness.spec.ts` 更新既有命名规则空态用例：登录后打开「整理规则 → 命名规则」，
+核对说明「供识别配置选择目录和文件命名模板」。保留空清单、无虚构对象及无全局依赖提示的断言；
+不恢复旧文案，不改产品代码。Developer 在 `web/` 运行
+`npm run test:e2e -- rules-readiness.spec.ts` 和 `npm exec -- prettier --check tests/e2e/rules-readiness.spec.ts`，
+提交前运行 `git diff --check`。B 负责剩余 T4。
+
+**Slice 61 复点：** AC-01/05 的首发、五标签、设置退役和包往返已有专项证据；AC-02 的规则竞争、分类保存和 Files 目标已复验，完整流程不探测 Storage。AC-03 尚需其余开卡、策略卡和视觉动效验收；AC-04 的六类写操作反馈与核对尚未交付；AC-06 留待组合验收。不新增 Task。
 
 ## Slice 61 末尾 — 完成 Slice 62 的组合验收
 
