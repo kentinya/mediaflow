@@ -424,7 +424,11 @@ class ManualOperationsContractTests(unittest.TestCase):
             # Only the admitted exact execution, claimed by the resident
             # Processing Worker, moved the reviewed source.
             self.assertFalse(Path(value.source_root, "One.2001.mkv").exists())
-            self.assertTrue(list(value.target_root.rglob("*.mkv")))
+            destination = captured["organizePreviewDetail"]["items"][0]["plan"]["destination"]
+            self.assertEqual(
+                [value.target_root / destination["storageRelativePath"]],
+                list(value.target_root.rglob("*.mkv")),
+            )
 
         if os.environ.get("MEDIAFLOW_UPDATE_FIXTURES") == "1":
             FIXTURE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -459,9 +463,7 @@ class ManualOperationsContractTests(unittest.TestCase):
         self.assertTrue(organize_preview_detail["zeroMutation"])
         plan = organize_preview_detail["items"][0]["plan"]
         self.assertEqual("A", plan["recognitionType"])
-        # Slice 37 formal destination parity: the classification rule's
-        # `library` value composes as the first relative-path prefix before
-        # the rule's own relative path.
+        self.assertEqual("Movies/Anime", plan["analysis"]["classification"]["relativePath"])
         self.assertEqual(
             "Movies/Anime/One (2001)/One (2001).mkv",
             plan["destination"]["relativePath"],

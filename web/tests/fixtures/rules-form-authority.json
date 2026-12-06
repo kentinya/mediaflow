@@ -30,11 +30,7 @@
       "canonicalYear",
       "keywords"
     ],
-    "cleanupModes": [
-      "none",
-      "empty",
-      "ignorable"
-    ],
+    "cleanupModes": ["none", "empty", "ignorable"],
     "conditionFields": [
       "filename",
       "path",
@@ -73,43 +69,13 @@
       "contains_any",
       "contains_all"
     ],
-    "conflictStrategies": [
-      "skip",
-      "overwrite",
-      "rename",
-      "manual"
-    ],
-    "hashModes": [
-      "none",
-      "fast",
-      "full"
-    ],
-    "logicalOperators": [
-      "and",
-      "or",
-      "not",
-      "always"
-    ],
-    "mediaQueryTypes": [
-      "movie",
-      "tv",
-      "auto",
-      "none"
-    ],
-    "mediaTypes": [
-      "movie",
-      "tv"
-    ],
-    "missingVariableStrategies": [
-      "error",
-      "empty",
-      "omit_token"
-    ],
-    "namingMediaTypeModes": [
-      "auto",
-      "movie",
-      "tv"
-    ],
+    "conflictStrategies": ["skip", "overwrite", "rename", "manual"],
+    "hashModes": ["none", "fast", "full"],
+    "logicalOperators": ["and", "or", "not", "always"],
+    "mediaQueryTypes": ["movie", "tv", "auto", "none"],
+    "mediaTypes": ["movie", "tv"],
+    "missingVariableStrategies": ["error", "empty", "omit_token"],
+    "namingMediaTypeModes": ["auto", "movie", "tv"],
     "namingTemplates": [
       "directoryTemplate",
       "filenameTemplate",
@@ -140,17 +106,8 @@
       "release_group",
       "ext"
     ],
-    "numericNamingVariables": [
-      "year",
-      "season",
-      "episode"
-    ],
-    "organizeOperations": [
-      "move",
-      "copy",
-      "hard_link",
-      "soft_link"
-    ]
+    "numericNamingVariables": ["year", "season", "episode"],
+    "organizeOperations": ["move", "copy", "hard_link", "soft_link"]
   },
   "families": [
     {
@@ -260,14 +217,7 @@
         "rules": []
       },
       "family": "classificationPolicies",
-      "fields": [
-        "description",
-        "enabled",
-        "id",
-        "name",
-        "priority",
-        "rules"
-      ],
+      "fields": ["description", "enabled", "id", "name", "priority", "rules"],
       "kind": "classification_policy",
       "label": "ClassificationPolicy",
       "supportsEnabled": true

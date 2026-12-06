@@ -62,6 +62,9 @@ describe("normalizeManualPreview", () => {
     expect(model.items[0]?.analysis?.classification?.matchedRuleName).toBe(
       "Japanese Animation",
     );
+    expect(model.items[0]?.analysis?.classification?.relativePath).toBe(
+      "Movies/Anime",
+    );
   });
 
   it("rejects an unknown status instead of casting it", () => {

@@ -311,7 +311,8 @@ class ClassificationReviewTests(unittest.TestCase):
         runner = strategy_runner_from_configuration(
             configuration, MetadataProviderRegistry((provider,))
         )
-        selection = ClassificationSelection("C", "A", "animation-movie", "movies", "Animation")
+        path = "Movies/Animation"
+        selection = ClassificationSelection("C", "A", "animation-movie", "movies", path)
         result = runner.run_path(
             "/special/Unknown (2001).mkv",
             live_metadata=True,
@@ -324,11 +325,11 @@ class ClassificationReviewTests(unittest.TestCase):
         self.assertEqual(result.recognition.recognition_type_id, "C")
         self.assertEqual(result.classification.status, ClassificationStatus.CLASSIFIED)
         self.assertEqual(result.classification.matched_rule_id, "animation-movie")
-        self.assertEqual(result.classification.relative_path, "Animation")
+        self.assertEqual(result.classification.relative_path, path)
         for stale in (
-            ClassificationSelection("A", "A", "animation-movie", "movies", "Animation"),
-            ClassificationSelection("C", "B", "animation-movie", "movies", "Animation"),
-            ClassificationSelection("C", "A", "missing", "movies", "Animation"),
+            ClassificationSelection("A", "A", "animation-movie", "movies", path),
+            ClassificationSelection("C", "B", "animation-movie", "movies", path),
+            ClassificationSelection("C", "A", "missing", "movies", path),
             ClassificationSelection("C", "A", "animation-movie", "movies", "Changed"),
         ):
             with self.subTest(stale=stale), self.assertRaisesRegex(Exception, "no longer matches"):

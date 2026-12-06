@@ -445,8 +445,8 @@ class TMDBProviderTests(unittest.TestCase):
         self.assertEqual(("Animation",), identity.genres)
         self.assertEqual(("JP",), identity.countries)
         self.assertEqual(ClassificationStatus.CLASSIFIED, classification.status)
-        self.assertEqual("Movies", classification.library)
-        self.assertEqual("Anime", classification.category)
+        self.assertEqual("anime-movie", classification.matched_rule_id)
+        self.assertEqual("Movies/Anime", classification.relative_path)
 
     def test_tv_search_season_episode_and_external_id_endpoints(self) -> None:
         responses = (

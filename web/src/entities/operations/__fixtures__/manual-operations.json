@@ -968,7 +968,7 @@
               "policyId": "A",
               "reason": null,
               "recognitionTypeId": "A",
-              "relativePath": "Anime",
+              "relativePath": "Movies/Anime",
               "status": "classified",
               "warnings": []
             },
@@ -1227,7 +1227,7 @@
               "policyId": "A",
               "reason": null,
               "recognitionTypeId": "A",
-              "relativePath": "Anime",
+              "relativePath": "Movies/Anime",
               "status": "classified",
               "warnings": []
             },

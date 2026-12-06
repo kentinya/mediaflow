@@ -72,7 +72,7 @@ def smoke_strategy_configuration(
                 ClassificationRule(
                     "anime-movie",
                     "Japanese Animation",
-                    "Anime",
+                    "Movies/Anime",
                     priority=200,
                     media_types=(MediaType.MOVIE,),
                     genres=("Animation",),
@@ -81,7 +81,7 @@ def smoke_strategy_configuration(
                 ClassificationRule(
                     "animation-movie",
                     "Animation Movie",
-                    "Animation",
+                    "Movies/Animation",
                     priority=100,
                     media_types=(MediaType.MOVIE,),
                     genres=("Animation",),
@@ -89,7 +89,7 @@ def smoke_strategy_configuration(
                 ClassificationRule(
                     "action-movie",
                     "Action Movie",
-                    "Action",
+                    "Movies/Action",
                     priority=90,
                     media_types=(MediaType.MOVIE,),
                     genres=("Action",),
@@ -103,7 +103,7 @@ def smoke_strategy_configuration(
                 ClassificationRule(
                     "tv-series",
                     "TV Series",
-                    "Series",
+                    "TV Shows/Series",
                     priority=100,
                     media_types=(MediaType.TV,),
                 ),

@@ -431,7 +431,9 @@ class CurrentSourceManualOrganizeTests(unittest.TestCase):
             record = value.records["One.2001.mkv"]
             preview = previews.create_current_from_storage(**self.current_request(record))
             item = preview.items[0]
-            target_path = Path(value.target_root, "Movies/Movies/Anime/One (2001)/One (2001).mkv")
+            destination = "Movies/Movies/Anime/One (2001)/One (2001).mkv"
+            self.assertEqual(destination, item.plan["executionPlan"]["targetPath"])
+            target_path = value.target_root / destination
             target_path.parent.mkdir(parents=True, exist_ok=True)
             target_path.write_bytes(b"existing-destination-before-authorize")
             with self.assertRaises(ManualExecutionError) as raised:
@@ -746,6 +748,8 @@ class CurrentSourceManualOrganizeTests(unittest.TestCase):
                     intents, previews, sources=fixture.records
                 )
                 item = preview.items[0]
+                destination = "Movies/Movies/Anime/One (2001)/One (2001).mkv"
+                self.assertEqual(destination, item.plan["executionPlan"]["targetPath"])
                 authority = self._authorize(execution, preview)
                 run = execution.execute(
                     authority.authorization_id, actor="operator", confirmation=True
@@ -756,13 +760,10 @@ class CurrentSourceManualOrganizeTests(unittest.TestCase):
                 self.assertEqual("C", run.items[0].plan["recognitionType"])
                 self.assertTrue(run.items[0].effects)
                 self.assertFalse(Path(fixture.source_root, "One.2001.mkv").exists())
-                self.assertTrue(
-                    Path(
-                        fixture.target_root, "Movies/Movies/Anime/One (2001)/One (2001).mkv"
-                    ).exists()
-                )
+                self.assertTrue((fixture.target_root / destination).exists())
                 result = repository.list_results(run.task_id)[0]
                 self.assertEqual("C", result.recognition_type)
+                self.assertEqual(destination, result.destination_path)
                 self.assertEqual("A", result.naming_policy_id)
                 self.assertEqual("A", result.classification_policy_id)
                 self.assertEqual("A", result.organize_policy_id)

@@ -119,7 +119,7 @@ class ClassificationEngineTests(unittest.TestCase):
         policy = configuration.classification_policies[0]
         result = self.engine.classify(context(genres=("Animation",), countries=("JP",)), policy)
         self.assertEqual(result.matched_rule_id, "anime-movie")
-        self.assertEqual(result.relative_path, "Anime")
+        self.assertEqual(result.relative_path, "Movies/Anime")
 
     def test_country_language_year_and_keyword_conditions(self) -> None:
         policy = ClassificationPolicy(
@@ -195,7 +195,7 @@ class ClassificationEngineTests(unittest.TestCase):
         )
         self.assertEqual(result.policy_id, "A")
         self.assertEqual(result.recognition_type_id, "C")
-        self.assertEqual(result.relative_path, "Anime")
+        self.assertEqual(result.relative_path, "Movies/Anime")
 
     def test_invalid_paths_and_ranges_are_rejected(self) -> None:
         with self.assertRaises(ClassificationError):
@@ -231,7 +231,7 @@ class ClassificationEngineTests(unittest.TestCase):
         self.assertEqual(result.recognition.recognition_type_id, "C")
         self.assertEqual(result.classification.matched_rule_id, "anime-movie")
         self.assertEqual(result.policy.media_library_id, "movies")
-        self.assertEqual(result.classification.relative_path, "Anime")
+        self.assertEqual(result.classification.relative_path, "Movies/Anime")
         self.assertTrue(all(count == 0 for count in guard.mutation_calls.values()))
 
 

@@ -1275,7 +1275,8 @@ function mediaLibraryRefusal(
   switch (code) {
     case "configuration_object_referenced":
       return {
-        message: "媒体库仍被已启用的识别配置引用。请在配置工具更新引用，或保留启用后保存。",
+        message:
+          "媒体库仍被已启用的识别配置引用。请在配置工具更新引用，或保留启用后保存。",
         refreshAuthoritativeState: false,
       };
     case "configuration_credential_missing":

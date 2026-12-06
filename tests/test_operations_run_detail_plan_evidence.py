@@ -181,6 +181,8 @@ class RunItemPlanEvidenceJourneyTests(_JourneyFixtureMixin, unittest.TestCase):
             self.assertEqual(
                 "Movies/Anime/One (2001)/One (2001).mkv", plan["destination"]["relativePath"]
             )
+            self.assertEqual(preview["items"][0]["plan"]["destination"], plan["destination"])
+            self.assertIn(plan["destination"]["storageRelativePath"], target_layout)
             self.assertIsInstance(plan["conflicts"], list)
             self.assertIsNotNone(plan["capabilities"])
             self.assertEqual("ok", plan["capabilities"]["verdict"])

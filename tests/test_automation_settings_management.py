@@ -19,7 +19,10 @@ from uuid import uuid4
 
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
 from mediaflow.domain.automation_settings import ENGINE_FIELD_PATHS
-from mediaflow.domain.configuration_integrity import canonical_document_digest
+from mediaflow.domain.configuration_integrity import (
+    MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION,
+    canonical_document_digest,
+)
 from mediaflow.domain.configuration_management import (
     ConfigurationChangeAudit,
     ConfigurationObjectKind,
@@ -72,7 +75,7 @@ class SettingsFixture:
         self.document = example_document()
         self.document["persistence"]["databasePath"] = self.database
         if legacy_stale_key:
-            # An immutable historical Active may still carry the retired key.
+            # An existing Active in the supported schema may carry the retired key.
             self.document["automation"]["staleJobAgeSeconds"] = 3600
         self.config_repository = SQLiteConfigurationRepository(
             self.directory / "configuration.sqlite3"
@@ -89,7 +92,7 @@ class SettingsFixture:
                     revision_id,
                     1,
                     ManagedConfigurationStatus.VALIDATED,
-                    1,
+                    MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION,
                     canonical_document_digest(self.document),
                     self.document,
                     now,

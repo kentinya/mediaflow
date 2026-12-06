@@ -8,7 +8,7 @@
 Task ID: 61.2
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 27bb3062d774b5cba75171bbc5f8d32215e1b992
 Difficulty: High
 Test Level: T4
@@ -167,6 +167,13 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 以及修正涉及的其余失败用例。对变更文件做 Ruff／Prettier 和 `git diff --check`。B 负责全回归和剩余 T4 门禁。
 
 **Slice 61 复点：** AC-01/05 的首发、五标签、设置退役和包往返已专项跑通；AC-02 的跨配置竞争已复验，完整回归仍有上述缺口；AC-03 尚需其余开卡、策略卡及视觉动效验收；AC-04 的六类写操作反馈与核对尚未交付；AC-06 留待组合验收。下一步仍是 Task 61.2 修正。
+
+## Developer 回归修正交接
+
+- Automation 设置用当前 schema 的 Active 验证三项保存和既有数据保留；配置对象断言不再要求退役对象。用 Task Base 的生产入口生成的旧库、文档、配置包和备份再次验证拒绝。
+- 开发测试策略显式保留完整相对目录。Files 的冲突检查、分析摘要、落盘、任务证据使用同一目标，C 仍为 C。真实 API 重新生成的 Web 夹具只有两个分类相对路径值变化；另完成指定文件的 Prettier 格式修正。
+- 362 项受影响的 Python 回归、38 项 Web 单测通过；变更文件 Ruff、Prettier、治理和空白检查通过。命令、源码身份和日志在本地 `.git/validation-evidence/task61.2-developer-regression-fix/`。
+- B 在修正候选上跑全量 Python、Vitest、默认 E2E、Wheel、Docker 四服务及发布安全门禁。
 
 ## Slice 61 末尾 — 完成 Slice 62 的组合验收
 
