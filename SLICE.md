@@ -4,14 +4,14 @@
 Slice ID: 63
 Name: Local Validation for All Configuration Saves and Publications
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: READY FOR A REVIEW
+Status: PASS / CLOSED
 Base SHA: d4314c7f209fa3975b76d9d9783e0b3a231ab333
 Implementation Head: bf37cfcfbb55a08dec2127dbfeb169fd54be916e
 Working Branch: slice/63-local-config-publication
-Development Authorization: NO ACTIVE IMPLEMENTATION TASK; A FINAL REVIEW NEXT
+Development Authorization: NO ACTIVE IMPLEMENTATION TASK
 Risk: High
 Target Test Level: T4
-Next Action: A FINAL REVIEW OF ENTIRE SLICE BASE..IMPLEMENTATION HEAD
+Next Action: A SELECTS THE NEXT LARGE SLICE
 ```
 
 ## 用户目标与授权
@@ -27,21 +27,20 @@ Next Action: A FINAL REVIEW OF ENTIRE SLICE BASE..IMPLEMENTATION HEAD
 `slice/62-api-token-permissions` 上的 Slice 62；不改变两者的状态、任务或集成顺序。
 本分支验证只用临时数据。不自动合并；后续集成时核对受影响入口及各自已接受合同。
 
-## 现状与目标要求
+## 原基线与授权变更
 
 [普通配置旅程](docs/product-experience.md#configuration-lifecycle)和
 [存储旅程](docs/product-experience.md#storage-management-and-root-recovery)均已提供一次保存、
-实际生效反馈与回执核对。现行[配置架构](docs/architecture.md#configuration-authority-and-runtime-binding)
-及[检查合同](docs/configuration.md#checked-activation)把结构校验与发布前的只读检查放在同一路径。
+实际生效反馈与回执核对。原基线将结构校验与发布前的只读检查放在同一路径。
 整理规则、存储和库的对象命令与适用的整文档发布共用证据门槛；配置包导入对部分差异触发该门槛。
 通知 Webhook 新建与编辑另有签名测试证据门槛，现有表单也据此限制提交。MetadataPolicy 保存已有
 本地凭据存在性检查；远端签名测试与 TMDB 测试本身仍是独立诊断。
 
-[V2-CONFIG-005](docs/v2-requirements.md#target--local-validation-for-all-configuration-saves-and-publications-slice-63)
+[V2-CONFIG-005](docs/v2-requirements.md#current--local-validation-for-all-configuration-saves-and-publications-slice-63-pass--closed)
 替代配置保存和发布所需的外部依赖、部署凭据及诊断证据检查，以及 `V2-SETUP-001/002` 中由管理员显式首发的要求。
 `REQ-CONFIG-003–010/012`、`REQ-API-002`、`V2-CONFIG-001–004` 及
 [通知旅程](docs/product-experience.md#notification-definitions-and-deliveries)中未被明确替代的
-原子发布、引用、授权、凭据和运行时要求保留。验收前不把本目标写成 CURRENT。
+原子发布、引用、授权、凭据和运行时要求保留。现行合同按本次验收更新。
 
 ## Required Outcomes and Surfaces
 
@@ -199,34 +198,33 @@ B 按 [T4 门禁](docs/development-workflow.md#shared-full-regression-commands)�
 
 ## Closure Packet and A Final Review
 
-B 已验收 Task 63.1–63.5（含 A63-01 修正），并重评全部结果。
-[本轮复核与 Closure Packet](TASK.md#slice-63-closure-packet)。待 A 独立终审；Slice 尚未关闭。
-首轮 A 退回记录见 `41119b2763ca074571cc928bc46493480adfe16f:SLICE.md`。
+B 验收 Task 63.1–63.5（含 A63-01 修正）。完整重评和 T4 证据见
+`0e2030b82b87b0c25dc20c1892481fd35971cfc2:TASK.md`。此前 A 退回记录见
+`41119b2763ca074571cc928bc46493480adfe16f:SLICE.md`、
+`de544e99:SLICE.md`。
 
-### A Final Review — FIX REQUIRED
+### A Final Review — PASS / CLOSED
 
-以下仅为上次候选的复审结论。2026-12-06 复审完整范围
-`d4314c7f209fa3975b76d9d9783e0b3a231ab333..96b83a3faa3eacd6ad06aca7020a8ac01fe6e64e`。
-原 Base 不变，最后一次 A 退回后的执行输入变更限于完整 JSON 恢复及其测试；
-实现 Head 到 B 交接只改 `SLICE.md`、`TASK.md`。保留工作区原有 `AGENTS.md` 改动。
+2026-12-06 独立审查完整范围
+`d4314c7f209fa3975b76d9d9783e0b3a231ab333..bf37cfcfbb55a08dec2127dbfeb169fd54be916e`。
+实现 Head 到 B 交接只有治理文档变更。原 Base 不变，保留工作区已有的 `AGENTS.md` 改动。
 
-**已修正：** 旧稿不会在只读刷新时自动换基线；丢回包确认已发布后，原稿清空，不重发。
-同页读到后续发布时，回执仍指向原请求，并准确区分当前 Active。B 的 T4 原始结果及候选制品核对完毕；
-A 独立运行 17 项 Python 专项和 8 项真实浏览器回归，均通过。
+- **RO-1–3／AC-01–04：** 现有单项保存、整份发布、配置包和授权恢复只走本地校验，
+  不查部署凭据、不探测依赖、不启动工作或发送通知；原输入、路径、引用和权限约束保留。
+  显式诊断、执行和投递仍走原边界。媒体库换根读新目录，读取失败不重发保存。
+- **RO-4／AC-05，A63-01 已修正：** 从原有配置工具恢复完整备份，另一会话将日志保留期
+  由 30 改为 31、再改为 32。两次陈旧提交均不覆盖，原稿保留；在原操作位明确确认覆盖
+  已核对的版本后，整份备份原样生效，只增加一次发布。不要求合并或重新进入页面。
+  未读到可用 Active 时不写入；丢回执核对原请求、与当前 Active 分开显示，不重发。
+  未成功的发布不改旧 Active，已准入工作保留原快照，新工作用新 Active。
+- **RO-5／AC-06：** 生产 API 首次启动原子发布唯一默认 Active 和系统审计，无需挂载或凭据，
+  重启不重复发布。首发失败可修复后重启；曾发布但 Active 损坏或缺失只走显式恢复。
 
-**A63-01 剩余阻塞（P1，RO-4／AC-05）：确认整份覆盖被强制变成复制并合并。**
-从生产 Web 的「系统设置 → 配置工具 → 导入配置」实测：管理员用一份完整 JSON 做原样恢复，
-另一会话先把日志保留期从 30 保存为 31，导入如期收到 409。管理员看到最新配置中的 31 天，
-清空后粘贴要恢复的完整 JSON，按钮仍禁用，并要求复制当前 JSON 和合入改动。刷新重入后粘贴同一正文，
-真实 API 接受并读回 30 天。问题是当前页的恢复入口要求剪贴板动作，并非服务端拒绝整份替换。
-`f1640642`（2026-12-06）把全选复制当前 JSON、清空及粘贴设为恢复条件。
+A 独立运行 17 项 Python 专项及 8 项真实 Python API／临时 SQLite 浏览器回归，全部通过；
+核对 B 的全量结果（Python 2,409 通过、7 项可选跳过；Web 单测 1,935、默认浏览器 346、
+真实 API 浏览器专项 28 通过）、wheel 的 164 个运行文件、Docker 两条启动旅程与发布安全，
+以及本地与两份镜像的 Web 产物哈希。原始日志位于工作树 Git 目录
+`validation-evidence/bf37cfcfbb55a08dec2127dbfeb169fd54be916e/` 下的
+`a-final-review/`、`b-t4/` 和 `b-a63-01-overwrite/`。
 
-**退回验收：** 完整导入是替换，不要求合并。首次并发冲突应拒绝并保留输入；读回并明确告知当前
-配置已变后，用户可以从原入口明确确认整份覆盖，以该次读回为围栏。没有确认不得提交；
-若确认前又发生发布，仍由服务端拒绝。不把复制、清空、粘贴或重进页面当作确认。
-保留本轮已修正的回执及不重发行为。由 B 在[原 Task 63.1](TASK.md)规划和复核。
-
-原始复跑与对照日志位于工作树 Git 目录下
-`validation-evidence/96b83a3faa3eacd6ad06aca7020a8ac01fe6e64e/a-final-review/`，
-含 `whole-document-restore.log`、`native-regression.log`、`python-focused.log`。
-Slice 未关闭，CURRENT 与验收账本不变。
+未接触生产服务或用户媒体；Slice 61／62 集成与部署不在本次范围。

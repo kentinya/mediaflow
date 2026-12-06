@@ -8,10 +8,22 @@ workflow authority. Closure rules live only in
 
 ## Current development pointer
 
-[Slice 63](../SLICE.md) is **ACTIVE** on its isolated branch. The latest accepted closure on
-this baseline remains Slice 60. [Current Task status](../TASK.md)
+[Slice 63](../SLICE.md) is **PASS / CLOSED** on its isolated branch.
+[No active implementation Task](../TASK.md).
 
-## Latest accepted closure — Slice 60
+## Latest accepted closure — Slice 63
+
+Production API startup publishes default Active once. Existing configuration commands publish after
+local validation without checking credentials, probing dependencies or requiring tests. Full JSON
+import replaces the entire configuration; after a conflict the operator confirms against the
+version just read. Lost responses are verified without replay. Explicit diagnostics, execution,
+delivery and prior work pins are preserved.
+[A Final Review](../SLICE.md#a-final-review--pass--closed) ·
+B Closure Packet at `0e2030b82b87b0c25dc20c1892481fd35971cfc2:TASK.md`.
+
+<a name="latest-accepted-closure--slice-60"></a>
+
+## Prior accepted closure — Slice 60
 
 Web entry and the nine workspaces share two themes and four backgrounds. Authenticated System
 Settings manages browser-local preferences, separates published settings from actual service use,
@@ -116,6 +128,7 @@ backfilled or guessed; consult Git and the legacy archive for their detailed lin
 
 | Slice | Status | Base | Implementation Head | Final Audit | Delivered | Deferred |
 |---|---|---|---|---|---|---|
+| 63 — Local Validation for All Configuration Saves and Publications | PASS / CLOSED | `d4314c7f209fa3975b76d9d9783e0b3a231ab333` | `bf37cfcfbb55a08dec2127dbfeb169fd54be916e` | Independent A Final Review on 2026-12-06; A63-01 corrected | System default first publication, local-only save and atomic publication, exact full JSON overwrite confirmation and non-replay | Slice 61/62 integration and production rollout |
 | 60 — Unified Web Entry and Site Appearance | PASS / CLOSED | `4ad87c3e04accf724b609ff5644cd685c7cb33a3` | `c8c5ce2f66fb7ed3b8008fe40c2bb87a43f06dac` | A Final Review on 2026-11-29 with user-authorized B-to-A role exception | Real Chinese Web entry, browser-local themes and backgrounds, nine first screens, settings clarity and scrolling on specified surfaces | Dropdown redesign, isolated page-switch button fade, other appearance and workflow enhancements, production rollout |
 | 59 — Files Manual Organize Journey and Task Center | PASS / CLOSED | `212acdef5d97c14a01353b22c103d44b911d6147` | `608f7e37f5fadcae9afd83e045b1b336bdb426b8` | Independent A Final Review on 2026-11-28 | Real two-step preparation and same-dialog review, aligned Task Center/details, direct same-Task recovery and consistent formal file results | Unrelated library/Automation/settings pages, generic recovery, engine redesign, production rollout |
 | 58 — Complete Retirement of the General CLI | PASS / CLOSED | `5b2e0de4ac1c9d79e3618cef82d420ae302401e7` | `5415534a38bb8e23ea64a7fd2929c9e6a59a2cad` | Independent A Final Review on 2026-11-24 | Fixed four-service startup, host account codes, offline SQLite recovery with usable Active and pins, CLI and schema 11 switch retired, current work and audit retained | Media backup, cross-version migration and restore, Web backup management, new authentication and production deployment. A and B reports record evidence limits. |

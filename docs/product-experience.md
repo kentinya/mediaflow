@@ -708,23 +708,26 @@ are reconciled from durable identity before another explicit attempt; reads neve
   Use `外观设置` for [browser-local appearance](#web-entry-and-local-appearance).
   First setup and recovery appear when needed. Rule counts, command readiness and snapshot
   details are available under `配置工具` → `诊断`.
-- **State:** management bootstrap provides setup and recovery. Current Active and historical published
-  revisions show exact versions, digests, references, evidence and capability readiness. Only Active
-  governs runtime. Settings synchronizes automatically, keeping edits in progress when published
+- **State:** production startup publishes default Active once on a fresh installation. Current Active and
+  historical published revisions show exact versions, digests, references and available diagnostics.
+  Only Active governs runtime. Settings synchronizes automatically, keeping edits in progress when published
   values change. Configuration drafts are retired. A configuration schema 11 or other
   previous-version store is refused before any write: keep the intact file for the version that
   created it when its data is still needed, or start this version with a new empty data directory.
 - **Action:** edit typed settings or business objects and explicitly apply. The backend binds the
-  current Active baseline, validates the candidate, runs the applicable read-only checks and publishes
-  atomically. Advanced whole-document JSON and portable-package import use the same explicit check and
-  publish. Other groups' unsaved input stays available. The three runtime fields keep their focused
+  exact Active baseline, validates locally and publishes atomically. Full JSON import replaces the
+  entire document; it does not merge. Portable-package import keeps its own applicability checks.
+  Other groups' unsaved input stays available. The three runtime fields keep their focused
   one-Save publication. See the [page guide](configuration.md#system-settings-web).
-- **Success:** one checked candidate becomes runtime Active atomically; old work keeps its pin.
-  Publication starts no media Task, scheduled occurrence, notification or Storage mutation.
-- **Failure/recovery:** stale/concurrent or invalid reference/evidence/runtime, denied permission or
-  unknown Save is actionable. Known rejection preserves prior Active and correctable input; a lost
-  answer is verified from durable state before any new apply. Repair named blockers and reapply.
-  Corrupt Active stays explicit and is recovered only by an authorized full replacement publication.
+- **Success:** the validated candidate becomes runtime Active atomically; old work keeps its pin.
+  Publication checks no credentials or connections and starts no media Task, scheduled occurrence,
+  notification or Storage mutation. Run diagnostics separately when needed.
+- **Failure/recovery:** rejection preserves prior Active and correctable input. After a full JSON
+  conflict the page keeps the original JSON, reads the actual Active and offers `确认整份覆盖并发布`
+  against the version just read. If the read fails, retry the read rather than publishing. A further
+  change refuses the write again. A lost answer is verified from the original request without
+  replay; its result and current Active are shown separately. Corrupt Active requires authorized
+  full replacement.
 
 [Configuration](configuration.md) owns exact fields, lifecycle APIs, secret references and checked
 publication. Reference-safe removal preserves media, Results and historical snapshots; it cannot
@@ -733,18 +736,18 @@ silently publish unrelated unsaved changes.
 ## First-time setup
 
 - **Goal/entry:** use the host-issued setup code at `/` to create the sole administrator.
-  Continue in `系统设置` (`/configuration`) to initialize business configuration.
-- **State/action:** distinguish uninitialized, empty Active and broken prior Active. Explicitly
-  initialize an empty managed configuration, or apply a checked full document, then inspect/export
-  JSON. No mandatory media forms, generated Storage/type/policy defaults or resumable draft.
-- **Success:** show `配置已激活，媒体业务尚未配置` for empty Active. Validate populated objects and
-  their declared references; require applicable library/Storage/recognition/destination evidence,
-  without blocking unrelated empty families. Browsing/transfer need not require the media pipeline.
-- **Failure/recovery:** retain input across reload/reconnect without duplicate publication. Fix named
-  mount/secret/reference/schema/permission blockers. Broken prior Active uses explicit full replacement,
-  not automatic first setup. Return to the allowlisted originating page and refetch.
+  Continue in `系统设置` (`/configuration`) to see the published defaults.
+- **State/action:** on a fresh database, production API startup publishes one empty business
+  Active and system audit. Settings reads it; no manual initialization, mandatory media forms or
+  generated Storage/type/policy defaults. Inspect/export JSON or apply a complete replacement.
+- **Success:** show the empty Active and distinguish it from unavailable configuration. Populate
+  business objects as needed; Save validates declared references without probing readiness.
+  Browsing/transfer need not require the media pipeline.
+- **Failure/recovery:** if startup publication fails, fix the reported cause and restart. Broken prior
+  Active uses explicit full replacement, not automatic first setup. Return to the allowlisted
+  originating page and refetch.
 
-JSON defaults to actual Active; before initialization label uninitialized. Portable exports retain safe
+JSON defaults to actual Active, never a historical substitute. Portable exports retain safe
 environment references and supported managed fields, excluding database/principal/token deployment
 authority and unsafe URL credentials. Advanced edits are backend schema/field-allowlisted; restart-
 only settings are never presented as already consumed.
@@ -775,7 +778,8 @@ read/check.
   card, with the relevant libraries and what to change, not a second confirmation. A blocked
   Disable lists enabled libraries only; a blocked Remove also lists disabled libraries.
   Enable does not apply the Disable reference check. Remove changes configuration only, never
-  physical files.
+  physical files. Save and Enable validate local configuration; use `查看` to check the
+  connection and credential readiness separately.
 - **Browse:** the table browses the complete Active set through the bounded `继续显示更多` /
   `返回第一页` paging. There is no provider count summary above it, no type filter, no pressed
   control or keyboard stop, and no `全部类型` entry. `继续显示更多` appears only when the page
@@ -888,13 +892,14 @@ never automatically Add again, reset the database or move media. Existing saved 
   another enabled output type. If the publication result is unknown, choose
   `读取当前清单核对结果` to read the current state. That action remains available when the same
   Disable card is reopened from its row on the current list.
-- **Success:** focused whole-graph checked publication becomes Active for every consumer. Real rule
+- **Success:** the locally validated successor becomes Active for every consumer. Real rule
   priority/score/ambiguity/stop-on-match remains authoritative; one enabled binding per type. C keeps
   C under A Naming/Classification/Organize reuse. Save starts no work or execution authority.
 - **Failure/recovery:** show incompatible condition/operator, unsafe regex/template/path, duplicate
-  binding, missing/disabled reference, denied/stale/invalid response or Provider/test failure on the
-  affected object. Preserve input/Active; refresh stale authority, inspect/repoint references and
-  rerun necessary evidence. An unknown Save needs state verification before another submission.
+  binding, missing/disabled reference or denied/stale/invalid response on the affected object.
+  Preserve input and Active; refresh stale authority and correct the fields or references. Provider
+  failures belong to separate diagnostic results and do not block Save. An unknown Save needs
+  state verification before another submission.
   Authentication/read failures use the shared boundary without presenting stale data as refreshed
   or resubmitting commands. No Active remains distinct from an empty Active graph and offers Settings
   recovery with the originating family preserved. The normal workspace omits the sequence/Settings
@@ -1142,15 +1147,15 @@ ordinary-operation center or new retry/undo authority is introduced.
 Add ResourceLibrary from `+ 添加资源库`; edit either library kind through its selected-card menu.
 The three-step centered card is `基本信息 → 存储位置 → 确认`, opened only by explicit intent. Edit loads exact
 Active, keeps ID read-only and allows name/enabled/Storage/kind-relative root while preserving hidden
-configuration. One Save/`保存并激活` composes shared structural/reference/applicable checks and atomic
-runtime publication; no ordinary Draft/Validate/Activate ceremony.
+configuration. One Save/`保存并激活` validates structure and references locally and publishes
+atomically; no ordinary Draft/Validate/Activate ceremony.
 
-Success makes an enabled library selectable. Storage/root changes return to that root; a name-only
-edit preserves a valid directory. Disabled results remain labelled/recoverable. Changes are
-configuration-only and never create/move/migrate/delete physical contents. Reference-protected
-removal differs from Delete of interior entries. Invalid/duplicate/stale input, failed checks,
-persistence or activation/runtime errors preserve prior Active and correctable fields; refresh
-stale authority and explicitly resubmit only after unknown outcomes have been verified.
+Success makes an enabled library selectable. A MediaLibrary Storage/root change reads the new
+root; if it is unreadable, fix access and use `刷新` to retry only the read. A name-only edit preserves
+a valid directory. Disabled results remain labelled/recoverable. Configuration changes never create,
+move, migrate or delete physical contents. Reference-protected removal differs from Delete of
+interior entries. Invalid/duplicate/stale input or failed publication preserves prior Active and
+correctable fields; refresh stale authority and verify unknown outcomes before another submission.
 
 ## CURRENT — MediaLibrary files and separate ResourceLibrary navigation
 
@@ -1515,8 +1520,9 @@ preparation and do not fabricate execution recovery work.
 
 - **Goal/entry:** save bounded ResourceLibrary/scope/schedule intent in Automation, review its source,
   limits and policy effects, then explicitly enable or save an enabled successor.
-- **State/action:** create defaults disabled with explicit optional enablement; copy stays disabled. Checked publication validates current execution and
-  configuration permissions. Enabled supplies scheduled intent without an independent grant or
+- **State/action:** create defaults disabled with explicit optional enablement; copy stays disabled.
+  Local publication validates current execution and configuration permissions, not deployment
+  credentials or connectivity. Enabled supplies scheduled intent without an independent grant or
   mandatory pre-analysis. Enablement creates no immediate work; due occurrences need no per-run click.
 - **Success:** Scheduler admits one immutable pinned Task; Worker/TaskItem/Result and OrganizerExecutor
   perform full planning/source/capability/conflict/authority checks and preserve independent results.
@@ -1653,15 +1659,15 @@ on narrow or short windows. Technical identities and revisions remain available 
 Create or edit the current object using grouped endpoint/secret-reference, event/enablement and
 timeout/retry fields. Without an editable form or permission, explain the reason and offer the
 permitted next action instead of a writable form. An explicit signature test checks exactly the
-current form's address and secret reference; changing either invalidates the prior test. After the
-required test succeeds, explicitly apply the current object to publish one checked Active successor.
-Ordinary checks and apply send no notification; only the explicit signature test sends one request
-to the configured endpoint and creates no delivery. Apply refuses sibling-definition or unrelated
-configuration changes. Read the resulting immutable Active rather than treating local inputs as
+current form's address and secret reference; changing either invalidates the prior test result.
+Choose `保存` to publish the current object after local validation, even if untested or the test failed.
+Save does not check the signing secret or send a request. Only the explicit test sends one
+request to the configured endpoint and creates no delivery. Save refuses sibling-definition or
+unrelated configuration changes. Read the resulting immutable Active rather than treating local inputs as
 effective configuration.
 
-Unsaved edits invalidate prior signature-test feedback and apply readiness. Closing, Escape, backdrop
-and browser navigation share the continue-editing/discard choice. Continuing retains both inputs and
+An outdated signature-test result does not disable Save. Closing, Escape, backdrop and browser
+navigation share the continue-editing/discard choice. Continuing retains both inputs and
 the exact route. Commands in flight prevent conflicting exits and duplicate submission. New-definition
 creation locks fields until its result because success opens the created definition. An ordinary edit
 applies the submitted values while keeping newer input visibly unsaved. If an existing definition
@@ -1670,8 +1676,8 @@ applying against the version you read.
 
 If a configuration change causes a new Webhook command to be refused, the card names the step and
 keeps your input. A refusal at `发送签名测试` stops before contacting the receiver. A refusal at `保存`
-leaves the definition uncreated. Choose `读取最新配置` in the card, run the signature test again, and
-then choose `保存`. If the read fails, use the same action when the service is available.
+leaves the definition uncreated. Choose `读取最新配置` in the card and then `保存` if the change is still
+intended. If the read fails, retry it when the service is available.
 
 Open 投递记录, choose a status such as 死信, and view one delivery's result, attempts, readable times,
 failure reason, known receiver effects and permitted next action. Confirm recovery of that exact

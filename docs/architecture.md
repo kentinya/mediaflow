@@ -976,8 +976,8 @@ It reads the configured root and records revision-scoped diagnostic evidence wit
 configuration, starting work, probing writes or mutating Storage. Web View uses the fresh
 detail's availability decision to admit the POST. If a result is unknown or unsafe to repeat,
 the browser reconciles through detail reads for the same Storage and Active; newer evidence can
-describe the current diagnostic state, not prove delivery of the original response. Checked
-publication still runs its own applicable checks.
+describe the current diagnostic state, not prove delivery of the original response. Publication
+does not run or require this check.
 
 `POST /api/storages/{id}/copy` requires configuration management and activation permissions
 and the exact Active revision ID, sequence, and digest. It accepts either a complete Storage
@@ -1029,21 +1029,16 @@ Storage root.
 ## Configuration authority and runtime binding
 
 The minimal management bootstrap locates SQLite only. Durable Web accounts, server-side sessions
-and host-issued one-time codes keep setup and recovery available before the first managed Active.
-Only a validated and activated managed revision provides runtime business authority; environment
-tokens and `api.principals` are retired.
+and host-issued one-time codes are independent of Active. Only a published managed revision provides
+runtime business authority; deployment-owned API identity tokens and `api.principals` are retired.
 
 Managed Configuration persists current and historical published snapshots only: Active and
-Superseded revisions. Candidate content is validated in one command, bound to the exact current
-Active baseline, checked, and atomically published; the in-memory candidate and its read-only
-evidence exist only for that command and are discarded on any refusal without a repository row.
-Object edits, references, evidence and audits remain revision-bound. Publication is an atomic pointer change only after
-validation and any checked-evidence requirements pass. Checked publication is provider-neutral:
-every enabled Storage referenced by a ResourceLibrary or MediaLibrary needs a current, passed,
-read-only per-Storage check; the Recognition Strategy Test and one read-only destination precheck for
-the MediaLibrary destination must be current for every Storage kind. The earlier Local-only setup
-check remains available as a Local diagnostic but is no longer the publication authority. The
-previous Active remains available when replacement fails.
+Superseded revisions. One command binds the candidate to the exact Active baseline and checks
+permissions, structure, references, safe paths and applicable package constraints locally. Snapshot,
+audit and Active pointer commit atomically. A refusal writes no candidate revision and preserves
+prior Active. Publication and its write response do not resolve deployment credential references,
+probe dependencies or require diagnostic evidence. Explicit Storage, strategy, destination and
+Webhook diagnostics keep their own permission, scope and evidence contracts.
 
 Startup, the container probe, host code issuance and offline restore share the read-only
 applicability boundary. It accepts fresh or supported current stores with configuration schema 12
@@ -1051,6 +1046,12 @@ and runtime schema 60 when those components are present. A configuration-only st
 the current `store_origin` marker. Configuration schema 11 and previous runtime schemas are refused
 before startup writes; the earlier schema 11 switch is retired. Backup verification reports file
 integrity and applicability independently.
+
+After applicability and maintenance lease checks, production API startup uses the managed service
+to publish the default empty business configuration before serving. Publication and system audit
+commit once per database, including across concurrent starts. A startup publication failure
+aborts startup; previously published but unreadable Active remains an explicit recovery case,
+never a reason to install defaults.
 
 After publication, `ManagedConfigurationService` verifies the digest/schema/runtime load and builds an
 immutable runtime binding containing revision ID, version and digest. API requests, Workers, Tasks and
@@ -1060,15 +1061,17 @@ Publication itself starts no Task, schedule occurrence or media mutation.
 
 The Files-page `+ 添加资源库` action is a bounded convenience over this same authority. Its final
 `保存` command uses the save-time Active snapshot as the candidate base and composes successor
-configuration, ResourceLibrary validation, applicable checked evidence, publication and runtime
-rebinding inside the backend. The operator does not manage intermediate candidate states. A
-validation, dependency, Storage-check, publication or runtime-load failure rejects the command and
-leaves the previous Active pointer and runtime authority intact. Settings, Rules, Storage, libraries,
+configuration, local ResourceLibrary validation, publication and runtime rebinding inside the
+backend. The operator does not manage intermediate candidate states. A local validation,
+publication or runtime-load failure rejects the command and leaves the previous Active pointer
+and runtime authority intact. Settings, Rules, Storage, libraries,
 Automation and notification forms use the same direct checked-publication boundary. These managed
 publication entrances — typed group apply, full-document publish, portable-package import and corrupt
 Active replacement — carry one client request identity into their own activation audit. A lost answer
 is reconciled by reading that exact identity and the current Active, so reconnect can show this
-request's terminal result and the effective snapshot without another publish. A settings form follows
+request's terminal result and the effective snapshot without another publish. Full JSON import
+replaces the document. After an Active conflict its same-page recovery requires explicit confirmation
+against the newly read baseline, not an automatic rebase. A settings form follows
 a newly read Active when it is clean; with typed input it keeps the input, focus and edit baseline,
 synchronizes untouched fields and marks a field another writer changed.
 
@@ -1083,19 +1086,16 @@ dependencies while preserving the transfer-specific resident reconstruction abov
 
 The delivered boundary separates three facts: a structurally valid configuration graph, the exact
 published immutable Active snapshot, and capability readiness for a command/scope. An empty graph satisfies
-the first two after explicit activation, with no fabricated Recognition or policy objects. Every
+the first two after publication, with no fabricated Recognition or policy objects. Every
 populated object and declared reference still validates. Runtime construction must represent absent
 capabilities without exceptions or development defaults. Command admission returns bounded
 unconfigured/unready reasons; a browse/transfer path does not acquire media-pipeline dependencies.
 
-The shared application authority computes applicability for both Settings activation and business
-page successors: validate all populated objects; require exact Storage evidence for applicable
-enabled library bindings, Recognition tests for applicable declared recognition chains, destination
-prechecks for applicable configured targets/chains, and existing Automation/Webhook checks when
-relevant. Missing capability is distinct from a broken declared dependency. Inapplicable checks
-cannot be fabricated as passed; applicable stale/failed evidence still blocks atomic publication.
+Under `V2-CONFIG-005`, the shared application authority validates populated objects and their
+declared references locally. Capability readiness remains separate from publication. Diagnostics
+only report observations they actually made; absent or failed evidence does not block Save.
 
-Native `/configuration` owns explicit empty initialization, checked full-document publication,
+Native `/configuration` reads the automatically published empty Active and owns full-document publication,
 labelled Active JSON, portable secret-free export and schema/field-allowlisted editing for supported
 fields absent elsewhere. Read/navigation creates no candidate or work. JSON defaults to
 runtime-consumed Active, never cache or a historical substitute. The database locator belongs
@@ -1124,12 +1124,12 @@ waiting without presenting Scheduler/notification work as ready. Recoverable con
 retain resident processes and durable work; schema incompatibility remains fail-closed under the
 explicit upgrade/recovery boundary. No API process supervision or new scheduler/queue is introduced.
 
-Backend RBAC, exact successor/concurrency/evidence, audit/redaction, published pins, revocable
-authority, lease/fence ownership, OrganizerExecutor-only mutation and uncertain-effect recovery stay
-mandatory. Deployment/restart-only settings cannot be shown as hot-consumed. Acceptance proves
-actual no-Active→empty Active→configured operation without resident process restart, including
-controlled scheduling/delivery and transfer regression. This capability does not remove V1 or migrate
-every policy/Review/Recovery workspace.
+Backend RBAC, exact successor/concurrency, audit/redaction, published pins, revocable authority,
+lease/fence ownership, OrganizerExecutor-only mutation and uncertain-effect recovery stay mandatory.
+Deployment/restart-only settings cannot be shown as hot-consumed. Configuration published after
+startup is adopted without restarting resident processes. Slice 40’s original acceptance proved
+no-Active → empty Active → configured operation, including controlled scheduling/delivery and
+transfer regression.
 
 ## CURRENT — V2 organizing rules workspace (Slice 41)
 
@@ -1137,7 +1137,7 @@ every policy/Review/Recovery workspace.
 /rules focused Save
   → exact Active + object candidate
   → shared object/reference/audit/concurrency services
-  → whole-document validation + applicable evidence
+  → local whole-document validation
   → atomic publication/runtime binding
   → existing Files / Operations / Automation / API consumers
 
@@ -1202,8 +1202,8 @@ explicit live Metadata intent remains separate. Overview carries real counts and
 inventory, not a separate complete-check block. Binding and Organize are settings-only; Metadata
 offers two independent diagnostics. Necessary destination observations are bounded read-only
 Storage calls.
-Save still independently validates the whole successor and applicable publication evidence before
-atomic activation. Local evidence grants neither publication nor execution. Historical full-test
+Save independently validates the whole successor locally before atomic activation.
+Diagnostic evidence grants neither publication nor execution. Historical full-test
 API behavior/evidence, immutable snapshots and admitted Task/Automation pins retain their
 original scope. No alternate domain evaluator, runtime authority or Storage mutator is introduced.
 
@@ -1254,8 +1254,8 @@ production pipeline, configuration checks, DryRun and preview APIs remain. No ge
 cleanup is included. Structured evidence remains available
 when technical details move behind diagnostics.
 
-Save still uses exact read-baseline concurrency, existing command services, whole-successor
-validation/applicable evidence and atomic publication. Layout cannot rebind authority, lose hidden
+Save still uses exact read-baseline concurrency, existing command services, local whole-successor
+validation and atomic publication. Layout cannot rebind authority, lose hidden
 fields, weaken stale/reference/permission checks or replay uncertain publication. No new schema,
 Provider, Storage operation, permission/publication protocol, rule engine, execution/recovery model
 or persistence authority. Prior pins/history remain unchanged.
@@ -2210,9 +2210,9 @@ Organize-to-MediaLibrary pipeline. General cross-kind direct transfer is deferre
 browsing does not use FileIndex/Result membership or invoke recognition, metadata or media Organize.
 
 Page-local ResourceLibrary/MediaLibrary create/edit/removal composes existing managed validation,
-references, applicable read-only evidence and atomic activation/runtime binding. Edit resolves one
+reference checks and atomic activation/runtime binding without probing Storage. Edit resolves one
 exact Active object by immutable ID, merges only the focused fields while preserving unexposed
-configuration, and rejects stale Active evidence before publication. It creates no media work or
+configuration, and rejects a stale Active baseline before publication. It creates no media work or
 physical directory and never migrates root contents. Failures preserve Active; configuration
 removal preserves files. Broader object/ID migration and general configuration editing remain on
 the existing Configuration surface. No card statistics, thumbnail collection/content requests,
