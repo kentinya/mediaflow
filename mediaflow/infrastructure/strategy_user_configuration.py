@@ -562,13 +562,22 @@ def _match_rule(
             reason=error.reason,
             condition_group=order + 1,
         ) from error
+    try:
+        priority = _integer(value, "priority", 0)
+    except ValueError as error:
+        raise RecognitionFieldError(
+            f"recognition group {order + 1}: {error}",
+            field="priority",
+            reason="not_integer",
+            condition_group=order + 1,
+        ) from error
     return RecognitionRule(
         group_id,
         group_id,
         condition,
         recognition_type.type_id,
         _boolean(value, "enabled", True),
-        _integer(value, "priority", 0),
+        priority,
         _number(value, "score", 1),
         _boolean(value, "stopOnMatch", False),
         match_order=order,

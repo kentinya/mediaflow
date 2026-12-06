@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -417,4 +417,17 @@ AC-03／04 的识别反馈仍有上述阻塞，四类策略的按稿交付还未
 AC-02 本轮复验完整流程的识别身份和目标库，Files／Automation 及原快照保留 61.2 证据。AC-03／04 的识别管理仍有上述阻塞，
 四类策略按稿开卡和提交反馈未验收。AC-06 待规则功能齐备后进行。Slice 保持 ACTIVE，本轮不开始下一 Task。
 
-Next Action: SAME TASK FIX LOOP
+### Developer 本轮交接
+
+- 起点 `main@1710f672365823fc61cf012f833629aad4fb4738`，工作树干净。本交接所在提交为候选，Task Base 不变。
+- 无阻断的启用、停用和移除使用紧凑确认卡。390×520 深色实际截图中三卡均为 382×194px，标题下显示真实名称与 ID，
+  正文为对应动作的居中说明。停用取消未发 POST；重开确认，慢返时主按钮显示「正在停用」，卡片和按钮尺寸不变，
+  最终仅提交一次，清单读回已停用。
+- 第二组优先级填 `1.5` 时，原提交回执定位条件组与优先级，原卡保留输入，Active 不变。
+  在原卡改成 `2` 后显式保存，Active 仅增加一版，从清单重开的查看卡读回 `2`。
+- 规则工作区命令测试 51 项、生产 Web／真实 Python／SQLite 浏览器专项 2 项通过；生产构建、TypeScript、Ruff、
+  变更文件 ESLint／Prettier、治理和空白检查通过。首轮浏览器定位器测量的类型检查报错，补齐类型后复跑通过。
+  两轮构建与测试墙钟去重约 29 秒。日志、截图和源码身份见 `.git/validation-evidence/task61.3-compact-priority-developer/`。
+- 本轮对照了 390×520 深色确认卡截图；两主题多视口完整视觉与动效、全量 T4 交 B 独立验收。
+
+Next Action: B REVIEW

@@ -230,6 +230,7 @@ export type RecognitionReceipt =
         | "unsafe_regex"
         | "empty_group"
         | "empty_subgroup"
+        | "not_integer"
         | "too_long";
       maxLength?: number;
     }
@@ -267,6 +268,7 @@ export function normalizeRecognitionReceipt(
       reason === "unsafe_regex" ||
       reason === "empty_group" ||
       reason === "empty_subgroup" ||
+      reason === "not_integer" ||
       reason === "too_long"
         ? { reason }
         : {}),

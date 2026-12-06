@@ -626,7 +626,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
             candidate["matches"],
         )
 
-    def test_recognition_empty_group_and_text_limits_have_exact_correction_receipts(self):
+    def test_recognition_invalid_fields_have_exact_correction_receipts(self):
         endpoint = f"{BASE}/recognition-configurations"
         before = self.configuration.active()
         candidate = {
@@ -639,7 +639,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         empty = {"operator": "and", "children": []}
         candidate["matches"] = [
             {"id": "first", "condition": condition},
-            {"id": "second", "condition": {"operator": "always"}},
+            {"id": "second", "condition": {"operator": "always"}, "priority": 2},
         ]
         for invalid, issue in (
             (
@@ -657,6 +657,15 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
                     ]
                 },
                 {"field": "condition", "reason": "empty_subgroup", "conditionGroup": 2},
+            ),
+            (
+                {
+                    "matches": [
+                        candidate["matches"][0],
+                        {**candidate["matches"][1], "priority": 1.5},
+                    ]
+                },
+                {"field": "priority", "reason": "not_integer", "conditionGroup": 2},
             ),
             (
                 {"name": "名" * 513},

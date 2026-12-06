@@ -347,7 +347,10 @@
   max-height: 75px;
 }
 
-.mf-modal-card.mf-unified-card.mf-recognition-opening-transition {
+.mf-modal-card:is(
+    .mf-unified-card,
+    .mf-recognition-confirm
+  ).mf-recognition-opening-transition {
   transition:
     height 280ms cubic-bezier(0.24, 0.65, 0.35, 1),
     width 280ms cubic-bezier(0.24, 0.65, 0.35, 1);
@@ -364,7 +367,10 @@
     animation: none;
   }
 
-  .mf-modal-card.mf-unified-card.mf-recognition-opening-transition {
+  .mf-modal-card:is(
+      .mf-unified-card,
+      .mf-recognition-confirm
+    ).mf-recognition-opening-transition {
     transition: none;
   }
 }
@@ -618,6 +624,62 @@
   display: grid;
   gap: 6px;
   justify-items: stretch;
+}
+
+.mf-modal-card.mf-recognition-confirm {
+  width: min(424px, 100%);
+  height: min(194px, calc(100dvh - 24px));
+}
+
+.mf-recognition-confirm > .mf-modal-header {
+  padding: 10px 14px 8px;
+}
+
+.mf-recognition-confirm > .mf-modal-header h2 {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.mf-recognition-confirm > .mf-modal-header p {
+  max-height: 2lh;
+  margin-top: 2px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.mf-recognition-confirm > .mf-modal-body {
+  overflow-y: auto;
+  padding-inline: 14px;
+}
+
+.mf-recognition-confirm-summary {
+  display: grid;
+  flex: 1 0 auto;
+  place-items: center;
+  margin: 0;
+  padding-block: 8px;
+  color: var(--theme-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.mf-recognition-confirm-summary[role="alert"] {
+  color: var(--theme-ink);
+  font-weight: 650;
+}
+
+.mf-recognition-confirm > .mf-modal-footer {
+  align-items: center;
+  min-height: 53px;
+  padding: 7px 14px 8px;
+}
+
+.mf-recognition-confirm > .mf-modal-footer > .mf-button {
+  min-height: 34px;
+}
+
+.mf-recognition-confirm .mf-recognition-submit {
+  min-width: 114px;
 }
 
 .mf-recognition-confirm-body {

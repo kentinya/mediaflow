@@ -3023,6 +3023,36 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   await connectOn(page, "/rules");
   const calls = recordApiCalls(page);
   const id = "写入 . 示例 ";
+  const posts = () =>
+    calls.filter(
+      (call) => call.method === "POST" && call.path === recognitionPath,
+    ).length;
+  const dimensions = (locator: Locator) =>
+    locator.evaluate<[number, number], void, HTMLElement>((element) => [
+      element.offsetWidth,
+      element.offsetHeight,
+    ]);
+  const captureConfirmation = async (
+    card: Locator,
+    action: string,
+    name: string,
+    summary: string,
+  ) => {
+    await expect(card.locator("header p")).toHaveText(`${name} · ${id}`);
+    await expect(card.getByText(summary, { exact: true })).toBeVisible();
+    await expect(
+      card.getByRole("button", { name: `关闭${action}` }),
+    ).toBeVisible();
+    await expect(card.getByRole("button", { name: "取消" })).toBeVisible();
+    await expect(
+      card.getByRole("button", { name: `确认${action}` }),
+    ).toBeVisible();
+    expect(await dimensions(card)).toEqual([382, 194]);
+    await page.screenshot({
+      path: testInfo.outputPath(`confirm-${action}-390-dark.png`),
+      animations: "disabled",
+    });
+  };
   const add = await addRecognition(page, "A", "配置写入证明");
   await add.getByRole("button", { name: "保存", exact: true }).click();
   await expect(add.getByRole("alert")).toContainText("ID 已存在");
@@ -3081,7 +3111,18 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   await saveRecognition(edit);
   await expect(page.getByText("「配置写入证明」已保存")).toBeVisible();
 
+  await page.setViewportSize({ width: 390, height: 520 });
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-appearance-scheme",
+    "dark",
+  );
   await recognitionAction(page, id, "启用").click();
+  await captureConfirmation(
+    enable,
+    "启用",
+    "配置写入证明",
+    "启用后，新任务可使用这条配置匹配文件。",
+  );
   await enable.getByRole("button", { name: "确认启用" }).click();
   await expect(page.getByText("「配置写入证明」已启用")).toBeVisible();
   await expect(recognitionRow(page, id).getByText("已启用")).toBeVisible();
@@ -3105,7 +3146,20 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
 
   await recognitionAction(page, id, "停用").click();
   const disable = page.getByRole("dialog", { name: "停用识别配置" });
-  await expect(disable.getByRole("button", { name: "确认停用" })).toBeVisible();
+  await captureConfirmation(
+    disable,
+    "停用",
+    "配置写入证明",
+    "停用后，新任务不再使用这条配置匹配文件。",
+  );
+  const beforeCancel = posts();
+  await disable.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(disable).toHaveCount(0);
+  expect(posts()).toBe(beforeCancel);
+  await expect(recognitionRow(page, id).getByText("已启用")).toBeVisible();
+  await recognitionAction(page, id, "停用").click();
+  const confirmDisable = disable.getByRole("button", { name: "确认停用" });
+  await expect(confirmDisable).toBeVisible();
   const secondContext = await browser.newContext();
   const second = await secondContext.newPage();
   try {
@@ -3114,30 +3168,60 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
     const otherCard = second.getByRole("dialog", { name: "编辑识别配置" });
     await otherCard.getByLabel("名称", { exact: true }).fill("另一会话已编辑");
     await saveRecognition(otherCard);
-    await disable.getByRole("button", { name: "确认停用" }).click();
+    await confirmDisable.click();
     await expect(page.getByRole("alert")).toContainText("未停用：配置已更新");
     await expect(disable).toHaveCount(0);
     await expect(recognitionRow(page, id)).toContainText("另一会话已编辑");
     await recognitionAction(page, id, "停用").click();
-    await disable.getByRole("button", { name: "确认停用" }).click();
+    const size = await dimensions(confirmDisable);
+    const cardSize = await dimensions(disable);
+    const beforeDisable = posts();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(`**${recognitionPath}`, async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    try {
+      await confirmDisable.click();
+      const working = disable.getByRole("button", { name: "正在停用" });
+      await expect(working).toHaveAttribute("aria-busy", "true");
+      await expect(
+        disable.getByRole("button", { name: "取消" }),
+      ).toBeDisabled();
+      expect(await dimensions(working)).toEqual(size);
+      expect(await dimensions(disable)).toEqual(cardSize);
+      await page.screenshot({
+        path: testInfo.outputPath("confirm-停用-pending-390-dark.png"),
+        animations: "disabled",
+      });
+    } finally {
+      release();
+    }
     await expect(page.getByText("「另一会话已编辑」已停用")).toBeVisible();
     await expect(recognitionRow(page, id).getByText("已停用")).toBeVisible();
+    expect(posts()).toBe(beforeDisable + 1);
+    await page.unroute(`**${recognitionPath}`);
   } finally {
     await secondContext.close();
   }
   await recognitionAction(page, id, "移除").click();
   const remove = page.getByRole("dialog", { name: "移除识别配置" });
+  await captureConfirmation(
+    remove,
+    "移除",
+    "另一会话已编辑",
+    "移除后，此配置将从清单中删除。",
+  );
   await remove.getByRole("button", { name: "确认移除" }).click();
   await expect(page.getByText("「另一会话已编辑」已移除")).toBeVisible();
   await expect(recognitionRow(page, id)).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "识别配置", exact: true }),
   ).toBeFocused();
-  expect(
-    calls.filter(
-      (call) => call.method === "POST" && call.path === recognitionPath,
-    ),
-  ).toHaveLength(11);
+  expect(posts()).toBe(11);
   expect(calls.filter((call) => call.path.endsWith("/form-authority"))).toEqual(
     [],
   );
@@ -3222,6 +3306,23 @@ test("识别配置写入：定位空条件组与超长字段，在原卡修正�
   });
 
   await description.fill("两组条件已核对");
+  const priority = card.getByRole("spinbutton", {
+    name: "优先级",
+    exact: true,
+  });
+  await priority.fill("1.5");
+  await save.click();
+  await expect(feedback).toContainText("条件组 2 的优先级须为整数。");
+  await expect(priority).toHaveValue("1.5");
+  await expect(description).toHaveValue("两组条件已核对");
+  await expect(operand).toHaveValue("SecondReviewSample");
+  expect(await currentActive()).toEqual(before);
+  await expect(recognitionRow(page, id)).toHaveCount(0);
+  await page.screenshot({
+    path: testInfo.outputPath("fractional-priority.png"),
+    animations: "disabled",
+  });
+  await priority.fill("2");
   await saveRecognition(card);
   await expect(recognitionRow(page, id)).toContainText("条件与描述修正");
   expect((await currentActive()).sequence).toBe(before.sequence + 1);
@@ -3237,6 +3338,10 @@ test("识别配置写入：定位空条件组与超长字段，在原卡修正�
     });
     await section.locator(":scope > summary").click();
     await expect(section.getByLabel("值", { exact: true })).toHaveValue(text);
+    if (group === 2)
+      await expect(
+        section.getByRole("spinbutton", { name: "优先级", exact: true }),
+      ).toHaveValue("2");
   }
   await page.screenshot({
     path: testInfo.outputPath("published-two-groups.png"),

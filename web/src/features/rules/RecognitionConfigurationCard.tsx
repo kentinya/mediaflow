@@ -103,6 +103,9 @@ function saveRejection(failure: Failure): CardFeedback {
     return { message: `${label}最多 ${maxLength} 个字符。请缩短后保存。` };
   }
   if (conditionGroup !== undefined) {
+    if (reason === "not_integer" && field === "priority") {
+      return { message: `条件组 ${conditionGroup} 的优先级须为整数。` };
+    }
     const label = field && CONDITION_FIELD_LABELS[field];
     const location = `条件组 ${conditionGroup}${label ? `「${label}」` : ""}`;
     switch (reason) {
@@ -523,7 +526,9 @@ export function RecognitionConfigurationCard({
   if (!visible) return null;
 
   const ready = opening.state === "ready";
-  const short = !ready || (!form && !blocked);
+  const compact = ready && !form && !blocked;
+  const identity =
+    compact && candidate ? `${candidate.name} · ${candidate.id}` : null;
   const title = `${verb}识别配置`;
   const canSubmit =
     ready && !blocked && canManage && check === "none" && !rereading;
@@ -542,15 +547,16 @@ export function RecognitionConfigurationCard({
         busy={opening.state === "loading"}
         title={title}
         titleId={titleId}
-        description={null}
+        description={identity}
         closeLabel={`关闭${verb}`}
         closeDisabled={locked || closing}
         keepCloseStyle
         onRequestClose={close}
         cardClassName={[
-          "mf-rules-form-card mf-rules-form-card-complex mf-unified-card",
-          short ? "mf-recognition-opening-short" : "",
-          ready && !form && !blocked ? "mf-recognition-confirm" : "",
+          compact
+            ? "mf-recognition-confirm"
+            : "mf-rules-form-card mf-rules-form-card-complex mf-unified-card",
+          !ready || compact ? "mf-recognition-opening-short" : "",
           shown ? "mf-recognition-opening-transition" : "",
         ].join(" ")}
         bodyClassName="mf-rules-card-body"
@@ -724,35 +730,33 @@ export function RecognitionConfigurationCard({
                     )}
                   </ScrollRegion>
                 </div>
+              ) : compact ? (
+                <p
+                  className="mf-recognition-confirm-summary"
+                  role={feedback ? "alert" : undefined}
+                >
+                  {feedback?.message ??
+                    (action === "enable"
+                      ? "启用后，新任务可使用这条配置匹配文件。"
+                      : action === "disable"
+                        ? "停用后，新任务不再使用这条配置匹配文件。"
+                        : "移除后，此配置将从清单中删除。")}
+                </p>
               ) : (
                 <div className="mf-recognition-confirm-body">
                   <p>
                     「{candidate.name}」 · <code>{candidate.id}</code>
                   </p>
-                  {blocked ? (
-                    <>
-                      <p>仍有引用。请先改指或解除引用。</p>
-                      <ul>
-                        {model.references.map((item) => (
-                          <li key={`${item.section}:${item.id}`}>
-                            {item.label} · {item.id}
-                          </li>
-                        ))}
-                      </ul>
-                      {model.truncated && <p>仅显示部分引用。</p>}
-                      {feedback && <p role="alert">{feedback.message}</p>}
-                    </>
-                  ) : feedback ? (
-                    <p role="alert">{feedback.message}</p>
-                  ) : (
-                    <p>
-                      {action === "enable"
-                        ? "启用后参与自动识别。"
-                        : action === "disable"
-                          ? "停用后不再参与新的识别。"
-                          : "仅移除配置，不会删除媒体文件。"}
-                    </p>
-                  )}
+                  <p>仍有引用。请先改指或解除引用。</p>
+                  <ul>
+                    {model.references.map((item) => (
+                      <li key={`${item.section}:${item.id}`}>
+                        {item.label} · {item.id}
+                      </li>
+                    ))}
+                  </ul>
+                  {model.truncated && <p>仅显示部分引用。</p>}
+                  {feedback && <p role="alert">{feedback.message}</p>}
                 </div>
               )}
             </div>
