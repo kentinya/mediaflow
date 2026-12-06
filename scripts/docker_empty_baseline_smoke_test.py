@@ -783,7 +783,6 @@ def read_empty_baseline_through_web(stack: Stack) -> dict:
         import {chromium, expect} from '@playwright/test';
         const browser = await chromium.launch({headless:true});
         const writes = [];
-        let active = null;
         try {
             const page = await browser.newPage({viewport:{width:1280,height:900}});
             page.on('request', request => {
@@ -800,21 +799,33 @@ def read_empty_baseline_through_web(stack: Stack) -> dict:
             await page.getByLabel('密码', {exact:true}).fill(process.env.MF_TEST_PASSWORD);
             await page.getByRole('button', {name:'登录', exact:true}).click();
             await expect(page.getByRole('region', {name:'探索'})).toBeVisible();
-            const response = page.waitForResponse(response =>
-                response.ok() && new URL(response.url()).pathname === '/api/configuration/status'
+            const waitForStatus = () => page.waitForResponse(response =>
+                response.ok() && response.request().method() === 'GET' &&
+                new URL(response.url()).pathname === '/api/configuration/status'
             );
-            await page.goto(process.env.MF_TEST_BASE + '/configuration');
-            active = (await (await response).json()).active;
-            await page.getByRole('button', {name:'配置工具'}).click();
-            const banner = page.getByRole('region', {name:'配置状态摘要'});
-            await expect(banner).toContainText('配置已激活，媒体业务尚未配置');
-            await expect(page.getByRole('button', {name:'初始化为空配置'})).toHaveCount(0);
+            const emptyActiveTitle = page.getByText('空配置已生效', {exact:true});
+            const emptyActiveMessage = page.getByText(/配置已激活，媒体业务尚未配置/);
+            const checkTools = async () => {
+                await page.getByRole('button', {name:'配置工具', exact:true}).click();
+                await expect(page.getByRole('region', {name:'导入配置'})).toBeVisible();
+                await expect(page.getByLabel('配置状态摘要')).toHaveCount(0);
+                await expect(emptyActiveTitle).toHaveCount(0);
+                await expect(emptyActiveMessage).toHaveCount(0);
+                await expect(page.getByRole('button', {name:'初始化为空配置'})).toHaveCount(0);
+            };
 
+            const response = waitForStatus();
+            await page.goto(process.env.MF_TEST_BASE + '/configuration');
+            const {active, emptyActive} = await (await response).json();
+            expect(emptyActive).toBe(true);
+            await checkTools();
+
+            const reloadResponse = waitForStatus();
             await page.reload();
-            await page.getByRole('button', {name:'配置工具'}).click();
-            await expect(page.getByText('空配置已生效', {exact:true})).toBeVisible();
-            if (writes.length !== 0)
-                throw new Error('reading Settings wrote configuration or started work');
+            const reloaded = await (await reloadResponse).json();
+            expect(reloaded.emptyActive).toBe(true);
+            expect(reloaded.active.revisionId).toBe(active.revisionId);
+            await checkTools();
 
             await page.getByText('诊断', {exact:true}).click();
             const identity = page.locator(
@@ -822,6 +833,7 @@ def read_empty_baseline_through_web(stack: Stack) -> dict:
             await expect(identity).toContainText('生效版本');
             await expect(identity.locator('code').filter({
                 hasText:active.revisionId}).first()).toContainText(active.revisionId);
+            await expect(emptyActiveMessage).toHaveCount(0);
             const browserState = await page.evaluate(async () => ({
                 localStorage: localStorage.length,
                 sessionStorage: sessionStorage.length,
@@ -837,6 +849,8 @@ def read_empty_baseline_through_web(stack: Stack) -> dict:
             if (browserState.localStorage !== 0 || browserState.sessionStorage !== 0 ||
                 browserState.cookie !== '' || browserState.indexedDb !== 0)
                 throw new Error('unexpected persistent browser state');
+            if (writes.length !== 0)
+                throw new Error('reading Settings wrote configuration or started work');
             console.log(JSON.stringify({
                 writes,
                 activeRevision: active.revisionId,
