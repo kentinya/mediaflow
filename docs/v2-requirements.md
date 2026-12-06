@@ -116,29 +116,21 @@ links and package formats are rejected. [Configuration guide](configuration.md)
 **V2-CONFIG-005:** Every existing Web/API configuration save and publication uses local
 server-side validation and atomic publication, including object lifecycle commands,
 full JSON, configuration package import, corrupt Active replacement, and Webhook publication.
-No configuration publication checks whether deployment tokens are set or nonempty. This covers
-focused object and settings saves, enablement and rebinding, full JSON, configuration package
-import and explicit corrupt Active replacement. OpenList tokens, S3-compatible session tokens
-and TMDB tokens still use validated references; literal secrets are rejected. Non-token credentials
-(including SMB credentials, access keys and Webhook signing secrets) retain their presence rules.
-Unrelated missing credentials do not block a command, and disablement or removal does not require
-credentials for the object leaving use.
-When Enable is refused for a missing Webhook signing credential, the existing definition card
-names the required environment variable and explains how to retry after configuring it.
-Creating an enabled Automation definition, enabling it in the existing edit card, or rebinding
-an enabled definition applies the same local checks for newly used dependencies as full JSON
-publication. If a newly used SMB library's credentials are missing, publication leaves Active and
-the form inputs unchanged. The card names the missing variables and directs the administrator to
-set them, reload the service environment, and submit again without a connection test.
+Configuration saves, publication and write responses do not look up deployment credentials,
+whether tokens, Storage usernames/passwords and access keys, or Webhook signing secrets. Existing
+environment references remain subject to field/format validation; literal secrets are rejected.
+Request authentication and operation permissions are unchanged. Separate status reads can still
+report deployment readiness; an enabled Automation definition and its equivalent full JSON
+publish under the same local rules even if its configured external credentials are unset.
 Publication never initiates a dependency probe, contacts a Provider or sends a Webhook, and does not
 require successful diagnostic evidence. Explicit diagnostics, media execution and notification
-delivery remain unchanged. Storage confirmation explains that Save does not test the connection;
-the existing View action still checks it. When a saved MediaLibrary change points to a new root,
+delivery remain unchanged. Storage confirmation explains that Save does not check credentials or
+the connection; the existing View action still checks them. When a MediaLibrary points to a new root,
 the same page reads that root. If it is unavailable, use the existing browse recovery without
 submitting Save again. Keep backend permissions, validation of references and safe paths,
 applicability and package integrity, exact baseline fencing, immutable Active, redacted audit,
-work pins and exact request reconciliation where already supported. The [Slice 63 Contract](../SLICE.md)
-defines credential scope and acceptance. CURRENT stays unchanged until acceptance.
+work pins and exact request reconciliation where already supported. See the [Slice 63 Contract](../SLICE.md)
+for acceptance. CURRENT stays unchanged until acceptance.
 
 For a supported deployment that has never published configuration, production API startup
 automatically publishes the existing empty-business defaults once, with a system audit.
