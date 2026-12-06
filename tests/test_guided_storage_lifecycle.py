@@ -161,9 +161,14 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
             env_values = {
                 "MF_GUIDED_OPENLIST_TOKEN": f"value-{uuid4().hex}",
                 "MF_GUIDED_SMB_USER": f"value-{uuid4().hex}",
+                "MF_GUIDED_SMB_PASSWORD": f"value-{uuid4().hex}",
                 "MF_GUIDED_S3_ACCESS": f"value-{uuid4().hex}",
+                "MF_GUIDED_S3_SECRET": f"value-{uuid4().hex}",
+                "MF_GUIDED_R2_ACCESS": f"value-{uuid4().hex}",
                 "MF_GUIDED_R2_SECRET": f"value-{uuid4().hex}",
                 "MF_GUIDED_COMPAT_ACCESS": f"value-{uuid4().hex}",
+                "MF_GUIDED_COMPAT_SECRET": f"value-{uuid4().hex}",
+                "MF_GUIDED_COMPAT_SESSION": f"value-{uuid4().hex}",
             }
             with (
                 SQLiteConfigurationRepository(root / "configuration.sqlite3") as repository,
@@ -198,7 +203,6 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                         side_effect=AssertionError("network constructor reached"),
                     ),
                 ):
-                    environment.pop("MF_GUIDED_SMB_PASSWORD", None)
                     draft = service.publish_default_on_startup(
                         load_management_bootstrap(bootstrap)
                     ).summary()
@@ -218,6 +222,7 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                         revision_id = result["revisionId"]
                         version = result["version"]
 
+                    environment.pop("MF_GUIDED_SMB_PASSWORD")
                     status, detail = request(
                         api,
                         f"/api/configuration/revisions/{revision_id}/objects",
@@ -292,12 +297,18 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                     load_management_bootstrap(bootstrap)
                 ).summary()
                 value = self._storage_values(root)[-1]
-                status, created = request(
-                    api,
-                    f"/api/configuration/revisions/{draft['revisionId']}/objects/storages",
-                    method="POST",
-                    body={"expectedVersion": draft["version"], "object": value},
-                )
+                env_values = {
+                    "MF_GUIDED_COMPAT_ACCESS": f"value-{uuid4().hex}",
+                    "MF_GUIDED_COMPAT_SECRET": f"value-{uuid4().hex}",
+                    "MF_GUIDED_COMPAT_SESSION": f"value-{uuid4().hex}",
+                }
+                with patch.dict(os.environ, env_values):
+                    status, created = request(
+                        api,
+                        f"/api/configuration/revisions/{draft['revisionId']}/objects/storages",
+                        method="POST",
+                        body={"expectedVersion": draft["version"], "object": value},
+                    )
                 self.assertEqual(status, 200)
                 revision_id = draft["revisionId"]
                 status, copied = request(
@@ -329,12 +340,13 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                 )
                 self.assertEqual(status, 200)
                 self.assertEqual(changed["storage"]["name"], "Edited compatible")
-                status, enabled = request(
-                    api,
-                    f"/api/configuration/revisions/{revision_id}/objects/storages/{edited['id']}/enable",
-                    method="POST",
-                    body={"expectedVersion": changed["version"]},
-                )
+                with patch.dict(os.environ, env_values):
+                    status, enabled = request(
+                        api,
+                        f"/api/configuration/revisions/{revision_id}/objects/storages/{edited['id']}/enable",
+                        method="POST",
+                        body={"expectedVersion": changed["version"]},
+                    )
                 self.assertEqual(status, 200)
                 self.assertTrue(enabled["storage"]["enabled"])
                 status, disabled = request(

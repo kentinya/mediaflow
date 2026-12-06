@@ -7,7 +7,7 @@ AC-01、AC-03、AC-05 的相应部分为准。[开发流程](docs/development-wo
 Task ID: 63.2
 Task Type: SLICE
 Parent Slice: 63
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: b8ec61cf4df4901a1080637aa7713e0169183f59
 Difficulty: High
 Test Level: T4
@@ -189,3 +189,10 @@ env -u TMDB_ACCESS_TOKEN -u TMDB_TOKEN .venv/bin/python -m unittest \
 - **RO-3：** 存储确认卡已区分发布与检查。Webhook 新建与编辑仍被签名测试结果拦住，未交付；
   显式测试与实际投递按原路径。
 - **RO-5：** 63.1 已接受自动首发、重启复用及损坏配置恢复；本次未改变首发路径。
+
+### Developer 返工交接
+
+仅修改两个 Storage API 用例的占位凭据。六种存储创建后仍验证 SMB 密码缺失；
+S3 兼容凭据仅注入原成功创建和启用请求。原请求与断言保留。
+清除外部 TMDB 环境变量后，两个指定用例通过；Ruff、治理和差异检查通过。
+日志位于工作树 Git 目录 `validation-evidence/task63.2-guided-storage-fix/`，T4 交 B 复核。
