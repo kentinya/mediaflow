@@ -443,6 +443,9 @@ export function RecognitionConfigurationCard({
       setFeedback({ message: "配置内容超过 16 KB。请精简条件组或描述。" });
       return;
     }
+    const successMessage = `「${candidate.name.trim()}」${
+      action === "edit" ? "已保存" : form ? `${verb}成功` : `已${verb}`
+    }`;
     lockedRef.current = true;
     setLocked(true);
     setFeedback(null);
@@ -460,7 +463,13 @@ export function RecognitionConfigurationCard({
             return "preflight_unavailable";
           },
       onDispatch: () =>
-        rememberRecognition(principal, entry, candidate.id, submissionId),
+        rememberRecognition(
+          principal,
+          entry,
+          candidate.id,
+          submissionId,
+          successMessage,
+        ),
       onSlow: () => setShowProgress(true),
       onOutcome: (result, dispatched) => {
         if (result !== "timeout" && dispatched)
@@ -496,7 +505,7 @@ export function RecognitionConfigurationCard({
           result === "timeout"
             ? { message: RECOGNITION_RETURN_TIMEOUT, tone: "warning" }
             : result.state === "COMMITTED"
-              ? { message: form ? "识别配置已保存。" : `识别配置已${verb}。` }
+              ? { message: successMessage }
               : { message: `未${verb}：${rejection(result)}`, tone: "error" };
         const removed =
           action === "remove" &&

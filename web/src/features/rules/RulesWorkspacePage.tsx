@@ -60,10 +60,7 @@ import {
   RecognitionConfigurationView,
 } from "./RecognitionConfigurationRead";
 import { readRecognitionViewId } from "../../entities/rules/recognition-configuration";
-import {
-  RECOGNITION_ACTION_LABELS,
-  type RecognitionEntry,
-} from "../../entities/rules/recognition-editor";
+import type { RecognitionEntry } from "../../entities/rules/recognition-editor";
 import {
   RecognitionConfigurationCard,
   type RecognitionNotice,
@@ -1261,11 +1258,7 @@ export function RulesWorkspacePage({
             generation: authGeneration,
             message:
               result.state === "COMMITTED"
-                ? previous.action === "edit" ||
-                  previous.action === "create" ||
-                  previous.action === "copy"
-                  ? "识别配置已保存。"
-                  : `识别配置已${RECOGNITION_ACTION_LABELS[previous.action]}。`
+                ? previous.successMessage
                 : "已确认：本次操作未生效，已舍弃。",
             ...(result.state === "NOT_COMMITTED"
               ? { tone: "warning" as const }

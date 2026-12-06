@@ -1737,7 +1737,7 @@ test.describe("新版整理规则 (real Python)", () => {
       await add.getByLabel("ID", { exact: true }).fill("首发 . 空 ");
       await add.getByLabel("名称", { exact: true }).fill("首发识别配置");
       await add.getByRole("button", { name: "保存", exact: true }).click();
-      await expect(page.getByText("识别配置已保存。")).toBeVisible();
+      await expect(page.getByText("「首发识别配置」添加成功")).toBeVisible();
       const entry = recognitionRow(page, "首发 . 空 ");
       await expect(entry.getByText("已停用")).toBeVisible();
       await entry.getByRole("button", { name: /^查看/ }).click();
@@ -3031,6 +3031,7 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   );
   await add.getByLabel("ID", { exact: true }).fill(id);
   await saveRecognition(add);
+  await expect(page.getByText("「配置写入证明」添加成功")).toBeVisible();
   await expect(recognitionRow(page, id).getByText("已停用")).toBeVisible();
 
   await recognitionAction(page, id, "启用").click();
@@ -3078,9 +3079,11 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
     contentType: "image/png",
   });
   await saveRecognition(edit);
+  await expect(page.getByText("「配置写入证明」已保存")).toBeVisible();
 
   await recognitionAction(page, id, "启用").click();
   await enable.getByRole("button", { name: "确认启用" }).click();
+  await expect(page.getByText("「配置写入证明」已启用")).toBeVisible();
   await expect(recognitionRow(page, id).getByText("已启用")).toBeVisible();
   await recognitionAction(page, id, "复制").click();
   const copy = page.getByRole("dialog", { name: "复制识别配置" });
@@ -3097,6 +3100,7 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   await expect(copy.getByRole("alert")).toContainText("ID 已存在");
   await copy.getByLabel("ID", { exact: true }).fill(copyId);
   await saveRecognition(copy);
+  await expect(page.getByText("「配置写入证明 副本」复制成功")).toBeVisible();
   await expect(recognitionRow(page, copyId).getByText("已停用")).toBeVisible();
 
   await recognitionAction(page, id, "停用").click();
@@ -3116,6 +3120,7 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
     await expect(recognitionRow(page, id)).toContainText("另一会话已编辑");
     await recognitionAction(page, id, "停用").click();
     await disable.getByRole("button", { name: "确认停用" }).click();
+    await expect(page.getByText("「另一会话已编辑」已停用")).toBeVisible();
     await expect(recognitionRow(page, id).getByText("已停用")).toBeVisible();
   } finally {
     await secondContext.close();
@@ -3123,6 +3128,7 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   await recognitionAction(page, id, "移除").click();
   const remove = page.getByRole("dialog", { name: "移除识别配置" });
   await remove.getByRole("button", { name: "确认移除" }).click();
+  await expect(page.getByText("「另一会话已编辑」已移除")).toBeVisible();
   await expect(recognitionRow(page, id)).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "识别配置", exact: true }),
@@ -3690,7 +3696,7 @@ test("识别配置写入：慢读同卡、丢回执只核对原提交", async ({
   await page.screenshot({
     path: testInfo.outputPath("recognition-add-390-publishing.png"),
   });
-  await expect(page.getByText("识别配置已保存。")).toBeVisible();
+  await expect(page.getByText("「丢回执核对」添加成功")).toBeVisible();
   expect(actualStatus).toBe(200);
   await expect(
     recognitionRow(page, "lost-recognition").getByText("已停用"),
@@ -3713,6 +3719,7 @@ for (const outcome of [
 ] as const) {
   test(`识别配置写入：8 秒返回、刷新一次核对（${outcome}）`, async ({
     page,
+    browser,
   }, testInfo) => {
     await connectOn(page, "/rules");
     const calls = recordApiCalls(page);
@@ -3723,7 +3730,9 @@ for (const outcome of [
       );
     const lookups = () =>
       calls.filter((call) => call.path === `${recognitionPath}/submission`);
-    const original = await addRecognition(page, id, "超时前输入");
+    const originalName =
+      outcome === "committed" ? "蓝光电影识别" : "超时前输入";
+    const original = await addRecognition(page, id, originalName);
     let upstreamStatus: number | undefined;
     let refreshedReceipt: unknown;
     let refreshing = false;
@@ -3754,6 +3763,20 @@ for (const outcome of [
     expect(writes()).toHaveLength(1);
 
     await page.unroute(`**${recognitionPath}`, mutation);
+    if (outcome === "committed") {
+      const otherContext = await browser.newContext();
+      try {
+        const other = await otherContext.newPage();
+        await connectOn(other, "/rules");
+        await recognitionAction(other, id, "编辑").click();
+        const edit = other.getByRole("dialog", { name: "编辑识别配置" });
+        await edit.getByLabel("名称", { exact: true }).fill("另一会话改名");
+        await saveRecognition(edit);
+        await expect(recognitionRow(other, id)).toContainText("另一会话改名");
+      } finally {
+        await otherContext.close();
+      }
+    }
     const lookupPath = `${recognitionPath}/submission`;
     calls.length = 0;
     if (outcome === "unseen-commit") {
@@ -3831,10 +3854,17 @@ for (const outcome of [
       await expect(
         page.getByText(
           outcome === "committed"
-            ? "识别配置已保存。"
+            ? `「${originalName}」添加成功`
             : "已确认：本次操作未生效，已舍弃。",
         ),
       ).toBeVisible();
+      if (outcome === "committed") {
+        await expect(recognitionRow(page, id)).toContainText("另一会话改名");
+        await page.screenshot({
+          path: testInfo.outputPath("confirmed-original-success.png"),
+          animations: "disabled",
+        });
+      }
     }
     await expect(original).toHaveCount(0);
     expect(lookups()).toHaveLength(1);

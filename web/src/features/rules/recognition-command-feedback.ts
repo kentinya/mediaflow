@@ -22,6 +22,7 @@ export interface PendingRecognition {
   id?: string;
   targetId?: string;
   checked: boolean;
+  successMessage: string;
 }
 
 export interface RecognitionLoginRecovery {
@@ -61,7 +62,9 @@ export function readPendingRecognition(
     if (!Array.isArray(entries)) return [];
     return entries.filter(
       (entry) =>
-        isRequestId(entry?.submissionId) && isRecognitionAction(entry?.action),
+        isRequestId(entry?.submissionId) &&
+        isRecognitionAction(entry?.action) &&
+        typeof entry.successMessage === "string",
     );
   } catch {
     return [];
@@ -113,6 +116,7 @@ export function rememberRecognition(
   entry: RecognitionEntry,
   targetId: string,
   submissionId: string,
+  successMessage: string,
 ): void {
   const { action, id } = entry;
   writePending(principal, [
@@ -122,6 +126,7 @@ export function rememberRecognition(
       ...(action === "create" || action === "copy" ? { targetId } : { id }),
       submissionId,
       checked: false,
+      successMessage,
     },
   ]);
   issuedHere.add(submissionId);

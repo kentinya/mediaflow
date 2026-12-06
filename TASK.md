@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -372,4 +372,13 @@ AC-06 留到规则功能齐备；Slice 保持 ACTIVE，不开始下一 Task。
 **Slice 61 复点：** AC-01／05 保留首发、配置包与系统设置退役的前序结果，AC-02 保留识别命中、选库与路径证据；
 AC-03／04 的识别反馈仍有上述阻塞，四类策略的按稿交付还未开始验收。AC-06 留到规则功能齐备。
 
-Next Action: DEVELOPER FIX
+### Developer 原操作提示修正交接
+
+- 起点 `main@10c1eb0f36f8367429f1eb5b33589a13581db2a0`，工作树干净；本交接所在提交为候选，Task Base 不变。
+- 六类操作按固定稿显示提交时的名称和动作；直接成功、等待期核对成功和超时后刷新确认共用同一条提示。
+  原请求标记只新增提示文本。浏览器实测另一会话改名后，清单显示新名称，刷新提示仍为「蓝光电影识别」添加成功。
+- 生产 Web／真实 Python／SQLite 5 项、Vitest 69 项通过；生产构建、TypeScript、变更文件 ESLint／Prettier、治理及空白检查通过。
+  保留明确未生效、未知、同 ID 再提交的用例，本轮未重跑这三种超时分支。
+  日志和截图见 `.git/validation-evidence/task61.3-success-notice-developer/`。全量 T4 与完整视觉验收留 B。
+
+Next Action: B REVIEW
