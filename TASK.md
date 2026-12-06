@@ -2,7 +2,7 @@
 
 ## Task 63.3 草案 — Webhook 保存与签名测试分离
 
-仅规划，待授权实施。Task 63.2 的验收记录保留在本草案的 Task Base。
+待授权实施。A 已在 `16c68c1b` 放行下列两处文件改动，Task Base 不变。Task 63.2 的验收记录保留在 Task Base。
 
 ```text
 Task ID: 63.3
@@ -54,8 +54,10 @@ Planner / Reviewer: B
    签名测试按钮、调用与结果展示留在原位；改地址或密钥引用后，旧结果不代表当前输入。
    缺密钥时在原卡片显示服务端 `nextAction`；并发时沿用现有读取和保留输入操作，读回成功后不用重测。
    不让保存自动测试，也不让测试失败或结果未知成为保存条件。
+   详情页「启用定义」收到 `configuration_credential_missing` 时，在现有错误提示显示同一 `nextAction`。
 4. 测试保留原签名、URL 安全、权限及投递断言。只把旧用例的发布前置测试改为直接发布，
-   给原本应成功的启用或保存补局部测试密钥。显式诊断失败用现有 transport 替身；浏览器从通知菜单、
+   给原本应成功的启用或保存补局部测试密钥。投递隔离用例只给原创建请求补同一局部密钥，
+   两次显式诊断和投递断言不变。显式诊断失败用现有 transport 替身；浏览器从通知菜单、
    新建或编辑卡进入。区分请求计数和实际发送次数，不新增探测入口或测试工具。
 
 ## 文件范围
@@ -67,11 +69,9 @@ Planner / Reviewer: B
   `tests/test_webhook_url_security.py`、`web/src/features/operations/NotificationRouter.test.tsx`、
   `web/tests/e2e/notifications.spec.ts`、`web/tests/e2e/operations-inventory.python.spec.ts` 的相关发布用例。
   复用已有临时 SQLite 和通知浏览器夹具。
-- **待 A 放行两处：** `NotificationDetailPage.tsx` 的「启用定义」走同一 API，
-  但 422 目前只显示错误码。只需让该失败提示显示已有 `nextAction`，不改动作或布局。
-  `tests/test_notification_delivery_management.py::test_definition_test_isolation_remains_with_delivery_recovery_surface`
-  在局部密钥作用域之外提交启用状态的创建请求；只需让该请求使用同一局部测试密钥，保留前后两次显式诊断、
-  投递隔离及回读断言。两处都不在现有文件清单，先提交合同修订再改。
+- **A 放行的两处：** `web/src/features/operations/NotificationDetailPage.tsx` 只改「启用定义」缺密钥的提示，
+  不改动作或布局；`tests/test_notification_delivery_management.py` 只改
+  `test_definition_test_isolation_remains_with_delivery_recovery_surface` 的原创建请求密钥夹具。
 
 ## 验收
 
