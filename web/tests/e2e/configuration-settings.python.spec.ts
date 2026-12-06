@@ -1837,11 +1837,15 @@ test("[Task60.4] Explore and Rules keep one content edge on the configured fixtu
   await checkWidth(390);
 });
 
-for (const replaced of [false, true]) {
-  test(`[A63-01][Task63.1][Task63.4][Task63.5] Settings retains a refused document and reconciles a ${replaced ? "superseded" : "current"} publication without credentials or replay`, async ({
+for (const timing of ["current", "superseded", "superseded between reads"]) {
+  test(`[A63-01][Task63.1][Task63.4][Task63.5] Settings retains a refused document and reconciles a publication (${timing}) without credentials or replay`, async ({
+    browser,
     page,
     request,
   }) => {
+    const replacedBeforeReceipt = timing === "superseded";
+    const replacedBetweenReads = timing === "superseded between reads";
+    const replaced = replacedBeforeReceipt || replacedBetweenReads;
     const initial = await activeSettings(request);
     const original = await activeDocument(request, initial.revisionId);
     // The sample's inert examples take the harness document over the JSON
@@ -1924,12 +1928,38 @@ for (const replaced of [false, true]) {
       await route.abort();
     });
     let reconnect = false;
+    let peerActive: SettingsProjection | undefined;
     await page.route("**/api/system/settings/reconcile?**", async (route) => {
       verified.push(
         new URL(route.request().url()).searchParams.get("submissionId") ?? "",
       );
-      if (reconnect) await route.continue();
-      else await route.abort();
+      if (!reconnect) {
+        await route.abort();
+        return;
+      }
+      const receipt = await route.fetch();
+      expect(await receipt.json()).toMatchObject({
+        state: replacedBeforeReceipt ? "SUPERSEDED" : "COMMITTED",
+        committedRevisionId,
+        submissionId: submissions[0],
+      });
+      if (replacedBetweenReads) {
+        const peerContext = await browser.newContext();
+        try {
+          const peer = await peerContext.newPage();
+          await openLogging(peer);
+          const active = await activeSettings(request);
+          expect(active.revisionId).toBe(committedRevisionId);
+          const next = nextRetention(retentionOf(active));
+          await applyLogRetention(peer, next);
+          peerActive = await activeSettings(request);
+          expect(peerActive.revisionId).not.toBe(committedRevisionId);
+          expect(retentionOf(peerActive)).toBe(next);
+        } finally {
+          await peerContext.close();
+        }
+      }
+      await route.fulfill({ response: receipt });
     });
 
     await input.fill(
@@ -1969,11 +1999,8 @@ for (const replaced of [false, true]) {
           expectedActiveDigest: baseline.revisionDigest,
         },
       });
-    if (replaced) expect((await restore(committed)).status()).toBe(200);
-    const latest = await activeSettings(request);
-    expect(latest.revisionVersion).toBe(
-      committed.revisionVersion + Number(replaced),
-    );
+    if (replacedBeforeReceipt)
+      expect((await restore(committed)).status()).toBe(200);
     reconnect = true;
     await page.getByRole("button", { name: "核实当前状态" }).click();
     await expect(
@@ -1983,6 +2010,26 @@ for (const replaced of [false, true]) {
           : "已通过同一请求身份的持久证据确认：本次发布是当前生效值。",
       ),
     ).toBeVisible();
+    const latest = await activeSettings(request);
+    expect(latest.revisionVersion).toBe(
+      committed.revisionVersion + Number(replaced),
+    );
+    if (replacedBetweenReads) {
+      expect(latest).toEqual(peerActive);
+      await expect(
+        page.getByText("完整配置导入已发布，已被后续发布替换", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(/的结果：曾发布，当前生效值已更新/),
+      ).toBeVisible();
+      await expect(
+        page.getByText(
+          /本次发布是当前生效值|的结果：是当前生效值|is the current Active settings/,
+        ),
+      ).toHaveCount(0);
+    }
     await expect(
       page.getByText(
         new RegExp(
@@ -2000,7 +2047,8 @@ for (const replaced of [false, true]) {
       revisionId: latest.revisionId,
       revisionVersion: latest.revisionVersion,
     });
-    if (!replaced) expect((await restore(latest)).status()).toBe(200);
+    if (!replacedBeforeReceipt)
+      expect((await restore(latest)).status()).toBe(200);
   });
 }
 

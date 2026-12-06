@@ -1760,11 +1760,31 @@ export function ConfigurationPage() {
       const result = await reconcileSystemSettings(token, pending.submissionId);
       const refreshed = await query.refetch({ throwOnError: isJsonImport });
       const currentData = refreshed.data;
-      const currentActive = asRecord(currentData?.active);
+      const currentActive =
+        isJsonImport && !readStatusModel(currentData).activeHealthy
+          ? null
+          : asRecord(currentData?.active);
       const currentActiveId = revisionIdOf(currentActive);
       const currentVersion =
         numberValue(currentActive?.revisionSequence) ??
         numberValue(currentActive?.version);
+      const receiptState =
+        typeof result.state === "string" ? result.state : "UNRESOLVED";
+      const committed =
+        receiptState === "COMMITTED" || receiptState === "SUPERSEDED";
+      const committedRevisionId =
+        typeof result.committedRevisionId === "string"
+          ? result.committedRevisionId
+          : null;
+      // The receipt proves publication; another writer can win before the Active read.
+      const state =
+        isJsonImport && committed
+          ? currentActiveId === null
+            ? "PUBLISHED"
+            : currentActiveId === committedRevisionId
+              ? "COMMITTED"
+              : "SUPERSEDED"
+          : receiptState;
       const pendingSelection =
         pending.kind === "settings" ? pending.selectionId : null;
       if (pendingSelection !== null) {
@@ -1774,22 +1794,19 @@ export function ConfigurationPage() {
         await loadRevision(currentActiveId);
       }
       setReconciliation({
-        state: typeof result.state === "string" ? result.state : "UNRESOLVED",
+        state,
         committed: result.committed === true,
-        committedRevisionId:
-          typeof result.committedRevisionId === "string"
-            ? result.committedRevisionId
-            : null,
+        committedRevisionId,
         nextAction:
-          typeof result.nextAction === "string" ? result.nextAction : null,
+          !(isJsonImport && committed) && typeof result.nextAction === "string"
+            ? result.nextAction
+            : null,
         currentRevisionId: currentActiveId,
         currentVersion,
       });
-      const committed =
-        result.state === "COMMITTED" || result.state === "SUPERSEDED";
       if (
         result.state === "UNRESOLVED" ||
-        (isJsonImport && !committed && result.state !== "NOT_COMMITTED")
+        (isJsonImport && !committed && receiptState !== "NOT_COMMITTED")
       ) {
         setReadNotice(
           "无法证明本次请求的持久结果；写入保持阻止。当前生效值已按真实读回显示，系统没有重新发布。",
@@ -1807,20 +1824,22 @@ export function ConfigurationPage() {
               currentVersion !== null ? `（序号 ${currentVersion}）` : ""
             }`;
       if (committed) {
+        const publicationTitle =
+          pending.kind === "configuration"
+            ? `${pending.label}已发布`
+            : "本次应用已发布";
         setNotice({
-          tone: result.state === "COMMITTED" ? "success" : "warning",
+          tone: state === "COMMITTED" ? "success" : "warning",
           title:
-            pending.kind === "configuration"
-              ? result.state === "COMMITTED"
-                ? `${pending.label}已发布`
-                : `${pending.label}已发布，已被后续发布替换`
-              : result.state === "COMMITTED"
-                ? "本次应用已发布"
-                : "本次应用已发布，已被后续发布替换",
+            state === "SUPERSEDED"
+              ? `${publicationTitle}，已被后续发布替换`
+              : publicationTitle,
           text: `本次请求身份 ${pending.submissionId.slice(0, 8)}… 的结果：${
-            result.state === "COMMITTED"
+            state === "COMMITTED"
               ? "是当前生效值"
-              : "曾发布，当前生效值已更新"
+              : state === "SUPERSEDED"
+                ? "曾发布，当前生效值已更新"
+                : "曾发布"
           }；${currentCopy}。表单中尚未提交的输入仍保留。`,
         });
       } else {
@@ -2313,9 +2332,11 @@ export function ConfigurationPage() {
                         ? "已通过同一请求身份的持久证据确认：本次发布是当前生效值。"
                         : reconciliation.state === "SUPERSEDED"
                           ? "已确认本次请求曾发布，但之后有新的生效值替代了它。"
-                          : reconciliation.state === "NOT_COMMITTED"
-                            ? "已确认本次请求没有发布；当前生效值保持原样。"
-                            : "尚不能证明本次请求的持久结果；系统不会重新发布。"}
+                          : reconciliation.state === "PUBLISHED"
+                            ? "已确认本次请求曾发布。"
+                            : reconciliation.state === "NOT_COMMITTED"
+                              ? "已确认本次请求没有发布；当前生效值保持原样。"
+                              : "尚不能证明本次请求的持久结果；系统不会重新发布。"}
                     </p>
                     <p>
                       本次请求身份

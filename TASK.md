@@ -4,13 +4,13 @@
 Task ID: 63.1
 Task Type: SLICE
 Parent Slice: 63
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: cf0f293c0ef6bc69e4da1018431501eb28c8966b
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED — A63-01 CORRECTION ONLY
-Next Action: DEVELOPER CORRECTS A63-01 RECEIPT AND ACTIVE DISPLAY
+Next Action: B REVIEWS A63-01 RECEIPT AND ACTIVE DISPLAY
 ```
 
 依据提交的 [Slice 63 合同与 A63-01](SLICE.md#a-final-review--fix-required)，修正 RO-4／AC-05。
@@ -82,14 +82,14 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts configuratio
 新 Web 构建、受影响浏览器及包含新 Web 的候选镜像重新验收。只有执行输入相同的结果才复用，并记录差异。
 测试耗时须少于复核轮次的一半，除非用户另准验收窗口。通过后重评 Slice 全部结果并交回 A，不改 CURRENT 或关闭 Slice。
 
-### Developer 交接 — A63-01
+### 上一候选 Developer 交接 — A63-01
 
 - 完整 JSON 与录入时的 Active 身份绑定。冲突后保留旧稿；从已有只读视图复制当前完整配置并清空旧稿、粘贴新稿后，按所复制的修订提交。再次换版时不覆盖新值。
 - 回包丢失按原请求核对。确认曾发布即清空本次 JSON；确定未发布则保留原稿和基线，核对不明或读取失败时不重发。
 - 上述 Developer 命令全部执行：配置页单测 28 项、生产构建上的真实 Python／SQLite Chromium 旅程 7 项；类型、格式、治理和差异检查通过。并行检查批次耗时 14 秒。原始日志见本工作树 Git 目录 `validation-evidence/<候选 SHA>/developer-a63-01/`。
 - T4 完整回归及包含新 Web 的候选镜像验收由 B 执行。
 
-### B 复核 — FIX REQUIRED
+### B 复核上一候选 — FIX REQUIRED
 
 复核原 Base `cf0f293c0ef6bc69e4da1018431501eb28c8966b` 到候选
 `f1640642604f385454cc60443620b92d1fb7186a`，本轮产品差异集中在完整 JSON 恢复。
@@ -109,3 +109,9 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts configuratio
 B 原始日志和临时复现用例见工作树 Git 目录
 `validation-evidence/f1640642604f385454cc60443620b92d1fb7186a/b-a63-01/` 的
 `native.log`、`receipt-timing.log`、`receipt-timing-probe.spec.ts`。T4 未启动，修正后再验收。
+
+### Developer 交接 — 回执与 Active
+
+- 完整 JSON 用原请求回执确认曾发布，再用随后读取的 Active 判定是否仍生效。结果卡和提示使用同一结论，不再显示旧回执的生效说明。
+- 真实浏览器复验：核对端点返回 `COMMITTED` 后，另一会话从「常规设置 → 日志」发布。原页面分别显示两份修订、清空导入框，且没有第二次导入 POST。
+- 指定受影响检查通过：单测 28 项、生产构建上的 Python／SQLite Chromium 用例 8 项，以及类型、格式、治理和差异检查。检查批次耗时 13 秒。原始日志见工作树 Git 目录 `validation-evidence/<候选 SHA>/developer-a63-01-receipt/`。T4 完整回归与候选镜像验收交 B。
