@@ -11,7 +11,7 @@ Working Branch: main
 Development Authorization: USER AUTHORIZED 2026-12-05
 Risk: High
 Target Test Level: T4
-Next Action: CONFIRM TASK 61.2 BASE WHEN IMPLEMENTATION IS AUTHORIZED
+Next Action: CORRECT TASK 61.2 CROSS-CONFIGURATION RECOGNITION ORDER
 ```
 
 ## 用户目标与授权
@@ -21,6 +21,7 @@ Next Action: CONFIRM TASK 61.2 BASE WHEN IMPLEMENTATION IS AUTHORIZED
 不迁移或兼容旧数据、旧链接或旧规则 API，不打开旧库试写或重置。新版生成的配置与备份必须可往返。
 实施授权不含推送、部署或 A 终审。
 用户授权 A 同步新版离线稿，并同步当前 Task。本次修订不作实现验收。
+用户另授权 B 代 A 同步完整流程检查的范围：只验证整理规则，不验证 Storage 可达性。
 
 - 基线为已提交 `main`；新工作树干净，工作区与 Git 可写，治理通过。
   原 `review/automation-storage-feedback` 和未提交规划稿在原工作树保留，未纳入此 Slice。
@@ -127,7 +128,9 @@ Next Action: CONFIRM TASK 61.2 BASE WHEN IMPLEMENTATION IS AUTHORIZED
   和接口的退役由正式 Contract 明示，不沿用旧编辑面作为第二套写入入口。
 - 完整 JSON、配置包、授权替换和规则单项写入按 Slice 63 的共享门槛校验本地结构、路径安全、引用、
   权限、精确 Active、包完整性及凭据引用的格式。保存与写入回执不查询部署凭据、不探测远端或目标路径，不要求诊断通过；
-  显式单项测试、完整流程检查、Files 和 Automation 的业务准入与实际执行保留原检查。保留脱敏审计。
+  Rules「完整流程检查」核对规则匹配、策略及目标媒体库引用、命名、分类和目标路径推导，不访问 Storage。
+  结果说明规则是否正常，不代表 Storage 可达或可执行。独立 Storage 诊断、显式单项测试、Files 和 Automation
+  的业务准入与实际执行保留原检查。保留脱敏审计。
   在新版部署内，已受理的 Task／Job／Automation 保持原快照，新准入使用新 Active；不跨版本接续旧任务。
   回执绑定真实发布证据，八秒的前端期限不取消已发出的命令，也不推断失败。规则保存不启动工作、不搬媒体。
   不增加 Provider、Storage 执行语义或其他工作区改版；本轮规划不授权实际部署。
@@ -155,7 +158,8 @@ Next Action: CONFIRM TASK 61.2 BASE WHEN IMPLEMENTATION IS AUTHORIZED
 - **AC-02：同一个对象贯穿运行。** 保存配置与策略，重开读回；校验缺库、失效策略、引用保护和
   并发换版。部署凭据未注入、远端不可达或未做诊断时，合法配置仍能发布；引用或路径无效则不改变 Active，
   修正后可重新提交。用共享分类策略、两个独立目标库验证实际路径，从 Rules 完整流程检查、Files DryRun
-  和 Automation 的真实准入验证一致，显式检查仍能指出实际依赖故障；C 复用 A 的下游策略仍是 C。
+  和 Automation 的真实准入验证一致；C 复用 A 的下游策略仍是 C。目标 Storage 离线时，Rules 完整流程检查仍能
+  对合法规则生成相同计划，不发出 Storage 请求、不报告连通就绪；需要核对连通性时，独立 Storage 诊断报告不可达。
   后续发布不改变已受理工作的 pin。
   检查和发布不启动媒体工作、不写 Storage。
 - **AC-03：按稿完成操作和视觉验收。** 桌面、390px、矮窗和两种主题在同视口下做状态截图对照；

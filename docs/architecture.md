@@ -87,9 +87,12 @@ is due at the end of Slice 61. The accepted CURRENT contract above is unchanged 
 Managed document and configuration package schema 2 store each recognition identity, its ordered
 match groups, policy references and MediaLibrary in `recognitionConfigurations`. Classification
 returns a safe relative path. Planning joins the recognition configuration's library root,
-classification path and naming output. Runtime schema and store origin 62 mark this fresh-deployment
-format. The existing applicability check rejects previous stores and backups before opening them for
-writes. Tasks retain their original managed revision and destination within the new format.
+classification path and naming output. The Rules complete-flow check uses the same rule decisions
+and path composition against the exact Active, without constructing Storage adapters or probing
+the destination. Separate Storage diagnostics and work admission or execution keep their checks.
+Runtime schema and store origin 62 mark this fresh-deployment format. The existing applicability
+check rejects previous stores and backups before opening them for writes. Tasks retain their original
+managed revision and destination within the new format.
 
 ## CURRENT — Root Web and unversioned API (Slice56 PASS / CLOSED)
 

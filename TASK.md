@@ -146,7 +146,7 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 
 - 审查范围：`27bb3062d774b5cba75171bbc5f8d32215e1b992..c6af22fb8a0e899ff7bab3283b566c7b5351a841`。
 - 独立跑通 11 项专项用例：并发首发、旧库拒绝、缺损 Active 不重发、无凭据导入、两库读回、分类保存及单项测试、失效库拒绝和 Automation 原目标保留。另从现有完整流程 API 复现跨配置竞争问题；日志在 `.git/validation-evidence/c6af22fb8a0e899ff7bab3283b566c7b5351a841/task61.2-b-review/`。T4 留待修正候选。
-- 用户明确完整流程检查只验证整理规则，不验证 Storage 可达性。B 撤回该阻塞；已确认测试 OpenList 离线时仍返回规则计划，且没有发出 Storage 请求。Slice AC-02 的诊断措辞由 A 同步；独立 Storage 诊断、Files 与 Automation 的既有检查不变。
+- 按已同步的 Slice AC-02，完整流程检查只验证整理规则，不验证 Storage 可达性。B 撤回该阻塞；已确认测试 OpenList 离线时仍返回规则计划，且没有发出 Storage 请求。Task Base 和 T4 不变，修正继续留在本 Task。
 
 ### 本轮修正开发指导
 

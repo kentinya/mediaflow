@@ -843,9 +843,11 @@ once shown, and distinguishes an 8-second read timeout from an unconfirmed write
 reference for both displayed states and animation at the same viewport and theme. Keep reference
 preflight and separate save and lifecycle recovery, using exact read-only receipt evidence without
 replay. Preserve atomic publication, typed fields, authorization and immutable pins within a new
-deployment. Apply local validation at publication; explicit diagnostics and the checks at planning
-and execution stay separate under `V2-CONFIG-005`. Prior database
-and rule-shape migration are excluded. System Settings removes rule-specific navigation, readiness
+deployment. Apply local validation at publication under `V2-CONFIG-005`. The Rules complete-flow
+check verifies rule decisions, configured destination references and target path composition without
+accessing Storage; a passing result does not establish reachability. Separate Storage diagnostics
+and checks at work admission and execution remain unchanged. Prior database and rule-shape
+migration are excluded. System Settings removes rule-specific navigation, readiness
 and object displays, including rules in on-page configuration previews. The shared sidebar opens
 Rules directly. A fresh database gets an empty-business Active at production API startup after
 applicability and lease checks, replacing manual initialization. Account setup, general diagnostics,
