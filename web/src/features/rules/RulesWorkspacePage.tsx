@@ -1511,7 +1511,11 @@ export function RulesWorkspacePage({
 
   const openRecognition = (entry: RecognitionEntry) => {
     if (principalId === null) return;
-    if (isRecognitionPending(principalId, entry)) {
+    if (
+      entry.action !== "create" &&
+      entry.action !== "copy" &&
+      isRecognitionPending(principalId, entry)
+    ) {
       setRecognitionNotice({
         generation: authGeneration,
         message: "上次提交仍未确认，不能重复提交。",

@@ -408,8 +408,7 @@ export function RecognitionConfigurationCard({
       check !== "none" ||
       rereading ||
       lockedRef.current ||
-      closingCard.current ||
-      isRecognitionPending(principal, entry)
+      closingCard.current
     )
       return;
     if (
@@ -417,6 +416,13 @@ export function RecognitionConfigurationCard({
       (!isRecognitionObjectId(candidate.id) || !candidate.name.trim())
     ) {
       setFeedback({ message: "请填写名称和有效的 ID。" });
+      return;
+    }
+    if (isRecognitionPending(principal, entry, candidate.id)) {
+      if (action === "create" || action === "copy")
+        setFeedback({
+          message: "此 ID 的上次提交仍未确认。请更换 ID 后保存。",
+        });
       return;
     }
     const submissionId = newRequestId();
@@ -453,7 +459,8 @@ export function RecognitionConfigurationCard({
             if (latest.status === 403) return "forbidden";
             return "preflight_unavailable";
           },
-      onDispatch: () => rememberRecognition(principal, entry, submissionId),
+      onDispatch: () =>
+        rememberRecognition(principal, entry, candidate.id, submissionId),
       onSlow: () => setShowProgress(true),
       onOutcome: (result, dispatched) => {
         if (result !== "timeout" && dispatched)

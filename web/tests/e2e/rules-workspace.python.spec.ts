@@ -3705,61 +3705,83 @@ test("识别配置写入：慢读同卡、丢回执只核对原提交", async ({
   ).toHaveLength(1);
 });
 
-for (const outcome of ["committed", "refused", "unknown"] as const) {
+for (const outcome of [
+  "committed",
+  "refused",
+  "unknown",
+  "unknown-copy",
+] as const) {
   test(`识别配置写入：8 秒返回、刷新一次核对（${outcome}）`, async ({
     page,
-  }) => {
+  }, testInfo) => {
     await connectOn(page, "/rules");
     const calls = recordApiCalls(page);
+    const unknown = outcome === "unknown" || outcome === "unknown-copy";
+    const copy = outcome === "unknown-copy";
     const id = outcome === "refused" ? "A" : `timeout-61-3-${outcome}`;
-    const add = await addRecognition(page, id, "超时前输入");
+    const dialog = page.getByRole("dialog", {
+      name: copy ? "复制识别配置" : "添加识别配置",
+    });
+    const openForm = async (targetId: string, name: string) => {
+      if (!copy) return addRecognition(page, targetId, name);
+      await recognitionAction(page, "A", "复制").click();
+      await dialog.getByLabel("ID", { exact: true }).fill(targetId);
+      await dialog.getByLabel("名称", { exact: true }).fill(name);
+      return dialog;
+    };
+    const writes = () =>
+      calls.filter(
+        (call) => call.method === "POST" && call.path === recognitionPath,
+      );
+    const lookups = () =>
+      calls.filter((call) => call.path === `${recognitionPath}/submission`);
+    const original = await openForm(id, "超时前输入");
     let upstreamStatus: number | undefined;
+    let refreshedReceipt: unknown;
+    let refreshing = false;
     const mutation = async (route: import("@playwright/test").Route) => {
       if (route.request().method() !== "POST") return route.continue();
-      if (outcome !== "unknown")
-        upstreamStatus = (await route.fetch()).status();
+      upstreamStatus = (await route.fetch()).status();
       await route.abort("failed");
     };
     const dropLookup = async (route: import("@playwright/test").Route) => {
-      await route.fetch();
+      const real = await route.fetch();
+      if (refreshing) refreshedReceipt = await real.json();
       await route.abort("failed");
     };
+    const receiptPattern = `**${recognitionPath}/submission?*`;
     await page.route(`**${recognitionPath}`, mutation);
-    await page.route(`**${recognitionPath}/submission?*`, dropLookup);
-    await add.getByRole("button", { name: "保存", exact: true }).click();
+    await page.route(receiptPattern, dropLookup);
+    await original.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByText("返回超时，请刷新页面核对。")).toBeVisible();
-    await expect(add).toHaveCount(0);
-    expect(upstreamStatus).toBe(
-      outcome === "unknown" ? undefined : outcome === "committed" ? 200 : 409,
-    );
-    await page
-      .getByRole("button", { name: "添加识别配置", exact: true })
-      .click();
-    await expect(
-      page.getByText("上次提交仍未确认，不能重复提交。"),
-    ).toBeVisible();
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.path === recognitionPath,
-      ),
-    ).toHaveLength(1);
+    await expect(dialog).toHaveCount(0);
+    expect(upstreamStatus).toBe(outcome === "refused" ? 409 : 200);
+    expect(writes()).toHaveLength(1);
 
     await page.unroute(`**${recognitionPath}`, mutation);
-    await page.unroute(`**${recognitionPath}/submission?*`, dropLookup);
-    const read = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === `${recognitionPath}/submission`,
-    );
-    await page.reload();
-    expect(await (await read).json()).toMatchObject({
-      state:
-        outcome === "unknown"
-          ? "UNRESOLVED"
-          : outcome === "committed"
-            ? "COMMITTED"
-            : "NOT_COMMITTED",
-    });
-    if (outcome !== "unknown")
+    const lookupPath = `${recognitionPath}/submission`;
+    calls.length = 0;
+    if (unknown) {
+      refreshing = true;
+      const failedRead = page.waitForEvent(
+        "requestfailed",
+        (request) => new URL(request.url()).pathname === lookupPath,
+      );
+      await page.reload();
+      await failedRead;
+      expect(refreshedReceipt).toMatchObject({ state: "COMMITTED" });
+      await page.unroute(receiptPattern, dropLookup);
+      await expect(recognitionRow(page, id)).toContainText("超时前输入");
+      await expect(page.locator(".mf-recognition-toast")).toHaveCount(0);
+    } else {
+      await page.unroute(receiptPattern, dropLookup);
+      const read = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === lookupPath,
+      );
+      await page.reload();
+      expect(await (await read).json()).toMatchObject({
+        state: outcome === "committed" ? "COMMITTED" : "NOT_COMMITTED",
+      });
       await expect(
         page.getByText(
           outcome === "committed"
@@ -3767,8 +3789,10 @@ for (const outcome of ["committed", "refused", "unknown"] as const) {
             : "已确认：本次操作未生效，已舍弃。",
         ),
       ).toBeVisible();
-    else await expect(page.locator(".mf-recognition-toast")).toHaveCount(0);
-    await expect(add).toHaveCount(0);
+    }
+    await expect(dialog).toHaveCount(0);
+    expect(lookups()).toHaveLength(1);
+    expect(writes()).toHaveLength(0);
     expect(
       await page.evaluate(() => JSON.stringify(sessionStorage)),
     ).not.toContain("超时前输入");
@@ -3777,16 +3801,32 @@ for (const outcome of ["committed", "refused", "unknown"] as const) {
     await expect(
       page.getByRole("list", { name: "识别配置清单" }),
     ).toBeVisible();
-    expect(
-      calls.filter((call) => call.path === `${recognitionPath}/submission`),
-    ).toHaveLength(0);
-    if (outcome === "unknown") {
-      await page
-        .getByRole("button", { name: "添加识别配置", exact: true })
-        .click();
+    expect(lookups()).toHaveLength(0);
+    if (unknown) {
+      const retry = await openForm(id, "本次输入");
+      await retry.getByRole("button", { name: "保存", exact: true }).click();
       await expect(
-        page.getByText("上次提交仍未确认，不能重复提交。"),
+        retry.getByText("此 ID 的上次提交仍未确认。请更换 ID 后保存。"),
       ).toBeVisible();
+      expect(writes()).toHaveLength(0);
+      expect(lookups()).toHaveLength(0);
+      await page.screenshot({
+        path: testInfo.outputPath("pending-target.png"),
+        animations: "disabled",
+      });
+
+      const nextId = `${id}-next`;
+      await retry.getByLabel("ID", { exact: true }).fill(nextId);
+      await saveRecognition(retry);
+      await expect(recognitionRow(page, nextId)).toContainText("本次输入");
+      await expect(recognitionRow(page, id)).toContainText("超时前输入");
+      expect(writes()).toHaveLength(1);
+      await recognitionAction(page, nextId, "查看").click();
+      const saved = page.getByRole("dialog", { name: "查看识别配置" });
+      await expect(saved.getByLabel("ID", { exact: true })).toHaveValue(nextId);
+      await expect(saved.getByLabel("名称", { exact: true })).toHaveValue(
+        "本次输入",
+      );
     }
   });
 }

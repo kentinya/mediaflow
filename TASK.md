@@ -8,7 +8,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -337,4 +337,15 @@ AC-06 留到规则功能齐备；Slice 保持 ACTIVE，不开始下一 Task。
 Files／Automation 的原快照不变。AC-03／04 的识别核对仍有上述阻塞，四类策略按稿交付未完成；AC-06 仍留到规则功能齐备。
 Slice 保持 ACTIVE，不开始下一 Task。
 
-Next Action: DEVELOPER FIX
+### Developer 五次修正交接
+
+- 起点 `main@aae0b8b6beb2b003631ccc8bcab2b0ec64d38c19`，工作树干净。候选为本交接所在提交，B 从原 Task Base 审查。
+- 添加／复制入口不再因未确认提交被锁住；保存时按当前身份和目标 ID 判断。相同目标不发请求，换 ID 可保存。
+  从同一源复制使用副本 ID，不锁复制源。刷新仍只核对一次原请求，不恢复草稿，也不以清单出现同 ID 判定成功。
+- 生产 Web／真实 Python／SQLite 的「8 秒返回、刷新一次核对」4 项通过。覆盖已生效、明确未生效和仍未知；
+  添加和复制均丢弃真实响应，验证原目标零重发、换目标只写一次、从清单查看读回新记录。
+- `RulesWorkspacePage.test.tsx` 69 项、`tests.test_v2_rules_workspace_commands` 51 项通过；
+  生产构建、TypeScript、变更文件 ESLint／Prettier 和空白检查通过。证据见
+  `.git/validation-evidence/task61.3-fifth-fix-developer/`。完整视觉动效及 T4 留待 B 独立验收。
+
+Next Action: B REVIEW

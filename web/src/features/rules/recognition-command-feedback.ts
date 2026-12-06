@@ -20,6 +20,7 @@ export interface PendingRecognition {
   submissionId: string;
   action: RecognitionEntry["action"];
   id?: string;
+  targetId?: string;
   checked: boolean;
 }
 
@@ -75,8 +76,20 @@ function writePending(principal: string, entries: PendingRecognition[]): void {
 export function isRecognitionPending(
   principal: string,
   entry: RecognitionEntry,
+  targetId?: string,
 ) {
-  return readPendingRecognition(principal).some(
+  const entries = readPendingRecognition(principal);
+  if (entry.action === "create" || entry.action === "copy") {
+    return (
+      targetId !== undefined &&
+      entries.some(
+        (pending) =>
+          (pending.action === "create" || pending.action === "copy") &&
+          pending.targetId === targetId,
+      )
+    );
+  }
+  return entries.some(
     (pending) => pending.action === entry.action && pending.id === entry.id,
   );
 }
@@ -96,11 +109,18 @@ export function isRecognitionPendingFromPreviousPage(
 export function rememberRecognition(
   principal: string,
   entry: RecognitionEntry,
+  targetId: string,
   submissionId: string,
 ): void {
+  const { action, id } = entry;
   writePending(principal, [
     ...readPendingRecognition(principal),
-    { ...entry, submissionId, checked: false },
+    {
+      action,
+      ...(action === "create" || action === "copy" ? { targetId } : { id }),
+      submissionId,
+      checked: false,
+    },
   ]);
   issuedHere.add(submissionId);
 }
