@@ -18,6 +18,7 @@ class ConfigurationManagementTests(unittest.TestCase):
             "media_library",
             "metadata_provider",
             "metadata_policy",
+            "recognition_configuration",
             "naming_policy",
             "classification_policy",
             "organize_policy",

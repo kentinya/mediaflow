@@ -3016,6 +3016,83 @@ async function saveRecognition(card: Locator) {
   await expect(card).toHaveCount(0);
 }
 
+test("识别配置写入：编辑已有描述，默认折叠并读回已保存的值", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/configuration?panel=appearance");
+  await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+  const edit = recognitionAction(page, "A", "编辑");
+  const card = page.getByRole("dialog", { name: "编辑识别配置" });
+  const toggle = card.getByText("描述（选填）", { exact: true });
+  const description = card.getByLabel("描述", { exact: true });
+  const calls = recordApiCalls(page);
+  const writes = () =>
+    calls.filter(
+      (call) => call.method === "POST" && call.path === recognitionPath,
+    ).length;
+  const savedDescription = "已核对电影库识别配置";
+
+  for (const { scheme, width, height } of [
+    { scheme: "dark", width: 390, height: 520 },
+    { scheme: "light", width: 1440, height: 380 },
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page
+      .getByRole("radio", {
+        name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+      })
+      .click();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-appearance-scheme",
+      scheme,
+    );
+    if (width === 390) {
+      await page.getByRole("button", { name: "Open menu" }).click();
+    }
+    await page.getByRole("link", { name: "Organizing rules" }).click();
+    await edit.click();
+    await expect(card.getByLabel("名称", { exact: true })).toHaveValue(
+      "Normal Movie",
+    );
+    await expect(toggle).toBeVisible();
+    await expect(description).toBeHidden();
+    await expect(card).toHaveCSS("opacity", "1");
+    await expect(
+      card.getByRole("heading", { name: "匹配条件" }),
+    ).toBeInViewport();
+    await page.screenshot({
+      path: testInfo.outputPath(`${width}x${height}-${scheme}-edit.png`),
+    });
+    await toggle.click();
+    await expect(description).toBeVisible();
+    await expect(description).toHaveValue("Standard movie library");
+    expect(writes()).toBe(0);
+
+    if (scheme === "dark") {
+      await card.getByRole("button", { name: "关闭编辑" }).click();
+      await expect(card).toHaveCount(0);
+      await page.goto("/configuration?panel=appearance");
+    }
+  }
+
+  await description.fill(savedDescription);
+  await card.getByRole("tab", { name: "完整流程检查" }).click();
+  await card.getByRole("tab", { name: "设置" }).click();
+  await expect(description).toBeVisible();
+  await expect(description).toHaveValue(savedDescription);
+  await toggle.click();
+  await expect(description).toBeHidden();
+  await saveRecognition(card);
+  await expect(page.getByText("「Normal Movie」已保存")).toBeVisible();
+  expect(writes()).toBe(1);
+  await edit.click();
+  await expect(toggle).toBeVisible();
+  await expect(description).toBeHidden();
+  await toggle.click();
+  await expect(description).toHaveValue(savedDescription);
+  expect(writes()).toBe(1);
+});
+
 test("识别配置写入：六个按钮、真实条件及引用、冲突后恢复", async ({
   page,
   browser,

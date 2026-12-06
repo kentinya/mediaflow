@@ -398,10 +398,7 @@ export function RecognitionConfigurationForm({
             />
           </label>
         </fieldset>
-        <details
-          className="mf-unified-description"
-          open={value.description !== "" || undefined}
-        >
+        <details className="mf-unified-description">
           <summary>描述（选填）</summary>
           <textarea
             aria-label="描述"

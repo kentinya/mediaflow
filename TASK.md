@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -649,4 +649,14 @@ AC-06 在规则齐备后执行；Slice 保持 ACTIVE，不开启下一 Task。
 编辑卡仍阻塞 AC-03；六类超时专项通过，AC-04 未作最终通过结论。四类策略按稿表单与反馈仍待交付（AC-03／04）。
 AC-06 在规则齐备后执行；Slice 保持 ACTIVE，不开启下一 Task。修正后由 B 在新候选上复验并完成 T4。
 
-Next Action: DEVELOPER CORRECT TASK 61.3
+### Developer 描述折叠与类型回归交接
+
+- 起点 `main@fba68a008a771ea505a868e5d771065841abed1d`，工作树干净；Task Base 不变，本交接所在提交为候选。
+- 识别配置编辑卡的描述默认折叠，展开后可编辑原值；切换标签保留输入，折叠后保存仍可从同一行重开读回。只读查看不变。
+  对照固定稿，390×520 深色和 1440×380 浅色的编辑卡均恢复为默认折叠，「匹配条件」回到首屏。
+- 配置对象类型的精确集合断言纳入现有 `recognition_configuration`，不改服务端类型。Python 指定两模块 55 项通过；
+  生产 Web／真实 Python／SQLite 浏览器专项 2 项通过，包括编辑描述和字段拒绝后纠正。生产构建、TypeScript、变更文件
+  ESLint／Prettier、Ruff、治理及空白检查通过。
+- 日志、候选身份及同视口截图见 `.git/validation-evidence/task61.3-description-developer/`。完整视觉与 T4 交 B 独立复核。
+
+Next Action: B REVIEW
