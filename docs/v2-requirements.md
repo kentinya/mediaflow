@@ -125,6 +125,11 @@ Unrelated missing credentials do not block a command, and disablement or removal
 credentials for the object leaving use.
 When Enable is refused for a missing Webhook signing credential, the existing definition card
 names the required environment variable and explains how to retry after configuring it.
+Creating an enabled Automation definition, enabling it in the existing edit card, or rebinding
+an enabled definition applies the same local checks for newly used dependencies as full JSON
+publication. If a newly used SMB library's credentials are missing, publication leaves Active and
+the form inputs unchanged. The card names the missing variables and directs the administrator to
+set them, reload the service environment, and submit again without a connection test.
 Publication never initiates a dependency probe, contacts a Provider or sends a Webhook, and does not
 require successful diagnostic evidence. Explicit diagnostics, media execution and notification
 delivery remain unchanged. Storage confirmation explains that Save does not test the connection;

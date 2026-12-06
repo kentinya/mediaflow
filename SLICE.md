@@ -8,10 +8,10 @@ Status: ACTIVE
 Base SHA: d4314c7f209fa3975b76d9d9783e0b3a231ab333
 Implementation Head: NOT SET
 Working Branch: slice/63-local-config-publication
-Development Authorization: USER AUTHORIZED — SLICE ACTIVATION, FIRST-TASK PLANNING AND TASK 63.1; CONTRACT AMENDMENTS FOR TASK 63.2, TASK 63.3 AND DEPLOYMENT TOKEN CHECKS
+Development Authorization: USER AUTHORIZED — SLICE ACTIVATION, FIRST-TASK PLANNING AND TASK 63.1; CONTRACT AMENDMENTS FOR TASK 63.2, TASK 63.3, DEPLOYMENT TOKEN CHECKS AND AUTOMATION DEFINITION PUBLICATION
 Risk: High
 Target Test Level: T4
-Next Action: B REASSESSES TASK 63.3 AND FOLLOW-UP WORK UNDER THE AMENDED CONTRACT
+Next Action: B COMPLETES TASK 63.4 REVIEW, THEN PLANS THE AUTOMATION DEFINITION PUBLICATION CORRECTION
 ```
 
 ## 用户目标与授权
@@ -27,7 +27,8 @@ Next Action: B REASSESSES TASK 63.3 AND FOLLOW-UP WORK UNDER THE AMENDED CONTRAC
 仅限存储确认文案、媒体库保存后读回、下列 API 用例的本地凭据夹具，以及离线元数据用例的保存拒绝断言。
 用户授权 B 以 A 身份修订 Task 63.3 的文件边界，仅限 Webhook 详情页启用时的缺凭据提示，
 以及下列投递隔离用例的创建请求夹具。用户另授权 B 以 A 身份修订配置发布的令牌规则，适用于整份及单项发布。
-角色例外仅限合同修订，不包含实施或 A 终审。
+用户本次授权 B 以 A 身份放行自动化定义发布的文件边界，仅限接入已有的非令牌凭据校验、
+呈现拒绝后的恢复步骤及验证该旅程。角色例外仅限合同修订，不包含实施或 A 终审。
 
 规划从已接受的 `d4314c7f209fa3975b76d9d9783e0b3a231ab333` 创建独立分支及工作树，
 工作区和 Git 可写、起始工作树干净、治理通过。不纳入 `main` 上的 Slice 61，也不纳入
@@ -111,6 +112,7 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
 | `mediaflow/application/configuration_snapshot.py` | 默认配置首发、整文档发布与对象激活的本地校验、凭据范围及错误；统一取消发布门槛中的令牌检查。保留 Active 围栏、事务、审计和任务 pin。 |
 | `mediaflow/application/configuration_objects.py` | 通用对象及存储／两类库命令的发布门槛，从全量证据改为本地校验。只读检查、策略测试、目标预检的诊断实现不改。 |
 | `mediaflow/application/rules_workspace_commands.py` | 规则命令接入同一门槛，保留本地引用校验和 TMDB 就绪状态；不改单项测试、完整流程检查和规则模型。 |
+| `mediaflow/application/automation_workspace_commands.py` | 仅让已有自动化定义发布复用整份发布的本地依赖校验；保留定时计划授权、原 Active 基线、审计、精确回执和运行时采用。 |
 | `mediaflow/application/package_exchange.py` | 去除配置导入触发远端检查的分支；保留包格式、摘要、基线、权限与导出行为。 |
 | `mediaflow/interfaces/service_api.py` | 配置保存／发布入口接线，退役手动初始化写入，发布冲突和缺凭据反馈，Webhook 不再要求签名测试证据。保留其余 API 路径、权限、回执与运行时采用。 |
 | `web/src/features/configuration/ConfigurationPage.tsx`、`web/src/shared/api/configuration-api.ts` | 去掉手动初始化和对应请求；显示已生效的空配置及适用的失败恢复提示。仅按需调整完整 JSON 的基线与反馈；保留原导入和显式替换入口。 |
@@ -128,8 +130,10 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
   不改确认操作、布局、请求或「查看」诊断。
 - `web/src/features/operations/NotificationDetailPage.tsx`：仅在「启用定义」因缺签名密钥被拒绝时，
   显示服务端给出的变量名和下一步；不改动作、布局、签名测试或投递。
-- 系统设置与自动化本来已走本地发布，先验证共享入口即可；不改 `system_settings.py`、
-  `automation_settings.py`、`automation_workspace_commands.py` 或自动化界面。
+- `web/src/features/operations/AutomationCreateDialog.tsx`、`web/src/features/operations/AutomationEditDialog.tsx`：
+  仅在创建或编辑因缺本次所需的非令牌凭据被拒绝时，显示缺少的环境变量名及下一步：补齐后重新加载服务环境，
+  回到原表单再提交。保留表单输入、操作、布局和回执核对。
+- 系统设置和自动化运行设置只验证共享入口；不改 `system_settings.py`、`automation_settings.py` 或其界面。
   不改 Storage／TMDB／Webhook 适配器和显式测试服务、运行时加载器、Worker／Scheduler、执行器、
   SQLite 仓储／schema、部署文件与依赖。
 
@@ -156,6 +160,9 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
 - `tests/test_notification_delivery_management.py` 的
   `test_definition_test_isolation_remains_with_delivery_recovery_surface`：
   仅为原有启用状态的创建请求补同一局部签名密钥；保留两次显式签名测试、投递隔离和回读断言。
+- 自动化定义只复用 `tests/test_v2_automation_lifecycle.py` 和
+  `web/tests/e2e/automation-lifecycle.python.spec.ts` 验证已有发布入口的凭据范围、实际 Active、拒绝和恢复；
+  保留执行授权、调度及回执断言。
 - 默认配置首发复用 `test_configuration_status.py` 的生产启动夹具；仅调整
   `tests/test_management_setup.py`、`tests/test_guided_storage_lifecycle.py` 和
   `scripts/docker_empty_baseline_smoke_test.py` 中直接依赖手动首发的用例。
@@ -190,6 +197,10 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
   缺仍适用的非令牌凭据、无权替换、陈旧或损坏的包、不兼容或无效文档仍在写入前拒绝。
 - **AC-03：凭据与引用边界。** 单项保存、启用、改绑和整份发布都覆盖令牌缺失或空值；实际读回新 Active。
   同一 S3 存储缺会话令牌不拦提交，缺适用的访问密钥仍拒绝；保留 SMB 凭据和 Webhook 签名密钥的拒绝路径。
+  管理员在凭据齐备时启用 SMB 资源库，移除用户名与密码变量后重启服务，再从「自动化 → 新建自动化任务」
+  选择该库并点击「创建并启用」；它与完整 JSON 新增等价启用定义一样拒绝发布。表单保留输入，实际 Active 不变，
+  并指出变量名；补齐变量并重新加载服务环境后，回到原表单再提交，无需连接测试即可启用并读回新 Active。
+  从已有编辑卡启用定义或把已启用定义改绑到该库时也遵循同一规则。
   分别核对无可信基线的完整替换、无关老对象缺项和停用副本。
   缺凭据的对象允许按原引用规则停用、移除；有引用阻断仍拒绝并指出相关对象。响应与审计不含凭据值。
 - **AC-04：测试不再拦发布，诊断和运行照旧。** Webhook 未测、测试失败、测试后修改表单均能直接保存合法输入；
