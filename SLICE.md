@@ -8,10 +8,10 @@ Status: ACTIVE
 Base SHA: d4314c7f209fa3975b76d9d9783e0b3a231ab333
 Implementation Head: NOT SET
 Working Branch: slice/63-local-config-publication
-Development Authorization: USER AUTHORIZED — SLICE ACTIVATION, FIRST-TASK PLANNING AND TASK 63.1; TASK 63.2 CONTRACT AMENDMENT ONLY
+Development Authorization: USER AUTHORIZED — SLICE ACTIVATION, FIRST-TASK PLANNING AND TASK 63.1; TASK 63.2 AND 63.3 CONTRACT AMENDMENTS ONLY
 Risk: High
 Target Test Level: T4
-Next Action: B CONTINUES TASK 63.2 UNDER THE REVISED FILE BOUNDARY
+Next Action: B UPDATES THE TASK 63.3 DRAFT UNDER THE REVISED FILE BOUNDARY
 ```
 
 ## 用户目标与授权
@@ -25,7 +25,8 @@ Next Action: B CONTINUES TASK 63.2 UNDER THE REVISED FILE BOUNDARY
 实施范围仅限该 Task；其余 Task、推送和部署不在本次授权内。用户随后要求改为系统自动首发，
 授权当时的 B 以 A 身份修订本合同。用户授权 B 以 A 身份修订 Task 63.2 的文件边界，
 仅限存储确认文案、媒体库保存后读回、下列 API 用例的本地凭据夹具，以及离线元数据用例的保存拒绝断言。
-角色例外仅限合同修订，不包含实施或 A 终审。
+用户授权 B 以 A 身份修订 Task 63.3 的文件边界，仅限 Webhook 详情页启用时的缺凭据提示，
+以及下列投递隔离用例的创建请求夹具。角色例外仅限合同修订，不包含实施或 A 终审。
 
 规划从已接受的 `d4314c7f209fa3975b76d9d9783e0b3a231ab333` 创建独立分支及工作树，
 工作区和 Git 可写、起始工作树干净、治理通过。不纳入 `main` 上的 Slice 61，也不纳入
@@ -120,6 +121,8 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
   复用现有目录读取与失败恢复；单纯改名留在原目录。
 - `web/src/features/storage/StorageEditDrawer.tsx`：仅改确认步骤的保存说明和缺凭据提示；
   不改确认操作、布局、请求或「查看」诊断。
+- `web/src/features/operations/NotificationDetailPage.tsx`：仅在「启用定义」因缺签名密钥被拒绝时，
+  显示服务端给出的变量名和下一步；不改动作、布局、签名测试或投递。
 - 系统设置与自动化本来已走本地发布，先验证共享入口即可；不改 `system_settings.py`、
   `automation_settings.py`、`automation_workspace_commands.py` 或自动化界面。
   不改 Storage／TMDB／Webhook 适配器和显式测试服务、运行时加载器、Worker／Scheduler、执行器、
@@ -145,6 +148,9 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
 - `tests/test_v2_rules_object_analysis.py` 的
   `test_offline_metadata_works_without_a_credential_while_save_still_gates`：
   仅用现有保存 API 核对原候选的缺凭据拒绝。保留离线诊断、零 Provider 调用和未发布断言。
+- `tests/test_notification_delivery_management.py` 的
+  `test_definition_test_isolation_remains_with_delivery_recovery_surface`：
+  仅为原有启用状态的创建请求补同一局部签名密钥；保留两次显式签名测试、投递隔离和回读断言。
 - 默认配置首发复用 `test_configuration_status.py` 的生产启动夹具；仅调整
   `tests/test_management_setup.py`、`tests/test_guided_storage_lifecycle.py` 和
   `scripts/docker_empty_baseline_smoke_test.py` 中直接依赖手动首发的用例。

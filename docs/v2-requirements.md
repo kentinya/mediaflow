@@ -118,6 +118,8 @@ server-side validation and atomic publication, including object lifecycle comman
 full JSON, configuration package import, corrupt Active replacement, and Webhook publication.
 Check that applicable deployment credentials are present; unrelated missing credentials do not
 block a command, and disablement or removal does not require credentials for the object leaving use.
+When Enable is refused for a missing Webhook signing credential, the existing definition card
+names the required environment variable and explains how to retry after configuring it.
 Publication never initiates a dependency probe, contacts a Provider or sends a Webhook, and does not
 require successful diagnostic evidence. Explicit diagnostics, media execution and notification
 delivery remain unchanged. Storage confirmation explains that Save does not test the connection;
