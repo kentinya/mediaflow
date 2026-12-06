@@ -25,19 +25,16 @@ Planner / Reviewer: B
 
 T4 全量中止：Python 未跑完；Web 单测记录两项 Storage 失败；浏览器全量 190 项通过、1 项失败
 （窄屏自动化草稿未恢复名称输入框焦点）、1 项中止、154 项未运行。本轮单独复跑这三项，全部通过；
-全量仍由 B 补齐。新合同 `07c124da` 对候选只改文档，不改变单项 Webhook 验收，Task 保持
+全量仍由 B 补齐。合同修订 `4e7b9427` 不改变 Webhook 签名密钥验收，Task 保持
 `READY FOR B REVIEW`，不要求 Developer 返工。
 原始记录：工作树 Git 目录 `validation-evidence/da84d101965354eab15e3c2609671073fc8e78ac/b-task63.3/`。
 本轮专项记录：`validation-evidence/07c124da6835bab5b959a011684856f57ec4e6e3/b-contract-reassessment/`。
 
 ### Slice 63 重评 — FIX REQUIRED，暂不送 A 终审
 
-- **RO-1/2、AC-02/03：** 新合同允许整份发布与单项保存采用不同的令牌规则。现有完整 JSON、配置包和
-  损坏 Active 替换的三项 API 回归仍通过旧的「缺令牌则拒绝」断言，因此整份发布尚未满足新合同。后续草案见下。
-- **单项自动化仍有已证实的缺口。** 服务在缺少 OpenList 令牌的环境中重启后，管理员从「自动化 → 新建自动化任务」
-  选择该库并点击「创建并启用」，页面提示成功，再重启仍启用。新合同没有免除单项启用的检查；
-  修正仍需 A 放行自动化发布、缺项提示和对应测试，不纳入 63.3 或下方整份发布草案。
-  已有证据见 `automation-storage-credential-native.log` 和 `automation-storage-credential-comparison.log`。
+- **RO-1/2、AC-01/02/03：** 现有完整 JSON、配置包和损坏 Active 替换的三项 API 回归通过旧的「缺令牌则拒绝」
+  断言。代码中完整发布与单项 Storage、库和规则发布调用同一依赖校验，单项的已有用例也仍要求缺令牌则拒绝。
+  63.4 统一修改这道门槛。此前「创建并启用」自动化时缺 OpenList 令牌仍能发布的实测符合新合同，不再是阻塞项。
 - **其余结果：** RO-3 的签名测试与保存独立、RO-4 的 Webhook 并发与丢回包恢复已通过专项。
   RO-5 自动首发及 63.1/63.2 已接受的其他入口不重开。
 
@@ -162,40 +159,44 @@ Task PASS 后重评全部 Slice 结果；齐备时提交 Closure Packet，不另
 Worker／投递恢复、配置包格式、数据库结构、页面布局、其他单项配置及整理流程。
 不处理 Task 63.2 已确认与本 Slice 无关的自动化设置旧失败。
 
-## 后续 Task 63.4 — 整份发布不检查部署令牌（已授权，待激活）
+## 后续 Task 63.4 — 配置发布不检查部署令牌（已授权，待激活）
 
-依据 `07c124da` 的 RO-1/2/4、AC-02/03/05。难度：Medium；测试级别：T4。
+依据 `4e7b9427` 的 RO-1/2/4、AC-01/02/03/05。难度：Medium；测试级别：T4。
 用户已授权激活 63.4。B 完成 63.3 的 T4 并判 PASS 后切换当前 Task，记录 63.4 的正式 Base；
 切换前不开始实施。
 
 ### 目标与旅程
 
-管理员在新环境从「系统设置 → 配置工具」查看当前生效配置，导入完整 JSON 或配置包并点击「核对并应用」。
-OpenList、TMDB 或 S3 会话令牌变量还没设置或为空，只要其他校验通过，就读回此次生效的配置。损坏 Active 时，
-从原恢复卡点击「应用完整替换」同样处理。保存成功不等于连接已验证。仍缺适用的非令牌凭据时，
-显示对象、变量名和下一步，保留输入和原状态；补齐并重新加载服务环境后再提交。回包丢失时先核实原请求。
+管理员在新环境从「存储管理 → 添加存储」填入 OpenList 地址和令牌变量名。令牌值没设置也能保存，
+列表读回新存储；随后可把资源库绑到该存储并保存。「整理规则 → 元数据策略」的保存、启用同样不要求 TMDB 令牌。
+从「系统设置 → 配置工具」导入完整 JSON 或配置包、或从原恢复卡「应用完整替换」也遵循同一规则。
+保存成功不等于连接已验证，实际使用凭据时仍按原规则。缺本次所需的非令牌凭据时，保留输入和原状态，
+指出对象、变量和下一步；补齐并重新加载服务环境后再提交。回包丢失时先核实原请求。
 
 ### Developer — 开发指导与文件范围
 
-1. 在 `mediaflow/application/configuration_objects.py` 的 `ConfigurationObjectService.publish_document`
-   指定整份提交的令牌规则。现有 JSON 发布（含显式替换）和配置包已接到这个方法，复用原接线。
-   `ManagedConfigurationService.publish_document` 的默认规则不变，系统设置和自动化设置直接走该方法；
-   对象发布的 `publish_validated_successor` 也不变。不新增请求参数或发布模式。
-2. 在 `mediaflow/application/configuration_snapshot.py` 的本地发布校验中，仅在整份提交下跳过 OpenList
-   的 `tokenEnv`、S3/R2/S3 兼容的 `sessionTokenEnv` 和 TMDB 两个部署令牌变量的存在性检查。
-   按已知凭据用途区分，不根据用户自取的环境变量名判断。保留同一存储的非令牌项、Webhook 签名密钥、
-   本次影响范围、引用校验和拒绝明文秘密。沿用原 Active 基线、发布事务、审计及回执，不改诊断和实际鉴权。
-3. 更新既有 `tests/test_configuration_status.py`、`tests/test_configuration_package_exchange.py`、
-   `tests/test_configuration_snapshot.py` 的对应发布断言。复用
-   `web/tests/e2e/configuration-settings.python.spec.ts` 的真实导入旅程，将未设置令牌变量的 OpenList 配置
-   加入成功候选并断言实际读回；保留原 Webhook 缺签名密钥拒绝、输入保留和丢回包核对断言。该用例加 `[Task63.4]`。
+1. 在 `mediaflow/application/configuration_snapshot.py` 的 `_publication_credentials` 只收集发布仍需检查的
+   非令牌项：去掉 OpenList 的 `tokenEnv`、S3/R2/S3 兼容的 `sessionTokenEnv` 和 TMDB 令牌。
+   完整发布与对象保存共用该规则，无需改各入口或加开关。按配置字段用途区分，不按用户自取的环境变量名判断。
+   保留 `STORAGE_SECRET_ENV_FIELDS` 供现有就绪显示；不改实际鉴权、诊断、引用和非令牌影响范围、
+   拒绝明文秘密及 Active 事务、基线、审计和回执。
+2. 在 `web/src/features/storage/StorageEditDrawer.tsx` 的现有确认步骤说明保存不检查令牌；对未注入的
+   令牌继续显示就绪状态，但不放进要求补齐再保存的提示。其他凭据说明、步骤与操作不变。
+3. 把下列 API 用例中「缺令牌即拒绝」的断言改为保存成功并读回；保留诊断零调用、缺非令牌凭据拒绝、
+   旧 Active 保护和回执断言。把两项单项用例分别改名为
+   `test_missing_openlist_token_does_not_block_save_rebinding_or_enable` 和
+   `test_offline_metadata_and_save_work_without_a_token`。
+   用 `web/tests/e2e/storage-dialog.python.spec.ts` 验证 OpenList 添加并读回，
+   用 `rules-workspace.python.spec.ts` 的现有元数据用例验证无令牌保存、启用，
+   用 `configuration-settings.python.spec.ts` 的现有导入用例验证无令牌发布。相关用例标 `[Task63.4]`，
+   保留 SMB 和 Webhook 缺非令牌凭据的拒绝、输入保留及丢回包核对。
 
 ### 验收
 
-- [ ] 现有 JSON、配置包、显式替换入口：令牌变量缺失或为空不拒绝合法候选；读回新 Active 和候选内容，
-  不调用远端、不发送通知、不受理工作。结构、引用、权限、陈旧基线和包完整性仍按原规则拒绝。
-- [ ] 同一 S3 存储：缺会话令牌但访问密钥齐全可发布；缺访问密钥仍拒绝。缺本次所需 SMB 或 Webhook 凭据同样拒绝，
-  响应不含凭据值；损坏 Active 替换被拒绝时保留原状态。单项 Storage、MetadataPolicy 和 Webhook 仍走原凭据规则。
+- [ ] 单项新增 OpenList、启用、两类库绑定及 TMDB 策略保存／启用，令牌缺失或为空仍读回新 Active。
+  确认卡不要求补齐令牌才保存；保存不调用远端、不发送通知、不受理工作。
+- [ ] JSON、配置包、显式替换也按同一规则；结构、引用、权限、陈旧基线和包完整性仍按原规则拒绝。
+  缺 S3 会话令牌可发布，缺适用的访问密钥、SMB 密码或 Webhook 签名密钥仍拒绝，响应不含凭据值。
 - [ ] 原 Web 导入失败后可修正并提交。丢回包仍核实原请求，不重发；已受理工作保持原 pin。
 
 ### 测试
@@ -207,10 +208,13 @@ Prettier 所改 Web 测试文件及治理、空白检查。
 .venv/bin/python -m unittest -v \
   tests.test_configuration_status.ConfigurationPublicationTests \
   tests.test_configuration_package_exchange.PackageExchangeApiTests \
+  tests.test_configuration_destination_activation.DestinationPrecheckActivationTests \
   tests.test_configuration_snapshot.ManagedConfigurationSnapshotTests.test_unreadable_active_reports_identity_and_allows_replacement \
   tests.test_configuration_snapshot.ManagedConfigurationSnapshotTests.test_api_document_submission_reconciles_without_a_second_publish \
-  tests.test_storage_page_local_save.StoragePageLocalSaveTests.test_old_missing_remote_credential_only_blocks_new_use \
-  tests.test_v2_rules_object_analysis.RulesObjectAnalysisApiTests.test_offline_metadata_works_without_a_credential_while_save_still_gates \
+  tests.test_storage_page_local_save.StoragePageLocalSaveTests.test_missing_openlist_token_does_not_block_save_rebinding_or_enable \
+  tests.test_storage_page_local_save.StoragePageLocalSaveTests.test_unavailable_secret_reference_fails_closed_with_recovery \
+  tests.test_v2_rules_workspace_commands.RulesWorkspaceCommandTests \
+  tests.test_v2_rules_object_analysis.RulesObjectAnalysisApiTests.test_offline_metadata_and_save_work_without_a_token \
   tests.test_v2_notification_operations.WebhookMutationJourneyTests.test_webhook_credentials_scope_through_existing_lifecycle_commands
 ```
 
@@ -220,8 +224,12 @@ Prettier 所改 Web 测试文件及治理、空白检查。
 npm run build
 npm run test:e2e -- --config=playwright.python.automation.config.ts configuration-settings.python.spec.ts \
   -g 'Task63[.]4' --output=test-results/task63.4-native
+npm run test:e2e -- --config=playwright.python.config.ts storage-dialog.python.spec.ts \
+  -g 'Task63[.][24]' --output=test-results/task63.4-storage
+TMDB_ACCESS_TOKEN= TMDB_TOKEN= npm run test:e2e -- --config=playwright.python.config.ts \
+  rules-workspace.python.spec.ts -g 'Task63[.]4' --output=test-results/task63.4-rules
 ```
 
-B 独立从配置工具核对发布和读回、用原 API 核对配置包与显式替换，审查完整 Base..候选并执行适用的
+B 独立从存储管理、规则和配置工具核对发布和读回，用原 API 核对配置包与显式替换，审查完整 Base..候选并执行适用的
 [T4 门禁](docs/development-workflow.md#shared-full-regression-commands)。
-不改单项发布、自动化授权、页面动作、配置包格式、实际诊断或运行。
+不改自动化授权、页面动作、配置包格式、实际诊断或运行。
