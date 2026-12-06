@@ -4536,6 +4536,8 @@ describe("Storage Add/Edit drawer", () => {
     // An unavailable deployment-owned credential reference is an actionable
     // warning before Save, not a silent later failure.
     expect(summary).toContain("部署尚未注入这些凭据引用:MF_NAS_PASSWORD");
+    expect(summary).toContain("请补齐环境变量并重新加载服务环境");
+    expect(summary).toContain("不测试连接。保存后可用「查看」检查连接和读取。");
 
     await userEvent.click(form.getByRole("button", { name: "保存并激活" }));
     await waitFor(() =>

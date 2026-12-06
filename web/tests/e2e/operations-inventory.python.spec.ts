@@ -5016,6 +5016,12 @@ for (const kind of ["resource", "media"] as const) {
     const root = `missing-${crypto.randomUUID()}`;
     const storageId = isResource ? "source-storage" : "media-target";
     const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+    const calls = recordApiCalls(page);
+    const libraryApi = `/api/${namespace}/${id}`;
+    const rootRead = (response: PlaywrightResponse) =>
+      response.request().method() === "GET" &&
+      new URL(response.url()).pathname === `${libraryApi}/files` &&
+      !new URL(response.url()).searchParams.has("path");
     await page.goto(isResource ? "/resourcelib/files" : "/medialib/files");
     await submitSignIn(page, accountForToken(ADMIN_TOKEN));
     await page.getByRole("button", { name: `+ 添加${label}` }).click();
@@ -5044,14 +5050,19 @@ for (const kind of ["resource", "media"] as const) {
       headers,
     });
     expect(storage.ok()).toBe(true);
-    mkdirSync(join((await storage.json()).storage.rootPath, root));
+    const storageRoot = (await storage.json()).storage.rootPath;
+    const oldFolder = "old-root-only";
+    mkdirSync(join(storageRoot, root, oldFolder), { recursive: true });
     await page.reload();
 
-    await page
-      .getByRole("button", { name: `${label}操作 ${addedName}` })
-      .click();
-    await page.getByRole("menuitem", { name: `编辑${label}` }).click();
-    const edit = page.getByRole("dialog", { name: `编辑${label}` });
+    const openEdit = async (name: string) => {
+      await page.getByRole("button", { name: `${label}操作 ${name}` }).click();
+      await page.getByRole("menuitem", { name: `编辑${label}` }).click();
+      return page.getByRole("dialog", { name: `编辑${label}` });
+    };
+    const oldRow = page.getByRole("row", { name: `文件条目 ${oldFolder}` });
+    if (!isResource) await expect(oldRow).toBeVisible();
+    const edit = await openEdit(addedName);
     await expect(edit.getByLabel("名称 *")).toHaveValue(addedName);
     await edit.getByLabel("名称 *").fill(editedName);
     await edit.getByRole("button", { name: "下一步" }).click();
@@ -5062,13 +5073,14 @@ for (const kind of ["resource", "media"] as const) {
     const edited = page.waitForResponse(
       (response) =>
         response.request().method() === "PUT" &&
-        new URL(response.url()).pathname === `/api/${namespace}/${id}`,
+        new URL(response.url()).pathname === libraryApi,
     );
+    const readMissingRoot = isResource ? null : page.waitForResponse(rootRead);
     await edit.getByRole("button", { name: /保存/ }).click();
     expect((await edited).status()).toBe(200);
     await expect(edit).toHaveCount(0);
 
-    const current = await page.request.get(`/api/${namespace}/${id}/edit`, {
+    const current = await page.request.get(`${libraryApi}/edit`, {
       headers,
     });
     expect(current.ok()).toBe(true);
@@ -5079,10 +5091,50 @@ for (const kind of ["resource", "media"] as const) {
       name: editedName,
       [isResource ? "storagePath" : "rootPath"]: editedRoot,
     });
-    await page.reload();
+    if (isResource) await page.reload();
+    else {
+      expect((await readMissingRoot)?.status()).toBe(404);
+      await expect(oldRow).toHaveCount(0);
+    }
     await expect(
       page.getByText(/未在 .+ 找到该目录|存储暂不可用，无法读取/),
     ).toBeVisible();
+    if (isResource) return;
+
+    const newFolder = "new-root-only";
+    mkdirSync(join(storageRoot, editedRoot, newFolder, "inside-new-folder"), {
+      recursive: true,
+    });
+    const retry = page.waitForResponse(rootRead);
+    await page.getByRole("button", { name: "重试", exact: true }).click();
+    expect((await retry).status()).toBe(200);
+    await expect(oldRow).toHaveCount(0);
+    const libraryWrites = () =>
+      calls.filter(
+        ({ method, path }) => method !== "GET" && path === libraryApi,
+      );
+    expect(libraryWrites()).toHaveLength(1);
+
+    await page.getByRole("button", { name: newFolder, exact: true }).click();
+    const nestedRow = page.getByRole("row", {
+      name: "文件条目 inside-new-folder",
+    });
+    await expect(nestedRow).toBeVisible();
+    const rename = await openEdit(editedName);
+    const renamedName = "只改名的媒体库";
+    await rename.getByLabel("名称 *").fill(renamedName);
+    await rename.getByRole("button", { name: "下一步" }).click();
+    await rename.getByRole("button", { name: "下一步" }).click();
+    await rename.getByRole("button", { name: /保存/ }).click();
+    await expect(rename).toHaveCount(0);
+    await expect(
+      page.getByRole("button", {
+        name: `媒体库操作 ${renamedName}`,
+      }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/[?&]path=new-root-only(?:&|$)/);
+    await expect(nestedRow).toBeVisible();
+    expect(libraryWrites()).toHaveLength(2);
   });
 }
 

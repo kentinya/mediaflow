@@ -2570,6 +2570,22 @@ export function MediaLibraryFilesPage() {
     setPath(nextPath);
     resetBrowseState();
     syncLibraryRouteState(savedId, nextPath);
+    if (bindingChanged && model.enabled) {
+      const rootQueryKey = mediaLibraryFilesQueryOptions(token, {
+        mediaLibraryId: savedId,
+        path: "",
+        cursor: null,
+      }).queryKey;
+      const rootQuery = queryClient
+        .getQueryCache()
+        .find({ queryKey: rootQueryKey });
+      // The library ID survives a rebind; its cached directories and cursors do not.
+      queryClient.removeQueries({
+        queryKey: [MEDIA_LIBRARY_FILES_QUERY_KEY, { mediaLibraryId: savedId }],
+        predicate: (query) => query !== rootQuery,
+      });
+      void queryClient.resetQueries({ queryKey: rootQueryKey, exact: true });
+    }
     setSaveNotice(
       model.enabled
         ? null
@@ -2579,7 +2595,7 @@ export function MediaLibraryFilesPage() {
     void queryClient.invalidateQueries({ queryKey: ["system-status"] });
   };
 
-  // Page-local Save publishes through the checked Active boundary. The result
+  // Page-local Save publishes an Active successor. The result
   // is never auto-retried: an unknown transport outcome leaves the candidate
   // unconfirmed, and only an explicit verification read decides the next step.
   const saveMediaLibraryMutation = useMutation({

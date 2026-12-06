@@ -397,7 +397,10 @@ export function StorageEditCard({
 
   const sameProvider = values.type === content.values.type;
   const secretReadiness = sameProvider ? content.secretReadiness : [];
-  const unsetReferences = secretReadiness.filter(
+  const confirmationReadiness = secretReadiness.filter(
+    (entry) => values.options[entry.field] === entry.env,
+  );
+  const unsetReferences = confirmationReadiness.filter(
     (entry) => entry.state === "UNSET",
   );
   const connectionFields = fieldsFor(values.type, "connection");
@@ -951,9 +954,7 @@ export function StorageEditCard({
           {step === 4 && (
             <div className="mf-files-drawer-panel">
               <h3>确认</h3>
-              <p className="mf-files-drawer-helper">
-                核对以下无凭据摘要后保存并激活完整配置
-              </p>
+              <p className="mf-files-drawer-helper">核对存储配置后保存。</p>
               <dl className="mf-files-drawer-summary">
                 {summary.map((entry) => (
                   <div key={`${entry.label}-${entry.value}`}>
@@ -968,25 +969,24 @@ export function StorageEditCard({
                   个受支持选项将按当前 Active 原样保留。
                 </p>
               )}
-              {secretReadiness.length > 0 && (
+              {confirmationReadiness.length > 0 && (
                 <p className="mf-storage-check-note">
                   凭据引用就绪:{" "}
-                  {secretReadiness
+                  {confirmationReadiness
                     .map((entry) => `${entry.env} (${entry.state})`)
                     .join(", ")}
                   ;凭据值不经过浏览器。
                 </p>
               )}
-              {unsetReferences.length > 0 && (
+              {values.enabled && unsetReferences.length > 0 && (
                 <p className="mf-storage-field-error" role="alert">
                   部署尚未注入这些凭据引用:
                   {unsetReferences.map((entry) => entry.env).join(", ")}
-                  。保存会因只读检查失败而保持旧 Active
-                  不变;请由部署注入该环境变量,或改为一个已注入的引用名后再保存。
+                  。若本次保存需要这些凭据，请补齐环境变量并重新加载服务环境，或改用已注入的变量名。
                 </p>
               )}
               <p className="mf-files-drawer-note">
-                保存前会检查配置及连接。检查失败时保留原配置和输入，请按提示修正后再保存。
+                保存只校验配置和本次所需的部署凭据，不测试连接。保存后可用「查看」检查连接和读取。
               </p>
             </div>
           )}

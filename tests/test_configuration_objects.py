@@ -408,6 +408,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 self.assertEqual(remote["options"]["tokenEnv"], "OPENLIST_TOKEN")
                 self.assertEqual(remote["secretReadiness"][0]["field"], "tokenEnv")
 
+    @patch.dict("os.environ", {"TMDB_TOKEN": "fixture-provider-token"})
     def test_guided_local_create_and_update_preserve_host_absolute_root(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -473,6 +474,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 )
                 self.assertEqual(stored["rootPath"], second_root)
 
+    @patch.dict("os.environ", {"TMDB_TOKEN": "fixture-provider-token"})
     def test_invalid_guided_local_root_is_atomic_and_same_object_can_recover(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -2971,6 +2973,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                         self.assertTrue(result.validation_errors)
                         self.assertIn(expected, result.validation_errors[0])
 
+    @patch.dict("os.environ", {"TMDB_TOKEN": "fixture-provider-token"})
     def test_authenticated_api_exposes_metadata_policy_crud(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -3763,6 +3766,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 self.assertIsNone(service.active())
                 self.assertIsNotNone(config_repository.get_local_setup_check(validated.revision_id))
 
+    @patch.dict("os.environ", {"TMDB_TOKEN": "fixture-provider-token"})
     def test_persisted_setup_evidence_survives_api_reload_edit_and_revalidation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -4964,6 +4968,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                     raw_final.document["mediaLibraries"][0]["name"], "Raw after guided"
                 )
 
+    @patch.dict("os.environ", {"TMDB_TOKEN": "fixture-provider-token"})
     def test_api_large_guided_update_returns_complete_section(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

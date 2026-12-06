@@ -144,6 +144,11 @@ test("[Task63.2] views, adds and edits a missing mount through centered cards", 
   await edit.getByLabel("根路径 *").fill(missingRoot);
   await edit.getByRole("button", { name: "下一步" }).click();
   await edit.getByRole("button", { name: "下一步" }).click();
+  await expect(
+    edit.getByText(
+      "保存只校验配置和本次所需的部署凭据，不测试连接。保存后可用「查看」检查连接和读取。",
+    ),
+  ).toBeVisible();
   const putBefore = mutations.filter((entry) =>
     entry.startsWith("PUT /api/storages"),
   ).length;

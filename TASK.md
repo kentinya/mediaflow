@@ -7,7 +7,7 @@ AC-01、AC-03、AC-05 的相应部分为准。[开发流程](docs/development-wo
 Task ID: 63.2
 Task Type: SLICE
 Parent Slice: 63
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: b8ec61cf4df4901a1080637aa7713e0169183f59
 Difficulty: High
 Test Level: T4
@@ -187,4 +187,10 @@ B 按已提交的合同修订 `29b6abeb` 继续同一 Task：第 2–3 项已纳
 - **RO-3：** Webhook 新建与编辑仍被签名测试结果拦住，未交付；显式测试与实际投递按原路径。
 - **RO-5：** 63.1 已接受自动首发、重启复用及损坏配置恢复；本次未改变首发路径。
 
-下一步：同一 Task 返工，修正候选后由 B 完成 T4 复核。不规划下一 Task，不进入 A 终审。
+### Developer 返工交接
+
+- 五个通用对象用例各自注入测试占位凭据，原请求和断言保留。清除外部 TMDB 环境变量后，
+  对象模块 72 项、其余计划内七个模块 183 项通过。
+- 真实浏览器验证媒体库改根后同页读取，目录恢复后「重试」只读不重发，纯改名留在原目录；
+  存储确认卡明确保存不测试连接。生产浏览器共 8 项通过，含原丢包与快照 pin 回归。
+- 新候选交 B 复核；T4 未执行。本轮日志见工作树 Git 目录 `validation-evidence/task63.2-fix/`。
