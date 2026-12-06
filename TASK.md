@@ -90,7 +90,36 @@ Planner / Reviewer: B
 
 ## Developer Completion Report
 
-待实现并提交实际受影响测试结果。
+Checkpoint: `f8cc7771` on `main`（Task Base `96ba0089`，未推送）。工作树在该提交后干净。
+
+Changes:
+- 新增 [card-opening.ts](web/src/shared/ui/card-opening.ts)：一次开卡的 0.5s 静默、2s 最小、8s 期限，
+  共享 AbortSignal，取消/超时丢弃迟到结果；[CardOpening.tsx](web/src/shared/ui/CardOpening.tsx) 提供
+  424×194 紧凑卡与同卡交接表面，并复用共享 `ModalCardShell`/焦点机制。
+- `查看`：详情读取改由共享开卡驱动；半秒内就绪直接显示完整详情并保留原有一次有界检查；
+  慢读在「查看存储」紧凑卡停留后于同卡换成详情；失败为「加载失败」，8 秒为「加载超时」。取消/关闭
+  撤销本次意图并中止读取，迟到答案不打开旧卡，也不新发检查。
+- 添加/编辑/复制：`openDrawer` 改由共享开卡驱动，串联的 authority/projection/复制 ID 查询共用同一期限；
+  紧凑卡标题按意图显示，快读直接完整四步表单，慢读同卡交接，失败/超时分态，重复点击不重置期限。
+- 启用/停用/移除：同一开卡逻辑，紧凑卡以操作名呈现；快读直接真实确认或引用阻断；
+  阻断沿用既有「停用只列启用库、移除列全部引用、启用不套用阻断」。
+- 移除 Storage 页的 `CardOpeningHint`、`ReadFailureCard` 与入口旁汇总等待；未改其他页面行为。
+
+Affected test results:
+- `python3 scripts/check_governance.py` PASS；`git diff --check` 无输出。
+- `cd web && npm run typecheck` PASS；`npx eslint`（改动 web 文件）无输出；
+  `npx prettier --check`（改动 web 文件）PASS。
+- `cd web && npm run build` PASS（`dist/assets/index-*.js` 1,792.62 kB）。
+- `npx vitest run src/features/storage/StorageManagementPage.test.tsx src/shared/api/storage-management-api.test.ts src/entities/storage/storage-management.test.ts src/shared/ui/card-opening.test.ts`
+  4 files / 158 tests passed。
+- `npx playwright test --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'Task64.1|Task63.2|Task63.5|unfiltered inventory|opens complete Add|opens a complete detail|More is keyboard|shared visible exit|reduced motion|fresh stable card|slow copy'`
+  16 passed（含新增 [Task64.1] 快/慢/失败/超时、同卡交接、窄屏/矮窗/浅色紧凑卡、生命周期慢读）。
+  截图见 `web/test-results/64-1-developer/`（加载中、同卡交接、失败、超时、390×520、390×300、浅色）。
+
+Remaining risks / not covered by Developer:
+- 浅色主题仅核对紧凑卡；B 尚需按 AC-02 做同视口逐态并排对照与关键帧。
+- 生命周期开卡仅在真实 harness 的 Source（引用阻断）路径上验证慢读；真实可提交确认的慢读与最终提交反馈不在本 Task。
+- 检查诊断（storage-detail-check）原有语义未改，其失败/丢回执重开路径本轮未新增用例。
 
 ## B Review Result
 
