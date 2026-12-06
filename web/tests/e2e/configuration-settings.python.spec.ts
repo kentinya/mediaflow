@@ -1920,6 +1920,22 @@ for (const timing of ["current", "superseded", "superseded between reads"]) {
     const submissions: string[] = [];
     const verified: string[] = [];
     let committedRevisionId: string | undefined;
+    const publishPeerRetention = async (baseline: SettingsProjection) => {
+      const peerContext = await browser.newContext();
+      try {
+        const peer = await peerContext.newPage();
+        await openLogging(peer);
+        const next = nextRetention(retentionOf(baseline));
+        await applyLogRetention(peer, next);
+        const published = await activeSettings(request);
+        expect(published.revisionVersion).toBe(baseline.revisionVersion + 1);
+        expect(published.revisionId).not.toBe(baseline.revisionId);
+        expect(retentionOf(published)).toBe(next);
+        return published;
+      } finally {
+        await peerContext.close();
+      }
+    };
     await page.route(`**${PUBLISH_PATH}`, async (route) => {
       submissions.push(route.request().postDataJSON().submissionId);
       const response = await route.fetch();
@@ -1944,20 +1960,9 @@ for (const timing of ["current", "superseded", "superseded between reads"]) {
         submissionId: submissions[0],
       });
       if (replacedBetweenReads) {
-        const peerContext = await browser.newContext();
-        try {
-          const peer = await peerContext.newPage();
-          await openLogging(peer);
-          const active = await activeSettings(request);
-          expect(active.revisionId).toBe(committedRevisionId);
-          const next = nextRetention(retentionOf(active));
-          await applyLogRetention(peer, next);
-          peerActive = await activeSettings(request);
-          expect(peerActive.revisionId).not.toBe(committedRevisionId);
-          expect(retentionOf(peerActive)).toBe(next);
-        } finally {
-          await peerContext.close();
-        }
+        const active = await activeSettings(request);
+        expect(active.revisionId).toBe(committedRevisionId);
+        peerActive = await publishPeerRetention(active);
       }
       await route.fulfill({ response: receipt });
     });
@@ -2047,8 +2052,60 @@ for (const timing of ["current", "superseded", "superseded between reads"]) {
       revisionId: latest.revisionId,
       revisionVersion: latest.revisionVersion,
     });
+    let restoreBaseline = latest;
+    if (timing === "current") {
+      const finishedReads = verified.length;
+      const newer = await publishPeerRetention(latest);
+      const nextStatus = page.waitForResponse(
+        (event) =>
+          event.ok() &&
+          new URL(event.url()).pathname === "/api/configuration/status",
+      );
+      await page.context().setOffline(true);
+      await page.context().setOffline(false);
+      expect(await (await nextStatus).json()).toMatchObject({
+        active: {
+          revisionId: newer.revisionId,
+          revisionSequence: newer.revisionVersion,
+        },
+      });
+      await page
+        .getByRole("button", { name: "配置 JSON", exact: true })
+        .click();
+      await expect(page.getByLabel("配置 JSON", { exact: true })).toHaveValue(
+        new RegExp(`"retentionDays": ${retentionOf(newer)}\\b`),
+      );
+      const currentActiveText = `当前生效配置为 ${newer.revisionId}（序号 ${newer.revisionVersion}）`;
+      const result = page
+        .getByText("本次应用结果", { exact: true })
+        .locator("..");
+      await expect(result).toContainText(
+        "已确认本次请求曾发布，但之后有新的生效值替代了它。",
+      );
+      await expect(result).toContainText(
+        `发布的配置为 ${committed.revisionId}；${currentActiveText}`,
+      );
+      const completion = page
+        .getByText("完整配置导入已发布，已被后续发布替换", { exact: true })
+        .locator("..");
+      await expect(completion).toContainText(
+        `曾发布，当前生效值已更新；${currentActiveText}`,
+      );
+      await expect(
+        page.getByText(/本次发布是当前生效值|的结果：是当前生效值/),
+      ).toHaveCount(0);
+      await expect(input).toHaveValue("");
+      await expect(apply).toBeDisabled();
+      expect(submissions).toHaveLength(1);
+      expect(verified).toHaveLength(finishedReads);
+      expect(await activeSettings(request)).toMatchObject({
+        revisionId: newer.revisionId,
+        revisionVersion: newer.revisionVersion,
+      });
+      restoreBaseline = newer;
+    }
     if (!replacedBeforeReceipt)
-      expect((await restore(latest)).status()).toBe(200);
+      expect((await restore(restoreBaseline)).status()).toBe(200);
   });
 }
 

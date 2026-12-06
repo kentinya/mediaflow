@@ -100,12 +100,21 @@ type PendingApply = PendingSettingsApply | PendingConfigurationPublication;
 
 interface ApplyReconciliation {
   readonly state: string;
-  readonly committed: boolean;
   readonly committedRevisionId: string | null;
   readonly nextAction: string | null;
   readonly currentRevisionId: string | null;
   readonly currentVersion: number | null;
 }
+
+interface JsonImportReceipt {
+  readonly kind: "json-import";
+  readonly submissionId: string;
+  readonly committedRevisionId: string | null;
+}
+
+type ApplyReceipt =
+  | JsonImportReceipt
+  | { readonly kind: "verification"; readonly result: ApplyReconciliation };
 
 function newApplySubmissionId(): string | null {
   try {
@@ -553,6 +562,25 @@ function readStatusModel(data: ConfigurationStatus | undefined): StatusModel {
   };
 }
 
+function jsonImportReadback(
+  receipt: JsonImportReceipt,
+  model: StatusModel,
+): ApplyReconciliation {
+  const currentRevisionId = model.activeHealthy ? model.activeId : null;
+  return {
+    state:
+      currentRevisionId === null
+        ? "PUBLISHED"
+        : currentRevisionId === receipt.committedRevisionId
+          ? "COMMITTED"
+          : "SUPERSEDED",
+    committedRevisionId: receipt.committedRevisionId,
+    nextAction: null,
+    currentRevisionId,
+    currentVersion: model.activeHealthy ? model.activeVersion : null,
+  };
+}
+
 const SETTINGS_READ_FAILURE =
   "读取修订或系统设置失败；没有使用旧内容替代当前结果。请刷新后重试。";
 const DETAIL_READ_FAILURE =
@@ -713,6 +741,36 @@ interface Notice {
   readonly tone: NoticeTone;
   readonly title: string;
   readonly text: string;
+}
+
+function reconciledActiveText(result: ApplyReconciliation): string {
+  return result.currentRevisionId === null
+    ? "当前没有可用的生效配置"
+    : `当前生效配置为 ${result.currentRevisionId}${
+        result.currentVersion === null
+          ? ""
+          : `（序号 ${result.currentVersion}）`
+      }`;
+}
+
+function verifiedPublicationNotice(
+  title: string,
+  submissionId: string,
+  result: ApplyReconciliation,
+): Notice {
+  const current = result.state === "COMMITTED";
+  const superseded = result.state === "SUPERSEDED";
+  return {
+    tone: current ? "success" : "warning",
+    title: superseded ? `${title}，已被后续发布替换` : title,
+    text: `本次请求身份 ${submissionId.slice(0, 8)}… 的结果：${
+      current
+        ? "是当前生效值"
+        : superseded
+          ? "曾发布，当前生效值已更新"
+          : "曾发布"
+    }；${reconciledActiveText(result)}。表单中尚未提交的输入仍保留。`,
+  };
 }
 
 interface BusyState {
@@ -961,8 +1019,7 @@ export function ConfigurationPage() {
   const [readNotice, setReadNotice] = useState<string | null>(null);
   const [awaitingVerification, setAwaitingVerification] = useState(false);
   const [pendingApply, setPendingApply] = useState<PendingApply | null>(null);
-  const [reconciliation, setReconciliation] =
-    useState<ApplyReconciliation | null>(null);
+  const [applyReceipt, setApplyReceipt] = useState<ApplyReceipt | null>(null);
   const verifiedSubmissionRef = useRef<string | null>(null);
   const verificationInFlightRef = useRef(false);
   const verifyOutcomeRef = useRef<(pending: PendingApply) => void>(() => {});
@@ -1073,7 +1130,7 @@ export function ConfigurationPage() {
       setActiveGroup(null);
       setAwaitingVerification(false);
       setPendingApply(null);
-      setReconciliation(null);
+      setApplyReceipt(null);
       setForms({});
     }
   }
@@ -1180,6 +1237,22 @@ export function ConfigurationPage() {
 
   const data = query.data;
   const model = useMemo(() => readStatusModel(data), [data]);
+  // A completed import keeps its publication identity, not a frozen Active.
+  const reconciliation =
+    applyReceipt?.kind === "json-import"
+      ? jsonImportReadback(applyReceipt, model)
+      : (applyReceipt?.result ?? null);
+  const displayedNotice =
+    notice ??
+    (busy === null &&
+    applyReceipt?.kind === "json-import" &&
+    reconciliation !== null
+      ? verifiedPublicationNotice(
+          `${JSON_IMPORT_LABEL}已发布`,
+          applyReceipt.submissionId,
+          reconciliation,
+        )
+      : null);
   const activeImportBaseline = documentImportBaseline(model.activeRecord);
   const jsonImportMatchesActive = sameDocumentBaseline(
     jsonImportBaseline,
@@ -1348,7 +1421,7 @@ export function ConfigurationPage() {
       }));
     }
     setSelectionId(nextActiveId);
-    if (!awaitingVerification && reconciliation === null) {
+    if (!awaitingVerification && applyReceipt === null) {
       // A refused apply already stated its own error and preserved the input;
       // following the winner must not replace that failure explanation with a
       // generic sync notice before the operator reads it.
@@ -1369,7 +1442,7 @@ export function ConfigurationPage() {
     awaitingVerification,
     model.activeId,
     model.activeVersion,
-    reconciliation,
+    applyReceipt,
     selectionId,
     updateForms,
     updateViews,
@@ -1588,7 +1661,7 @@ export function ConfigurationPage() {
       setActiveGroup(group.id);
       setPendingApply(null);
       setAwaitingVerification(false);
-      setReconciliation(null);
+      setApplyReceipt(null);
       verifiedSubmissionRef.current = submissionId;
       writePendingApply(principalId, null);
       setNotice({
@@ -1608,7 +1681,7 @@ export function ConfigurationPage() {
         setPendingApply(pending);
         writePendingApply(principalId, pending);
         setAwaitingVerification(true);
-        setReconciliation(null);
+        setApplyReceipt(null);
         setNotice({
           tone: "error",
           title: "操作结果待核实",
@@ -1776,15 +1849,6 @@ export function ConfigurationPage() {
         typeof result.committedRevisionId === "string"
           ? result.committedRevisionId
           : null;
-      // The receipt proves publication; another writer can win before the Active read.
-      const state =
-        isJsonImport && committed
-          ? currentActiveId === null
-            ? "PUBLISHED"
-            : currentActiveId === committedRevisionId
-              ? "COMMITTED"
-              : "SUPERSEDED"
-          : receiptState;
       const pendingSelection =
         pending.kind === "settings" ? pending.selectionId : null;
       if (pendingSelection !== null) {
@@ -1793,17 +1857,25 @@ export function ConfigurationPage() {
       if (currentActiveId !== null && currentActiveId !== pendingSelection) {
         await loadRevision(currentActiveId);
       }
-      setReconciliation({
-        state,
-        committed: result.committed === true,
+      const readback: ApplyReconciliation = {
+        state: receiptState,
         committedRevisionId,
         nextAction:
-          !(isJsonImport && committed) && typeof result.nextAction === "string"
-            ? result.nextAction
-            : null,
+          typeof result.nextAction === "string" ? result.nextAction : null,
         currentRevisionId: currentActiveId,
         currentVersion,
-      });
+      };
+      if (isJsonImport && committed) {
+        setApplyReceipt({
+          kind: "json-import",
+          submissionId: pending.submissionId,
+          committedRevisionId,
+        });
+        clearJsonImport();
+        setNotice(null);
+      } else {
+        setApplyReceipt({ kind: "verification", result: readback });
+      }
       if (
         result.state === "UNRESOLVED" ||
         (isJsonImport && !committed && receiptState !== "NOT_COMMITTED")
@@ -1813,36 +1885,22 @@ export function ConfigurationPage() {
         );
         return;
       }
-      if (isJsonImport && committed) clearJsonImport();
       setAwaitingVerification(false);
       setPendingApply(null);
       writePendingApply(principalId, null);
-      const currentCopy =
-        currentActiveId === null
-          ? "当前没有可用的生效配置"
-          : `当前生效配置为 ${currentActiveId}${
-              currentVersion !== null ? `（序号 ${currentVersion}）` : ""
-            }`;
+      if (isJsonImport && committed) return;
       if (committed) {
-        const publicationTitle =
-          pending.kind === "configuration"
-            ? `${pending.label}已发布`
-            : "本次应用已发布";
-        setNotice({
-          tone: state === "COMMITTED" ? "success" : "warning",
-          title:
-            state === "SUPERSEDED"
-              ? `${publicationTitle}，已被后续发布替换`
-              : publicationTitle,
-          text: `本次请求身份 ${pending.submissionId.slice(0, 8)}… 的结果：${
-            state === "COMMITTED"
-              ? "是当前生效值"
-              : state === "SUPERSEDED"
-                ? "曾发布，当前生效值已更新"
-                : "曾发布"
-          }；${currentCopy}。表单中尚未提交的输入仍保留。`,
-        });
+        setNotice(
+          verifiedPublicationNotice(
+            pending.kind === "configuration"
+              ? `${pending.label}已发布`
+              : "本次应用已发布",
+            pending.submissionId,
+            readback,
+          ),
+        );
       } else {
+        const currentCopy = reconciledActiveText(readback);
         setNotice({
           tone: "warning",
           title:
@@ -2040,7 +2098,7 @@ export function ConfigurationPage() {
         setPendingApply(pending);
         writePendingApply(principalId, pending);
         setAwaitingVerification(true);
-        setReconciliation(null);
+        setApplyReceipt(null);
         setNotice({
           tone: "error",
           title: "完整配置发布结果待核实",
@@ -2117,7 +2175,7 @@ export function ConfigurationPage() {
     setBusy({ kind: "import" });
     setImportError(null);
     setNotice(null);
-    if (importMode === "json") setReconciliation(null);
+    if (importMode === "json") setApplyReceipt(null);
     try {
       if (importMode === "package") {
         const imported = await importConfigurationPackage(
@@ -2169,7 +2227,7 @@ export function ConfigurationPage() {
         setPendingApply(pending);
         writePendingApply(principalId, pending);
         setAwaitingVerification(true);
-        setReconciliation(null);
+        setApplyReceipt(null);
         setNotice({
           tone: "error",
           title: `${label}结果待核实`,
@@ -2311,9 +2369,12 @@ export function ConfigurationPage() {
                     </div>
                   </StatusBanner>
                 )}
-                {notice !== null && (
-                  <StatusBanner variant={notice.tone} title={notice.title}>
-                    <p>{notice.text}</p>
+                {displayedNotice !== null && (
+                  <StatusBanner
+                    variant={displayedNotice.tone}
+                    title={displayedNotice.title}
+                  >
+                    <p>{displayedNotice.text}</p>
                   </StatusBanner>
                 )}
                 {reconciliation !== null && (
@@ -2343,14 +2404,7 @@ export function ConfigurationPage() {
                       {reconciliation.committedRevisionId !== null
                         ? ` 发布的配置为 ${reconciliation.committedRevisionId}`
                         : " 没有已知的已发布修订"}
-                      ；
-                      {reconciliation.currentRevisionId === null
-                        ? "当前没有可用的生效配置"
-                        : `当前生效配置为 ${reconciliation.currentRevisionId}${
-                            reconciliation.currentVersion === null
-                              ? ""
-                              : `（序号 ${reconciliation.currentVersion}）`
-                          }`}
+                      ；{reconciledActiveText(reconciliation)}
                       。表单已按核实结果更新。
                     </p>
                     {reconciliation.nextAction !== null && (

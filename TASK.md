@@ -4,14 +4,14 @@
 Task ID: 63.1
 Task Type: SLICE
 Parent Slice: 63
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: cf0f293c0ef6bc69e4da1018431501eb28c8966b
-Implementation Head: f56b0788cadf1391cf9749f158c8e92ab02f939c
+B Reviewed Head: f56b0788cadf1391cf9749f158c8e92ab02f939c
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED — A63-01 CORRECTION ONLY
-Next Action: B RECHECKS A63-01 AFTER DEVELOPER CORRECTION
+Next Action: B REVIEWS LIVE ACTIVE IN A63-01 RECEIPT
 ```
 
 依据提交的 [Slice 63 合同与 A63-01](SLICE.md#a-final-review--fix-required)，修正 RO-4／AC-05。
@@ -86,9 +86,9 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts configuratio
 新 Web 构建、受影响浏览器及包含新 Web 的候选镜像重新验收。只有执行输入相同的结果才复用，并记录差异。
 测试耗时须少于复核轮次的一半，除非用户另准验收窗口。通过后重评 Slice 全部结果并交回 A，不改 CURRENT 或关闭 Slice。
 
-### B 复核 — FIX REQUIRED
+### B 复核上一候选 — FIX REQUIRED
 
-B 复核上述完整 Task Base..Implementation Head。A 拒绝候选 `a61b50f5` 之后的产品差异只涉及完整 JSON 恢复。
+B 复核上述完整 Task Base..B Reviewed Head。A 拒绝候选 `a61b50f5` 之后的产品差异只涉及完整 JSON 恢复。
 生产构建及 8 项真实 Chromium 用例通过：旧稿不能直接覆盖胜出版本，已发布稿清空且不重发，
 另一会话在回执和状态读取之间保存时也能正确显示两份修订。
 
@@ -106,3 +106,9 @@ B 复核上述完整 Task Base..Implementation Head。A 拒绝候选 `a61b50f5` 
 T4 未启动。原始日志和失败 trace 见工作树 Git 目录
 `validation-evidence/f56b0788cadf1391cf9749f158c8e92ab02f939c/b-a63-01/` 下的
 `native.log`、`receipt-after-read.log`、`receipt-after-read-probe.spec.ts` 和 `receipt-after-read-artifacts/`。
+
+### Developer 交接 — 回执随 Active 更新
+
+- 保留已发布请求和修订身份，结果卡与完成提示用页面最近一次成功读到的 Active 生成，不再保存上一次的生效判断。
+- 双会话复验：核对完成后另一会话保存日志设置；原页重连后，配置 JSON、结果卡和完成提示都指向新 Active，原发布身份不变，未再次核对或重发导入。
+- 指定检查通过：配置页单测 28 项，生产构建上的真实 Python／SQLite Chromium 用例 8 项，类型、格式、治理与差异检查。检查批次 13 秒；日志见工作树 Git 目录 `validation-evidence/<候选 SHA>/developer-a63-01-live-receipt/`。T4 完整回归和候选镜像验收交 B。
