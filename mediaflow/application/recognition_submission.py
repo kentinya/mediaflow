@@ -17,6 +17,7 @@ _REFUSAL = "recognition_not_committed"
 class RecognitionSubmission:
     actor: str
     submission_id: str
+    scope: str = "recognition"
 
     def __post_init__(self) -> None:
         if not isinstance(self.submission_id, str) or len(self.submission_id) != 36:
@@ -26,24 +27,38 @@ class RecognitionSubmission:
 
     @property
     def audit_id(self) -> str:
-        return str(uuid5(NAMESPACE_URL, f"mediaflow:recognition:{self.actor}:{self.submission_id}"))
+        return str(
+            uuid5(NAMESPACE_URL, f"mediaflow:{self.scope}:{self.actor}:{self.submission_id}")
+        )
+
+    @property
+    def context_key(self) -> str:
+        return "recognitionSubmissionId" if self.scope == "recognition" else "policySubmissionId"
+
+    @property
+    def refusal_action(self) -> str:
+        return _REFUSAL if self.scope == "recognition" else "rules_policy_not_committed"
 
     def context(self, command: dict) -> dict:
         return {
-            "recognitionSubmissionId": self.submission_id,
+            self.context_key: self.submission_id,
             "requestDigest": canonical_document_digest(command),
         }
 
     def read(self, managed: ManagedConfigurationService, *, request_digest: str | None = None):
         audit = managed.repository.get_configuration_audit(self.audit_id)
-        if audit is None or audit.actor != self.actor or audit.action not in {"activate", _REFUSAL}:
+        if (
+            audit is None
+            or audit.actor != self.actor
+            or audit.action not in {"activate", self.refusal_action}
+        ):
             return {"state": "UNRESOLVED"}
         change = audit.safe_after().get("objectChange", {})
-        if change.get("recognitionSubmissionId") != self.submission_id:
+        if change.get(self.context_key) != self.submission_id:
             return {"state": "UNRESOLVED"}
         if request_digest is not None and change.get("requestDigest") != request_digest:
             return {"state": "MISMATCH"}
-        if audit.action == _REFUSAL:
+        if audit.action == self.refusal_action:
             return {"state": "NOT_COMMITTED", "failure": change["failure"]}
         return {"state": "COMMITTED", "revisionId": audit.object_id}
 
@@ -56,7 +71,7 @@ class RecognitionSubmission:
                     self.audit_id,
                     ConfigurationObjectKind.SYSTEM_SETTINGS,
                     self.submission_id,
-                    _REFUSAL,
+                    self.refusal_action,
                     {},
                     {"objectChange": {**context, "failure": failure}},
                     managed._clock(),

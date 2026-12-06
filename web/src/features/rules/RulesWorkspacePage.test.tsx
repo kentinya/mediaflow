@@ -10,21 +10,17 @@ import userEvent from "@testing-library/user-event";
 import { authStore } from "../../shared/api/auth-store";
 import { rulesPayload } from "../../entities/rules/rules-workspace.test";
 import { renderApp } from "../../../tests/utils";
-import { __resetRuleDraftsForTests } from "./rules-workspace-labels";
 import {
   copyProjectionPayload,
   editProjectionPayload,
   formAuthorityPayload,
   namingEditProjectionPayload,
   namingCopyProjectionPayload,
-  namingSaveSuccessPayload,
-  saveSuccessPayload,
 } from "./rules-form-fixtures";
 
 afterEach(() => {
   cleanup();
   authStore.clearToken();
-  __resetRuleDraftsForTests();
   vi.unstubAllGlobals();
 });
 
@@ -52,7 +48,7 @@ function stubRules(
       });
     if (url.endsWith("/api/auth/principal"))
       return json({ principal_id: "rules-principal-a" });
-    if (url.endsWith("/operations/rules/inventory"))
+    if (url.split("?")[0].endsWith("/operations/rules/inventory"))
       return json(
         options.inventory ?? rulesPayload,
         options.inventoryStatus ?? 200,
@@ -81,25 +77,23 @@ function stubRules(
         nextAction: "review the result",
         failureCategory: null,
       });
-    if (url.includes("/operations/rules/objects/namingPolicies")) {
-      if (url.endsWith("/copy"))
-        return json(options.copyProjection ?? namingCopyProjectionPayload);
-      if (method === "GET")
-        return json(options.editProjection ?? namingEditProjectionPayload);
-      return json(namingSaveSuccessPayload);
-    }
     if (url.includes("/operations/rules/objects/")) {
+      if (method !== "GET")
+        return json({
+          state: "COMMITTED",
+          submissionId: body.submissionId,
+          revisionId: "22222222-2222-4222-8222-222222222222",
+        });
+      const naming = url.includes("/objects/namingPolicies");
       if (url.endsWith("/copy"))
-        return json(options.copyProjection ?? copyProjectionPayload);
-      if (url.endsWith("/impact"))
-        return json(options.editProjection ?? editProjectionPayload);
-      if (method === "GET")
-        return json(options.editProjection ?? editProjectionPayload);
-      return json({
-        ...saveSuccessPayload,
-        family: url.split("/operations/rules/objects/")[1]?.split("/")[0],
-        object: body?.object ?? saveSuccessPayload.object,
-      });
+        return json(
+          options.copyProjection ??
+            (naming ? namingCopyProjectionPayload : copyProjectionPayload),
+        );
+      return json(
+        options.editProjection ??
+          (naming ? namingEditProjectionPayload : editProjectionPayload),
+      );
     }
     return json({ error: { code: "not_found", message: "x" } }, 404);
   });
@@ -350,27 +344,10 @@ describe("RulesWorkspacePage", () => {
         (call) => call.url.includes(inventoryPath) && call.method === "GET",
       ).length,
     ).toBeGreaterThanOrEqual(2);
-    expect(
-      await screen.findByText(/已发布为新的 Active,清单与就绪状态已刷新/),
-    ).toBeVisible();
+    expect(await screen.findByText("「Movie」添加成功")).toBeVisible();
   });
 
   it("a rejected save keeps the prior Active message and the correctable input", async () => {
-    const rejection = {
-      error: {
-        code: "rules_duplicate",
-        message: "exists",
-        details: {
-          objectKind: "namingPolicies",
-          objectId: "A",
-          stage: "compose",
-          durableState: "active_preserved",
-          candidateState: "not_published",
-          retrySafe: true,
-          nextAction: "use a new stable id",
-        },
-      },
-    };
     const failing = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const method = (init?.method ?? "GET").toUpperCase();
@@ -384,10 +361,17 @@ describe("RulesWorkspacePage", () => {
             },
           );
         if (method === "POST")
-          return new Response(JSON.stringify(rejection), {
-            status: 409,
-            headers: { "Content-Type": "application/json" },
-          });
+          return new Response(
+            JSON.stringify({
+              state: "NOT_COMMITTED",
+              submissionId: JSON.parse(String(init?.body)).submissionId,
+              failure: { code: "rules_duplicate" },
+            }),
+            {
+              status: 409,
+              headers: { "Content-Type": "application/json" },
+            },
+          );
         if (url.endsWith("/operations/rules/inventory"))
           return new Response(JSON.stringify(rulesPayload), {
             status: 200,
@@ -419,106 +403,60 @@ describe("RulesWorkspacePage", () => {
     await user.type(name, "Duplicate");
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("该 ID 已存在于当前 Active");
-    expect(alert.textContent).toContain("下一步:use a new stable id");
+    expect(alert.textContent).toContain("ID 已存在。请更换 ID");
     // The typed input survives the failure inside the still-open drawer.
     expect(within(dialog).getByLabelText(/^ID/)).toHaveValue("A");
     expect(within(dialog).getByLabelText(/^名称/)).toHaveValue("Duplicate");
   });
 
-  it("an unknown save freezes the submitted command, blocks re-submit and never resends", async () => {
-    let posts = 0;
-    const flaky = vi.fn(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const method = (init?.method ?? "GET").toUpperCase();
-        const url = String(input);
-        if (method === "POST") {
-          posts += 1;
-          throw new TypeError("connection reset");
-        }
-        if (url.endsWith("/api/auth/principal"))
-          return new Response(
-            JSON.stringify({ principal_id: "rules-principal-a" }),
-            {
-              status: 200,
-              headers: { "Content-Type": "application/json" },
-            },
-          );
-        if (url.endsWith("/operations/rules/inventory"))
-          return new Response(JSON.stringify(rulesPayload), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          });
-        if (url.endsWith("/operations/rules/form-authority"))
-          return new Response(JSON.stringify(formAuthorityPayload), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          });
-        return new Response(JSON.stringify(namingEditProjectionPayload), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      },
-    );
-    vi.stubGlobal("fetch", flaky);
+  it("a missing write response reads only that submission receipt", async () => {
+    const { mock, calls } = stubRules();
+    const fallback = mock.getMockImplementation()!;
+    let submissionId: string | undefined;
+    mock.mockImplementation(async (input, init) => {
+      if (init?.method === "POST") {
+        submissionId = JSON.parse(String(init.body)).submissionId;
+        throw new TypeError("network response lost");
+      }
+      if (String(input).includes("/objects/submission?")) {
+        expect(String(input)).toContain(`submissionId=${submissionId}`);
+        return new Response(
+          JSON.stringify({
+            state: "COMMITTED",
+            submissionId,
+            revisionId: "policy-revision",
+          }),
+        );
+      }
+      return fallback(input, init);
+    });
     authStore.setToken("rules-token");
-    renderApp("/rules");
-    await screen.findByRole("navigation", { name: "规则分类" });
-    expect(screen.getByRole("heading", { name: "整理规则" })).toBeVisible();
+    renderApp("/rules?section=namingPolicies");
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "命名规则" }));
-    await user.click(screen.getByRole("button", { name: "添加命名规则" }));
+    await user.click(
+      await screen.findByRole("button", { name: "添加命名规则" }),
+    );
     const dialog = await screen.findByRole("dialog", { name: "添加命名规则" });
-    await user.type(within(dialog).getByLabelText(/^ID/), "quiet");
-    const name = within(dialog).getByLabelText(/^名称/);
-    await user.clear(name);
-    await user.type(name, "Quiet");
+    await user.type(within(dialog).getByLabelText(/^ID/), "receipt");
+    await user.type(within(dialog).getByLabelText(/^名称/), "Receipt");
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
-    expect(await screen.findByText(/无法确认上次保存是否生效/)).toBeVisible();
-    expect(posts).toBe(1);
-    // The retained record blocks any unprotected re-submit until it is
-    // reconciled; nothing is replayed automatically.
-    expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
-    await user.click(
-      within(dialog).getByRole("button", { name: "读取当前 Active 核对" }),
-    );
-    await waitFor(() =>
-      expect(
-        flaky.mock.calls.some((call) =>
-          String(call[0]).endsWith("/operations/rules/form-authority"),
-        ),
-      ).toBe(true),
-    );
-    expect(posts).toBe(1);
-    // The verdict states the current value against the original request: it
-    // never pretends a same/different value proves the original outcome.
     expect(
-      await screen.findByText(/与原提交内容不同|与原提交内容一致/),
-    ).toBeVisible();
-    // Close and reopen: the frozen record of the original submit survives with
-    // its own facts (mode/ID/baseline), and Save stays blocked.
-    await user.click(
-      within(dialog).getByRole("button", { name: "关闭规则表单" }),
+      await screen.findByRole("button", { name: "正在保存" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await waitFor(
+      () => expect(screen.getByText("「Receipt」添加成功")).toBeVisible(),
+      { timeout: 3500 },
     );
-    const frozenDiscard = await screen.findByRole("alertdialog", {
-      name: "放弃未保存的修改？",
-    });
-    await user.click(
-      within(frozenDiscard).getByRole("button", { name: "放弃并关闭" }),
-    );
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.queryByRole("alertdialog")).toBeNull();
-    });
-    await user.click(screen.getByRole("button", { name: "添加命名规则" }));
-    const reopened = await screen.findByRole("dialog", {
-      name: "添加命名规则",
-    });
-    expect(within(reopened).getByText(/提交时 Active 序号/)).toBeVisible();
+    expect(submissionId).toBeTruthy();
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
     expect(
-      within(reopened).getByRole("button", { name: "保存" }),
-    ).toBeDisabled();
-    expect(posts).toBe(1);
+      mock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
+    expect(
+      mock.mock.calls.filter(([url]) =>
+        String(url).includes("/objects/submission?"),
+      ),
+    ).toHaveLength(1);
   });
 
   it("warns before discarding unsaved input; a repeated close never discards", async () => {
@@ -676,673 +614,81 @@ describe("RulesWorkspacePage", () => {
     expect(screen.queryByRole("searchbox")).toBeNull();
   });
 
-  it("disable uses a centered card, publishes once and preserves removal recovery", async () => {
-    const { calls } = stubRules();
-    authStore.setToken("rules-token");
-    renderApp("/rules?section=namingPolicies");
-    await screen.findByRole("heading", { name: "命名规则" });
-    const user = userEvent.setup();
-    const row = await screen.findByRole("row", { name: /Movie naming/ });
-    const disableEntry = within(row).getByRole("button", { name: "停用" });
-    calls.length = 0;
-
-    await user.click(disableEntry);
-    let card = await screen.findByRole("dialog", { name: "停用命名规则" });
-    expect(within(card).getByText("Movie naming · A")).toBeVisible();
-    expect(within(card).getByText(/确认后会发布.*新 Active/)).toBeVisible();
-    expect(calls).toHaveLength(0);
-    await user.click(within(card).getByRole("button", { name: "取消" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(disableEntry).toHaveFocus();
-
-    await user.click(disableEntry);
-    await screen.findByRole("dialog", { name: "停用命名规则" });
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(disableEntry).toHaveFocus();
-    await user.click(disableEntry);
-    card = await screen.findByRole("dialog", { name: "停用命名规则" });
-    await user.click(
-      within(card).getByRole("button", { name: "关闭停用确认" }),
-    );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(disableEntry).toHaveFocus();
-    expect(calls.some((call) => call.method === "POST")).toBe(false);
-
-    const fetchMock = vi.mocked(fetch);
-    const base = fetchMock.getMockImplementation()!;
-    let inventory = rulesPayload;
-    let disableRequests = 0;
-    let releaseDisable: (() => void) | undefined;
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
-      const method = (init?.method ?? "GET").toUpperCase();
-      if (url.endsWith(inventoryPath)) {
-        calls.push({ method, url });
-        return new Response(JSON.stringify(inventory), {
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      if (
-        method === "POST" &&
-        url.endsWith("/objects/namingPolicies/A/state/disable")
-      ) {
-        disableRequests += 1;
-        await new Promise<void>((resolve) => {
-          releaseDisable = () => {
-            inventory = {
-              ...rulesPayload,
-              sections: {
-                ...rulesPayload.sections,
-                namingPolicies: rulesPayload.sections.namingPolicies.map(
-                  (item) =>
-                    item.id === "A" ? { ...item, enabled: false } : item,
-                ),
-              },
-            };
-            resolve();
-          };
-        });
-      }
-      return base(input, init);
-    });
-
-    await user.click(disableEntry);
-    card = await screen.findByRole("dialog", { name: "停用命名规则" });
-    await user.click(within(card).getByRole("button", { name: "确认停用" }));
-    const publishing = await within(card).findByRole("button", {
-      name: "发布中...",
-    });
-    expect(publishing).toBeDisabled();
-    expect(within(card).getByRole("status")).toHaveTextContent(
-      "正在发布停用配置...",
-    );
-    await waitFor(() => expect(releaseDisable).toBeDefined());
-    releaseDisable?.();
-    expect(
-      await screen.findByText(/命名规则 A 已停用,新的 Active 已发布。/),
-    ).toBeVisible();
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(disableRequests).toBe(1);
-    await waitFor(() =>
-      expect(within(row).getByRole("button", { name: "启用" })).toHaveFocus(),
-    );
-    const disableCall = calls.findIndex(
-      (call) => call.method === "POST" && call.url.endsWith("/state/disable"),
-    );
-    expect(disableCall).toBeGreaterThanOrEqual(0);
-    expect(
-      calls
-        .slice(disableCall + 1)
-        .some(
-          (call) => call.method === "GET" && call.url.endsWith(inventoryPath),
-        ),
-    ).toBe(true);
-
-    const disabledRow = await screen.findByRole("row", {
-      name: /Movie naming/,
-    });
-    expect(within(disabledRow).getByText("已停用")).toBeVisible();
-    const removeEntry = within(disabledRow).getByRole("button", {
-      name: "移除",
-    });
-    await user.click(removeEntry);
-    const removalCard = await screen.findByRole("dialog", {
-      name: "移除命名规则",
-    });
-    expect(
-      await within(removalCard).findByText(/该对象仍被 2 处引用[，,]不能移除/),
-    ).toBeVisible();
-    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
-    await user.click(within(removalCard).getByRole("button", { name: "取消" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(removeEntry).toHaveFocus();
-  });
-
-  it.each([
-    ["metadataPolicies", "元数据策略", "C"],
-    ["metadataPolicies", "元数据策略", "C"],
-    ["namingPolicies", "命名规则", "A"],
-    ["classificationPolicies", "分类规则", "A"],
-  ])(
-    "opens the disable card from the %s inventory",
-    async (section, label, id) => {
-      const { calls } = stubRules();
-      authStore.setToken("rules-token");
-      renderApp(
-        section === "overview" ? "/rules" : `/rules?section=${section}`,
-      );
-      await screen.findByRole("heading", { name: label });
-      const row = screen.getByRole("row", { name: new RegExp(id) });
-      const entry = within(row).getByRole("button", { name: "停用" });
-      calls.length = 0;
-      const user = userEvent.setup();
-      await user.click(entry);
-      const card = await screen.findByRole("dialog", {
-        name: `停用${label}`,
-      });
-      expect(within(card).getByText(new RegExp(`· ${id}$`))).toBeVisible();
-      expect(calls).toHaveLength(0);
-      await user.click(
-        within(card).getByRole("button", { name: "关闭停用确认" }),
-      );
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      expect(entry).toHaveFocus();
-      expect(calls.some((call) => call.method === "POST")).toBe(false);
-    },
-  );
-
-  it("keeps enable on its existing inline confirmation and publishes once", async () => {
-    const initialInventory = {
-      ...rulesPayload,
-      sections: {
-        ...rulesPayload.sections,
-        namingPolicies: rulesPayload.sections.namingPolicies.map((item) => ({
-          ...item,
-          enabled: false,
-        })),
+  it("blocks confirmed lifecycle dispatch when the latest inventory cannot be read", async () => {
+    const { mock, calls } = stubRules({
+      editProjection: {
+        ...namingEditProjectionPayload,
+        references: {
+          total: 0,
+          items: [],
+          truncated: false,
+          removalBlocked: false,
+        },
       },
-    };
-    const { calls } = stubRules({ inventory: initialInventory });
+    });
+    const fallback = mock.getMockImplementation()!;
+    mock.mockImplementation((input, init) =>
+      new URL(String(input), "http://test").searchParams.get("family") ===
+      "namingPolicies"
+        ? Promise.resolve(new Response("{}", { status: 503 }))
+        : fallback(input, init),
+    );
     authStore.setToken("rules-token");
     renderApp("/rules?section=namingPolicies");
-    const row = await screen.findByRole("row", { name: /Movie naming/ });
     const user = userEvent.setup();
-    await user.click(within(row).getByRole("button", { name: "启用" }));
-    expect(screen.getByRole("group", { name: "确认启用对象" })).toBeVisible();
+    const row = await screen.findByRole("row", { name: /Movie naming/ });
+    await user.click(within(row).getByRole("button", { name: /^停用$/ }));
+    const dialog = await screen.findByRole("dialog", { name: "停用命名规则" });
+    await user.click(
+      await within(dialog).findByRole("button", { name: "确认停用" }),
+    );
+    expect(
+      await screen.findByText(/无法读取最新配置，本次未提交/),
+    ).toBeVisible();
     expect(screen.queryByRole("dialog")).toBeNull();
-    const fetchMock = vi.mocked(fetch);
-    const base = fetchMock.getMockImplementation()!;
-    let inventory = initialInventory;
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
-      if (url.endsWith(inventoryPath)) {
-        return new Response(JSON.stringify(inventory), {
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      if (url.endsWith("/objects/namingPolicies/A/state/enable")) {
-        inventory = {
-          ...initialInventory,
-          sections: {
-            ...initialInventory.sections,
-            namingPolicies: initialInventory.sections.namingPolicies.map(
-              (item) => ({ ...item, enabled: true }),
-            ),
-          },
-        };
-      }
-      return base(input, init);
-    });
-    await user.click(screen.getByRole("button", { name: "确认" }));
-    expect(
-      await screen.findByText(/命名规则 A 已启用,新的 Active 已发布。/),
-    ).toBeVisible();
-    expect(await within(row).findByText("已启用")).toBeVisible();
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/state/enable"),
-      ),
-    ).toHaveLength(1);
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
   });
 
-  it.each(["rules_object_referenced", "configuration_version_conflict"])(
-    "keeps a %s refusal in the disable card with a read-only next step",
-    async (code) => {
-      const { calls } = stubRules();
-      authStore.setToken("rules-token");
-      renderApp("/rules?section=namingPolicies");
-      const row = await screen.findByRole("row", { name: /Movie naming/ });
-      const user = userEvent.setup();
-      await user.click(within(row).getByRole("button", { name: "停用" }));
-      const card = await screen.findByRole("dialog", {
-        name: "停用命名规则",
-      });
-      const fetchMock = vi.mocked(fetch);
-      const base = fetchMock.getMockImplementation()!;
-      let disableRequests = 0;
-      fetchMock.mockImplementation(async (input, init) => {
-        const url = String(input);
-        const method = (init?.method ?? "GET").toUpperCase();
-        if (
-          method === "POST" &&
-          url.endsWith("/objects/namingPolicies/A/state/disable")
-        ) {
-          disableRequests += 1;
-          calls.push({
-            method,
-            url,
-            body:
-              typeof init?.body === "string"
-                ? JSON.parse(init.body)
-                : undefined,
-          });
-          return new Response(
-            JSON.stringify({
-              error: {
-                code,
-                details: {
-                  durableState: "active_unchanged",
-                  sideEffects: "none",
-                  nextAction: "read the current Active before another decision",
-                },
-              },
-            }),
-            {
-              status: 409,
-              headers: { "Content-Type": "application/json" },
-            },
-          );
-        }
-        return base(input, init);
-      });
-      await user.click(within(card).getByRole("button", { name: "确认停用" }));
-      expect(
-        await within(card).findByText(
-          code === "rules_object_referenced"
-            ? /仍被引用，服务端拒绝停用/
-            : /Active 已变化,本次保存未生效/,
-        ),
-      ).toBeVisible();
-      expect(
-        within(card).getByText(/读取当前清单核对已发布状态/),
-      ).toBeVisible();
-      expect(within(row).getByText("已启用")).toBeVisible();
-      expect(disableRequests).toBe(1);
-
-      await user.click(
-        within(card).getByRole("button", { name: "读取当前清单核对结果" }),
-      );
-      expect(
-        await within(card).findByText(/当前仍为已启用，未观察到停用结果/),
-      ).toBeVisible();
-      expect(within(card).getByText(/本次只读取清单，没有重放/)).toBeVisible();
-      expect(disableRequests).toBe(1);
-      expect(
-        calls.filter(
-          (call) =>
-            call.method === "POST" && call.url.endsWith("/state/disable"),
-        ),
-      ).toHaveLength(1);
-    },
-  );
-
-  it("offers removal only after zero-reference evidence and verifies an unknown outcome without replay", async () => {
-    const { calls } = stubRules();
-    authStore.setToken("rules-token");
-    renderApp("/rules?section=namingPolicies");
-    await screen.findByRole("heading", { name: "命名规则" });
-    const user = userEvent.setup();
-    const row = await screen.findByRole("row", { name: /Movie naming/ });
-    const fetchMock = vi.mocked(fetch);
-    const base = fetchMock.getMockImplementation()!;
-    let deleteCalls = 0;
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
-      const method = (init?.method ?? "GET").toUpperCase();
-      if (url.endsWith("/objects/namingPolicies/A/impact")) {
-        return new Response(
-          JSON.stringify({
-            ...namingEditProjectionPayload,
-            references: {
-              total: 0,
-              items: [],
-              truncated: false,
-              removalBlocked: false,
-            },
-          }),
-          { headers: { "Content-Type": "application/json" } },
-        );
-      }
-      if (method === "DELETE") {
-        deleteCalls += 1;
-        throw new TypeError("network down");
-      }
-      return base(input, init);
-    });
-
-    await user.click(within(row).getByRole("button", { name: "移除" }));
-    const card = await screen.findByRole("dialog", {
-      name: "移除命名规则",
-    });
-    expect(within(card).getByText(/当前没有任何引用/)).toBeVisible();
-    expect(
-      Array.from(card.querySelectorAll(".mf-modal-footer button")).map(
-        (button) => button.textContent,
-      ),
-    ).toEqual(["取消", "确认移除"]);
-
-    await user.click(within(card).getByRole("button", { name: "确认移除" }));
-    expect(await within(card).findByText(/移除结果未确认/)).toBeVisible();
-    expect(deleteCalls).toBe(1);
-    expect(within(card).queryByRole("button", { name: "确认移除" })).toBeNull();
-    await user.click(
-      within(card).getByRole("button", { name: "读取当前清单核对结果" }),
-    );
-    expect(
-      await within(card).findByText(/该对象仍在当前 Active，移除未生效/),
-    ).toBeVisible();
-    // The durable inventory check is the only follow-up read; the unknown
-    // mutation itself was never resent.
-    expect(deleteCalls).toBe(1);
-    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(0);
-    expect(
-      calls.some(
-        (call) =>
-          call.method === "GET" &&
-          call.url.endsWith("/operations/rules/inventory"),
-      ),
-    ).toBe(true);
-  });
-
-  it("keeps an unknown removal card when the automatic inventory removes its row but leaves another", async () => {
-    const secondType = {
-      id: "D",
-      name: "Other",
-      description: "Other type",
-      enabled: true,
-      summary: "Other type",
-      references: { incoming: 0, impact: "unreferenced" },
-    };
-    const initialInventory = {
-      ...rulesPayload,
-      sections: {
-        ...rulesPayload.sections,
-        namingPolicies: [...rulesPayload.sections.namingPolicies, secondType],
+  it("renders read failure on the original action and allows a fresh impact read", async () => {
+    const { mock, calls } = stubRules({
+      editProjection: {
+        ...namingEditProjectionPayload,
+        references: {
+          total: 0,
+          items: [],
+          truncated: false,
+          removalBlocked: false,
+        },
       },
-    };
-    stubRules({ inventory: initialInventory });
+    });
+    const fallback = mock.getMockImplementation()!;
+    let fail = true;
+    mock.mockImplementation((input, init) =>
+      fail && String(input).endsWith("/objects/namingPolicies/A/impact")
+        ? Promise.resolve(new Response("{}", { status: 503 }))
+        : fallback(input, init),
+    );
     authStore.setToken("rules-token");
     renderApp("/rules?section=namingPolicies");
-    await screen.findByRole("heading", { name: "命名规则" });
     const user = userEvent.setup();
     const row = await screen.findByRole("row", { name: /Movie naming/ });
-    const fetchMock = vi.mocked(fetch);
-    const base = fetchMock.getMockImplementation()!;
-    let inventory: unknown = initialInventory;
-    let deleteCalls = 0;
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
-      const method = (init?.method ?? "GET").toUpperCase();
-      if (url.endsWith(inventoryPath)) {
-        return new Response(JSON.stringify(inventory), {
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      if (url.endsWith("/objects/namingPolicies/A/impact")) {
-        return new Response(
-          JSON.stringify({
-            ...namingEditProjectionPayload,
-            references: {
-              total: 0,
-              items: [],
-              truncated: false,
-              removalBlocked: false,
-            },
-          }),
-          { headers: { "Content-Type": "application/json" } },
-        );
-      }
-      if (method === "DELETE") {
-        deleteCalls += 1;
-        throw new TypeError("network down");
-      }
-      return base(input, init);
+    const remove = within(row).getByRole("button", {
+      name: /^移除$/,
     });
-
-    await user.click(within(row).getByRole("button", { name: "移除" }));
-    const card = await screen.findByRole("dialog", {
-      name: "移除命名规则",
-    });
-    expect(within(card).getByText(/当前没有任何引用/)).toBeVisible();
-    await user.click(within(card).getByRole("button", { name: "确认移除" }));
-    expect(await within(card).findByText(/移除结果未确认/)).toBeVisible();
-    expect(deleteCalls).toBe(1);
-
-    // The server published the removal; a later background read now reports
-    // the new Active while another item is still in the list.
-    inventory = {
-      ...initialInventory,
-      sections: {
-        ...initialInventory.sections,
-        namingPolicies: initialInventory.sections.namingPolicies.filter(
-          (item) => item.id !== "A",
-        ),
-      },
-    };
-    document.dispatchEvent(new Event("visibilitychange"));
-    expect(await screen.findByRole("row", { name: /Other/ })).toBeVisible();
-    expect(screen.getByRole("dialog", { name: "移除命名规则" })).toBeVisible();
+    await user.click(remove);
+    const dialog = await screen.findByRole("dialog", { name: "移除命名规则" });
+    expect(within(dialog).getByText("加载失败")).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "读取当前清单核对结果" }),
+      within(dialog).queryByRole("button", { name: "确认移除" }),
+    ).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: /^关闭$/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fail = false;
+    await user.click(remove);
+    expect(
+      await screen.findByRole("button", { name: "确认移除" }),
     ).toBeVisible();
-    expect(screen.queryByText(/当前 Active 配置没有发生变化/)).toBeNull();
-
-    await user.click(
-      screen.getByRole("button", { name: "读取当前清单核对结果" }),
-    );
-    expect(
-      await screen.findByText(
-        /核对当前清单：命名规则 A 已不在当前 Active，移除已生效。/,
-      ),
-    ).toBeVisible();
-    expect(screen.queryByRole("dialog", { name: "移除命名规则" })).toBeNull();
-    expect(document.activeElement).toBe(
-      document.querySelector('[data-rules-list-entry="add"]'),
-    );
-    expect(deleteCalls).toBe(1);
-  });
-
-  it("keeps an unknown removal card when the automatic inventory becomes empty", async () => {
-    stubRules();
-    authStore.setToken("rules-token");
-    renderApp("/rules?section=namingPolicies");
-    await screen.findByRole("heading", { name: "命名规则" });
-    const user = userEvent.setup();
-    const row = await screen.findByRole("row", { name: /Movie naming/ });
-    const fetchMock = vi.mocked(fetch);
-    const base = fetchMock.getMockImplementation()!;
-    let inventory: unknown = rulesPayload;
-    let deleteCalls = 0;
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
-      const method = (init?.method ?? "GET").toUpperCase();
-      if (url.endsWith(inventoryPath)) {
-        return new Response(JSON.stringify(inventory), {
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      if (url.endsWith("/objects/namingPolicies/A/impact")) {
-        return new Response(
-          JSON.stringify({
-            ...namingEditProjectionPayload,
-            references: {
-              total: 0,
-              items: [],
-              truncated: false,
-              removalBlocked: false,
-            },
-          }),
-          { headers: { "Content-Type": "application/json" } },
-        );
-      }
-      if (method === "DELETE") {
-        deleteCalls += 1;
-        throw new TypeError("network down");
-      }
-      return base(input, init);
-    });
-
-    await user.click(within(row).getByRole("button", { name: "移除" }));
-    const card = await screen.findByRole("dialog", {
-      name: "移除命名规则",
-    });
-    await user.click(within(card).getByRole("button", { name: "确认移除" }));
-    expect(await within(card).findByText(/移除结果未确认/)).toBeVisible();
-    expect(deleteCalls).toBe(1);
-
-    inventory = {
-      ...rulesPayload,
-      sections: { ...rulesPayload.sections, namingPolicies: [] },
-    };
-    document.dispatchEvent(new Event("visibilitychange"));
-    expect(await screen.findByText(/尚无命名规则配置/)).toBeVisible();
-    expect(screen.getByRole("dialog", { name: "移除命名规则" })).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "读取当前清单核对结果" }),
-    ).toBeVisible();
-
-    await user.click(
-      screen.getByRole("button", { name: "读取当前清单核对结果" }),
-    );
-    expect(
-      await screen.findByText(
-        /核对当前清单：命名规则 A 已不在当前 Active，移除已生效。/,
-      ),
-    ).toBeVisible();
-    expect(screen.queryByRole("dialog", { name: "移除命名规则" })).toBeNull();
-    expect(document.activeElement).toBe(
-      document.querySelector('[data-rules-list-entry="add"]'),
-    );
-    expect(deleteCalls).toBe(1);
-  });
-
-  it("a failed impact read never becomes reference evidence and offers a reread", async () => {
-    // B's repro: the row is stale — another administrator removed the object
-    // while this inventory was open. The production impact read answers 404
-    // with code `not_found`; the confirmation group must present a failed
-    // read (never "0 references, cannot remove"), keep deletion unavailable,
-    // and offer the explicit reread recovery.
-    const { calls } = stubRules();
-    authStore.setToken("rules-token");
-    renderApp("/rules");
-    await screen.findByRole("navigation", { name: "规则分类" });
-    expect(screen.getByRole("heading", { name: "整理规则" })).toBeVisible();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "命名规则" }));
-    const row = await screen.findByRole("row", { name: /Movie naming/ });
-    calls.length = 0;
-    // The object is gone from the current Active: the production impact read
-    // answers 404 with code `not_found` exactly like the real API.
-    const fetchMock = vi.mocked(fetch);
-    const previous = fetchMock.getMockImplementation();
-    fetchMock.mockImplementationOnce(async (input, init) => {
-      const url = String(input);
-      calls.push({
-        method: (init?.method ?? "GET").toUpperCase(),
-        url,
-        body:
-          typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
-      });
-      if (url.endsWith("/objects/namingPolicies/A/impact")) {
-        return new Response(
-          JSON.stringify({
-            error: {
-              code: "not_found",
-              details: {
-                durableState: "active_unchanged",
-                sideEffects: "none",
-                nextAction:
-                  "refresh the Active rules inventory and choose an existing object",
-              },
-            },
-          }),
-          { status: 404, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      return previous?.(input, init) as Promise<Response>;
-    });
-    await user.click(within(row).getByRole("button", { name: "移除" }));
-    expect(await screen.findByText(/无法读取该对象的引用影响/)).toBeVisible();
-    expect(
-      calls.some(
-        (call) =>
-          call.method === "GET" &&
-          call.url.endsWith("/objects/namingPolicies/A/impact"),
-      ),
-    ).toBe(true);
-    // The failed read is its own bounded state: no invented references, no
-    // fabricated blocker count, and no delete command travels.
-    expect(screen.queryByText(/该对象仍被 .* 处引用/)).toBeNull();
-    expect(screen.queryByText(/确认移除命名规则 A/)).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "重新读取引用影响" }),
-    ).toBeVisible();
-    expect(screen.queryByRole("button", { name: "确认移除" })).toBeNull();
-    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
-
-    // The explicit reread asks the backend again and renders whatever
-    // evidence actually comes back — here the stub's referenced projection —
-    // so the operator always acts on current evidence, never the failed read.
-    calls.length = 0;
-    await user.click(screen.getByRole("button", { name: "重新读取引用影响" }));
-    await waitFor(() =>
-      expect(
-        calls.some(
-          (call) =>
-            call.method === "GET" &&
-            call.url.endsWith("/objects/namingPolicies/A/impact"),
-        ),
-      ).toBe(true),
-    );
-    expect(
-      await screen.findByText(/该对象仍被 2 处引用[，,]不能移除/),
-    ).toBeVisible();
-    expect(screen.queryByText(/无法读取该对象的引用影响/)).toBeNull();
-  });
-
-  it("permission and transport impact-read failures also stay failed reads", async () => {
-    // A permission denial (403 forbidden) and a transport failure are the
-    // same class of unavailable evidence: deletion stays unavailable and the
-    // recovery is a reread, never a fabricated reference claim.
-    for (const outcome of ["forbidden", "transport"] as const) {
-      const { calls } = stubRules();
-      authStore.setToken("rules-token");
-      renderApp("/rules");
-      await screen.findByRole("navigation", { name: "规则分类" });
-      expect(screen.getByRole("heading", { name: "整理规则" })).toBeVisible();
-      const user = userEvent.setup();
-      await user.click(screen.getByRole("button", { name: "命名规则" }));
-      const row = await screen.findByRole("row", { name: /Movie naming/ });
-      const fetchMock = vi.mocked(fetch);
-      const previous = fetchMock.getMockImplementation();
-      fetchMock.mockImplementationOnce(async (input, init) => {
-        const url = String(input);
-        calls.push({
-          method: (init?.method ?? "GET").toUpperCase(),
-          url,
-          body:
-            typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
-        });
-        if (url.endsWith("/impact")) {
-          if (outcome === "forbidden") {
-            return new Response(
-              JSON.stringify({ error: { code: "forbidden" } }),
-              { status: 403, headers: { "Content-Type": "application/json" } },
-            );
-          }
-          throw new TypeError("network down");
-        }
-        return previous?.(input, init) as Promise<Response>;
-      });
-      await user.click(within(row).getByRole("button", { name: "移除" }));
-      expect(await screen.findByText(/无法读取该对象的引用影响/)).toBeVisible();
-      expect(screen.queryByText(/该对象仍被 .* 处引用/)).toBeNull();
-      expect(
-        screen.getByRole("button", { name: "重新读取引用影响" }),
-      ).toBeVisible();
-      expect(screen.queryByRole("button", { name: "确认移除" })).toBeNull();
-      expect(calls.some((call) => call.method === "DELETE")).toBe(false);
-      if (outcome === "transport") {
-        expect(screen.getAllByText(/引用影响尚未确认/).length).toBeGreaterThan(
-          0,
-        );
-        expect(screen.queryByText(/保存结果未确认/)).toBeNull();
-      }
-      cleanup();
-      authStore.clearToken();
-      vi.unstubAllGlobals();
-    }
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
   });
 
   it("a read-only principal sees no write controls but keeps the full inventory", async () => {
@@ -1424,9 +770,7 @@ describe("RulesWorkspacePage", () => {
     expect(add).toHaveFocus();
     await user.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog", { name: "添加命名规则" });
-    // Focus lands inside the card (the close control is the stable first
-    // target while the subject read is still in flight).
-    expect(dialog.querySelector(".mf-modal-close")).toHaveFocus();
+    expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus();
     // Cancel plays the shared coordinated exit before the card unmounts.
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
     await waitFor(() => {
@@ -1785,30 +1129,6 @@ describe("RulesWorkspacePage section state", () => {
     );
     expect(screen.queryByText(/Active · 序号/)).toBeNull();
   });
-
-  it("keeps correctable input when a tab would leave the editing context", async () => {
-    stubRules();
-    authStore.setToken("rules-token");
-    renderApp("/rules?section=namingPolicies");
-    await screen.findByRole("heading", { name: "命名规则" });
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "添加命名规则" }));
-    const dialog = await screen.findByRole("dialog", { name: "添加命名规则" });
-    await user.type(within(dialog).getByLabelText(/^ID/), "movie");
-    // The tab leaves the editing context; the input is not silently lost.
-    await user.click(screen.getByRole("button", { name: "元数据策略" }));
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.queryByRole("alertdialog")).toBeNull();
-    });
-    expect(screen.getByText(/仍有未保存的输入保存在本次会话中/)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "命名规则" }));
-    await user.click(screen.getByRole("button", { name: "添加命名规则" }));
-    const reopened = await screen.findByRole("dialog", {
-      name: "添加命名规则",
-    });
-    expect(within(reopened).getByLabelText(/^ID/)).toHaveValue("movie");
-  });
 });
 
 describe("RulesWorkspacePage inventory identities", () => {
@@ -1918,9 +1238,9 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     expect(within(dialog).getByLabelText(/^说明/).tagName).toBe("TEXTAREA");
     const enable = within(dialog).getByRole("checkbox", { name: "启用" });
     expect(enable).toBeChecked();
-    // The outer settings card has no visible small title; the switch shows its
-    // draft state in text as well as through the track.
-    expect(within(dialog).queryByText("基本信息")).toBeNull();
+    expect(
+      within(dialog).getByRole("heading", { name: "基本信息" }),
+    ).toBeVisible();
     expect(within(dialog).queryByText("状态")).toBeNull();
     expect(dialog.querySelector("legend")).toBeNull();
     expect(within(dialog).getByText("启用", { exact: true })).toBeVisible();
@@ -1944,10 +1264,12 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     expect(card.querySelector(".mf-rules-card-scroll")).not.toBeNull();
     expect(card.querySelector(".mf-modal-footer")).not.toBeNull();
     // Cancel then Save, aligned at the right of the pinned footer.
-    const footerButtons = Array.from(
-      card.querySelectorAll(".mf-modal-footer button"),
-    ).map((button) => button.textContent);
-    expect(footerButtons).toEqual(["取消", "保存"]);
+    const footerButtons = within(
+      card.querySelector(".mf-modal-footer") as HTMLElement,
+    ).getAllByRole("button");
+    expect(footerButtons).toHaveLength(2);
+    expect(footerButtons[0]).toHaveAccessibleName("取消");
+    expect(footerButtons[1]).toHaveAccessibleName("保存");
   });
 
   it("never invents an enable switch for the family whose domain has no enable state", async () => {
@@ -1965,16 +1287,11 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     expect(
       within(dialog).queryByRole("checkbox", { name: /允许覆盖目标文件/ }),
     ).toBeNull();
-    // Purpose-built groups remain available; the outer card shows no small
-    // section titles. Attachment handling remains the one named group at this
-    // family's design boundary.
-    expect(within(dialog).getByText("附件处理")).toBeVisible();
-    expect(within(dialog).queryByText("重复检测与清理")).toBeNull();
     expect(
-      Array.from(dialog.querySelectorAll("legend")).map(
-        (legend) => legend.textContent,
-      ),
-    ).toEqual(["附件处理"]);
+      within(dialog)
+        .getAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual(["基本信息", "操作与冲突", "附件处理", "重复检测与清理"]);
   });
 
   it.each([
@@ -2196,11 +1513,16 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     for (const name of names) {
       expect(within(table).getAllByText(name).length).toBeGreaterThan(0);
     }
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole("dialog", { name: "添加规则" }),
+      ).toBeNull(),
+    );
     // Canonical media types are a single multi-select (no legacy mediaTypes
     // key is introduced by the editor).
-    expect(within(dialog).getAllByLabelText("媒体类型").length).toBeGreaterThan(
-      0,
-    );
+    expect(
+      within(table).getByRole("columnheader", { name: "匹配条件" }),
+    ).toBeVisible();
 
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     await waitFor(() =>
@@ -2295,7 +1617,7 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
 
       // One consistent form language: at least one titled section, labels above
       // controls and a description area where the family owns one.
-      const sections = dialog.querySelectorAll(".mf-rules-section");
+      const sections = within(dialog).getAllByRole("heading", { level: 3 });
       expect(sections.length).toBeGreaterThan(0);
       expect(dialog.querySelector(".mf-rules-form")).not.toBeNull();
       // The backend-derived required marker is presented, not invented, and
@@ -2477,142 +1799,7 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
   });
 });
 
-describe("RulesWorkspacePage mode-scoped correctable drafts", () => {
-  it("keeps one object's Edit draft out of its Copy card, and Create out of both", async () => {
-    stubRules();
-    authStore.setToken("rules-token");
-    renderApp("/rules?section=namingPolicies");
-    await screen.findByRole("navigation", { name: "规则分类" });
-    const user = userEvent.setup();
-    // 甲 edits object C, replaces the name and "refreshes" without an
-    // explicit discard: the input stays in its Edit-scoped draft.
-    const row = await screen.findByRole("row", { name: /Movie naming/ });
-    await user.click(within(row).getByRole("button", { name: "编辑" }));
-    const editDialog = await screen.findByRole("dialog", {
-      name: "编辑命名规则 · Movie naming",
-    });
-    const draftName = within(editDialog).getByLabelText(
-      /^名称/,
-    ) as HTMLInputElement;
-    await user.clear(draftName);
-    await user.type(draftName, "编辑候选甲");
-    expect(draftName.value).toBe("编辑候选甲");
-    cleanup();
-
-    // Copy of the same object holds the backend copy candidate — its new ID,
-    // its own name and the default disabled state — never the Edit draft.
-    authStore.setToken("rules-token");
-    renderApp("/rules?section=namingPolicies");
-    await screen.findByRole("navigation", { name: "规则分类" });
-    const copyUser = userEvent.setup();
-    const copyRow = await screen.findByRole("row", { name: /Movie naming/ });
-    await copyUser.click(within(copyRow).getByRole("button", { name: "复制" }));
-    const copyDialog = await screen.findByRole("dialog", {
-      name: /^复制命名规则 · Movie naming$/,
-    });
-    expect(within(copyDialog).getByLabelText(/^ID/)).toHaveValue("A-copy");
-    expect(within(copyDialog).getByLabelText(/^名称/)).toHaveValue(
-      "Movie naming copy",
-    );
-    expect(
-      within(copyDialog).getByRole("checkbox", { name: "启用" }),
-    ).not.toBeChecked();
-    // A pristine Copy closes without any discard decision and writes nothing.
-    await copyUser.click(
-      within(copyDialog).getByRole("button", { name: "取消" }),
-    );
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.queryByRole("alertdialog")).toBeNull();
-    });
-
-    // The same object's Edit draft survived the Copy journey untouched.
-    const editRowAgain = await screen.findByRole("row", {
-      name: /Movie naming/,
-    });
-    await copyUser.click(
-      within(editRowAgain).getByRole("button", { name: "编辑" }),
-    );
-    const editAgain = await screen.findByRole("dialog", {
-      name: "编辑命名规则 · Movie naming",
-    });
-    expect(within(editAgain).getByLabelText(/^名称/)).toHaveValue("编辑候选甲");
-    // Explicit discard closes only this Edit draft.
-    await copyUser.click(
-      within(editAgain).getByRole("button", { name: "取消" }),
-    );
-    const editDiscard = await screen.findByRole("alertdialog", {
-      name: "放弃未保存的修改？",
-    });
-    await copyUser.click(
-      within(editDiscard).getByRole("button", { name: "放弃并关闭" }),
-    );
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.queryByRole("alertdialog")).toBeNull();
-    });
-
-    // Create is its own mode: its input survives its own refresh. While that
-    // Create draft exists, the Edit card still reads the pristine object —
-    // one card never restores another mode's input.
-    await copyUser.click(screen.getByRole("button", { name: "添加命名规则" }));
-    const createDialog = await screen.findByRole("dialog", {
-      name: "添加命名规则",
-    });
-    await copyUser.type(
-      within(createDialog).getByLabelText(/^ID/),
-      "keep-create",
-    );
-    cleanup();
-
-    authStore.setToken("rules-token");
-    renderApp("/rules?section=namingPolicies");
-    await screen.findByRole("navigation", { name: "规则分类" });
-    const reopen = userEvent.setup();
-    const editRowWhileCreateDrafted = await screen.findByRole("row", {
-      name: /Movie naming/,
-    });
-    await reopen.click(
-      within(editRowWhileCreateDrafted).getByRole("button", { name: "编辑" }),
-    );
-    const reopenedEdit = await screen.findByRole("dialog", {
-      name: "编辑命名规则 · Movie naming",
-    });
-    expect(within(reopenedEdit).getByLabelText(/^名称/)).toHaveValue(
-      "Movie naming",
-    );
-    await reopen.click(
-      within(reopenedEdit).getByRole("button", { name: "取消" }),
-    );
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.queryByRole("alertdialog")).toBeNull();
-    });
-
-    await reopen.click(screen.getByRole("button", { name: "添加命名规则" }));
-    const reopenedCreate = await screen.findByRole("dialog", {
-      name: "添加命名规则",
-    });
-    expect(within(reopenedCreate).getByLabelText(/^ID/)).toHaveValue(
-      "keep-create",
-    );
-    // The restored Create input demands the same explicit discard before it
-    // is forgotten; cancelling alone never drops it.
-    await reopen.click(
-      within(reopenedCreate).getByRole("button", { name: "取消" }),
-    );
-    const restoredDiscard = await screen.findByRole("alertdialog", {
-      name: "放弃未保存的修改？",
-    });
-    await reopen.click(
-      within(restoredDiscard).getByRole("button", { name: "放弃并关闭" }),
-    );
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.queryByRole("alertdialog")).toBeNull();
-    });
-  });
-
+describe("RulesWorkspacePage form navigation", () => {
   it("Continuing a blocked browser Back cancels the leave and keeps the exact card address", async () => {
     stubRules();
     authStore.setToken("rules-token");

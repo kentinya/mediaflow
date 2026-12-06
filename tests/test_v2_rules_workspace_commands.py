@@ -522,6 +522,140 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
             self.assertEqual(storage_reads[key], adapter.reads)
             self.assertEqual([], adapter.mutations)
 
+    def policy_command(self, method, path, **fields):
+        return self.request(
+            method,
+            f"{BASE}/objects/{path}",
+            {**self.wire_authority(), "submissionId": str(uuid4()), **fields},
+        )
+
+    def policy_receipt(self, submission_id, token="admin-token"):
+        return self.request(
+            "GET",
+            f"{BASE}/objects/submission",
+            query=urlencode({"submissionId": submission_id}),
+            token=token,
+        )
+
+    def test_policy_receipt_is_idempotent_and_does_not_read_todays_object(self):
+        path = f"{BASE}/objects/namingPolicies"
+        status, projection = self.request("GET", f"{path}/A/copy")
+        self.assertEqual(status, 200, projection)
+        command = {
+            **self.wire_authority(),
+            "submissionId": str(uuid4()),
+            "sourceId": "A",
+            "object": projection["object"],
+        }
+        before = self.configuration.active()
+        status, published = self.request("POST", path, command)
+        self.assertEqual(status, 200, published)
+        self.assertEqual(self.request("POST", path, command), (200, published))
+        self.assertEqual(
+            self.configuration.active().revision_sequence,
+            before.revision_sequence + 1,
+        )
+        changed = {**command, "object": {**command["object"], "name": "Different"}}
+        self.assertEqual(self.request("POST", path, changed)[1]["state"], "MISMATCH")
+        self.assertEqual(
+            self.request("POST", f"{BASE}/objects/metadataPolicies", command)[1]["state"],
+            "MISMATCH",
+        )
+        self.assertEqual(
+            self.policy_receipt(command["submissionId"], "viewer-token")[1]["state"], "UNRESOLVED"
+        )
+        object_id = command["object"]["id"]
+        self.assertEqual(self.policy_command("DELETE", f"namingPolicies/{object_id}")[0], 200)
+        with patch.object(self.configuration, "active", return_value=None):
+            self.assertEqual(self.policy_receipt(command["submissionId"]), (200, published))
+            self.assertEqual(self.request("POST", path, command), (200, published))
+        audits = [
+            audit
+            for audit in self.config_repo.list_recent_command_audits(("activate",), limit=30)
+            if audit.action == "activate"
+            and audit.after.get("objectChange", {}).get("policySubmissionId")
+            == command["submissionId"]
+        ]
+        self.assertEqual(len(audits), 1)
+        self.assertEqual(audits[0].actor, "admin")
+        self.assert_no_secret_value(audits[0].after, where="policy receipt audit")
+        self.assertEqual([], self.provider_calls)
+        self.assertEqual((), self.runtime_repository.list_tasks())
+
+    def test_policy_refusals_preserve_active_and_bind_to_original_command(self):
+        path = f"{BASE}/objects/namingPolicies"
+        _, projection = self.request("GET", f"{path}/A/copy")
+        object_ = projection["object"]
+        authority = self.wire_authority()
+        before = self.configuration.active()
+        command = {**authority, "submissionId": str(uuid4()), "object": object_}
+        status, denied = self.request("POST", path, command, token="viewer-token")
+        self.assertEqual(status, 403, denied)
+        self.assertEqual(
+            self.policy_receipt(command["submissionId"], "viewer-token")[1]["failure"]["code"],
+            "forbidden",
+        )
+        for document, expected in (
+            ({"sourceId": "A", "object": {**object_, "id": "A"}}, "rules_duplicate"),
+            ({"sourceId": "gone", "object": object_}, "rules_object_not_found"),
+            ({"object": {**object_, "filenameTemplate": "{unknown}"}}, "rules_invalid_field"),
+        ):
+            with self.subTest(expected=expected):
+                status, refusal = self.policy_command("POST", "namingPolicies", **document)
+                self.assertGreaterEqual(status, 400)
+                self.assertEqual(refusal["failure"]["code"], expected)
+                self.assertEqual(self.policy_receipt(refusal["submissionId"]), (200, refusal))
+                self.assert_active_unchanged(before)
+        for target, method, problem, expected in (
+            (
+                self.config_repo,
+                "_insert_revision",
+                sqlite3.OperationalError("database full"),
+                "rules_persistence_failed",
+            ),
+            (
+                self.api,
+                "_build_runtime_binding",
+                RuntimeError("binding unavailable"),
+                "rules_runtime_failed",
+            ),
+            (self.configuration, "active", None, "configuration_unavailable"),
+        ):
+            with self.subTest(expected=expected):
+                body = {**authority, "submissionId": str(uuid4()), "object": object_}
+                with patch.object(target, method, side_effect=problem, return_value=None):
+                    status, refusal = self.request("POST", path, body)
+                self.assertEqual(status, 503, refusal)
+                self.assertEqual(refusal["failure"]["code"], expected)
+                self.assertEqual(self.policy_receipt(refusal["submissionId"]), (200, refusal))
+                self.assert_active_unchanged(before)
+
+    def test_policy_disable_and_removal_use_distinct_reference_impact(self):
+        path = f"{BASE}/objects/namingPolicies/A"
+        _, blocked = self.request("GET", f"{path}/disable-impact")
+        self.assertTrue(blocked["references"]["removalBlocked"])
+        before = self.configuration.active()
+        status, refusal = self.policy_command(
+            "POST", "namingPolicies/A/state/disable", enabled=False
+        )
+        self.assertEqual(status, 409, refusal)
+        self.assertEqual(refusal["failure"]["code"], "rules_object_referenced")
+        self.assert_active_unchanged(before)
+        recognition_path = f"{BASE}/recognition-configurations"
+        for subject in {item["id"] for item in blocked["references"]["items"]}:
+            command = self.recognition_command("disable", subject=subject)
+            self.assertEqual(self.request("POST", recognition_path, command)[0], 200)
+        _, disabled = self.request("GET", f"{path}/disable-impact")
+        _, removal = self.request("GET", f"{path}/impact")
+        self.assertFalse(disabled["references"]["removalBlocked"])
+        self.assertTrue(removal["references"]["removalBlocked"])
+        status, success = self.policy_command(
+            "POST", "namingPolicies/A/state/disable", enabled=False
+        )
+        self.assertEqual(status, 200, success)
+        self.assertEqual(self.policy_receipt(success["submissionId"]), (200, success))
+        self.assertEqual(self.policy_command("DELETE", "namingPolicies/A")[0], 409)
+
     def test_recognition_publication_and_offline_flow_do_not_probe_target(self):
         endpoint = f"{BASE}/recognition-configurations"
         candidate = self.recognition_editor("edit", "C")["object"]

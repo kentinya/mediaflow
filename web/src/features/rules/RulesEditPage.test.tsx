@@ -7,14 +7,11 @@ import { rulesPayload } from "../../entities/rules/rules-workspace.test";
 import {
   namingEditProjectionPayload,
   formAuthorityPayload,
-  namingSaveSuccessPayload,
 } from "./rules-form-fixtures";
-import { __resetRuleDraftsForTests } from "./rules-workspace-labels";
 
 afterEach(() => {
   cleanup();
   authStore.clearToken();
-  __resetRuleDraftsForTests();
   vi.unstubAllGlobals();
 });
 
@@ -317,10 +314,8 @@ describe("RulesEditPage classification save recovery", () => {
 
     // The page-level refusal names the closed rule, its retained error and the
     // correction route; nothing was sent to the server.
-    expect(
-      await screen.findByText(/保存未生效:有 1 处输入未通过校验/),
-    ).toBeVisible();
-    expect(screen.getByText("分类规则 1 · 相对路径")).toBeVisible();
+    expect(await screen.findByText(/有 1 条内部规则未通过校验/)).toBeVisible();
+    expect(screen.getAllByText(/相对路径只能/).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "修正规则 1" })).toBeVisible();
     expect(calls.filter((call) => call.method !== "GET").length).toBe(
       mutatingBefore,
@@ -431,169 +426,6 @@ describe("RulesEditPage object identity", () => {
   });
 });
 
-describe("RulesEditPage restored-draft pairing against a newer read", () => {
-  // 乙 publishes a newer successor of the same object while 甲 keeps a draft
-  // composed against the older read (B54-01). The stub lets the page see the
-  // newer projection on the next open, exactly as a refresh would.
-  const v2Active = {
-    ...formAuthorityPayload.active,
-    revisionId: "22222222-2222-4222-8222-222222222222",
-    revisionSequence: 2,
-    version: 2,
-    digest: "2".repeat(64),
-  };
-  const v2Projection = {
-    ...namingEditProjectionPayload,
-    object: {
-      ...namingEditProjectionPayload.object,
-      description: "乙的新说明",
-    },
-    active: v2Active,
-  };
-
-  interface DraftHarness {
-    readonly puts: Record<string, unknown>[];
-    readonly state: {
-      projection: unknown;
-      authority: unknown;
-    };
-  }
-
-  function stubDraftJourney(): DraftHarness {
-    const harness: DraftHarness = {
-      puts: [],
-      state: {
-        projection: namingEditProjectionPayload,
-        authority: formAuthorityPayload,
-      },
-    };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        const method = (init?.method ?? "GET").toUpperCase();
-        const json = (payload: unknown, status = 200) =>
-          new Response(JSON.stringify(payload), {
-            status,
-            headers: { "Content-Type": "application/json" },
-          });
-        if (url.endsWith("/auth/principal"))
-          return json({ principal_id: "rules-principal-a" });
-        if (method === "PUT") {
-          harness.puts.push(
-            JSON.parse(String(init?.body)) as Record<string, unknown>,
-          );
-          return json(namingSaveSuccessPayload);
-        }
-        if (url.endsWith("/form-authority"))
-          return json(harness.state.authority);
-        if (url.endsWith("/inventory")) return json(rulesPayload);
-        if (url.includes("/objects/namingPolicies/A"))
-          return json(harness.state.projection);
-        return json({ error: { code: "not_found" } }, 404);
-      }),
-    );
-    return harness;
-  }
-
-  /** 甲 opens object C, replaces the name and leaves without an explicit save. */
-  async function leaveDraft(input: string): Promise<void> {
-    authStore.setToken("rules-token");
-    renderApp("/rules/edit/namingPolicies/A");
-    const dialog = await screen.findByRole("dialog", {
-      name: "编辑命名规则 · Movie naming",
-    });
-    const user = userEvent.setup();
-    const name = within(dialog).getByLabelText(/^名称/) as HTMLInputElement;
-    await user.clear(name);
-    await user.type(name, input);
-    expect(name.value).toBe(input);
-    cleanup();
-  }
-
-  it("blocks the restored draft until adopting the current value keeps 乙's publication", async () => {
-    const harness = stubDraftJourney();
-    await leaveDraft("候选甲");
-
-    // 乙 published a successor; 甲 refreshes and reconnects on the same route.
-    harness.state.projection = v2Projection;
-    harness.state.authority = { ...formAuthorityPayload, active: v2Active };
-    authStore.setToken("rules-token");
-    renderApp("/rules/edit/namingPolicies/A");
-    const dialog = await screen.findByRole("dialog", {
-      name: "编辑命名规则 · Movie naming",
-    });
-    // The restored input is visible pairing with its own older read, and the
-    // decision is demanded before anything could be published.
-    expect(within(dialog).getByLabelText(/^名称/)).toHaveValue("候选甲");
-    const panel = await within(dialog).findByTestId("rules-verify-panel");
-    expect(panel).toHaveTextContent("恢复的输入需要先核对当前值");
-    expect(within(dialog).getByLabelText(/^说明/)).toHaveValue(
-      "Movie naming settings",
-    );
-    const save = within(dialog).getByRole("button", { name: "保存" });
-    expect(save).toBeDisabled();
-    expect(harness.puts).toHaveLength(0);
-
-    // Adopting the current value keeps 乙's description under the v2 pairing.
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "采用当前值" }),
-    );
-    await waitFor(() =>
-      expect(within(dialog).queryByTestId("rules-verify-panel")).toBeNull(),
-    );
-    expect(within(dialog).getByLabelText(/^名称/)).toHaveValue("Movie naming");
-    expect(within(dialog).getByLabelText(/^说明/)).toHaveValue("乙的新说明");
-    await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(harness.puts).toHaveLength(1));
-    const body = harness.puts[0] as {
-      expectedVersion: number;
-      object: Record<string, unknown>;
-    };
-    expect(body.expectedVersion).toBe(2);
-    expect(body.object.name).toBe("Movie naming");
-    expect(body.object.description).toBe("乙的新说明");
-  });
-
-  it("submits the kept input only after the explicit re-check pairs it with the newer read", async () => {
-    const harness = stubDraftJourney();
-    await leaveDraft("候选甲");
-
-    harness.state.projection = v2Projection;
-    harness.state.authority = { ...formAuthorityPayload, active: v2Active };
-    authStore.setToken("rules-token");
-    renderApp("/rules/edit/namingPolicies/A");
-    const dialog = await screen.findByRole("dialog", {
-      name: "编辑命名规则 · Movie naming",
-    });
-    await within(dialog).findByTestId("rules-verify-panel");
-    const save = within(dialog).getByRole("button", { name: "保存" });
-    expect(save).toBeDisabled();
-
-    // Keeping the input re-pairs the baseline with the fresh Active read in
-    // one visible step; only then may the same candidate be published.
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "保留输入,重新复核" }),
-    );
-    await waitFor(() =>
-      expect(within(dialog).queryByTestId("rules-verify-panel")).toBeNull(),
-    );
-    expect(within(dialog).getByLabelText(/^名称/)).toHaveValue("候选甲");
-    expect(within(dialog).getByRole("button", { name: "保存" })).toBeEnabled();
-    await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(harness.puts).toHaveLength(1));
-    const body = harness.puts[0] as {
-      expectedVersion: number;
-      object: Record<string, unknown>;
-    };
-    expect(body.expectedVersion).toBe(2);
-    expect(body.object.name).toBe("候选甲");
-    // The kept candidate is submitted as it was kept — the decided pairing,
-    // never a mix of the old input under a silently swapped baseline.
-    expect(body.object.description).toBe("Movie naming settings");
-  });
-});
-
 describe("RulesEditPage single-item test after a second administrator publishes (B54-06)", () => {
   const v2Active = {
     ...formAuthorityPayload.active,
@@ -604,6 +436,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
   };
   const v2Projection = {
     ...namingEditProjectionPayload,
+    subjectDigest: "2".repeat(64),
     object: {
       ...namingEditProjectionPayload.object,
       description: "乙的新说明",
@@ -658,6 +491,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
         if (method === "PUT") {
           const body = JSON.parse(String(init?.body)) as {
             expectedVersion?: unknown;
+            submissionId: string;
           };
           harness.puts.push(
             JSON.parse(String(init?.body)) as Record<string, unknown>,
@@ -666,10 +500,18 @@ describe("RulesEditPage single-item test after a second administrator publishes 
           // the current Active stays intact.
           if (body.expectedVersion !== currentVersion())
             return json(
-              { error: { code: "configuration_version_conflict" } },
+              {
+                state: "NOT_COMMITTED",
+                submissionId: body.submissionId,
+                failure: { code: "configuration_version_conflict" },
+              },
               409,
             );
-          return json(namingSaveSuccessPayload);
+          return json({
+            state: "COMMITTED",
+            submissionId: body.submissionId,
+            revisionId: "new-revision",
+          });
         }
         if (url.includes("/analysis/")) {
           const body = JSON.parse(String(init?.body)) as {
@@ -719,130 +561,68 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     return { dialog, user: userEvent.setup() };
   }
 
-  it("adopts the verified v2 value without submitting a local test", async () => {
+  it("shows the other publication before adoption without writing or testing", async () => {
     const harness = stubConflictJourney();
     const { dialog, user } = await openAtV1(harness);
-
-    // 甲 saves with the v1 baseline and is genuinely refused (409).
-    await user.click(within(dialog).getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(harness.puts).toHaveLength(1));
-    expect(
-      (harness.puts[0] as { expectedVersion: number }).expectedVersion,
-    ).toBe(1);
-    expect(
-      await within(dialog).findByText(/保存被拒绝:当前 Active 已变化/),
-    ).toBeVisible();
-    // Nothing may run a local test before the context is verified.
-    expect(harness.analyses).toHaveLength(0);
-
-    // The explicit verification reads both documents at v2…
-    await user.click(
-      within(dialog).getByRole("button", { name: "读取当前 Active 核对" }),
-    );
-    expect(await within(dialog).findByText(/与原提交内容不同/)).toBeVisible();
-    await user.click(
-      within(dialog).getByRole("button", { name: "采用当前值" }),
-    );
-    await waitFor(() =>
-      expect(within(dialog).queryByTestId("rules-verify-panel")).toBeNull(),
-    );
-    expect(within(dialog).getByLabelText(/^说明/)).toHaveValue("乙的新说明");
+    const form = within(dialog);
+    await user.click(form.getByRole("button", { name: "保存" }));
+    await user.click(await form.findByRole("button", { name: "核对当前配置" }));
+    await user.click(await form.findByRole("button", { name: "查看当前值" }));
+    expect(form.getByLabelText(/^说明/)).toHaveValue("乙的新说明");
+    expect(form.getByRole("button", { name: "保存" })).toBeDisabled();
+    await user.click(form.getByRole("button", { name: "采用当前值" }));
+    expect(form.getByLabelText(/^说明/)).toHaveValue("乙的新说明");
     expect(harness.puts).toHaveLength(1);
-
-    // Adopting applies the verified v2 value and baseline together; it does
-    // not automatically run any check or Save.
-    expect(within(dialog).getByRole("button", { name: "保存" })).toBeEnabled();
-    expect(harness.puts).toHaveLength(1);
-    expect(harness.analyses).toHaveLength(0);
-    await user.click(within(dialog).getByRole("tab", { name: "单项测试" }));
-    expect(
-      await within(dialog).findByRole("button", { name: "测试该命名规则" }),
-    ).toBeVisible();
     expect(harness.analyses).toHaveLength(0);
   });
 
-  it("re-checks the kept input onto v2 and publishes once with that context", async () => {
+  it("retains input and sends again only when an unchanged object is rechecked", async () => {
     const harness = stubConflictJourney();
-    authStore.setToken("rules-token");
-    renderApp("/rules/edit/namingPolicies/A");
-    const dialog = await screen.findByRole("dialog", {
-      name: "编辑命名规则 · Movie naming",
-    });
-    const user = userEvent.setup();
-
-    // 乙 publishes v2; 甲's equally-sized Save with the v1 baseline is refused.
-    harness.state.projection = v2Projection;
-    harness.state.authority = v2Authority;
-    await user.click(within(dialog).getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(harness.puts).toHaveLength(1));
-    expect(
-      await within(dialog).findByText(/保存被拒绝:当前 Active 已变化/),
-    ).toBeVisible();
-
-    await user.click(
-      within(dialog).getByRole("button", { name: "读取当前 Active 核对" }),
-    );
-    expect(await within(dialog).findByText(/与原提交内容不同/)).toBeVisible();
-    await user.click(
-      within(dialog).getByRole("button", { name: "保留输入,重新复核" }),
-    );
-    await waitFor(() =>
-      expect(within(dialog).queryByTestId("rules-verify-panel")).toBeNull(),
-    );
-
-    // The candidate is unchanged; only the re-checked Active context moved.
-    expect(within(dialog).getByRole("button", { name: "保存" })).toBeEnabled();
-    expect(harness.analyses).toHaveLength(0);
-    await user.click(within(dialog).getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(harness.puts).toHaveLength(2));
-    const published = harness.puts[1] as {
-      expectedVersion: number;
-      object: Record<string, unknown>;
+    const { dialog, user } = await openAtV1(harness);
+    harness.state.projection = {
+      ...namingEditProjectionPayload,
+      active: v2Active,
     };
-    expect(published.expectedVersion).toBe(2);
-    expect(published.object.description).toBe("Movie naming settings");
-    expect(harness.analyses).toHaveLength(0);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(await screen.findByText(/已发布为新的 Active/)).toBeVisible();
+    const form = within(dialog);
+    await user.clear(form.getByLabelText(/^名称/));
+    await user.type(form.getByLabelText(/^名称/), "retained");
+    await user.click(form.getByRole("button", { name: "保存" }));
+    await user.click(await form.findByRole("button", { name: "核对当前配置" }));
+    expect(await form.findByText(/已核对当前配置/)).toBeVisible();
+    expect(form.getByLabelText(/^名称/)).toHaveValue("retained");
+    expect(harness.puts).toHaveLength(1);
+    await user.click(form.getByRole("tab", { name: "单项测试" }));
+    await user.click(form.getByRole("button", { name: "测试该命名规则" }));
+    await waitFor(() =>
+      expect(harness.analyses[0]).toMatchObject({
+        expectedVersion: 2,
+        expectedRevisionId: v2Active.revisionId,
+        values: { name: "retained" },
+      }),
+    );
+    await user.click(form.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(harness.puts).toHaveLength(2));
+    expect(harness.puts[1]).toMatchObject({
+      expectedVersion: 2,
+      expectedDigest: v2Active.digest,
+    });
   });
 
-  it("keeps a racing verification pending instead of stitching two Active readings", async () => {
+  it("does not pair an object and form authority from different publications", async () => {
     const harness = stubConflictJourney();
     const { dialog, user } = await openAtV1(harness);
-
-    await user.click(within(dialog).getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(harness.puts).toHaveLength(1));
-
-    // The verification pass reads the form authority at v2 and the object at
-    // v1: the same race the guidance called out for B54-06.
+    const form = within(dialog);
+    await user.click(form.getByRole("button", { name: "保存" }));
     harness.divergingReads = true;
-    await user.click(
-      within(dialog).getByRole("button", { name: "读取当前 Active 核对" }),
-    );
-    expect(
-      await within(dialog).findByText(/两次读取不能拼成同一套/),
-    ).toBeVisible();
-    expect(harness.analyses).toHaveLength(0);
-    expect(
-      within(dialog).queryByRole("button", { name: "采用当前值" }),
-    ).toBeNull();
-    expect(
-      within(dialog).queryByRole("button", { name: "保留输入,重新复核" }),
-    ).toBeNull();
+    await user.click(await form.findByRole("button", { name: "核对当前配置" }));
+    expect(await form.findByText(/未能核对当前配置/)).toBeVisible();
+    expect(form.getByRole("button", { name: "保存" })).toBeDisabled();
     expect(harness.puts).toHaveLength(1);
-
-    // After both reads line up again, the explicit re-check yields exactly
-    // the adoptable v2 context — no decision was taken from the race.
     harness.divergingReads = false;
-    await user.click(within(dialog).getByRole("button", { name: "重新核对" }));
-    expect(await within(dialog).findByText(/与原提交内容不同/)).toBeVisible();
-    await user.click(
-      within(dialog).getByRole("button", { name: "采用当前值" }),
-    );
-    await waitFor(() =>
-      expect(within(dialog).queryByTestId("rules-verify-panel")).toBeNull(),
-    );
-    expect(within(dialog).getByLabelText(/^说明/)).toHaveValue("乙的新说明");
+    await user.click(form.getByRole("button", { name: "核对当前配置" }));
+    await user.click(await form.findByRole("button", { name: "查看当前值" }));
+    await user.click(form.getByRole("button", { name: "采用当前值" }));
+    expect(form.getByLabelText(/^说明/)).toHaveValue("乙的新说明");
     expect(harness.puts).toHaveLength(1);
     expect(harness.analyses).toHaveLength(0);
   });

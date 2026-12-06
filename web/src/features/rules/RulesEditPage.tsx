@@ -22,7 +22,6 @@ import {
   type RulesPolicyFamily,
 } from "../../entities/rules/rules-workspace";
 import { isRulesObjectId } from "../../shared/api/api-client";
-import { RULE_RETURN_TO_LABEL } from "./rules-workspace-labels";
 import { RulesWorkspacePage } from "./RulesWorkspacePage";
 import type { RulesCardSession } from "./rules-card-session";
 
@@ -45,7 +44,7 @@ export function RulesEditPage() {
         <p>
           编辑路由的分类或对象 ID 不符合后端规则身份契约;Active 未发生任何变化。
         </p>
-        <Link to="/rules">{RULE_RETURN_TO_LABEL}</Link>
+        <Link to="/rules">返回整理规则清单</Link>
       </section>
     );
   }

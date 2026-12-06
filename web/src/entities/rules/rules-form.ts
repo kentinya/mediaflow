@@ -830,6 +830,8 @@ export interface RuleObjectProjection {
   readonly nextAction: string | null;
   /** The real source object's name on a copy projection, when the backend sends it. */
   readonly sourceName: string | null;
+  readonly sourceId: string | null;
+  readonly subjectDigest: string | null;
 }
 
 function normalizeImpact(value: unknown): RuleReferenceImpact {
@@ -940,6 +942,19 @@ export function normalizeRuleObjectProjection(
       320,
     ),
     sourceName,
+    sourceId:
+      sourceRef == null
+        ? null
+        : normalizeOptionalText(
+            readRecord(sourceRef, "rulesObject.source").id,
+            "rulesObject.source.id",
+            128,
+          ),
+    subjectDigest: normalizeOptionalText(
+      source.subjectDigest,
+      "rulesObject.subjectDigest",
+      128,
+    ),
   };
 }
 

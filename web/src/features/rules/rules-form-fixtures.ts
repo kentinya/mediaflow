@@ -369,6 +369,7 @@ export const saveSuccessPayload = {
 };
 
 export const namingEditProjectionPayload = {
+  subjectDigest: "1".repeat(64),
   family: "namingPolicies",
   object: {
     ...formAuthorityPayload.families.find(

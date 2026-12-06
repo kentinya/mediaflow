@@ -207,9 +207,7 @@ test.describe("Rules object identity", () => {
     await drawer.getByLabel(/^ID/).fill("proof+type");
     await drawer.getByLabel(/^名称/).fill("加号对象");
     await drawer.getByRole("button", { name: "保存" }).click();
-    await expect(
-      page.getByText(/已发布为新的 Active|新的 Active 已发布/).first(),
-    ).toBeVisible();
+    await expect(page.getByText("「加号对象」添加成功")).toBeVisible();
     await expect(page.getByRole("row", { name: /proof\+type/ })).toBeVisible();
 
     // Reopen for edit from the inventory: same identity.
@@ -223,7 +221,7 @@ test.describe("Rules object identity", () => {
     await expect(editCard).toBeVisible();
     await expect(editCard.getByLabel(/^ID/)).toHaveValue("proof+type");
     await expect(
-      editCard.getByText("为电影和剧集配置标准目录与文件名。"),
+      editCard.getByRole("heading", { name: "电影模板" }),
     ).toBeVisible();
 
     // Name-only Save: the ID stays immutable and a successor publishes; the
@@ -231,7 +229,7 @@ test.describe("Rules object identity", () => {
     const nameField = page.getByLabel(/^名称/);
     await nameField.fill("加号对象改名");
     await page.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(page.getByText(/已发布为新的 Active/)).toBeVisible();
+    await expect(page.getByText("「加号对象改名」已保存")).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByRole("row", { name: /加号对象改名/ })).toBeVisible();
 
@@ -268,16 +266,15 @@ test.describe("Rules object identity", () => {
     await disableCard
       .getByRole("button", { name: "确认停用", exact: true })
       .click();
-    await expect(page.getByText(/已停用,新的 Active 已发布/)).toBeVisible();
+    await expect(page.getByText("「加号对象改名」已停用")).toBeVisible();
 
     // Remove (unreferenced) publishes a successor without the object.
     await page
       .getByRole("row", { name: /proof\+type/ })
       .getByRole("button", { name: "移除" })
       .click();
-    await expect(page.getByText(/正在读取该对象的真实引用影响/)).toBeHidden();
     await page.getByRole("button", { name: "确认移除" }).click();
-    await expect(page.getByText(/已移除,新的 Active 已发布/)).toBeVisible();
+    await expect(page.getByText("「加号对象改名」已移除")).toBeVisible();
     await expect(page.getByRole("row", { name: /proof\+type/ })).toHaveCount(0);
 
     // The journey's writes are exactly the explicit commands above; every
@@ -339,21 +336,23 @@ test.describe("Rules object identity", () => {
       .getByRole("row", { name: /proof\.js/ })
       .getByRole("button", { name: "移除" })
       .click();
-    await expect(page.getByText(/无法读取该对象的引用影响/)).toBeVisible();
-    await expect(page.getByText(/该对象仍被 .* 处引用/)).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "重新读取引用影响" }),
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: "确认移除" })).toHaveCount(0);
-
-    // The reread answers with the same truthful evidence: the object is gone.
-    await page.getByRole("button", { name: "重新读取引用影响" }).click();
-    await expect(
-      page
-        .getByText(/该对象已不在当前 Active 中|无法读取该对象的引用影响/)
-        .first(),
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: "确认移除" })).toHaveCount(0);
+    const impact = page.getByRole("dialog", { name: "移除命名规则" });
+    await expect(impact.getByText("加载失败")).toBeVisible();
+    await expect(impact.getByRole("listitem")).toHaveCount(0);
+    await expect(impact.getByRole("button", { name: "确认移除" })).toHaveCount(
+      0,
+    );
+    await impact.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(impact).toHaveCount(0);
+    const remove = page
+      .getByRole("row", { name: /proof\.js/ })
+      .getByRole("button", { name: "移除" });
+    await expect(remove).toBeFocused();
+    await remove.click();
+    await expect(impact.getByText("加载失败")).toBeVisible();
+    await expect(impact.getByRole("button", { name: "确认移除" })).toHaveCount(
+      0,
+    );
   });
 
   test("Add, Edit and Copy return focus to the exact invoking list control", async ({

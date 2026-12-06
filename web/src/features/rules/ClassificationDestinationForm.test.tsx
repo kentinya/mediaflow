@@ -5,7 +5,6 @@ import { authStore } from "../../shared/api/auth-store";
 import { renderApp } from "../../../tests/utils";
 import { rulesPayload } from "../../entities/rules/rules-workspace.test";
 import { formAuthorityPayload } from "./rules-form-fixtures";
-import { __resetRuleDraftsForTests } from "./rules-workspace-labels";
 
 afterEach(() => {
   cleanup();
@@ -13,7 +12,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   // Correctable drafts are per (family, object) and survive a remount by design,
   // so each case starts from a clean draft state.
-  __resetRuleDraftsForTests();
 });
 
 const REVISED_POLICY = {
@@ -216,9 +214,7 @@ describe("classification destination authoring", () => {
     await user.clear(name);
     await user.type(name, "尚未添加的国漫");
     await user.click(within(subdialog).getByRole("button", { name: "取消" }));
-    expect(
-      within(subdialog).getByText(/有尚未添加到外层草稿的规则修改/),
-    ).toBeVisible();
+    expect(within(subdialog).getByText("这条规则尚未添加。")).toBeVisible();
     await user.click(
       within(subdialog).getByRole("button", { name: "继续编辑" }),
     );

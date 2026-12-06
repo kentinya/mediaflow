@@ -6,7 +6,7 @@ import json
 import os
 import re
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import Enum
@@ -1800,6 +1800,13 @@ class MediaFlowApi:
         recognition_submission_route = (method == "POST" and parts == recognition_path) or (
             method == "GET" and parts == [*recognition_path, "submission"]
         )
+        policy_path = ["api", "operations", "rules", "objects"]
+        policy_submission_route = (method == "GET" and parts == [*policy_path, "submission"]) or (
+            method in {"POST", "PUT", "DELETE"}
+            and parts[:4] == policy_path
+            and len(parts) >= 5
+            and parts[4] in RULE_WORKSPACE_FAMILIES
+        )
         automation_definition_route = parts[:3] == [
             "api",
             "automation",
@@ -1867,6 +1874,7 @@ class MediaFlowApi:
         if (
             not configuration_route
             and not recognition_submission_route
+            and not policy_submission_route
             and not management_readiness_route
             and not automation_definition_route
             and not task_read_route
@@ -8628,11 +8636,13 @@ class MediaFlowApi:
             if len(parts) == 5 and parts[3] == "previews":
                 return f"/api/operations/rules/previews/{parts[4]}"
             if parts[3] == "objects":
+                if parts[4:] == ["submission"]:
+                    return "/api/operations/rules/objects/submission"
                 if len(parts) == 5:
                     return "/api/operations/rules/objects/{family}"
                 if len(parts) == 6:
                     return "/api/operations/rules/objects/{family}/{id}"
-                if len(parts) == 7 and parts[6] in {"copy", "impact"}:
+                if len(parts) == 7 and parts[6] in {"copy", "impact", "disable-impact"}:
                     return f"/api/operations/rules/objects/{{family}}/{{id}}/{parts[6]}"
                 if len(parts) == 8 and parts[6] == "state" and parts[7] in {"enable", "disable"}:
                     return f"/api/operations/rules/objects/{{family}}/{{id}}/state/{parts[7]}"
@@ -15881,6 +15891,22 @@ class MediaFlowApi:
             return self._rules_analysis_command(parts, environ, start_response, principal)
         if parts == ["api", "operations", "rules", "complete-flow"] and method == "POST":
             return self._rules_complete_flow_command(environ, start_response, principal)
+        if parts == ["api", "operations", "rules", "objects", "submission"] and method == "GET":
+            self._require(principal, ApiPermission.READ)
+            query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
+            if set(query) != {"submissionId"} or len(query["submissionId"]) != 1:
+                raise ValueError("rules policy outcome requires exactly one submissionId")
+            submission = RecognitionSubmission(
+                principal.principal_id, query["submissionId"][0], scope="rules-policy"
+            )
+            return self._response(
+                start_response,
+                200,
+                {
+                    **submission.read(self._configuration_service),
+                    "submissionId": submission.submission_id,
+                },
+            )
         if len(parts) >= 5 and parts[3] == "objects" and parts[4] in RULE_WORKSPACE_FAMILIES:
             return self._rules_object_command(parts, method, environ, start_response, principal)
         if len(parts) >= 4 and parts[3] == "objects":
@@ -16487,18 +16513,7 @@ class MediaFlowApi:
                     start_response, 405, "method_not_allowed", "POST required for a new object"
                 )
             self._require_empty_query(environ, "rules object Save")
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            document = self._document(environ)
-            value, authority = self._rules_command_envelope(document, None)
-            return self._rules_publish(
-                start_response,
-                principal,
-                family=family,
-                object_id=None,
-                value=value,
-                authority=authority,
-            )
+            return self._rules_object_write(start_response, principal, environ, family)
         if len(parts) == 6:
             object_id = parts[5]
             if method == "GET":
@@ -16508,33 +16523,10 @@ class MediaFlowApi:
                     start_response,
                     lambda: self._rules_workspace.edit_projection(family, object_id),
                 )
-            if method == "PUT":
-                self._require_empty_query(environ, "rules object edit")
-                self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-                self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-                document = self._document(environ)
-                value, authority = self._rules_command_envelope(document, object_id)
-                return self._rules_publish(
-                    start_response,
-                    principal,
-                    family=family,
-                    object_id=object_id,
-                    value=value,
-                    authority=authority,
-                )
-            if method == "DELETE":
-                self._require_empty_query(environ, "rules object removal")
-                self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-                self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-                document = self._document(environ)
-                authority = self._rules_command_envelope(document, object_id, object=False)[1]
-                return self._rules_publish(
-                    start_response,
-                    principal,
-                    family=family,
-                    object_id=object_id,
-                    value=None,
-                    authority=authority,
+            if method in {"PUT", "DELETE"}:
+                self._require_empty_query(environ, "rules object command")
+                return self._rules_object_write(
+                    start_response, principal, environ, family, object_id, save=method == "PUT"
                 )
             return self._error(
                 start_response,
@@ -16542,7 +16534,7 @@ class MediaFlowApi:
                 "method_not_allowed",
                 "GET, PUT or DELETE required for one rules object",
             )
-        if len(parts) == 7 and parts[6] in {"copy", "impact"}:
+        if len(parts) == 7 and parts[6] in {"copy", "impact", "disable-impact"}:
             if method != "GET":
                 return self._error(
                     start_response, 405, "method_not_allowed", "GET required for a candidate read"
@@ -16552,35 +16544,127 @@ class MediaFlowApi:
                 "rules object copy candidate" if parts[6] == "copy" else "rules object impact",
             )
             self._require(principal, ApiPermission.READ)
-            produce = (
-                self._rules_workspace.copy_projection
-                if parts[6] == "copy"
-                else self._rules_workspace.removal_impact
-            )
-            return self._rules_document(start_response, lambda: produce(family, parts[5]))
+
+            def produce():
+                if parts[6] == "copy":
+                    return self._rules_workspace.copy_projection(family, parts[5])
+                return self._rules_workspace.removal_impact(
+                    family, parts[5], disabling=parts[6] == "disable-impact"
+                )
+
+            return self._rules_document(start_response, produce)
         if len(parts) == 8 and parts[6] == "state" and parts[7] in {"enable", "disable"}:
             if method != "POST":
                 return self._error(
                     start_response, 405, "method_not_allowed", "POST required for a state change"
                 )
             self._require_empty_query(environ, "rules object state change")
+            return self._rules_object_write(
+                start_response,
+                principal,
+                environ,
+                family,
+                parts[5],
+                save=False,
+                state=parts[7] == "enable",
+            )
+        return self._error(start_response, 404, "not_found", "route was not found")
+
+    def _rules_object_write(
+        self, start_response, principal, environ, family, object_id=None, *, save=True, state=None
+    ):
+        document = self._document(environ)
+        if "submissionId" not in document:
             self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
             self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            document = self._document(environ)
-            enabled = parts[7] == "enable"
-            authority = self._rules_command_envelope(
-                document, parts[5], object=False, enabled=enabled
-            )[1]
+            value, authority = self._rules_command_envelope(
+                document, object_id, object=save, enabled=state
+            )
             return self._rules_publish(
                 start_response,
                 principal,
                 family=family,
-                object_id=parts[5],
-                value=None,
+                object_id=object_id,
+                value=value,
                 authority=authority,
-                state=enabled,
+                state=state,
             )
-        return self._error(start_response, 404, "not_found", "route was not found")
+
+        submission = RecognitionSubmission(
+            principal.principal_id, document.pop("submissionId"), scope="rules-policy"
+        )
+        source_id = document.get("sourceId")
+        action = (
+            ("enable" if state else "disable")
+            if state is not None
+            else "remove"
+            if not save
+            else "edit"
+            if object_id is not None
+            else "copy"
+            if "sourceId" in document
+            else "create"
+        )
+        context = submission.context(
+            {
+                "family": family,
+                "objectId": object_id,
+                "action": action,
+                "command": document,
+            }
+        )
+        managed = self._configuration_service
+        try:
+            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
+            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
+        except ApiPermissionDenied:
+            submission.refuse(managed, context, {"code": "forbidden", "status": 403})
+            raise
+
+        result = submission.read(managed, request_digest=context["requestDigest"])
+        if result["state"] == "UNRESOLVED":
+            try:
+                if action == "copy":
+                    if not isinstance(source_id, str):
+                        raise ValueError("copy requires a sourceId")
+                    document.pop("sourceId")
+                value, authority = self._rules_command_envelope(
+                    document, object_id, object=save, enabled=state
+                )
+                revision = self._rules_publish(
+                    start_response,
+                    principal,
+                    family=family,
+                    object_id=object_id,
+                    value=value,
+                    authority=authority,
+                    state=state,
+                    source_id=source_id if action == "copy" else None,
+                    audit_id=submission.audit_id,
+                    audit_metadata={
+                        **context,
+                        "family": family,
+                        "sourceId": source_id if action == "copy" else None,
+                    },
+                )
+                result = {"state": "COMMITTED", "revisionId": revision.revision_id}
+            except (
+                RulesWorkspaceSaveError,
+                AutomationDefinitionSaveError,
+                ConfigurationActivationConflict,
+                ConfigurationVersionConflict,
+                RuntimeSnapshotUnavailable,
+                LookupError,
+                ValueError,
+            ) as error:
+                result = submission.refuse(managed, context, self._recognition_refusal(error))
+
+        status = {"COMMITTED": 200, "MISMATCH": 409, "UNRESOLVED": 503}.get(result["state"])
+        if status is None:
+            status = result["failure"]["status"]
+        return self._response(
+            start_response, status, {**result, "submissionId": submission.submission_id}
+        )
 
     @staticmethod
     def _recognition_configuration_query(environ: dict) -> str | None:
@@ -16707,8 +16791,18 @@ class MediaFlowApi:
         value: dict | None,
         authority: tuple[str, int, str],
         state: bool | None = None,
+        source_id: str | None = None,
+        audit_id: str | None = None,
+        audit_metadata: Mapping[str, object] | None = None,
     ):
         prepared: list[_ApiRuntimeBinding] = []
+        publication = {
+            "audit_id": audit_id,
+            "audit_metadata": audit_metadata,
+            "before_publish": lambda successor: prepared.append(
+                self._prepare_rules_binding_for_revision(successor)
+            ),
+        }
         with self._runtime_binding_lock:
             # Pin the process to the save-time Active before any successor work so a
             # failed Save leaves a usable old binding and a competing winner can be
@@ -16724,9 +16818,7 @@ class MediaFlowApi:
                         expected_revision_id=authority[0],
                         expected_version=authority[1],
                         expected_digest=authority[2],
-                        before_publish=lambda successor: prepared.append(
-                            self._prepare_rules_binding_for_revision(successor)
-                        ),
+                        **publication,
                     )
                 elif value is None:
                     revision = self._rules_workspace.remove_object(
@@ -16736,9 +16828,7 @@ class MediaFlowApi:
                         expected_revision_id=authority[0],
                         expected_version=authority[1],
                         expected_digest=authority[2],
-                        before_publish=lambda successor: prepared.append(
-                            self._prepare_rules_binding_for_revision(successor)
-                        ),
+                        **publication,
                     )
                 else:
                     revision = self._rules_workspace.save_object(
@@ -16749,9 +16839,8 @@ class MediaFlowApi:
                         expected_version=authority[1],
                         expected_digest=authority[2],
                         object_id=object_id,
-                        before_publish=lambda successor: prepared.append(
-                            self._prepare_rules_binding_for_revision(successor)
-                        ),
+                        source_id=source_id,
+                        **publication,
                     )
             except (ConfigurationActivationConflict, ConfigurationVersionConflict):
                 # The repository fences concurrency authoritatively: consume the
@@ -16773,6 +16862,8 @@ class MediaFlowApi:
                     next_action="refresh the current Active configuration and retry Save",
                 )
             self._publish_runtime_binding(prepared[0])
+        if audit_id is not None:
+            return revision
         # A create carries its new identity in the typed object rather than in the
         # route, so the echoed subject is resolved from the published successor itself.
         subject_id = object_id

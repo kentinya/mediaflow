@@ -74,6 +74,8 @@ function stubRulesRoutes(
 ) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith("/auth/principal"))
+      return new Response(JSON.stringify({ principal_id: "rules-test" }));
     if (url.endsWith("/form-authority"))
       return new Response(JSON.stringify(formAuthorityPayload));
     if (url.includes("/objects/"))
@@ -285,6 +287,8 @@ describe("Rules object-scoped local test", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        if (url.endsWith("/auth/principal"))
+          return new Response(JSON.stringify({ principal_id: "rules-test" }));
         if (url.endsWith("/form-authority"))
           return new Response(JSON.stringify(formAuthorityPayload));
         if (url.includes("/objects/"))
@@ -382,6 +386,8 @@ describe("Rules object-scoped local test", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        if (url.endsWith("/auth/principal"))
+          return new Response(JSON.stringify({ principal_id: "rules-test" }));
         if (url.endsWith("/form-authority"))
           return new Response(JSON.stringify(authority));
         if (url.includes("/inventory"))
@@ -514,6 +520,8 @@ describe("Rules object-scoped local test", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        if (url.endsWith("/auth/principal"))
+          return new Response(JSON.stringify({ principal_id: "rules-test" }));
         if (url.endsWith("/form-authority"))
           return new Response(JSON.stringify(authority));
         if (url.includes("/inventory"))
@@ -599,6 +607,8 @@ describe("Rules object-scoped local test", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        if (url.endsWith("/auth/principal"))
+          return new Response(JSON.stringify({ principal_id: "rules-test" }));
         if (url.endsWith("/form-authority")) {
           if (failNextAuthorityRead) {
             failNextAuthorityRead = false;

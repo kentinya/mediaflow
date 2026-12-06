@@ -131,10 +131,18 @@ describe("Rules workspace API", () => {
 
     const seenUrls: string[] = [];
     const fetchOk = vi.fn(async (input: RequestInfo | URL) => {
-      seenUrls.push(String(input));
+      const url = String(input);
+      seenUrls.push(url);
+      const id = decodeURIComponent(
+        url.split("/objects/namingPolicies/")[1].split("/")[0],
+      );
       return response({
         family: "namingPolicies",
-        object: { id: "proof+type", enabled: true },
+        object: {
+          id: url.endsWith("/copy") ? `${id}-copy` : id,
+          enabled: true,
+        },
+        source: url.endsWith("/copy") ? { id, name: id } : undefined,
         references: {
           total: 0,
           items: [],

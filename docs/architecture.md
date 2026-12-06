@@ -107,6 +107,14 @@ After a version refusal or
 reauthentication, the recognition form reads a new editor projection and can pair its
 retained input with that Active only when the original object or copy source is unchanged.
 
+The four policy families share this submission lifecycle through their existing object write
+routes. A supplied submission ID selects the exact receipt contract; calls without one retain
+their prior command contract. The policy receipt binds the actor, family, action, source/target,
+candidate and Active baseline; policy and recognition receipt identities use separate namespaces.
+Policy Copy checks its source in the pinned revision. Disable impact covers enabled recognition
+configurations; removal impact covers all references. Neither policy publication nor receipt reads
+probe Provider, Storage or deployment credentials.
+
 Runtime schema and store origin 62 mark this fresh-deployment format. The existing applicability
 check rejects previous stores and backups before opening them for writes. Tasks retain their original
 managed revision and destination within the new format.

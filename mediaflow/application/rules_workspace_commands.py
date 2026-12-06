@@ -1001,6 +1001,7 @@ class RulesWorkspaceCommandService:
         return {
             "family": family,
             "object": self._form_projection(spec, stored),
+            "subjectDigest": canonical_document_digest(stored),
             "references": self._impact(spec, stored, active),
             "active": active.summary(),
             "sideEffects": "none",
@@ -1031,6 +1032,7 @@ class RulesWorkspaceCommandService:
             "family": family,
             "object": values,
             "source": {"id": str(stored["id"]), "name": source_name},
+            "subjectDigest": canonical_document_digest(stored),
             "active": active.summary(),
             "sideEffects": "none",
             "nextAction": (
@@ -1038,14 +1040,16 @@ class RulesWorkspaceCommandService:
             ),
         }
 
-    def removal_impact(self, family: str, object_id: str) -> dict[str, object]:
+    def removal_impact(
+        self, family: str, object_id: str, *, disabling: bool = False
+    ) -> dict[str, object]:
         """Bounded reference impact that decides whether a removal is safe."""
 
         active, spec, stored = self._active_object(family, object_id, "removal impact")
         return {
             "family": family,
             "object": {"id": str(stored["id"]), "name": _bounded(stored.get("name"), 120)},
-            "references": self._impact(spec, stored, active),
+            "references": self._impact(spec, stored, active, disabling=disabling),
             "active": active.summary(),
             "sideEffects": "none",
         }
@@ -1064,7 +1068,10 @@ class RulesWorkspaceCommandService:
         expected_version: int,
         expected_digest: str,
         object_id: str | None = None,
+        source_id: str | None = None,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
+        audit_id: str | None = None,
+        audit_metadata: Mapping[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Validate and atomically activate one focused create/edit successor.
 
@@ -1081,12 +1088,21 @@ class RulesWorkspaceCommandService:
             spec,
             candidate,
             object_id=object_id,
+            source_id=source_id,
             actor=actor,
             expected_revision_id=expected_revision_id,
             expected_version=expected_version,
             expected_digest=expected_digest,
             before_publish=before_publish,
-            audit_action="rules_edit" if object_id is not None else "rules_create",
+            audit_action=(
+                "rules_edit"
+                if object_id is not None
+                else "rules_copy"
+                if source_id is not None
+                else "rules_create"
+            ),
+            audit_id=audit_id,
+            audit_metadata=audit_metadata,
         )
 
     def set_enabled(
@@ -1100,6 +1116,8 @@ class RulesWorkspaceCommandService:
         expected_version: int,
         expected_digest: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
+        audit_id: str | None = None,
+        audit_metadata: Mapping[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Publish one explicit enabled-state successor for an exact Active object."""
 
@@ -1128,7 +1146,24 @@ class RulesWorkspaceCommandService:
             expected_version=expected_version,
             expected_digest=expected_digest,
             action="enable" if enabled else "disable",
+            check_missing_first=audit_id is not None,
         )
+        if (
+            audit_id is not None
+            and not enabled
+            and self._impact(spec, stored, active, disabling=True)["removalBlocked"]
+        ):
+            raise RulesWorkspaceSaveError(
+                "rules_object_referenced",
+                "the rules object is still referenced by an enabled recognition configuration",
+                status=409,
+                object_kind=spec.family,
+                object_id=object_id,
+                stage="reference",
+                durable_state="active_unchanged",
+                side_effects="none",
+                next_action="repoint the enabled recognition configurations before disabling",
+            )
         value = self._form_projection(spec, stored)
         value["enabled"] = enabled
         return self._publish(
@@ -1141,7 +1176,13 @@ class RulesWorkspaceCommandService:
             expected_digest=active.digest,
             before_publish=before_publish,
             audit_action="rules_enable" if enabled else "rules_disable",
-            audit_metadata={"surface": "rules", "family": spec.family, "enabled": enabled},
+            audit_id=audit_id,
+            audit_metadata={
+                "surface": "rules",
+                "family": spec.family,
+                "enabled": enabled,
+                **(audit_metadata or {}),
+            },
         )
 
     def remove_object(
@@ -1154,6 +1195,8 @@ class RulesWorkspaceCommandService:
         expected_version: int,
         expected_digest: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
+        audit_id: str | None = None,
+        audit_metadata: Mapping[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Remove one unreferenced object through the same checked publication path."""
 
@@ -1165,6 +1208,7 @@ class RulesWorkspaceCommandService:
             expected_version=expected_version,
             expected_digest=expected_digest,
             action="remove",
+            check_missing_first=audit_id is not None,
         )
         evidence = self._reference_evidence(spec, object_id, active)
         if evidence.total:
@@ -1201,7 +1245,13 @@ class RulesWorkspaceCommandService:
             expected_digest=active.digest,
             before_publish=before_publish,
             audit_action="rules_remove",
-            audit_metadata={"surface": "rules", "family": spec.family, "removed": object_id},
+            audit_id=audit_id,
+            audit_metadata={
+                "surface": "rules",
+                "family": spec.family,
+                "removed": object_id,
+                **(audit_metadata or {}),
+            },
         )
 
     # ------------------------------------------------------------------
@@ -1222,6 +1272,7 @@ class RulesWorkspaceCommandService:
         audit_action: str,
         audit_metadata: Mapping[str, object] | None = None,
         audit_id: str | None = None,
+        source_id: str | None = None,
     ) -> ManagedConfigurationRevision:
         delete = candidate is None
         if not delete and object_id is not None:
@@ -1240,6 +1291,10 @@ class RulesWorkspaceCommandService:
                 )
 
         active = self._capture_active(spec, "save")
+        subject_id = source_id if source_id is not None else object_id
+        if audit_id is not None and subject_id is not None:
+            self._identifier(spec, subject_id, "save")
+            self._stored_object(active, spec, subject_id)
         self._assert_current_authority(
             spec, active, expected_revision_id, expected_version, expected_digest
         )
@@ -1538,9 +1593,16 @@ class RulesWorkspaceCommandService:
         expected_version: int,
         expected_digest: str,
         action: str,
+        check_missing_first: bool = False,
     ) -> tuple[ManagedConfigurationRevision, _FamilySpec, dict[str, object]]:
         self._identifier(spec, object_id, action)
         active = self._capture_active(spec, action)
+        if check_missing_first:
+            stored = self._stored_object(active, spec, object_id)
+            self._assert_current_authority(
+                spec, active, expected_revision_id, expected_version, expected_digest
+            )
+            return active, spec, stored
         self._assert_current_authority(
             spec, active, expected_revision_id, expected_version, expected_digest
         )

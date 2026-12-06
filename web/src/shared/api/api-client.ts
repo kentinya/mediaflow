@@ -7421,6 +7421,90 @@ export async function reconcileRecognitionCommand(
   return { state: "UNRESOLVED" };
 }
 
+/** The existing policy write routes, with one exact publication receipt. */
+export async function submitRulePolicyCommand(
+  token: string | null,
+  submissionId: string,
+  command: {
+    family: RuleFormFamily;
+    action: "create" | "edit" | "copy" | "enable" | "disable" | "remove";
+    id?: string;
+    object?: Readonly<Record<string, RuleFormValue>>;
+    active: ActiveAuthorityIdentity;
+  },
+  fetchImpl: FetchLike = fetch,
+): Promise<RecognitionReceipt> {
+  const { family, action, id, object, active } = command;
+  const collection = `${RULES_BASE}/objects/${encodeURIComponent(family)}`;
+  const address = `${collection}/${encodeURIComponent(id ?? "")}`;
+  const toggle = action === "enable" || action === "disable";
+  const url = toggle
+    ? `${address}/state/${action}`
+    : action === "edit" || action === "remove"
+      ? address
+      : collection;
+  try {
+    const response = await fetchImpl(url, {
+      method:
+        action === "edit" ? "PUT" : action === "remove" ? "DELETE" : "POST",
+      headers: operationsMutationHeaders(token),
+      body: JSON.stringify({
+        ...active,
+        submissionId,
+        ...(object === undefined ? {} : { object }),
+        ...(action === "copy" ? { sourceId: id } : {}),
+        ...(toggle ? { enabled: action === "enable" } : {}),
+      }),
+    });
+    if (response.status === 401 || response.status === 403)
+      return {
+        state: "NOT_COMMITTED",
+        code: response.status === 401 ? "unauthorized" : "forbidden",
+      };
+    return normalizeRecognitionReceipt(await response.json(), submissionId);
+  } catch {
+    return { state: "UNRESOLVED" };
+  }
+}
+
+export async function reconcileRulePolicyCommand(
+  token: string | null,
+  submissionId: string,
+  signal: AbortSignal,
+  fetchImpl: FetchLike = fetch,
+): Promise<RecognitionReceipt> {
+  try {
+    const response = await fetchImpl(
+      `${RULES_BASE}/objects/submission?submissionId=${encodeURIComponent(submissionId)}`,
+      {
+        method: "GET",
+        headers: operationsHeaders(token),
+        cache: "no-store",
+        signal,
+      },
+    );
+    if (response.ok)
+      return normalizeRecognitionReceipt(await response.json(), submissionId);
+  } catch {
+    // No receipt was obtained.
+  }
+  return { state: "UNRESOLVED" };
+}
+
+export function fetchRuleDisableImpact(
+  token: string | null,
+  family: RuleFormFamily,
+  id: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<RulesRead<RuleObjectProjection>> {
+  return readRulesDocument(
+    `${RULES_BASE}/objects/${encodeURIComponent(family)}/${encodeURIComponent(id)}/disable-impact`,
+    token,
+    normalizeRuleObjectProjection,
+    fetchImpl,
+  );
+}
+
 /** The typed form authority: real fields, enums, references and secret readiness. */
 export async function fetchRuleFormAuthority(
   token: string | null,
@@ -7446,7 +7530,12 @@ export async function fetchRuleEdit(
   return readRulesDocument(
     `${RULES_BASE}/objects/${encodeURIComponent(family)}/${encodeURIComponent(objectId)}`,
     token,
-    normalizeRuleObjectProjection,
+    (payload) => {
+      const model = normalizeRuleObjectProjection(payload);
+      if (model.family !== family || model.value.id !== objectId)
+        throw new Error("rules edit subject mismatch");
+      return model;
+    },
     fetchImpl,
   );
 }

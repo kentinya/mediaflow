@@ -31,6 +31,7 @@ import {
   type RuleFormFamily,
   type RuleFormValue,
 } from "../../entities/rules/rules-form";
+import { SectionTitle } from "./RecognitionConfigurationRead";
 import { RULE_FAMILY_LABELS } from "../../entities/rules/rules-workspace";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
@@ -87,31 +88,25 @@ function Field({
   );
 }
 
-/** One purposeful group of related controls, titled like the reference form. */
 function Section({
   title,
-  description,
-  showTitle = true,
+  step,
+  action,
   children,
 }: {
   readonly title: string;
-  readonly description?: string;
-  /**
-   * The settings cards keep one field rhythm without repeating a visible
-   * section heading. Only the design's visible small title and the gap it
-   * occupied are removed; field labels and fieldset grouping remain.
-   */
-  readonly showTitle?: boolean;
+  readonly step: number;
+  readonly action?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
-    <fieldset className="mf-rules-section">
-      {showTitle ? <legend>{title}</legend> : null}
-      {description ? (
-        <p className="mf-rules-section-note">{description}</p>
-      ) : null}
+    <section className="mf-unified-section" aria-label={title}>
+      <div className="mf-unified-section-head">
+        <SectionTitle step={String(step).padStart(2, "0")} title={title} />
+        {action}
+      </div>
       <div className="mf-rules-section-body">{children}</div>
-    </fieldset>
+    </section>
   );
 }
 
@@ -562,22 +557,23 @@ export function RulesObjectForm({
    * while the reference track and the visible state text communicate the
    * draft value; Save remains the only command that publishes it.
    */
-  const enableSwitch = (hint?: string) => {
+  const enableSwitch = () => {
     if (!authority.families[family].supportsEnabled) return null;
     const enabled = values.enabled !== false;
     return (
       <div
         key="enabled"
-        className={`mf-rules-field mf-rules-flag-field${
+        className={`mf-rules-field mf-rules-flag-field mf-unified-policy-status${
           issue("enabled") ? " has-error" : ""
         }`}
         data-disabled={disabled || undefined}
       >
-        <label className="mf-rules-switch">
+        <label className="mf-rules-switch mf-unified-enable">
           <input
             id={id("enabled")}
             type="checkbox"
             aria-label={FIELD_LABELS.enabled}
+            aria-describedby={id("enabled-hint")}
             checked={enabled}
             disabled={disabled}
             aria-invalid={issue("enabled") ? true : undefined}
@@ -590,10 +586,18 @@ export function RulesObjectForm({
         {issue("enabled") ? (
           <span className="mf-rules-field-error">{issue("enabled")}</span>
         ) : null}
-        {hint ? <small className="mf-rules-field-hint">{hint}</small> : null}
       </div>
     );
   };
+
+  const enabledHint = authority.families[family].supportsEnabled ? (
+    <small
+      id={id("enabled-hint")}
+      className="mf-rules-field-hint mf-rules-field-full"
+    >
+      停用后，启用的识别配置不能使用此策略。
+    </small>
+  ) : null;
 
   const requiredHint = (field: string) => {
     const limit =
@@ -613,64 +617,13 @@ export function RulesObjectForm({
   const body: ReactNode[] = [];
 
   if (family === "metadataPolicies") {
-    body.push(
-      <Section key="basic" title="基本信息" showTitle={false}>
-        {text("id", requiredHint("id"), true)}
-        {text("name", requiredHint("name"), true)}
-      </Section>,
-      <Section key="provider" title="元数据服务与查询类型" showTitle={false}>
-        {select(
-          "providerId",
-          authority.providers.map((item) => item.providerId),
-          undefined,
-          "仅列出本服务实际配置的 Provider;凭据始终以环境变量名引用,不会出现在页面上。",
-          true,
-        )}
-        {select("mediaQueryType", authority.enums.mediaQueryTypes, {
-          movie: "仅电影",
-          tv: "仅电视剧",
-          auto: "自动",
-          none: "不查询",
-        })}
-      </Section>,
-      <Section key="locale" title="语言与地区" showTitle={false}>
-        {text("language", "例如 zh-CN")}
-        {text("region", "例如 CN")}
-      </Section>,
-      <Section key="matching" title="候选接受与匹配" showTitle={false}>
-        {number("automaticThreshold", 0, 100, "达到该分数自动接受")}
-        {number("confirmationThreshold", 0, 100, "低于该分数直接拒绝")}
-        {number(
-          "minimumScoreGap",
-          0,
-          100,
-          "第一与第二候选的最小分差,单位为分数",
-        )}
-      </Section>,
-      <Section key="limits" title="请求限制" showTitle={false}>
-        {number("timeout", 1, 120, "单次 Provider 请求超时,单位为秒")}
-        {number("retryCount", 0, 10, "单次请求的最大重试次数")}
-        {number("maxSearchPages", 1, 10, "最大搜索页数")}
-        {number("maxCandidates", 1, 100, "返回的候选上限")}
-        {number(
-          "maxProviderRequests",
-          1,
-          100,
-          "单次查询的最大 Provider 请求数",
-        )}
-        {number("maxCandidateEnrichments", 0, 100, "最大候选补全数")}
-      </Section>,
-      <Section key="state" title="状态" showTitle={false}>
-        {enableSwitch("关闭后该元数据策略不被类型策略引用")}
-      </Section>,
-    );
     const readiness = authority.providers.find(
       (item) => item.providerId === textOf(values.providerId),
     );
-    if (readiness && readiness.readiness.length > 0) {
-      body.push(
+    const readinessState =
+      readiness && readiness.readiness.length > 0 ? (
         <div
-          className="mf-rules-secret-readiness"
+          className="mf-rules-secret-readiness mf-rules-field-full"
           key="secretReadiness"
           role="status"
         >
@@ -692,13 +645,60 @@ export function RulesObjectForm({
             ))}
           </ul>
           {readiness.readiness.some((entry) => entry.state === "UNSET") ? (
-            <small>
-              未配置的凭据变量会让线上元数据测试无法运行;请在部署环境中设置后重试,页面不会替你保存任何密钥值。
-            </small>
+            <small>在线测试需要在部署环境中配置凭据。</small>
           ) : null}
-        </div>,
-      );
-    }
+        </div>
+      ) : null;
+    body.push(
+      <Section key="basic" title="基本信息" step={1} action={enableSwitch()}>
+        {text("name", requiredHint("name"), true)}
+        {text("id", requiredHint("id"), true)}
+        {enabledHint}
+      </Section>,
+      <Section key="provider" title="元数据服务与查询类型" step={2}>
+        {select(
+          "providerId",
+          authority.providers.map((item) => item.providerId),
+          undefined,
+          "仅显示已配置的服务。",
+          true,
+        )}
+        {select("mediaQueryType", authority.enums.mediaQueryTypes, {
+          movie: "仅电影",
+          tv: "仅电视剧",
+          auto: "自动",
+          none: "不查询",
+        })}
+        {readinessState}
+      </Section>,
+      <Section key="locale" title="语言与地区" step={3}>
+        {text("language", "例如 zh-CN")}
+        {text("region", "例如 CN")}
+      </Section>,
+      <Section key="matching" title="候选接受与匹配" step={4}>
+        {number("automaticThreshold", 0, 100, "达到该分数自动接受")}
+        {number("confirmationThreshold", 0, 100, "低于该分数直接拒绝")}
+        {number(
+          "minimumScoreGap",
+          0,
+          100,
+          "第一与第二候选的最小分差,单位为分数",
+        )}
+      </Section>,
+      <Section key="limits" title="请求限制" step={5}>
+        {number("timeout", 1, 120, "单次 Provider 请求超时,单位为秒")}
+        {number("retryCount", 0, 10, "单次请求的最大重试次数")}
+        {number("maxSearchPages", 1, 10, "最大搜索页数")}
+        {number("maxCandidates", 1, 100, "返回的候选上限")}
+        {number(
+          "maxProviderRequests",
+          1,
+          100,
+          "单次查询的最大 Provider 请求数",
+        )}
+        {number("maxCandidateEnrichments", 0, 100, "最大候选补全数")}
+      </Section>,
+    );
   }
 
   if (family === "namingPolicies") {
@@ -716,32 +716,37 @@ export function RulesObjectForm({
     // One central variable reference below; repeating the whole variable list
     // under every template made long templates unreadable (Slice54 RO-2).
     body.push(
-      <Section key="basic" title="基本信息" showTitle={false}>
-        {text("id", requiredHint("id"), true)}
+      <Section key="basic" title="基本信息" step={1} action={enableSwitch()}>
         {text("name", requiredHint("name"), true)}
+        {text("id", requiredHint("id"), true)}
         {text("description", requiredHint("description"), false, true)}
+        {enabledHint}
       </Section>,
-      <Section key="apply" title="模板应用" showTitle={false}>
+      <Section key="apply" title="模板应用" step={2}>
         {select("mediaTypeMode", authority.enums.namingMediaTypeModes, {
           auto: "自动 (按媒体类型)",
           movie: "电影模板",
           tv: "电视剧模板",
         })}
       </Section>,
-      <Section key="movie" title="电影模板" showTitle={false}>
+      <Section key="movie" title="电影模板" step={3}>
         {movieTemplates.map((field) => template(field, undefined, true))}
       </Section>,
-      <Section key="tv" title="剧集模板" showTitle={false}>
+      <Section key="tv" title="剧集模板" step={4}>
         {tvTemplates.map((field) => template(field, undefined, true))}
       </Section>,
       ...(otherTemplates.length > 0
         ? [
-            <Section key="other" title="其他模板" showTitle={false}>
+            <Section key="other" title="其他模板" step={5}>
               {otherTemplates.map((field) => template(field, undefined, true))}
             </Section>,
           ]
         : []),
-      <Section key="variables" title="变量与缺失处理" showTitle={false}>
+      <Section
+        key="variables"
+        title="变量与缺失处理"
+        step={otherTemplates.length > 0 ? 6 : 5}
+      >
         <p className="mf-rules-variable-list mf-rules-field-full">
           可用变量:
           {authority.enums.namingVariables.map((item) => (
@@ -764,20 +769,18 @@ export function RulesObjectForm({
           `允许 ${limits.maxComponentLength.minimum}–${limits.maxComponentLength.maximum} 个字符`,
         )}
       </Section>,
-      <Section key="state" title="状态" showTitle={false}>
-        {enableSwitch("关闭后该命名规则不可用于识别配置")}
-      </Section>,
     );
   }
 
   if (family === "classificationPolicies") {
     body.push(
-      <Section key="basic" title="基本信息" showTitle={false}>
-        {text("id", requiredHint("id"), true)}
+      <Section key="basic" title="基本信息" step={1} action={enableSwitch()}>
         {text("name", requiredHint("name"), true)}
+        {text("id", requiredHint("id"), true)}
         {text("description", requiredHint("description"), false, true)}
+        {enabledHint}
       </Section>,
-      <Section key="rules" title="分类规则列表" showTitle={false}>
+      <Section key="rules" title="分类规则列表" step={2}>
         {number("priority", -1000000, 1000000, "策略之间的解析顺序参考")}
         <div className="mf-rules-field-full">
           <ClassificationRules
@@ -789,18 +792,15 @@ export function RulesObjectForm({
           />
         </div>
       </Section>,
-      <Section key="state" title="状态" showTitle={false}>
-        {enableSwitch("关闭后该分类规则不可用于识别配置")}
-      </Section>,
     );
   }
 
   if (family === "organizePolicies") {
     body.push(
-      <Section key="basic" title="基本信息" showTitle={false}>
+      <Section key="basic" title="基本信息" step={1}>
         {text("id", requiredHint("id"), true)}
       </Section>,
-      <Section key="operation" title="操作与冲突" showTitle={false}>
+      <Section key="operation" title="操作与冲突" step={2}>
         {select(
           "operation",
           authority.enums.organizeOperations,
@@ -1095,6 +1095,7 @@ function MultiValueChips({
   readonly onChange: (next: readonly string[]) => void;
 }) {
   const [custom, setCustom] = useState("");
+  const customInput = useRef<HTMLInputElement>(null);
   const known = new Set(options.map((option) => option.value));
   const customValues = values.filter((value) => !known.has(value));
   const toggle = (value: string, checked: boolean) => {
@@ -1126,6 +1127,7 @@ function MultiValueChips({
               key={option.value}
               className="mf-rules-chip"
               data-value={option.value}
+              data-compact={option.label.length <= 2 || undefined}
               data-selected={checked ? "true" : undefined}
             >
               <input
@@ -1140,30 +1142,28 @@ function MultiValueChips({
           );
         })}
         {customValues.map((value) => (
-          <span
+          <button
+            type="button"
             className="mf-rules-chip"
             data-custom="true"
             data-selected="true"
             key={value}
+            disabled={disabled}
+            title={`点击移除：${value}`}
+            aria-label={`移除${label} ${value}`}
+            onClick={() => {
+              toggle(value, false);
+              customInput.current?.focus({ preventScroll: true });
+            }}
           >
             <span className="mf-rules-chip-label">{value}</span>
-            <span className="mf-rules-chip-meta">
-              <small>自定义</small>
-              <button
-                type="button"
-                disabled={disabled}
-                aria-label={`移除${label} ${value}`}
-                onClick={() => toggle(value, false)}
-              >
-                ×
-              </button>
-            </span>
-          </span>
+          </button>
         ))}
       </div>
       {allowCustom ? (
         <div className="mf-rules-chip-add">
           <input
+            ref={customInput}
             type="text"
             value={custom}
             disabled={disabled}
@@ -1677,7 +1677,7 @@ function ClassificationRules({
     const label =
       typeof next.name === "string" && next.name !== "" ? next.name : id;
     if (keepOpen) {
-      setDialogNotice(`已添加「${label}」到外层草稿，可继续添加。`);
+      setDialogNotice(`已添加「${label}」，可继续添加。`);
       const nextCandidate = buildClassificationRule(preset, newRules);
       setCandidate(nextCandidate);
       setCandidateBaseline(
@@ -1692,7 +1692,7 @@ function ClassificationRules({
       }, 0);
       return;
     }
-    setDialogNotice(`已添加「${label}」到外层草稿；外层保存后才发布。`);
+    setDialogNotice(`已添加「${label}」。`);
     closeAddDialog(true);
   };
 
@@ -1730,9 +1730,7 @@ function ClassificationRules({
   return (
     <div className="mf-rules-nested">
       <div className="mf-rules-nested-head">
-        <span className="mf-rules-field-hint">
-          共 {rules.length} 条 · 外层保存后一起发布
-        </span>
+        <span className="mf-rules-field-hint">共 {rules.length} 条</span>
         <button
           type="button"
           className="mf-button mf-button-primary mf-rules-inner-add"
@@ -1788,40 +1786,45 @@ function ClassificationRules({
       {rules.length === 0 ? (
         <p className="mf-rules-field-hint">至少添加一条规则并填写相对路径。</p>
       ) : (
-        <ScrollRegion
-          className="mf-rules-table-wrap mf-rules-rules-wrap"
-          label="规则项目表格，可横向滚动"
-          focusable
-        >
-          <table className="mf-rules-table mf-rules-rules-table">
-            <colgroup>
-              <col className="priority-col" />
-              <col className="name-col" />
-              <col className="condition-col" />
-              <col className="target-col" />
-              <col className="actions-col" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>优先级</th>
-                <th>名称 / ID</th>
-                <th>匹配条件</th>
-                <th>目标位置</th>
-                <th>操作</th>
+        <div className="mf-rules-rules-wrap mf-classification-rule-list">
+          <table
+            className="mf-rules-table mf-rules-rules-table"
+            role="table"
+            aria-label="内部规则"
+          >
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">
+                  优先级
+                </th>
+                <th role="columnheader" scope="col">
+                  名称 / ID
+                </th>
+                <th role="columnheader" scope="col">
+                  匹配条件
+                </th>
+                <th role="columnheader" scope="col">
+                  目标位置
+                </th>
+                <th role="columnheader" scope="col">
+                  操作
+                </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {rules.map((rule, index) => (
                 <Fragment key={index}>
                   <tr
+                    role="row"
+                    className="mf-classification-rule-row"
                     data-invalid={
                       ruleIssueCounts.has(index) ? "true" : undefined
                     }
                   >
-                    <td>
+                    <td role="cell" className="mf-classification-rule-priority">
                       {typeof rule.priority === "number" ? rule.priority : 0}
                     </td>
-                    <td>
+                    <td role="cell" className="mf-classification-rule-identity">
                       <span className="mf-rules-identity">
                         <strong>
                           {typeof rule.name === "string" ? rule.name : ""}
@@ -1840,9 +1843,27 @@ function ClassificationRules({
                         <span className="mf-rules-row-error"> 待修正</span>
                       ) : null}
                     </td>
-                    <td>{conditionSummary(conditionsOfRule(rule))}</td>
-                    <td>{relativePathText(resultOf(rule)) || "未填写"}</td>
-                    <td>
+                    <td role="cell" className="mf-classification-rule-detail">
+                      <span
+                        className="mf-classification-cell-label"
+                        aria-hidden="true"
+                      >
+                        匹配条件
+                      </span>
+                      <span>{conditionSummary(conditionsOfRule(rule))}</span>
+                    </td>
+                    <td role="cell" className="mf-classification-rule-detail">
+                      <span
+                        className="mf-classification-cell-label"
+                        aria-hidden="true"
+                      >
+                        目标位置
+                      </span>
+                      <span className="mf-classification-path">
+                        {relativePathText(resultOf(rule)) || "未填写"}
+                      </span>
+                    </td>
+                    <td role="cell" className="mf-classification-rule-actions">
                       <div className="mf-rules-actions">
                         <button
                           type="button"
@@ -1885,8 +1906,8 @@ function ClassificationRules({
                     </td>
                   </tr>
                   {openIndex === index && openRule !== undefined ? (
-                    <tr className="mf-rules-inline-editor-row">
-                      <td colSpan={5}>
+                    <tr role="row" className="mf-rules-inline-editor-row">
+                      <td role="cell" colSpan={5}>
                         <div
                           className="mf-rules-rule-editor"
                           role="group"
@@ -1926,7 +1947,7 @@ function ClassificationRules({
               ))}
             </tbody>
           </table>
-        </ScrollRegion>
+        </div>
       )}
       {dialogOpen && candidate !== null ? (
         <div
@@ -1938,7 +1959,7 @@ function ClassificationRules({
         >
           <div className="mf-rules-subdialog-backdrop" aria-hidden="true" />
           <div
-            className="mf-rules-subdialog"
+            className="mf-rules-subdialog mf-classification-add-dialog"
             role="dialog"
             aria-modal="true"
             aria-labelledby="mf-rules-add-rule-title"
@@ -2051,7 +2072,7 @@ function ClassificationRules({
               {confirmDiscard ? (
                 <>
                   <p className="mf-rules-subdialog-discard-copy" role="alert">
-                    有尚未添加到外层草稿的规则修改。放弃会丢失这些输入；已添加到外层草稿的内容不受影响。
+                    这条规则尚未添加。
                   </p>
                   <button
                     type="button"
@@ -2145,7 +2166,7 @@ function OrganizeNested({
     typeof cleanup.mode === "string" && cleanup.mode !== "none";
   return (
     <>
-      <Section key="attachments" title="附件处理">
+      <Section key="attachments" title="附件处理" step={3}>
         {flag("attachments", "enabled", "同时整理匹配附件")}
         {flag("attachments", "subtitles", "保留字幕")}
         {flag("attachments", "nfo", "保留 NFO")}
@@ -2153,7 +2174,7 @@ function OrganizeNested({
         {flag("attachments", "trailers", "保留预告片")}
         {flag("attachments", "otherSameStem", "保留同名其他文件")}
       </Section>
-      <Section key="cleanup" title="重复检测与清理" showTitle={false}>
+      <Section key="cleanup" title="重复检测与清理" step={4}>
         <label>
           重复检测
           <select

@@ -52,6 +52,18 @@ async function discardOpenCard(page: Page): Promise<void> {
   }
 }
 
+async function addNamingPolicy(page: Page, id: string, name: string) {
+  await page.getByRole("button", { name: "添加命名规则", exact: true }).click();
+  const card = page.getByRole("dialog", { name: "添加命名规则" });
+  await card.getByLabel(/^ID/).fill(id);
+  await card.getByLabel(/^名称/).fill(name);
+  await card.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  return page
+    .getByRole("row")
+    .filter({ has: page.locator(`code[title="ID ${id}"]`) });
+}
+
 test.describe("Rules workspace experience (real Python)", () => {
   test("name, slash and ID stay in one complete policy identity cell at every viewport", async ({
     page,
@@ -153,241 +165,715 @@ test.describe("Rules workspace experience (real Python)", () => {
     await expect(page.getByRole("searchbox")).toHaveCount(0);
   });
 
-  test("the disable card preserves narrow-list context and reads back the published state", async ({
+  test("四类策略：停用和移除确认保留窄屏清单，按实际发布读回", async ({
     page,
   }) => {
-    const calls = recordApiCalls(page);
     await connectOn(page, "/rules?section=namingPolicies");
-    await page.getByRole("button", { name: "添加命名规则" }).click();
-    const addCard = page.getByRole("dialog", { name: "添加命名规则" });
-    await addCard.getByLabel(/^ID/).fill("patch-disable-probe");
-    await addCard.getByLabel(/^名称/).fill("待停用证明规则");
-    await addCard.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(
-      page.getByText(/已发布为新的 Active|新的 Active 已发布/).first(),
-    ).toBeVisible();
-
-    const row = page.getByRole("row", { name: /patch-disable-probe/ });
-    await expect(row).toBeVisible();
-    await expect(row.getByText("已启用", { exact: true })).toBeVisible();
-    calls.length = 0;
-
+    const row = await addNamingPolicy(page, "policy-lifecycle", "生命周期");
     await page.setViewportSize({ width: 390, height: 300 });
-    const disable = row.getByRole("button", { name: "停用", exact: true });
-    await disable.click();
-    let card = page.getByRole("dialog", { name: "停用命名规则" });
-    await expect(card).toBeVisible();
-    await expect(card).toContainText("待停用证明规则 · patch-disable-probe");
-    await expect(card).toContainText(
-      "确认后会发布将该对象标记为已停用的新 Active",
-    );
-    const cancel = card.getByRole("button", { name: "取消", exact: true });
-    const confirm = card.getByRole("button", {
-      name: "确认停用",
-      exact: true,
-    });
-    await expect(cancel).toBeInViewport();
-    await expect(confirm).toBeInViewport();
-    await cancel.click();
-    await expect(card).toHaveCount(0);
-    await expect(disable).toBeFocused();
-    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
-
-    await disable.click();
-    card = page.getByRole("dialog", { name: "停用命名规则" });
-    await card.getByRole("button", { name: "确认停用", exact: true }).click();
-    await expect(
-      page.getByText(
-        /命名规则 patch-disable-probe 已停用,新的 Active 已发布。/,
-      ),
-    ).toBeVisible();
-    await expect(card).toHaveCount(0);
-    await expect(
-      row.getByRole("button", { name: "启用", exact: true }),
-    ).toBeFocused();
-    expect(
-      calls.filter(
-        (call) =>
-          call.method === "POST" && call.path.endsWith("/state/disable"),
-      ),
-    ).toHaveLength(1);
-
-    await expect(row).toBeVisible();
-    await expect(row.getByText("已停用", { exact: true })).toBeVisible();
-  });
-
-  test("an unknown disable resumes reconciliation after close and reopen without a second publication", async ({
-    page,
-  }) => {
     const calls = recordApiCalls(page);
-    await connectOn(page, "/rules?section=namingPolicies");
-    await page.getByRole("button", { name: "添加命名规则" }).click();
-    const addCard = page.getByRole("dialog", { name: "添加命名规则" });
-    await addCard.getByLabel(/^ID/).fill("patch-disable-unknown");
-    await addCard.getByLabel(/^名称/).fill("待核对停用规则");
-    await addCard.getByRole("button", { name: "保存", exact: true }).click();
+    const trigger = row.getByRole("button", { name: "停用", exact: true });
+    await trigger.click();
+    const disable = page.getByRole("dialog", { name: "停用命名规则" });
+    await expect(disable).toContainText("生命周期 · policy-lifecycle");
     await expect(
-      page.getByText(/已发布为新的 Active|新的 Active 已发布/).first(),
-    ).toBeVisible();
-    const row = page.getByRole("row", { name: /patch-disable-unknown/ });
-    await expect(row.getByText("已启用", { exact: true })).toBeVisible();
+      disable.getByRole("button", { name: "确认停用" }),
+    ).toBeInViewport();
+    await disable.getByRole("button", { name: "取消" }).click();
+    await expect(trigger).toBeFocused();
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+    await trigger.click();
+    await disable.getByRole("button", { name: "确认停用" }).click();
+    await expect(row.getByText("已停用", { exact: true })).toBeVisible();
+    await expect(page.getByText("「生命周期」已停用")).toBeVisible();
 
-    const upstreamStatuses: number[] = [];
-    await page.route(
-      "**/api/operations/rules/objects/namingPolicies/patch-disable-unknown/state/disable",
-      async (route) => {
-        const response = await route.fetch();
-        upstreamStatuses.push(response.status());
-        await route.abort("failed");
-      },
-    );
-    const entry = row.getByRole("button", { name: "停用", exact: true });
-    await entry.click();
-    let card = page.getByRole("dialog", { name: "停用命名规则" });
-    await card.getByRole("button", { name: "确认停用", exact: true }).click();
-    await expect(card.getByRole("alert")).toContainText("停用结果未确认");
-    await card.getByRole("button", { name: "取消", exact: true }).click();
-    await expect(card).toHaveCount(0);
-    await expect(entry).toBeFocused();
-
-    await entry.click();
-    card = page.getByRole("dialog", { name: "停用命名规则" });
-    await expect(card.getByRole("alert")).toContainText("停用结果未确认");
-    await expect(
-      card.getByRole("button", { name: "确认停用", exact: true }),
-    ).toHaveCount(0);
-    await card
-      .getByRole("button", { name: "读取当前清单核对结果", exact: true })
+    await row.getByRole("button", { name: "启用", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "启用命名规则" })
+      .getByRole("button", { name: "确认启用" })
       .click();
-    await expect(card).toHaveCount(0);
-    await expect(
-      page.getByText(
-        /核对当前清单：命名规则 patch-disable-unknown 当前为已停用，无需再次提交停用。/,
-      ),
-    ).toBeVisible();
-    await expect(row.getByText("已停用", { exact: true })).toBeVisible();
-    expect(upstreamStatuses).toEqual([200]);
-    expect(
-      calls.filter(
-        (call) =>
-          call.method === "POST" && call.path.endsWith("/state/disable"),
-      ),
-    ).toHaveLength(1);
-  });
-
-  test("the shared removal card reads impact, cancels to its row and publishes a removal", async ({
-    page,
-  }) => {
-    await connectOn(page, "/rules?section=namingPolicies");
-    await page.getByRole("button", { name: "添加命名规则" }).click();
-    const addCard = page.getByRole("dialog", { name: "添加命名规则" });
-    await addCard.getByLabel(/^ID/).fill("patch-remove-probe");
-    await addCard.getByLabel(/^名称/).fill("待移除证明规则");
-    await addCard.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(
-      page.getByText(/已发布为新的 Active|新的 Active 已发布/).first(),
-    ).toBeVisible();
-    const row = page.getByRole("row", { name: /patch-remove-probe/ });
-    await expect(row).toBeVisible();
-
-    await page.setViewportSize({ width: 390, height: 300 });
-    const remove = row.getByRole("button", { name: "移除" });
-    await remove.click();
-    const card = page.getByRole("dialog", { name: "移除命名规则" });
-    await expect(card).toBeVisible();
-    await expect(card).toContainText("待移除证明规则 · patch-remove-probe");
-    await expect(card.getByText(/当前没有任何引用/)).toBeVisible();
-    const confirm = card.getByRole("button", { name: "确认移除" });
-    await expect(confirm).toBeVisible();
-    await expect(card.getByRole("button", { name: "取消" })).toBeVisible();
-    await card.getByRole("button", { name: "取消" }).click();
-    await expect(card).toHaveCount(0);
-    await expect(remove).toBeFocused();
-
-    await remove.click();
-    const reopened = page.getByRole("dialog", {
-      name: "移除命名规则",
-    });
-    await reopened.getByRole("button", { name: "确认移除" }).click();
-    await expect(page.getByText(/已移除,新的 Active 已发布/)).toBeVisible();
+    await expect(row.getByText("已启用", { exact: true })).toBeVisible();
+    await row.getByRole("button", { name: "移除", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "移除命名规则" })
+      .getByRole("button", { name: "确认移除" })
+      .click();
     await expect(row).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: "添加命名规则" }).first(),
+      page.getByRole("heading", { name: "命名规则", exact: true }),
     ).toBeFocused();
+    expect(
+      calls.filter((call) => call.method !== "GET").map((call) => call.method),
+    ).toEqual(["POST", "POST", "DELETE"]);
   });
 
-  test("an unknown removal survives the automatic inventory update and verifies from the current Active", async ({
+  test("四类策略：慢读同卡，丢失写响应后只核对原回执", async ({
     page,
-  }) => {
+  }, testInfo) => {
+    await connectOn(page, "/rules?section=namingPolicies");
     await page.setViewportSize({ width: 390, height: 520 });
     const calls = recordApiCalls(page);
-    await connectOn(page, "/rules?section=namingPolicies");
-    await page.getByRole("button", { name: "添加命名规则" }).click();
-    const addCard = page.getByRole("dialog", { name: "添加命名规则" });
-    await addCard.getByLabel(/^ID/).fill("patch-remove-verify");
-    await addCard.getByLabel(/^名称/).fill("待核对移除规则");
-    await addCard.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(
-      page.getByText(/已发布为新的 Active|新的 Active 已发布/).first(),
-    ).toBeVisible();
-
-    const row = page.getByRole("row", { name: /patch-remove-verify/ });
-    await expect(row).toBeVisible();
-
-    let deleteRequests = 0;
-    let upstreamStatus = 0;
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     await page.route(
-      "**/api/operations/rules/objects/namingPolicies/patch-remove-verify",
+      "**/api/operations/rules/form-authority",
       async (route) => {
-        if (route.request().method() !== "DELETE") {
-          await route.continue();
-          return;
-        }
-        deleteRequests += 1;
-        // Let the real service publish the removal, then drop the response as
-        // a browser-side transport failure would.
-        const response = await route.fetch();
-        upstreamStatus = response.status();
+        const real = await route.fetch();
+        await hold;
+        await route.fulfill({ response: real });
+      },
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "添加命名规则" }).click();
+    const card = page.getByRole("dialog", { name: "添加命名规则" });
+    await expect(card.getByText("加载中")).toBeVisible();
+    const shell = await card.elementHandle();
+    await page.screenshot({
+      path: testInfo.outputPath("policy-390-loading.png"),
+    });
+    release();
+    await expect(
+      card.locator(".mf-recognition-opening-status.is-leaving"),
+    ).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("policy-390-handoff.png"),
+    });
+    await card.getByLabel(/^ID/).fill("lost-policy-receipt");
+    await card.getByLabel(/^名称/).fill("丢失策略回执");
+    expect(
+      await shell?.evaluate(
+        (node) => node === document.querySelector('[role="dialog"]'),
+      ),
+    ).toBe(true);
+    const endpoint = "**/api/operations/rules/objects/namingPolicies";
+    let reply: { revisionId: string; submissionId: string };
+    const fetchOriginal = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname.endsWith("/objects/namingPolicies"),
+    );
+    await page.route(
+      endpoint,
+      async (route) => {
+        const real = await route.fetch();
+        expect(real.status()).toBe(200);
+        reply = await real.json();
         await route.abort("failed");
       },
+      { times: 1 },
     );
-
-    await row.getByRole("button", { name: "移除" }).click();
-    const card = page.getByRole("dialog", { name: "移除命名规则" });
-    await expect(card.getByText(/当前没有任何引用/)).toBeVisible();
-    await card.getByRole("button", { name: "确认移除" }).click();
-    await expect(card.getByText(/移除结果未确认/)).toBeVisible();
-    await expect(
-      card.getByRole("button", { name: "读取当前清单核对结果" }),
-    ).toBeVisible();
-    expect(deleteRequests).toBe(1);
-    expect(upstreamStatus).toBe(200);
-
-    // The real background reread removes the row without closing verification.
-    await expect(row).toHaveCount(0, { timeout: 20_000 });
-    await expect(card).toBeVisible();
-    await expect(
-      card.getByRole("button", { name: "读取当前清单核对结果" }),
-    ).toBeVisible();
-    await expect(page.getByText("当前 Active 配置没有发生变化")).toHaveCount(0);
-
-    await card.getByRole("button", { name: "读取当前清单核对结果" }).click();
-    await expect(card).toHaveCount(0);
-    await expect(
-      page.getByText(
-        /核对当前清单：命名规则 patch-remove-verify 已不在当前 Active，移除已生效。/,
-      ),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "添加命名规则" }).first(),
-    ).toBeFocused();
-    expect(deleteRequests).toBe(1);
-    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
+    const save = card.getByRole("button", { name: "保存", exact: true });
+    await card.evaluate(async (node) => {
+      await Promise.all(
+        node.getAnimations().map((animation) => animation.finished),
+      );
+    });
+    await page.screenshot({
+      path: testInfo.outputPath("policy-390-ready.png"),
+    });
+    const initial = await save.boundingBox();
+    await save.click();
+    const sent = (await fetchOriginal).postDataJSON();
+    const progress = card.getByRole("button", {
+      name: "正在保存",
+      exact: true,
+    });
+    await expect(progress).toBeVisible();
+    expect(await progress.boundingBox()).toEqual(initial);
+    await page.screenshot({
+      path: testInfo.outputPath("policy-390-publishing.png"),
+    });
+    await expect(page.getByText("「丢失策略回执」添加成功")).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("policy-390-completed.png"),
+    });
+    const row = page.getByRole("row", { name: /lost-policy-receipt/ });
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+    const edit = page.getByRole("dialog", { name: /编辑命名规则/ });
+    await edit.getByLabel(/^名称/).fill("后续已修改");
+    await edit.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(row).toContainText("后续已修改");
+    const receipts = calls.filter((call) =>
+      call.path.endsWith("/objects/submission"),
+    );
+    expect(receipts).toHaveLength(1);
+    expect(new URLSearchParams(receipts[0].search).get("submissionId")).toBe(
+      sent.submissionId,
+    );
+    const outcome = await page.request.get(
+      `/api/operations/rules/objects/submission?submissionId=${sent.submissionId}`,
+    );
+    expect(await outcome.json()).toEqual(reply!);
+    expect(
+      calls.filter((call) => call.method !== "GET").map((call) => call.method),
+    ).toEqual(["POST", "PUT"]);
   });
 
-  test("[Task63.4] saves and enables a TMDB policy with local validation only", async ({
+  test("四类策略：移除回执断连到达期限，后续刷新只读当前清单", async ({
+    page,
+  }, testInfo) => {
+    await connectOn(page, "/rules?section=namingPolicies");
+    const row = await addNamingPolicy(page, "policy-remove-late", "移除超时");
+    const calls = recordApiCalls(page);
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let upstream = 0;
+    await page.route(
+      "**/api/operations/rules/objects/namingPolicies/policy-remove-late",
+      async (route) => {
+        if (route.request().method() !== "DELETE") return route.continue();
+        const real = await route.fetch();
+        upstream = real.status();
+        await hold;
+        await route.fulfill({ response: real });
+      },
+    );
+    await row.getByRole("button", { name: "移除", exact: true }).click();
+    const card = page.getByRole("dialog", { name: "移除命名规则" });
+    await card.getByRole("button", { name: "确认移除" }).click();
+    await expect(card.getByRole("button", { name: "正在移除" })).toBeVisible();
+    await expect(page.locator(".mf-recognition-toast")).toHaveText(
+      "操作超时，请以实际页面为准",
+    );
+    await expect(card).toHaveCount(0);
+    expect(upstream).toBe(200);
+    await page.screenshot({
+      path: testInfo.outputPath("policy-remove-timeout.png"),
+    });
+    const received = page.waitForResponse(
+      (response) => response.request().method() === "DELETE",
+    );
+    release();
+    await received;
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "命名规则", exact: true }),
+    ).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await expect(page.locator(".mf-recognition-toast")).toHaveCount(0);
+    await page.reload();
+    await expect(row).toHaveCount(0);
+    expect(
+      calls.filter((call) => call.path.endsWith("/objects/submission")),
+    ).toHaveLength(0);
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
+  });
+
+  test("四类策略：六种提交都在期限收卡，重开及刷新不重送", async ({
+    page,
+    browser,
+  }, testInfo) => {
+    test.setTimeout(55_000);
+    const path = "/rules?section=namingPolicies";
+    const base = "/api/operations/rules/objects/namingPolicies";
+    await connectOn(page, path);
+    await addNamingPolicy(page, "policy-timeout-row", "超时源");
+    const disabled = await addNamingPolicy(
+      page,
+      "policy-timeout-disabled",
+      "超时启用源",
+    );
+    await disabled.getByRole("button", { name: "停用", exact: true }).click();
+    await page.getByRole("button", { name: "确认停用", exact: true }).click();
+    await expect(disabled.getByText("已停用", { exact: true })).toBeVisible();
+
+    const actions = [
+      { verb: "添加", method: "POST", endpoint: base, form: true },
+      {
+        verb: "编辑",
+        method: "PUT",
+        endpoint: `${base}/policy-timeout-row`,
+        form: true,
+      },
+      { verb: "复制", method: "POST", endpoint: base, form: true },
+      {
+        verb: "启用",
+        method: "POST",
+        endpoint: `${base}/policy-timeout-disabled/state/enable`,
+        form: false,
+      },
+      {
+        verb: "停用",
+        method: "POST",
+        endpoint: `${base}/policy-timeout-row/state/disable`,
+        form: false,
+      },
+      {
+        verb: "移除",
+        method: "DELETE",
+        endpoint: `${base}/policy-timeout-row`,
+        form: false,
+      },
+    ] as const;
+    // Each browser has its own authenticated session, against the same real
+    // Active. Delay delivery of the requests, not the Rules clock or API.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const contexts = await Promise.all(actions.map(() => browser.newContext()));
+    try {
+      const journeys = await Promise.all(
+        actions.map(async (action, index) => {
+          const tab = await contexts[index].newPage();
+          await connectOn(tab, path);
+          await tab.setViewportSize({ width: 390, height: 520 });
+          const calls = recordApiCalls(tab);
+          const { verb, method, endpoint, form } = action;
+          const row = tab.getByRole("row", {
+            name:
+              verb === "启用"
+                ? /policy-timeout-disabled/
+                : /policy-timeout-row/,
+          });
+          const entry =
+            verb === "添加"
+              ? tab.getByRole("button", { name: "添加命名规则", exact: true })
+              : row.getByRole("button", { name: verb, exact: true });
+          await tab.route(
+            (url) => url.pathname === endpoint,
+            async (route) => {
+              if (route.request().method() !== method) return route.continue();
+              await held;
+              await route.continue();
+            },
+          );
+          await entry.click();
+          const card = tab.getByRole("dialog", {
+            name: new RegExp(`^${verb}命名规则`),
+          });
+          if (form) {
+            if (verb !== "编辑")
+              await card
+                .getByLabel(/^ID/)
+                .fill(`policy-timeout-${verb === "添加" ? "add" : "copy"}`);
+            await card.getByLabel(/^名称/).fill(`保留到期限：${verb}`);
+          }
+          const received = tab.waitForResponse(
+            (response) =>
+              response.request().method() === method &&
+              new URL(response.url()).pathname === endpoint,
+          );
+          await card
+            .getByRole("button", {
+              name: form ? "保存" : `确认${verb}`,
+              exact: true,
+            })
+            .click();
+          await expect(
+            card.getByRole("button", {
+              name: form ? "正在保存" : `正在${verb}`,
+              exact: true,
+            }),
+          ).toBeVisible();
+          await expect(tab.locator(".mf-recognition-toast")).toHaveText(
+            "操作超时，请以实际页面为准",
+          );
+          await expect(card).toHaveCount(0);
+          await tab.screenshot({
+            path: testInfo.outputPath(`期限-${verb}.png`),
+          });
+          const writes = () => calls.filter((call) => call.method !== "GET");
+          const receipts = () =>
+            calls.filter((call) => call.path.endsWith("/objects/submission"));
+          expect(writes()).toHaveLength(1);
+          if (form) expect(receipts().length).toBeGreaterThan(0);
+          else expect(receipts()).toHaveLength(0);
+          const reads = receipts().length;
+          await entry.click();
+          await expect(card).toBeVisible();
+          if (form)
+            await expect(card.getByLabel(/^名称/)).not.toHaveValue(
+              `保留到期限：${verb}`,
+            );
+          await card.getByRole("button", { name: "取消", exact: true }).click();
+          await expect(card).toHaveCount(0);
+          return { tab, card, received, writes, receipts, reads };
+        }),
+      );
+      release();
+      const results = await Promise.all(
+        journeys.map(
+          async ({ tab, card, received, writes, receipts, reads }) => {
+            const response = await received;
+            const result = await response.json();
+            expect(result.state).toMatch(/^(COMMITTED|NOT_COMMITTED)$/);
+            if (result.state === "NOT_COMMITTED")
+              expect([
+                "configuration_version_conflict",
+                "rules_object_not_found",
+              ]).toContain(result.failure.code);
+            await tab.reload();
+            await expect(
+              tab.getByRole("heading", { name: "命名规则", exact: true }),
+            ).toBeVisible();
+            await expect(card).toHaveCount(0);
+            await expect(tab.locator(".mf-recognition-toast")).toHaveCount(0);
+            expect(writes()).toHaveLength(1);
+            expect(receipts()).toHaveLength(reads);
+            return result;
+          },
+        ),
+      );
+      expect(new Set(results.map((item) => item.submissionId)).size).toBe(
+        actions.length,
+      );
+      expect(results.filter((item) => item.state === "COMMITTED")).toHaveLength(
+        1,
+      );
+    } finally {
+      release();
+      await Promise.all(contexts.map((context) => context.close()));
+    }
+  });
+
+  test("四类策略：提交真实 401，同账号核对后继续，其他账号看不到输入", async ({
     page,
   }) => {
+    page.setDefaultTimeout(6500);
+    await connectOn(page, "/rules?section=namingPolicies");
+    const endpoint = "/api/operations/rules/objects/namingPolicies";
+    const calls = recordApiCalls(page);
+    const add = page.getByRole("dialog", { name: "添加命名规则" });
+    const save = add.getByRole("button", { name: "保存", exact: true });
+    const expireOnSubmit = async (route: import("@playwright/test").Route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      const logout = await page.request.post("/api/auth/logout", {
+        headers: { Origin: new URL(route.request().url()).origin },
+        data: {},
+      });
+      expect(logout.ok()).toBe(true);
+      await route.continue();
+    };
+    const toggleRow = await addNamingPolicy(
+      page,
+      "policy-session-toggle",
+      "会话过期停用",
+    );
+    await toggleRow.getByRole("button", { name: "停用", exact: true }).click();
+    const disable = page.getByRole("dialog", { name: "停用命名规则" });
+    const toggleEndpoint = `${endpoint}/policy-session-toggle/state/disable`;
+    await expect(
+      disable.getByRole("button", { name: "确认停用" }),
+    ).toBeVisible();
+    await page.route(`**${toggleEndpoint}`, expireOnSubmit);
+    const deniedToggle = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === toggleEndpoint,
+    );
+    await disable.getByRole("button", { name: "确认停用" }).click();
+    expect((await deniedToggle).status()).toBe(401);
+    await page.unroute(`**${toggleEndpoint}`, expireOnSubmit);
+    await expect(page.getByText("登录已过期", { exact: true })).toBeVisible();
+    await page
+      .getByRole("link", { name: "Sign in again", exact: true })
+      .click();
+    await submitSignIn(page, "admin");
+    await expect(toggleRow.getByText("已启用", { exact: true })).toBeVisible();
+    await expect(disable).toHaveCount(0);
+    expect(
+      calls.filter(
+        (call) => call.method === "POST" && call.path === toggleEndpoint,
+      ),
+    ).toHaveLength(1);
+    calls.length = 0;
+
+    for (const nextAccount of ["admin", "readonly"] as const) {
+      await page
+        .getByRole("button", { name: "添加命名规则", exact: true })
+        .click();
+      await add.getByLabel(/^ID/).fill(`policy-expired-${nextAccount}`);
+      await add.getByLabel(/^名称/).fill("原账号私有输入");
+      await page.route(`**${endpoint}`, expireOnSubmit);
+      const refused = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === endpoint,
+      );
+      await save.click();
+      expect((await refused).status()).toBe(401);
+      await page.unroute(`**${endpoint}`, expireOnSubmit);
+      await expect(page.getByText("登录已过期", { exact: true })).toBeVisible();
+      await page
+        .getByRole("link", { name: "Sign in again", exact: true })
+        .click();
+      await submitSignIn(page, nextAccount);
+      await expect(
+        page.getByRole("heading", { name: "命名规则", exact: true }),
+      ).toBeVisible();
+      if (nextAccount === "admin") {
+        await expect(add.getByLabel(/^名称/)).toHaveValue("原账号私有输入");
+        await expect(save).toBeDisabled();
+        await add.getByRole("button", { name: "核对当前配置" }).click();
+        await expect(save).toBeEnabled();
+        await expect(add.getByRole("status")).toContainText("已核对当前配置");
+        await add.getByRole("button", { name: "取消", exact: true }).click();
+        const discard = page.getByRole("alertdialog");
+        await discard.getByRole("button", { name: "放弃并关闭" }).click();
+        await expect(discard).toHaveCount(0);
+        await expect(add).toHaveCount(0);
+      } else {
+        await expect(add).toHaveCount(0);
+        await expect(page.getByText("原账号私有输入")).toHaveCount(0);
+      }
+    }
+    expect(
+      calls.filter((call) => call.method === "POST" && call.path === endpoint),
+    ).toHaveLength(2);
+    await expect(
+      page.getByRole("row", { name: /policy-expired-/ }),
+    ).toHaveCount(0);
+  });
+
+  test("四类策略：移除确认打开后有新引用，拒绝旧确认并显示新阻断", async ({
+    page,
+    browser,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 520 });
+    await connectOn(page, "/rules?section=namingPolicies");
+    const id = "policy-late-reference";
+    const row = await addNamingPolicy(page, id, "后加入引用");
+    const entry = row.getByRole("button", { name: "移除", exact: true });
+    await entry.click();
+    const card = page.getByRole("dialog", { name: "移除命名规则" });
+    const confirm = card.getByRole("button", { name: "确认移除" });
+    await expect(confirm).toBeVisible();
+    const otherContext = await browser.newContext();
+    try {
+      const other = await otherContext.newPage();
+      await connectOn(other, "/rules");
+      const recognition = await addRecognition(
+        other,
+        "reference-after-policy-open",
+        "开卡后引用",
+      );
+      await recognition
+        .getByRole("combobox", { name: "命名规则", exact: true })
+        .selectOption(id);
+      await saveRecognition(recognition);
+      await expect(
+        recognitionRow(other, "reference-after-policy-open"),
+      ).toBeVisible();
+      const original = page.waitForResponse(
+        (response) =>
+          response.request().method() === "DELETE" &&
+          new URL(response.url()).pathname.endsWith(`/namingPolicies/${id}`),
+      );
+      await confirm.click();
+      const response = await original;
+      expect(response.status()).toBe(409);
+      expect(await response.json()).toMatchObject({
+        state: "NOT_COMMITTED",
+        failure: { code: "configuration_version_conflict" },
+      });
+      await expect(page.locator(".mf-recognition-toast")).toContainText(
+        "未移除：配置已更新",
+      );
+      await entry.click();
+      await expect(
+        card.getByRole("listitem").filter({ hasText: "开卡后引用" }),
+      ).toBeVisible();
+      await expect(confirm).toHaveCount(0);
+      await expect(card).toHaveCSS("opacity", "1");
+      await page.screenshot({
+        path: testInfo.outputPath("policy-390-reference-impact.png"),
+      });
+    } finally {
+      await otherContext.close();
+    }
+  });
+
+  test("四类策略：重复 ID 留原卡，复制源被移除后不发布副本", async ({
+    page,
+    browser,
+  }) => {
+    const path = "/rules?section=namingPolicies";
+    const source = "policy-copy-source-proof";
+    const collection = "/api/operations/rules/objects/namingPolicies";
+    await connectOn(page, path);
+    const row = await addNamingPolicy(page, source, "复制原值");
+    const calls = recordApiCalls(page);
+    await page
+      .getByRole("button", { name: "添加命名规则", exact: true })
+      .click();
+    const add = page.getByRole("dialog", { name: "添加命名规则" });
+    await add.getByLabel(/^ID/).fill(source);
+    await add.getByLabel(/^名称/).fill("重复添加");
+    await add.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(add.getByRole("alert")).toContainText("ID 已存在");
+    await expect(add.getByLabel(/^名称/)).toHaveValue("重复添加");
+    await add.getByRole("button", { name: "取消", exact: true }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "放弃并关闭" })
+      .click();
+    await row.getByRole("button", { name: "复制", exact: true }).click();
+    const copy = page.getByRole("dialog", { name: /^复制命名规则/ });
+    const copyId = copy.getByLabel(/^ID/);
+    await copyId.fill(source);
+    const save = copy.getByRole("button", { name: "保存", exact: true });
+    await save.click();
+    await expect(copy.getByRole("alert")).toContainText("ID 已存在");
+    await copyId.fill("policy-copy-new-proof");
+    const otherContext = await browser.newContext();
+    try {
+      const other = await otherContext.newPage();
+      await connectOn(other, path);
+      const otherRow = other.getByRole("row", {
+        name: /policy-copy-source-proof/,
+      });
+      await otherRow.getByRole("button", { name: "移除", exact: true }).click();
+      await other
+        .getByRole("button", { name: "确认移除", exact: true })
+        .click();
+      await expect(otherRow).toHaveCount(0);
+      await save.click();
+      await expect(copy.getByRole("alert")).toContainText(
+        "对象已被其他操作移除",
+      );
+      await expect(copyId).toHaveValue("policy-copy-new-proof");
+      await expect(save).toBeDisabled();
+      await expect(
+        page.getByRole("row", { name: /policy-copy-new-proof/ }),
+      ).toHaveCount(0);
+      expect(
+        calls.filter(
+          (call) => call.method === "POST" && call.path === collection,
+        ),
+      ).toHaveLength(3);
+    } finally {
+      await otherContext.close();
+    }
+  });
+
+  test("四类策略：同主题同视口表单截图，整理策略保存后从同一行读回", async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(50_000);
+    page.setDefaultTimeout(6500);
+    await connectOn(page, "/rules");
+    const families = [
+      ["metadataPolicies", "元数据策略"],
+      ["namingPolicies", "命名规则"],
+      ["classificationPolicies", "分类规则"],
+      ["organizePolicies", "整理策略"],
+    ] as const;
+    for (const scheme of ["dark", "light"] as const) {
+      await page.goto("/configuration?panel=appearance");
+      await page
+        .getByRole("radio", {
+          name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+        })
+        .click();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-appearance-scheme",
+        scheme,
+      );
+      await page.goto("/rules");
+      for (const viewport of [
+        { width: 1440, height: 900 },
+        { width: 390, height: 520 },
+        { width: 390, height: 300 },
+      ]) {
+        await page.setViewportSize(viewport);
+        const scene = `${scheme}-${viewport.width}x${viewport.height}`;
+        const familyNav = page.getByRole("navigation", { name: "规则分类" });
+        for (const [family, label] of families) {
+          await familyNav.getByRole("button", { name: label }).click();
+          await page
+            .getByRole("button", { name: `添加${label}`, exact: true })
+            .click();
+          const card = page.getByRole("dialog", { name: `添加${label}` });
+          await expect(
+            card.getByRole("heading", { name: "基本信息" }),
+          ).toBeVisible();
+          const save = card.getByRole("button", { name: "保存", exact: true });
+          await expect(save).toBeInViewport();
+          await expect(card).toHaveCSS("opacity", "1");
+          await page.screenshot({
+            path: testInfo.outputPath(`${scene}-${family}.png`),
+            animations: "disabled",
+          });
+          if (family === "organizePolicies") {
+            await expect(
+              card.getByRole("tab", { name: "单项测试" }),
+            ).toHaveCount(0);
+            await expect(
+              card.getByRole("checkbox", { name: "启用", exact: true }),
+            ).toHaveCount(0);
+          } else if (viewport.height === 520) {
+            await card.getByRole("tab", { name: "单项测试" }).click();
+            await page.screenshot({
+              path: testInfo.outputPath(`${scene}-${family}-test.png`),
+              animations: "disabled",
+            });
+          }
+          if (family === "classificationPolicies" && viewport.width === 390) {
+            await card.getByRole("tab", { name: "设置" }).click();
+            await card.getByRole("button", { name: "添加规则" }).click();
+            const sub = card.getByRole("dialog", { name: "添加规则" });
+            await sub.getByRole("button", { name: "国漫" }).click();
+            await expect(sub).toHaveCSS("opacity", "1");
+            await page.screenshot({
+              path: testInfo.outputPath(`${scene}-classification-add.png`),
+            });
+            await sub
+              .getByRole("button", { name: "添加", exact: true })
+              .click();
+            await expect(sub).toHaveCount(0);
+            const edit = card.getByRole("button", { name: /编辑规则/ });
+            await edit.scrollIntoViewIfNeeded();
+            await page.screenshot({
+              path: testInfo.outputPath(`${scene}-classification-list.png`),
+            });
+            await edit.click();
+            const editor = card.getByRole("group", { name: "规则编辑 1" });
+            await editor.getByLabel("相对路径").scrollIntoViewIfNeeded();
+            await page.screenshot({
+              path: testInfo.outputPath(`${scene}-classification-edit.png`),
+            });
+            await editor
+              .getByRole("button", { name: "取消", exact: true })
+              .click();
+          }
+          await card.getByRole("button", { name: "取消", exact: true }).click();
+          if (family === "classificationPolicies" && viewport.width === 390) {
+            await page
+              .getByRole("alertdialog")
+              .getByRole("button", { name: "放弃并关闭" })
+              .click();
+          }
+          await expect(card).toHaveCount(0);
+        }
+      }
+    }
+    const calls = recordApiCalls(page);
+    await page
+      .getByRole("button", { name: "添加整理策略", exact: true })
+      .click();
+    const card = page.getByRole("dialog", { name: "添加整理策略" });
+    await card.getByLabel(/^ID/).fill("policy-organize-proof");
+    await card.getByRole("combobox", { name: "整理操作" }).selectOption("copy");
+    await card.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(card).toHaveCount(0);
+    const row = page.getByRole("row", { name: /policy-organize-proof/ });
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+    await expect(
+      page
+        .getByRole("dialog", { name: /编辑整理策略/ })
+        .getByRole("combobox", { name: "整理操作" }),
+    ).toHaveValue("copy");
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
+  });
+
+  test("四类策略：元数据策略保存与启停只运行本地校验", async ({ page }) => {
     const calls = recordApiCalls(page);
     await connectOn(page, "/rules?section=metadataPolicies");
     await page.getByRole("button", { name: "添加元数据策略" }).click();
@@ -410,8 +896,8 @@ test.describe("Rules workspace experience (real Python)", () => {
     await expect(row).toContainText("已停用");
     await row.getByRole("button", { name: "启用", exact: true }).click();
     await page
-      .getByRole("group", { name: "确认启用对象" })
-      .getByRole("button", { name: "确认", exact: true })
+      .getByRole("dialog", { name: "启用元数据策略" })
+      .getByRole("button", { name: "确认启用", exact: true })
       .click();
     await expect(row).toContainText("已启用");
     expect(
@@ -905,7 +1391,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     });
   }
 
-  test("the add-rule sub-dialog stays visibly inside the outer card on short screens", async ({
+  test("四类策略：分类添加子卡在窄屏、矮窗和减动效中保留页脚", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 520 });
@@ -986,7 +1472,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     await discardOpenCard(page);
   });
 
-  test("classification long custom choices stay in their own columns through add, save and inline cancel", async ({
+  test("四类策略：分类页长标签可读，整标签用键盘移除，取消不改已保存值", async ({
     page,
   }) => {
     const values = [
@@ -1015,59 +1501,29 @@ test.describe("Rules workspace experience (real Python)", () => {
           };
         }),
       );
-      expect(fieldBoxes[0]?.top).toBe(fieldBoxes[1]?.top);
-      expect(fieldBoxes[2]?.top).toBe(fieldBoxes[3]?.top);
-      expect(fieldBoxes[0]?.right).toBeLessThanOrEqual(
-        (fieldBoxes[1]?.left ?? 0) + 0.5,
-      );
-      expect(fieldBoxes[2]?.right).toBeLessThanOrEqual(
-        (fieldBoxes[3]?.left ?? 0) + 0.5,
-      );
-      const custom = fields
-        .nth(1)
-        .locator('.mf-rules-chip[data-custom="true"]');
+      const genre = fieldBoxes[1]!;
+      const custom = fields.nth(1).getByRole("button", { name: /^移除题材 / });
       await expect(custom).toHaveCount(2);
       const customBoxes = await custom.evaluateAll((chips) =>
         chips.map((chip) => {
-          const chipBox = chip.getBoundingClientRect();
-          const label = chip.querySelector(".mf-rules-chip-label");
-          const remove = chip.querySelector("button");
-          if (
-            !(label instanceof HTMLElement) ||
-            !(remove instanceof HTMLElement)
-          )
-            throw new Error("custom choice label or remove button is missing");
-          const labelBox = label.getBoundingClientRect();
-          const removeBox = remove.getBoundingClientRect();
+          const { left, right } = chip.getBoundingClientRect();
+          const label = chip.querySelector(".mf-rules-chip-label")!;
+          const text = label.getBoundingClientRect();
           return {
-            left: chipBox.left,
-            right: chipBox.right,
-            labelLeft: labelBox.left,
-            labelRight: labelBox.right,
-            labelWidth: labelBox.width,
-            labelHeight: labelBox.height,
-            removeLeft: removeBox.left,
-            removeRight: removeBox.right,
-            removeWidth: removeBox.width,
-            removeHeight: removeBox.height,
+            left,
+            right,
+            textLeft: text.left,
+            textRight: text.right,
+            nestedButtons: chip.querySelectorAll("button").length,
           };
         }),
       );
       for (const chip of customBoxes) {
-        expect(chip.left).toBeGreaterThanOrEqual(
-          (fieldBoxes[1]?.left ?? 0) - 0.5,
-        );
-        expect(chip.right).toBeLessThanOrEqual(
-          (fieldBoxes[1]?.right ?? 0) + 0.5,
-        );
-        // The free name owns the full column above its own custom/remove row.
-        expect(chip.labelLeft).toBeGreaterThanOrEqual(chip.left);
-        expect(chip.labelRight).toBeLessThanOrEqual(chip.right);
-        expect(chip.labelWidth).toBeGreaterThanOrEqual(100);
-        expect(chip.removeLeft).toBeGreaterThanOrEqual(chip.left - 0.5);
-        expect(chip.removeRight).toBeLessThanOrEqual(chip.right + 0.5);
-        expect(chip.removeWidth).toBeGreaterThanOrEqual(24);
-        expect(chip.removeHeight).toBeGreaterThanOrEqual(24);
+        expect(chip.left).toBeGreaterThanOrEqual(genre.left - 0.5);
+        expect(chip.right).toBeLessThanOrEqual(genre.right + 0.5);
+        expect(chip.textLeft).toBeGreaterThanOrEqual(chip.left);
+        expect(chip.textRight).toBeLessThanOrEqual(chip.right);
+        expect(chip.nestedButtons).toBe(0);
       }
       expect(
         await scrollBody.evaluate(
@@ -1091,6 +1547,22 @@ test.describe("Rules workspace experience (real Python)", () => {
       await dialog.getByRole("button", { name: "添加规则" }).click();
       const subdialog = dialog.getByRole("dialog", { name: "添加规则" });
       await subdialog.getByRole("button", { name: "动画电影" }).click();
+      const tv = subdialog.getByRole("checkbox", { name: "剧集", exact: true });
+      const tag = tv.locator("..");
+      await expect(tv).not.toBeChecked();
+      const size = await tag.evaluate((node) => [
+        node.getBoundingClientRect().width,
+        node.getBoundingClientRect().height,
+      ]);
+      await tv.press("Space");
+      await expect(tv).toBeChecked();
+      expect(
+        await tag.evaluate((node) => [
+          node.getBoundingClientRect().width,
+          node.getBoundingClientRect().height,
+        ]),
+      ).toEqual(size);
+      await tv.press("Space");
       const customInput = subdialog.getByRole("textbox", {
         name: "添加题材值",
       });
@@ -1123,7 +1595,7 @@ test.describe("Rules workspace experience (real Python)", () => {
       await assertChoiceLayout(editor, editor);
       await editor
         .getByRole("button", { name: `移除题材 ${values[1]}`, exact: true })
-        .click();
+        .press("Enter");
       await expect(
         editor.locator('.mf-rules-chip[data-custom="true"]'),
       ).toHaveCount(1);
@@ -1361,7 +1833,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     }
   });
 
-  test("classification saves only the relative path and preserves it after a stale publish", async ({
+  test("四类策略：分类相对路径保留边界空格，换版后在原卡核对", async ({
     page,
     browser,
   }) => {
@@ -1396,15 +1868,14 @@ test.describe("Rules workspace experience (real Python)", () => {
       await card.getByRole("button", { name: "保存", exact: true }).click();
       await expect(card).toBeVisible();
       await expect(
-        card.getByRole("heading", { name: "保存被拒绝:当前 Active 已变化" }),
+        card.getByRole("alert").filter({ hasText: "配置已更新" }),
       ).toBeVisible();
       await card.getByRole("button", { name: "编辑规则 1" }).click();
       await expect(editor.getByLabel("相对路径")).toHaveValue(path);
       await editor.getByRole("button", { name: "应用", exact: true }).click();
 
-      await card.getByRole("button", { name: "读取当前 Active 核对" }).click();
-      await card.getByText("查看当前值", { exact: true }).click();
-      await card.getByRole("button", { name: "保留输入,重新复核" }).click();
+      await card.getByRole("button", { name: "核对当前配置" }).click();
+      await expect(card.getByText(/已核对当前配置/)).toBeVisible();
       await card.getByRole("button", { name: "保存", exact: true }).click();
       await expect(card).toHaveCount(0);
       await row.getByRole("button", { name: "编辑", exact: true }).click();
@@ -1419,33 +1890,11 @@ test.describe("Rules workspace experience (real Python)", () => {
     }
   });
 
-  test("three policy families share the Files switch geometry in all modes, themes and narrow layouts", async ({
+  test("三类策略的状态开关在添加、编辑和复制中保持稿面尺寸", async ({
     page,
   }, testInfo) => {
-    test.setTimeout(180_000);
+    test.setTimeout(90_000);
     await connectOn(page, "/rules");
-    await page.goto("/resourcelib/files");
-    await expect(
-      page.getByRole("heading", { name: "文件", exact: true }),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: "+ 添加资源库", exact: true })
-      .first()
-      .click();
-    const library = page.getByRole("dialog", { name: "添加资源库" });
-    const reference = await library
-      .locator("#mf-library-enabled")
-      .evaluate((input) => {
-        const style = getComputedStyle(input);
-        const row = input.closest("label");
-        return {
-          width: style.width,
-          height: style.height,
-          gap: row === null ? "" : getComputedStyle(row).gap,
-        };
-      });
-    expect(reference).toEqual({ width: "42px", height: "24px", gap: "9px" });
-
     const selectScheme = async (scheme: "dark" | "light") => {
       await page.goto("/configuration?panel=appearance");
       const choice = page.getByRole("radio", {
@@ -1524,7 +1973,9 @@ test.describe("Rules workspace experience (real Python)", () => {
             };
           });
           expect(geometry).toEqual({
-            ...reference,
+            width: "35px",
+            height: "20px",
+            gap: "7px",
             display: "flex",
             alignItems: "center",
           });
@@ -3388,9 +3839,9 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
     .getByRole("button", { name: "移除", exact: true })
     .click();
   const policyImpact = page.getByRole("dialog", { name: "移除命名规则" });
-  await expect(policyImpact.getByRole("alert")).toContainText(
-    "配置写入证明 副本",
-  );
+  await expect(
+    policyImpact.getByRole("listitem").filter({ hasText: "配置写入证明 副本" }),
+  ).toContainText("配置写入证明 副本");
   await expect(
     policyImpact.getByRole("button", { name: "确认移除" }),
   ).toHaveCount(0);

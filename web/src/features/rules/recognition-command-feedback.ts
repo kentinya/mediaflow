@@ -38,26 +38,45 @@ export function clearRecognitionLoginRecovery(principal: string | null) {
   if (loginRecovery?.principal === principal) loginRecovery = null;
 }
 
-/** Send once; only the read of that same submission may race the response. */
 export function waitForRecognitionCommand({
   token,
   submissionId,
   command,
-  preflight,
   reconcile,
-  onSlow,
-  onOutcome,
+  ...callbacks
 }: {
   token: string | null;
   submissionId: string;
   command: Readonly<Record<string, unknown>>;
+  reconcile: boolean;
+} & Pick<RulesCommandFeedback, "preflight" | "onSlow" | "onOutcome">) {
+  return waitForRulesCommand({
+    ...callbacks,
+    send: () => submitRecognitionCommand(token, submissionId, command),
+    read: reconcile
+      ? (signal) => reconcileRecognitionCommand(token, submissionId, signal)
+      : undefined,
+  });
+}
+
+type RulesCommandFeedback = {
+  send: () => Promise<RecognitionReceipt>;
+  read?: (signal: AbortSignal) => Promise<RecognitionReceipt>;
   preflight?: () => Promise<
     "unauthorized" | "forbidden" | "preflight_unavailable" | null
   >;
-  reconcile: boolean;
   onSlow: () => void;
   onOutcome: (result: ResolvedReceipt | "timeout", dispatched: boolean) => void;
-}) {
+};
+
+/** Send once; only the read of that same submission may race the response. */
+export function waitForRulesCommand({
+  send,
+  read,
+  preflight,
+  onSlow,
+  onOutcome,
+}: RulesCommandFeedback) {
   const controller = new AbortController();
   let dispatched = false;
   let nextRead: ReturnType<typeof setTimeout> | undefined;
@@ -74,19 +93,13 @@ export function waitForRecognitionCommand({
           stopReads();
           resolve(result);
         };
-        const read = async () => {
-          if (controller.signal.aborted) return;
-          accept(
-            await reconcileRecognitionCommand(
-              token,
-              submissionId,
-              controller.signal,
-            ),
-          );
+        const poll = async () => {
+          if (controller.signal.aborted || !read) return;
+          accept(await read(controller.signal));
           if (!controller.signal.aborted)
-            nextRead = setTimeout(() => void read(), 1000);
+            nextRead = setTimeout(() => void poll(), 1000);
         };
-        const send = async () => {
+        const dispatch = async () => {
           const code = await preflight?.();
           if (controller.signal.aborted) return;
           if (code) {
@@ -94,10 +107,10 @@ export function waitForRecognitionCommand({
             return;
           }
           dispatched = true;
-          if (reconcile) nextRead = setTimeout(() => void read(), 850);
-          accept(await submitRecognitionCommand(token, submissionId, command));
+          if (read) nextRead = setTimeout(() => void poll(), 850);
+          accept(await send());
         };
-        void send();
+        void dispatch();
       }),
     onSlow,
     (outcome) => {

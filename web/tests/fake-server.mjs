@@ -8745,7 +8745,7 @@ const server = createServer(async (req, res) => {
     "organizePolicies",
   ]);
   const rulesObjectsMatch = url.pathname.match(
-    /^\/api\/operations\/rules\/objects\/([^/]+)(?:\/([^/]+)(?:\/(copy|impact|state\/(?:enable|disable)))?)?$/,
+    /^\/api\/operations\/rules\/objects\/([^/]+)(?:\/([^/]+)(?:\/(copy|impact|disable-impact|state\/(?:enable|disable)))?)?$/,
   );
   if (rulesObjectsMatch) {
     const decodeSegment = (segment) => {
@@ -8766,8 +8766,50 @@ const server = createServer(async (req, res) => {
       if (!VIEWER_TOKENS.has(token)) return 403;
       return null;
     };
+    let submissionId;
+    state.policyReceipts ??= new Map();
     const respond = (status, payload) => {
+      if (submissionId !== undefined) {
+        const receipt =
+          status === 200
+            ? {
+                state: "COMMITTED",
+                submissionId,
+                revisionId: currentRuleActive(state).revisionId,
+              }
+            : {
+                state: "NOT_COMMITTED",
+                submissionId,
+                failure: { code: payload.error.code, status },
+              };
+        state.policyReceipts.set(submissionId, receipt);
+        sendJson(res, status, receipt);
+        return;
+      }
       sendJson(res, status, payload);
+    };
+    if (family === "submission" && req.method === "GET") {
+      const denied = authorityOk();
+      if (denied !== null) {
+        respond(denied, {
+          error: { code: denied === 401 ? "unauthorized" : "forbidden" },
+        });
+        return;
+      }
+      const id = url.searchParams.get("submissionId");
+      respond(
+        200,
+        state.policyReceipts.get(id) ?? {
+          state: "UNRESOLVED",
+          submissionId: id,
+        },
+      );
+      return;
+    }
+    const readCommand = async () => {
+      const { document } = await readBoundedJsonBody(req, res);
+      submissionId = document?.submissionId;
+      return document;
     };
     const familyObjects = () => {
       if (!state.objects) state.objects = new Map();
@@ -8792,9 +8834,7 @@ const server = createServer(async (req, res) => {
         respond(405, { error: { code: "method_not_allowed" } });
         return;
       }
-      const body = await readBoundedJsonBody(req, res).then(
-        (parsed) => parsed.document,
-      );
+      const body = await readCommand();
       const object = body?.object;
       const objectId = typeof object?.id === "string" ? object.id : null;
       if (
@@ -8840,9 +8880,16 @@ const server = createServer(async (req, res) => {
       return;
     }
     const stored = familyObjects().get(objectId);
+    const subjectDigest =
+      stored &&
+      createHash("sha256").update(JSON.stringify(stored)).digest("hex");
 
     // Copy/impact reads: GET /objects/{family}/{id}/{copy|impact}
-    if (suffix === "copy" || suffix === "impact") {
+    if (
+      suffix === "copy" ||
+      suffix === "impact" ||
+      suffix === "disable-impact"
+    ) {
       if (req.method !== "GET") {
         respond(405, { error: { code: "method_not_allowed" } });
         return;
@@ -8864,9 +8911,10 @@ const server = createServer(async (req, res) => {
         });
         return;
       }
-      if (suffix === "impact") {
+      if (suffix === "impact" || suffix === "disable-impact") {
         sendJson(res, 200, {
           family,
+          subjectDigest,
           object: { id: objectId, name: stored.name ?? objectId },
           references: {
             total: 0,
@@ -8881,6 +8929,7 @@ const server = createServer(async (req, res) => {
       }
       sendJson(res, 200, {
         family,
+        subjectDigest,
         object: { ...stored, id: `${objectId}-copy-1` },
         source: { id: objectId, name: stored.name ?? objectId },
         active,
@@ -8902,9 +8951,7 @@ const server = createServer(async (req, res) => {
         respond(405, { error: { code: "method_not_allowed" } });
         return;
       }
-      const body = await readBoundedJsonBody(req, res).then(
-        (parsed) => parsed.document,
-      );
+      const body = await readCommand();
       const enabled = suffix === "state/enable";
       if (!stored || body?.enabled !== enabled) {
         respond(stored ? 400 : 404, {
@@ -8951,6 +8998,7 @@ const server = createServer(async (req, res) => {
       }
       sendJson(res, 200, {
         family,
+        subjectDigest,
         object: { ...stored, id: objectId },
         references: {
           total: 0,
@@ -8971,9 +9019,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.method === "PUT") {
-      const body = await readBoundedJsonBody(req, res).then(
-        (parsed) => parsed.document,
-      );
+      const body = await readCommand();
       const object = body?.object;
       if (!stored || object?.id !== objectId) {
         respond(stored ? 400 : 404, {
@@ -8999,9 +9045,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.method === "DELETE") {
-      const body = await readBoundedJsonBody(req, res).then(
-        (parsed) => parsed.document,
-      );
+      const body = await readCommand();
       if (!stored) {
         respond(404, { error: { code: "not_found" } });
         return;

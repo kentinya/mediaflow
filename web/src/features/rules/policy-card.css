@@ -1,0 +1,386 @@
+.mf-classification-rule-list {
+  border: 1px solid var(--theme-edge);
+  background: var(--theme-panel);
+  min-inline-size: 0;
+  position: relative;
+  container-type: inline-size;
+}
+.mf-classification-rule-list .mf-rules-rules-table {
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.mf-classification-rule-list th:first-child {
+  width: 65px;
+}
+.mf-classification-rule-list th:nth-child(2) {
+  width: 26%;
+}
+.mf-classification-rule-list th:nth-child(3),
+.mf-classification-rule-list th:nth-child(4) {
+  width: auto;
+}
+.mf-classification-rule-list th:nth-child(5) {
+  width: 214px;
+}
+.mf-classification-rule-list th:first-child {
+  border-start-start-radius: 7px;
+}
+.mf-classification-rule-list th:last-child {
+  border-start-end-radius: 7px;
+}
+.mf-classification-rule-list .mf-rules-actions button {
+  white-space: nowrap;
+}
+.mf-classification-cell-label {
+  display: none;
+}
+.mf-classification-rule-list .mf-rules-rule-editor {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0;
+}
+.mf-classification-rule-list
+  .mf-rules-rule-editor
+  :is(label, input:not([type="checkbox"])) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.mf-classification-rule-list .mf-classification-rule-basics {
+  flex-wrap: wrap;
+}
+@container (width<=565px) {
+  .mf-classification-rule-list thead {
+    clip-path: inset(50%);
+    white-space: nowrap;
+    width: 1px;
+    height: 1px;
+    position: absolute;
+    overflow: hidden;
+  }
+  .mf-classification-rule-list
+    :is(.mf-rules-rules-table, tbody, .mf-rules-inline-editor-row) {
+    display: block;
+  }
+  .mf-classification-rule-list tbody > tr + tr {
+    border-top: 1px solid var(--theme-edge);
+  }
+  .mf-classification-rule-list .mf-classification-rule-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 5px 8px;
+    padding: 9px 10px;
+    display: grid;
+  }
+  .mf-classification-rule-list .mf-classification-rule-row > td {
+    border: 0;
+    min-inline-size: 0;
+    padding: 0;
+    display: block;
+  }
+  .mf-classification-rule-list
+    .mf-classification-rule-row
+    > .mf-classification-rule-priority {
+    background: var(--theme-field);
+    max-inline-size: min(105px, 33cqi);
+    color: var(--theme-muted);
+    font-variant-numeric: tabular-nums;
+    border-radius: 5px;
+    grid-area: 1/2;
+    padding: 1px 6px;
+    font-size: 12px;
+  }
+  .mf-classification-rule-list .mf-classification-rule-identity {
+    grid-area: 1/1;
+  }
+  .mf-classification-rule-list .mf-classification-rule-detail,
+  .mf-classification-rule-list .mf-classification-rule-actions {
+    grid-column: 1/-1;
+  }
+  .mf-classification-rule-list
+    .mf-classification-rule-row
+    > .mf-classification-rule-detail {
+    grid-template-columns: 4em minmax(0, 1fr);
+    gap: 8px;
+    font-size: 13px;
+    display: grid;
+  }
+  .mf-classification-rule-list .mf-classification-cell-label {
+    color: var(--theme-muted);
+    font-size: 12px;
+    display: inline;
+  }
+  .mf-classification-rule-list .mf-classification-rule-actions {
+    margin-top: 3px;
+  }
+  .mf-classification-rule-list .mf-rules-inline-editor-row > td {
+    border-bottom: 0;
+    padding: 8px;
+    display: block;
+  }
+}
+@container (width<=350px) {
+  .mf-classification-rule-list .mf-rules-rule-editor {
+    padding: 10px;
+  }
+  .mf-classification-rule-list
+    .mf-rules-rule-editor
+    :is(.mf-rules-rule-grid, .mf-rules-chip-grid) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  .mf-rules-chip-grid
+  .mf-rules-chip-field
+  .mf-rules-chip-list {
+  align-items: flex-start;
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  .mf-rules-chip-grid
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > .mf-rules-chip {
+  justify-content: center;
+  min-inline-size: min(44px, 100%);
+  font-family: inherit;
+  font-weight: 600;
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  .mf-rules-chip-grid
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > label.mf-rules-chip {
+  border-color: var(--theme-edge);
+  background: var(--theme-field);
+  color: var(--theme-muted);
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  .mf-rules-chip-grid
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > .mf-rules-chip[data-selected="true"] {
+  border-color: var(--chip-tone);
+  background: color-mix(in srgb, var(--chip-tone) 25%, var(--theme-pop));
+  color: var(--theme-ink);
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  .mf-rules-chip-grid
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > .mf-rules-chip[data-selected="true"]:before {
+  content: none;
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  .mf-rules-chip-grid
+  > [data-tone="keyword"] {
+  grid-column: 1/-1;
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  [data-tone="keyword"]
+  > .mf-rules-chip-list:empty {
+  display: none;
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  [data-tone="keyword"]
+  > .mf-rules-chip-list:empty
+  + .mf-rules-chip-add {
+  margin-top: 0;
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  .mf-rules-chip-grid
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > button.mf-rules-chip[data-custom="true"] {
+  flex: 0 auto;
+  display: inline-flex;
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  .mf-rules-chip-list
+  > button.mf-rules-chip[data-custom="true"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  .mf-rules-chip-list
+  > .mf-rules-chip[data-compact="true"] {
+  inline-size: 44px;
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  .mf-rules-chip-list
+  > button.mf-rules-chip[data-custom="true"]
+  > .mf-rules-chip-label {
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  .mf-rules-chip-list
+  > button.mf-rules-chip[data-custom="true"]:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+}
+@media (width<=355px) {
+  .mf-classification-add-dialog .mf-rules-chip-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+:is(.mf-classification-add-dialog, .mf-classification-rule-list)
+  .mf-rules-chip-add
+  button {
+  white-space: nowrap;
+  flex: none;
+  padding-inline: 6px;
+}
+.mf-classification-path {
+  white-space: pre-wrap;
+}
+.mf-classification-rule-list .mf-rules-identity {
+  flex-wrap: wrap;
+}
+.mf-classification-rule-list .mf-rules-actions {
+  flex-wrap: wrap;
+}
+.mf-classification-rule-list .mf-rules-rules-table {
+  width: 100%;
+}
+.mf-classification-rule-list .mf-rules-rule-editor {
+  min-width: 0;
+}
+.mf-policy-card .mf-recognition-edit-panes {
+  padding: 0;
+}
+.mf-policy-card .mf-recognition-edit-panes > .mf-rules-card-scroll-frame {
+  flex: 1 1 auto;
+}
+.mf-modal-card.mf-policy-card.mf-recognition-confirm {
+  height: min(194px, calc(100dvh - 24px));
+}
+.mf-policy-card.mf-recognition-confirm .mf-recognition-opening-dismiss {
+  margin-inline-start: 0;
+}
+.mf-policy-card .mf-recognition-confirm-body {
+  overflow: auto;
+}
+
+.mf-unified-policy-card .mf-rules-form {
+  gap: 0;
+  min-width: 0;
+}
+.mf-unified-policy-card .mf-unified-section > .mf-rules-section-body {
+  gap: 10px 14px;
+}
+.mf-unified-policy-card
+  .mf-unified-section
+  .mf-rules-field
+  > .mf-rules-field-label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.mf-unified-policy-card
+  .mf-unified-section
+  :is(.mf-rules-field-hint, .mf-rules-secret-readiness) {
+  color: var(--theme-muted);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 18px;
+}
+.mf-unified-policy-card
+  .mf-unified-section
+  :is(
+    .mf-rules-field
+      > :is(
+        input:not([type="checkbox"]),
+        select,
+        textarea:not(.mf-template-input)
+      ),
+    .mf-rules-section-body
+      > label:not(.mf-rules-flag)
+      > :is(select, input:not([type="checkbox"])),
+    .mf-rules-organize-advanced .mf-rules-pair > label > input[type="number"]
+  ),
+.mf-unified-policy-card
+  .mf-rules-object-test-inputs
+  :is(input:not([type="checkbox"]), select) {
+  box-sizing: border-box;
+  border: 1px solid var(--config-rule);
+  background: var(--theme-field);
+  width: 100%;
+  min-width: 0;
+  min-height: 37px;
+  color: var(--theme-ink);
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 13px;
+}
+.mf-unified-policy-card
+  .mf-unified-section
+  .mf-rules-field
+  > textarea:not(.mf-template-input) {
+  min-height: 54px;
+}
+.mf-unified-policy-card .mf-unified-section .mf-rules-field > input[readonly] {
+  background: color-mix(in srgb, var(--theme-raise) 40%, var(--theme-pop));
+  color: var(--theme-muted);
+  font-family: ui-monospace, monospace;
+}
+.mf-modal-card.mf-rules-form-card.mf-unified-card.mf-policy-card.mf-recognition-confirm {
+  width: min(424px, 100%);
+}
+.mf-unified-policy-card .mf-rules-field.has-error > [aria-invalid="true"] {
+  border-color: var(--theme-bad);
+}
+.mf-unified-policy-card .mf-unified-policy-status {
+  justify-items: end;
+}
+.mf-unified-policy-card .mf-unified-policy-status > .mf-unified-enable {
+  gap: 7px;
+  min-height: 28px;
+}
+.mf-unified-policy-card .mf-unified-policy-status .mf-rules-switch-text {
+  font-size: 12px;
+}
+.mf-unified-policy-card .mf-rules-secret-readiness {
+  background: color-mix(in srgb, var(--theme-field) 63%, var(--theme-pop));
+  border: 0;
+  border-radius: 8px;
+}
+.mf-unified-policy-card .mf-rules-secret-readiness li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+}
+.mf-unified-policy-card .mf-rules-organize-advanced :is(label, .mf-rules-pair),
+.mf-unified-policy-card .mf-rules-flag {
+  min-width: 0;
+}
+.mf-unified-policy-card .mf-rules-flag {
+  font-size: 13px;
+}
+.mf-unified-policy-card .mf-rules-flag input[type="checkbox"] {
+  accent-color: var(--theme-primary);
+  flex: none;
+}
+.mf-unified-policy-card
+  [role="tabpanel"]
+  > :is(.mf-rules-metadata-checks, .mf-rules-object-test) {
+  padding-top: 16px;
+}
+
+.mf-unified-policy-card .mf-rules-switch.mf-unified-enable input {
+  border: 1px solid var(--theme-edge);
+  width: 35px;
+  height: 20px;
+}
+.mf-unified-policy-card .mf-rules-switch.mf-unified-enable input::after {
+  background: var(--theme-muted);
+  width: 12px;
+  height: 12px;
+  top: 3px;
+  left: 3px;
+}
+.mf-unified-policy-card
+  .mf-rules-switch.mf-unified-enable
+  input:checked::after {
+  background: #fff;
+  transform: translateX(15px);
+}
