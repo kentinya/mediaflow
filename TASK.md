@@ -7,7 +7,7 @@
 Task ID: 63.3
 Task Type: SLICE
 Parent Slice: 63
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 1a6c1694513af539b1e8711563c84304136eb08f
 Difficulty: High
 Test Level: T4
@@ -15,6 +15,43 @@ Planner / Reviewer: B
 ```
 
 依据已提交的 [Slice 63](SLICE.md) RO-1–4、AC-01/03/04/05 和 [V2-CONFIG-005](docs/v2-requirements.md#target--local-validation-for-all-configuration-saves-and-publications-slice-63)。
+
+## B 复核 — FIX REQUIRED
+
+完整复核 `1a6c1694513af539b1e8711563c84304136eb08f..907ed096a4a963d8eaf3cfae6cc1b15c14446721`。
+
+- **P1 · 并发新建同名 Webhook 时，读回后的提示不能指导下一步。** 两位管理员从「通知 → 新建 Webhook」
+  都填写 `library-alerts`，但接收地址不同。第一份保存成功，另一份收到版本冲突。「读取最新配置」读到了已占用的
+  标识符，卡片却提示「可以保存保留的输入」；再保存只显示「修正表单后重试」，没有指出该改哪一项。
+  实测仅改标识符即可保存，先发布的接收地址不变。
+- 真实 Web/API 专项 8 项和 Python 专项 51 项通过；查阅桌面冲突及 390px 窄屏缺密钥反馈。
+  证据在工作树 Git 目录 `validation-evidence/907ed096a4a963d8eaf3cfae6cc1b15c14446721/b-task63.3/`，
+  同名路径见 `same-id.log`。先修复该路径，T4 全量尚未执行。
+- **Slice 重评：** RO-1/2 的 Webhook 本地发布和凭据范围已通过专项；RO-3 已验证签名测试与保存分离。
+  RO-4 的新建并发恢复尚未满足，发布围栏未被绕过。63.1/63.2 已接受的整份发布、其他单项保存和 RO-5 自动首发
+  不重开；候选的最终回归待完成。Slice 保持 ACTIVE。
+
+### Developer — 本轮修正
+
+1. 在新建卡的「读取最新配置」成功后，若读回的定义已经占用当前标识符，直接指出要换标识符；
+   保留地址、密钥引用和订阅。不要求诊断，也不自动提交。已知重名时改标识符即可继续。
+2. 复用现有本地发布对重复 ID 的拒绝，在新建 API 响应中区分「标识符已占用」与「版本已变化」，
+   让表单在保存被判重时也提示同一下一步。不解析异常文案，不把有限列表当作唯一判重来源。
+   保留现有提交回执、版本围栏和禁止覆盖的规则。不改编辑、签名测试、投递或其他对象命令。
+3. 扩展已有同基线并发新建用例：两个表单使用同一标识符、不同地址。败方读回后收到重名提示，
+   只换标识符后明确保存成功，首次保存的定义和地址保持不变，整个过程无签名测试。
+   在既有 API 重名用例断言响应和原生效配置保留。仅改
+   `configuration_objects.py`、`service_api.py`、`NotificationNewPage.tsx` 及这两处对应测试。
+
+本轮 Developer 运行相关静态检查、生产 Web 构建及以下直接受影响测试；B 在修正候选上复核并完成 T4：
+
+```sh
+# 仓库根
+.venv/bin/python -m unittest -v tests.test_v2_notification_operations.WebhookMutationJourneyTests
+# web/
+npm run test:e2e -- --config=playwright.python.config.ts operations-inventory.python.spec.ts \
+  -g 'Task63[.]3.*concurrent Webhook creation' --output=test-results/task63.3-create-conflict
+```
 
 ## 目标与旅程
 
