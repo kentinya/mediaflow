@@ -8,7 +8,7 @@
 Task ID: 61.2
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 27bb3062d774b5cba75171bbc5f8d32215e1b992
 Difficulty: High
 Test Level: T4
@@ -178,6 +178,11 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 提交前运行 `git diff --check`。B 负责剩余 T4。
 
 **Slice 61 复点：** AC-01/05 的首发、五标签、设置退役和包往返已有专项证据；AC-02 的规则竞争、分类保存和 Files 目标已复验，完整流程不探测 Storage。AC-03 尚需其余开卡、策略卡和视觉动效验收；AC-04 的六类写操作反馈与核对尚未交付；AC-06 留待组合验收。不新增 Task。
+
+## Developer 命名规则空态回归交接
+
+- 从登录后的「整理规则 → 命名规则」验证当前说明、空清单及没有全局依赖提示。只改现有浏览器用例，产品代码不变。
+- 默认 Chromium 中 `rules-readiness.spec.ts` 的 12 项全部通过；Web 构建、Prettier、治理及空白检查通过。日志、构建摘要和源码身份在本地 `.git/validation-evidence/task61.2-developer-naming-empty-state/`。剩余 T4 由 B 执行。
 
 ## Slice 61 末尾 — 完成 Slice 62 的组合验收
 

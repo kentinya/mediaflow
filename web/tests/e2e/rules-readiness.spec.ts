@@ -175,22 +175,26 @@ test.describe("Rules readiness and Settings handoff", () => {
     }
   });
 
-  test("an empty Active keeps dependency guidance inside the empty family without inventing objects", async ({
+  test("an empty Active explains naming rules without inventing objects", async ({
     page,
   }) => {
     await resetRules(page, "?empty=1");
-    await openRules(page, "?section=namingPolicies");
+    await openRules(page);
+    await page
+      .getByRole("navigation", { name: "规则分类" })
+      .getByRole("button", { name: "命名规则", exact: true })
+      .click();
+    const inventory = page.getByRole("region", { name: "命名规则" });
     await expect(
-      page.getByRole("heading", { name: "尚无命名规则配置" }),
+      inventory.getByRole("heading", { name: "尚无命名规则配置" }),
     ).toBeVisible();
-    await expect(page.getByText(/命名规则可独立创建/)).toBeVisible();
     await expect(
-      page.getByText(/系统不会生成默认对象|访问本页不会创建/),
+      inventory.getByText("供识别配置选择目录和文件命名模板。", {
+        exact: true,
+      }),
     ).toBeVisible();
-    // Every family is empty: no row is presented as an Active object.
-    await expect(page.getByRole("row", { name: /Normal Movie/ })).toHaveCount(
-      0,
-    );
+    await expect(inventory.getByText(/访问本页不会创建/)).toBeVisible();
+    await expect(inventory.getByRole("row")).toHaveCount(0);
     await expect(
       page.getByRole("heading", { name: "按依赖顺序补齐" }),
     ).toHaveCount(0);
