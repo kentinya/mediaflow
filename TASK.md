@@ -8,7 +8,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -307,4 +307,34 @@ AC-06 留到规则功能齐备；Slice 保持 ACTIVE，不开始下一 Task。
   新增用例前两轮分别因输入和读回定位失败，修正定位后通过。生产构建、TypeScript、Ruff、变更文件 ESLint／Prettier 通过。
 - 日志、计时和截图见 `.git/validation-evidence/task61.3-fourth-fix-developer/`。T4 和完整视觉动效留待 B 独立验收。
 
-Next Action: B REVIEW
+### B 四次复审 — FIX REQUIRED
+
+独立审查完整 `f32c42a79ddc295642f963a6ec8b5f201bef609b..4b70e1e8c2f338589158f40f57011c35abb8eab2`。
+上轮阻塞已修：第二组为空、名称超长、描述超长分别指出修正项；三次拒绝均不发布，原卡修正后只发布一次，
+从清单重新查看可读回两组。
+
+**P1 — 未确认的提交只限制原操作。** 在「整理规则 → 添加识别配置」保存第一条，服务端已发布但回执未收到；
+八秒后按提示刷新，首次核对仍未读到结果。接下来要用不同 ID 添加第二条，点「添加识别配置」却只提示
+「上次提交仍未确认，不能重复提交」，连空白表单都打不开；再次刷新也一样。未决记录只按动作和入口对象判断，
+添加入口没有对象 ID，因而一条未确认就锁住本标签页所有添加操作。阻止原操作重发是对的，阻止添加不同配置不是。
+
+**开发指导与验收：**
+
+1. 在 `recognition-command-feedback.ts` 为添加／复制的未决记录保留实际提交的目标 ID，仍按身份隔离，仅保留核对与防重所需标识。
+   在 `RulesWorkspacePage.tsx` 允许从已有添加／复制入口打开新表单，在 `RecognitionConfigurationCard.tsx` 按目标 ID
+   判断是否重复提交。复制源不是复制结果的身份。相同未决目标不发写请求，换不同 ID 可正常保存。
+2. 保持原请求核对、首次刷新只读一次、再次刷新不重复核对、不恢复原草稿，也不以清单出现同 ID 判为原请求成功。
+3. 扩展现有「8 秒返回、刷新一次核对」真实浏览器用例：丢掉真实回执，首次刷新仍未确认；重新开卡，
+   输入原 ID 验证零写请求，再用另一 ID 显式保存并从清单读回；复验从同一条配置复制到不同 ID。
+   保留已生效、明确未生效与仍未知三种结论的断言。跑受影响专项、生产构建及变更处格式与类型检查。
+
+治理、空白检查及生产构建通过；121 项 Python 专项、11 项真实 Python／SQLite 浏览器专项通过。
+独立复现只丢弃真实响应：第一条由后端发布，页面两次刷新后都不开新添加卡，仍只有一次写请求。
+日志与截图：`.git/validation-evidence/4b70e1e8c2f338589158f40f57011c35abb8eab2/b61.3-rereview/`。
+确认阻塞后未跑全量 T4。
+
+**Slice 61 复点：** AC-01／05 的首发、配置包与系统设置退役保留有效证据；AC-02 识别命中、选库与路径专项通过，
+Files／Automation 的原快照不变。AC-03／04 的识别核对仍有上述阻塞，四类策略按稿交付未完成；AC-06 仍留到规则功能齐备。
+Slice 保持 ACTIVE，不开始下一 Task。
+
+Next Action: DEVELOPER FIX
