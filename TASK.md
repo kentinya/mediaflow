@@ -1,13 +1,13 @@
 # Task 64.1 — 存储清单、开卡与只读查看
 
 授权：[已激活的 Slice 64](SLICE.md)；流程与测试分工：[Development Workflow](docs/development-workflow.md)。
-用户授权本轮代 B 规划并激活首个 Task；实施与独立评审不在本轮。
+按用户授权代 B 规划。用户已确认激活 Task 64.1；仅按本 Task 范围实施，随后交 B 独立评审。
 
 ```text
 Task ID: 64.1
 Task Type: SLICE
 Parent Slice: 64
-Status: PLANNED
+Status: IN PROGRESS
 Task Base: 96ba008909813d088f523a503949b574f259d6f0
 Difficulty: High
 Test Level: T4
