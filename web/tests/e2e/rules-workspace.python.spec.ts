@@ -3144,6 +3144,8 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   await expect(page.getByText("「配置写入证明 副本」复制成功")).toBeVisible();
   await expect(recognitionRow(page, copyId).getByText("已停用")).toBeVisible();
 
+  const disableAction = recognitionAction(page, id, "停用");
+  const enableAction = recognitionAction(page, id, "启用");
   const disable = page.getByRole("dialog", { name: "停用识别配置" });
   const disableGeometry = async () => ({
     card: await disable.boundingBox(),
@@ -3173,7 +3175,7 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   );
   const loading = await test.step("停用：等待真实开卡读取", async () => {
     try {
-      await recognitionAction(page, id, "停用").click();
+      await disableAction.press("Enter");
       await expect(disable.getByRole("status")).toHaveText("加载中");
       await expect.poll(() => readStatus).toBe(200);
       await expect(disable.locator("header p")).toHaveText(
@@ -3210,11 +3212,12 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
     ),
   ).toBe(true);
   expect(posts()).toBe(beforeCancel);
-  await disable.getByRole("button", { name: "取消", exact: true }).click();
+  await page.keyboard.press("Escape");
   await expect(disable).toHaveCount(0);
+  await expect(disableAction).toBeFocused();
   expect(posts()).toBe(beforeCancel);
   await expect(recognitionRow(page, id).getByText("已启用")).toBeVisible();
-  await recognitionAction(page, id, "停用").click();
+  await page.keyboard.press("Enter");
   const confirmDisable = disable.getByRole("button", { name: "确认停用" });
   await expect(confirmDisable).toBeVisible();
   const secondContext = await browser.newContext();
@@ -3229,7 +3232,7 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
     await expect(page.getByRole("alert")).toContainText("未停用：配置已更新");
     await expect(disable).toHaveCount(0);
     await expect(recognitionRow(page, id)).toContainText("另一会话已编辑");
-    await recognitionAction(page, id, "停用").click();
+    await disableAction.press("Enter");
     const size = await dimensions(confirmDisable);
     const cardSize = await dimensions(disable);
     const beforeDisable = posts();
@@ -3242,7 +3245,10 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
       await route.continue();
     });
     try {
-      await confirmDisable.click();
+      await expect(disable.getByRole("button", { name: "取消" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(confirmDisable).toBeFocused();
+      await page.keyboard.press("Enter");
       const working = disable.getByRole("button", { name: "正在停用" });
       await expect(working).toHaveAttribute("aria-busy", "true");
       await expect(
@@ -3259,11 +3265,23 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
     }
     await expect(page.getByText("「另一会话已编辑」已停用")).toBeVisible();
     await expect(recognitionRow(page, id).getByText("已停用")).toBeVisible();
+    await expect(enableAction).toBeFocused();
     expect(posts()).toBe(beforeDisable + 1);
     await page.unroute(`**${recognitionPath}`);
   } finally {
     await secondContext.close();
   }
+  await test.step("启用：从已获得焦点的同行按钮继续", async () => {
+    await page.keyboard.press("Enter");
+    await expect(enable.getByRole("button", { name: "取消" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      enable.getByRole("button", { name: "确认启用" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(recognitionRow(page, id).getByText("已启用")).toBeVisible();
+    await expect(disableAction).toBeFocused();
+  });
   await recognitionAction(page, id, "移除").click();
   const remove = page.getByRole("dialog", { name: "移除识别配置" });
   await captureConfirmation(
@@ -3278,7 +3296,7 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   await expect(
     page.getByRole("heading", { name: "识别配置", exact: true }),
   ).toBeFocused();
-  expect(posts()).toBe(11);
+  expect(posts()).toBe(12);
   expect(calls.filter((call) => call.path.endsWith("/form-authority"))).toEqual(
     [],
   );

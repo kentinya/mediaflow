@@ -149,7 +149,11 @@ export function RecognitionConfigurationInventory({
                 ] as const satisfies readonly RecognitionAction[]
               ).map((action) => (
                 <button
-                  key={action}
+                  key={
+                    action === "disable" || action === "enable"
+                      ? "toggle"
+                      : action
+                  }
                   type="button"
                   data-rules-list-entry={`${action}:${item.id}`}
                   aria-label={`${RECOGNITION_ACTION_LABELS[action]} ${item.name} · ${item.id}`}

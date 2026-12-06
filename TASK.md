@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -580,4 +580,13 @@ Files、Automation 及已受理工作用原快照沿用前序证据。AC-03 的�
 四类策略的按稿表单、反馈和剩余视觉／动作验收仍待完成（AC-03／04）；AC-06 待规则齐备。
 Slice 保持 ACTIVE，不开启下一 Task。
 
-Next Action: DEVELOPER CORRECT TASK 61.3
+### Developer 键盘焦点修正交接
+
+- 起点 `main@ee1f3da7771e0fb81197bca245545cdb7f0c8698`，工作树干净；Task Base 不变，本交接所在提交为候选。
+- 同一识别配置行的启用／停用复用原按钮；读回 Active 后，动作和无障碍名称随状态更新。发布、刷新及移除后回标题不变。
+- 生产 Web／真实 Python／SQLite 浏览器专项 2 项通过：Escape 取消回「停用」且不提交；键盘停用后无需 Tab 即聚焦「启用」，
+  直接 Enter 可重开并确认启用，读回后焦点回「停用」。慢返、换版拒绝、移除后回标题及得分纠错一同通过。
+- 构建、TypeScript、变更文件 ESLint／Prettier、治理及空白检查通过。证据见
+  `.git/validation-evidence/task61.3-keyboard-focus-developer/`。完整操作矩阵、视觉验收和 T4 交 B 复核。
+
+Next Action: B REVIEW
