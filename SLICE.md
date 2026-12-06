@@ -24,8 +24,8 @@ Next Action: B CONTINUES TASK 63.2 UNDER THE REVISED FILE BOUNDARY
 当时的角色例外仅限首个 Task 规划。用户另行授权激活 Task 63.1，
 实施范围仅限该 Task；其余 Task、推送和部署不在本次授权内。用户随后要求改为系统自动首发，
 授权当时的 B 以 A 身份修订本合同。用户授权 B 以 A 身份修订 Task 63.2 的文件边界，
-仅限存储确认文案、媒体库保存后读回和命名／分类通用 API 测试的本地凭据夹具。
-角色例外不包含产品实施或 A 终审。
+仅限存储确认文案、媒体库保存后读回、命名／分类通用 API 测试及下列两个 Storage API 用例的本地凭据夹具。
+角色例外仅限合同修订，不包含实施或 A 终审。
 
 规划从已接受的 `d4314c7f209fa3975b76d9d9783e0b3a231ab333` 创建独立分支及工作树，
 工作区和 Git 可写、起始工作树干净、治理通过。不纳入 `main` 上的 Slice 61，也不纳入
@@ -138,6 +138,10 @@ B 在 Task 中列出实际拟改文件；发现清单外文件确实必要时，
 - `tests/test_configuration_classification.py` 的 `test_authenticated_api_rejections_and_success_share_service`
   和 `tests/test_configuration_naming.py` 的 `test_authenticated_api_and_web_surface_share_the_application_service`：
   仅为现有合法发布夹具提供测试局部的占位 TMDB 凭据，保留原请求和断言。
+- `tests/test_guided_storage_lifecycle.py` 的
+  `test_all_kinds_api_rbac_readiness_defaults_and_no_external_operation` 和
+  `test_storage_lifecycle_copy_edit_enable_disable_and_stale_version`：
+  仅为原有成功创建和启用请求补齐测试局部的 Storage 占位凭据。保留原请求、凭据就绪检查及其他断言。
 - 默认配置首发复用 `test_configuration_status.py` 的生产启动夹具；仅调整
   `tests/test_management_setup.py`、`tests/test_guided_storage_lifecycle.py` 和
   `scripts/docker_empty_baseline_smoke_test.py` 中直接依赖手动首发的用例。
