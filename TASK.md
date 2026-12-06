@@ -62,6 +62,8 @@ Planner / Reviewer: B
   `test_storage_page_local_save.py`、`test_resource_library_activation.py`、
   `test_media_library_activation.py`、`test_v2_rules_workspace_commands.py`；
   `test_configuration_destination_activation.py` 只改直接依赖旧保存门槛的夹具或断言。
+  本轮另允许 `test_configuration_status.py`、`test_configuration_classification.py`、
+  `test_configuration_naming.py` 中返工指导列出的三个用例。
 - Web 单测和浏览器复用下列命令列出的 Developer 测试文件。浏览器使用现有真实 Python／
   SQLite 夹具与临时路径；仅在旧门槛直接影响发布夹具时调整 `scripts/operations_inventory_harness.py`
   的发布部分。
@@ -170,7 +172,7 @@ Webhook 签名测试不再阻断表单提交是另一交付，本 Task 不改通
    `tests/test_configuration_naming.py` 的
    `test_authenticated_api_and_web_surface_share_the_application_service` 的合法发布夹具中，
    分别提供测试局部的占位 TMDB 凭据。保留原请求、非法输入断言和成功后的 Active 核对。
-   这两个文件待 A 提交最小测试范围修订后再改。
+   这两个用例的夹具已由合同修订 `5df88360` 放行。B 继续同一 Task，Base、状态和 T4 不变。
 
 不改产品代码、不为全套测试预设凭据。仓库根执行：
 
