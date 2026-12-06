@@ -1,4 +1,4 @@
-# Task 63.1 — A 终审退回，待 B 接续修正
+# Task 63.1 — 修正完整 JSON 导入的冲突恢复与回执收尾
 
 ```text
 Task ID: 63.1
@@ -9,18 +9,75 @@ Task Base: cf0f293c0ef6bc69e4da1018431501eb28c8966b
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
-Implementation Authorization: B CORRECTION PLAN REQUIRED BEFORE DEVELOPER WORK
-Next Action: B CONTINUES TASK 63.1 FOR A63-01
+Implementation Authorization: CORRECTION PLANNED; WAIT FOR ACTIVATION
+Next Action: ACTIVATE TASK 63.1 FOR A63-01
 ```
 
-原目标、范围和计划见 `7d2270ad349c1caaae6b2343957b824104a3aa08:TASK.md`；
-原 Task 63.1 B PASS 见 `b8ec61cf:TASK.md`。本页只记录 A 退回，不改 Task Base 或范围。
-当前验收以提交的 Slice 合同为准。
+依据提交的 [Slice 63 合同与 A63-01](SLICE.md#a-final-review--fix-required)，修正 RO-4／AC-05。
+原 Task 63.1 的计划与 B PASS 分别见 `7d2270ad:TASK.md`、`b8ec61cf:TASK.md`；
+原交接见 `aa918885:TASK.md`。保留 Task Base，不新开 Task。
 
-[**A63-01（P1）**](SLICE.md#a-final-review--fix-required)：现有完整 JSON 导入在并发冲突后可用旧正文
-覆盖胜出版本，丢回包并确认已发布后也可重复发布。由 B 更新同一 Task 的修正与验证计划，
-审查修正后的候选并重新提交 Slice Closure Packet。原 Task 63.5 结论及 Closure Packet 保留在
-`aa9188854372522d8c6db921042a36a5ab5d24b4:TASK.md`。
+## 目标与旅程
 
-**Developer — 新增／修改与直接受影响测试**；**B — 独立验收与完整回归**。
-执行分工见[开发流程](docs/development-workflow.md#6-test-levels)。
+管理员从「系统设置 → 配置工具 → 导入配置」提交完整 JSON。另一会话先保存后，旧稿保留，
+但不能直接再应用。管理员可在已有「配置内容 → 配置 JSON」复制当前正文，合入自己的改动，
+替换导入框中的旧稿，再按原「核对并应用」发布。丢回包时核对原请求；确认曾发布就结束这次导入，
+另有更新则显示哪个版本当前生效。确知未发布时保留输入供修正。
+
+## Developer — 开发指导与范围
+
+仅改 `web/src/features/configuration/ConfigurationPage.tsx` 和下列两处现有测试。
+
+1. 完整 JSON 使用录入时绑定的 revision ID／version／digest 提交。在
+   `applyConfigurationImport` 的 409 恢复和 `verifyApplicationOutcome` 的只读刷新里，
+   不再用新状态改写现有正文的 `jsonImportBaseline`，也不在提交时用实时状态补旧稿基线。
+   已知旧稿继续保留并停用应用，说明如何用当前配置重做；普通本地校验拒绝且基线未变时，仍可直接修正再应用。
+2. 复用已有只读「配置 JSON」和导入框：冲突恢复时，在已加载且与所读 Active 一致的 JSON 视图上
+   用现有文本复制动作记录所展示修订的身份；管理员清空旧稿、粘贴按这份正文整理的新稿时采用该身份。
+   后续刷新或切换导入种类不能替旧稿换版，也不能解除旧稿的冲突状态。不自动合并、不读取系统剪贴板，
+   不加按钮或常规导入步骤。若处理新稿期间又换版，不能覆盖更新；请求仍受现有服务端围栏约束。
+3. 在 `verifyApplicationOutcome` 按原请求区分结果：`COMMITTED` 和 `SUPERSEDED`
+   与正常成功一样清空本次完整 JSON 输入、基线和导入错误；仍分别显示本次发布和当前 Active。
+   `NOT_COMMITTED` 保留原稿和原基线；基线已变则走同一换稿路径。`UNRESOLVED` 或核对读取失败
+   保持只读核对，不解锁提交。不清空其他表单输入，不持久化完整 JSON，不改配置包、损坏 Active
+   显式替换及分组设置的各自行为。
+
+不改 API、发布事务、权限、诊断或凭据政策；不改首发、外部依赖和任务执行。
+
+## 验收
+
+- [ ] 两会话从同一版起步：A 改保留天数，B 改另一日志字段。B 收到 409 后保留旧稿；
+  刷新和再次尝试原操作不新增发布，A 的值不回退。B 从已有视图取当前正文，合入自己的改动并明确提交，
+  两项改动同时读回。整理新稿期间又有发布时，不覆盖新胜出版本。
+- [ ] 服务端已写、只丢当次回包：核对同一请求。原发布仍是 Active 或已被另一发布替代，
+  两种情况下均清空已提交的完整 JSON，原按钮不能再发第二次 POST，读回的发布序号不增加。
+  核对不到时仍只读；查明未提交时保留输入，同版可修正并重新应用，已换版只允许按当前配置换稿。
+- [ ] 原合法 JSON 提交与非法输入修正仍可用；合法环境变量引用无需部署凭据，保存不运行诊断。
+
+### Developer — 新增／修改与直接受影响测试
+
+- 在 `web/src/features/configuration/ConfigurationPage.test.tsx` 扩展现有完整导入与重连用例：
+  断言旧稿基线不漂移、已提交稿被清空、未提交稿仍可修正且未确认不能提交。
+- 在 `web/tests/e2e/configuration-settings.python.spec.ts` 扩展现有双会话、拒绝后修正及丢回包场景，
+  用两项不同日志改动走完整恢复，并覆盖当前／已被替代两种发布回执。在修正场景加 `[A63-01]`，
+  用实际浏览器请求、Active 序号及读回值断言零额外发布；使用现有真实 Python／SQLite 夹具。
+
+在 `web/` 运行：
+
+```sh
+npm run test -- run src/features/configuration/ConfigurationPage.test.tsx
+npm run typecheck
+npm exec -- prettier --check src/features/configuration/ConfigurationPage{,.test}.tsx tests/e2e/configuration-settings.python.spec.ts
+npm run build
+npm run test:e2e -- --config=playwright.python.automation.config.ts configuration-settings.python.spec.ts -g 'A63-01|Task63[.]1|two sessions|lost apply answer' --output=test-results/task63.1-a63-01
+```
+
+在仓库根运行 `python3 scripts/check_governance.py`、`git diff --check`，提交候选与实际受影响测试结果。
+
+### B — acceptance and full regression
+
+审查原 Task Base 到新候选全区间，并对照 `a61b50f5` 确认本次只修 A63-01。先用现有真实浏览器
+复走「首次拒绝／原请求核对 → 再尝试原提交 → 按当前配置换稿 → 读回」；在生产构建、临时 SQLite 上
+核对实际 POST 次数、提交版本和最终值。再执行[开发流程 T4](docs/development-workflow.md#shared-full-regression-commands)；
+新 Web 构建、受影响浏览器及包含新 Web 的候选镜像重新验收。只有执行输入相同的结果才复用，并记录差异。
+测试耗时须少于复核轮次的一半，除非用户另准验收窗口。通过后重评 Slice 全部结果并交回 A，不改 CURRENT 或关闭 Slice。
