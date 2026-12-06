@@ -54,7 +54,7 @@ Planner / Reviewer: B
 - [ ] 保留非法凭据引用、明文凭据、存储引用、权限、旧基线、包校验及持久化失败的拒绝；
   旧 Active 不变，按原入口修正；丢回包不重发，原任务快照不变。回执和审计不含凭据值。
 
-## Developer — 新增／修改与直接受影响测试
+### Developer — 新增／修改与直接受影响测试
 
 - `test_storage_page_local_save.py`、`test_guided_storage_lifecycle.py`：改造已有 Add/Edit、复制、启停、revision 对象
   API 用例。在写入调用范围观察所用测试变量零查询及零适配器操作，然后用现有读接口单独核对已发布值和就绪状态。
@@ -103,7 +103,7 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts automation-l
 - 本地原始日志：Git 公共目录下 `validation-evidence/task-63.5-developer/`。
   T4 全量回归和独立验收由 B 执行。
 
-## B — acceptance and full regression
+### B — acceptance and full regression
 
 独立审查完整 Task Base..Head，先从存储、Webhook、自动化及配置工具真实入口验证保存、Active 读回、显式诊断、
 失败与核对路径，再复评全部 Slice 结果。执行 [T4](docs/development-workflow.md#shared-full-regression-commands)；
