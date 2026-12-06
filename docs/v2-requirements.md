@@ -116,8 +116,14 @@ links and package formats are rejected. [Configuration guide](configuration.md)
 **V2-CONFIG-005:** Every existing Web/API configuration save and publication uses local
 server-side validation and atomic publication, including object lifecycle commands,
 full JSON, configuration package import, corrupt Active replacement, and Webhook publication.
-Check that applicable deployment credentials are present; unrelated missing credentials do not
-block a command, and disablement or removal does not require credentials for the object leaving use.
+Full JSON publication, configuration package import and explicit corrupt Active replacement do not
+check whether deployment tokens are set or nonempty. This covers OpenList tokens, S3-compatible
+session tokens and TMDB tokens. Validate token references as configuration and reject literal
+secrets. Non-token credentials (including SMB credentials, access keys and Webhook signing
+secrets) retain their existing presence rules. Focused object and settings commands retain their
+credential rules even when they publish a complete successor snapshot. Unrelated missing
+credentials do not block a command, and disablement or removal does not require credentials for
+the object leaving use.
 When Enable is refused for a missing Webhook signing credential, the existing definition card
 names the required environment variable and explains how to retry after configuring it.
 Publication never initiates a dependency probe, contacts a Provider or sends a Webhook, and does not
