@@ -77,7 +77,7 @@ Planner / Reviewer: B
 
 ### 测试与交接
 
-**Developer — 受影响测试。** 根目录跑
+**Developer — 新增／修改与直接受影响测试。** 根目录跑
 `.venv/bin/python -m unittest -v tests.test_v2_rules_workspace_commands tests.test_v2_rules_workspace tests.test_v2_rules_object_analysis`，
 覆盖原提交回执、重复到达、无写入的拒绝、精确版本、引用及单项测试。对变更 Python 文件运行
 `.venv/bin/ruff check <变更文件>`、`.venv/bin/ruff format --check <变更文件>`，并跑 `git diff --check`。
@@ -88,7 +88,7 @@ Planner / Reviewer: B
 `npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts -g '四类策略|识别配置写入：六个按钮'`。
 交接实际结果、候选 SHA 和同视口截图／关键帧。
 
-**B — 独立验收。** 审查完整 Base..候选，从真实策略卡验收回执与并发、分类与单项测试、登录恢复和视觉动效；
+**B — 独立验收与完整回归。** 审查完整 Base..候选，从真实策略卡验收回执与并发、分类与单项测试、登录恢复和视觉动效；
 复点识别配置与 Files／Automation 的目标库和原工作快照，执行[共用 T4 门禁](docs/development-workflow.md#shared-full-regression-commands)。
 Developer 和 B 正常轮次测试少于各自轮次用时的一半；未完成的 B 门禁保留待验。
 
@@ -99,33 +99,38 @@ Developer 和 B 正常轮次测试少于各自轮次用时的一半；未完成�
 
 ### B 复核 — FIX REQUIRED
 
-- 范围 `07785fc3af4670b265203b98c8f14ef165727dd5..2e449b4252f47530a5b9a94ce129884fea7b502d`。从干净的 `main` 开始复核。
-- P1 · 恢复正常编辑与明确拒绝后的输入。编辑命名规则改名后刷新，同一张卡读回的是已发布名称。
-  从命名规则行复制，使用重复 ID 保存，真实 API 返回 409，卡内保留输入。刷新后卡片消失，重开副本只显示初始值。
-  全程只有第一次提交，生效配置保持原版。
-- P1 · 让示例中的单类型命名规则可以编辑。在命名规则清单编辑示例 A，仅改名称并保存，卡片要求补齐四项剧集模板，
-  点击保存没有发出请求。A 的应用方式是电影，名称修改应能沿现有保存入口生效并在同一行读回。
+审查 `07785fc3af4670b265203b98c8f14ef165727dd5..13ea37405d25ae8ad3a3b4a319e30ab6d561165b`，开工时 `main` 干净。
+上一轮 `c454b11b:TASK.md` 的两项均复验通过。重复 ID 拒绝后刷新可接着改正并发布，示例 A／B 可改名并读回原模板。
+六类超时、同账号登录恢复及换版核对通过。
+
+- P1 · 分类内部添加未达到 AC-03。在 390×520 深色视口，从分类规则点「添加规则」并选「国漫」，
+  稿面在基本信息标题旁显示「启用此规则」，并在模板卡内标明各自相对目录。候选把开关放在后面的字段组，
+  另起一行显示所选目录。点「添加」回外层后，候选有新行，稿定的「已添加「国漫」到草稿」短提示未出现。
+- 浏览器与 Web 单测仍有四项沿用旧界面的定位或断言。真实浏览器的语言输入定位同时匹配分组和输入框，
+  两个跨会话用例仍查旧发布长文案，默认浏览器把隐藏的等待文案计入保存按钮，AppShell 的失败开卡夹具未提供
+  当前身份。B 仅在临时副本对齐字段和成功提示后，复验两个跨会话旅程通过。
 
 #### 本轮开发指导
 
-1. 在 `RulesWorkspacePage.tsx` 恢复添加、复制的可返回地址，继续使用现有 Edit 地址。在 `RulesObjectCard.tsx`
-   恢复同一登录身份、同一表单的可纠正输入，并与原对象或复制源及生效版本一起保存。普通刷新或明确拒绝后刷新，
-   从同一入口继续输入。版本已变时沿原卡核对后再保存。明确放弃、发布成功或八秒超时时删除该次候选和开卡地址；
-   超时后刷新只读清单。
-2. 在 `validateRuleCandidate` 与 `RulesObjectForm.tsx` 按现有命名加载器的默认值和模板校验处理未配置项。
-   支持当前配置示例里的电影 A 和剧集 B，改名时保留已配置模板和应用方式。真正非法的模板在对应字段提示，
-   继续使用现有策略发布与回执。
-3. Developer 跑 `web/` 的
-   `npm run test -- run src/features/rules/RulesEditPage.test.tsx src/features/rules/RulesWorkspacePage.test.tsx`、
-   `npm run typecheck` 和 `npm run build`。在已有生产浏览器用例中覆盖普通编辑刷新、复制重复 ID 后刷新并改正、
-   示例 A／B 改名保存及原模板读回。用 `npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts -g '四类策略.*(刷新|重复 ID|示例)'`
-   复验这些旅程、六类超时与刷新。记录实际写入次数和结果。
+1. 在 `RulesObjectForm.tsx` 的 `ClassificationRules`／`ClassificationRuleEditor` 对齐固定稿的内部添加和列表。
+   把现有启用开关放到基本信息标题同行，在模板卡内显示相对目录。子卡添加完成后，在外层卡短暂确认已加入草稿。
+   核对同视口的添加／列表／编辑、固定页脚和滚动。内层更新继续只写外层表单，外层保存一次才发布。
+2. 更新受影响的原测试。AppShell 夹具给出已解析身份，继续从 Edit 深链验证「加载失败」和同一清单；
+   默认浏览器检查可见或可访问的「保存」及固定页脚；真实浏览器对准语言输入和本次保存短提示，保留后续
+   两次换版、过期诊断、重读和识别引用读回断言。跑受影响用例：
+   `npm run test -- run src/shared/ui/AppShell.test.tsx src/features/rules/ClassificationDestinationForm.test.tsx`、
+   `npm run build`、`npm run test:e2e -- rules-readiness.spec.ts -g 'every family keeps'`、
+   `npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts -g '分类添加子卡|分类页长标签|metadata diagnostics recover|另一会话发布策略后'`。
+   交接实际结果和分类同视口截图。
 
-本轮生产 Web／Python／SQLite 专项 2 项通过，覆盖开卡后新增引用拒绝旧移除确认、四类策略截图生成和整理策略保存读回。
-另核对了窄屏深色命名卡和固定稿，并复现以上两项阻塞。证据位于本地
-`.git/validation-evidence/2e449b4252f47530a5b9a94ce129884fea7b502d/b-task61.4/`。
+**B 实际验收。** 静态检查和生产构建通过。原始全量记录为 Python 2,376 过、7 跳过、1 项 Task 测试分工标题检查失败，
+Web 单测 1,907 过／1 失败，默认 Chromium 344 过／1 失败，真实 Rules 44 过／2 失败。测试分工标题由 B 修正。
+真实消费端专项 8 项通过。轮子和 Docker 空库／挂载／重启与安全检查通过。源码外的恢复专项首次因测试夹具缺失失败，
+补齐现有测试夹具后两项通过。组合候选从 Web 签发两档，验证只读修改 403、管理员发布并在 Web 读回、令牌审计和
+吊销后的 401，以及配置包不含凭证。原始记录和截图在本地
+`.git/validation-evidence/13ea37405d25ae8ad3a3b4a319e30ab6d561165b/b-task61.4/`。
 
-Slice 61 仍为 ACTIVE。首启与五标签、配置包和设置退役、识别选库及下游消费沿用前序 Task 的验收记录。
-四类策略的恢复和编辑阻塞 AC-02／04。候选的完整视觉与动效、T4 和 Slice 62 组合 AC-06 待 B 复核修正候选。
+Slice 61 保持 ACTIVE。首启、五标签、识别与选库、运行时消费、设置退役和配置包往返已有证据。
+分类稿面对照与全量门禁仍待修正后验收，Slice 61／62 组合结果留待最终候选确认。
 
 Next Action: DEVELOPER CORRECT TASK 61.4
