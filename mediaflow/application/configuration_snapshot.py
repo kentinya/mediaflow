@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import re
-from collections import defaultdict
 from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -162,140 +160,39 @@ _FIRST_SETUP_BLOCKERS = (
 )
 
 
-class ConfigurationPublicationCredentialMissing(ValueError):
-    def __init__(
-        self,
-        object_kind: str,
-        object_id: str,
-        environment_variables: tuple[str, ...],
-        *,
-        any_of: bool,
-        durable_state: str,
-    ) -> None:
-        self.object_kind = object_kind
-        self.object_id = object_id
-        self.environment_variables = environment_variables
-        self.any_of = any_of
-        self.durable_state = durable_state
-        names = (" or " if any_of else ", ").join(environment_variables)
-        super().__init__(f"{object_kind} {object_id!r} requires deployment credentials: {names}")
-
-
-_PublicationObject = tuple[str, ...]
-
-
-def _publication_dependencies(
+def _enabled_library_storage_links(
     runtime: RuntimeConfiguration,
-) -> set[tuple[_PublicationObject, _PublicationObject]]:
-    """Declared links that can put an enabled credential consumer into use."""
-
-    edges = set()
-    for kind, libraries in (
-        ("ResourceLibrary", runtime.resource_libraries),
-        ("MediaLibrary", runtime.media_libraries),
-    ):
-        edges.update(
-            ((kind, library.library_id), ("Storage", library.storage_id))
-            for library in libraries
-            if library.enabled
+) -> set[tuple[str, str, str]]:
+    return {
+        (kind, library.library_id, library.storage_id)
+        for kind, libraries in (
+            ("ResourceLibrary", runtime.resource_libraries),
+            ("MediaLibrary", runtime.media_libraries),
         )
-    enabled_types = {item.type_id for item in runtime.strategy.recognition_types if item.enabled}
-    for binding in runtime.strategy.recognition_type_policies:
-        if binding.enabled and binding.recognition_type_id in enabled_types:
-            node = ("RecognitionTypePolicy", binding.policy_id)
-            edges.add((("RecognitionType", binding.recognition_type_id), node))
-            edges.add((node, ("MetadataPolicy", binding.metadata_policy_id)))
-            edges.add((node, ("ClassificationPolicy", binding.classification_policy_id)))
-    edges.update(
-        (("RecognitionRule", rule.rule_id), ("RecognitionType", rule.output_recognition_type_id))
-        for rule in runtime.strategy.recognition_rules
-        if rule.enabled and rule.output_recognition_type_id in enabled_types
-    )
-    for policy in runtime.strategy.classification_policies:
-        if policy.enabled:
-            for rule in policy.rules:
-                if rule.enabled:
-                    rule_node = ("ClassificationRule", policy.policy_id, rule.rule_id)
-                    edges.add((("ClassificationPolicy", policy.policy_id), rule_node))
-                    edges.add((rule_node, ("MediaLibrary", rule.media_library_id)))
-    edges.update(
-        (("Automation", item.definition_id), ("ResourceLibrary", item.resource_library_id))
-        for item in runtime.automation_task_definitions
-        if item.enabled
-    )
-    return edges
-
-
-def _publication_credentials(
-    runtime: RuntimeConfiguration,
-) -> dict[_PublicationObject, tuple[object, tuple[str, ...], bool]]:
-    credentials: dict[_PublicationObject, tuple[object, tuple[str, ...], bool]] = {}
-    for storage in runtime.storage_definitions:
-        if storage.enabled:
-            options = storage.options or {}
-            names = tuple(
-                options[field]
-                for field in STORAGE_SECRET_ENV_FIELDS.get(storage.storage_type, ())
-                if field not in {"tokenEnv", "sessionTokenEnv"} and options.get(field) is not None
-            )
-            if names:
-                credentials["Storage", storage.storage_id] = (storage, names, False)
-    for webhook in runtime.webhooks:
-        if webhook.enabled:
-            credentials["Webhook", webhook.webhook_id] = (webhook, (webhook.secret_env,), False)
-    return credentials
+        for library in libraries
+        if library.enabled
+    }
 
 
 def _validate_publication_dependencies(
     candidate: RuntimeConfiguration,
     baseline: RuntimeConfiguration | None,
-    *,
-    durable_state: str,
 ) -> None:
-    dependencies = _publication_dependencies(candidate)
-    previous_dependencies = _publication_dependencies(baseline) if baseline else set()
+    previous_links = _enabled_library_storage_links(baseline) if baseline else set()
     disabled = {item.storage_id for item in candidate.storage_definitions if not item.enabled}
     previously_disabled = (
         {item.storage_id for item in baseline.storage_definitions if not item.enabled}
         if baseline
         else set()
     )
-    for source, target in sorted(dependencies):
-        if (
-            target[0] == "Storage"
-            and target[1] in disabled
-            and (
-                (source, target) not in previous_dependencies
-                or target[1] not in previously_disabled
-            )
+    for kind, library_id, storage_id in sorted(_enabled_library_storage_links(candidate)):
+        if storage_id in disabled and (
+            (kind, library_id, storage_id) not in previous_links
+            or storage_id not in previously_disabled
         ):
             raise ValueError(
-                f"{source[0]} {source[1]!r} is enabled and references disabled Storage "
-                f"{target[1]!r}; enable the Storage or disable or rebind the library"
-            )
-
-    credentials = _publication_credentials(candidate)
-    previous_credentials = _publication_credentials(baseline) if baseline else {}
-    changed = {key for key, value in credentials.items() if previous_credentials.get(key) != value}
-    if baseline is not None:
-        descendants = defaultdict(set)
-        for source, target in dependencies:
-            descendants[source].add(target)
-        pending = [target for _, target in dependencies - previous_dependencies]
-        reached = set()
-        while pending:
-            target = pending.pop()
-            if target not in reached:
-                reached.add(target)
-                pending.extend(descendants[target])
-        changed.update(credentials.keys() & reached)
-
-    for key in sorted(changed):
-        _, names, any_of = credentials[key]
-        missing = tuple(name for name in names if not os.environ.get(name))
-        if missing and (not any_of or missing == names):
-            raise ConfigurationPublicationCredentialMissing(
-                key[0], key[1], missing, any_of=any_of, durable_state=durable_state
+                f"{kind} {library_id!r} is enabled and references disabled Storage "
+                f"{storage_id!r}; enable the Storage or disable or rebind the library"
             )
 
 
@@ -1033,19 +930,7 @@ class ManagedConfigurationService:
             raise ValueError(
                 f"configuration candidate is not runtime-valid: {_bounded_error(error)}"
             ) from error
-        _validate_publication_dependencies(
-            runtime,
-            baseline,
-            durable_state=(
-                "active_preserved"
-                if baseline is not None
-                else (
-                    "managed_active_unavailable_no_change"
-                    if previously_published
-                    else "no_active_configuration_no_change"
-                )
-            ),
-        )
+        _validate_publication_dependencies(runtime, baseline)
         revision = ManagedConfigurationRevision(
             str(uuid4()),
             1,
@@ -1101,9 +986,6 @@ class ManagedConfigurationService:
         _validate_publication_dependencies(
             self._loader(copy.deepcopy(revision.document)),
             baseline,
-            durable_state=(
-                "active_preserved" if active is not None else "no_active_configuration_no_change"
-            ),
         )
         if before_publish is not None:
             before_publish(revision)

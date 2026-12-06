@@ -2632,17 +2632,10 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                 document["webhooks"][0]["secretEnv"] = "TASK634_REPLACEMENT_SIGNING_SECRET"
                 status, denied = publish_document(api, document, replace=True, token="viewer-token")
                 self.assertEqual(status, 403, denied)
-                status, refused = publish_document(api, document, replace=True)
-                self.assertEqual(status, 422, refused)
-                self.assertEqual(refused["error"]["code"], "configuration_credential_missing")
-                self.assertEqual(
-                    refused["error"]["details"]["environmentVariables"],
-                    ["TASK634_REPLACEMENT_SIGNING_SECRET"],
-                )
-                self.assertEqual(
-                    refused["error"]["details"]["durableState"],
-                    "managed_active_unavailable_no_change",
-                )
+                invalid = json.loads(json.dumps(document))
+                invalid["webhooks"][0]["secretEnv"] = "invalid env reference"
+                status, refused = publish_document(api, invalid, replace=True)
+                self.assertEqual(status, 400, refused)
                 self.assertEqual(service.last_known_active()["revisionId"], active.revision_id)
                 self.assertEqual(
                     repository._connection.execute(
@@ -2650,12 +2643,17 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                     ).fetchone()[0],
                     "{malformed",
                 )
-                os.environ["TASK634_REPLACEMENT_SIGNING_SECRET"] = "fixture-signing-secret"
-                status, replacement = publish_document(api, document, replace=True)
+                with patch.object(os.environ, "get", wraps=os.environ.get) as lookup:
+                    status, replacement = publish_document(api, document, replace=True)
+                self.assertNotIn(
+                    "TASK634_REPLACEMENT_SIGNING_SECRET",
+                    {call.args[0] for call in lookup.call_args_list},
+                )
                 self.assertEqual(status, 200, replacement)
                 repaired = service.active()
                 self.assertEqual(repaired.base_active_revision_id, active.revision_id)
                 self.assertEqual(repaired.revision_id, replacement["revisionId"])
+                self.assertEqual(repaired.document["webhooks"], document["webhooks"])
                 self.assertEqual(
                     repaired.document["metadataPolicies"], document["metadataPolicies"]
                 )

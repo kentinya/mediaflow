@@ -1,6 +1,6 @@
 # Task 63.5 — 配置保存和发布不查外部依赖或部署凭据
 
-用户已授权激活。Developer 开始实施时转为 `IN PROGRESS`。
+用户已授权实施。
 依据 [Slice 63](SLICE.md) 的修订 `8f65f1e17a8638c8008907deb0a3d8223321022f`，RO-1～4、AC-01～05。
 Task 63.4 的 B PASS 按原合同保留；复核记录及按新合同重评的阻塞见 `a2ae52e1`。
 
@@ -8,7 +8,7 @@ Task 63.4 的 B PASS 按原合同保留；复核记录及按新合同重评的�
 Task ID: 63.5
 Task Type: SLICE
 Parent Slice: 63
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: a2ae52e16970b0a3fa67ffbea3cf44ecc1a2499f
 Difficulty: Medium
 Test Level: T4
@@ -91,6 +91,17 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts automation-l
 ```
 
 对所改文件运行 Ruff format/check 或 Prettier check，并跑治理和 `git diff --check`。
+
+## Developer — 交接
+
+本检查点移除配置发布与写入回执的部署凭据查询；独立读取与显式诊断仍可报告缺凭据。
+保留库引用限制、精确 Active 基线、发布审计与运行授权。复制遇到陈旧版本时只比较源配置。
+
+- 受影响的 10 个 Python 模块：270 个用例通过；存储 Web 单测：106 个通过。
+- 生产构建和 Web 类型检查通过。真实 Chromium 用例 6 个通过：存储 3、配置工具 1、通知 1、自动化 1。
+  初跑的定位断言已按现有详情卡的字段、缺失状态和编辑按钮修正，保留相应失败日志。
+- 本地原始日志：Git 公共目录下 `validation-evidence/task-63.5-developer/`。
+  T4 全量回归和独立验收由 B 执行。
 
 ## B — acceptance and full regression
 

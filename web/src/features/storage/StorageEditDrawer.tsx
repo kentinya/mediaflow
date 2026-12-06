@@ -400,12 +400,6 @@ export function StorageEditCard({
   const confirmationReadiness = secretReadiness.filter(
     (entry) => values.options[entry.field] === entry.env,
   );
-  const unsetReferences = confirmationReadiness.filter(
-    (entry) =>
-      entry.state === "UNSET" &&
-      entry.field !== "tokenEnv" &&
-      entry.field !== "sessionTokenEnv",
-  );
   const connectionFields = fieldsFor(values.type, "connection");
   const advancedFields = fieldsFor(values.type, "advanced");
   const readinessByField = new Map(
@@ -981,15 +975,8 @@ export function StorageEditCard({
                   ;凭据值不经过浏览器。
                 </p>
               )}
-              {values.enabled && unsetReferences.length > 0 && (
-                <p className="mf-storage-field-error" role="alert">
-                  部署尚未注入这些凭据引用:
-                  {unsetReferences.map((entry) => entry.env).join(", ")}
-                  。若本次保存需要这些凭据，请补齐环境变量并重新加载服务环境，或改用已注入的变量名。
-                </p>
-              )}
               <p className="mf-files-drawer-note">
-                保存校验配置和本次所需的非令牌凭据，不检查令牌是否已设置，也不测试连接。保存后可用「查看」检查连接和读取。
+                保存只校验配置，不检查凭据或连接。保存后可用「查看」检查连接和读取。
               </p>
             </div>
           )}

@@ -3393,9 +3393,7 @@ export function StorageManagementPage() {
       const current = sourceResult.model;
       const sourceChanged =
         drawer.copySource === null ||
-        !sameFormValue(current.values, drawer.copySource.values) ||
-        JSON.stringify(current.secretReadiness) !==
-          JSON.stringify(drawer.copySource.secretReadiness);
+        !sameFormValue(current.values, drawer.copySource.values);
       setDrawer((previous) => ({
         ...previous,
         expected: currentAuthority,

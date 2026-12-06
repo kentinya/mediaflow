@@ -1057,52 +1057,62 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertIsNot(self.storage_of("media-target").get("enabled"), False)
         self.assertEqual(self.target.mutations, [])
 
-    def test_unavailable_secret_reference_fails_closed_with_recovery(self) -> None:
-        """A missing deployment-owned credential blocks publication safely.
-
-        Switching to SMB requires the named deployment variable before any adapter call.
-        """
-
-        winner = self.configuration.active().revision_id
-        status, response = request(
-            self.api,
-            f"{SAVE_ROUTE}/media-target",
-            method="PUT",
-            body=edit_body(
-                self.form_identity("media-target"),
-                "media-target",
-                name="Missing Credential Target",
-                type="smb",
-                rootPath="media",
-                options={
-                    "host": "nas.invalid",
-                    "share": "media",
-                    "usernameEnv": "SMB_USER",
-                    "passwordEnv": "MF_ABSENT_PASSWORD_REFERENCE",
+    def test_smb_edit_publishes_missing_credentials_and_view_reports_them(self) -> None:
+        env_name = "MF_ABSENT_PASSWORD_REFERENCE"
+        options = {
+            "host": "nas.invalid",
+            "share": "media",
+            "usernameEnv": "SMB_USER",
+            "passwordEnv": env_name,
+        }
+        initial = self.form_identity("media-target")
+        with patch.dict(os.environ, {env_name: ""}):
+            with patch.object(os.environ, "get", wraps=os.environ.get) as lookup:
+                status, response = request(
+                    self.api,
+                    f"{SAVE_ROUTE}/media-target",
+                    method="PUT",
+                    body=edit_body(
+                        initial,
+                        "media-target",
+                        name="SMB Target",
+                        type="smb",
+                        rootPath="media",
+                        options=options,
+                    ),
+                )
+            self.assertFalse(
+                {call.args[0] for call in lookup.call_args_list} & {"SMB_USER", env_name}
+            )
+            self.assertEqual(status, 200, response)
+            self.assertEqual(response["storage"]["secretReadiness"], [])
+            active = response["active"]
+            self.assertNotEqual(active["revisionId"], initial["revisionId"])
+            self.assertEqual(self.source.read_calls + self.target.read_calls, [])
+            status, projection = request(self.api, f"{SAVE_ROUTE}/media-target/edit")
+            self.assertEqual(status, 200, projection)
+            self.assertEqual(projection["active"], active)
+            storage = projection["storage"]
+            self.assertEqual((storage["type"], storage["rootPath"]), ("smb", "media"))
+            self.assertEqual(storage["options"]["passwordEnv"], env_name)
+            self.assertEqual(
+                {row["env"]: row["state"] for row in storage["secretReadiness"]},
+                {"SMB_USER": "SET", env_name: "UNSET"},
+            )
+            status, check = request(
+                self.api,
+                "/api/operations/storage-management/storage/media-target/check",
+                method="POST",
+                body={
+                    "expectedRevisionId": active["revisionId"],
+                    "expectedVersion": active["revisionSequence"],
                 },
-            ),
-        )
-        self.assertEqual(status, 422, response)
-        self.assertEqual(response["error"]["code"], "configuration_credential_missing")
-        details = response["error"]["details"]
-        self.assertEqual(details["durableState"], "active_preserved")
-        self.assertEqual(details["objectId"], "media-target")
-        self.assertEqual(details["environmentVariables"], ["MF_ABSENT_PASSWORD_REFERENCE"])
-        self.assertIn("MF_ABSENT_PASSWORD_REFERENCE", details["nextAction"])
-        self.assertEqual(self.source.read_calls + self.target.read_calls, [])
-        # The prior Active is untouched: the destination remains the Local root.
-        self.assertEqual(self.configuration.active().revision_id, winner)
-        persisted = self.storage_of("media-target")
-        self.assertEqual(persisted["type"], "local")
-        self.assertEqual(persisted["rootPath"], str(self.root / "target"))
-        # The rejected candidate was never presented as configured.
-        self.assertNotIn(
-            "MF_ABSENT_PASSWORD_REFERENCE",
-            json.dumps(self.configuration.active().document),
-        )
+            )
+            self.assertEqual(status, 200, check)
+            self.assertEqual(check["failureCategory"], "missing_secret")
+            self.assertEqual(self.configuration.active().revision_id, active["revisionId"])
         self.assertEqual(self.target.mutations, [])
-        for entry in response["error"].values():
-            self.assertNotIn("hunter", json.dumps(entry, default=str))
+        self.assert_no_secret_values([response, projection, check])
 
     def test_persistence_and_validation_failures_keep_active(self) -> None:
         # A successor-create persistence failure.
@@ -1692,7 +1702,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
                 app_body(rootPath=str(self.root / "source")), actor="operator"
             )
 
-    def test_absent_mount_saves_and_missing_secret_rejects_without_media_writes(self):
+    def test_absent_mount_and_missing_credentials_save_without_media_writes(self):
         marker = self.root / "source" / "keep.mkv"
         marker.write_bytes(b"unchanged media")
         status, saved = request(
@@ -1703,28 +1713,42 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         )
         self.assertEqual(status, 200, saved)
         active = self.configuration.active()
+        options = {
+            "host": "nas.invalid",
+            "share": "media",
+            "usernameEnv": "MF_MISSING_STORAGE_USER",
+            "passwordEnv": "MF_MISSING_STORAGE_SECRET",
+        }
         candidate = self.add_body(
             storageId="remote-new",
             type="smb",
             rootPath="media",
-            options={
-                "host": "nas.invalid",
-                "share": "media",
-                "usernameEnv": "SMB_USER",
-                "passwordEnv": "MF_MISSING_STORAGE_SECRET",
-            },
+            options=options,
         )
-        with patch.dict(os.environ):
-            for secret in (None, ""):
-                if secret is None:
-                    os.environ.pop("MF_MISSING_STORAGE_SECRET", None)
-                else:
-                    os.environ["MF_MISSING_STORAGE_SECRET"] = secret
-                status, rejected = request(self.api, SAVE_ROUTE, method="POST", body=candidate)
-                self.assertEqual(status, 422, rejected)
-                self.assertEqual(rejected["error"]["code"], "configuration_credential_missing")
-                self.assertEqual(self.configuration.active(), active)
-                self.assertIsNone(self.storage_of("remote-new"))
+        with patch.dict(os.environ, {"MF_MISSING_STORAGE_SECRET": ""}):
+            os.environ.pop("MF_MISSING_STORAGE_USER", None)
+            with (
+                patch.object(os.environ, "get", wraps=os.environ.get) as lookup,
+                patch.object(self.api._configuration_objects, "storage_check") as probe,
+            ):
+                status, saved = request(self.api, SAVE_ROUTE, method="POST", body=candidate)
+            self.assertEqual(status, 200, saved)
+            self.assertEqual(saved["storage"]["secretReadiness"], [])
+            self.assertNotEqual(saved["active"]["revisionId"], active.revision_id)
+            self.assertFalse(
+                {call.args[0] for call in lookup.call_args_list}
+                & {options["usernameEnv"], options["passwordEnv"]}
+            )
+            probe.assert_not_called()
+            status, readback = request(self.api, f"{SAVE_ROUTE}/remote-new/edit")
+            self.assertEqual(status, 200, readback)
+            self.assertEqual(readback["active"], saved["active"])
+            self.assertEqual(
+                [entry["state"] for entry in readback["storage"]["secretReadiness"]],
+                ["UNSET", "UNSET"],
+            )
+        self.assertEqual(self.source.read_calls + self.target.read_calls, [])
+        self.assertEqual(self.source.mutations + self.target.mutations, [])
         self.assertEqual(marker.read_bytes(), b"unchanged media")
         self.assertFalse((self.root / "missing-mount").exists())
 
@@ -1782,25 +1806,43 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual(self.api._runtime_binding.snapshot_id, result["revisionId"])
         self.assertIsNotNone(self.storage_of("winner"))
 
-    def test_missing_openlist_token_does_not_block_save_rebinding_or_enable(self):
-        secret_reference = "MF_TASK63_TEST_OPENLIST"
+    def test_missing_smb_credentials_do_not_block_copy_toggle_or_library_rebinding(self):
+        username_env = "MF_TASK635_COPY_USER"
+        password_env = "MF_TASK635_COPY_PASSWORD"
+        options = {
+            "host": "nas.invalid",
+            "share": "media",
+            "usernameEnv": username_env,
+            "passwordEnv": password_env,
+        }
+
+        def save(route, method, body):
+            with (
+                patch.object(os.environ, "get", wraps=os.environ.get) as lookup,
+                patch.object(self.api._configuration_objects, "storage_check") as probe,
+            ):
+                status, result = request(self.api, route, method=method, body=body)
+            self.assertFalse(
+                {call.args[0] for call in lookup.call_args_list} & {username_env, password_env}
+            )
+            probe.assert_not_called()
+            return status, result
+
         with patch.dict(os.environ):
-            os.environ.pop(secret_reference, None)
-            status, result = request(
-                self.api,
+            os.environ.pop(username_env, None)
+            os.environ[password_env] = ""
+            status, result = save(
                 SAVE_ROUTE,
-                method="POST",
-                body=self.add_body(
-                    storageId="offline-openlist",
-                    type="openlist",
-                    rootPath="/",
-                    options={"tokenEnv": secret_reference, "baseUrl": "https://offline.invalid"},
+                "POST",
+                self.add_body(
+                    storageId="offline-smb",
+                    type="smb",
+                    rootPath="media",
+                    options=options,
                 ),
             )
             self.assertEqual(status, 200, result)
-            self.assertEqual(
-                self.storage_of("offline-openlist")["options"]["tokenEnv"], secret_reference
-            )
+            self.assertEqual(self.storage_of("offline-smb")["options"]["passwordEnv"], password_env)
 
             def authority():
                 active = self.configuration.active()
@@ -1810,36 +1852,22 @@ class StoragePageLocalSaveTests(unittest.TestCase):
                     "expectedDigest": active.digest,
                 }
 
-            status, result = request(
-                self.api,
-                f"{SAVE_ROUTE}/offline-openlist/copy",
-                method="POST",
-                body={
+            status, result = save(
+                f"{SAVE_ROUTE}/offline-smb/copy",
+                "POST",
+                {
                     **authority(),
                     "candidate": add_body(
                         storageId="disabled-copy",
-                        type="openlist",
-                        rootPath="/",
+                        type="smb",
+                        rootPath="media",
                         enabled=False,
-                        options={
-                            "tokenEnv": secret_reference,
-                            "baseUrl": "https://offline.invalid",
-                        },
+                        options=options,
                     ),
                 },
             )
             self.assertEqual(status, 200, result)
             self.assertFalse(self.storage_of("disabled-copy")["enabled"])
-            os.environ[secret_reference] = ""
-            status, result = request(
-                self.api,
-                f"{SAVE_ROUTE}/disabled-copy/enable",
-                method="POST",
-                body={**authority(), "enabled": True},
-            )
-            self.assertEqual(status, 200, result)
-            self.assertTrue(self.storage_of("disabled-copy")["enabled"])
-
             for route, key, library in (
                 (
                     "/api/resource-libraries/source",
@@ -1852,36 +1880,43 @@ class StoragePageLocalSaveTests(unittest.TestCase):
                     {"mediaLibraryId": "movies", "rootPath": "Movies"},
                 ),
             ):
-                status, result = request(
-                    self.api,
-                    route,
-                    method="PUT",
-                    body={
-                        **authority(),
-                        **library,
-                        "name": "Rebound library",
-                        "storageId": "disabled-copy",
-                        "enabled": True,
-                    },
-                )
+                proposal = {
+                    **authority(),
+                    **library,
+                    "name": "Rebound library",
+                    "storageId": "disabled-copy",
+                    "enabled": True,
+                }
+                initial = self.configuration.active()
+                status, rejected = save(route, "PUT", proposal)
+                self.assertEqual(status, 409, rejected)
+                self.assertEqual(self.configuration.active(), initial)
+                proposal["storageId"] = "offline-smb"
+                status, result = save(route, "PUT", proposal)
                 self.assertEqual(status, 200, result)
                 status, readback = request(self.api, f"{route}/edit")
                 self.assertEqual(status, 200, readback)
-                self.assertEqual(readback[key]["storageId"], "disabled-copy")
+                self.assertEqual(readback[key]["storageId"], "offline-smb")
                 self.assertEqual(readback["active"], result["active"])
 
-            status, result = request(
-                self.api,
-                f"{SAVE_ROUTE}/offline-openlist/disable",
-                method="POST",
-                body={**authority(), "enabled": False},
+            status, result = save(
+                f"{SAVE_ROUTE}/disabled-copy/enable",
+                "POST",
+                {**authority(), "enabled": True},
             )
             self.assertEqual(status, 200, result)
-            status, result = request(
-                self.api,
-                f"{SAVE_ROUTE}/offline-openlist",
-                method="DELETE",
-                body=authority(),
+            self.assertTrue(self.storage_of("disabled-copy")["enabled"])
+
+            status, result = save(
+                f"{SAVE_ROUTE}/disabled-copy/disable",
+                "POST",
+                {**authority(), "enabled": False},
+            )
+            self.assertEqual(status, 200, result)
+            status, result = save(
+                f"{SAVE_ROUTE}/disabled-copy",
+                "DELETE",
+                authority(),
             )
             self.assertEqual(status, 200, result)
             self.assertEqual(self.source.read_calls + self.target.read_calls, [])

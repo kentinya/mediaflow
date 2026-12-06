@@ -4,7 +4,6 @@ import copy
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from mediaflow.application.configuration_snapshot import ConfigurationPublicationCredentialMissing
 from mediaflow.domain.configuration_management import (
     ConfigurationActivationConflict,
     ConfigurationVersionConflict,
@@ -406,7 +405,6 @@ class PackageExchangeService:
             )
         except (
             ConfigurationActivationConflict,
-            ConfigurationPublicationCredentialMissing,
             ConfigurationVersionConflict,
             RuntimeSnapshotUnavailable,
         ):

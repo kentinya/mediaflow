@@ -57,7 +57,7 @@ test.beforeEach(async ({ page }) => {
   await page.request.post("/__harness__/restore-source-media");
 });
 
-test("[Task63.2] views, adds and edits a missing mount through centered cards", async ({
+test("[Task63.2][Task63.5] views, adds and edits a missing mount through centered cards", async ({
   page,
 }) => {
   const mutations: string[] = [];
@@ -146,7 +146,7 @@ test("[Task63.2] views, adds and edits a missing mount through centered cards", 
   await edit.getByRole("button", { name: "下一步" }).click();
   await expect(
     edit.getByText(
-      "保存校验配置和本次所需的非令牌凭据，不检查令牌是否已设置，也不测试连接。保存后可用「查看」检查连接和读取。",
+      "保存只校验配置，不检查凭据或连接。保存后可用「查看」检查连接和读取。",
     ),
   ).toBeVisible();
   const putBefore = mutations.filter((entry) =>
@@ -187,7 +187,7 @@ test("[Task63.2] views, adds and edits a missing mount through centered cards", 
   ).toContainText(missingRoot);
 });
 
-test("[Task63.4] adds OpenList without a token and reads back its readiness", async ({
+test("[Task63.4][Task63.5] adds OpenList without a token and reads back its readiness", async ({
   page,
 }) => {
   await openStorage(page);
@@ -204,7 +204,7 @@ test("[Task63.4] adds OpenList without a token and reads back its readiness", as
   await form.getByRole("button", { name: "下一步" }).click();
   await form.getByRole("button", { name: "下一步" }).click();
   await expect(
-    form.getByText(/不检查令牌是否已设置，也不测试连接/),
+    form.getByText(/保存只校验配置，不检查凭据或连接/),
   ).toBeVisible();
   await form.getByRole("button", { name: "保存", exact: true }).click();
   await expect(form).toHaveCount(0);
@@ -219,7 +219,7 @@ test("[Task63.4] adds OpenList without a token and reads back its readiness", as
   await expect(edit.getByText(/部署尚未注入这些凭据引用/)).toHaveCount(0);
 });
 
-test("[Task63.2] missing SMB credentials name the variables and retain the input", async ({
+test("[Task63.5] SMB saves without credentials and View reports their absence", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 840 });
@@ -237,23 +237,67 @@ test("[Task63.2] missing SMB credentials name the variables and retain the input
   await form.getByLabel(/密码环境变量/).fill("MF_TASK63_MISSING_PASSWORD");
   await form.getByRole("button", { name: "下一步" }).click();
   await form.getByRole("button", { name: "下一步" }).click();
-  const rejection = page.waitForResponse(
+  await expect(
+    form.getByText(
+      "保存只校验配置，不检查凭据或连接。保存后可用「查看」检查连接和读取。",
+    ),
+  ).toBeVisible();
+  const checks: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && path.endsWith("/offline-smb/check"))
+      checks.push(path);
+  });
+  const published = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
       new URL(response.url()).pathname === "/api/storages",
   );
   await form.getByRole("button", { name: "保存", exact: true }).click();
-  expect((await rejection).status()).toBe(422);
+  const response = await published;
+  expect(response.status()).toBe(200);
+  const saved = await response.json();
+  expect(saved.storage).toMatchObject({
+    id: "offline-smb",
+    enabled: true,
+    options: {
+      usernameEnv: "MF_TASK63_MISSING_USER",
+      passwordEnv: "MF_TASK63_MISSING_PASSWORD",
+    },
+    secretReadiness: [],
+  });
+  await expect(form).toHaveCount(0);
+  const row = page.getByRole("row", { name: /offline-smb/ });
+  await expect(row).toContainText("缺凭据的 SMB");
+  expect(checks).toHaveLength(0);
+
+  const check = page.waitForResponse(
+    (result) =>
+      result.request().method() === "POST" &&
+      new URL(result.url()).pathname.endsWith("/offline-smb/check"),
+  );
+  await row.getByRole("button", { name: "查看 缺凭据的 SMB" }).click();
+  const checked = await check;
+  expect(checked.request().postDataJSON()).toMatchObject({
+    expectedRevisionId: saved.active.revisionId,
+  });
+  expect(await checked.json()).toMatchObject({
+    status: "failed",
+    failureCategory: "missing_secret",
+  });
+  const detail = card(page, "存储详情 缺凭据的 SMB");
   await expect(
-    form.getByText(
-      /未保存，原配置和输入已保留.*offline-smb.*MF_TASK63_MISSING_USER.*MF_TASK63_MISSING_PASSWORD.*重新加载服务环境/,
-    ),
-  ).toBeVisible();
-  await expect(
-    form.getByRole("button", { name: "保存", exact: true }),
-  ).toBeEnabled();
-  await expect(form.getByText("缺凭据的 SMB", { exact: true })).toBeVisible();
-  await expect(page.getByRole("row", { name: /offline-smb/ })).toHaveCount(0);
+    detail.getByRole("alert", { name: "存储详情问题" }),
+  ).toContainText("请修正凭据引用或部署凭据，再重新查看。");
+  for (const field of ["usernameEnv", "passwordEnv"]) {
+    await expect(
+      detail
+        .getByRole("listitem")
+        .filter({ hasText: field })
+        .getByText("缺失", { exact: true }),
+    ).toBeVisible();
+  }
+  expect(checks).toHaveLength(1);
 });
 
 test("[Task63.2] editing a referenced Storage cannot disable it", async ({

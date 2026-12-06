@@ -599,7 +599,7 @@ class WebhookMutationJourneyTests(unittest.TestCase):
             finally:
                 harness.close()
 
-    def test_webhook_credentials_scope_through_existing_lifecycle_commands(self) -> None:
+    def test_webhook_lifecycle_does_not_read_deployment_credentials(self) -> None:
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ):
             harness = NotificationHarness(directory)
             new_env = "MEDIAFLOW_NEW_WEBHOOK_SECRET"
@@ -608,69 +608,47 @@ class WebhookMutationJourneyTests(unittest.TestCase):
 
             def command(method, suffix="", **body):
                 active = harness.configuration.active()
-                return _request(
-                    harness.api,
-                    f"/api/configuration/revisions/{active.revision_id}/objects/webhooks{suffix}",
-                    method=method,
-                    body={"expectedVersion": active.version, **body},
+                with patch.object(os.environ, "get", wraps=os.environ.get) as lookup:
+                    result = _request(
+                        harness.api,
+                        f"/api/configuration/revisions/{active.revision_id}/objects/webhooks{suffix}",
+                        method=method,
+                        body={"expectedVersion": active.version, **body},
+                    )
+                self.assertFalse(
+                    {call.args[0] for call in lookup.call_args_list} & {SECRET_ENV, new_env}
                 )
-
-            def assert_missing(result):
-                status, response = result
-                self.assertEqual(status, 422, response)
-                self.assertEqual(response["error"]["code"], "configuration_credential_missing")
-                details = response["error"]["details"]
-                self.assertEqual(details["environmentVariables"], [new_env])
-                self.assertEqual(details["durableState"], "active_preserved")
-                self.assertIn(new_env, details["nextAction"])
-                return details["nextAction"]
+                return result
 
             try:
                 harness.publish_webhook()
                 os.environ.pop(SECRET_ENV, None)
-                before = harness.configuration.active()
                 new_hook = _webhook_document(id=new_id, secretEnv=new_env)
-                for empty in (False, True):
-                    with self.subTest(empty=empty):
-                        if empty:
-                            os.environ[new_env] = ""
-                        assert_missing(command("POST", object=new_hook))
-                        assert_missing(
-                            command(
-                                "PUT",
-                                f"/{WEBHOOK_ID}",
-                                object=_webhook_document(secretEnv=new_env),
-                            )
-                        )
-                        self.assertEqual(harness.configuration.active(), before)
-
-                os.environ[new_env] = SECRET_VALUE
                 status, added = command("POST", object=new_hook)
                 self.assertEqual(status, 200, added)
                 status, old = _request(harness.api, f"{OPERATIONS_ROUTE}/{WEBHOOK_ID}")
                 self.assertEqual(status, 200, old)
                 self.assertTrue(old["webhook"]["enabled"])
                 self.assertEqual(old["webhook"]["secretEnv"], SECRET_ENV)
-                os.environ.pop(new_env)
 
+                os.environ[new_env] = ""
+                status, edited = command(
+                    "PUT", f"/{WEBHOOK_ID}", object=_webhook_document(secretEnv=new_env)
+                )
+                self.assertEqual(status, 200, edited)
                 status, copied = command("POST", f"/{new_id}/copy")
                 self.assertEqual(status, 200, copied)
                 copy_id = copied["object"]["id"]
                 self.assertFalse(copied["object"]["enabled"])
-                before_enable = harness.configuration.active()
-                for empty in (False, True):
-                    with self.subTest(empty=empty):
-                        if empty:
-                            os.environ[new_env] = ""
-                        action = assert_missing(command("POST", f"/{copy_id}/enable"))
-                        self.assertIn("再次启用", action)
-                        self.assertEqual(harness.configuration.active(), before_enable)
-
-                os.environ[new_env] = SECRET_VALUE
                 status, enabled = command("POST", f"/{copy_id}/enable")
                 self.assertEqual(status, 200, enabled)
                 self.assertTrue(enabled["object"]["enabled"])
-                os.environ.pop(new_env)
+                status, readback = _request(harness.api, f"{OPERATIONS_ROUTE}/{copy_id}")
+                self.assertEqual(status, 200, readback)
+                self.assertTrue(readback["webhook"]["enabled"])
+                self.assertEqual(readback["webhook"]["secretEnv"], new_env)
+                self.assertEqual(readback["webhook"]["secretReadiness"][0]["state"], "UNSET")
+                self.assertEqual(harness.configuration.active().revision_id, enabled["revisionId"])
                 status, disabled = command("POST", f"/{copy_id}/disable")
                 self.assertEqual(status, 200, disabled)
                 self.assertFalse(disabled["object"]["enabled"])
@@ -682,7 +660,7 @@ class WebhookMutationJourneyTests(unittest.TestCase):
                 self.assertEqual(harness.repository.list_deliveries(), ())
                 self.assertEqual(harness.repository.list_tasks(), ())
                 self.assertNotIn(
-                    SECRET_VALUE, json.dumps([added, copied, enabled, disabled, removed])
+                    SECRET_VALUE, json.dumps([added, edited, copied, enabled, disabled, removed])
                 )
                 audits = harness.configuration_repository.list_recent_command_audits(
                     ("activate",), limit=50

@@ -23,7 +23,6 @@ from mediaflow.application.classification import (
 )
 from mediaflow.application.configuration_snapshot import (
     STORAGE_SECRET_ENV_FIELDS,
-    ConfigurationPublicationCredentialMissing,
     ManagedConfigurationService,
 )
 from mediaflow.application.conflict_resolution import ConflictResolutionError, ConflictResolver
@@ -1084,7 +1083,6 @@ class ConfigurationObjectService:
             except (
                 ConfigurationActivationConflict,
                 ConfigurationVersionConflict,
-                ConfigurationPublicationCredentialMissing,
                 ResourceLibrarySaveError,
                 RuntimeSnapshotUnavailable,
                 ValueError,
@@ -1574,7 +1572,6 @@ class ConfigurationObjectService:
             except (
                 ConfigurationActivationConflict,
                 ConfigurationVersionConflict,
-                ConfigurationPublicationCredentialMissing,
                 ResourceLibrarySaveError,
                 RuntimeSnapshotUnavailable,
                 ValueError,
@@ -1812,7 +1809,6 @@ class ConfigurationObjectService:
             except (
                 ConfigurationActivationConflict,
                 ConfigurationVersionConflict,
-                ConfigurationPublicationCredentialMissing,
                 ResourceLibrarySaveError,
                 RuntimeSnapshotUnavailable,
                 ValueError,
@@ -2073,7 +2069,6 @@ class ConfigurationObjectService:
             except (
                 ConfigurationActivationConflict,
                 ConfigurationVersionConflict,
-                ConfigurationPublicationCredentialMissing,
                 ResourceLibrarySaveError,
                 RuntimeSnapshotUnavailable,
                 ValueError,
@@ -2130,16 +2125,8 @@ class ConfigurationObjectService:
         return storage
 
     @classmethod
-    def storage_form_document(cls, storage: Mapping[str, object]) -> dict[str, object]:
-        """Project one Storage object into the typed Add/Edit form contract.
-
-        Only the allowlisted form fields and the supported provider options
-        travel to the operator.  Option values are deployment-owned environment
-        variable *names* plus bounded provider settings; a literal credential
-        is rejected by the domain validator, so no secret value can appear in
-        prefill, confirmation or a Save response.  ``secretReadiness`` reports
-        each reference's SET/UNSET deployment state, never its value.
-        """
+    def storage_configuration_document(cls, storage: Mapping[str, object]) -> dict[str, object]:
+        """Project the typed Storage fields and options without deployment readiness."""
 
         storage_type = str(storage.get("type", "")).lower()
         options = cls._merged_storage_options(storage, {})
@@ -2164,8 +2151,26 @@ class ConfigurationObjectService:
             "readOnly": storage.get("readOnly", False) is True,
             "enabled": storage.get("enabled", True) is not False,
             "options": options,
-            "secretReadiness": cls._storage_secret_readiness(storage_type, options),
         }
+
+    @classmethod
+    def storage_form_document(cls, storage: Mapping[str, object]) -> dict[str, object]:
+        """Project the typed form with independent deployment readiness."""
+        config = cls.storage_configuration_document(storage)
+        return {
+            **config,
+            "secretReadiness": cls._storage_secret_readiness(config["type"], config["options"]),
+        }
+
+    @classmethod
+    def storage_write_projection(
+        cls, revision: ManagedConfigurationRevision, storage_id: str
+    ) -> dict[str, object] | None:
+        """Echo the target from the published revision, without a readiness read."""
+        for item in cls._canonical_objects(revision.document, "storages"):
+            if item["id"] == storage_id:
+                return {**cls._storage_object_document(item), "secretReadiness": []}
+        return None
 
     @classmethod
     def _merged_storage_options(
@@ -2450,7 +2455,6 @@ class ConfigurationObjectService:
             except (
                 ConfigurationActivationConflict,
                 ConfigurationVersionConflict,
-                ConfigurationPublicationCredentialMissing,
                 ResourceLibrarySaveError,
                 RuntimeSnapshotUnavailable,
                 ValueError,
@@ -2597,11 +2601,7 @@ class ConfigurationObjectService:
                 )
             candidate["id"] = new_storage_id
             candidate["name"] = new_name
-        projected = self.storage_form_document(candidate)
-        save_candidate = {
-            key: projected[key]
-            for key in ("id", "name", "type", "rootPath", "readOnly", "enabled", "options")
-        }
+        save_candidate = self.storage_configuration_document(candidate)
         return self.save_storage(
             save_candidate,
             actor=actor,
@@ -2633,11 +2633,7 @@ class ConfigurationObjectService:
             action="enable" if enabled else "disable",
         )
         source = self._active_storage(active, storage_id)
-        projected = self.storage_form_document(source)
-        candidate = {
-            key: projected[key]
-            for key in ("id", "name", "type", "rootPath", "readOnly", "enabled", "options")
-        }
+        candidate = self.storage_configuration_document(source)
         candidate["enabled"] = enabled
         return self.save_storage(
             candidate,
@@ -2738,7 +2734,6 @@ class ConfigurationObjectService:
             except (
                 ConfigurationActivationConflict,
                 ConfigurationVersionConflict,
-                ConfigurationPublicationCredentialMissing,
                 ResourceLibrarySaveError,
                 RuntimeSnapshotUnavailable,
                 ValueError,
@@ -9006,38 +9001,40 @@ class ConfigurationObjectService:
         redacted = []
         for item in result:
             if redact_remote:
-                # Storage definitions are editable through the typed form for every
-                # supported provider.  The projection is deliberately separate from
-                # the canonical document so readiness can reflect deployment state
-                # without becoming persisted configuration or a runtime side effect.
-                item = copy.deepcopy(item)
-                storage_type = str(item.get("type", "")).lower()
-                item.setdefault("readOnly", False)
-                item.setdefault("enabled", True)
-                options = cls._storage_options(item)
-                item["options"] = options
-                item["editability"] = "guided"
-                item = ManagedDocumentRedactor.redact(
-                    item,
-                    {
-                        "token",
-                        "password",
-                        "secret",
-                        "secretkey",
-                        "accesskey",
-                        "access_key",
-                        "secret_key",
-                        "sessiontoken",
-                        "session_token",
-                        "authorization",
-                        "username",
-                        "cookie",
-                        "api_key",
-                    },
+                item = cls._storage_object_document(item)
+                item["secretReadiness"] = cls._storage_secret_readiness(
+                    str(item.get("type", "")).lower(), item["options"]
                 )
-                item["secretReadiness"] = cls._storage_secret_readiness(storage_type, options)
             redacted.append(item)
         return redacted
+
+    @classmethod
+    def _storage_object_document(cls, item: Mapping[str, object]) -> dict[str, object]:
+        projected = {
+            "readOnly": False,
+            "enabled": True,
+            **item,
+            "options": cls._storage_options(item),
+            "editability": "guided",
+        }
+        return ManagedDocumentRedactor.redact(
+            projected,
+            {
+                "token",
+                "password",
+                "secret",
+                "secretkey",
+                "accesskey",
+                "access_key",
+                "secret_key",
+                "sessiontoken",
+                "session_token",
+                "authorization",
+                "username",
+                "cookie",
+                "api_key",
+            },
+        )
 
     @classmethod
     def _storage_options(cls, item: Mapping[str, object]) -> dict[str, object]:

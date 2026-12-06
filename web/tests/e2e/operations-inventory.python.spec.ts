@@ -5416,7 +5416,7 @@ test("[Task63.3] Notifications saves and reads back a changed endpoint after a r
   expect(api.filter((entry) => entry.path.startsWith("/api/jobs"))).toEqual([]);
 });
 
-test("[Task63.3] missing signing credentials leave the form and Active unchanged", async ({
+test("[Task63.5] Notifications creates, edits and enables a Webhook without a signing key", async ({
   page,
 }, testInfo) => {
   const api = recordApiCalls(page);
@@ -5443,52 +5443,43 @@ test("[Task63.3] missing signing credentials leave the form and Active unchanged
   await dialog.getByLabel("密钥环境变量引用").fill(signingEnv);
   await dialog.getByRole("checkbox").first().check();
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(
-    dialog.getByText(new RegExp(`请设置 ${signingEnv}.*再次保存`)),
-  ).toBeVisible();
-  await expect(dialog.getByLabel("HTTPS 接收地址")).toHaveValue(url);
-  await expect(dialog.getByLabel("密钥环境变量引用")).toHaveValue(signingEnv);
-  expect((await readActive()).activeConfiguration).toEqual(
-    before.activeConfiguration,
-  );
-  await dialog
-    .getByText(new RegExp(`请设置 ${signingEnv}`))
-    .scrollIntoViewIfNeeded();
-  await page.screenshot({
-    path: testInfo.outputPath("missing-signing-key-create.png"),
-  });
-
-  await dialog.getByRole("checkbox", { name: "启用这个 Webhook" }).uncheck();
-  await dialog.getByRole("button", { name: "保存", exact: true }).click();
   const detail = page.getByRole("dialog", { name: `Webhook ${webhookId}` });
   await expect(detail.getByText("定义已发布", { exact: true })).toBeVisible();
+  const findWebhook = (data: Awaited<ReturnType<typeof readActive>>) =>
+    data.items.find((item: { id: string }) => item.id === webhookId);
+  const created = await readActive();
+  expect(created.activeConfiguration).not.toEqual(before.activeConfiguration);
+  expect(findWebhook(created)).toMatchObject({ enabled: true, url });
+
+  await detail.getByRole("button", { name: "停用定义", exact: true }).click();
+  const enable = detail.getByRole("button", { name: "启用定义", exact: true });
+  await expect(enable).toBeEnabled();
   const disabled = await readActive();
-  expect(
-    disabled.items.find((item: { id: string }) => item.id === webhookId),
-  ).toMatchObject({
-    enabled: false,
-    url,
-  });
-  await detail.getByRole("button", { name: "启用定义", exact: true }).click();
-  const guidance = detail.getByText(
-    new RegExp(`请设置 ${signingEnv}.*再次启用`),
-  );
-  await expect(guidance).toBeVisible();
-  expect(await readActive()).toEqual(disabled);
-  await guidance.scrollIntoViewIfNeeded();
+  expect(findWebhook(disabled)).toMatchObject({ enabled: false });
+  await enable.click();
+  await expect(
+    detail.getByRole("button", { name: "停用定义", exact: true }),
+  ).toBeEnabled();
+  const enabled = await readActive();
+  expect(enabled.activeConfiguration).not.toEqual(disabled.activeConfiguration);
+  expect(findWebhook(enabled)).toMatchObject({ enabled: true });
   await page.screenshot({
-    path: testInfo.outputPath("missing-signing-key-enable.png"),
+    path: testInfo.outputPath("missing-signing-key-enabled.png"),
   });
+
   await detail.getByRole("button", { name: "编辑定义", exact: true }).click();
   const edit = page.getByRole("dialog", { name: `编辑 Webhook ${webhookId}` });
-  const enabled = edit.getByRole("checkbox", { name: "启用这个 Webhook" });
-  await enabled.check();
+  const editedUrl = url + "-edited";
+  await edit.getByLabel("HTTPS 接收地址").fill(editedUrl);
+  await edit.getByRole("checkbox", { name: "启用这个 Webhook" }).uncheck();
   await edit.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(
-    edit.getByText(new RegExp(`请设置 ${signingEnv}.*再次保存`)),
-  ).toBeVisible();
-  await expect(enabled).toBeChecked();
-  expect(await readActive()).toEqual(disabled);
+  await expect(edit.getByText(/更改已发布为新的生效配置/)).toBeVisible();
+  const changed = await readActive();
+  expect(changed.activeConfiguration).not.toEqual(enabled.activeConfiguration);
+  expect(findWebhook(changed)).toMatchObject({
+    enabled: false,
+    url: editedUrl,
+  });
 
   expect(
     api.filter(

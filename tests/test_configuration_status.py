@@ -1013,7 +1013,7 @@ class ConfigurationPublicationTests(unittest.TestCase):
                 destination.assert_not_called()
                 tmdb_client.assert_not_called()
 
-    def test_full_document_credentials_follow_changed_enabled_objects_and_bindings(self) -> None:
+    def test_full_document_and_changed_bindings_do_not_read_deployment_credentials(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             database, bootstrap, config = self._bootstrap(root)
@@ -1076,34 +1076,19 @@ class ConfigurationPublicationTests(unittest.TestCase):
                             expectedActiveVersion=active.revision_sequence,
                             expectedActiveDigest=active.digest,
                         )
-                    return self._request(api, "POST", endpoint, body)
-
-                def refused(candidate, kind, object_id, names, *, active=startup):
-                    status, response = publish(candidate, active)
-                    self.assertEqual(422, status, response)
-                    error = response["error"]
-                    self.assertEqual(error["code"], "configuration_credential_missing")
-                    self.assertEqual(error["details"]["objectKind"], kind)
-                    self.assertEqual(error["details"]["objectId"], object_id)
-                    self.assertEqual(error["details"]["environmentVariables"], names)
-                    self.assertFalse(error["details"]["anyOf"])
-                    self.assertEqual(
-                        error["details"]["durableState"],
-                        "active_preserved",
+                    with patch.object(os.environ, "get", wraps=os.environ.get) as lookup:
+                        result = self._request(api, "POST", endpoint, body)
+                    self.assertFalse(
+                        {
+                            call.args[0]
+                            for call in lookup.call_args_list
+                            if call.args[0].startswith(("TASK63", "TMDB_"))
+                        }
                     )
-                    credential_names = "、".join(names)
-                    self.assertIn(
-                        f"请设置 {credential_names}，重新加载服务环境后再次保存",
-                        error["details"]["nextAction"],
-                    )
-                    self.assertNotIn(fixture_secret, json.dumps(response))
-                    self.assertEqual(service.active(), active)
+                    self.assertNotIn(fixture_secret, json.dumps(result))
+                    return result
 
-                refused(document, "Storage", "s3-source", ["TASK634_ACCESS_KEY"])
-                os.environ["TASK634_ACCESS_KEY"] = fixture_secret
-                refused(document, "Webhook", "operations-webhook", ["TASK631_SIGNING_CREDENTIAL"])
                 self.assertEqual(service.repository.list_revisions(), (startup,))
-                os.environ["TASK631_SIGNING_CREDENTIAL"] = fixture_secret
                 status, first = publish(document)
                 self.assertEqual(200, status, first)
                 first_active = service.active()
@@ -1119,8 +1104,6 @@ class ConfigurationPublicationTests(unittest.TestCase):
                 self.assertNotIn(fixture_secret, json.dumps(readback))
                 os.environ.clear()
 
-                # No business object changed, so the missing older credentials
-                # do not prevent an unrelated complete JSON publication.
                 unrelated = deepcopy(document)
                 unrelated["operationalLogging"]["retentionDays"] = 31
                 status, saved = publish(unrelated, first_active)
@@ -1128,18 +1111,10 @@ class ConfigurationPublicationTests(unittest.TestCase):
                 current = service.active()
                 self.assertEqual(current.digest, saved["digest"])
 
-                # Rebinding to OpenList needs no token, unlike using S3 without access keys.
                 rebind = deepcopy(unrelated)
                 rebind["resourceLibraries"][0]["storageId"] = "remote-source"
                 rebind_s3 = deepcopy(rebind)
                 rebind_s3["resourceLibraries"][0]["storageId"] = "s3-source"
-                refused(
-                    rebind_s3,
-                    "Storage",
-                    "s3-source",
-                    ["TASK634_ACCESS_KEY", "TASK634_SECRET_KEY"],
-                    active=current,
-                )
                 rebind["recognitionTypePolicies"][0]["metadataPolicy"] = "B"
                 status, rebound = publish(rebind, current)
                 self.assertEqual(200, status, rebound)
@@ -1152,8 +1127,11 @@ class ConfigurationPublicationTests(unittest.TestCase):
                     current.document["recognitionTypePolicies"][0]["metadataPolicy"], "B"
                 )
 
-                # A disabled library does not put its Storage into use. A
-                # disabled Webhook copy needs no signing value until enabled.
+                status, rebound_s3 = publish(rebind_s3, current)
+                self.assertEqual(200, status, rebound_s3)
+                current = service.active()
+                self.assertEqual(current.document["resourceLibraries"][0]["storageId"], "s3-source")
+
                 rebind_s3["resourceLibraries"][0]["enabled"] = False
                 rebind_s3["webhooks"][0]["enabled"] = False
                 rebind_s3["webhooks"].append(
@@ -1164,18 +1142,16 @@ class ConfigurationPublicationTests(unittest.TestCase):
                 current = service.active()
                 enable_copy = deepcopy(rebind_s3)
                 enable_copy["webhooks"][1]["enabled"] = True
-                refused(enable_copy, "Webhook", "disabled-copy", ["TASK631_COPY"], active=current)
-                enabled_library = deepcopy(rebind_s3)
-                enabled_library["resourceLibraries"][0]["enabled"] = True
-                refused(
-                    enabled_library,
-                    "Storage",
-                    "s3-source",
-                    ["TASK634_ACCESS_KEY", "TASK634_SECRET_KEY"],
-                    active=current,
-                )
-                enabled_library["storages"][-1]["enabled"] = False
-                status, invalid = publish(enabled_library, current)
+                enable_copy["resourceLibraries"][0]["enabled"] = True
+                status, enabled = publish(enable_copy, current)
+                self.assertEqual(200, status, enabled)
+                current = service.active()
+                self.assertTrue(current.document["webhooks"][1]["enabled"])
+                self.assertTrue(current.document["resourceLibraries"][0]["enabled"])
+
+                invalid_document = deepcopy(enable_copy)
+                invalid_document["storages"][-1]["enabled"] = False
+                status, invalid = publish(invalid_document, current)
                 self.assertEqual(400, status, invalid)
                 self.assertIn("references disabled Storage", invalid["error"]["message"])
                 self.assertEqual(service.active(), current)

@@ -252,6 +252,133 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         # Exactly one activation published the enabled successor.
         self.assertEqual(self.managed.active().version, before.version + 1)
 
+    def test_smb_resource_library_can_publish_enabled_automation_without_credentials(self):
+        username_env = "TASK635_AUTOMATION_SMB_USER"
+        password_env = "TASK635_AUTOMATION_SMB_PASSWORD"
+
+        def publish(method, route, body):
+            with patch.object(os.environ, "get", wraps=os.environ.get) as lookup:
+                status, result = self.request(method, route, body)
+            self.assertFalse(
+                {call.args[0] for call in lookup.call_args_list} & {username_env, password_env}
+            )
+            self.assertEqual(status, 200, result)
+            return result
+
+        with (
+            patch.dict(os.environ, {password_env: ""}),
+            patch.object(self.api._configuration_objects, "storage_check") as probe,
+        ):
+            os.environ.pop(username_env, None)
+            publish(
+                "POST",
+                "/api/storages",
+                {
+                    **self.authority(),
+                    "storageId": "offline-smb",
+                    "name": "Offline SMB",
+                    "type": "smb",
+                    "rootPath": "media",
+                    "readOnly": False,
+                    "enabled": True,
+                    "options": {
+                        "host": "nas.invalid",
+                        "share": "media",
+                        "usernameEnv": username_env,
+                        "passwordEnv": password_env,
+                    },
+                },
+            )
+            publish(
+                "POST",
+                "/api/resource-libraries",
+                {
+                    "resourceLibraryId": "offline-source",
+                    "name": "Offline Source",
+                    "storageId": "offline-smb",
+                    "storagePath": "incoming",
+                    "enabled": True,
+                },
+            )
+            created = publish(
+                "POST",
+                BASE,
+                {
+                    **self.authority(),
+                    "object": _definition(resourceLibraryId="offline-source"),
+                    "enabled": True,
+                },
+            )
+            self.assertTrue(created["definition"]["enabled"])
+            self.assertEqual(created["definition"]["resourceLibraryId"], "offline-source")
+
+            publish("POST", BASE, {**self.authority(), "object": _definition("rebound")})
+            edited = publish(
+                "PUT",
+                f"{BASE}/rebound",
+                {
+                    **self.authority(),
+                    "object": {
+                        "id": "rebound",
+                        "resourceLibraryId": "offline-source",
+                        "enabled": True,
+                    },
+                },
+            )
+            self.assertTrue(edited["definition"]["enabled"])
+            self.assertEqual(edited["definition"]["resourceLibraryId"], "offline-source")
+
+            compat = "/api/automation/task-definitions"
+            active = self.managed.active()
+            compatible = publish(
+                "POST",
+                compat,
+                {
+                    "revisionId": active.revision_id,
+                    "expectedVersion": active.version,
+                    "object": _definition(
+                        "compatible", resourceLibraryId="offline-source", enabled=True
+                    ),
+                },
+            )
+            self.assertTrue(compatible["automationTaskDefinition"]["enabled"])
+            self.assertEqual(
+                compatible["configurationRevisionId"], self.managed.active().revision_id
+            )
+
+            active = self.managed.active()
+            complete = copy.deepcopy(active.document)
+            complete.pop("_examples", None)
+            complete["automationTaskDefinitions"].append(
+                _definition("complete", resourceLibraryId="offline-source", enabled=True)
+            )
+            published = publish(
+                "POST",
+                "/api/configuration/publish",
+                {
+                    "document": complete,
+                    "expectedActiveRevisionId": active.revision_id,
+                    "expectedActiveVersion": active.revision_sequence,
+                    "expectedActiveDigest": active.digest,
+                },
+            )
+            status, readback = self.request("GET", compat)
+            self.assertEqual(status, 200, readback)
+            self.assertEqual(published["revisionId"], self.managed.active().revision_id)
+            self.assertEqual(
+                {
+                    item["id"]: (item["resourceLibraryId"], item["enabled"])
+                    for item in readback["items"]
+                },
+                {
+                    key: ("offline-source", True)
+                    for key in ("nightly", "rebound", "compatible", "complete")
+                },
+            )
+            probe.assert_not_called()
+            self.assertEqual(self.runtime.list_tasks(), ())
+            self.assertEqual(self.runtime.list_deliveries(), ())
+
     def test_create_enablement_without_scheduled_permission_is_refused(self) -> None:
         """Forging enablement without the scheduled permission refuses the whole command."""
 

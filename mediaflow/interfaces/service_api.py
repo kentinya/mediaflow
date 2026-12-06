@@ -43,7 +43,6 @@ from mediaflow.application.configuration_objects import (
     WebhookIdentifierInUse,
 )
 from mediaflow.application.configuration_snapshot import (
-    ConfigurationPublicationCredentialMissing,
     ManagedConfigurationService,
 )
 from mediaflow.application.direct_file_commands import (
@@ -1446,40 +1445,6 @@ class MediaFlowApi:
                 "configuration_unavailable",
                 str(error),
                 details=details,
-            )
-        except ConfigurationPublicationCredentialMissing as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "configuration",
-                "denied",
-                422,
-            )
-            names = (" 或 " if error.any_of else "、").join(error.environment_variables)
-            retry_action = (
-                "启用" if error.object_kind == "Webhook" and path.endswith("/enable") else "保存"
-            )
-            return self._error(
-                start_response,
-                422,
-                "configuration_credential_missing",
-                str(error),
-                details={
-                    "objectKind": error.object_kind,
-                    "objectId": error.object_id,
-                    "environmentVariables": list(error.environment_variables),
-                    "anyOf": error.any_of,
-                    "durableState": error.durable_state,
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": (
-                        f"{error.object_kind}「{error.object_id}」缺少部署凭据。"
-                        f"请设置 {names}，重新加载服务环境后再次{retry_action}。"
-                    ),
-                },
             )
         except PackageExchangeError as error:
             self._safe_audit(
@@ -4010,12 +3975,8 @@ class MediaFlowApi:
             if submission_id is not None:
                 response["submissionId"] = submission_id
             if kind is ConfigurationObjectKind.STORAGE:
-                storages = self._configuration_objects.revision_detail(revision.revision_id)[
-                    "objects"
-                ]["storages"]
-                response["storage"] = next(
-                    (item for item in storages if item.get("id") == value.get("id")),
-                    None,
+                response["storage"] = self._configuration_objects.storage_write_projection(
+                    revision, value["id"]
                 )
             elif kind is ConfigurationObjectKind.SCHEDULE:
                 values = revision.document.get("automationTaskDefinitions", [])
@@ -4184,12 +4145,8 @@ class MediaFlowApi:
             if submission_id is not None:
                 response["submissionId"] = submission_id
             if kind is ConfigurationObjectKind.STORAGE:
-                storages = self._configuration_objects.revision_detail(revision.revision_id)[
-                    "objects"
-                ]["storages"]
-                response["storage"] = next(
-                    (item for item in storages if item.get("id") == parts[6]),
-                    None,
+                response["storage"] = self._configuration_objects.storage_write_projection(
+                    revision, parts[6]
                 )
             elif kind is ConfigurationObjectKind.SCHEDULE:
                 response["automationTaskDefinition"] = next(
@@ -16840,7 +16797,10 @@ class MediaFlowApi:
             start_response,
             200,
             {
-                "storage": self._configuration_objects.storage_form_document(storage),
+                "storage": {
+                    **self._configuration_objects.storage_configuration_document(storage),
+                    "secretReadiness": [],
+                },
                 "active": revision.summary(),
                 "configuration": {
                     "authority": "MANAGED",

@@ -1832,7 +1832,7 @@ test("[Task60.4] Explore and Rules keep one content edge on the configured fixtu
   await checkWidth(390);
 });
 
-test("[Task63.1][Task63.4] Settings retains a refused document and reconciles a publication without a token or replay", async ({
+test("[Task63.1][Task63.4][Task63.5] Settings retains a refused document and reconciles a publication without credentials or replay", async ({
   page,
   request,
 }) => {
@@ -1856,17 +1856,19 @@ test("[Task63.1][Task63.4] Settings retains a refused document and reconciles a 
     },
   };
   candidate.storages.push(remote);
+  const webhook = {
+    id: "task631-webhook",
+    url: "https://receiver.example.invalid/webhook",
+    secretEnv: "TASK631_BROWSER_SIGNING_SECRET",
+    events: ["task.completed"],
+    enabled: true,
+  };
+  candidate.webhooks = [...(candidate.webhooks ?? []), webhook];
   const refused = JSON.stringify({
     ...candidate,
     webhooks: [
-      ...(candidate.webhooks ?? []),
-      {
-        id: "task631-webhook",
-        url: "https://receiver.example.invalid/webhook",
-        secretEnv: "TASK631_BROWSER_SIGNING_SECRET",
-        events: ["task.completed"],
-        enabled: true,
-      },
+      ...(original.webhooks ?? []),
+      { ...webhook, secretEnv: "invalid env reference" },
     ],
   });
   await connectOn(page, "/configuration");
@@ -1879,13 +1881,12 @@ test("[Task63.1][Task63.4] Settings retains a refused document and reconciles a 
     (response) => new URL(response.url()).pathname === PUBLISH_PATH,
   );
   await apply.click();
-  expect((await refusal).status()).toBe(422);
+  expect((await refusal).status()).toBe(400);
   await expect(
     page
       .getByRole("region", { name: "导入配置" })
       .getByRole("alert")
-      .filter({ hasText: /Webhook「task631-webhook」缺少部署凭据/ })
-      .filter({ hasText: /TASK631_BROWSER_SIGNING_SECRET.+再次应用/ }),
+      .filter({ hasText: /后端拒绝了本次操作/ }),
   ).toBeVisible();
   await expect(input).toHaveValue(refused);
   expect((await activeSettings(request)).revisionId).toBe(initial.revisionId);
@@ -1922,6 +1923,10 @@ test("[Task63.1][Task63.4] Settings retains a refused document and reconciles a 
   );
   expect(readback.storages.find(({ id }) => id === remote.id)).toMatchObject(
     remote,
+  );
+
+  expect(readback.webhooks?.find(({ id }) => id === webhook.id)).toMatchObject(
+    webhook,
   );
 
   // A separate session publishes against the real new Active while the

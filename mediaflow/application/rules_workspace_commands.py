@@ -33,7 +33,6 @@ from dataclasses import dataclass
 
 from mediaflow.application.configuration_objects import ConfigurationObjectService
 from mediaflow.application.configuration_snapshot import (
-    ConfigurationPublicationCredentialMissing,
     ManagedConfigurationService,
 )
 from mediaflow.application.naming import SUPPORTED_VARIABLES
@@ -1338,7 +1337,6 @@ class RulesWorkspaceCommandService:
             except (
                 ConfigurationActivationConflict,
                 ConfigurationVersionConflict,
-                ConfigurationPublicationCredentialMissing,
                 RulesWorkspaceSaveError,
                 RuntimeSnapshotUnavailable,
                 ValueError,

@@ -208,21 +208,29 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                     ).summary()
                     revision_id = draft["revisionId"]
                     version = draft["version"]
+                    environment.pop("MF_GUIDED_SMB_PASSWORD")
+                    environment.pop("MF_GUIDED_S3_ACCESS")
+                    environment["MF_GUIDED_R2_SECRET"] = ""
                     for value in self._storage_values(root):
-                        status, result = request(
-                            api,
-                            f"/api/configuration/revisions/{revision_id}/objects/storages",
-                            method="POST",
-                            body={"expectedVersion": version, "object": value},
+                        with patch.object(os.environ, "get", wraps=os.environ.get) as lookup:
+                            status, result = request(
+                                api,
+                                f"/api/configuration/revisions/{revision_id}/objects/storages",
+                                method="POST",
+                                body={"expectedVersion": version, "object": value},
+                            )
+                        self.assertFalse(
+                            {call.args[0] for call in lookup.call_args_list} & env_values.keys()
                         )
                         self.assertEqual(status, 200)
                         self.assertEqual(result["storage"]["id"], value["id"])
                         self.assertEqual(result["storage"]["type"], value["type"])
                         self.assertEqual(result["storage"]["editability"], "guided")
+                        self.assertEqual(result["storage"]["secretReadiness"], [])
+                        self.assertEqual(service.active().revision_id, result["revisionId"])
                         revision_id = result["revisionId"]
                         version = result["version"]
 
-                    environment.pop("MF_GUIDED_SMB_PASSWORD")
                     status, detail = request(
                         api,
                         f"/api/configuration/revisions/{revision_id}/objects",
@@ -332,22 +340,33 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
 
                 edited = copy.deepcopy(copied["storage"])
                 edited["name"] = "Edited compatible"
-                status, changed = request(
-                    api,
-                    f"/api/configuration/revisions/{revision_id}/objects/storages/{edited['id']}",
-                    method="PUT",
-                    body={"expectedVersion": copied_again["version"], "object": edited},
+                with patch.object(os.environ, "get", wraps=os.environ.get) as lookup:
+                    status, changed = request(
+                        api,
+                        f"/api/configuration/revisions/{revision_id}/objects/storages/{edited['id']}",
+                        method="PUT",
+                        body={"expectedVersion": copied_again["version"], "object": edited},
+                    )
+                self.assertFalse(
+                    {call.args[0] for call in lookup.call_args_list} & env_values.keys()
                 )
                 self.assertEqual(status, 200)
                 self.assertEqual(changed["storage"]["name"], "Edited compatible")
-                with patch.dict(os.environ, env_values):
+                with (
+                    patch.dict(os.environ, {"MF_GUIDED_COMPAT_SECRET": ""}),
+                    patch.object(os.environ, "get", wraps=os.environ.get) as lookup,
+                ):
+                    os.environ.pop("MF_GUIDED_COMPAT_ACCESS", None)
                     status, enabled = request(
                         api,
                         f"/api/configuration/revisions/{revision_id}/objects/storages/{edited['id']}/enable",
                         method="POST",
                         body={"expectedVersion": changed["version"]},
                     )
-                self.assertEqual(status, 200)
+                self.assertEqual(status, 200, enabled)
+                self.assertFalse(
+                    {call.args[0] for call in lookup.call_args_list} & env_values.keys()
+                )
                 self.assertTrue(enabled["storage"]["enabled"])
                 status, disabled = request(
                     api,
