@@ -16,42 +16,32 @@ Planner / Reviewer: B
 
 依据已提交的 [Slice 63](SLICE.md) RO-1–4、AC-01/03/04/05 和 [V2-CONFIG-005](docs/v2-requirements.md#target--local-validation-for-all-configuration-saves-and-publications-slice-63)。
 
-## B 复核 — FIX REQUIRED
+## B 复核 — Webhook 修复确认，T4 待完成
 
-完整复核 `1a6c1694513af539b1e8711563c84304136eb08f..907ed096a4a963d8eaf3cfae6cc1b15c14446721`。
+已复核完整 `1a6c1694513af539b1e8711563c84304136eb08f..da84d101965354eab15e3c2609671073fc8e78ac`。
+两位管理员从「通知 → 新建 Webhook」用同一标识符填入不同地址。后一位读取最新配置后，页面指出标识符已占用，
+保留地址、密钥变量和订阅；只改标识符即可再次点击保存，无需签名测试，先保存的地址不变。
+真实浏览器 8 项、直接 API 3 项通过，核对了桌面冲突与 390px 窄屏缺密钥反馈。
 
-- **P1 · 并发新建同名 Webhook 时，读回后的提示不能指导下一步。** 两位管理员从「通知 → 新建 Webhook」
-  都填写 `library-alerts`，但接收地址不同。第一份保存成功，另一份收到版本冲突。「读取最新配置」读到了已占用的
-  标识符，卡片却提示「可以保存保留的输入」；再保存只显示「修正表单后重试」，没有指出该改哪一项。
-  实测仅改标识符即可保存，先发布的接收地址不变。
-- 真实 Web/API 专项 8 项和 Python 专项 51 项通过；查阅桌面冲突及 390px 窄屏缺密钥反馈。
-  证据在工作树 Git 目录 `validation-evidence/907ed096a4a963d8eaf3cfae6cc1b15c14446721/b-task63.3/`，
-  同名路径见 `same-id.log`。先修复该路径，T4 全量尚未执行。
-- **Slice 重评：** RO-1/2 的 Webhook 本地发布和凭据范围已通过专项；RO-3 已验证签名测试与保存分离。
-  RO-4 的新建并发恢复尚未满足，发布围栏未被绕过。63.1/63.2 已接受的整份发布、其他单项保存和 RO-5 自动首发
-  不重开；候选的最终回归待完成。Slice 保持 ACTIVE。
+T4 全量中止：Python 未跑完；Web 单测记录两项 Storage 失败；浏览器全量 190 项通过、1 项失败
+（窄屏自动化草稿未恢复名称输入框焦点）、1 项中止、154 项未运行。B 负责复现三个失败并补齐全量，
+不将其归为 Webhook 返工。Task 保持 `READY FOR B REVIEW`。
+原始记录：工作树 Git 目录 `validation-evidence/da84d101965354eab15e3c2609671073fc8e78ac/b-task63.3/`。
 
-### Developer — 本轮修正
+### Slice 63 重评 — FIX REQUIRED，暂不送 A 终审
 
-1. 在新建卡的「读取最新配置」成功后，若读回的定义已经占用当前标识符，直接指出要换标识符；
-   保留地址、密钥引用和订阅。不要求诊断，也不自动提交。已知重名时改标识符即可继续。
-2. 复用现有本地发布对重复 ID 的拒绝，在新建 API 响应中区分「标识符已占用」与「版本已变化」，
-   让表单在保存被判重时也提示同一下一步。不解析异常文案，不把有限列表当作唯一判重来源。
-   保留现有提交回执、版本围栏和禁止覆盖的规则。不改编辑、签名测试、投递或其他对象命令。
-3. 扩展已有同基线并发新建用例：两个表单使用同一标识符、不同地址。败方读回后收到重名提示，
-   只换标识符后明确保存成功，首次保存的定义和地址保持不变，整个过程无签名测试。
-   在既有 API 重名用例断言响应和原生效配置保留。仅改
-   `configuration_objects.py`、`service_api.py`、`NotificationNewPage.tsx` 及这两处对应测试。
+- **P1 · RO-1/2、AC-03：同样的启用配置因提交入口不同得出不同结果。** 管理员在令牌已配置时保存并启用
+  一个使用 OpenList 的资源库；服务重启后缺了令牌变量，再从「自动化 → 新建自动化任务」选该库、点击「创建并启用」。
+  页面提示创建并启用成功，重启后仍已启用。同实例的完整 JSON 发布对等价的新绑定返回
+  `422 configuration_credential_missing`，指出缺失变量并保留 Active。对比见
+  `automation-storage-credential-native.log` 的 Web 操作记录和 `automation-storage-credential-comparison.log` 的重启读回与 API 对比。
+- **其余结果：** RO-3 的签名测试与保存独立、RO-4 的 Webhook 并发与丢回包恢复已通过专项；自动化仍未满足
+  RO-4 的缺凭据拒绝要求。RO-5 自动首发及 63.1/63.2 已接受的其他入口不重开。
 
-本轮 Developer 运行相关静态检查、生产 Web 构建及以下直接受影响测试；B 在修正候选上复核并完成 T4：
-
-```sh
-# 仓库根
-.venv/bin/python -m unittest -v tests.test_v2_notification_operations.WebhookMutationJourneyTests
-# web/
-npm run test:e2e -- --config=playwright.python.config.ts operations-inventory.python.spec.ts \
-  -g 'Task63[.]3.*concurrent Webhook creation' --output=test-results/task63.3-create-conflict
-```
+**请 A 先修订文件边界。** 自动化定义发布走 `automation_workspace_commands.py` 的 `_publish → activate`，
+未经过完整 JSON 发布已有的本地依赖凭据检查。申请仅放行自动化定义发布接入同一校验、现有界面提示变量名及补齐后重新加载服务环境再提交，
+以及已有 API／真实浏览器用例。校验只针对本次新增、改绑或启用的依赖；保留原定时授权、发布基线和回执核对。
+不改执行或诊断。获批后由 B 另立纠正 Task，不纳入 63.3。
 
 ## 目标与旅程
 
