@@ -1,27 +1,4 @@
-"""Rules-workspace typed object commands (Slice 41, Task 41.2).
-
-This module owns the narrow command and projection boundary the V2 organizing-rules
-workspace needs for the five independently creatable foundations of the rule graph —
-RecognitionType, MetadataPolicy, NamingPolicy, ClassificationPolicy and OrganizePolicy.
-
-It deliberately composes the existing authorities instead of duplicating them:
-
-* object normalization and whole-document validation stay in
-  :class:`ConfigurationObjectService` / :class:`ManagedConfigurationService`, so a V2
-  Save can never accept, reject or normalize a field differently from V1, the API,
-  the CLI or the runtime;
-* publication locally validates the exact successor and its applicable deployment
-  credentials before atomic activation, so a
-  known failure keeps the previous Active authoritative and an unknown outcome stays a
-  state-verification problem rather than an automatic replay.
-
-Every command is composed from one captured immutable Active snapshot and guarded by
-the submitted observed Active identity (revision id, sequence and digest verified
-server-side).  Reads never create a Draft, Provider call, Task/Job, schedule
-occurrence, notification or Storage mutation, and no projection returns a secret
-value: provider and Storage credentials are only ever referenced by their
-deployment-owned environment variable names.
-"""
+"""Typed Rules projections and exact Active publication commands."""
 
 from __future__ import annotations
 
@@ -40,8 +17,10 @@ from mediaflow.application.recognition_configuration_projection import (
     recognition_configuration_detail,
     recognition_configuration_rows,
 )
+from mediaflow.application.recognition_submission import RecognitionSubmission
 from mediaflow.domain.classification import ClassificationError
 from mediaflow.domain.configuration_management import (
+    AutomationDefinitionSaveError,
     ConfigurationActivationConflict,
     ConfigurationObjectKind,
     ConfigurationObjectReferenced,
@@ -69,14 +48,22 @@ from mediaflow.domain.organizer import (
     OrganizeOperationType,
 )
 from mediaflow.domain.recognition import (
+    NUMERIC_FIELDS,
     ConditionField,
     ConditionOperator,
     LogicalOperator,
+    condition_operators_for,
 )
 from mediaflow.infrastructure.metadata_provider_bootstrap import (
     SUPPORTED_METADATA_PROVIDER_IDS,
     metadata_provider_secret_env_fields,
 )
+from mediaflow.infrastructure.runtime_configuration import recognition_reference_failure
+from mediaflow.infrastructure.strategy_user_configuration import RECOGNITION_REFERENCE_SECTIONS
+
+RECOGNITION_FAMILY = "recognitionConfigurations"
+RECOGNITION_FORM_ACTIONS = {"create", "edit", "copy"}
+RECOGNITION_ACTIONS = RECOGNITION_FORM_ACTIONS | {"enable", "disable", "remove"}
 
 MAX_RULES_OBJECT_ID_LENGTH = 64
 _SAFE_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@+ -]{0,63}$")
@@ -137,6 +124,14 @@ def _candidate_fields(spec: _FamilySpec) -> frozenset[str]:
 
 
 _FAMILY_SPECS: dict[str, _FamilySpec] = {
+    RECOGNITION_FAMILY: _FamilySpec(
+        family=RECOGNITION_FAMILY,
+        kind=ConfigurationObjectKind.RECOGNITION_CONFIGURATION,
+        section=RECOGNITION_FAMILY,
+        label="RecognitionConfiguration",
+        form_fields=ConfigurationObjectService._RECOGNITION_FIELDS,
+        supports_enabled=True,
+    ),
     "metadataPolicies": _FamilySpec(
         family="metadataPolicies",
         kind=ConfigurationObjectKind.METADATA_POLICY,
@@ -861,6 +856,137 @@ class RulesWorkspaceCommandService:
             "object": recognition_configuration_detail(active.document, object_id),
         }
 
+    def recognition_editor(self, action: str, object_id: str | None) -> dict[str, object]:
+        spec = self._spec(RECOGNITION_FAMILY, "read")
+        if action not in RECOGNITION_ACTIONS or (action == "create") != (object_id is None):
+            raise ValueError("recognition editor requires a valid action and subject")
+        active = self._require_active_read("recognition editor")
+        if object_id is None:
+            value = {"id": "", "name": "", "description": "", "enabled": False, "matches": []}
+            references = None
+        else:
+            self._identifier(spec, object_id, "read")
+            stored = self._stored_object(active, spec, object_id)
+            value = self._form_projection(spec, stored)
+            references = (
+                self._impact(spec, stored, active, disabling=action == "disable")
+                if action in {"disable", "remove"}
+                else None
+            )
+            if action == "copy":
+                value.update(
+                    id=self._allocate_copy_id(
+                        object_id, self._objects._canonical_objects(active.document, spec.section)
+                    ),
+                    name=f"{stored['name'][:509]} 副本",
+                    enabled=False,
+                )
+        return {
+            "object": value,
+            "references": references,
+            "active": active.summary(),
+            "referencesByField": {
+                field: [
+                    {
+                        "id": item["id"],
+                        "name": item.get("name") or item["id"],
+                        "enabled": item.get("enabled", True),
+                        **({"rootPath": item["rootPath"]} if field == "mediaLibraryId" else {}),
+                    }
+                    for item in self._objects._canonical_objects(active.document, section)
+                ]
+                for field, section in RECOGNITION_REFERENCE_SECTIONS.items()
+            },
+            "conditionFields": [
+                {
+                    "field": field.value,
+                    "numeric": field in NUMERIC_FIELDS,
+                    "operators": [
+                        operator.value
+                        for operator in ConditionOperator
+                        if operator in condition_operators_for(field)
+                    ],
+                }
+                for field in ConditionField
+            ],
+            "logicalOperators": [operator.value for operator in LogicalOperator],
+        }
+
+    def publish_recognition(
+        self,
+        command: dict,
+        submission: RecognitionSubmission,
+        context: dict,
+        before_publish: Callable[[ManagedConfigurationRevision], object],
+    ) -> ManagedConfigurationRevision:
+        spec = self._spec(RECOGNITION_FAMILY, "save")
+        action = command.get("action")
+        if not isinstance(action, str) or action not in RECOGNITION_ACTIONS:
+            raise self._invalid(spec, "compose", "unsupported recognition configuration action")
+        fields = {"action", "expectedRevisionId", "expectedVersion", "expectedDigest"}
+        if action != "create":
+            fields.add("id")
+        if action in RECOGNITION_FORM_ACTIONS:
+            fields.add("object")
+        if set(command) != fields:
+            raise self._invalid(spec, "compose", "invalid recognition command fields")
+        subject = command.get("id")
+        if subject is not None or action != "create":
+            self._identifier(spec, subject, "compose")
+        expected = (
+            command["expectedRevisionId"],
+            command["expectedVersion"],
+            command["expectedDigest"],
+        )
+        active = self._capture_active(spec, action)
+        self._assert_current_authority(spec, active, *expected)
+        stored = self._stored_object(active, spec, subject) if subject is not None else None
+        if action in RECOGNITION_FORM_ACTIONS:
+            candidate = command["object"]
+            if not isinstance(candidate, dict):
+                raise self._invalid(spec, "compose", "recognition candidate must be an object")
+            self._identifier(spec, candidate.get("id"), "compose")
+            if action in {"create", "copy"}:
+                candidate = {"enabled": False, **candidate}
+        elif action == "remove":
+            candidate = None
+        else:
+            candidate = self._form_projection(spec, stored)
+            enabled = action == "enable"
+            if candidate["enabled"] is enabled:
+                raise self._invalid(
+                    spec, "compose", "recognition configuration already has this state"
+                )
+            candidate["enabled"] = enabled
+        if action in {"disable", "remove"}:
+            evidence = self._impact(spec, stored, active, disabling=action == "disable")
+            if evidence["removalBlocked"]:
+                raise RulesWorkspaceSaveError(
+                    "rules_object_referenced",
+                    "recognition configuration is referenced",
+                    object_kind=spec.family,
+                    object_id=subject,
+                    stage="reference",
+                    side_effects="none",
+                    reference_items=tuple(evidence["items"]),
+                )
+        return self._publish(
+            spec,
+            candidate,
+            object_id=None if action in {"create", "copy"} else subject,
+            actor=submission.actor,
+            expected_revision_id=expected[0],
+            expected_version=expected[1],
+            expected_digest=expected[2],
+            before_publish=before_publish,
+            audit_action=f"rules_{action}",
+            audit_metadata={
+                **context,
+                "sourceId": subject if action == "copy" else None,
+            },
+            audit_id=submission.audit_id,
+        )
+
     def edit_projection(self, family: str, object_id: str) -> dict[str, object]:
         """Typed edit prefill for one exact Active object, with its reference impact."""
 
@@ -1088,6 +1214,7 @@ class RulesWorkspaceCommandService:
         before_publish: Callable[[ManagedConfigurationRevision], object] | None,
         audit_action: str,
         audit_metadata: Mapping[str, object] | None = None,
+        audit_id: str | None = None,
     ) -> ManagedConfigurationRevision:
         delete = candidate is None
         if not delete and object_id is not None:
@@ -1192,7 +1319,15 @@ class RulesWorkspaceCommandService:
                     audit_action=audit_action,
                     audit_metadata={
                         **(audit_metadata or {}),
-                        "candidate": None if composed is None else copy.deepcopy(dict(composed)),
+                        **(
+                            {
+                                "candidate": None
+                                if composed is None
+                                else copy.deepcopy(dict(composed))
+                            }
+                            if audit_id is None
+                            else {}
+                        ),
                     },
                 )
             except (ConfigurationVersionConflict, ConfigurationActivationConflict):
@@ -1276,11 +1411,13 @@ class RulesWorkspaceCommandService:
                     active=active,
                     actor=actor,
                     before_publish=before_publish,
+                    audit_id=audit_id,
                 )
             except (
                 ConfigurationActivationConflict,
                 ConfigurationVersionConflict,
                 RulesWorkspaceSaveError,
+                AutomationDefinitionSaveError,
                 RuntimeSnapshotUnavailable,
                 ValueError,
             ):
@@ -1416,12 +1553,12 @@ class RulesWorkspaceCommandService:
 
     @staticmethod
     def _identifier(spec: _FamilySpec, object_id: object, action: str) -> None:
-        if (
-            not isinstance(object_id, str)
-            or not object_id
-            or len(object_id) > MAX_RULES_OBJECT_ID_LENGTH
-            or not _SAFE_IDENTIFIER.fullmatch(object_id)
-        ):
+        valid = (
+            ConfigurationObjectService.is_canonical_object_id(object_id)
+            if spec.family == RECOGNITION_FAMILY
+            else isinstance(object_id, str) and _SAFE_IDENTIFIER.fullmatch(object_id)
+        )
+        if not valid:
             raise RulesWorkspaceSaveError(
                 "rules_invalid_request",
                 f"{spec.label} ID is not a safe bounded identifier",
@@ -1540,6 +1677,25 @@ class RulesWorkspaceCommandService:
         document: Mapping[str, object],
         object_id: str | None,
     ) -> None:
+        if spec.family == RECOGNITION_FAMILY:
+            catalogs = {
+                field: {
+                    item["id"]: item for item in self._objects._canonical_objects(document, section)
+                }
+                for field, section in RECOGNITION_REFERENCE_SECTIONS.items()
+            }
+            failure = recognition_reference_failure(value, catalogs)
+            if failure is not None:
+                field, reason = failure
+                raise RulesWorkspaceSaveError(
+                    "rules_reference_unavailable",
+                    f"{field} {reason}",
+                    object_kind=spec.family,
+                    object_id=str(value["id"]),
+                    stage="reference",
+                    side_effects="none",
+                    next_action=f"select an available {field}",
+                )
         if spec.family == "metadataPolicies":
             provider_id = str(value.get("providerId") or "")
             if provider_id not in SUPPORTED_METADATA_PROVIDER_IDS:
@@ -1575,10 +1731,17 @@ class RulesWorkspaceCommandService:
         return self._objects._references_for(spec.kind, object_id, active.document)
 
     def _impact(
-        self, spec: _FamilySpec, stored: Mapping[str, object], active: ManagedConfigurationRevision
+        self,
+        spec: _FamilySpec,
+        stored: Mapping[str, object],
+        active: ManagedConfigurationRevision,
+        *,
+        disabling: bool = False,
     ) -> dict[str, object]:
         object_id = str(stored.get("id"))
-        evidence = self._reference_evidence(spec, object_id, active)
+        evidence = self._objects._references_for(
+            spec.kind, object_id, active.document, enabled_recognition_only=disabling
+        )
         items = [item.document() for item in evidence.items]
         for item in items:
             item["label"] = self._dependent_label(active, str(item["section"]), str(item["id"]))

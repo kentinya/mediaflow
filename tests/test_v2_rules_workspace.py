@@ -123,7 +123,9 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
             self.assertNotIn(forbidden, json.dumps(view).lower())
 
         self.assertEqual(request(self.api, route=RECOGNITION_CONFIGURATIONS, token="none")[0], 403)
-        self.assertEqual(request(self.api, route=RECOGNITION_CONFIGURATIONS, method="POST")[0], 405)
+        self.assertEqual(
+            request(self.api, route=RECOGNITION_CONFIGURATIONS, method="DELETE")[0], 405
+        )
         # A malformed detail address never reaches the projection: an unknown
         # key, a repeated value or a blank value is a bad request.
         for malformed in ("q=C", "id=C&rev=1", "id=C&id=A", "id="):

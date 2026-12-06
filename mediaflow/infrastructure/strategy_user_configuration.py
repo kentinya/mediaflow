@@ -86,12 +86,9 @@ def load_strategy_configuration(
     _unique(types, lambda item: item.type_id, "recognitionConfigurations")
     rules = []
     for configuration, recognition_type in zip(configurations, types, strict=True):
-        groups = _objects(configuration, "matches")
-        _unique(groups, lambda group: _recognition_id(group, "id"), "recognition match")
-        for match_order, group in enumerate(groups):
-            rule = _match_rule(group, recognition_type, match_order)
-            if recognition_type.enabled:
-                rules.append(rule)
+        matches = _recognition_matches(configuration, recognition_type)
+        if recognition_type.enabled:
+            rules.extend(matches)
     organize_policies = _organize_policies(document, base, require_complete)
     type_policies = recognition_policy_bindings(
         configurations, {policy.policy_id: policy for policy in organize_policies}, types=types
@@ -495,6 +492,18 @@ def _recognition_type(value: Mapping[str, Any]) -> RecognitionType:
     return RecognitionType(
         _recognition_id(value, "id"), name, description, _boolean(value, "enabled", True)
     )
+
+
+def validate_recognition_configuration(value: Mapping[str, Any]) -> None:
+    _recognition_matches(value, _recognition_type(value))
+
+
+def _recognition_matches(
+    value: Mapping[str, Any], recognition_type: RecognitionType
+) -> tuple[RecognitionRule, ...]:
+    groups = _objects(value, "matches")
+    _unique(groups, lambda group: _recognition_id(group, "id"), "recognition match")
+    return tuple(_match_rule(group, recognition_type, order) for order, group in enumerate(groups))
 
 
 def _match_rule(

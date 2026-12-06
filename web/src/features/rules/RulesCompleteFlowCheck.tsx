@@ -12,7 +12,7 @@ import { GENRE_OPTIONS } from "./RulesObjectForm";
 
 /**
  * The separately labelled RO-4 complete-flow check, reached only from Rules
- * Overview.
+ * recognition configuration settings.
  *
  * It deliberately reuses the complete Python chain (recognition competition →
  * output type/binding → Metadata identity → Naming → Classification → complete
@@ -23,7 +23,7 @@ import { GENRE_OPTIONS } from "./RulesObjectForm";
  */
 
 interface Props {
-  readonly token: string;
+  readonly token: string | null;
   readonly observedActive: {
     readonly version: number;
     readonly sequence: number;
@@ -147,9 +147,10 @@ function CompleteFlowEvidence({
         <dd>{text(naming?.filename) ?? text(naming?.message) ?? "未生成"}</dd>
         <dt>分类阶段</dt>
         <dd>{text(classification?.status) ?? "未到达"}</dd>
-        <dt>分类库</dt>
+        <dt>目标媒体库</dt>
         <dd>
-          {text(classification?.mediaLibraryId) ??
+          {text(plan?.mediaLibraryId) ??
+            text(classification?.mediaLibraryId) ??
             text(classification?.message) ??
             "未生成"}
         </dd>
@@ -278,8 +279,7 @@ export function RulesCompleteFlowCheck({
                   "请稍后再次刷新当前 Active；已输入内容和未保存草稿会保留，刷新成功后再运行。",
               }
             : {
-                message:
-                  "Overview 已观察到更新的 Active，原完整流程检查基于旧版本。",
+                message: "已观察到更新的 Active，原完整流程检查基于旧版本。",
                 instruction:
                   "刷新当前 Active 后再运行；已输入内容和未保存草稿会保留。",
               }
@@ -414,7 +414,7 @@ export function RulesCompleteFlowCheck({
     >
       <h3 id="rules-complete-flow-title">检查已发布配置</h3>
       <p>
-        使用已发布 Active 检查识别到目标路径；未保存内容不参与，不执行文件整理。
+        使用已发布配置检查识别到目标路径。未保存内容不参与；不检查存储连通性，也不执行文件整理。
       </p>
       {authority === null ? (
         <p role="status">

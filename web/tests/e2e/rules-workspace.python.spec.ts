@@ -1625,7 +1625,7 @@ const rulesTabs = [
 ];
 
 test.describe("新版整理规则 (real Python)", () => {
-  test("新版规则清单：启动自动首发、首次登录与五类真实空态", async ({
+  test("识别配置写入：启动自动首发、首次登录与五类真实空态", async ({
     page,
     request,
   }) => {
@@ -1731,6 +1731,19 @@ test.describe("新版整理规则 (real Python)", () => {
       }
       await expect(page.getByRole("searchbox")).toHaveCount(0);
       await expect(page.getByLabel("筛选状态")).toHaveCount(0);
+      await nav.getByRole("button", { name: "识别配置" }).click();
+      await page.getByRole("button", { name: "添加第一条识别配置" }).click();
+      const add = page.getByRole("dialog", { name: "添加识别配置" });
+      await add.getByLabel("ID", { exact: true }).fill("首发 . 空 ");
+      await add.getByLabel("名称", { exact: true }).fill("首发识别配置");
+      await add.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(page.getByText("识别配置已保存。")).toBeVisible();
+      const entry = recognitionRow(page, "首发 . 空 ");
+      await expect(entry.getByText("已停用")).toBeVisible();
+      await entry.getByRole("button", { name: /^查看/ }).click();
+      await expect(
+        page.getByRole("dialog").getByLabel("ID", { exact: true }),
+      ).toHaveValue("首发 . 空 ");
     } finally {
       const exited = once(server, "exit");
       if (server.exitCode === null && server.signalCode === null) {
@@ -1760,7 +1773,12 @@ test.describe("新版整理规则 (real Python)", () => {
       });
       await expect(row).toContainText("已启用");
       await expect(row.getByText("C", { exact: true })).toBeVisible();
-      await expect(row.getByRole("button")).toHaveCount(1);
+      await expect(row.getByRole("button")).toHaveCount(5);
+      for (const action of ["编辑", "复制", "停用", "移除"]) {
+        await expect(
+          row.getByRole("button", { name: `${action} Special · C` }),
+        ).toBeVisible();
+      }
       const index = await page.request.get(recognitionPath);
       expect(index.ok()).toBe(true);
       await expect(page.locator(".mf-recognition-row")).toHaveCount(
@@ -2949,3 +2967,405 @@ test.describe("新版整理规则 (real Python)", () => {
     }
   });
 });
+
+function recognitionRow(page: Page, id: string): Locator {
+  return page.getByRole("listitem").filter({
+    has: page.locator("code").and(page.getByTitle(id, { exact: true })),
+  });
+}
+
+function recognitionAction(page: Page, id: string, action: string): Locator {
+  return recognitionRow(page, id).getByRole("button", {
+    name: new RegExp(`^${action} `),
+  });
+}
+
+async function addRecognition(
+  page: Page,
+  id: string,
+  name: string,
+): Promise<Locator> {
+  await page.getByRole("button", { name: "添加识别配置", exact: true }).click();
+  const card = page.getByRole("dialog", { name: "添加识别配置" });
+  await card.getByLabel("ID", { exact: true }).fill(id);
+  await card.getByLabel("名称", { exact: true }).fill(name);
+  return card;
+}
+
+async function saveRecognition(card: Locator) {
+  await card.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(card).toHaveCount(0);
+}
+
+test("识别配置写入：六个按钮、真实条件及引用、冲突后恢复", async ({
+  page,
+  browser,
+}, testInfo) => {
+  await connectOn(page, "/rules");
+  const calls = recordApiCalls(page);
+  const id = "写入 . 示例 ";
+  const add = await addRecognition(page, "A", "配置写入证明");
+  await add.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(add.getByRole("alert")).toContainText("ID 已存在");
+  await expect(add.getByLabel("名称", { exact: true })).toHaveValue(
+    "配置写入证明",
+  );
+  await add.getByLabel("ID", { exact: true }).fill(id);
+  await saveRecognition(add);
+  await expect(recognitionRow(page, id).getByText("已停用")).toBeVisible();
+
+  await recognitionAction(page, id, "启用").click();
+  const enable = page.getByRole("dialog", { name: "启用识别配置" });
+  await enable.getByRole("button", { name: "确认启用" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "未启用：元数据策略不可用",
+  );
+  await expect(enable).toHaveCount(0);
+
+  await recognitionAction(page, id, "编辑").click();
+  const edit = page.getByRole("dialog", { name: "编辑识别配置" });
+  await expect(edit.getByLabel("ID", { exact: true })).toHaveValue(id);
+  await expect(edit.getByLabel("ID", { exact: true })).toHaveAttribute(
+    "readonly",
+    "",
+  );
+  await page.reload();
+  await expect(edit.getByLabel("ID", { exact: true })).toHaveValue(id);
+  await edit.getByRole("button", { name: /添加条件组/ }).click();
+  await edit.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(edit.getByRole("alert")).toContainText("字段不合法");
+  await edit.getByRole("button", { name: "添加条件", exact: true }).click();
+  await edit.getByLabel("匹配值", { exact: true }).fill("Task61.3.Rules");
+  await edit.getByLabel("优先级", { exact: true }).fill("190");
+  await edit.getByRole("button", { name: /添加条件组/ }).click();
+  await edit
+    .getByRole("combobox", { name: "条件关系", exact: true })
+    .selectOption("always");
+  await edit.getByRole("checkbox", { name: "参与匹配", exact: true }).uncheck();
+  await edit.getByRole("button", { name: "上移条件组 2" }).click();
+  for (const field of ["元数据策略", "命名规则", "分类规则", "整理策略"]) {
+    await edit
+      .getByRole("combobox", { name: field, exact: true })
+      .selectOption("A");
+  }
+  await edit
+    .getByRole("combobox", { name: "目标媒体库", exact: true })
+    .selectOption("tv");
+  await expect(edit.getByText(/库根目录由媒体库设置：/)).toBeVisible();
+  await testInfo.attach("recognition-settings", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+  await saveRecognition(edit);
+
+  await recognitionAction(page, id, "启用").click();
+  await enable.getByRole("button", { name: "确认启用" }).click();
+  await expect(recognitionRow(page, id).getByText("已启用")).toBeVisible();
+  await recognitionAction(page, id, "复制").click();
+  const copy = page.getByRole("dialog", { name: "复制识别配置" });
+  await expect(copy.getByLabel("启用配置")).not.toBeChecked();
+  await expect(
+    copy.getByRole("combobox", { name: "目标媒体库", exact: true }),
+  ).toHaveValue("tv");
+  await expect(
+    copy.getByRole("button", { name: /条件组 1 不参与匹配/ }),
+  ).toBeVisible();
+  const copyId = await copy.getByLabel("ID", { exact: true }).inputValue();
+  await copy.getByLabel("ID", { exact: true }).fill(id);
+  await copy.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(copy.getByRole("alert")).toContainText("ID 已存在");
+  await copy.getByLabel("ID", { exact: true }).fill(copyId);
+  await saveRecognition(copy);
+  await expect(recognitionRow(page, copyId).getByText("已停用")).toBeVisible();
+
+  await recognitionAction(page, id, "停用").click();
+  const disable = page.getByRole("dialog", { name: "停用识别配置" });
+  await expect(disable.getByRole("button", { name: "确认停用" })).toBeVisible();
+  const secondContext = await browser.newContext();
+  const second = await secondContext.newPage();
+  try {
+    await connectOn(second, "/rules");
+    await recognitionAction(second, id, "编辑").click();
+    const otherCard = second.getByRole("dialog", { name: "编辑识别配置" });
+    await otherCard.getByLabel("名称", { exact: true }).fill("另一会话已编辑");
+    await saveRecognition(otherCard);
+    await disable.getByRole("button", { name: "确认停用" }).click();
+    await expect(page.getByRole("alert")).toContainText("未停用：配置已更新");
+    await expect(disable).toHaveCount(0);
+    await expect(recognitionRow(page, id)).toContainText("另一会话已编辑");
+    await recognitionAction(page, id, "停用").click();
+    await disable.getByRole("button", { name: "确认停用" }).click();
+    await expect(recognitionRow(page, id).getByText("已停用")).toBeVisible();
+  } finally {
+    await secondContext.close();
+  }
+  await recognitionAction(page, id, "移除").click();
+  const remove = page.getByRole("dialog", { name: "移除识别配置" });
+  await remove.getByRole("button", { name: "确认移除" }).click();
+  await expect(recognitionRow(page, id)).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "识别配置", exact: true }),
+  ).toBeFocused();
+  expect(
+    calls.filter(
+      (call) => call.method === "POST" && call.path === recognitionPath,
+    ),
+  ).toHaveLength(11);
+
+  await page
+    .getByRole("navigation", { name: "规则分类" })
+    .getByRole("button", { name: "命名规则" })
+    .click();
+  await page
+    .getByRole("row")
+    .filter({ has: page.locator('code[title="ID A"]') })
+    .getByRole("button", { name: "移除", exact: true })
+    .click();
+  const policyImpact = page.getByRole("dialog", { name: "移除命名规则" });
+  await expect(policyImpact.getByRole("alert")).toContainText(
+    "配置写入证明 副本",
+  );
+  await expect(
+    policyImpact.getByRole("button", { name: "确认移除" }),
+  ).toHaveCount(0);
+});
+
+test("识别完整流程：实际命中身份和目标库，切页保留草稿和样本", async ({
+  page,
+}) => {
+  await connectOn(page, "/rules");
+  const calls = recordApiCalls(page);
+  const add = await addRecognition(page, "flow-61-3", "完整流程证明");
+  await add.getByRole("button", { name: /添加条件组/ }).click();
+  await add.getByRole("button", { name: "添加条件", exact: true }).click();
+  await add.getByLabel("匹配值", { exact: true }).fill("Identification61");
+  await add.getByLabel("优先级", { exact: true }).fill("190");
+  await add.getByLabel("命中后停止", { exact: true }).check();
+  for (const field of ["元数据策略", "命名规则", "分类规则", "整理策略"]) {
+    await add
+      .getByRole("combobox", { name: field, exact: true })
+      .selectOption("A");
+  }
+  await add
+    .getByRole("combobox", { name: "目标媒体库", exact: true })
+    .selectOption("tv");
+  const tvRoot = (
+    await add.getByText(/库根目录由媒体库设置：/).textContent()
+  )?.split("：")[1];
+  await saveRecognition(add);
+  await recognitionAction(page, "flow-61-3", "启用").click();
+  await page.getByRole("button", { name: "确认启用" }).click();
+  await expect(
+    recognitionRow(page, "flow-61-3").getByText("已启用"),
+  ).toBeVisible();
+
+  await recognitionAction(page, "A", "编辑").click();
+  const card = page.getByRole("dialog", { name: "编辑识别配置" });
+  await card.getByLabel("名称", { exact: true }).fill("未发布的名称");
+  await card.getByRole("tab", { name: "完整流程检查" }).click();
+  const sample = card.getByLabel("完整流程合成路径");
+  await sample.fill("Movies/电影/Identification61.2001.mkv");
+  await card.getByLabel("完整流程合成身份标题").fill("Identification 61");
+  await card.getByLabel("完整流程合成身份年份").fill("2001");
+  await card.getByLabel("完整流程来源资源库").selectOption("source");
+  await card.getByRole("tab", { name: "设置" }).click();
+  await expect(card.getByLabel("名称", { exact: true })).toHaveValue(
+    "未发布的名称",
+  );
+  await card.getByRole("tab", { name: "完整流程检查" }).click();
+  await expect(sample).toHaveValue("Movies/电影/Identification61.2001.mkv");
+  expect(
+    calls.filter((call) => call.path.endsWith("/complete-flow")),
+  ).toHaveLength(0);
+
+  const response = page.waitForResponse((reply) =>
+    new URL(reply.url()).pathname.endsWith("/rules/complete-flow"),
+  );
+  await card
+    .getByRole("button", { name: "运行完整流程检查", exact: true })
+    .click();
+  const result = await (await response).json();
+  expect(result.result).toMatchObject({
+    recognition: { recognitionType: "flow-61-3" },
+    policy: { namingPolicy: "A", classificationPolicy: "A" },
+    plan: { mediaLibraryId: "tv" },
+  });
+  expect(result.result.plan.target).toContain(`${tvRoot}/`);
+  await expect(card.getByText("flow-61-3", { exact: true })).toBeVisible();
+  await expect(
+    card.getByText(result.result.plan.target, { exact: true }),
+  ).toBeVisible();
+  await expect(card.getByText("tv", { exact: true })).toBeVisible();
+  expect(
+    calls
+      .filter(
+        (call) => call.method !== "GET" && !call.path.startsWith("/api/auth/"),
+      )
+      .map((call) => call.path),
+  ).toEqual([
+    recognitionPath,
+    recognitionPath,
+    "/api/operations/rules/complete-flow",
+  ]);
+});
+
+test("识别配置写入：慢读同卡、丢回执只核对原提交", async ({
+  page,
+}, testInfo) => {
+  await connectOn(page, "/rules");
+  const calls = recordApiCalls(page);
+  await page.setViewportSize({ width: 390, height: 520 });
+  let release!: () => void;
+  const load = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    `**${recognitionPath}/editor?action=create`,
+    async (route) => {
+      const real = await route.fetch();
+      await load;
+      await route.fulfill({ response: real });
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "添加识别配置", exact: true }).click();
+  const add = page.getByRole("dialog", { name: "添加识别配置" });
+  await expect(add.getByRole("status")).toContainText("加载中");
+  await page.screenshot({
+    path: testInfo.outputPath("recognition-add-390-loading.png"),
+  });
+  const element = await add.elementHandle();
+  release();
+  await add.getByLabel("ID", { exact: true }).fill("lost-recognition");
+  await add.getByLabel("名称", { exact: true }).fill("丢回执核对");
+  expect(
+    await element?.evaluate(
+      (element) => element === document.querySelector('[role="dialog"]'),
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: testInfo.outputPath("recognition-add-390-ready.png"),
+    animations: "disabled",
+  });
+
+  let actualStatus = 0;
+  await page.route(`**${recognitionPath}`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const real = await route.fetch();
+    actualStatus = real.status();
+    await route.abort("failed");
+  });
+  const button = add.getByRole("button", { name: "保存", exact: true });
+  const initial = await button.boundingBox();
+  await button.click();
+  await expect(
+    add.getByRole("button", { name: "正在保存", exact: true }),
+  ).toBeVisible();
+  expect(
+    await add
+      .getByRole("button", { name: "正在保存", exact: true })
+      .boundingBox(),
+  ).toEqual(initial);
+  await page.screenshot({
+    path: testInfo.outputPath("recognition-add-390-publishing.png"),
+  });
+  await expect(page.getByText("识别配置已保存。")).toBeVisible();
+  expect(actualStatus).toBe(200);
+  await expect(
+    recognitionRow(page, "lost-recognition").getByText("已停用"),
+  ).toBeVisible();
+  expect(
+    calls.filter(
+      (call) => call.method === "POST" && call.path === recognitionPath,
+    ),
+  ).toHaveLength(1);
+  expect(
+    calls.filter((call) => call.path === `${recognitionPath}/submission`),
+  ).toHaveLength(1);
+});
+
+for (const outcome of ["committed", "refused", "unknown"] as const) {
+  test(`识别配置写入：8 秒返回、刷新一次核对（${outcome}）`, async ({
+    page,
+  }) => {
+    await connectOn(page, "/rules");
+    const calls = recordApiCalls(page);
+    const id = outcome === "refused" ? "A" : `timeout-61-3-${outcome}`;
+    const add = await addRecognition(page, id, "超时前输入");
+    let upstreamStatus: number | undefined;
+    const mutation = async (route: import("@playwright/test").Route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      if (outcome !== "unknown")
+        upstreamStatus = (await route.fetch()).status();
+      await route.abort("failed");
+    };
+    const dropLookup = async (route: import("@playwright/test").Route) => {
+      await route.fetch();
+      await route.abort("failed");
+    };
+    await page.route(`**${recognitionPath}`, mutation);
+    await page.route(`**${recognitionPath}/submission?*`, dropLookup);
+    await add.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(page.getByText("返回超时，请刷新页面核对。")).toBeVisible();
+    await expect(add).toHaveCount(0);
+    expect(upstreamStatus).toBe(
+      outcome === "unknown" ? undefined : outcome === "committed" ? 200 : 409,
+    );
+    await page
+      .getByRole("button", { name: "添加识别配置", exact: true })
+      .click();
+    await expect(
+      page.getByText("上次提交仍未确认，不能重复提交。"),
+    ).toBeVisible();
+    expect(
+      calls.filter(
+        (call) => call.method === "POST" && call.path === recognitionPath,
+      ),
+    ).toHaveLength(1);
+
+    await page.unroute(`**${recognitionPath}`, mutation);
+    await page.unroute(`**${recognitionPath}/submission?*`, dropLookup);
+    const read = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `${recognitionPath}/submission`,
+    );
+    await page.reload();
+    expect(await (await read).json()).toMatchObject({
+      state:
+        outcome === "unknown"
+          ? "UNRESOLVED"
+          : outcome === "committed"
+            ? "COMMITTED"
+            : "NOT_COMMITTED",
+    });
+    if (outcome !== "unknown")
+      await expect(
+        page.getByText(
+          outcome === "committed"
+            ? "识别配置已保存。"
+            : "已确认：本次操作未生效，已舍弃。",
+        ),
+      ).toBeVisible();
+    else await expect(page.locator(".mf-recognition-toast")).toHaveCount(0);
+    await expect(add).toHaveCount(0);
+    expect(
+      await page.evaluate(() => JSON.stringify(sessionStorage)),
+    ).not.toContain("超时前输入");
+    calls.length = 0;
+    await page.reload();
+    await expect(
+      page.getByRole("list", { name: "识别配置清单" }),
+    ).toBeVisible();
+    expect(
+      calls.filter((call) => call.path === `${recognitionPath}/submission`),
+    ).toHaveLength(0);
+    if (outcome === "unknown") {
+      await page
+        .getByRole("button", { name: "添加识别配置", exact: true })
+        .click();
+      await expect(
+        page.getByText("上次提交仍未确认，不能重复提交。"),
+      ).toBeVisible();
+    }
+  });
+}

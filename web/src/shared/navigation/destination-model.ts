@@ -938,6 +938,11 @@ export function allowlistedDestinationSearch(
       // writes for it instead of being re-quoted or dropped.
       const view = readRecognitionViewId(current);
       if (view !== null) allowed.set("view", exactSearchStringToken(view));
+      else {
+        const edit = readRecognitionViewId(current, "recognitionEdit");
+        if (edit !== null)
+          allowed.set("recognitionEdit", exactSearchStringToken(edit));
+      }
     }
     const dialog = current.get("dialog");
     if (allowed.has("section") && dialog === "create") {

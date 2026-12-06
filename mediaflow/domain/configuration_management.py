@@ -19,6 +19,7 @@ class ConfigurationObjectKind(StrEnum):
     RESOURCE_LIBRARY = "resource_library"
     MEDIA_LIBRARY = "media_library"
     METADATA_PROVIDER = "metadata_provider"
+    RECOGNITION_CONFIGURATION = "recognition_configuration"
     METADATA_POLICY = "metadata_policy"
     NAMING_POLICY = "naming_policy"
     CLASSIFICATION_POLICY = "classification_policy"

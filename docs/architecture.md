@@ -92,6 +92,13 @@ Classification returns a safe relative path. Planning joins the recognition conf
 classification path and naming output. The Rules complete-flow check uses the same rule decisions
 and path composition against the exact Active, without constructing Storage adapters or probing
 the destination. Separate Storage diagnostics and work admission or execution keep their checks.
+Recognition editor reads bind the candidate, options and reference impact to one Active. The
+Rules command uses the same local validation, runtime binding and atomic publish path as the
+policy commands. The configuration audit ledger carries the actor-scoped submission identity
+and canonical command digest. One audit identity fences both publication and terminal refusal:
+the publication audit commits with the successor; reconciliation reads that audit identity,
+not a comparison with today's Active. The list is read separately from current Active.
+
 Runtime schema and store origin 62 mark this fresh-deployment format. The existing applicability
 check rejects previous stores and backups before opening them for writes. Tasks retain their original
 managed revision and destination within the new format.

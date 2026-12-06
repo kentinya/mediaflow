@@ -4,6 +4,7 @@ import copy
 import json
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -975,6 +976,7 @@ class ManagedConfigurationService:
         active: ManagedConfigurationRevision | None,
         actor: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
+        audit_id: str | None = None,
     ) -> ManagedConfigurationRevision:
         """Publish an object candidate against the Active used to compose it."""
 
@@ -1003,6 +1005,7 @@ class ManagedConfigurationService:
             previous=active,
             evidence=(),
             audit_context=self.transient_audit_context(revision.revision_id),
+            audit_id=audit_id,
         )
 
     def _publish_prepared(
@@ -1014,6 +1017,7 @@ class ManagedConfigurationService:
         evidence: tuple[object, ...],
         audit_context: dict[str, object] | None = None,
         automation_intent_ids: tuple[str, ...] = (),
+        audit_id: str | None = None,
     ) -> ManagedConfigurationRevision:
         """Atomically publish one already validated in-memory candidate."""
 
@@ -1070,6 +1074,8 @@ class ManagedConfigurationService:
             after,
             before=before,
         )
+        if audit_id is not None:
+            audit = replace(audit, audit_id=audit_id)
         if token_publication is not None:
             return self._repository.publish_revision_with_audit(
                 active_revision, audit, evidence, token_publication=token_publication

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -1160,15 +1161,27 @@ def _validate_recognition_references(document: dict) -> None:
         for field, section in RECOGNITION_REFERENCE_SECTIONS.items()
     }
     for configuration in _objects(document, "recognitionConfigurations"):
-        for field, catalog in catalogs.items():
-            reference = configuration.get(field)
-            if reference is None and not configuration.get("enabled", True):
-                continue
-            label = f"recognitionConfigurations[{configuration['id']}].{field}"
-            if not isinstance(reference, str) or reference not in catalog:
-                raise ValueError(f"{label} references an unknown object")
-            if configuration.get("enabled", True) and not catalog[reference].get("enabled", True):
-                raise ValueError(f"{label} references a disabled object: {reference!r}")
+        failure = recognition_reference_failure(configuration, catalogs)
+        if failure is not None:
+            field, reason = failure
+            raise ValueError(f"recognitionConfigurations[{configuration['id']}].{field} {reason}")
+
+
+def recognition_reference_failure(
+    configuration: Mapping, catalogs: Mapping
+) -> tuple[str, str] | None:
+    enabled = configuration.get("enabled", True)
+    for field, catalog in catalogs.items():
+        reference = configuration.get(field)
+        if reference is None:
+            if enabled:
+                return field, "is required"
+            continue
+        if not isinstance(reference, str) or reference not in catalog:
+            return field, "references an unknown object"
+        if enabled and not catalog[reference].get("enabled", True):
+            return field, "references a disabled object"
+    return None
 
 
 def _extended_system_settings(document: dict) -> dict[str, Any]:

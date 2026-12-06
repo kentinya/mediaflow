@@ -1275,6 +1275,13 @@ class SQLiteConfigurationRepository:
     ) -> tuple[ConfigurationChangeAudit, ...]:
         return self.list_audits(ConfigurationObjectKind.SYSTEM_SETTINGS, revision_id, limit=limit)
 
+    def get_configuration_audit(self, audit_id: str) -> ConfigurationChangeAudit | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM configuration_change_audits WHERE audit_id=?", (audit_id,)
+            ).fetchone()
+        return self._audit(row) if row is not None else None
+
     def record_configuration_audit(self, audit: ConfigurationChangeAudit) -> None:
         normalized = self._normalize_audit(
             audit,

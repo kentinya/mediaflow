@@ -53,6 +53,7 @@ from mediaflow.domain.classification import (
     ClassificationRule,
     normalize_classification_path,
 )
+from mediaflow.domain.configuration_integrity import canonical_document_digest
 from mediaflow.domain.configuration_management import (
     CONFIGURATION_REFERENCE_EVIDENCE_LIMIT,
     CONFIGURATION_SETUP_CHECK_PATH_LIMIT,
@@ -154,10 +155,12 @@ from mediaflow.infrastructure.runtime_configuration import (
     load_storage_definition,
 )
 from mediaflow.infrastructure.strategy_user_configuration import (
+    RECOGNITION_REFERENCE_SECTIONS,
     parse_classification_policy,
     parse_organize_policy,
     parse_recognition_condition,
     recognition_policy_bindings,
+    validate_recognition_configuration,
 )
 
 if TYPE_CHECKING:
@@ -334,6 +337,7 @@ class ConfigurationObjectService:
         ConfigurationObjectKind.STORAGE: "storages",
         ConfigurationObjectKind.RESOURCE_LIBRARY: "resourceLibraries",
         ConfigurationObjectKind.MEDIA_LIBRARY: "mediaLibraries",
+        ConfigurationObjectKind.RECOGNITION_CONFIGURATION: "recognitionConfigurations",
         ConfigurationObjectKind.METADATA_POLICY: "metadataPolicies",
         ConfigurationObjectKind.NAMING_POLICY: "namingPolicies",
         ConfigurationObjectKind.CLASSIFICATION_POLICY: "classificationPolicies",
@@ -341,6 +345,9 @@ class ConfigurationObjectService:
         ConfigurationObjectKind.SCHEDULE: "automationTaskDefinitions",
         ConfigurationObjectKind.WEBHOOK_DEFINITION: "webhooks",
     }
+    _RECOGNITION_FIELDS = frozenset(
+        {"id", "name", "description", "enabled", "matches", *RECOGNITION_REFERENCE_SECTIONS}
+    )
     _MAX_OBJECT_BYTES = 64 * 1024
     _SETUP_CHECK_TIMEOUT_SECONDS = 10.0
     _SETUP_CHECK_CAPACITY = 1
@@ -3103,6 +3110,8 @@ class ConfigurationObjectService:
 
         if value is None:
             return None
+        if kind is ConfigurationObjectKind.RECOGNITION_CONFIGURATION:
+            return {"id": value["id"], "digest": canonical_document_digest(dict(value))}
         safe = copy.deepcopy(dict(value))
         if kind is ConfigurationObjectKind.WEBHOOK_DEFINITION:
             safe["url"] = redact_webhook_url_value(safe.get("url"))
@@ -8902,6 +8911,7 @@ class ConfigurationObjectService:
             ConfigurationObjectKind.STORAGE: cls._STORAGE_FIELDS,
             ConfigurationObjectKind.RESOURCE_LIBRARY: cls._RESOURCE_FIELDS,
             ConfigurationObjectKind.MEDIA_LIBRARY: cls._MEDIA_FIELDS,
+            ConfigurationObjectKind.RECOGNITION_CONFIGURATION: cls._RECOGNITION_FIELDS,
             ConfigurationObjectKind.METADATA_POLICY: (cls._METADATA_POLICY_FIELDS - {"mediaType"}),
             ConfigurationObjectKind.NAMING_POLICY: cls._NAMING_POLICY_FIELDS,
             ConfigurationObjectKind.CLASSIFICATION_POLICY: cls._CLASSIFICATION_POLICY_FIELDS,
@@ -8917,6 +8927,11 @@ class ConfigurationObjectService:
             raise ValueError(f"{section} id must be a bounded non-empty string")
         if any(character in object_id for character in "/\\\x00"):
             raise ValueError(f"{section} id contains an invalid character")
+        if kind is ConfigurationObjectKind.RECOGNITION_CONFIGURATION:
+            result = copy.deepcopy(dict(value))
+            result.setdefault("matches", [])
+            validate_recognition_configuration(result)
+            return cls._bounded_object(section, result)
         if kind is ConfigurationObjectKind.SCHEDULE:
             definition = AutomationTaskDefinition.from_document(value)
             return cls._bounded_object(section, definition.document())

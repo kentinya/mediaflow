@@ -42,6 +42,11 @@ import {
   type RecognitionConfigurationView as RecognitionConfigurationRead,
 } from "../../entities/rules/recognition-configuration";
 import {
+  RECOGNITION_ACTION_LABELS,
+  type RecognitionAction,
+  type RecognitionEntry,
+} from "../../entities/rules/recognition-editor";
+import {
   CONDITION_FIELD_LABELS,
   LOGICAL_OPERATOR_LABELS,
   OPERATOR_LABELS,
@@ -82,8 +87,10 @@ function EnabledState({ enabled }: { readonly enabled: boolean }) {
 
 export function RecognitionConfigurationInventory({
   onView,
+  onAction,
 }: {
   readonly onView: (id: string) => void;
+  readonly onAction?: (entry: RecognitionEntry) => void;
 }) {
   const token = useAuthToken();
   const query = useQuery({
@@ -99,7 +106,20 @@ export function RecognitionConfigurationInventory({
     return <InventoryReadFailure error={query.error} query={query} />;
   if (!query.data || token === null) return null;
   if (query.data.items.length === 0)
-    return <p className="mf-recognition-empty">暂无识别配置。</p>;
+    return (
+      <div className="mf-recognition-empty">
+        <p>暂无识别配置。</p>
+        {onAction && (
+          <button
+            type="button"
+            className="mf-button mf-button-secondary"
+            onClick={() => onAction({ action: "create" })}
+          >
+            添加第一条识别配置
+          </button>
+        )}
+      </div>
+    );
   return (
     <ul className="mf-recognition-inventory" aria-label="识别配置清单">
       {query.data.items.map((item) => (
@@ -118,6 +138,25 @@ export function RecognitionConfigurationInventory({
             >
               查看
             </button>
+            {onAction &&
+              (
+                [
+                  "edit",
+                  "copy",
+                  item.enabled ? "disable" : "enable",
+                  "remove",
+                ] as const satisfies readonly RecognitionAction[]
+              ).map((action) => (
+                <button
+                  key={action}
+                  type="button"
+                  data-rules-list-entry={`${action}:${item.id}`}
+                  aria-label={`${RECOGNITION_ACTION_LABELS[action]} ${item.name} · ${item.id}`}
+                  onClick={() => onAction({ action, id: item.id })}
+                >
+                  {RECOGNITION_ACTION_LABELS[action]}
+                </button>
+              ))}
           </div>
         </li>
       ))}
@@ -190,7 +229,7 @@ function ReadField({
   );
 }
 
-function SectionTitle({
+export function SectionTitle({
   step,
   title,
   note,
@@ -222,7 +261,7 @@ function comparisonValue(condition: Comparison, separator: string): string {
     : operand(condition.value);
 }
 
-function conditionPreview(condition: RecognitionCondition): string {
+export function conditionPreview(condition: RecognitionCondition): string {
   if ("field" in condition) {
     return `${CONDITION_FIELD_LABELS[condition.field]} ${OPERATOR_LABELS[condition.operator]} ${comparisonValue(condition, "、")}`;
   }
@@ -571,7 +610,7 @@ function RecognitionViewSections({
 }
 
 /** The centred spinner or error mark of the compact card. */
-function OpeningState({
+export function OpeningState({
   kind,
   leaving = false,
 }: {

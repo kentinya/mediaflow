@@ -126,6 +126,14 @@ COLLECTION_OPERATORS = {
 }
 
 
+def condition_operators_for(field: ConditionField) -> set[ConditionOperator]:
+    if field in STRING_FIELDS:
+        return STRING_OPERATORS
+    if field in NUMERIC_FIELDS:
+        return NUMERIC_OPERATORS
+    return COLLECTION_OPERATORS
+
+
 @dataclass(frozen=True)
 class AtomicCondition:
     field: ConditionField
@@ -137,13 +145,7 @@ class AtomicCondition:
     )
 
     def __post_init__(self) -> None:
-        if self.field in STRING_FIELDS:
-            allowed = STRING_OPERATORS
-        elif self.field in NUMERIC_FIELDS:
-            allowed = NUMERIC_OPERATORS
-        else:
-            allowed = COLLECTION_OPERATORS
-        if self.operator not in allowed:
+        if self.operator not in condition_operators_for(self.field):
             raise ValueError(f"operator {self.operator} is incompatible with field {self.field}")
         collection_operators = {
             ConditionOperator.IN,

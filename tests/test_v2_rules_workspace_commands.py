@@ -26,6 +26,7 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlencode
 from uuid import uuid4
 
 from mediaflow.application.configuration_objects import ConfigurationObjectService
@@ -336,6 +337,244 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         }
 
     # -- five-family empty-Active onboarding ----------------------------
+
+    def recognition_editor(self, action, object_id=None):
+        query = {"action": action}
+        if object_id is not None:
+            query["id"] = object_id
+        status, reply = self.request(
+            "GET", f"{BASE}/recognition-configurations/editor", query=urlencode(query)
+        )
+        self.assertEqual(status, 200, reply)
+        return reply
+
+    def recognition_command(self, action, *, subject=None, candidate=None, authority=None):
+        return {
+            **(authority or self.wire_authority()),
+            "submissionId": str(uuid4()),
+            "action": action,
+            **({"id": subject} if subject is not None else {}),
+            **({"object": candidate} if candidate is not None else {}),
+        }
+
+    def recognition_receipt(self, command, token="admin-token"):
+        status, reply = self.request(
+            "GET",
+            f"{BASE}/recognition-configurations/submission",
+            token=token,
+            query=urlencode({"submissionId": command["submissionId"]}),
+        )
+        self.assertEqual(status, 200, reply)
+        return reply
+
+    def test_recognition_commands_use_one_active_and_keep_exact_historical_outcomes(self):
+        endpoint = f"{BASE}/recognition-configurations"
+        prefix = "策略名"
+        recognizer = "识别 . 特例 "
+        storage_reads = {key: list(adapter.reads) for key, adapter in self.adapters.items()}
+        initial = self.recognition_editor("create")
+        self.assertFalse(initial["object"]["enabled"])
+        self.assertEqual(initial["active"]["revisionId"], self.configuration.active().revision_id)
+        self.assertEqual(
+            next(i for i in initial["referencesByField"]["mediaLibraryId"] if i["id"] == "movies")[
+                "rootPath"
+            ],
+            "Movies",
+        )
+        before = self.configuration.active()
+        create = self.recognition_command("create", candidate={"id": recognizer, "name": prefix})
+        self.assertEqual(self.recognition_receipt(create)["state"], "UNRESOLVED")
+        status, first = self.request("POST", endpoint, create)
+        self.assertEqual(status, 200, first)
+        self.assertEqual(first["state"], "COMMITTED")
+        self.assertEqual(self.recognition_receipt(create), first)
+        self.assertEqual(self.recognition_receipt(create, "viewer-token")["state"], "UNRESOLVED")
+        status, settings = self.request(
+            "GET",
+            "/api/system/settings/reconcile",
+            query=urlencode({"submissionId": create["submissionId"]}),
+        )
+        self.assertEqual(status, 200, settings)
+        self.assertEqual(settings["state"], "UNRESOLVED")
+        version = self.configuration.active()
+        self.assertEqual(version.revision_sequence, before.revision_sequence + 1)
+        self.assertEqual(self.request("POST", endpoint, create), (200, first))
+        self.assert_active_unchanged(version)
+        collision = {**create, "object": {**create["object"], "name": "other"}}
+        self.assertEqual(self.request("POST", endpoint, collision)[0], 409)
+        self.assertEqual(self.recognition_receipt(create), first)
+
+        enable = self.recognition_command("enable", subject=recognizer)
+        status, refused = self.request("POST", endpoint, enable)
+        self.assertEqual(status, 409, refused)
+        self.assertEqual(refused["failure"]["field"], "metadataPolicy")
+        self.assertEqual(self.recognition_receipt(enable), refused)
+        self.assert_active_unchanged(version)
+
+        settings = self.recognition_editor("edit", recognizer)["object"]
+        self.assertEqual(settings["id"], recognizer)
+        self.assertEqual(settings["name"], prefix)
+        valid_match = {
+            "id": "m.一",
+            "condition": {
+                "operator": "and",
+                "children": [
+                    {"field": "filename", "operator": "contains", "value": "Roundtrip"},
+                    {
+                        "operator": "not",
+                        "children": [
+                            {"field": "filename", "operator": "contains", "value": "Example"},
+                        ],
+                    },
+                ],
+            },
+            "priority": 123,
+            "score": 8.5,
+            "stopOnMatch": True,
+            "enabled": True,
+        }
+        settings.update(
+            matches=[
+                valid_match,
+                {**valid_match, "id": "m.二", "enabled": False},
+            ],
+            metadataPolicy="A",
+            namingPolicy="A",
+            classificationPolicy="A",
+            organizePolicy="A",
+            mediaLibraryId="tv",
+        )
+        invalid = self.recognition_command(
+            "edit",
+            subject=recognizer,
+            candidate={
+                **settings,
+                "matches": [{**valid_match, "condition": {"operator": "and", "children": []}}],
+            },
+        )
+        status, failure = self.request("POST", endpoint, invalid)
+        self.assertEqual(status, 400, failure)
+        self.assertEqual(failure["failure"]["code"], "rules_invalid_field")
+        self.assertEqual(self.recognition_receipt(invalid), failure)
+        self.assert_active_unchanged(version)
+
+        # Another request can write the same values, but it cannot confirm the unsent command.
+        unsent = self.recognition_command("edit", subject=recognizer, candidate=settings)
+        edit = self.recognition_command("edit", subject=recognizer, candidate=settings)
+        status, published = self.request("POST", endpoint, edit)
+        self.assertEqual(status, 200, published)
+        self.assertEqual(self.recognition_receipt(unsent)["state"], "UNRESOLVED")
+        current = self.configuration.active()
+        self.assertEqual(self.request("POST", endpoint, unsent)[0], 409)
+        self.assertEqual(
+            self.recognition_receipt(unsent)["failure"]["code"], "configuration_version_conflict"
+        )
+        self.assert_active_unchanged(current)
+
+        copied = self.recognition_editor("copy", recognizer)
+        self.assertEqual(copied["object"]["matches"], settings["matches"])
+        self.assertEqual(copied["object"]["mediaLibraryId"], "tv")
+        self.assertFalse(copied["object"]["enabled"])
+        duplicate = self.recognition_command(
+            "copy", subject=recognizer, candidate={**copied["object"], "id": recognizer}
+        )
+        self.assertEqual(
+            self.request("POST", endpoint, duplicate)[1]["failure"]["code"], "rules_duplicate"
+        )
+        copy_command = self.recognition_command(
+            "copy", subject=recognizer, candidate=copied["object"]
+        )
+        status, result = self.request("POST", endpoint, copy_command)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(self.recognition_receipt(enable), refused)
+        self.assertEqual(self.recognition_receipt(create), first)
+
+        for action in ("enable", "disable", "remove"):
+            command = self.recognition_command(action, subject=recognizer)
+            if action != "enable":
+                self.assertEqual(
+                    self.recognition_editor(action, recognizer)["references"]["total"], 0
+                )
+            status, outcome = self.request("POST", endpoint, command)
+            self.assertEqual(status, 200, outcome)
+            self.assertEqual(self.recognition_receipt(command), outcome)
+        status, missing = self.request(
+            "GET", f"{endpoint}/editor", query=urlencode({"action": "copy", "id": recognizer})
+        )
+        self.assertEqual(status, 404, missing)
+        self.assertEqual(
+            self.recognition_editor("edit", copied["object"]["id"])["object"], copied["object"]
+        )
+        evidence = [
+            row
+            for row in self.config_repo.list_recent_command_audits(("activate",), limit=30)
+            if row.after.get("objectChange", {}).get("recognitionSubmissionId")
+            == create["submissionId"]
+        ]
+        self.assertEqual(len(evidence), 1)
+        self.assertEqual(evidence[0].actor, "admin")
+        self.assertEqual(evidence[0].object_id, first["revisionId"])
+        self.assertNotIn(prefix, str(evidence[0].after))
+        self.assertEqual([], self.provider_calls)
+        self.assertEqual((), self.runtime_repository.list_tasks())
+        for key, adapter in self.adapters.items():
+            self.assertEqual(storage_reads[key], adapter.reads)
+            self.assertEqual([], adapter.mutations)
+
+    def test_recognition_publication_and_offline_flow_do_not_probe_target(self):
+        endpoint = f"{BASE}/recognition-configurations"
+        candidate = self.recognition_editor("edit", "C")["object"]
+        command = self.recognition_command(
+            "edit", subject="C", candidate={**candidate, "mediaLibraryId": "tv"}
+        )
+        status, reply = self.request("POST", endpoint, command)
+        self.assertEqual(status, 200, reply)
+        destination = self.root / "target" / "TV Shows"
+        destination.mkdir()
+        baseline_reads = {key: list(adapter.reads) for key, adapter in self.adapters.items()}
+        authority = self.wire_authority()
+        body = {
+            **authority,
+            "resourceLibraryId": "source",
+            "syntheticPath": "Movies/C/One.2001.mkv",
+            "liveMetadata": False,
+            "syntheticIdentity": {"title": "One", "year": 2001, "mediaType": "movie"},
+        }
+        status, first = self.request("POST", f"{BASE}/complete-flow", body)
+        self.assertEqual(status, 200, first)
+        destination.rmdir()
+        status, second = self.request("POST", f"{BASE}/complete-flow", body)
+        self.assertEqual(status, 200, second)
+        self.assertEqual(first["result"], second["result"])
+        self.assertEqual(second["result"]["recognition"]["recognitionType"], "C")
+        self.assertEqual(second["result"]["policy"]["namingPolicy"], "A")
+        self.assertEqual(second["result"]["policy"]["classificationPolicy"], "A")
+        self.assertEqual(second["result"]["plan"]["mediaLibraryId"], "tv")
+        self.assertTrue(second["result"]["plan"]["target"].startswith("TV Shows/"))
+        self.assertEqual(
+            baseline_reads, {key: adapter.reads for key, adapter in self.adapters.items()}
+        )
+        self.assertEqual(self.wire_authority(), authority)
+        self.assertEqual((), self.runtime_repository.list_tasks())
+        self.assertEqual([], self.provider_calls)
+
+    def test_recognition_endpoint_enforces_both_permissions_and_valid_references(self):
+        endpoint = f"{BASE}/recognition-configurations"
+        command = self.recognition_command(
+            "create", candidate={"id": "denied", "name": "Denied", "mediaLibraryId": "missing"}
+        )
+        before = self.configuration.active()
+        for token in ("viewer-token", "manager-token"):
+            status, reply = self.request("POST", endpoint, command, token=token)
+            self.assertEqual(status, 403, reply)
+            self.assertEqual(
+                self.recognition_receipt(command, token)["failure"]["code"], "forbidden"
+            )
+        self.assertEqual(self.recognition_receipt(command)["state"], "UNRESOLVED")
+        status, reply = self.request("POST", endpoint, command)
+        self.assertEqual(status, 409, reply)
+        self.assertEqual(reply["failure"]["field"], "mediaLibraryId")
+        self.assert_active_unchanged(before)
 
     def test_classification_save_and_complete_flow_keep_the_recognition_owned_library(self):
         document = example_document()

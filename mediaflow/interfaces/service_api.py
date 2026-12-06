@@ -104,6 +104,7 @@ from mediaflow.application.operations_lifecycle import (
 )
 from mediaflow.application.package_exchange import PackageExchangeService
 from mediaflow.application.processing_checkpoint import ProcessingCheckpointService
+from mediaflow.application.recognition_submission import RecognitionSubmission
 from mediaflow.application.recovery_admission import RecoveryAdmissionService
 from mediaflow.application.resident_services import ResidentServiceService
 from mediaflow.application.rules_object_analysis import RulesObjectAnalysisService
@@ -15853,17 +15854,9 @@ class MediaFlowApi:
                 "service_unavailable",
                 "managed configuration service is unavailable",
             )
-        if parts == ["api", "operations", "rules", "recognition-configurations"]:
-            # The exact identity travels as one query value, never as a path
-            # segment: a browser normalizes a `..` segment before sending the
-            # request, so a legal published identity would address its parent
-            # directory instead of itself. No separate path form exists.
-            if method != "GET":
-                return self._error(start_response, 405, "method_not_allowed", "GET required")
-            self._require(principal, ApiPermission.READ)
-            object_id = self._recognition_configuration_query(environ)
-            return self._rules_document(
-                start_response, lambda: self._rules_workspace.recognition_configurations(object_id)
+        if parts[:4] == ["api", "operations", "rules", "recognition-configurations"]:
+            return self._recognition_configuration_command(
+                parts[4:], method, environ, start_response, principal
             )
         if parts == ["api", "operations", "rules", "form-authority"]:
             if method != "GET":
@@ -16354,6 +16347,117 @@ class MediaFlowApi:
         response_document["entry"] = "complete_flow_check"
         response_document["executionAuthorityGranted"] = "none"
         return self._response(start_response, 200, response_document)
+
+    def _recognition_configuration_command(
+        self, tail: list[str], method: str, environ: dict, start_response, principal
+    ):
+        actor = principal.principal_id
+        managed = self._configuration_service
+        if tail == ["submission"] and method == "GET":
+            self._require(principal, ApiPermission.READ)
+            query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
+            if set(query) != {"submissionId"} or len(query["submissionId"]) != 1:
+                raise ValueError("recognition outcome requires exactly one submissionId")
+            submission = RecognitionSubmission(actor, query["submissionId"][0])
+            try:
+                result = submission.read(managed)
+            except Exception:
+                result = {"state": "UNRESOLVED"}
+            return self._response(
+                start_response, 200, {**result, "submissionId": submission.submission_id}
+            )
+        if tail == ["editor"] and method == "GET":
+            self._require(principal, ApiPermission.READ)
+            query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
+            if (
+                "action" not in query
+                or set(query) - {"action", "id"}
+                or any(len(values) != 1 for values in query.values())
+            ):
+                raise ValueError("recognition editor requires one action and optional id")
+            return self._rules_document(
+                start_response,
+                lambda: self._rules_workspace.recognition_editor(
+                    query["action"][0], query.get("id", [None])[0]
+                ),
+            )
+        if tail:
+            return self._error(start_response, 404, "not_found", "route was not found")
+        if method == "GET":
+            self._require(principal, ApiPermission.READ)
+            object_id = self._recognition_configuration_query(environ)
+            return self._rules_document(
+                start_response, lambda: self._rules_workspace.recognition_configurations(object_id)
+            )
+        if method != "POST":
+            return self._error(start_response, 405, "method_not_allowed", "GET or POST required")
+        self._require_empty_query(environ, "recognition configuration command")
+        command = self._document(environ)
+        submission = RecognitionSubmission(actor, command.pop("submissionId", None))
+        context = submission.context(command)
+
+        try:
+            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
+            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
+        except ApiPermissionDenied:
+            submission.refuse(managed, context, {"code": "forbidden", "status": 403})
+            raise
+
+        result = submission.read(managed, request_digest=context["requestDigest"])
+        if result["state"] == "UNRESOLVED":
+            prepared = []
+            try:
+                with self._runtime_binding_lock:
+                    self._refresh_configuration_binding_locked()
+                    try:
+                        revision = self._rules_workspace.publish_recognition(
+                            command,
+                            submission,
+                            context,
+                            lambda successor: prepared.append(
+                                self._prepare_rules_binding_for_revision(successor)
+                            ),
+                        )
+                    except (ConfigurationActivationConflict, ConfigurationVersionConflict):
+                        self._refresh_configuration_binding_locked()
+                        raise
+                    self._publish_runtime_binding(prepared[0])
+                result = {"state": "COMMITTED", "revisionId": revision.revision_id}
+            except (
+                RulesWorkspaceSaveError,
+                AutomationDefinitionSaveError,
+                ConfigurationActivationConflict,
+                ConfigurationVersionConflict,
+                RuntimeSnapshotUnavailable,
+                LookupError,
+                ValueError,
+            ) as error:
+                result = submission.refuse(managed, context, self._recognition_refusal(error))
+        status = {
+            "COMMITTED": 200,
+            "MISMATCH": 409,
+            "UNRESOLVED": 503,
+        }.get(result["state"])
+        if status is None:
+            status = result["failure"]["status"]
+        return self._response(
+            start_response, status, {**result, "submissionId": submission.submission_id}
+        )
+
+    @staticmethod
+    def _recognition_refusal(error: Exception) -> dict[str, object]:
+        if isinstance(error, (RulesWorkspaceSaveError, AutomationDefinitionSaveError)):
+            result = {"code": error.code, "status": error.status, "stage": error.stage}
+            if error.code == "rules_reference_unavailable":
+                result["field"] = str(error).split(" ", 1)[0]
+            return result
+        if isinstance(error, (ConfigurationActivationConflict, ConfigurationVersionConflict)):
+            return {"code": "configuration_version_conflict", "status": 409, "stage": "activate"}
+        if isinstance(error, LookupError):
+            return {"code": "rules_object_not_found", "status": 404, "stage": "compose"}
+        if isinstance(error, RuntimeSnapshotUnavailable):
+            return {"code": "configuration_unavailable", "status": 503, "stage": "read"}
+        return {"code": "rules_invalid_request", "status": 400, "stage": "compose"}
 
     def _rules_object_command(
         self,

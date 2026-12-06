@@ -14,11 +14,13 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAuthToken } from "../../shared/api/auth-context";
+import { authStore } from "../../shared/api/auth-store";
+import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
   fetchRuleActiveAuthority,
   fetchRuleImpact,
   fetchRulesInventory,
+  reconcileRecognitionCommand,
   removeRuleObject,
   setRuleObjectEnabled,
   type RulesCommandResult,
@@ -51,6 +53,21 @@ import {
   RecognitionConfigurationView,
 } from "./RecognitionConfigurationRead";
 import { readRecognitionViewId } from "../../entities/rules/recognition-configuration";
+import {
+  RECOGNITION_ACTION_LABELS,
+  type RecognitionEntry,
+} from "../../entities/rules/recognition-editor";
+import {
+  RecognitionConfigurationCard,
+  type RecognitionNotice,
+} from "./RecognitionConfigurationCard";
+import {
+  claimRefreshReads,
+  forgetRecognition,
+  isRecognitionPending,
+  isRecognitionPendingFromPreviousPage,
+} from "./recognition-command-feedback";
+import { createPortal } from "react-dom";
 import { RulesObjectCard } from "./RulesObjectCard";
 import { usePrincipalIdentity } from "../operations/principal-identity-query";
 import {
@@ -1153,6 +1170,7 @@ export function RulesWorkspacePage({
   readonly editSession?: RulesCardSession | null;
 } = {}) {
   const token = useAuthToken();
+  const authGeneration = useAuthGeneration();
   const navigate = useNavigate();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -1171,6 +1189,87 @@ export function RulesWorkspacePage({
     section === "recognition"
       ? readRecognitionViewId(new URLSearchParams(rawSearch))
       : null;
+  const recognitionEditId =
+    section === "recognition" && viewId === null
+      ? readRecognitionViewId(new URLSearchParams(rawSearch), "recognitionEdit")
+      : null;
+  const [recognitionCard, setRecognitionCard] = useState<{
+    entry: RecognitionEntry;
+    generation: number;
+  } | null>(null);
+  const [recognitionFeedback, setRecognitionNotice] = useState<
+    (RecognitionNotice & { generation: number }) | null
+  >(null);
+  const recognitionNotice =
+    recognitionFeedback?.generation === authGeneration
+      ? recognitionFeedback
+      : null;
+  const principalId = principal.resolved ? principal.principalId : null;
+  const addressedEdit: RecognitionEntry | null =
+    recognitionEditId === null
+      ? null
+      : { action: "edit", id: recognitionEditId };
+  const editPending =
+    principalId !== null &&
+    addressedEdit !== null &&
+    isRecognitionPendingFromPreviousPage(principalId, addressedEdit);
+  const recognitionEntry =
+    section === "recognition" && viewId === null
+      ? (addressedEdit ??
+        (recognitionCard?.generation === authGeneration
+          ? recognitionCard.entry
+          : null))
+      : null;
+
+  useEffect(() => {
+    if (recognitionNotice === null) return;
+    const timer = setTimeout(() => setRecognitionNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [recognitionNotice]);
+
+  // A reload during a submission must not recreate the edit form.
+  useEffect(() => {
+    if (!editPending) return;
+    void navigate({
+      to: "/rules",
+      search: undefined,
+      replace: true,
+      resetScroll: false,
+    });
+  }, [editPending, navigate]);
+
+  useEffect(() => {
+    if (principalId === null || token === null) return;
+    for (const previous of claimRefreshReads(principalId)) {
+      void reconcileRecognitionCommand(token, previous.submissionId).then(
+        (result) => {
+          if (result.state === "UNRESOLVED") return;
+          forgetRecognition(principalId, previous.submissionId);
+          if (authStore.getGeneration() !== authGeneration) return;
+          setRecognitionNotice({
+            generation: authGeneration,
+            message:
+              result.state === "COMMITTED"
+                ? previous.action === "edit" ||
+                  previous.action === "create" ||
+                  previous.action === "copy"
+                  ? "识别配置已保存。"
+                  : `识别配置已${RECOGNITION_ACTION_LABELS[previous.action]}。`
+                : "已确认：本次操作未生效，已舍弃。",
+            ...(result.state === "NOT_COMMITTED"
+              ? { tone: "warning" as const }
+              : {}),
+          });
+          void queryClient.invalidateQueries({
+            queryKey: ["rules-recognition-configurations", token],
+          });
+          void queryClient.invalidateQueries({
+            queryKey: ["rules-workspace", token],
+          });
+        },
+      );
+    }
+  }, [principalId, token, authGeneration, queryClient]);
   const [pending, setPending] = useState<PendingListCommand | null>(null);
   const [notice, setNotice] = useState<string | null>(() => {
     const value = rulesNoticeMemory;
@@ -1332,6 +1431,8 @@ export function RulesWorkspacePage({
   // Clicking a tab never opens a card either.
   const goToSection = (next: Section) => {
     setPending(null);
+    setRecognitionCard(null);
+    setRecognitionNotice(null);
     setNotice(null);
     clearRulesList();
     // A section switch is a workspace navigation, never a discard: the open
@@ -1399,6 +1500,55 @@ export function RulesWorkspacePage({
     });
   };
 
+  const openRecognition = (entry: RecognitionEntry) => {
+    if (principalId === null) return;
+    if (isRecognitionPending(principalId, entry)) {
+      setRecognitionNotice({
+        generation: authGeneration,
+        message: "上次提交仍未确认，不能重复提交。",
+        tone: "warning",
+      });
+      return;
+    }
+    setRecognitionNotice(null);
+    if (entry.action === "edit") {
+      void navigate({
+        to: "/rules",
+        search: { recognitionEdit: entry.id },
+        resetScroll: false,
+      });
+    } else {
+      setRecognitionCard({ entry, generation: authGeneration });
+    }
+  };
+
+  const closeRecognition = () => {
+    setRecognitionCard(null);
+    if (recognitionEditId !== null) closeCard();
+  };
+
+  const onRecognitionOutcome = (
+    message: RecognitionNotice,
+    reread: boolean,
+    removed?: boolean,
+  ) => {
+    setRecognitionNotice({ ...message, generation: authGeneration });
+    if (reread) {
+      void queryClient.invalidateQueries({
+        queryKey: ["rules-workspace", token],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["rules-recognition-configurations", token],
+      });
+    }
+    if (removed)
+      requestAnimationFrame(() =>
+        document
+          .getElementById("rules-family-title")
+          ?.focus({ preventScroll: true }),
+      );
+  };
+
   const openView = (id: string) => {
     void navigate({
       to: "/rules",
@@ -1452,6 +1602,23 @@ export function RulesWorkspacePage({
 
   return (
     <section className="mf-rules-page mf-rules-workspace">
+      {recognitionNotice &&
+        createPortal(
+          <div className="mf-recognition-toast-position">
+            <div
+              className={`mf-recognition-toast ${recognitionNotice.tone ?? ""}`}
+              role={recognitionNotice.tone === "error" ? "alert" : "status"}
+            >
+              {recognitionNotice.tone !== "warning" && (
+                <span aria-hidden="true">
+                  {recognitionNotice.tone === "error" ? "×" : "✓"}
+                </span>
+              )}
+              {recognitionNotice.message}
+            </div>
+          </div>,
+          document.body,
+        )}
       {/* The publish fact survives an inventory reread failure: it is visible
           next to the bounded retry, and recovering the list repeats only the
           read — it never re-publishes or rolls back. */}
@@ -1529,7 +1696,9 @@ export function RulesWorkspacePage({
                 className="mf-rules-family"
                 aria-labelledby="rules-family-title"
               >
-                <div className="mf-rules-family-head">
+                <div
+                  className={`mf-rules-family-head${section === "recognition" ? " mf-recognition-family-head" : ""}`}
+                >
                   <h2 id="rules-family-title" tabIndex={-1}>
                     {section === "recognition"
                       ? RECOGNITION_LABEL
@@ -1537,12 +1706,29 @@ export function RulesWorkspacePage({
                   </h2>
                   <p>
                     {section === "recognition"
-                      ? "查看匹配条件、使用策略和目标媒体库。"
+                      ? "设置匹配条件、使用策略和目标媒体库。"
                       : RULE_FAMILY_INVENTORY_DESCRIPTIONS[section]}
                   </p>
+                  {section === "recognition" && data.canManage && (
+                    <button
+                      type="button"
+                      className="mf-button mf-button-primary mf-rules-add"
+                      disabled={principalId === null}
+                      onClick={() => openRecognition({ action: "create" })}
+                    >
+                      <span aria-hidden="true">+</span> 添加识别配置
+                    </button>
+                  )}
                 </div>
                 {section === "recognition" ? (
-                  <RecognitionConfigurationInventory onView={openView} />
+                  <RecognitionConfigurationInventory
+                    onView={openView}
+                    onAction={
+                      data.canManage && principalId !== null
+                        ? openRecognition
+                        : undefined
+                    }
+                  />
                 ) : (
                   <>
                     {data.canManage && data.actions[section].create && (
@@ -1581,6 +1767,25 @@ export function RulesWorkspacePage({
                   onClose={closeView}
                 />
               )}
+              {recognitionEntry !== null &&
+                principalId !== null &&
+                data.canManage &&
+                !editPending && (
+                  <RecognitionConfigurationCard
+                    key={JSON.stringify([
+                      authGeneration,
+                      recognitionEntry.action,
+                      recognitionEntry.id,
+                    ])}
+                    entry={recognitionEntry}
+                    token={token}
+                    principal={principalId}
+                    canManage={data.canManage}
+                    observedActive={data.active}
+                    onClose={closeRecognition}
+                    onOutcome={onRecognitionOutcome}
+                  />
+                )}
               {dialogSession !== null ? (
                 <RulesObjectCard
                   key={rulesCardSubject(dialogSession)}

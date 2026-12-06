@@ -8,7 +8,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: IN PROGRESS
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -100,3 +100,14 @@ Planner / Reviewer: B
 
 四类策略的重新排版、开卡与提交反馈接入；分类表单、已有策略引用卡和单项诊断保持现状。Slice 62 的组合验收按合同留在
 Slice 61 末尾。无旧库迁移、工作准入改造或部署。Developer 实施后交接候选，由 B 独立验收。
+
+### Developer 交接
+
+- 识别配置六类操作从同一 Active 取表单、引用和基线，一次发布后读回。开启完整流程检查需显式运行；
+  使用已发布规则推导命中身份和目标路径，不访问 Storage。丢回执只读原提交审计，不按当前行推断。
+- 三个指定 Python 模块 102 项通过；指定 Vitest 7 文件、151 项通过。Ruff、变更文件 ESLint／Prettier、
+  TypeScript、生产构建及空白检查通过。
+- 真实 Python／SQLite 浏览器首轮 16 项通过、1 项因隐藏条件组的定位重名失败。修正定位后，写入和
+  完整流程 7 项全部通过；390px 对照稿调整表单间距后，再跑六个操作、完整流程和丢回执 3 项通过。
+  本地日志、离线稿截图及实际浏览器截图／读卡连续帧位于 `.git/validation-evidence/task61.3-developer/`。
+- 六个入口逐一慢返／拒绝／超时、提交期间身份切换、全状态逐帧视觉对照及 T4 全量门禁交 B 复核。

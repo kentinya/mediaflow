@@ -40,7 +40,7 @@ export function isRulesObjectId(value: string): boolean {
  * published section can hold still fails before any request.
  */
 export function isRecognitionObjectId(value: string): boolean {
-  if (value.trim().length === 0 || value.length > 64) return false;
+  if (value.trim().length === 0 || [...value].length > 64) return false;
   // The same three characters the published section rejects as separators or
   // terminators; the string check avoids a control character in a regex.
   return !value.includes("/") && !value.includes("\\") && !value.includes("\0");
@@ -55,8 +55,11 @@ export function isRecognitionObjectId(value: string): boolean {
  * text is a JSON-quoted string (`"2026"`) therefore comes back as `"2026"`,
  * and no second grammar decides whether a published row is viewable.
  */
-export function readRecognitionViewId(search: URLSearchParams): string | null {
-  const values = search.getAll("view");
+export function readRecognitionViewId(
+  search: URLSearchParams,
+  key = "view",
+): string | null {
+  const values = search.getAll(key);
   if (values.length !== 1) return null;
   const value = readExactSearchString(values[0]!);
   return value !== null && isRecognitionObjectId(value) ? value : null;
@@ -151,10 +154,10 @@ function activeRead(value: unknown): ActiveRead {
 
 function row(value: unknown): RecognitionConfigurationRow {
   const source = readRecord(value, "recognition.row");
-  const id = normalizeIdentityText(source.id, "recognition.row.id", 64);
+  const id = normalizeIdentityText(source.id, "recognition.row.id", 128);
   return {
     id,
-    name: normalizeBoundedText(source.name, "recognition.row.name", 160),
+    name: normalizeBoundedText(source.name, "recognition.row.name", 1024),
     enabled: normalizeBoolean(source.enabled, "recognition.row.enabled"),
   };
 }
@@ -189,7 +192,10 @@ function operand(value: unknown): Operand {
   throw new Error("invalid recognition operand");
 }
 
-function condition(value: unknown, depth = 0): RecognitionCondition {
+export function normalizeRecognitionCondition(
+  value: unknown,
+  depth = 0,
+): RecognitionCondition {
   const source = readRecord(value, "recognition.condition");
   if (depth > 128) throw new Error("recognition condition too deep");
   if ("field" in source) {
@@ -216,7 +222,8 @@ function condition(value: unknown, depth = 0): RecognitionCondition {
             ),
     };
   }
-  if (!Array.isArray(source.children))
+  const children = source.children ?? [];
+  if (!Array.isArray(children))
     throw new Error("invalid recognition condition children");
   return {
     operator: normalizeEnum(source.operator, "recognition.condition.operator", [
@@ -225,8 +232,8 @@ function condition(value: unknown, depth = 0): RecognitionCondition {
       "not",
       "always",
     ]),
-    children: source.children.map((child: unknown) =>
-      condition(child, depth + 1),
+    children: children.map((child: unknown) =>
+      normalizeRecognitionCondition(child, depth + 1),
     ),
   };
 }
@@ -291,8 +298,8 @@ export function normalizeRecognitionConfigurationView(
       matches: object.matches.map((match: unknown) => {
         const item = readRecord(match, "recognition.match");
         return {
-          id: normalizeIdentityText(item.id, "recognition.match.id", 64),
-          condition: condition(item.condition),
+          id: normalizeIdentityText(item.id, "recognition.match.id", 128),
+          condition: normalizeRecognitionCondition(item.condition),
           enabled: normalizeBoolean(item.enabled, "recognition.match.enabled"),
           priority: normalizeFiniteNumber(
             item.priority,
