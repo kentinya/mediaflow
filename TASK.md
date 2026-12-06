@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -28,8 +28,8 @@ Planner / Reviewer: B
 启用时发现目标库已停用，收卡后提示回编辑换库。保存超时后回清单，只提示「操作超时，请以实际页面为准」。
 不刷新也能重新开卡、读取当前配置并显式保存。刷新只读当前清单；断连显示原读取失败界面。
 
-Task Base 的识别清单只有查看。当前候选已接入六类动作和完整流程检查，但仍在超时后首次刷新查旧回执，
-不刷新时旧标记仍挡同一项，清单断连还有跨刷新缓存回退。本轮按新版取消这些行为；四类策略留给后续 Task。
+Task Base 的识别清单只有查看。当前候选已接入六类动作和完整流程检查，并按新版处理超时和刷新。
+本轮待修的是得分不合法时的原卡反馈；四类策略按稿交付留给后续 Task。
 
 ### 开发指导
 
@@ -510,4 +510,38 @@ Slice 保持 ACTIVE，不开始下一 Task。
 - 源码身份、运行日志、耗时、固定稿与实际截图及逐帧数据见 `.git/validation-evidence/task61.3-timeout-handoff-developer/`。
   浏览器未逐一制造六种写入超时；其余动作的超时矩阵、完整视觉动效及全量 T4 交 B 独立验收。
 
-Next Action: B REVIEW
+### B 独立复审 — FIX REQUIRED
+
+审查完整 `f32c42a79ddc295642f963a6ec8b5f201bef609b..3c472fa41d8f328e06db83bdac6360f177a29cd8`。
+起点为干净的 `main`，工作区及 Git 可写。
+
+**P1／AC-04：保存时没有指出哪个条件组的得分有误。** 管理员从「整理规则 → 识别配置 → 添加识别配置」
+添加「音乐会识别」，条件为文件名包含 `Concert`，将第 1 组的得分填为 `-1` 后保存。
+原卡保留输入，生效配置不变，但只提示「字段不合法。请检查基本信息、条件组和匹配设置。」；
+未指出第 1 组的得分必须是非负数。将得分改为 `1` 后显式保存成功，从清单重新打开编辑可读回 `1`。
+
+#### 本轮开发指导与验收
+
+1. 在 `strategy_user_configuration.py` 的识别条件组解析中，沿用优先级使用的 `RecognitionFieldError`，
+   把现有得分校验拒绝带上条件组序号和 `score` 字段，经原提交回执传给表单。不改得分规则或发布流程。
+2. 在 `recognition-editor.ts` 和 `RecognitionConfigurationCard.tsx` 使用该字段错误，在原卡提示
+   「条件组 1 的得分须为非负数」这类可直接修改的内容。输入保留，用户改正后显式保存。
+3. 扩展现有识别命令字段拒绝测试与「定位空条件组与超长字段」真实浏览器用例：从清单开卡，
+   输入负分后保存，核对提示、原输入和生效配置不变；修正后保存一次并从同一行重开读回。
+   根目录跑 `.venv/bin/python -m unittest tests.test_v2_rules_workspace_commands`；
+   在 `web/` 跑 `npm run typecheck`、`npm run build` 和
+   `npm run test:e2e -- --config=playwright.python.config.ts rules-workspace.python.spec.ts -g '定位空条件组|六个按钮'`。
+
+治理、范围空白检查和生产构建通过。生产 Web／真实 Python／SQLite 浏览器 5 项通过：完整流程命中与选库、
+停用开卡慢读同卡交接、添加超时后同 ID 重开保存、移除响应迟到及两次刷新、清单断连后恢复。
+固定稿与候选的 390×520 深色停用确认／读超时，连续帧与截图对照通过；故障分支也维持同卡交接。
+得分复现的首次定位命中多个按钮，缩小定位后重跑，仅原卡反馈断言失败。构建与测试共 49 秒。
+日志、截图与连续帧在 `.git/validation-evidence/3c472fa41d8f328e06db83bdac6360f177a29cd8/b61.3/`。
+全量 T4、六动作完整矩阵及剩余视觉验收由 B 在修正候选复核。
+
+**Slice 61 复点：** 五标签、首发、配置包／备份往返和系统设置退役保留前序证据（AC-01／05）。
+识别管理已接真实发布，完整流程复验了同一识别身份和目标库；Files、Automation 和既有任务快照沿用前序证据（AC-02）。
+本轮停用慢读交接和超时刷新专项通过；得分恢复阻塞 AC-04，四类策略按稿表单、反馈及完整视觉验收仍待交付（AC-03／04）。
+AC-06 在规则齐备后执行。Slice 保持 ACTIVE，不开启下一 Task。
+
+Next Action: DEVELOPER CORRECT TASK 61.3
