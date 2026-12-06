@@ -1071,7 +1071,11 @@ class ConfigurationPublicationTests(unittest.TestCase):
                         error["details"]["durableState"],
                         "active_preserved",
                     )
-                    self.assertIn("apply the same input again", error["details"]["nextAction"])
+                    credential_names = (" 或 " if any_of else "、").join(names)
+                    self.assertIn(
+                        f"请设置 {credential_names}，重新加载服务环境后再次保存",
+                        error["details"]["nextAction"],
+                    )
                     self.assertNotIn(fixture_secret, json.dumps(response))
                     self.assertEqual(service.active(), active)
 

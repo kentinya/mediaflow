@@ -7,7 +7,7 @@ AC-01、AC-03、AC-05 的相应部分为准。[开发流程](docs/development-wo
 Task ID: 63.2
 Task Type: SLICE
 Parent Slice: 63
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: b8ec61cf4df4901a1080637aa7713e0169183f59
 Difficulty: High
 Test Level: T4
@@ -191,4 +191,9 @@ env -u TMDB_ACCESS_TOKEN -u TMDB_TOKEN .venv/bin/python -m unittest \
   显式测试与实际投递按原路径。
 - **RO-5：** 63.1 已接受自动首发、重启复用及损坏配置恢复；本次未改变首发路径。
 
-下一步：同一 Task 修正受影响测试，B 完成 T4 后再作通过决定。Slice 保持 ACTIVE。
+### Developer 返工交接
+
+- 命名、分类只在原成功请求内补齐占位凭据；完整 JSON 拒绝用例按当前响应验证变量与补齐步骤。
+  原拒绝、旧 Active、无探测及保密断言保留。本轮未改产品代码。
+- 清除外部 TMDB 环境变量后，四个指定模块 101 项通过；Ruff、治理和差异检查通过。
+  日志在工作树 Git 目录 `validation-evidence/task63.2-fixture-fix/`。T4 交 B 复核。
