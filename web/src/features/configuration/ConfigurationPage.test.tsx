@@ -416,7 +416,7 @@ describe("V2 configuration direct publication", () => {
     ).toBe(false);
   });
 
-  it("reads the empty startup Active without a configuration write", async () => {
+  it("reads the empty startup Active without a banner or configuration write", async () => {
     const calls: RequestInit[] = [];
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       if (input.startsWith("/api/configuration") && init) calls.push(init);
@@ -426,17 +426,25 @@ describe("V2 configuration direct publication", () => {
       if (input.includes("/objects")) return objectsProjection();
       if (input.includes("/revisions/active-1")) return revisionDetail();
       if (input.includes("/system/settings")) return response(activeSettings());
-      return response(activeStatus({ emptyActive: true }));
+      return response(
+        activeStatus({
+          emptyActive: true,
+          nextAction: "配置已激活，媒体业务尚未配置；前往 Storage 或资源库配置",
+        }),
+      );
     });
     vi.stubGlobal("fetch", fetchMock);
     authStore.setToken("admin-token");
     renderApp("/configuration?panel=tools");
 
     expect(
-      await screen.findByText("配置已激活，媒体业务尚未配置"),
+      await screen.findByRole("region", { name: "导入配置" }),
     ).toBeVisible();
+    await userEvent.click(screen.getByText("诊断", { exact: true }));
+    expect(screen.getByRole("heading", { name: "配置身份" })).toBeVisible();
+    expect(screen.queryByText("空配置已生效")).toBeNull();
+    expect(screen.queryByText(/配置已激活，媒体业务尚未配置/)).toBeNull();
     expect(screen.queryByRole("button", { name: "初始化为空配置" })).toBeNull();
-    expect(screen.getByRole("region", { name: "导入配置" })).toBeVisible();
     expect(
       calls.every((call) => call.method === undefined || call.method === "GET"),
     ).toBe(true);

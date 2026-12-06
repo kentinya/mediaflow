@@ -332,15 +332,14 @@ test.describe("Rules readiness and Settings handoff", () => {
       page.getByRole("heading", { name: "系统设置", exact: true }),
     ).toBeVisible();
     await page.getByRole("button", { name: "配置工具" }).click();
-    await expect(page.getByLabel("配置状态摘要")).toContainText("空配置已生效");
-    await expect(page.getByLabel("配置状态摘要")).toContainText(
-      "配置已激活，媒体业务尚未配置",
-    );
+    await expect(page.getByRole("region", { name: "导入配置" })).toBeVisible();
+    await expect(page.getByLabel("配置状态摘要")).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "初始化为空配置" }),
     ).toHaveCount(0);
     await page.getByText("诊断", { exact: true }).click();
     await expect(page.getByRole("heading", { name: "配置身份" })).toBeVisible();
+    await expect(page.getByText(/配置已激活，媒体业务尚未配置/)).toHaveCount(0);
     await expect(
       page.getByRole("link", { name: "查看元数据策略" }),
     ).toHaveCount(0);

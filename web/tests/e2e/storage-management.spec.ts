@@ -1894,7 +1894,8 @@ test.describe("Storage management", () => {
     });
     await page.getByRole("link", { name: "Configuration" }).click();
     await page.getByRole("button", { name: "配置工具" }).click();
-    await expect(page.getByLabel("配置状态摘要")).toContainText("空配置已生效");
+    await expect(page.getByRole("region", { name: "导入配置" })).toBeVisible();
+    await expect(page.getByLabel("配置状态摘要")).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "初始化为空配置" }),
     ).toHaveCount(0);

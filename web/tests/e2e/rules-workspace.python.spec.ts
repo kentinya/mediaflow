@@ -2400,8 +2400,9 @@ test.describe("新版整理规则 (real Python)", () => {
       await expect(
         page.getByRole("heading", { name: "配置身份" }),
       ).toBeVisible();
-      await expect(page.getByLabel("配置状态摘要")).toContainText(
-        "空配置已生效",
+      await expect(page.getByLabel("配置状态摘要")).toHaveCount(0);
+      await expect(page.getByText(/配置已激活，媒体业务尚未配置/)).toHaveCount(
+        0,
       );
       // The shared sidebar still opens the workspace directly.
       await expect(

@@ -475,7 +475,6 @@ interface StatusModel {
   readonly authority: string;
   readonly canManage: boolean;
   readonly canActivate: boolean;
-  readonly statusLabel: string;
 }
 
 function documentImportBaseline(revision: Record<string, unknown> | null) {
@@ -519,28 +518,17 @@ function readStatusModel(data: ConfigurationStatus | undefined): StatusModel {
     data?.health === "UNAVAILABLE" ||
     data?.recoveryRequired === true;
   const activeHealthy = activeId !== null && !activeUnavailable;
-  const setupRequired = data?.setupRequired === true;
-  const statusLabel = activeUnavailable
-    ? "生效配置不可用，需要恢复"
-    : setupRequired
-      ? "默认配置未发布"
-      : data?.emptyActive === true
-        ? "空配置已生效"
-        : activeHealthy
-          ? "配置已生效"
-          : "等待配置";
   return {
     activeId,
     activeRecord,
     activeVersion,
     activeHealthy,
     activeUnavailable,
-    setupRequired,
+    setupRequired: data?.setupRequired === true,
     emptyActive: data?.emptyActive === true,
     authority: text(data?.authority, "未提供"),
     canManage: data?.canManageConfiguration !== false,
     canActivate: data?.canActivateConfiguration !== false,
-    statusLabel,
   };
 }
 
@@ -2496,14 +2484,10 @@ export function ConfigurationPage() {
                     <p>{readNotice}</p>
                   </StatusBanner>
                 )}
-                {(model.setupRequired || model.emptyActive) && (
+                {model.setupRequired && (
                   <section aria-label="配置状态摘要">
-                    <StatusBanner variant="info" title={model.statusLabel}>
-                      <p>
-                        {model.emptyActive
-                          ? "配置已激活，媒体业务尚未配置"
-                          : "请管理员检查 API 启动日志，修正问题后重启服务。"}
-                      </p>
+                    <StatusBanner variant="info" title="默认配置未发布">
+                      <p>请管理员检查 API 启动日志，修正问题后重启服务。</p>
                     </StatusBanner>
                   </section>
                 )}
@@ -3092,10 +3076,12 @@ export function ConfigurationPage() {
                           <dt>当前查看版本</dt>
                           <dd>配置序号 {selectedSequence ?? "未知"}</dd>
                         </div>
-                        <div>
-                          <dt>后端下一步</dt>
-                          <dd>{text(data.nextAction, "无")}</dd>
-                        </div>
+                        {!model.emptyActive && (
+                          <div>
+                            <dt>后端下一步</dt>
+                            <dd>{text(data.nextAction, "无")}</dd>
+                          </div>
+                        )}
                         <div>
                           <dt>不可用原因</dt>
                           <dd>{text(data.unavailableReason, "无")}</dd>
