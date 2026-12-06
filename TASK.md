@@ -8,7 +8,7 @@
 Task ID: 61.2
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 27bb3062d774b5cba75171bbc5f8d32215e1b992
 Difficulty: High
 Test Level: T4
@@ -149,31 +149,30 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 - 本轮 109 项受影响测试通过，覆盖识别、运行时加载、Rules 完整流程、Files 分析和 Automation 运行一次。Ruff、治理和空白检查通过。修正前复现、命令和源码身份见本地 `.git/validation-evidence/task61.2-developer-cross-configuration-order/`。
 - B 在新候选上复验跨配置竞争并执行 T4；本轮未跑全量回归、Wheel 或 Docker 四服务。
 
-## B 复核 — FIX REQUIRED
-
-- 审查范围：`27bb3062d774b5cba75171bbc5f8d32215e1b992..52edb4fe64b461bd2d3bc69f681016982aaab52f`。
-- 原阻塞已修复：发布示例配置再只交换 B/C 顺序，两次完整流程检查都识别 C 并选 `movies`。专项 3 项、生产 Web／Python 9 项、旧版本拒绝及新版备份恢复、wheel 安装验收通过。完整流程检查不探测 Storage，按 AC-02 验收。
-- Python 回归发现新版配置切换遗漏了既有用例；Web 格式门禁拒绝本 Task 改动的两个文件。日志在 `.git/validation-evidence/52edb4fe64b461bd2d3bc69f681016982aaab52f/task61.2-b-review/`。
-- 确认阻塞后停止全量 Python 和 Vitest，两项均未完成；默认全量 E2E、Docker 四服务及发布安全检查未跑。B 在修正候选上完成 T4。
-
-### 本轮修正开发指导
-
-1. **让既有回归用例覆盖新版配置。** `test_automation_settings_management.py` 的样本用当前 schema 版本常量写入同版 Active，仍验证三项设置保存和原数据保留；真实旧版样本继续验证拒绝。`test_configuration_management.py` 的必备对象断言改为核对新版对象集合，不再要求已退役的三种识别对象。
-2. **用同一个目标路径验证 Files 全程。** 开发测试策略去掉旧 `library` 字段时也丢掉了示例目录的一段。对需要保持同一目标的回归，把原完整相对目录写入新版 `path`；不要把旧字段或隐式前缀加回运行时。核对预置冲突、分析摘要、实际落盘和任务证据所指路径一致，C 仍为 C。按真实 API 结果核对 Web 的 manual-operations 共享夹具，仅更新合同有意改变的字段；元数据测试改断言纯分类的命中和相对路径。
-3. **修复格式门禁。** 在 `web/` 用 Prettier 格式化 `src/features/library/MediaLibraryFilesPage.tsx` 与 `tests/fixtures/rules-form-authority.json`，不改行为。
-
-**Developer 受影响测试：** 从根目录运行
-`.venv/bin/python -m unittest tests.test_automation_settings_management tests.test_configuration_management tests.test_manual_operations_contract tests.test_manual_organize_execution tests.test_metadata tests.test_operations_run_detail_plan_evidence`，
-以及修正涉及的其余失败用例。对变更文件做 Ruff／Prettier 和 `git diff --check`。B 负责全回归和剩余 T4 门禁。
-
-**Slice 61 复点：** AC-01/05 的首发、五标签、设置退役和包往返已专项跑通；AC-02 的跨配置竞争已复验，完整回归仍有上述缺口；AC-03 尚需其余开卡、策略卡及视觉动效验收；AC-04 的六类写操作反馈与核对尚未交付；AC-06 留待组合验收。下一步仍是 Task 61.2 修正。
-
 ## Developer 回归修正交接
 
 - Automation 设置用当前 schema 的 Active 验证三项保存和既有数据保留；配置对象断言不再要求退役对象。用 Task Base 的生产入口生成的旧库、文档、配置包和备份再次验证拒绝。
 - 开发测试策略显式保留完整相对目录。Files 的冲突检查、分析摘要、落盘、任务证据使用同一目标，C 仍为 C。真实 API 重新生成的 Web 夹具只有两个分类相对路径值变化；另完成指定文件的 Prettier 格式修正。
 - 362 项受影响的 Python 回归、38 项 Web 单测通过；变更文件 Ruff、Prettier、治理和空白检查通过。命令、源码身份和日志在本地 `.git/validation-evidence/task61.2-developer-regression-fix/`。
 - B 在修正候选上跑全量 Python、Vitest、默认 E2E、Wheel、Docker 四服务及发布安全门禁。
+
+## B 复核 — FIX REQUIRED
+
+- 审查范围：`27bb3062d774b5cba75171bbc5f8d32215e1b992..fabee51b8534744697fd47e7b9b2875bf067f908`。
+- 上轮问题复验通过：Automation 设置、对象集合、Files 目标路径和正式任务证据、元数据分类及规则竞争共 227 项通过。全仓 Ruff、Prettier、Web 生产构建、示例加载、依赖和空白检查通过。完整流程检查仍只验规则和路径，不探测 Storage。
+- 两项现有回归用例未随新版切换：合法点号 ID 的 Web 刷新测试仍期待旧识别编辑入口成功；配置包测试仍用旧版样本，虽然返回 422，却未进入 Webhook 凭据校验。
+- 确认阻塞后停止全量 Python 和默认 E2E；后者 42 项通过、1 项中断、302 项未跑。Vitest 全量、当版原生浏览器矩阵、Wheel 和 Docker 门禁尚未完成。证据在 `.git/validation-evidence/fabee51b8534744697fd47e7b9b2875bf067f908/task61.2-b-review/`。
+
+### 本轮修正开发指导
+
+1. **在保留的策略编辑入口验证点号 ID。** 在 `tests/test_v2_ui.py` 中，以已有的 `namingPolicies/season.01` 为正例，用现行命名策略入口继续覆盖合法 ID、编码和拒绝边界。把退役的识别编辑链接单独断言为 404；识别查看仍用现有 `/rules?view=…` 旅程。不要恢复旧编辑路由。
+2. **确实走到配置包的 Webhook 凭据校验。** `tests/test_webhook_url_security.py` 的配置包样本用当前包和文档版本常量、正确摘要；断言 `422 literal_secret_rejected` 以及 `webhook_url_credential`，并保留秘密不回显、原配置不变的校验。旧包仍由现有旧版拒绝用例覆盖。
+
+**Developer 受影响测试：** 从根目录运行
+`.venv/bin/python -m unittest tests.test_v2_ui tests.test_webhook_url_security tests.test_configuration_package_exchange`，
+再跑变更文件的 Ruff 和 `git diff --check`。B 在修正候选上完成 T4。
+
+**Slice 61 复点：** AC-01/05 已有首发、五标签、设置退役和包往返交付；AC-02 已复验规则竞争与 Files 目标，待本 Task 门禁完成。AC-03 尚需其余开卡、策略卡和视觉动效验收；AC-04 的六类操作反馈与核对尚未交付；AC-06 留待组合验收。不新增 Task。
 
 ## Slice 61 末尾 — 完成 Slice 62 的组合验收
 
