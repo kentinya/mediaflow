@@ -4,13 +4,14 @@
 Task ID: 63.1
 Task Type: SLICE
 Parent Slice: 63
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: cf0f293c0ef6bc69e4da1018431501eb28c8966b
+Implementation Head: f56b0788cadf1391cf9749f158c8e92ab02f939c
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED — A63-01 CORRECTION ONLY
-Next Action: B REVIEWS A63-01 RECEIPT AND ACTIVE DISPLAY
+Next Action: B RECHECKS A63-01 AFTER DEVELOPER CORRECTION
 ```
 
 依据提交的 [Slice 63 合同与 A63-01](SLICE.md#a-final-review--fix-required)，修正 RO-4／AC-05。
@@ -37,7 +38,9 @@ Next Action: B REVIEWS A63-01 RECEIPT AND ACTIVE DISPLAY
    后续刷新或切换导入种类不能替旧稿换版，也不能解除旧稿的冲突状态。不自动合并、不读取系统剪贴板，
    不加按钮或常规导入步骤。若处理新稿期间又换版，不能覆盖更新；请求仍受现有服务端围栏约束。
 3. 在 `verifyApplicationOutcome` 按原请求区分结果：`COMMITTED` 和 `SUPERSEDED`
-   与正常成功一样清空本次完整 JSON 输入、基线和导入错误；仍分别显示本次发布和当前 Active。
+   与正常成功一样清空本次完整 JSON 输入、基线和导入错误。保留原请求已发布的事实和修订身份，
+   结果卡与完成提示用页面最近一次成功读到的 Active 判断是否仍生效；同页重连读到新版本后，
+   两处都要显示原请求曾发布、现在由哪一版生效。
    `NOT_COMMITTED` 保留原稿和原基线；基线已变则走同一换稿路径。`UNRESOLVED` 或核对读取失败
    保持只读核对，不解锁提交。不清空其他表单输入，不持久化完整 JSON，不改配置包、损坏 Active
    显式替换及分组设置的各自行为。
@@ -51,6 +54,7 @@ Next Action: B REVIEWS A63-01 RECEIPT AND ACTIVE DISPLAY
   两项改动同时读回。整理新稿期间又有发布时，不覆盖新胜出版本。
 - [ ] 服务端已写、只丢当次回包：核对同一请求。原发布仍是 Active 或已被另一发布替代，
   两种情况下均清空已提交的完整 JSON，原按钮不能再发第二次 POST，读回的发布序号不增加。
+  若核对结束后另一会话再发布，原页面重连读回新 Active，结果卡与完成提示不得再把原发布称为当前生效。
   核对不到时仍只读；查明未提交时保留输入，同版可修正并重新应用，已换版只允许按当前配置换稿。
 - [ ] 原合法 JSON 提交与非法输入修正仍可用；合法环境变量引用无需部署凭据，保存不运行诊断。
 
@@ -82,36 +86,23 @@ npm run test:e2e -- --config=playwright.python.automation.config.ts configuratio
 新 Web 构建、受影响浏览器及包含新 Web 的候选镜像重新验收。只有执行输入相同的结果才复用，并记录差异。
 测试耗时须少于复核轮次的一半，除非用户另准验收窗口。通过后重评 Slice 全部结果并交回 A，不改 CURRENT 或关闭 Slice。
 
-### 上一候选 Developer 交接 — A63-01
+### B 复核 — FIX REQUIRED
 
-- 完整 JSON 与录入时的 Active 身份绑定。冲突后保留旧稿；从已有只读视图复制当前完整配置并清空旧稿、粘贴新稿后，按所复制的修订提交。再次换版时不覆盖新值。
-- 回包丢失按原请求核对。确认曾发布即清空本次 JSON；确定未发布则保留原稿和基线，核对不明或读取失败时不重发。
-- 上述 Developer 命令全部执行：配置页单测 28 项、生产构建上的真实 Python／SQLite Chromium 旅程 7 项；类型、格式、治理和差异检查通过。并行检查批次耗时 14 秒。原始日志见本工作树 Git 目录 `validation-evidence/<候选 SHA>/developer-a63-01/`。
-- T4 完整回归及包含新 Web 的候选镜像验收由 B 执行。
+B 复核上述完整 Task Base..Implementation Head。A 拒绝候选 `a61b50f5` 之后的产品差异只涉及完整 JSON 恢复。
+生产构建及 8 项真实 Chromium 用例通过：旧稿不能直接覆盖胜出版本，已发布稿清空且不重发，
+另一会话在回执和状态读取之间保存时也能正确显示两份修订。
 
-### B 复核上一候选 — FIX REQUIRED
+**A63-01 未完成（P1，RO-4／AC-05）：同页再次读回后，旧回执仍把原发布称为当前生效。**
+管理员从「系统设置 → 配置工具 → 导入配置」应用完整 JSON，回包丢失，点「核实当前状态」确认第 2 版已发布。
+另一会话随后从「常规设置 → 日志」把保留天数从 30 改为 31。原页重连读到第 3 版，
+「配置内容 → 配置 JSON」显示 31 天和序号 3，上方结果卡和完成提示却仍称第 2 版是当前生效值。
+整个过程只有一次 JSON 导入 POST，问题是页面给出了两个当前版本。
 
-复核原 Base `cf0f293c0ef6bc69e4da1018431501eb28c8966b` 到候选
-`f1640642604f385454cc60443620b92d1fb7186a`，本轮产品差异集中在完整 JSON 恢复。
-生产构建及 7 项真实 Chromium 用例通过，已确认旧稿不会直接覆盖、已提交稿会清空且不会重发。
+**Developer 修正：** 在 `ConfigurationPage.tsx` 按开发指导第 3 步拆开原请求回执和当前 Active。
+结果卡和完成提示共用同一对照结果；已有重连刷新读到新版本后更新两处，不重新提交或增加核对入口。
+在既有 `[A63-01]` 的 `publication (current)` 浏览器用例中追加「核对完成 → 另一会话保存日志 →
+原页重连 → 查看配置 JSON」，同时断言原发布、最新生效值和一次导入 POST。复跑本 Task 的受影响检查。
 
-**A63-01 未完成（P1，RO-4／AC-05）：回执与当前生效值仍可能说反。** 管理员导入 JSON，发布成功但回包丢失。
-原请求核对读到它已发布；此时另一管理员从「常规设置 → 日志」应用更改。原页面接着读到另一份 Active，
-却仍说「本次发布是当前生效值」，同一结果卡列出的两个修订又确实不同。实测仅有一次导入 POST；不是重复写入。
-
-**Developer 修正：** 在 `verifyApplicationOutcome` 中，完整 JSON 回执的已发布事实取自原请求；
-「仍生效／已被替代」取自该发布修订与随后成功读到的 Active 身份对照。结果卡、完成提示和下一步都用同一结论，
-不要显示已经过时的「当前生效」说明。沿用已发布就清空、未知不重发的行为。不改 API 或其他配置旅程。
-在既有 `configuration-settings.python.spec.ts` 的 `[A63-01]` 丢回包场景补这一时序：
-服务端返回原请求核对结果后、交给页面前，从另一会话保存日志设置；断言原稿已清空、只发布一次，
-页面说明原导入曾发布并显示另一会话的实际 Active。复跑本 Task 的受影响检查并提供候选。
-
-B 原始日志和临时复现用例见工作树 Git 目录
-`validation-evidence/f1640642604f385454cc60443620b92d1fb7186a/b-a63-01/` 的
-`native.log`、`receipt-timing.log`、`receipt-timing-probe.spec.ts`。T4 未启动，修正后再验收。
-
-### Developer 交接 — 回执与 Active
-
-- 完整 JSON 用原请求回执确认曾发布，再用随后读取的 Active 判定是否仍生效。结果卡和提示使用同一结论，不再显示旧回执的生效说明。
-- 真实浏览器复验：核对端点返回 `COMMITTED` 后，另一会话从「常规设置 → 日志」发布。原页面分别显示两份修订、清空导入框，且没有第二次导入 POST。
-- 指定受影响检查通过：单测 28 项、生产构建上的 Python／SQLite Chromium 用例 8 项，以及类型、格式、治理和差异检查。检查批次耗时 13 秒。原始日志见工作树 Git 目录 `validation-evidence/<候选 SHA>/developer-a63-01-receipt/`。T4 完整回归与候选镜像验收交 B。
+T4 未启动。原始日志和失败 trace 见工作树 Git 目录
+`validation-evidence/f56b0788cadf1391cf9749f158c8e92ab02f939c/b-a63-01/` 下的
+`native.log`、`receipt-after-read.log`、`receipt-after-read-probe.spec.ts` 和 `receipt-after-read-artifacts/`。
