@@ -3300,15 +3300,17 @@ test("识别配置写入：原卡核对无关换版，拒绝覆盖同一对象",
     await expect(save).toBeDisabled();
     await expect(verify).toBeVisible();
     const box = await settings.boundingBox();
-    const alertBox = await feedback.boundingBox();
-    const inputBox = await draft.boundingBox();
-    expect(alertBox!.y).toBeGreaterThanOrEqual(box!.y + box!.height);
-    expect(inputBox!.y).toBeGreaterThanOrEqual(alertBox!.y + alertBox!.height);
     await page.screenshot({
       path: testInfo.outputPath("stale-edit-390x520.png"),
       animations: "disabled",
     });
+    const alertBox = await feedback.boundingBox();
+    const inputBox = await draft.boundingBox();
+    expect(alertBox!.y).toBeGreaterThanOrEqual(box!.y + box!.height);
+    expect(inputBox!.y).toBeGreaterThanOrEqual(alertBox!.y + alertBox!.height);
     const flowBox = await flow.boundingBox();
+    const saveBox = await save.boundingBox();
+    const verifyBox = await verify.boundingBox();
     await settings.press("Tab");
     await expect(flow).toBeFocused();
     await page.keyboard.press("Enter");
@@ -3316,28 +3318,84 @@ test("识别配置写入：原卡核对无关换版，拒绝覆盖同一对象",
     await expect(flow).toHaveAttribute("aria-selected", "true");
     await expect(flow).toHaveCSS("box-shadow", /-2px.*inset/);
     expect(await flow.boundingBox()).toEqual(flowBox);
+    await expect(feedback).toContainText("配置已更新");
+    expect(await feedback.boundingBox()).toEqual(alertBox);
+    await expect(save).toBeDisabled();
+    await expect(verify).toBeVisible();
+    expect(await save.boundingBox()).toEqual(saveBox);
+    expect(await verify.boundingBox()).toEqual(verifyBox);
     await expect(
       card.getByText("检查已发布配置", { exact: true }),
     ).toBeVisible();
+    const source = card.getByLabel("完整流程来源资源库");
+    const sample = card.getByLabel("完整流程合成路径");
+    const genre = card.getByLabel("完整流程合成身份题材");
+    await expect(source).toBeVisible();
+    for (const [start, end] of [
+      [source, sample],
+      [
+        card.getByLabel("完整流程合成身份标题"),
+        card.getByLabel("完整流程合成身份年份"),
+      ],
+      [card.getByLabel("完整流程合成身份媒体类型"), genre],
+    ]) {
+      const left = (await start.boundingBox())!;
+      const right = (await end.boundingBox())!;
+      expect(right.y).toEqual(left.y);
+      expect(right.x).toBeGreaterThan(left.x + left.width);
+    }
+    const scroll = card.getByRole("region", { name: "完整流程检查" });
+    expect(
+      await scroll.evaluate(
+        (element) =>
+          element.scrollWidth <= element.clientWidth &&
+          element.scrollHeight > element.clientHeight,
+      ),
+    ).toBe(true);
     await page.screenshot({
       path: testInfo.outputPath("flow-390x520.png"),
       animations: "disabled",
     });
+    await source.press("Tab");
+    await expect(sample).toBeFocused();
+    await sample.fill("Movies/电影/Retained.Sample.2024.mkv");
+    await genre.scrollIntoViewIfNeeded();
+    expect(await save.boundingBox()).toEqual(saveBox);
+    await page.screenshot({
+      path: testInfo.outputPath("flow-fields-390x520.png"),
+      animations: "disabled",
+    });
+    expect(
+      calls.filter((call) => call.path.endsWith("/complete-flow")),
+    ).toEqual([]);
+
+    calls.length = 0;
+    await verify.click();
+    await expect(
+      card.getByText("已核对当前配置", { exact: true }),
+    ).toBeVisible();
+    await expect(flow).toHaveAttribute("aria-selected", "true");
+    await expect(save).toBeEnabled();
+    await expect(sample).toHaveValue("Movies/电影/Retained.Sample.2024.mkv");
+    expect(
+      calls.filter((call) => call.path === `${recognitionPath}/editor`),
+    ).toEqual([
+      {
+        method: "GET",
+        path: `${recognitionPath}/editor`,
+        search: `?action=edit&id=${id}`,
+      },
+    ]);
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+
+    await flow.focus();
     await page.keyboard.press("Shift+Tab");
     await expect(settings).toBeFocused();
     await page.keyboard.press("Space");
     await expect(settings).toHaveAttribute("aria-selected", "true");
-    await expect(feedback).toContainText("配置已更新");
     await expect(draft).toHaveValue("保留并发布此输入");
-    calls.length = 0;
-    await verify.click();
-    await expect(card.getByRole("status")).toContainText("已核对当前配置");
-    await expect(draft).toHaveValue("保留并发布此输入");
-    await expect(save).toBeEnabled();
-    expect(
-      calls.filter((call) => call.path === `${recognitionPath}/editor`),
-    ).toHaveLength(1);
-    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+    await flow.click();
+    await expect(sample).toHaveValue("Movies/电影/Retained.Sample.2024.mkv");
     await saveRecognition(card);
     await expect(recognitionRow(page, id)).toContainText("保留并发布此输入");
 
@@ -3349,10 +3407,12 @@ test("识别配置写入：原卡核对无关换版，拒绝覆盖同一对象",
     await saveRecognition(otherCard);
     await save.click();
     await expect(feedback).toContainText("配置已更新");
+    await flow.click();
     await verify.click();
     await expect(feedback).toContainText("当前对象已更新");
-    await expect(draft).toHaveValue("不覆盖对方");
     await expect(save).toBeDisabled();
+    await settings.click();
+    await expect(draft).toHaveValue("不覆盖对方");
     await card.getByRole("button", { name: "取消", exact: true }).click();
     await page
       .getByRole("alertdialog")

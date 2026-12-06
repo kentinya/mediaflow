@@ -567,7 +567,6 @@
 }
 
 .mf-recognition-edit-panes .mf-rules-complete-flow {
-  padding-block: 8px;
   overflow-wrap: anywhere;
 }
 
@@ -772,12 +771,6 @@
 
 .mf-recognition-toast.error > span {
   color: var(--theme-bad);
-}
-
-@media (max-width: 680px) {
-  .mf-recognition-edit-panes .mf-rules-complete-flow-inputs {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

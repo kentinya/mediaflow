@@ -8,7 +8,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -254,4 +254,16 @@ Developer 继续使用上文受影响测试；补现有用例的确认前读取�
 媒体库与路径，Files／Automation 原快照维持前序验收；AC-03／04 仍需完成本卡修正及四类策略按稿交付；
 AC-06 待规则功能齐备。Slice 继续 ACTIVE，不开始下一 Task。
 
-Next Action: DEVELOPER FIX
+### Developer 三次修正交接
+
+- 本轮从 `main@54e0c4342358e7b237ab0cfeb78cd79c0e75dbc2` 开始，工作树干净；候选为本交接所在提交，
+  B 仍从 Task Base 审查。
+- 390×520 深色下，完整流程的六个输入分三行两列；检查区可用键盘操作并纵向滚动，无横向溢出，底栏不随正文滚动。
+  两个标签共用换版提示、核对入口及保存状态。提示在标签下独占一行，不遮住正文。
+- 在检查标签核对无关换版只发一次编辑 GET，保留样本和草稿，解除保存禁用后仍须显式保存；
+  同一对象被改时继续禁用。切标签与核对均不自动运行完整流程。
+- 指定 Python 三模块 105 项、生产 Web／真实 Python／SQLite 浏览器专项 4 项通过；
+  包括真实命中和不命中、六类按钮、换版恢复与真实 401。TypeScript、Prettier、ESLint 和生产构建通过。
+  日志、计时及 390×520 截图见 `.git/validation-evidence/task61.3-third-fix-developer/`。完整视觉动效及 T4 留待 B 独立验收。
+
+Next Action: B REVIEW

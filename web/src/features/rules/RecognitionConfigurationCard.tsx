@@ -498,12 +498,7 @@ export function RecognitionConfigurationCard({
   const short = !ready || (!form && !blocked);
   const title = `${verb}识别配置`;
   const canSubmit =
-    ready &&
-    !blocked &&
-    canManage &&
-    check === "none" &&
-    !rereading &&
-    (form ? tab === "settings" : true);
+    ready && !blocked && canManage && check === "none" && !rereading;
   const primaryLabel = form ? "保存" : `确认${verb}`;
   const workingLabel = form ? "正在保存" : `正在${verb}`;
   const dismissLabel = ready && !blocked ? "取消" : "关闭";
@@ -552,7 +547,7 @@ export function RecognitionConfigurationCard({
             >
               {dismissLabel}
             </button>
-            {ready && tab === "settings" && feedback?.signIn && (
+            {ready && feedback?.signIn && (
               <button
                 type="button"
                 className="mf-button mf-button-secondary"
@@ -561,21 +556,17 @@ export function RecognitionConfigurationCard({
                 重新登录
               </button>
             )}
-            {ready &&
-              form &&
-              tab === "settings" &&
-              check === "needed" &&
-              !feedback?.signIn && (
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary"
-                  disabled={rereading}
-                  onClick={() => void checkCurrent()}
-                >
-                  {rereading ? "正在核对" : "核对当前配置"}
-                </button>
-              )}
-            {ready && !blocked && (tab === "settings" || !form) && (
+            {ready && form && check === "needed" && !feedback?.signIn && (
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                disabled={rereading}
+                onClick={() => void checkCurrent()}
+              >
+                {rereading ? "正在核对" : "核对当前配置"}
+              </button>
+            )}
+            {ready && !blocked && (
               <button
                 type="button"
                 className={`mf-button ${action === "remove" ? "mf-button-danger" : "mf-button-primary"} mf-recognition-submit`}
@@ -642,7 +633,7 @@ export function RecognitionConfigurationCard({
                       </button>
                     </div>
                   )}
-                  {feedback && tab === "settings" && (
+                  {feedback && (
                     <div
                       className={`mf-recognition-refusal ${feedback.tone ?? ""}`}
                       role={feedback.tone === "success" ? "status" : "alert"}
@@ -668,7 +659,8 @@ export function RecognitionConfigurationCard({
                     className="mf-rules-card-scroll"
                     frameClassName="mf-rules-card-scroll-frame"
                     axis="y"
-                    label="识别配置设置"
+                    label={tab === "flow" ? "完整流程检查" : "识别配置设置"}
+                    focusable
                   >
                     <div
                       id={`${titleId}-settings`}
