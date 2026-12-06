@@ -7,7 +7,7 @@ AC-01、AC-03、AC-05 的相应部分为准。[开发流程](docs/development-wo
 Task ID: 63.2
 Task Type: SLICE
 Parent Slice: 63
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: b8ec61cf4df4901a1080637aa7713e0169183f59
 Difficulty: High
 Test Level: T4
@@ -146,54 +146,45 @@ Webhook 签名测试不再阻断表单提交是另一交付，本 Task 不改通
 
 ## B 复核 — FIX REQUIRED
 
-复核范围：`b8ec61cf4df4901a1080637aa7713e0169183f59..4109078c2a032ed55fa24d0386c37676add397a0`。
-回到同一 Task，Base 和 T4 不变。
+复核范围：`b8ec61cf4df4901a1080637aa7713e0169183f59..7ddef2623fa1eaeec46eb6a9d25244b32018bf29`。
+Base 和 T4 不变。
 
-- 上轮三项均已修正。真实 Python／SQLite 的 `[Task63.2]` 8 项、存储卡 17 项、
-  两类库丢包与并发恢复 4 项通过。独立核对桌面媒体库保存新根后立即读到失败，未展示旧目录；
-  窄屏存储确认卡明确区分保存与「查看」。无外部 TMDB 凭据的通用对象模块 72 项通过。
-- Python 全量发现三项本 Task 造成的测试回归，已逐条复现，三项在 Task Base 均通过。
-  命名和分类的通用 API 成功场景在无 Active 夹具上发布整份候选，返回 422、指出 MetadataPolicy
-  `A` 缺凭据；提供本地占位变量后，两项原断言均通过。完整 JSON 缺凭据场景返回了正确的拒绝和下一步，
-  原测试仍匹配已替换的英文提示。
-- Python/Web 静态检查、生产构建和源码外安装 wheel 均通过。已定位上述阻塞后停止未完成的全量跑。
-  系统设置视觉、自动化额度浏览器的失败记录留给 B 继续核对；Docker 环境无法从容器访问测试接收方，
-  发布安全脚本也未能挂载本机临时路径，均不交给 Developer 改产品。
-  日志和截图：工作树 Git 目录 `validation-evidence/4109078c2a032ed55fa24d0386c37676add397a0/b-task63.2/`。
+- 上轮命名、分类、完整 JSON 三项已修正，清除外部 TMDB 变量后四个受影响模块 101 项通过。
+  相比 `4109078c`，产品、Web、验收脚本和构建输入未变，复用真实单项保存 8 项、存储浏览器 17 项、
+  两类库丢包与并发恢复 4 项、桌面／窄屏结果及源码外安装 wheel。独立补跑了规则界面剩余的布局用例。
+  本轮 Docker 发布安全与两套实际部署通过，静态检查通过。
+- Python 全量发现通用 Storage API 的两个旧成功用例缺少本次所需的部署凭据：新增启用的 SMB、
+  S3 兼容存储时返回 422，旧 Active 保留。两项在 Task Base 均通过；只给原成功创建／启用请求
+  提供测试占位值后，两项原断言均通过。这是本 Task 的直接测试回归，不是产品拒绝有误。
+- 自动化设置套件 3 项失败在 Task Base 按原顺序复现，不纳入返工。确认上述本 Task 阻塞后，
+  停止未完成的 Python、Web 全量和真实设置套件；未完成的门禁由 B 继续验证。
+  日志：工作树 Git 目录 `validation-evidence/7ddef2623fa1eaeec46eb6a9d25244b32018bf29/b-task63.2/`。
 
-### Developer — 本轮返工指导
+### Developer — 返工指导（待 A 批准文件范围）
 
-1. 在 `tests/test_configuration_status.py` 的
-   `test_full_document_credentials_follow_changed_enabled_objects_and_bindings` 中，按现有反馈
-   核对缺失变量及「补齐、重新加载服务环境、再保存」的下一步，保留拒绝状态、旧 Active、
-   变量二选一、无探测和不泄露断言。该测试文件在 Slice 清单内，纳入本轮 Task。
-2. 在 `tests/test_configuration_classification.py` 的
-   `test_authenticated_api_rejections_and_success_share_service` 和
-   `tests/test_configuration_naming.py` 的
-   `test_authenticated_api_and_web_surface_share_the_application_service` 的合法发布夹具中，
-   分别提供测试局部的占位 TMDB 凭据。保留原请求、非法输入断言和成功后的 Active 核对。
-   这两个用例的夹具已由合同修订 `5df88360` 放行。B 继续同一 Task，Base、状态和 T4 不变。
+当前合同只允许 `tests/test_guided_storage_lifecycle.py` 改首发相关夹具。A 批准以下两个
+现有用例的凭据夹具后，在同一 Task 修正，不改产品：
 
-不改产品代码、不为全套测试预设凭据。仓库根执行：
+1. `test_all_kinds_api_rbac_readiness_defaults_and_no_external_operation`：给六种存储的合法
+   创建补齐本地占位凭据；创建完成后再移除 `MF_GUIDED_SMB_PASSWORD`，使原查看步骤仍验证
+   密码未设置。保留权限、默认值、无外部操作和不泄露断言。
+2. `test_storage_lifecycle_copy_edit_enable_disable_and_stale_version`：只在原 S3 兼容存储的
+   成功创建和副本启用请求内补齐 Access、Secret、Session 三个占位变量。保留复制为停用、
+   编辑、停用、陈旧版本拒绝和实际 Active 核对。
+
+仓库根验证两个用例，不为全套测试预设凭据：
 
 ```sh
 env -u TMDB_ACCESS_TOKEN -u TMDB_TOKEN .venv/bin/python -m unittest \
-  tests.test_configuration_status tests.test_configuration_classification \
-  tests.test_configuration_naming tests.test_configuration_objects
+  tests.test_guided_storage_lifecycle.GuidedStorageLifecycleTests.test_all_kinds_api_rbac_readiness_defaults_and_no_external_operation \
+  tests.test_guided_storage_lifecycle.GuidedStorageLifecycleTests.test_storage_lifecycle_copy_edit_enable_disable_and_stale_version
 ```
 
 ### Slice 63 重评
 
 - **RO-1、RO-2、RO-4：** 63.1 已接受整份 JSON、便携包和损坏 Active 的显式替换；63.2 已验证
-  单项本地保存、缺凭据拒绝、快照连续性和媒体库同页读回。仍需修正三项直接受影响的测试并完成 T4；
+  单项本地保存、缺凭据拒绝、快照连续性和媒体库同页读回。仍需修正两项直接受影响的测试并完成 T4；
   系统设置和自动化沿用原本地发布，剩余集成回归由 B 核对。
 - **RO-3：** 存储确认卡已区分发布与检查。Webhook 新建与编辑仍被签名测试结果拦住，未交付；
   显式测试与实际投递按原路径。
 - **RO-5：** 63.1 已接受自动首发、重启复用及损坏配置恢复；本次未改变首发路径。
-
-### Developer 返工交接
-
-- 命名、分类只在原成功请求内补齐占位凭据；完整 JSON 拒绝用例按当前响应验证变量与补齐步骤。
-  原拒绝、旧 Active、无探测及保密断言保留。本轮未改产品代码。
-- 清除外部 TMDB 环境变量后，四个指定模块 101 项通过；Ruff、治理和差异检查通过。
-  日志在工作树 Git 目录 `validation-evidence/task63.2-fixture-fix/`。T4 交 B 复核。
