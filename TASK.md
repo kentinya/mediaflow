@@ -1,12 +1,97 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task 64.1 — 存储清单、开卡与只读查看
 
-最近完成 `RULES-LAYOUT`（独立 Web 修正，T2）— **B PASS**。
+授权：[已激活的 Slice 64](SLICE.md)；流程与测试分工：[Development Workflow](docs/development-workflow.md)。
+用户授权本轮代 B 规划并激活首个 Task；实施与独立评审不在本轮。
 
-- 审查范围 `e553aae7c5723bd7e6182bc11dabee28db66330b..7355cb16feca2449cc5d07d4083206348f627e41`。
-- 五个页签统一清单布局和空态，从空清单打开策略表单后能回到原按钮。切换页签保留当前访问的适用识别清单，
-  整页刷新保留工作区框架。从侧栏进入系统设置再后退时，发起新的识别清单读取，等待期间保留清单位置，
-  本次结果到达后显示清单。真实浏览器验证了旧回执先到的情况。
-- 98 项 Web 单测、20 条 Chromium 回归、10 条真实 Python/SQLite 浏览器旅程通过。类型检查、改动文件
-  ESLint 和格式检查、生产构建、治理与 diff 检查通过。证据在
-  `.git/validation-evidence/7355cb16feca2449cc5d07d4083206348f627e41/b-rules-layout/`，
-  含运行日志与返回等待状态截图。该 Task 的验收全部完成。
+```text
+Task ID: 64.1
+Task Type: SLICE
+Parent Slice: 64
+Status: PLANNED
+Task Base: 96ba008909813d088f523a503949b574f259d6f0
+Difficulty: High
+Test Level: T4
+Planner / Reviewer: B
+```
+
+## Goal
+
+从侧栏进 `/storage`，浏览实际 Active 清单，按固定离线稿打开七种卡片。日常查看快速显示完整详情；
+慢读在同一卡内交接，读失败或超时可关闭重开；已打开的详情按既有规则进行只读诊断，不等待检查才显示。
+覆盖 Slice 64 交付结果 1–3 与 AC-01–03 的清单、开卡和查看部分。最终提交从点击起的反馈不在本 Task。
+
+现有 [StorageManagementPage](web/src/features/storage/StorageManagementPage.tsx) 将三个开卡分支的等待
+汇总到入口旁 `CardOpeningHint`，失败/超时走 `ReadFailureCard`。这与稿中的紧凑等待卡、同卡交接、
+失败与超时分态不同。[详情检查](web/src/features/storage/storage-detail-check.ts) 已对身份、对象和 Active
+限定诊断与回读；[正式 API](mediaflow/interfaces/service_api.py) 已分开有界清单、详情和检查的权限与效果。
+复用正式读取、四步表单、引用计算和诊断，不重建后端服务。
+
+## Implementation Scope
+
+1. 在同主题、同视口和同数据下对照 Slice 固定稿的 `#preview`，校准 Storage 页标题、六列、状态、行操作、更多菜单、
+   分页与空态。保留既有 cursor、读回和不可用/无权状态；清单请求不发 `q` 或 `family`，复制 ID 校验仍可有界查询。
+   不另造共享 Shell、筛选器或数据缓存。
+2. 统一七种入口的开卡呈现和一次性生命周期，优先复用 Rules 现成的等待读取、卡片尺寸过渡及公共焦点机制，
+   不更改其他页面行为。单次意图自点击计时，串联读取共用期限：快读打开完整内容；慢读进入紧凑卡，
+   按稿在原卡内换成内容、失败或超时。锁定当前意图并为关闭、离页、换对象、身份与过期撤销旧读取；
+   更新前再次检查归属。保持同一遮罩、列表位置、焦点返回和减动效；不让重复点击重置期限。
+3. 对照查看详情、添加/编辑/复制四步卡、启用/停用/移除确认及引用阻断卡的入场和内容。
+   保留真实字段与确认时看到的基线；编辑 ID 不可改，复制建议未占用的 ID、默认停用。
+   阻断时只呈现实际对应的库：停用列启用的库，移除列全部引用；启用不套用停用阻断。
+   保留未保存退出确认和 Slice 63 保存与诊断分离的现有提示。不改最终提交及回执处理。
+4. 保留 View 的明细/引用与诊断分离。只有当前成功打开、仍有效的详情才可发新的检查 POST；
+   确认同身份、对象、Active、启用与权限。开卡取消、读失败、超时或详情已过期不新发检查。
+   已发检查按既有机制独立结束；同对象同 Active 重开可共享在途尝试或只读核对新证据，不能因卡片交接重发。
+   成功静默、适用能力随可信证据更新；失败在详情上按稿显示可执行下一步，不挤动字段。
+
+## Acceptance Criteria
+
+- 管理员由正式侧栏进页。标题、清单、菜单、新鲜详情、四步表单和相应确认/引用卡逐态对照稿；
+  空 Active 不被报成未初始化或不可读；末页和空掉的末页仍能返回首页。长名/路径可读，OpenList 空根与 `/`
+  均显示「提供商根目录」，编辑预填保留原值。现有失效清单恢复仍只重读清单。
+- 七个入口分别核对快读、慢读、失败、超时。前 500 ms 不新增提示；慢读「加载中」出现后至少显示 2 秒，
+  同卡交接、不重播遮罩；明确失败是「加载失败」，8 秒仍未就绪是「加载超时」。
+  含 Copy 连续读取跨期限、重复点击、读取完成与关闭/离页/换对象/换身份竞争；迟到不打开旧卡。
+  关闭后回原入口、能重开，滚动和列宽不跳；两主题的桌面、390×520 与矮窗看同视口连续帧，另查键盘和 reduced motion。
+- 已启用且获准的同 Active 详情先可见，检查一次且无忙碌提示；禁用、无权限或 Active 换版、开卡未完成时，
+  不新发检查。检查失败指向根目录或凭据修复；丢回执或不安全重试时重开只读同一尝试的新证据；
+  另一对象、身份、Active 或旧证据不替代。用真实 API/SQLite 证实无配置发布、新任务或媒体写入。
+- 打开及取消 Add/Edit/Copy/Enable/Disable/Remove 不发配置写请求；引用阻断无提交按钮。
+  正常最终提交仍走原路径，Slice 63 合法配置即使挂载或凭据未就绪也可发布的回归保持通过。
+
+## Required Tests
+
+### Developer — 直接受影响
+
+- 根目录：`python3 scripts/check_governance.py`、`git diff --check`。
+- `web/`：`npm run typecheck`；`npm run test -- run src/features/storage/StorageManagementPage.test.tsx src/shared/api/storage-management-api.test.ts src/entities/storage/storage-management.test.ts`。
+  覆盖真实清单请求形状、开卡与诊断竞态；定时断言使用可控时钟，更新旧入口旁提示和合并超时文案的断言，保留安全断言。
+  对实际改动文件用 `npx eslint <changed-web-files>`（适用 JS/TS）和 `npx prettier --check <changed-web-files>`。
+- `web/` 先 `npm run build`，再跑
+  `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'Task64.1|Task63.2|Task63.5|unfiltered inventory|opens complete Add|opens a complete detail|More is keyboard|shared visible exit|reduced motion|fresh stable card|slow copy' --output=test-results/64-1-developer`。
+  新开卡和时序用例以 `[Task64.1]` 标识；从真实入口验清单、详情、四步卡、引用、迟到和 Slice 63 的现有边界。
+  不跑全套 E2E 或发布矩阵。
+
+### B — 验收与全量回归
+
+- 在提交候选执行 [适用 T4 共享全量门禁](docs/development-workflow.md#shared-full-regression-commands)；
+  Python 全量包含 `tests/test_v2_storage_operations.py`、`tests/test_storage_page_local_save.py` 和首发用例。
+  生产资产下在 `web/` 跑 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts --output=test-results/64-1-b-python`；
+  默认浏览器门禁包含 `storage-management.spec.ts`，其输出与 Python 分开。
+- 用隔离 SQLite、临时根和可控本地回执复验 Active 变化、认证续转、在途/丢回执、引用阻断、零配置/媒体写入、
+  首发空态与既有发布回归；仅在对照阶段用稿内示例夹具，生产读回仍来自正式服务。
+  保存同视口并排截图及关键帧/录屏（静默、加载、最短等待、同卡展开、失败、超时、关闭），核对尺寸、时长、
+  缓动、底层表格以及焦点。验收证据绑定精确候选和稿件摘要。
+
+## Non-goals
+
+不实现六类最终提交的新按钮进度、八秒收卡、回执查询或提交恢复；不改写配置命令、API 权限、发布、
+持久化、Storage 适配器或其他页。不开下一 Task，不更新 Slice 63 的验收结论。
+
+## Developer Completion Report
+
+待实现并提交实际受影响测试结果。
+
+## B Review Result
+
+未开始；待独立 B 审查。
