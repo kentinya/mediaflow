@@ -842,9 +842,11 @@ The approved card experience delays progress until 0.5 seconds, keeps it visible
 once shown, and distinguishes an 8-second read timeout from an unconfirmed write. Match the approved
 reference for displayed states and animation, with the Slice's updated refresh behavior taking
 precedence. Keep reference preflight and exact read-only receipt checks while waiting. After a
-submission timeout, refreshing reads the current inventory without replay or result notices, and
-retains the same account's last successfully read inventory if the Rules read cannot connect.
-An unresolved submission does not block a new explicit command after refresh. Preserve atomic
+submission timeout, each refresh reads the current inventory without replay and silently retains
+the same account's last successfully read inventory if the Rules read cannot connect. The first
+refresh also checks the original result once, showing the reference notice for confirmed applied
+or confirmed not applied and no notice when the outcome remains unknown. The result check does not
+block a new explicit command after refresh. Preserve atomic
 publication, typed fields, authorization and immutable pins within a new
 deployment. Apply local validation at publication under `V2-CONFIG-005`. The Rules complete-flow
 check verifies rule decisions, configured destination references and target path composition without

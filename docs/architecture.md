@@ -98,10 +98,12 @@ policy commands. The configuration audit ledger carries the actor-scoped submiss
 and canonical command digest. One audit identity fences both publication and terminal refusal:
 the publication audit commits with the successor; reconciliation reads that audit identity,
 not a comparison with today's Active. The list is read separately from current Active.
-Receipt reads do not resolve the current runtime binding. After a submission timeout, page reload
-reads the current inventory, not the old receipt. The last successful inventory for the authenticated
-principal may back the list on a connection failure; it supplies neither Active nor write authority.
-A new explicit command uses a fresh editor projection and the existing Active publication fence.
+Receipt reads do not resolve the current runtime binding. Page reload reads the current inventory.
+The last successful inventory for the authenticated principal may silently back the list on a
+connection failure; it supplies neither Active nor write authority. The first reload after a
+submission timeout separately reads the original receipt once for confirmed result feedback only.
+An unknown receipt is silent. The receipt read does not gate a new explicit command, which uses
+a fresh editor projection and the existing Active publication fence.
 After a version refusal or
 reauthentication, the recognition form reads a new editor projection and can pair its
 retained input with that Active only when the original object or copy source is unchanged.
