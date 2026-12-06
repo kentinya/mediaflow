@@ -9,7 +9,7 @@
 Task ID: 61.3
 Task Type: SLICE
 Parent Slice: 61
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: f32c42a79ddc295642f963a6ec8b5f201bef609b
 Difficulty: High
 Test Level: T4
@@ -344,4 +344,32 @@ AC-06 留到规则功能齐备；Slice 保持 ACTIVE，不开始下一 Task。
   变更文件 ESLint／Prettier 和空白检查通过。证据：`.git/validation-evidence/task61.3-refresh-fix-developer/`。
 - 完整视觉和全量 T4 留 B 独立验收。
 
-Next Action: B REVIEW
+### B 复审 — FIX REQUIRED
+
+审查范围 `f32c42a79ddc295642f963a6ec8b5f201bef609b..30dd6b5a01de22d408902a3c50206ba3c1cb4a94`。
+原请求没到服务端时，首次刷新仍在核对旧结果，用户已能用原 ID 重新开卡保存；新操作只发一次，查看能读回新记录。
+清单断连时静默沿用本账号缓存，恢复后读到另一会话发布的新记录；切换账号不显示旧缓存。首次核对仅一次，
+已确认未生效照稿提示，仍无结果不提示。
+
+**AC-04 阻塞：确认已生效时，没有显示离线稿要求的原操作提示。**
+在「整理规则 → 添加识别配置」里填名称并保存，服务端已发布、页面却因没收到回执而显示超时。首次刷新确认已生效后，
+离线稿显示「「该配置名称」添加成功」，候选只显示「识别配置已保存。」。用户允许核对期间继续操作，提示应能看出
+确认的是先前添加的哪一项，而不是当前正在保存的内容。该通用提示从 `d3164f9f` 引入，候选浏览器用例也只断言通用提示。
+
+**开发指导与验收：**
+
+1. 在 `RecognitionConfigurationCard.tsx` 从本次提交的配置名称和动作生成稿中的成功提示，明确成功和刷新确认已生效共用。
+   在 `recognition-command-feedback.ts` 的旧提交标记里只保留这条提示所需信息；刷新消费标记后由
+   `RulesWorkspacePage.tsx` 用原结果显示，不从当前清单拿名称，不保存整张草稿。
+2. 更新现有「8 秒返回、刷新一次核对」的已生效用例：从添加卡提交一个有明确名称的新配置，丢弃真实响应，
+   刷新核对后断言「「该配置名称」添加成功」。对照编辑、复制及启用／停用／移除的原稿成功文案；
+   保留未生效、仍无结果、同 ID 再提交和断连缓存用例。沿用现有入口和回执，不新增接口。
+
+治理、空白检查、生产构建及 5 项生产 Web／真实 Python／SQLite 刷新专项通过；从固定稿的「保存超时（刷新查到已生效）」
+入口复测了成功提示。日志及截图：`.git/validation-evidence/30dd6b5a01de22d408902a3c50206ba3c1cb4a94/b61.3-refresh-review/`。
+确认阻塞后未跑全量 T4 或完整视觉验收。
+
+**Slice 61 复点：** AC-01／05 保留首发、配置包与系统设置退役的前序结果，AC-02 保留识别命中、选库与路径证据；
+AC-03／04 的识别反馈仍有上述阻塞，四类策略的按稿交付还未开始验收。AC-06 留到规则功能齐备。
+
+Next Action: DEVELOPER FIX
