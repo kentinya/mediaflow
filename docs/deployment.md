@@ -647,15 +647,14 @@ pinned context; those are distinct signals, not hidden failures.
   opening or creating the database file and names the service to start again.
   Finish that recovery, then start the service again; the empty restore target
   stays empty and no partial store is created.
-- **Missing media root:** only possible when the optional media overlay is
-  applied. The overlay refuses to render and names `MEDIAFLOW_SOURCE_MEDIA_ROOT`
-  or `MEDIAFLOW_TARGET_MEDIA_ROOT`. A Local Storage root declared in the
-  deployment configuration is also checked at startup. A published Storage root
-  that is missing is reported by the checked publication (read-only Storage
-  check and destination precheck) and by opening the Storage page's `查看` card, not
-  by container health. Create or mount the missing directory, then retry the refused publication
-  or reopen the detail after a known, retry-safe failure. Drop the media overlay if only a
-  configuration-only deployment is intended.
+- **Missing media root:** the optional overlay refuses to render if
+  `MEDIAFLOW_SOURCE_MEDIA_ROOT` or `MEDIAFLOW_TARGET_MEDIA_ROOT` is unset.
+  Preflight checks Local Storage roots declared in the deployment file at startup.
+  Managed publication validates a Storage path locally but does not check that
+  the directory exists. For a published Local Storage root, open `查看` on the
+  Storage page to check it. Correct the mount, path or permissions, then reopen
+  the card after a known, retry-safe failure. Container health is not evidence
+  of Storage reachability.
 - **Inaccessible `/data`:** preflight reports the exact directory and the
   container healthcheck marks the service unhealthy. Fix UID/GID ownership or
   mount authority and retry; MediaFlow never falls back to root or another path.
@@ -738,8 +737,9 @@ It runs two isolated stacks. The first uses the **default** topology: all four
 services start with only the bootstrap file, the environment file and `/data`;
 the resident services register and heartbeat; Scheduler and Notification Worker
 report themselves waiting with a bounded reason. Production API startup publishes
-the empty Active; the real Python-served `系统设置` page shows it and reads back the same
-identity after reload. Startup publication and readback create no Task, delivery or mutation. An eligible Local Storage,
+the empty Active; the real Python-served `系统设置` page shows its identity in diagnostics
+without an empty-configuration notice. A reload reads the same Active revision.
+Startup publication and readback create no Task, delivery or media mutation. An eligible Local Storage,
 ResourceLibrary, schedule and Webhook are published against a container-local
 isolated root; the **same** container identities produce an eligible occurrence
 and a signed delivery to a controlled local HTTPS receiver. The harness runs the

@@ -14,7 +14,9 @@
 从「更多」可复制、启用或停用、移除配置；副本以停用状态保存。移除回执丢失时由系统自动核对。
 [存储管理与故障恢复](product-experience.md#storage-management-and-root-recovery)
 
-在「系统设置」初始化空配置或直接应用修改。部署支持纯净初始化和同版本重启。启动遇到不支持的数据库时，保留原文件：需要旧数据的操作者用创建它的原版本处理，本版本改用新的空数据目录。`verify` 对完好的上一版本文件仍报告 `Integrity: OK` 与 `Usable by this version: NO`，并给出原因；这不是可切换或可恢复的状态。[系统设置](configuration.md#system-settings-web) · [部署边界](deployment.md#boundary) · [数据库维护](deployment.md#backup-and-same-version-recovery)
+全新数据库由 API 在启动时自动发布默认配置。创建管理员后，可直接进入「整理规则」，按需设置识别条件、策略和目标媒体库；「系统设置」负责配置诊断、直接应用和配置包导入导出。[整理规则](product-experience.md#recognition-and-rules) · [系统设置](configuration.md#system-settings-web)
+
+部署支持全新安装及同版本重启和恢复。启动遇到不支持的数据库时，保留原文件：需要旧数据的操作者用创建它的原版本处理，本版本改用新的空数据目录。`verify` 对完好的上一版本文件仍报告 `Integrity: OK` 与 `Usable by this version: NO`，并给出原因；这不是可切换或可恢复的状态。[部署边界](deployment.md#boundary) · [数据库维护](deployment.md#backup-and-same-version-recovery)
 
 ## 使用和部署
 

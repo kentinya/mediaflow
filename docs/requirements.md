@@ -622,7 +622,7 @@ Managed Configuration 的目标生命周期为：
 
 ```Plain Text
 Candidate
-→ Validate / Test
+→ Local validation
 → Atomic Publish
 → Immutable Runtime Snapshot
 → Engine
@@ -630,11 +630,11 @@ Candidate
 
 - 候选内容来自当前业务表单、显式导入或完整替换；未提交的输入、只读检查证据和提交结果各自
   只服务于对应操作，不构成可恢复的配置草稿。
-- 应用时后端绑定当前生效基线、依赖范围和权限，重新校验候选内容并完成适用的只读检查，
-  然后原子发布。普通校验、检查、越权或基线过期失败时保留旧 Active 和可修正输入。
-- Active 只能指已经显式应用、且正被运行时消费的不可变快照。界面必须显示版本/摘要和采用时间。
+- 应用时后端绑定当前生效基线、依赖范围和权限，在本地校验后原子发布。独立诊断不是发布前置条件；
+  校验、越权或基线过期失败时保留旧 Active 和可修正输入。
+- Active 只能指已经发布、且正被运行时消费的不可变快照。诊断显示版本、摘要和采用状态。
 - 发布失败时旧 Active 保持有效，不允许部分发布；持久化失败时 Active、审计和发布标记一起回滚。
-- JSON 长期保留用于 bootstrap、导入导出、迁移和支持包；持久配置修订只包含当前和历史已发布
+- JSON 长期保留用于 bootstrap、导入导出和支持包；持久配置修订只包含当前和历史已发布
   快照。JSON 不得与 Managed Configuration 同时成为互相竞争的 Active source of truth。
 - Slice 58 退役配置 schema 11 切换。当前版本在写入前拒绝旧库并保留原文件。受支持的同版本库
   重开或离线恢复后，已发布身份、摘要、审计、任务固定引用和结果保持可用。
@@ -643,8 +643,8 @@ Candidate
 
 - 已实现 whole-document 已发布 Active revision 的 SQLite 持久化、版本/digest、验证证据、
   原子发布和脱敏 Before/After 审计；检查候选只在一次命令内短暂存在，失败即清理。
-- 系统设置与受鉴权 API 提供配置状态、初始化、检查、直接发布和完整替换。主机端使用专用
-  入口进行 SQLite 备份、校验及恢复。
+- 生产 API 启动时自动首发默认配置。系统设置与受鉴权 API 提供配置状态、检查、直接发布和完整替换。
+  主机端使用专用入口进行 SQLite 备份、校验及恢复。
 - 新受理的 Task 记录其 configuration snapshot ID/digest；发布不启动扫描、Provider、
   Storage 或 Organizer，旧在途工作继续使用原快照。
 - Active 缺失、损坏或运行时不兼容时，依赖该配置的业务请求返回结构化 503，已有持久状态
@@ -654,9 +654,8 @@ Candidate
   边界重新计算，导入/校验/编辑/激活状态与脱敏审计在同一事务中提交或回滚。
 - 常驻 Scheduler 每次受理到期任务时从同一 runtime revision 取得计划、准入设置和快照身份。
   加载失败时保留原 due 状态并拒绝新增任务。缺少合法 pin 的工作在执行前停止。
-- 当前 API/Web 已将配置状态、对象编辑、引用保护、精确 revision 预览、provider-neutral 目标只读预检、
-  checked publication 和 immutable runtime binding 连接到同一 Application 行为；配置对象删除仅在
-  仍有引用时安全阻止，合法未引用对象可删除。
+- API/Web 共用配置状态、对象编辑、引用保护、精确 revision 预览、本地校验发布和运行时绑定的
+  Application 逻辑；合法未引用对象可删除，仍有引用则阻止移除。目标连通性等诊断独立于发布。
 - 当前 Active UI 身份来自实际用于运行时绑定的 Active revision。发布替换失败时保留原 Active 和
   可修正输入；Active 缺失、损坏、schema 不兼容或运行时无效时，媒体工作 fail closed，不回退 JSON。
   损坏 Active 只能通过权限校验后的完整替换内容和原子发布恢复。
@@ -666,39 +665,37 @@ Candidate
 
 Files 页的 `+ 添加资源库` 是一个页面级的 ResourceLibrary 创建入口。它不要求操作员管理
 中间草稿状态；最终点击 `保存` 后，后端以保存时的当前 Active 配置为基础，自动完成
-ResourceLibrary 合并、完整配置校验、适用的 checked publication 和运行时重新绑定。全部成功
-后才发布新的 immutable Active snapshot；任一字段、依赖、Storage 检查、发布或运行时加载错误
-都拒绝本次保存，并保留之前的 Active 配置不变。系统设置与业务表单使用同一直接发布规则。
+ResourceLibrary 合并、完整配置本地校验和运行时重新绑定。字段、引用或运行时绑定无效时不发布，
+并保留之前的 Active；保存不探测 Storage。系统设置与业务表单使用同一直接发布规则。
 
 #### **V2 设置与空业务基线（CURRENT；Slice 40 PASS / CLOSED）**
 
-首次激活允许业务区段完全为空。这取代此前必须先填写 Storage、库和策略的 V2 向导目标，以及
-“无 Active 时各业务页保存 Draft”的提案；不改写已发布 V1 能力或 Slice 39 的历史验收。
-设置页负责空配置初始化、显式发布、只读配置 JSON、完整配置与脱敏包导入以及脱敏导出，以及
-其他页面未覆盖且后端明确支持的高级配置，不要求用户在首次设置中填写媒体业务表单。
+Slice 40 验收了合法的空业务基线；现行首发及发布规则见
+[V2-CONFIG-005](v2-requirements.md#current--local-validation-for-all-configuration-saves-and-publications-slice-63-pass--closed)。
+设置页负责显式发布、只读系统配置 JSON、完整配置与脱敏包导入、脱敏导出，以及其他页面未覆盖且
+后端明确支持的高级配置。首次设置不要求填写媒体业务表单。
 
-- 部署使用最小 bootstrap 和持久化位置。管理员使用主机签发的设置码完成建号，再进入系统设置
-  初始化并发布空配置。进入、刷新、重连和返回只读取当前 Active 与历史已发布快照。
-- Draft/Active 的 Storage、ResourceLibrary、MediaLibrary、RecognitionType、规则、类型策略绑定、
+- 部署使用最小 bootstrap 和持久化位置。生产 API 在全新库上自动发布默认配置。管理员使用主机签发的
+  设置码完成建号，无需手动初始化。设置页进入、刷新、重连和返回时读取当前 Active，不发布配置。
+- Active 的 Storage、ResourceLibrary、MediaLibrary、识别配置、
   Metadata/Naming/Classification/Organize 策略、Automation 和 Webhook 可以全部没有业务对象。
   空业务图是合法配置状态，不是格式错误的文档，不填入开发示例或合成业务默认值。
-- 用户可直接初始化并发布空配置。成功显示“配置已激活，媒体业务尚未配置”和各工作能力就绪状态。
+- 空业务 Active 不显示专用提示；通用命令就绪和配置身份可在诊断中查看。
   每个已填写对象仍通过结构、值、路径、唯一性和已声明依赖校验；非法引用不能借空区段绕过。
-  仅对实际适用的启用库/Storage、Recognition 处理链和目标执行对应只读检查、策略测试或目标预检。
-- Active 存在后，各业务页面沿用精确 Active 基线、适用检查和原子发布；失败保留原 Active
+- Active 存在后，各业务页面沿用精确 Active 基线、本地校验和原子发布；失败保留原 Active
   和可修正输入。Storage/库配置可先于媒体策略生效；不存在的能力报告未配置/未就绪，不能将
   “有 Active”或“库可浏览”误报为“可识别/整理”。提交和执行仍由后端按实际命令与作用域复核。
-- JSON 默认查看运行时实际消费的 Active；无 Active 时显示未初始化，已有 Active 损坏时显示
-  恢复状态，不能用启动 JSON、旧缓存或历史快照冒充 Active。
+- 页内 JSON 默认显示实际 Active 的系统设置投影，不展示整理规则。默认配置未发布或已发布的
+  Active 损坏时分别提示恢复；不能用启动 JSON、旧缓存或历史快照冒充 Active。
   导出覆盖全部受支持的可移植受管配置且无秘密值，可保留安全环境变量引用，禁止 Token、密码、
-  Secret 和 URL 凭据泄漏。数据库定位、API 身份/角色及实际 API Token 属于部署启动权威，不能
-  通过受管编辑、发布或导出导入变更；可移植 JSON 排除这些权威，导入经明确核对和发布后绑定接收环境。
+  Secret 和 URL 凭据泄漏。数据库定位、Web 账号、会话和 API 令牌不属于可移植配置，不能通过受管
+  编辑、发布或导入变更；导入经明确核对和发布后绑定接收环境。
 - 高级编辑仅覆盖其他页面未支持且后端有实际消费者的配置，使用受限字段/schema 和相同 RBAC、
   校验、审计、并发与发布边界；不是任意 JSON 写入口。部署/重启才生效的项不得误报为已热生效。
 - MediaFlow Worker 无 Active 或空 Active 时启动、注册并常驻，FileTransfer 消费能力保持存在。
   没有有效、已发布、获授权工作上下文时不处理媒体或变更 Storage；后续合法准入工作无需重启。
   保留精确 pin、摘要、租约、围栏和逐项恢复；旧准入任务不改绑新 Active，不自动重放不确定效果。
-- Scheduler 无适用启用定义时常驻等待、不发 Job；配置失败时不使用旧缓存继续调度，不推进未发出
+- Scheduler 无适用启用定义时常驻等待、不创建 Task；配置失败时不使用旧缓存继续调度，不推进未发出
   的 occurrence。Notification Worker 无可用 Webhook 时不发送、不误领无目标投递；配置后无需
   重启，保留目标身份、投递租约及明确失败/不确定恢复，不静默转投。
 - 健康分别显示进程存活、数据库/Schema/注册/心跳及按命令计算的工作就绪。等待首次配置是正常
@@ -712,12 +709,16 @@ V2 设置必须可独立完成上述旅程，失败可保留输入并核实未�
 管理员和 Viewer 的权限由后端决定。现行 Web 根入口为 `/`，系统设置位于 `/configuration`。
 见 [V2-ROUTE-001](v2-requirements.md#current--canonical-web-and-api-routes-slice56-pass--closed)。
 
-#### **V2 整理规则工作区（CURRENT；Slice 41 PASS / CLOSED）**
+#### **V2 整理规则工作区（历史基础；Slice 41 PASS / CLOSED）**
+
+本节保留 Slice 41 的验收基线，不再定义现行入口、配置形状和诊断范围。以
+[V2-RULES-013](v2-requirements.md#current--unified-rules-workspace-slice-61-pass--closed)
+和[当前整理规则旅程](product-experience.md#recognition-and-rules)为准。
 
 `整理规则` 入口位于共享 V2 Shell，使用 `/rules`。概览、类型绑定、识别类型、识别规则、
 元数据策略、命名策略、分类策略与整理策略均提供真实 Active 清单。各规则族默认全宽清单且不
 打开表单；明确添加／复制／编辑在原清单背景上打开居中卡片，旧编辑链接仍可刷新、深链和
-重认证恢复同一对象。现行呈现以 `V2-RULES-010–012` 为准；原参考图仅在 Git 保留历史，
+重认证恢复同一对象。后续 Slice 54 曾将呈现细化为 `V2-RULES-010–012`；原参考图仅在 Git 保留历史，
 不再定义当前设计或验收基准。
 
 普通编辑使用当前领域的 typed forms，包括嵌套识别条件、真实四策略绑定、Movie/TV 命名模板、
@@ -734,7 +735,7 @@ MediaLibrary 加安全相对路径的分类输出，以及整理操作、冲突�
 现有 TMDB 抽象执行。所有测试/预览零 Storage mutation、无执行授权；Save 和读/导航均不启动
 媒体 Task、Job、自动化或通知。Settings 显示同一 Active 的规则族就绪信息并明确返回来源规则族。
 
-日常编辑使用类型化表单。现行 Rules 页面与 API 沿用独立测试和发布流程。Provider switching、
+日常编辑使用类型化表单。测试与发布分开。Provider switching、
 Review/Recovery 改造、Rules 页面媒体执行、批量导入/diff/rollback 和其他原 Contract 延后项
 保留在该次验收范围记录中。
 
@@ -2543,7 +2544,7 @@ MediaLibrary 与 ResourceLibrary 的库类型、根目录、权限、游标/证�
 Slice38 的原始交付包括媒体库文件管理、独立资源库文件路由、受限常用文件维护、配置新增/编辑/移除，
 以及 ResourceLibrary/MediaLibrary 对称的页面级编辑与 checked atomic activation。实现范围、明确
 延后能力和最终审查证据见
-[Slice38 固定 Contract/A review](https://github.com/kentinya/mediaflow/blob/d02539e49d5c99c3e3c0c70de5e994e42824a18e/SLICE.md)；
+[Slice38 固定 Contract/A review](https://github.com/kentinya/mediaflow/blob/f1a036021421f0436ef7e28bf270ff353f235476/SLICE.md)；
 现行用户旅程见 [Product Experience](product-experience.md)，视觉解释见
 [MediaLibrary specification](media-library-page-visual-spec.md)。
 

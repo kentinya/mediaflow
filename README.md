@@ -53,7 +53,7 @@ flowchart LR
    docker compose exec -T api python -m mediaflow.host_operations issue-setup-code
    ```
 
-   创建成功后进入「系统设置」初始化为空配置，再按需添加存储、资源库、媒体库和整理规则。日常使用账号密码登录。忘记密码时，在主机执行 `docker compose exec -T api python -m mediaflow.host_operations issue-reset-code --username '<登录名>'`。
+   在全新数据库上，API 启动时已自动发布默认配置。创建账号后，可直接从侧栏添加存储、资源库、媒体库和整理规则。日常使用账号密码登录。忘记密码时，在主机执行 `docker compose exec -T api python -m mediaflow.host_operations issue-reset-code --username '<登录名>'`。
 
 默认以管理模式启动。容器内的 API 固定监听 8080，宿主端口由 Compose 项目的 `MEDIAFLOW_API_PORT`（shell 或项目 `.env`）决定；挂载到容器的 `.env.mediaflow` 只保存服务凭据，不设置 `MEDIAFLOW_API_HOST/PORT/THREADS`。本地媒体目录通过 Compose 覆盖文件显式挂载。挂载、日志、备份和网络设置见[部署指南](docs/deployment.md)。
 
@@ -82,7 +82,7 @@ MEDIAFLOW_API_HOST=127.0.0.1 MEDIAFLOW_API_PORT=8787 \
 .venv/bin/python -m mediaflow.host_operations issue-setup-code
 ```
 
-创建成功后进入「系统设置」初始化为空配置。忘记密码时，用同一部署为对应账号领取重置码，再在登录页的找回表单中使用：
+创建账号后即可进入业务页面，无需手动初始化配置。忘记密码时，用同一部署为对应账号领取重置码，再在登录页的找回表单中使用：
 
 ```bash
 .venv/bin/python -m mediaflow.host_operations issue-reset-code --username '<登录名>'
@@ -106,7 +106,7 @@ MEDIAFLOW_API_HOST=127.0.0.1 MEDIAFLOW_API_PORT=8787 \
 | [`config/strategy.example.json`](config/strategy.example.json) | 随仓提供的业务配置示例，包含本地整理策略和可按需选用的远程存储模板。可用部署脚本生成待发布的配置。 |
 | `.env.mediaflow` | Compose 使用的环境文件，仅存放可选的服务凭据。 |
 | `TMDB_ACCESS_TOKEN` | 使用 TMDB 探索或元数据匹配时设置。 |
-| Web「系统设置」 | 初始化、检查和直接应用配置。运行服务读取已发布快照。 |
+| Web「系统设置」 | 查看已发布配置和诊断，直接应用修改，导入或下载完整配置包。 |
 | Web「存储」「文件」「媒体库」「整理规则」 | 配置输入、目标和整理方式。首次整理时可先用少量文件复核方案。 |
 
 Web 从 `/` 登录，脚本使用分权限令牌访问 `/api/*`。`GET /health` 可查看进程和首次设置状态。[脚本令牌](docs/deployment.md#script-api-tokens) · [部署边界](docs/deployment.md#boundary)

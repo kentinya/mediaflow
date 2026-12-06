@@ -723,8 +723,8 @@ are reconciled from durable identity before another explicit attempt; reads neve
   Use `外观设置` for [browser-local appearance](#web-entry-and-local-appearance).
   Account setup and configuration recovery appear when needed. Command readiness and snapshot
   details are available under `配置工具` → `诊断`; view rules in the Rules workspace.
-- **State:** production startup publishes default Active once on a fresh installation. Current Active and
-  historical published revisions show exact versions, digests, references and available diagnostics.
+- **State:** production startup publishes default Active once on a fresh installation. Settings
+  shows the actual Active and its diagnostics; published history is retained separately.
   Only Active governs runtime. Settings synchronizes automatically, keeping edits in progress when published
   values change. Configuration drafts are retired. A configuration schema 11 or other
   previous-version store is refused before any write: keep the intact file for the version that
@@ -754,18 +754,20 @@ silently publish unrelated unsaved changes.
   Continue in `系统设置` (`/configuration`) to see the published defaults.
 - **State/action:** on a fresh database, production API startup publishes one empty business
   Active and system audit. Settings reads it; no manual initialization, mandatory media forms or
-  generated Storage/type/policy defaults. Inspect/export JSON or apply a complete replacement.
-- **Success:** show the empty Active and distinguish it from unavailable configuration. Populate
-  business objects as needed; Save validates declared references without probing readiness.
-  Browsing/transfer need not require the media pipeline.
+  generated Storage, recognition or policy defaults. Inspect system-settings JSON, download the
+  complete package or explicitly import a replacement.
+- **Success:** go directly to the relevant business pages to add objects as needed. Settings
+  does not show a special empty-Active notice; `配置工具 → 诊断` still shows the Active identity.
+  Unavailable configuration remains a separate recovery state. Save validates declared references
+  without probing readiness. Browsing/transfer need not require the media pipeline.
 - **Failure/recovery:** if startup publication fails, fix the reported cause and restart. Broken prior
   Active uses explicit full replacement, not automatic first setup. Return to the allowlisted
   originating page and refetch.
 
-JSON defaults to actual Active, never a historical substitute. Portable exports retain safe
-environment references and supported managed fields, excluding database/principal/token deployment
-authority and unsafe URL credentials. Advanced edits are backend schema/field-allowlisted; restart-
-only settings are never presented as already consumed.
+The system-settings JSON defaults to actual Active, never a historical substitute. Portable exports
+retain safe environment references and supported managed fields, excluding database/principal/token
+deployment authority and unsafe URL credentials. Advanced edits are backend schema/field-allowlisted;
+restart-only settings are never presented as already consumed.
 
 Fresh Compose needs no media mount. Local roots must be explicit paths visible to the running
 container/UID/GID; host `/`, Docker socket and arbitrary unmapped paths are unsupported. Correct a
@@ -872,10 +874,14 @@ never automatically Add again, reset the database or move media. Existing saved 
 
 **Current — Slice 61 PASS / CLOSED.** From the sidebar, open `/rules`. It starts at
 「识别配置」, then offers 「元数据策略」「命名规则」「分类规则」「整理策略」. The five inventories
-read actual Active with short descriptions and empty states, not search/filter rows. A recognition
+read actual Active with the same inventory layout and no search/filter row. An empty tab shows
+「暂无…」 and, when authorized, 「添加第一条…」. A recognition
 row shows its name, ID and enabled state. 「查看」 opens the real object in a read-only card.
 The four policy lists show real reference impact; recognition references are checked when relevant.
-Switching tabs preserves the workspace position; going to System Settings and back restores the tab.
+Switching tabs preserves the workspace position and reuses the recognition inventory during the same
+visit, without displaying results older than the observed Active. Reload keeps the workspace frame
+while reading current data. Going to System Settings and back restores the tab and starts a new
+inventory read.
 
 - **Set up recognition:** Add or open one configuration to set the name and description, ordered
   match groups, four policy references and a target MediaLibrary. An incomplete disabled configuration

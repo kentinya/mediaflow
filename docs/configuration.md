@@ -183,7 +183,9 @@ restart-only values; another snapshot's values cannot be labelled consumed.
 ## System Settings Web
 
 Open `系统设置` (`/configuration`) from the sidebar or a business page's recovery link. Choose `运行设置`, `常规设置`, `外观设置`, `API 令牌` or `配置工具` at the top of the page.
-If prior Active is unusable, the page offers explicit replacement. In `运行设置`, the `运行参数生效状态` card shows
+A fresh deployment reads the Active published automatically at API startup, without a manual
+initialization action or a special empty-configuration notice. If prior Active is unusable, the page
+offers authorized replacement. In `运行设置`, the `运行参数生效状态` card shows
 published values, values currently used and adoption status side by side. Expand instance details
 for more evidence. Open `配置工具 → 诊断` for general command readiness, the current snapshot and runtime adoption evidence. Manage
 rule objects from the 「整理规则」 sidebar entry, not from Settings.

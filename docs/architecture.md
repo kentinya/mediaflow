@@ -97,6 +97,9 @@ policy commands. The configuration audit ledger carries the actor-scoped submiss
 and canonical command digest. One audit identity fences both publication and terminal refusal:
 the publication audit commits with the successor; reconciliation reads that audit identity,
 not a comparison with today's Active. The list is read separately from current Active.
+The recognition inventory observer is local to one Rules visit: tabs share it, but a new visit
+does not join the previous visit's in-flight read. A full reload keeps the frame, not prior
+inventory data. These are presentation lifetimes, not publication authority.
 Receipt reads do not resolve the current runtime binding. The Web form may check the exact receipt
 while waiting for Add, Edit or Copy. After a timeout, the Web stops receipt reads; reloading reads
 only the current inventory, with the existing read-failure view and no cross-reload list fallback.
@@ -1173,11 +1176,13 @@ Under `V2-CONFIG-005`, the shared application authority validates populated obje
 declared references locally. Capability readiness remains separate from publication. Diagnostics
 only report observations they actually made; absent or failed evidence does not block Save.
 
-Native `/configuration` reads the automatically published empty Active and owns full-document publication,
-labelled Active JSON, portable secret-free export and schema/field-allowlisted editing for supported
-fields absent elsewhere. Read/navigation creates no candidate or work. JSON defaults to
-runtime-consumed Active, never cache or a historical substitute. The database locator belongs
-to deployment. An explicit offline restore may publish the same immutable store at a new path;
+Native `/configuration` reads the automatically published empty Active without a dedicated banner.
+It owns full-document publication, a labelled system-settings JSON projection, portable secret-free
+export and schema/field-allowlisted editing for supported fields absent elsewhere. The complete
+package preserves rule objects; the on-page JSON does not display them. Read/navigation creates
+no candidate or work. JSON defaults to runtime-consumed Active, never cache or a historical
+substitute. The database locator belongs to deployment. An explicit offline restore may publish
+the same immutable store at a new path;
 it records that destination as the current deployment locator while published snapshots and Task
 pins keep their original bytes, IDs and digests. Runtime uses that locator history when consuming
 published snapshots. New publications bind to the current locator. The runtime database owns
@@ -1209,7 +1214,7 @@ startup is adopted without restarting resident processes. Slice 40’s original 
 no-Active → empty Active → configured operation, including controlled scheduling/delivery and
 transfer regression.
 
-## CURRENT — V2 organizing rules workspace (Slice 41)
+## Historical foundation — V2 organizing rules workspace (Slice 41)
 
 Slice 61 replaces the separate recognition authoring and destination ownership described in this
 foundation. Use the [current unified architecture](#current--unified-recognition-configuration-slice-61-pass--closed)
@@ -1253,7 +1258,10 @@ unrelated empty families. Detailed operator inputs/results are in
 [Configuration](configuration.md#native-v2-organizing-rules-management) and
 [Product Experience](product-experience.md#recognition-and-rules).
 
-## CURRENT — Object-scoped Rules analysis and complete-flow separation
+## Historical foundation — Object-scoped Rules analysis and complete-flow separation
+
+Use the [current unified architecture](#current--unified-recognition-configuration-slice-61-pass--closed)
+for the present authoring shape, analysis scope and inventory.
 
 Family-local Web tests use `RulesObjectAnalysisService` and the authenticated
 `/api/operations/rules/analysis/{family}` routes. `stage_analysis_candidate` captures the submitted
@@ -1304,7 +1312,9 @@ its allowlisted Settings return context. Category cards and inventory layouts re
 behavior; the centered form cards follow the accepted Slice54 contract below. Styles are scoped
 to Rules; shared shell navigation/authentication and other business routes retain their behavior.
 
-## CURRENT — Organizing rules dialogs and readability (Slice54 PASS / CLOSED)
+<a name="current--organizing-rules-dialogs-and-readability-slice54-pass--closed"></a>
+
+## Historical foundation — Organizing rules dialogs and readability (Slice54 PASS / CLOSED)
 
 [Slice54](https://github.com/kentinya/mediaflow/blob/05b51268f60f8cc932f6c71d9cfa1efac1227b3e/SLICE.md#a-final-review--pass--closed) passed independent A Final Review on 2026-11-11. V2-RULES-010–012
 established the centered cards. Slice 61 replaces the seven-family inventory, complete-flow
