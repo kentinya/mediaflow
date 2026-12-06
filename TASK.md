@@ -6,7 +6,7 @@ Authority: 用户确认的独立 Web 修正；遵循 [Development Workflow](docs
 Task ID: RULES-LAYOUT
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: e553aae7c5723bd7e6182bc11dabee28db66330b
 Difficulty: Medium
 Test Level: T2

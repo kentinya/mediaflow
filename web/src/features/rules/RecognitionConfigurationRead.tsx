@@ -101,13 +101,20 @@ export function useRecognitionInventory(
 ) {
   const token = useAuthToken();
   const generation = useAuthGeneration();
+  const workspaceId = useId();
   const enabled = token !== null && visible && observedActive !== null;
   const isOlder = (active: RecognitionConfigurationIndex["active"]) =>
     observedActive !== null &&
     (active.version < observedActive.version ||
       active.sequence < observedActive.sequence);
   const query = useQuery({
-    queryKey: ["rules-recognition-configurations", token, generation],
+    // Tabs share the read, but a new workspace cannot join an old in-flight read.
+    queryKey: [
+      "rules-recognition-configurations",
+      token,
+      generation,
+      workspaceId,
+    ],
     queryFn: async () => {
       const index = readModel(await fetchRecognitionConfigurations(token));
       if (isOlder(index.active)) throw new RecognitionReadError(503);
@@ -115,8 +122,6 @@ export function useRecognitionInventory(
     },
     enabled,
     retry: false,
-    // The workspace keeps this observer across tabs, but not across leaving
-    // the workspace or reloading. A disabled observer does not poll.
     gcTime: 0,
     refetchInterval: 5000,
   });

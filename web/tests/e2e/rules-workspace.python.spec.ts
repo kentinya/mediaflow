@@ -5037,6 +5037,76 @@ test("识别配置写入：清单断连显示读取失败，恢复后读取当�
   }
 });
 
+test("离开整理规则后返回：只使用本次读取的识别清单", async ({
+  page,
+}, testInfo) => {
+  await connectOn(page, "/rules");
+  const tabs = page.getByRole("navigation", { name: "规则分类" });
+  const recognition = tabs.getByRole("button", {
+    name: "识别配置",
+    exact: true,
+  });
+  const panel = page.getByRole("region", { name: "识别配置", exact: true });
+  const list = panel.getByRole("list", { name: "识别配置清单" });
+  await expect(recognitionRow(page, "A")).toBeVisible();
+  await tabs.getByRole("button", { name: "命名规则", exact: true }).click();
+  await expect(list).toHaveCount(0);
+
+  let releaseBeforeExit!: () => void;
+  let releaseAfterReturn!: () => void;
+  const beforeExit = new Promise<void>((resolve) => {
+    releaseBeforeExit = resolve;
+  });
+  const afterReturn = new Promise<void>((resolve) => {
+    releaseAfterReturn = resolve;
+  });
+  const url = `**${recognitionPath}`;
+  let reads = 0;
+  await page.route(url, async (route) => {
+    expect(route.request().method()).toBe("GET");
+    const held = reads++ === 0 ? beforeExit : afterReturn;
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await held;
+    await route.fulfill({ response });
+  });
+  try {
+    await recognition.click();
+    await expect.poll(() => reads).toBe(1);
+    await expect(recognitionRow(page, "A")).toBeVisible();
+
+    await page
+      .getByRole("link", { name: "Configuration", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "系统设置", exact: true }),
+    ).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/rules$/);
+    await expect(recognition).toHaveAttribute("aria-current", "page");
+    await expect(panel).toBeVisible();
+    expect(await list.count()).toBe(0);
+    await expect.poll(() => reads).toBe(2);
+
+    const previousResponse = page.waitForResponse(url);
+    releaseBeforeExit();
+    expect((await previousResponse).ok()).toBe(true);
+    await expect(panel.getByRole("status")).toHaveText("正在读取识别配置…");
+    await expect(list).toHaveCount(0);
+    await page.screenshot({
+      path: testInfo.outputPath("recognition-return-wait.png"),
+    });
+
+    releaseAfterReturn();
+    await expect(recognitionRow(page, "A")).toBeVisible();
+    await expect(panel.getByRole("status")).toHaveCount(0);
+  } finally {
+    releaseBeforeExit();
+    releaseAfterReturn();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
 for (const width of [1440, 390]) {
   test(`浏览器刷新：从会话恢复到识别清单保持规则框架（${width}px）`, async ({
     page,
