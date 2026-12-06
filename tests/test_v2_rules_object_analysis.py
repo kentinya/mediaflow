@@ -7,8 +7,6 @@ API boundary:
   its own necessary inputs;
 * an independent local test never requires an unrelated family, a whole-runtime
   load, a Provider call or media Storage I/O, and proves zero mutation/activation;
-* a genuine single-rule match, its nested condition truth evidence and a real
-  non-match come from the production condition engine;
 * RecognitionType C remains C while reusing A Naming/Classification policies;
 * the separately labelled complete-flow entry reports real competition results or
   truthful missing-stage blockers, and never grants execution authority.
@@ -26,9 +24,11 @@ from mediaflow.domain.metadata import (
     MediaCandidate,
     MediaIdentity,
     MediaType,
+    MetadataError,
+    MetadataErrorCode,
     ProviderCapabilities,
 )
-from tests.test_v2_rules_workspace_commands import RulesWorkspaceCommandTests
+from tests import test_v2_rules_workspace_commands as workspace_tests
 
 BASE = "/api/operations/rules"
 ANALYSIS = f"{BASE}/analysis"
@@ -65,7 +65,7 @@ class RecordingProvider:
         self.calls.append(f"search_movie:{query}")
         self.search_queries.append(query)
         if self.fail:
-            raise RuntimeError("provider transport failure")
+            raise MetadataError(MetadataErrorCode.TIMEOUT, "provider transport timeout")
         return (self._candidate(),)
 
     def search_tv(self, query, policy=None, **kwargs):
@@ -106,10 +106,11 @@ class RecordingProvider:
 
 
 class RulesObjectAnalysisApiTests(unittest.TestCase):
-    """Authenticated API journeys for all seven families plus complete flow."""
+    """Authenticated API journeys for the four editable policy families plus complete flow."""
 
     def setUp(self) -> None:
-        self.harness = RulesWorkspaceCommandTests()
+        self.harness = workspace_tests.RulesWorkspaceCommandTests()
+        self.addCleanup(self.harness.doCleanups)
         self.harness.setUp()
 
     def tearDown(self) -> None:
@@ -163,442 +164,6 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
 
     def assert_zero_provider(self) -> None:
         self.assertEqual(self.harness.provider_calls, [])
-
-    # -- AC-2: RecognitionType definition ---------------------------------
-
-    def test_unbound_new_type_passes_definition_without_downstream(self) -> None:
-        before = self.harness.configuration.active()
-        status, body = self.analyze(
-            "recognitionTypes",
-            self.create_candidate(
-                "recognitionTypes", id="fresh-type", name="Fresh type", enabled=True
-            ),
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "valid")
-        self.assertEqual(body["applicability"], "not_applicable")
-        self.assertIn("暂无关联规则", body["conclusion"])
-        self.assertEqual(body["result"]["associatedRules"], [])
-        self.assertEqual(body["result"]["definition"]["enabled"], True)
-        self.assertEqual(body["runtimeEligibility"], "separate")
-        self.assertEqual(body["providerCalls"], 0)
-        self.assertEqual(body["storageReads"], 0)
-        self.assert_no_activation(before)
-        self.assert_zero_provider()
-
-    def test_new_type_without_binding_or_downstream_policies_is_still_valid(self) -> None:
-        # No RecognitionTypePolicy, MetadataPolicy, NamingPolicy, ClassificationPolicy
-        # or OrganizePolicy is required for a definition check.
-        before = self.harness.configuration.active()
-        status, body = self.analyze(
-            "recognitionTypes",
-            self.create_candidate("recognitionTypes", id="orphan", name="Orphan type"),
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "valid")
-        self.assert_no_activation(before)
-
-    def test_associated_type_definition_is_valid_without_optional_sample(self) -> None:
-        before = self.harness.configuration.active()
-        status, body = self.analyze(
-            "recognitionTypes",
-            self.edit_candidate("recognitionTypes", "A"),
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "valid")
-        self.assertEqual(body["applicability"], "optional")
-        self.assertTrue(body["result"]["associatedRules"])
-        self.assert_no_activation(before)
-
-    def test_associated_rule_match_reports_real_result_without_forcing_type(self) -> None:
-        before = self.harness.configuration.active()
-        status, body = self.analyze(
-            "recognitionTypes",
-            self.edit_candidate("recognitionTypes", "A"),
-            sample={"path": "电影/Example.Movie.2024.mkv", "resourceLibraryId": "source"},
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "matched")
-        rules = body["result"]["associatedRules"]
-        self.assertTrue(rules)
-        matched = [item for item in rules if item.get("matched") is True]
-        self.assertTrue(matched)
-        # A genuine associated-rule match outputs the rule's own configured type.
-        for item in matched:
-            self.assertIn(item["id"], {"movie-library", "movie-any"})
-        self.assertIn("single-type", body["result"]["competition"])
-        self.assert_no_activation(before)
-        self.assert_zero_provider()
-
-    def test_associated_rule_non_match_and_disabled_eligibility_are_distinct(self) -> None:
-        before = self.harness.configuration.active()
-        status, body = self.analyze(
-            "recognitionTypes",
-            self.edit_candidate("recognitionTypes", "A"),
-            sample={"path": "Example.Movie.2024.mkv", "resourceLibraryId": "other"},
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "not_matched")
-        rules = body["result"]["associatedRules"]
-        self.assertTrue(all(item.get("matched") is not True for item in rules))
-        # Each rule carries an explicit eligibility fact.
-        for item in rules:
-            self.assertIn(item["eligibility"], {"enabled", "disabled", "invalid"})
-        self.assert_no_activation(before)
-
-    def test_disabled_associated_rule_is_explicitly_excluded(self) -> None:
-        before = self.harness.configuration.active()
-        rules = self.harness.active_section("recognitionRules")
-        target = next(item for item in rules if item["outputRecognitionType"] == "A")
-        # Publish a disabled rule that would otherwise match, through the real
-        # checked Save so the candidate reflects a real Active object.
-        self.harness.commands.set_enabled(
-            "recognitionRules",
-            target["id"],
-            enabled=False,
-            actor="operator",
-            **self.harness.authority(),
-        )
-        status, body = self.analyze(
-            "recognitionTypes",
-            self.edit_candidate("recognitionTypes", "A"),
-            sample={"path": "电影/Example.Movie.2024.mkv", "resourceLibraryId": "source"},
-        )
-        self.assertEqual(status, 200)
-        disabled = [
-            item for item in body["result"]["associatedRules"] if item["id"] == target["id"]
-        ]
-        self.assertTrue(disabled)
-        self.assertEqual(disabled[0]["eligibility"], "disabled")
-        self.assertIsNone(disabled[0]["matched"])
-        self.assertIn("已停用", disabled[0]["conclusion"])
-        self.assertNotEqual(body["outcome"], "matched")
-        self.assertIsNot(before, None)
-
-    # -- AC-3: RecognitionRule --------------------------------------------
-
-    def test_rule_requiring_movie_path_matches_and_non_match_is_real(self) -> None:
-        rule = {
-            "id": "movie-path-rule",
-            "name": "Movie path rule",
-            "condition": {
-                "operator": "and",
-                "children": [
-                    {"field": "path", "operator": "contains", "value": "/电影/"},
-                    {"field": "extension", "operator": "in", "value": ["mkv", "mp4"]},
-                ],
-            },
-            "outputRecognitionType": "A",
-            "enabled": True,
-            "priority": 100,
-            "score": 100,
-            "stopOnMatch": False,
-        }
-        candidate = self.create_candidate("recognitionRules", **rule)
-        before = self.harness.configuration.active()
-        status, matched = self.analyze(
-            "recognitionRules", candidate, sample={"path": "电影/Example.Movie.2024.mkv"}
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(matched["outcome"], "matched")
-        self.assertEqual(matched["result"]["outputRecognitionType"], "A")
-        self.assertEqual(matched["result"]["testedPath"], "电影/Example.Movie.2024.mkv")
-        self.assertIn("titleCandidate", matched["result"]["parsed"])
-        condition = matched["result"]["condition"]
-        self.assertEqual(condition["operator"], "and")
-        self.assertEqual(condition["truth"], True)
-        self.assertEqual(len(condition["children"]), 2)
-        for child in condition["children"]:
-            self.assertEqual(child["kind"], "atomic")
-            self.assertIn("expected", child)
-            self.assertIn("actual", child)
-            self.assertEqual(child["truth"], True)
-
-        # The same rule must NOT match without the required path segment.
-        status, not_matched = self.analyze(
-            "recognitionRules", candidate, sample={"path": "Example.Movie.2024.mkv"}
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(not_matched["outcome"], "not_matched")
-        self.assertEqual(not_matched["result"]["condition"]["truth"], False)
-        child_truths = {
-            child["field"]: child["truth"]
-            for child in not_matched["result"]["condition"]["children"]
-        }
-        self.assertFalse(child_truths["path"])
-        self.assertTrue(child_truths["extension"])
-        self.assert_no_activation(before)
-        self.assert_zero_provider()
-
-    def test_rule_test_needs_no_binding_or_downstream_graph(self) -> None:
-        # The Active document is emptied of bindings and downstream policies; a
-        # single-rule test must still work.
-        from tests.test_v2_rules_workspace_commands import empty_rule_families, example_document
-
-        document = example_document()
-        for section in (
-            "recognitionTypePolicies",
-            "metadataPolicies",
-            "namingPolicies",
-            "classificationPolicies",
-            "organizePolicies",
-        ):
-            document[section] = []
-        self.harness._activate_baseline(document)
-        candidate = self.create_candidate(
-            "recognitionRules",
-            id="standalone",
-            name="Standalone rule",
-            condition={"field": "path", "operator": "contains", "value": "/电影/"},
-            outputRecognitionType="A",
-            enabled=True,
-            priority=0,
-            score=1,
-            stopOnMatch=False,
-        )
-        status, body = self.analyze(
-            "recognitionRules", candidate, sample={"path": "电影/Example.Movie.2024.mkv"}
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "matched")
-        self.assertIsNotNone(empty_rule_families)
-
-    def test_nested_not_group_and_invalid_regex_follow_production_engine(self) -> None:
-        candidate = self.create_candidate(
-            "recognitionRules",
-            id="nested-rule",
-            name="Nested rule",
-            condition={
-                "operator": "and",
-                "children": [
-                    {"field": "extension", "operator": "equals", "value": "mkv"},
-                    {
-                        "operator": "not",
-                        "children": [{"field": "path", "operator": "contains", "value": "/动漫/"}],
-                    },
-                ],
-            },
-            outputRecognitionType="A",
-            enabled=True,
-            priority=0,
-            score=1,
-            stopOnMatch=False,
-        )
-        status, body = self.analyze(
-            "recognitionRules", candidate, sample={"path": "电影/Example.Movie.2024.mkv"}
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "matched")
-        nested = body["result"]["condition"]["children"][1]
-        self.assertEqual(nested["kind"], "logical")
-        self.assertEqual(nested["operator"], "not")
-        self.assertTrue(nested["truth"])
-
-        bad = copy.deepcopy(candidate)
-        bad["values"]["condition"] = {
-            "field": "path",
-            "operator": "regex",
-            "value": "(a+)+$",
-        }
-        status, body = self.analyze(
-            "recognitionRules", bad, sample={"path": "电影/Example.Movie.2024.mkv"}
-        )
-        self.assertEqual(status, 400)
-        self.assertEqual(body["error"]["code"], "rules_invalid_field")
-
-    def test_missing_or_disabled_output_type_is_a_relevant_error(self) -> None:
-        candidate = self.create_candidate(
-            "recognitionRules",
-            id="bad-output",
-            name="Bad output",
-            condition={"field": "extension", "operator": "equals", "value": "mkv"},
-            outputRecognitionType="missing-type",
-            enabled=True,
-            priority=0,
-            score=1,
-            stopOnMatch=False,
-        )
-        status, body = self.analyze(
-            "recognitionRules", candidate, sample={"path": "Example.Movie.2024.mkv"}
-        )
-        self.assertEqual(status, 409)
-        self.assertEqual(body["error"]["code"], "rules_reference_unavailable")
-        self.assertIn("nextAction", body["error"]["details"])
-
-    def test_disabled_output_type_is_refused_with_a_relevant_actionable_error(self) -> None:
-        # A rule whose output type is disabled can never be published (whole-document
-        # validation would reject it), so the reference gate refuses it up front with
-        # a bounded, actionable error instead of silently reporting a match.
-        candidate = self.create_candidate(
-            "recognitionRules",
-            id="disabled-output",
-            name="Disabled output",
-            condition={"field": "extension", "operator": "equals", "value": "mkv"},
-            outputRecognitionType="disabled-type",
-            enabled=True,
-            priority=0,
-            score=1,
-            stopOnMatch=False,
-        )
-        before = self.harness.configuration.active()
-        status, body = self.analyze(
-            "recognitionRules", candidate, sample={"path": "Example.Movie.2024.mkv"}
-        )
-        self.assertEqual(status, 409)
-        self.assertEqual(body["error"]["code"], "rules_reference_unavailable")
-        self.assertIn("nextAction", body["error"]["details"])
-        self.assert_no_activation(before)
-
-    def test_analysis_refuses_a_disabled_output_type_defensively(self) -> None:
-        # Defence in depth: even if a document somehow carried a rule whose output
-        # type is disabled, the analysis reports a relevant error rather than
-        # claiming a usable match.
-        import copy as _copy
-
-        from mediaflow.application.rules_object_analysis import RulesObjectAnalysisService
-
-        active = self.harness.configuration.active()
-        document = _copy.deepcopy(active.document)
-        document["recognitionTypes"] = [
-            {**item, "enabled": False} if item["id"] == "A" else item
-            for item in document["recognitionTypes"]
-        ]
-        document["recognitionRules"] = [
-            {
-                "id": "forced",
-                "name": "Forced",
-                "condition": {"field": "extension", "operator": "equals", "value": "mkv"},
-                "outputRecognitionType": "A",
-                "enabled": True,
-                "priority": 0,
-                "score": 1,
-                "stopOnMatch": False,
-            }
-        ]
-        draft = self.harness.configuration.import_draft(document, actor="operator")
-        service = RulesObjectAnalysisService(self.harness.commands, self.harness.objects)
-        result = service.analyze(
-            "recognitionRules",
-            revision_id=draft.revision_id,
-            object_id="forced",
-            sample={"path": "Example.Movie.2024.mkv"},
-        )
-        self.assertEqual(result.outcome, "invalid_input")
-        self.assertEqual(result.failure_category, "output_type_disabled")
-        self.assertIn("已停用", result.message or "")
-        self.assert_no_activation(active)
-
-    def test_current_unsaved_edits_change_the_tested_rule_result(self) -> None:
-        candidate = self.create_candidate(
-            "recognitionRules",
-            id="edit-sensitive",
-            name="Edit sensitive",
-            condition={"field": "path", "operator": "contains", "value": "/电影/"},
-            outputRecognitionType="A",
-            enabled=True,
-            priority=0,
-            score=1,
-            stopOnMatch=False,
-        )
-        sample = {"path": "电影/Example.Movie.2024.mkv"}
-        status, first = self.analyze("recognitionRules", candidate, sample=sample)
-        self.assertEqual(status, 200)
-        self.assertEqual(first["outcome"], "matched")
-        edited = copy.deepcopy(candidate)
-        edited["values"]["condition"] = {
-            "field": "path",
-            "operator": "contains",
-            "value": "/动漫/",
-        }
-        status, second = self.analyze("recognitionRules", edited, sample=sample)
-        self.assertEqual(status, 200)
-        self.assertEqual(second["outcome"], "not_matched")
-        self.assertNotEqual(first["revisionId"], second["revisionId"])
-
-    def test_selecting_source_context_does_not_rebase_the_submitted_path(self) -> None:
-        candidate = self.create_candidate(
-            "recognitionRules",
-            id="no-rebase",
-            name="No rebase",
-            condition={"field": "path", "operator": "contains", "value": "/电影/"},
-            outputRecognitionType="A",
-            enabled=True,
-            priority=0,
-            score=1,
-            stopOnMatch=False,
-        )
-        status, body = self.analyze(
-            "recognitionRules",
-            candidate,
-            sample={"path": "Example.Movie.2024.mkv", "resourceLibraryId": "source"},
-        )
-        self.assertEqual(status, 200)
-        # The submitted path is reported exactly; no ResourceLibrary root was prepended.
-        self.assertEqual(body["result"]["testedPath"], "Example.Movie.2024.mkv")
-        self.assertEqual(body["outcome"], "not_matched")
-
-    def test_directory_condition_uses_production_parent_path_semantics(self) -> None:
-        candidate = self.create_candidate(
-            "recognitionRules",
-            id="directory-rule",
-            name="Directory rule",
-            condition={"field": "directory", "operator": "contains", "value": "Example"},
-            outputRecognitionType="A",
-            enabled=True,
-            priority=0,
-            score=1,
-            stopOnMatch=False,
-        )
-        status, bare = self.analyze(
-            "recognitionRules", candidate, sample={"path": "Example.Movie.2024.mkv"}
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(bare["outcome"], "not_matched")
-        self.assertEqual(bare["result"]["condition"]["actual"], "[]")
-
-        status, nested = self.analyze(
-            "recognitionRules",
-            candidate,
-            sample={"path": "Example/Example.Movie.2024.mkv"},
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(nested["outcome"], "matched")
-        self.assertEqual(nested["result"]["condition"]["actual"], "[Example]")
-
-    # -- AC-4: binding / metadata / naming / classification / organize -----
-
-    def test_binding_checks_only_type_uniqueness_and_four_references(self) -> None:
-        before = self.harness.configuration.active()
-        status, body = self.analyze("typeBindings", self.edit_candidate("typeBindings", "type-A"))
-        self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "valid")
-        resolved = body["result"]["resolvedPolicies"]
-        self.assertEqual(
-            set(resolved),
-            {"metadataPolicy", "namingPolicy", "classificationPolicy", "organizePolicy"},
-        )
-        for item in resolved.values():
-            self.assertTrue(item["resolved"])
-        self.assertEqual(body["result"]["duplicateEnabledBindings"], [])
-        self.assertIn("不执行", body["message"])
-        self.assert_no_activation(before)
-        self.assert_zero_provider()
-
-    def test_binding_c_keeps_c_identity_when_reusing_a_policies(self) -> None:
-        status, body = self.analyze("typeBindings", self.edit_candidate("typeBindings", "type-C"))
-        self.assertEqual(status, 200)
-        self.assertEqual(body["result"]["recognitionType"], "C")
-        self.assertEqual(body["result"]["recognitionTypeIdentity"], "C")
-        self.assertFalse(body["result"]["cIdentityPreserved"])
-
-    def test_binding_reports_missing_reference_as_relevant_failure(self) -> None:
-        candidate = self.edit_candidate("typeBindings", "type-A", namingPolicy="missing-policy")
-        # The form-level reference validation rejects the dangling reference with a
-        # bounded, actionable error rather than silently succeeding.
-        status, body = self.analyze("typeBindings", candidate)
-        self.assertEqual(status, 409)
-        self.assertEqual(body["error"]["code"], "rules_reference_unavailable")
-        self.assertIn("nextAction", body["error"]["details"])
 
     def test_offline_metadata_needs_no_credential_and_calls_no_provider(self) -> None:
         before = self.harness.configuration.active()
@@ -981,7 +546,7 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         self.assertTrue(any(item["variable"] == "year" for item in decisions))
         self.assertIn("missingVariableStrategy", body["result"])
 
-    def test_classification_evaluates_own_rules_and_referenced_library(self) -> None:
+    def test_classification_evaluates_only_its_relative_path(self) -> None:
         before = self.harness.configuration.active()
         status, body = self.analyze(
             "classificationPolicies",
@@ -997,11 +562,8 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(body["outcome"], "matched")
-        self.assertEqual(body["result"]["mediaLibraryId"], "movies")
-        self.assertTrue(body["result"]["mediaLibraryResolved"])
+        self.assertNotIn("mediaLibraryId", body["result"])
         self.assertEqual(body["result"]["relativePath"], "Movies/Anime")
-        # The shipped example document still carries the legacy prefix, so the
-        # analysis must report that exact contract instead of a revised one.
         self.assertEqual(body["providerCalls"], 0)
         self.assertEqual(body["storageReads"], 0)
         self.assert_no_activation(before)
@@ -1050,53 +612,35 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         self.assertTrue(body["result"]["deleteAuthorized"])
         self.assertTrue(any("overwrite" in item for item in body["result"]["warnings"]))
 
-    def test_missing_unrelated_family_does_not_fail_independent_local_tests(self) -> None:
-        from tests.test_v2_rules_workspace_commands import example_document
-
-        document = example_document()
-        # Remove every downstream family; each independent local test must still work.
+    def test_classification_runs_without_other_policy_families_or_libraries(self) -> None:
+        document = workspace_tests.example_document()
         for section in (
             "metadataPolicies",
             "namingPolicies",
-            "classificationPolicies",
             "organizePolicies",
-            "recognitionTypePolicies",
+            "recognitionConfigurations",
         ):
             document[section] = []
         self.harness._activate_baseline(document)
         status, body = self.analyze(
-            "recognitionRules",
-            self.create_candidate(
-                "recognitionRules",
-                id="independent",
-                name="Independent rule",
-                condition={"field": "extension", "operator": "equals", "value": "mkv"},
-                outputRecognitionType="A",
-                enabled=True,
-                priority=0,
-                score=1,
-                stopOnMatch=False,
-            ),
-            sample={"path": "Example.Movie.2024.mkv"},
+            "classificationPolicies",
+            self.edit_candidate("classificationPolicies", "A"),
+            sample={"title": "Spirited Away", "mediaType": "movie", "genres": ["Animation"]},
         )
         self.assertEqual(status, 200)
         self.assertEqual(body["outcome"], "matched")
+        self.assertEqual(body["result"]["relativePath"], "Movies/Animation")
+        self.assertEqual(body["storageReads"], 0)
 
     # -- AC-6: staleness / isolation / permissions -------------------------
 
     def test_stale_authority_is_rejected_and_keeps_prior_active(self) -> None:
         stale = self.authority()
-        self.harness.commands.set_enabled(
-            "recognitionRules",
-            "movie-library",
-            enabled=False,
-            actor="operator",
-            **self.harness.authority(),
-        )
+        self.harness.save("namingPolicies", {"id": "other", "name": "Other"})
         before = self.harness.configuration.active()
         status, body = self.analyze(
-            "recognitionTypes",
-            self.edit_candidate("recognitionTypes", "A"),
+            "organizePolicies",
+            self.edit_candidate("organizePolicies", "A"),
             authority=stale,
         )
         self.assertEqual(status, 409)
@@ -1108,10 +652,10 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         before = self.harness.configuration.active()
         status, body = self.harness.request(
             "POST",
-            f"{ANALYSIS}/recognitionTypes",
+            f"{ANALYSIS}/organizePolicies",
             {
                 **self.authority(),
-                "candidate": self.edit_candidate("recognitionTypes", "A"),
+                "candidate": self.edit_candidate("organizePolicies", "A"),
                 "sample": None,
                 "liveMetadata": False,
             },
@@ -1123,10 +667,8 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
     def test_analysis_never_activates_and_keeps_prior_active(self) -> None:
         before = self.harness.configuration.active()
         for family, object_id in (
-            ("recognitionTypes", "A"),
-            ("typeBindings", "type-A"),
-            ("metadataPolicies", "A"),
             ("organizePolicies", "A"),
+            ("metadataPolicies", "A"),
         ):
             status, _body = self.analyze(family, self.edit_candidate(family, object_id))
             self.assertEqual(status, 200)
@@ -1146,10 +688,10 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         self.assertEqual(status, 404)
         status, body = self.harness.request(
             "POST",
-            f"{ANALYSIS}/recognitionTypes",
+            f"{ANALYSIS}/organizePolicies",
             {
                 **self.authority(),
-                "candidate": self.edit_candidate("recognitionTypes", "A"),
+                "candidate": self.edit_candidate("organizePolicies", "A"),
                 "sample": None,
                 "liveMetadata": False,
                 "extra": True,
@@ -1167,8 +709,6 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         self.assertEqual(status, 400)
 
     def test_other_family_drafts_do_not_contaminate_the_result(self) -> None:
-        # Stage an unrelated invalid naming candidate, then analyse an independent
-        # recognition rule: the unrelated draft cannot enter the candidate.
         candidate = self.create_candidate(
             "namingPolicies",
             id="unrelated",
@@ -1178,22 +718,11 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         status, _body = self.analyze("namingPolicies", candidate)
         self.assertEqual(status, 400)
         status, body = self.analyze(
-            "recognitionRules",
-            self.create_candidate(
-                "recognitionRules",
-                id="clean",
-                name="Clean rule",
-                condition={"field": "extension", "operator": "equals", "value": "mkv"},
-                outputRecognitionType="A",
-                enabled=True,
-                priority=0,
-                score=1,
-                stopOnMatch=False,
-            ),
-            sample={"path": "Example.Movie.2024.mkv"},
+            "organizePolicies",
+            self.edit_candidate("organizePolicies", "A"),
         )
         self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "matched")
+        self.assertEqual(body["outcome"], "valid")
 
     # -- AC-7: complete flow ----------------------------------------------
 
@@ -1241,20 +770,6 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         self.assert_no_activation(before)
         self.assert_zero_provider()
 
-    def test_complete_flow_reports_missing_binding_as_blocker(self) -> None:
-        from tests.test_v2_rules_workspace_commands import example_document
-
-        document = example_document()
-        document["recognitionTypePolicies"] = []
-        self.harness._activate_baseline(document)
-        before = self.harness.configuration.active()
-        status, body = self._complete_flow()
-        self.assertEqual(status, 200)
-        self.assertEqual(body["readiness"], "blocked")
-        stages = {item["stage"] for item in body["blockers"]}
-        self.assertIn("binding", stages)
-        self.assert_no_activation(before)
-
     def test_complete_flow_reports_unrecognized_as_blocker(self) -> None:
         before = self.harness.configuration.active()
         status, body = self._complete_flow(syntheticPath="totally/Unknown.File.mkv")
@@ -1274,13 +789,7 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
 
     def test_complete_flow_requires_exact_current_active(self) -> None:
         stale = self.authority()
-        self.harness.commands.set_enabled(
-            "recognitionRules",
-            "movie-library",
-            enabled=False,
-            actor="operator",
-            **self.harness.authority(),
-        )
+        self.harness.save("namingPolicies", {"id": "other", "name": "Other"})
         before = self.harness.configuration.active()
         status, body = self._complete_flow(**stale)
         self.assertEqual(status, 409)
@@ -1317,6 +826,24 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         self.assertEqual(body["readiness"], "blocked")
         self.assertEqual(body["blockers"][0]["stage"], "metadata")
 
+    def test_complete_flow_reports_a_live_provider_failure(self) -> None:
+        from mediaflow.application.metadata import MetadataProviderRegistry
+
+        provider = RecordingProvider(fail=True)
+        self.harness.api._configuration_objects._metadata_provider_registry_factory = (
+            lambda ids: MetadataProviderRegistry((provider,))
+        )
+        before = self.harness.configuration.active()
+        status, body = self._complete_flow(liveMetadata=True, syntheticIdentity=None)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["readiness"], "blocked")
+        self.assertEqual(body["result"]["metadata"]["status"], "provider_error")
+        self.assertEqual(body["blockers"][0]["stage"], "metadata")
+        self.assertIn("请求失败", body["blockers"][0]["message"])
+        self.assertTrue(provider.calls)
+        self.assertEqual(body["storageReads"], 0)
+        self.assert_no_activation(before)
+
     def test_complete_flow_synthetic_identity_cannot_be_live(self) -> None:
         status, _body = self._complete_flow(liveMetadata=True)
         self.assertEqual(status, 400)
@@ -1328,7 +855,7 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
             f"{BASE}/previews/strategy",
             {
                 **self.authority(),
-                "candidate": self.edit_candidate("recognitionTypes", "A"),
+                "candidate": self.edit_candidate("organizePolicies", "A"),
                 "resourceLibraryId": "source",
                 "syntheticPath": "电影/Example.Movie.2024.mkv",
                 "liveMetadata": False,
@@ -1341,7 +868,7 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
     def test_analysis_is_request_scoped_and_released_after_the_command(self) -> None:
         before_revisions = self.harness.config_repo.list_revisions(limit=100)
         status, body = self.analyze(
-            "recognitionTypes", self.edit_candidate("recognitionTypes", "A")
+            "organizePolicies", self.edit_candidate("organizePolicies", "A")
         )
         self.assertEqual(status, 200)
         # The analysed revision was an in-memory check candidate consumed by

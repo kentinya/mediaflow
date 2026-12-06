@@ -51,6 +51,7 @@ from mediaflow.domain.classification import (
     ClassificationPolicy,
     ClassificationResult,
     ClassificationRule,
+    normalize_classification_path,
 )
 from mediaflow.domain.configuration_management import (
     CONFIGURATION_REFERENCE_EVIDENCE_LIMIT,
@@ -127,16 +128,12 @@ from mediaflow.domain.organizer import (
 )
 from mediaflow.domain.parser import FileContext, ParseResult
 from mediaflow.domain.recognition import (
-    COLLECTION_FIELDS,
-    NUMERIC_FIELDS,
-    STRING_FIELDS,
     AtomicCondition,
     ConditionField,
-    ConditionOperator,
-    LogicalCondition,
-    LogicalOperator,
     PolicyReference,
     PolicyResolutionError,
+    PolicyResolutionErrorCode,
+    RecognitionCondition,
     RecognitionResult,
     RecognitionStatus,
     RecognitionType,
@@ -159,6 +156,8 @@ from mediaflow.infrastructure.runtime_configuration import (
 from mediaflow.infrastructure.strategy_user_configuration import (
     parse_classification_policy,
     parse_organize_policy,
+    parse_recognition_condition,
+    recognition_policy_bindings,
 )
 
 if TYPE_CHECKING:
@@ -335,9 +334,6 @@ class ConfigurationObjectService:
         ConfigurationObjectKind.STORAGE: "storages",
         ConfigurationObjectKind.RESOURCE_LIBRARY: "resourceLibraries",
         ConfigurationObjectKind.MEDIA_LIBRARY: "mediaLibraries",
-        ConfigurationObjectKind.RECOGNITION_TYPE: "recognitionTypes",
-        ConfigurationObjectKind.RECOGNITION_RULE: "recognitionRules",
-        ConfigurationObjectKind.RECOGNITION_TYPE_POLICY: "recognitionTypePolicies",
         ConfigurationObjectKind.METADATA_POLICY: "metadataPolicies",
         ConfigurationObjectKind.NAMING_POLICY: "namingPolicies",
         ConfigurationObjectKind.CLASSIFICATION_POLICY: "classificationPolicies",
@@ -416,29 +412,6 @@ class ConfigurationObjectService:
     _MEDIA_LIBRARY_SAVE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
     _STORAGE_SAVE_FIELDS = {"id", "name", "type", "rootPath", "readOnly", "enabled", "options"}
     _STORAGE_SAVE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-    _RECOGNITION_TYPE_FIELDS = {"id", "name", "description", "enabled"}
-    _RECOGNITION_RULE_FIELDS = {
-        "id",
-        "name",
-        "condition",
-        "outputRecognitionType",
-        "enabled",
-        "priority",
-        "score",
-        "stopOnMatch",
-        "description",
-    }
-    _RECOGNITION_TYPE_POLICY_FIELDS = {
-        "id",
-        "name",
-        "recognitionType",
-        "metadataPolicy",
-        "namingPolicy",
-        "classificationPolicy",
-        "organizePolicy",
-        "enabled",
-        "priority",
-    }
     _METADATA_POLICY_FIELDS = METADATA_POLICY_CONFIGURATION_FIELDS
     _NAMING_POLICY_FIELDS = {
         "id",
@@ -506,10 +479,7 @@ class ConfigurationObjectService:
         "yearMax",
         "keywords",
     }
-    _CLASSIFICATION_RESULT_FIELDS = {
-        "mediaLibraryId",
-        "path",
-    }
+    _CLASSIFICATION_RESULT_FIELDS = {"path"}
     _CLASSIFICATION_SAMPLE_FIELDS = {
         "path",
         "title",
@@ -710,9 +680,6 @@ class ConfigurationObjectService:
             ConfigurationObjectKind.RESOURCE_LIBRARY,
             ConfigurationObjectKind.MEDIA_LIBRARY,
             ConfigurationObjectKind.METADATA_POLICY,
-            ConfigurationObjectKind.RECOGNITION_RULE,
-            ConfigurationObjectKind.RECOGNITION_TYPE,
-            ConfigurationObjectKind.RECOGNITION_TYPE_POLICY,
             ConfigurationObjectKind.NAMING_POLICY,
             ConfigurationObjectKind.CLASSIFICATION_POLICY,
             ConfigurationObjectKind.ORGANIZE_POLICY,
@@ -1243,7 +1210,7 @@ class ConfigurationObjectService:
             if self._destination_precheck_applicable(validated.document):
                 if recognition_type is None:
                     recognition_types = self._canonical_objects(
-                        validated.document, "recognitionTypes"
+                        validated.document, "recognitionConfigurations"
                     )
                     recognition_type = next(
                         (
@@ -1727,6 +1694,20 @@ class ConfigurationObjectService:
                 next_action="refresh Active state and choose an existing MediaLibrary",
             )
         if edit and current_library is not None:
+            if current_library.get("enabled", True) and not enabled:
+                references = self._references_for(
+                    ConfigurationObjectKind.MEDIA_LIBRARY,
+                    media_id,
+                    active.document,
+                    enabled_recognition_only=True,
+                )
+                if references.total:
+                    raise ConfigurationObjectReferenced(
+                        ConfigurationObjectKind.MEDIA_LIBRARY,
+                        media_id,
+                        references.total,
+                        evidence=references,
+                    )
             normalized = self._normalize(
                 ConfigurationObjectKind.MEDIA_LIBRARY,
                 {**current_library, **normalized},
@@ -2799,9 +2780,7 @@ class ConfigurationObjectService:
                     if "mediaLibraries" in document
                     else []
                 ),
-                "recognitionTypes": self._objects(document, "recognitionTypes"),
-                "recognitionRules": self._objects(document, "recognitionRules"),
-                "recognitionTypePolicies": self._objects(document, "recognitionTypePolicies"),
+                "recognitionConfigurations": self._objects(document, "recognitionConfigurations"),
                 "metadataPolicies": self._objects(document, "metadataPolicies"),
                 "namingPolicies": (
                     self._objects(document, "namingPolicies")
@@ -3872,34 +3851,16 @@ class ConfigurationObjectService:
             result = ClassificationPreviewService(ClassificationPolicyRegistry(policies)).preview(
                 context, policy_id
             )
-            media_library_ids = {
-                str(item.get("id"))
-                for item in self._canonical_objects(revision.document, "mediaLibraries")
-            }
-            resolved = (
-                bool(result.media_library_id) and result.media_library_id in media_library_ids
-            )
-            warnings = list(result.warnings)
-            if result.media_library_id and not resolved:
-                warnings.append(f"unresolved_media_library:{result.media_library_id}")
             result_document = {
                 "appliedPolicyId": result.policy_id,
                 "recognitionType": result.recognition_type_id,
                 "status": result.status.value,
                 "matchedRuleId": result.matched_rule_id,
                 "matchedRuleName": result.matched_rule_name,
-                "mediaLibraryId": result.media_library_id or None,
-                "mediaLibraryResolved": resolved,
                 "relativePath": result.relative_path or None,
-                "library": result.library,
-                "category": result.category,
-                "subcategory": result.subcategory,
-                "destinationContract": (
-                    "legacy_library_prefix" if result.legacy_destination else "media_library_path"
-                ),
                 "confidence": result.confidence,
                 "matchEvidence": [self._bounded_utf8(value, 384) for value in result.evidence[:32]],
-                "warnings": [self._bounded_utf8(value, 384) for value in warnings[:32]],
+                "warnings": [self._bounded_utf8(value, 384) for value in result.warnings[:32]],
                 "reason": (
                     "no enabled classification rule matched the sample"
                     if result.status.value == "unclassified"
@@ -3909,13 +3870,7 @@ class ConfigurationObjectService:
             next_action = (
                 "adjust the rule conditions or sample, then explicitly rerun classification preview"
                 if result.status.value == "unclassified"
-                else (
-                    "add or correct the MediaLibrary in this Draft, then rerun "
-                    "classification preview"
-                    if not resolved
-                    else "review the classification explanation, then correct and rerun "
-                    "or validate the Draft"
-                )
+                else "review the matched rule and relative path"
             )
             evidence = ClassificationPreviewEvidence(
                 revision.revision_id,
@@ -3995,8 +3950,9 @@ class ConfigurationObjectService:
             raise ValueError("organize authority RecognitionType must be bounded and non-empty")
 
         try:
-            resolver, organize_policies = self._policy_resolution_catalog(revision.document)
-            resolved = resolver.resolve(RecognitionType(recognition_type, recognition_type))
+            resolved, organize_policies = self._resolve_draft_recognition(
+                revision.document, recognition_type
+            )
             policy = organize_policies[resolved.organize_policy_id]
             cleanup_enabled = policy.source_directory_cleanup.mode is not DirectoryCleanupMode.NONE
             overwrite = policy.conflict_strategy is ConflictStrategy.OVERWRITE
@@ -4068,7 +4024,7 @@ class ConfigurationObjectService:
                 failure_category=error.code.value,
                 message=self._bounded_utf8(str(error), 384),
                 next_action=(
-                    "add, enable, deduplicate or repoint the RecognitionTypePolicy in this Draft, "
+                    "correct the recognition configuration and policy references in this Draft, "
                     "then explicitly rerun organize authority"
                 ),
             )
@@ -4126,17 +4082,11 @@ class ConfigurationObjectService:
                 "recognitionTypePolicyId": resolved.type_policy_id,
                 "namingPolicyId": resolved.naming_policy_id,
                 "classificationPolicyId": resolved.classification_policy_id,
-                "mediaLibraryId": classification.media_library_id,
+                "mediaLibraryId": resolved.media_library_id,
                 "mediaLibraryStorageId": str(library.get("storageId", "")),
                 "mediaLibraryRootPath": composition.media_library_root,
                 "classificationRuleId": classification.matched_rule_id,
-                "classificationLibrary": classification.library,
                 "classificationRelativePath": classification.relative_path,
-                "destinationContract": (
-                    "legacy_library_prefix"
-                    if classification.legacy_destination
-                    else "media_library_path"
-                ),
                 "classificationPathContributes": composition.classification_contribution,
                 "namingDirectorySegments": list(naming.directory_segments),
                 "namingFilename": naming.filename,
@@ -4226,8 +4176,7 @@ class ConfigurationObjectService:
         normalized_input: dict[str, object],
         resolution_state: dict[str, object] | None = None,
     ) -> _DestinationResolution:
-        resolver, organize_policies = self._policy_resolution_catalog(document)
-        resolved = resolver.resolve(RecognitionType(recognition_type, recognition_type))
+        resolved, organize_policies = self._resolve_draft_recognition(document, recognition_type)
         if resolution_state is not None:
             resolution_state["resolved"] = resolved
         if "path" in sample:
@@ -4291,17 +4240,17 @@ class ConfigurationObjectService:
             str(value.get("id")): value
             for value in self._canonical_objects(document, "mediaLibraries")
         }
-        library = libraries.get(classification.media_library_id)
-        if library is None:
+        library = libraries.get(resolved.media_library_id)
+        if library is None or not library.get("enabled", True):
             raise _DestinationPreviewFailure(
                 "unresolved_media_library",
-                f"MediaLibrary {classification.media_library_id!r} is unresolved",
+                f"MediaLibrary {resolved.media_library_id!r} is missing or disabled",
             )
         root_path = library.get("rootPath")
         if not isinstance(root_path, str):
             raise _DestinationPreviewFailure(
                 "unsafe_destination",
-                f"MediaLibrary {classification.media_library_id!r}.rootPath is unsafe",
+                f"MediaLibrary {resolved.media_library_id!r}.rootPath is unsafe",
             )
         composition = compose_destination(
             root_path,
@@ -4309,14 +4258,10 @@ class ConfigurationObjectService:
             naming.directory,
             naming.directory_segments,
             naming.filename,
-            classification_library_prefix=classification.destination_prefix,
         )
         if not composition.safe:
             owners = {
-                "mediaLibrary.rootPath": f"MediaLibrary:{classification.media_library_id}",
-                "classification.library": (
-                    f"ClassificationPolicy:{resolved.classification_policy_id}"
-                ),
+                "mediaLibrary.rootPath": f"MediaLibrary:{resolved.media_library_id}",
                 "classification.relativePath": (
                     f"ClassificationPolicy:{resolved.classification_policy_id}"
                 ),
@@ -4431,10 +4376,9 @@ class ConfigurationObjectService:
             str(value.get("id")): value
             for value in self._canonical_objects(revision.document, "storages")
         }
-        storage_ids = [
-            str(resolution.library.get("storageId", "")) for _, resolution in resolutions
-        ]
-        if any(storage_id not in storage_values for storage_id in storage_ids):
+        storage_id = str(resolutions[0][1].library.get("storageId", ""))
+        storage_value = storage_values.get(storage_id)
+        if storage_value is None:
             evidence = self._destination_precheck_failure(
                 revision,
                 actor,
@@ -4446,70 +4390,38 @@ class ConfigurationObjectService:
             )
             return self._save_evidence(evidence, "save_destination_precheck", revision)
 
-        # Provider-neutral pre-flight: a destination Storage that could never be
-        # probed read-only fails before any adapter is constructed.
-        for storage_id in sorted(set(storage_ids)):
-            storage_value = storage_values[storage_id]
-            if storage_value.get("enabled", True) is False:
-                evidence = self._destination_precheck_failure(
-                    revision,
-                    actor,
-                    recognition_type,
-                    normalized_input,
-                    "disabled",
-                    f"destination Storage {storage_id!r} is disabled",
-                    (
-                        "enable the Storage or point the MediaLibrary at an enabled "
-                        "Storage, then rerun precheck"
-                    ),
-                )
-                return self._save_evidence(evidence, "save_destination_precheck", revision)
-            storage_type = str(storage_value.get("type", "")).lower()
-            readiness = self._storage_secret_readiness(
-                storage_type, self._storage_options(storage_value)
-            )
-            if any(entry["state"] == "UNSET" for entry in readiness):
-                evidence = self._destination_precheck_failure(
-                    revision,
-                    actor,
-                    recognition_type,
-                    normalized_input,
-                    "missing_secret",
-                    f"destination Storage {storage_id!r} has an unset secret reference",
-                    (
-                        "set the deployment-owned environment value for the credential "
-                        "reference, then rerun precheck"
-                    ),
-                )
-                return self._save_evidence(evidence, "save_destination_precheck", revision)
-        if len(set(storage_ids)) != 1:
-            labels = ", ".join(
-                f"{storage_id}:{str(storage_values[storage_id].get('type', '')).lower()}"
-                for storage_id in sorted(set(storage_ids))
-            )
-            rows = [row for _, row in sorted(precomposed_rows)] + [
-                self._destination_sample_resolution_row(index, resolution)
-                for index, resolution in sorted(resolutions)
-            ]
-            rows = sorted(rows, key=lambda row: int(row["index"]))
+        if storage_value.get("enabled", True) is False:
             evidence = self._destination_precheck_failure(
                 revision,
                 actor,
                 recognition_type,
                 normalized_input,
-                "multiple_destination_storages",
+                "disabled",
+                f"destination Storage {storage_id!r} is disabled",
                 (
-                    "destination samples route to multiple destination Storages "
-                    f"({labels}); precheck one destination Storage at a time"
+                    "enable the Storage or point the MediaLibrary at an enabled "
+                    "Storage, then rerun precheck"
                 ),
-                (
-                    "narrow the samples to one destination Storage and precheck each "
-                    "destination Storage separately, then rerun"
-                ),
-                result=self._destination_multi_result(len(request_samples), rows, []),
             )
             return self._save_evidence(evidence, "save_destination_precheck", revision)
-        storage_id = storage_ids[0]
+        storage_type = str(storage_value.get("type", "")).lower()
+        readiness = self._storage_secret_readiness(
+            storage_type, self._storage_options(storage_value)
+        )
+        if any(entry["state"] == "UNSET" for entry in readiness):
+            evidence = self._destination_precheck_failure(
+                revision,
+                actor,
+                recognition_type,
+                normalized_input,
+                "missing_secret",
+                f"destination Storage {storage_id!r} has an unset secret reference",
+                (
+                    "set the deployment-owned environment value for the credential "
+                    "reference, then rerun precheck"
+                ),
+            )
+            return self._save_evidence(evidence, "save_destination_precheck", revision)
         if not self._acquire_setup_check():
             return self._destination_precheck_failure(
                 revision,
@@ -4680,6 +4592,7 @@ class ConfigurationObjectService:
                 resolution.resolved.naming_policy_id,
                 resolution.resolved.classification_policy_id,
                 policy,
+                media_library_id=resolution.resolved.media_library_id,
             )
             plan = organizer_application.OrganizePlanner().plan(
                 source_storage_id="destination-precheck-source",
@@ -5125,6 +5038,7 @@ class ConfigurationObjectService:
             resolution.resolved.naming_policy_id,
             resolution.resolved.classification_policy_id,
             policy,
+            media_library_id=resolution.resolved.media_library_id,
         )
         source = f"destination-precheck-source-{index}.mkv"
         plan = organizer_application.OrganizePlanner().plan(
@@ -5245,23 +5159,6 @@ class ConfigurationObjectService:
         }
 
     @staticmethod
-    def _destination_sample_resolution_row(
-        index: int, resolution: _DestinationResolution
-    ) -> dict[str, object]:
-        return {
-            "index": index,
-            "relativeDestination": resolution.composition.relative_destination,
-            "destinationPath": resolution.composition.target,
-            "targetExists": None,
-            "plannerConflicts": [],
-            "projectedOutcome": None,
-            "proposedRelativeDestination": None,
-            "failureCategory": None,
-            "message": None,
-            "nextAction": None,
-        }
-
-    @staticmethod
     def _destination_multi_result(
         sample_count: int,
         items: list[dict[str, object]],
@@ -5287,6 +5184,9 @@ class ConfigurationObjectService:
             ),
             "permission_denied": (
                 "correct availability, permissions or path, then rerun destination precheck"
+            ),
+            "invalid_path": (
+                "correct the relative path or the existing directory, then rerun precheck"
             ),
             "unavailable": ("inspect service health and configuration, then rerun precheck"),
             "timeout": ("wait for the in-flight check to finish, fix availability, then rerun"),
@@ -5402,18 +5302,19 @@ class ConfigurationObjectService:
             message = f"Destination composition failed ({category})"
         return category, message
 
-    def _policy_resolution_catalog(
-        self, document: Mapping[str, object]
-    ) -> tuple[RecognitionTypePolicyResolver, dict[str, OrganizePolicy]]:
-        types = {
-            str(value["id"]): RecognitionType(
-                str(value["id"]),
-                str(value.get("name") or value["id"]),
-                str(value.get("description", "")),
-                bool(value.get("enabled", True)),
+    def _resolve_draft_recognition(
+        self, document: Mapping[str, object], recognition_type: str
+    ) -> tuple[ResolvedRecognitionPolicy, dict[str, OrganizePolicy]]:
+        configurations = [
+            value
+            for value in self._canonical_objects(document, "recognitionConfigurations")
+            if value.get("id") == recognition_type
+        ]
+        if configurations and configurations[0].get("enabled", True) is False:
+            raise PolicyResolutionError(
+                PolicyResolutionErrorCode.RECOGNITION_TYPE_DISABLED,
+                f"recognition configuration {recognition_type!r} is disabled",
             )
-            for value in self._canonical_objects(document, "recognitionTypes")
-        }
         organize_policies = {
             policy.policy_id: policy
             for policy in (
@@ -5421,28 +5322,12 @@ class ConfigurationObjectService:
                 for value in self._canonical_objects(document, "organizePolicies")
             )
         }
-        type_policies: list[RecognitionTypePolicy] = []
-        for value in self._canonical_objects(document, "recognitionTypePolicies"):
-            normalized = self._normalize(ConfigurationObjectKind.RECOGNITION_TYPE_POLICY, value)
-            type_id = str(normalized["recognitionType"])
-            known_type = types.get(type_id, RecognitionType(type_id, type_id))
-            organize_id = str(normalized["organizePolicy"])
-            organize = organize_policies.get(
-                organize_id, OrganizePolicy(organize_id, OrganizeOperationType.MOVE)
-            )
-            type_policies.append(
-                RecognitionTypePolicy(
-                    str(normalized["id"]),
-                    known_type,
-                    str(normalized["metadataPolicy"]),
-                    str(normalized["namingPolicy"]),
-                    str(normalized["classificationPolicy"]),
-                    organize,
-                    str(normalized["name"]),
-                    bool(normalized["enabled"]),
-                    int(normalized["priority"]),
-                )
-            )
+        try:
+            type_policies = recognition_policy_bindings(configurations, organize_policies)
+        except ValueError as error:
+            raise PolicyResolutionError(
+                PolicyResolutionErrorCode.INVALID_POLICY_REFERENCE, str(error)
+            ) from error
 
         def references(section: str) -> dict[str, PolicyReference]:
             return {
@@ -5452,16 +5337,14 @@ class ConfigurationObjectService:
                 for value in self._canonical_objects(document, section)
             }
 
-        return (
-            RecognitionTypePolicyResolver(
-                type_policies,
-                metadata_policies=references("metadataPolicies"),
-                naming_policies=references("namingPolicies"),
-                classification_policies=references("classificationPolicies"),
-                organize_policies={key: PolicyReference(key) for key in organize_policies},
-            ),
-            organize_policies,
+        resolver = RecognitionTypePolicyResolver(
+            type_policies,
+            metadata_policies=references("metadataPolicies"),
+            naming_policies=references("namingPolicies"),
+            classification_policies=references("classificationPolicies"),
+            organize_policies={key: PolicyReference(key) for key in organize_policies},
         )
+        return resolver.resolve(recognition_type), organize_policies
 
     @classmethod
     def _organize_policy(cls, value: Mapping[str, object]) -> OrganizePolicy:
@@ -7393,9 +7276,7 @@ class ConfigurationObjectService:
     # frontend enforce the same bound, so a validated Active section can never
     # fail closed in the browser as malformed.
     _RULES_INVENTORY_LIMITS = {
-        "typeBindings": 8648,
-        "recognitionTypes": 47569,
-        "recognitionRules": 9261,
+        "recognitionConfigurations": 47569,
         "metadataPolicies": 33758,
         "namingPolicies": 95138,
         "classificationPolicies": 47569,
@@ -7403,9 +7284,7 @@ class ConfigurationObjectService:
     }
 
     _RULE_FAMILIES = {
-        "typeBindings": "recognitionTypePolicies",
-        "recognitionTypes": "recognitionTypes",
-        "recognitionRules": "recognitionRules",
+        "recognitionConfigurations": "recognitionConfigurations",
         "metadataPolicies": "metadataPolicies",
         "namingPolicies": "namingPolicies",
         "classificationPolicies": "classificationPolicies",
@@ -7417,9 +7296,6 @@ class ConfigurationObjectService:
     # the application would reject (OrganizePolicy has no enable state) and never
     # implies a family is authored here when it is a later dependent unit.
     _RULE_WORKSPACE_FAMILIES = (
-        "recognitionRules",
-        "typeBindings",
-        "recognitionTypes",
         "metadataPolicies",
         "namingPolicies",
         "classificationPolicies",
@@ -7465,21 +7341,6 @@ class ConfigurationObjectService:
         enum/technical spellings to the operator.
         """
 
-        if family == "typeBindings":
-            return " · ".join(
-                f"{label} {cls._rules_text(item.get(field), 64)}"
-                for label, field in (
-                    ("元数据", "metadataPolicy"),
-                    ("命名", "namingPolicy"),
-                    ("分类", "classificationPolicy"),
-                    ("整理", "organizePolicy"),
-                )
-            )
-        if family == "recognitionRules":
-            return (
-                f"输出 {cls._rules_text(item.get('outputRecognitionType'), 64)} · "
-                f"优先级 {item.get('priority', 0)} · 得分 {item.get('score', 0)}"
-            )
         if family == "metadataPolicies":
             query_type = cls._rules_text(item.get("mediaQueryType") or "auto", 32)
             return " · ".join(
@@ -7524,7 +7385,7 @@ class ConfigurationObjectService:
                 "overwrite": "覆盖",
             }.get(conflict, conflict)
             return f"{operation_label} · 冲突时{conflict_label}"
-        return cls._rules_text(item.get("description") or "识别类型", 240)
+        return cls._rules_text(item.get("description") or "识别配置", 240)
 
     @classmethod
     def _rules_reference_counts(cls, document: Mapping[str, object]) -> dict[tuple[str, str], int]:
@@ -7535,10 +7396,7 @@ class ConfigurationObjectService:
                 key = (family, object_id)
                 counts[key] = counts.get(key, 0) + 1
 
-        for rule in cls._canonical_objects(document, "recognitionRules"):
-            add("recognitionTypes", rule.get("outputRecognitionType"))
-        for binding in cls._canonical_objects(document, "recognitionTypePolicies"):
-            add("recognitionTypes", binding.get("recognitionType"))
+        for binding in cls._canonical_objects(document, "recognitionConfigurations"):
             add("metadataPolicies", binding.get("metadataPolicy"))
             add("namingPolicies", binding.get("namingPolicy"))
             add("classificationPolicies", binding.get("classificationPolicy"))
@@ -7790,125 +7648,18 @@ class ConfigurationObjectService:
                         ),
                     },
                 }
-                if family_name == "typeBindings":
-                    item["recognitionType"] = self._rules_text(value.get("recognitionType"), 64)
-                    item["policyReferences"] = {
-                        key: self._rules_text(value.get(key), 64)
-                        for key in (
-                            "metadataPolicy",
-                            "namingPolicy",
-                            "classificationPolicy",
-                            "organizePolicy",
-                        )
-                    }
                 projected.append(item)
             sections[family_name] = projected
 
-        # Effective enabled bindings drive downstream readiness: a
-        # RecognitionType without an enabled type binding cannot enter the
-        # processing chain, even when every family has configured rows.  The
-        # resolver semantics are reused exactly — disabled bindings are
-        # skipped, a duplicate enabled binding per type is a malformed
-        # snapshot, an enabled binding whose RecognitionType is disabled is not
-        # effective, and an enabled binding that references a missing or
-        # disabled downstream policy cannot resolve — so Overview cannot report
-        # READY while no type has a usable downstream selection.
-        enabled_bindings = [
-            value for value in raw["typeBindings"] if value.get("enabled", True) is not False
-        ]
-        enabled_types = {
-            str(value.get("id"))
-            for value in raw["recognitionTypes"]
-            if value.get("enabled", True) is not False
-        }
-        # OrganizePolicy has no enable state in the domain model, so every
-        # configured organize policy stays usable by reference.
-        reference_catalogs = {
-            "metadataPolicy": {
-                str(value.get("id"))
-                for value in raw["metadataPolicies"]
-                if value.get("enabled", True) is not False
-            },
-            "namingPolicy": {
-                str(value.get("id"))
-                for value in raw["namingPolicies"]
-                if value.get("enabled", True) is not False
-            },
-            "classificationPolicy": {
-                str(value.get("id"))
-                for value in raw["classificationPolicies"]
-                if value.get("enabled", True) is not False
-            },
-            "organizePolicy": {str(value.get("id")) for value in raw["organizePolicies"]},
-        }
-        seen_types: set[str] = set()
-        effective_types: set[str] = set()
-        bound_types: set[str] = set()
-        unresolved: list[str] = []
-        for value in enabled_bindings:
-            type_id = str(value.get("recognitionType"))
-            if type_id in seen_types:
-                return {
-                    **unavailable,
-                    "reason": "malformed",
-                    "actions": self._rules_actions(available=False, reason="malformed"),
-                    "readiness": {"state": "MALFORMED", "gaps": []},
-                }
-            seen_types.add(type_id)
-            if type_id not in enabled_types:
-                continue
-            bound_types.add(type_id)
-            blocked = [
-                f"{field}={value.get(field)}"
-                for field, available in reference_catalogs.items()
-                if str(value.get(field)) not in available
-            ]
-            if blocked:
-                unresolved.append(f"{value.get('id')} ({', '.join(blocked)})")
-                continue
-            effective_types.add(type_id)
-        if counts.get("typeBindings") and effective_types != enabled_types:
-            if counts.get("recognitionTypes") and not effective_types:
-                gap_text.setdefault("typeBindings", []).append(
-                    "No enabled RecognitionType binding resolves to enabled downstream policies"
-                    + (f"; unresolved: {', '.join(sorted(unresolved)[:4])}" if unresolved else "")
-                    + "."
-                )
-                gap_actions["typeBindings"] = (
-                    "Enable one type binding per RecognitionType with enabled Metadata, Naming, "
-                    "Classification and Organize policy references."
-                )
-            elif counts.get("recognitionTypes"):
-                unbound = sorted(enabled_types - bound_types)
-                if unbound:
-                    gap_text.setdefault("typeBindings", []).append(
-                        "Some enabled RecognitionTypes have no enabled binding: "
-                        + ", ".join(unbound[:8])
-                        + ("" if len(unbound) <= 8 else f" and {len(unbound) - 8} more.")
-                    )
-                    gap_actions.setdefault(
-                        "typeBindings",
-                        "Enable one type binding for each listed RecognitionType.",
-                    )
-                if unresolved:
-                    gap_text.setdefault("typeBindings", []).append(
-                        "Some enabled bindings reference disabled or missing downstream policies: "
-                        + ", ".join(sorted(unresolved)[:4])
-                        + ("" if len(unresolved) <= 4 else f" and {len(unresolved) - 4} more.")
-                    )
-                    if "typeBindings" not in gap_actions:
-                        gap_actions["typeBindings"] = (
-                            "Enable or create the referenced Metadata, Naming, Classification and "
-                            "Organize policies."
-                        )
-                    elif unbound:
-                        # Both conditions coexist, so the single bounded next
-                        # action must name both safe corrections rather than
-                        # promising only one of them.
-                        gap_actions["typeBindings"] = (
-                            "Enable the missing type bindings and enable or create the referenced "
-                            "Metadata, Naming, Classification and Organize policies."
-                        )
+        configurations = raw["recognitionConfigurations"]
+        if configurations and not any(
+            item.get("enabled", True)
+            and any(group.get("enabled", True) for group in item["matches"])
+            for item in configurations
+        ):
+            gap_text["recognitionConfigurations"] = ["No enabled recognition match groups."]
+            gap_actions["recognitionConfigurations"] = "Check the recognition configurations."
+
         gaps = [
             {
                 "family": family_name,
@@ -7944,9 +7695,7 @@ class ConfigurationObjectService:
             },
             "overview": {
                 "relationship": [
-                    "RecognitionRule",
-                    "RecognitionType",
-                    "RecognitionTypePolicy",
+                    "RecognitionConfiguration",
                     "MetadataPolicy",
                     "NamingPolicy",
                     "ClassificationPolicy",
@@ -8812,50 +8561,20 @@ class ConfigurationObjectService:
             for item in objects("organizePolicies")
             if item.get("enabled", True) is True
         }
-        type_ids = {
-            str(item.get("id"))
-            for item in objects("recognitionTypes")
-            if item.get("enabled", True) is True
+        classification_ids = {
+            str(item["id"])
+            for item in objects("classificationPolicies")
+            if item.get("enabled", True)
+            and any(rule.get("enabled", True) for rule in item["rules"])
         }
-        for policy in objects("recognitionTypePolicies"):
-            if policy.get("enabled", True) is False:
-                continue
-            if str(policy.get("recognitionType")) not in type_ids:
-                continue
-            if str(policy.get("namingPolicy")) not in naming_ids:
-                continue
-            if str(policy.get("organizePolicy")) not in organize_ids:
-                continue
-            classification_id = str(policy.get("classificationPolicy"))
-            for classification in objects("classificationPolicies"):
-                if str(classification.get("id")) != classification_id:
-                    continue
-                if classification.get("enabled", True) is False:
-                    continue
-                rules = classification.get("rules", [])
-                if any(
-                    isinstance(rule, Mapping)
-                    and cls._classification_rule_library_id(rule) in library_ids
-                    for rule in rules
-                ):
-                    return True
-        return False
-
-    @staticmethod
-    def _classification_rule_library_id(rule: Mapping[str, object]) -> str:
-        """Return the rule's explicit MediaLibrary reference, or an empty string.
-
-        The reference is never inferred from the legacy ``library`` display name:
-        an ambiguous or missing reference must stay visibly unresolved so the
-        operator corrects it, rather than silently resolving to a guessed library.
-        """
-
-        result = rule.get("result")
-        result = result if isinstance(result, Mapping) else rule
-        explicit = result.get("mediaLibraryId")
-        if isinstance(explicit, str) and explicit.strip():
-            return explicit
-        return ""
+        return any(
+            item.get("enabled", True)
+            and item.get("mediaLibraryId") in library_ids
+            and item.get("namingPolicy") in naming_ids
+            and item.get("organizePolicy") in organize_ids
+            and item.get("classificationPolicy") in classification_ids
+            for item in objects("recognitionConfigurations")
+        )
 
     def _strategy_test_document(
         self, revision: ManagedConfigurationRevision
@@ -9183,9 +8902,6 @@ class ConfigurationObjectService:
             ConfigurationObjectKind.STORAGE: cls._STORAGE_FIELDS,
             ConfigurationObjectKind.RESOURCE_LIBRARY: cls._RESOURCE_FIELDS,
             ConfigurationObjectKind.MEDIA_LIBRARY: cls._MEDIA_FIELDS,
-            ConfigurationObjectKind.RECOGNITION_TYPE: cls._RECOGNITION_TYPE_FIELDS,
-            ConfigurationObjectKind.RECOGNITION_RULE: cls._RECOGNITION_RULE_FIELDS,
-            ConfigurationObjectKind.RECOGNITION_TYPE_POLICY: cls._RECOGNITION_TYPE_POLICY_FIELDS,
             ConfigurationObjectKind.METADATA_POLICY: (cls._METADATA_POLICY_FIELDS - {"mediaType"}),
             ConfigurationObjectKind.NAMING_POLICY: cls._NAMING_POLICY_FIELDS,
             ConfigurationObjectKind.CLASSIFICATION_POLICY: cls._CLASSIFICATION_POLICY_FIELDS,
@@ -9452,52 +9168,6 @@ class ConfigurationObjectService:
             if region is not None:
                 result["region"] = region
             return cls._bounded_object(section, result)
-        if kind is ConfigurationObjectKind.RECOGNITION_TYPE:
-            description = value.get("description", "")
-            enabled = value.get("enabled", True)
-            if not isinstance(description, str) or len(description) > 1000:
-                raise ValueError("RecognitionType description must be bounded text")
-            if not isinstance(enabled, bool):
-                raise ValueError("RecognitionType enabled must be boolean")
-            result.update({"description": description, "enabled": enabled})
-            return result
-        if kind is ConfigurationObjectKind.RECOGNITION_RULE:
-            output = value.get("outputRecognitionType")
-            if not isinstance(output, str) or not output.strip() or len(output) > 64:
-                raise ValueError("RecognitionRule outputRecognitionType is required")
-            condition = value.get("condition")
-            cls._recognition_condition(condition)
-            result.update(
-                {
-                    "condition": copy.deepcopy(condition),
-                    "outputRecognitionType": output,
-                    "enabled": cls._bool(value, "enabled", True, "RecognitionRule"),
-                    "priority": cls._int(value, "priority", 0, "RecognitionRule"),
-                    "score": cls._number(value, "score", 1, "RecognitionRule"),
-                    "stopOnMatch": cls._bool(value, "stopOnMatch", False, "RecognitionRule"),
-                    "description": cls._text(value, "description", "", 1000, "RecognitionRule"),
-                }
-            )
-            return cls._bounded_object(section, result)
-        if kind is ConfigurationObjectKind.RECOGNITION_TYPE_POLICY:
-            for field in (
-                "recognitionType",
-                "metadataPolicy",
-                "namingPolicy",
-                "classificationPolicy",
-                "organizePolicy",
-            ):
-                reference = value.get(field)
-                if not isinstance(reference, str) or not reference.strip() or len(reference) > 64:
-                    raise ValueError(f"RecognitionTypePolicy {field} is required")
-                result[field] = reference
-            result.update(
-                {
-                    "enabled": cls._bool(value, "enabled", True, "RecognitionTypePolicy"),
-                    "priority": cls._int(value, "priority", 0, "RecognitionTypePolicy"),
-                }
-            )
-            return cls._bounded_object(section, result)
         if kind is ConfigurationObjectKind.STORAGE:
             storage_type = value.get("type", StorageConfigurationType.LOCAL.value)
             root_input = value.get("rootPath", "")
@@ -9714,46 +9384,16 @@ class ConfigurationObjectService:
                 f"{sorted(unknown)[0]!r}",
             )
 
-        def bounded_string(field: str, *, required: bool = False, maximum: int = 200):
-            raw = result.get(field)
-            if raw is None and not required:
-                return None
-            if (
-                not isinstance(raw, str)
-                or (required and not raw.strip())
-                or len(raw) > maximum
-                or "\x00" in raw
-            ):
-                raise ClassificationError(
-                    ClassificationErrorCode.INVALID_RULE,
-                    f"ClassificationPolicy rules[{index}].result.{field} must be bounded text",
-                )
-            return raw
-
-        media_library_id = bounded_string("mediaLibraryId", required=True, maximum=64)
-        path_value = result.get("path")
-        if isinstance(path_value, list):
-            if not path_value or len(path_value) > 32:
-                raise ClassificationError(
-                    ClassificationErrorCode.UNSAFE_PATH,
-                    f"ClassificationPolicy rules[{index}].result.path must be a bounded path",
-                )
-            path_parts = []
-            for part_index, part in enumerate(path_value):
-                if not isinstance(part, str) or not part.strip() or len(part) > 200:
-                    raise ClassificationError(
-                        ClassificationErrorCode.UNSAFE_PATH,
-                        f"ClassificationPolicy rules[{index}].result.path[{part_index}] is invalid",
-                    )
-                path_parts.append(part)
-            relative_path = "/".join(path_parts)
-        elif isinstance(path_value, str):
-            relative_path = path_value
-            path_parts = path_value.split("/")
-        else:
+        try:
+            relative_path, path_parts = normalize_classification_path(result.get("path"))
+        except ClassificationError as error:
+            raise ClassificationError(
+                error.code, f"ClassificationPolicy rules[{index}].result.path: {error}"
+            ) from error
+        if len(path_parts) > 32 or any(len(part) > 200 for part in path_parts):
             raise ClassificationError(
                 ClassificationErrorCode.UNSAFE_PATH,
-                f"ClassificationPolicy rules[{index}].result.path is required",
+                f"ClassificationPolicy rules[{index}].result.path must be a bounded path",
             )
 
         def condition_strings(field: str) -> tuple[str, ...]:
@@ -9834,7 +9474,6 @@ class ConfigurationObjectService:
             domain = ClassificationRule(
                 rule_id,
                 name,
-                media_library_id or "",
                 relative_path,
                 priority=priority,
                 enabled=enabled,
@@ -9874,7 +9513,6 @@ class ConfigurationObjectService:
             if year_max is not None:
                 normalized_conditions["yearMax"] = year_max
         normalized_result: dict[str, object] = {
-            "mediaLibraryId": media_library_id or "",
             "path": list(path_parts),
         }
         normalized = {
@@ -9888,88 +9526,6 @@ class ConfigurationObjectService:
             "result": normalized_result,
         }
         return domain, normalized
-
-    @classmethod
-    def _recognition_condition(cls, value: object, *, depth: int = 0) -> object:
-        if depth > 16 or not isinstance(value, Mapping):
-            raise ValueError("RecognitionRule condition must be a bounded object")
-        if "field" in value:
-            allowed = {"field", "operator", "value", "caseSensitive"}
-            if unknown := set(value).difference(allowed):
-                raise ValueError(
-                    f"RecognitionRule condition has unsupported field {sorted(unknown)[0]!r}"
-                )
-            field = ConditionField(str(value.get("field", "")))
-            operator = ConditionOperator(str(value.get("operator", "")))
-            raw_value = value.get("value")
-            cls._recognition_condition_value(field, operator, raw_value)
-            AtomicCondition(
-                field,
-                operator,
-                raw_value,
-                cls._bool(value, "caseSensitive", False, "RecognitionRule condition"),
-            )
-            return value
-        allowed = {"operator", "children"}
-        if unknown := set(value).difference(allowed):
-            raise ValueError(
-                f"RecognitionRule condition has unsupported field {sorted(unknown)[0]!r}"
-            )
-        raw_children = value.get("children", [])
-        if not isinstance(raw_children, list) or len(raw_children) > 64:
-            raise ValueError("RecognitionRule condition children must be a bounded array")
-        children = tuple(
-            cls._recognition_condition(child, depth=depth + 1) for child in raw_children
-        )
-        # Domain construction enforces always/not/and/or cardinality.
-        LogicalCondition(LogicalOperator(str(value.get("operator", ""))), children)  # type: ignore[arg-type]
-        return value
-
-    @staticmethod
-    def _recognition_condition_value(
-        field: ConditionField, operator: ConditionOperator, value: object
-    ) -> None:
-        collection_operator = operator in {
-            ConditionOperator.IN,
-            ConditionOperator.NOT_IN,
-            ConditionOperator.BETWEEN,
-            ConditionOperator.CONTAINS_ANY,
-            ConditionOperator.CONTAINS_ALL,
-        }
-        if collection_operator:
-            if not isinstance(value, list) or not value:
-                raise ValueError(
-                    f"RecognitionRule condition {operator.value} requires a non-empty array"
-                )
-            if operator is ConditionOperator.BETWEEN and len(value) != 2:
-                raise ValueError("RecognitionRule condition between requires exactly two bounds")
-            values = value
-        else:
-            if isinstance(value, (list, tuple, set, frozenset)) or value is None:
-                raise ValueError(
-                    f"RecognitionRule condition {operator.value} requires a scalar value"
-                )
-            values = [value]
-        if field in NUMERIC_FIELDS:
-            if any(isinstance(item, bool) or not isinstance(item, (int, float)) for item in values):
-                raise ValueError(
-                    f"RecognitionRule numeric field {field.value} requires numeric values"
-                )
-        elif field in STRING_FIELDS:
-            if any(not isinstance(item, str) for item in values):
-                raise ValueError(
-                    f"RecognitionRule string field {field.value} requires string values"
-                )
-        elif field in COLLECTION_FIELDS:
-            if operator in {ConditionOperator.CONTAINS, ConditionOperator.NOT_CONTAINS}:
-                if not isinstance(value, str):
-                    raise ValueError(
-                        f"RecognitionRule collection field {field.value} requires a string value"
-                    )
-            elif any(not isinstance(item, str) for item in values):
-                raise ValueError(
-                    f"RecognitionRule collection field {field.value} requires string values"
-                )
 
     @staticmethod
     def _bool(value: Mapping[str, object], field: str, default: bool, label: str) -> bool:
@@ -10119,6 +9675,8 @@ class ConfigurationObjectService:
         kind: ConfigurationObjectKind,
         object_id: str,
         document: Mapping[str, object],
+        *,
+        enabled_recognition_only: bool = False,
     ) -> ConfigurationReferenceEvidence:
         collector = _ReferenceEvidenceCollector()
         if kind is ConfigurationObjectKind.STORAGE:
@@ -10140,55 +9698,18 @@ class ConfigurationObjectService:
                                 field="storageId",
                             )
                         )
-        elif kind is ConfigurationObjectKind.MEDIA_LIBRARY:
-            policies = (
-                cls._canonical_objects(document, "classificationPolicies")
-                if "classificationPolicies" in document
-                else []
-            )
-            for policy_index, policy in enumerate(policies):
-                rules = policy.get("rules")
-                if not isinstance(rules, list):
-                    raise ValueError(
-                        f"classificationPolicies[{policy_index}].rules must be an array"
-                    )
-                for rule_index, rule in enumerate(rules):
-                    if not isinstance(rule, Mapping):
-                        raise ValueError(
-                            f"classificationPolicies[{policy_index}].rules[{rule_index}]"
-                            " must be an object"
-                        )
-                    result = rule.get("result", rule)
-                    if "result" in rule and not isinstance(result, Mapping):
-                        raise ValueError(
-                            f"classificationPolicies[{policy_index}].rules[{rule_index}].result"
-                            " must be an object"
-                        )
-                    if isinstance(result, Mapping) and "mediaLibraryId" in result:
-                        media_library_id = cls._required_reference_value(
-                            result.get("mediaLibraryId"),
-                            section="classificationPolicies",
-                            index=policy_index,
-                            field="mediaLibraryId",
-                        )
-                        if media_library_id == object_id:
-                            collector.add(
-                                ConfigurationReferenceItem(
-                                    section="classificationPolicies",
-                                    object_id=str(policy["id"]),
-                                    field="mediaLibraryId",
-                                )
-                            )
         elif kind is ConfigurationObjectKind.RESOURCE_LIBRARY:
-            for rule_index, rule in enumerate(cls._canonical_objects(document, "recognitionRules")):
-                condition = rule.get("condition")
-                if not isinstance(condition, Mapping):
-                    raise ValueError(f"recognitionRules[{rule_index}].condition must be an object")
-                if cls._contains_resource_reference(condition, object_id, rule_index=rule_index):
+            for configuration in cls._canonical_objects(document, "recognitionConfigurations"):
+                if any(
+                    cls._contains_resource_reference(
+                        parse_recognition_condition(group.get("condition")), object_id
+                    )
+                    for group in cls._canonical_objects(configuration, "matches")
+                ):
                     collector.add(
                         ConfigurationReferenceItem(
-                            section="recognitionRules",
-                            object_id=str(rule["id"]),
+                            section="recognitionConfigurations",
+                            object_id=str(configuration["id"]),
                             field="resourceLibraryId",
                         )
                     )
@@ -10207,95 +9728,26 @@ class ConfigurationObjectService:
                             field="resourceLibraryId",
                         )
                     )
-        elif kind is ConfigurationObjectKind.RECOGNITION_TYPE:
-            for section, field in (
-                ("recognitionRules", "outputRecognitionType"),
-                ("recognitionTypePolicies", "recognitionType"),
-            ):
-                for index, item in enumerate(cls._canonical_objects(document, section)):
-                    reference = cls._required_reference_id(
-                        item, section=section, index=index, field=field
-                    )
-                    if reference == object_id:
+        else:
+            field = {
+                ConfigurationObjectKind.MEDIA_LIBRARY: "mediaLibraryId",
+                ConfigurationObjectKind.METADATA_POLICY: "metadataPolicy",
+                ConfigurationObjectKind.NAMING_POLICY: "namingPolicy",
+                ConfigurationObjectKind.CLASSIFICATION_POLICY: "classificationPolicy",
+                ConfigurationObjectKind.ORGANIZE_POLICY: "organizePolicy",
+            }.get(kind)
+            if field is not None:
+                for configuration in cls._canonical_objects(document, "recognitionConfigurations"):
+                    if configuration.get(field) == object_id and (
+                        not enabled_recognition_only or configuration.get("enabled", True)
+                    ):
                         collector.add(
                             ConfigurationReferenceItem(
-                                section=section,
-                                object_id=str(item["id"]),
+                                section="recognitionConfigurations",
+                                object_id=str(configuration["id"]),
                                 field=field,
                             )
                         )
-        elif kind is ConfigurationObjectKind.METADATA_POLICY:
-            for index, item in enumerate(
-                cls._canonical_objects(document, "recognitionTypePolicies")
-            ):
-                reference = cls._required_reference_id(
-                    item,
-                    section="recognitionTypePolicies",
-                    index=index,
-                    field="metadataPolicy",
-                )
-                if reference == object_id:
-                    collector.add(
-                        ConfigurationReferenceItem(
-                            section="recognitionTypePolicies",
-                            object_id=str(item["id"]),
-                            field="metadataPolicy",
-                        )
-                    )
-        elif kind is ConfigurationObjectKind.NAMING_POLICY:
-            for index, item in enumerate(
-                cls._canonical_objects(document, "recognitionTypePolicies")
-            ):
-                reference = cls._required_reference_id(
-                    item,
-                    section="recognitionTypePolicies",
-                    index=index,
-                    field="namingPolicy",
-                )
-                if reference == object_id:
-                    collector.add(
-                        ConfigurationReferenceItem(
-                            section="recognitionTypePolicies",
-                            object_id=str(item["id"]),
-                            field="namingPolicy",
-                        )
-                    )
-        elif kind is ConfigurationObjectKind.CLASSIFICATION_POLICY:
-            for index, item in enumerate(
-                cls._canonical_objects(document, "recognitionTypePolicies")
-            ):
-                reference = cls._required_reference_id(
-                    item,
-                    section="recognitionTypePolicies",
-                    index=index,
-                    field="classificationPolicy",
-                )
-                if reference == object_id:
-                    collector.add(
-                        ConfigurationReferenceItem(
-                            section="recognitionTypePolicies",
-                            object_id=str(item["id"]),
-                            field="classificationPolicy",
-                        )
-                    )
-        elif kind is ConfigurationObjectKind.ORGANIZE_POLICY:
-            for index, item in enumerate(
-                cls._canonical_objects(document, "recognitionTypePolicies")
-            ):
-                reference = cls._required_reference_id(
-                    item,
-                    section="recognitionTypePolicies",
-                    index=index,
-                    field="organizePolicy",
-                )
-                if reference == object_id:
-                    collector.add(
-                        ConfigurationReferenceItem(
-                            section="recognitionTypePolicies",
-                            object_id=str(item["id"]),
-                            field="organizePolicy",
-                        )
-                    )
         return collector.evidence()
 
     @staticmethod
@@ -10324,29 +9776,18 @@ class ConfigurationObjectService:
         )
 
     @classmethod
-    def _contains_resource_reference(
-        cls, value: object, object_id: str, *, rule_index: int
-    ) -> bool:
-        if isinstance(value, Mapping):
-            if value.get("field") in {"resource_library_id", "resourceLibraryId"}:
-                resource_library_id = cls._required_reference_value(
-                    value.get("value"),
-                    section="recognitionRules",
-                    index=rule_index,
-                    field="condition.value",
-                )
-                if resource_library_id == object_id:
-                    return True
-            return any(
-                cls._contains_resource_reference(item, object_id, rule_index=rule_index)
-                for item in value.values()
-            )
-        if isinstance(value, list):
-            return any(
-                cls._contains_resource_reference(item, object_id, rule_index=rule_index)
-                for item in value
-            )
-        return False
+    def _contains_resource_reference(cls, condition: RecognitionCondition, object_id: str) -> bool:
+        if isinstance(condition, AtomicCondition):
+            if condition.field is not ConditionField.RESOURCE_LIBRARY_ID:
+                return False
+            operand = condition.value
+            values = operand if isinstance(operand, list) else [operand]
+            if condition.case_sensitive:
+                return object_id in values
+            return any(value.casefold() == object_id.casefold() for value in values)
+        return any(
+            cls._contains_resource_reference(child, object_id) for child in condition.children
+        )
 
     @staticmethod
     def _select_libraries(

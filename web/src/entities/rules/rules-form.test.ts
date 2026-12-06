@@ -9,50 +9,34 @@ import { formAuthorityPayload } from "../../features/rules/rules-form-fixtures";
 
 const authority = normalizeRuleFormAuthority(formAuthorityPayload);
 
-describe("RecognitionRule initial condition", () => {
-  const candidate = {
-    id: "rule",
-    name: "Rule",
-    outputRecognitionType: "C",
-  };
-
-  it("starts a create draft with an empty AND group", () => {
-    expect(authority.families.recognitionRules.values.condition).toEqual({
-      operator: "and",
-      children: [],
-    });
-  });
-
-  it("requires a child in AND/OR/NOT groups but keeps ALWAYS and atomic conditions", () => {
-    for (const operator of ["and", "or", "not"]) {
-      expect(
-        validateRuleCandidate(
-          "recognitionRules",
-          { ...candidate, condition: { operator, children: [] } },
-          authority,
-        ),
-      ).toEqual([
-        {
-          field: "condition",
-          message: "请至少添加一个条件，或将组合方式改为「始终匹配」。",
-        },
-      ]);
-    }
-    for (const condition of [
-      { operator: "always", children: [] },
-      {
-        operator: "and",
-        children: [{ field: "filename", operator: "equals", value: "Movie" }],
-      },
-      { field: "filename", operator: "equals", value: "Movie" },
+describe("classification relative paths", () => {
+  it("requires a safe path and accepts it without any MediaLibrary selection", () => {
+    const candidate = {
+      id: "classification",
+      name: "Classification",
+      rules: [
+        { id: "movie", conditions: {}, result: { path: "Movies/Chinese" } },
+      ],
+    };
+    expect(
+      validateRuleCandidate("classificationPolicies", candidate, authority),
+    ).toEqual([]);
+    for (const path of [
+      "/Movies",
+      "../Movies",
+      ["Movies/Chinese"],
+      ["Movies", ".."],
     ]) {
       expect(
         validateRuleCandidate(
-          "recognitionRules",
-          { ...candidate, condition },
+          "classificationPolicies",
+          {
+            ...candidate,
+            rules: [{ id: "movie", conditions: {}, result: { path } }],
+          },
           authority,
         ),
-      ).toEqual([]);
+      ).toEqual([expect.objectContaining({ field: "rules[0].path" })]);
     }
   });
 });

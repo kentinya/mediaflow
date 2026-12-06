@@ -101,6 +101,7 @@ class OrganizerRollbackTest(unittest.TestCase):
                 operation,
                 rollback=RollbackPolicy(enabled=rollback),
             ),
+            media_library_id="movies",
         )
         return OrganizePlanner().plan(
             source_storage_id="local",
@@ -110,7 +111,7 @@ class OrganizerRollbackTest(unittest.TestCase):
             type_policy=policy,
             media_library=MediaLibrary("movies", "Movies", "local", "Movies"),
             naming=NamingResult("Film", "Film.mkv", "A", "C"),
-            classification=ClassificationResult("movies", "Animation", "A", "C"),
+            classification=ClassificationResult("Animation", "A", "C"),
         )
 
     @staticmethod

@@ -14,6 +14,7 @@ from mediaflow.application.configuration_snapshot import (
 )
 from mediaflow.application.naming import NamingEngine
 from mediaflow.application.policies import RecognitionTypePolicyResolver
+from mediaflow.application.strategy_test import strategy_runner_from_configuration
 from mediaflow.domain.classification import ClassificationContext
 from mediaflow.domain.configuration_input import reject_retired_configuration_input
 from mediaflow.domain.duplicates import HashMode
@@ -22,6 +23,7 @@ from mediaflow.domain.naming import NamingContext
 from mediaflow.domain.notification import NotificationEventType
 from mediaflow.domain.organizer import OrganizeOperationType
 from mediaflow.domain.parser import ParseResult
+from mediaflow.domain.recognition import RecognitionStatus
 from mediaflow.infrastructure.openlist_storage import OpenListStorage
 from mediaflow.infrastructure.runtime_configuration import (
     load_managed_runtime_configuration,
@@ -57,7 +59,7 @@ class RuntimeStrategyConfigurationTests(unittest.TestCase):
 
     def test_empty_collections_still_require_array_shape(self) -> None:
         invalid = copy.deepcopy(self.document)
-        invalid["recognitionTypes"] = {}
+        invalid["recognitionConfigurations"] = {}
         with self.assertRaises(ValueError):
             load_runtime_configuration(invalid)
 
@@ -117,10 +119,41 @@ class RuntimeStrategyConfigurationTests(unittest.TestCase):
         )
         self.assertEqual(type_policy_c.organize_policy.operation, OrganizeOperationType.COPY)
 
+    def test_configuration_order_priority_scores_and_stop(self) -> None:
+        a, b, c = self.document["recognitionConfigurations"]
+        b["matches"] = []
+        always = {"operator": "always"}
+        a["matches"] = [
+            {"id": "z", "condition": always, "priority": 4, "score": 2},
+            {"id": "a", "condition": always, "priority": 4, "score": 1},
+        ]
+        c["matches"] = [{"id": "z", "condition": always, "priority": 4, "score": 3}]
+
+        def recognize():
+            runtime = load_runtime_configuration(self.document)
+            return (
+                strategy_runner_from_configuration(runtime.strategy).run_path("One.mkv").recognition
+            )
+
+        self.assertEqual(recognize().status, RecognitionStatus.AMBIGUOUS)
+        c["matches"][0]["score"] = 4
+        self.assertEqual(recognize().recognition_type_id, "C")
+        a["matches"][0]["stopOnMatch"] = True
+        stopped = recognize()
+        self.assertEqual(stopped.recognition_type_id, "A")
+        self.assertEqual([match.rule_id for match in stopped.matched_rules], ["z"])
+        a["matches"][0]["stopOnMatch"] = False
+        a["matches"][0]["priority"] = 5
+        self.assertEqual(recognize().recognition_type_id, "A")
+        a["matches"] = []
+        c["enabled"] = False
+        c.pop("metadataPolicy")
+        self.assertEqual(recognize().status, RecognitionStatus.UNRECOGNIZED)
+
     def test_validation_fails_fast_for_invalid_catalogs(self) -> None:
         cases = []
         missing = copy.deepcopy(self.document)
-        missing["recognitionTypePolicies"][0]["namingPolicy"] = "missing"
+        missing["recognitionConfigurations"][0]["namingPolicy"] = "missing"
         cases.append(missing)
         duplicate = copy.deepcopy(self.document)
         duplicate["organizePolicies"].append(copy.deepcopy(duplicate["organizePolicies"][0]))
@@ -333,12 +366,6 @@ class CurrentConfigurationInputTests(unittest.TestCase):
             "legacy template": lambda d: d["namingPolicies"][0].update(
                 movieDirectoryTemplate="{title}"
             ),
-            "classification prefix": lambda d: d["classificationPolicies"][0]["rules"][0][
-                "result"
-            ].update(library="Movies"),
-            "classification category output": lambda d: d["classificationPolicies"][0]["rules"][0][
-                "result"
-            ].update(category="Movies"),
             "job event": lambda d: d["webhooks"][0].update(events=["job.completed"]),
         }
         for label, mutate in cases.items():
@@ -352,24 +379,30 @@ class CurrentConfigurationInputTests(unittest.TestCase):
         self._reject(
             lambda d: d["organizePolicies"][0].update(conflictStrategy="manual", overwrite=True)
         )
-        self._reject(
-            lambda d: d["classificationPolicies"][0]["rules"][0]["result"].update(
-                path=["Movies", "Action"], library="Movies"
-            )
-        )
+
+    def test_runtime_rejects_retired_classification_outputs(self) -> None:
+        for field, value in (
+            ("library", "Movies"),
+            ("category", "Movies"),
+            ("mediaLibraryId", "movies"),
+        ):
+            with self.subTest(field=field):
+                document = copy.deepcopy(self.document)
+                document["classificationPolicies"][0]["rules"][0]["result"][field] = value
+                with self.assertRaisesRegex(ValueError, "result.path"):
+                    load_runtime_configuration(document)
 
     def test_unchanged_historical_object_can_be_carried_by_an_unrelated_edit(self) -> None:
         baseline = copy.deepcopy(self.document)
         baseline["automation"]["staleJobAgeSeconds"] = 3600
-        baseline["classificationPolicies"][0]["rules"][0]["result"]["library"] = "Movies"
         candidate = copy.deepcopy(baseline)
         candidate["historyPath"] = ".mediaflow/changed.jsonl"
         reject_retired_configuration_input(candidate, baseline=baseline)
 
-        changed_rule = copy.deepcopy(baseline)
-        changed_rule["classificationPolicies"][0]["rules"][0]["name"] = "Changed"
+        changed = copy.deepcopy(baseline)
+        changed["automation"]["staleJobAgeSeconds"] = 7200
         with self.assertRaises(ValueError):
-            reject_retired_configuration_input(changed_rule, baseline=baseline)
+            reject_retired_configuration_input(changed, baseline=baseline)
 
 
 if __name__ == "__main__":

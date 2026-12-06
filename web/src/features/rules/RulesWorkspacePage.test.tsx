@@ -62,7 +62,7 @@ function stubRules(
         rulesPayload) as typeof rulesPayload;
       return json({
         active: inventory.active,
-        items: inventory.sections.recognitionTypes.map(
+        items: inventory.sections.recognitionConfigurations.map(
           ({ id, name, enabled }) => ({ id, name, enabled }),
         ),
       });
@@ -95,7 +95,11 @@ function stubRules(
         return json(options.editProjection ?? editProjectionPayload);
       if (method === "GET")
         return json(options.editProjection ?? editProjectionPayload);
-      return json(saveSuccessPayload);
+      return json({
+        ...saveSuccessPayload,
+        family: url.split("/operations/rules/objects/")[1]?.split("/")[0],
+        object: body?.object ?? saveSuccessPayload.object,
+      });
     }
     return json({ error: { code: "not_found", message: "x" } }, 404);
   });
@@ -1747,7 +1751,7 @@ describe("RulesWorkspacePage section state", () => {
     await screen.findByRole("heading", { name: "尚无命名规则配置" });
     // The actionable dependency explanation stays at the empty family it
     // belongs to; no default object or example is generated.
-    expect(screen.getByText(/命名规则可独立创建/)).toBeVisible();
+    expect(screen.getByText(/供识别配置选择目录和文件命名模板/)).toBeVisible();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -2032,7 +2036,7 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "编辑规则 1" }),
     );
-    expect(await within(dialog).findByLabelText("目标媒体库")).toBeVisible();
+    expect(within(dialog).queryByLabelText("目标媒体库")).toBeNull();
     expect(within(dialog).getByLabelText("相对路径")).toBeVisible();
     // The compact list stays a compact inventory beside the editor.
     expect(
@@ -2104,14 +2108,9 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "修正规则 1" }),
     );
-    // The correction route opens the same rule and moves focus onto its first
-    // retained field error (the still-empty target library); the retained path
-    // is visible for correction as well.
     const reopened = await within(dialog).findByLabelText("相对路径");
     expect(reopened).toHaveValue("..");
-    const library = within(dialog).getByLabelText("目标媒体库");
-    expect(library).toHaveFocus();
-    await user.selectOptions(library, "movies");
+    expect(reopened).toHaveFocus();
     const revalidatedPath = await within(dialog).findByLabelText("相对路径");
     await user.clear(revalidatedPath);
     await user.type(revalidatedPath, "电影/华语");
@@ -2219,13 +2218,25 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
       expect(Array.isArray(conditions.mediaType)).toBe(true);
       expect(conditions.mediaTypes).toBeUndefined();
       const result = rule.result as Record<string, unknown>;
-      expect(typeof result.mediaLibraryId).toBe("string");
-      expect(result.mediaLibraryId).not.toBe("");
+      expect(result.mediaLibraryId).toBeUndefined();
+      expect(result.path).toEqual(expect.any(Array));
     }
   });
 
   it("states the same refusal on the copy surface of a Classification policy", async () => {
-    const { calls } = stubRules();
+    const { calls } = stubRules({
+      copyProjection: {
+        ...copyProjectionPayload,
+        family: "classificationPolicies",
+        source: { id: "A", name: "Movie classification" },
+        object: {
+          id: "A-copy",
+          name: "Movie classification copy",
+          enabled: false,
+          rules: [],
+        },
+      },
+    });
     authStore.setToken("rules-token");
     renderApp("/rules?section=classificationPolicies");
     await screen.findByRole("heading", { name: "分类规则" });

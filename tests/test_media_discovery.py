@@ -333,10 +333,9 @@ class _DiscoveryFixture(unittest.TestCase):
             # associate a sidecar.  The fixture therefore publishes the ordinary
             # video rule (every configured video suffix) so an attachment journey
             # starts from a real decided type instead of an invented default.
-            document["recognitionRules"].append(
+            document["recognitionConfigurations"][0]["matches"].append(
                 {
                     "id": "discovery-video-fixture",
-                    "name": "Discovery video fixture",
                     "priority": 200,
                     "score": 100,
                     "stopOnMatch": True,
@@ -345,7 +344,6 @@ class _DiscoveryFixture(unittest.TestCase):
                         "operator": "in",
                         "value": ["mkv", "mp4", "wmv", "avi"],
                     },
-                    "outputRecognitionType": "A",
                 }
             )
         return document
@@ -365,7 +363,7 @@ class _DiscoveryFixture(unittest.TestCase):
         max_provider_requests: int | None = None,
         automatic_threshold: float | None = None,
         confirmation_threshold: float | None = None,
-        recognition_rules: list[dict] | None = None,
+        tv_matches: list[dict] | None = None,
         source_storage=None,
         provider=None,
         second_operator: bool = False,
@@ -395,8 +393,9 @@ class _DiscoveryFixture(unittest.TestCase):
                     policy["automaticThreshold"] = automatic_threshold
                 if confirmation_threshold is not None:
                     policy["confirmationThreshold"] = confirmation_threshold
-        if recognition_rules is not None:
-            document["recognitionRules"] = list(recognition_rules)
+        if tv_matches is not None:
+            for configuration in document["recognitionConfigurations"]:
+                configuration["matches"] = list(tv_matches) if configuration["id"] == "B" else []
         source = _RecordingStorage(
             source_storage
             if source_storage is not None
@@ -933,7 +932,9 @@ class RetainedTaskKernelFilesJourneyTests(_DiscoveryFixture):
             )
         )
         document = self.document()
-        document["recognitionRules"][0]["condition"]["children"][0]["value"] = "library"
+        document["recognitionConfigurations"][0]["matches"][0]["condition"]["children"][0][
+            "value"
+        ] = "library"
         with self.journey(task_scheduling=True, provider=provider) as value:
             self.publish_policy(value, document=document)
 
@@ -1002,7 +1003,9 @@ class RetainedTaskKernelFilesJourneyTests(_DiscoveryFixture):
             )
         )
         document = self.document()
-        document["recognitionRules"][0]["condition"]["children"][0]["value"] = "library"
+        document["recognitionConfigurations"][0]["matches"][0]["condition"]["children"][0][
+            "value"
+        ] = "library"
         with self.journey(task_scheduling=True, provider=provider) as value:
             self.publish_policy(value, document=document)
             status, admitted = self._admit(value, [source_path])

@@ -39,7 +39,10 @@ from mediaflow.infrastructure.local_storage import LocalStorage
 from mediaflow.infrastructure.openlist_storage import OpenListStorage, OpenListStorageConfig
 from mediaflow.infrastructure.s3_storage import S3Provider, S3Storage, S3StorageConfig
 from mediaflow.infrastructure.smb_storage import SMBStorage, SMBStorageConfig
-from mediaflow.infrastructure.strategy_user_configuration import load_strategy_configuration
+from mediaflow.infrastructure.strategy_user_configuration import (
+    RECOGNITION_REFERENCE_SECTIONS,
+    load_strategy_configuration,
+)
 
 
 @dataclass(frozen=True)
@@ -382,17 +385,8 @@ def load_runtime_configuration(document: Any) -> RuntimeConfiguration:
     media_ids = {item.library_id for item in media_libraries}
     if len(media_ids) != len(media_libraries):
         raise ValueError("mediaLibraries IDs must be unique")
-    for policy in loaded.strategy.classification_policies:
-        for rule in policy.rules:
-            if rule.media_library_id not in media_ids:
-                raise ValueError(
-                    f"ClassificationRule {rule.rule_id!r} references unknown "
-                    f"MediaLibrary {rule.media_library_id!r}"
-                )
-    # Constructing the application registries validates templates, duplicate IDs,
-    # recognition outputs, and every RecognitionTypePolicy reference up front.
+    _validate_recognition_references(document)
     strategy_runner_from_configuration(loaded.strategy)
-    _validate_strategy_references(loaded.strategy)
     history_path = str(document.get("historyPath", ".mediaflow/history.jsonl"))
     persistence = document.get("persistence", {})
     if not isinstance(persistence, dict):
@@ -1160,43 +1154,21 @@ def _reference(value: str, available: set[str], label: str) -> None:
         raise ValueError(f"{label} references unknown Storage {value!r}")
 
 
-def _validate_strategy_references(strategy: StrategyTestConfiguration) -> None:
-    type_ids = {item.type_id for item in strategy.recognition_types}
-    metadata_by_id = {item.policy_id: item for item in strategy.metadata_policies}
+def _validate_recognition_references(document: dict) -> None:
     catalogs = {
-        "MetadataPolicy": {item.policy_id for item in strategy.metadata_policies},
-        "NamingPolicy": {item.policy_id for item in strategy.naming_policies},
-        "ClassificationPolicy": {item.policy_id for item in strategy.classification_policies},
-        "OrganizePolicy": {item.policy_id for item in strategy.organize_policies},
+        field: {item["id"]: item for item in _objects(document, section)}
+        for field, section in RECOGNITION_REFERENCE_SECTIONS.items()
     }
-    policy_ids = [item.policy_id for item in strategy.recognition_type_policies]
-    if len(policy_ids) != len(set(policy_ids)):
-        raise ValueError("recognitionTypePolicies IDs must be unique")
-    for rule in strategy.recognition_rules:
-        if rule.output_recognition_type_id not in type_ids:
-            raise ValueError(
-                f"RecognitionRule {rule.rule_id!r} references unknown RecognitionType "
-                f"{rule.output_recognition_type_id!r}"
-            )
-    for policy in strategy.recognition_type_policies:
-        referenced_metadata = metadata_by_id.get(policy.metadata_policy_id)
-        if referenced_metadata is not None and not referenced_metadata.enabled:
-            raise ValueError(
-                f"RecognitionTypePolicy {policy.policy_id!r} references disabled "
-                f"MetadataPolicy {policy.metadata_policy_id!r}"
-            )
-        references = (
-            ("MetadataPolicy", policy.metadata_policy_id),
-            ("NamingPolicy", policy.naming_policy_id),
-            ("ClassificationPolicy", policy.classification_policy_id),
-            ("OrganizePolicy", policy.organize_policy_id),
-        )
-        for label, value in references:
-            if value not in catalogs[label]:
-                raise ValueError(
-                    f"RecognitionTypePolicy {policy.policy_id!r} references unknown "
-                    f"{label} {value!r}"
-                )
+    for configuration in _objects(document, "recognitionConfigurations"):
+        for field, catalog in catalogs.items():
+            reference = configuration.get(field)
+            if reference is None and not configuration.get("enabled", True):
+                continue
+            label = f"recognitionConfigurations[{configuration['id']}].{field}"
+            if not isinstance(reference, str) or reference not in catalog:
+                raise ValueError(f"{label} references an unknown object")
+            if configuration.get("enabled", True) and not catalog[reference].get("enabled", True):
+                raise ValueError(f"{label} references a disabled object: {reference!r}")
 
 
 def _extended_system_settings(document: dict) -> dict[str, Any]:

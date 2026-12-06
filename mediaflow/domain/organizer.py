@@ -83,25 +83,13 @@ def compose_destination(
     naming_directory: str,
     naming_directory_segments: tuple[str, ...],
     naming_filename: str,
-    classification_library_prefix: str | None = None,
 ) -> DestinationComposition:
-    """Compose the final destination under one explicit contract.
-
-    The revised contract is ``MediaLibrary.RootPath + Classification.path +
-    Naming.Directory + Naming.Filename``.  ``classification_library_prefix`` is
-    the legacy destination prefix and is only supplied when a rule still carries
-    the pre-revision contract; a revised rule passes ``None``, so neither the
-    MediaLibrary display name nor its ID can ever contribute a path segment.
-    """
+    """Join the configured library root, classification path and rendered name."""
 
     root = safe_destination_root(media_library_root)
     unsafe: str | None = None
     if root is None:
         unsafe = "mediaLibrary.rootPath"
-    elif classification_library_prefix is not None and unsafe_relative_destination_path(
-        classification_library_prefix
-    ):
-        unsafe = "classification.library"
     elif unsafe_relative_destination_path(classification_relative_path):
         unsafe = "classification.relativePath"
     elif unsafe_relative_destination_path(naming_directory):
@@ -116,11 +104,7 @@ def compose_destination(
     if unsafe is not None:
         return DestinationComposition("", "", "", unsafe)
     assert root is not None
-    prefix_segments = (
-        (classification_library_prefix,) if classification_library_prefix is not None else ()
-    )
     relative = posixpath.join(
-        *prefix_segments,
         classification_relative_path,
         *naming_directory_segments,
         naming_filename,
@@ -129,7 +113,7 @@ def compose_destination(
         root,
         relative,
         posixpath.join(root, relative),
-        classification_contribution=posixpath.join(*prefix_segments, classification_relative_path),
+        classification_contribution=classification_relative_path,
     )
 
 
@@ -410,6 +394,7 @@ class OrganizePlan:
     rollback_policy: RollbackPolicy = field(default_factory=RollbackPolicy)
     source_library_root: str = ""
     source_directory_cleanup: DirectoryCleanupPolicy = field(default_factory=DirectoryCleanupPolicy)
+    media_library_id: str = ""
 
     @property
     def destination(self) -> str:

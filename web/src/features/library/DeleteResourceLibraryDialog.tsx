@@ -4,14 +4,14 @@ import type { RemovalPreviewModel } from "../../entities/library/direct-files";
 import { ModalDialog, SAFETY_NOTE } from "./FileCommandDialogs";
 
 const REFERENCE_SECTIONS = [
-  "recognitionRules",
+  "recognitionConfigurations",
   "automationTaskDefinitions",
 ] as const;
 
 type ReferenceSection = (typeof REFERENCE_SECTIONS)[number];
 
 const REFERENCE_SECTION_LABELS: Readonly<Record<ReferenceSection, string>> = {
-  recognitionRules: "整理规则",
+  recognitionConfigurations: "识别配置",
   automationTaskDefinitions: "自动化定义",
 };
 
@@ -24,7 +24,7 @@ const REFERENCE_ACTIONS: Readonly<
     }
   >
 > = {
-  recognitionRules: {
+  recognitionConfigurations: {
     label: "前往识别配置查看引用",
     destination: "/rules",
   },

@@ -333,7 +333,6 @@ function ReadCondition({
 }
 
 const DESTINATION_LABELS = {
-  ambiguous: "当前配置没有唯一的目标媒体库",
   unconfigured: "未选择媒体库",
   unavailable: "目标媒体库不可用",
 } as const;
@@ -507,11 +506,7 @@ function RecognitionViewSections({
           </div>
           {configuration.bindingState !== "bound" && (
             <div className="mf-unified-empty">
-              <p>
-                {configuration.bindingState === "ambiguous"
-                  ? "当前配置没有唯一的策略绑定。"
-                  : "暂无生效的策略绑定。"}
-              </p>
+              <p>尚未配置全部策略</p>
             </div>
           )}
           <fieldset className="mf-unified-grid mf-recognition-policy-grid">

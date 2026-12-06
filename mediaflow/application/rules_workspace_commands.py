@@ -101,9 +101,6 @@ class _FamilySpec:
 
 
 RULE_FAMILIES: tuple[str, ...] = (
-    "recognitionRules",
-    "typeBindings",
-    "recognitionTypes",
     "metadataPolicies",
     "namingPolicies",
     "classificationPolicies",
@@ -112,13 +109,7 @@ RULE_FAMILIES: tuple[str, ...] = (
 
 
 def rules_family_section(family: str) -> str:
-    """The Active document section one rules family reads and writes.
-
-    ``typeBindings`` is the operator-facing family name; its persisted section
-    is ``recognitionTypePolicies``. Every consumer that resolves a published
-    object from a revision document must go through this mapping so the API
-    projection can never read a section that does not exist.
-    """
+    """Return the document section for a policy family."""
 
     spec = _FAMILY_SPECS.get(family)
     if spec is None:
@@ -147,54 +138,6 @@ def _candidate_fields(spec: _FamilySpec) -> frozenset[str]:
 
 
 _FAMILY_SPECS: dict[str, _FamilySpec] = {
-    "recognitionRules": _FamilySpec(
-        family="recognitionRules",
-        kind=ConfigurationObjectKind.RECOGNITION_RULE,
-        section="recognitionRules",
-        label="RecognitionRule",
-        form_fields=frozenset(
-            {
-                "id",
-                "name",
-                "description",
-                "condition",
-                "outputRecognitionType",
-                "enabled",
-                "priority",
-                "score",
-                "stopOnMatch",
-            }
-        ),
-        supports_enabled=True,
-    ),
-    "typeBindings": _FamilySpec(
-        family="typeBindings",
-        kind=ConfigurationObjectKind.RECOGNITION_TYPE_POLICY,
-        section="recognitionTypePolicies",
-        label="RecognitionTypePolicy",
-        form_fields=frozenset(
-            {
-                "id",
-                "name",
-                "recognitionType",
-                "metadataPolicy",
-                "namingPolicy",
-                "classificationPolicy",
-                "organizePolicy",
-                "enabled",
-                "priority",
-            }
-        ),
-        supports_enabled=True,
-    ),
-    "recognitionTypes": _FamilySpec(
-        family="recognitionTypes",
-        kind=ConfigurationObjectKind.RECOGNITION_TYPE,
-        section="recognitionTypes",
-        label="RecognitionType",
-        form_fields=frozenset({"id", "name", "description", "enabled"}),
-        supports_enabled=True,
-    ),
     "metadataPolicies": _FamilySpec(
         family="metadataPolicies",
         kind=ConfigurationObjectKind.METADATA_POLICY,
@@ -242,27 +185,6 @@ _NAMING_TEMPLATE_FIELDS = (
 # group so its first condition can be added immediately; the other values mirror the
 # normalizer and domain defaults.
 _FORM_DEFAULTS: dict[str, dict[str, object]] = {
-    "recognitionRules": {
-        "name": "",
-        "description": "",
-        "condition": {"operator": "and", "children": []},
-        "outputRecognitionType": "",
-        "enabled": True,
-        "priority": 0,
-        "score": 1,
-        "stopOnMatch": False,
-    },
-    "typeBindings": {
-        "name": "",
-        "recognitionType": "",
-        "metadataPolicy": "",
-        "namingPolicy": "",
-        "classificationPolicy": "",
-        "organizePolicy": "",
-        "enabled": True,
-        "priority": 0,
-    },
-    "recognitionTypes": {"name": "", "description": "", "enabled": True},
     "metadataPolicies": {
         "providerId": "tmdb",
         "mediaQueryType": MediaQueryType.AUTO.value,
@@ -518,10 +440,6 @@ class RulesWorkspaceCommandService:
             )
         self._discard_retired_stored_fields(spec, merged)
         self._validate_form_fields(spec, merged)
-        # Both paths stage the same candidate shape Save accepts, so they apply the
-        # same read-only-key cleanup and legacy-prefix intent semantics.  Without
-        # this the form's own projection could not be analysed at all.
-        self._prepare_candidate(spec, merged, stored)
         composed = self._normalize_or_reject(spec, merged)
         self._validate_references(spec, composed, active.document, object_id)
 
@@ -854,7 +772,6 @@ class RulesWorkspaceCommandService:
                 for item in self._objects._canonical_objects(active.document, section)
             ]
             for family, section in (
-                ("recognitionTypes", "recognitionTypes"),
                 ("metadataPolicies", "metadataPolicies"),
                 ("namingPolicies", "namingPolicies"),
                 ("classificationPolicies", "classificationPolicies"),
@@ -932,7 +849,7 @@ class RulesWorkspaceCommandService:
         if object_id is not None and not ConfigurationObjectService.is_canonical_object_id(
             object_id
         ):
-            self._identifier(_FAMILY_SPECS["recognitionTypes"], object_id, "view")
+            raise ValueError("recognition configuration ID is invalid")
         active = self._require_active_read("recognition configurations")
         identity = {
             "status": "ACTIVE",
@@ -1236,7 +1153,6 @@ class RulesWorkspaceCommandService:
                 )
             self._discard_retired_stored_fields(spec, merged)
             self._validate_form_fields(spec, merged)
-            self._prepare_candidate(spec, merged, stored)
             composed = self._normalize_or_reject(spec, merged)
             self._validate_references(spec, composed, active.document, object_id)
 
@@ -1401,10 +1317,7 @@ class RulesWorkspaceCommandService:
                 stage="compose",
                 durable_state="active_unchanged",
                 side_effects="none",
-                next_action=(
-                    f"choose one of {', '.join(RULE_FAMILIES)}; type bindings and recognition "
-                    "rules are edited on their own surfaces"
-                ),
+                next_action=f"choose one of {', '.join(RULE_FAMILIES)}",
             )
         return spec
 
@@ -1543,62 +1456,7 @@ class RulesWorkspaceCommandService:
             values["id"] = stored.get("id")
         if spec.supports_enabled:
             values.setdefault("enabled", True)
-        if spec.family == "classificationPolicies":
-            values["rules"] = self._classification_rule_projection(values.get("rules"))
         return values
-
-    @staticmethod
-    def _classification_rule_projection(rules: object) -> object:
-        """Project classification rules as the current MediaLibrary plus path.
-
-        A historical rule may still store the retired ``library`` prefix and
-        ``category``/``subcategory`` outputs.  The ordinary editor shows their
-        complete effective relative path and never submits those retired keys
-        again, so opening or cosmetically saving an old policy keeps the same
-        published destination without a separate migration action.
-        """
-
-        if not isinstance(rules, list):
-            return rules
-        projected: list[object] = []
-        for rule in rules:
-            if not isinstance(rule, Mapping):
-                projected.append(copy.deepcopy(rule))
-                continue
-            item = copy.deepcopy(dict(rule))
-            result = item.get("result")
-            if isinstance(result, Mapping):
-                normalized = copy.deepcopy(dict(result))
-                path = normalized.get("path")
-                if isinstance(path, str):
-                    parts = path.split("/")
-                elif isinstance(path, list):
-                    parts = [str(part) for part in path]
-                else:
-                    category = normalized.get("category")
-                    subcategory = normalized.get("subcategory")
-                    parts = (
-                        [str(category), str(subcategory)]
-                        if isinstance(category, str)
-                        and category.strip()
-                        and isinstance(subcategory, str)
-                        and subcategory.strip()
-                        else [str(category)]
-                        if isinstance(category, str) and category.strip()
-                        else []
-                    )
-                prefix = normalized.get("library")
-                if isinstance(prefix, str) and prefix.strip():
-                    parts = [part for part in prefix.split("/") if part] + parts
-                if parts:
-                    normalized["path"] = parts
-                normalized.pop("library", None)
-                normalized.pop("category", None)
-                normalized.pop("subcategory", None)
-                normalized.pop("destinationContract", None)
-                item["result"] = normalized
-            projected.append(item)
-        return projected
 
     @staticmethod
     def _discard_retired_stored_fields(spec: _FamilySpec, merged: dict[str, object]) -> None:
@@ -1632,31 +1490,6 @@ class RulesWorkspaceCommandService:
                     options.setdefault(field, merged.pop(field))
             if options:
                 merged["options"] = options
-
-    @staticmethod
-    def _prepare_candidate(
-        spec: _FamilySpec,
-        merged: dict[str, object],
-        stored: Mapping[str, object] | None,
-    ) -> None:
-        """Drop read-only projections that are not persisted configuration."""
-
-        if spec.family != "classificationPolicies":
-            return
-        submitted_rules = merged.get("rules")
-        if not isinstance(submitted_rules, list):
-            return
-        for index, rule in enumerate(submitted_rules):
-            if not isinstance(rule, Mapping):
-                continue
-            result = rule.get("result")
-            if not isinstance(result, Mapping) or "destinationContract" not in result:
-                continue
-            result_dict = dict(result)
-            result_dict.pop("destinationContract", None)
-            rule_dict = dict(rule)
-            rule_dict["result"] = result_dict
-            submitted_rules[index] = rule_dict
 
     def _normalize_or_reject(
         self, spec: _FamilySpec, value: Mapping[str, object]
@@ -1709,82 +1542,6 @@ class RulesWorkspaceCommandService:
         document: Mapping[str, object],
         object_id: str | None,
     ) -> None:
-        """Reject declared references this deployment cannot honor.
-
-        A MetadataPolicy may only point at a Provider this service can construct, and
-        every ClassificationPolicy rule must name an enabled configured MediaLibrary:
-        both are real runtime authorities, so accepting a dangling reference would let a
-        published Active configuration silently under-deliver downstream.
-
-        """
-
-        if spec.family == "recognitionRules":
-            output = str(value.get("outputRecognitionType") or "")
-            types = {
-                str(item.get("id")): item
-                for item in self._objects._canonical_objects(document, "recognitionTypes")
-            }
-            target = types.get(output)
-            if target is None or target.get("enabled", True) is False:
-                raise RulesWorkspaceSaveError(
-                    "rules_reference_unavailable",
-                    f"RecognitionRule output RecognitionType {output!r} is missing or disabled",
-                    status=409,
-                    object_kind=spec.family,
-                    object_id=_bounded(value.get("id"), MAX_RULES_OBJECT_ID_LENGTH),
-                    stage="reference",
-                    durable_state="active_preserved",
-                    side_effects="none",
-                    next_action="choose an enabled RecognitionType, then save again",
-                )
-            return
-        if spec.family == "typeBindings":
-            refs = {
-                "recognitionType": "recognitionTypes",
-                "metadataPolicy": "metadataPolicies",
-                "namingPolicy": "namingPolicies",
-                "classificationPolicy": "classificationPolicies",
-                "organizePolicy": "organizePolicies",
-            }
-            for field, section in refs.items():
-                catalog = {
-                    str(item.get("id")): item
-                    for item in self._objects._canonical_objects(document, section)
-                }
-                target = catalog.get(str(value.get(field)))
-                if target is None or (
-                    section != "organizePolicies" and target.get("enabled", True) is False
-                ):
-                    raise RulesWorkspaceSaveError(
-                        "rules_reference_unavailable",
-                        f"RecognitionTypePolicy {field} references a missing or disabled object",
-                        status=409,
-                        object_kind=spec.family,
-                        object_id=_bounded(value.get("id"), MAX_RULES_OBJECT_ID_LENGTH),
-                        stage="reference",
-                        durable_state="active_preserved",
-                        side_effects="none",
-                        next_action=f"choose an enabled {field} reference, then save again",
-                    )
-            if value.get("enabled", True) is not False:
-                for item in self._objects._canonical_objects(document, "recognitionTypePolicies"):
-                    if (
-                        str(item.get("id")) != str(value.get("id"))
-                        and item.get("enabled", True) is not False
-                        and str(item.get("recognitionType")) == str(value.get("recognitionType"))
-                    ):
-                        raise RulesWorkspaceSaveError(
-                            "rules_duplicate_enabled_binding",
-                            "only one enabled RecognitionTypePolicy may bind each RecognitionType",
-                            status=409,
-                            object_kind=spec.family,
-                            object_id=_bounded(value.get("id"), MAX_RULES_OBJECT_ID_LENGTH),
-                            stage="reference",
-                            durable_state="active_preserved",
-                            side_effects="none",
-                            next_action="disable or edit the existing binding, then save again",
-                        )
-            return
         if spec.family == "metadataPolicies":
             provider_id = str(value.get("providerId") or "")
             if provider_id not in SUPPORTED_METADATA_PROVIDER_IDS:
@@ -1806,61 +1563,6 @@ class RulesWorkspaceCommandService:
                     ),
                 )
             return
-        if spec.family != "classificationPolicies":
-            return
-        libraries = {
-            str(item.get("id")): item
-            for item in self._objects._canonical_objects(document, "mediaLibraries")
-        }
-        rules = value.get("rules")
-        if not isinstance(rules, list):
-            return
-        for index, rule in enumerate(rules):
-            if not isinstance(rule, Mapping):
-                continue
-            result = rule.get("result")
-            result = result if isinstance(result, Mapping) else rule
-            library_id = result.get("mediaLibraryId")
-            if not isinstance(library_id, str) or not library_id:
-                continue
-            library = libraries.get(library_id)
-            if library is None:
-                raise RulesWorkspaceSaveError(
-                    "rules_reference_unavailable",
-                    (
-                        f"classification rules[{index}] references MediaLibrary {library_id!r} "
-                        "which is not configured in the current Active configuration"
-                    ),
-                    status=409,
-                    object_kind=spec.family,
-                    object_id=_bounded(value.get("id"), MAX_RULES_OBJECT_ID_LENGTH),
-                    stage="reference",
-                    durable_state="active_preserved",
-                    side_effects="none",
-                    next_action=(
-                        "add or correct the MediaLibrary in the media destination settings, "
-                        "or repoint the rule, then save again"
-                    ),
-                )
-            if library.get("enabled", True) is False:
-                raise RulesWorkspaceSaveError(
-                    "rules_reference_disabled",
-                    (
-                        f"classification rules[{index}] references disabled MediaLibrary "
-                        f"{library_id!r}; a destination rule cannot resolve to it"
-                    ),
-                    status=409,
-                    object_kind=spec.family,
-                    object_id=_bounded(value.get("id"), MAX_RULES_OBJECT_ID_LENGTH),
-                    stage="reference",
-                    durable_state="active_preserved",
-                    side_effects="none",
-                    next_action=(
-                        f"enable MediaLibrary {library_id!r} or repoint the rule to an enabled "
-                        "library, then save again"
-                    ),
-                )
-        return
 
     def _validation_next_action(self, validated: ManagedConfigurationRevision) -> str:
         errors = validated.validation_errors

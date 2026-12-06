@@ -55,14 +55,12 @@ def context(
     )
 
 
-def rule(rule_id, path, *, priority=0, library=None, **conditions):
+def rule(rule_id, path, *, priority=0, **conditions):
     return ClassificationRule(
         rule_id,
         rule_id,
-        "movies",
         path,
         priority=priority,
-        library=library,
         **conditions,
     )
 
@@ -108,24 +106,20 @@ class ClassificationEngineTests(unittest.TestCase):
                 ClassificationRule(
                     "tv-series",
                     "TV Series",
-                    "tv",
-                    "Series",
-                    library="TV Shows",
+                    "TV Shows/Series",
                     media_types=(MediaType.TV,),
                 ),
             ),
         )
         result = self.engine.classify(context(media_type=MediaType.TV), policy)
-        self.assertEqual((result.library, result.category), ("TV Shows", "Series"))
-        self.assertTrue(result.legacy_destination)
-        self.assertEqual(result.destination_prefix, "TV Shows")
+        self.assertEqual(result.relative_path, "TV Shows/Series")
 
     def test_anime_higher_priority_wins_animation_conflict(self) -> None:
         configuration = smoke_strategy_configuration()
         policy = configuration.classification_policies[0]
         result = self.engine.classify(context(genres=("Animation",), countries=("JP",)), policy)
         self.assertEqual(result.matched_rule_id, "anime-movie")
-        self.assertEqual(result.category, "Anime")
+        self.assertEqual(result.relative_path, "Anime")
 
     def test_country_language_year_and_keyword_conditions(self) -> None:
         policy = ClassificationPolicy(
@@ -175,7 +169,7 @@ class ClassificationEngineTests(unittest.TestCase):
         policy = ClassificationPolicy("A", "A", (rule("action", "Action", genres=("Action",)),))
         result = self.engine.classify(context(genres=("Comedy",)), policy)
         self.assertEqual(result.status, ClassificationStatus.UNCLASSIFIED)
-        self.assertEqual(result.media_library_id, "")
+        self.assertEqual(result.relative_path, "")
         self.assertIsNone(result.matched_rule_id)
 
     def test_disabled_policy_and_registry_errors(self) -> None:
@@ -201,15 +195,13 @@ class ClassificationEngineTests(unittest.TestCase):
         )
         self.assertEqual(result.policy_id, "A")
         self.assertEqual(result.recognition_type_id, "C")
-        self.assertEqual(result.category, "Anime")
+        self.assertEqual(result.relative_path, "Anime")
 
     def test_invalid_paths_and_ranges_are_rejected(self) -> None:
         with self.assertRaises(ClassificationError):
             rule("bad", "../Bad")
         with self.assertRaises(ClassificationError):
             rule("bad-year", "Bad", year_min=2025, year_max=2020)
-        with self.assertRaises(ClassificationError):
-            rule("bad-legacy", "Bad", library="../Movies")
         with self.assertRaises(ClassificationError):
             rule("empty-path", "")
 
@@ -238,8 +230,8 @@ class ClassificationEngineTests(unittest.TestCase):
         self.assertEqual(result.classification.policy_id, "A")
         self.assertEqual(result.recognition.recognition_type_id, "C")
         self.assertEqual(result.classification.matched_rule_id, "anime-movie")
-        self.assertEqual(result.classification.media_library_id, "movies")
-        self.assertEqual(result.classification.category, "Anime")
+        self.assertEqual(result.policy.media_library_id, "movies")
+        self.assertEqual(result.classification.relative_path, "Anime")
         self.assertTrue(all(count == 0 for count in guard.mutation_calls.values()))
 
 

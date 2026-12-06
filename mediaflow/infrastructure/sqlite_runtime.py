@@ -381,8 +381,8 @@ from mediaflow.infrastructure.sqlite_token_authority import require_live_api_tok
 # stage never reached such a boundary has no row, and the migration backfills
 # nothing: no existing Task, TaskItem, Result, pin, authorization or Job row is
 # rewritten, re-labelled or made executable by the upgrade.
-# Schema 61 marks stores created with the two new token scopes; no older store is migrated.
-SCHEMA_VERSION = 61
+# Schema 62 marks stores with unified recognition configurations.
+SCHEMA_VERSION = 62
 
 # Web accounts, server-side sessions, host-issued one-time codes and scoped API
 # tokens are part of the same runtime store as Tasks.  Only password hashes and
@@ -3679,7 +3679,11 @@ class SQLiteTaskRepository:
                 if classification_policy is None:
                     raise ValueError("the pinned ClassificationPolicy is unavailable")
                 ClassificationReviewService(self).create(
-                    item, strategy.classification, classification_policy, strategy.metadata.identity
+                    item,
+                    strategy.classification,
+                    classification_policy,
+                    strategy.metadata.identity,
+                    media_library_id=type_policy.media_library_id,
                 )
             elif problem == "conflict":
                 from mediaflow.application.conflict_resolution import ConfirmationService

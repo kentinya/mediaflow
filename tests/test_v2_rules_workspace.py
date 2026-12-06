@@ -78,21 +78,17 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual(
             set(body["sections"]),
             {
-                "typeBindings",
-                "recognitionTypes",
-                "recognitionRules",
+                "recognitionConfigurations",
                 "metadataPolicies",
                 "namingPolicies",
                 "classificationPolicies",
                 "organizePolicies",
             },
         )
-        binding_c = next(
-            item for item in body["sections"]["typeBindings"] if item["id"] == "type-C"
+        self.assertEqual(
+            [item["id"] for item in body["sections"]["recognitionConfigurations"]],
+            ["A", "B", "C"],
         )
-        self.assertEqual(binding_c["recognitionType"], "C")
-        self.assertEqual(binding_c["policyReferences"]["namingPolicy"], "A")
-        self.assertEqual(binding_c["policyReferences"]["classificationPolicy"], "A")
         encoded = json.dumps(body).lower()
         for forbidden in ("digest", "revisionid", "token", "password", "authorization", "audit"):
             self.assertNotIn(forbidden, encoded)
@@ -116,9 +112,7 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual(selected["policies"]["namingPolicy"]["id"], "A")
         self.assertEqual(selected["policies"]["classificationPolicy"]["id"], "A")
         expected_rule_ids = [
-            rule["id"]
-            for rule in before.document["recognitionRules"]
-            if rule["outputRecognitionType"] == "C"
+            group["id"] for group in before.document["recognitionConfigurations"][2]["matches"]
         ]
         self.assertTrue(expected_rule_ids)
         self.assertEqual([group["id"] for group in selected["matches"]], expected_rule_ids)
@@ -161,23 +155,16 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual(self.configuration_repository.list_revisions(), revisions)
         self.assertEqual(self.runtime_repository.list_tasks(), tasks)
 
-    def test_recognition_view_preserves_special_identity_and_omits_unknown_condition_fields(
-        self,
-    ) -> None:
+    def test_disabled_incomplete_configuration_reads_its_exact_group(self) -> None:
         def add_config(document):
-            document["recognitionTypes"].append(
-                {"id": "show.A+1", "name": "Another type", "enabled": True}
-            )
-            document["recognitionRules"].append(
+            document["recognitionConfigurations"].append(
                 {
-                    "id": "show.A+1-match",
-                    "name": "Match",
-                    "outputRecognitionType": "show.A+1",
+                    "id": "show.A+1",
+                    "name": "Another type",
                     "enabled": False,
-                    "condition": {
-                        "operator": "always",
-                        "internal": {"note": "not-a-condition-field"},
-                    },
+                    "matches": [
+                        {"id": "read-only", "enabled": False, "condition": {"operator": "always"}}
+                    ],
                 }
             )
 
@@ -190,11 +177,10 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual(status, 200)
         detail = view["object"]
         self.assertEqual(detail["id"], "show.A+1")
-        self.assertTrue(detail["enabled"])
+        self.assertFalse(detail["enabled"])
         self.assertEqual(detail["bindingState"], "unbound")
         self.assertEqual(detail["destination"], {"state": "unconfigured", "library": None})
         self.assertEqual(detail["matches"][0]["condition"], {"operator": "always", "children": []})
-        self.assertNotIn("not-a-condition-field", json.dumps(view))
 
     def test_published_non_ascii_and_punctuation_ids_stay_addressable(self) -> None:
         """Every ID the publication accepts is readable from the same list.
@@ -205,15 +191,9 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         """
 
         def rename_type(document):
-            for item in document["recognitionTypes"]:
+            for item in document["recognitionConfigurations"]:
                 if item["id"] == "C":
                     item["id"] = "特别篇"
-            for item in document["recognitionRules"]:
-                if item["outputRecognitionType"] == "C":
-                    item["outputRecognitionType"] = "特别篇"
-            for item in document["recognitionTypePolicies"]:
-                if item["recognitionType"] == "C":
-                    item["recognitionType"] = "特别篇"
 
         self._activate_document(rename_type)
         before = self.configuration.active()
@@ -260,26 +240,17 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
 
         def rename_types(document):
             renames = {"A": "..", "B": '"2026"', "C": "特别篇"}
-            for item in document["recognitionTypes"]:
+            for item in document["recognitionConfigurations"]:
                 if item["id"] in renames:
                     item["id"] = renames[item["id"]]
-            for item in document["recognitionRules"]:
-                if item["outputRecognitionType"] in renames:
-                    item["outputRecognitionType"] = renames[item["outputRecognitionType"]]
-            for item in document["recognitionTypePolicies"]:
-                if item["recognitionType"] in renames:
-                    item["recognitionType"] = renames[item["recognitionType"]]
-            document["recognitionTypes"].append(
-                {"id": "show.A+1", "name": "Punctuated", "description": "Punctuation only"}
-            )
-            document["recognitionTypePolicies"].append(
+
+            document["recognitionConfigurations"].append(
                 {
-                    "id": "type-punctuated",
-                    "recognitionType": "show.A+1",
-                    "metadataPolicy": "A",
-                    "namingPolicy": "A",
-                    "classificationPolicy": "A",
-                    "organizePolicy": "A",
+                    "id": "show.A+1",
+                    "name": "Punctuated",
+                    "description": "Punctuation only",
+                    "enabled": False,
+                    "matches": [],
                 }
             )
 
@@ -320,19 +291,13 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
             query=f"id={quote(oversized, safe='')}",
         )
         self.assertEqual(status, 400)
-        self.assertEqual(body["error"]["code"], "rules_invalid_request")
+        self.assertEqual(body["error"]["code"], "invalid_request")
 
     def test_reserved_punctuation_ids_read_back_exactly(self) -> None:
         def rename_type(document):
-            for item in document["recognitionTypes"]:
+            for item in document["recognitionConfigurations"]:
                 if item["id"] == "C":
                     item["id"] = ".."
-            for item in document["recognitionRules"]:
-                if item["outputRecognitionType"] == "C":
-                    item["outputRecognitionType"] = ".."
-            for item in document["recognitionTypePolicies"]:
-                if item["recognitionType"] == "C":
-                    item["recognitionType"] = ".."
 
         self._activate_document(rename_type)
         status, index = request(self.api, route=RECOGNITION_CONFIGURATIONS)
@@ -342,14 +307,18 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(view["object"]["id"], "..")
 
-    def test_read_does_not_pick_a_target_when_classification_can_use_two_libraries(self) -> None:
+    def test_shared_classification_reads_distinct_selected_libraries(self) -> None:
         def use_two_targets(document):
-            document["classificationPolicies"][0]["rules"][0]["result"]["mediaLibraryId"] = "tv"
+            document["recognitionConfigurations"][2]["mediaLibraryId"] = "tv"
 
         self._activate_document(use_two_targets)
-        status, view = request(self.api, route=RECOGNITION_CONFIGURATIONS, query="id=C")
-        self.assertEqual(status, 200)
-        self.assertEqual(view["object"]["destination"], {"state": "ambiguous", "library": None})
+        for recognition_id, library_id in (("A", "movies"), ("C", "tv")):
+            status, view = request(
+                self.api, route=RECOGNITION_CONFIGURATIONS, query=f"id={recognition_id}"
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(view["object"]["destination"]["library"]["id"], library_id)
+            self.assertEqual(view["object"]["policies"]["classificationPolicy"]["id"], "A")
 
     def test_summaries_use_searchable_operator_language(self) -> None:
         status, body = request(self.api)
@@ -372,13 +341,6 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
                     self.assertNotIn(english, summary, (family, item["id"], summary))
         # The same stored summary is part of the searchable text, so an
         # operator-facing Chinese phrase reaches the real rows.
-        status, chinese = request(self.api, query=f"q={quote('元数据')}")
-        self.assertEqual(status, 200)
-        self.assertGreater(
-            len(chinese["sections"]["typeBindings"]),
-            0,
-            "type-binding summaries should be searchable in Chinese",
-        )
         status, chinese = request(self.api, query=f"q={quote('条分类规则')}")
         self.assertEqual(status, 200)
         self.assertEqual(
@@ -392,12 +354,18 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         before = self.configuration.active()
         status, body = request(
             self.api,
-            query="family=recognitionTypes&q=Special&enabled=true",
+            query="family=recognitionConfigurations&q=Special&enabled=true",
         )
         self.assertEqual(status, 200)
-        self.assertEqual([item["id"] for item in body["sections"]["recognitionTypes"]], ["C"])
+        self.assertEqual(
+            [item["id"] for item in body["sections"]["recognitionConfigurations"]], ["C"]
+        )
         self.assertTrue(
-            all(not values for key, values in body["sections"].items() if key != "recognitionTypes")
+            all(
+                not values
+                for key, values in body["sections"].items()
+                if key != "recognitionConfigurations"
+            )
         )
         after = self.configuration.active()
         self.assertEqual(
@@ -442,7 +410,7 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
     def test_projection_rejects_malformed_active_sections(self) -> None:
         active = self.configuration.active()
         malformed = copy.deepcopy(active.document)
-        malformed["recognitionRules"] = {"not": "an array"}
+        malformed["recognitionConfigurations"] = {"not": "an array"}
 
         class Managed:
             repository = self.configuration_repository
@@ -470,71 +438,39 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
 
     def test_projection_handles_legal_513_recognition_types(self) -> None:
         def add_types(doc):
-            types = list(doc["recognitionTypes"])
+            types = list(doc["recognitionConfigurations"])
             for i in range(510):
-                types.append({"id": f"x{i:05d}", "name": f"Extra {i}"})
-            doc["recognitionTypes"] = types
+                types.append(
+                    {"id": f"x{i:05d}", "name": f"Extra {i}", "enabled": False, "matches": []}
+                )
+            doc["recognitionConfigurations"] = types
 
         self._activate_document(add_types)
         status, body = request(self.api)
         self.assertEqual(status, 200)
         self.assertTrue(body["available"])
-        self.assertEqual(len(body["sections"]["recognitionTypes"]), 513)
-        self.assertEqual(body["overview"]["counts"]["recognitionTypes"], 513)
+        self.assertEqual(len(body["sections"]["recognitionConfigurations"]), 513)
+        self.assertEqual(body["overview"]["counts"]["recognitionConfigurations"], 513)
 
-    def test_readiness_is_not_ready_when_all_type_bindings_are_disabled(self) -> None:
-        def disable_bindings(doc):
-            for binding in doc["recognitionTypePolicies"]:
-                binding["enabled"] = False
+    def test_readiness_is_partial_when_no_recognition_groups_can_match(self) -> None:
+        def disable_configurations(doc):
+            for configuration in doc["recognitionConfigurations"]:
+                configuration["enabled"] = False
 
-        self._activate_document(disable_bindings)
+        self._activate_document(disable_configurations)
         status, body = request(self.api)
         self.assertEqual(status, 200)
         self.assertTrue(body["available"])
         self.assertEqual(body["readiness"]["state"], "PARTIAL")
-        self.assertEqual(body["overview"]["enabledCounts"]["typeBindings"], 0)
-        binding_gaps = [g for g in body["readiness"]["gaps"] if g["family"] == "typeBindings"]
-        self.assertTrue(len(binding_gaps) > 0)
-        self.assertIn("enabled RecognitionType binding", binding_gaps[0]["message"])
+        self.assertEqual(body["overview"]["enabledCounts"]["recognitionConfigurations"], 0)
+        self.assertEqual(
+            [gap["family"] for gap in body["readiness"]["gaps"]], ["recognitionConfigurations"]
+        )
 
-    def test_readiness_reports_disabled_downstream_reference(self) -> None:
-        def disable_naming(doc):
-            for policy in doc["namingPolicies"]:
-                if policy["id"] == "A":
-                    policy["enabled"] = False
-
-        self._activate_document(disable_naming)
-        status, body = request(self.api)
-        self.assertEqual(status, 200)
-        self.assertEqual(body["readiness"]["state"], "PARTIAL")
-        binding_gaps = [g for g in body["readiness"]["gaps"] if g["family"] == "typeBindings"]
-        self.assertEqual(len(binding_gaps), 1)
-        self.assertIn("namingPolicy=A", binding_gaps[0]["message"])
-        self.assertIn("disabled or missing downstream policies", binding_gaps[0]["message"])
-
-    def test_readiness_gaps_stay_bounded_and_unique_per_family(self) -> None:
-        def add_types(doc):
-            types = list(doc["recognitionTypes"])
-            for i in range(510):
-                types.append({"id": f"x{i:05d}", "name": f"Extra {i}"})
-            doc["recognitionTypes"] = types
-
-        self._activate_document(add_types)
-        body = ConfigurationObjectService(self.configuration).active_rules_workspace()
-        self.assertEqual(body["readiness"]["state"], "PARTIAL")
-        families = [gap["family"] for gap in body["readiness"]["gaps"]]
-        self.assertEqual(len(families), len(set(families)))
-        self.assertLessEqual(len(families), 7)
-        for gap in body["readiness"]["gaps"]:
-            self.assertLessEqual(len(gap["message"]), 320)
-            self.assertLessEqual(len(gap["nextAction"]), 320)
-
-    def test_empty_active_families_report_seven_bounded_onboarding_gaps(self) -> None:
+    def test_empty_active_families_report_five_bounded_onboarding_gaps(self) -> None:
         def empty_families(doc):
             for family in (
-                "recognitionTypes",
-                "recognitionRules",
-                "recognitionTypePolicies",
+                "recognitionConfigurations",
                 "metadataPolicies",
                 "namingPolicies",
                 "classificationPolicies",
@@ -551,9 +487,9 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual(configurations, {"active": body["active"], "items": []})
 
         self.assertEqual(body["readiness"]["state"], "EMPTY")
-        self.assertEqual(len(body["readiness"]["gaps"]), 7)
+        self.assertEqual(len(body["readiness"]["gaps"]), 5)
         self.assertTrue(all(values == [] for values in body["sections"].values()))
-        self.assertEqual(body["overview"]["counts"]["recognitionTypes"], 0)
+        self.assertEqual(body["overview"]["counts"]["recognitionConfigurations"], 0)
 
 
 if __name__ == "__main__":

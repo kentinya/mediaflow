@@ -152,7 +152,6 @@ describe("RulesEditPage edit card", () => {
                 result: {
                   status: "classified",
                   matchedRuleId: "action-movie",
-                  mediaLibraryId: "movies",
                   mediaLibraryResolved: true,
                   relativePath: "电影/华语",
                   destinationContract: "media_library_path",
@@ -278,7 +277,7 @@ describe("RulesEditPage classification save recovery", () => {
                     priority: 10,
                     enabled: true,
                     conditions: { mediaType: ["movie"] },
-                    result: { mediaLibraryId: "movies", path: ["电影"] },
+                    result: { path: ["电影"] },
                   },
                 ],
               },

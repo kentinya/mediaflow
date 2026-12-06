@@ -243,7 +243,6 @@ class _TaskCenterTestCase(unittest.TestCase):
                 ClassificationRule(
                     "rule-1",
                     "Rule 1",
-                    "media-a",
                     "Movies",
                     priority=10,
                 ),
@@ -255,7 +254,9 @@ class _TaskCenterTestCase(unittest.TestCase):
             recognition_type_id="A",
             status=ClassificationStatus.UNCLASSIFIED,
         )
-        review = ClassificationReviewService(self.repository).create(item, result, policy, identity)
+        review = ClassificationReviewService(self.repository).create(
+            item, result, policy, identity, media_library_id="media-a"
+        )
         return review.review_id
 
     def _conflict_problem(self, task_id: str, item_id: str) -> str:

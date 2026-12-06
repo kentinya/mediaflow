@@ -4,7 +4,6 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from mediaflow.application.scan_filters import ObservedSource
-from mediaflow.domain.classification import ClassificationResult, ClassificationStatus
 from mediaflow.domain.library import MediaLibrary, ResourceLibrary
 from mediaflow.domain.scanner import (
     CancellationToken,
@@ -31,7 +30,7 @@ class ResolvedMediaLibrary:
 
 
 class MediaLibraryResolver:
-    """Resolve classification output without knowing concrete Storage types."""
+    """Resolve the recognition configuration’s destination library and Storage."""
 
     def __init__(
         self,
@@ -45,15 +44,11 @@ class MediaLibraryResolver:
                 raise ValueError(f"duplicate MediaLibrary ID {library.library_id!r}")
             self._libraries[library.library_id] = library
 
-    def resolve(self, classification: ClassificationResult) -> ResolvedMediaLibrary:
-        if classification.status is not ClassificationStatus.CLASSIFIED:
-            raise LookupError("classification did not select a MediaLibrary")
+    def resolve(self, media_library_id: str) -> ResolvedMediaLibrary:
         try:
-            library = self._libraries[classification.media_library_id]
+            library = self._libraries[media_library_id]
         except KeyError as error:
-            raise LookupError(
-                f"MediaLibrary {classification.media_library_id!r} is not configured"
-            ) from error
+            raise LookupError(f"MediaLibrary {media_library_id!r} is not configured") from error
         if not library.enabled:
             raise LookupError(f"MediaLibrary {library.library_id!r} is disabled")
         try:

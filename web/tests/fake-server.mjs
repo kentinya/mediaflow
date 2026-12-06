@@ -1614,18 +1614,18 @@ function resourceLibraryReferenceItems(resourceLibraryId, state) {
   }
   if (state.referenceMode === "mixed") {
     return [
-      item("recognitionRules", "movie-library"),
+      item("recognitionConfigurations", "movie-library"),
       item("automationTaskDefinitions", E2E_AUTOMATION_REFERENCE_ID),
     ];
   }
   if (state.referenceMode === "rules") {
-    return [item("recognitionRules", "movie-library")];
+    return [item("recognitionConfigurations", "movie-library")];
   }
   if (state.referenceMode === "none") {
     return [];
   }
   return (E2E_FAKE_REFERENCES.get(resourceLibraryId) ?? 0) > 0
-    ? [item("recognitionRules", "movie-library")]
+    ? [item("recognitionConfigurations", "movie-library")]
     : [];
 }
 
@@ -8676,7 +8676,7 @@ const server = createServer(async (req, res) => {
     }
     sendJson(res, 200, {
       active: inventory.active,
-      items: inventory.sections.recognitionTypes.map(
+      items: inventory.sections.recognitionConfigurations.map(
         ({ id, name, enabled }) => ({ id, name, enabled }),
       ),
     });
@@ -8721,9 +8721,6 @@ const server = createServer(async (req, res) => {
   // the backend grammar, and never re-encoded into a different identity.
   const RULES_OBJECT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:@+ -]{0,63}$/;
   const RULES_OBJECT_FAMILIES = new Set([
-    "recognitionRules",
-    "typeBindings",
-    "recognitionTypes",
     "metadataPolicies",
     "namingPolicies",
     "classificationPolicies",
@@ -17511,7 +17508,7 @@ const server = createServer(async (req, res) => {
       /^\/rules\/edit\/([^/]+)\/([^/]+)$/,
     );
     const rulesEditMatch = decodedPathname.match(
-      /^\/rules\/edit\/(recognitionRules|typeBindings|recognitionTypes|metadataPolicies|namingPolicies|classificationPolicies|organizePolicies)\/([^/]+)$/,
+      /^\/rules\/edit\/(metadataPolicies|namingPolicies|classificationPolicies|organizePolicies)\/([^/]+)$/,
     );
     const isRulesEditEntry =
       rulesEditMatch !== null &&

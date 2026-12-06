@@ -5,7 +5,12 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from mediaflow.application.strategy_test import StrategyTestConfiguration
-from mediaflow.domain.classification import ClassificationPolicy, ClassificationRule
+from mediaflow.domain.classification import (
+    ClassificationPolicy,
+    ClassificationRule,
+    normalize_classification_path,
+)
+from mediaflow.domain.configuration_integrity import MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION
 from mediaflow.domain.duplicates import HashMode, HashPolicy
 from mediaflow.domain.metadata import (
     METADATA_POLICY_CONFIGURATION_FIELDS,
@@ -30,6 +35,7 @@ from mediaflow.domain.organizer import (
     RollbackPolicy,
 )
 from mediaflow.domain.recognition import (
+    NUMERIC_FIELDS,
     AtomicCondition,
     ConditionField,
     ConditionOperator,
@@ -69,20 +75,26 @@ def load_strategy_configuration(
     """Convert user JSON data into the same immutable models used by production services."""
     if not isinstance(document, Mapping):
         raise ValueError("strategy configuration must be a JSON object")
-    if document.get("version", 1) != 1:
+    if document.get("version") != MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION:
         raise ValueError("unsupported strategy configuration version")
+    if {"recognitionTypes", "recognitionRules", "recognitionTypePolicies"} & document.keys():
+        raise ValueError("use recognitionConfigurations for recognition configuration")
     if base is None and not require_complete:
         raise ValueError("strategy configuration requires an explicit base or a complete document")
-    types = tuple(_recognition_type(item) for item in _list(document, "recognitionTypes"))
-    type_by_id = {item.type_id: item for item in types}
-    if len(type_by_id) != len(types):
-        raise ValueError("recognitionTypes IDs must be unique")
-    rules = tuple(_rule(item) for item in _list(document, "recognitionRules"))
+    configurations = _objects(document, "recognitionConfigurations")
+    types = tuple(_recognition_type(item) for item in configurations)
+    _unique(types, lambda item: item.type_id, "recognitionConfigurations")
+    rules = []
+    for configuration, recognition_type in zip(configurations, types, strict=True):
+        groups = _objects(configuration, "matches")
+        _unique(groups, lambda group: _recognition_id(group, "id"), "recognition match")
+        for group in groups:
+            rule = _match_rule(group, recognition_type, len(rules))
+            if recognition_type.enabled:
+                rules.append(rule)
     organize_policies = _organize_policies(document, base, require_complete)
-    organize_by_id = {policy.policy_id: policy for policy in organize_policies}
-    type_policies = tuple(
-        _type_policy(item, type_by_id, organize_by_id, require_complete)
-        for item in _list(document, "recognitionTypePolicies")
+    type_policies = recognition_policy_bindings(
+        configurations, {policy.policy_id: policy for policy in organize_policies}, types=types
     )
     libraries = tuple(
         ResourceLibraryBinding(_string(item, "id"), _resource_display_root(item))
@@ -96,7 +108,7 @@ def load_strategy_configuration(
     return LoadedStrategyConfiguration(
         StrategyTestConfiguration(
             types,
-            rules,
+            tuple(rules),
             type_policies,
             metadata_policies,
             naming_policies,
@@ -169,14 +181,6 @@ def _classification_policies(document, base, required):
 
 
 def parse_classification_policy(item: Mapping[str, Any]) -> ClassificationPolicy:
-    """Parse one classification policy exactly the way runtime loading does.
-
-    Managed configuration checks reuse this reader when they inspect an already
-    accepted revision, so a historical rule keeps its original library prefix,
-    category or flat output while a new submission is still rejected by the
-    object-normalization boundary.
-    """
-
     return ClassificationPolicy(
         _string(item, "id"),
         str(item.get("name") or item["id"]),
@@ -188,11 +192,8 @@ def parse_classification_policy(item: Mapping[str, Any]) -> ClassificationPolicy
 
 
 def _classification_rule(value: Mapping[str, Any]) -> ClassificationRule:
-    nested = "conditions" in value or "result" in value
-    conditions = value.get("conditions", value)
-    result = value.get("result", value)
-    if not isinstance(conditions, Mapping) or not isinstance(result, Mapping):
-        raise ValueError("classification rule conditions/result must be objects")
+    conditions = _object(value, "conditions")
+    result = _object(value, "result")
     allowed_conditions = {
         "mediaType",
         "mediaTypes",
@@ -204,38 +205,22 @@ def _classification_rule(value: Mapping[str, Any]) -> ClassificationRule:
         "yearMax",
         "keywords",
     }
-    unknown_conditions = set(conditions) - allowed_conditions if nested else set()
+    unknown_conditions = set(conditions) - allowed_conditions
     if unknown_conditions:
         raise ValueError(f"unsupported classification conditions: {sorted(unknown_conditions)}")
-    allowed_result = {"mediaLibraryId", "library", "path", "category", "subcategory"}
-    unknown_result = set(result) - allowed_result if nested else set()
-    if unknown_result:
-        raise ValueError(f"unsupported classification result fields: {sorted(unknown_result)}")
-    path_value = result.get("path", value.get("relativePath"))
-    if isinstance(path_value, list):
-        if not all(isinstance(item, str) and item.strip() for item in path_value):
-            raise ValueError("classification result path must contain non-empty strings")
-        relative_path = "/".join(path_value)
-    elif path_value is None or isinstance(path_value, str):
-        relative_path = path_value
-    else:
-        raise ValueError("classification result path must be a string or array")
-    # The legacy prefix is optional.  It is preserved when a document supplies
-    # it, and it is never required and never derived from the library name.
-    library = _optional_string(result, "library", None)
-    if relative_path is None:
-        # Legacy documents that carried only category/subcategory still mean the
-        # same explicit relative path.
-        category = result.get("category")
-        if isinstance(category, str) and category.strip():
-            subcategory = result.get("subcategory")
-            relative_path = (
-                f"{category}/{subcategory}"
-                if isinstance(subcategory, str) and subcategory.strip()
-                else category
-            )
-    if not relative_path:
-        raise ValueError("classification rule result.path is required")
+    supported_fields = {
+        "id",
+        "name",
+        "priority",
+        "enabled",
+        "conditions",
+        "result",
+        "confidence",
+        "description",
+    }
+    if set(value) - supported_fields or set(result) != {"path"}:
+        raise ValueError("classification rule must use conditions and result.path")
+    relative_path, _ = normalize_classification_path(result["path"])
     media_types = conditions.get("mediaType", conditions.get("mediaTypes", []))
     if isinstance(media_types, str):
         media_types = [media_types]
@@ -250,11 +235,9 @@ def _classification_rule(value: Mapping[str, Any]) -> ClassificationRule:
     return ClassificationRule(
         _string(value, "id"),
         str(value.get("name") or value["id"]),
-        _string(result, "mediaLibraryId"),
         relative_path,
         priority=_integer(value, "priority", 0),
         enabled=_boolean(value, "enabled", True),
-        library=library,
         media_types=tuple(
             MediaType(item) for item in _string_list(normalized_conditions, "mediaTypes")
         ),
@@ -483,85 +466,136 @@ def _directory_cleanup_policy(value: Any) -> DirectoryCleanupPolicy:
     )
 
 
+RECOGNITION_REFERENCE_SECTIONS = {
+    "metadataPolicy": "metadataPolicies",
+    "namingPolicy": "namingPolicies",
+    "classificationPolicy": "classificationPolicies",
+    "organizePolicy": "organizePolicies",
+    "mediaLibraryId": "mediaLibraries",
+}
+
+
+def _recognition_id(value: Mapping[str, Any], field: str) -> str:
+    identifier = _string(value, field)
+    if len(identifier) > 64 or any(char in identifier for char in ("/", "\\", "\x00")):
+        raise ValueError(f"recognition configuration {field} must be a valid ID")
+    return identifier
+
+
 def _recognition_type(value: Mapping[str, Any]) -> RecognitionType:
+    supported = {"id", "name", "description", "enabled", "matches", *RECOGNITION_REFERENCE_SECTIONS}
+    name = _string(value, "name")
+    description = value.get("description", "")
+    if set(value) - supported:
+        raise ValueError(
+            f"unsupported recognition configuration fields: {sorted(set(value) - supported)}"
+        )
+    if len(name) > 512 or not isinstance(description, str) or len(description) > 1024:
+        raise ValueError("recognition configuration name or description is too long or invalid")
     return RecognitionType(
-        _string(value, "id"),
-        _string(value, "name"),
-        str(value.get("description", "")),
-        _boolean(value, "enabled", True),
+        _recognition_id(value, "id"), name, description, _boolean(value, "enabled", True)
     )
 
 
-def _rule(value: Mapping[str, Any]) -> RecognitionRule:
+def _match_rule(
+    value: Mapping[str, Any], recognition_type: RecognitionType, order: int
+) -> RecognitionRule:
+    supported = {"id", "condition", "enabled", "priority", "score", "stopOnMatch"}
+    if set(value) - supported:
+        raise ValueError(f"unsupported recognition match fields: {sorted(set(value) - supported)}")
+    group_id = _recognition_id(value, "id")
     return RecognitionRule(
-        _string(value, "id"),
-        _string(value, "name"),
-        parse_recognition_condition(_object(value, "condition")),
-        _string(value, "outputRecognitionType"),
+        group_id,
+        group_id,
+        parse_recognition_condition(value.get("condition")),
+        recognition_type.type_id,
         _boolean(value, "enabled", True),
         _integer(value, "priority", 0),
         _number(value, "score", 1),
         _boolean(value, "stopOnMatch", False),
-        str(value.get("description", "")),
+        match_order=order,
     )
 
 
-def parse_recognition_condition(value: Mapping[str, Any]) -> RecognitionCondition:
-    """Parse one submitted recognition condition into the production domain tree.
-
-    This is the single condition parser shared by the runtime loader and the
-    object-scoped RecognitionRule test, so a submitted rule can never be
-    evaluated by a second, divergent interpretation. It performs no I/O.
-    """
-
+def parse_recognition_condition(value: object, *, depth: int = 0) -> RecognitionCondition:
     if not isinstance(value, Mapping):
-        raise ValueError("recognition condition must be an object")
+        raise ValueError("recognition match condition must be an object")
+    if depth > 16:
+        raise ValueError("recognition match condition is too deeply nested")
     if "field" in value:
-        return AtomicCondition(
-            ConditionField(_string(value, "field")),
-            ConditionOperator(_string(value, "operator")),
-            value.get("value"),
-            _boolean(value, "caseSensitive", False),
-        )
+        if set(value) - {"field", "operator", "value", "caseSensitive"}:
+            raise ValueError("recognition match condition has unsupported atomic fields")
+        field = ConditionField(_string(value, "field"))
+        operator = ConditionOperator(_string(value, "operator"))
+        operand = value.get("value")
+        values = operand if isinstance(operand, list) else [operand]
+        if field in NUMERIC_FIELDS:
+            if not values or any(
+                isinstance(item, bool) or not isinstance(item, (int, float)) for item in values
+            ):
+                raise ValueError(f"recognition condition {field.value} requires numeric values")
+        elif not values or any(not isinstance(item, str) or len(item) > 65536 for item in values):
+            raise ValueError(f"recognition condition {field.value} requires string values")
+        if isinstance(operand, list) and operator not in {
+            ConditionOperator.IN,
+            ConditionOperator.NOT_IN,
+            ConditionOperator.BETWEEN,
+            ConditionOperator.CONTAINS_ANY,
+            ConditionOperator.CONTAINS_ALL,
+        }:
+            raise ValueError(f"recognition condition {operator.value} requires one value")
+        return AtomicCondition(field, operator, operand, _boolean(value, "caseSensitive", False))
+    if set(value) - {"operator", "children"}:
+        raise ValueError("recognition match condition has unsupported logical fields")
     operator = LogicalOperator(_string(value, "operator"))
-    children = tuple(
-        parse_recognition_condition(item) for item in _objects(value, "children", required=False)
+    return LogicalCondition(
+        operator,
+        tuple(
+            parse_recognition_condition(child, depth=depth + 1)
+            for child in _objects(value, "children", required=False)
+        ),
     )
-    return LogicalCondition(operator, children)
 
 
-def _type_policy(value, types, organize_policies, require_complete) -> RecognitionTypePolicy:
-    type_id = _string(value, "recognitionType")
-    try:
-        recognition_type = types[type_id]
-    except KeyError as error:
-        raise ValueError(f"type policy references unknown RecognitionType {type_id!r}") from error
-    organize_id = _string(value, "organizePolicy")
-    organize_policy = organize_policies.get(organize_id)
-    if organize_policy is None and not require_complete and "organizeOperation" in value:
-        organize_policy = OrganizePolicy(
-            organize_id, _organize_operation(str(value["organizeOperation"]))
+def recognition_policy_bindings(
+    configurations: list[Mapping[str, Any]],
+    organize_policies: Mapping[str, OrganizePolicy],
+    *,
+    types: tuple[RecognitionType, ...] | None = None,
+) -> tuple[RecognitionTypePolicy, ...]:
+    bindings = []
+    if types is None:
+        types = tuple(_recognition_type(value) for value in configurations)
+    for value, recognition in zip(configurations, types, strict=True):
+        if not recognition.enabled:
+            continue
+        references = {}
+        for field in RECOGNITION_REFERENCE_SECTIONS:
+            reference = _optional_string(value, field, None)
+            if reference is None:
+                raise ValueError(
+                    f"recognitionConfigurations[{recognition.type_id}].{field} is required"
+                )
+            references[field] = reference
+        organize_id = references["organizePolicy"]
+        if organize_id not in organize_policies:
+            raise ValueError(
+                f"recognitionConfigurations[{recognition.type_id}].organizePolicy "
+                f"references unknown OrganizePolicy {organize_id!r}"
+            )
+        bindings.append(
+            RecognitionTypePolicy(
+                recognition.type_id,
+                recognition,
+                references["metadataPolicy"],
+                references["namingPolicy"],
+                references["classificationPolicy"],
+                organize_policies[organize_id],
+                recognition.name,
+                media_library_id=references["mediaLibraryId"],
+            )
         )
-    if organize_policy is None:
-        raise ValueError(f"RecognitionTypePolicy references unknown OrganizePolicy {organize_id!r}")
-    return RecognitionTypePolicy(
-        _string(value, "id"),
-        recognition_type,
-        _string(value, "metadataPolicy"),
-        _string(value, "namingPolicy"),
-        _string(value, "classificationPolicy"),
-        organize_policy,
-        str(value.get("name", "")),
-        _boolean(value, "enabled", True),
-        _integer(value, "priority", 0),
-    )
-
-
-def _list(document: Mapping[str, Any], key: str) -> list[Mapping[str, Any]]:
-    # Empty business collections are a valid managed runtime envelope.  Keep
-    # the strict array/object validation in _objects so malformed populated
-    # configuration is still rejected by the same parser.
-    return _objects(document, key)
+    return tuple(bindings)
 
 
 def _objects(

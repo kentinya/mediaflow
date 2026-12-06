@@ -1910,7 +1910,7 @@ class ManualOrganizePreviewService:
                     ManualPreviewItemStatus.BLOCKED,
                     plan=self._partial_plan(strategy, item, type_policy),
                     error=strategy.classification_error
-                    or "ClassificationPolicy did not select a MediaLibrary",
+                    or "ClassificationPolicy did not select a relative path",
                     next_action=(
                         "choose a configured classification rule for this source, then rerun "
                         "the analysis"
@@ -1935,14 +1935,14 @@ class ManualOrganizePreviewService:
                 ManualPreviewItemStatus.BLOCKED,
                 plan=self._partial_plan(strategy, item, type_policy),
                 error=strategy.classification_error
-                or "ClassificationPolicy did not select a MediaLibrary",
+                or "ClassificationPolicy did not select a relative path",
                 next_action="open or resolve the linked Classification review, then rerun Preview",
             )
         media_library = next(
             (
                 value
                 for value in runtime.media_libraries
-                if value.library_id == strategy.classification.media_library_id
+                if value.library_id == type_policy.media_library_id and value.enabled
             ),
             None,
         )
@@ -2760,7 +2760,9 @@ class ManualOrganizePreviewService:
             "metadata": self._metadata_document(metadata),
             "naming": self._naming_document(strategy.naming, strategy.naming_error),
             "classification": self._classification_document(
-                strategy.classification, strategy.classification_error
+                strategy.classification,
+                strategy.classification_error,
+                strategy.policy.media_library_id if strategy.policy else None,
             ),
         }
 
@@ -2817,7 +2819,7 @@ class ManualOrganizePreviewService:
         }
 
     @staticmethod
-    def _classification_document(classification, error) -> dict[str, object]:
+    def _classification_document(classification, error, media_library_id) -> dict[str, object]:
         if classification is None:
             return {
                 "available": False,
@@ -2828,7 +2830,7 @@ class ManualOrganizePreviewService:
             "status": classification.status.value,
             "policyId": classification.policy_id,
             "recognitionTypeId": classification.recognition_type_id,
-            "mediaLibraryId": classification.media_library_id,
+            "mediaLibraryId": media_library_id,
             "relativePath": _bounded(classification.relative_path),
             "matchedRuleId": _bounded(classification.matched_rule_id),
             "matchedRuleName": _bounded(classification.matched_rule_name),

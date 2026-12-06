@@ -1,4 +1,7 @@
 {
+  "activeRevisionId": "rules-active-rev-e2e-001",
+  "activeSequence": 1,
+  "activeVersion": 1,
   "inventory": {
     "actions": {
       "classificationPolicies": {
@@ -33,29 +36,13 @@
         "remove": true,
         "toggle": false
       },
-      "recognitionRules": {
-        "blocker": null,
-        "copy": true,
-        "create": true,
-        "edit": true,
-        "remove": true,
-        "toggle": true
-      },
-      "recognitionTypes": {
-        "blocker": null,
-        "copy": true,
-        "create": true,
-        "edit": true,
-        "remove": true,
-        "toggle": true
-      },
-      "typeBindings": {
-        "blocker": null,
-        "copy": true,
-        "create": true,
-        "edit": true,
-        "remove": true,
-        "toggle": true
+      "recognitionConfigurations": {
+        "blocker": "this rules family is not available in the current workspace",
+        "copy": false,
+        "create": false,
+        "edit": false,
+        "remove": false,
+        "toggle": false
       }
     },
     "active": {
@@ -76,23 +63,17 @@
         "metadataPolicies": 3,
         "namingPolicies": 2,
         "organizePolicies": 2,
-        "recognitionRules": 3,
-        "recognitionTypes": 3,
-        "typeBindings": 3
+        "recognitionConfigurations": 3
       },
       "enabledCounts": {
         "classificationPolicies": 2,
         "metadataPolicies": 3,
         "namingPolicies": 2,
         "organizePolicies": 2,
-        "recognitionRules": 3,
-        "recognitionTypes": 3,
-        "typeBindings": 3
+        "recognitionConfigurations": 3
       },
       "relationship": [
-        "RecognitionRule",
-        "RecognitionType",
-        "RecognitionTypePolicy",
+        "RecognitionConfiguration",
         "MetadataPolicy",
         "NamingPolicy",
         "ClassificationPolicy",
@@ -212,50 +193,15 @@
           "summary": "移动 · 冲突时手动处理"
         }
       ],
-      "recognitionRules": [
-        {
-          "description": "",
-          "enabled": true,
-          "id": "movie-library",
-          "name": "Movie resource library",
-          "references": {
-            "impact": "unreferenced",
-            "incoming": 0
-          },
-          "summary": "输出 A · 优先级 100 · 得分 100"
-        },
-        {
-          "description": "",
-          "enabled": true,
-          "id": "special-library",
-          "name": "Special resource library",
-          "references": {
-            "impact": "unreferenced",
-            "incoming": 0
-          },
-          "summary": "输出 C · 优先级 100 · 得分 100"
-        },
-        {
-          "description": "",
-          "enabled": true,
-          "id": "tv-library",
-          "name": "TV resource library",
-          "references": {
-            "impact": "unreferenced",
-            "incoming": 0
-          },
-          "summary": "输出 B · 优先级 100 · 得分 100"
-        }
-      ],
-      "recognitionTypes": [
+      "recognitionConfigurations": [
         {
           "description": "Standard movie library",
           "enabled": true,
           "id": "A",
           "name": "Normal Movie",
           "references": {
-            "impact": "referenced",
-            "incoming": 2
+            "impact": "unreferenced",
+            "incoming": 0
           },
           "summary": "Standard movie library"
         },
@@ -265,8 +211,8 @@
           "id": "B",
           "name": "TV",
           "references": {
-            "impact": "referenced",
-            "incoming": 2
+            "impact": "unreferenced",
+            "incoming": 0
           },
           "summary": "Television library"
         },
@@ -276,66 +222,10 @@
           "id": "C",
           "name": "Special",
           "references": {
-            "impact": "referenced",
-            "incoming": 2
+            "impact": "unreferenced",
+            "incoming": 0
           },
           "summary": "Separately configured special type"
-        }
-      ],
-      "typeBindings": [
-        {
-          "description": "",
-          "enabled": true,
-          "id": "type-A",
-          "name": "type-A",
-          "policyReferences": {
-            "classificationPolicy": "A",
-            "metadataPolicy": "A",
-            "namingPolicy": "A",
-            "organizePolicy": "A"
-          },
-          "recognitionType": "A",
-          "references": {
-            "impact": "unreferenced",
-            "incoming": 0
-          },
-          "summary": "元数据 A · 命名 A · 分类 A · 整理 A"
-        },
-        {
-          "description": "",
-          "enabled": true,
-          "id": "type-B",
-          "name": "type-B",
-          "policyReferences": {
-            "classificationPolicy": "B",
-            "metadataPolicy": "B",
-            "namingPolicy": "B",
-            "organizePolicy": "B"
-          },
-          "recognitionType": "B",
-          "references": {
-            "impact": "unreferenced",
-            "incoming": 0
-          },
-          "summary": "元数据 B · 命名 B · 分类 B · 整理 B"
-        },
-        {
-          "description": "",
-          "enabled": true,
-          "id": "type-C",
-          "name": "type-C",
-          "policyReferences": {
-            "classificationPolicy": "A",
-            "metadataPolicy": "C",
-            "namingPolicy": "A",
-            "organizePolicy": "A"
-          },
-          "recognitionType": "C",
-          "references": {
-            "impact": "unreferenced",
-            "incoming": 0
-          },
-          "summary": "元数据 C · 命名 A · 分类 A · 整理 A"
         }
       ]
     }
@@ -353,24 +243,17 @@
       "metadataPolicies": 3,
       "namingPolicies": 2,
       "organizePolicies": 2,
-      "recognitionRules": 3,
-      "recognitionTypes": 3,
-      "typeBindings": 3
+      "recognitionConfigurations": 3
     },
     "enabledCounts": {
       "classificationPolicies": 2,
       "metadataPolicies": 3,
       "namingPolicies": 2,
       "organizePolicies": 2,
-      "recognitionRules": 3,
-      "recognitionTypes": 3,
-      "typeBindings": 3
+      "recognitionConfigurations": 3
     },
     "gaps": [],
     "reason": null,
     "state": "READY"
-  },
-  "activeRevisionId": "rules-active-rev-e2e-001",
-  "activeSequence": 1,
-  "activeVersion": 1
+  }
 }

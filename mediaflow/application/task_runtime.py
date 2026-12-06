@@ -848,12 +848,13 @@ class PersistentTaskCoordinator:
         policy,
         identity,
         *,
+        media_library_id: str,
         evidence: PipelineEvidence | None = None,
     ) -> None:
         from mediaflow.application.classification_review import ClassificationReviewService
 
         ClassificationReviewService(self.repository).create(
-            item, result, policy, identity, evidence=evidence
+            item, result, policy, identity, media_library_id=media_library_id, evidence=evidence
         )
         self.release_item_lock(item)
 

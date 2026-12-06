@@ -84,4 +84,5 @@ class RecognitionTypePolicyResolver:
             classification_policy_id=policy.classification_policy_id,
             organize_policy_id=policy.organize_policy_id,
             type_policy_id=policy.policy_id,
+            media_library_id=policy.media_library_id,
         )

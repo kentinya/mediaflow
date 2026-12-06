@@ -36,6 +36,7 @@ class OrganizePlannerTest(unittest.TestCase):
             "A",
             "A",
             OrganizePolicy("A", OrganizeOperationType.MOVE),
+            media_library_id="movies",
         )
         return dict(
             source_storage_id="local",
@@ -44,7 +45,7 @@ class OrganizePlannerTest(unittest.TestCase):
             type_policy=policy,
             media_library=MediaLibrary("movies", "Movies", "local", root),
             naming=NamingResult(directory, "Movie (2001).mkv", "A", "A"),
-            classification=ClassificationResult("movies", relative, "A", "A"),
+            classification=ClassificationResult(relative, "A", "A"),
             media_identity=MediaIdentity("tmdb", "129", MediaType.MOVIE, "Movie", year=2001),
         )
 
@@ -64,6 +65,7 @@ class OrganizePlannerTest(unittest.TestCase):
                 "naming-a",
                 "classification-a",
                 OrganizePolicy("move", OrganizeOperationType.MOVE),
+                media_library_id="main",
             )
             plan = OrganizePlanner().plan(
                 source_storage_id="local",
@@ -72,7 +74,7 @@ class OrganizePlannerTest(unittest.TestCase):
                 type_policy=type_policy,
                 media_library=MediaLibrary("main", "Main", "local", "Media"),
                 naming=NamingResult("Special C (2025)", "Special C (2025).mkv"),
-                classification=ClassificationResult("main", "A"),
+                classification=ClassificationResult("A"),
             )
             after = sorted(path.relative_to(root) for path in root.rglob("*"))
             self.assertEqual(before, after)
@@ -137,23 +139,9 @@ class OrganizePlannerTest(unittest.TestCase):
         self.assertEqual("", plan.destination)
         self.assertEqual(ConflictType.INVALID_DESTINATION, plan.conflicts[0].type)
 
-    def test_classification_library_prefix_leads_the_relative_destination(self) -> None:
-        """A legacy result keeps composing its original prefixed target."""
-
-        values = self._inputs(root="Media", relative="其他电影")
-        values["classification"] = ClassificationResult(
-            "movies", "其他电影", "A", "A", library="Movies", legacy_destination=True
-        )
-        plan = OrganizePlanner().plan(**values)
-        self.assertEqual("Movies/其他电影/Movie (2001)/Movie (2001).mkv", plan.relative_destination)
-        self.assertEqual("Media", plan.media_library_root)
-        self.assertEqual("Media/Movies/其他电影/Movie (2001)/Movie (2001).mkv", plan.destination)
-
-    def test_classification_library_prefix_supports_multiple_safe_segments(self) -> None:
+    def test_classification_and_naming_compose_multiple_safe_segments(self) -> None:
         values = self._inputs(root="Media", relative="Series")
-        values["classification"] = ClassificationResult(
-            "movies", "Series", "A", "A", library="TV Shows", legacy_destination=True
-        )
+        values["classification"] = ClassificationResult("TV Shows/Series", "A", "A")
         tv_inputs = dict(values)
         tv_inputs["naming"] = NamingResult(
             "Show (2024)/Season 01",
@@ -172,36 +160,9 @@ class OrganizePlannerTest(unittest.TestCase):
             plan.destination,
         )
 
-    def test_unsafe_classification_library_prefix_fails_closed(self) -> None:
-        for prefix in (
-            "/absolute",
-            "../escape",
-            "a/../b",
-            "back\\slash",
-            "",
-            "double//slash",
-            "dot/./segment",
-            "trailing/",
-            "nul\x00byte",
-        ):
-            with self.subTest(prefix=prefix):
-                values = self._inputs()
-                values["classification"] = ClassificationResult(
-                    "movies", "Animation", "A", "A", library=prefix, legacy_destination=True
-                )
-                plan = OrganizePlanner().plan(**values)
-                self.assertEqual(PlanStatus.INVALID, plan.status)
-                self.assertEqual(PlanOperation.SKIP, plan.operation)
-                self.assertEqual("", plan.destination)
-                self.assertEqual(ConflictType.INVALID_DESTINATION, plan.conflicts[0].type)
-
-    def test_classification_prefix_does_not_change_media_library_resolution(self) -> None:
+    def test_planner_uses_only_the_recognition_library(self) -> None:
         values = self._inputs()
-        values["classification"] = ClassificationResult(
-            "movies", "Animation", "A", "A", library="Somewhere Else", legacy_destination=True
-        )
-        # A different classification.library cannot re-route the plan to a
-        # different MediaLibrary: the configured ID remains the authority.
+        values["classification"] = ClassificationResult("Somewhere Else/Animation", "A", "A")
         with self.assertRaises(PlanningError):
             OrganizePlanner().plan(
                 source_storage_id="local",
@@ -213,8 +174,6 @@ class OrganizePlannerTest(unittest.TestCase):
                 classification=values["classification"],
             )
         plan = OrganizePlanner().plan(**values)
-        # The target Storage comes from the configured MediaLibrary ("movies"
-        # -> its own storage), never from classification.library.
         self.assertEqual("local", plan.target_storage_id)
         self.assertEqual(
             "Somewhere Else/Animation/Movie (2001)/Movie (2001).mkv",
@@ -239,12 +198,11 @@ class OrganizePlannerTest(unittest.TestCase):
                     "A",
                     "A",
                     OrganizePolicy("A", OrganizeOperationType.MOVE),
+                    media_library_id="movies",
                 ),
                 media_library=MediaLibrary("movies", "Movies", "local", "Media"),
                 naming=NamingResult("Movie (2001)", "Movie (2001).mkv", "A", "A"),
-                classification=ClassificationResult(
-                    "movies", "其他电影", "A", "A", library="Movies", legacy_destination=True
-                ),
+                classification=ClassificationResult("Movies/其他电影", "A", "A"),
             )
             execution = OrganizerExecutor().execute(plan, {"local": LocalStorage("local", root)})
             after = sorted(path.relative_to(root) for path in root.rglob("*"))
@@ -298,10 +256,16 @@ class OrganizePlannerTest(unittest.TestCase):
         type_c = RecognitionType("C", "C")
         values["recognition"] = RecognitionResult(type_c, "rule-c")
         values["type_policy"] = RecognitionTypePolicy(
-            "type-c", type_c, "C", "A", "A", OrganizePolicy("A", OrganizeOperationType.MOVE)
+            "type-c",
+            type_c,
+            "C",
+            "A",
+            "A",
+            OrganizePolicy("A", OrganizeOperationType.MOVE),
+            media_library_id="movies",
         )
         values["naming"] = NamingResult("Movie (2001)", "Movie (2001).mkv", "A", "C")
-        values["classification"] = ClassificationResult("movies", "Animation", "A", "C")
+        values["classification"] = ClassificationResult("Animation", "A", "C")
         plan = OrganizePlanner().plan(**values)
         self.assertEqual("C", plan.recognition_type_id)
         self.assertEqual("A", plan.naming_policy_id)
@@ -324,6 +288,7 @@ class OrganizePlannerTest(unittest.TestCase):
                     "A",
                     "A",
                     OrganizePolicy("operation", policy_operation),
+                    media_library_id="movies",
                 )
                 self.assertEqual(expected, OrganizePlanner().plan(**values).operation)
 
@@ -336,6 +301,7 @@ class OrganizePlannerTest(unittest.TestCase):
             "naming-a",
             "classification-a",
             OrganizePolicy("move", OrganizeOperationType.MOVE),
+            media_library_id="movies",
         )
         with self.assertRaises(PlanningError):
             OrganizePlanner().plan(
@@ -345,7 +311,7 @@ class OrganizePlannerTest(unittest.TestCase):
                 type_policy=policy,
                 media_library=MediaLibrary("main", "Main", "target", "/Media"),
                 naming=NamingResult("Movie", "Movie.mkv"),
-                classification=ClassificationResult("main", "A"),
+                classification=ClassificationResult("A"),
             )
 
     def test_executor_defaults_to_dry_run_for_legacy_mutation_operations(self) -> None:

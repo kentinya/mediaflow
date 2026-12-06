@@ -8,24 +8,16 @@ import time
 import unittest
 from contextlib import nullcontext
 from dataclasses import replace
-from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
-from uuid import uuid4
 
 from mediaflow.application.configuration_objects import ConfigurationObjectService
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
 from mediaflow.application.organizer import OrganizePlanner
-from mediaflow.domain.configuration_integrity import (
-    MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION,
-    canonical_document_digest,
-)
 from mediaflow.domain.configuration_management import (
     ConfigurationActivationConflict,
     ConfigurationObjectKind,
     ConfigurationVersionConflict,
-    ManagedConfigurationRevision,
-    ManagedConfigurationStatus,
 )
 from mediaflow.domain.naming import NamingResult
 from mediaflow.domain.organizer import Conflict, ConflictStrategy, ConflictType, PlanStatus
@@ -155,40 +147,24 @@ class ManagedDestinationPrecheckTests(unittest.TestCase):
         )
         return repository, managed, objects, draft
 
-    def test_accepted_legacy_classification_sibling_is_read_by_precheck(self) -> None:
-        """A Base-era sibling rule must not block the shared destination check."""
-
+    def test_c_precheck_uses_its_library_root_with_shared_classification(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "target-private" / "Movies").mkdir(parents=True)
-            database = root / "configuration.sqlite3"
-            document = _canonical_document(self._document(root))
-            document["classificationPolicies"][1]["rules"][0]["result"] = {
-                "mediaLibraryId": "tv",
-                "library": "TV Shows",
-                "path": ["Series"],
-            }
-            now = datetime.now(UTC)
-            with SQLiteConfigurationRepository(database) as repository:
-                accepted = repository.create_revision(
-                    ManagedConfigurationRevision(
-                        str(uuid4()),
-                        1,
-                        ManagedConfigurationStatus.DRAFT,
-                        MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION,
-                        canonical_document_digest(document),
-                        document,
-                        now,
-                        now,
-                    )
+            (root / "target-private" / "Special").mkdir(parents=True)
+            document = self._document(root)
+            document["recognitionConfigurations"][2]["mediaLibraryId"] = "tv"
+            document["mediaLibraries"][1]["rootPath"] = "Special"
+            repository, _, objects, draft = self._open(root, document)
+            try:
+                evidence = self._run(objects, draft)
+                self.assertEqual(evidence.status.value, "completed", evidence)
+                self.assertEqual(evidence.result["mediaLibraryId"], "tv")
+                self.assertTrue(
+                    evidence.result["destinationPath"].startswith("Special/Movies/Action/")
                 )
-                managed = ManagedConfigurationService(repository)
-                objects = ConfigurationObjectService(managed)
-                evidence = self._run(objects, accepted)
-                self.assertEqual(evidence.status.value, "completed")
-                self.assertEqual(evidence.result["mediaLibraryId"], "movies")
-                # The historical sibling keeps its bytes; the check only read it.
-                self.assertEqual(managed.require(accepted.revision_id).document, document)
+                self.assertEqual([], list((root / "target-private" / "Special").iterdir()))
+            finally:
+                repository.close()
 
     def _run(self, objects, draft, sample=None):
         return objects.destination_precheck(
@@ -715,18 +691,14 @@ class ManagedDestinationPrecheckTests(unittest.TestCase):
             (root / "target-private" / "Movies").mkdir(parents=True)
             (root / "source-private").mkdir()
             document = self._document(root)
-            document["mediaLibraries"][1]["rootPath"] = "TV Missing"
+            (root / "target-private" / "Movies" / "Drama").write_text("occupied")
             document["classificationPolicies"][0]["rules"].insert(
                 0,
                 {
-                    "id": "missing-root-movie",
+                    "id": "drama",
                     "priority": 300,
                     "conditions": {"mediaType": ["movie"], "genres": ["Drama"]},
-                    "result": {
-                        "mediaLibraryId": "tv",
-                        "library": "TV Shows",
-                        "path": ["Drama"],
-                    },
+                    "result": {"path": ["Drama"]},
                 },
             )
             fixture_root_paths = [
@@ -801,7 +773,7 @@ class ManagedDestinationPrecheckTests(unittest.TestCase):
                     failing[0]["nextAction"],
                     "correct the destination or conflict policy, then rerun precheck",
                 )
-                self.assertEqual(failing[1]["failureCategory"], "missing_destination_root")
+                self.assertEqual(failing[1]["failureCategory"], "invalid_path")
                 self.assertEqual(evidence.next_action, failing[0]["nextAction"])
             finally:
                 repository.close()
@@ -841,82 +813,6 @@ class ManagedDestinationPrecheckTests(unittest.TestCase):
             ConfigurationObjectService._destination_sample_next_action("invalid_input"),
             "correct the destination or conflict policy, then rerun precheck",
         )
-
-    def test_multiple_destination_storages_is_bounded_failure(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "target-private" / "Movies").mkdir(parents=True)
-            (root / "target-private-2" / "Movies").mkdir(parents=True)
-            (root / "source-private").mkdir()
-            document = self._document(root)
-            document["storages"].append(
-                {
-                    "id": "media-target-2",
-                    "name": "Target 2",
-                    "type": "local",
-                    "rootPath": str(root / "target-private-2"),
-                    "readOnly": False,
-                }
-            )
-            document["mediaLibraries"].append(
-                {
-                    "id": "movies2",
-                    "name": "Movies 2",
-                    "storageId": "media-target-2",
-                    "rootPath": "Movies",
-                    "enabled": True,
-                }
-            )
-            for rule in document["classificationPolicies"][0]["rules"]:
-                if rule["id"] == "japanese-animation":
-                    rule["result"]["mediaLibraryId"] = "movies2"
-                    rule["result"]["path"] = ["Anime"]
-            repository, _, objects, draft = self._open(root, document)
-            try:
-                evidence = objects.destination_precheck(
-                    draft.revision_id,
-                    expected_version=draft.version,
-                    expected_digest=draft.digest,
-                    actor="operator",
-                    recognition_type="C",
-                    samples=[
-                        {
-                            "title": "The Matrix",
-                            "mediaType": "movie",
-                            "year": 1999,
-                            "genres": ["Action"],
-                            "extension": "mkv",
-                        },
-                        {
-                            "title": "Your Name",
-                            "mediaType": "movie",
-                            "year": 2016,
-                            "genres": ["Animation"],
-                            "countries": ["JP"],
-                            "extension": "mkv",
-                        },
-                    ],
-                )
-                self.assertEqual(evidence.status.value, "failed")
-                self.assertEqual(evidence.failure_category, "multiple_destination_storages")
-                self.assertIn("media-target:local", evidence.message)
-                self.assertIn("media-target-2:local", evidence.message)
-                self.assertNotIn(str(root / "target-private-2"), repr(evidence.document()))
-                self.assertIn("one destination Storage", evidence.next_action)
-                result = evidence.result
-                self.assertEqual(result["sampleCount"], 2)
-                self.assertEqual(len(result["items"]), 2)
-                self.assertEqual(result["collisions"], [])
-                self.assertIsNone(result["items"][0]["projectedOutcome"])
-                self.assertIsNone(result["items"][0]["nextAction"])
-                self.assertIsNone(result["items"][1]["nextAction"])
-                self.assertIsNone(result["items"][0]["message"])
-                self.assertIsNone(result["items"][0]["targetExists"])
-                self.assertIsNone(result["items"][0]["proposedRelativeDestination"])
-                self.assertIsNone(result["items"][0]["failureCategory"])
-                self.assertEqual(result["items"][0]["plannerConflicts"], [])
-            finally:
-                repository.close()
 
     def test_single_sample_result_gains_sample_count_items_and_empty_collisions(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -976,18 +872,14 @@ class ManagedDestinationPrecheckTests(unittest.TestCase):
             (root / "target-private" / "Movies").mkdir(parents=True)
             (root / "source-private").mkdir()
             document = self._document(root)
-            document["mediaLibraries"][1]["rootPath"] = "TV Missing"
+            (root / "target-private" / "Movies" / "Drama").write_text("occupied")
             document["classificationPolicies"][0]["rules"].insert(
                 0,
                 {
-                    "id": "missing-root-movie",
+                    "id": "drama",
                     "priority": 300,
                     "conditions": {"mediaType": ["movie"], "genres": ["Drama"]},
-                    "result": {
-                        "mediaLibraryId": "tv",
-                        "library": "TV Shows",
-                        "path": ["Drama"],
-                    },
+                    "result": {"path": ["Drama"]},
                 },
             )
             repository, _, objects, draft = self._open(root, document)
@@ -1027,65 +919,7 @@ class ManagedDestinationPrecheckTests(unittest.TestCase):
             finally:
                 repository.close()
 
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "target-private" / "Movies").mkdir(parents=True)
-            (root / "target-private-2" / "Movies").mkdir(parents=True)
-            (root / "source-private").mkdir()
-            document = self._document(root)
-            document["storages"].append(
-                {
-                    "id": "media-target-2",
-                    "name": "Target 2",
-                    "type": "local",
-                    "rootPath": str(root / "target-private-2"),
-                    "readOnly": False,
-                }
-            )
-            document["mediaLibraries"].append(
-                {
-                    "id": "movies2",
-                    "name": "Movies 2",
-                    "storageId": "media-target-2",
-                    "rootPath": "Movies",
-                    "enabled": True,
-                }
-            )
-            for rule in document["classificationPolicies"][0]["rules"]:
-                if rule["id"] == "japanese-animation":
-                    rule["result"]["mediaLibraryId"] = "movies2"
-                    rule["result"]["path"] = ["Anime"]
-            repository, _, objects, draft = self._open(root, document)
-            try:
-                multiple_storage = objects.destination_precheck(
-                    draft.revision_id,
-                    expected_version=draft.version,
-                    expected_digest=draft.digest,
-                    actor="operator",
-                    recognition_type="C",
-                    samples=[
-                        {
-                            "title": "The Matrix",
-                            "mediaType": "movie",
-                            "year": 1999,
-                            "genres": ["Action"],
-                            "extension": "mkv",
-                        },
-                        {
-                            "title": "Your Name",
-                            "mediaType": "movie",
-                            "year": 2016,
-                            "genres": ["Animation"],
-                            "countries": ["JP"],
-                            "extension": "mkv",
-                        },
-                    ],
-                )
-                rows.extend(multiple_storage.result["items"])
-            finally:
-                repository.close()
-
-        self.assertGreaterEqual(len(rows), 6)
+        self.assertEqual(len(rows), 4)
         for row in rows:
             self.assertEqual(tuple(row.keys()), expected)
         self.assertTrue(
@@ -1098,10 +932,6 @@ class ManagedDestinationPrecheckTests(unittest.TestCase):
             any(row["failureCategory"] is None and row["nextAction"] is None for row in rows)
         )
         self.assertEqual(single.status.value, "completed")
-        self.assertEqual(
-            multiple_storage.failure_category,
-            "multiple_destination_storages",
-        )
 
     def test_multi_sample_all_ready_verdict_is_ready_not_inflated(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1767,13 +1597,8 @@ class ManagedDestinationPrecheckTests(unittest.TestCase):
         variants = []
         missing = example_document()
         variants.append((missing, "missing", "missing_type_policy"))
-        duplicate = example_document()
-        duplicate["recognitionTypePolicies"].append(
-            {**copy.deepcopy(duplicate["recognitionTypePolicies"][2]), "id": "type-C-copy"}
-        )
-        variants.append((duplicate, "C", "duplicate_type_policy"))
         disabled = example_document()
-        disabled["recognitionTypes"][2]["enabled"] = False
+        disabled["recognitionConfigurations"][2]["enabled"] = False
         variants.append((disabled, "C", "recognition_type_disabled"))
         disabled_policy = example_document()
         next(value for value in disabled_policy["metadataPolicies"] if value["id"] == "C")[
@@ -1781,14 +1606,10 @@ class ManagedDestinationPrecheckTests(unittest.TestCase):
         ] = False
         variants.append((disabled_policy, "C", "policy_disabled"))
         dangling = example_document()
-        dangling["recognitionTypePolicies"][2]["namingPolicy"] = "absent"
+        dangling["recognitionConfigurations"][2]["namingPolicy"] = "absent"
         variants.append((dangling, "C", "invalid_policy_reference"))
         unresolved = example_document()
-        next(
-            value
-            for value in unresolved["classificationPolicies"][0]["rules"]
-            if value["id"] == "action-movie"
-        )["result"]["mediaLibraryId"] = "absent"
+        unresolved["recognitionConfigurations"][2]["mediaLibraryId"] = "absent"
         variants.append((unresolved, "C", "unresolved_media_library"))
         unsafe = example_document()
         unsafe["mediaLibraries"][0]["rootPath"] = "../Movies"
@@ -1826,7 +1647,7 @@ class ManagedDestinationPrecheckTests(unittest.TestCase):
             (root / "target-private" / "Movies").mkdir(parents=True)
             (root / "source-private").mkdir()
             bad = self._document(root)
-            bad["recognitionTypePolicies"][2]["namingPolicy"] = "absent"
+            bad["recognitionConfigurations"][2]["namingPolicy"] = "absent"
             repository, _, objects, draft = self._open(root, bad)
             try:
                 with patch.object(

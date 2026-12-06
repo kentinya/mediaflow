@@ -119,6 +119,7 @@ async function request<T>(
   // it is reported as an unfinished check to rerun, never as an unknown
   // configuration write that must be reconciled before any action.
   readOnlyCheck = false,
+  read: (response: Response) => Promise<T> = (response) => response.json(),
 ): Promise<T> {
   const method = init.method ?? "GET";
   const isMutation = method !== "GET" && method !== "HEAD" && !readOnlyCheck;
@@ -138,7 +139,7 @@ async function request<T>(
   if (response.status === 403) throw new ConfigurationApiError("forbidden");
   if (response.ok) {
     try {
-      return (await response.json()) as T;
+      return await read(response);
     } catch {
       // A 2xx means the server accepted the write, but the unreadable result
       // still cannot be reported as a verified success.
@@ -262,17 +263,19 @@ export const exportConfigurationPackage = (
   revisionId?: string,
   fetchImpl?: FetchLike,
 ) =>
-  request<Record<string, unknown>>(
+  request<string>(
     token,
     `/api/configuration/packages/export/configuration${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ""}`,
     {},
     fetchImpl,
+    false,
+    (response) => response.text(),
   );
 
 /** Validate and publish one exported configuration package. */
 export const importConfigurationPackage = (
   token: string | null,
-  packageValue: Record<string, unknown>,
+  packageJson: string,
   submissionId?: string,
   fetchImpl?: FetchLike,
 ) =>
@@ -281,10 +284,7 @@ export const importConfigurationPackage = (
     "/api/configuration/packages",
     {
       method: "POST",
-      body: JSON.stringify({
-        package: packageValue,
-        ...(submissionId === undefined ? {} : { submissionId }),
-      }),
+      body: `{"package":${packageJson}${submissionId === undefined ? "" : `,"submissionId":${JSON.stringify(submissionId)}`}}`,
     },
     fetchImpl,
   );

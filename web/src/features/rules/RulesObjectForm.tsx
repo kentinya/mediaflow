@@ -18,32 +18,20 @@
  * purposeful sections; nothing is dropped to match an image.
  */
 
-import { createPortal } from "react-dom";
 import {
   Fragment,
   useEffect,
+  useId,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import {
-  CONDITION_FIELD_LABELS,
-  LOGICAL_OPERATOR_LABELS,
-  OPERATOR_LABELS,
-} from "../../entities/rules/recognition-condition-labels";
-import {
-  type MediaLibraryReference,
   type RuleFormAuthority,
   type RuleFormFamily,
   type RuleFormValue,
 } from "../../entities/rules/rules-form";
 import { RULE_FAMILY_LABELS } from "../../entities/rules/rules-workspace";
-import type { MediaLibraryFilesModel } from "../../entities/library/media-library-files";
-import {
-  fetchMediaLibraryFiles,
-  type MediaLibraryFilesFailure,
-} from "../../shared/api/api-client";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   MODAL_CARD_EXIT_MS,
@@ -273,297 +261,6 @@ function numberOf(value: RuleFormValue | undefined): string {
   return typeof value === "number" ? String(value) : "";
 }
 
-type ConditionNode = Record<string, unknown>;
-const NUMERIC_CONDITION_FIELDS = new Set(["year", "season", "episode"]);
-const COLLECTION_CONDITION_FIELDS = new Set([
-  "directory",
-  "hdr_tag",
-  "version_tag",
-  "language_tag",
-]);
-const COLLECTION_OPERATORS = new Set([
-  "in",
-  "not_in",
-  "between",
-  "contains_any",
-  "contains_all",
-]);
-const NUMERIC_OPERATORS = new Set([
-  "equals",
-  "not_equals",
-  "greater_than",
-  "greater_than_or_equal",
-  "less_than",
-  "less_than_or_equal",
-  "between",
-  "in",
-]);
-const STRING_OPERATORS = new Set([
-  "equals",
-  "not_equals",
-  "contains",
-  "not_contains",
-  "starts_with",
-  "ends_with",
-  "in",
-  "not_in",
-  "regex",
-]);
-const COLLECTION_FIELD_OPERATORS = new Set([
-  "contains",
-  "not_contains",
-  "contains_any",
-  "contains_all",
-]);
-
-/**
- * The typed nested condition editor.
- *
- * AND/OR/NOT, nested groups, per-condition case sensitivity and the atomic
- * field/operator/value controls stay exactly as the production condition engine
- * consumes them; only the surrounding presentation is unified.
- */
-function ConditionBuilder({
-  authority,
-  value,
-  disabled,
-  depth = 0,
-  onChange,
-}: {
-  readonly authority: RuleFormAuthority;
-  readonly value: RuleFormValue | undefined;
-  readonly disabled: boolean;
-  readonly depth?: number;
-  readonly onChange: (value: RuleFormValue) => void;
-}) {
-  const node: ConditionNode =
-    value && typeof value === "object" && !Array.isArray(value)
-      ? { ...(value as ConditionNode) }
-      : { operator: "always", children: [] };
-  const logical = Object.prototype.hasOwnProperty.call(node, "children");
-  const children = Array.isArray(node.children) ? node.children : [];
-  const field = String(node.field ?? authority.enums.conditionFields[0]);
-  const allowedOperators = NUMERIC_CONDITION_FIELDS.has(field)
-    ? authority.enums.conditionOperators.filter((item) =>
-        NUMERIC_OPERATORS.has(item),
-      )
-    : COLLECTION_CONDITION_FIELDS.has(field)
-      ? authority.enums.conditionOperators.filter((item) =>
-          COLLECTION_FIELD_OPERATORS.has(item),
-        )
-      : authority.enums.conditionOperators.filter((item) =>
-          STRING_OPERATORS.has(item),
-        );
-  const operator = String(node.operator ?? allowedOperators[0]);
-  const collectionValue = COLLECTION_OPERATORS.has(operator);
-  const numericValue = NUMERIC_CONDITION_FIELDS.has(field);
-  const set = (key: string, next: unknown) =>
-    onChange({ ...node, [key]: next } as RuleFormValue);
-  const valueInput = collectionValue ? (
-    <input
-      disabled={disabled}
-      type="text"
-      aria-label="条件值（多个用逗号分隔）"
-      value={Array.isArray(node.value) ? node.value.join(", ") : ""}
-      onChange={(event) => {
-        const parts = event.target.value
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean);
-        set("value", numericValue ? parts.map(Number) : parts);
-      }}
-    />
-  ) : (
-    <input
-      disabled={disabled}
-      type={numericValue ? "number" : "text"}
-      aria-label="条件值"
-      value={
-        typeof node.value === "string" || typeof node.value === "number"
-          ? String(node.value)
-          : ""
-      }
-      onChange={(event) =>
-        set(
-          "value",
-          numericValue ? Number(event.target.value) : event.target.value,
-        )
-      }
-    />
-  );
-  return (
-    <div className="mf-rules-condition-builder" data-depth={depth}>
-      <div className="mf-rules-condition-row">
-        <label>
-          条件类型
-          <select
-            disabled={disabled}
-            value={logical ? "logical" : "atomic"}
-            onChange={(event) => {
-              if (event.target.value === "logical")
-                onChange({ operator: "and", children: [] });
-              else
-                onChange({
-                  field: authority.enums.conditionFields[0],
-                  operator: authority.enums.conditionOperators[0],
-                  value: "",
-                });
-            }}
-          >
-            <option value="logical">条件组</option>
-            <option value="atomic">单个条件</option>
-          </select>
-        </label>
-        {logical ? (
-          <label>
-            组合方式
-            <select
-              disabled={disabled}
-              value={String(node.operator ?? "and")}
-              onChange={(event) => {
-                const operator = event.target.value;
-                onChange({
-                  ...node,
-                  operator,
-                  ...(operator === "always" ? { children: [] } : {}),
-                } as RuleFormValue);
-              }}
-            >
-              {authority.enums.logicalOperators.map((item) => (
-                <option key={item} value={item}>
-                  {LOGICAL_OPERATOR_LABELS[item] ?? item}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <>
-            <label>
-              字段
-              <select
-                disabled={disabled}
-                value={field}
-                onChange={(event) => {
-                  const nextField = event.target.value;
-                  const nextNumeric = NUMERIC_CONDITION_FIELDS.has(nextField);
-                  const nextOps = nextNumeric
-                    ? authority.enums.conditionOperators.filter((item) =>
-                        NUMERIC_OPERATORS.has(item),
-                      )
-                    : COLLECTION_CONDITION_FIELDS.has(nextField)
-                      ? authority.enums.conditionOperators.filter((item) =>
-                          COLLECTION_FIELD_OPERATORS.has(item),
-                        )
-                      : authority.enums.conditionOperators.filter((item) =>
-                          STRING_OPERATORS.has(item),
-                        );
-                  onChange({
-                    field: nextField,
-                    operator: nextOps[0],
-                    value: nextNumeric ? 0 : "",
-                  });
-                }}
-              >
-                {authority.enums.conditionFields.map((item) => (
-                  <option key={item} value={item}>
-                    {CONDITION_FIELD_LABELS[item] ?? item}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              运算符
-              <select
-                disabled={disabled}
-                value={
-                  allowedOperators.includes(operator)
-                    ? operator
-                    : allowedOperators[0]
-                }
-                onChange={(event) => {
-                  const next = event.target.value;
-                  set("operator", next);
-                  if (
-                    COLLECTION_OPERATORS.has(next) &&
-                    !Array.isArray(node.value)
-                  )
-                    set("value", numericValue ? [0] : [""]);
-                }}
-              >
-                {allowedOperators.map((item) => (
-                  <option key={item} value={item}>
-                    {OPERATOR_LABELS[item] ?? item}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="mf-rules-condition-value">值{valueInput}</label>
-            <label className="mf-rules-flag mf-rules-flag-inline">
-              <input
-                type="checkbox"
-                disabled={disabled}
-                checked={node.caseSensitive === true}
-                onChange={(event) => set("caseSensitive", event.target.checked)}
-              />
-              <span>区分大小写</span>
-            </label>
-          </>
-        )}
-      </div>
-      {logical && String(node.operator) !== "always" ? (
-        <div className="mf-rules-condition-children">
-          {children.map((child, index) => (
-            <div className="mf-rules-condition-child" key={index}>
-              <ConditionBuilder
-                authority={authority}
-                value={child as RuleFormValue}
-                disabled={disabled}
-                depth={depth + 1}
-                onChange={(next) => {
-                  const nextChildren = children.slice();
-                  nextChildren[index] = next;
-                  set("children", nextChildren);
-                }}
-              />
-              <button
-                type="button"
-                className="mf-rules-condition-remove"
-                disabled={disabled}
-                aria-label={`删除条件 ${index + 1}`}
-                onClick={() =>
-                  set(
-                    "children",
-                    children.filter((_, item) => item !== index),
-                  )
-                }
-              >
-                删除条件
-              </button>
-            </div>
-          ))}
-          <button
-            type="button"
-            className="mf-rules-condition-add"
-            disabled={disabled}
-            onClick={() =>
-              set("children", [
-                ...children,
-                {
-                  field: authority.enums.conditionFields[0],
-                  operator: authority.enums.conditionOperators[0],
-                  value: "",
-                },
-              ])
-            }
-          >
-            + 添加条件
-          </button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function listOf(value: unknown): readonly string[] {
   return Array.isArray(value) ? value.map((item) => String(item)) : [];
 }
@@ -669,7 +366,6 @@ export function ruleFieldLabel(field: string): string {
       return `分类规则 ${index} · ${
         CONDITION_LABELS[condition[1]] ?? condition[1]
       }`;
-    if (suffix === "mediaLibraryId") return `分类规则 ${index} · 目标媒体库`;
     if (suffix === "path") return `分类规则 ${index} · 相对路径`;
     if (suffix === "id") return `分类规则 ${index} · 规则 ID`;
     if (suffix === "name") return `分类规则 ${index} · 规则名称`;
@@ -708,11 +404,9 @@ export function RulesObjectForm({
   issues,
   editing,
   disabled,
-  token,
   onChange,
   onSubdialogChange = () => {},
 }: Props & {
-  readonly token: string;
   readonly onSubdialogChange?: (open: boolean) => void;
 }) {
   const limits = authority.limits;
@@ -918,159 +612,6 @@ export function RulesObjectForm({
 
   const body: ReactNode[] = [];
 
-  if (family === "recognitionTypes") {
-    body.push(
-      <Section key="basic" title="基本信息" showTitle={false}>
-        {text("id", requiredHint("id"), true)}
-        {text("name", requiredHint("name"), true)}
-        {text("description", requiredHint("description"), false, true)}
-      </Section>,
-      <Section key="state" title="状态" showTitle={false}>
-        {enableSwitch("关闭后，该类型将不在识别结果中使用")}
-      </Section>,
-    );
-  }
-
-  if (family === "recognitionRules") {
-    body.push(
-      <Section key="basic" title="基本信息" showTitle={false}>
-        {text("id", requiredHint("id"), true)}
-        {text("name", requiredHint("name"), true)}
-        {text("description", requiredHint("description"), false, true)}
-      </Section>,
-      <Section key="condition" title="匹配条件" showTitle={false}>
-        <ConditionBuilder
-          authority={authority}
-          value={values.condition}
-          disabled={disabled}
-          onChange={(next) => onChange("condition", next)}
-        />
-        {issue("condition") ? (
-          <p className="mf-rules-field-error mf-rules-field-full">
-            {issue("condition")}
-          </p>
-        ) : null}
-      </Section>,
-      <Section key="output" title="识别输出" showTitle={false}>
-        <Field
-          key="outputRecognitionType"
-          id={id("outputRecognitionType")}
-          label={FIELD_LABELS.outputRecognitionType}
-          hint="必须引用一个已启用的识别类型。"
-          error={issue("outputRecognitionType")}
-          required
-          disabled={disabled}
-        >
-          <select
-            id={id("outputRecognitionType")}
-            disabled={disabled}
-            value={textOf(values.outputRecognitionType)}
-            aria-invalid={issue("outputRecognitionType") ? true : undefined}
-            aria-required
-            onChange={(event) =>
-              onChange("outputRecognitionType", event.target.value)
-            }
-          >
-            <option value="">请选择</option>
-            {authority.catalogs.recognitionTypes.map((item) => (
-              <option key={item.id} value={item.id} disabled={!item.enabled}>
-                {item.name} ({item.id}){item.enabled ? "" : " · 已禁用"}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {number("priority", -1000000, 1000000, "越大越先匹配")}
-        {number("score", 0, 1000000, "同一优先级下的比较依据")}
-        <label className="mf-rules-flag">
-          <input
-            id={id("stopOnMatch")}
-            type="checkbox"
-            checked={values.stopOnMatch === true}
-            disabled={disabled}
-            onChange={(event) => onChange("stopOnMatch", event.target.checked)}
-          />
-          <span>{FIELD_LABELS.stopOnMatch}</span>
-          <small>
-            命中后停止继续识别;是否真的停止仍由后端按优先级与歧义规则判定。
-          </small>
-        </label>
-      </Section>,
-      <Section key="state" title="状态" showTitle={false}>
-        {enableSwitch("关闭后，该规则不参与识别")}
-      </Section>,
-    );
-  }
-
-  if (family === "typeBindings") {
-    body.push(
-      <Section key="basic" title="基本信息" showTitle={false}>
-        {text("id", requiredHint("id"), true)}
-        {text("name", requiredHint("name"), true)}
-      </Section>,
-      <Section
-        key="refs"
-        title="识别类型与策略引用"
-        description="复用下游策略不会改变识别类型。"
-        showTitle={false}
-      >
-        {(
-          [
-            "recognitionType",
-            "metadataPolicy",
-            "namingPolicy",
-            "classificationPolicy",
-            "organizePolicy",
-          ] as const
-        ).map((field) => {
-          const catalog =
-            field === "recognitionType"
-              ? "recognitionTypes"
-              : field === "metadataPolicy"
-                ? "metadataPolicies"
-                : field === "namingPolicy"
-                  ? "namingPolicies"
-                  : field === "classificationPolicy"
-                    ? "classificationPolicies"
-                    : "organizePolicies";
-          return (
-            <Field
-              key={field}
-              id={id(field)}
-              label={FIELD_LABELS[field]}
-              error={issue(field)}
-              required
-              disabled={disabled}
-            >
-              <select
-                id={id(field)}
-                disabled={disabled}
-                value={textOf(values[field])}
-                aria-invalid={issue(field) ? true : undefined}
-                aria-required
-                onChange={(event) => onChange(field, event.target.value)}
-              >
-                <option value="">请选择</option>
-                {authority.catalogs[catalog].map((item) => (
-                  <option
-                    key={item.id}
-                    value={item.id}
-                    disabled={!item.enabled}
-                  >
-                    {item.name} ({item.id}){item.enabled ? "" : " · 已禁用"}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          );
-        })}
-        {number("priority", -1000000, 1000000, "同一识别类型的解析顺序参考")}
-      </Section>,
-      <Section key="state" title="状态" showTitle={false}>
-        {enableSwitch("关闭后该绑定不参与运行时解析")}
-      </Section>,
-    );
-  }
-
   if (family === "metadataPolicies") {
     body.push(
       <Section key="basic" title="基本信息" showTitle={false}>
@@ -1224,7 +765,7 @@ export function RulesObjectForm({
         )}
       </Section>,
       <Section key="state" title="状态" showTitle={false}>
-        {enableSwitch("关闭后该命名规则不被类型策略引用")}
+        {enableSwitch("关闭后该命名规则不可用于识别配置")}
       </Section>,
     );
   }
@@ -1240,18 +781,16 @@ export function RulesObjectForm({
         {number("priority", -1000000, 1000000, "策略之间的解析顺序参考")}
         <div className="mf-rules-field-full">
           <ClassificationRules
-            authority={authority}
             values={values}
             issues={issues}
             disabled={disabled}
-            token={token}
             onChange={onChange}
             onSubdialogChange={onSubdialogChange}
           />
         </div>
       </Section>,
       <Section key="state" title="状态" showTitle={false}>
-        {enableSwitch("关闭后该分类规则不被类型策略引用")}
+        {enableSwitch("关闭后该分类规则不可用于识别配置")}
       </Section>,
     );
   }
@@ -1366,64 +905,14 @@ function conditionSummary(conditions: Record<string, unknown>): string {
   return parts.length > 0 ? parts.join("；") : "无条件（默认匹配）";
 }
 
-/** One bounded destination summary: selected library plus safe relative path. */
-function destinationSummary(
-  result: Record<string, unknown>,
-  libraries: readonly MediaLibraryReference[],
-): string {
-  const libraryId =
-    typeof result.mediaLibraryId === "string" ? result.mediaLibraryId : "";
-  const library = libraries.find((item) => item.id === libraryId);
-  const path = Array.isArray(result.path)
+function relativePathText(result: Readonly<Record<string, unknown>>): string {
+  return Array.isArray(result.path)
     ? result.path.join("/")
     : typeof result.path === "string"
       ? result.path
       : "";
-  const target = path;
-  const root = library?.rootPath ?? "";
-  return [
-    library ? `${library.name} (${library.id})` : "未选择媒体库",
-    root,
-    target,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
-/** One bounded explanation of the destination the current form will submit. */
-function DestinationContractHint({
-  result,
-  libraries,
-}: {
-  readonly result: Readonly<Record<string, unknown>>;
-  readonly libraries: readonly MediaLibraryReference[];
-}) {
-  const pathValue = Array.isArray(result.path)
-    ? result.path.join("/")
-    : typeof result.path === "string"
-      ? result.path
-      : "";
-  const libraryId =
-    typeof result.mediaLibraryId === "string" ? result.mediaLibraryId : "";
-  const selected = libraries.find((item) => item.id === libraryId);
-  const root = selected?.rootPath ?? "";
-  return (
-    <p className="mf-rules-field-hint" data-testid="destination-contract">
-      目标 = 媒体库根目录{root ? ` (${root})` : ""} + 相对路径
-      {pathValue ? ` (${pathValue})` : ""} + 命名规则。
-    </p>
-  );
-}
-
-/**
- * The compact Classification internal-rule inventory.
- *
- * The default state is the full-width list of the policy's own rules with
- * priority, ID/name, condition summary, selected destination and actions. Only
- * an explicit inner `添加规则` or a row's `编辑` opens the rule editor, which
- * exposes every supported condition and the canonical RO-3 destination fields.
- * The outer policy Add is a separate control owned by the workspace.
- */
 interface ChipOption {
   readonly value: string;
   readonly label: string;
@@ -1475,7 +964,6 @@ interface ClassificationTemplate {
   readonly mediaTypes: readonly string[];
   readonly conditions: Readonly<Record<string, readonly string[]>>;
   readonly priority: number;
-  readonly suggestion: "cinema" | "series" | "archive";
   readonly path: string;
 }
 
@@ -1484,116 +972,76 @@ const TEMPLATES: readonly ClassificationTemplate[] = [
   {
     id: "animation-movie",
     name: "动画电影",
-    summary: "电影 · 动画 · 电影库/动画电影",
+    summary: "电影 · 动画 · 动画电影",
     mediaTypes: ["movie"],
     conditions: { genres: ["Animation"] },
     priority: 110,
-    suggestion: "cinema",
     path: "动画电影",
   },
   {
     id: "mainland-tv",
     name: "国产剧",
-    summary: "剧集 · 中国大陆 · 剧集库/国产剧",
+    summary: "剧集 · 中国大陆 · 国产剧",
     mediaTypes: ["tv"],
     conditions: { countries: ["CN"] },
     priority: 100,
-    suggestion: "series",
     path: "国产剧",
   },
   {
     id: "mainland-animation",
     name: "国漫",
-    summary: "剧集 · 中国大陆 · 动画 · 剧集库/国漫",
+    summary: "剧集 · 中国大陆 · 动画 · 国漫",
     mediaTypes: ["tv"],
     conditions: { countries: ["CN"], genres: ["Animation"] },
     priority: 120,
-    suggestion: "series",
     path: "国漫",
   },
   {
     id: "chinese-movie",
     name: "华语电影",
-    summary: "电影 · 中国大陆/香港/台湾 · 电影库/华语电影",
+    summary: "电影 · 中国大陆/香港/台湾 · 华语电影",
     mediaTypes: ["movie"],
     conditions: { countries: ["CN", "HK", "TW"] },
     priority: 90,
-    suggestion: "cinema",
     path: "华语电影",
   },
   {
     id: "documentary",
     name: "纪录片",
-    summary: "电影与剧集 · 纪录片 · 归档库/纪录片",
+    summary: "电影与剧集 · 纪录片 · 纪录片",
     mediaTypes: ["movie", "tv"],
     conditions: { genres: ["Documentary"] },
     priority: 130,
-    suggestion: "archive",
     path: "纪录片",
   },
   {
     id: "western-tv",
     name: "欧美剧",
-    summary: "剧集 · 美国/英国/法国 · 剧集库/欧美剧",
+    summary: "剧集 · 美国/英国/法国 · 欧美剧",
     mediaTypes: ["tv"],
     conditions: { countries: ["US", "GB", "FR"] },
     priority: 70,
-    suggestion: "series",
     path: "欧美剧",
   },
   {
     id: "jp-kr-tv",
     name: "日韩剧",
-    summary: "剧集 · 日本/韩国 · 剧集库/日韩剧",
+    summary: "剧集 · 日本/韩国 · 日韩剧",
     mediaTypes: ["tv"],
     conditions: { countries: ["JP", "KR"] },
     priority: 90,
-    suggestion: "series",
     path: "日韩剧",
   },
   {
     id: "foreign-movie",
     name: "外语电影",
-    summary: "电影 · 英语/日语/韩语/法语 · 电影库/外语电影",
+    summary: "电影 · 英语/日语/韩语/法语 · 外语电影",
     mediaTypes: ["movie"],
     conditions: { languages: ["en", "ja", "ko", "fr"] },
     priority: 50,
-    suggestion: "cinema",
     path: "外语电影",
   },
 ];
-
-const SUGGESTION_TOKENS: Readonly<Record<string, readonly string[]>> = {
-  cinema: ["电影", "movie", "film", "cinema"],
-  series: ["剧集", "电视剧", "tv", "series", "show"],
-  archive: ["归档", "archive"],
-};
-
-/**
- * Resolve a template's suggested library from real configured targets only.
- * The operator's already selected target always wins; otherwise exactly one
- * enabled library whose name or root matches the suggestion is used. Anything
- * else stays undecided and is stated to the operator.
- */
-function resolveTemplateLibrary(
-  template: ClassificationTemplate,
-  libraries: readonly MediaLibraryReference[],
-  preferred: string,
-): string {
-  if (
-    preferred !== "" &&
-    libraries.some((item) => item.id === preferred && item.enabled)
-  ) {
-    return preferred;
-  }
-  const tokens = SUGGESTION_TOKENS[template.suggestion] ?? [];
-  const matches = libraries.filter((item) => {
-    if (!item.enabled) return false;
-    const haystack = `${item.name} ${item.rootPath ?? ""}`.toLocaleLowerCase();
-    return tokens.some((token) => haystack.includes(token.toLocaleLowerCase()));
-  });
-  return matches.length === 1 ? matches[0].id : "";
-}
 
 function makeUniqueRuleId(base: string, rules: readonly RuleRow[]): string {
   const ids = new Set(rules.map((rule) => String(rule.id ?? "")));
@@ -1627,58 +1075,6 @@ function writeMediaTypes(
   return updated;
 }
 
-function mediaLibraryFailureCopy(failure: MediaLibraryFilesFailure): string {
-  const labels: Readonly<Record<string, string>> = {
-    storage_unavailable: "Storage 暂时不可读",
-    configuration_unavailable: "当前没有可用的 Active 配置",
-    storage_not_found: "媒体库对应的 Storage 不存在",
-    storage_disabled: "媒体库对应的 Storage 已停用",
-    invalid_path: "路径不是安全的库内相对路径",
-    not_found: "目录不存在",
-    not_directory: "所选路径不是目录",
-    invalid_cursor: "目录分页已失效，请重新读取",
-    media_library_not_found: "媒体库不存在或当前不可用",
-    rejected: "目录读取被拒绝",
-  };
-  return labels[failure.kind] ?? failure.title;
-}
-
-/** A path-bound failure may continue from the real library root. */
-function canBrowseFromRoot(kind: MediaLibraryFilesFailure["kind"]): boolean {
-  return (
-    kind === "not_found" || kind === "not_directory" || kind === "invalid_path"
-  );
-}
-
-/**
- * Make boundary whitespace visible without changing the directory identity.
- * The API returns the exact stored name; only this presentation substitutes a
- * visible marker for leading/trailing whitespace so two otherwise identical
- * rows remain distinguishable before the operator confirms one.
- */
-function visibleDirectoryName(name: string): string {
-  const leading = /^\s+/.exec(name)?.[0].length ?? 0;
-  const trailing = /\s+$/.exec(name)?.[0].length ?? 0;
-  if (leading === 0 && trailing === 0) return name;
-  const core = name.slice(leading, name.length - trailing);
-  return `${"\u2423".repeat(leading)}${core}${"\u2423".repeat(trailing)}`;
-}
-
-function hasBoundaryWhitespace(value: string): boolean {
-  return value !== value.trim();
-}
-
-function pathHasBoundaryWhitespace(path: string): boolean {
-  return path.split("/").some((part) => hasBoundaryWhitespace(part));
-}
-
-/**
- * One multi-select chip group. Suggested values are real checkboxes; stored
- * values outside the suggestion list stay visible and removable, and free
- * custom values can be added. Every group carries a distinct tone so media
- * type, genre, country and language selections remain distinguishable by more
- * than colour alone (each chip also shows its label).
- */
 function MultiValueChips({
   label,
   tone,
@@ -1806,582 +1202,20 @@ function MultiValueChips({
  * boundary whitespace is exact data and is preserved rather than trimmed.
  * Returns null for an unsafe value so the picker never writes it to the draft.
  */
-function manualRelativePath(value: string): string[] | null {
-  if (value === "" || value.startsWith("/") || value.includes("\\"))
-    return null;
-  if (/\p{Cc}/u.test(value)) return null;
-  const parts = value.split("/");
-  if (parts.length < 1 || parts.length > 32) return null;
-  if (parts.some((part) => part.trim() === "" || part === "." || part === ".."))
-    return null;
-  return parts;
-}
-
-/**
- * The topmost directory picker inside one classification rule.
- *
- * It lists only directories below the selected MediaLibrary root through the
- * existing authorized MediaLibrary Files read, and accepts one manually typed
- * safe relative directory through the same confirmation. Root/subdirectory
- * selection writes the outer draft only; no directory is created and no media
- * operation is issued. A library switch increments the request generation and
- * closes the old listing, so a late response can never be applied to another
- * library. The layer is portalled so it owns focus, Tab and Escape over the
- * whole viewport even when the containing card still has an active transform.
- */
-function DestinationEditor({
-  token,
-  libraries,
-  result,
-  disabled,
-  mediaLibraryError,
-  pathError,
-  onLibraryChange,
-  onPathChange,
-  onOverlayChange,
-}: {
-  readonly token: string;
-  readonly libraries: readonly MediaLibraryReference[];
-  readonly result: Readonly<Record<string, unknown>>;
-  readonly disabled: boolean;
-  readonly mediaLibraryError?: string;
-  readonly pathError?: string;
-  readonly onLibraryChange: (libraryId: string) => void;
-  readonly onPathChange: (path: readonly string[]) => void;
-  /** Report the picker layer so the owning card can suspend its own Escape. */
-  readonly onOverlayChange?: (open: boolean) => void;
-}) {
-  const libraryId =
-    typeof result.mediaLibraryId === "string" ? result.mediaLibraryId : "";
-  const path = Array.isArray(result.path)
-    ? result.path.join("/")
-    : typeof result.path === "string"
-      ? result.path
-      : "";
-  const library = libraries.find((item) => item.id === libraryId);
-  const [open, setOpen] = useState(false);
-  const [model, setModel] = useState<MediaLibraryFilesModel | null>(null);
-  const [failure, setFailure] = useState<MediaLibraryFilesFailure | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [pathIssue, setPathIssue] = useState<string | null>(null);
-  // The exact path the current listing or failed read belongs to. It changes
-  // only when a browse is requested, so a failed template/typed path can
-  // continue from the library root while the outer draft keeps its value.
-  const [browsePath, setBrowsePath] = useState(path);
-  // The manual field is seeded from the target currently in the rule draft and
-  // only replaces that draft through an explicit 确定目录 decision.
-  const [manualPath, setManualPath] = useState(path);
-  const [manualIssue, setManualIssue] = useState<string | null>(null);
-  const pathCardRef = useRef<HTMLDivElement | null>(null);
-  const browseButtonRef = useRef<HTMLButtonElement | null>(null);
-  const wasOpen = useRef(false);
-  const requestRef = useRef(0);
-  const mountedRef = useRef(true);
-  const pathRef = useRef(path);
-
-  const closePicker = () => {
-    setOpen(false);
-    onOverlayChange?.(false);
-  };
-
-  useEffect(() => {
-    if (open) {
-      wasOpen.current = true;
-      // The topmost layer owns focus as soon as it is visible.
-      const card = pathCardRef.current;
-      (
-        card?.querySelector<HTMLElement>("button:not(:disabled)") ?? card
-      )?.focus({ preventScroll: true });
-      return;
-    }
-    if (!wasOpen.current) return;
-    wasOpen.current = false;
-    // Esc or 取消 returns to the control that opened the picker; the outer
-    // draft and the narrower add card are untouched.
-    browseButtonRef.current?.focus({ preventScroll: true });
-  }, [open]);
-
-  useEffect(
-    () => () => {
-      mountedRef.current = false;
-      onOverlayChange?.(false);
-    },
-    [onOverlayChange],
-  );
-
-  const pickerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      closePicker();
-      return;
-    }
-    if (event.key !== "Tab") return;
-    const card = pathCardRef.current;
-    if (card === null) return;
-    const focusables = Array.from(
-      card.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])',
-      ),
-    ).filter((element) => element.offsetParent !== null);
-    if (focusables.length === 0) {
-      event.preventDefault();
-      return;
-    }
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    const active = document.activeElement;
-    if (event.shiftKey && (active === first || !card.contains(active))) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && (active === last || !card.contains(active))) {
-      event.preventDefault();
-      first.focus();
-    }
-    event.stopPropagation();
-  };
-  useEffect(() => {
-    pathRef.current = path;
-  }, [path]);
-  const previousLibrary = useRef(libraryId);
-  // A library switch fences the old listing first, then revalidates the kept
-  // relative path against the new library. The input is never silently changed.
-  useEffect(() => {
-    if (previousLibrary.current === libraryId) return;
-    previousLibrary.current = libraryId;
-    requestRef.current += 1;
-    setOpen(false);
-    onOverlayChange?.(false);
-    setModel(null);
-    setFailure(null);
-    setPathIssue(null);
-    setManualIssue(null);
-    const keptPath = pathRef.current;
-    if (libraryId === "" || keptPath === "") return;
-    const requestId = requestRef.current + 1;
-    requestRef.current = requestId;
-    void fetchMediaLibraryFiles(token, {
-      mediaLibraryId: libraryId,
-      path: keptPath,
-    }).then((response) => {
-      if (!mountedRef.current || requestRef.current !== requestId) return;
-      if (!response.ok) {
-        setPathIssue(
-          `当前相对路径在新选择的媒体库中不可用：${mediaLibraryFailureCopy(response.failure)}。请重新选择目录或修正路径。`,
-        );
-        return;
-      }
-      if (response.model.path !== keptPath) {
-        setPathIssue(
-          "当前相对路径不在该媒体库的范围内，请重新选择该库内的目录。",
-        );
-      }
-    });
-  }, [libraryId, token, onOverlayChange]);
-
-  const load = async (relativePath: string, cursor: string | null = null) => {
-    if (libraryId === "") return;
-    const requestId = requestRef.current + 1;
-    requestRef.current = requestId;
-    setBrowsePath(relativePath);
-    setLoading(true);
-    setFailure(null);
-    try {
-      const response = await fetchMediaLibraryFiles(token, {
-        mediaLibraryId: libraryId,
-        path: relativePath,
-        cursor,
-      });
-      if (!mountedRef.current || requestRef.current !== requestId) return;
-      if (!response.ok) {
-        setFailure(response.failure);
-        setModel(null);
-        return;
-      }
-      setModel((current) =>
-        cursor !== null && current !== null
-          ? {
-              ...response.model,
-              entries: [...current.entries, ...response.model.entries],
-            }
-          : response.model,
-      );
-    } catch {
-      if (!mountedRef.current || requestRef.current !== requestId) return;
-      setFailure({
-        kind: "rejected",
-        title: "目录读取失败",
-        nextAction: "检查网络与权限后重新读取该媒体库目录",
-      });
-      setModel(null);
-    } finally {
-      if (mountedRef.current && requestRef.current === requestId) {
-        setLoading(false);
-      }
-    }
-  };
-
-  const openPicker = () => {
-    setManualPath(path);
-    setManualIssue(null);
-    setPathIssue(null);
-    setOpen(true);
-    onOverlayChange?.(true);
-    void load(path);
-  };
-
-  const choose = (relativePath: string) => {
-    if (relativePath === "") {
-      setPathIssue("库根只是浏览起点；请进入或选择库内子目录后再确认。");
-      return;
-    }
-    setPathIssue(null);
-    // The API already returned the exact safe components. Keep their literal
-    // spelling, including boundary whitespace; trimming here would silently
-    // replace a real directory (for example `B padded folder `) with a
-    // different sibling that happens to share the trimmed name.
-    onPathChange(relativePath.split("/"));
-    closePicker();
-  };
-
-  const confirmManualPath = () => {
-    const parts = manualRelativePath(manualPath);
-    if (parts === null) {
-      setManualIssue(
-        "请填写安全的库内相对目录：1 到 32 个非空名称段，不能是 . 或 ..，也不支持反斜杠。",
-      );
-      return;
-    }
-    setManualIssue(null);
-    setPathIssue(null);
-    onPathChange(parts);
-    closePicker();
-  };
-
-  return (
-    <>
-      <div className="mf-rules-rule-grid">
-        <label>
-          目标媒体库
-          <select
-            aria-label="目标媒体库"
-            value={libraryId}
-            disabled={disabled}
-            aria-invalid={mediaLibraryError ? true : undefined}
-            onChange={(event) => onLibraryChange(event.target.value)}
-          >
-            <option value="">请选择</option>
-            {libraries.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name} ({item.id}){item.enabled ? "" : " — 已停用"}
-              </option>
-            ))}
-          </select>
-          {mediaLibraryError ? (
-            <span className="mf-rules-field-error">{mediaLibraryError}</span>
-          ) : null}
-        </label>
-        <label className="mf-rules-path-field">
-          相对路径
-          <div className="mf-rules-path-input">
-            <input
-              type="text"
-              aria-label="相对路径"
-              value={path}
-              placeholder="例如 电影/华语"
-              disabled={disabled}
-              aria-invalid={pathError ? true : undefined}
-              onChange={(event) => {
-                const raw = event.target.value;
-                setPathIssue(null);
-                onPathChange(
-                  raw === "" ? [] : raw.split("/").map((part) => part.trim()),
-                );
-              }}
-            />
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              aria-label="浏览目录"
-              disabled={disabled || libraryId === ""}
-              ref={browseButtonRef}
-              onClick={openPicker}
-            >
-              浏览目录
-            </button>
-          </div>
-          {pathError ? (
-            <span className="mf-rules-field-error">{pathError}</span>
-          ) : null}
-          {path === "" && libraryId !== "" ? (
-            <span className="mf-rules-field-hint">
-              已选择媒体库根目录作为起点；请继续选择库内子目录或填写新的相对目录。
-            </span>
-          ) : null}
-          {pathIssue ? (
-            <span className="mf-rules-field-error" role="alert">
-              {pathIssue}
-            </span>
-          ) : null}
-        </label>
-      </div>
-      <DestinationContractHint result={result} libraries={libraries} />
-      {open && typeof document !== "undefined"
-        ? createPortal(
-            <div
-              className="mf-rules-path-layer"
-              role="presentation"
-              onKeyDown={pickerKeyDown}
-            >
-              <div
-                className="mf-rules-path-backdrop"
-                aria-hidden="true"
-                onMouseDown={closePicker}
-              />
-              <div
-                className="mf-rules-directory-picker mf-rules-path-card"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="mf-rules-path-title"
-                ref={pathCardRef}
-                tabIndex={-1}
-              >
-                <header className="mf-rules-subdialog-head">
-                  <div>
-                    <h3 id="mf-rules-path-title">选择相对目录</h3>
-                    <p>
-                      {library?.name ?? "媒体库"} ·{" "}
-                      {browsePath === "" ? "库根" : browsePath}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="关闭目录选择"
-                    onClick={closePicker}
-                  >
-                    ×
-                  </button>
-                </header>
-                <ScrollRegion
-                  className="mf-rules-subdialog-body mf-rules-path-body"
-                  frameClassName="mf-rules-subdialog-body-frame"
-                  axis="y"
-                  label="选择相对目录，可滚动"
-                  focusable
-                >
-                  {pathHasBoundaryWhitespace(model?.path ?? browsePath) ? (
-                    <p className="mf-rules-field-hint" role="status">
-                      该路径包含首尾空格；浏览、手输与确认按原值保留，不会改名或裁掉空格。
-                    </p>
-                  ) : null}
-                  {loading && model === null ? (
-                    <p role="status">正在读取目录...</p>
-                  ) : null}
-                  {failure ? (
-                    <div className="mf-rules-save-failure" role="alert">
-                      <p>
-                        {mediaLibraryFailureCopy(failure)}。当前草稿中的相对路径
-                        {path === "" ? "仍为空" : `「${path}」保持不变`}。
-                      </p>
-                      <p className="mf-rules-durable">
-                        下一步：{failure.nextAction}
-                      </p>
-                      <div className="mf-actions">
-                        <button
-                          type="button"
-                          className="mf-button mf-button-secondary"
-                          onClick={() => void load(browsePath)}
-                        >
-                          重新读取
-                        </button>
-                        {canBrowseFromRoot(failure.kind) &&
-                        browsePath !== "" ? (
-                          <button
-                            type="button"
-                            className="mf-button mf-button-secondary"
-                            onClick={() => void load("")}
-                          >
-                            从库根开始浏览
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  ) : null}
-                  {model ? (
-                    <>
-                      <div className="mf-rules-directory-breadcrumbs">
-                        <button
-                          type="button"
-                          onClick={() => void load("")}
-                          aria-current={model.path === "" ? "page" : undefined}
-                        >
-                          库根
-                        </button>
-                        {model.breadcrumbs
-                          .filter(
-                            (crumb) => !(crumb.isRoot || crumb.path === ""),
-                          )
-                          .map((crumb) => (
-                            <button
-                              type="button"
-                              key={crumb.path}
-                              onClick={() => void load(crumb.path)}
-                              aria-current={
-                                crumb.path === model.path ? "page" : undefined
-                              }
-                            >
-                              {visibleDirectoryName(crumb.name)}
-                            </button>
-                          ))}
-                      </div>
-                      {model.path === "" && path !== "" ? (
-                        <p className="mf-rules-field-hint" role="status">
-                          正在从库根继续浏览；草稿中的相对路径「{path}
-                          」保持不变， 选择库内子目录后才会替换。
-                        </p>
-                      ) : null}
-                      <ScrollRegion
-                        className="mf-rules-directory-list"
-                        label="媒体库目录，可滚动"
-                        focusable
-                      >
-                        {model.entries.filter(
-                          (entry) => entry.isDirectory && entry.traversable,
-                        ).length === 0 ? (
-                          <p className="mf-rules-field-hint">
-                            此目录下没有可选子目录；可直接选择当前目录。
-                          </p>
-                        ) : (
-                          <ul>
-                            {model.entries
-                              .filter(
-                                (entry) =>
-                                  entry.isDirectory && entry.traversable,
-                              )
-                              .map((entry) => (
-                                <li key={entry.path}>
-                                  <button
-                                    type="button"
-                                    data-directory-path={entry.path}
-                                    onClick={() => void load(entry.path)}
-                                  >
-                                    <span className="mf-rules-directory-name">
-                                      {visibleDirectoryName(entry.name)}
-                                    </span>
-                                    {hasBoundaryWhitespace(entry.name) ? (
-                                      <small className="mf-rules-directory-boundary">
-                                        首尾空格，按原值选择
-                                      </small>
-                                    ) : null}
-                                  </button>
-                                </li>
-                              ))}
-                          </ul>
-                        )}
-                      </ScrollRegion>
-                      {model.hasNext ? (
-                        <button
-                          type="button"
-                          className="mf-button mf-button-secondary"
-                          disabled={loading}
-                          onClick={() =>
-                            void load(model.path, model.nextCursor)
-                          }
-                        >
-                          {loading ? "读取中..." : "加载更多目录"}
-                        </button>
-                      ) : null}
-                      {model.path !== "" ? (
-                        <div className="mf-actions">
-                          <button
-                            type="button"
-                            className="mf-button mf-button-primary"
-                            onClick={() => choose(model.path)}
-                          >
-                            选择当前目录
-                          </button>
-                        </div>
-                      ) : null}
-                    </>
-                  ) : null}
-                  <div className="mf-rules-path-manual">
-                    <label htmlFor="mf-rules-path-selected">
-                      要使用的相对目录
-                      <input
-                        id="mf-rules-path-selected"
-                        type="text"
-                        value={manualPath}
-                        placeholder="例如 华语电影/经典"
-                        disabled={disabled}
-                        aria-invalid={manualIssue ? true : undefined}
-                        onChange={(event) => {
-                          setManualPath(event.target.value);
-                          setManualIssue(null);
-                        }}
-                      />
-                    </label>
-                    <small className="mf-rules-field-hint">
-                      可以填写尚未建立的目录。
-                    </small>
-                    {manualIssue ? (
-                      <p className="mf-rules-field-error" role="alert">
-                        {manualIssue}
-                      </p>
-                    ) : null}
-                  </div>
-                </ScrollRegion>
-                <footer className="mf-rules-subdialog-footer">
-                  {model?.path === "" ? (
-                    <span className="mf-rules-field-hint" role="status">
-                      库根只是浏览起点；请进入或选择库内子目录后再确认。
-                    </span>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="mf-button mf-button-secondary"
-                    onClick={closePicker}
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    className="mf-button mf-button-primary"
-                    onClick={confirmManualPath}
-                  >
-                    确定目录
-                  </button>
-                </footer>
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
-    </>
-  );
-}
-
-/** One rule's complete editable fields, shared by inline edit and the smaller
- * Add-rule candidate card. Every mutation updates the caller's draft only;
- * nothing here publishes or touches Storage. */
 function ClassificationRuleEditor({
   rule,
-  libraries,
-  token,
   disabled,
   issues,
   issuePrefix,
   onChange,
-  onOverlayChange,
 }: {
   readonly rule: RuleRow;
-  readonly libraries: readonly MediaLibraryReference[];
-  readonly token: string;
   readonly disabled: boolean;
   readonly issues: ReadonlyMap<string, string>;
   readonly issuePrefix: string;
   readonly onChange: (mutate: (rule: RuleRow) => RuleRow) => void;
-  readonly onOverlayChange?: (open: boolean) => void;
 }) {
+  const pathId = useId();
   const resultOf = (item: RuleRow): Record<string, unknown> => {
     const result = item.result;
     return result && typeof result === "object" && !Array.isArray(result)
@@ -2576,28 +1410,27 @@ function ClassificationRuleEditor({
           </label>
         ))}
       </div>
-      <h4 className="mf-rules-subhead">目标位置</h4>
-      <DestinationEditor
-        token={token}
-        libraries={libraries}
-        result={resultOf(rule)}
-        disabled={disabled}
-        mediaLibraryError={issue("mediaLibraryId")}
-        pathError={issue("path")}
-        onOverlayChange={onOverlayChange}
-        onLibraryChange={(libraryId) =>
-          onChange((item) => ({
-            ...item,
-            result: { ...resultOf(item), mediaLibraryId: libraryId },
-          }))
-        }
-        onPathChange={(path) =>
-          onChange((item) => ({
-            ...item,
-            result: { ...resultOf(item), path },
-          }))
-        }
-      />
+      <div className="mf-rules-rule-grid">
+        <label htmlFor={pathId}>
+          相对路径
+          <input
+            id={pathId}
+            value={relativePathText(resultOf(rule))}
+            disabled={disabled}
+            aria-invalid={issue("path") ? true : undefined}
+            aria-describedby={issue("path") ? `${pathId}-error` : undefined}
+            onChange={(event) => {
+              const path = event.target.value;
+              onChange((item) => ({ ...item, result: { path } }));
+            }}
+          />
+        </label>
+        {issue("path") ? (
+          <p className="mf-rules-field-error" id={`${pathId}-error`}>
+            {issue("path")}
+          </p>
+        ) : null}
+      </div>
       {Array.from(issues.entries())
         .filter(
           ([key]) =>
@@ -2615,16 +1448,11 @@ function ClassificationRuleEditor({
 function buildClassificationRule(
   presetId: string,
   rules: readonly RuleRow[],
-  libraries: readonly MediaLibraryReference[],
-  preferredLibrary: string,
 ): RuleRow | null {
   const template = TEMPLATES.find((item) => item.id === presetId) ?? null;
   if (presetId !== "blank" && template === null) return null;
   const baseId = template?.id ?? `rule-${rules.length + 1}`;
   const id = makeUniqueRuleId(baseId, rules);
-  const libraryId = template
-    ? resolveTemplateLibrary(template, libraries, preferredLibrary)
-    : preferredLibrary;
   return template
     ? {
         id,
@@ -2638,7 +1466,6 @@ function buildClassificationRule(
           ...template.conditions,
         },
         result: {
-          mediaLibraryId: libraryId,
           path: template.path.split("/").filter((part) => part !== ""),
         },
       }
@@ -2651,8 +1478,7 @@ function buildClassificationRule(
         enabled: true,
         conditions: { mediaType: [] },
         result: {
-          mediaLibraryId: libraryId,
-          path: libraryId === "" ? [] : ["未分类"],
+          path: [],
         },
       };
 }
@@ -2662,19 +1488,15 @@ function cloneRule(rule: RuleRow): RuleRow {
 }
 
 function ClassificationRules({
-  authority,
   values,
   issues,
   disabled,
-  token,
   onChange,
   onSubdialogChange,
-}: NestedProps & {
-  readonly token: string;
+}: Omit<NestedProps, "authority"> & {
   readonly onSubdialogChange: (open: boolean) => void;
 }) {
   const rules = readRules(values);
-  const libraries = authority.mediaLibraries;
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   // A refused Save must point at the exact rule that owns the retained error,
   // so opening the correction route also carries focus into that inline editor.
@@ -2695,9 +1517,6 @@ function ClassificationRules({
   const [dialogNotice, setDialogNotice] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [openBaseline, setOpenBaseline] = useState<RuleRow | null>(null);
-  // The directory picker is another topmost layer inside this card. It must
-  // suspend the outer card's Escape too, whichever editor opened it.
-  const [overlayOpen, setOverlayOpen] = useState(false);
   const dialogTimer = useRef<number | null>(null);
   const noIssues = new Map<string, string>();
   const mountedRef = useRef(true);
@@ -2711,8 +1530,8 @@ function ClassificationRules({
     [onSubdialogChange],
   );
   useEffect(() => {
-    onSubdialogChange(dialogOpen || overlayOpen);
-  }, [dialogOpen, overlayOpen, onSubdialogChange]);
+    onSubdialogChange(dialogOpen);
+  }, [dialogOpen, onSubdialogChange]);
 
   const resultOf = (rule: RuleRow): Record<string, unknown> => {
     const result = rule.result;
@@ -2720,22 +1539,6 @@ function ClassificationRules({
       ? { ...(result as Record<string, unknown>) }
       : {};
   };
-
-  const preferredLibrary = (() => {
-    if (candidate !== null) {
-      const current = resultOf(candidate).mediaLibraryId;
-      if (typeof current === "string" && current !== "") return current;
-    }
-    if (openIndex !== null) {
-      const current = resultOf(rules[openIndex]).mediaLibraryId;
-      if (typeof current === "string" && current !== "") return current;
-    }
-    for (const rule of rules) {
-      const value = resultOf(rule).mediaLibraryId;
-      if (typeof value === "string" && value !== "") return value;
-    }
-    return "";
-  })();
 
   const openRuleEditor = (index: number) => {
     pendingFocus.current = true;
@@ -2796,12 +1599,7 @@ function ClassificationRules({
   };
 
   const seedCandidate = (nextPreset: string) => {
-    const next = buildClassificationRule(
-      nextPreset,
-      rules,
-      libraries,
-      preferredLibrary,
-    );
+    const next = buildClassificationRule(nextPreset, rules);
     setCandidate(next);
     setCandidateBaseline(next === null ? null : cloneRule(next));
     setConfirmDiscard(false);
@@ -2880,12 +1678,7 @@ function ClassificationRules({
       typeof next.name === "string" && next.name !== "" ? next.name : id;
     if (keepOpen) {
       setDialogNotice(`已添加「${label}」到外层草稿，可继续添加。`);
-      const nextCandidate = buildClassificationRule(
-        preset,
-        newRules,
-        libraries,
-        preferredLibrary,
-      );
+      const nextCandidate = buildClassificationRule(preset, newRules);
       setCandidate(nextCandidate);
       setCandidateBaseline(
         nextCandidate === null ? null : cloneRule(nextCandidate),
@@ -2934,13 +1727,6 @@ function ClassificationRules({
 
   const openRule = openIndex !== null ? rules[openIndex] : undefined;
   const selectedTemplate = TEMPLATES.find((item) => item.id === preset) ?? null;
-  const candidateLibrary =
-    candidate === null
-      ? ""
-      : typeof resultOf(candidate).mediaLibraryId === "string"
-        ? (resultOf(candidate).mediaLibraryId as string)
-        : "";
-
   return (
     <div className="mf-rules-nested">
       <div className="mf-rules-nested-head">
@@ -3000,9 +1786,7 @@ function ClassificationRules({
         </div>
       ) : null}
       {rules.length === 0 ? (
-        <p className="mf-rules-field-hint">
-          至少需要一条规则;每条规则都会引用一个已配置的媒体库和一条安全相对路径。
-        </p>
+        <p className="mf-rules-field-hint">至少添加一条规则并填写相对路径。</p>
       ) : (
         <ScrollRegion
           className="mf-rules-table-wrap mf-rules-rules-wrap"
@@ -3057,7 +1841,7 @@ function ClassificationRules({
                       ) : null}
                     </td>
                     <td>{conditionSummary(conditionsOfRule(rule))}</td>
-                    <td>{destinationSummary(resultOf(rule), libraries)}</td>
+                    <td>{relativePathText(resultOf(rule)) || "未填写"}</td>
                     <td>
                       <div className="mf-rules-actions">
                         <button
@@ -3113,13 +1897,10 @@ function ClassificationRules({
                         >
                           <ClassificationRuleEditor
                             rule={openRule}
-                            libraries={libraries}
-                            token={token}
                             disabled={disabled}
                             issues={issues}
                             issuePrefix={`rules[${index}]`}
                             onChange={(mutate) => patch(index, mutate)}
-                            onOverlayChange={setOverlayOpen}
                           />
                           <div className="mf-actions">
                             <button
@@ -3241,19 +2022,14 @@ function ClassificationRules({
               </div>
               {selectedTemplate ? (
                 <p className="mf-rules-field-hint" role="status">
-                  {candidateLibrary
-                    ? `建议目标：${libraries.find((item) => item.id === candidateLibrary)?.name ?? candidateLibrary} / ${selectedTemplate.path}`
-                    : "当前没有唯一可确定的建议媒体库；添加后请在规则中明确选择目标媒体库。"}
+                  建议相对路径 {selectedTemplate.path}
                 </p>
               ) : null}
               <ClassificationRuleEditor
                 rule={candidate}
-                libraries={libraries}
-                token={token}
                 disabled={disabled}
                 issues={noIssues}
                 issuePrefix=""
-                onOverlayChange={setOverlayOpen}
                 onChange={(mutate) =>
                   setCandidate((current) =>
                     current === null ? current : mutate(current),

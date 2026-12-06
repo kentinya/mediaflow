@@ -53,6 +53,11 @@ from tests import test_v2_automation_run_once as run_once_tests
 from tests.task_engine_test_helpers import claim_and_run
 
 
+def _clear_recognition_matches(document):
+    for configuration in document["recognitionConfigurations"]:
+        configuration["matches"] = []
+
+
 class RunOnceSourceOwnershipTests(unittest.TestCase):
     """Cross-Task source ownership through the real automatic entrances."""
 
@@ -132,7 +137,7 @@ class RunOnceSourceOwnershipTests(unittest.TestCase):
         case.media("One.2001.mkv")
         # No recognition rule keeps the winner's item in its human-waiting
         # state, which is exactly the unfinished ownership under test.
-        case.change_document = lambda doc: doc.update(recognitionRules=[])
+        case.change_document = _clear_recognition_matches
         with case.journey() as value:
             admitted = []
             for request_id in ("ownership-request-1", "ownership-request-2"):
@@ -143,7 +148,9 @@ class RunOnceSourceOwnershipTests(unittest.TestCase):
 
             scheduling = TaskSchedulingService(value.repository, capacity=100)
             service = self.case._run_once_service(
-                value, lambda ids: MetadataProviderRegistry((SyntheticMetadataProvider(()),))
+                value,
+                lambda ids: MetadataProviderRegistry((SyntheticMetadataProvider(()),)),
+                value.runtime,
             )
             workers = self._workers(value, scheduling)
             prechecks = self._run_both(value, service, workers, admitted, "One.2001.mkv")
@@ -207,7 +214,7 @@ class RunOnceSourceOwnershipTests(unittest.TestCase):
         case.media("B/Two.2002.mkv")
 
         def scoped_definitions(doc):
-            doc.update(recognitionRules=[])
+            _clear_recognition_matches(doc)
             doc["automationTaskDefinitions"] = [
                 {
                     "id": "scope-a",
@@ -235,7 +242,9 @@ class RunOnceSourceOwnershipTests(unittest.TestCase):
         with case.journey() as value:
             scheduling = TaskSchedulingService(value.repository, capacity=100)
             service = self.case._run_once_service(
-                value, lambda ids: MetadataProviderRegistry((SyntheticMetadataProvider(()),))
+                value,
+                lambda ids: MetadataProviderRegistry((SyntheticMetadataProvider(()),)),
+                value.runtime,
             )
             workers = self._workers(value, scheduling)
 
@@ -312,7 +321,7 @@ class RunOnceSourceOwnershipTests(unittest.TestCase):
 
         case = self.case
         case.media("Movies/One.2001.mkv")
-        case.change_document = lambda doc: doc.update(recognitionRules=[])
+        case.change_document = _clear_recognition_matches
         with case.journey() as value:
             status, discovery = case.request(
                 value,
@@ -337,7 +346,9 @@ class RunOnceSourceOwnershipTests(unittest.TestCase):
             task_id = body["taskId"]
             scheduling = TaskSchedulingService(value.repository, capacity=100)
             service = self.case._run_once_service(
-                value, lambda ids: MetadataProviderRegistry((SyntheticMetadataProvider(()),))
+                value,
+                lambda ids: MetadataProviderRegistry((SyntheticMetadataProvider(()),)),
+                value.runtime,
             )
             workers = self._workers(value, scheduling)
             with (

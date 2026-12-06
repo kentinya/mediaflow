@@ -101,7 +101,7 @@ class RecognitionRuleEngine:
         self._types = {item.type_id: item for item in recognition_types}
         if len(self._types) != len(recognition_types):
             raise ValueError("recognition type ids must be unique")
-        if len({rule.rule_id for rule in rules}) != len(rules):
+        if len({(rule.output_recognition_type_id, rule.rule_id) for rule in rules}) != len(rules):
             raise ValueError("recognition rule ids must be unique")
         for rule in rules:
             output = self._types.get(rule.output_recognition_type_id)
@@ -109,7 +109,16 @@ class RecognitionRuleEngine:
                 raise ValueError(f"rule {rule.rule_id!r} references a missing recognition type")
             if not output.enabled:
                 raise ValueError(f"rule {rule.rule_id!r} references a disabled recognition type")
-        self._rules = tuple(sorted(rules, key=lambda rule: (-rule.priority, rule.rule_id)))
+        self._rules = tuple(
+            sorted(
+                rules,
+                key=lambda rule: (
+                    -rule.priority,
+                    rule.rule_id if rule.match_order is None else "",
+                    rule.match_order or 0,
+                ),
+            )
+        )
 
     def recognize(self, context: RecognitionContext) -> RecognitionResult:
         matches: list[tuple[RecognitionRule, tuple[RecognitionEvidence, ...]]] = []

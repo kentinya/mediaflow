@@ -451,10 +451,6 @@ function DisableObjectCard({
           <ul>
             {pending.impact.items.map((item) => {
               const referenceFamily = item.section;
-              const recognitionReference =
-                referenceFamily === "recognitionTypes" ||
-                referenceFamily === "recognitionRules" ||
-                referenceFamily === "recognitionTypePolicies";
               const identity = `${item.label || item.id}（ID ${item.id}）`;
               return (
                 <li key={`${item.section}:${item.id}`}>
@@ -468,15 +464,8 @@ function DisableObjectCard({
                     >
                       整理规则 → {LABELS[referenceFamily]}：编辑 {identity}
                     </Link>
-                  ) : recognitionReference ? (
-                    <Link
-                      to="/rules"
-                      search={
-                        referenceFamily === "recognitionTypes"
-                          ? { view: item.id }
-                          : undefined
-                      }
-                    >
+                  ) : referenceFamily === "recognitionConfigurations" ? (
+                    <Link to="/rules" search={{ view: item.id }}>
                       识别配置 → {identity}
                     </Link>
                   ) : (

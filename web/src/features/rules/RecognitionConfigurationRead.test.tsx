@@ -30,7 +30,7 @@ const object = {
     classificationPolicy: null,
     organizePolicy: null,
   },
-  destination: { state: "ambiguous", library: null },
+  destination: { state: "unconfigured", library: null },
 };
 
 const json = (payload: unknown, status = 200) =>
@@ -82,7 +82,7 @@ describe("新版识别配置读取", () => {
     });
   });
 
-  it("preserves numeric route IDs and reports an ambiguous target without choosing a library", async () => {
+  it("preserves numeric route IDs and shows its unconfigured destination", async () => {
     const numeric = { ...row, id: "123" };
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -102,7 +102,7 @@ describe("新版识别配置读取", () => {
     const card = await screen.findByRole("dialog", { name: "查看识别配置" });
     expect(within(card).getByLabelText("ID")).toHaveValue("123");
     expect(within(card).getByLabelText("目标媒体库")).toHaveValue(
-      "当前配置没有唯一的目标媒体库",
+      "未选择媒体库",
     );
     expect(within(card).queryByLabelText("库根目录")).toBeNull();
     expect(within(card).queryByRole("button", { name: "保存" })).toBeNull();

@@ -31,12 +31,12 @@ describe("Rules workspace API", () => {
   it("allowlists and encodes supported inventory filters", () => {
     expect(
       rulesInventoryPath({
-        family: "recognitionTypes",
+        family: "recognitionConfigurations",
         query: " Special ",
         enabled: true,
       }),
     ).toBe(
-      "/api/operations/rules/inventory?family=recognitionTypes&q=Special&enabled=true",
+      "/api/operations/rules/inventory?family=recognitionConfigurations&q=Special&enabled=true",
     );
     expect(rulesInventoryPath()).toBe("/api/operations/rules/inventory");
   });
@@ -133,7 +133,7 @@ describe("Rules workspace API", () => {
     const fetchOk = vi.fn(async (input: RequestInfo | URL) => {
       seenUrls.push(String(input));
       return response({
-        family: "recognitionTypes",
+        family: "namingPolicies",
         object: { id: "proof+type", enabled: true },
         references: {
           total: 0,
@@ -153,21 +153,21 @@ describe("Rules workspace API", () => {
     ]) {
       const edit = await fetchRuleEdit(
         "token",
-        "recognitionTypes",
+        "namingPolicies",
         objectId,
         fetchOk,
       );
       expect(edit.ok, objectId).toBe(true);
       const copy = await fetchRuleCopy(
         "token",
-        "recognitionTypes",
+        "namingPolicies",
         objectId,
         fetchOk,
       );
       expect(copy.ok, objectId).toBe(true);
       const impact = await fetchRuleImpact(
         "token",
-        "recognitionTypes",
+        "namingPolicies",
         objectId,
         fetchOk,
       );
@@ -176,10 +176,10 @@ describe("Rules workspace API", () => {
     // Every accepted ID is percent-encoded on the wire, never sent raw and
     // never turned into a different object identity.
     expect(seenUrls).toContain(
-      "/api/operations/rules/objects/recognitionTypes/proof%2Btype/copy",
+      "/api/operations/rules/objects/namingPolicies/proof%2Btype/copy",
     );
     expect(seenUrls).toContain(
-      "/api/operations/rules/objects/recognitionTypes/proof%20type/impact",
+      "/api/operations/rules/objects/namingPolicies/proof%20type/impact",
     );
     expect(seenUrls.every((url) => !url.includes(" "))).toBe(true);
   });
@@ -195,7 +195,7 @@ describe("Rules workspace API", () => {
     ]) {
       const outcome = await fetchRuleEdit(
         "token",
-        "recognitionTypes",
+        "namingPolicies",
         objectId,
         fetchMock,
       );
@@ -214,7 +214,7 @@ describe("Rules workspace API", () => {
     const fetchOk = vi.fn(async (input: RequestInfo | URL) => {
       seenUrls.push(String(input));
       return response({
-        family: "recognitionTypes",
+        family: "namingPolicies",
         object: { id: "proof+type", enabled: true },
         references: {
           total: 0,
@@ -228,7 +228,7 @@ describe("Rules workspace API", () => {
     });
     const save = await saveRuleObject(
       "token",
-      "recognitionTypes",
+      "namingPolicies",
       { id: "proof+type", name: "N", enabled: true },
       AUTHORITY,
       fetchOk,
@@ -236,7 +236,7 @@ describe("Rules workspace API", () => {
     expect(save.ok).toBe(true);
     const edit = await editRuleObject(
       "token",
-      "recognitionTypes",
+      "namingPolicies",
       "proof+type",
       { id: "proof+type", name: "N2", enabled: true },
       AUTHORITY,
@@ -245,7 +245,7 @@ describe("Rules workspace API", () => {
     expect(edit.ok).toBe(true);
     const toggle = await setRuleObjectEnabled(
       "token",
-      "recognitionTypes",
+      "namingPolicies",
       "proof+type",
       false,
       AUTHORITY,
@@ -254,20 +254,18 @@ describe("Rules workspace API", () => {
     expect(toggle.ok).toBe(true);
     const remove = await removeRuleObject(
       "token",
-      "recognitionTypes",
+      "namingPolicies",
       "proof+type",
       AUTHORITY,
       fetchOk,
     );
     expect(remove.ok).toBe(true);
+    expect(seenUrls).toContain("/api/operations/rules/objects/namingPolicies");
     expect(seenUrls).toContain(
-      "/api/operations/rules/objects/recognitionTypes",
+      "/api/operations/rules/objects/namingPolicies/proof%2Btype",
     );
     expect(seenUrls).toContain(
-      "/api/operations/rules/objects/recognitionTypes/proof%2Btype",
-    );
-    expect(seenUrls).toContain(
-      "/api/operations/rules/objects/recognitionTypes/proof%2Btype/state/disable",
+      "/api/operations/rules/objects/namingPolicies/proof%2Btype/state/disable",
     );
   });
 
@@ -275,7 +273,7 @@ describe("Rules workspace API", () => {
     const fetchMock = vi.fn();
     const outcome = await editRuleObject(
       "token",
-      "recognitionTypes",
+      "namingPolicies",
       "proof+type",
       { id: "other", enabled: true },
       AUTHORITY,

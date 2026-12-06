@@ -68,6 +68,7 @@ class DestinationCompositionParityTests(unittest.TestCase):
                     "A",
                     "A",
                     OrganizePolicy("A", OrganizeOperationType.MOVE),
+                    media_library_id="movies",
                 )
                 naming = NamingResult(
                     "/".join(segments),
@@ -76,7 +77,7 @@ class DestinationCompositionParityTests(unittest.TestCase):
                     "C",
                     directory_segments=segments,
                 )
-                classification = ClassificationResult("movies", relative, "A", "C")
+                classification = ClassificationResult(relative, "A", "C")
                 composition = compose_destination(
                     root, relative, naming.directory, segments, filename
                 )
@@ -176,7 +177,7 @@ class ManagedDestinationPreviewJourneyTests(unittest.TestCase):
                     )
                 result = synthetic.result
                 self.assertEqual(result["recognitionType"], "C")
-                self.assertEqual(result["recognitionTypePolicyId"], "type-C")
+                self.assertEqual(result["recognitionTypePolicyId"], "C")
                 self.assertEqual(result["namingPolicyId"], "A")
                 self.assertEqual(result["classificationPolicyId"], "A")
                 self.assertEqual(result["mediaLibraryId"], "movies")
@@ -204,6 +205,7 @@ class ManagedDestinationPreviewJourneyTests(unittest.TestCase):
                         "A",
                         "A",
                         OrganizePolicy("A", OrganizeOperationType.MOVE),
+                        media_library_id="movies",
                     ),
                     media_library=MediaLibrary("movies", "Movies", "target", "Movies"),
                     naming=NamingResult(
@@ -214,14 +216,9 @@ class ManagedDestinationPreviewJourneyTests(unittest.TestCase):
                         directory_segments=tuple(result["namingDirectorySegments"]),
                     ),
                     classification=ClassificationResult(
-                        "movies",
                         result["classificationRelativePath"],
                         "A",
                         "C",
-                        library=result["classificationLibrary"],
-                        legacy_destination=(
-                            result["destinationContract"] == "legacy_library_prefix"
-                        ),
                     ),
                 )
                 self.assertEqual(plan.target, result["composedStorageRelativeDestination"])
@@ -300,15 +297,8 @@ class ManagedDestinationPreviewJourneyTests(unittest.TestCase):
         variants.append(
             ("missing", missing, "missing", PolicyResolutionErrorCode.MISSING_TYPE_POLICY)
         )
-        duplicate = example_document()
-        duplicate["recognitionTypePolicies"].append(
-            {**copy.deepcopy(duplicate["recognitionTypePolicies"][2]), "id": "type-C-copy"}
-        )
-        variants.append(
-            ("duplicate", duplicate, "C", PolicyResolutionErrorCode.DUPLICATE_TYPE_POLICY)
-        )
         disabled = example_document()
-        disabled["recognitionTypes"][2]["enabled"] = False
+        disabled["recognitionConfigurations"][2]["enabled"] = False
         variants.append(
             ("disabled", disabled, "C", PolicyResolutionErrorCode.RECOGNITION_TYPE_DISABLED)
         )
@@ -320,16 +310,12 @@ class ManagedDestinationPreviewJourneyTests(unittest.TestCase):
             ("disabled-policy", disabled_policy, "C", PolicyResolutionErrorCode.POLICY_DISABLED)
         )
         dangling = example_document()
-        dangling["recognitionTypePolicies"][2]["namingPolicy"] = "absent"
+        dangling["recognitionConfigurations"][2]["namingPolicy"] = "absent"
         variants.append(
             ("dangling", dangling, "C", PolicyResolutionErrorCode.INVALID_POLICY_REFERENCE)
         )
         unresolved = example_document()
-        next(
-            rule
-            for rule in unresolved["classificationPolicies"][0]["rules"]
-            if rule["id"] == "action-movie"
-        )["result"]["mediaLibraryId"] = "absent"
+        unresolved["recognitionConfigurations"][2]["mediaLibraryId"] = "absent"
         variants.append(("unresolved", unresolved, "C", "unresolved_media_library"))
 
         with tempfile.TemporaryDirectory() as directory:
@@ -422,22 +408,17 @@ class ManagedDestinationPreviewJourneyTests(unittest.TestCase):
 
                 unsafe_cases = (
                     ("mediaLibrary.rootPath", None, None, "../Movies"),
-                    ("classification.library", None, None, None),
                     ("classification.relativePath", "../Action", None, None),
                     ("naming.directorySegments[0]", None, ("..",), None),
                     ("naming.filename", None, None, None),
                 )
                 for contribution, relative, segments, unsafe_root in unsafe_cases:
-                    legacy_prefix = contribution == "classification.library"
                     classification_result = ClassificationResult(
-                        "movies",
                         relative or "Action",
                         "A",
                         "C",
                         ClassificationStatus.CLASSIFIED,
                         "action-movie",
-                        library="../Escape" if legacy_prefix else "Movies",
-                        legacy_destination=legacy_prefix,
                     )
                     naming_result = NamingResult(
                         (

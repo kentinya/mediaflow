@@ -60,25 +60,19 @@ def policy() -> ClassificationPolicy:
             ClassificationRule(
                 "low",
                 "Low",
-                "movies",
                 "Other",
-                library="Movies",
                 priority=10,
             ),
             ClassificationRule(
                 "high",
                 "High",
-                "movies",
                 "精选",
-                library="Movies",
                 priority=100,
             ),
             ClassificationRule(
                 "disabled",
                 "Disabled",
-                "movies",
                 "Disabled",
-                library="Movies",
                 priority=1000,
                 enabled=False,
             ),
@@ -136,7 +130,7 @@ class ClassificationReviewTests(unittest.TestCase):
             with SQLiteTaskRepository(database) as repository:
                 coordinator, task, item = create_processing_item(repository)
                 review = ClassificationReviewService(repository).create(
-                    item, unclassified(), policy(), identity()
+                    item, unclassified(), policy(), identity(), media_library_id="movies"
                 )
                 self.assertEqual(review.recognition_type, "C")
                 self.assertEqual(review.status, ClassificationReviewStatus.PENDING)
@@ -167,13 +161,18 @@ class ClassificationReviewTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     ClassificationReviewService(repository).create(
                         item,
-                        ClassificationResult("movies", "Other", "A", "A"),
+                        ClassificationResult("Other", "A", "A"),
                         policy(),
                         identity(),
+                        media_library_id="movies",
                     )
                 with self.assertRaises(ValueError):
                     ClassificationReviewService(repository).create(
-                        item, unclassified(), ClassificationPolicy("A", "Empty"), identity()
+                        item,
+                        unclassified(),
+                        ClassificationPolicy("A", "Empty"),
+                        identity(),
+                        media_library_id="movies",
                     )
             with SQLiteTaskRepository(database) as repository:
                 repository._connection.execute(
@@ -182,7 +181,7 @@ class ClassificationReviewTests(unittest.TestCase):
                 )
                 with self.assertRaises(sqlite3.IntegrityError):
                     ClassificationReviewService(repository).create(
-                        item, unclassified(), policy(), identity()
+                        item, unclassified(), policy(), identity(), media_library_id="movies"
                     )
                 self.assertEqual(repository.list_classification_reviews(), ())
                 self.assertEqual(
@@ -194,9 +193,7 @@ class ClassificationReviewTests(unittest.TestCase):
             ClassificationRule(
                 f"rule-{number:03}",
                 f"Rule {number}",
-                "movies",
                 f"Category-{number}",
-                library="Movies",
                 priority=number,
             )
             for number in range(105)
@@ -209,6 +206,7 @@ class ClassificationReviewTests(unittest.TestCase):
                     unclassified(),
                     ClassificationPolicy("A", "Many", rules),
                     identity(),
+                    media_library_id="movies",
                 )
                 choices = repository.list_classification_review_choices(review.review_id)
                 self.assertEqual(len(choices), 100)
@@ -221,7 +219,7 @@ class ClassificationReviewTests(unittest.TestCase):
             with SQLiteTaskRepository(database) as repository:
                 coordinator, task, item = create_processing_item(repository)
                 review = ClassificationReviewService(repository).create(
-                    item, unclassified(), policy(), identity()
+                    item, unclassified(), policy(), identity(), media_library_id="movies"
                 )
                 with self.assertRaises(ValueError):
                     ClassificationReviewService(repository).resolve(review.review_id, 9)
@@ -247,7 +245,7 @@ class ClassificationReviewTests(unittest.TestCase):
 
                 _, _, waiting_item = create_processing_item(repository, 3)
                 waiting_review = ClassificationReviewService(repository).create(
-                    waiting_item, unclassified(), policy(), identity()
+                    waiting_item, unclassified(), policy(), identity(), media_library_id="movies"
                 )
                 stored = repository.get_item(waiting_item.item_id)
                 repository.upsert_item(
@@ -260,7 +258,7 @@ class ClassificationReviewTests(unittest.TestCase):
             with SQLiteTaskRepository(second_database) as repository:
                 _, _, item = create_processing_item(repository)
                 review = ClassificationReviewService(repository).create(
-                    item, unclassified(), policy(), identity()
+                    item, unclassified(), policy(), identity(), media_library_id="movies"
                 )
             barrier = threading.Barrier(2)
             outcomes = []
@@ -287,7 +285,7 @@ class ClassificationReviewTests(unittest.TestCase):
             with SQLiteTaskRepository(database) as repository:
                 _, _, item = create_processing_item(repository)
                 review = ClassificationReviewService(repository).create(
-                    item, unclassified(), policy(), identity()
+                    item, unclassified(), policy(), identity(), media_library_id="movies"
                 )
                 repository._connection.execute(
                     """CREATE TRIGGER reject_classification_audit BEFORE INSERT
@@ -351,7 +349,9 @@ class ClassificationReviewTests(unittest.TestCase):
                 "Movie.mkv",
                 ParseResult("Movie"),
                 RecognitionResult(recognition),
-                ResolvedRecognitionPolicy(recognition, "C", "A", "A", "A", "C"),
+                ResolvedRecognitionPolicy(
+                    recognition, "C", "A", "A", "A", "C", media_library_id="movies"
+                ),
                 metadata=MetadataIdentificationResult(
                     MetadataIdentificationStatus.MATCHED,
                     recognition,
@@ -400,7 +400,7 @@ class ClassificationReviewTests(unittest.TestCase):
             with SQLiteTaskRepository(database) as repository:
                 _, _, item = create_processing_item(repository)
                 review = ClassificationReviewService(repository).create(
-                    item, unclassified(), policy(), identity()
+                    item, unclassified(), policy(), identity(), media_library_id="movies"
                 )
             # The retired global CLI review surface is gone with the CLI.
             with self.assertRaises(ModuleNotFoundError):

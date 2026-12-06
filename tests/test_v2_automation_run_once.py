@@ -266,15 +266,15 @@ class RunOnceApiTests(unittest.TestCase):
             if source_scope is not None:
                 definition["sourceScope"] = source_scope
             definitions = [definition]
-        value["recognitionRules"] = [
+        for configuration in value["recognitionConfigurations"]:
+            configuration["matches"] = []
+        value["recognitionConfigurations"][0]["matches"] = [
             {
                 "id": "movies",
-                "name": "Movies",
                 "priority": 100,
                 "score": 100,
                 "stopOnMatch": True,
                 "condition": {"field": "extension", "operator": "in", "value": ["mkv", "mp4"]},
-                "outputRecognitionType": "A",
             }
         ]
         value["automationTaskDefinitions"] = definitions
@@ -330,18 +330,23 @@ class RunOnceApiTests(unittest.TestCase):
                 with_managed_snapshot,
             )
 
-            runtime = with_managed_snapshot(
-                load_managed_runtime_configuration(
-                    revision.document, bootstrap_database_path=managed.bootstrap_database_path
-                ),
-                snapshot_id=revision.revision_id,
-                digest=revision.digest,
-                version=revision.version,
-            )
+            def resolve_pinned(snapshot_id, digest):
+                managed.validate_runtime_snapshot(snapshot_id, digest)
+                revision = managed.require(snapshot_id)
+                return with_managed_snapshot(
+                    load_managed_runtime_configuration(
+                        revision.document, bootstrap_database_path=managed.bootstrap_database_path
+                    ),
+                    snapshot_id=snapshot_id,
+                    digest=digest,
+                    version=revision.version,
+                )
+
+            runtime = resolve_pinned(revision.revision_id, revision.digest)
             intents = ManualOrganizeIntentService(
                 repository,
                 managed,
-                runtime_resolver=lambda snapshot_id, digest: runtime,
+                runtime_resolver=resolve_pinned,
                 storage_factory=lambda value, ids: dict(storages),
             )
             previews = ManualOrganizePreviewService(
@@ -356,7 +361,7 @@ class RunOnceApiTests(unittest.TestCase):
                 intents,
                 configuration=runtime,
                 preview_service=previews,
-                runtime_resolver=lambda snapshot_id, digest: runtime,
+                runtime_resolver=resolve_pinned,
                 storages=dict(storages),
                 clock=self.clock,
                 budgets=DiscoveryBudgets(),
@@ -386,6 +391,7 @@ class RunOnceApiTests(unittest.TestCase):
                 source=source,
                 target=target,
                 revision=revision,
+                resolve_pinned=resolve_pinned,
             )
 
     def request(self, value, method, path, body=None, *, token=ADMIN_TOKEN):
@@ -538,7 +544,7 @@ class RunOnceApiTests(unittest.TestCase):
         document["items"].sort(key=lambda item: item["historyContext"]["definitionId"])
         return document
 
-    def _run_once_service(self, value, provider_factory):
+    def _run_once_service(self, value, provider_factory, runtime):
         from mediaflow.application.automation_definition_execution import (
             DefinitionScopedExecutionService,
         )
@@ -547,7 +553,7 @@ class RunOnceApiTests(unittest.TestCase):
 
         return DefinitionScopedExecutionService(
             value.repository,
-            value.runtime,
+            runtime,
             storage_factory=lambda **kwargs: {"source": value.source, "target": value.target},
             provider_factory=provider_factory,
             strategy_factory=strategy_runner_from_configuration,
@@ -581,7 +587,6 @@ class RunOnceApiTests(unittest.TestCase):
             )
         )
         provider_registry = MetadataProviderRegistry((provider,))
-        service = self._run_once_service(value, lambda ids: provider_registry)
         scheduling = TaskSchedulingService(value.repository, capacity=100)
         value.scheduling = scheduling
         worker_id = f"run-once-test-{len(value.repository.list_tasks())}"
@@ -618,7 +623,7 @@ class RunOnceApiTests(unittest.TestCase):
                 intents = ManualOrganizeIntentService(
                     value.repository,
                     value.managed,
-                    runtime_resolver=lambda snapshot_id, digest: value.runtime,
+                    runtime_resolver=value.resolve_pinned,
                     storage_factory=lambda runtime, ids: dict(
                         {"source": value.source, "target": value.target}
                     ),
@@ -642,6 +647,10 @@ class RunOnceApiTests(unittest.TestCase):
                 )
                 continuation.run_pass(task, scheduling, claim, clock=clock, heartbeat=heartbeat)
                 return
+            runtime = value.resolve_pinned(
+                task.configuration_snapshot_id, task.configuration_snapshot_digest
+            )
+            service = self._run_once_service(value, lambda ids: provider_registry, runtime)
             try:
                 service.run(
                     task,
@@ -1389,6 +1398,113 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual("manual", linked[0]["trigger"])
             self.assertEqual("nightly", linked[0]["definition_id"])
 
+    def test_run_once_keeps_the_original_recognition_library_after_publication(self):
+        self.media("Movies/One.2001.mkv")
+        self.media("Movies/C/Two.2002.mkv")
+
+        def pin_c_to_tv(document):
+            a, _, c = document["recognitionConfigurations"]
+            a["matches"][0]["priority"] = 10
+            c["mediaLibraryId"] = "tv"
+            c["matches"] = [
+                {
+                    "id": "special",
+                    "priority": 20,
+                    "stopOnMatch": True,
+                    "condition": {"field": "path", "operator": "contains", "value": "/C/"},
+                }
+            ]
+            document["classificationPolicies"][0]["rules"] = [
+                {
+                    "id": "default",
+                    "conditions": {"mediaType": "movie"},
+                    "result": {"path": "Shared"},
+                }
+            ]
+
+        self.change_document = pin_c_to_tv
+        with self.journey(source_scope="Movies") as value:
+            original = value.managed.active()
+            status, admitted = self.admit(value, request_id="original-destination")
+            self.assertEqual(202, status, admitted)
+            task_id = admitted["taskId"]
+            successor = copy.deepcopy(original.document)
+            successor["recognitionConfigurations"][2]["mediaLibraryId"] = "movies"
+            status, reply = self.request(
+                value,
+                "POST",
+                "/api/configuration/publish",
+                {
+                    "document": successor,
+                    "expectedActiveRevisionId": original.revision_id,
+                    "expectedActiveVersion": original.revision_sequence,
+                    "expectedActiveDigest": original.digest,
+                },
+            )
+            self.assertEqual(200, status, reply)
+            self.assertEqual([], value.source.mutations)
+            self.assertEqual([], value.target.mutations)
+            with SQLiteTaskRepository(self.root / "runtime.sqlite3") as reopened:
+                task = reopened.get_task(task_id)
+                self.assertEqual(task.configuration_snapshot_id, original.revision_id)
+                self.assertEqual(task.configuration_snapshot_digest, original.digest)
+
+            self.assertEqual("completed", self.execute(value).status.value)
+            original_rows = value.repository.list_results(task_id)
+            targets = {row.recognition_type: row.destination_path for row in original_rows}
+            self.assertEqual(set(targets), {"A", "C"})
+            self.assertTrue(targets["A"].startswith("Organized/Movies/Shared/"))
+            self.assertTrue(targets["C"].startswith("Organized/TV/Shared/"))
+            self.assertTrue(
+                all((self.target_root / target).is_file() for target in targets.values())
+            )
+
+            self.media("Movies/C/Two.2002.1080p.mkv")
+            status, admitted = self.admit(value, request_id="current-destination")
+            self.assertEqual(202, status, admitted)
+            new_task_id = admitted["taskId"]
+            self.assertEqual(
+                value.repository.get_task(new_task_id).configuration_snapshot_id,
+                reply["revisionId"],
+            )
+            self.assertEqual("completed", self.execute(value).status.value)
+            (result,) = value.repository.list_results(new_task_id)
+            self.assertEqual(result.recognition_type, "C")
+            self.assertTrue(result.destination_path.startswith("Organized/Movies/Shared/"))
+            self.assertEqual(original_rows, value.repository.list_results(task_id))
+
+        from tests.test_sqlite_restore import run_host
+
+        source_database = self.root / "runtime.sqlite3"
+        restored_database = self.root / "restored.sqlite3"
+        source_config = self.root / "backup-config.json"
+        restored_config = self.root / "restore-config.json"
+        for config, database in (
+            (source_config, source_database),
+            (restored_config, restored_database),
+        ):
+            config.write_text(
+                json.dumps({"version": 1, "persistence": {"databasePath": str(database)}}),
+                encoding="utf-8",
+            )
+        backup = self.root / "automation.backup.sqlite3"
+        for config, arguments in (
+            (source_config, ("backup", "--output", str(backup))),
+            (source_config, ("verify", str(backup))),
+            (restored_config, ("restore", str(backup), "--confirm-empty-destination")),
+        ):
+            code, _, error = run_host(config, *arguments)
+            self.assertEqual(code, 0, error)
+        with SQLiteTaskRepository(restored_database) as restored:
+            self.assertEqual(
+                restored.get_task(task_id).configuration_snapshot_id, original.revision_id
+            )
+            self.assertEqual(
+                restored.get_task(task_id).configuration_snapshot_digest, original.digest
+            )
+            self.assertEqual(restored.list_results(task_id), original_rows)
+            self.assertEqual(restored.list_results(new_task_id), (result,))
+
     def test_list_run_once_persists_the_exact_normalized_source_for_valid_roots(self):
         # The real API -> Task -> Worker path for every supported shape.  A
         # whole-library Run once under a non-empty storagePath is the original
@@ -1879,7 +1995,9 @@ class RunOnceApiTests(unittest.TestCase):
     def test_recognition_and_classification_block_inside_real_task_and_center(self):
         # Each case uses a fresh fixture database, not a manually invented Task.
         self.media("One.2001.mkv")
-        self.change_document = lambda document: document.update({"recognitionRules": []})
+        self.change_document = lambda document: document["recognitionConfigurations"][0].update(
+            matches=[]
+        )
         with self.journey() as value:
             status, admitted = self.admit(value)
             self.assertEqual(202, status, admitted)
@@ -1900,7 +2018,7 @@ class RunOnceApiTests(unittest.TestCase):
                     "id": "tv-only",
                     "priority": 1,
                     "conditions": {"mediaType": ["tv"]},
-                    "result": {"mediaLibraryId": "movies", "path": ["TV"]},
+                    "result": {"path": ["TV"]},
                 }
             ]
 
@@ -1928,7 +2046,9 @@ class RunOnceApiTests(unittest.TestCase):
         """
 
         self.media("One.2001.mkv")
-        self.change_document = lambda document: document.update({"recognitionRules": []})
+        self.change_document = lambda document: document["recognitionConfigurations"][0].update(
+            matches=[]
+        )
         with self.journey() as value:
             status, admitted = self.admit(value)
             self.assertEqual(202, status, admitted)
@@ -2218,7 +2338,7 @@ class RunOnceApiTests(unittest.TestCase):
 
         self.media("One.2001.mkv")
         self.change_document = lambda document: (
-            document.update({"recognitionRules": []}),
+            document["recognitionConfigurations"][0].update(matches=[]),
             document["automation"].update({"maximumActiveJobs": 1}),
         )
         with self.journey() as value:
@@ -2344,7 +2464,9 @@ class RunOnceApiTests(unittest.TestCase):
         import sqlite3
 
         self.media("One.2001.mkv")
-        self.change_document = lambda document: document.update({"recognitionRules": []})
+        self.change_document = lambda document: document["recognitionConfigurations"][0].update(
+            matches=[]
+        )
         with self.journey() as value:
             status, admitted = self.admit(value)
             self.assertEqual(202, status, admitted)
@@ -2947,7 +3069,9 @@ class RunOnceApiTests(unittest.TestCase):
         )
 
         self.media("Movies/One.2001.mkv")
-        self.change_document = lambda document: document.update({"recognitionRules": []})
+        self.change_document = lambda document: document["recognitionConfigurations"][0].update(
+            matches=[]
+        )
         with self.journey(definitions=self._kernel_definition_document()) as value:
             active = value.managed.active()
             definition = AutomationTaskDefinition.from_document(
@@ -3181,13 +3305,13 @@ class RunOnceApiTests(unittest.TestCase):
         self.media("One.2001.mkv")
 
         def no_matching_destination(document):
-            document["recognitionRules"] = []
+            document["recognitionConfigurations"][0]["matches"] = []
             document["classificationPolicies"][0]["rules"] = [
                 {
                     "id": "tv-only",
                     "priority": 1,
                     "conditions": {"mediaType": ["tv"]},
-                    "result": {"mediaLibraryId": "movies", "path": ["TV"]},
+                    "result": {"path": ["TV"]},
                 }
             ]
 

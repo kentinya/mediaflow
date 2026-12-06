@@ -262,7 +262,8 @@ class ApiTokenAutomationAuthorityTests(business.ApiTokenFixture):
             self.assertTrue(any(row["recordOutcome"]["successItems"] == 1 for row in rows), rows)
 
     def _run_once_recovery(self, *, change_first):
-        self.document["recognitionRules"] = []
+        for configuration in self.document["recognitionConfigurations"]:
+            configuration["matches"] = []
         with self._open(self.database) as (api, runtime, managed, accounts):
             _, admin = self._start(api, accounts)
             self._create(api, managed, admin, enabled=False)

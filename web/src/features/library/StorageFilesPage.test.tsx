@@ -1871,12 +1871,12 @@ describe("Files entry state and ResourceLibrary strip", () => {
       label: "only recognition rule references",
       items: [
         {
-          section: "recognitionRules",
+          section: "recognitionConfigurations",
           id: "movie-rule",
           field: "resourceLibraryId",
         },
         {
-          section: "recognitionRules",
+          section: "recognitionConfigurations",
           id: "tv-rule",
           field: "resourceLibraryId",
         },
@@ -1900,7 +1900,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
       label: "mixed recognition rule and automation definition references",
       items: [
         {
-          section: "recognitionRules",
+          section: "recognitionConfigurations",
           id: "movie-rule",
           field: "resourceLibraryId",
         },
@@ -2009,7 +2009,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
               total: 65,
               items: [
                 {
-                  section: "recognitionRules",
+                  section: "recognitionConfigurations",
                   id: "movie-rule",
                   field: "resourceLibraryId",
                 },

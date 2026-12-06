@@ -45,7 +45,6 @@ from mediaflow.domain.configuration_management import (
     ManagedConfigurationStatus,
     RulesWorkspaceSaveError,
 )
-from mediaflow.domain.recognition import RecognitionType
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.domain.storage import StorageCapabilities, StorageEntry, StorageEntryType
 from mediaflow.infrastructure.sqlite_configuration_management import SQLiteConfigurationRepository
@@ -66,9 +65,7 @@ SECRET_SENTINELS = {
 }
 
 RULE_SECTIONS = (
-    "recognitionTypes",
-    "recognitionRules",
-    "recognitionTypePolicies",
+    "recognitionConfigurations",
     "metadataPolicies",
     "namingPolicies",
     "classificationPolicies",
@@ -330,117 +327,101 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         for sentinel in SECRET_SENTINELS.values():
             self.assertNotIn(sentinel.lower(), encoded, where)
 
-    def classification_rule(self, library: str = "movies", path=("Feature",)) -> dict:
+    def classification_rule(self, path=("Feature",)) -> dict:
         return {
             "id": "any",
             "name": "Any media",
             "conditions": {"mediaType": ["movie"]},
-            "result": {"mediaLibraryId": library, "path": list(path)},
+            "result": {"path": list(path)},
         }
 
     # -- five-family empty-Active onboarding ----------------------------
 
-    def test_five_family_onboarding_publishes_real_successors_in_legal_order(self) -> None:
-        self._activate_baseline(empty_rule_families(example_document()))
-        status, inventory = self.request("GET", INVENTORY)
-        self.assertEqual(status, 200)
-        self.assertTrue(inventory["available"])
-        self.assertEqual(inventory["readiness"]["state"], "EMPTY")
-        self.assertEqual(self.active_section("recognitionTypes"), [])
-
-        self.save(
-            "recognitionTypes",
-            {"id": "movie", "name": "Movie", "description": "feature film", "enabled": True},
+    def test_classification_save_and_complete_flow_keep_the_recognition_owned_library(self):
+        document = example_document()
+        document["recognitionConfigurations"][2]["mediaLibraryId"] = "tv"
+        self._activate_baseline(document)
+        before = self.configuration.active()
+        config = next(
+            item for item in before.document["classificationPolicies"] if item["id"] == "A"
         )
-        self.assertEqual(
-            [item["id"] for item in self.active_section("recognitionTypes")], ["movie"]
-        )
-        second = self.save(
-            "metadataPolicies",
-            {
-                "id": "tmdb-movie",
-                "name": "TMDB movie",
-                "providerId": "tmdb",
-                "mediaQueryType": "movie",
-            },
-        )
-        third = self.save(
-            "namingPolicies",
-            {
-                "id": "movie-standard",
-                "name": "Movie standard",
-                "mediaTypeMode": "movie",
-                "directoryTemplate": "{title} ({year})",
-                "filenameTemplate": "{title} ({year}).{ext}",
-            },
-        )
-        fourth = self.save(
-            "classificationPolicies",
-            {
-                "id": "movies-default",
-                "name": "Movies default",
-                "rules": [self.classification_rule()],
-            },
-        )
-        fifth = self.save(
-            "organizePolicies",
-            {"id": "move-manual", "operation": "MOVE", "conflictStrategy": "manual"},
-        )
-        for revision in (second, third, fourth, fifth):
-            self.assertEqual(revision.status.value, "active")
-
-        status, refreshed = self.request("GET", INVENTORY)
-        self.assertEqual(status, 200)
-        counts = refreshed["overview"]["counts"]
-        for family in RULE_FAMILIES:
-            self.assertEqual(
-                counts[family], 0 if family in {"recognitionRules", "typeBindings"} else 1, family
+        candidate = {**config, "rules": [self.classification_rule(path=("Shared",))]}
+        authority = self.wire_authority()
+        endpoint = f"{BASE}/objects/classificationPolicies/A"
+        for token in ("viewer-token", "manager-token"):
+            status, reply = self.request(
+                "PUT", endpoint, {"object": candidate, **authority}, token=token
             )
-        self.assertEqual(
-            [item["id"] for item in refreshed["sections"]["recognitionTypes"]], ["movie"]
-        )
-        self.assertEqual(
-            [item["id"] for item in refreshed["sections"]["organizePolicies"]], ["move-manual"]
-        )
+            self.assertEqual(status, 403, reply)
+        self.assert_active_unchanged(before)
+        invalid = {**candidate, "rules": [self.classification_rule(path=("..",))]}
+        status, reply = self.request("PUT", endpoint, {"object": invalid, **authority})
+        self.assertEqual(status, 400, reply)
+        self.assertEqual(reply["error"]["code"], "rules_invalid_field")
+        self.assert_active_unchanged(before)
 
-    def test_type_c_identity_survives_reused_a_naming_and_classification(self) -> None:
-        """The permanent AGENTS.md regression, proved on what this Task publishes.
+        self.save("namingPolicies", {"id": "A", "name": "Other session name"}, object_id="A")
+        latest = self.configuration.active()
+        status, reply = self.request("PUT", endpoint, {"object": candidate, **authority})
+        self.assertEqual(status, 409, reply)
+        self.assertEqual(reply["error"]["code"], "configuration_version_conflict")
+        self.assert_active_unchanged(latest)
 
-        Type-binding authoring is a frozen boundary for this Task, so the proof here is
-        that a rules-workspace edit of an existing RecognitionType keeps its identity
-        and leaves the graph that reuses A naming/classification for type C intact:
-        the published runtime resolver still answers `RecognitionType == C`.
-        """
+        with (
+            patch.object(self.objects, "storage_check") as storage,
+            patch.object(self.objects, "destination_precheck") as destination,
+            patch.object(os.environ, "get", wraps=os.environ.get) as lookup,
+        ):
+            status, reply = self.request(
+                "PUT", endpoint, {"object": candidate, **self.wire_authority()}
+            )
+        self.assertEqual(status, 200, reply)
+        storage.assert_not_called()
+        destination.assert_not_called()
+        self.assertFalse(any(call.args[0].startswith("TMDB_") for call in lookup.call_args_list))
+        status, read = self.request("GET", endpoint)
+        self.assertEqual(status, 200, read)
+        self.assertEqual(read["object"]["rules"][0]["result"], {"path": ["Shared"]})
+        active = self.configuration.active()
+        self.assertEqual(active.document["namingPolicies"][0]["name"], "Other session name")
 
-        edited = self.save(
+        for recognition, path, library, root in (
+            ("A", "Movies/电影/One.2001.mkv", "movies", "Movies"),
+            ("C", "Movies/C/One.2001.mkv", "tv", "TV Shows"),
+        ):
+            status, flow = self.request(
+                "POST",
+                f"{BASE}/complete-flow",
+                {
+                    "expectedRevisionId": active.revision_id,
+                    "expectedVersion": active.revision_sequence,
+                    "expectedDigest": active.digest,
+                    "resourceLibraryId": "source",
+                    "syntheticPath": path,
+                    "liveMetadata": False,
+                    "syntheticIdentity": {"title": "One", "year": 2001, "mediaType": "movie"},
+                },
+            )
+            self.assertEqual(status, 200, flow)
+            result = flow["result"]
+            self.assertEqual(result["recognition"]["recognitionType"], recognition, flow)
+            self.assertEqual(result["classification"]["relativePath"], "Shared")
+            self.assertEqual(result["plan"]["mediaLibraryId"], library)
+            self.assertEqual(
+                result["plan"]["target"],
+                f"{root}/Shared/One (2001) [tmdbid-synthetic]/One (2001).mkv",
+            )
+        self.assertEqual((), self.runtime_repository.list_tasks())
+        self.assertEqual([], self.provider_calls)
+
+    def test_other_configuration_and_retired_rules_families_have_no_rules_command(self) -> None:
+        for family in (
+            "storages",
+            "webhooks",
             "recognitionTypes",
-            {"id": "C", "name": "Special", "description": "keeps identity", "enabled": True},
-            object_id="C",
-        )
-        stored = next(item for item in edited.document["recognitionTypes"] if item["id"] == "C")
-        self.assertEqual(stored["id"], "C")
-        binding = next(
-            item for item in edited.document["recognitionTypePolicies"] if item["id"] == "type-C"
-        )
-        self.assertEqual(binding["recognitionType"], "C")
-        self.assertEqual(binding["namingPolicy"], "A")
-        self.assertEqual(binding["classificationPolicy"], "A")
-
-        resolver, _catalog = self.objects._policy_resolution_catalog(edited.document)
-        resolved = resolver.resolve(RecognitionType("C", "C"))
-        self.assertEqual(resolved.recognition_type.type_id, "C")
-        self.assertEqual(resolved.naming_policy_id, "A")
-        self.assertEqual(resolved.classification_policy_id, "A")
-
-        status, inventory = self.request("GET", INVENTORY)
-        self.assertEqual(status, 200)
-        row = next(item for item in inventory["sections"]["typeBindings"] if item["id"] == "type-C")
-        self.assertEqual(row["recognitionType"], "C")
-        self.assertEqual(row["policyReferences"]["namingPolicy"], "A")
-        self.assertIn("C", [item["id"] for item in inventory["sections"]["recognitionTypes"]])
-
-    def test_deferred_graph_families_are_not_authored_by_this_surface(self) -> None:
-        for family in ("storages", "webhooks"):
+            "recognitionRules",
+            "typeBindings",
+        ):
             with self.subTest(family=family):
                 status, body = self.request(
                     "POST",
@@ -449,66 +430,64 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
                 )
                 self.assertEqual(status, 404, family)
                 self.assertEqual(body["error"]["code"], "not_found")
-                self.assertIn("recognitionTypes", body["error"]["details"]["nextAction"])
+                self.assertIn("classificationPolicies", body["error"]["details"]["nextAction"])
 
     # -- allowed and rejected operation states ---------------------------
 
     def test_create_edit_state_change_and_delete_all_publish_active_successors(self) -> None:
         created = self.save(
-            "recognitionTypes",
+            "namingPolicies",
             {"id": "doc", "name": "Documentary", "description": "d", "enabled": True},
         )
-        self.assertTrue(any(item["id"] == "doc" for item in created.document["recognitionTypes"]))
+        self.assertTrue(any(item["id"] == "doc" for item in created.document["namingPolicies"]))
 
         edited = self.save(
-            "recognitionTypes", {"id": "doc", "name": "Documentary Feature"}, object_id="doc"
+            "namingPolicies", {"id": "doc", "name": "Documentary Feature"}, object_id="doc"
         )
-        stored = next(item for item in edited.document["recognitionTypes"] if item["id"] == "doc")
+        stored = next(item for item in edited.document["namingPolicies"] if item["id"] == "doc")
         self.assertEqual(stored["name"], "Documentary Feature")
         # A focused edit preserves fields the typed form did not submit.
         self.assertEqual(stored["description"], "d")
         self.assertIs(stored["enabled"], True)
 
         disabled = self.commands.set_enabled(
-            "recognitionTypes", "doc", enabled=False, actor="operator", **self.authority()
+            "namingPolicies", "doc", enabled=False, actor="operator", **self.authority()
         )
-        stored = next(item for item in disabled.document["recognitionTypes"] if item["id"] == "doc")
+        stored = next(item for item in disabled.document["namingPolicies"] if item["id"] == "doc")
         self.assertIs(stored["enabled"], False)
         enabled = self.commands.set_enabled(
-            "recognitionTypes", "doc", enabled=True, actor="operator", **self.authority()
+            "namingPolicies", "doc", enabled=True, actor="operator", **self.authority()
         )
-        stored = next(item for item in enabled.document["recognitionTypes"] if item["id"] == "doc")
+        stored = next(item for item in enabled.document["namingPolicies"] if item["id"] == "doc")
         self.assertIs(stored["enabled"], True)
 
         removed = self.commands.remove_object(
-            "recognitionTypes", "doc", actor="operator", **self.authority()
+            "namingPolicies", "doc", actor="operator", **self.authority()
         )
-        self.assertFalse(any(item["id"] == "doc" for item in removed.document["recognitionTypes"]))
+        self.assertFalse(any(item["id"] == "doc" for item in removed.document["namingPolicies"]))
 
     def test_edit_cannot_change_id_or_forge_another_object(self) -> None:
         before = self.configuration.active()
-        self.save("recognitionTypes", {"id": "keep", "name": "Keep", "enabled": True})
+        self.save("namingPolicies", {"id": "keep", "name": "Keep", "enabled": True})
         with self.assertRaises(RulesWorkspaceSaveError) as caught:
-            self.save("recognitionTypes", {"id": "other", "name": "Renamed"}, object_id="keep")
+            self.save("namingPolicies", {"id": "other", "name": "Renamed"}, object_id="keep")
         self.assertEqual(caught.exception.code, "rules_id_immutable")
         self.assertEqual(caught.exception.stage, "compose")
         self.assertFalse(
-            any(item["id"] == "other" for item in self.active_section("recognitionTypes"))
+            any(item["id"] == "other" for item in self.active_section("namingPolicies"))
         )
-        self.assertTrue(
-            any(item["id"] == "keep" for item in self.active_section("recognitionTypes"))
-        )
+        self.assertTrue(any(item["id"] == "keep" for item in self.active_section("namingPolicies")))
         self.assertGreaterEqual(self.configuration.active().version, before.version)
 
     def test_create_over_an_existing_id_is_rejected_and_active_preserved(self) -> None:
         before = self.configuration.active()
         with self.assertRaises(RulesWorkspaceSaveError) as caught:
-            self.save("recognitionTypes", {"id": "A", "name": "Hijack"})
+            self.save("namingPolicies", {"id": "A", "name": "Hijack"})
         self.assertEqual(caught.exception.code, "rules_duplicate")
         self.assert_active_unchanged(before)
         self.assertEqual(
-            [item["name"] for item in self.active_section("recognitionTypes") if item["id"] == "A"],
-            ["Normal Movie"],
+            [item["name"] for item in self.active_section("namingPolicies") if item["id"] == "A"],
+            ["Movie naming"],
         )
 
     def test_missing_object_reads_and_commands_report_not_found(self) -> None:
@@ -558,11 +537,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
                 self.assertTrue(entry["remove"])
                 self.assertEqual(entry["toggle"], family != "organizePolicies")
                 self.assertIsNone(entry["blocker"])
-        for family in ("typeBindings", "recognitionRules"):
-            entry = actions[family]
-            self.assertTrue(entry["edit"])
-            self.assertTrue(entry["create"])
-            self.assertIsNone(entry["blocker"])
+        self.assertFalse(actions["recognitionConfigurations"]["edit"])
 
     # -- form authority from the actual domain ----------------------------
 
@@ -571,18 +546,11 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertEqual(status, 200)
         families = {item["family"]: item for item in authority["families"]}
         self.assertEqual(set(families), set(RULE_FAMILIES))
-        self.assertEqual(
-            families["recognitionTypes"]["fields"], ["description", "enabled", "id", "name"]
-        )
         self.assertIn("providerId", families["metadataPolicies"]["fields"])
         self.assertIn("mediaQueryType", families["metadataPolicies"]["fields"])
         self.assertNotIn("mediaType", families["metadataPolicies"]["fields"])
         self.assertIn("maxCandidateEnrichments", families["metadataPolicies"]["fields"])
         self.assertNotIn("mediaType", families["metadataPolicies"]["defaults"])
-        self.assertEqual(
-            families["recognitionRules"]["defaults"]["condition"],
-            {"operator": "and", "children": []},
-        )
         for template in (
             "directoryTemplate",
             "filenameTemplate",
@@ -596,7 +564,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertIn("sourceDirectoryCleanup", families["organizePolicies"]["fields"])
         self.assertNotIn("enabled", families["organizePolicies"]["fields"])
         self.assertIs(families["organizePolicies"]["supportsEnabled"], False)
-        self.assertIs(families["recognitionTypes"]["supportsEnabled"], True)
+        self.assertIs(families["namingPolicies"]["supportsEnabled"], True)
 
         # Actual configured MediaLibrary authorities, never reference-image examples.
         self.assertEqual({item["id"] for item in authority["mediaLibraries"]}, {"movies", "tv"})
@@ -627,17 +595,15 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         )
 
     def test_edit_projection_round_trips_real_values_and_reference_impact(self) -> None:
-        status, projection = self.request("GET", f"{BASE}/objects/recognitionTypes/C")
+        status, projection = self.request("GET", f"{BASE}/objects/namingPolicies/A")
         self.assertEqual(status, 200)
-        self.assertEqual(projection["object"]["id"], "C")
-        self.assertEqual(projection["object"]["name"], "Special")
+        self.assertEqual(projection["object"]["id"], "A")
         self.assertIs(projection["object"]["enabled"], True)
         references = projection["references"]
         self.assertGreater(references["total"], 0)
         self.assertTrue(references["removalBlocked"])
         self.assertTrue(
-            {item["section"] for item in references["items"]}
-            & {"recognitionRules", "recognitionTypePolicies"}
+            {item["section"] for item in references["items"]} & {"recognitionConfigurations"}
         )
         self.assertTrue(all(item["label"] for item in references["items"]))
         self.assertEqual(projection["sideEffects"], "none")
@@ -661,7 +627,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         for path in (
             INVENTORY,
             FORM_AUTHORITY,
-            f"{BASE}/objects/recognitionTypes/C",
+            f"{BASE}/objects/namingPolicies/A",
             f"{BASE}/objects/namingPolicies/A/copy",
             f"{BASE}/objects/metadataPolicies/A/impact",
         ):
@@ -723,9 +689,9 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertNotIn("enabled", stored)
 
     def test_copy_id_allocation_stays_unique(self) -> None:
-        self.save("recognitionTypes", {"id": "E", "name": "Essay", "enabled": True})
-        self.save("recognitionTypes", {"id": "E-copy", "name": "Existing", "enabled": True})
-        status, candidate = self.request("GET", f"{BASE}/objects/recognitionTypes/E/copy")
+        self.save("namingPolicies", {"id": "E", "name": "Essay", "enabled": True})
+        self.save("namingPolicies", {"id": "E-copy", "name": "Existing", "enabled": True})
+        status, candidate = self.request("GET", f"{BASE}/objects/namingPolicies/E/copy")
         self.assertEqual(status, 200)
         self.assertEqual(candidate["object"]["id"], "E-copy-2")
 
@@ -734,9 +700,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
     def test_referenced_deletion_is_blocked_with_actionable_impact(self) -> None:
         before = self.configuration.active()
         with self.assertRaises(RulesWorkspaceSaveError) as caught:
-            self.commands.remove_object(
-                "recognitionTypes", "C", actor="operator", **self.authority()
-            )
+            self.commands.remove_object("namingPolicies", "A", actor="operator", **self.authority())
         self.assertEqual(caught.exception.code, "rules_object_referenced")
         self.assertEqual(caught.exception.stage, "reference")
         self.assertTrue(caught.exception.details["referenceItems"])
@@ -761,13 +725,13 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
 
     def test_referenced_deletion_via_api_returns_reference_evidence(self) -> None:
         status, body = self.request(
-            "DELETE", f"{BASE}/objects/recognitionTypes/C", self.wire_authority()
+            "DELETE", f"{BASE}/objects/namingPolicies/A", self.wire_authority()
         )
         self.assertEqual(status, 409)
         self.assertEqual(body["error"]["code"], "rules_object_referenced")
         details = body["error"]["details"]
-        self.assertEqual(details["objectKind"], "recognitionTypes")
-        self.assertEqual(details["objectId"], "C")
+        self.assertEqual(details["objectKind"], "namingPolicies")
+        self.assertEqual(details["objectId"], "A")
         self.assertEqual(details["stage"], "reference")
         self.assertTrue(details["referenceItems"])
         self.assertEqual(details["durableState"], "active_unchanged")
@@ -777,23 +741,13 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
     def test_invalid_fields_templates_paths_and_effects_fail_with_object_identity(self) -> None:
         cases = {
             "unknown field": (
-                "recognitionTypes",
+                "namingPolicies",
                 {"id": "x", "name": "x", "bogus": 1},
                 "rules_invalid_request",
             ),
             "non-boolean enabled": (
-                "recognitionTypes",
+                "namingPolicies",
                 {"id": "x", "name": "x", "enabled": "yes"},
-                "rules_invalid_field",
-            ),
-            "numeric condition text": (
-                "recognitionRules",
-                {
-                    "id": "numeric",
-                    "name": "Numeric",
-                    "condition": {"field": "year", "operator": "equals", "value": "2024"},
-                    "outputRecognitionType": "C",
-                },
                 "rules_invalid_field",
             ),
             "unknown naming variable": (
@@ -900,22 +854,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertEqual(preserved.digest, original.digest)
         self.assertEqual(preserved.document, original.document)
 
-    def test_checked_save_reads_accepted_classification_library_and_keeps_sibling(self) -> None:
-        """The second reproduced Base sample keeps its sibling policy untouched.
-
-        Classification B was accepted with the retired ``result.library`` prefix.
-        Editing only classification A must still pass the shared destination
-        evidence, publish the edit and copy A, while B keeps its original bytes
-        and effective destination.
-        """
-
-        document = example_document()
-        document["classificationPolicies"][1]["rules"][0]["result"] = {
-            "mediaLibraryId": "tv",
-            "library": "TV Shows",
-            "path": ["Series"],
-        }
-        self._activate_baseline(document, accepted=True)
+    def test_classification_save_and_copy_preserve_the_sibling_policy(self) -> None:
         original = self.configuration.active()
         assert original is not None
         historical_b = copy.deepcopy(
@@ -940,9 +879,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertEqual(after_a["name"], "Movie classification edited")
         self.assertEqual(after_a["rules"][0]["result"], historical_a["rules"][0]["result"])
         self.assertEqual(after_b, historical_b)
-        self.assertEqual(after_b["rules"][0]["result"]["library"], "TV Shows")
 
-        # A copy is a normal checked publication over the same legacy sibling.
         copy_candidate = copy.deepcopy(
             self.commands.copy_projection("classificationPolicies", "A")["object"]
         )
@@ -986,7 +923,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
             ["Live", "B padded folder "],
         )
 
-    def test_unconfigured_provider_and_missing_library_are_visible_blockers(self) -> None:
+    def test_unconfigured_provider_and_retired_classification_target_are_rejected(self) -> None:
         before = self.configuration.active()
         with self.assertRaises(RulesWorkspaceSaveError) as caught:
             self.save("metadataPolicies", {"id": "x", "name": "x", "providerId": "imdb"})
@@ -1013,8 +950,8 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
                     ],
                 },
             )
-        self.assertEqual(caught.exception.code, "rules_reference_unavailable")
-        self.assertIn("MediaLibrary", str(caught.exception))
+        self.assertEqual(caught.exception.code, "rules_invalid_field")
+        self.assertIn("mediaLibraryId", str(caught.exception))
         self.assert_active_unchanged(before)
 
     def test_metadata_save_and_enable_do_not_require_a_token(self) -> None:
@@ -1047,35 +984,20 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertEqual(self.configuration._transient_revisions, {})
         self.assertEqual(self.provider_calls, [])
 
-    def test_disabled_media_library_reference_is_blocked_not_substituted(self) -> None:
-        document = copy.deepcopy(self.baseline_document)
-        for item in document["mediaLibraries"]:
-            if item["id"] == "tv":
-                item["enabled"] = False
-        self._activate_baseline(document)
+    def test_disabled_or_missing_recognition_library_rejects_publication(self) -> None:
         before = self.configuration.active()
-        with self.assertRaises(RulesWorkspaceSaveError) as caught:
-            self.save(
-                "classificationPolicies",
-                {
-                    "id": "tv-rules",
-                    "name": "TV rules",
-                    "rules": [
-                        {
-                            "id": "tv",
-                            "name": "TV",
-                            "conditions": {"mediaType": ["tv"]},
-                            "result": {
-                                "mediaLibraryId": "tv",
-                                "path": ["Series"],
-                            },
-                        }
-                    ],
-                },
-            )
-        self.assertEqual(caught.exception.code, "rules_reference_disabled")
-        self.assertIn("disabled", str(caught.exception))
-        self.assert_active_unchanged(before)
+        for library_id in ("tv", "missing"):
+            with self.subTest(library=library_id):
+                document = copy.deepcopy(before.document)
+                document["recognitionConfigurations"][2]["mediaLibraryId"] = library_id
+                document["mediaLibraries"][1]["enabled"] = False
+                status, response = self.request(
+                    "POST",
+                    "/api/configuration/publish",
+                    {"document": document, **self.wire_authority()},
+                )
+                self.assertEqual(status, 400, response)
+                self.assert_active_unchanged(before)
 
     def test_api_normalizes_a_field_failure_into_a_bounded_error_document(self) -> None:
         status, body = self.request(
@@ -1105,11 +1027,11 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
 
     def test_stale_authority_cannot_publish_the_wrong_successor(self) -> None:
         stale = self.authority()
-        self.save("recognitionTypes", {"id": "winner", "name": "Winner", "enabled": True})
+        self.save("namingPolicies", {"id": "winner", "name": "Winner", "enabled": True})
         before = self.configuration.active()
         with self.assertRaises(ConfigurationVersionConflict) as caught:
             self.save(
-                "recognitionTypes",
+                "namingPolicies",
                 {"id": "loser", "name": "Loser", "enabled": True},
                 **stale,
             )
@@ -1117,15 +1039,15 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertEqual(caught.exception.durable_state, "active_preserved")
         self.assert_active_unchanged(before)
         self.assertFalse(
-            any(item["id"] == "loser" for item in self.active_section("recognitionTypes"))
+            any(item["id"] == "loser" for item in self.active_section("namingPolicies"))
         )
 
     def test_api_reports_stale_authority_as_an_actionable_conflict(self) -> None:
         authority = self.wire_authority()
-        self.save("recognitionTypes", {"id": "first", "name": "First", "enabled": True})
+        self.save("namingPolicies", {"id": "first", "name": "First", "enabled": True})
         status, body = self.request(
             "POST",
-            f"{BASE}/objects/recognitionTypes",
+            f"{BASE}/objects/namingPolicies",
             {"object": {"id": "second", "name": "Second"}, **authority},
         )
         self.assertEqual(status, 409)
@@ -1148,7 +1070,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
             release.wait(timeout=10)
             try:
                 self.commands.save_object(
-                    "recognitionTypes",
+                    "namingPolicies",
                     {"id": object_id, "name": object_id, "enabled": True},
                     actor=f"writer-{object_id}",
                     **shared,
@@ -1165,7 +1087,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         for thread in threads:
             thread.join(timeout=60)
 
-        ids = {item["id"] for item in self.active_section("recognitionTypes")}
+        ids = {item["id"] for item in self.active_section("namingPolicies")}
         published = sorted({"race-a", "race-b"} & ids)
         self.assertEqual(len(published), 1, (results, errors))
         self.assertEqual(len(results), 1)
@@ -1174,7 +1096,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
             errors[0], {"ConfigurationVersionConflict", "ConfigurationActivationConflict"}
         )
         self.assertEqual(self.configuration.active().status.value, "active")
-        baseline = {item["id"] for item in example_document()["recognitionTypes"]}
+        baseline = {item["id"] for item in example_document()["namingPolicies"]}
         self.assertTrue(baseline <= ids, (baseline, ids))
 
     def test_missing_or_unreadable_active_fails_closed_without_a_fallback(self) -> None:
@@ -1190,7 +1112,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         )
         with self.assertRaises(Exception) as caught:
             commands.save_object(
-                "recognitionTypes",
+                "namingPolicies",
                 {"id": "x", "name": "x"},
                 actor="operator",
                 expected_revision_id="r",
@@ -1204,14 +1126,12 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
 
     def test_save_publishes_and_is_consumed_as_the_same_immutable_authority(self) -> None:
         published = self.save(
-            "recognitionTypes", {"id": "consumed", "name": "Consumed", "enabled": True}
+            "namingPolicies", {"id": "consumed", "name": "Consumed", "enabled": True}
         )
         status, inventory = self.request("GET", INVENTORY)
         self.assertEqual(status, 200)
         self.assertEqual(inventory["active"]["sequence"], published.revision_sequence)
-        self.assertIn(
-            "consumed", [item["id"] for item in inventory["sections"]["recognitionTypes"]]
-        )
+        self.assertIn("consumed", [item["id"] for item in inventory["sections"]["namingPolicies"]])
         runtime = self.configuration.active()
         assert runtime is not None
         self.assertEqual(runtime.revision_id, published.revision_id)
@@ -1252,7 +1172,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         before = broken.active()
         with self.assertRaises(RulesWorkspaceSaveError) as caught:
             commands.save_object(
-                "recognitionTypes",
+                "namingPolicies",
                 {"id": "unknown", "name": "Unknown"},
                 actor="operator",
                 **self.authority(),
@@ -1262,7 +1182,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertEqual(caught.exception.durable_state, "active_preserved")
         self.assert_active_unchanged(before)
         self.assertFalse(
-            any(item["id"] == "unknown" for item in self.active_section("recognitionTypes"))
+            any(item["id"] == "unknown" for item in self.active_section("namingPolicies"))
         )
 
     def test_api_rejects_a_save_without_observed_active_identity(self) -> None:
@@ -1270,13 +1190,13 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         # the operator reviewed, so it fails closed instead of publishing.
         status, body = self.request(
             "POST",
-            f"{BASE}/objects/recognitionTypes",
+            f"{BASE}/objects/namingPolicies",
             {"object": {"id": "no-identity", "name": "x"}},
         )
         self.assertEqual(status, 400)
         self.assertEqual(body["error"]["code"], "invalid_request")
         self.assertFalse(
-            any(item["id"] == "no-identity" for item in self.active_section("recognitionTypes"))
+            any(item["id"] == "no-identity" for item in self.active_section("namingPolicies"))
         )
 
     # -- RBAC, audit and redaction ----------------------------------------
@@ -1285,20 +1205,20 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         authority = self.wire_authority()
         body = {"object": {"id": "rbac", "name": "RBAC"}, **authority}
         self.assertEqual(
-            self.request("POST", f"{BASE}/objects/recognitionTypes", body, token="absent")[0], 401
+            self.request("POST", f"{BASE}/objects/namingPolicies", body, token="absent")[0], 401
         )
         self.assertEqual(
-            self.request("POST", f"{BASE}/objects/recognitionTypes", body, token="viewer-token")[0],
+            self.request("POST", f"{BASE}/objects/namingPolicies", body, token="viewer-token")[0],
             403,
         )
         # MANAGE_CONFIGURATION alone is not publication authority: activation is required.
         status, denied = self.request(
-            "POST", f"{BASE}/objects/recognitionTypes", body, token="manager-token"
+            "POST", f"{BASE}/objects/namingPolicies", body, token="manager-token"
         )
         self.assertEqual(status, 403)
         self.assertEqual(denied["error"]["code"], "forbidden")
         self.assertFalse(
-            any(item["id"] == "rbac" for item in self.active_section("recognitionTypes"))
+            any(item["id"] == "rbac" for item in self.active_section("namingPolicies"))
         )
         # A read stays available and reports the missing capability truthfully.
         status, inventory = self.request("GET", INVENTORY, token="viewer-token")
@@ -1307,18 +1227,18 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertEqual(self.request("GET", FORM_AUTHORITY, token="viewer-token")[0], 200)
 
     def test_every_lifecycle_command_requires_save_authority(self) -> None:
-        self.save("recognitionTypes", {"id": "guard", "name": "Guard", "enabled": True})
+        self.save("namingPolicies", {"id": "guard", "name": "Guard", "enabled": True})
         authority = self.wire_authority()
         commands = [
             (
                 "POST",
-                f"{BASE}/objects/recognitionTypes/guard/state/disable",
+                f"{BASE}/objects/namingPolicies/guard/state/disable",
                 {"enabled": False, **authority},
             ),
-            ("DELETE", f"{BASE}/objects/recognitionTypes/guard", authority),
+            ("DELETE", f"{BASE}/objects/namingPolicies/guard", authority),
             (
                 "PUT",
-                f"{BASE}/objects/recognitionTypes/guard",
+                f"{BASE}/objects/namingPolicies/guard",
                 {"object": {"id": "guard", "name": "changed"}, **authority},
             ),
         ]
@@ -1326,7 +1246,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.request(method, path, body, token="viewer-token")[0], 403)
         stored = next(
-            item for item in self.active_section("recognitionTypes") if item["id"] == "guard"
+            item for item in self.active_section("namingPolicies") if item["id"] == "guard"
         )
         self.assertEqual(stored["name"], "Guard")
         self.assertIs(stored["enabled"], True)
@@ -1336,24 +1256,24 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertEqual(self.request("GET", INVENTORY, query="unknown=1")[0], 400)
         self.assertEqual(self.request("GET", FORM_AUTHORITY, query="x=1")[0], 400)
         self.assertEqual(
-            self.request("POST", f"{BASE}/objects/recognitionTypes", {"object": {}})[0], 400
+            self.request("POST", f"{BASE}/objects/namingPolicies", {"object": {}})[0], 400
         )
         self.assertEqual(
             self.request(
                 "POST",
-                f"{BASE}/objects/recognitionTypes",
+                f"{BASE}/objects/namingPolicies",
                 {"object": {"id": "x"}, **authority, "extra": 1},
             )[0],
             400,
         )
-        self.assertEqual(self.request("PATCH", f"{BASE}/objects/recognitionTypes/A")[0], 405)
+        self.assertEqual(self.request("PATCH", f"{BASE}/objects/namingPolicies/A")[0], 405)
         self.assertEqual(self.request("PUT", INVENTORY)[0], 405)
         self.assertEqual(self.request("POST", f"{BASE}/form-authority")[0], 405)
         # A state-change verb must match its body intent.
         self.assertEqual(
             self.request(
                 "POST",
-                f"{BASE}/objects/recognitionTypes/A/state/disable",
+                f"{BASE}/objects/namingPolicies/A/state/disable",
                 {"enabled": True, **authority},
             )[0],
             400,
@@ -1363,7 +1283,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertEqual(
             self.request(
                 "POST",
-                f"{BASE}/objects/recognitionTypes",
+                f"{BASE}/objects/namingPolicies",
                 {
                     "object": {"id": "x"},
                     "expectedRevisionId": "r",
@@ -1376,7 +1296,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
 
     def test_audit_records_bounded_secret_free_change_evidence(self) -> None:
         published = self.save(
-            "recognitionTypes", {"id": "audited", "name": "Audited", "enabled": True}
+            "namingPolicies", {"id": "audited", "name": "Audited", "enabled": True}
         )
         self.configuration.active()
         revisions = {
@@ -1439,9 +1359,6 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         self.assertEqual(
             set(RULE_FAMILIES),
             {
-                "recognitionRules",
-                "typeBindings",
-                "recognitionTypes",
                 "metadataPolicies",
                 "namingPolicies",
                 "classificationPolicies",
@@ -1468,70 +1385,23 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         reference-protected removal through the real API routes unchanged."""
 
         self._activate_baseline(empty_rule_families(example_document()))
-        # A 64-character ID exercises the existing boundary on the route; the
-        # dependent rule/binding below reference it, so it is published once and
-        # kept. The other four families each run a full publish/edit/copy/
-        # toggle/remove lifecycle with a special-character ID.
-        long_id = "a" * 64
         object_ids = {
-            "recognitionTypes": long_id,
             "metadataPolicies": "policy.2",
-            "namingPolicies": "naming+type",
+            "namingPolicies": "a" * 59 + "+name",
             "classificationPolicies": "class@type 2",
             "organizePolicies": "org.type+2",
         }
-        dependent_ids = {
-            "recognitionRules": "rule@type",
-            "typeBindings": "bind type",
-        }
 
-        def value_for(family: str, object_id: str) -> dict[str, object]:
-            if family == "recognitionRules":
-                return {
-                    "id": object_id,
-                    "name": "N",
-                    "condition": {"operator": "always", "children": []},
-                    "outputRecognitionType": long_id,
-                    "priority": 1,
-                    "score": 1,
-                    "enabled": True,
-                }
-            if family == "typeBindings":
-                return {
-                    "id": object_id,
-                    "recognitionType": long_id,
-                    "metadataPolicy": "policy.2",
-                    "namingPolicy": "naming+type",
-                    "classificationPolicy": "class@type 2",
-                    "organizePolicy": "org.type+2",
-                    "enabled": True,
-                }
+        def value_for(family: str, object_id: str) -> dict:
+            value = {"id": object_id, "name": object_id}
             if family == "metadataPolicies":
-                return {
-                    "id": object_id,
-                    "name": "N",
-                    "providerId": "tmdb",
-                    "enabled": True,
-                }
+                value["providerId"] = "tmdb"
             if family == "classificationPolicies":
-                return {
-                    "id": object_id,
-                    "name": "N",
-                    "enabled": True,
-                    "rules": [
-                        {
-                            "id": "any",
-                            "conditions": {"mediaType": ["movie"]},
-                            "result": {
-                                "mediaLibraryId": "movies",
-                                "path": ["Feature"],
-                            },
-                        }
-                    ],
-                }
+                value["rules"] = [self.classification_rule()]
             if family == "organizePolicies":
-                return {"id": object_id, "operation": "MOVE", "conflictStrategy": "skip"}
-            return {"id": object_id, "name": "N", "enabled": True}
+                value.pop("name")
+                value["operation"] = "MOVE"
+            return value
 
         def run_lifecycle(family: str, object_id: str) -> None:
             value = value_for(family, object_id)
@@ -1605,51 +1475,16 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
             for adapter in self.adapters.values():
                 self.assertEqual(adapter.mutations, [], adapter.storage_id)
 
-        def publish_only(family: str, object_id: str) -> None:
-            status, saved = self.request(
-                "POST",
-                f"{BASE}/objects/{family}",
-                {"object": value_for(family, object_id), **self.wire_authority()},
-            )
-            self.assertEqual(status, 200, (family, object_id, saved))
-
         for family, object_id in object_ids.items():
             with self.subTest(family=family, object_id=object_id):
-                # The 64-character recognition type must stay published: the
-                # dependent rule and binding below reference it.
-                if family == "recognitionTypes":
-                    publish_only(family, object_id)
-                    continue
                 run_lifecycle(family, object_id)
-        # The dependent families reference the four policies, whose lifecycles
-        # above removed them. Publish fresh copies for the reference chain,
-        # then run the rule and binding through the same lifecycle. The rule's
-        # Save evidence requires an enabled binding that resolves every
-        # downstream policy, so the binding is republished enabled before the
-        # rule's lifecycle runs.
-        for family in (
-            "metadataPolicies",
-            "namingPolicies",
-            "classificationPolicies",
-            "organizePolicies",
-        ):
-            publish_only(family, object_ids[family])
-        # The rule's Save evidence requires an enabled binding that resolves
-        # every downstream policy; the binding's own lifecycle then removes it
-        # and republishes it, so its lifecycle runs first and the rule runs
-        # against a freshly published enabled binding.
-        with self.subTest(family="typeBindings", object_id=dependent_ids["typeBindings"]):
-            run_lifecycle("typeBindings", dependent_ids["typeBindings"])
-        publish_only("typeBindings", dependent_ids["typeBindings"])
-        with self.subTest(family="recognitionRules", object_id=dependent_ids["recognitionRules"]):
-            run_lifecycle("recognitionRules", dependent_ids["recognitionRules"])
 
     def test_backend_legal_id_lifecycle_leaves_media_history_and_secrets_untouched(self) -> None:
         self._activate_baseline(empty_rule_families(example_document()))
         object_id = "proof+type"
         status, _ = self.request(
             "POST",
-            f"{BASE}/objects/recognitionTypes",
+            f"{BASE}/objects/namingPolicies",
             {
                 "object": {"id": object_id, "name": "N", "enabled": True},
                 **self.wire_authority(),
@@ -1657,12 +1492,12 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         revisions_before = len(self.config_repo.list_revisions(limit=200))
-        status, impact = self.request("GET", f"{BASE}/objects/recognitionTypes/{object_id}/impact")
+        status, impact = self.request("GET", f"{BASE}/objects/namingPolicies/{object_id}/impact")
         self.assertEqual(status, 200)
         self.assertFalse(impact["references"]["removalBlocked"])
         self.assert_no_secret_value(impact, where="special-id impact")
         status, _ = self.request(
-            "DELETE", f"{BASE}/objects/recognitionTypes/{object_id}", self.wire_authority()
+            "DELETE", f"{BASE}/objects/namingPolicies/{object_id}", self.wire_authority()
         )
         self.assertEqual(status, 200)
         self.assertGreater(len(self.config_repo.list_revisions(limit=200)), revisions_before)
@@ -1681,7 +1516,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
             with self.subTest(case=label):
                 status, body = self.request(
                     "POST",
-                    f"{BASE}/objects/recognitionTypes",
+                    f"{BASE}/objects/namingPolicies",
                     {
                         "object": {"id": object_id, "name": "N", "enabled": True},
                         **self.wire_authority(),

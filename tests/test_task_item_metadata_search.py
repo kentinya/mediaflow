@@ -53,12 +53,10 @@ MOVIE_MEDIA = "Probe.2025.mkv"
 
 TV_RULE = {
     "id": "probe-tv",
-    "name": "Probe TV",
     "priority": 100,
     "score": 100,
     "stopOnMatch": True,
     "condition": {"field": "extension", "operator": "in", "value": ["mkv", "mp4"]},
-    "outputRecognitionType": "B",
 }
 
 
@@ -238,7 +236,7 @@ class MetadataSearchYearTests(unittest.TestCase):
         media = TV_MEDIA if tv else MOVIE_MEDIA
         with entrance_journey(
             self,
-            recognition_rules=[TV_RULE] if tv else None,
+            tv_matches=[TV_RULE] if tv else None,
             movie_rule=not tv,
             provider_registry=MetadataProviderRegistry((provider,)),
             viewer_token=VIEWER_TOKEN,
@@ -643,7 +641,7 @@ class MetadataSearchYearTests(unittest.TestCase):
         provider = SeasonAwareTheBoysProvider()
         with entrance_journey(
             self,
-            recognition_rules=[TV_RULE],
+            tv_matches=[TV_RULE],
             provider_registry=MetadataProviderRegistry((provider,)),
             viewer_token=VIEWER_TOKEN,
         ) as value:
@@ -812,7 +810,7 @@ class MetadataSearchYearTests(unittest.TestCase):
         provider = CandidateMismatchProvider()
         with entrance_journey(
             self,
-            recognition_rules=[TV_RULE],
+            tv_matches=[TV_RULE],
             provider_registry=MetadataProviderRegistry((provider,)),
             viewer_token=VIEWER_TOKEN,
         ) as value:
@@ -910,7 +908,7 @@ class MetadataSearchYearTests(unittest.TestCase):
         provider = CandidateMismatchProvider()
         with entrance_journey(
             self,
-            recognition_rules=[TV_RULE],
+            tv_matches=[TV_RULE],
             provider_registry=MetadataProviderRegistry((provider,)),
             viewer_token=VIEWER_TOKEN,
             max_provider_requests=2,

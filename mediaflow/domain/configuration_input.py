@@ -26,6 +26,8 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
+from mediaflow.domain.configuration_integrity import MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION
+
 #: Provider connection fields that used to live directly on a Storage object.
 #: ``storages[*].options`` is the current location.
 _STORAGE_OPTION_FIELDS = frozenset(
@@ -65,8 +67,6 @@ _NAMING_LEGACY_FIELDS = frozenset(
         "tvEpisodeFileTemplate",
     }
 )
-
-_CLASSIFICATION_LEGACY_RESULT_FIELDS = frozenset({"library", "category", "subcategory"})
 
 
 def reject_retired_configuration_input(document: object, *, baseline: object = None) -> None:
@@ -133,7 +133,8 @@ def reject_retired_configuration_input(document: object, *, baseline: object = N
         section="namingPolicies",
         fields={field: field for field in _NAMING_LEGACY_FIELDS},
     )
-    _reject_classification_fields(document, base)
+    if document.get("version") == MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION:
+        _check_classification_rules(document)
     _reject_webhook_events(document, base)
 
 
@@ -218,62 +219,20 @@ def _reject_simple_section_fields(
             )
 
 
-def _reject_classification_fields(document: Mapping[str, Any], base: Mapping[str, Any]) -> None:
-    base_policies = {
-        str(item.get("id")): item
-        for item in _list(base.get("classificationPolicies"))
-        if isinstance(item, Mapping)
-    }
-    for policy in _list(document.get("classificationPolicies")):
+def _check_classification_rules(document: Mapping[str, Any]) -> None:
+    for index, policy in enumerate(_list(document.get("classificationPolicies"))):
         if not isinstance(policy, Mapping):
             continue
-        previous_policy = base_policies.get(str(policy.get("id")))
-        previous_rules = {
-            str(item.get("id")): item
-            for item in _list(
-                previous_policy.get("rules") if isinstance(previous_policy, Mapping) else ()
-            )
-            if isinstance(item, Mapping)
-        }
+        rules_path = f"classificationPolicies[{index}].rules"
         rules = policy.get("rules")
         if not isinstance(rules, list):
-            raise ValueError(
-                f"classificationPolicies[{policy.get('id', '?')}].rules must be an array"
-            )
-        for rule in rules:
+            raise ValueError(f"{rules_path} must be an array")
+        for rule_index, rule in enumerate(rules):
             if not isinstance(rule, Mapping):
-                raise ValueError(
-                    f"classificationPolicies[{policy.get('id', '?')}].rules must contain objects"
-                )
-            previous = previous_rules.get(str(rule.get("id")))
+                raise ValueError(f"{rules_path}[{rule_index}] must be an object")
             result = rule.get("result")
-            legacy_result = (
-                _CLASSIFICATION_LEGACY_RESULT_FIELDS.intersection(result)
-                if isinstance(result, Mapping)
-                else set()
-            )
-            if legacy_result and (previous is None or rule != previous):
-                field = sorted(legacy_result)[0]
-                raise ValueError(
-                    f"classification rule {rule.get('id', '?')}.result.{field} is retired; "
-                    "express the complete destination as mediaLibraryId plus path"
-                )
-            if "destinationContract" in (result if isinstance(result, Mapping) else {}) and (
-                previous is None or rule != previous
-            ):
-                raise ValueError(
-                    f"classification rule {rule.get('id', '?')}.result.destinationContract "
-                    "is a read-only projection, not configuration input"
-                )
-            if not _is_current_classification_rule(rule) and (previous is None or rule != previous):
-                raise ValueError(
-                    f"classification rule {rule.get('id', '?')} uses the retired flat shape; "
-                    "use conditions and result objects"
-                )
-
-
-def _is_current_classification_rule(rule: Mapping[str, Any]) -> bool:
-    return isinstance(rule.get("conditions"), Mapping) and isinstance(rule.get("result"), Mapping)
+            if not isinstance(result, Mapping) or set(result) != {"path"}:
+                raise ValueError(f"{rules_path}[{rule_index}].result must contain only path")
 
 
 def _webhook_sections(document: Mapping[str, Any]):

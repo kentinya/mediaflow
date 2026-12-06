@@ -1361,274 +1361,61 @@ test.describe("Rules workspace experience (real Python)", () => {
     }
   });
 
-  test("the directory card owns Escape and confirms a typed safe directory", async ({
+  test("classification saves only the relative path and preserves it after a stale publish", async ({
     page,
+    browser,
   }) => {
-    await page.setViewportSize({ width: 390, height: 300 });
-    await connectOn(page, "/rules?section=classificationPolicies");
-    await page.getByRole("button", { name: "添加分类规则" }).click();
-    const dialog = page.getByRole("dialog", { name: "添加分类规则" });
-    await dialog.getByRole("button", { name: "添加规则" }).click();
-    const subdialog = dialog.getByRole("dialog", { name: "添加规则" });
-    await subdialog.getByRole("button", { name: "动画电影" }).click();
-    // Keep a non-existent target so the picker can continue from the real
-    // library root, exactly as the reported short-screen journey does.
-    await subdialog.getByLabel("相对路径").fill("B 必须保留的目录");
     const calls = recordApiCalls(page);
-    await subdialog.getByRole("button", { name: "浏览目录" }).click();
-    const picker = page.getByRole("dialog", { name: "选择相对目录" });
-    await expect(picker.getByText(/目录不存在/)).toBeVisible();
-    await picker.getByRole("button", { name: "从库根开始浏览" }).click();
-    const root = picker.getByRole("button", { name: "库根" });
-    await expect(root).toBeVisible();
-    await root.focus();
-    await page.keyboard.press("Escape");
-    await expect(picker).toHaveCount(0);
-    await expect(subdialog).toBeVisible();
-    await expect(page.getByRole("alertdialog")).toHaveCount(0);
-    await expect(subdialog.getByLabel("相对路径")).toHaveValue(
-      "B 必须保留的目录",
-    );
-    await expect(
-      subdialog.getByRole("button", { name: "浏览目录" }),
-    ).toBeFocused();
-
-    // A valid new relative directory is accepted only by the explicit
-    // in-card confirmation and stays a draft change.
-    await subdialog.getByRole("button", { name: "浏览目录" }).click();
-    await picker.getByLabel("要使用的相对目录").fill("动画电影/新目录");
-    await picker.getByRole("button", { name: "确定目录" }).click();
-    await expect(subdialog.getByLabel("相对路径")).toHaveValue(
-      "动画电影/新目录",
-    );
-    await expect(
-      subdialog.getByRole("button", { name: "浏览目录" }),
-    ).toBeFocused();
-    // Browsing, cancelling and confirming issue reads only.
-    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
-  });
-
-  test("classification adds templates through the smaller dialog, edits inline and browses directories read-only", async ({
-    page,
-  }) => {
     await connectOn(page, "/rules?section=classificationPolicies");
-    await page.getByRole("button", { name: "添加分类规则" }).click();
-    const dialog = page.getByRole("dialog", { name: "添加分类规则" });
-    await dialog.getByLabel(/^ID/).fill("harness-classification");
-    await dialog.getByLabel(/^名称/).fill("界面分类策略");
-    await dialog.getByRole("button", { name: "添加规则" }).click();
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.locator('code[title="ID A"]') });
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+    const card = page.getByRole("dialog", { name: /编辑分类规则/ });
+    await card.getByRole("button", { name: "编辑规则 1" }).click();
+    const editor = card.getByRole("group", { name: "规则编辑 1" });
+    const path = "动画电影/新目录 ";
+    await editor.getByLabel("相对路径").fill(path);
+    await expect(editor.getByLabel("目标媒体库")).toHaveCount(0);
+    await editor.getByRole("button", { name: "应用", exact: true }).click();
 
-    const subdialog = dialog.getByRole("dialog", { name: "添加规则" });
-    const outerBox = await dialog.boundingBox();
-    const subdialogBox = await subdialog.boundingBox();
-    expect(subdialogBox?.width ?? 0).toBeLessThan(outerBox?.width ?? 0);
-    expect(subdialogBox?.height ?? 0).toBeLessThan(outerBox?.height ?? 0);
-    await expect(subdialog.locator("[data-preset]")).toHaveCount(9);
-    await expect(
-      subdialog.getByRole("heading", { name: "创建方式", exact: true }),
-    ).toBeVisible();
-    await expect(
-      subdialog.getByRole("heading", { name: "基本信息", exact: true }),
-    ).toBeVisible();
-    await subdialog.getByRole("button", { name: "国漫" }).click();
-    const firstGenre = subdialog
-      .locator('.mf-rules-chip-field[data-tone="genre"] .mf-rules-chip')
-      .first();
-    await expect(firstGenre).toHaveText("动作");
-    expect(
-      await firstGenre
-        .locator('input[type="checkbox"]')
-        .evaluate((element) => getComputedStyle(element).opacity),
-    ).toBe("0");
-    const action = subdialog.getByRole("checkbox", {
-      name: "动作",
-      exact: true,
-    });
-    await action.focus();
-    await action.press("Space");
-    await expect(action).toBeChecked();
-    await expect(firstGenre).toHaveCSS("outline-style", "solid");
-    await action.press("Space");
-    await expect(action).not.toBeChecked();
-    // The candidate card is editable before it is added.
-    await expect(subdialog.getByLabel("名称")).toHaveValue("国漫");
-    await expect(subdialog.getByLabel("优先级")).toHaveValue("120");
-    expect(
-      await subdialog.locator("input, select, textarea").count(),
-    ).toBeGreaterThanOrEqual(15);
-    await subdialog.getByRole("button", { name: "纪录片" }).click();
-    const mediaColours = await subdialog
-      .locator('.mf-rules-chip-field[data-tone="media"] .mf-rules-chip')
-      .evaluateAll((chips) =>
-        chips.map((chip) => {
-          const style = getComputedStyle(chip);
-          return {
-            value: chip.getAttribute("data-value"),
-            selected: chip.getAttribute("data-selected"),
-            color: style.color,
-            background: style.backgroundColor,
-          };
-        }),
-      );
-    const movieColour = mediaColours.find((item) => item.value === "movie");
-    const tvColour = mediaColours.find((item) => item.value === "tv");
-    expect(movieColour?.selected).toBe("true");
-    expect(tvColour?.selected).toBe("true");
-    expect(movieColour?.color).not.toBe(tvColour?.color);
-    expect(movieColour?.background).not.toBe(tvColour?.background);
-    await subdialog.getByRole("button", { name: "国漫" }).click();
-    await subdialog
-      .getByRole("button", { name: "添加并继续", exact: true })
-      .click();
-    await expect(subdialog.getByText(/可继续添加/)).toBeVisible();
-    await subdialog.getByRole("button", { name: "动画电影" }).click();
-    await subdialog.getByRole("button", { name: "添加", exact: true }).click();
-    await expect(subdialog).toHaveCount(0);
+    const secondContext = await browser.newContext();
+    try {
+      const second = await secondContext.newPage();
+      await connectOn(second, "/rules?section=namingPolicies");
+      await second.getByRole("button", { name: "添加命名规则" }).click();
+      const naming = second.getByRole("dialog", { name: "添加命名规则" });
+      await naming.getByLabel(/^ID/).fill("stale-classification-naming");
+      await naming.getByLabel(/^名称/).fill("另一会话的命名规则");
+      const namingRow = second.getByRole("row").filter({
+        has: second.locator('code[title="ID stale-classification-naming"]'),
+      });
+      await naming.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(naming).toHaveCount(0);
 
-    // The compact list receives both rules; the explicit row edit exposes the
-    // same complete editor and its one media-type multi-select.
-    await expect(dialog.getByRole("row", { name: /国漫/ })).toBeVisible();
-    await expect(dialog.getByRole("row", { name: /动画电影/ })).toBeVisible();
-    await dialog.getByRole("button", { name: "编辑规则 2" }).click();
-    const editor = dialog.getByRole("group", { name: "规则编辑 2" });
-    await expect(editor.getByRole("checkbox", { name: /电影/ })).toBeChecked();
-    await expect(
-      editor.getByRole("checkbox", { name: /剧集/ }),
-    ).not.toBeChecked();
-
-    // The real template prefilled a directory that does not exist yet. The
-    // missing read must let the operator continue from the real library root
-    // without changing the unconfirmed draft, then confirm an actual subdir.
-    await editor.getByLabel("目标媒体库").selectOption("movies");
-    await expect(editor.getByLabel("相对路径")).toHaveValue("动画电影");
-    await editor.getByRole("button", { name: "浏览目录" }).click();
-    // The picker is a topmost layer rendered over the card, not a child of
-    // the inline editor subtree.
-    const picker = page.getByRole("dialog", { name: "选择相对目录" });
-    await expect(picker.getByText(/目录不存在/)).toBeVisible();
-    await expect(editor.getByLabel("相对路径")).toHaveValue("动画电影");
-    await picker.getByRole("button", { name: "从库根开始浏览" }).click();
-    await expect(picker.getByRole("button", { name: "Live" })).toBeVisible();
-    await picker.getByRole("button", { name: "Live" }).click();
-    await picker.getByRole("button", { name: "选择当前目录" }).click();
-    await expect(editor.getByLabel("相对路径")).toHaveValue("Live");
-    await expect(editor.getByTestId("destination-contract")).toContainText(
-      "Live",
-    );
-    await editor.getByRole("button", { name: "应用" }).click();
-
-    // Save, then reopen through the same real list and read back the exact
-    // confirmed directory from the published Active.
-    await dialog.getByRole("button", { name: "保存" }).click();
-    await expect(dialog).toHaveCount(0);
-
-    const row = page.getByRole("row", { name: /界面分类策略/ });
-    await expect(row).toBeVisible();
-    await row.getByRole("button", { name: "编辑" }).click();
-    const reopened = page.getByRole("dialog", {
-      name: "编辑分类规则 · 界面分类策略",
-    });
-    await reopened.getByRole("button", { name: "编辑规则 2" }).click();
-    await expect(reopened.getByLabel("相对路径")).toHaveValue("Live");
-    await discardOpenCard(page);
-  });
-
-  test("narrow directory selection keeps the list, confirmation and manual path apart", async ({
-    page,
-  }) => {
-    const cases = [
-      {
-        viewport: { width: 390, height: 300 },
-        directory: "空目录确认",
-      },
-      {
-        viewport: { width: 390, height: 300 },
-        directory: "边界空格目录 ",
-      },
-      {
-        viewport: { width: 390, height: 520 },
-        directory: "边界空格目录 ",
-      },
-    ] as const;
-    for (const [index, item] of cases.entries()) {
-      await page.setViewportSize(item.viewport);
-      await connectOn(page, "/rules?section=classificationPolicies");
-      const id = `harness-picker-${index}`;
-      const name = `目录确认 ${index + 1}`;
-      await page.getByRole("button", { name: "添加分类规则" }).click();
-      const dialog = page.getByRole("dialog", { name: "添加分类规则" });
-      await dialog.getByLabel(/^ID/).fill(id);
-      await dialog.getByLabel(/^名称/).fill(name);
-      await dialog.getByRole("button", { name: "添加规则" }).click();
-      const subdialog = dialog.getByRole("dialog", { name: "添加规则" });
-      await subdialog.getByRole("button", { name: "动画电影" }).click();
-      await subdialog.getByLabel("相对路径").fill("不存在/待确认");
-      const calls = recordApiCalls(page);
-      await subdialog.getByRole("button", { name: "浏览目录" }).click();
-      const picker = page.getByRole("dialog", { name: "选择相对目录" });
-      await expect(picker.getByText(/目录不存在/)).toBeVisible();
-      await picker.getByRole("button", { name: "从库根开始浏览" }).click();
-      await picker
-        .getByRole("button", { name: "Rules Picker", exact: true })
-        .click();
-      const entry = picker.locator(
-        `[data-directory-path="Rules Picker/${item.directory}"]`,
-      );
-      await expect(entry).toBeVisible();
-      await entry.click();
+      await card.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(card).toBeVisible();
       await expect(
-        picker.getByText("此目录下没有可选子目录；可直接选择当前目录。"),
+        card.getByRole("heading", { name: "保存被拒绝:当前 Active 已变化" }),
       ).toBeVisible();
-      // The list row, the current-directory confirmation and the manual path
-      // keep separate layout rows; the list must never paint over the button.
-      const listBox = await picker
-        .locator(".mf-rules-directory-list")
-        .boundingBox();
-      const choose = picker.getByRole("button", {
-        name: "选择当前目录",
-        exact: true,
-      });
-      const chooseBox = await choose.boundingBox();
-      const manualBox = await picker
-        .getByLabel("要使用的相对目录")
-        .boundingBox();
-      expect(listBox).not.toBeNull();
-      expect(chooseBox).not.toBeNull();
-      expect(manualBox).not.toBeNull();
-      expect(chooseBox!.y).toBeGreaterThanOrEqual(
-        listBox!.y + listBox!.height - 1,
-      );
-      expect(manualBox!.y).toBeGreaterThanOrEqual(
-        chooseBox!.y + chooseBox!.height - 1,
-      );
-      await choose.click();
-      await expect(picker).toHaveCount(0);
-      await expect(subdialog.getByLabel("相对路径")).toHaveValue(
-        `Rules Picker/${item.directory}`,
-      );
-      // Browsing, selecting and confirming read the real directory only.
-      expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+      await card.getByRole("button", { name: "编辑规则 1" }).click();
+      await expect(editor.getByLabel("相对路径")).toHaveValue(path);
+      await editor.getByRole("button", { name: "应用", exact: true }).click();
 
-      await subdialog
-        .getByRole("button", { name: "添加", exact: true })
-        .click();
-      await expect(subdialog).toHaveCount(0);
-      await dialog.getByRole("button", { name: "保存" }).click();
-      await expect(dialog).toHaveCount(0);
-      // The explicit save persists the exact selected path; reopening the
-      // published Active reads it back unchanged.
-
-      const row = page.getByRole("row", { name: new RegExp(name) });
-      await expect(row).toBeVisible();
-      await row.getByRole("button", { name: "编辑" }).click();
-      const reopened = page.getByRole("dialog", {
-        name: `编辑分类规则 · ${name}`,
-      });
-      await reopened.getByRole("button", { name: "编辑规则 1" }).click();
-      await expect(reopened.getByLabel("相对路径")).toHaveValue(
-        `Rules Picker/${item.directory}`,
-      );
-      await discardOpenCard(page);
+      await card.getByRole("button", { name: "读取当前 Active 核对" }).click();
+      await card.getByText("查看当前值", { exact: true }).click();
+      await card.getByRole("button", { name: "保留输入,重新复核" }).click();
+      await card.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(card).toHaveCount(0);
+      await row.getByRole("button", { name: "编辑", exact: true }).click();
+      await card.getByRole("button", { name: "编辑规则 1" }).click();
+      await expect(editor.getByLabel("相对路径")).toHaveValue(path);
+      await expect(namingRow).toContainText("另一会话的命名规则");
+      expect(
+        calls.some((call) => /media-libraries.*files/.test(call.path)),
+      ).toBe(false);
+    } finally {
+      await secondContext.close();
     }
   });
 

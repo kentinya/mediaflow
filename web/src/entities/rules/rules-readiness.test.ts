@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeRuleReadiness } from "./rules-readiness";
 
 const FAMILIES = [
-  "typeBindings",
-  "recognitionTypes",
-  "recognitionRules",
+  "recognitionConfigurations",
   "metadataPolicies",
   "namingPolicies",
   "classificationPolicies",
@@ -26,8 +24,8 @@ const ready = {
   },
   state: "READY",
   gaps: [],
-  counts: { ...counts(0), recognitionTypes: 2 },
-  enabledCounts: { ...counts(0), recognitionTypes: 1 },
+  counts: { ...counts(0), recognitionConfigurations: 2 },
+  enabledCounts: { ...counts(0), recognitionConfigurations: 1 },
 };
 
 describe("normalizeRuleReadiness", () => {
@@ -41,8 +39,8 @@ describe("normalizeRuleReadiness", () => {
       sequence: 2,
     });
     expect(model.state).toBe("READY");
-    expect(model.counts.recognitionTypes).toBe(2);
-    expect(model.enabledCounts.recognitionTypes).toBe(1);
+    expect(model.counts.recognitionConfigurations).toBe(2);
+    expect(model.enabledCounts.recognitionConfigurations).toBe(1);
     expect(model.gaps).toEqual([]);
   });
 
@@ -52,7 +50,7 @@ describe("normalizeRuleReadiness", () => {
       state: "PARTIAL",
       gaps: [
         {
-          family: "typeBindings",
+          family: "recognitionConfigurations",
           message: "识别类型 C 未被绑定。",
           nextAction: "启用或创建对应绑定。",
         },
@@ -61,7 +59,7 @@ describe("normalizeRuleReadiness", () => {
     expect(model.state).toBe("PARTIAL");
     expect(model.gaps).toEqual([
       {
-        family: "typeBindings",
+        family: "recognitionConfigurations",
         message: "识别类型 C 未被绑定。",
         nextAction: "启用或创建对应绑定。",
       },
@@ -153,7 +151,7 @@ describe("normalizeRuleReadiness", () => {
     expect(() =>
       normalizeRuleReadiness({
         ...ready,
-        counts: { ...counts(0), recognitionTypes: -1 },
+        counts: { ...counts(0), recognitionConfigurations: -1 },
       }),
     ).toThrow();
     expect(() =>

@@ -209,7 +209,7 @@ def set_local_roots(document, root):
     document["resourceLibraries"][0]["storagePath"] = ""
     document["resourceLibraries"][0]["displayRootPath"] = str(source)
     document["mediaLibraries"][0]["rootPath"] = "Movies"
-    document["recognitionRules"][0]["condition"] = {
+    document["recognitionConfigurations"][0]["matches"][0]["condition"] = {
         "field": "resource_library_id",
         "operator": "equals",
         "value": "source",
@@ -849,7 +849,7 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
             ) as repository:
                 service = ManagedConfigurationService(repository)
                 invalid = example_document()
-                invalid["recognitionTypePolicies"][0]["metadataPolicy"] = "missing"
+                invalid["recognitionConfigurations"][0]["metadataPolicy"] = "missing"
                 draft = service.import_draft(invalid, actor="tester")
                 result = service.validate(draft.revision_id, actor="tester")
                 self.assertEqual(result.status, ManagedConfigurationStatus.DRAFT)
@@ -1093,7 +1093,7 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
             document = set_local_roots(example_document(), Path(directory))
             document["persistence"]["databasePath"] = str(Path(directory) / "runtime.sqlite3")
             invalid = json.loads(json.dumps(document))
-            invalid["recognitionTypePolicies"][0]["metadataPolicy"] = "missing"
+            invalid["recognitionConfigurations"][0]["metadataPolicy"] = "missing"
             with (
                 SQLiteConfigurationRepository(
                     Path(directory) / "runtime.sqlite3"
@@ -1419,7 +1419,7 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                     actor="tester",
                 )
                 broken = json.loads(json.dumps(document))
-                broken["recognitionTypePolicies"][0]["metadataPolicy"] = "missing-policy"
+                broken["recognitionConfigurations"][0]["metadataPolicy"] = "missing-policy"
                 payload = json.dumps(
                     broken,
                     ensure_ascii=False,
@@ -1742,7 +1742,7 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                     actor="tester",
                 )
                 broken = json.loads(json.dumps(document))
-                broken["recognitionTypePolicies"][0]["metadataPolicy"] = "missing-policy"
+                broken["recognitionConfigurations"][0]["metadataPolicy"] = "missing-policy"
                 payload = json.dumps(
                     broken,
                     ensure_ascii=False,
@@ -1883,7 +1883,7 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
             document["storages"][1]["rootPath"] = str(target_root)
             document["resourceLibraries"][0]["storagePath"] = ""
             document["resourceLibraries"][0]["displayRootPath"] = str(source_root)
-            document["recognitionRules"][0]["condition"] = {
+            document["recognitionConfigurations"][0]["matches"][0]["condition"] = {
                 "field": "resource_library_id",
                 "operator": "equals",
                 "value": "source",
@@ -1892,7 +1892,7 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
             config = root / "bootstrap.json"
             config.write_text(json.dumps(document), encoding="utf-8")
             invalid = json.loads(json.dumps(document))
-            invalid["recognitionTypePolicies"][0]["metadataPolicy"] = "missing-policy"
+            invalid["recognitionConfigurations"][0]["metadataPolicy"] = "missing-policy"
 
             seed_account_session(runtime)
             server = Server()
@@ -2029,7 +2029,7 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
             document["resourceLibraries"][0]["displayRootPath"] = str(source_root / "Media")
             document["resourceLibraries"][0]["storagePath"] = "Media"
             document["resourceLibraries"][0]["enabled"] = True
-            document["recognitionRules"][0]["condition"] = {
+            document["recognitionConfigurations"][0]["matches"][0]["condition"] = {
                 "field": "resource_library_id",
                 "operator": "equals",
                 "value": "source",
@@ -2286,7 +2286,7 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
             first_document["resourceLibraries"][0]["storagePath"] = ""
             first_document["resourceLibraries"][0]["displayRootPath"] = str(source_root)
             first_document["mediaLibraries"][0]["rootPath"] = "Movies"
-            first_document["recognitionRules"][0]["condition"] = {
+            first_document["recognitionConfigurations"][0]["matches"][0]["condition"] = {
                 "field": "resource_library_id",
                 "operator": "equals",
                 "value": "source",
@@ -2497,7 +2497,7 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                     else:
                         damaged = json.loads(json.dumps(document))
                         if mutation == "runtime-invalid":
-                            damaged["recognitionTypePolicies"][0]["metadataPolicy"] = (
+                            damaged["recognitionConfigurations"][0]["metadataPolicy"] = (
                                 "missing-policy"
                             )
                         else:

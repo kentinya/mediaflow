@@ -49,12 +49,10 @@ REQUEST_ID = "11111111-1111-4111-8111-111111111111"
 #: RecognitionType, so the Files journey resolves it through the real rule engine.
 LATER_SEASON_TV_RULE = {
     "id": "later-season-tv-fixture",
-    "name": "Later season TV fixture",
     "priority": 300,
     "score": 100,
     "stopOnMatch": True,
     "condition": {"field": "extension", "operator": "in", "value": ["mkv", "mp4"]},
-    "outputRecognitionType": "B",
 }
 
 
@@ -3146,16 +3144,14 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             # native move plus rename, exactly like the reported field setup.
             for library in value["mediaLibraries"]:
                 library["storageId"] = "source"
-            value["recognitionRules"].insert(
+            value["recognitionConfigurations"][0]["matches"].insert(
                 0,
                 {
                     "id": "openlist-files-fixture",
-                    "name": "OpenList Files fixture",
                     "priority": 500,
                     "score": 100,
                     "stopOnMatch": True,
                     "condition": {"field": "extension", "operator": "in", "value": ["mkv"]},
-                    "outputRecognitionType": "A",
                 },
             )
             return value
@@ -4423,7 +4419,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
         with self.journey(
             provider=provider,
             task_scheduling=True,
-            recognition_rules=[LATER_SEASON_TV_RULE],
+            tv_matches=[LATER_SEASON_TV_RULE],
             automatic_threshold=90,
             confirmation_threshold=85,
         ) as value:
@@ -4496,7 +4492,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
         with self.journey(
             provider=provider,
             task_scheduling=True,
-            recognition_rules=[LATER_SEASON_TV_RULE],
+            tv_matches=[LATER_SEASON_TV_RULE],
             automatic_threshold=100,
             confirmation_threshold=85,
         ) as value:
@@ -4579,7 +4575,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
         with self.journey(
             provider=provider,
             task_scheduling=True,
-            recognition_rules=[LATER_SEASON_TV_RULE],
+            tv_matches=[LATER_SEASON_TV_RULE],
             automatic_threshold=100,
             confirmation_threshold=96,
         ) as value:

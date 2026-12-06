@@ -33,9 +33,6 @@ export const RULE_DRAWER_LABELS: Readonly<Record<RuleFormFamily, string>> =
   Object.fromEntries(
     (
       [
-        "recognitionRules",
-        "typeBindings",
-        "recognitionTypes",
         "metadataPolicies",
         "namingPolicies",
         "classificationPolicies",

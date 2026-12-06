@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import {
   expect,
   test,
@@ -183,7 +184,9 @@ test("desktop Settings applies the log retention directly and reads the exact Ac
   await expect(activeJson).toHaveValue(
     new RegExp(`"operationalLogging\\.retentionDays"\\s*:\\s*${next}`),
   );
-  await expect(activeJson).not.toHaveValue(/recognitionTypes|namingPolicies/);
+  await expect(activeJson).not.toHaveValue(
+    /recognitionConfigurations|namingPolicies/,
+  );
   await page.getByRole("button", { name: "收起配置内容" }).click();
   await expect(activeJson).toHaveCount(0);
 });
@@ -269,35 +272,38 @@ test("配置包往返：download the complete package, import it again and read 
     { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
   );
   expect(exported.ok()).toBe(true);
-  const packageDocument = (await exported.json()) as Record<string, unknown>;
+  const exportedText = await exported.text();
+  const packageDocument = JSON.parse(exportedText) as Record<string, unknown>;
   const published = (
     packageDocument.payload as { document: Record<string, unknown> }
   ).document;
-  const recognitionTypes = published.recognitionTypes as {
+  const recognitionConfigurations = published.recognitionConfigurations as {
     id: string;
     name: string;
   }[];
-  const expectIdentity = recognitionTypes.find((item) => item.id === "C");
+  const expectIdentity = recognitionConfigurations.find(
+    (item) => item.id === "C",
+  );
 
   // The page downloads its own package: it is not expanded as page text.
   await connectOn(page, "/configuration?panel=tools");
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "下载完整配置包" }).click();
   const download = await downloadPromise;
+  const downloadedText = await readFile((await download.path())!, "utf8");
+  expect(downloadedText).toMatch(/"intervalSeconds"\s*:\s*3600\.0/);
   expect(download.suggestedFilename()).toMatch(
     /^mediaflow-configuration-.*\.json$/,
   );
   await expect(page.getByLabel("脱敏配置包")).toHaveCount(0);
-  await expect(page.getByText(/recognitionTypes/)).toHaveCount(0);
+  await expect(page.getByText(/recognitionConfigurations/)).toHaveCount(0);
 
   // The complete package still round-trips through the real import action.
   const importPanel = page.getByRole("region", { name: "导入配置" });
   await importPanel
     .getByRole("button", { name: "脱敏配置包", exact: true })
     .click();
-  await importPanel
-    .getByLabel("导入脱敏配置包")
-    .fill(JSON.stringify(packageDocument));
+  await importPanel.getByLabel("导入脱敏配置包").fill(downloadedText);
   const importedResponse = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/configuration/packages",

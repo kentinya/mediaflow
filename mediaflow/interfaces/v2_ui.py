@@ -55,9 +55,6 @@ _INDEX_PATHS = (WEB_ROOT,)
 _RULES_EDIT_PREFIX = "/rules/edit/"
 _RULES_EDIT_FAMILIES = frozenset(
     {
-        "recognitionRules",
-        "typeBindings",
-        "recognitionTypes",
         "metadataPolicies",
         "namingPolicies",
         "classificationPolicies",

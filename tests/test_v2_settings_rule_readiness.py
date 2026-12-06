@@ -27,9 +27,7 @@ STATUS_ROUTE = "/api/configuration/status"
 INVENTORY_ROUTE = "/api/operations/rules/inventory"
 
 FAMILIES = {
-    "typeBindings",
-    "recognitionTypes",
-    "recognitionRules",
+    "recognitionConfigurations",
     "metadataPolicies",
     "namingPolicies",
     "classificationPolicies",
@@ -137,7 +135,7 @@ class SettingsRuleReadinessTests(unittest.TestCase):
             inventory["overview"]["enabledCounts"],
         )
         self.assertEqual(set(readiness["counts"]), FAMILIES)
-        self.assertGreater(readiness["counts"]["recognitionTypes"], 0)
+        self.assertGreater(readiness["counts"]["recognitionConfigurations"], 0)
 
     def test_projection_is_bounded_and_carries_no_secret_or_authority(self) -> None:
         _status, document = request(self.api, STATUS_ROUTE)
@@ -222,27 +220,27 @@ class SettingsRuleReadinessTests(unittest.TestCase):
     def test_a_later_activation_is_visible_to_the_next_readiness_read(self) -> None:
         _status, first = request(self.api, STATUS_ROUTE)
         first_sequence = first["ruleReadiness"]["active"]["sequence"]
-        first_count = first["ruleReadiness"]["counts"]["recognitionTypes"]
+        first_count = first["ruleReadiness"]["counts"]["recognitionConfigurations"]
         self.assertEqual(first["ruleReadiness"]["state"], "READY")
 
-        def add_recognition_type(doc):
-            doc["recognitionTypes"] = [
-                *doc["recognitionTypes"],
-                {"id": "extra", "name": "Extra"},
+        def add_recognition_configuration(doc):
+            doc["recognitionConfigurations"] = [
+                *doc["recognitionConfigurations"],
+                {"id": "extra", "name": "Extra", "enabled": False, "matches": []},
             ]
 
-        self._activate_document(add_recognition_type)
+        self._activate_document(add_recognition_configuration)
         _status, second = request(self.api, STATUS_ROUTE)
         readiness = second["ruleReadiness"]
         self.assertEqual(readiness["active"]["sequence"], first_sequence + 1)
-        self.assertEqual(readiness["counts"]["recognitionTypes"], first_count + 1)
+        self.assertEqual(readiness["counts"]["recognitionConfigurations"], first_count + 1)
         # The newly published object is the Active one the next read describes.
         self.assertEqual(readiness["active"]["revisionId"], self.configuration.active().revision_id)
         _inventory_status, inventory = request(self.api, INVENTORY_ROUTE)
         self.assertEqual(readiness["active"]["sequence"], inventory["active"]["sequence"])
         self.assertIn(
             "extra",
-            [item["id"] for item in inventory["sections"]["recognitionTypes"]],
+            [item["id"] for item in inventory["sections"]["recognitionConfigurations"]],
         )
 
     def test_projection_never_reports_an_identity_the_status_read_did_not(self) -> None:
@@ -286,11 +284,11 @@ class SettingsRuleReadinessTests(unittest.TestCase):
         self.assertEqual(set(readiness["counts"]), FAMILIES)
 
     def test_partial_readiness_gap_navigates_to_the_family_the_backend_named(self) -> None:
-        def disable_bindings(doc):
-            for binding in doc["recognitionTypePolicies"]:
-                binding["enabled"] = False
+        def disable_recognition(doc):
+            for configuration in doc["recognitionConfigurations"]:
+                configuration["enabled"] = False
 
-        self._activate_document(disable_bindings)
+        self._activate_document(disable_recognition)
         _status, document = request(self.api, STATUS_ROUTE)
         readiness = document["ruleReadiness"]
         self.assertEqual(readiness["state"], "PARTIAL")
@@ -308,7 +306,7 @@ class SettingsRuleReadinessTests(unittest.TestCase):
         again through the workspace inventory. When a second activation lands
         between the two reads, the old code stamped the *first* read's revision
         identity onto the *second* read's counts, so the response reported the
-        old revisionId together with the new (larger) recognitionTypes count and
+        old revisionId together with the new (larger) recognitionConfigurations count and
         the page's mixed-snapshot check could not fire.
 
         The fix binds the identity and the counts/state/gaps to one single
@@ -345,9 +343,14 @@ class SettingsRuleReadinessTests(unittest.TestCase):
                 activating = True
                 try:
                     doc = copy.deepcopy(original_active.document)
-                    doc["recognitionTypes"] = [
-                        *doc["recognitionTypes"],
-                        {"id": "interleaved", "name": "Interleaved"},
+                    doc["recognitionConfigurations"] = [
+                        *doc["recognitionConfigurations"],
+                        {
+                            "id": "interleaved",
+                            "name": "Interleaved",
+                            "enabled": False,
+                            "matches": [],
+                        },
                     ]
                     draft = self.configuration.import_draft(doc, actor="concurrent")
                     validated = self.configuration.validate(draft.revision_id, actor="concurrent")
@@ -383,13 +386,13 @@ class SettingsRuleReadinessTests(unittest.TestCase):
             status_active["revisionSequence"],
         )
         # The counts are the new revision's counts and belong to the readiness
-        # identity they are bound to: the interleaved RecognitionType is
+        # identity they are bound to: the interleaved recognition configuration is
         # present, so this can no longer be stamped onto the old identity.
         self.assertEqual(
             readiness["active"]["revisionId"],
             self.configuration.active().revision_id,
         )
-        self.assertGreater(readiness["counts"]["recognitionTypes"], 0)
+        self.assertGreater(readiness["counts"]["recognitionConfigurations"], 0)
 
         # The identity now provably describes the same read the counts came
         # from: re-reading the same revision and re-deriving the projection

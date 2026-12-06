@@ -630,18 +630,12 @@ def _classification_section(strategy) -> EvidenceSection:
             "policyId": _bounded(classification.policy_id),
             "recognitionTypeId": _bounded(classification.recognition_type_id),
             "status": _bounded(classification.status.value),
-            "mediaLibraryId": _bounded(classification.media_library_id),
+            "mediaLibraryId": _bounded(
+                strategy.policy.media_library_id if strategy.policy else None
+            ),
             "relativePath": _bounded(classification.relative_path, _MAX_ITEM_TEXT),
             "matchedRuleId": _bounded(classification.matched_rule_id),
             "matchedRuleName": _bounded(classification.matched_rule_name, _MAX_ITEM_TEXT),
-            "library": _bounded(classification.library),
-            "category": _bounded(classification.category),
-            "subcategory": _bounded(classification.subcategory),
-            "destinationContract": (
-                "legacy_library_prefix"
-                if classification.legacy_destination
-                else "media_library_path"
-            ),
             "confidence": classification.confidence,
             "matchEvidence": _bounded_items(classification.evidence),
         },

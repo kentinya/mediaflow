@@ -35,6 +35,7 @@ class ClassificationReviewService:
         policy: ClassificationPolicy,
         identity: MediaIdentity,
         *,
+        media_library_id: str,
         evidence: PipelineEvidence | None = None,
     ) -> ClassificationReview:
         if result.status is not ClassificationStatus.UNCLASSIFIED:
@@ -74,8 +75,8 @@ class ClassificationReviewService:
                 rank,
                 rule.rule_id[:200],
                 rule.name[: self.MAX_TEXT],
-                rule.media_library_id[:200],
-                rule.relative_category_path or "",
+                media_library_id[:200],
+                rule.path,
                 rule.priority,
                 rule.description[: self.MAX_TEXT],
             )

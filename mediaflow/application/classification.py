@@ -83,26 +83,17 @@ def _result_for_rule(
     recognition_type_id: str,
     evidence: tuple[str, ...],
 ) -> ClassificationResult:
-    """Build the pure classification outcome for one selected rule.
-
-    A legacy rule keeps its historical prefix meaning and is explicitly marked
-    so no downstream consumer can reinterpret its destination as revised.
-    """
-
     return ClassificationResult(
-        rule.media_library_id,
         rule.path,
         policy_id,
         recognition_type_id,
         ClassificationStatus.CLASSIFIED,
         rule.rule_id,
         rule.name,
-        rule.library,
         rule.category,
         rule.subcategory,
         rule.confidence,
         evidence,
-        legacy_destination=rule.legacy,
     )
 
 

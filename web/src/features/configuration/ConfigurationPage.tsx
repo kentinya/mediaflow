@@ -30,7 +30,7 @@ import {
   useScrollMetrics,
 } from "../../shared/ui/scroll-area";
 import { useReadReveal } from "../../shared/ui/read-reveal";
-import { downloadJsonFile } from "../../shared/ui/json-download";
+import { downloadJsonText } from "../../shared/ui/json-download";
 import {
   readSettingsReturnContext,
   settingsReturnDestination,
@@ -1658,7 +1658,8 @@ export function ConfigurationPage() {
     setNotice(null);
     setReadNotice(null);
     try {
-      const value = await exportConfigurationPackage(token, revisionId);
+      const packageJson = await exportConfigurationPackage(token, revisionId);
+      const value = JSON.parse(packageJson) as Record<string, unknown>;
       if ((epochRef.current[revisionId] ?? 0) !== epoch) return;
       const packageKind = text(
         value.packageKind,
@@ -1671,7 +1672,7 @@ export function ConfigurationPage() {
           [revisionId]: {
             ...current,
             packageState: "ready",
-            packageJson: JSON.stringify(value, null, 2),
+            packageJson,
             packageKind,
             packageError: null,
           },
@@ -1680,7 +1681,10 @@ export function ConfigurationPage() {
       // The complete package leaves through the file download the operator
       // asked for; the page itself only ever shows system configuration
       // fields, so rules never appear as an on-page preview.
-      downloadJsonFile(`mediaflow-configuration-${revisionId}.json`, value);
+      downloadJsonText(
+        `mediaflow-configuration-${revisionId}.json`,
+        packageJson,
+      );
       setShowInspector(false);
       setNotice({
         tone: "success",
@@ -2112,7 +2116,7 @@ export function ConfigurationPage() {
       if (importMode === "package") {
         const imported = await importConfigurationPackage(
           token,
-          parsed as Record<string, unknown>,
+          importText,
           submissionId,
         );
         const revision = asRecord(imported.revision);

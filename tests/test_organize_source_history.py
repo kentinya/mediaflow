@@ -168,17 +168,20 @@ def history_journey(
             "enabled": True,
         },
     ]
-    document["recognitionRules"] = [
-        {
-            "id": "movies",
-            "name": "Movies",
-            "priority": 100,
-            "score": 100,
-            "stopOnMatch": True,
-            "condition": {"field": "extension", "operator": "in", "value": ["mkv", "mp4"]},
-            "outputRecognitionType": "A",
-        }
-    ]
+    for configuration in document["recognitionConfigurations"]:
+        configuration["matches"] = (
+            [
+                {
+                    "id": "movies",
+                    "priority": 100,
+                    "score": 100,
+                    "stopOnMatch": True,
+                    "condition": {"field": "extension", "operator": "in", "value": ["mkv", "mp4"]},
+                }
+            ]
+            if configuration["id"] == "A"
+            else []
+        )
     if definitions is not None:
         document["automationTaskDefinitions"] = [
             {

@@ -400,17 +400,24 @@ class TerminalTaskNotificationTests(_DiscoveryFixture):
         # A real rule answer for the fixture's own library identity, so the
         # journey parks at its exact plan summary instead of an undecided
         # Recognition problem.
-        document["recognitionRules"] = [
-            {
-                "id": "movies",
-                "name": "Movies",
-                "priority": 100,
-                "score": 100,
-                "stopOnMatch": True,
-                "condition": {"field": "extension", "operator": "in", "value": ["mkv", "mp4"]},
-                "outputRecognitionType": "A",
-            }
-        ]
+        for configuration in document["recognitionConfigurations"]:
+            configuration["matches"] = (
+                [
+                    {
+                        "id": "movies",
+                        "priority": 100,
+                        "score": 100,
+                        "stopOnMatch": True,
+                        "condition": {
+                            "field": "extension",
+                            "operator": "in",
+                            "value": ["mkv", "mp4"],
+                        },
+                    }
+                ]
+                if configuration["id"] == "A"
+                else []
+            )
         document["automationTaskDefinitions"] = [
             {
                 "id": "nightly",

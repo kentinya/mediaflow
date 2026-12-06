@@ -1273,6 +1273,11 @@ function mediaLibraryRefusal(
     };
   }
   switch (code) {
+    case "configuration_object_referenced":
+      return {
+        message: "媒体库仍被已启用的识别配置引用。请在配置工具更新引用，或保留启用后保存。",
+        refreshAuthoritativeState: false,
+      };
     case "configuration_credential_missing":
       return {
         message: `未保存，原配置和输入已保留。${details?.nextAction ?? "请补齐部署凭据并重新加载服务环境后再次保存。"}`,
@@ -1396,7 +1401,7 @@ export function mediaLibraryRemovalFailureMessage(
   }
   switch (code) {
     case "configuration_object_referenced":
-      return "该媒体库仍被整理规则或自动化任务引用，不能移除；请先处理这些引用后再移除。";
+      return "该媒体库仍被识别配置引用。请在配置工具更新引用后再移除。";
     case "media_library_removal_stale":
       return "移除确认已过期：Active 配置在预览后发生了变化，本次移除未执行；请重新获取预览并再次确认。";
     case "media_library_disabled":
@@ -2121,7 +2126,13 @@ export function DeleteMediaLibraryDialog({
               <ul>
                 {preview.references.items.map((item) => (
                   <li key={`${item.section}:${item.id}`}>
-                    {item.section} · {item.id}
+                    <Link
+                      to="/rules"
+                      search={{ view: item.id }}
+                      onClick={onCancel}
+                    >
+                      识别配置 · {item.id}
+                    </Link>
                   </li>
                 ))}
                 {preview.references.truncated && <li>… 更多引用已省略</li>}
@@ -2134,7 +2145,7 @@ export function DeleteMediaLibraryDialog({
                   navigate({ to: "/rules" });
                 }}
               >
-                前往整理规则处理这些引用
+                前往整理规则查看引用
               </button>
             </div>
           ) : (

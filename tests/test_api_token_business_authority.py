@@ -332,7 +332,8 @@ class ApiTokenFixture(unittest.TestCase):
 
 class ApiTokenBusinessAuthorityTests(ApiTokenFixture):
     def _run_files_recovery(self, *, change_first, files_entry=None):
-        self.document["recognitionRules"] = []
+        for configuration in self.document["recognitionConfigurations"]:
+            configuration["matches"] = []
         with self._open(self.database) as (api, runtime, managed, accounts):
             _, admin = self._start(api, accounts)
             active = managed.active()
@@ -408,11 +409,14 @@ class ApiTokenBusinessAuthorityTests(ApiTokenFixture):
             self._call(api, "GET", "/api/tasks", 200, token=reader)
             self._call(api, "GET", AUDIT, 403, token=reader)
             first = managed.active()
-            rule = {**first.document["recognitionRules"][2], "name": "Published by script"}
-            rule_path = (
-                f"{CONFIG}/revisions/{first.revision_id}/objects/recognitionRules/{rule['id']}"
-            )
-            rule_body = {"object": rule, "expectedVersion": first.version}
+            policy = {**first.document["classificationPolicies"][0], "name": "Published by script"}
+            rule_path = "/api/operations/rules/objects/classificationPolicies/A"
+            rule_body = {
+                "object": policy,
+                "expectedRevisionId": first.revision_id,
+                "expectedVersion": first.revision_sequence,
+                "expectedDigest": first.digest,
+            }
             self._call(api, "PUT", rule_path, 403, rule_body, token=reader, cookie=self.cookie)
             self._call(
                 api, "POST", f"{FILES}/organize", 403, {"paths": [SOURCE_PATH]}, token=reader
@@ -425,7 +429,7 @@ class ApiTokenBusinessAuthorityTests(ApiTokenFixture):
             published = self._call(api, "PUT", rule_path, 200, rule_body, token=admin)
             active = managed.active()
             self.assertNotEqual(first.revision_id, active.revision_id)
-            self.assertEqual(active.revision_id, published["revisionId"])
+            self.assertEqual(active.revision_id, published["configuration"]["revisionId"])
             self.assertEqual(active.revision_id, self._active_id(api, token=reader))
             self.assertEqual(
                 admin["tokenId"], activation_evidence(managed.repository, active).actor

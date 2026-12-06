@@ -15,7 +15,6 @@ from mediaflow.application.strategy_test import (
     SyntheticMetadataProvider,
     strategy_runner_from_configuration,
 )
-from mediaflow.domain.classification import ClassificationResult
 from mediaflow.domain.library import MediaLibrary, ResourceLibrary
 from mediaflow.domain.metadata import MediaCandidate, MediaType
 from mediaflow.domain.organizer import ExecutionStatus
@@ -151,11 +150,11 @@ class ResourceLibraryPipelineTests(unittest.TestCase):
             ),
             {"target": storage},
         )
-        resolved = resolver.resolve(ClassificationResult("tv", "Series"))
+        resolved = resolver.resolve("tv")
         self.assertEqual("target", resolved.storage_id)
         self.assertEqual("TV", resolved.root_path)
         with self.assertRaises(LookupError):
-            resolver.resolve(ClassificationResult("missing", "Other"))
+            resolver.resolve("missing")
 
     def test_storage_aware_end_to_end_all_local_openlist_combinations(self) -> None:
         combinations = (
@@ -207,10 +206,8 @@ class ResourceLibraryPipelineTests(unittest.TestCase):
                 self.assertEqual(source_id, plan.source_location.storage_id)
                 self.assertEqual(source_path, plan.source_location.path)
                 self.assertEqual(target_id, plan.destination_location.storage_id)
-                # The classification rule's library prefix ("Movies") leads
-                # the relative destination beneath the MediaLibrary root.
                 self.assertTrue(
-                    plan.destination_location.path.startswith(f"{destination_root}/Movies/Anime/")
+                    plan.destination_location.path.startswith(f"{destination_root}/Anime/")
                 )
                 executed = service.process_all_libraries((library,), execute=True)
                 self.assertEqual(ExecutionStatus.SUCCESS, executed.items[0].execution.status)

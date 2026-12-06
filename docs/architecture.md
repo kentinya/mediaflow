@@ -82,6 +82,15 @@ applicability check precedes writes and does not convert older stores or their b
 The implementation is integrated; [combined acceptance](../SLICE.md#acceptance-criteria)
 is due at the end of Slice 61. The accepted CURRENT contract above is unchanged until acceptance.
 
+## TARGET — Unified recognition configuration (Slice 61)
+
+Managed document and configuration package schema 2 store each recognition identity, its ordered
+match groups, policy references and MediaLibrary in `recognitionConfigurations`. Classification
+returns a safe relative path. Planning joins the recognition configuration's library root,
+classification path and naming output. Runtime schema and store origin 62 mark this fresh-deployment
+format. The existing applicability check rejects previous stores and backups before opening them for
+writes. Tasks retain their original managed revision and destination within the new format.
+
 ## CURRENT — Root Web and unversioned API (Slice56 PASS / CLOSED)
 
 The Python WSGI service owns the distinct `/health`, `/api/*` and root Web/static boundaries.

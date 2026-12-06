@@ -6,7 +6,6 @@ import os
 import sqlite3
 import tempfile
 import unittest
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -767,13 +766,11 @@ class DestinationPrecheckActivationTests(unittest.TestCase):
                             "rootPath": "Media",
                         }
                     ]
-                    for policy in document["classificationPolicies"]:
-                        for rule in policy["rules"]:
-                            rule["result"]["mediaLibraryId"] = "remote-media"
+                    for configuration in document["recognitionConfigurations"]:
+                        configuration["mediaLibraryId"] = "remote-media"
                 else:
                     document["mediaLibraries"] = []
-                    for policy in document["classificationPolicies"]:
-                        policy["rules"] = []
+                    document["recognitionConfigurations"] = []
                 with SQLiteConfigurationRepository(root / "configuration.sqlite3") as repository:
                     managed = ManagedConfigurationService(repository)
                     objects = ConfigurationObjectService(managed)
@@ -809,72 +806,24 @@ class DestinationPrecheckActivationTests(unittest.TestCase):
                     else:
                         self.assertIsNone(repository.get_destination_precheck(revision.revision_id))
 
-    def test_omitted_media_libraries_is_not_applicable_for_checked_activation(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with SQLiteConfigurationRepository(root / "configuration.sqlite3") as repository:
-                managed = ManagedConfigurationService(repository)
-                objects = ConfigurationObjectService(managed)
-                revision = self._validated(managed, self._document(root))
-                self._save_existing_gates(repository, revision)
-                missing_section = replace(
-                    revision,
-                    document={
-                        key: value
-                        for key, value in revision.document.items()
-                        if key != "mediaLibraries"
-                    },
-                )
-                objects.require_current_destination_precheck(missing_section)
-                with (
-                    patch.object(managed, "require", return_value=missing_section),
-                    patch.object(managed, "activate", return_value=revision) as activate,
-                ):
-                    activated = objects.activate_checked(
-                        revision.revision_id,
-                        expected_version=revision.version,
-                        actor="operator",
-                    )
-                self.assertIs(activated, revision)
-                activate.assert_called_once_with(
-                    revision.revision_id,
-                    expected_version=revision.version,
-                    actor="operator",
-                )
-
-    def test_library_slug_routing_requires_destination_evidence(self) -> None:
-        """A name-only rule is never silently routed to a guessed MediaLibrary.
-
-        The revised contract requires the explicit ``mediaLibraryId``.  A legacy
-        document that carries only the ``library`` display name must stay visibly
-        unresolved and fail closed rather than inferring a library from its name.
-        """
-
+    def test_recognition_library_is_required_before_configuration_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             document = self._document(root)
-            for policy in document["classificationPolicies"]:
-                for rule in policy["rules"]:
-                    result = rule["result"]
-                    result.pop("mediaLibraryId", None)
-                    result["library"] = "Movies" if policy["id"] == "A" else "TV"
+            document["recognitionConfigurations"][2].pop("mediaLibraryId")
             with SQLiteConfigurationRepository(root / "configuration.sqlite3") as repository:
                 managed = ManagedConfigurationService(repository)
-                objects = ConfigurationObjectService(managed)
-                draft = managed.import_draft(_canonical_document(document), actor="operator")
+                draft = managed.import_draft(document, actor="operator")
                 validated = managed.validate(draft.revision_id, actor="operator")
                 self.assertEqual(validated.status.value, "draft")
                 self.assertTrue(
-                    any("mediaLibraryId" in error for error in validated.validation_errors),
+                    any(
+                        "recognitionConfigurations[C].mediaLibraryId" in error
+                        for error in validated.validation_errors
+                    ),
                     validated.validation_errors,
                 )
-                # The unresolved reference is never resolved from the display name.
-                self.assertEqual(
-                    objects._classification_rule_library_id(
-                        document["classificationPolicies"][0]["rules"][0]
-                    ),
-                    "",
-                )
+                self.assertIsNone(managed.active())
 
     def test_activation_module_namespace_stays_free_of_construction_classes(self) -> None:
         namespace = vars(configuration_objects_module)
@@ -1017,7 +966,7 @@ class DestinationPrecheckActivationTests(unittest.TestCase):
                 self._assert_runtime_empty(root / "runtime.sqlite3")
 
                 invalid = json.loads(json.dumps(document))
-                invalid["recognitionTypePolicies"][0]["metadataPolicy"] = "missing-policy"
+                invalid["recognitionConfigurations"][0]["metadataPolicy"] = "missing-policy"
                 status, refused = request(
                     api,
                     endpoint,

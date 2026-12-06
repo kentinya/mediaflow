@@ -1429,6 +1429,11 @@ class MediaFlowApi:
                 "conflict",
                 409,
             )
+            media_library_disable = (
+                method == "PUT"
+                and path.startswith("/api/media-libraries/")
+                and error.kind is ConfigurationObjectKind.MEDIA_LIBRARY
+            )
             return self._error(
                 start_response,
                 409,
@@ -1450,10 +1455,16 @@ class MediaFlowApi:
                         }
                     ),
                     "referencesTruncated": error.references_truncated,
-                    "durableState": "draft_preserved",
+                    "durableState": "active_preserved"
+                    if media_library_disable
+                    else "draft_preserved",
                     "sideEffects": "none",
                     "retrySafe": True,
-                    "nextAction": "update the references or cancel deletion",
+                    "nextAction": (
+                        "update the enabled recognition configurations or keep the library enabled"
+                        if media_library_disable
+                        else "update the references or cancel deletion"
+                    ),
                 },
             )
         except RuntimeSnapshotUnavailable as error:
@@ -7596,9 +7607,7 @@ class MediaFlowApi:
         processing = all(
             document.get(key)
             for key in (
-                "recognitionTypes",
-                "recognitionRules",
-                "recognitionTypePolicies",
+                "recognitionConfigurations",
                 "metadataPolicies",
                 "namingPolicies",
                 "classificationPolicies",
@@ -10230,9 +10239,6 @@ class MediaFlowApi:
             "storages": ConfigurationObjectKind.STORAGE,
             "resourceLibraries": ConfigurationObjectKind.RESOURCE_LIBRARY,
             "mediaLibraries": ConfigurationObjectKind.MEDIA_LIBRARY,
-            "recognitionTypes": ConfigurationObjectKind.RECOGNITION_TYPE,
-            "recognitionRules": ConfigurationObjectKind.RECOGNITION_RULE,
-            "recognitionTypePolicies": ConfigurationObjectKind.RECOGNITION_TYPE_POLICY,
             "metadataPolicies": ConfigurationObjectKind.METADATA_POLICY,
             "namingPolicies": ConfigurationObjectKind.NAMING_POLICY,
             "classificationPolicies": ConfigurationObjectKind.CLASSIFICATION_POLICY,
@@ -15808,9 +15814,7 @@ class MediaFlowApi:
     # V2 Rules workspace read projection (bounded, secret-free)
 
     _RULE_INVENTORY_FAMILY_ORDER = (
-        "typeBindings",
-        "recognitionTypes",
-        "recognitionRules",
+        "recognitionConfigurations",
         "metadataPolicies",
         "namingPolicies",
         "classificationPolicies",
@@ -16680,10 +16684,6 @@ class MediaFlowApi:
     ):
         """One bounded Save document so the page can refresh from the successor it published."""
 
-        # The response projection resolves the published object through the
-        # family's persisted section: the operator-facing `typeBindings` family
-        # is stored under `recognitionTypePolicies`, so reading the family name
-        # as a section would fail every successful binding Save.
         published = self._configuration_objects._canonical_objects(
             revision.document, rules_family_section(family)
         )

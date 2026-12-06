@@ -6,6 +6,7 @@ import json
 import re
 from datetime import datetime
 
+from mediaflow.domain.configuration_integrity import MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION
 from mediaflow.domain.configuration_management import (
     portable_managed_configuration_document,
 )
@@ -22,7 +23,7 @@ from mediaflow.domain.task_persistence import PersistentResultRecord, redact_per
 
 CONFIGURATION_PACKAGE_KIND = "mediaflow.configuration.v1"
 RESULT_PACKAGE_KIND = "mediaflow.results.v1"
-CONFIGURATION_PACKAGE_SCHEMA_VERSION = 1
+CONFIGURATION_PACKAGE_SCHEMA_VERSION = 2
 RESULT_PACKAGE_SCHEMA_VERSION = 1
 MAX_CONFIGURATION_PACKAGE_BYTES = 1_500_000
 MAX_RESULT_EXPORT_LIMIT = 500
@@ -406,6 +407,14 @@ def validate_configuration_package(value: object) -> dict[str, object]:
             status=422,
             durable_state="no_configuration_changed",
             next_action="import an unmodified MediaFlow configuration package",
+        )
+    if payload.get("schemaVersion") != MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION:
+        raise PackageExchangeError(
+            "unsupported configuration document schema version",
+            code="unsupported_package_version",
+            status=422,
+            durable_state="no_configuration_changed",
+            next_action="use a package exported by this MediaFlow version",
         )
     document = payload.get("document")
     if not isinstance(document, dict):

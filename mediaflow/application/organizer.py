@@ -124,8 +124,8 @@ class OrganizePlanner:
     ) -> OrganizePlan:
         if recognition.recognition_type != type_policy.recognition_type:
             raise PlanningError("recognition result and type policy do not match")
-        if classification.media_library_id != media_library.library_id:
-            raise PlanningError("classification selected a different media library")
+        if type_policy.media_library_id != media_library.library_id:
+            raise PlanningError("recognition configuration selected a different media library")
         if not source or not naming.filename:
             raise PlanningError("source and target filename must not be empty")
         composition = compose_destination(
@@ -134,7 +134,6 @@ class OrganizePlanner:
             naming.directory,
             naming.directory_segments,
             naming.filename,
-            classification_library_prefix=classification.destination_prefix,
         )
         if not composition.safe:
             conflict = Conflict(
@@ -256,6 +255,7 @@ class OrganizePlanner:
     ) -> OrganizePlan:
         # operations intentionally remains empty: Phase 11 plans are never executable command lists.
         return OrganizePlan(
+            media_library_id=media_library.library_id,
             source_storage_id=source_storage_id,
             target_storage_id=media_library.storage_id,
             source=source,
@@ -292,7 +292,6 @@ class OrganizePlanner:
                     naming.directory,
                     naming.directory_segments,
                     naming.filename,
-                    classification_library_prefix=classification.destination_prefix,
                 ).relative_destination
                 if target
                 else ""

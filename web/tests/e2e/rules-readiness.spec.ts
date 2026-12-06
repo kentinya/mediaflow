@@ -199,7 +199,7 @@ test.describe("Rules readiness and Settings handoff", () => {
   test("Settings shows no rule readiness, object or count in its content area", async ({
     page,
   }) => {
-    await resetRules(page, "?gaps=recognitionRules");
+    await resetRules(page, "?gaps=recognitionConfigurations");
     await openSettings(page);
     await openDiagnostics(page);
 

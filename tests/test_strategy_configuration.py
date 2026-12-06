@@ -25,83 +25,40 @@ class StrategyConfigurationTests(unittest.TestCase):
     @staticmethod
     def document(root="/media/movies"):
         return {
-            "version": 1,
+            "version": 2,
             "resourceLibraries": [
                 {"id": "movies", "rootPath": root},
                 {"id": "tv", "rootPath": "/media/tv"},
                 {"id": "special", "rootPath": "/media/special"},
             ],
-            "recognitionTypes": [
-                {"id": "A", "name": "Movie"},
-                {"id": "B", "name": "TV"},
-                {"id": "C", "name": "Special"},
-            ],
-            "recognitionRules": [
+            "recognitionConfigurations": [
                 {
-                    "id": "movie-library",
-                    "name": "Movies",
-                    "priority": 100,
-                    "score": 100,
-                    "stopOnMatch": True,
-                    "condition": {
-                        "field": "resource_library_id",
-                        "operator": "equals",
-                        "value": "movies",
-                    },
-                    "outputRecognitionType": "A",
-                },
-                {
-                    "id": "tv-library",
-                    "name": "TV",
-                    "priority": 100,
-                    "score": 100,
-                    "stopOnMatch": True,
-                    "condition": {
-                        "field": "resource_library_id",
-                        "operator": "equals",
-                        "value": "tv",
-                    },
-                    "outputRecognitionType": "B",
-                },
-                {
-                    "id": "special-rule",
-                    "name": "Special",
-                    "priority": 100,
-                    "score": 100,
-                    "stopOnMatch": True,
-                    "condition": {
-                        "field": "resource_library_id",
-                        "operator": "equals",
-                        "value": "special",
-                    },
-                    "outputRecognitionType": "C",
-                },
-            ],
-            "recognitionTypePolicies": [
-                {
-                    "id": "type-A",
-                    "recognitionType": "A",
-                    "metadataPolicy": "A",
-                    "namingPolicy": "A",
-                    "classificationPolicy": "A",
-                    "organizePolicy": "A",
-                },
-                {
-                    "id": "type-B",
-                    "recognitionType": "B",
-                    "metadataPolicy": "B",
-                    "namingPolicy": "B",
-                    "classificationPolicy": "B",
-                    "organizePolicy": "B",
-                },
-                {
-                    "id": "type-C",
-                    "recognitionType": "C",
-                    "metadataPolicy": "C",
-                    "namingPolicy": "A",
-                    "classificationPolicy": "A",
-                    "organizePolicy": "A",
-                },
+                    "id": recognition_id,
+                    "name": name,
+                    "matches": [
+                        {
+                            "id": group_id,
+                            "priority": 100,
+                            "score": 100,
+                            "stopOnMatch": True,
+                            "condition": {
+                                "field": "resource_library_id",
+                                "operator": "equals",
+                                "value": source_id,
+                            },
+                        }
+                    ],
+                    "metadataPolicy": recognition_id,
+                    "namingPolicy": policy_id,
+                    "classificationPolicy": policy_id,
+                    "organizePolicy": policy_id,
+                    "mediaLibraryId": destination_id,
+                }
+                for recognition_id, name, group_id, source_id, policy_id, destination_id in (
+                    ("A", "Movie", "movie-library", "movies", "A", "movies"),
+                    ("B", "TV", "tv-library", "tv", "B", "tv"),
+                    ("C", "Special", "special-rule", "special", "A", "movies"),
+                )
             ],
         }
 

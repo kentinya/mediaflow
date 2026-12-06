@@ -108,17 +108,11 @@ def _directory_identity(fingerprint: str | None) -> str | None:
 def _unreference_source(document: dict[str, object]) -> None:
     """Point every recognition rule at a different library ID."""
 
-    for rule in document["recognitionRules"]:
-        condition = rule.get("condition", {})
-        if not isinstance(condition, dict):
-            continue
-        for child in condition.get("children", []):
-            if (
-                isinstance(child, dict)
-                and child.get("field") == "resource_library_id"
-                and child.get("value") == "source"
-            ):
-                child["value"] = "another-library"
+    for configuration in document["recognitionConfigurations"]:
+        for group in configuration["matches"]:
+            for child in group["condition"].get("children", []):
+                if child.get("field") == "resource_library_id" and child.get("value") == "source":
+                    child["value"] = "another-library"
 
 
 class MutationFreeStorage:

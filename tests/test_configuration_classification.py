@@ -45,7 +45,6 @@ def policy(policy_id: str = "managed") -> dict[str, object]:
                 "priority": 100,
                 "conditions": {"mediaType": ["movie"], "genres": ["Action"]},
                 "result": {
-                    "mediaLibraryId": "movies",
                     "path": ["Action"],
                 },
             }
@@ -77,8 +76,8 @@ class ManagedClassificationPolicyJourneyTests(unittest.TestCase):
                     any(
                         item
                         == {
-                            "section": "recognitionTypePolicies",
-                            "id": "type-A",
+                            "section": "recognitionConfigurations",
+                            "id": "A",
                             "field": "classificationPolicy",
                         }
                         for item in references["items"]
@@ -152,20 +151,16 @@ class ManagedClassificationPolicyJourneyTests(unittest.TestCase):
                     object_actions,
                     ["guided_create", "guided_update", "guided_create", "guided_delete"],
                 )
-                current = deleted
-                for mapping in tuple(current.document["recognitionTypePolicies"]):
-                    if mapping["classificationPolicy"] != "A":
-                        continue
-                    replacement = copy.deepcopy(mapping)
-                    replacement["classificationPolicy"] = "B"
-                    current = objects.mutate(
-                        current.revision_id,
-                        ConfigurationObjectKind.RECOGNITION_TYPE_POLICY,
-                        object_id=mapping["id"],
-                        value=replacement,
-                        expected_version=current.version,
-                        actor="operator",
-                    )
+                document = copy.deepcopy(deleted.document)
+                for configuration in document["recognitionConfigurations"]:
+                    if configuration["classificationPolicy"] == "A":
+                        configuration["classificationPolicy"] = "B"
+                current = managed.edit_draft(
+                    deleted.revision_id,
+                    document,
+                    expected_version=deleted.version,
+                    actor="operator",
+                )
                 current = objects.mutate(
                     current.revision_id,
                     ConfigurationObjectKind.CLASSIFICATION_POLICY,
@@ -262,7 +257,7 @@ class ManagedClassificationPolicyJourneyTests(unittest.TestCase):
                     non_object_error.exception.code, ClassificationErrorCode.INVALID_RULE
                 )
 
-    def test_preview_classified_unclassified_unresolved_stale_and_zero_dependencies(self) -> None:
+    def test_preview_classified_unclassified_path_only_stale_and_zero_dependencies(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with SQLiteConfigurationRepository(root / "configuration.sqlite3") as repository:
@@ -311,8 +306,7 @@ class ManagedClassificationPolicyJourneyTests(unittest.TestCase):
                 self.assertEqual(invalid_sample.document()["sideEffects"], "none")
                 self.assertEqual(classified.result["status"], "classified")
                 self.assertEqual(classified.result["recognitionType"], "C")
-                self.assertEqual(classified.result["mediaLibraryId"], "movies")
-                self.assertTrue(classified.result["mediaLibraryResolved"])
+                self.assertNotIn("mediaLibraryId", classified.result)
                 self.assertEqual(classified.result["relativePath"], "Movies/Action")
                 self.assertEqual(classified.result["matchedRuleId"], "action-movie")
                 self.assertIn("genre=Action", classified.result["matchEvidence"])
@@ -329,33 +323,32 @@ class ManagedClassificationPolicyJourneyTests(unittest.TestCase):
                 self.assertEqual(unclassified.result["status"], "unclassified")
                 self.assertIn("adjust", unclassified.next_action)
 
-                unresolved_policy = policy("unresolved")
-                unresolved_policy["rules"][0]["result"]["mediaLibraryId"] = "absent"
+                path_only_policy = policy("path_only")
                 changed = objects.mutate(
                     draft.revision_id,
                     ConfigurationObjectKind.CLASSIFICATION_POLICY,
                     object_id=None,
-                    value=unresolved_policy,
+                    value=path_only_policy,
                     expected_version=draft.version,
                     actor="operator",
                 )
-                unresolved = objects.classification_preview(
+                path_only = objects.classification_preview(
                     changed.revision_id,
                     expected_version=changed.version,
                     expected_digest=changed.digest,
                     actor="operator",
-                    policy_id="unresolved",
+                    policy_id="path_only",
                     sample=sample,
                 )
-                self.assertFalse(unresolved.result["mediaLibraryResolved"])
-                self.assertIn("unresolved_media_library:absent", unresolved.result["warnings"])
-                preserved = unresolved.document()
-                edited_value = policy("unresolved")
+                self.assertEqual(path_only.result["status"], "classified")
+                self.assertNotIn("mediaLibraryId", path_only.result)
+                preserved = path_only.document()
+                edited_value = policy("path_only")
                 edited_value["priority"] = 11
                 edited = objects.mutate(
                     changed.revision_id,
                     ConfigurationObjectKind.CLASSIFICATION_POLICY,
-                    object_id="unresolved",
+                    object_id="path_only",
                     value=edited_value,
                     expected_version=changed.version,
                     actor="operator",
@@ -369,7 +362,7 @@ class ManagedClassificationPolicyJourneyTests(unittest.TestCase):
                         expected_version=changed.version,
                         expected_digest=changed.digest,
                         actor="operator",
-                        policy_id="unresolved",
+                        policy_id="path_only",
                         sample=sample,
                     )
                 self.assertEqual(conflict.exception.current_version, edited.version)

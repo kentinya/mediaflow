@@ -19,9 +19,7 @@ export const rulesPayload = {
   reason: null,
   canManage: true,
   actions: {
-    typeBindings: ACTION,
-    recognitionTypes: ACTION,
-    recognitionRules: ACTION,
+    recognitionConfigurations: ACTION,
     metadataPolicies: ACTION,
     namingPolicies: ACTION,
     classificationPolicies: ACTION,
@@ -32,24 +30,16 @@ export const rulesPayload = {
   active: { status: "ACTIVE", version: 1, sequence: 1 },
   readiness: { state: "READY", gaps: [] },
   overview: {
-    relationship: [
-      "RecognitionRule",
-      "RecognitionType",
-      "RecognitionTypePolicy",
-    ],
+    relationship: ["RecognitionConfiguration"],
     counts: {
-      typeBindings: 1,
-      recognitionTypes: 1,
-      recognitionRules: 1,
+      recognitionConfigurations: 1,
       metadataPolicies: 1,
       namingPolicies: 1,
       classificationPolicies: 1,
       organizePolicies: 1,
     },
     enabledCounts: {
-      typeBindings: 1,
-      recognitionTypes: 1,
-      recognitionRules: 1,
+      recognitionConfigurations: 1,
       metadataPolicies: 1,
       namingPolicies: 1,
       classificationPolicies: 1,
@@ -57,24 +47,7 @@ export const rulesPayload = {
     },
   },
   sections: {
-    typeBindings: [
-      {
-        id: "type-C",
-        name: "type-C",
-        description: "",
-        enabled: true,
-        summary: "Metadata: C · Naming: A · Classification: A · Organize: A",
-        references: { incoming: 0, impact: "unreferenced" },
-        recognitionType: "C",
-        policyReferences: {
-          metadataPolicy: "C",
-          namingPolicy: "A",
-          classificationPolicy: "A",
-          organizePolicy: "A",
-        },
-      },
-    ],
-    recognitionTypes: [
+    recognitionConfigurations: [
       {
         id: "C",
         name: "Special",
@@ -82,16 +55,6 @@ export const rulesPayload = {
         enabled: true,
         summary: "Special type",
         references: { incoming: 2, impact: "referenced" },
-      },
-    ],
-    recognitionRules: [
-      {
-        id: "special",
-        name: "Special rule",
-        description: "",
-        enabled: true,
-        summary: "→ C · priority 100 · score 100",
-        references: { incoming: 0, impact: "unreferenced" },
       },
     ],
     metadataPolicies: [
@@ -141,10 +104,7 @@ export const rulesPayload = {
 describe("normalizeRulesWorkspace", () => {
   it("accepts the bounded exact-Active graph and preserves type identity", () => {
     const model = normalizeRulesWorkspace(rulesPayload);
-    expect(model.sections.typeBindings[0]?.recognitionType).toBe("C");
-    expect(model.sections.typeBindings[0]?.policyReferences?.namingPolicy).toBe(
-      "A",
-    );
+    expect(model.sections.recognitionConfigurations[0]?.id).toBe("C");
   });
 
   it("rejects unknown states and incomplete sections", () => {
@@ -174,10 +134,10 @@ describe("normalizeRulesWorkspace", () => {
       ...rulesPayload,
       sections: {
         ...rulesPayload.sections,
-        recognitionTypes: extraTypes,
+        recognitionConfigurations: extraTypes,
       },
     });
-    expect(model.sections.recognitionTypes.length).toBe(513);
+    expect(model.sections.recognitionConfigurations.length).toBe(513);
   });
 
   it("accepts a bounded PARTIAL readiness gap for disabled downstream references", () => {
@@ -187,9 +147,8 @@ describe("normalizeRulesWorkspace", () => {
         state: "PARTIAL",
         gaps: [
           {
-            family: "typeBindings",
-            message:
-              "Some enabled bindings reference disabled or missing downstream policies: type-C (namingPolicy=A)",
+            family: "recognitionConfigurations",
+            message: "Recognition configuration C has no enabled matches",
             nextAction:
               "Enable or create the referenced Metadata, Naming, Classification and Organize policies.",
           },
@@ -197,13 +156,13 @@ describe("normalizeRulesWorkspace", () => {
       },
     });
     expect(model.readiness.state).toBe("PARTIAL");
-    expect(model.readiness.gaps[0]?.family).toBe("typeBindings");
-    expect(model.readiness.gaps[0]?.message).toContain("disabled or missing");
+    expect(model.readiness.gaps[0]?.family).toBe("recognitionConfigurations");
+    expect(model.readiness.gaps[0]?.message).toContain("no enabled matches");
   });
 
   it("rejects more readiness gaps than there are rule families", () => {
     const gap = {
-      family: "typeBindings" as const,
+      family: "recognitionConfigurations" as const,
       message: "gap",
       nextAction: "fix it",
     };
@@ -220,9 +179,7 @@ describe("relationship presentation", () => {
   it("translates known nodes without reordering or interpreting unknown server nodes", () => {
     expect(
       [
-        "RecognitionRule",
-        "RecognitionType",
-        "RecognitionTypePolicy",
+        "RecognitionConfiguration",
         "MetadataPolicy",
         "NamingPolicy",
         "ClassificationPolicy",
@@ -231,9 +188,7 @@ describe("relationship presentation", () => {
         "constructor",
       ].map(ruleRelationshipLabel),
     ).toEqual([
-      "识别规则",
-      "识别类型",
-      "类型策略",
+      "识别配置",
       "元数据策略",
       "命名规则",
       "分类规则",

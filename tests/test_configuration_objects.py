@@ -272,9 +272,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
             "storages": [{"id": "source", "type": "local", "rootPath": "/source"}],
             "resourceLibraries": [],
             "mediaLibraries": [],
-            "recognitionRules": [],
-            "recognitionTypes": [],
-            "recognitionTypePolicies": [],
+            "recognitionConfigurations": [],
             "metadataPolicies": [],
             "classificationPolicies": [],
         }
@@ -282,10 +280,21 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
         document_v2["resourceLibraries"] = [
             {"id": "new-resource", "storageId": "source", "storagePath": "incoming"}
         ]
-        document_v2["recognitionRules"] = [
+        document_v2["recognitionConfigurations"] = [
             {
-                "id": "new-rule",
-                "condition": {"field": "resourceLibraryId", "value": "new-resource"},
+                "id": "new-configuration",
+                "name": "New configuration",
+                "enabled": False,
+                "matches": [
+                    {
+                        "id": "new-group",
+                        "condition": {
+                            "field": "resource_library_id",
+                            "operator": "equals",
+                            "value": "new-resource",
+                        },
+                    },
+                ],
             }
         ]
         setup_evidence = SimpleNamespace(
@@ -661,191 +670,6 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                     actor="tester",
                 )
                 self.assertEqual(activated.status.value, "active")
-
-    def test_recognition_crud_strategy_evidence_and_c_identity_journey(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "source" / "incoming").mkdir(parents=True)
-            (root / "target" / "Movies").mkdir(parents=True)
-            document = self._document(root)
-            before = sorted(
-                (path.relative_to(root).as_posix(), path.is_dir()) for path in root.rglob("*")
-            )
-            with SQLiteConfigurationRepository(root / "configuration.sqlite3") as repository:
-                service = ManagedConfigurationService(repository)
-                objects = ConfigurationObjectService(service)
-                draft = service.import_draft(document, actor="tester")
-
-                created = objects.mutate(
-                    draft.revision_id,
-                    ConfigurationObjectKind.RECOGNITION_TYPE,
-                    object_id=None,
-                    value={"id": "D", "name": "Temporary", "enabled": True},
-                    expected_version=draft.version,
-                    actor="tester",
-                )
-                deleted = objects.mutate(
-                    created.revision_id,
-                    ConfigurationObjectKind.RECOGNITION_TYPE,
-                    object_id="D",
-                    value=None,
-                    expected_version=created.version,
-                    actor="tester",
-                    delete=True,
-                )
-                with self.assertRaises(ConfigurationObjectReferenced):
-                    objects.mutate(
-                        deleted.revision_id,
-                        ConfigurationObjectKind.RECOGNITION_TYPE,
-                        object_id="C",
-                        value=None,
-                        expected_version=deleted.version,
-                        actor="tester",
-                        delete=True,
-                    )
-                special = next(
-                    item
-                    for item in deleted.document["recognitionRules"]
-                    if item["id"] == "special-library"
-                )
-                special = copy.deepcopy(special)
-                special["priority"] = 321
-                edited = objects.mutate(
-                    deleted.revision_id,
-                    ConfigurationObjectKind.RECOGNITION_RULE,
-                    object_id="special-library",
-                    value=special,
-                    expected_version=deleted.version,
-                    actor="tester",
-                )
-                with self.assertRaises(ValueError):
-                    objects.mutate(
-                        edited.revision_id,
-                        ConfigurationObjectKind.RECOGNITION_RULE,
-                        object_id=None,
-                        value={
-                            "id": "unsafe",
-                            "name": "Unsafe",
-                            "condition": {
-                                "field": "path",
-                                "operator": "regex",
-                                "value": "(a+)+$",
-                            },
-                            "outputRecognitionType": "C",
-                        },
-                        expected_version=edited.version,
-                        actor="tester",
-                    )
-                validated = service.validate(edited.revision_id, actor="tester")
-                objects.local_check(
-                    validated.revision_id,
-                    expected_version=validated.version,
-                    expected_digest=validated.digest,
-                    actor="tester",
-                    resource_library_id="source",
-                    media_library_id="movies",
-                )
-                failed = objects.recognition_strategy_test(
-                    validated.revision_id,
-                    expected_version=validated.version,
-                    expected_digest=validated.digest,
-                    actor="tester",
-                    resource_library_id="missing",
-                    synthetic_path="/C/Special.Movie.2024.mkv",
-                )
-                self.assertEqual(failed.status.value, "failed")
-                self.assertEqual(failed.failure_category, "invalid_configuration")
-                self.assertEqual(failed.document()["sideEffects"], "none")
-                self.assertTrue(failed.document()["retrySafe"])
-                with self.assertRaises(ConfigurationActivationConflict):
-                    objects.activate_checked(
-                        validated.revision_id,
-                        expected_version=validated.version,
-                        actor="tester",
-                    )
-                with patch(
-                    "mediaflow.infrastructure.runtime_configuration."
-                    "RuntimeConfiguration.create_storages",
-                    side_effect=AssertionError("Strategy Test must not construct Storage"),
-                ):
-                    evidence = objects.recognition_strategy_test(
-                        validated.revision_id,
-                        expected_version=validated.version,
-                        expected_digest=validated.digest,
-                        actor="tester",
-                        resource_library_id="source",
-                        synthetic_path="/C/Special.Movie.2024.mkv",
-                    )
-                self.assertEqual(evidence.status.value, "completed")
-                recognition = evidence.result["recognition"]
-                self.assertEqual(recognition["recognitionType"], "C")
-                self.assertEqual(recognition["matchedRules"][0]["priority"], 321)
-                self.assertEqual(evidence.result["policy"]["recognitionType"], "C")
-                self.assertEqual(evidence.result["policy"]["metadataPolicy"], "C")
-                self.assertEqual(evidence.result["policy"]["namingPolicy"], "A")
-                self.assertEqual(evidence.result["policy"]["classificationPolicy"], "A")
-                self.assertEqual(evidence.result["effectiveMetadataPolicy"]["id"], "C")
-                self.assertTrue(evidence.result["recognitionTypePreserved"])
-                self.assertEqual(
-                    repository.get_recognition_strategy_test(validated.revision_id), evidence
-                )
-                detail = objects.revision_detail(validated.revision_id)
-                self.assertFalse(detail["recognitionStrategyTest"]["stale"])
-                type_c = next(
-                    item for item in validated.document["recognitionTypes"] if item["id"] == "C"
-                )
-                changed_type = copy.deepcopy(type_c)
-                changed_type["description"] = "Reviewed special type"
-                changed = objects.mutate(
-                    validated.revision_id,
-                    ConfigurationObjectKind.RECOGNITION_TYPE,
-                    object_id="C",
-                    value=changed_type,
-                    expected_version=validated.version,
-                    actor="tester",
-                )
-                stale_detail = objects.revision_detail(changed.revision_id)
-                self.assertTrue(stale_detail["recognitionStrategyTest"]["stale"])
-                self.assertTrue(stale_detail["localSetupCheck"]["stale"])
-                revalidated = service.validate(changed.revision_id, actor="tester")
-                objects.local_check(
-                    revalidated.revision_id,
-                    expected_version=revalidated.version,
-                    expected_digest=revalidated.digest,
-                    actor="tester",
-                    resource_library_id="source",
-                    media_library_id="movies",
-                )
-                objects.recognition_strategy_test(
-                    revalidated.revision_id,
-                    expected_version=revalidated.version,
-                    expected_digest=revalidated.digest,
-                    actor="tester",
-                    resource_library_id="source",
-                    synthetic_path="/C/Special.Movie.2024.mkv",
-                )
-                self._destination_precheck(objects, revalidated)
-                for storage_id in ("source-storage", "media-target"):
-                    objects.storage_check(
-                        revalidated.revision_id,
-                        storage_id=storage_id,
-                        expected_version=revalidated.version,
-                        expected_digest=revalidated.digest,
-                        actor="tester",
-                    )
-                activated = objects.activate_checked(
-                    revalidated.revision_id,
-                    expected_version=revalidated.version,
-                    actor="tester",
-                )
-                self.assertEqual(activated.status.value, "active")
-            after = sorted(
-                (path.relative_to(root).as_posix(), path.is_dir())
-                for path in root.rglob("*")
-                if path.name != "configuration.sqlite3"
-                and not path.name.startswith("configuration.sqlite3-")
-            )
-            self.assertEqual([item for item in before if item[0] != "configuration.sqlite3"], after)
 
     def test_managed_live_metadata_uses_exact_policy_and_explains_later_winner(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1550,7 +1374,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 self.assertEqual(correct(matched)[0], 400)
                 self.assertEqual(provider.searches + provider.details, calls)
                 changed = copy.deepcopy(validated.document)
-                changed["recognitionTypes"][0]["description"] = "Draft"
+                changed["recognitionConfigurations"][0]["description"] = "Draft"
                 service.edit_draft(
                     validated.revision_id,
                     changed,
@@ -1926,7 +1750,9 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                         time.sleep(0.002)
                     self.assertEqual(provider.searches, 2)
                     changed = copy.deepcopy(validated.document)
-                    changed["recognitionTypes"][0]["description"] = "edited during correction"
+                    changed["recognitionConfigurations"][0]["description"] = (
+                        "edited during correction"
+                    )
                     edited = managed_two.edit_draft(
                         validated.revision_id,
                         changed,
@@ -2392,7 +2218,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                                 time.sleep(0.002)
                             self.assertEqual(provider.details, 1)
                             changed_document = copy.deepcopy(validated.document)
-                            changed_document["recognitionTypes"][0]["description"] = (
+                            changed_document["recognitionConfigurations"][0]["description"] = (
                                 "edited during candidate lookup"
                             )
                             edited = managed_two.edit_draft(
@@ -2560,24 +2386,12 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
         cases = (
             (
                 "matched",
-                [
-                    {
-                        "id": "a-primary",
-                        "name": "A primary",
-                        "condition": always,
-                        "outputRecognitionType": "A",
-                        "priority": 200,
-                        "score": 70,
-                    },
-                    {
-                        "id": "a-secondary",
-                        "name": "A secondary",
-                        "condition": always,
-                        "outputRecognitionType": "A",
-                        "priority": 100,
-                        "score": 20,
-                    },
-                ],
+                {
+                    "A": [
+                        {"id": "a-primary", "condition": always, "priority": 200, "score": 70},
+                        {"id": "a-secondary", "condition": always, "priority": 100, "score": 20},
+                    ]
+                },
                 "source",
                 "matched",
                 2,
@@ -2587,24 +2401,10 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
             ),
             (
                 "ambiguous",
-                [
-                    {
-                        "id": "a-tie",
-                        "name": "A tie",
-                        "condition": always,
-                        "outputRecognitionType": "A",
-                        "priority": 100,
-                        "score": 50,
-                    },
-                    {
-                        "id": "b-tie",
-                        "name": "B tie",
-                        "condition": always,
-                        "outputRecognitionType": "B",
-                        "priority": 100,
-                        "score": 50,
-                    },
-                ],
+                {
+                    "A": [{"id": "a-tie", "condition": always, "priority": 100, "score": 50}],
+                    "B": [{"id": "b-tie", "condition": always, "priority": 100, "score": 50}],
+                },
                 "source",
                 "ambiguous",
                 2,
@@ -2614,20 +2414,20 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
             ),
             (
                 "unrecognized",
-                [
-                    {
-                        "id": "never",
-                        "name": "Never matches",
-                        "condition": {
-                            "field": "path",
-                            "operator": "contains",
-                            "value": "/never/",
-                        },
-                        "outputRecognitionType": "A",
-                        "priority": 100,
-                        "score": 100,
-                    }
-                ],
+                {
+                    "A": [
+                        {
+                            "id": "never",
+                            "condition": {
+                                "field": "path",
+                                "operator": "contains",
+                                "value": "/never/",
+                            },
+                            "priority": 100,
+                            "score": 100,
+                        }
+                    ]
+                },
                 "source",
                 "unrecognized",
                 0,
@@ -2648,7 +2448,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
         )
         for (
             label,
-            rules,
+            groups_by_type,
             library_id,
             outcome,
             matched_count,
@@ -2659,8 +2459,11 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
             with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 document = self._document(root)
-                if rules is not None:
-                    document["recognitionRules"] = copy.deepcopy(rules)
+                if groups_by_type is not None:
+                    for configuration in document["recognitionConfigurations"]:
+                        configuration["matches"] = copy.deepcopy(
+                            groups_by_type.get(configuration["id"], [])
+                        )
                 with (
                     SQLiteConfigurationRepository(root / "configuration.sqlite3") as repository,
                     SQLiteTaskRepository(root / "runtime.sqlite3") as runtime_repository,
@@ -2957,7 +2760,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
             ("unknown", {"accessToken": "literal-secret"}, "unsupported field"),
             ("locale", {"language": "not_a_locale"}, "language"),
             ("timeout", {"timeout": 0}, "limits"),
-            ("disabled", {"enabled": False}, "disabled MetadataPolicy"),
+            ("disabled", {"enabled": False}, "metadataPolicy references a disabled object"),
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -3050,96 +2853,6 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 )
                 self.assertEqual(status, 200)
                 self.assertEqual(deleted["version"], updated["version"] + 1)
-
-    def test_recognition_object_crud_preserves_reference_ordering(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with SQLiteConfigurationRepository(root / "configuration.sqlite3") as repository:
-                service = ManagedConfigurationService(repository)
-                objects = ConfigurationObjectService(service)
-                current = service.import_draft(self._document(root), actor="tester")
-                current = objects.mutate(
-                    current.revision_id,
-                    ConfigurationObjectKind.RECOGNITION_TYPE,
-                    object_id=None,
-                    value={"id": "D", "name": "Documentary", "enabled": True},
-                    expected_version=current.version,
-                    actor="tester",
-                )
-                current = objects.mutate(
-                    current.revision_id,
-                    ConfigurationObjectKind.RECOGNITION_RULE,
-                    object_id=None,
-                    value={
-                        "id": "type-d-rule",
-                        "name": "Documentary catch-all",
-                        "condition": {"operator": "always", "children": []},
-                        "outputRecognitionType": "D",
-                        "priority": -100,
-                        "score": 1,
-                    },
-                    expected_version=current.version,
-                    actor="tester",
-                )
-                current = objects.mutate(
-                    current.revision_id,
-                    ConfigurationObjectKind.RECOGNITION_TYPE_POLICY,
-                    object_id=None,
-                    value={
-                        "id": "type-D",
-                        "name": "Documentary policy",
-                        "recognitionType": "D",
-                        "metadataPolicy": "A",
-                        "namingPolicy": "A",
-                        "classificationPolicy": "A",
-                        "organizePolicy": "A",
-                        "priority": 10,
-                    },
-                    expected_version=current.version,
-                    actor="tester",
-                )
-                with self.assertRaises(ConfigurationObjectReferenced) as blocked:
-                    objects.mutate(
-                        current.revision_id,
-                        ConfigurationObjectKind.RECOGNITION_TYPE,
-                        object_id="D",
-                        value=None,
-                        expected_version=current.version,
-                        actor="tester",
-                        delete=True,
-                    )
-                self.assertEqual(blocked.exception.reference_count, 2)
-                policy = next(
-                    item
-                    for item in current.document["recognitionTypePolicies"]
-                    if item["id"] == "type-D"
-                )
-                policy = copy.deepcopy(policy)
-                policy["priority"] = 11
-                current = objects.mutate(
-                    current.revision_id,
-                    ConfigurationObjectKind.RECOGNITION_TYPE_POLICY,
-                    object_id="type-D",
-                    value=policy,
-                    expected_version=current.version,
-                    actor="tester",
-                )
-                for kind, object_id in (
-                    (ConfigurationObjectKind.RECOGNITION_TYPE_POLICY, "type-D"),
-                    (ConfigurationObjectKind.RECOGNITION_RULE, "type-d-rule"),
-                    (ConfigurationObjectKind.RECOGNITION_TYPE, "D"),
-                ):
-                    current = objects.mutate(
-                        current.revision_id,
-                        kind,
-                        object_id=object_id,
-                        value=None,
-                        expected_version=current.version,
-                        actor="tester",
-                        delete=True,
-                    )
-                validated = service.validate(current.revision_id, actor="tester")
-                self.assertEqual(validated.status.value, "validated")
 
     def test_local_setup_check_calls_only_read_operations(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -4190,13 +3903,13 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
             (
                 "media",
                 ConfigurationObjectKind.MEDIA_LIBRARY,
-                "classificationPolicies",
+                "recognitionConfigurations",
                 "target-media",
             ),
             (
                 "resource",
                 ConfigurationObjectKind.RESOURCE_LIBRARY,
-                "recognitionRules",
+                "recognitionConfigurations",
                 "target-resource",
             ),
         )
@@ -4234,23 +3947,13 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                             "enabled": True,
                         }
                     )
-                    document["classificationPolicies"] = [
+                    document["recognitionConfigurations"] = [
                         {
-                            "id": f"classification-{index:03d}",
-                            "rules": (
-                                [
-                                    {
-                                        "id": "target-rule",
-                                        "conditions": {},
-                                        "result": {
-                                            "mediaLibraryId": target_id,
-                                            "path": ["Target"],
-                                        },
-                                    }
-                                ]
-                                if index == 256
-                                else []
-                            ),
+                            "id": f"recognition-{index:03d}",
+                            "name": f"Recognition {index}",
+                            "enabled": False,
+                            "matches": [],
+                            "mediaLibraryId": target_id if index == 256 else "movies",
                         }
                         for index in range(257)
                     ]
@@ -4264,16 +3967,21 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                             "enabled": True,
                         }
                     )
-                    document["recognitionRules"] = [
+                    document["recognitionConfigurations"] = [
                         {
                             "id": f"recognition-{index:03d}",
-                            "priority": 1,
-                            "condition": (
-                                {"field": "resourceLibraryId", "value": target_id}
-                                if index == 256
-                                else {"field": "resourceLibraryId", "value": "source"}
-                            ),
-                            "outputRecognitionType": "A",
+                            "name": f"Recognition {index}",
+                            "enabled": False,
+                            "matches": [
+                                {
+                                    "id": "by-resource",
+                                    "condition": {
+                                        "field": "resource_library_id",
+                                        "operator": "equals",
+                                        "value": target_id if index == 256 else "source",
+                                    },
+                                },
+                            ],
                         }
                         for index in range(257)
                     ]
@@ -4296,7 +4004,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                     self.assertFalse(error.references_truncated)
                     expected_label = {
                         "storage": "resource-256",
-                        "media": "classification-256",
+                        "media": "recognition-256",
                         "resource": "recognition-256",
                     }[label]
                     self.assertIn(expected_label, error.references[0])
@@ -4503,11 +4211,13 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 "resource-condition-missing",
                 ConfigurationObjectKind.RESOURCE_LIBRARY,
                 "source",
-                lambda document: document["recognitionRules"].__setitem__(
+                lambda document: document["recognitionConfigurations"][0]["matches"].__setitem__(
                     0,
                     {
                         key: value
-                        for key, value in document["recognitionRules"][0].items()
+                        for key, value in document["recognitionConfigurations"][0]["matches"][
+                            0
+                        ].items()
                         if key != "condition"
                     },
                 ),
@@ -4516,8 +4226,8 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 "resource-condition-non-object",
                 ConfigurationObjectKind.RESOURCE_LIBRARY,
                 "source",
-                lambda document: document["recognitionRules"].__setitem__(
-                    0, {**document["recognitionRules"][0], "condition": []}
+                lambda document: document["recognitionConfigurations"][0]["matches"].__setitem__(
+                    0, {**document["recognitionConfigurations"][0]["matches"][0], "condition": []}
                 ),
             ),
         )
@@ -4984,19 +4694,9 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 for index in range(257)
             ]
 
-            def retarget(value: object) -> None:
-                if isinstance(value, dict):
-                    if value.get("mediaLibraryId") == "movies":
-                        value["mediaLibraryId"] = "media-256"
-                    elif value.get("mediaLibraryId") == "tv":
-                        value["mediaLibraryId"] = "media-255"
-                    for item in value.values():
-                        retarget(item)
-                elif isinstance(value, list):
-                    for item in value:
-                        retarget(item)
-
-            retarget(document["classificationPolicies"])
+            changed_ids = {"movies": "media-256", "tv": "media-255"}
+            for configuration in document["recognitionConfigurations"]:
+                configuration["mediaLibraryId"] = changed_ids[configuration["mediaLibraryId"]]
             for index in range(257):
                 (root / "target" / "Movies" / f"{index:03d}").mkdir(parents=True, exist_ok=True)
             with (

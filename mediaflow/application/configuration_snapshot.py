@@ -46,7 +46,7 @@ _BUSINESS_CAPABILITY_SECTIONS = {
     "storage": "storages",
     "resourceLibrary": "resourceLibraries",
     "mediaLibrary": "mediaLibraries",
-    "recognition": "recognitionTypes",
+    "recognition": "recognitionConfigurations",
     "metadata": "metadataPolicies",
     "naming": "namingPolicies",
     "classification": "classificationPolicies",
@@ -1864,7 +1864,7 @@ def build_first_setup_starter_document(bootstrap) -> dict[str, object]:
             for item in bootstrap.api_principals
         ]
     return {
-        "version": 1,
+        "version": MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION,
         "setup": {
             "starterVersion": FIRST_SETUP_STARTER_DOCUMENT_VERSION,
             "kind": FIRST_SETUP_KIND,
@@ -1888,9 +1888,7 @@ def build_first_setup_starter_document(bootstrap) -> dict[str, object]:
         "namingPolicies": [],
         "classificationPolicies": [],
         "organizePolicies": [],
-        "recognitionTypes": [],
-        "recognitionRules": [],
-        "recognitionTypePolicies": [],
+        "recognitionConfigurations": [],
         "automationTaskDefinitions": [],
         "webhooks": [],
         "automation": {

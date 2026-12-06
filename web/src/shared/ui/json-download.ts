@@ -6,7 +6,11 @@
  * anchor click so a repeated download never accumulates retained blobs.
  */
 export function downloadJsonFile(filename: string, payload: unknown): void {
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+  downloadJsonText(filename, JSON.stringify(payload, null, 2));
+}
+
+export function downloadJsonText(filename: string, json: string): void {
+  const blob = new Blob([json], {
     type: "application/json",
   });
   const url = URL.createObjectURL(blob);

@@ -617,6 +617,13 @@ class _ProviderFailureMetadataProvider(_SeasonProbeMetadataProvider):
         return super().search_movie(query, policy, **kwargs)
 
 
+def add_recognition_match(document: dict, recognition_id: str, match: dict) -> None:
+    configuration = next(
+        item for item in document["recognitionConfigurations"] if item["id"] == recognition_id
+    )
+    configuration["matches"].append(match)
+
+
 def build_managed_fixture(
     database: Path,
     root: Path,
@@ -1012,10 +1019,11 @@ def build_managed_fixture(
             },
         }
     )
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "A",
         {
             "id": "incoming-library",
-            "name": "Incoming library video",
             "priority": 151,
             "score": 100,
             "stopOnMatch": True,
@@ -1026,16 +1034,16 @@ def build_managed_fixture(
                     {"field": "extension", "operator": "in", "value": ["mkv"]},
                 ],
             },
-            "outputRecognitionType": "A",
-        }
+        },
     )
     # PATCH-20261111-1: the dedicated YearProbe source resolves through its own
     # pinned rule, so the Files dialog journey reaches the real Metadata
     # correction card without touching any other fixture's recognition.
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "A",
         {
             "id": "year-probe-video",
-            "name": "Metadata search year probe",
             "priority": 122,
             "score": 100,
             "stopOnMatch": True,
@@ -1047,14 +1055,14 @@ def build_managed_fixture(
                     {"field": "extension", "operator": "in", "value": ["mkv"]},
                 ],
             },
-            "outputRecognitionType": "A",
-        }
+        },
     )
     # Exercise real metadata review and recovery on both problem-file pages.
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "C",
         {
             "id": "paged-metadata-video",
-            "name": "Paged metadata fixture",
             "priority": 122,
             "score": 100,
             "stopOnMatch": True,
@@ -1070,8 +1078,7 @@ def build_managed_fixture(
                     {"field": "extension", "operator": "in", "value": ["mkv"]},
                 ],
             },
-            "outputRecognitionType": "C",
-        }
+        },
     )
     # PATCH-20261120-1: the dedicated SeasonProbe source resolves through its
     # own RecognitionType and a two-request TV Metadata policy, so the first
@@ -1091,21 +1098,23 @@ def build_managed_fixture(
             "maxCandidateEnrichments": 2,
         }
     )
-    document["recognitionTypes"].append({"id": "season-probe", "name": "Season probe"})
-    document["recognitionTypePolicies"].append(
+    document["recognitionConfigurations"].append(
         {
-            "id": "type-season-probe",
-            "recognitionType": "season-probe",
+            "id": "season-probe",
+            "name": "Season probe",
             "metadataPolicy": "S",
             "namingPolicy": "B",
             "classificationPolicy": "B",
             "organizePolicy": "A",
+            "mediaLibraryId": "tv",
+            "matches": [],
         }
     )
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "season-probe",
         {
             "id": "season-probe-video",
-            "name": "Season probe TV fixture",
             "priority": 122,
             "score": 100,
             "stopOnMatch": True,
@@ -1117,18 +1126,18 @@ def build_managed_fixture(
                     {"field": "extension", "operator": "in", "value": ["mkv"]},
                 ],
             },
-            "outputRecognitionType": "season-probe",
-        }
+        },
     )
     # RO-2/AC-16: a Files 整理 selection resolves each source's RecognitionType
     # through the *pinned* RecognitionRule.  A library whose sources are meant to
     # be organized therefore publishes its own rule here, exactly like a real
     # configured library; a source with no matching rule is now its own native
     # Recognition problem instead of being forced into the first configured type.
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "A",
         {
             "id": "retirement-library",
-            "name": "Retirement stability resource library",
             "priority": 150,
             "score": 100,
             "stopOnMatch": True,
@@ -1143,8 +1152,7 @@ def build_managed_fixture(
                     },
                 ],
             },
-            "outputRecognitionType": "A",
-        }
+        },
     )
     # RO-2/AC-16: a Files 整理 selection resolves each source's RecognitionType
     # through the *pinned* RecognitionRule, so the ordinary Files journey fixtures
@@ -1153,10 +1161,11 @@ def build_managed_fixture(
     # analysis-only `/files/organize` preparation, whose DryRun continuation applies
     # an operator-recognised type and therefore requires an *unrecognized* rule
     # outcome.  A broad rule would make that legal manual selection impossible.
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "A",
         {
             "id": "files-journey-video",
-            "name": "Files journey video fixtures",
             "priority": 120,
             "score": 100,
             "stopOnMatch": True,
@@ -1178,13 +1187,13 @@ def build_managed_fixture(
                     },
                 ],
             },
-            "outputRecognitionType": "A",
-        }
+        },
     )
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "A",
         {
             "id": "dialog-journey-video",
-            "name": "Slice53 dialog video fixtures",
             "priority": 121,
             "score": 100,
             "stopOnMatch": True,
@@ -1205,13 +1214,13 @@ def build_managed_fixture(
                     },
                 ],
             },
-            "outputRecognitionType": "A",
-        }
+        },
     )
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "A",
         {
             "id": "dialog-slice59-video",
-            "name": "Slice59 mixed decision fixtures",
             "priority": 121,
             "score": 100,
             "stopOnMatch": True,
@@ -1234,13 +1243,13 @@ def build_managed_fixture(
                     },
                 ],
             },
-            "outputRecognitionType": "A",
-        }
+        },
     )
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "A",
         {
             "id": "primary-limit-video",
-            "name": "PATCH-20261120-2 primary limit fixtures",
             "priority": 123,
             "score": 100,
             "stopOnMatch": True,
@@ -1260,13 +1269,13 @@ def build_managed_fixture(
                     {"field": "extension", "operator": "in", "value": ["mkv"]},
                 ],
             },
-            "outputRecognitionType": "A",
-        }
+        },
     )
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "A",
         {
             "id": "provider-failure-video",
-            "name": "Task59.1 metadata provider failure fixtures",
             "priority": 124,
             "score": 100,
             "stopOnMatch": True,
@@ -1286,13 +1295,13 @@ def build_managed_fixture(
                     {"field": "extension", "operator": "in", "value": ["mkv"]},
                 ],
             },
-            "outputRecognitionType": "A",
-        }
+        },
     )
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "A",
         {
             "id": "readability-video",
-            "name": "PATCH-20261122-1 readability fixtures",
             "priority": 124,
             "score": 100,
             "stopOnMatch": True,
@@ -1312,8 +1321,7 @@ def build_managed_fixture(
                     {"field": "extension", "operator": "in", "value": ["mkv"]},
                 ],
             },
-            "outputRecognitionType": "A",
-        }
+        },
     )
     document["organizePolicies"][0]["attachments"] = {"enabled": True}
     # A real COPY+Rename policy.  COPY is the exact shape in which a verified
@@ -1323,24 +1331,26 @@ def build_managed_fixture(
     copy_policy = dict(document["organizePolicies"][0])
     copy_policy.update({"id": "copy-fixture", "operation": "COPY", "conflictStrategy": "rename"})
     document["organizePolicies"].append(copy_policy)
-    document["recognitionTypes"].append({"id": "copy-fixture", "name": "Copy fixture"})
-    document["recognitionTypePolicies"].append(
+    document["recognitionConfigurations"].append(
         {
-            "id": "type-copy-fixture",
-            "recognitionType": "copy-fixture",
+            "id": "copy-fixture",
+            "name": "Copy fixture",
             "metadataPolicy": "C",
             "namingPolicy": "A",
             "classificationPolicy": "A",
             "organizePolicy": "copy-fixture",
+            "mediaLibraryId": "movies",
+            "matches": [],
         }
     )
     # The comparison scope of the full-budget recovery proof resolves to the COPY
     # fixture type, so a confirmed recovery really copies: a repeated execution
     # of the same source is then observable as a second destination file.
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "copy-fixture",
         {
             "id": "copy-fixture-library",
-            "name": "Copy fixture resource library",
             "priority": 150,
             "score": 100,
             "stopOnMatch": True,
@@ -1356,16 +1366,16 @@ def build_managed_fixture(
                     },
                 ],
             },
-            "outputRecognitionType": "copy-fixture",
-        }
+        },
     )
     # The mixed-scope recovery proof also resolves to the COPY fixture type, so
     # a completed `Left` is visible as a destination copy while `Right` keeps
     # its own legal remaining work.
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "copy-fixture",
         {
             "id": "copy-fixture-mixed-library",
-            "name": "Copy fixture mixed resource library",
             "priority": 150,
             "score": 100,
             "stopOnMatch": True,
@@ -1381,21 +1391,21 @@ def build_managed_fixture(
                     },
                 ],
             },
-            "outputRecognitionType": "copy-fixture",
-        }
+        },
     )
     overwrite_policy = dict(document["organizePolicies"][0])
     overwrite_policy.update({"id": "overwrite-fixture", "conflictStrategy": "overwrite"})
     document["organizePolicies"].append(overwrite_policy)
-    document["recognitionTypes"].append({"id": "overwrite-fixture", "name": "Overwrite fixture"})
-    document["recognitionTypePolicies"].append(
+    document["recognitionConfigurations"].append(
         {
-            "id": "type-overwrite-fixture",
-            "recognitionType": "overwrite-fixture",
+            "id": "overwrite-fixture",
+            "name": "Overwrite fixture",
             "metadataPolicy": "C",
             "namingPolicy": "A",
             "classificationPolicy": "A",
             "organizePolicy": "overwrite-fixture",
+            "mediaLibraryId": "movies",
+            "matches": [],
         }
     )
     # Slice59 mixed Files decisions: an enabled classification rule that
@@ -1417,28 +1427,29 @@ def build_managed_fixture(
                         "genres": ["Documentary"],
                     },
                     "result": {
-                        "mediaLibraryId": "movies",
                         "path": ["Movies", "Probe"],
                     },
                 }
             ],
         }
     )
-    document["recognitionTypes"].append({"id": "classify-probe", "name": "Classification probe"})
-    document["recognitionTypePolicies"].append(
+    document["recognitionConfigurations"].append(
         {
-            "id": "type-classify-probe",
-            "recognitionType": "classify-probe",
+            "id": "classify-probe",
+            "name": "Classification probe",
             "metadataPolicy": "A",
             "namingPolicy": "A",
             "classificationPolicy": "classify-probe",
             "organizePolicy": "A",
+            "mediaLibraryId": "movies",
+            "matches": [],
         }
     )
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "classify-probe",
         {
             "id": "classify-probe-video",
-            "name": "Classification probe video fixture",
             "priority": 124,
             "score": 100,
             "stopOnMatch": True,
@@ -1457,8 +1468,7 @@ def build_managed_fixture(
                     },
                 ],
             },
-            "outputRecognitionType": "classify-probe",
-        }
+        },
     )
     # The single supported remote-organize admission is only reachable with the
     # explicit execute intent, the enabled checked switch and a one-shot
@@ -1488,7 +1498,7 @@ def build_managed_fixture(
             "resourceLibraryId": "source",
             "sourceScope": SCHEDULED_SCOPE,
             "mode": "automatic-organization",
-            "intervalSeconds": 3600,
+            "intervalSeconds": 3600.0,
             "itemLimit": 5,
         },
         {
@@ -4413,6 +4423,7 @@ def seed_task_item_recovery_journey(
                         countries=("JP",),
                         recognition_type_id="C",
                     ),
+                    media_library_id="movies",
                 )
                 review_id = review.review_id
             elif kind in {"conflict", "conflict_overwrite"}:
@@ -6333,7 +6344,6 @@ def seed_task_center_problem_journey(state: AppState) -> dict[str, object]:
             ClassificationRule(
                 "rule-1",
                 "Rule 1",
-                "media-target",
                 "Movies",
                 priority=10,
             ),
@@ -6358,6 +6368,7 @@ def seed_task_center_problem_journey(state: AppState) -> dict[str, object]:
             "Unclassified",
             year=2001,
         ),
+        media_library_id="movies",
     )
 
     # Task 3: one pending Metadata correction candidate.
@@ -6792,24 +6803,28 @@ def seed_published_recognition_identities(state: AppState) -> dict[str, object]:
     service = managed.configuration_service
     document = copy.deepcopy(service.active().document)
     renames = {"A": "..", "B": '"2026"', "C": "特别篇"}
-    for item in document["recognitionTypes"]:
-        if item["id"] in renames:
-            item["id"] = renames[item["id"]]
-    for item in document["recognitionRules"]:
-        if item["outputRecognitionType"] in renames:
-            item["outputRecognitionType"] = renames[item["outputRecognitionType"]]
-    for item in document["recognitionTypePolicies"]:
-        if item["recognitionType"] in renames:
-            item["recognitionType"] = renames[item["recognitionType"]]
+    for item in document["recognitionConfigurations"]:
+        item["id"] = renames.get(item["id"], item["id"])
     # One extra published identity keeps the `+`/`.` punctuation case while the
     # other three renames keep their own rules and bindings intact.
-    document["recognitionTypes"].append(
-        {"id": "show.A+1", "name": "Punctuated", "description": "Punctuation-only identity"}
+    document["recognitionConfigurations"].append(
+        {
+            "id": "show.A+1",
+            "name": "Punctuated",
+            "description": "Punctuation-only identity",
+            "metadataPolicy": "A",
+            "namingPolicy": "A",
+            "classificationPolicy": "A",
+            "organizePolicy": "A",
+            "mediaLibraryId": "movies",
+            "matches": [],
+        }
     )
-    document["recognitionRules"].append(
+    add_recognition_match(
+        document,
+        "show.A+1",
         {
             "id": "punctuated-library",
-            "name": "Punctuated resource library",
             "priority": 100,
             "score": 100,
             "stopOnMatch": True,
@@ -6820,18 +6835,7 @@ def seed_published_recognition_identities(state: AppState) -> dict[str, object]:
                     {"field": "path", "operator": "contains", "value": "/特别/"},
                 ],
             },
-            "outputRecognitionType": "show.A+1",
-        }
-    )
-    document["recognitionTypePolicies"].append(
-        {
-            "id": "type-punctuated",
-            "recognitionType": "show.A+1",
-            "metadataPolicy": "A",
-            "namingPolicy": "A",
-            "classificationPolicy": "A",
-            "organizePolicy": "A",
-        }
+        },
     )
     draft = service.import_draft(document, actor=ADMIN_PRINCIPAL.principal_id)
     validated = service.validate(draft.revision_id, actor=ADMIN_PRINCIPAL.principal_id)

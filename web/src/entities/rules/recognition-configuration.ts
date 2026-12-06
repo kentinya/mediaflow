@@ -94,11 +94,7 @@ export const RECOGNITION_POLICY_FIELDS = [
   ["organizePolicy", "整理策略", "action"],
 ] as const;
 
-const UNAVAILABLE_DESTINATIONS = [
-  "ambiguous",
-  "unavailable",
-  "unconfigured",
-] as const;
+const UNAVAILABLE_DESTINATIONS = ["unavailable", "unconfigured"] as const;
 type Destination =
   | {
       readonly state: "available";
@@ -121,7 +117,7 @@ export interface RecognitionConfigurationDetail extends RecognitionConfiguration
     readonly score: number;
     readonly stopOnMatch: boolean;
   }[];
-  readonly bindingState: "bound" | "unbound" | "ambiguous";
+  readonly bindingState: "bound" | "unbound";
   readonly policies: Readonly<
     Record<
       (typeof RECOGNITION_POLICY_FIELDS)[number][0],
@@ -176,7 +172,7 @@ export function normalizeRecognitionConfigurationIndex(
   const source = readRecord(payload, "recognition.index");
   if (
     !Array.isArray(source.items) ||
-    source.items.length > RULES_INVENTORY_LIMITS.recognitionTypes
+    source.items.length > RULES_INVENTORY_LIMITS.recognitionConfigurations
   )
     throw new Error("invalid recognition index");
   const items = source.items.map(recognitionRow);
@@ -271,7 +267,7 @@ export function normalizeRecognitionConfigurationView(
   if (identity.id !== expectedId) throw new Error("recognition ID mismatch");
   if (
     !Array.isArray(object.matches) ||
-    object.matches.length > RULES_INVENTORY_LIMITS.recognitionRules
+    object.matches.length > RULES_INVENTORY_LIMITS.recognitionConfigurations
   )
     throw new Error("invalid recognition match list");
   const policies = readRecord(object.policies, "recognition.policies");
@@ -290,7 +286,7 @@ export function normalizeRecognitionConfigurationView(
       bindingState: normalizeEnum(
         object.bindingState,
         "recognition.bindingState",
-        ["bound", "unbound", "ambiguous"],
+        ["bound", "unbound"],
       ),
       matches: object.matches.map((match: unknown) => {
         const item = readRecord(match, "recognition.match");

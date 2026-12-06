@@ -17,7 +17,7 @@ import hashlib
 import json
 
 #: The only managed configuration document schema this build can safely consume.
-MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION = 1
+MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION = 2
 
 
 def canonical_document_digest(document: dict[str, object]) -> str:

@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import copy
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 
 from mediaflow.application.classification import (
@@ -43,7 +43,6 @@ from mediaflow.application.metadata import (
     MetadataPolicyRegistry,
 )
 from mediaflow.application.naming import NamingPolicyRegistry, NamingPreviewService
-from mediaflow.application.recognition import RecognitionRuleEngine
 from mediaflow.application.rules_workspace_commands import (
     RULE_FAMILIES,
     RulesWorkspaceCommandService,
@@ -52,7 +51,6 @@ from mediaflow.application.rules_workspace_commands import (
 from mediaflow.application.strategy_test import (
     StrategyConfigurationError,
     StrategyTestResult,
-    file_context_from_path,
     strategy_runner_from_configuration,
 )
 from mediaflow.domain.classification import (
@@ -76,12 +74,10 @@ from mediaflow.domain.metadata import (
 )
 from mediaflow.domain.naming import NamingError
 from mediaflow.domain.organizer import OrganizePolicy
-from mediaflow.domain.parser import FileContext, ParseResult
+from mediaflow.domain.parser import FileContext
 from mediaflow.domain.recognition import (
     PolicyResolutionError,
-    RecognitionContext,
     RecognitionResult,
-    RecognitionRule,
     RecognitionStatus,
     RecognitionType,
 )
@@ -90,7 +86,6 @@ from mediaflow.infrastructure.metadata_provider_bootstrap import (
     metadata_provider_secret_env_fields,
 )
 from mediaflow.infrastructure.runtime_configuration import RuntimeConfiguration
-from mediaflow.infrastructure.strategy_user_configuration import parse_recognition_condition
 
 MAX_ANALYSIS_TEXT = 240
 MAX_ANALYSIS_ITEMS = 32
@@ -180,7 +175,7 @@ class AnalysisResult:
     blockers: tuple[dict[str, object], ...] = ()
 
     def __post_init__(self) -> None:
-        if self.family not in RULE_FAMILIES:
+        if self.family not in (*RULE_FAMILIES, "recognitionConfigurations"):
             raise ValueError("analysis family is unsupported")
         if self.outcome not in ANALYSIS_OUTCOMES:
             raise ValueError("analysis outcome is unsupported")
@@ -317,12 +312,6 @@ class RulesObjectAnalysisService:
         stored = self._submitted_object(revision, section, object_id)
         resolved_object_id = str(stored.get("id")) if stored is not None else None
         try:
-            if family == "recognitionTypes":
-                return self._analyze_recognition_type(revision, stored, resolved_object_id, sample)
-            if family == "recognitionRules":
-                return self._analyze_recognition_rule(revision, stored, resolved_object_id, sample)
-            if family == "typeBindings":
-                return self._analyze_type_binding(revision, stored, resolved_object_id)
             if family == "metadataPolicies":
                 return self._analyze_metadata_policy(
                     revision,
@@ -375,447 +364,6 @@ class RulesObjectAnalysisService:
             durable_state="active_unchanged",
             side_effects="none",
             next_action="reopen the object from the current Active inventory and retry",
-        )
-
-    # -- RecognitionType -------------------------------------------------
-
-    def _analyze_recognition_type(
-        self,
-        revision: ManagedConfigurationRevision,
-        stored: Mapping[str, object] | None,
-        object_id: str | None,
-        sample: Mapping[str, object] | None,
-    ) -> AnalysisResult:
-        if stored is None:
-            raise ValueError("RecognitionType candidate is missing")
-        enabled = stored.get("enabled", True) is not False
-        # A valid definition deliberately requires no binding and no downstream
-        # policy: this is a definition check, not a runtime-eligibility check.
-        definition = {
-            "id": _bounded(stored.get("id"), 64),
-            "name": _bounded(stored.get("name"), 120),
-            "description": _bounded(stored.get("description"), 500),
-            "enabled": enabled,
-        }
-        associated = [
-            item
-            for item in self._objects._canonical_objects(revision.document, "recognitionRules")
-            if str(item.get("outputRecognitionType")) == object_id
-        ]
-        if not associated:
-            return AnalysisResult(
-                "recognitionTypes",
-                object_id,
-                "valid",
-                "类型定义有效;暂无关联规则可供试识别",
-                result={"definition": definition, "associatedRules": []},
-                applicability="not_applicable",
-                message="该识别类型当前没有任何关联的识别规则,因此没有可运行的试识别样本",
-                next_action="如需试识别,请先创建输出到该类型的识别规则",
-            )
-        if sample is None:
-            return AnalysisResult(
-                "recognitionTypes",
-                object_id,
-                "valid",
-                "类型定义有效;可选关联规则试识别未运行",
-                result={
-                    "definition": definition,
-                    "associatedRules": [
-                        self._associated_rule_document(item) for item in associated
-                    ],
-                },
-                applicability="optional",
-                message="类型定义本身有效;关联规则试识别是可选步骤",
-                next_action="提供样本路径后可显式测试该类型的关联规则",
-            )
-        return self._run_associated_rules(revision, definition, object_id, associated, sample)
-
-    @staticmethod
-    def _associated_rule_document(item: Mapping[str, object]) -> dict[str, object]:
-        return {
-            "id": _bounded(item.get("id"), 64),
-            "name": _bounded(item.get("name"), 120),
-            "enabled": item.get("enabled", True) is not False,
-            "priority": item.get("priority", 0),
-            "score": item.get("score", 1),
-        }
-
-    def _run_associated_rules(
-        self,
-        revision: ManagedConfigurationRevision,
-        definition: Mapping[str, object],
-        object_id: str | None,
-        associated: Sequence[Mapping[str, object]],
-        sample: Mapping[str, object],
-    ) -> AnalysisResult:
-        context = self._rule_context(revision, sample)
-        types = self._recognition_types(revision)
-        results: list[dict[str, object]] = []
-        for item in associated[:MAX_ASSOCIATED_RULES]:
-            rule_document = self._associated_rule_document(item)
-            rule_document["enabled"] = item.get("enabled", True) is not False
-            if item.get("enabled", True) is False:
-                rule_document["eligibility"] = "disabled"
-                rule_document["matched"] = None
-                rule_document["conclusion"] = "该规则已停用,不参与运行时匹配"
-                results.append(rule_document)
-                continue
-            try:
-                rule = self._recognition_rule(item)
-                engine = RecognitionRuleEngine(tuple(types.values()), (rule,))
-                evaluation = engine.evaluate_rule(rule, context)
-            except (ValueError, TypeError) as error:
-                rule_document["eligibility"] = "invalid"
-                rule_document["matched"] = None
-                rule_document["conclusion"] = _bounded(error, 384)
-                results.append(rule_document)
-                continue
-            rule_document["eligibility"] = "enabled"
-            rule_document["matched"] = evaluation.matched
-            rule_document["conclusion"] = (
-                "该关联规则在提交样本上匹配"
-                if evaluation.matched
-                else "该关联规则在提交样本上不匹配"
-            )
-            rule_document["condition"] = evaluation.condition.document()
-            results.append(rule_document)
-        matched = [item for item in results if item.get("matched") is True]
-        # The type is never forced into a fabricated match: a real associated-rule
-        # match outputs the rule's own type, and competition belongs to complete flow.
-        return AnalysisResult(
-            "recognitionTypes",
-            object_id,
-            "matched" if matched else "not_matched",
-            (
-                f"类型定义有效;{len(matched)} 条关联规则在提交样本上匹配"
-                if matched
-                else "类型定义有效;关联规则在提交样本上均不匹配"
-            ),
-            result={
-                "definition": definition,
-                "associatedRules": results,
-                "matchedRuleCount": len(matched),
-                "competition": "single-type local test; rule competition belongs to 完整流程检查",
-            },
-            message=(None if matched else "没有任何关联规则匹配该样本;这不改变有效的类型定义"),
-            next_action=(
-                "如需确认该类型在配置规则集中的胜出结果,请使用概览的完整流程检查"
-                if matched
-                else "调整样本或关联规则条件,然后显式重新运行;或使用完整流程检查"
-            ),
-        )
-
-    # -- RecognitionRule ------------------------------------------------
-
-    def _analyze_recognition_rule(
-        self,
-        revision: ManagedConfigurationRevision,
-        stored: Mapping[str, object] | None,
-        object_id: str | None,
-        sample: Mapping[str, object] | None,
-    ) -> AnalysisResult:
-        if stored is None:
-            raise ValueError("RecognitionRule candidate is missing")
-        if sample is None:
-            raise ValueError("RecognitionRule test requires a submitted sample path")
-        output = str(stored.get("outputRecognitionType") or "")
-        if not output:
-            raise ValueError("RecognitionRule outputRecognitionType is required")
-        types = self._recognition_types(revision)
-        if output not in types:
-            raise ValueError(f"output RecognitionType {output!r} is not configured")
-        if types[output].enabled is False:
-            return AnalysisResult(
-                "recognitionRules",
-                object_id,
-                "invalid_input",
-                "输出识别类型已停用",
-                result={"outputRecognitionType": output, "outputTypeEnabled": False},
-                message=f"输出 RecognitionType {output!r} 已停用,该规则无法参与运行时匹配",
-                next_action="启用该识别类型或改选一个已启用的输出类型,然后显式重新运行",
-                failure_category="output_type_disabled",
-            )
-        rule = self._recognition_rule(stored)
-        context = self._rule_context(revision, sample)
-        if stored.get("enabled", True) is False:
-            return AnalysisResult(
-                "recognitionRules",
-                object_id,
-                "not_applicable",
-                "该规则已停用,不参与运行时匹配",
-                result={
-                    "ruleId": rule.rule_id,
-                    "outputRecognitionType": output,
-                    "outputTypeEnabled": True,
-                    "enabled": False,
-                    "parsed": self._parsed_document(context),
-                    "condition": None,
-                },
-                applicability="not_applicable",
-                message="规则本身可以解析,但它当前已停用",
-                next_action="启用该规则后显式重新运行,即可查看条件求值结果",
-            )
-        # Evaluate only this submitted rule: no competition, no policy resolution
-        # and no downstream requirement can fail an independent local test.
-        engine = RecognitionRuleEngine(tuple(types.values()), (rule,))
-        evaluation = engine.evaluate_rule(rule, context)
-        return AnalysisResult(
-            "recognitionRules",
-            object_id,
-            "matched" if evaluation.matched else "not_matched",
-            (
-                f"规则在提交路径上匹配,输出类型 {output}"
-                if evaluation.matched
-                else "规则在提交路径上不匹配"
-            ),
-            result={
-                "ruleId": rule.rule_id,
-                "outputRecognitionType": output,
-                "outputTypeEnabled": True,
-                "enabled": True,
-                "testedPath": self._bounded_path(sample),
-                "parsed": self._parsed_document(context),
-                "condition": evaluation.condition.document(),
-                "evidence": [
-                    {
-                        "field": item.field,
-                        "operator": item.operator,
-                        "expected": _bounded(item.expected),
-                        "actual": _bounded(item.actual),
-                    }
-                    for item in evaluation.evidence[:MAX_ANALYSIS_ITEMS]
-                ],
-                "competition": "single-rule local test; priority/score/stop belong to 完整流程检查",
-            },
-            message=(
-                None
-                if evaluation.matched
-                else "未满足的条件已在条件证据中标出;这不代表该规则在配置规则集中不会胜出"
-            ),
-            next_action=(
-                "本地单规则结论不代表配置竞争结果;如需完整结论请使用完整流程检查"
-                if evaluation.matched
-                else "修正条件或样本,然后显式重新运行"
-            ),
-        )
-
-    def _recognition_rule(self, stored: Mapping[str, object]) -> RecognitionRule:
-        condition = parse_recognition_condition(copy.deepcopy(dict(stored.get("condition") or {})))
-        return RecognitionRule(
-            str(stored.get("id")),
-            str(stored.get("name") or stored.get("id")),
-            condition,
-            str(stored.get("outputRecognitionType")),
-            bool(stored.get("enabled", True)),
-            int(stored.get("priority", 0)),
-            float(stored.get("score", 1)),
-            bool(stored.get("stopOnMatch", False)),
-            str(stored.get("description", "")),
-        )
-
-    def _recognition_types(
-        self, revision: ManagedConfigurationRevision
-    ) -> dict[str, RecognitionType]:
-        return {
-            str(item.get("id")): RecognitionType(
-                str(item.get("id")),
-                str(item.get("name") or item.get("id")),
-                str(item.get("description", "")),
-                bool(item.get("enabled", True)),
-            )
-            for item in self._objects._canonical_objects(revision.document, "recognitionTypes")
-        }
-
-    def _rule_context(
-        self, revision: ManagedConfigurationRevision, sample: Mapping[str, object]
-    ) -> RecognitionContext:
-        if not isinstance(sample, Mapping):
-            raise ValueError("recognition rule sample must be an object")
-        if unknown := set(sample).difference(RULE_SAMPLE_FIELDS):
-            raise ValueError(
-                f"recognition rule sample contains unsupported field {sorted(unknown)[0]!r}"
-            )
-        path = sample.get("path")
-        if not isinstance(path, str) or not path.strip() or len(path) > 4096 or "\x00" in path:
-            raise ValueError("recognition rule test requires one bounded non-empty sample path")
-        library_id = sample.get("resourceLibraryId")
-        if library_id is not None and (
-            not isinstance(library_id, str) or not library_id.strip() or len(library_id) > 128
-        ):
-            raise ValueError("recognition rule sample resourceLibraryId must be bounded text")
-        # Use the same path-to-FileContext semantics as production strategy
-        # tests. In particular, a bare filename has no parent directories; it
-        # must not be reinterpreted as its own containing directory.
-        context = file_context_from_path(
-            path,
-            resource_library_id=library_id or "offline-preview",
-            storage_id="offline-preview",
-        )
-        overrides = {
-            key: sample[key]
-            for key in (
-                "title",
-                "year",
-                "season",
-                "episode",
-                "resolution",
-                "source",
-                "videoCodec",
-                "audio",
-                "hdr",
-                "version",
-                "releaseGroup",
-            )
-            if sample.get(key) is not None
-        }
-        if overrides:
-            # An explicit operator override is applied to the parsed result, so a
-            # rule can be tested against a genuine parsed field value without a
-            # real file and without silently rebasing the submitted path.
-            parsed = MediaParserService().parse(context)
-            parsed = ParseResult(
-                str(overrides.get("title", parsed.title_candidate)),
-                year=overrides.get("year", parsed.year),
-                season=overrides.get("season", parsed.season),
-                episode=overrides.get("episode", parsed.episode),
-                episodes=parsed.episodes,
-                resolution_tag=overrides.get("resolution", parsed.resolution_tag),
-                source_tag=overrides.get("source", parsed.source_tag),
-                video_codec_tag=overrides.get("videoCodec", parsed.video_codec_tag),
-                audio_tag=overrides.get("audio", parsed.audio_tag),
-                hdr_tag=overrides.get("hdr", parsed.hdr_tag),
-                version_tag=overrides.get("version", parsed.version_tag),
-                release_group=overrides.get("releaseGroup", parsed.release_group),
-                original_filename=parsed.original_filename,
-                extension=parsed.extension,
-            )
-        else:
-            parsed = MediaParserService().parse(context)
-        return RecognitionContext(context, parsed)
-
-    @staticmethod
-    def _bounded_path(sample: Mapping[str, object]) -> str | None:
-        path = sample.get("path")
-        return _bounded(path, 4096) if isinstance(path, str) else None
-
-    @staticmethod
-    def _parsed_document(context: RecognitionContext) -> dict[str, object]:
-        parsed = context.parse_result
-        return {
-            "filename": _bounded(context.file_context.filename, 512),
-            "path": _bounded("/" + context.file_context.path.replace("\\", "/").lstrip("/"), 4096),
-            "titleCandidate": _bounded(parsed.title_candidate, 512),
-            "year": parsed.year,
-            "season": parsed.season,
-            "episode": parsed.episode,
-            "episodes": list(parsed.episodes[:MAX_ANALYSIS_ITEMS]),
-            "extension": _bounded(parsed.extension, 32),
-            "resolutionTag": _bounded(parsed.resolution_tag, 64),
-            "sourceTag": _bounded(parsed.source_tag, 64),
-            "videoCodecTag": _bounded(parsed.video_codec_tag, 64),
-            "audioTag": _bounded(parsed.audio_tag, 64),
-            "hdrTags": [_bounded(item, 64) for item in parsed.hdr_tags[:MAX_ANALYSIS_ITEMS]],
-            "versionTags": [
-                _bounded(item, 64) for item in parsed.version_tags[:MAX_ANALYSIS_ITEMS]
-            ],
-            "releaseGroup": _bounded(parsed.release_group, 128),
-        }
-
-    # -- Type binding ---------------------------------------------------
-
-    def _analyze_type_binding(
-        self,
-        revision: ManagedConfigurationRevision,
-        stored: Mapping[str, object] | None,
-        object_id: str | None,
-    ) -> AnalysisResult:
-        if stored is None:
-            raise ValueError("RecognitionTypePolicy candidate is missing")
-        enabled = stored.get("enabled", True) is not False
-        type_id = str(stored.get("recognitionType") or "")
-        references = {
-            "metadataPolicy": ("metadataPolicies", str(stored.get("metadataPolicy") or "")),
-            "namingPolicy": ("namingPolicies", str(stored.get("namingPolicy") or "")),
-            "classificationPolicy": (
-                "classificationPolicies",
-                str(stored.get("classificationPolicy") or ""),
-            ),
-            "organizePolicy": ("organizePolicies", str(stored.get("organizePolicy") or "")),
-        }
-        types = {
-            str(item.get("id")): item
-            for item in self._objects._canonical_objects(revision.document, "recognitionTypes")
-        }
-        document: dict[str, object] = {
-            "recognitionType": type_id,
-            "recognitionTypeEnabled": (types.get(type_id, {}).get("enabled", True) is not False)
-            if type_id in types
-            else False,
-            "enabled": enabled,
-            "resolvedPolicies": {},
-            # RecognitionType C stays C: reusing A Naming/Classification policies
-            # is a policy reference, never a type identity change.
-            "recognitionTypeIdentity": type_id,
-            "cIdentityPreserved": type_id != "C",
-            "checked": "type, enabled uniqueness and four explicit references only",
-        }
-        problems: list[str] = []
-        if type_id not in types:
-            problems.append(f"RecognitionType {type_id!r} 未配置")
-        elif types[type_id].get("enabled", True) is False:
-            problems.append(f"RecognitionType {type_id!r} 已停用")
-        for field_name, (section, reference) in references.items():
-            catalog = {
-                str(item.get("id")): item
-                for item in self._objects._canonical_objects(revision.document, section)
-            }
-            target = catalog.get(reference)
-            # OrganizePolicy has no enable state in the domain, so only its
-            # existence is a real reference requirement.
-            if target is None:
-                problems.append(f"{field_name} {reference!r} 未配置")
-            elif section != "organizePolicies" and target.get("enabled", True) is False:
-                problems.append(f"{field_name} {reference!r} 已停用")
-            document["resolvedPolicies"][field_name] = {
-                "id": reference or None,
-                "resolved": target is not None,
-                "enabled": None if target is None else target.get("enabled", True) is not False,
-            }
-        duplicates = [
-            str(item.get("id"))
-            for item in self._objects._canonical_objects(
-                revision.document, "recognitionTypePolicies"
-            )
-            if str(item.get("id")) != object_id
-            and item.get("enabled", True) is not False
-            and str(item.get("recognitionType")) == type_id
-        ]
-        document["duplicateEnabledBindings"] = duplicates
-        if enabled and duplicates:
-            problems.append("同一 RecognitionType 存在多个已启用绑定")
-        # RecognitionType C keeps being C: reusing A Naming/Classification policies
-        # is a policy reference, never a type identity change.
-        document["recognitionTypeIdentity"] = type_id
-        if problems:
-            return AnalysisResult(
-                "typeBindings",
-                object_id,
-                "invalid_input",
-                "绑定引用不完整",
-                result=document,
-                message="; ".join(problems[:4]),
-                next_action="修正报告的引用或唯一性,然后显式重新运行",
-                failure_category="reference_unavailable",
-            )
-        return AnalysisResult(
-            "typeBindings",
-            object_id,
-            "valid",
-            "绑定有效:类型、启用唯一性与四项策略引用均可解析",
-            result=document,
-            message=("该检查不执行任何策略引擎、不识别文件、不查询 Provider,也不探测目标路径"),
-            next_action="如需确认下游真实结果,请使用完整流程检查;本结论不是执行授权",
         )
 
     # -- MetadataPolicy -------------------------------------------------
@@ -1305,27 +853,13 @@ class RulesObjectAnalysisService:
         result = ClassificationPreviewService(ClassificationPolicyRegistry(policies)).preview(
             context, policy_id
         )
-        libraries = {
-            str(item.get("id")): item
-            for item in self._objects._canonical_objects(revision.document, "mediaLibraries")
-        }
-        library = libraries.get(result.media_library_id or "")
-        resolved = library is not None
-        # This candidate's own rules plus the referenced MediaLibrary and safe
-        # relative path.  No Naming, Provider call or Storage probe participates.
         document: dict[str, object] = {
             "appliedPolicyId": result.policy_id,
             "recognitionType": result.recognition_type_id,
             "status": result.status.value,
             "matchedRuleId": result.matched_rule_id,
             "matchedRuleName": _bounded(result.matched_rule_name, 240),
-            "mediaLibraryId": result.media_library_id or None,
-            "mediaLibraryResolved": resolved,
-            "mediaLibraryRootPath": _bounded(library.get("rootPath"), 512) if library else None,
             "relativePath": _bounded(result.relative_path, 1024) or None,
-            "destinationContract": (
-                "legacy_library_prefix" if result.legacy_destination else "media_library_path"
-            ),
             "matchEvidence": [_bounded(item, 384) for item in result.evidence[:MAX_ANALYSIS_ITEMS]],
             "warnings": [_bounded(item, 384) for item in result.warnings[:MAX_ANALYSIS_ITEMS]],
             "evaluatedRules": len(stored.get("rules") or []),
@@ -1340,24 +874,12 @@ class RulesObjectAnalysisService:
                 message="未匹配是正常结果;它不表示配置损坏",
                 next_action="调整规则条件或样本,然后显式重新运行",
             )
-        if not resolved:
-            return AnalysisResult(
-                "classificationPolicies",
-                object_id,
-                "invalid_input",
-                "匹配规则引用的 MediaLibrary 不可解析",
-                result=document,
-                message=f"MediaLibrary {result.media_library_id!r} 未配置或不可用",
-                next_action="添加或修正该 MediaLibrary,然后显式重新运行",
-                failure_category="reference_unavailable",
-            )
         return AnalysisResult(
             "classificationPolicies",
             object_id,
             "matched",
-            f"匹配分类规则,目标库 {result.media_library_id}",
+            "匹配分类规则",
             result=document,
-            message="仅评估本候选的策略规则与引用的 MediaLibrary 安全相对路径",
             next_action="如需确认命名与完整目标路径,请使用完整流程检查",
         )
 
@@ -1429,9 +951,9 @@ class RulesObjectAnalysisService:
             # not an opaque whole-graph failure.
             return self._complete_flow_blocker(
                 "binding",
-                "完整流程缺少可解析的识别类型绑定",
+                "完整流程缺少可用的识别配置",
                 _bounded(str(error), 384),
-                "为该识别类型配置唯一的已启用绑定及其四项策略引用,然后显式重新运行",
+                "检查识别配置的策略和目标媒体库，然后重新运行",
             )
         except Exception as error:
             return self._complete_flow_blocker(
@@ -1472,7 +994,7 @@ class RulesObjectAnalysisService:
                     "metadata",
                     "无法解析有效的 MetadataPolicy/Provider",
                     "完整流程在识别或策略解析阶段缺少有效引用",
-                    "先修正识别与类型绑定,然后显式重新运行",
+                    "修正识别配置的策略引用，然后重新运行",
                 )
             try:
                 providers = factory((provider_id,))
@@ -1495,6 +1017,7 @@ class RulesObjectAnalysisService:
                 show_naming=True,
                 show_classification=True,
                 show_plan=True,
+                media_libraries=runtime.media_libraries,
                 resource_library_id=library.library_id,
                 storage_id=library.storage_id,
                 synthetic_identity=identity,
@@ -1504,7 +1027,7 @@ class RulesObjectAnalysisService:
                 "binding",
                 "完整流程缺少可解析的下游策略绑定",
                 _bounded(str(error), 384),
-                "补齐该识别类型绑定的下游策略,然后显式重新运行完整流程检查",
+                "补齐识别配置的策略引用，然后重新运行完整流程检查",
             )
         except Exception as error:
             return self._complete_flow_blocker(
@@ -1539,10 +1062,9 @@ class RulesObjectAnalysisService:
         document["classification"] = (
             {
                 "status": classification.status.value,
-                "mediaLibraryId": _bounded(classification.media_library_id, 128) or None,
+                "mediaLibraryId": strategy.policy.media_library_id if strategy.policy else None,
                 "relativePath": _bounded(classification.relative_path, 2048),
                 "matchedRuleId": _bounded(classification.matched_rule_id, 128) or None,
-                "library": _bounded(classification.library, 512) or None,
                 "category": _bounded(classification.category, 512) or None,
                 "subcategory": _bounded(classification.subcategory, 512) or None,
                 "warnings": [_bounded(item, 384) for item in classification.warnings[:8]],
@@ -1557,6 +1079,7 @@ class RulesObjectAnalysisService:
         if plan is not None:
             document["plan"] = {
                 "target": _bounded(plan.target, 4096),
+                "mediaLibraryId": plan.media_library_id,
                 "mediaLibraryRoot": _bounded(plan.media_library_root, 1024),
                 "relativeDestination": _bounded(plan.relative_destination, 2048),
                 "operation": plan.operation.value,
@@ -1573,7 +1096,7 @@ class RulesObjectAnalysisService:
             }
         complete = not blockers and plan is not None
         return AnalysisResult(
-            "recognitionRules",
+            "recognitionConfigurations",
             None,
             "valid" if complete else "invalid_input",
             ("完整流程检查通过:已生成完整整理计划" if complete else "完整流程检查发现缺失阶段"),
@@ -1628,16 +1151,16 @@ class RulesObjectAnalysisService:
         if recognition.recognition_type_id and strategy.policy is not None:
             metadata = strategy.metadata
             if metadata is None or metadata.identity is None:
-                blockers.append(
-                    {
-                        "stage": "metadata",
-                        "message": (
-                            "实时元数据未返回身份"
-                            if live_metadata
-                            else "离线合成身份不可用于该阶段;请显式启用实时元数据或补齐阶段"
-                        ),
-                    }
-                )
+                if (
+                    metadata is not None
+                    and metadata.status is MetadataIdentificationStatus.PROVIDER_ERROR
+                ):
+                    message = "实时元数据服务请求失败。检查服务连接后重新运行完整流程检查。"
+                elif live_metadata:
+                    message = "实时元数据未返回身份"
+                else:
+                    message = "请提供离线合成身份或启用实时元数据，再运行完整流程检查。"
+                blockers.append({"stage": "metadata", "message": message})
             if strategy.naming is None:
                 blockers.append(
                     {
@@ -1652,7 +1175,7 @@ class RulesObjectAnalysisService:
                     {
                         "stage": "classification",
                         "message": _bounded(strategy.classification_error, 384)
-                        or "分类策略未选择 MediaLibrary",
+                        or "分类策略未生成相对目录",
                     }
                 )
             if strategy.organize_plan is None:
@@ -1712,7 +1235,7 @@ class RulesObjectAnalysisService:
         stage: str, message: str, detail: str | None, next_action: str
     ) -> AnalysisResult:
         return AnalysisResult(
-            "recognitionRules",
+            "recognitionConfigurations",
             None,
             "invalid_input",
             message,

@@ -1,9 +1,4 @@
-"""Recognition configuration reads from one immutable Rules snapshot.
-
-During Slice 61.1 the underlying publication shape is unchanged. Keep this
-intermediate composition here, outside Web and the recognition engine, so the
-canonical aggregate can replace it without changing the read contract.
-"""
+"""Recognition configuration reads from one immutable Rules snapshot."""
 
 from __future__ import annotations
 
@@ -12,6 +7,7 @@ from typing import TypedDict
 
 from mediaflow.application.configuration_objects import ConfigurationObjectService
 from mediaflow.domain.configuration_management import RuntimeSnapshotUnavailable
+from mediaflow.infrastructure.strategy_user_configuration import RECOGNITION_REFERENCE_SECTIONS
 
 
 class RecognitionConfigurationRow(TypedDict):
@@ -63,7 +59,9 @@ def recognition_configuration_rows(
 ) -> list[RecognitionConfigurationRow]:
     return [
         _row(item)
-        for item in ConfigurationObjectService._canonical_objects(document, "recognitionTypes")
+        for item in ConfigurationObjectService._canonical_objects(
+            document, "recognitionConfigurations"
+        )
     ]
 
 
@@ -72,7 +70,11 @@ def recognition_configuration_detail(
 ) -> dict[str, object]:
     objects = ConfigurationObjectService._canonical_objects
     subject = next(
-        (item for item in objects(document, "recognitionTypes") if item["id"] == object_id),
+        (
+            item
+            for item in objects(document, "recognitionConfigurations")
+            if item["id"] == object_id
+        ),
         None,
     )
     if subject is None:
@@ -87,23 +89,13 @@ def recognition_configuration_detail(
             "stopOnMatch": rule.get("stopOnMatch", False),
             "enabled": rule.get("enabled", True),
         }
-        for rule in objects(document, "recognitionRules")
-        if rule.get("outputRecognitionType") == object_id
+        for rule in subject["matches"]
     ]
-    bindings = [
-        binding
-        for binding in objects(document, "recognitionTypePolicies")
-        if binding.get("recognitionType") == object_id and binding.get("enabled", True) is True
-    ]
-    binding = bindings[0] if len(bindings) == 1 else {}
     policies = {}
-    for field, section in (
-        ("metadataPolicy", "metadataPolicies"),
-        ("namingPolicy", "namingPolicies"),
-        ("classificationPolicy", "classificationPolicies"),
-        ("organizePolicy", "organizePolicies"),
-    ):
-        policy_id = binding.get(field)
+    for field, section in RECOGNITION_REFERENCE_SECTIONS.items():
+        if field == "mediaLibraryId":
+            continue
+        policy_id = subject.get(field)
         policy = (
             next((item for item in objects(document, section) if item["id"] == policy_id), None)
             if policy_id
@@ -115,52 +107,21 @@ def recognition_configuration_detail(
         **_row(subject),
         "description": description if isinstance(description, str) else "",
         "matches": matches,
-        "bindingState": "ambiguous" if len(bindings) > 1 else "bound" if binding else "unbound",
+        "bindingState": "bound" if all(policies.values()) else "unbound",
         "policies": policies,
-        "destination": _destination(document, binding.get("classificationPolicy")),
+        "destination": _destination(document, subject.get("mediaLibraryId")),
     }
 
 
-def _destination(
-    document: Mapping[str, object], classification_policy_id: object
-) -> dict[str, object]:
+def _destination(document: Mapping[str, object], target: object) -> dict[str, object]:
+    if target is None:
+        return {"state": "unconfigured", "library": None}
     objects = ConfigurationObjectService._canonical_objects
-    if not classification_policy_id:
-        return {"state": "unconfigured", "library": None}
-    policy = next(
-        (
-            item
-            for item in objects(document, "classificationPolicies")
-            if item["id"] == classification_policy_id
-        ),
-        None,
-    )
-    if policy is None or policy.get("enabled", True) is not True:
-        return {"state": "unavailable", "library": None}
-    rules = policy.get("rules")
-    if not isinstance(rules, list):
-        return {"state": "unavailable", "library": None}
-    targets: set[str] = set()
-    for rule in rules:
-        if not isinstance(rule, Mapping):
-            return {"state": "unavailable", "library": None}
-        if rule.get("enabled", True) is not True:
-            continue
-        result = rule.get("result")
-        target = result.get("mediaLibraryId") if isinstance(result, Mapping) else None
-        if not isinstance(target, str) or not target:
-            return {"state": "unavailable", "library": None}
-        targets.add(target)
-    if not targets:
-        return {"state": "unconfigured", "library": None}
-    if len(targets) != 1:
-        return {"state": "ambiguous", "library": None}
-    target = next(iter(targets))
     library = next(
         (item for item in objects(document, "mediaLibraries") if item["id"] == target),
         None,
     )
-    if library is None or library.get("enabled", True) is not True:
+    if library is None:
         return {"state": "unavailable", "library": None}
     root_path = library.get("rootPath", "")
     if not isinstance(root_path, str):

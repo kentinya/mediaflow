@@ -62,9 +62,7 @@ def context(document, definition):
                 "namingPolicies",
                 "classificationPolicies",
                 "organizePolicies",
-                "recognitionTypes",
-                "recognitionRules",
-                "recognitionTypePolicies",
+                "recognitionConfigurations",
             )
         },
         "mediaLibraries": document.get("mediaLibraries"),

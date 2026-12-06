@@ -71,7 +71,7 @@ def entrance_journey(
     movie_rule: bool = False,
     candidates: tuple | None = None,
     organize_operation: str | None = None,
-    recognition_rules: list[dict] | None = None,
+    tv_matches: list[dict] | None = None,
     provider_registry: MetadataProviderRegistry | None = None,
     viewer_token: str | None = None,
     max_provider_requests: int | None = None,
@@ -138,33 +138,26 @@ def entrance_journey(
             "enabled": True,
         },
     ]
-    document["recognitionRules"] = []
+    for configuration in document["recognitionConfigurations"]:
+        configuration["matches"] = []
+        if configuration["id"] == "B" and tv_matches is not None:
+            configuration["matches"] = tv_matches
+        elif configuration["id"] == "A" and movie_rule:
+            configuration["matches"] = [
+                {
+                    "id": "movies",
+                    "priority": 100,
+                    "score": 100,
+                    "stopOnMatch": True,
+                    "condition": {
+                        "field": "extension",
+                        "operator": "in",
+                        "value": ["mkv", "mp4"],
+                    },
+                }
+            ]
     if organize_operation is not None:
-        # The policy the movie rule resolves to, when the journey needs a
-        # specific real OrganizerExecutor operation (for example COPY to prove
-        # an unverified target write keeps its source).
         document["organizePolicies"][0]["operation"] = organize_operation
-    if recognition_rules is not None:
-        document["recognitionRules"] = recognition_rules
-    elif movie_rule:
-        # One legal movie rule over the whole library, so the Files discovery
-        # resolves a type through the real rule engine instead of waiting for
-        # an operator decision.
-        document["recognitionRules"] = [
-            {
-                "id": "movies",
-                "name": "Movies",
-                "priority": 100,
-                "score": 100,
-                "stopOnMatch": True,
-                "condition": {
-                    "field": "extension",
-                    "operator": "in",
-                    "value": ["mkv", "mp4"],
-                },
-                "outputRecognitionType": "A",
-            }
-        ]
     if max_provider_requests is not None:
         for policy in document.get("metadataPolicies", ()):
             policy["maxProviderRequests"] = max_provider_requests

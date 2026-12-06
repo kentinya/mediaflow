@@ -106,8 +106,7 @@ class MediaLibraryActivationTests(unittest.TestCase):
                     "enabled": True,
                 }
             ],
-            "recognitionTypes": [],
-            "recognitionTypePolicies": [],
+            "recognitionConfigurations": [],
             "namingPolicies": [],
             "classificationPolicies": [],
             "organizePolicies": [],
@@ -821,6 +820,38 @@ class MediaLibraryActivationTests(unittest.TestCase):
             self.assertEqual(body["storage"]["id"], "media-target")
             self.assertGreaterEqual(body["references"]["total"], 1)
             self.assertEqual(body["sideEffects"], "none")
+
+    def test_recognition_references_block_media_library_disable_without_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, service, _, active, _, api = self._active_api(root)
+            status, read = request(api, "/api/media-libraries/movies/edit")
+            self.assertEqual(status, 200, read)
+            revision = read["active"]
+            status, refused = request(
+                api,
+                "/api/media-libraries/movies",
+                method="PUT",
+                body={
+                    "mediaLibraryId": "movies",
+                    "name": "Movies",
+                    "enabled": False,
+                    "storageId": "media-target",
+                    "rootPath": "Movies",
+                    "expectedRevisionId": revision["revisionId"],
+                    "expectedVersion": revision["revisionSequence"],
+                    "expectedDigest": revision["digest"],
+                },
+            )
+            self.assertEqual(status, 409, refused)
+            self.assertEqual(refused["error"]["code"], "configuration_object_referenced")
+            evidence = refused["error"]["details"]
+            self.assertEqual(evidence["durableState"], "active_preserved")
+            self.assertEqual(
+                {(item["section"], item["id"]) for item in evidence["referenceItems"]},
+                {("recognitionConfigurations", "A"), ("recognitionConfigurations", "C")},
+            )
+            self.assertEqual(service.active().digest, active.digest)
 
     def test_referenced_library_cannot_be_removed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

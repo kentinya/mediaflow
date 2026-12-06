@@ -208,9 +208,7 @@ class ManagementSetupTests(unittest.TestCase):
             "storages": [{"id": "local", "enabled": True}],
             "resourceLibraries": [{"id": "incoming", "storageId": "local", "enabled": True}],
             "mediaLibraries": [],
-            "recognitionTypes": [],
-            "recognitionRules": [],
-            "recognitionTypePolicies": [],
+            "recognitionConfigurations": [],
             "metadataPolicies": [],
             "namingPolicies": [],
             "classificationPolicies": [],
@@ -371,7 +369,7 @@ class ManagementSetupTests(unittest.TestCase):
     def test_startup_document_preserves_defaults_and_has_no_business_objects(self) -> None:
         created = self._boot_default()
         self.assertEqual(created["status"], "active")
-        self.assertEqual(created["schemaVersion"], 1)
+        self.assertEqual(created["schemaVersion"], 2)
         revision = self.service.require(created["revisionId"])
         document = revision.document
         self.assertEqual(document["persistence"], self.bootstrap["persistence"])
@@ -412,7 +410,7 @@ class ManagementSetupTests(unittest.TestCase):
         self.assertEqual(document["storages"], [])
         self.assertEqual(document["resourceLibraries"], [])
         self.assertEqual(document["mediaLibraries"], [])
-        self.assertEqual(document["recognitionTypes"], [])
+        self.assertEqual(document["recognitionConfigurations"], [])
         self.assertEqual(document["automationTaskDefinitions"], [])
         self.assertNotIn("remoteExecution", document.get("api", {}))
 

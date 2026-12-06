@@ -28,8 +28,6 @@ import type { FormValues } from "./RulesObjectForm";
 type AnalysisInput =
   /** No extra input: a definition/reference/effect check. */
   | "none"
-  /** One bounded synthetic source path, optionally with a resource library. */
-  | "path"
   /** A typed identity sample (movie/TV metadata, naming or classification). */
   | "identity";
 
@@ -41,26 +39,6 @@ interface FamilyAnalysisSpec {
 }
 
 const FAMILY_ANALYSIS: Readonly<Record<RuleFormFamily, FamilyAnalysisSpec>> = {
-  recognitionTypes: {
-    input: "path",
-    action: "测试该识别类型",
-    summary:
-      "校验类型定义本身;如已有关联规则,可选用一个合成路径测试它们。不需要绑定或下游策略。",
-    liveMetadata: false,
-  },
-  recognitionRules: {
-    input: "path",
-    action: "测试该识别规则",
-    summary: "使用合成路径检查该规则的条件与输出类型。",
-    liveMetadata: false,
-  },
-  typeBindings: {
-    input: "none",
-    action: `检查该${RULE_FAMILY_LABELS.typeBindings}`,
-    summary:
-      "只检查类型、启用唯一性与四项策略引用是否可解析,不执行任何策略引擎。",
-    liveMetadata: false,
-  },
   metadataPolicies: {
     input: "identity",
     action: `测试该${RULE_FAMILY_LABELS.metadataPolicies}`,
@@ -315,48 +293,6 @@ const APPLICABILITY_LABEL: Readonly<Record<string, string>> = {
 };
 
 /** One bounded condition/group trace, including nested AND/OR/NOT groups. */
-function ConditionTraceView({
-  trace,
-  depth = 0,
-}: {
-  readonly trace: Readonly<Record<string, unknown>>;
-  readonly depth?: number;
-}) {
-  const children = list(trace.children).map(record).filter(Boolean);
-  const kind = text(trace.kind) ?? "atomic";
-  const truth = trace.truth === true;
-  return (
-    <li className={`mf-rules-trace mf-rules-trace-${kind}`}>
-      <span className="mf-rules-trace-truth" aria-hidden="true">
-        {truth ? "✓" : "✗"}
-      </span>{" "}
-      {kind === "logical" ? (
-        <>
-          <strong>{text(trace.operator) ?? "?"}</strong> 分组 ·{" "}
-          {truth ? "真" : "假"}
-        </>
-      ) : (
-        <>
-          <code>{text(trace.field) ?? "?"}</code> {text(trace.operator) ?? "?"}{" "}
-          <code>{text(trace.expected) ?? "—"}</code> → 实际{" "}
-          <code>{text(trace.actual) ?? "—"}</code> · {truth ? "真" : "假"}
-        </>
-      )}
-      {children.length > 0 ? (
-        <ul>
-          {children.map((child, index) => (
-            <ConditionTraceView
-              key={`${depth}-${index}`}
-              trace={child as Readonly<Record<string, unknown>>}
-              depth={depth + 1}
-            />
-          ))}
-        </ul>
-      ) : null}
-    </li>
-  );
-}
-
 function Blockers({ blockers }: { readonly blockers: readonly unknown[] }) {
   if (blockers.length === 0) return null;
   return (
@@ -373,153 +309,6 @@ function Blockers({ blockers }: { readonly blockers: readonly unknown[] }) {
           );
         })}
       </ul>
-    </>
-  );
-}
-
-function RecognitionTypeEvidence({
-  result,
-}: {
-  readonly result: Readonly<Record<string, unknown>>;
-}) {
-  const definition = record(result.definition);
-  const rules = list(result.associatedRules).map(record).filter(Boolean);
-  return (
-    <>
-      <h4>类型定义</h4>
-      <dl>
-        <dt>ID</dt>
-        <dd>{text(definition?.id) ?? "-"}</dd>
-        <dt>名称</dt>
-        <dd>{text(definition?.name) ?? "-"}</dd>
-        <dt>启用</dt>
-        <dd>{definition?.enabled === false ? "否" : "是"}</dd>
-      </dl>
-      <h4>关联规则试识别</h4>
-      {rules.length === 0 ? (
-        <p>该类型当前没有关联识别规则,因此试识别不适用。</p>
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>规则</th>
-              <th>启用状态</th>
-              <th>匹配</th>
-              <th>结论</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rules.map((item, index) => (
-              <tr key={`${text(item?.id) ?? index}`}>
-                <td>{text(item?.id) ?? "-"}</td>
-                <td>{text(item?.eligibility) ?? "-"}</td>
-                <td>
-                  {item?.matched === true
-                    ? "匹配"
-                    : item?.matched === false
-                      ? "不匹配"
-                      : "未求值"}
-                </td>
-                <td>{text(item?.conclusion) ?? "-"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {result.competition ? <p>{String(result.competition)}</p> : null}
-    </>
-  );
-}
-
-function RecognitionRuleEvidence({
-  result,
-}: {
-  readonly result: Readonly<Record<string, unknown>>;
-}) {
-  const parsed = record(result.parsed);
-  const condition = record(result.condition);
-  const evidence = list(result.evidence).map(record).filter(Boolean);
-  return (
-    <>
-      <h4>解析结果</h4>
-      <dl>
-        <dt>提交路径</dt>
-        <dd>{text(result.testedPath) ?? "-"}</dd>
-        <dt>输出类型</dt>
-        <dd>{text(result.outputRecognitionType) ?? "-"}</dd>
-        <dt>标题候选</dt>
-        <dd>{text(parsed?.titleCandidate) ?? "-"}</dd>
-        <dt>季 / 集</dt>
-        <dd>
-          {String(parsed?.season ?? "-")} / {String(parsed?.episode ?? "-")}
-        </dd>
-      </dl>
-      <h4>条件求值</h4>
-      {condition ? (
-        <ul className="mf-rules-condition-trace">
-          <ConditionTraceView trace={condition} />
-        </ul>
-      ) : (
-        <p>该规则已停用,条件未求值。</p>
-      )}
-      {evidence.length > 0 ? (
-        <>
-          <h4>条件证据</h4>
-          <ul>
-            {evidence.map((item, index) => (
-              <li key={`${text(item?.field)}-${index}`}>
-                <code>{text(item?.field) ?? "-"}</code>{" "}
-                {text(item?.operator) ?? ""} 期望{" "}
-                <code>{text(item?.expected) ?? "—"}</code> 实际{" "}
-                <code>{text(item?.actual) ?? "—"}</code>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-      {result.competition ? <p>{String(result.competition)}</p> : null}
-    </>
-  );
-}
-
-function BindingEvidence({
-  result,
-}: {
-  readonly result: Readonly<Record<string, unknown>>;
-}) {
-  const policies = record(result.resolvedPolicies);
-  return (
-    <>
-      <dl>
-        <dt>RecognitionType</dt>
-        <dd>
-          {text(result.recognitionType) ?? "-"} (身份保持:
-          {text(result.recognitionTypeIdentity) ?? "-"})
-        </dd>
-        <dt>类型启用</dt>
-        <dd>{result.recognitionTypeEnabled === false ? "否" : "是"}</dd>
-        <dt>绑定启用</dt>
-        <dd>{result.enabled === false ? "否" : "是"}</dd>
-      </dl>
-      <h4>四项策略引用</h4>
-      <ul>
-        {Object.entries(policies ?? {}).map(([name, value]) => {
-          const entry = record(value);
-          return (
-            <li key={name}>
-              {name}: {text(entry?.id) ?? "未配置"} ·{" "}
-              {entry?.resolved === true ? "可解析" : "不可解析"}
-              {entry?.enabled === false ? " · 已停用" : ""}
-            </li>
-          );
-        })}
-      </ul>
-      {list(result.duplicateEnabledBindings).length > 0 ? (
-        <p role="alert">
-          同一 RecognitionType 存在多个已启用绑定:
-          {list(result.duplicateEnabledBindings).join(", ")}
-        </p>
-      ) : null}
     </>
   );
 }
@@ -625,19 +414,8 @@ function ClassificationEvidence({
         <dd>{text(result.status) ?? "-"}</dd>
         <dt>匹配规则</dt>
         <dd>{text(result.matchedRuleId) ?? "无"}</dd>
-        <dt>MediaLibrary</dt>
-        <dd>
-          {text(result.mediaLibraryId) ?? "无"} ·{" "}
-          {result.mediaLibraryResolved === true ? "可解析" : "不可解析"}
-        </dd>
         <dt>相对路径</dt>
         <dd>{text(result.relativePath) ?? "无"}</dd>
-        <dt>目标契约</dt>
-        <dd>
-          {text(result.destinationContract) === "legacy_library_prefix"
-            ? "旧版库前缀"
-            : "MediaLibrary 路径"}
-        </dd>
       </dl>
       {list(result.matchEvidence).length > 0 ? (
         <>
@@ -708,24 +486,7 @@ function analysisOutput(
     return `目录 ${text(result.directory) ?? "-"} · 文件名 ${text(result.filename) ?? "-"}`;
   }
   if (family === "classificationPolicies") {
-    const library = text(result.mediaLibraryId);
-    const path = text(result.relativePath);
-    return `匹配 ${text(result.matchedRuleId) ?? "无"} · 目标 ${library ?? "无"}${library ? "/" : ""}${path ?? "无"}`;
-  }
-  if (family === "recognitionRules") {
-    return `输出类型 ${text(result.outputRecognitionType) ?? "-"} · 测试路径 ${text(result.testedPath) ?? "-"}`;
-  }
-  if (family === "recognitionTypes") {
-    const definition = record(result.definition);
-    const rules = list(result.associatedRules);
-    return `类型 ${text(definition?.id) ?? "-"} · 关联规则试识别 ${rules.length} 条`;
-  }
-  if (family === "typeBindings") {
-    const policies = record(result.resolvedPolicies);
-    const resolved = Object.values(policies ?? {}).filter(
-      (item) => record(item)?.resolved === true,
-    ).length;
-    return `识别类型 ${text(result.recognitionType) ?? "-"} · 四项策略已解析 ${resolved}/4`;
+    return `匹配 ${text(result.matchedRuleId) ?? "无"} · 相对路径 ${text(result.relativePath) ?? "无"}`;
   }
   if (family === "metadataPolicies") {
     const settings = record(result.effectiveSettings);
@@ -741,11 +502,6 @@ function AnalysisEvidence({
   readonly family: RuleFormFamily;
   readonly result: Readonly<Record<string, unknown>>;
 }) {
-  if (family === "recognitionTypes")
-    return <RecognitionTypeEvidence result={result} />;
-  if (family === "recognitionRules")
-    return <RecognitionRuleEvidence result={result} />;
-  if (family === "typeBindings") return <BindingEvidence result={result} />;
   if (family === "metadataPolicies")
     return <MetadataEvidence result={result} />;
   if (family === "namingPolicies") return <NamingEvidence result={result} />;
@@ -773,21 +529,12 @@ export function RulesObjectTestPanel({
 }: Props) {
   const spec = FAMILY_ANALYSIS[family];
   const testTitle =
-    family === "recognitionRules"
-      ? "试识别"
-      : family === "namingPolicies"
-        ? "命名预览"
-        : family === "classificationPolicies"
-          ? "分类预览"
-          : "测试与预览";
+    family === "namingPolicies"
+      ? "命名预览"
+      : family === "classificationPolicies"
+        ? "分类预览"
+        : "测试与预览";
   const [identity, setIdentity] = useState<IdentitySample>(INITIAL_IDENTITY);
-  const [syntheticPath, setSyntheticPath] = useState(
-    "电影/Example.Movie.2024.mkv",
-  );
-  const [resourceLibraryId, setResourceLibraryId] = useState(
-    authority.resourceLibraries.find((item) => item.enabled)?.id ?? "",
-  );
-  const [testAssociatedRules, setTestAssociatedRules] = useState(false);
   const [liveMetadata, setLiveMetadata] = useState(false);
   const [busy, setBusy] = useState(false);
   // One current result position: a rerun replaces this exact evidence instead
@@ -798,24 +545,14 @@ export function RulesObjectTestPanel({
     () => ruleCandidateFields(family, values),
     [family, values],
   );
-  const boundRecognitionType =
-    family === "recognitionTypes"
-      ? String(candidate.id ?? "")
-      : family === "typeBindings"
-        ? String(candidate.recognitionType ?? "")
-        : "";
   const currentnessKey = JSON.stringify({
     candidate,
     sampleInput:
       spec.input === "none"
         ? null
-        : spec.input === "path"
-          ? family === "recognitionTypes" && !testAssociatedRules
-            ? { testAssociatedRules: false }
-            : { testAssociatedRules, syntheticPath, resourceLibraryId }
-          : family === "metadataPolicies" && !liveMetadata
-            ? { liveMetadata: false }
-            : { identity, liveMetadata },
+        : family === "metadataPolicies" && !liveMetadata
+          ? { liveMetadata: false }
+          : { identity, liveMetadata },
     publicationEpoch,
   });
   const currentnessKeyRef = useRef(currentnessKey);
@@ -846,17 +583,11 @@ export function RulesObjectTestPanel({
       return;
     let sample: Record<string, unknown> | null = null;
     try {
-      if (spec.input === "path") {
-        if (family !== "recognitionTypes" || testAssociatedRules) {
-          if (!syntheticPath.trim() || syntheticPath.length > 4096)
-            throw new Error("需要一个不超过 4096 个字符的合成路径");
-          sample = { path: syntheticPath.trim() };
-          if (resourceLibraryId) sample.resourceLibraryId = resourceLibraryId;
-        }
-      } else if (spec.input === "identity") {
-        if (family !== "metadataPolicies" || liveMetadata)
-          sample = buildIdentitySample(identity, boundRecognitionType, family);
-      }
+      if (
+        spec.input === "identity" &&
+        (family !== "metadataPolicies" || liveMetadata)
+      )
+        sample = buildIdentitySample(identity, "", family);
     } catch (error) {
       setCurrentRun({
         id: nextId.current++,
@@ -878,9 +609,7 @@ export function RulesObjectTestPanel({
         ? "对象定义/引用"
         : sample === null
           ? "离线本地配置(无身份样本)"
-          : spec.input === "path"
-            ? `${resourceLibraryId || "未选择来源库"} · ${syntheticPath}`
-            : `${String(sample?.title ?? "")} · ${String(sample?.mediaType ?? "")}`;
+          : `${String(sample.title ?? "")} · ${String(sample.mediaType ?? "")}`;
     setCurrentRun({
       id,
       submittedKey,
@@ -928,53 +657,10 @@ export function RulesObjectTestPanel({
     >
       <h2 id="rules-object-test-title">{testTitle}</h2>
       <p>{spec.summary}</p>
-      {family === "recognitionTypes" ? (
-        <label>
-          <input
-            type="checkbox"
-            aria-label="试识别关联规则"
-            checked={testAssociatedRules}
-            onChange={(event) => setTestAssociatedRules(event.target.checked)}
-          />
-          可选测试当前类型的关联规则(需要合成路径)
-        </label>
-      ) : null}
       {spec.input !== "none" ? (
         <div className="mf-rules-object-test-inputs">
-          {spec.input === "path" &&
-          (family !== "recognitionTypes" || testAssociatedRules) ? (
-            <div className="mf-rules-object-test-fields">
-              <label>
-                合成文件路径
-                <input
-                  aria-label="测试合成路径"
-                  value={syntheticPath}
-                  maxLength={4096}
-                  onChange={(event) => setSyntheticPath(event.target.value)}
-                />
-              </label>
-              <label>
-                来源资源库
-                <select
-                  aria-label="测试来源资源库"
-                  value={resourceLibraryId}
-                  onChange={(event) => setResourceLibraryId(event.target.value)}
-                >
-                  <option value="">不指定来源库</option>
-                  {authority.resourceLibraries.map((item) => (
-                    <option
-                      key={item.id}
-                      value={item.id}
-                      disabled={!item.enabled}
-                    >
-                      {item.name} ({item.id}){item.enabled ? "" : " - 已停用"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          ) : spec.input === "identity" &&
-            (family !== "metadataPolicies" || liveMetadata) ? (
+          {spec.input === "identity" &&
+          (family !== "metadataPolicies" || liveMetadata) ? (
             <>
               {family === "metadataPolicies" ? (
                 <label>
@@ -1103,18 +789,10 @@ export function RulesObjectTestPanel({
                       识别类型样本
                       <input
                         aria-label="测试样本识别类型"
-                        value={
-                          family === "namingPolicies" && boundRecognitionType
-                            ? boundRecognitionType
-                            : identity.recognitionType
-                        }
+                        value={identity.recognitionType}
                         maxLength={64}
                         onChange={(event) =>
                           changeIdentity("recognitionType", event.target.value)
-                        }
-                        readOnly={
-                          family === "namingPolicies" &&
-                          Boolean(boundRecognitionType)
                         }
                       />
                     </label>

@@ -8,9 +8,7 @@ import {
 } from "../shared/normalize";
 
 export const RULE_FAMILIES = [
-  "typeBindings",
-  "recognitionTypes",
-  "recognitionRules",
+  "recognitionConfigurations",
   "metadataPolicies",
   "namingPolicies",
   "classificationPolicies",
@@ -50,9 +48,7 @@ export function isRuleFamily(value: unknown): value is RuleFamily {
  * and the workspace share this one set so the two surfaces can never disagree.
  */
 export const RULE_FAMILY_LABELS: Readonly<Record<RuleFamily, string>> = {
-  typeBindings: "类型策略",
-  recognitionTypes: "识别类型",
-  recognitionRules: "识别规则",
+  recognitionConfigurations: "识别配置",
   metadataPolicies: "元数据策略",
   namingPolicies: "命名规则",
   classificationPolicies: "分类规则",
@@ -63,9 +59,7 @@ export const RULE_FAMILY_LABELS: Readonly<Record<RuleFamily, string>> = {
 export const RULE_FAMILY_CARD_DESCRIPTIONS: Readonly<
   Record<RuleFamily, string>
 > = {
-  typeBindings: "策略绑定",
-  recognitionTypes: "定义媒体类型",
-  recognitionRules: "匹配识别条件",
+  recognitionConfigurations: "匹配识别条件",
   metadataPolicies: "获取元数据",
   namingPolicies: "生成标准名称",
   classificationPolicies: "确定目标目录",
@@ -76,12 +70,10 @@ export const RULE_FAMILY_CARD_DESCRIPTIONS: Readonly<
 export const RULE_FAMILY_INVENTORY_DESCRIPTIONS: Readonly<
   Record<RuleFamily, string>
 > = {
-  typeBindings: "为每个识别类型绑定元数据、命名、分类和整理策略。",
-  recognitionTypes: "定义系统可以识别的内容类别。",
-  recognitionRules: "根据文件的来源、路径和文件名识别内容类别。",
+  recognitionConfigurations: "配置匹配条件、所用策略和目标媒体库。",
   metadataPolicies: "管理查询类型、匹配要求和元数据服务请求。",
   namingPolicies: "为电影和剧集配置标准目录与文件名。",
-  classificationPolicies: "按媒体信息选择目标媒体库和相对路径。",
+  classificationPolicies: "按媒体信息选择整理后的相对目录。",
   organizePolicies: "设置移动、复制或链接，以及冲突和附件处理方式。",
 };
 
@@ -95,15 +87,7 @@ export const RULE_FAMILY_INVENTORY_DESCRIPTIONS: Readonly<
 export const RULE_FAMILY_SEARCH: Readonly<
   Record<RuleFamily, { readonly label: string; readonly placeholder: string }>
 > = {
-  typeBindings: {
-    label: "搜索名称、ID 或摘要",
-    placeholder: "搜索名称、ID 或摘要",
-  },
-  recognitionTypes: {
-    label: "搜索名称、ID 或摘要",
-    placeholder: "搜索名称、ID 或摘要",
-  },
-  recognitionRules: {
+  recognitionConfigurations: {
     label: "搜索名称、ID 或摘要",
     placeholder: "搜索名称、ID 或摘要",
   },
@@ -132,9 +116,7 @@ export const RULES_OVERVIEW_LABEL = "概览";
 export const RULES_OVERVIEW_CARD_DESCRIPTION = "数量与类型策略";
 
 const RELATIONSHIP_LABELS: Readonly<Record<string, string>> = {
-  RecognitionRule: "识别规则",
-  RecognitionType: "识别类型",
-  RecognitionTypePolicy: "类型策略",
+  RecognitionConfiguration: "识别配置",
   MetadataPolicy: "元数据策略",
   NamingPolicy: "命名规则",
   ClassificationPolicy: "分类规则",
@@ -156,31 +138,22 @@ export function ruleRelationshipLabel(node: string): string {
  * generating a default object or inventing Active readiness.
  */
 export const RULE_FAMILY_ONBOARDING_ORDER = [
-  "recognitionTypes",
-  "recognitionRules",
   "metadataPolicies",
   "namingPolicies",
   "classificationPolicies",
   "organizePolicies",
-  "typeBindings",
+  "recognitionConfigurations",
 ] as const satisfies readonly RuleFamily[];
 
 /** What each family depends on before it can enter the runtime chain. */
 export const RULE_FAMILY_DEPENDENCY_GUIDANCE: Readonly<
   Record<RuleFamily, string>
 > = {
-  typeBindings:
-    "类型策略需要已有的识别类型,以及被引用的元数据、命名、分类和整理策略;每个识别类型只允许一个已启用绑定。",
-  recognitionTypes:
-    "识别类型是识别规则的输出目标,也是类型策略的主体,建议先创建。",
-  recognitionRules:
-    "识别规则必须引用已存在的识别类型作为输出目标,可先创建识别类型。",
-  metadataPolicies: "元数据策略可独立创建,随后由类型策略引用。",
-  namingPolicies: "命名规则可独立创建,随后由类型策略引用。",
-  classificationPolicies:
-    "分类规则的规则会引用已配置的媒体库,可独立创建并由类型策略引用。",
-  organizePolicies:
-    "整理策略可独立创建并由类型策略引用;HardLink/SoftLink 不会静默降级为 Copy/Move。",
+  recognitionConfigurations: "启用前请选择四项策略和目标媒体库。",
+  metadataPolicies: "供识别配置选择元数据查询和匹配方式。",
+  namingPolicies: "供识别配置选择目录和文件命名模板。",
+  classificationPolicies: "供识别配置选择相对目录规则。",
+  organizePolicies: "供识别配置选择整理操作与冲突处理方式。",
 };
 
 export interface RuleInventoryItem {
@@ -271,42 +244,11 @@ function normalizeItem(value: unknown, family: RuleFamily): RuleInventoryItem {
       impact,
     },
   };
-  if (family === "typeBindings") {
-    const policies = readRecord(
-      source.policyReferences,
-      "item.policyReferences",
-    );
-    return {
-      ...item,
-      recognitionType: normalizeBoundedText(
-        source.recognitionType,
-        "item.recognitionType",
-        64,
-      ),
-      policyReferences: Object.fromEntries(
-        [
-          "metadataPolicy",
-          "namingPolicy",
-          "classificationPolicy",
-          "organizePolicy",
-        ].map((key) => [
-          key,
-          normalizeBoundedText(
-            policies[key],
-            `item.policyReferences.${key}`,
-            64,
-          ),
-        ]),
-      ),
-    };
-  }
   return item;
 }
 
 export const RULES_INVENTORY_LIMITS: Readonly<Record<RuleFamily, number>> = {
-  typeBindings: 8648,
-  recognitionTypes: 47569,
-  recognitionRules: 9261,
+  recognitionConfigurations: 47569,
   metadataPolicies: 33758,
   namingPolicies: 95138,
   classificationPolicies: 47569,

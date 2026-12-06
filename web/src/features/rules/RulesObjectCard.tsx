@@ -62,7 +62,6 @@ import {
   type FormValues,
 } from "./RulesObjectForm";
 import { RulesObjectTestPanel } from "./RulesObjectTestPanel";
-import { RulesCompleteFlowCheck } from "./RulesCompleteFlowCheck";
 import { MetadataDiagnostics } from "./MetadataDiagnostics";
 import {
   RULE_DRAWER_LABELS,
@@ -310,8 +309,7 @@ export function RulesObjectCard({
   // The remaining families keep the existing object-local test entry, except
   // Metadata (two independent diagnostics) and RecognitionType (the one Web
   // complete-strategy check entry).
-  const hasTestPanel =
-    session.family !== "typeBindings" && session.family !== "organizePolicies";
+  const hasTestPanel = session.family !== "organizePolicies";
   const [panel, setPanel] = useState<"settings" | "test">("settings");
   // The classification add-rule sub-dialog is smaller than this card and owns
   // its own Escape/Tab; the outer card suspends Escape while it is open.
@@ -1418,9 +1416,7 @@ export function RulesObjectCard({
               aria-controls="mf-rules-panel-test"
               onClick={() => setPanel("test")}
             >
-              {session.family === "recognitionTypes"
-                ? "完整流程检查"
-                : "单项测试"}
+              单项测试
             </button>
           </div>
         ) : null}
@@ -1437,7 +1433,6 @@ export function RulesObjectCard({
             issues={issues}
             editing={session.mode === "edit"}
             disabled={savingLocked}
-            token={token ?? ""}
             onSubdialogChange={setSubdialogOpen}
             onChange={change}
           />
@@ -1451,13 +1446,7 @@ export function RulesObjectCard({
             aria-labelledby="mf-rules-tab-test"
             hidden={panel !== "test"}
           >
-            {session.family === "recognitionTypes" ? (
-              <RulesCompleteFlowCheck
-                token={token ?? ""}
-                observedActive={observedActive}
-                active={panel === "test"}
-              />
-            ) : session.family === "metadataPolicies" ? (
+            {session.family === "metadataPolicies" ? (
               <MetadataDiagnostics
                 token={token ?? ""}
                 authority={authority}
@@ -1501,7 +1490,6 @@ export function RulesObjectCard({
         onRequestClose={attemptClose}
         size="form"
         cardClassName={`mf-rules-form-card${
-          session.family === "recognitionRules" ||
           session.family === "classificationPolicies"
             ? " mf-rules-form-card-complex"
             : ""

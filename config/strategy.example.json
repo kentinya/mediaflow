@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "historyPath": ".mediaflow/history.jsonl",
   "persistence": {
     "databasePath": ".mediaflow/mediaflow.sqlite3"
@@ -143,7 +143,6 @@
             ]
           },
           "result": {
-            "mediaLibraryId": "movies",
             "path": [
               "Movies",
               "Anime"
@@ -162,7 +161,6 @@
             ]
           },
           "result": {
-            "mediaLibraryId": "movies",
             "path": [
               "Movies",
               "Animation"
@@ -181,7 +179,6 @@
             ]
           },
           "result": {
-            "mediaLibraryId": "movies",
             "path": [
               "Movies",
               "Action"
@@ -212,7 +209,6 @@
             ]
           },
           "result": {
-            "mediaLibraryId": "movies",
             "path": [
               "Movies",
               "外语电影"
@@ -228,7 +224,6 @@
             ]
           },
           "result": {
-            "mediaLibraryId": "movies",
             "path": [
               "Movies",
               "其他电影"
@@ -250,7 +245,6 @@
             ]
           },
           "result": {
-            "mediaLibraryId": "tv",
             "path": [
               "TV Shows",
               "Series"
@@ -318,144 +312,6 @@
         "trailers": true,
         "otherSameStem": false
       }
-    }
-  ],
-  "recognitionTypes": [
-    {
-      "id": "A",
-      "name": "Normal Movie",
-      "description": "Standard movie library"
-    },
-    {
-      "id": "B",
-      "name": "TV",
-      "description": "Television library"
-    },
-    {
-      "id": "C",
-      "name": "Special",
-      "description": "Separately configured special type"
-    }
-  ],
-  "recognitionRules": [
-    {
-      "id": "movie-library",
-      "name": "Movie resource library",
-      "priority": 100,
-      "score": 100,
-      "stopOnMatch": true,
-      "condition": {
-        "operator": "and",
-        "children": [
-          {
-            "field": "resource_library_id",
-            "operator": "equals",
-            "value": "source"
-          },
-          {
-            "field": "path",
-            "operator": "contains",
-            "value": "/电影/"
-          },
-          {
-            "field": "extension",
-            "operator": "in",
-            "value": [
-              "mkv",
-              "mp4"
-            ]
-          }
-        ]
-      },
-      "outputRecognitionType": "A"
-    },
-    {
-      "id": "tv-library",
-      "name": "TV resource library",
-      "priority": 100,
-      "score": 100,
-      "stopOnMatch": true,
-      "condition": {
-        "operator": "and",
-        "children": [
-          {
-            "field": "resource_library_id",
-            "operator": "equals",
-            "value": "source"
-          },
-          {
-            "field": "path",
-            "operator": "contains",
-            "value": "/电视剧/"
-          },
-          {
-            "field": "extension",
-            "operator": "in",
-            "value": [
-              "mkv",
-              "mp4"
-            ]
-          }
-        ]
-      },
-      "outputRecognitionType": "B"
-    },
-    {
-      "id": "special-library",
-      "name": "Special resource library",
-      "priority": 100,
-      "score": 100,
-      "stopOnMatch": true,
-      "condition": {
-        "operator": "and",
-        "children": [
-          {
-            "field": "resource_library_id",
-            "operator": "equals",
-            "value": "source"
-          },
-          {
-            "field": "path",
-            "operator": "contains",
-            "value": "/C/"
-          },
-          {
-            "field": "extension",
-            "operator": "in",
-            "value": [
-              "mkv",
-              "mp4"
-            ]
-          }
-        ]
-      },
-      "outputRecognitionType": "C"
-    }
-  ],
-  "recognitionTypePolicies": [
-    {
-      "id": "type-A",
-      "recognitionType": "A",
-      "metadataPolicy": "A",
-      "namingPolicy": "A",
-      "classificationPolicy": "A",
-      "organizePolicy": "A"
-    },
-    {
-      "id": "type-B",
-      "recognitionType": "B",
-      "metadataPolicy": "B",
-      "namingPolicy": "B",
-      "classificationPolicy": "B",
-      "organizePolicy": "B"
-    },
-    {
-      "id": "type-C",
-      "recognitionType": "C",
-      "metadataPolicy": "C",
-      "namingPolicy": "A",
-      "classificationPolicy": "A",
-      "organizePolicy": "A"
     }
   ],
   "webhooks": [
@@ -625,5 +481,130 @@
         }
       }
     ]
-  }
+  },
+  "recognitionConfigurations": [
+    {
+      "id": "A",
+      "name": "Normal Movie",
+      "description": "Standard movie library",
+      "matches": [
+        {
+          "id": "movie-library",
+          "priority": 100,
+          "score": 100,
+          "stopOnMatch": true,
+          "condition": {
+            "operator": "and",
+            "children": [
+              {
+                "field": "resource_library_id",
+                "operator": "equals",
+                "value": "source"
+              },
+              {
+                "field": "path",
+                "operator": "contains",
+                "value": "/电影/"
+              },
+              {
+                "field": "extension",
+                "operator": "in",
+                "value": [
+                  "mkv",
+                  "mp4"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "metadataPolicy": "A",
+      "namingPolicy": "A",
+      "classificationPolicy": "A",
+      "organizePolicy": "A",
+      "mediaLibraryId": "movies"
+    },
+    {
+      "id": "B",
+      "name": "TV",
+      "description": "Television library",
+      "matches": [
+        {
+          "id": "tv-library",
+          "priority": 100,
+          "score": 100,
+          "stopOnMatch": true,
+          "condition": {
+            "operator": "and",
+            "children": [
+              {
+                "field": "resource_library_id",
+                "operator": "equals",
+                "value": "source"
+              },
+              {
+                "field": "path",
+                "operator": "contains",
+                "value": "/电视剧/"
+              },
+              {
+                "field": "extension",
+                "operator": "in",
+                "value": [
+                  "mkv",
+                  "mp4"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "metadataPolicy": "B",
+      "namingPolicy": "B",
+      "classificationPolicy": "B",
+      "organizePolicy": "B",
+      "mediaLibraryId": "tv"
+    },
+    {
+      "id": "C",
+      "name": "Special",
+      "description": "Separately configured special type",
+      "matches": [
+        {
+          "id": "special-library",
+          "priority": 100,
+          "score": 100,
+          "stopOnMatch": true,
+          "condition": {
+            "operator": "and",
+            "children": [
+              {
+                "field": "resource_library_id",
+                "operator": "equals",
+                "value": "source"
+              },
+              {
+                "field": "path",
+                "operator": "contains",
+                "value": "/C/"
+              },
+              {
+                "field": "extension",
+                "operator": "in",
+                "value": [
+                  "mkv",
+                  "mp4"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "metadataPolicy": "C",
+      "namingPolicy": "A",
+      "classificationPolicy": "A",
+      "organizePolicy": "A",
+      "mediaLibraryId": "movies"
+    }
+  ]
 }

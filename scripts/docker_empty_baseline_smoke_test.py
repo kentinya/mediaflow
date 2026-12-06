@@ -1171,15 +1171,15 @@ def accept_media_stack(image: str, keep: bool, receiver: WebhookReceiver) -> Non
 
         def configure_library(document: dict) -> None:
             full = make_deployment_configuration()
-            full["recognitionRules"] = [
+            for configuration in full["recognitionConfigurations"]:
+                configuration["matches"] = []
+            full["recognitionConfigurations"][0]["matches"] = [
                 {
                     "id": "acceptance",
-                    "name": "Acceptance",
                     "priority": 100,
                     "score": 100,
                     "stopOnMatch": True,
                     "condition": {"field": "extension", "operator": "equals", "value": "mkv"},
-                    "outputRecognitionType": "A",
                 }
             ]
             full["resourceLibraries"][0]["extensions"] = ["mkv"]

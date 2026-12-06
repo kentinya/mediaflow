@@ -166,8 +166,8 @@ class ManagedOrganizePolicyJourneyTests(unittest.TestCase):
                 self.assertGreaterEqual(evidence["total"], 1)
                 self.assertIn(
                     {
-                        "section": "recognitionTypePolicies",
-                        "id": "type-C",
+                        "section": "recognitionConfigurations",
+                        "id": "C",
                         "field": "organizePolicy",
                     },
                     evidence["items"],
@@ -240,20 +240,16 @@ class ManagedOrganizePolicyJourneyTests(unittest.TestCase):
                     actions, ["guided_create", "guided_update", "guided_create", "guided_delete"]
                 )
 
-                current = deleted
-                for mapping in tuple(current.document["recognitionTypePolicies"]):
-                    if mapping["organizePolicy"] != "A":
-                        continue
-                    replacement = copy.deepcopy(mapping)
-                    replacement["organizePolicy"] = "B"
-                    current = objects.mutate(
-                        current.revision_id,
-                        ConfigurationObjectKind.RECOGNITION_TYPE_POLICY,
-                        object_id=mapping["id"],
-                        value=replacement,
-                        expected_version=current.version,
-                        actor="operator",
-                    )
+                document = copy.deepcopy(deleted.document)
+                for configuration in document["recognitionConfigurations"]:
+                    if configuration["organizePolicy"] == "A":
+                        configuration["organizePolicy"] = "B"
+                current = managed.edit_draft(
+                    deleted.revision_id,
+                    document,
+                    expected_version=deleted.version,
+                    actor="operator",
+                )
                 current = objects.mutate(
                     current.revision_id,
                     ConfigurationObjectKind.ORGANIZE_POLICY,
@@ -358,7 +354,7 @@ class ManagedOrganizePolicyJourneyTests(unittest.TestCase):
                     )
                 result = evidence.result
                 self.assertEqual(result["recognitionType"], "C")
-                self.assertEqual(result["recognitionTypePolicyId"], "type-C")
+                self.assertEqual(result["recognitionTypePolicyId"], "C")
                 self.assertEqual(result["organizePolicyId"], "A")
                 self.assertEqual(result["operation"], "move")
                 self.assertEqual(result["conflictStrategy"], "manual")
@@ -444,15 +440,8 @@ class ManagedOrganizePolicyJourneyTests(unittest.TestCase):
         variants.append(
             ("missing", missing, "missing", PolicyResolutionErrorCode.MISSING_TYPE_POLICY)
         )
-        duplicate = example_document()
-        duplicate["recognitionTypePolicies"].append(
-            {**copy.deepcopy(duplicate["recognitionTypePolicies"][2]), "id": "type-C-copy"}
-        )
-        variants.append(
-            ("duplicate", duplicate, "C", PolicyResolutionErrorCode.DUPLICATE_TYPE_POLICY)
-        )
         disabled_type = example_document()
-        disabled_type["recognitionTypes"][2]["enabled"] = False
+        disabled_type["recognitionConfigurations"][2]["enabled"] = False
         variants.append(
             (
                 "disabled-type",
@@ -469,7 +458,7 @@ class ManagedOrganizePolicyJourneyTests(unittest.TestCase):
             ("disabled-policy", disabled_policy, "C", PolicyResolutionErrorCode.POLICY_DISABLED)
         )
         dangling = example_document()
-        dangling["recognitionTypePolicies"][2]["organizePolicy"] = "absent"
+        dangling["recognitionConfigurations"][2]["organizePolicy"] = "absent"
         variants.append(
             ("dangling", dangling, "C", PolicyResolutionErrorCode.INVALID_POLICY_REFERENCE)
         )

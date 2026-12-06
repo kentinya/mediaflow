@@ -198,6 +198,7 @@ class RecognitionRule:
     score: float = 1.0
     stop_on_match: bool = False
     description: str = ""
+    match_order: int | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def __post_init__(self) -> None:
@@ -287,6 +288,8 @@ class RecognitionTypePolicy:
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
+    media_library_id: str = ""
+
     def __post_init__(self) -> None:
         identifiers = (
             self.policy_id,
@@ -322,6 +325,7 @@ class ResolvedRecognitionPolicy:
     classification_policy_id: str
     organize_policy_id: str
     type_policy_id: str
+    media_library_id: str = ""
 
     @property
     def recognition_type_id(self) -> str:

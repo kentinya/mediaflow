@@ -570,6 +570,19 @@ class ManualOrganizePreviewTests(unittest.TestCase):
             configuration,
             provider,
         ) = fixture
+        strategy = configuration.strategy
+        configuration = replace(
+            configuration,
+            strategy=replace(
+                strategy,
+                recognition_type_policies=tuple(
+                    replace(policy, media_library_id="tv")
+                    if policy.recognition_type_id == "C"
+                    else policy
+                    for policy in strategy.recognition_type_policies
+                ),
+            ),
+        )
         try:
             with SQLiteTaskRepository(database) as repository:
                 intents, previews, source, target = self._services(
@@ -604,7 +617,8 @@ class ManualOrganizePreviewTests(unittest.TestCase):
                 self.assertEqual("A", item.plan["policies"]["namingPolicyId"])
                 self.assertEqual("A", item.plan["policies"]["classificationPolicyId"])
                 self.assertEqual("A", item.plan["policies"]["organizePolicyId"])
-                self.assertTrue(item.plan["destination"]["path"])
+                self.assertTrue(item.plan["destination"]["path"].startswith("TV/"))
+                self.assertEqual(item.plan["analysis"]["classification"]["mediaLibraryId"], "tv")
                 self.assertTrue(item.plan["zeroMutation"])
                 self.assertEqual("not_available_in_this_task", item.execution_state)
                 self.assertEqual([], source.calls)
@@ -870,9 +884,7 @@ class ManualOrganizePreviewTests(unittest.TestCase):
         fallback = ClassificationRule(
             "offline-movie",
             "Any movie",
-            "movies",
-            "Movies",
-            library="Movies",
+            "Movies/Movies",
             priority=1,
             media_types=(MediaType.MOVIE,),
         )

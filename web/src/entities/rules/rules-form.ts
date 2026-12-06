@@ -22,9 +22,6 @@ import {
 import type { RuleFamily } from "./rules-workspace";
 
 export const RULE_FORM_FAMILIES = [
-  "recognitionRules",
-  "typeBindings",
-  "recognitionTypes",
   "metadataPolicies",
   "namingPolicies",
   "classificationPolicies",
@@ -76,7 +73,6 @@ export interface RuleCatalogItem {
 }
 
 export const RULE_CATALOG_FAMILIES = [
-  "recognitionTypes",
   "metadataPolicies",
   "namingPolicies",
   "classificationPolicies",
@@ -567,23 +563,6 @@ export function validateRuleCandidate(
         message: `描述最长 ${limits.description} 个字符。`,
       });
   }
-  if (family === "recognitionRules") {
-    const condition = value.condition;
-    const node = condition as { operator?: unknown; children?: unknown };
-    if (
-      condition !== null &&
-      typeof condition === "object" &&
-      !Array.isArray(condition) &&
-      node.operator !== "always" &&
-      Array.isArray(node.children) &&
-      node.children.length === 0
-    ) {
-      issues.push({
-        field: "condition",
-        message: "请至少添加一个条件，或将组合方式改为「始终匹配」。",
-      });
-    }
-  }
   if (family === "metadataPolicies") {
     const provider = asText(value.providerId);
     if (!authority.providers.some((item) => item.providerId === provider)) {
@@ -709,31 +688,9 @@ export function validateRuleCandidate(
       rules.forEach((rawRule, index) => {
         const rule = (rawRule ?? {}) as Record<string, unknown>;
         const result = (rule.result ?? {}) as Record<string, unknown>;
-        const libraryId = result.mediaLibraryId;
-        if (typeof libraryId !== "string" || libraryId === "") {
-          issues.push({
-            field: `rules[${index}].mediaLibraryId`,
-            message: "每条规则必须选择目标媒体库。",
-          });
-        } else if (
-          !authority.mediaLibraries.some((item) => item.id === libraryId)
-        ) {
-          issues.push({
-            field: `rules[${index}].mediaLibraryId`,
-            message: "该媒体库不是当前 Active 中配置的媒体库。",
-          });
-        } else if (
-          !authority.mediaLibraries.find((item) => item.id === libraryId)
-            ?.enabled
-        ) {
-          issues.push({
-            field: `rules[${index}].mediaLibraryId`,
-            message: "该媒体库已停用,分类规则无法解析到它。",
-          });
-        }
         const path = result.path;
         if (typeof path === "string" || Array.isArray(path)) {
-          const parts = Array.isArray(path) ? path : [path];
+          const parts = Array.isArray(path) ? path : path.split("/");
           if (
             parts.length === 0 ||
             parts.length > 32 ||
@@ -741,6 +698,8 @@ export function validateRuleCandidate(
               (part) =>
                 typeof part !== "string" ||
                 part.trim() === "" ||
+                part.length > 200 ||
+                /[/\\\0]/.test(part) ||
                 part === "." ||
                 part === "..",
             )
@@ -755,9 +714,6 @@ export function validateRuleCandidate(
             message: "规则需要一条安全的相对路径。",
           });
         }
-        // The revised destination contract is the selected MediaLibrary plus one
-        // safe relative path.  A legacy `library` prefix is accepted and preserved
-        // when it is already stored, but it is never required for new authoring.
         const conditions = (rule.conditions ?? {}) as Record<string, unknown>;
         for (const key of Object.keys(conditions)) {
           if (!authority.enums.classificationConditions.includes(key))
@@ -990,29 +946,6 @@ export function normalizeRuleObjectProjection(
 const RULE_FORM_FIELD_ALLOWLIST: Readonly<
   Record<RuleFormFamily, ReadonlySet<string>>
 > = {
-  recognitionRules: new Set([
-    "id",
-    "name",
-    "description",
-    "condition",
-    "outputRecognitionType",
-    "enabled",
-    "priority",
-    "score",
-    "stopOnMatch",
-  ]),
-  typeBindings: new Set([
-    "id",
-    "name",
-    "recognitionType",
-    "metadataPolicy",
-    "namingPolicy",
-    "classificationPolicy",
-    "organizePolicy",
-    "enabled",
-    "priority",
-  ]),
-  recognitionTypes: new Set(["id", "name", "description", "enabled"]),
   metadataPolicies: new Set([
     "id",
     "name",
@@ -1065,68 +998,14 @@ const RULE_FORM_FIELD_ALLOWLIST: Readonly<
   ]),
 };
 
-/** Fold a historical classification destination into the current path form. */
-function currentClassificationRules(rules: RuleFormValue): RuleFormValue {
-  if (!Array.isArray(rules)) return rules;
-  return rules.map((rawRule) => {
-    if (
-      rawRule === null ||
-      typeof rawRule !== "object" ||
-      Array.isArray(rawRule)
-    )
-      return rawRule;
-    const rule = { ...(rawRule as Record<string, RuleFormValue>) };
-    const rawResult = rule.result;
-    if (
-      rawResult === null ||
-      typeof rawResult !== "object" ||
-      Array.isArray(rawResult)
-    )
-      return rule;
-    const result = { ...(rawResult as Record<string, RuleFormValue>) };
-    const rawPath = result.path;
-    let parts: string[];
-    if (Array.isArray(rawPath)) {
-      parts = rawPath.map((part) => String(part));
-    } else if (typeof rawPath === "string") {
-      parts = rawPath.split("/").filter((part) => part !== "");
-    } else {
-      const category =
-        typeof result.category === "string" ? result.category : "";
-      const subcategory =
-        typeof result.subcategory === "string" ? result.subcategory : "";
-      parts = category === "" ? [] : [category];
-      if (subcategory !== "") parts.push(subcategory);
-    }
-    const prefix = typeof result.library === "string" ? result.library : "";
-    if (prefix !== "") {
-      parts = [...prefix.split("/").filter((part) => part !== ""), ...parts];
-    }
-    delete result.library;
-    delete result.category;
-    delete result.subcategory;
-    delete result.destinationContract;
-    if (parts.length > 0) result.path = parts;
-    rule.result = result;
-    return rule;
-  });
-}
-
 /** The command fields a Save may submit for one family, in stable order. */
 export function ruleCandidateFields(
   family: RuleFormFamily,
   value: Readonly<Record<string, RuleFormValue>>,
 ): Readonly<Record<string, RuleFormValue>> {
   const allowlist = RULE_FORM_FIELD_ALLOWLIST[family];
-  const normalized =
-    family === "classificationPolicies"
-      ? {
-          ...value,
-          rules: currentClassificationRules(value.rules),
-        }
-      : value;
   const composed: Record<string, RuleFormValue> = {};
-  for (const [key, item] of Object.entries(normalized)) {
+  for (const [key, item] of Object.entries(value)) {
     if (allowlist.has(key)) composed[key] = item;
   }
   return composed;

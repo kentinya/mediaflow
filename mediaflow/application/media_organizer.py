@@ -565,7 +565,10 @@ class MediaOrganizerService:
                     tracked_item,
                     retry_events,
                 )
-            if not strategy.classification or not strategy.classification.media_library_id:
+            if (
+                not strategy.classification
+                or strategy.classification.status is ClassificationStatus.UNCLASSIFIED
+            ):
                 if (
                     strategy.classification
                     and strategy.classification.status is ClassificationStatus.UNCLASSIFIED
@@ -586,6 +589,7 @@ class MediaOrganizerService:
                             strategy.policy.classification_policy_id
                         ),
                         strategy.metadata.identity,
+                        media_library_id=strategy.policy.media_library_id,
                         evidence=item.evidence,
                     )
                     return item
@@ -596,7 +600,9 @@ class MediaOrganizerService:
                     tracked_item,
                     retry_events,
                 )
-            resolved_library = self._media_library_resolver.resolve(strategy.classification)
+            resolved_library = self._media_library_resolver.resolve(
+                strategy.policy.media_library_id
+            )
             media_library = resolved_library.media_library
             self._log(
                 LogLevel.DEBUG,

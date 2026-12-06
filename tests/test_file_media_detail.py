@@ -137,9 +137,7 @@ def _classification_waiting_result() -> tuple[
             ClassificationRule(
                 "rule-a",
                 "Movies",
-                "movies",
                 "Other",
-                library="Movies",
                 priority=10,
             ),
         ),
@@ -386,6 +384,7 @@ class FileMediaDetailTests(unittest.TestCase):
                                 result,
                                 policy,
                                 identity,
+                                media_library_id="movies",
                                 evidence=evidence,
                             )
                         else:
@@ -445,7 +444,9 @@ class FileMediaDetailTests(unittest.TestCase):
 
         configuration = development_strategy_configuration()
         recognition = RecognitionType("C", "Special")
-        resolved_policy = ResolvedRecognitionPolicy(recognition, "C", "A", "A", "A", "type-C")
+        resolved_policy = ResolvedRecognitionPolicy(
+            recognition, "C", "A", "A", "A", "type-C", media_library_id="movies"
+        )
         metadata_policy = next(
             value for value in configuration.metadata_policies if value.policy_id == "C"
         )
@@ -547,7 +548,7 @@ class FileMediaDetailTests(unittest.TestCase):
                 metadata=matched_metadata,
                 naming=NamingResult("Movie", "Movie.mkv", policy_id="A", recognition_type_id="C"),
                 classification=ClassificationResult(
-                    "movies", "Movies", "A", "C", status=ClassificationStatus.CLASSIFIED
+                    "Movies", "A", "C", status=ClassificationStatus.CLASSIFIED
                 ),
             )
             with SQLiteTaskRepository(root / "runtime.sqlite3") as repository:
@@ -599,7 +600,9 @@ class FileMediaDetailTests(unittest.TestCase):
                     status=RecognitionStatus.MATCHED,
                 ),
                 "metadata": metadata,
-                "policy": ResolvedRecognitionPolicy(recognition, "C", "A", "A", "A", "C"),
+                "policy": ResolvedRecognitionPolicy(
+                    recognition, "C", "A", "A", "A", "C", media_library_id="movies"
+                ),
                 "naming": None,
                 "naming_error": None,
                 "classification": None,

@@ -44,6 +44,7 @@ def smoke_strategy_configuration(
             "A" if value == "C" else value,
             "A" if value == "C" else value,
             OrganizePolicy("A" if value == "C" else value, OrganizeOperationType.MOVE),
+            media_library_id="tv" if value == "B" else "movies",
         )
         for index, value in enumerate(("A", "B", "C"))
     )
@@ -71,9 +72,7 @@ def smoke_strategy_configuration(
                 ClassificationRule(
                     "anime-movie",
                     "Japanese Animation",
-                    "movies",
                     "Anime",
-                    library="Movies",
                     priority=200,
                     media_types=(MediaType.MOVIE,),
                     genres=("Animation",),
@@ -82,9 +81,7 @@ def smoke_strategy_configuration(
                 ClassificationRule(
                     "animation-movie",
                     "Animation Movie",
-                    "movies",
                     "Animation",
-                    library="Movies",
                     priority=100,
                     media_types=(MediaType.MOVIE,),
                     genres=("Animation",),
@@ -92,9 +89,7 @@ def smoke_strategy_configuration(
                 ClassificationRule(
                     "action-movie",
                     "Action Movie",
-                    "movies",
                     "Action",
-                    library="Movies",
                     priority=90,
                     media_types=(MediaType.MOVIE,),
                     genres=("Action",),
@@ -108,9 +103,7 @@ def smoke_strategy_configuration(
                 ClassificationRule(
                     "tv-series",
                     "TV Series",
-                    "tv",
                     "Series",
-                    library="TV Shows",
                     priority=100,
                     media_types=(MediaType.TV,),
                 ),

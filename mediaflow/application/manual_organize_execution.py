@@ -1415,9 +1415,8 @@ class ManualOrganizeExecutionService:
         target_names: list[str] = []
         target_relatives: set[str] = set()
         for plan in plans.values():
-            classification = getattr(plan, "classification_result", None)
             name = _display_library_name(
-                media_libraries, str(getattr(classification, "media_library_id", "") or "")
+                media_libraries, str(getattr(plan, "media_library_id", "") or "")
             )
             if name and name not in target_names:
                 target_names.append(name)

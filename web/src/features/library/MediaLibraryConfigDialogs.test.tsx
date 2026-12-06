@@ -711,12 +711,12 @@ describe("DeleteMediaLibraryDialog", () => {
             total: 2,
             items: [
               {
-                section: "classificationPolicies",
+                section: "recognitionConfigurations",
                 id: "policy-a",
                 field: "mediaLibraryId",
               },
               {
-                section: "classificationPolicies",
+                section: "recognitionConfigurations",
                 id: "policy-b",
                 field: "mediaLibraryId",
               },
@@ -737,13 +737,13 @@ describe("DeleteMediaLibraryDialog", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "该媒体库仍被 2 个托管配置对象引用，不能移除",
     );
-    expect(screen.getByText("classificationPolicies · policy-a")).toBeVisible();
-    expect(screen.getByText("classificationPolicies · policy-b")).toBeVisible();
+    expect(screen.getByText("识别配置 · policy-a")).toBeVisible();
+    expect(screen.getByText("识别配置 · policy-b")).toBeVisible();
     expect(screen.getByText("… 更多引用已省略")).toBeVisible();
     expect(screen.getByRole("button", { name: "移除媒体库" })).toBeDisabled();
 
     await user.click(
-      screen.getByRole("button", { name: "前往整理规则处理这些引用" }),
+      screen.getByRole("button", { name: "前往整理规则查看引用" }),
     );
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
@@ -938,7 +938,7 @@ describe("MediaLibrary failure mapping", () => {
   it("names the removal blocker and the safe next action", () => {
     expect(
       mediaLibraryRemovalFailureMessage("configuration_object_referenced"),
-    ).toContain("仍被整理规则或自动化任务引用");
+    ).toContain("仍被识别配置引用");
     expect(
       mediaLibraryRemovalFailureMessage("media_library_removal_stale"),
     ).toContain("请重新获取预览并再次确认");

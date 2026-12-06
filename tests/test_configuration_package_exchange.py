@@ -202,7 +202,7 @@ class PackageExchangeApiTests(unittest.TestCase):
         api, service, _, active = self._bootstrap()
         status_code, document = request(api, "/api/configuration/packages")
         self.assertEqual(status_code, 200)
-        self.assertEqual(document["configurationPackageSchemaVersion"], 1)
+        self.assertEqual(document["configurationPackageSchemaVersion"], 2)
         self.assertEqual(document["packageKinds"]["configuration"], CONFIGURATION_PACKAGE_KIND)
         self.assertEqual(document["currentActive"]["revisionId"], active.revision_id)
         self.assertEqual(document["currentActive"]["digest"], active.digest)
@@ -499,7 +499,7 @@ class PackageExchangeApiTests(unittest.TestCase):
 
         invalid_schema = {
             "packageKind": CONFIGURATION_PACKAGE_KIND,
-            "packageSchemaVersion": 1,
+            "packageSchemaVersion": 2,
             "packageVersion": 1,
         }
         attempt(invalid_schema, "invalid_schema")

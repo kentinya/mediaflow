@@ -97,7 +97,9 @@ class ConfigurationSnapshotTests(unittest.TestCase):
         source["storages"][0]["rootPath"] = f"/{secret}"
         source["storages"][0]["passwordEnv"] = secret
         source["resourceLibraries"][0]["displayRootPath"] = f"/{secret}/media"
-        source["recognitionRules"][0]["condition"]["children"][1]["value"] = secret
+        source["recognitionConfigurations"][0]["matches"][0]["condition"]["children"][1][
+            "value"
+        ] = secret
         source["namingPolicies"][0]["directoryTemplate"] = "{title}-" + secret
         source["classificationPolicies"][0]["rules"][0]["result"]["path"] = [secret]
         document = build_configuration_snapshot(load_runtime_configuration(source)).as_document()
@@ -1115,7 +1117,7 @@ class ConfigurationPublicationTests(unittest.TestCase):
                 rebind["resourceLibraries"][0]["storageId"] = "remote-source"
                 rebind_s3 = deepcopy(rebind)
                 rebind_s3["resourceLibraries"][0]["storageId"] = "s3-source"
-                rebind["recognitionTypePolicies"][0]["metadataPolicy"] = "B"
+                rebind["recognitionConfigurations"][0]["metadataPolicy"] = "B"
                 status, rebound = publish(rebind, current)
                 self.assertEqual(200, status, rebound)
                 current = service.active()
@@ -1124,7 +1126,7 @@ class ConfigurationPublicationTests(unittest.TestCase):
                     current.document["resourceLibraries"][0]["storageId"], "remote-source"
                 )
                 self.assertEqual(
-                    current.document["recognitionTypePolicies"][0]["metadataPolicy"], "B"
+                    current.document["recognitionConfigurations"][0]["metadataPolicy"], "B"
                 )
 
                 status, rebound_s3 = publish(rebind_s3, current)

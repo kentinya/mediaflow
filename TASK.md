@@ -8,7 +8,7 @@
 Task ID: 61.2
 Task Type: SLICE
 Parent Slice: 61
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: 27bb3062d774b5cba75171bbc5f8d32215e1b992
 Difficulty: High
 Test Level: T4
@@ -132,6 +132,14 @@ Wheel 与 Docker 四服务验证后，给出 PASS 或 FIX REQUIRED。Developer �
 **不在本 Task：** 识别配置的添加、编辑、复制、启用、停用、移除专用入口，六类提交反馈与精确回执、
 其余开卡和四类策略视觉定稿；不承担 62 的提前合入或末尾组合验收，不重做 63 的共享首发、本地发布，
 不做旧库迁移、队列／执行器改造或实际部署。
+
+## Developer 交接
+
+- 新版 Active 的识别配置直接驱动 Rules 读取和整理规划。分类策略只保存相对路径。新配置包保留原始数值表示，导入仍由后端验证摘要。
+- 受影响的 Python 回归共 750 项通过，Web 单元测试 259 项通过。真实 Chromium 跑通 11 项，包括生产首发、识别详情、分类双会话换版恢复、配置包往返、Files 分类恢复及 Automation 运行一次。TypeScript、Web 构建、Ruff、治理与空白检查通过。
+- 真实 Automation 准入和 Worker 结果确认 C 共享 A 的命名、分类策略时维持 C。发布改库前受理的任务写入原库，之后受理的任务写入新库。当前主机备份、核验和恢复读回原任务快照及两次结果。
+- 从 Task Base 启动生产 API 并创建旧库、文档、包和备份，候选用原入口拒绝旧输入。旧库和备份的 SHA-256 与修改时间一致。候选从恢复库重启后读到同一 Active 和识别配置 C。
+- 复现脚本及运行日志在本地 Git 目录 `.git/validation-evidence/task61.2-developer/`。全回归、Wheel、Docker 四服务和独立验收由 B 在此候选上执行。
 
 ## Slice 61 末尾 — 完成 Slice 62 的组合验收
 

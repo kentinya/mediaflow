@@ -31,6 +31,7 @@ from mediaflow.domain.classification import (
     ClassificationError,
     ClassificationPolicy,
     ClassificationResult,
+    ClassificationStatus,
 )
 from mediaflow.domain.classification_review import ClassificationSelection
 from mediaflow.domain.library import MediaLibrary, ResourceLibrary
@@ -401,6 +402,7 @@ class StrategyTestRunner:
         show_naming: bool = False,
         show_classification: bool = False,
         show_plan: bool = False,
+        media_libraries: tuple[MediaLibrary, ...] | None = None,
         resource_library_id: str = "strategy-test",
         storage_id: str = "strategy-test",
         metadata_selection: MetadataSelection | None = None,
@@ -744,8 +746,8 @@ class StrategyTestRunner:
                     )
                     if (
                         rule is None
-                        or rule.media_library_id != classification_selection.media_library_id
-                        or rule.relative_category_path != classification_selection.relative_path
+                        or resolved.media_library_id != classification_selection.media_library_id
+                        or rule.path != classification_selection.relative_path
                     ):
                         raise StrategyConfigurationError(
                             "resolved classification selection rule no longer matches"
@@ -763,14 +765,32 @@ class StrategyTestRunner:
                 classification_error = str(error)
         organize_plan = None
         plan_error = None
-        if show_plan and resolved and metadata and metadata.identity and naming and classification:
+        if (
+            show_plan
+            and resolved
+            and metadata
+            and metadata.identity
+            and naming
+            and classification
+            and classification.status is ClassificationStatus.CLASSIFIED
+        ):
             try:
-                # The CLI has no configured MediaLibrary root: the temporary
-                # library pins an empty root so plan.target is exactly the
-                # root-relative destination, matching the formal Organizer
-                # composition for the same resolved strategy input.  A revised
-                # rule yields `path/naming...`; a legacy rule keeps its original
-                # `library/path/naming...` prefix.
+                library_id = resolved.media_library_id
+                if media_libraries is None:
+                    media_library = MediaLibrary(
+                        library_id, library_id, "strategy-plan-target", "."
+                    )
+                else:
+                    media_library = next(
+                        (
+                            item
+                            for item in media_libraries
+                            if item.library_id == library_id and item.enabled
+                        ),
+                        None,
+                    )
+                    if media_library is None:
+                        raise PlanningError(f"MediaLibrary {library_id!r} is unavailable")
                 organize_plan = OrganizePlanner().plan(
                     source_storage_id=storage_id,
                     source=path,
@@ -780,12 +800,7 @@ class StrategyTestRunner:
                         for item in self._recognition_type_policies
                         if item.policy_id == resolved.type_policy_id
                     ),
-                    media_library=MediaLibrary(
-                        classification.media_library_id,
-                        classification.media_library_id,
-                        "strategy-plan-target",
-                        ".",
-                    ),
+                    media_library=media_library,
                     naming=naming,
                     classification=classification,
                     media_identity=metadata.identity,
