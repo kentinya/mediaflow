@@ -1,6 +1,6 @@
 # Task 63.2 — 规则、存储和两类库单项保存只做本地校验
 
-63.2 是当前活动 Task。范围以已提交的 [Slice 63](SLICE.md) RO-1、RO-2、RO-4 和
+63.2 是当前活动 Task。范围以已提交的 [Slice 63](SLICE.md) RO-1、RO-2、RO-4、RO-3 的存储提示和
 AC-01、AC-03、AC-05 的相应部分为准。[开发流程](docs/development-workflow.md)规定交接和验收。
 
 ```text
@@ -56,7 +56,8 @@ Planner / Reviewer: B
 ## 文件范围
 
 - 后端产品限上述四个 `mediaflow/application/`、`mediaflow/interfaces/` 下指明的文件；
-  Web 限上述五个既有界面文件对应的反馈。其余产品文件不改。
+  Web 限上述五个既有界面文件对应的反馈，以及本轮返工指导列出的确认文案和目录读回。
+  其余产品文件不改。
 - 后端测试限 `tests/` 下的 `test_configuration_snapshot.py`、`test_configuration_objects.py`、
   `test_storage_page_local_save.py`、`test_resource_library_activation.py`、
   `test_media_library_activation.py`、`test_v2_rules_workspace_commands.py`；
@@ -171,8 +172,8 @@ Webhook 签名测试不再阻断表单提交是另一交付，本 Task 不改通
    保存不测试连接，连接可用性用现有「查看」检查；按适用的凭据规则说明如何补齐变量。
    不改确认步骤、布局、提交或诊断。
 
-第 2–3 项待 A 提交合同文件边界修订后实施：只放行 `MediaLibraryFilesPage.tsx` 的
-保存后目录读取和 `StorageEditDrawer.tsx` 的确认文案。继续使用合同内已有测试文件。
+B 按已提交的合同修订 `29b6abeb` 继续同一 Task：第 2–3 项已纳入文件边界，Task Base、
+状态和 T4 不变。继续使用合同内已有测试文件。
 
 在已列出的真实浏览器场景补齐：媒体库改根后不刷新页面即看到新根的读取结果、目录恢复后只读重试；
 存储确认卡与保存行为一致。保留现有丢包不重发的断言。复用 `[Task63.2]` 命令及上述受影响测试交接，
