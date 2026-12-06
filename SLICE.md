@@ -4,17 +4,19 @@
 Slice ID: 61
 Name: Unified Rules Workspace and Recognition Configuration
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: ACTIVE
+Status: PASS / CLOSED
 Base SHA: d4314c7f209fa3975b76d9d9783e0b3a231ab333
-Implementation Head: NOT SET
+Implementation Head: fde0ae2410d751f7dbfc3f14e254e299e775e3b4
 Working Branch: main
 Development Authorization: USER AUTHORIZED 2026-12-05
 Risk: High
 Target Test Level: T4
-Next Action: CORRECT TASK 61.3
+Next Action: A SELECTS THE NEXT LARGE SLICE
 ```
 
 ## 用户目标与授权
+
+以下为已验收的交付合同。实际验收、两项独立结论与证据见文末。
 
 用户确认并授权按最终离线稿开发完整的整理规则，包括前端、后端和实际运行时消费，**仅全新部署**。
 从独立空数据目录和 SQLite 启动，系统先自动发布空业务 Active；管理员照旧创建账号并登录。
@@ -37,24 +39,23 @@ Next Action: CORRECT TASK 61.3
   本版补齐确认前读失败、对象已被移除、生效配置不可用、确认未发布的写入／切换失败及登录过期。
   五标签、正常表单、开卡与提交计时不变。新版统一六类操作的超时反馈：关闭卡片、提示以实际页面为准，
   不再核对旧操作。刷新仍读取当前清单，断连沿用既有读取失败界面，不回退到跨刷新的本地清单。
-- [V2-RULES-013](docs/v2-requirements.md#target--unified-rules-workspace-slice-61) 是目标增量；
-  [现行整理规则旅程](docs/product-experience.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)、
-  [现行架构](docs/architecture.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)、
+- [V2-RULES-013](docs/v2-requirements.md#current--unified-rules-workspace-slice-61-pass--closed) 是本次交付增量；
+  [原整理规则旅程](https://github.com/kentinya/mediaflow/blob/d4314c7f209fa3975b76d9d9783e0b3a231ab333/docs/product-experience.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)、
+  [原架构](docs/architecture.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)、
   `REQ-REC-001–004`、`REQ-CLASS-001–005`、`REQ-ORG-001`、`REQ-CONFIG-001–010/012`
-  的行为和安全要求除本 Contract 明确替代处外保留。验收前不把目标记为 CURRENT。
+  的行为和安全要求除本 Contract 明确替代处外保留。
 
 ### 与 Slice 62、63 的集成边界
 
 - Slice 63 已 **PASS / CLOSED**（`5fbdb7fe:SLICE.md`），实现已合入 `main`。按
   `V2-CONFIG-005` 复用默认配置自动首发及本地发布；Slice 61 只负责新版规则文档、识别配置选库及规则体验。
-  Task 61.1 的 PASS 不变；61.2 获实施授权后再记录实际 Base。
+  Task 61.1 的 PASS 不变；61.2 从实际集成基线开始。
 - Slice 62 依据 `4126eaba:SLICE.md`（`V2-AUTH-010/011`）；其隔离分支在 `d4ec4231:TASK.md`
-  记录 62.1、62.2 均获 B **PASS**，最新实施候选为 `a92b7ba9`。Slice 62 仍为 ACTIVE，无新开发 Task；
-  现已合入 `main`，尚未进入 A 终审。
+  记录 62.1、62.2 均获 B **PASS**，实施候选 `a92b7ba9` 随后合入 `main`。
 - 用户授权本次由 B 代行 A 的合同与本地合入职责，先集成 62 再继续 61。62 的集成顺序修订见
   `095b9278:SLICE.md`。61.2 的 Base 取包含 62 实现和所需 63 能力的实际提交；
   不改 61 的 Slice Base、61.1 的 PASS 或 63 的接入要求。
-- 61 不重做令牌签发、档位或任务授权。62 尚未完成的组合验收（其 AC-04）放在 61 全部规则功能
+- 61 不重做令牌签发、档位或任务授权。62 的组合验收（其 AC-04）放在 61 全部规则功能
   完成后、提交 A 终审前。只读令牌能看新版规则、不能改；管理员令牌走同一发布路径，不替代 Web 会话或取得令牌管理权。
   显式失效 Bearer 不回退到 Cookie。令牌失效只限制后续请求，不撤销已受理工作或已成功启用的计划；
   已受理工作保留原快照，另行确认、人工续接或取消仍查当前权限。
@@ -205,3 +206,44 @@ Cookie 也不回退；已受理的 Files 或「运行一次」仍按原快照完
 
 B 跑 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)、真实新部署/
 规则与消费端链路、打包及安全检查，提交精确 Base..Head；A 终审前不关闭 Slice。
+
+## A Final Review — PASS / CLOSED
+
+2026-12-06 独立终审。核对完整 `d4314c7f209fa3975b76d9d9783e0b3a231ab333..fde0ae2410d751f7dbfc3f14e254e299e775e3b4`；
+区分其中的自动化／存储反馈、已关闭 Slice 63 和独立裁决的 Slice 62 合入范围。
+`bd94d54a:TASK.md` 是 B Closure Packet；候选之后仅该报告变更。
+
+- **AC-01／05**：从生产 API 空库首发、建立管理员，经侧栏进入五标签。系统设置保留通用
+  诊断和配置包往返，不再管理规则。旧库及旧包由写入前检查拒绝，同版本备份恢复通过。
+- **AC-02**：统一识别对象经原子发布被 Rules、Files 和 Automation 消费。
+  分类只决定相对目录；复用策略不改变识别身份，计划组合当前识别配置的目标库，原受理工作不换 pin。
+  Rules 完整流程不访问 Storage；实际准入和执行保留独立检查。
+- **AC-03／04**：复点分类子卡 390px／矮窗、同主题稿面与识别卡开读、失败、交接和退场连续帧；
+  从正式移除入口核对超时、迟到成功和两次刷新未重发。B 证据覆盖六类操作、明确拒绝、
+  并发引用、输入修正、重新登录和两主题可用性。
+- **AC-06**：组合候选的只读拒绝、管理员发布、真实令牌审计、失效 Bearer 不回退、
+  受理后继续、独立停用与同版本恢复均满足。Slice 62 的结论单独记录如下。
+
+核对 B 的 Python、Web 单测、默认浏览器、生产浏览器、Wheel 源码外安装与 Docker
+四服务验收。原并行失败及原断言隔离复跑均保留；Python 唯一首轮失败是当时的 Task 标题门禁，
+在报告更新后发布检查通过。七项可选外部 Storage 检查跳过，不作为真实远端验收。
+A 独立重跑 37 项 Python 和 7 条生产 Web／Python 浏览器旅程，全部通过；
+浏览器资产摘要与 B 的镜像资产记录一致。日志与连续帧在本地
+`.git/validation-evidence/fde0ae2410d751f7dbfc3f14e254e299e775e3b4/a-final-61-62/`。
+
+**决定：Slice 61 PASS / CLOSED。** 只接受全新部署和同版本恢复；旧数据迁移与正式部署未交付。
+
+## A Final Review — Slice 62 — PASS / CLOSED
+
+2026-12-06 独立终审。合同 `4126eaba:SLICE.md`，集成顺序修订 `095b9278:SLICE.md`。
+原 Base `d4314c7f209fa3975b76d9d9783e0b3a231ab333`，独立实现 Head
+`a92b7ba90cf5073fa33d3c5942afdfe01252cc1b`，合入 `548b1e98c2ee0593dfd71903a47dd0702ef121af`。
+审查原 Base..Head 并在组合候选 `fde0ae2410d751f7dbfc3f14e254e299e775e3b4` 核对 AC-04。
+B 证据见 `d4ec4231:TASK.md` 与 `bd94d54a:TASK.md`。
+
+从真实系统设置签发只读与管理员两档，凭证管理仍只接受管理员 Web 会话。撤销边界在持久化
+受理：后续请求重新验证，已受理工作保留原授权和快照，未确认的媒体变更不能靠准备阶段授权。
+独立复跑从令牌页吊销后排队工作和已启用定时计划的消费，并核对显式取消／停用仍约束后续效果。
+组合候选的规则权限、审计、备份以及配置包边界已验证；没有旧分析令牌提权或旧库转换。
+
+**决定：Slice 62 PASS / CLOSED。** 不包含多账号、跨版本迁移或正式部署。

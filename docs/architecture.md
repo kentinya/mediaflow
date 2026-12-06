@@ -43,7 +43,7 @@ Active carries the current locator while historic snapshots and pins retain thei
 
 SQLite 保存唯一管理员、会话和 API 令牌状态。HTTP 将会话解析为管理员身份，将 Bearer
 令牌解析为可审计的独立令牌身份，两类身份进入同一套业务权限检查。显式 Authorization 决定
-业务 API 的凭证验证结果。令牌权限固定为 `READ` 或 `READ` 加 `SUBMIT_DRY_RUN`。
+业务 API 的凭证验证结果。当前令牌档位为 `read_only` 或 `admin`，见下节。
 令牌管理保留给管理员 Web 会话。服务端设置 HttpOnly、SameSite Cookie，经 HTTPS 时带 Secure，
 对 Cookie 写入执行同源检查。认证提交未获确认时，Web 通过只读状态接口核对当前设置和会话。
 
@@ -55,7 +55,7 @@ SQLite 保存唯一管理员、会话和 API 令牌状态。HTTP 将会话解析
 
 [Slice 57 验收账本](progress.md#prior-accepted-closure--slice57)
 
-## TARGET — Two API token scopes (Slice 62)
+## CURRENT — Two API token scopes (Slice 62 PASS / CLOSED)
 
 `read_only` and `admin` select backend permission sets at issuance. Only a Web administrator
 session manages credentials; an administrator Bearer remains a distinct token principal. The
@@ -76,13 +76,12 @@ the same scope digest. Run once binds the original token/request/Task in the exi
 bindings; ordinary Files commands retain their token/request in the pinned transfer evidence,
 and manual organizing retains the actor in its consumed exact execution authorization.
 
-Unchanged schedules keep their original authorization across unrelated publication. Runtime schema
-and store origin 61 mark a new data directory boundary; configuration schema stays 12. The
-applicability check precedes writes and does not convert older stores or their backups.
-The implementation is integrated; [combined acceptance](../SLICE.md#acceptance-criteria)
-is due at the end of Slice 61. The accepted CURRENT contract above is unchanged until acceptance.
+Unchanged schedules keep their original authorization across unrelated publication. Isolated
+Slice 62 used runtime schema and store origin 61; the accepted integrated candidate uses 62.
+Configuration schema stays 12. Applicability checks precede writes; older stores and backups
+are not converted. [Combined acceptance](../SLICE.md#a-final-review--slice-62--pass--closed).
 
-## TARGET — Unified recognition configuration (Slice 61)
+## CURRENT — Unified recognition configuration (Slice 61 PASS / CLOSED)
 
 Managed document and configuration package schema 2 store each recognition identity, its ordered
 match groups, policy references and MediaLibrary in `recognitionConfigurations`. Recognition
@@ -1121,7 +1120,7 @@ Webhook diagnostics keep their own permission, scope and evidence contracts.
 
 Startup, the container probe, host code issuance and offline restore share the read-only
 applicability boundary. It accepts fresh or supported current stores with configuration schema 12
-and runtime schema 61 when those components are present. A configuration-only store must carry
+and runtime schema 62 when those components are present. A configuration-only store must carry
 the current `store_origin` marker. Configuration schema 11 and previous runtime schemas are refused
 before startup writes; the earlier schema 11 switch is retired. Backup verification reports file
 integrity and applicability independently.
@@ -1211,6 +1210,10 @@ no-Active → empty Active → configured operation, including controlled schedu
 transfer regression.
 
 ## CURRENT — V2 organizing rules workspace (Slice 41)
+
+Slice 61 replaces the separate recognition authoring and destination ownership described in this
+foundation. Use the [current unified architecture](#current--unified-recognition-configuration-slice-61-pass--closed)
+for inventory, analysis scope and command feedback.
 
 ```text
 /rules focused Save
@@ -1304,8 +1307,9 @@ to Rules; shared shell navigation/authentication and other business routes retai
 ## CURRENT — Organizing rules dialogs and readability (Slice54 PASS / CLOSED)
 
 [Slice54](https://github.com/kentinya/mediaflow/blob/05b51268f60f8cc932f6c71d9cfa1efac1227b3e/SLICE.md#a-final-review--pass--closed) passed independent A Final Review on 2026-11-11. V2-RULES-010–012
-and the [complete current journey](product-experience.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)
-replace the earlier drawer/full-page presentation; shared Python authority remains unchanged.
+established the centered cards. Slice 61 replaces the seven-family inventory, complete-flow
+scope, classification destination and timeout handling below; use the
+[current Rules journey](product-experience.md#recognition-and-rules).
 
 Rules inventory hosts all seven families' Add/Copy/Edit cards. Existing allowlisted edit URLs
 retain exact family/object identity but render the same card above the appropriate inventory.

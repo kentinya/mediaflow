@@ -8,10 +8,24 @@ workflow authority. Closure rules live only in
 
 ## Current development pointer
 
-[Slice 61](../SLICE.md) is **ACTIVE**. The latest accepted closure is Slice 63. [Current Task status](../TASK.md)
-Slice 62 implementation is integrated; its combined acceptance and final review are pending.
+[Slices 61 and 62](../SLICE.md) are **PASS / CLOSED**. [No active implementation Task](../TASK.md).
 
-## Latest accepted closure — Slice 63
+## Latest accepted closures — Slices 61 and 62
+
+- **Slice 61:** Five Rules tabs, one recognition identity and destination, classification-relative
+  paths, storage-free Rules complete-flow checks, and exact, non-replaying command feedback.
+  System Settings keeps general diagnostics and complete package transfer.
+  [Independent A Final Review](../SLICE.md#a-final-review--pass--closed).
+- **Slice 62:** Two scoped API tokens under the sole Web administrator. New requests check current
+  authority; admitted work and enabled schedules continue within their original authorized scope.
+  [Independent A Final Review](../SLICE.md#a-final-review--slice-62--pass--closed).
+
+Both were accepted on the combined candidate for fresh deployment and same-version reopen/restore.
+B Closure Packets: `bd94d54a:TASK.md` (combined) and `d4ec4231:TASK.md` (isolated Slice 62).
+
+<a name="latest-accepted-closure--slice-63"></a>
+
+## Prior accepted closure — Slice 63
 
 Production API startup publishes default Active once. Existing configuration commands publish after
 local validation without checking credentials, probing dependencies or requiring tests. Full JSON
@@ -128,6 +142,8 @@ backfilled or guessed; consult Git and the legacy archive for their detailed lin
 
 | Slice | Status | Base | Implementation Head | Final Audit | Delivered | Deferred |
 |---|---|---|---|---|---|---|
+| 61 — Unified Rules Workspace and Recognition Configuration | PASS / CLOSED | `d4314c7f209fa3975b76d9d9783e0b3a231ab333` | `fde0ae2410d751f7dbfc3f14e254e299e775e3b4` | Independent A Final Review on 2026-12-06 | Five native Rules tabs, unified recognition-owned destination, exact safe publication/feedback, settings retirement and combined token acceptance | Previous DB/rule shapes, cross-version migration and production rollout |
+| 62 — Single Web Administrator and Two API Token Scopes | PASS / CLOSED | `d4314c7f209fa3975b76d9d9783e0b3a231ab333` | `a92b7ba90cf5073fa33d3c5942afdfe01252cc1b` | Independent A Final Review on 2026-12-06; AC-04 on `fde0ae2410d751f7dbfc3f14e254e299e775e3b4` | Read-only and administrator tokens, shared checked business API, durable admitted work and scoped schedules across token changes | Multi-account Web access, cross-version migration and production rollout |
 | 63 — Local Validation for All Configuration Saves and Publications | PASS / CLOSED | `d4314c7f209fa3975b76d9d9783e0b3a231ab333` | `bf37cfcfbb55a08dec2127dbfeb169fd54be916e` | Independent A Final Review on 2026-12-06; A63-01 corrected | System default first publication, local-only save and atomic publication, exact full JSON overwrite confirmation and non-replay | Slice 61/62 integration and production rollout |
 | 60 — Unified Web Entry and Site Appearance | PASS / CLOSED | `4ad87c3e04accf724b609ff5644cd685c7cb33a3` | `c8c5ce2f66fb7ed3b8008fe40c2bb87a43f06dac` | A Final Review on 2026-11-29 with user-authorized B-to-A role exception | Real Chinese Web entry, browser-local themes and backgrounds, nine first screens, settings clarity and scrolling on specified surfaces | Dropdown redesign, isolated page-switch button fade, other appearance and workflow enhancements, production rollout |
 | 59 — Files Manual Organize Journey and Task Center | PASS / CLOSED | `212acdef5d97c14a01353b22c103d44b911d6147` | `608f7e37f5fadcae9afd83e045b1b336bdb426b8` | Independent A Final Review on 2026-11-28 | Real two-step preparation and same-dialog review, aligned Task Center/details, direct same-Task recovery and consistent formal file results | Unrelated library/Automation/settings pages, generic recovery, engine redesign, production rollout |

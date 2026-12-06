@@ -30,7 +30,9 @@ scope and delivery state remain in root contracts, [Roadmap](roadmap.md) and [Pr
 | Authorized amendment | Superseded V1 meaning / retained boundary |
 |---|---|
 | 2026-12-06, `V2-CONFIG-005` — CURRENT / Slice 63 PASS / CLOSED | V2 configuration saves and publications require only local server-side validation. This supersedes external dependency, deployment credential and diagnostic-evidence gates in `REQ-CONFIG-003–010/012` and V2 direct publication, not RBAC, exact concurrency, validation, atomic audit, immutable runtime binding or task pins. Production API startup publishes the default empty business Active once. Explicit diagnostics and actual work retain their checks and authority. [Current V2 requirements](v2-requirements.md#current--local-validation-for-all-configuration-saves-and-publications-slice-63-pass--closed) |
-| `PATCH-20261130-1` — CURRENT | Rules overview/list presentation, automatic Active reread, Metadata diagnostics, naming highlighting, classification internal editing and the complete-strategy-check entry follow the authorized standalone correction. `V2-RULES-001/006/009/011/012` retain their IDs with updated current wording; Slice54 acceptance history, publication, RBAC, pins, C→A identity and non-replay remain. [Current V2 requirements](v2-requirements.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed) |
+| 2026-12-06, `V2-RULES-013` — CURRENT / Slice 61 PASS / CLOSED | Fresh deployment uses unified recognition authoring and a recognition-owned MediaLibrary. This replaces V2 delivery of separate rule/type/binding authoring under `REQ-REC-003/004` and classification-owned library selection under `REQ-CLASS-001/003`; retain recognition identity, relative path safety, correct target composition, checked publication and immutable pins. [Current Rules requirements](v2-requirements.md#current--unified-rules-workspace-slice-61-pass--closed) |
+| 2026-12-06, `V2-AUTH-010/011` — CURRENT / Slice 62 PASS / CLOSED | Read-only and administrator tokens share per-action checks under `REQ-API-002` and `REQ-SAFE-005/006/008`. Token authority is checked at admission; expiry and revocation do not rescind exact admitted work or enabled schedule intent. Separate confirmation and existing live controls still apply. [Current token requirements](v2-requirements.md#current--two-api-token-scopes-slice-62-pass--closed) |
+| `PATCH-20261130-1` — accepted foundation, amended by Slice 61 | Rules overview/list presentation, automatic Active reread, Metadata diagnostics, naming highlighting, classification internal editing and the complete-strategy-check entry follow the authorized standalone correction. `V2-RULES-001/006/009/011/012` retain their IDs with updated current wording; Slice54 acceptance history, publication, RBAC, pins, C→A identity and non-replay remain. [Current V2 requirements](v2-requirements.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed) |
 | `PATCH-20261129-4` — CURRENT | V2 form exits use a shared independent confirmation for unsaved changes. The card shows the decision in its title and buttons. Explicit submission and in-flight protection continue to apply. [V2 form discard requirements](v2-requirements.md#current--form-discard-confirmation) |
 | 2026-11-29, `PATCH-20261129-1` — CURRENT | V2 Explore uses a compact integer rating slider, the existing language catalog and continuous browsing in a bounded grid. This updates the Web presentation under `V2-EXPLORE-003–006/013/015`. [Current Explore requirements](v2-requirements.md#current--v2-explore-homepage-slice51-pass--closed) |
 | 2026-11-29, `V2-UX-004/012` — CURRENT / Slice 60 PASS / CLOSED | Entry and the nine Web workspaces share two themes and browser-local backgrounds. The accepted presentation covers readable controls, unified first screens and scrolling. Appearance is managed from authenticated System Settings. Existing identity, publication, authority and effect rules still apply. [V2 Web appearance requirements](v2-requirements.md#current--unified-web-entry-and-appearance-slice-60-pass--closed) |
@@ -105,15 +107,10 @@ CURRENT；完整 B Closure Packet 保留于 `edef2b9dfb3726f8aca6b4d7c4a7ae233f9
 本机时区及权限/执行语义不变。独立修正的审查指针见 [TASK.md](../TASK.md)，不改写原 Slice
 的接受事实或冻结 V1 定义。
 
-整理规则的当前展示由 `V2-RULES-001/006/009/011/012` 与 `PATCH-20261130-1` 定义：内容区页头负责
-标题、说明，不常驻刷新按钮；概览显示真实数量与启用概况，并承接类型策略清单、搜索、状态筛选及
-添加/编辑/复制。进入、发布成功及页面可见期间观察到新 Active 时自动重读同一精确 Active，保留
-表单草稿、筛选和滚动；后台读取失败标明旧快照不是当前 Active。七类清单统一列对齐、名称/ID 同行、
-长值可读可复制，摘要为可搜索的简短中文。顶部为概览和六个规则族入口，类型策略清单位于概览。
-单项测试按对象适用性呈现：识别类型位置为唯一的已发布 Active 完整策略检查，元数据为两项独立诊断，绑定与整理策略
-仅保留设置；Settings 诊断、异常恢复及精确 Active/权限/发布语义保持。
-现行验收定义见 [V2 Requirements](v2-requirements.md)，完整旅程见
-[Recognition and rules](product-experience.md#recognition-and-rules)。
+现行整理规则以 `V2-RULES-013` 的五标签旅程为准。识别配置统一管理匹配、四项策略及目标库；
+分类规则仅填写安全相对路径。规则完整流程检查已发布配置和路径推导，不检查 Storage 可达性。
+系统设置保留通用诊断与完整配置包，不展示规则对象。详见
+[现行规则旅程](product-experience.md#recognition-and-rules)。
 
 ## Accepted V2 homepage amendment — Slice51
 
@@ -857,7 +854,8 @@ CURRENT；未明确列出的后续目标不得描述为已实现。
 
 后续 [Slice54 的统一规则弹窗与可读性](v2-requirements.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)
 已于 2026-11-11 经独立 A 终验 PASS / CLOSED，替换早期抽屉／整页及编辑器内完整链路预览的
-呈现；下列领域、安全与历史接受事实保持。
+呈现。[Slice 61](v2-requirements.md#current--unified-rules-workspace-slice-61-pass--closed) 再替换旧
+规则导航、分类选库与完整流程检查范围；下列历史验收事实与未被替代的安全要求保持。
 
 - ResourceLibrary / MediaLibrary 普通维护采用同一行为与各自库类型权限；指纹可选，但服务端已观察
   的指纹仍绑定。Rename / Delete 元数据校验不读取选中文件内容；批量/长 Delete 持久化独立结果，

@@ -52,7 +52,7 @@ For media access, point the input's Local Storage roots and library paths to dir
 
 To use a template, copy its object from `_examples` into the matching top-level array in the
 generated input and update its settings. Set the library's `storageId` to the new Storage ID.
-To use a new organize policy, set `organizePolicy` on the corresponding `recognitionTypePolicies`
+To use a new organize policy, set `organizePolicy` on the corresponding `recognitionConfigurations`
 entry to the policy ID.
 
 Open `系统设置` → `配置工具` → `导入配置` in the Web UI, paste the generated input (or an eligible
@@ -132,7 +132,7 @@ Active needs recovery. The same publication is available to scoped integrations 
 `POST /api/configuration/publish` and `POST /api/configuration/packages`.
 
 The configuration schema 11 store is retired together with the general CLI. This version opens only
-an empty database or one it created (configuration schema 12, runtime schema 61): older stores
+an empty database or one it created (configuration schema 12, runtime schema 62): older stores
 are refused before any table, marker or account row is written, and the message names the version
 found and the version expected. There is no in-place switch, downgrade path or CLI command. Keep
 the file byte-for-byte for the version that created it when you still need its data, or start this
@@ -150,7 +150,7 @@ publication services. The import entry accepts either the complete configuration
 previously exported redacted configuration package, binds it to the exact Active baseline
 and publishes only after explicit submission. Package import requires both
 configuration-management and activation permission, exactly like complete JSON publication. The
-read-only `配置 JSON` and `脱敏配置包` views remain available on demand. Imported packages/JSON are
+system JSON preview and complete redacted package download remain available. Imported packages/JSON are
 validated and published; they never create an inactive draft.
 
 ## Immutable runtime snapshot
@@ -168,7 +168,7 @@ organizing analysis or execution request is required.
 
 ## Current managed object families
 
-Storage; ResourceLibrary/MediaLibrary; RecognitionType/Rule/TypePolicy; MetadataPolicy (TMDB reference);
+Storage; ResourceLibrary/MediaLibrary; RecognitionConfiguration; MetadataPolicy (TMDB reference);
 Naming/Classification/Organize policies; Automation definitions; Webhooks/events. Applicable
 create/copy/edit/enable/disable/reference-safe delete uses bounded redacted audit, strict IDs/fields,
 optimistic versions and dependency impact. Referenced deletion fails; valid unreferenced deletion
@@ -185,8 +185,8 @@ restart-only values; another snapshot's values cannot be labelled consumed.
 Open `系统设置` (`/configuration`) from the sidebar or a business page's recovery link. Choose `运行设置`, `常规设置`, `外观设置`, `API 令牌` or `配置工具` at the top of the page.
 If prior Active is unusable, the page offers explicit replacement. In `运行设置`, the `运行参数生效状态` card shows
 published values, values currently used and adoption status side by side. Expand instance details
-for more evidence. Open `配置工具 → 诊断` for command readiness, rule-family counts, the current
-snapshot and runtime adoption evidence.
+for more evidence. Open `配置工具 → 诊断` for general command readiness, the current snapshot and runtime adoption evidence. Manage
+rule objects from the 「整理规则」 sidebar entry, not from Settings.
 
 `外观设置` applies themes and backgrounds immediately to this browser. It is available to a signed-in
 administrator while business configuration is unavailable. Changes are stored as browser preferences
@@ -210,8 +210,10 @@ The backend binds the exact Active baseline and validates the candidate locally.
 or a stale baseline keeps the previous Active and the correctable input; there is no stored draft
 to resume.
 
-`配置内容` is closed by default. The exact Active JSON and the separately generated redacted
-package identify their source and open on demand. Reads and exports do not publish configuration.
+`配置内容` is closed by default. The on-page system JSON is a projection of published settings,
+not a full import document; it excludes the rule families. Use 「下载完整配置包」 for the complete
+portable, redacted Active, which includes rules but not account, session or API token state.
+Reads and exports do not publish configuration.
 An unknown write is verified automatically by the same request identity; the page keeps the
 application result and the current effective values distinct and never automatically replays the
 publish. Leaving unsaved input requires an explicit decision. Returning from recovery goes back to
@@ -219,43 +221,27 @@ the allowlisted source page and reads its current state.
 
 ## Native V2 organizing-rules management
 
-`/rules` reads Overview and seven family inventories from exact Active without creating drafts.
-Entering, returning to the page or reconnecting reads current configuration automatically; the
-family, keyword, applicable state filter and unsaved input are preserved. Overview has no inventory search; each family has one local
-search, the enableable families keep their state filter, and OrganizePolicy filters by search only. Changing family clears the keyword. Overview keeps real counts,
-Chinese relationship labels, conditional dependency guidance and the separate complete-flow check.
-Version/digest diagnostics remain in Settings. When the inventory reports no Active or unavailable
-configuration, its contextual Settings link preserves the originating family; normal sidebar
-Settings remains available. Authentication/read errors retain the shared read-only recovery boundary.
+`/rules` reads the five inventories from exact Active without creating drafts. One
+`recognitionConfigurations` entry owns its stable ID, ordered match groups, four policy
+references and `mediaLibraryId`. Rule conditions produce only recognition identity. Classification
+returns a safe relative path; the planner combines the selected library root, that path and naming
+output. A disabled recognition configuration can omit dependencies, but enabling requires valid
+references. Reusing downstream policies never changes the recognition ID.
 
-Add/Copy/Edit opens a centered card above the originating inventory; existing edit links, refresh
-and reconnection reopen the exact object with immutable edit ID. Settings and object-local tests
-have separate areas, preserving their inputs and evidence. A dirty form uses the independent exit
-confirmation. In-flight Save blocks unsafe exits and duplicate submission. One checked Save
-publishes the focused successor and returns to the list with the known publication fact, preserving
-unrelated hidden configuration and prior Active/input on known failure. A failed list read
-does not undo publication. Unknown publication retains the exact submitted request through close,
-reopen and refresh; explicitly verify current state before another submission. Adopt current values
-or retain input after recheck pairs that choice with its verified Active context; no automatic replay.
-Failed reference-impact evidence blocks removal; navigation/tests do not publish.
-[Form discard confirmation](product-experience.md#current--form-discard-confirmation)
+Add/Copy/Edit and applicable lifecycle commands use one locally checked atomic publication.
+Rejections preserve Active; editable input is kept for correction. The workspace can check the
+original receipt while waiting on Add/Edit/Copy. At the eight-second command timeout, the card
+closes. Reopening reads current values and does not replay a command.
+Read-only View, explicit impact checks and previews do not publish.
 
-Family-local tests validate only the exact non-Active object and necessary inputs/references using
-production engines where applicable; Binding and Organize are settings-only. RecognitionType's
-former single-test position is the sole complete-strategy check of published Active; unsaved card
-candidates are never silently substituted into it. Overview carries real counts and the type-binding
-inventory, not a separate complete-check block. Metadata offers independent connectivity and
-named-media query diagnostics. Offline tests call no Provider/media Storage, explicit live
-Metadata uses the configured Provider, and neither grants execution or publication.
-[Product Experience](product-experience.md#object-scoped-tests-and-complete-flow-checks)
-defines each test's input/result/recovery; C remains C under A policy reuse. Save validates the
-whole successor locally, independently of the test result.
+The recognition form's 「完整流程检查」 uses actual published rule decisions and path composition
+without Storage access or execution authority. The three eligible policy families retain separate
+object tests; only an explicit online Metadata diagnostic calls the configured Provider.
+[Complete Rules journey](product-experience.md#recognition-and-rules).
 
-New Classification uses MediaLibrary ID plus safe path without a name/ID prefix; labelled legacy
-`library/path` remains until explicit impact-acknowledged checked conversion. Preserve its path and
-all historical pin semantics. Scanner/manual discovery consume the same pinned filters/depth and
-real elapsed stability policy. Forms retain tab-scoped correctable values, never credentials or
-runtime authority. Empty/partial graphs explain missing dependencies without generating policies.
+The full business document and portable configuration package use schema 2, with unified
+recognition entries and path-only classification rules. The minimal bootstrap still uses
+version 1. Earlier rule documents and packages are rejected before publication, not converted.
 
 ### Metadata query type and saved identity
 
@@ -508,11 +494,12 @@ Both library pages and their APIs share live Storage browsing. Exact source and 
 remains scoped to explicit work. FileIndex and standalone Scan and Preview are retired.
 
 Scripts that need the same API outside a browser session use a scoped token from
-**系统设置 → API 令牌**. The default is read-only for 90 days; the analysis option adds
-`SUBMIT_DRY_RUN` for the existing organize preparation/analysis entries. The plaintext is shown
-once, and each token has an independent expiry and revocation status. Token management requires
-the administrator's Web session. Business requests with missing, expired or revoked credentials
-receive `401`. A valid credential without the required permission receives `403`.
+**系统设置 → API 令牌**. The default is read-only for 90 days. Administrator tokens can use the same checked business
+commands as the Web administrator, not account or token management. The plaintext is shown once.
+Expiry or revocation returns `401` for new requests without falling back to a browser Cookie; a valid
+credential without the action permission receives `403`. Admitted work and enabled schedules keep
+their exact authorization. New confirmations, continuations and cancellation check current
+permissions. See the [account and token journey](product-experience.md#current--single-web-administrator-and-scoped-api-tokens-slice57-pass--closed).
 [Script API example](deployment.md#script-api-tokens)
 
 ## Secret boundary

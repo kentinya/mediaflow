@@ -35,19 +35,21 @@ Detailed superseded delivery notes are retained at
 ## CURRENT — Single Web administrator and scoped API tokens (Slice57 PASS / CLOSED)
 
 - **首次访问。** 从空库启动并打开根地址，页面指引部署者从主机领取一次性设置码。创建实例
-  唯一的管理员后进入系统设置初始化业务配置。设置码失效时，页面指引部署者在主机重新领取。
-  设置回包丢失时先查当前状态。仍待设置时可再次核对，已建号时可登录并继续初始化。
+  唯一的管理员后进入系统设置查看启动时已发布的默认配置。设置码失效时，页面指引部署者在主机重新领取。
+  设置回包丢失时先查当前状态。仍待设置时可再次核对，已建号时可登录并继续配置业务。
 - **日常访问。** 账号密码通过校验后，进入书签所指页面或默认的探索页。可信设备可保持
   登录。输错留在登录页，服务不可用提供原地重试。会话过期后登录回到原位置，原请求
   的结果可按权限核对。右上角显示真实账号，菜单提供改密码和退出。改密未获确认时先核对会话，
   会话结束后用刚设置的密码尝试登录。
-- **脚本接入。** 管理员从「系统设置 → API 令牌」为每个脚本填写名称、权限和有效期。
-  默认只读、90 天，整理分析脚本可另选分析权限。生成后复制一次明文，之后可查看状态和
-  单独吊销。回包丢失后按名称和签发时间核对列表，先吊销无法取得明文的令牌，再签发替代令牌。
-  常规轮换时先验证新令牌，再吊销旧令牌。
-- **后台定时整理。** 管理员从自动化编辑卡启用或停用计划。停用后列表显示已停用，入队任务
-  在执行检查处停止后续文件操作，并在执行记录中说明原因。脚本令牌轮换期间，已经启用的
-  定时计划照常运行。
+- **脚本接入。** 从「系统设置 → API 令牌」填写名称、权限和有效期。默认只读、90 天；
+  需要修改配置、确认文件操作或授权自动化的脚本可选择管理员令牌，但仍走原业务权限、
+  范围和确认检查，不能管理凭证。签发时复制一次明文，之后仅能查看状态和单独吊销。
+  未收到签发结果时，先按名称和时间核对列表，吊销拿不到明文的原令牌再签发替代令牌。
+  未收到吊销结果同样先读列表；轮换先验证新令牌。显式 Bearer 失效时不回退到登录会话。
+- **继续或停止脚本发起的工作。** 吊销、到期或权限变化只影响新请求。已受理任务继续
+  原获准阶段，查原任务或执行记录，不重发；之后的确认、续接或取消仍需当前权限。
+  已启用定时计划不要求换令牌或重新启用；要停止时从原自动化入口显式停用或移除，后续
+  调度和执行按现有连续性与安全检查停止相应工作，并在执行记录说明原因。
 - **重启后继续工作。** 同版本重启后，管理员可打开已创建的任务、结果和审计，忘记密码时
   从主机领取一次性重置码。
 
@@ -868,202 +870,80 @@ never automatically Add again, reset the database or move media. Existing saved 
 
 ## Recognition and rules
 
-- **Goal/entry:** manage the RecognitionRule→RecognitionType→four-policy graph at `/rules`,
-  or inspect recognition/metadata decisions from an explicit test, Preview or Task recovery.
-- **State:** actual Active, object identity/enabled state/references/readiness and separate unsaved
-  candidate. Overview, bindings, types, rules and Metadata/Naming/Classification/Organize inventories
-  open full-width without a selected form. Add/Copy/Edit opens a centered card over its inventory;
-  the existing Edit address retains exact object identity and refresh/authentication recovery.
-- **Presentation:** the workspace content header contains one `整理规则` title and a short
-  description, following the Task Center header hierarchy; there is no routine `刷新` control. The
-  shared topbar keeps the account control. The seven category cards (Overview plus six families;
-  type bindings are merged into Overview) and seven inventory layouts retain their design.
-  Overview shows the real total/enabled counts under `数量概况` above the complete type-binding
-  inventory with its name/ID/summary search, state filter and Add/Copy/Edit; it has no separate
-  relationship, gap or complete-check block and no duplicate overview title. The seven lists use
-  aligned reference columns and keep name/ID together in one complete, copyable identity cell with
-  searchable short Chinese summaries. Each family keeps one local search; the enableable
-  families keep their state filter, while OrganizePolicy has no enable state and filters by search
-  only.
-- **Action:** typed lifecycle/reference impact, the applicable exact object test or policy preview and
-  one `保存`. Search/filter/navigation and the automatic reread are read-only and create no Provider
-  call or work. Entry, a successful publication and an Active change observed while the page is
-  visible reread the same exact Active and retain the current family, keyword, applicable state
-  filter, scroll and unsaved input; changing family clears the keyword. A failed background reread labels the old
-  snapshot as not current and offers a bounded recovery. Forms retain correctable tab-scoped input,
-  not credentials or publication authority.
-- **Disable from a list:** choose `停用` on an enabled row in the type-binding inventory or the
-  Recognition Type, Recognition Rule, Metadata, Naming, or Classification list. The centered card
-  identifies the object by name and ID. Cancelling returns focus to the row. `确认停用` submits the
-  change, then the list rereads the published state with the same search and filter. If the filter
-  hides the disabled row, focus moves to search. A reference refusal gives the published state and
-  available edit links. For a recognition rule that uses the target type, edit the rule and select
-  another enabled output type. If the publication result is unknown, choose
-  `读取当前清单核对结果` to read the current state. That action remains available when the same
-  Disable card is reopened from its row on the current list.
-- **Success:** the locally validated successor becomes Active for every consumer. Real rule
-  priority/score/ambiguity/stop-on-match remains authoritative; one enabled binding per type. C keeps
-  C under A Naming/Classification/Organize reuse. Save starts no work or execution authority.
-- **Failure/recovery:** show incompatible condition/operator, unsafe regex/template/path, duplicate
-  binding, missing/disabled reference or denied/stale/invalid response on the affected object.
-  Preserve input and Active; refresh stale authority and correct the fields or references. Provider
-  failures belong to separate diagnostic results and do not block Save. An unknown Save needs
-  state verification before another submission.
-  Authentication/read failures use the shared boundary without presenting stale data as refreshed
-  or resubmitting commands. No Active remains distinct from an empty Active graph and offers Settings
-  recovery with the originating family preserved. The normal workspace omits the sequence/Settings
-  utility row; Settings retains version/digest diagnostics and ordinary sidebar access.
+**Current — Slice 61 PASS / CLOSED.** From the sidebar, open `/rules`. It starts at
+「识别配置」, then offers 「元数据策略」「命名规则」「分类规则」「整理策略」. The five inventories
+read actual Active with short descriptions and empty states, not search/filter rows. A recognition
+row shows its name, ID and enabled state. 「查看」 opens the real object in a read-only card.
+The four policy lists show real reference impact; recognition references are checked when relevant.
+Switching tabs preserves the workspace position; going to System Settings and back restores the tab.
 
-The current written Rules requirements define hierarchy/style; obsolete images remain only in Git
-and no longer define design or acceptance. Real names, counts and conditions come from actual configuration.
-TMDB remains the configured Provider abstraction; no implicit fallback or V1 Provider switching.
-The Metadata editor offers only query type: Movie, TV, Auto or None. Save omits the legacy policy
-`mediaType`; old values are ignored, with a missing query type read as Auto. Auto permits movie and
-TV candidates, whose own types still determine detail lookup, naming and classification.
-Production identity selection explains parser/rule/policy/candidate score; unrecognized/ambiguous/
-below-threshold/credential/timeout/malformed evidence cannot fabricate an identity.
+- **Set up recognition:** Add or open one configuration to set the name and description, ordered
+  match groups, four policy references and a target MediaLibrary. An incomplete disabled configuration
+  can be saved; enablement needs effective references. An empty match list does not match every file.
+  Edit keeps the ID; Copy opens the saved source in a new form with a new ID and disabled by default.
+  Enabling, disabling and removal require confirmation; blocked dependents open a reference card
+  without a submit button. Organize has no enable/disable action.
+- **Edit policies:** Add, Copy and Edit use the card above the same inventory, with exact saved Edit
+  links and separate settings and applicable tests. Naming templates highlight variables inline.
+  Templates retain native selection, multiline editing and IME input.
+  Classification's internal rule list supports inline edits and a small Add dialog with blank or
+  template input; adding to the outer form is not publication. Edit safe relative directories there;
+  the library and its root belong to the recognition configuration, not the classification rule.
+  Condition tags use consistent colors and can be removed with the keyboard. Paths preserve
+  meaningful boundary whitespace.
+  The cards retain keyboard operation, scrollable content, focus return and reduced motion.
+- **Read a card:** A fast read opens ready. After 0.5 seconds, a pending read shows a compact loading
+  card for at least two seconds before the same card reveals the form or error. At eight seconds,
+  an unfinished read shows a read timeout. Close and reopen from the original action; late responses
+  do not replace the current subject. Unsaved edits offer an explicit discard decision.
+- **Publish:** Save validates locally and publishes one exact successor; it does not test credentials,
+  probe Storage or start work. During submission the action is locked. A slow response shows progress
+  in the primary button after 0.5 seconds, for at least two seconds when shown. Known success closes
+  the card, shows a short notification and reads current Active. This list read is not a second write.
+- **Recover:** Known Add/Edit/Copy refusals keep the correctable input. Correct the named field or
+  reference, change a duplicate ID, or reread current configuration before another explicit save.
+  A reread only pairs retained input with the current baseline when the subject or copy source
+  still matches; otherwise review the current object before reapplying the edits.
+  A removed object requires returning to a refreshed list. Lifecycle refusals close the confirmation
+  and explain the next step (reopen reference impact, correct dependencies or restore Active in
+  Settings). If latest Active cannot be read before confirming a lifecycle action, no command is sent.
+  An expired session requires signing in again; correctable same-account form input is kept for
+  review, but no old command is sent after sign-in.
+- **Unconfirmed response:** While waiting on Add/Edit/Copy the workspace can read the original
+  response record without resending. At eight seconds all six write actions close and show only
+  「操作超时，请以实际页面为准」. Reads of the old command stop. Reopen from the list to read the
+  current object and explicitly confirm any new operation. Refresh reads the current inventory,
+  not the old receipt or old draft; a disconnected refresh shows the read failure, not cached Active.
+- **System Settings:** General readiness/identity diagnostics and complete configuration-package
+  import/download remain. Neither on-page configuration previews nor content-area links manage
+  or display rule objects. Use the sidebar to enter Rules. No manual first-publication action.
 
 ### Object-scoped tests and complete-flow checks
 
-`单项测试` carries the applicable current-object checks. RecognitionType's former single-test
-position is the sole Web `完整策略检查` entry: it runs real recognition competition, policy binding and
-planning against the published exact Active, states that unsaved form content is not included and
-needs a separate explicit online Metadata action. Local success does not imply production competition,
-whole-flow readiness, publication or execution permission. Save still validates its whole successor.
+Rules checks run only when explicitly requested. Metadata has separate connectivity and title/year
+query results. Naming tests the current template with typed samples, and Classification tests its
+conditions and relative path without choosing a library. Organize describes its effects in settings
+and has no single-object test. Results belong to their own input and become stale after relevant edits.
 
-| Edited object | Test/settings and visible outcome |
-|---|---|
-| RecognitionType | The single-test position opens only the published exact-Active complete-strategy check with real competition/binding/planning; the unsaved type candidate is not substituted. Never force a type or resolve unrelated policies. |
-| RecognitionRule | Parse the submitted synthetic path and show bounded condition/group expected/actual/truth for this rule alone. Missing downstream bindings cannot turn a real local match into failure. Exact context stays visible; library selection never silently prepends a root. |
-| Binding | Settings only: type, uniqueness and four references are validated by Save; no separate object test. |
-| Metadata | Two independent diagnostics: one fresh bounded connectivity probe separates missing configuration/authentication/timeout/rate limiting; a title plus optional year query applies the policy's query type/language/region/matching rules and separates found, no result, candidates needing confirmation and technical failure. Results are separate, stale-aware and never auto-run. |
-| Naming | Typed identity/episode/tag sample renders the actual Movie/TV template family without other policies; the editable template highlights supported placeholders in place. |
-| Classification | Test its rules and MediaLibrary/safe path without Naming or Storage probes. |
-| Organize | Settings only: explain own effects, permissions and capabilities in the form; destination/conflict/execution readiness stays `未检查` until contextual complete-strategy analysis; no separate object test. |
-
-Non-match/not-applicable/disabled are honest outcomes. Show only applicable fields and named input/
-reference corrections, never raw PolicyResolutionError. Offline local tests call no Provider or media
-Storage and create no executable work. Evidence binds non-Active candidate/purpose/sample/context and
-goes stale after relevant edits. Full-flow analysis retains real competition/policy resolution and
-planning, labels synthetic identity, exposes missing stages and uses bounded read-only destination
-checks; explicit live Metadata is separate.
+Open 「完整流程检查」 in the recognition form to verify the exact published graph, not unsaved input.
+The check shows recognition competition, resolved policies, names and target path, or the first
+missing prerequisites. Offline identity is labelled synthetic; online Metadata is explicit.
+No Storage access or execution permission is involved. A passing check does not establish
+reachability; if needed, use the separate Storage diagnostic. Correct the named prerequisite,
+then run the check again. Files and Automation keep their own admission and execution checks.
 
 ### Naming and classification destination
 
-Inspect policy IDs, rendered names/directory, MediaLibrary/path, operation/capability/conflict and
-destructive effects before authorizing media work. Unsafe/missing/stale policy or destination fails
-the affected action; correct the named reference and rerun the exact preview. No silent fallback.
+The resulting target is the selected MediaLibrary root + Classification's safe relative path +
+Naming's directory and file name. Reusing Naming and Classification does not change recognition
+identity or select another library. A missing or disabled configured destination blocks planning.
+Later publication does not change the original snapshot and destination of an admitted task.
+Earlier rule shapes and database versions are unsupported, not converted.
 
-New Classification rules use MediaLibrary plus safe `path`: root + path + Naming directory/filename,
-without a library name/ID prefix. Labelled legacy `library/path` preserves old semantics until explicit
-checked conversion with destination-impact acknowledgement. Preserve path; do not silently add a
-legacy label. Old snapshots/Previews/Tasks/grants retain their original meaning; failed conversion
-keeps prior Active and correctable input.
+<a name="current--organizing-rules-dialogs-and-readability-slice54-pass--closed"></a>
 
-## CURRENT — Organizing rules dialogs and readability (Slice54 PASS / CLOSED)
-
-[Slice54](https://github.com/kentinya/mediaflow/blob/05b51268f60f8cc932f6c71d9cfa1efac1227b3e/SLICE.md#a-final-review--pass--closed) passed independent A Final Review on 2026-11-11; V2-RULES-010–012
-and the following complete journey are CURRENT. The user-authorized standalone presentation
-correction PATCH-20261130-1 updates the current overview/list placement, automatic reread,
-Metadata diagnostics, naming highlighting, classification internal editing and the
-complete-strategy-check entry; Slice54 acceptance history and all publication, local-analysis and
-safety semantics remain.
-
-- **Goal/entry:** from any of the seven Rules inventories, explicitly Add (including empty state),
-  Copy or Edit. Entering a category never opens a form or submits work. A saved edit URL, refresh,
-  browser Back/Forward and normal reauthentication still identify the exact family/object.
-- **Visible state:** one centered card over the originating inventory, coordinated with Automation
-  and file-page library cards. Direct edit entry uses the matching-family list as background and
-  default close destination. Title uses action/category/readable name; exact edit ID stays available
-  and immutable. Preserve list filters/scroll/width. Permission/object loading, refusal, missing
-  object and read failure stay stable and distinct; stale cached authority cannot enable Save,
-  and late reads cannot populate a different object's form. Overview shows the real Active counts
-  and enabled summary under one `数量概况` heading, without a duplicate overview title or
-  explanation, above the complete type-binding inventory with its name/ID/summary search, state
-  filter and Add/Copy/Edit; the old type-binding address opens that same merged overview, the top
-  navigation keeps seven entries (Overview plus six families), and all seven lists use aligned
-  reference columns with name/ID together in one complete, copyable identity cell and searchable
-  short Chinese summaries. There is no routine refresh control: entry, a successful
-  publication and an Active change observed while visible reread the same exact Active, preserving
-  the open form, filters and scroll; a failed background reread labels the old snapshot as not
-  current and offers a bounded reread. Late old responses cannot replace a newer read.
-- **Settings/action:** types stay compact. A new recognition rule opens with an empty AND group.
-  Add the first condition or explicitly choose `始终匹配` before saving. Recognition rules connect
-  conditions to the output type. The compact binding card shows one type and four downstream
-  policies. The six families with an enable state share a compact switch. Metadata separates query/locale,
-  matching and request limits. Naming separates movie/TV templates, centralizes variable help,
-  supports long templates and highlights supported placeholders inside the editable template by
-  field group while preserving native selection, IME, multiline and raw saved values. Classification
-  separates the internal list from one inline rule editor that expands next to the chosen row with
-  explicit cancel/apply; its Add-rule button opens a smaller sub-dialog whose editable candidate
-  starts blank or from the eight templates and offers Add/Add and continue, updating only the outer
-  draft until the outer Save. The sub-dialog stays visibly inside the outer card on narrow and short
-  viewports, keeps its fixed footer and measured body scroll, and remains usable with reduced motion.
-  Media type is one movie/TV
-  multi-select compatible with `mediaType`, `mediaTypes` and the existing `mediaType` precedence;
-  genre, country, language, custom keyword and numeric conditions remain editable and coloured, and
-  ordering/priority/matching/stop/carry-over semantics are the existing domain ones. The target uses
-  the existing read-only directory browse within the selected MediaLibrary, starting at its root
-  but confirming only an existing in-library relative directory, or a validated manual relative
-  directory; a missing or invalid current path can continue from the root without changing the
-  unconfirmed draft, confirming preserves the exact API-returned path components (including
-  boundary whitespace, visibly marked when siblings would otherwise look identical), switching
-  libraries isolates pending directory reads and revalidates the path, cancel
-  keeps the prior target, and no browse, cancel or rule save creates a directory or media file. Organize groups operation/conflict, attachments, duplicate detection and
-  rollback/cleanup, explains units and destructive effects without promising universal rollback.
-  Existing fields, hidden values and explicit legacy destination conversion remain available; no
-  domain defaults or new semantics.
-- **Local test:** settings and test have distinct card areas/views with one fixed tab size
-  preserved across selection and content (设置/完整流程检查 for RecognitionType, 设置/单项测试
-  elsewhere), preserving form/sample/result state on switching. Entering the RecognitionType
-  complete check performs only a read-only Active/authority read; the complete-flow command and any
-  online Metadata call remain separate explicit actions. Recognition Rules, Naming and
-  Classification keep their exact-candidate local tests; Binding and Organize are settings-only.
-  Metadata presents 测试连通性 and 查询指定媒体 as two independent side-by-side cards;
-  connectivity makes one fresh bounded single-page Provider probe without automatic retry and
-  separates missing configuration, authentication, timeout and rate limiting; 查询指定媒体 takes
-  a title and optional year, applies the effective year to Provider lookup and candidate scoring
-  through the policy's query type, language, region and matching rules, and separates found, no
-  result, candidates needing confirmation and technical failure. Each result has its own area, remains bound to its
-  submitted title/year/policy, relevant settings or sample changes mark it stale, and a late reply
-  for one diagnostic never overwrites the other. Only explicit action
-  submits; opening or switching a card calls no Provider. Offline local tests call no Provider or
-  media Storage. Default output leads with conclusion, actual rendered name/destination or
-  condition/reference/effect evidence, failure and corrective next action. Technical
-  family/revision/version, raw categories/call counts and full JSON remain available in diagnostics.
-  Relevant edits invalidate evidence; late results cannot overwrite a newer subject/sample as
-  current. Repeating the main check or using 用当前输入重新运行此项 replaces the one current result in
-  place; result groups do not accumulate below earlier runs.
-- **Complete strategy check:** RecognitionType's former single-test position is the sole Web entry.
-  It runs real recognition competition, type binding and planning against the published exact
-  Active, explains that unsaved form content is not included and needs a separate explicit online
-  Metadata action. Overview no longer carries relationship/gap/complete-check blocks. All
-  Add/Copy/Edit surfaces remove legacy complete-chain regions/buttons. Local success never proves
-  whole-flow readiness, publication or execution authority. Save still validates the whole successor.
-- **Success/return:** one Save checks and atomically publishes the exact successor, updates/readbacks
-  the inventory and returns there with a truthful result. A read failure after known publication
-  does not undo the command or make it safe to repeat. Safe close restores family/filter/scroll/focus;
-  closing never executes media work.
-- **Failure/recovery:** field/reference/permission/stale-publication failures retain old Active and
-  correctable input with named correction or explicit authority refresh. Unknown Save explains
-  publication may have happened, keeps verification available and never automatically resends;
-  close/reopen or switching objects cannot fabricate failure or lose the need to verify before
-  repeating it. In-flight submission blocks duplicate Save and unsafe exits. Unsaved close, Escape
-  and route/back navigation offer Continue editing/Discard; repeated close is not explicit discard.
-  Existing tab-scoped input restoration after refresh/reauthentication remains, without persisting
-  credentials or presenting unsaved input as published. A failed automatic reread keeps the last
-  snapshot only as explicitly old evidence, never as the current Active.
-- **Visual/accessible completion:** coordinated entry/exit, stable loading-to-ready geometry,
-  pinned title/close/footer, internal long-content scrolling, background lock/gutter compensation,
-  inert background, Tab trapping and focus return. Desktop, 390px and short windows must support
-  nested conditions, multiple classification rows, long templates/paths and failures without page
-  horizontal overflow or unreachable actions. Reduced-motion works; reads/interaction do not wait
-  for artificial animation, and modal changes do not replay whole-page transitions.
-
-All seven families and all three modes, direct links, success, invalid input, conflict, known
-failure, unknown publication and recovery are required. Inventory/Overview wholesale redesign,
-other-page business changes, backend/API retirement, new domains, batch authoring/version rollback
-and deployment are deferred. C→A identity, exact publication, audit/redaction and non-replay remain.
+[Slice 54's accepted card foundation](https://github.com/kentinya/mediaflow/blob/05b51268f60f8cc932f6c71d9cfa1efac1227b3e/SLICE.md#a-final-review--pass--closed)
+is retained where the [Slice 61 acceptance](../SLICE.md#a-final-review--pass--closed) did not replace it.
 
 ## Real Storage Files
 

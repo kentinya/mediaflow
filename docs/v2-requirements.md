@@ -85,11 +85,11 @@ Runtime settings show published values and confirmed use separately under `V2-TA
 | V2-AUTH-008 | 从空库部署，退役配置中的身份和部署环境中的 API 令牌。 | 首次设置以主机生成的一次性码创建管理员。启动配置和新配置输入拒绝 `api.principals`、`api.tokenEnv`。旧令牌环境变量不提供认证。启动前拒绝不支持的数据库并保留原文件。 |
 | V2-AUTH-009 | 同版本重启后继续访问和处理本版本的工作。 | 业务配置、任务、结果与审计保持可读。定时执行使用管理员发布的授权、当前计划和原业务快照。停用计划后，Scheduler 停止受理，Worker 在执行检查处停止后续效果，页面说明原因。 |
 
-## TARGET — Two API token scopes (Slice 62)
+## CURRENT — Two API token scopes (Slice 62 PASS / CLOSED)
 
 `V2-AUTH-003–005/007–009` and `REQ-SAFE-005/006/008` continue to govern the single Web
-administrator, per-action authorization and execution boundaries. The Slice 62 implementation is
-integrated; [combined acceptance](../SLICE.md#acceptance-criteria) is due at the end of Slice 61.
+administrator, per-action authorization and execution boundaries. This replaces the former
+analysis scope. [Combined acceptance and separate Slice 62 decision](../SLICE.md#a-final-review--slice-62--pass--closed).
 
 | ID | Requirement | Acceptance meaning |
 |---|---|---|
@@ -803,7 +803,10 @@ all eight authorized query views.
 
 [Slice54](https://github.com/kentinya/mediaflow/blob/05b51268f60f8cc932f6c71d9cfa1efac1227b3e/SLICE.md#a-final-review--pass--closed) passed independent A Final Review on 2026-11-11, from fixed Base
 `e43a40674eb14aa12615a440a348fe675cd50c4e` through implementation
-`aef044e51dc91655372bf5fe39c6116da976c3b4`. V2-RULES-010–012 are CURRENT and replace
+`aef044e51dc91655372bf5fe39c6116da976c3b4`. The requirements below record the accepted
+foundation. [V2-RULES-013](#current--unified-rules-workspace-slice-61-pass--closed) supersedes
+the affected inventories, destination ownership, complete-flow and command feedback.
+V2-RULES-010–012 replaced
 the former Add/Copy drawer, standalone full-page Edit and editor complete-chain preview
 presentation in V2-RULES-001/006/009. Prior Slice41/44/50/53 acceptance identities,
 safety and deferrals remain unchanged.
@@ -824,14 +827,14 @@ the recovery in `V2-RULES-008`, including read-only verification when the same c
 from its row on the current list.
 [Disable acceptance](https://github.com/kentinya/mediaflow/blob/a671dfff5cb0df0b79e143b2d11310d173f80a73/TASK.md)
 
-The [complete current journey](product-experience.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)
-and [architecture boundary](architecture.md#current--organizing-rules-dialogs-and-readability-slice54-pass--closed)
-apply together. No new Provider, Storage operation, schema, permission/publication protocol,
+The [current journey](product-experience.md#recognition-and-rules) and
+[current architecture](architecture.md#current--unified-recognition-configuration-slice-61-pass--closed)
+carry forward unaffected Slice54 behavior. Slice54 selected no new Provider, Storage operation, schema, permission/publication protocol,
 rule domain, execution engine or recovery model is selected. Other pages and the accepted Slice53
 journey keep their behavior. Backend/API retirement, broad inventory/Overview redesign and
 production release remain deferred.
 
-## TARGET — Unified Rules Workspace (Slice 61)
+## CURRENT — Unified Rules Workspace (Slice 61 PASS / CLOSED)
 
 **V2-RULES-013:** For a fresh installation, the approved five-tab Rules journey replaces the seven
 inventories and separate recognition authoring in V2-RULES-001/003/004/010. One recognition
@@ -856,5 +859,5 @@ and object displays, including rules in on-page configuration previews. The shar
 Rules directly. A fresh database gets an empty-business Active at production API startup after
 applicability and lease checks, replacing manual initialization. Account setup, general diagnostics,
 complete configuration-package transfer and explicit authorized recovery remain available.
-The [active Slice Contract](../SLICE.md) owns the precise
-replacement boundaries and acceptance; CURRENT remains unchanged until acceptance.
+See the [accepted contract](../SLICE.md#a-final-review--pass--closed) and
+[operator journey](product-experience.md#recognition-and-rules).

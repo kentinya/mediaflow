@@ -89,7 +89,11 @@ docker compose exec -T api python -m mediaflow.host_operations issue-setup-code
 
 Enter the code at `/` to create the sole administrator. In `系统设置` (`/configuration`), read the
 automatically published Active under `配置工具`; no initialization action is needed. Configure
-Storage and libraries through their business pages.
+Storage and libraries through their business pages. Open 「整理规则」 to choose policies,
+conditions and the destination MediaLibrary. Use 「配置工具」 to import or download a complete
+schema-2 configuration package; the on-page system JSON is not a complete import document.
+For integrations, 「API 令牌」 offers read-only and administrator scopes. Only the Web
+administrator manages them.
 
 For settings edits, use `运行设置` → `保存设置` or select a group in `常规设置` and choose `应用更改`.
 The server validates locally and publishes atomically. Invalid input or a stale baseline
@@ -448,7 +452,7 @@ paths, credentials, Storage or Providers.
 
 ## Backup and same-version recovery
 
-Same-version maintenance uses configuration schema 12 and runtime schema 61. Startup, the
+Same-version maintenance uses configuration schema 12 and runtime schema/store origin 62. Startup, the
 container probe, host code issuance and restore refuse previous-version stores before writing
 any table, marker or account row. Keep an intact previous-version store for diagnosis
 or recovery with the version that created it, then use a new empty data directory for this version.
