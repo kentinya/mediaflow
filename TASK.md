@@ -1,19 +1,14 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task 65.1 — 通知清单、只读详情与开卡体验
 
-Next Action: USER AUTHORIZES SLICE 65 ACTIVATION AND TASK START
-
-[Slice 65](SLICE.md) 仍为 **PLANNED**。应用户委托，由 A 代 B 规划首个 Task；以下仅为草案，不授权激活、实施或代行独立评审。
-
-## Task 65.1 — 通知清单、只读详情与开卡体验（草案）
-
-依据：已提交的 [Slice 65](SLICE.md) Outcome 1 与 AC-01 的读路径、Outcome 6 的现有退出行为。
-按 [Development Workflow](docs/development-workflow.md) 分工。
+依据：已激活的 [Slice 65](SLICE.md) Outcome 1 与 AC-01 的读路径、Outcome 6 的现有退出行为。
+按用户委托由 A 代 B 规划；用户已确认激活 Task 65.1。Developer 按本 Task 实施，随后交 B 独立评审。
+[Development Workflow](docs/development-workflow.md) 规定实施与测试分工。
 
 ```text
 Task ID: 65.1
 Task Type: SLICE
 Parent Slice: 65
-Status: DRAFT — PLANNING ONLY
+Status: IN PROGRESS
 Task Base: 7d69508859426573f29f51798d1a4e4ae119a5f2
 Difficulty: Medium
 Test Level: T3
@@ -21,7 +16,7 @@ Planner: A for B (user-authorized)
 Reviewer: Independent B
 ```
 
-规划时 `main` 的 HEAD 如上，工作区及暂存区干净。正式启用前核对实施输入未变化。
+Task Base 沿用规划时的 `main` 基线。激活前工作区和暂存区干净，已核对实施输入未变化。
 
 ### Goal
 
