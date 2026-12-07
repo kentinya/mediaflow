@@ -8,13 +8,13 @@
 Task ID: 64.2
 Task Type: SLICE
 Parent Slice: 64
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: DEVELOPER MAY CORRECT A64-01 ONLY
-Next Action: B REVIEWS A64-01 IN TASK 64.2
+Next Action: DEVELOPER ALIGNS THE A64-01 FORM FAILURE NOTICE
 ```
 
 ## Goal
@@ -37,16 +37,24 @@ Next Action: B REVIEWS A64-01 IN TASK 64.2
 3. **在现有用例上补回归。** 复用 `test_storage_page_local_save.py` 与真实浏览器移除回滚用例的隔离 SQLite
    故障方式：在正式发布的激活审计 INSERT 处触发提交前回滚。三种表单都从正式入口发写入；丢回执场景
    只丢浏览器收到的写响应，服务端仍处理原请求。
+4. **本轮只修写入失败提示。** 前三步已通过 B 定向复验。在 `storageSaveFailure` 的
+   `storage_persistence_failed` 分支和 `StorageEditDrawer` 的原保存浮层中，对照固定稿
+   `#preview` 的「添加／编辑／复制 → 配置写入失败」：警示图标、独立标题「保存失败」和正文
+   「新配置写入失败，本次未生效。请检查系统设置中的配置存储状态。」。沿用原关闭和留卡行为，
+   对齐浮层尺寸、间距和窄屏换行；确认步与页脚不移位。只变更该分支的呈现和对应断言，
+   不改回执、其它错误、系统设置或生命周期卡。
 
 ## Acceptance Criteria
 
-- [ ] 添加、编辑、复制最终保存遇到确证回滚：各只发一次写请求；直接回执和原请求 GET 均明确未发布。
+- [x] 添加、编辑、复制最终保存遇到确证回滚：各只发一次写请求；直接回执和原请求 GET 均明确未发布。
   至少一条真实浏览器用例丢掉写响应，仍在等待窗内凭原请求 GET 显示同一失败，而不是八秒后超时收卡。
-- [ ] 三种表单保留确认步和输入，卡内说明写入失败及检查配置存储的下一步；不发成功提示、不改变清单。
+- [x] 三种表单保留确认步和输入；不发成功提示、不改变清单。
   恢复写入后，在原卡显式保存才产生新提交 ID，成功后按现有动效收卡并读回新状态；复制仍默认停用。
-- [ ] 回滚不改变 Active、运行时绑定、激活审计或媒体；另有归属正确、脱敏的原请求拒绝记录。
+- [x] 回滚不改变 Active、运行时绑定、激活审计或媒体；另有归属正确、脱敏的原请求拒绝记录。
   同 ID 同请求返回已定回执，不重复发布；无原请求确证不能判失败，丢失发布返回值但已有激活审计仍可确认已发布。
   既有旧 API 行为、精确 Active、权限和引用检查保持。
+- [ ] 三种表单显示与固定稿一致的写入失败浮层。桌面和 390×520 下图标、标题、正文和关闭按钮可见；
+  关闭提示不丢输入，恢复后仍在原卡显式保存。
 
 ## Required Tests
 
@@ -61,15 +69,18 @@ Next Action: B REVIEWS A64-01 IN TASK 64.2
   验证管理员登录、三种留卡、丢回执和显式保存后的清单读回，保留移除的已知失败收卡行为。
 - 根目录对改动 Python 文件运行 `.venv/bin/ruff format --check` 和 `.venv/bin/ruff check`；
   `web/` 对改动的浏览器 spec 运行 `npx prettier --check tests/e2e/storage-dialog.python.spec.ts`；
-  运行 `git diff --check`。如改 Web 产品代码，再跑 `npm run typecheck` 和该文件对应的单测。
+  运行 `git diff --check`。本轮前端修正跑 `npm run typecheck` 和
+  `npm run test -- run src/features/storage/StorageManagementPage.test.tsx`，
+  对照固定稿核对新增回滚用例的桌面及窄屏浮层；Python 没改时不重跑 Python 定向测试。
   只跑受影响测试，测试耗时低于该轮总用时的一半。
 
 ### B — acceptance and full regression
 
-独立审查完整 Task Base..候选 SHA，先从正式登录和侧栏复验 A64-01 的三种表单与丢回执，再跑
+独立审查完整 Task Base..候选 SHA，先从正式登录和侧栏复验 A64-01 的三种表单与丢回执，
+以同视口核对固定稿失败浮层、确认步及恢复后的清单接入，再跑
 `cd web && npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts`
 及 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)。
-检查失败浮层、确认步和恢复后的清单接入；按流程核对既有视觉证据是否可沿用。
+按流程核对其余既有视觉证据是否可沿用。
 测试耗时低于该轮总用时的一半；未完成的必跑门禁保持待验收。PASS 后重评 Slice 64 全部结果，
 更新 Closure Packet 并交 A，不另开 Task。
 
@@ -94,13 +105,20 @@ Next Action: B REVIEWS A64-01 IN TASK 64.2
 
 ## B Review Result
 
-**FIX REQUIRED — A64-01。** 当前实现 `62f5dbcfc1e8d6460227dc188f8b9d14b2f16008`：
-在隔离 SQLite 用正式 Web 将三类保存复现为各一次写入、回执未确认、约八秒收卡丢输入；
-Active、激活审计和媒体均未变化。解除故障后，显式新添加成功。
-本轮证据：Git common dir 的
-`validation-evidence/80c1922f5c970f0a2cba0cd6570b11db7669213a/task-64.2-b-correction/`。
+**FIX REQUIRED — A64-01（P1，AC-02），只剩失败提示未按稿。**
+审查 `eccef26d64291897468c3e442dc9f442c6c40512..bef073a32b3b2cba15c7d1dfa28cf164bcb3c1b1`。
+正式登录后从「存储管理」添加、编辑、复制，真实 SQLite 回滚均只发一次写入并保留输入；
+复制丢写响应仍能核对未发布，解除故障后原卡显式保存成功。不过，三张卡仍显示一段
+「候选配置无法持久化…」，而固定稿同一回执有警示图标、独立「保存失败」标题，并指向系统设置。
+只按上方第 4 步修正该浮层。
+
+B 实测 Storage API **40 项通过**，正式浏览器回滚 **4 项通过**；生产构建、Web 静态检查、
+真实账号浏览器 **16 项**、wheel 安装冒烟和 Docker 发布安全／Worker 重启通过。
+发现阻塞后停跑 Python 全量与完整存储浏览器，T4 未完成。
+日志及两边截图：Git common dir 的
+`validation-evidence/bef073a32b3b2cba15c7d1dfa28cf164bcb3c1b1/task-64.2-b-review/`。
 
 按原 B Closure Packet（`aae464c9e693428a196156fcf7e95c762aca9803:TASK.md`）
 逐项复核：结果 1 清单与卡片、结果 2 开卡、结果 3 查看沿用原验收记录；
-结果 4 中启停、移除（Task 64.3）及其余表单场景无本次返工项，只有 A64-01 尚未满足。
+结果 4 中启停、移除（Task 64.3）及其余表单场景无本次返工项。
 Slice 64 不交回 A，等同一 Task 修正后复审。
