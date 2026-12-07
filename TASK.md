@@ -7,7 +7,7 @@
 Task ID: 64.3
 Task Type: SLICE
 Parent Slice: 64
-Status: IN PROGRESS
+Status: READY FOR B REVIEW
 Task Base: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf
 Difficulty: High
 Test Level: T4
@@ -48,3 +48,19 @@ Planner / Reviewer: B
 ## Non-goals
 
 清单与开卡改版、添加／编辑／复制改动、存储适配器、发布引擎重做、新权限或数据库迁移。
+
+
+## Developer Completion Report
+
+- 启用／停用／移除最终确认先读取精确 Active；读失败、超时或版本变化不发写请求。已提交的命令只用原请求回执判断；
+  服务端同事务记录发布证据，旧 API 请求格式保留。8 秒未定即停止核对，不因刷新或重开续查。退场后才显示提示和读回的清单。
+- 实测：Python 四个指定套件共 107 项通过。Vitest 两文件首次 140 项通过、3 项旧断言／时钟断言失败，修订测试后定向 5 项通过，
+  未重跑两文件全组。Playwright `[Task64.3]` 本地 fixture 9 项、真实 Python／SQLite 8 项通过，另重跑移除退场帧和两主题窄屏截图用例。
+  类型、变更文件 Ruff／ESLint／Prettier、治理、生产构建与差异检查通过。
+- 本提交为审查候选；加入本报告前的源码与测试 Git tree 为 `b1979301c679b591ff449c4e5452268c42894307`。
+  本地原始证据在 `.git/validation-evidence/<本提交完整 SHA>/task-64.3-developer/`。
+- 待 B：按固定稿逐态、逐帧对照，复验新增库引用竞争、原有工作 pin 和分页回读，执行完整真实浏览器回归和 T4 门禁。
+
+## B Review Result
+
+待 B 独立审查。

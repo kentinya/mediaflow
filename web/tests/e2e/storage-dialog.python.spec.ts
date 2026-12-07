@@ -730,7 +730,7 @@ test("[Task64.2] verifies the original Add, Edit and Copy when HTTP replies are 
 });
 
 for (const slow of [false, true]) {
-  test(`lifecycle feedback verifies a real removal after the reply is lost (${slow ? "slow" : "fast"} read)`, async ({
+  test(`[Task64.3] lifecycle feedback verifies a real removal after the reply is lost (${slow ? "slow" : "fast"} read)`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 520 });
@@ -767,9 +767,7 @@ for (const slow of [false, true]) {
       await row.getByRole("menuitem", { name: action }).click();
       const confirmation = card(page, `${action}存储 ${name}`);
       await confirmation.getByRole("button", { name: `确认${action}` }).click();
-      await expect(
-        page.getByText(`已核对：「${name}」当前为${state}。`),
-      ).toBeVisible();
+      await expect(page.getByText("已核对：本次提交已生效。")).toBeVisible();
       await page.unroute(transitionPath);
       await expect(confirmation).toHaveCount(0);
       await expect(row.getByText(state, { exact: true })).toBeVisible();
@@ -792,36 +790,42 @@ for (const slow of [false, true]) {
     const tableTop = (await table.boundingBox())!.y;
     const body = remove.getByRole("region", { name: "存储操作确认正文" });
     const confirmationFacts = await body.textContent();
-    const editPath = `**/api/storages/${id}/edit`;
+    const submissionPath =
+      /\/api\/operations\/storage-management\/submission\?submissionId=/;
     let releaseRead = () => {};
     const read = new Promise<void>((resolve) => {
       releaseRead = resolve;
     });
     let verifying = false;
-    await page.route(editPath, async (route) => {
+    let submissionId: string;
+    page.on("request", (request) => {
+      if (
+        request.method() === "DELETE" &&
+        request.url().endsWith(`/api/storages/${id}`)
+      )
+        submissionId = request.postDataJSON().submissionId;
+    });
+    await page.route(submissionPath, async (route) => {
       verifying = true;
-      await read;
+      expect(
+        new URL(route.request().url()).searchParams.get("submissionId"),
+      ).toBe(submissionId);
+      if (slow) await read;
       await route.continue();
     });
 
-    const toast = page.getByText(`已核对：当前配置中已无「${id}」。`);
+    const toast = page.getByText("已核对：本次提交已生效。");
     await confirm.click();
     try {
       await expect.poll(() => verifying).toBe(true);
-      await expect(confirm).toBeDisabled();
-      await expect(remove.getByRole("alert")).toHaveCount(0);
-      await expect(page.getByText("移除待确认")).toHaveCount(0);
-      expect(await body.textContent()).toBe(confirmationFacts);
-      expect((await table.boundingBox())!.y).toBe(tableTop);
       if (slow) {
-        // Keep the exact read held: dismissal cannot depend on its response.
-        await expect(remove).toHaveCount(0, { timeout: 3_000 });
-        await expect(row).toBeVisible();
         await expect(
-          page.getByText("结果暂未确认，请刷新页面核对。"),
-        ).toBeVisible();
+          remove.getByRole("button", { name: "正在移除" }),
+        ).toHaveAttribute("aria-busy", "true");
+        await expect(remove.getByRole("alert")).toHaveCount(0);
+        expect(await body.textContent()).toBe(confirmationFacts);
+        expect((await table.boundingBox())!.y).toBe(tableTop);
         await expect(toast).toHaveCount(0);
-        await expect(page.getByText("移除待确认")).toHaveCount(0);
       }
     } finally {
       releaseRead();
@@ -845,7 +849,7 @@ for (const slow of [false, true]) {
   });
 }
 
-test("lifecycle feedback verifies a timed-out removal after reloading the page without writing again", async ({
+test("[Task64.3] a timed-out removal stops original receipt reads and reloads only inventory", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -865,63 +869,66 @@ test("lifecycle feedback verifies a timed-out removal after reloading the page w
   await expect(confirm).toBeEnabled();
 
   let deletes = 0;
+  let committed = false;
+  let releaseWrite = () => {};
+  const heldWrite = new Promise<void>((resolve) => {
+    releaseWrite = resolve;
+  });
   await page.route(`**/api/storages/${id}`, async (route) => {
     deletes += 1;
     const response = await route.fetch();
-    expect(response.ok()).toBe(true);
-    await route.abort("connectionreset");
+    expect((await response.json()).state).toBe("COMMITTED");
+    committed = true;
+    await heldWrite;
+    await route.fulfill({ response });
   });
-  let recovered = false;
   let verificationReads = 0;
-  let failFirstRead = () => {};
-  const firstRead = new Promise<void>((resolve) => {
-    failFirstRead = resolve;
+  const submissionPath =
+    /\/api\/operations\/storage-management\/submission\?submissionId=/;
+  let releaseRead = () => {};
+  const heldRead = new Promise<void>((resolve) => {
+    releaseRead = resolve;
   });
-  await page.route(`**/api/storages/${id}/edit`, async (route) => {
+  await page.route(submissionPath, async (route) => {
     verificationReads += 1;
-    if (recovered) {
-      await route.continue();
-      return;
-    }
-    await firstRead;
-    await route.abort("connectionreset");
+    await heldRead;
+    await route.continue();
   });
+  const toast = page.getByText("操作超时，请以实际页面为准");
   await page.clock.install();
-  const toast = page.getByText(`已核对：当前配置中已无「${id}」。`);
-  await confirm.click();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
   try {
+    await confirm.click({ force: true });
+    await expect.poll(() => committed).toBe(true);
+    await page.clock.runFor(1_000);
     await expect.poll(() => verificationReads).toBe(1);
-    await expect(remove.getByRole("alert")).toHaveCount(0);
-    await page.clock.fastForward(2_000);
-    await expect(remove).toHaveCount(0);
-    await expect(row).toBeVisible();
-    await expect(
-      page.getByText("结果暂未确认，请刷新页面核对。"),
-    ).toBeVisible();
-    const timedOut = page.waitForEvent("requestfailed", (request) =>
-      request.url().endsWith(`/api/storages/${id}/edit`),
+    await page.clock.runFor(6_999);
+    await expect(remove).toBeVisible();
+    await expect(toast).toHaveCount(0);
+    const readAborted = page.waitForEvent("requestfailed", (request) =>
+      submissionPath.test(request.url()),
     );
-    await page.clock.fastForward(10_000);
-    await timedOut;
+    await page.clock.runFor(1);
+    await readAborted;
+    await expect(remove).toHaveCount(0);
+    await expect(toast).toBeVisible();
+    await expect(row).toBeVisible();
   } finally {
-    failFirstRead();
+    releaseRead();
+    releaseWrite();
+    await page.clock.resume();
   }
-  await expect(row).toBeVisible();
-  await expect(toast).toHaveCount(0);
-  await expect(page.getByText("移除待确认")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "核对移除结果" })).toHaveCount(
-    0,
-  );
-
-  recovered = true;
+  await expect(page.getByText(/^已核对：/)).toHaveCount(0);
+  await expect(page.getByText(`已移除「${name}」的配置。`)).toHaveCount(0);
   await page.reload();
-  await expect(toast).toBeVisible();
+  await expect(page.getByRole("heading", { name: "存储管理" })).toBeVisible();
   await expect(row).toHaveCount(0);
-  expect(verificationReads).toBe(2);
+  await expect(page.getByText(/^已核对：/)).toHaveCount(0);
+  expect(verificationReads).toBe(1);
   expect(deletes).toBe(1);
 });
 
-test("lifecycle feedback opens only the reference card for real reference blocks", async ({
+test("[Task64.3] lifecycle feedback opens only the reference card for real reference blocks", async ({
   page,
 }) => {
   await openStorage(page);
@@ -974,7 +981,7 @@ test("lifecycle feedback opens only the reference card for real reference blocks
   expect(writes).toEqual([]);
 });
 
-test("lifecycle feedback finishes the backdrop fade before moving the list after a real removal", async ({
+test("[Task64.3] lifecycle feedback finishes the backdrop fade before moving the list after a real removal", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1078,6 +1085,119 @@ test("lifecycle feedback finishes the backdrop fade before moving the list after
   await expect(page.locator(`[id="${neighbor}"]`)).toBeFocused();
   await expect(toast).toBeVisible();
   expect(writes).toEqual([`/api/storages/${id}`]);
+});
+
+for (const afterRead of [false, true]) {
+  test(`[Task64.3] a second session removes the target ${afterRead ? "after" : "before"} the confirmation read`, async ({
+    page,
+    browser,
+  }) => {
+    const id = afterRead
+      ? "lifecycle-race-after-read"
+      : "lifecycle-race-before-read";
+    const name = afterRead ? "确认读取后并发移除" : "确认读取前并发移除";
+    const secondary = await browser.newContext();
+    try {
+      const other = await secondary.newPage();
+      await prepareStorageForConcurrentChange(page, other, id, name);
+      const more = page.getByLabel(`更多操作 ${name}`);
+      await more.click();
+      await page.getByRole("menuitem", { name: "移除配置" }).click();
+      const remove = page.getByRole("alertdialog", {
+        name: `移除存储配置 ${name}`,
+      });
+      const confirm = remove.getByRole("button", { name: "确认移除" });
+      await expect(confirm).toBeEnabled();
+      let writes = 0;
+      const receiptReads: string[] = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (
+          url.pathname.endsWith(`/storages/${id}`) &&
+          request.method() === "DELETE"
+        )
+          writes += 1;
+        if (url.pathname.endsWith("/storage-management/submission"))
+          receiptReads.push(url.searchParams.get("submissionId")!);
+      });
+      let originalId = "";
+      if (afterRead) {
+        await page.route(`**/api/storages/${id}`, async (route) => {
+          originalId = route.request().postDataJSON().submissionId;
+          await removeUnreferencedStorage(other, id, name);
+          const rejected = await route.fetch();
+          expect(rejected.status()).toBe(404);
+          expect(await rejected.json()).toMatchObject({
+            state: "NOT_COMMITTED",
+            failure: { code: "storage_not_found" },
+          });
+          await route.abort("connectionreset");
+        });
+      } else {
+        await removeUnreferencedStorage(other, id, name);
+      }
+      await confirm.click();
+      await expect(
+        page.getByText(
+          afterRead
+            ? "未移除：该存储已被移除。"
+            : /未移除：当前配置已变化，本次未提交/,
+        ),
+      ).toBeVisible();
+      await expect(remove).toHaveCount(0);
+      await expect(page.getByRole("row").filter({ hasText: id })).toHaveCount(
+        0,
+      );
+      await expect(page.getByText(/^已核对：|^已移除/)).toHaveCount(0);
+      expect(writes).toBe(afterRead ? 1 : 0);
+      expect(receiptReads).toEqual(afterRead ? [originalId] : []);
+    } finally {
+      await secondary.close();
+    }
+  });
+}
+
+test("[Task64.3] a rejected lifecycle write returns to the list after signing in again", async ({
+  page,
+}) => {
+  await openStorage(page);
+  const id = "lifecycle-session-expiry";
+  const name = "启停登录恢复";
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  await fillLocalCard(page, { id, name, rootPath: "/tmp" });
+  await card(page, "添加存储").getByRole("button", { name: "保存" }).click();
+  const more = page.getByLabel(`更多操作 ${name}`);
+  await more.click();
+  await page.getByRole("menuitem", { name: "停用" }).click();
+  const disable = card(page, `停用存储 ${name}`);
+  const revision = (await (await page.request.get("/api/storages")).json())
+    .active.revisionId;
+  const path = `**/api/storages/${id}/disable`;
+  let writes = 0;
+  await page.route(path, async (route) => {
+    writes += 1;
+    const expired = await page.request.post("/api/auth/logout", {
+      data: {},
+      headers: { Origin: new URL(page.url()).origin },
+    });
+    expect(expired.ok()).toBe(true);
+    const refused = await route.fetch();
+    expect(refused.status()).toBe(401);
+    await route.fulfill({ response: refused });
+  });
+  await disable.getByRole("button", { name: "确认停用" }).click();
+  await page.getByRole("link", { name: /sign in again/i }).click();
+  await expect(page.getByText("本次未执行。")).toBeVisible();
+  await submitSignIn(page, "admin");
+  await expect(disable).toHaveCount(0);
+  await expect(more).toBeVisible();
+  await more.click();
+  await page.getByRole("menuitem", { name: "停用" }).click();
+  await expect(disable.getByRole("button", { name: "确认停用" })).toBeEnabled();
+  expect(writes).toBe(1);
+  expect(
+    (await (await page.request.get("/api/storages")).json()).active.revisionId,
+  ).toBe(revision);
 });
 
 test("[Task64.1] opens complete Add, Edit and Copy forms after closing a failed read and reopening", async ({

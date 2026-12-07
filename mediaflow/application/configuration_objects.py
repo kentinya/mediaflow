@@ -2623,6 +2623,8 @@ class ConfigurationObjectService:
         expected_version: int,
         expected_digest: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
+        audit_id: str | None = None,
+        audit_metadata: Mapping[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Publish one explicit enabled-state successor for an exact Active Storage."""
         if not isinstance(enabled, bool):
@@ -2633,6 +2635,7 @@ class ConfigurationObjectService:
             expected_version=expected_version,
             expected_digest=expected_digest,
             action="enable" if enabled else "disable",
+            check_subject_on_conflict=audit_id is not None,
         )
         source = self._active_storage(active, storage_id)
         candidate = self.storage_configuration_document(source)
@@ -2641,6 +2644,8 @@ class ConfigurationObjectService:
             candidate,
             actor=actor,
             before_publish=before_publish,
+            audit_id=audit_id,
+            audit_metadata=audit_metadata,
             expected_revision_id=active.revision_id,
             expected_version=active.revision_sequence or active.version,
             expected_digest=active.digest,
@@ -2670,6 +2675,8 @@ class ConfigurationObjectService:
         expected_version: int,
         expected_digest: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
+        audit_id: str | None = None,
+        audit_metadata: Mapping[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Remove only an unreferenced Storage configuration through atomic publication."""
         active = self._require_storage_command_active(
@@ -2678,6 +2685,7 @@ class ConfigurationObjectService:
             expected_version=expected_version,
             expected_digest=expected_digest,
             action="remove",
+            check_subject_on_conflict=audit_id is not None,
         )
         source = self._active_storage(active, storage_id)
         draft = None
@@ -2702,6 +2710,7 @@ class ConfigurationObjectService:
                     audit_metadata={
                         "surface": "storage",
                         "removed": {"id": source.get("id"), "name": source.get("name")},
+                        **({**audit_metadata, "storageId": storage_id} if audit_metadata else {}),
                     },
                 )
                 validated = self._managed.validate(edited.revision_id, actor=actor)
@@ -2732,6 +2741,7 @@ class ConfigurationObjectService:
                     active=active,
                     actor=actor,
                     before_publish=before_publish,
+                    audit_id=audit_id,
                 )
             except (
                 ConfigurationActivationConflict,

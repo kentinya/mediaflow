@@ -1939,6 +1939,150 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual(self.source.mutations, [])
         self.assertEqual(self.target.mutations, [])
 
+    def test_lifecycle_receipts_follow_the_original_command_and_detect_recreation(self):
+        storage_id = "receipt-lifecycle"
+        route = f"{SAVE_ROUTE}/{storage_id}"
+        marker = self.root / "source" / "receipt.mkv"
+        marker.write_bytes(b"unchanged")
+        self.assertEqual(
+            request(
+                self.api,
+                SAVE_ROUTE,
+                method="POST",
+                body=self.add_body(storageId=storage_id, rootPath=str(marker.parent)),
+            )[0],
+            200,
+        )
+
+        def authority():
+            active = self.configuration.active()
+            return {
+                "expectedRevisionId": active.revision_id,
+                "expectedVersion": active.revision_sequence,
+                "expectedDigest": active.digest,
+            }
+
+        for method, suffix, extra in (
+            ("POST", "/disable", {"enabled": False}),
+            ("POST", "/enable", {"enabled": True}),
+            ("DELETE", "", {}),
+        ):
+            with self.subTest(method=method, suffix=suffix):
+                submission_id = str(uuid4())
+                body = {**authority(), **extra, "submissionId": submission_id}
+                query = f"submissionId={submission_id}"
+                status, receipt = request(self.api, route + suffix, method=method, body=body)
+                self.assertEqual((status, receipt["state"]), (200, "COMMITTED"), receipt)
+                published = self.configuration.active()
+                self.assertEqual(receipt["revisionId"], published.revision_id)
+                self.assertEqual(self.api._runtime_binding.snapshot_id, published.revision_id)
+                audit = self.configuration_repository.get_configuration_audit(
+                    StorageSubmission("admin", submission_id).audit_id
+                )
+                self.assertEqual(
+                    (audit.actor, audit.action, audit.object_id),
+                    ("admin", "activate", published.revision_id),
+                )
+                change = audit.safe_after()["objectChange"]
+                self.assertEqual(
+                    (change["storageId"], change["storageSubmissionId"]),
+                    (storage_id, submission_id),
+                )
+                self.assertRegex(change["requestDigest"], r"^[a-f0-9]{64}$")
+                self.assert_no_secret_values(change)
+                self.assertEqual(request(self.api, SUBMISSION_ROUTE, query=query), (200, receipt))
+                self.assertEqual(
+                    request(self.api, route + suffix, method=method, body=body), (200, receipt)
+                )
+                self.assertEqual(self.configuration.active(), published)
+                different = {**body, "expectedDigest": "different"}
+                status, mismatch = request(self.api, route + suffix, method=method, body=different)
+                self.assertEqual((status, mismatch["state"]), (409, "MISMATCH"))
+                self.assertEqual(
+                    request(self.api, SUBMISSION_ROUTE, query=query, token="viewer-token")[0],
+                    403,
+                )
+
+        self.assertIsNone(self.storage_of(storage_id))
+        self.assertEqual(
+            request(self.api, SAVE_ROUTE, method="POST", body=self.add_body(storageId=storage_id))[
+                0
+            ],
+            200,
+        )
+        self.assertEqual(
+            request(self.api, SUBMISSION_ROUTE, query=query),
+            (200, {**receipt, "currentChanged": True}),
+        )
+        self.assertEqual(
+            self.configuration_repository.get_revision(self.active.revision_id).digest,
+            self.active.digest,
+        )
+        self.assertEqual(self.source.read_calls + self.target.read_calls, [])
+        self.assertEqual(self.source.mutations + self.target.mutations, [])
+        self.assertEqual(marker.read_bytes(), b"unchanged")
+
+    def test_lifecycle_refusal_is_exact_and_unproven_effect_stays_unknown(self):
+        def command(storage_id, suffix, method, **fields):
+            active = self.form_identity(storage_id)
+            submission_id = str(uuid4())
+            body = {
+                "expectedRevisionId": active["revisionId"],
+                "expectedVersion": active["revisionSequence"],
+                "expectedDigest": active["digest"],
+                "submissionId": submission_id,
+                **fields,
+            }
+            return f"{SAVE_ROUTE}/{storage_id}{suffix}", method, body
+
+        for args, fields, expected in (
+            (
+                ("source-storage", "/disable", "POST"),
+                {"enabled": False},
+                (409, "storage_disable_referenced"),
+            ),
+            (("source-storage", "", "DELETE"), {}, (409, "configuration_object_referenced")),
+            (("source-storage", "/enable", "POST"), {"enabled": False}, (400, "invalid_request")),
+        ):
+            path, method, body = command(*args, **fields)
+            query = f"submissionId={body['submissionId']}"
+            self.assertEqual(
+                request(self.api, path, method=method, body=body, token="viewer-token")[0], 403
+            )
+            self.assertEqual(
+                request(self.api, SUBMISSION_ROUTE, query=query)[1]["state"], "UNRESOLVED"
+            )
+            status, receipt = request(self.api, path, method=method, body=body)
+            self.assertEqual((status, receipt["failure"]["code"]), expected)
+            self.assertEqual(receipt["state"], "NOT_COMMITTED")
+            self.assertEqual(request(self.api, SUBMISSION_ROUTE, query=query), (200, receipt))
+            self.assertEqual(self.configuration.active(), self.active)
+
+        storage_id = "remove-without-evidence"
+        self.assertEqual(
+            request(self.api, SAVE_ROUTE, method="POST", body=self.add_body(storageId=storage_id))[
+                0
+            ],
+            200,
+        )
+        path, method, body = command(storage_id, "", "DELETE")
+        with patch.object(
+            self.configuration_repository, "publish_revision_with_audit", side_effect=OSError
+        ):
+            status, receipt = request(self.api, path, method=method, body=body)
+            self.assertEqual((status, receipt["state"]), (503, "UNRESOLVED"))
+        # A different request removes the same object; it is not the original evidence.
+        winner = {**body, "submissionId": str(uuid4())}
+        self.assertEqual(request(self.api, path, method=method, body=winner)[0], 200)
+        self.assertIsNone(self.storage_of(storage_id))
+        query = f"submissionId={body['submissionId']}"
+        self.assertEqual(request(self.api, SUBMISSION_ROUTE, query=query)[1]["state"], "UNRESOLVED")
+        status, receipt = request(self.api, path, method=method, body=body)
+        self.assertEqual(
+            (status, receipt["state"], receipt["failure"]["code"]),
+            (404, "NOT_COMMITTED", "storage_not_found"),
+        )
+
     def test_remove_rejects_authority_captured_before_concurrent_edit(self) -> None:
         status, created = request(
             self.api,

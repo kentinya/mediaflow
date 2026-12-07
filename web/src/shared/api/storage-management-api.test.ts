@@ -12,6 +12,7 @@ import {
   setStorageEnabled,
   StorageManagementApiError,
   submitStorageForm,
+  submitStorageLifecycle,
 } from "./api-client";
 import { authStore } from "./auth-store";
 import { newRequestId } from "./request-id";
@@ -902,6 +903,52 @@ describe("[Task64.2] Storage form submission receipts", () => {
       }),
     );
   });
+
+  it.each(["enable", "disable", "remove"] as const)(
+    "sends %s once with exact authority and accepts only its original refusal",
+    async (operation) => {
+      const submissionId = newRequestId()!;
+      const fetchImpl = vi.fn(async () =>
+        Response.json(
+          {
+            submissionId,
+            state: "NOT_COMMITTED",
+            failure: { code: "configuration_version_conflict", status: 409 },
+          },
+          { status: 409 },
+        ),
+      );
+      await expect(
+        submitStorageLifecycle(
+          "t",
+          {
+            submissionId,
+            operation,
+            storageId: "nas-media",
+            authority: storageAuthority,
+          },
+          fetchImpl,
+        ),
+      ).resolves.toEqual({
+        state: "NOT_COMMITTED",
+        code: "configuration_version_conflict",
+      });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(fetchImpl).toHaveBeenCalledWith(
+        `/api/storages/nas-media${operation === "remove" ? "" : "/" + operation}`,
+        expect.objectContaining({
+          method: operation === "remove" ? "DELETE" : "POST",
+          body: JSON.stringify({
+            ...storageAuthority,
+            ...(operation === "remove"
+              ? {}
+              : { enabled: operation === "enable" }),
+            submissionId,
+          }),
+        }),
+      );
+    },
+  );
 
   it("does not turn a receipt read's 401, unrelated receipt or generic failure into a rejection", async () => {
     const submissionId = newRequestId()!;

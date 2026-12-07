@@ -1812,6 +1812,10 @@ class MediaFlowApi:
             (method == "POST" and (len(parts) == 2 or (len(parts) == 4 and parts[3] == "copy")))
             or (method == "PUT" and len(parts) == 3)
         )
+        storage_lifecycle_route = parts[:2] == ["api", "storages"] and (
+            (method == "POST" and len(parts) == 4 and parts[3] in {"enable", "disable"})
+            or (method == "DELETE" and len(parts) == 3)
+        )
         storage_submission_route = method == "GET" and parts == [
             "api",
             "operations",
@@ -1889,6 +1893,7 @@ class MediaFlowApi:
             and not recognition_submission_route
             and not policy_submission_route
             and not storage_form_route
+            and not storage_lifecycle_route
             and not storage_submission_route
             and not management_readiness_route
             and not automation_definition_route
@@ -5077,100 +5082,10 @@ class MediaFlowApi:
                 200,
                 self._configuration_objects.storage_edit_projection(parts[2]),
             )
-        if (
-            len(parts) == 4
-            and parts[:2] == ["api", "storages"]
-            and parts[3] in {"enable", "disable"}
-            and method == "POST"
-        ):
-            self._require_empty_query(environ, "Storage lifecycle command")
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            document = self._document(environ)
-            required = {"expectedRevisionId", "expectedVersion", "expectedDigest"}
-            if set(document) != required | {"enabled"}:
-                raise ValueError("Storage state change requires enabled and exact Active identity")
-            prepared: list[_ApiRuntimeBinding] = []
-            with self._runtime_binding_lock:
-                self._refresh_configuration_binding_locked()
-                revision = self._configuration_objects.set_storage_enabled_checked(
-                    parts[2],
-                    enabled=document["enabled"],
-                    actor=principal.principal_id,
-                    before_publish=lambda rev: prepared.append(
-                        self._prepare_storage_binding_for_revision(rev)
-                    ),
-                    expected_revision_id=document["expectedRevisionId"],
-                    expected_version=document["expectedVersion"],
-                    expected_digest=document["expectedDigest"],
-                )
-                if len(prepared) != 1:
-                    raise ResourceLibrarySaveError(
-                        "storage_runtime_failed",
-                        "the successor runtime binding was not prepared; the previous "
-                        "Active remains in use",
-                        status=503,
-                        durable_state="active_preserved",
-                        next_action="refresh the current Active configuration and retry",
-                    )
-                self._publish_runtime_binding(prepared[0])
-            return self._storage_save_response(start_response, revision, parts[2])
-        if len(parts) == 3 and parts[:2] == ["api", "storages"] and method == "DELETE":
-            self._require_empty_query(environ, "Storage removal")
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            document = self._document(environ)
-            required = {"expectedRevisionId", "expectedVersion", "expectedDigest"}
-            if set(document) != required:
-                raise ValueError("Storage removal requires the exact Active identity")
-            prepared: list[_ApiRuntimeBinding] = []
-            with self._runtime_binding_lock:
-                self._refresh_configuration_binding_locked()
-                revision = self._configuration_objects.remove_storage_checked(
-                    parts[2],
-                    actor=principal.principal_id,
-                    before_publish=lambda rev: prepared.append(
-                        self._prepare_storage_binding_for_revision(rev)
-                    ),
-                    expected_revision_id=document["expectedRevisionId"],
-                    expected_version=document["expectedVersion"],
-                    expected_digest=document["expectedDigest"],
-                )
-                if len(prepared) != 1:
-                    raise ResourceLibrarySaveError(
-                        "storage_runtime_failed",
-                        "the successor runtime binding was not prepared; the previous "
-                        "Active remains in use",
-                        status=503,
-                        durable_state="active_preserved",
-                        next_action="refresh the current Active configuration and retry removal",
-                    )
-                self._publish_runtime_binding(prepared[0])
-            return self._response(
-                start_response,
-                200,
-                {
-                    "removed": {"id": parts[2]},
-                    "active": revision.summary(),
-                    "sideEffects": "configuration_only",
-                    "nextAction": (
-                        "refresh the Active Storage inventory; physical contents remain unchanged"
-                    ),
-                },
+        if storage_lifecycle_route:
+            action = "remove" if method == "DELETE" else parts[3]
+            return self._storage_lifecycle_write(
+                start_response, principal, environ, action, parts[2]
             )
         if parts == ["api", "storages"] and method == "GET":
             self._require_empty_query(environ, "Storage form authority")
@@ -16992,12 +16907,105 @@ class MediaFlowApi:
             storage_id = document["storageId"]
         return self._storage_save_response(start_response, revision, storage_id)
 
+    def _storage_lifecycle_write(self, start_response, principal, environ, action, storage_id):
+        removing = action == "remove"
+        self._require_empty_query(
+            environ, "Storage removal" if removing else "Storage lifecycle command"
+        )
+        self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
+        self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
+        objects = self._configuration_objects
+        managed = self._configuration_service
+        if objects is None or managed is None:
+            return self._error(
+                start_response,
+                503,
+                "service_unavailable",
+                "managed configuration object service is unavailable",
+            )
+
+        document = self._document(environ)
+        submission = None
+        context = {}
+        if "submissionId" in document:
+            submission = StorageSubmission(principal.principal_id, document.pop("submissionId"))
+            context = submission.context(
+                {"action": action, "addressedId": storage_id, "command": document}
+            )
+            result = submission.read(managed, request_digest=context["requestDigest"])
+            if result["state"] != "UNRESOLVED":
+                return self._storage_submission_response(start_response, submission, result)
+
+        prepared: list[_ApiRuntimeBinding] = []
+        try:
+            required = {"expectedRevisionId", "expectedVersion", "expectedDigest"}
+            if removing and document.keys() != required:
+                raise ValueError("Storage removal requires the exact Active identity")
+            if not removing and (
+                document.keys() != required | {"enabled"}
+                or (submission is not None and document["enabled"] is not (action == "enable"))
+            ):
+                raise ValueError("Storage state change requires enabled and exact Active identity")
+
+            options = dict(
+                actor=principal.principal_id,
+                before_publish=lambda rev: prepared.append(
+                    self._prepare_storage_binding_for_revision(rev)
+                ),
+                expected_revision_id=document["expectedRevisionId"],
+                expected_version=document["expectedVersion"],
+                expected_digest=document["expectedDigest"],
+            )
+            if submission is not None:
+                options.update(audit_id=submission.audit_id, audit_metadata=context)
+            with self._runtime_binding_lock:
+                self._refresh_configuration_binding_locked()
+                revision = (
+                    objects.remove_storage_checked(storage_id, **options)
+                    if removing
+                    else objects.set_storage_enabled_checked(
+                        storage_id, enabled=document["enabled"], **options
+                    )
+                )
+                self._publish_runtime_binding(prepared[0])
+        except Exception as error:
+            if submission is None:
+                raise
+            failure = self._storage_submission_refusal(error, publication_started=bool(prepared))
+            result = (
+                submission.refuse(managed, context, failure)
+                if failure is not None
+                else submission.read(managed, request_digest=context["requestDigest"])
+            )
+            return self._storage_submission_response(start_response, submission, result)
+
+        if submission is not None:
+            return self._storage_submission_response(
+                start_response, submission, submission.read(managed)
+            )
+        if not removing:
+            return self._storage_save_response(start_response, revision, storage_id)
+        return self._response(
+            start_response,
+            200,
+            {
+                "removed": {"id": storage_id},
+                "active": revision.summary(),
+                "sideEffects": "configuration_only",
+                "nextAction": (
+                    "refresh the Active Storage inventory; physical contents remain unchanged"
+                ),
+            },
+        )
+
     @staticmethod
     def _storage_submission_refusal(error, *, publication_started):
         if isinstance(error, (ConfigurationActivationConflict, ConfigurationVersionConflict)):
             return {"code": "configuration_version_conflict", "status": 409}
         if publication_started:
             return None
+        if isinstance(error, ConfigurationObjectReferenced):
+            return {"code": "configuration_object_referenced", "status": 409}
         if isinstance(error, ResourceLibrarySaveError):
             failure = {"code": error.code, "status": error.status}
             if error.code == "storage_disable_referenced":

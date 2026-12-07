@@ -1,4 +1,4 @@
-"""Original Storage form publication evidence and current-target readback."""
+"""Original Storage publication evidence and current-target readback."""
 
 from dataclasses import dataclass, field
 
@@ -41,7 +41,12 @@ class StorageSubmission(ConfigurationSubmission):
             storage_id = change["storageId"]
             objects = ConfigurationObjectService._canonical_objects
             original = next(
-                item for item in objects(published.document, "storages") if item["id"] == storage_id
+                (
+                    item
+                    for item in objects(published.document, "storages")
+                    if item["id"] == storage_id
+                ),
+                None,
             )
             current = next(
                 (item for item in objects(active.document, "storages") if item["id"] == storage_id),

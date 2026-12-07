@@ -3673,17 +3673,16 @@ describe("Storage lifecycle actions", () => {
     const card = await screen.findByRole("dialog", {
       name: "启用存储 R2 media",
     });
-    await userEvent.click(
-      within(card).getByRole("button", { name: "确认启用" }),
-    );
-    expect(within(card).queryByRole("alert")).toBeNull();
-    expect(
-      await screen.findByText(
-        "结果暂未确认，请刷新页面核对。",
-        {},
-        { timeout: 3500 },
-      ),
-    ).toBeVisible();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(within(card).getByRole("button", { name: "确认启用" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(8_100);
+      });
+      expect(screen.getByText("操作超时，请以实际页面为准")).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
     await waitFor(() => expect(card).not.toBeInTheDocument());
     expect(
       fetchMock.mock.calls.filter(
@@ -3862,21 +3861,10 @@ describe("Storage lifecycle actions", () => {
       }
       if (url.endsWith("/api/storages/r2-media/enable") && method === "POST") {
         enablePosts += 1;
-        return jsonResponse(
-          saveResponsePayload({
-            id: STORAGE_R2.id,
-            name: STORAGE_R2.name,
-            type: STORAGE_R2.type,
-            rootPath: STORAGE_R2.location.rootPath,
-            enabled: true,
-            options: {
-              bucket: "media",
-              endpoint: "https://r2.example",
-              accessKeyEnv: "MF_R2_ACCESS",
-              secretKeyEnv: "MF_R2_SECRET",
-            },
-            secretReadiness: STORAGE_R2.secretReadiness,
-          }),
+        return formWriteResponse(
+          saveResponsePayload({ enabled: true }),
+          200,
+          init,
         );
       }
       if (url.endsWith("/storage/r2-media") && method === "GET") {
@@ -3990,17 +3978,16 @@ describe("Storage lifecycle actions", () => {
     const card = await screen.findByRole("dialog", {
       name: "停用存储 R2 media",
     });
-    await userEvent.click(
-      within(card).getByRole("button", { name: "确认停用" }),
-    );
-    expect(within(card).queryByRole("alert")).toBeNull();
-    expect(
-      await screen.findByText(
-        "结果暂未确认，请刷新页面核对。",
-        {},
-        { timeout: 3500 },
-      ),
-    ).toBeVisible();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(within(card).getByRole("button", { name: "确认停用" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(8_100);
+      });
+      expect(screen.getByText("操作超时，请以实际页面为准")).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
     await waitFor(() => expect(card).not.toBeInTheDocument());
     expect(
       fetchMock.mock.calls.filter(
@@ -4067,7 +4054,11 @@ describe("Storage lifecycle actions", () => {
         ) {
           posts += 1;
           changed = true;
-          return jsonResponse(errorPayload(`storage_${target}_stale`), 409);
+          return formWriteResponse(
+            errorPayload(`storage_${target}_stale`),
+            409,
+            init,
+          );
         }
         if (url.endsWith("/storage/r2-media")) {
           return jsonResponse(
@@ -4106,22 +4097,18 @@ describe("Storage lifecycle actions", () => {
           name: target === "enable" ? "确认启用" : "确认停用",
         }),
       );
-      await userEvent.click(
-        within(card).getByRole("button", {
-          name: "重新读取",
-        }),
-      );
-      expect(await within(card).findByText(/无需再次提交/)).toBeVisible();
       expect(
-        within(card).getByRole("button", {
-          name: target === "enable" ? "确认启用" : "确认停用",
-        }),
-      ).toBeDisabled();
+        await screen.findByText(/未(启用|停用)：当前配置已变化/),
+      ).toBeVisible();
+      expect(card).not.toBeInTheDocument();
+      const rowAfter = screen.getByRole("row", { name: /R2 media/ });
+      expect(rowAfter).toHaveTextContent(from ? "已停用" : "已启用");
+      expect(screen.queryByText(/^已核对：/)).toBeNull();
       expect(posts).toBe(1);
     },
   );
 
-  it("reconciles a lost removal receipt after its row disappears without resending", async () => {
+  it("reconciles a lost removal receipt by its submission ID without resending", async () => {
     const beforeActive = SMB_EDIT_PROJECTION.active;
     const afterActive = {
       revisionId: "rev-2",
@@ -4132,6 +4119,7 @@ describe("Storage lifecycle actions", () => {
     };
     let applied = false;
     let deletePosts = 0;
+    let submissionId: string;
     const projection = () => ({
       ...SMB_EDIT_PROJECTION,
       storage: {
@@ -4168,7 +4156,16 @@ describe("Storage lifecycle actions", () => {
       if (url === "/api/storages/r2-media" && method === "DELETE") {
         applied = true;
         deletePosts += 1;
+        submissionId = JSON.parse(String(init?.body)).submissionId;
         return jsonResponse(errorPayload("internal_error"), 500);
+      }
+      if (url.includes("/storage-management/submission?") && method === "GET") {
+        expect(url).toContain(`submissionId=${submissionId}`);
+        return jsonResponse({
+          state: "COMMITTED",
+          submissionId,
+          revisionId: afterActive.revisionId,
+        });
       }
       if (url.endsWith("/storage/r2-media") && method === "GET") {
         return jsonResponse(detailPayload(STORAGE_R2));
@@ -4193,12 +4190,16 @@ describe("Storage lifecycle actions", () => {
     const remove = await screen.findByRole("alertdialog", {
       name: "移除存储配置 R2 media",
     });
-    await userEvent.click(
-      within(remove).getByRole("button", { name: "确认移除" }),
-    );
-    expect(
-      await screen.findByText("已核对：当前配置中已无「r2-media」。"),
-    ).toBeVisible();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(within(remove).getByRole("button", { name: "确认移除" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_600);
+      });
+      expect(screen.getByText("已核对：本次提交已生效。")).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
     await waitFor(() => {
       expect(remove).not.toBeInTheDocument();
       expect(screen.queryByLabelText("更多操作 R2 media")).toBeNull();
@@ -4263,16 +4264,16 @@ describe("Storage lifecycle actions", () => {
     const remove = await screen.findByRole("alertdialog", {
       name: "移除存储配置 R2 media",
     });
-    await userEvent.click(
-      within(remove).getByRole("button", { name: "确认移除" }),
-    );
-    expect(
-      await screen.findByText(
-        "结果暂未确认，请刷新页面核对。",
-        {},
-        { timeout: 3500 },
-      ),
-    ).toBeVisible();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(within(remove).getByRole("button", { name: "确认移除" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(8_100);
+      });
+      expect(screen.getByText("操作超时，请以实际页面为准")).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
     await waitFor(() => expect(remove).not.toBeInTheDocument());
     expect(screen.queryByText(/^已核对：/)).toBeNull();
     expect(screen.queryByText("移除待确认")).toBeNull();
@@ -4282,104 +4283,96 @@ describe("Storage lifecycle actions", () => {
     expect(commandCalls(fetchMock, "DELETE")).toHaveLength(1);
   });
 
-  it("leaves removal verification unresolved when the Active changes between reads", async () => {
-    const beforeActive = SMB_EDIT_PROJECTION.active;
-    const nextActive = {
-      revisionId: "rev-2",
-      version: 4,
-      revisionSequence: 3,
-      status: "active",
-      digest: "digest-2",
-    };
-    const laterActive = {
-      revisionId: "rev-3",
-      version: 5,
-      revisionSequence: 4,
-      status: "active",
-      digest: "digest-3",
-    };
-    let applied = false;
-    let authorityReads = 0;
-    let deletePosts = 0;
-    const targetProjection = {
-      ...SMB_EDIT_PROJECTION,
-      storage: {
-        ...SMB_EDIT_PROJECTION.storage,
-        id: STORAGE_R2.id,
-        name: STORAGE_R2.name,
-        type: STORAGE_R2.type,
-        rootPath: STORAGE_R2.location.rootPath,
-        readOnly: STORAGE_R2.readOnly,
-        options: {
-          bucket: "media",
-          endpoint: "https://r2.example",
-          accessKeyEnv: "MF_R2_ACCESS",
-          secretKeyEnv: "MF_R2_SECRET",
+  it.each(["stale", "unavailable", "timeout"] as const)(
+    "sends no write or receipt read when confirmation authority is %s",
+    async (failure) => {
+      let authorityReads = 0;
+      let releaseRead: (response: Response) => void = () => {};
+      const heldRead = new Promise<Response>((resolve) => {
+        releaseRead = resolve;
+      });
+      const projection = {
+        ...SMB_EDIT_PROJECTION,
+        storage: {
+          ...SMB_EDIT_PROJECTION.storage,
+          id: STORAGE_R2.id,
+          name: STORAGE_R2.name,
         },
-        secretReadiness: STORAGE_R2.secretReadiness,
-      },
-    };
-    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
-      const url = String(input);
-      const method = (init?.method ?? "GET").toUpperCase();
-      if (url === "/api/storages" && method === "GET") {
-        authorityReads += 1;
-        return jsonResponse({
-          active:
-            authorityReads === 1
-              ? beforeActive
-              : authorityReads % 2 === 0
-                ? nextActive
-                : laterActive,
-          sideEffects: "none",
-        });
-      }
-      if (url.endsWith("/api/storages/r2-media/edit")) {
-        return applied
-          ? jsonResponse(errorPayload("storage_not_found"), 404)
-          : jsonResponse({
-              ...targetProjection,
-              active: beforeActive,
+      };
+      const fetchMock = stubWorkspace({
+        items: [STORAGE_R2],
+        detail: detailPayload(STORAGE_R2),
+        editProjection: projection,
+      });
+      const fetchWorkspace = fetchMock.getMockImplementation() as (
+        input: string,
+        init?: RequestInit,
+      ) => Promise<Response>;
+      fetchMock.mockImplementation(
+        async (input: string, init?: RequestInit) => {
+          if (
+            input === "/api/storages" &&
+            init?.method === "GET" &&
+            ++authorityReads === 2
+          ) {
+            expect(init.cache).toBe("no-store");
+            if (failure === "timeout") return heldRead;
+            if (failure === "unavailable")
+              return jsonResponse(
+                errorPayload("configuration_unavailable"),
+                503,
+              );
+            return jsonResponse({
+              sideEffects: "none",
+              active: {
+                ...projection.active,
+                revisionId: "rev-2",
+                revisionSequence: 3,
+                digest: "digest-2",
+              },
             });
+          }
+          return fetchWorkspace(input, init);
+        },
+      );
+      authStore.setToken(TOKEN);
+      renderApp("/storage");
+      const more = await screen.findByLabelText("更多操作 R2 media");
+      await userEvent.click(more);
+      await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+      const remove = await screen.findByRole("alertdialog", {
+        name: "移除存储配置 R2 media",
+      });
+      const confirm = within(remove).getByRole("button", { name: "确认移除" });
+      vi.useFakeTimers();
+      try {
+        fireEvent.click(confirm);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(
+            failure === "timeout" ? 8_100 : 100,
+          );
+        });
+        expect(screen.getByText(/本次未提交/)).toBeVisible();
+        expect(remove).not.toBeInTheDocument();
+        await act(async () => {
+          releaseRead(
+            jsonResponse({ active: projection.active, sideEffects: "none" }),
+          );
+          await vi.advanceTimersByTimeAsync(1);
+        });
+      } finally {
+        vi.useRealTimers();
       }
-      if (url === "/api/storages/r2-media" && method === "DELETE") {
-        applied = true;
-        deletePosts += 1;
-        return jsonResponse(errorPayload("internal_error"), 500);
-      }
-      if (url.endsWith("/storage/r2-media") && method === "GET") {
-        return jsonResponse(detailPayload(STORAGE_R2));
-      }
-      if (url.startsWith(INVENTORY_PATH)) {
-        return jsonResponse(commandInventoryPayload([STORAGE_R2]));
-      }
-      return jsonResponse(detailPayload(STORAGE_R2));
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    authStore.setToken(TOKEN);
-    renderApp("/storage");
-
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
-    const remove = await screen.findByRole("alertdialog", {
-      name: "移除存储配置 R2 media",
-    });
-    await userEvent.click(
-      within(remove).getByRole("button", { name: "确认移除" }),
-    );
-    expect(
-      await screen.findByText(
-        "结果暂未确认，请刷新页面核对。",
-        {},
-        { timeout: 3500 },
-      ),
-    ).toBeVisible();
-    await waitFor(() => expect(remove).not.toBeInTheDocument());
-    expect(remove).not.toBeInTheDocument();
-    expect(screen.queryByText(/^已核对：/)).toBeNull();
-    expect(authorityReads).toBe(5);
-    expect(deletePosts).toBe(1);
-  });
+      expect(authorityReads).toBe(2);
+      expect(commandCalls(fetchMock, "DELETE")).toHaveLength(0);
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          String(url).includes("/submission?"),
+        ),
+      ).toBe(false);
+      expect(more).toHaveFocus();
+    },
+  );
 });
 
 function commandCalls(
@@ -5635,7 +5628,7 @@ describe("Storage More command boundary", () => {
     expect(togglePosts).toBe(1);
   });
 
-  it("lifecycle feedback keeps confirmed details when the command is rejected", async () => {
+  it("closes a rejected lifecycle confirmation and focuses its original entry", async () => {
     const fetchMock = stubWorkspace({
       items: [STORAGE_R2],
       detail: detailPayload(STORAGE_R2),
@@ -5644,31 +5637,21 @@ describe("Storage More command boundary", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
+    const more = await screen.findByLabelText("更多操作 R2 media");
+    await userEvent.click(more);
     await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
     const card = await screen.findByRole("dialog", {
       name: "停用存储 R2 media",
     });
-    const body = within(card).getByRole("region", { name: "存储操作确认正文" });
-    const facts = body.textContent;
-    const confirm = within(card).getByRole("button", { name: "确认停用" });
-    await userEvent.click(confirm);
-
-    const problem = await within(card).findByRole("alert", {
-      name: "存储操作问题",
-    });
-    expect(problem).toHaveTextContent("仍有已启用的库");
-    expect(problem).toHaveTextContent("当前 Active 没有变化");
-    expect(body).not.toContainElement(problem);
-    expect(body).toHaveTextContent(facts ?? "");
-    expect(confirm).toHaveAttribute("aria-disabled", "true");
-    expect(within(card).getByText("取消")).toBeEnabled();
-    await userEvent.click(confirm);
     await userEvent.click(
-      within(problem).getByRole("button", { name: "重新读取" }),
+      within(card).getByRole("button", { name: "确认停用" }),
     );
-    await waitFor(() => expect(problem).not.toBeInTheDocument());
-    expect(confirm).not.toHaveAttribute("aria-disabled");
+
+    expect(
+      await screen.findByText(/未停用：仍有启用的库引用此存储/),
+    ).toBeVisible();
+    expect(card).not.toBeInTheDocument();
+    expect(more).toHaveFocus();
     expect(
       fetchMock.mock.calls.filter(
         ([url, init]) =>
@@ -6137,10 +6120,9 @@ describe("Storage opening feedback", () => {
     const disableFooterButtons = Array.from(
       disableCard.querySelectorAll(".mf-modal-footer button"),
     );
-    expect(disableFooterButtons.map((button) => button.textContent)).toEqual([
-      "取消",
-      "确认停用",
-    ]);
+    expect(disableFooterButtons).toHaveLength(2);
+    expect(disableFooterButtons[0]).toHaveAccessibleName("取消");
+    expect(disableFooterButtons[1]).toHaveAccessibleName("确认停用");
     expect(disableFooterButtons[0]).toHaveClass("mf-button-secondary");
     expect(disableFooterButtons[1]).toHaveClass("mf-button-primary");
     await userEvent.click(disableFooterButtons[0] as HTMLElement);
@@ -6154,10 +6136,9 @@ describe("Storage opening feedback", () => {
     const removeFooterButtons = Array.from(
       removeCard.querySelectorAll(".mf-modal-footer button"),
     );
-    expect(removeFooterButtons.map((button) => button.textContent)).toEqual([
-      "取消",
-      "确认移除",
-    ]);
+    expect(removeFooterButtons).toHaveLength(2);
+    expect(removeFooterButtons[0]).toHaveAccessibleName("取消");
+    expect(removeFooterButtons[1]).toHaveAccessibleName("确认移除");
     expect(removeFooterButtons[0]).toHaveClass("mf-button-secondary");
     expect(removeFooterButtons[1]).toHaveClass("mf-button-danger");
     expect(removeFooterButtons[1]).not.toHaveClass("mf-button-secondary");

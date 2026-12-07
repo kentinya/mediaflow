@@ -8325,7 +8325,7 @@ const server = createServer(async (req, res) => {
         storageLifecycleMatch?.[1] ?? storageItemMatch[1],
       );
       const action = storageLifecycleMatch?.[2] ?? "remove";
-      if (action === "copy" && typeof fields.submissionId === "string") {
+      if (typeof fields.submissionId === "string") {
         res.storageSubmissionId = fields.submissionId;
         res.storageFormContext = { state: commandState, token };
       }
@@ -8479,14 +8479,19 @@ const server = createServer(async (req, res) => {
           enabled: action === "enable",
           options: { ...(source.options ?? storageFixtureOptions(source)) },
         };
-        sendJson(res, 200, storageSaveSuccess(commandState, changed));
+        storageFormSuccess(
+          res,
+          commandState,
+          token,
+          storageSaveSuccess(commandState, changed),
+        );
         return;
       }
       if (source.references.total > 0) {
         storageRejected(
           res,
           409,
-          "storage_referenced",
+          "configuration_object_referenced",
           "libraries still reference this Storage",
           {
             durableState: "active_preserved",
@@ -8506,7 +8511,7 @@ const server = createServer(async (req, res) => {
         revisionSequence: commandState.active.revisionSequence + 1,
       };
       commandState.digest = `e2e-digest-${commandState.published + 3}`;
-      sendJson(res, 200, {
+      storageFormSuccess(res, commandState, token, {
         removed: { id: storageId },
         active: commandState.active,
         sideEffects: "configuration_only",

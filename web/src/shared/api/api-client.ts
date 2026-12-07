@@ -6935,15 +6935,55 @@ export async function submitStorageForm(
     : edit
       ? `${STORAGE_COMMAND_BASE}/${encodeURIComponent(candidate.storageId)}`
       : STORAGE_COMMAND_BASE;
+  return writeStorageSubmission(
+    token,
+    submissionId,
+    url,
+    edit ? "PUT" : "POST",
+    { ...(copy ? { candidate } : candidate), ...authority },
+    fetchImpl,
+  );
+}
+
+export type StorageLifecycleSubmission = StorageLifecycleCommandOptions & {
+  readonly submissionId: string;
+  readonly operation: "enable" | "disable" | "remove";
+};
+
+export async function submitStorageLifecycle(
+  token: string | null,
+  command: StorageLifecycleSubmission,
+  fetchImpl: FetchLike = fetch,
+): Promise<StorageSubmissionReceipt> {
+  const { submissionId, storageId, authority, operation } = command;
+  if (!isRequestId(submissionId) || !isSafeIdentifier(storageId))
+    return { state: "NOT_COMMITTED", code: "invalid_request" };
+  const url = `${STORAGE_COMMAND_BASE}/${encodeURIComponent(storageId)}`;
+  return writeStorageSubmission(
+    token,
+    submissionId,
+    operation === "remove" ? url : `${url}/${operation}`,
+    operation === "remove" ? "DELETE" : "POST",
+    operation === "remove"
+      ? { ...authority }
+      : { ...authority, enabled: operation === "enable" },
+    fetchImpl,
+  );
+}
+
+async function writeStorageSubmission(
+  token: string | null,
+  submissionId: string,
+  url: string,
+  method: "PUT" | "POST" | "DELETE",
+  body: object,
+  fetchImpl: FetchLike,
+): Promise<StorageSubmissionReceipt> {
   try {
     const response = await fetchImpl(url, {
-      method: edit ? "PUT" : "POST",
+      method,
       headers: operationsMutationHeaders(token),
-      body: JSON.stringify({
-        ...(copy ? { candidate } : candidate),
-        ...authority,
-        submissionId,
-      }),
+      body: JSON.stringify({ ...body, submissionId }),
     });
     if (response.status === 401 || response.status === 403)
       return {

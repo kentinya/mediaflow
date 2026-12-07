@@ -1277,7 +1277,7 @@ test.describe("Storage management", () => {
     ]);
   });
 
-  test("Enable, Disable and Remove confirmation cards stay compact and centered", async ({
+  test("[Task64.3] Enable, Disable and Remove confirmation cards stay compact and centered", async ({
     page,
   }) => {
     await resetStorage(page);
@@ -1351,7 +1351,7 @@ test.describe("Storage management", () => {
     { scheme: "light", width: 1440, height: 900 },
     { scheme: "dark", width: 390, height: 520 },
   ] as const) {
-    test(`lifecycle feedback keeps confirmation and inventory steady at ${scenario.width}px (${scenario.scheme})`, async ({
+    test(`[Task64.3] lifecycle feedback keeps confirmation and inventory steady at ${scenario.width}px (${scenario.scheme})`, async ({
       page,
     }) => {
       await resetStorage(page);
@@ -1414,7 +1414,8 @@ test.describe("Storage management", () => {
         const card = page.getByRole(decision.role, {
           name: `${decision.title} OpenList 媒体`,
         });
-        const confirm = card.getByRole("button", { name: decision.label });
+        const confirm = card.locator(".mf-storage-lifecycle-confirm");
+        const pendingLabel = decision.label.replace("确认", "正在");
         const snapshot = () =>
           card.evaluate((element) => {
             const sample = (node: Element) => {
@@ -1483,6 +1484,7 @@ test.describe("Storage management", () => {
           detail.release();
 
           await expect(confirm).toBeEnabled();
+          await expect(confirm).toHaveAccessibleName(decision.label);
           await expect(card.getByText("当前位置")).toBeVisible();
           await confirm.focus();
           const ready = await snapshot();
@@ -1492,6 +1494,10 @@ test.describe("Storage management", () => {
           await expect(
             card.getByRole("button", { name: "取消" }),
           ).toBeDisabled();
+          await expect(confirm).not.toHaveAttribute("aria-busy");
+          expect(await snapshot()).toEqual(ready);
+          await expect(confirm).toHaveAccessibleName(pendingLabel);
+          await expect(confirm).toHaveAttribute("aria-busy", "true");
           expect(await snapshot()).toEqual(ready);
           await expect(more).toHaveText("更多");
           await expect(more).not.toHaveAttribute("aria-disabled");
@@ -1503,6 +1509,8 @@ test.describe("Storage management", () => {
           const toast = page.getByText(decision.toast, { exact: true });
           await expect(toast).toBeVisible();
           await expect(card).toHaveCount(0);
+          if (decision.after !== null) await expect(more).toBeFocused();
+          await expectWithinViewport(page, toast);
           await expect.poll(() => readingList).toBe(true);
           // Let the normal delayed progress cue's reveal window elapse.
           await page.waitForTimeout(500);
@@ -1539,7 +1547,7 @@ test.describe("Storage management", () => {
     });
   }
 
-  test("starts the removal fade two seconds after confirmation with only an upper-right warning", async ({
+  test("[Task64.3] removal stays steady until eight seconds and shows only the timeout notice after exit", async ({
     page,
   }) => {
     await resetStorage(page);
@@ -1560,7 +1568,7 @@ test.describe("Storage management", () => {
     const columns = page.getByRole("columnheader");
     const headers = await columns.allTextContents();
     const neighborTop = (await neighbor.boundingBox())!.y;
-    const warning = page.getByText("结果暂未确认，请刷新页面核对。");
+    const warning = page.getByText("操作超时，请以实际页面为准");
     const paused = await page.addStyleTag({
       content:
         ".mf-modal-layer-exiting > .mf-modal-backdrop { animation-play-state: paused; }",
@@ -1582,14 +1590,21 @@ test.describe("Storage management", () => {
     try {
       await confirm.click({ force: true });
       await expect.poll(() => writes).toBe(1);
-      await page.clock.runFor(1999);
+      await page.clock.runFor(499);
+      await expect(confirm).toBeVisible();
+      await expect(confirm).not.toHaveAttribute("aria-busy");
+      await page.clock.runFor(1);
+      await expect(
+        remove.getByRole("button", { name: "正在移除" }),
+      ).toHaveAttribute("aria-busy", "true");
+      await page.clock.runFor(7_499);
       await expect(remove).toBeVisible();
       await expect(remove.getByRole("alert")).toHaveCount(0);
       await expect(warning).toHaveCount(0);
       await expect(page.locator(".mf-modal-layer-exiting")).toHaveCount(0);
       await page.clock.runFor(1);
       await expect(page.locator(".mf-modal-layer-exiting")).toHaveCount(1);
-      await expect(warning).toBeVisible();
+      await expect(warning).toHaveCount(0);
       expect((await neighbor.boundingBox())!.y).toBe(neighborTop);
     } finally {
       finishWrite();
@@ -1598,6 +1613,9 @@ test.describe("Storage management", () => {
     }
 
     await expect(remove).toHaveCount(0);
+    await expect(warning).toBeVisible();
+    await expectWithinViewport(page, warning);
+    await expect(more).toBeFocused();
     await expect(row.getByText("已启用", { exact: true })).toBeVisible();
     expect(await columns.allTextContents()).toEqual(headers);
     expect((await neighbor.boundingBox())!.y).toBe(neighborTop);
@@ -1609,7 +1627,7 @@ test.describe("Storage management", () => {
     expect(writes).toBe(1);
   });
 
-  test("lifecycle feedback reveals the disabled status after the card has faded", async ({
+  test("[Task64.3] lifecycle feedback reveals the disabled status after the card has faded", async ({
     page,
   }) => {
     await resetStorage(page);
@@ -1637,8 +1655,8 @@ test.describe("Storage management", () => {
       /\/api\/operations\/storage-management\/inventory.*$/,
     );
     await card.getByRole("button", { name: "确认停用" }).click();
-    await expect(page.getByText("已停用「OpenList 媒体」。")).toBeVisible();
     expect((await readback).ok()).toBe(true);
+    await expect(page.getByText("已停用「OpenList 媒体」。")).toHaveCount(0);
     // Hold the exit past the normal animation length while the list rereads.
     await page.waitForTimeout(250);
     await expect(card).toHaveCount(1);
@@ -1647,6 +1665,7 @@ test.describe("Storage management", () => {
     await expect(page.getByText(/正在更新清单/)).toHaveCount(0);
     await paused.evaluate((style) => (style as HTMLStyleElement).remove());
     await expect(card).toHaveCount(0);
+    await expect(page.getByText("已停用「OpenList 媒体」。")).toBeVisible();
     await expect(row.getByText("已停用", { exact: true })).toBeVisible();
     expect(writes).toEqual(["/api/storages/openlist-media/disable"]);
   });
@@ -1655,9 +1674,9 @@ test.describe("Storage management", () => {
     { scheme: "light", width: 390 },
     { scheme: "dark", width: 320 },
   ] as const) {
-    test(`lifecycle card wraps a long current location at ${scenario.width}px (${scenario.scheme})`, async ({
+    test(`[Task64.3] lifecycle card wraps a long current location at ${scenario.width}px (${scenario.scheme})`, async ({
       page,
-    }) => {
+    }, testInfo) => {
       await resetStorage(page);
       await page.setViewportSize({ width: scenario.width, height: 520 });
       await selectStoredScheme(page, scenario.scheme);
@@ -1729,7 +1748,10 @@ test.describe("Storage management", () => {
       ).toBeVisible();
       await expect(remove.getByRole("button", { name: "取消" })).toBeVisible();
       await page.screenshot({
-        path: `test-results/storage-lifecycle-${scenario.scheme}-${scenario.width}.png`,
+        animations: "disabled",
+        path: testInfo.outputPath(
+          `storage-lifecycle-${scenario.scheme}-${scenario.width}.png`,
+        ),
       });
       await remove.getByRole("button", { name: "取消" }).click();
     });
@@ -1739,7 +1761,7 @@ test.describe("Storage management", () => {
     { scheme: "light", width: 390 },
     { scheme: "dark", width: 320 },
   ] as const) {
-    test(`blocking lifecycle references wrap at ${scenario.width}px (${scenario.scheme})`, async ({
+    test(`[Task64.3] blocking lifecycle references wrap at ${scenario.width}px (${scenario.scheme})`, async ({
       page,
     }) => {
       await resetStorage(page);

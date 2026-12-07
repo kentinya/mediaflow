@@ -8,17 +8,23 @@ import { startCardOpening } from "../../shared/ui/card-opening";
 
 export const STORAGE_FORM_TIMEOUT = "操作超时，请以实际页面为准";
 
-type StorageFormResult = Exclude<
+type TerminalReceipt = Exclude<
   StorageSubmissionReceipt,
   { state: "UNRESOLVED" }
 >;
 
-export function waitForStorageForm(
+export function waitForStorageSubmission<T>(
   principal: string,
-  command: StorageFormSubmission,
+  submissionId: string,
+  attempt: (
+    signal: AbortSignal,
+    submit: (
+      send: () => Promise<StorageSubmissionReceipt>,
+    ) => Promise<TerminalReceipt>,
+  ) => Promise<TerminalReceipt | T>,
   onSlow: () => void,
   onResult: (
-    result: StorageFormResult | "timeout",
+    result: TerminalReceipt | T | "timeout",
     reconciled: boolean,
   ) => void,
 ) {
@@ -30,35 +36,42 @@ export function waitForStorageForm(
   };
   let reconciled = false;
   const wait = startCardOpening(
-    () =>
-      new Promise<StorageFormResult>((resolve) => {
-        if (reconciliation.signal.aborted) return;
-        const accept = (
-          receipt: StorageSubmissionReceipt,
-          fromRead = false,
-        ) => {
-          if (reconciliation.signal.aborted || receipt.state === "UNRESOLVED")
-            return;
-          reconciled = fromRead;
-          stopPoll();
-          resolve(receipt);
-        };
-        const poll = async () => {
-          accept(
-            await readStorageFormSubmission(
-              principal,
-              command.submissionId,
-              reconciliation.signal,
-            ),
-            true,
-          );
-          if (!reconciliation.signal.aborted)
-            pollTimer = setTimeout(() => void poll(), 1000);
-        };
-        pollTimer = setTimeout(() => void poll(), 850);
-        // The read may be cancelled; the final click already authorized the write.
-        void submitStorageForm(principal, command).then(accept);
-      }),
+    (signal) =>
+      attempt(
+        signal,
+        (send) =>
+          new Promise<TerminalReceipt>((resolve) => {
+            if (signal.aborted) return;
+            const accept = (
+              receipt: StorageSubmissionReceipt,
+              fromRead = false,
+            ) => {
+              if (
+                reconciliation.signal.aborted ||
+                receipt.state === "UNRESOLVED"
+              )
+                return;
+              reconciled = fromRead;
+              stopPoll();
+              resolve(receipt);
+            };
+            const poll = async () => {
+              accept(
+                await readStorageFormSubmission(
+                  principal,
+                  submissionId,
+                  reconciliation.signal,
+                ),
+                true,
+              );
+              if (!reconciliation.signal.aborted)
+                pollTimer = setTimeout(() => void poll(), 1000);
+            };
+            pollTimer = setTimeout(() => void poll(), 850);
+            // Once sent, the write can finish independently of the browser window.
+            void send().then(accept);
+          }),
+      ),
     onSlow,
     (result) => {
       stopPoll();
@@ -69,4 +82,19 @@ export function waitForStorageForm(
     stopPoll();
     wait.cancel();
   };
+}
+
+export function waitForStorageForm(
+  principal: string,
+  command: StorageFormSubmission,
+  onSlow: () => void,
+  onResult: (result: TerminalReceipt | "timeout", reconciled: boolean) => void,
+) {
+  return waitForStorageSubmission<never>(
+    principal,
+    command.submissionId,
+    (_signal, submit) => submit(() => submitStorageForm(principal, command)),
+    onSlow,
+    onResult,
+  );
 }

@@ -10,7 +10,7 @@
  * `/api/storages*`; no recursive Storage read, scan, Provider call,
  * Job/Task or mutation happens on load or paging. Copy,
  * full typed form; state and removal changes use centered confirmation cards
- * with exact-target read-back for uncertain results.
+ * with original-request evidence for uncertain results.
  */
 
 import {
@@ -72,23 +72,18 @@ import {
   fetchStorageAuthority,
   fetchStorageDetail,
   fetchStorageInventory,
-  setStorageEnabled,
-  removeStorage,
+  submitStorageLifecycle,
 } from "../../shared/api/api-client";
 import {
   StorageManagementApiError,
   type StorageSaveAuthority,
 } from "../../shared/api/api-client";
-import type { AutomationMutationFailureDetails } from "../../shared/api/api-client";
 import { useConfirmedStorageExit } from "./confirmed-storage-exit";
 import {
   STORAGE_FORM_TIMEOUT,
   waitForStorageForm,
+  waitForStorageSubmission,
 } from "./storage-form-feedback";
-import {
-  STORAGE_RECEIPT_PENDING,
-  useStorageReceiptCheck,
-} from "./storage-receipt-check";
 import {
   STORAGE_INVENTORY_QUERY_KEY,
   storageInventoryQueryOptions,
@@ -129,37 +124,42 @@ function activeMatchesAuthority(
   );
 }
 
+const LIFECYCLE_LABELS = {
+  enable: "启用",
+  disable: "停用",
+  remove: "移除",
+} as const;
+
 function lifecycleFailureMessage(
-  action: "copy" | "toggle" | "remove",
+  target: StorageLifecycleTarget,
   code: string,
-  details?: AutomationMutationFailureDetails,
 ): string {
-  const label =
-    action === "copy" ? "复制" : action === "remove" ? "移除" : "状态变更";
-  if (code === "configuration_credential_missing") {
-    return `${label}未完成：${details?.nextAction ?? "请补齐部署凭据并重新加载服务环境后再操作。"}`;
+  const label = LIFECYCLE_LABELS[target];
+  switch (code) {
+    case "storage_disable_referenced":
+      return "未停用：仍有启用的库引用此存储。请先改绑或停用对应库，再重新确认。";
+    case "configuration_object_referenced":
+      return "未移除：仍有库引用此存储。请先解除全部引用，再重新确认。";
+    case "storage_not_found":
+      return `未${label}：该存储已被移除。`;
+    case "forbidden":
+      return `未${label}：当前账号没有管理并激活存储配置的权限。`;
+    case "configuration_unavailable":
+      return `未${label}：当前配置不可用。请在系统设置中检查后再操作。`;
+    case "storage_validation_failed":
+      return `未${label}：配置校验未通过。请修正当前配置后再操作。`;
+    case "storage_persistence_failed":
+      return `未${label}：配置写入失败。请检查配置存储后再操作。`;
+    case "storage_runtime_failed":
+      return `未${label}：运行配置无法切换。请检查系统设置后再操作。`;
+    case "configuration_version_conflict":
+    case "storage_enable_stale":
+    case "storage_disable_stale":
+    case "storage_remove_stale":
+      return `未${label}：当前配置已变化。请从清单重新打开确认。`;
+    default:
+      return `未${label}：命令未生效。请从清单重新打开确认。`;
   }
-  if (code === "storage_disable_referenced") {
-    return "停用未完成：仍有已启用的库使用此存储，当前 Active 没有变化。请先在文件或媒体库中改绑或停用对应库，再重新读取并确认。";
-  }
-  if (code === "storage_referenced") {
-    return "移除未完成：仍有库引用此存储，包括已停用的库；当前配置和物理文件没有变化。请先解除全部引用，再重新读取并确认。";
-  }
-  if (code.endsWith("_stale")) {
-    return `${label}未完成：当前存储或 Active 已变化，本次没有保存。请先读取当前状态，重新核对后再确认。`;
-  }
-  if (code === "storage_storage_check_failed") {
-    const dependency =
-      details?.affectedStorageName ?? details?.affectedStorageId ?? "相关存储";
-    return `${label}未完成：存储「${dependency}」的只读连接/读取检查未通过，当前配置没有变化。请修复挂载、权限或凭据引用后重新读取。`;
-  }
-  if (code === "forbidden") {
-    return `${label}未完成：当前账号没有管理并激活存储配置的权限，未执行任何更改。`;
-  }
-  if (code === "unauthorized") {
-    return `${label}未完成：登录状态已失效，未执行任何更改；请重新登录。`;
-  }
-  return `${label}未完成：当前配置没有变化。请重新读取当前状态，确认后再操作。`;
 }
 
 /**
@@ -910,6 +910,7 @@ function StorageLifecycleConfirmCard({
   error,
   needsVerify,
   busy,
+  progress,
   closing: cancelling,
   onExitFinished,
   onConfirm,
@@ -931,6 +932,7 @@ function StorageLifecycleConfirmCard({
   readonly error: string | null;
   readonly needsVerify: boolean;
   readonly busy: boolean;
+  readonly progress: boolean;
   readonly closing: boolean;
   readonly onExitFinished: (() => void) | null;
   readonly onConfirm: () => void;
@@ -976,6 +978,7 @@ function StorageLifecycleConfirmCard({
       : target === "disable"
         ? "确认停用"
         : "确认启用";
+  const progressLabel = `正在${LIFECYCLE_LABELS[target]}`;
   // The compact opening names the intended operation; whether an already
   // read reference list blocks it is only known after the read settles.
   const openingTitle =
@@ -1070,14 +1073,28 @@ function StorageLifecycleConfirmCard({
             </button>
             <button
               type="button"
-              className={`mf-button mf-storage-lifecycle-confirm ${action === "remove" ? "mf-button-danger" : "mf-button-primary"}`}
+              className={`mf-button mf-storage-lifecycle-confirm mf-storage-form-submit ${action === "remove" ? "mf-button-danger" : "mf-button-primary"}`}
               disabled={confirmUnavailable}
               aria-disabled={confirmLocked || undefined}
+              aria-busy={progress || undefined}
+              aria-label={progress ? progressLabel : confirmLabel}
+              data-pending={progress || undefined}
               onClick={() => {
                 if (!confirmLocked) onConfirm();
               }}
             >
-              {confirmLabel}
+              <span
+                className="mf-storage-form-submit-labels"
+                aria-hidden="true"
+              >
+                <span className="mf-storage-form-submit-idle">
+                  {confirmLabel}
+                </span>
+                <span className="mf-storage-form-submit-progress">
+                  <span className="mf-storage-form-submit-spinner" />
+                  {progressLabel}
+                </span>
+              </span>
             </button>
           </>
         )
@@ -1882,9 +1899,14 @@ export function StorageManagementPage() {
   const lifecycleInvokerRef = useRef<HTMLElement | null>(null);
   const lifecycleOpeningCancelRef = useRef<(() => void) | null>(null);
   const lifecycleRequestRef = useRef(0);
-  useEffect(
+  const lifecycleWaiting = useRef<(() => void) | null>(null);
+  const [lifecycleProgress, setLifecycleProgress] = useState(false);
+  useLayoutEffect(
     () => () => {
       lifecycleRequestRef.current += 1;
+      lifecycleOpeningCancelRef.current?.();
+      lifecycleWaiting.current?.();
+      lifecycleWaiting.current = null;
     },
     [token],
   );
@@ -1903,6 +1925,7 @@ export function StorageManagementPage() {
     readonly messages: readonly string[];
     readonly warning: boolean;
     readonly timeout: boolean;
+    readonly corner: boolean;
   } | null>(null);
   const storageToastSequenceRef = useRef(0);
   // The one row this page published, bound to the exact successor Active.
@@ -1942,13 +1965,19 @@ export function StorageManagementPage() {
   );
 
   const showStorageToast = useCallback(
-    (message: string | readonly string[], warning = false, timeout = false) => {
+    (
+      message: string | readonly string[],
+      warning = false,
+      timeout = false,
+      corner = false,
+    ) => {
       storageToastSequenceRef.current += 1;
       setStorageToast({
         sequence: storageToastSequenceRef.current,
         messages: typeof message === "string" ? [message] : message,
         warning,
         timeout,
+        corner,
       });
     },
     [],
@@ -2029,17 +2058,6 @@ export function StorageManagementPage() {
     () => (shownInventory === null ? [] : toRowItem(shownInventory)),
     [shownInventory],
   );
-  useLayoutEffect(() => {
-    const motion = removalMotionRef.current;
-    if (
-      motion !== null &&
-      (motion.principalId !== token ||
-        motion.after !== afterCursor ||
-        motion.apply())
-    ) {
-      removalMotionRef.current = null;
-    }
-  }, [rows, afterCursor, token]);
   const captureInventoryPage = useCallback(
     (principalId: string) =>
       inventory === null
@@ -2066,6 +2084,30 @@ export function StorageManagementPage() {
     inventoryQuery.error instanceof StorageManagementApiError &&
     (inventoryQuery.error.category === "unavailable" ||
       inventoryQuery.error.category === "malformed");
+  useLayoutEffect(() => {
+    const motion = removalMotionRef.current;
+    if (motion === null) return;
+    if (motion.principalId !== token || motion.after !== afterCursor) {
+      removalMotionRef.current = null;
+    } else if (
+      heldLifecyclePage === null &&
+      !awaitingInventory &&
+      !inventoryQuery.isFetching &&
+      !inventoryQuery.isError &&
+      inventory?.available
+    ) {
+      motion.apply();
+      removalMotionRef.current = null;
+    }
+  }, [
+    heldLifecyclePage,
+    inventory,
+    inventoryQuery.isFetching,
+    inventoryQuery.isError,
+    awaitingInventory,
+    afterCursor,
+    token,
+  ]);
   const shownPageFailure = retainedPageFailure && heldInventory === null;
   // A mark is bound to the exact successor Active, so it never carries onto a
   // later page or a different snapshot. It is spent on the reread result that
@@ -2113,15 +2155,6 @@ export function StorageManagementPage() {
       }),
     [queryClient],
   );
-  const onRestoredReceipts = useCallback(
-    (messages: readonly string[]) => {
-      showStorageToast(messages);
-      refreshInventoryAuthority();
-    },
-    [showStorageToast, refreshInventoryAuthority],
-  );
-  const submitWithReceipt = useStorageReceiptCheck(token, onRestoredReceipts);
-
   const activeDetailIntent =
     detailIntent !== null && detailIntent.principalId === token
       ? detailIntent
@@ -2167,7 +2200,8 @@ export function StorageManagementPage() {
   // timeout and settled stages are the same card and mount as soon as they are
   // reported.
   const lifecycleRevealed = lifecycle?.revealed === true;
-  const lifecycleVisible = lifecycle !== null;
+  const lifecycleVisible =
+    lifecycle !== null && lifecycle.principalId === token;
   const detailOpeningPhase: "loading" | "ready" | "failed" | "timeout" =
     detailRead.phase === "reading" ? "loading" : detailRead.phase;
   const detailVisible = activeDetailIntent !== null;
@@ -2596,21 +2630,27 @@ export function StorageManagementPage() {
   );
 
   const lifecycleReturnFocus = useCallback(
-    (action: StorageLifecycleConfirmationAction, item: StorageRowItem) => {
+    (
+      action: StorageLifecycleConfirmationAction,
+      item: StorageRowItem,
+      removing = false,
+    ) => {
       const row = document
         .getElementById(`mf-view-storage-${item.id}`)
         ?.closest("tr");
+      const neighbors = [
+        row?.nextElementSibling,
+        row?.previousElementSibling,
+      ].flatMap((neighbor) => {
+        const view = neighbor?.querySelector<HTMLElement>(
+          "[id^='mf-view-storage-']",
+        );
+        return view ? [view.id] : [];
+      });
       const entries =
-        action === "toggle"
-          ? [`mf-more-storage-${item.id}`]
-          : [row?.nextElementSibling, row?.previousElementSibling].flatMap(
-              (neighbor) => {
-                const view = neighbor?.querySelector<HTMLElement>(
-                  "[id^='mf-view-storage-']",
-                );
-                return view === null || view === undefined ? [] : [view.id];
-              },
-            );
+        action === "remove" && removing
+          ? neighbors
+          : [`mf-more-storage-${item.id}`, ...neighbors];
       return () => {
         const entry = entries
           .map((id) => document.getElementById(id))
@@ -2630,44 +2670,10 @@ export function StorageManagementPage() {
   const completeLifecycleExit = useCallback((returnFocus: () => void) => {
     lifecycleFocusAfterCloseRef.current = returnFocus;
     setLifecycle(null);
+    setLifecycleProgress(false);
     setLifecyclePresentation(null);
     lifecycleInvokerRef.current = null;
   }, []);
-
-  const finishLifecycle = useCallback(
-    async (message: string, warning = false) => {
-      const current = lifecycle;
-      if (current === null) return;
-      const returnFocus = lifecycleReturnFocus(current.action, current.item);
-      showStorageToast(message, warning);
-      const removing = current.action === "remove" && !warning;
-      const motion = removing ? captureRemovalMotion(current.item.id) : null;
-      if (motion !== null) {
-        removalMotionRef.current = {
-          principalId: current.principalId,
-          after: afterCursor,
-          apply: motion,
-        };
-      }
-      setLifecyclePresentation((presentation) => ({
-        // Read back in parallel without changing the list behind the fade.
-        retainedPage:
-          presentation?.retainedPage ??
-          captureInventoryPage(current.principalId),
-        complete: () => completeLifecycleExit(returnFocus),
-      }));
-      if (!warning) await refreshInventoryAuthority();
-    },
-    [
-      lifecycle,
-      afterCursor,
-      captureInventoryPage,
-      completeLifecycleExit,
-      refreshInventoryAuthority,
-      showStorageToast,
-      lifecycleReturnFocus,
-    ],
-  );
 
   const closeLifecycle = useCallback(() => {
     if (lifecycle?.busy) return;
@@ -2703,94 +2709,169 @@ export function StorageManagementPage() {
     lifecycleExit,
   ]);
 
-  const confirmLifecycle = useCallback(() => {
+  const confirmLifecycle = () => {
     if (
+      token === null ||
       lifecycle?.authority == null ||
       lifecycle.detail === null ||
       lifecycle.busy ||
+      lifecycleWaiting.current !== null ||
       lifecyclePresentation?.complete != null
     )
       return;
+
     const { action, authority, item, target } = lifecycle;
     const requestId = lifecycleRequestRef.current;
+    const generation = authStore.getGeneration();
+    const current = () =>
+      lifecycleRequestRef.current === requestId &&
+      authStore.getGeneration() === generation;
+    const retainedPage = captureInventoryPage(token);
+    const label = LIFECYCLE_LABELS[target];
     setLifecycle({ ...lifecycle, busy: true });
-    submitWithReceipt<
-      | { readonly removed: { readonly id: string } }
-      | { readonly activeRevisionId: string }
-    >(
-      {
-        storageId: item.id,
-        authority,
-        target:
-          action === "remove"
-            ? { kind: "remove" }
-            : { kind: "toggle", enabled: target === "enable" },
-      },
-      () =>
-        action === "remove"
-          ? removeStorage(token, { storageId: item.id, authority })
-          : setStorageEnabled(token, {
-              storageId: item.id,
-              enabled: target === "enable",
-              authority,
-            }),
-      (outcome, released) => {
-        const current = !released && lifecycleRequestRef.current === requestId;
-        const present = (message: string, warning = false) => {
-          if (current) void finishLifecycle(message, warning);
-          else {
-            showStorageToast(message, warning);
-            void refreshInventoryAuthority();
-          }
+    setLifecyclePresentation({ retainedPage, complete: null });
+    removalMotionRef.current = null;
+
+    const present = (
+      message: string,
+      outcome: "success" | "refused" | "not-submitted" | "timeout" | "login",
+      refresh = false,
+      removing = false,
+    ) => {
+      const returnFocus = lifecycleReturnFocus(action, item, removing);
+      const motion = removing ? captureRemovalMotion(item.id) : null;
+      if (motion !== null) {
+        removalMotionRef.current = {
+          principalId: token,
+          after: afterCursor,
+          apply: motion,
         };
-        if (outcome.kind === "pending") {
-          present(STORAGE_RECEIPT_PENDING, true);
-          return;
+      }
+      setLifecyclePresentation({
+        retainedPage,
+        complete: () => {
+          completeLifecycleExit(returnFocus);
+          if (!current()) return;
+          if (outcome === "login") {
+            authStore.setEntryNotice({
+              kind: "warning",
+              title: "登录已过期",
+              message: "本次未执行。",
+              nextAction: "请重新登录后，从存储清单重新选择操作。",
+            });
+            authRejected();
+          } else {
+            showStorageToast(
+              message,
+              outcome !== "success",
+              outcome === "timeout",
+              true,
+            );
+          }
+        },
+      });
+      if (refresh) void inventoryQuery.refetch({ cancelRefetch: true });
+    };
+
+    const submissionId = newRequestId();
+    if (submissionId === null) {
+      present(
+        `未${label}：本次未提交。请重新打开页面后再操作。`,
+        "not-submitted",
+      );
+      return;
+    }
+    let sent = false;
+    const cancel = waitForStorageSubmission(
+      token,
+      submissionId,
+      async (signal, submit) => {
+        const authorityRead: FetchLike = (url, init) =>
+          fetch(url, { ...init, signal, cache: "no-store" });
+        const latest = await fetchStorageAuthority(token, authorityRead);
+        if (signal.aborted || !current()) return "unavailable" as const;
+        if (!latest.ok) {
+          if (latest.status === 401) return "login" as const;
+          if (latest.status === 403) return "forbidden" as const;
+          return "unavailable" as const;
         }
-        if (outcome.kind === "verified") {
-          present(outcome.proof.message);
-          return;
-        }
-        const { result } = outcome;
-        if (result.ok) {
+        if (!sameFormValue(latest.model, authority)) return "stale" as const;
+        return submit(() => {
+          sent = true;
+          return submitStorageLifecycle(token, {
+            submissionId,
+            storageId: item.id,
+            authority,
+            operation: target,
+          });
+        });
+      },
+      () => {
+        if (current()) setLifecycleProgress(true);
+      },
+      (result, reconciled) => {
+        unsubscribe();
+        lifecycleWaiting.current = null;
+        if (!current()) return;
+        if (result === "unavailable" || (result === "timeout" && !sent)) {
           present(
-            action === "remove"
-              ? `已移除「${item.name}」的配置。`
-              : `已${item.enabled ? "停用" : "启用"}「${item.name}」。`,
+            `未${label}：无法读取最新配置，本次未提交。请稍后重新打开确认。`,
+            "not-submitted",
           );
-          return;
+        } else if (result === "stale") {
+          present(
+            `未${label}：当前配置已变化，本次未提交。请从清单重新打开确认。`,
+            "not-submitted",
+            true,
+          );
+        } else if (result === "timeout") {
+          present(STORAGE_FORM_TIMEOUT, "timeout");
+        } else if (
+          result === "login" ||
+          (typeof result !== "string" &&
+            result.state === "NOT_COMMITTED" &&
+            result.code === "unauthorized")
+        ) {
+          present("", "login");
+        } else if (result === "forbidden") {
+          present(
+            lifecycleFailureMessage(target, "forbidden"),
+            "not-submitted",
+          );
+        } else if (result.state === "COMMITTED") {
+          const message = result.currentChanged
+            ? "已核对：本次提交曾生效，当前配置已变更。"
+            : reconciled
+              ? "已核对：本次提交已生效。"
+              : action === "remove"
+                ? `已移除「${item.name}」的配置。`
+                : `已${label}「${item.name}」。`;
+          present(
+            message,
+            "success",
+            true,
+            action === "remove" && !result.currentChanged,
+          );
+        } else {
+          const code =
+            result.state === "NOT_COMMITTED"
+              ? result.code
+              : "submission_mismatch";
+          present(lifecycleFailureMessage(target, code), "refused", true);
         }
-        const message = lifecycleFailureMessage(
-          action,
-          result.code,
-          result.details,
-        );
-        if (!current) {
-          present(message, true);
-          return;
-        }
-        setLifecycle((previous) =>
-          previous === null
-            ? null
-            : {
-                ...previous,
-                busy: false,
-                error: message,
-                needsVerify: result.code.includes("stale"),
-              },
-        );
-        void refreshInventoryAuthority();
       },
     );
-  }, [
-    lifecycle,
-    lifecyclePresentation,
-    submitWithReceipt,
-    token,
-    finishLifecycle,
-    showStorageToast,
-    refreshInventoryAuthority,
-  ]);
+    const unsubscribe = authStore.subscribe(() => {
+      if (!current()) {
+        lifecycleWaiting.current?.();
+        lifecycleWaiting.current = null;
+      }
+    });
+    lifecycleWaiting.current = () => {
+      cancel();
+      unsubscribe();
+    };
+  };
 
   const verifyLifecycle = useCallback(() => {
     if (lifecycle === null || lifecycle.reading) return;
@@ -3121,6 +3202,7 @@ export function StorageManagementPage() {
                   error={lifecycle.error}
                   needsVerify={lifecycle.needsVerify}
                   busy={lifecycle.busy}
+                  progress={lifecycleProgress}
                   closing={lifecycleExit.closing}
                   onExitFinished={lifecyclePresentation?.complete ?? null}
                   onConfirm={() => {
@@ -3291,7 +3373,7 @@ export function StorageManagementPage() {
       </AuthorizedReadBoundary>
       {token !== null && storageToast !== null && (
         <div
-          className={`mf-storage-success-feedback${storageToast.timeout ? " is-timeout" : ""}`}
+          className={`mf-storage-success-feedback${storageToast.timeout || storageToast.corner ? " is-corner" : ""}`}
           aria-live="polite"
         >
           {storageToast.messages.map((message) => (
@@ -3305,7 +3387,11 @@ export function StorageManagementPage() {
               ) : (
                 <>
                   <span aria-hidden="true">
-                    {storageToast.warning ? "!" : "✓"}
+                    {storageToast.warning
+                      ? storageToast.corner
+                        ? "×"
+                        : "!"
+                      : "✓"}
                   </span>
                   <span>{message}</span>
                 </>
