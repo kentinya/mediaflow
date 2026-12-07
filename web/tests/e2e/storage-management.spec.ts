@@ -2226,7 +2226,7 @@ test.describe("Storage management", () => {
     ).toBeFocused();
   });
 
-  test("add publishes one checked Active successor and refreshes the inventory", async ({
+  test("[Task64.2] add publishes one checked Active successor and refreshes the inventory", async ({
     page,
   }) => {
     await resetStorage(page);
@@ -2261,6 +2261,9 @@ test.describe("Storage management", () => {
 
     expect(posts).toHaveLength(1);
     expect(posts[0]).toEqual({
+      submissionId: expect.stringMatching(
+        /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,
+      ),
       expectedRevisionId: "storage-active-rev-e2e-001",
       expectedVersion: 2,
       expectedDigest: "e2e-digest-3",

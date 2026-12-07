@@ -7,7 +7,7 @@
 Task ID: 64.2
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
@@ -98,15 +98,11 @@ Planner / Reviewer: B
 
 ## Developer Completion Report
 
-- 收卡时保留提交按钮已有状态，退场结束后由 `closeDrawer` 清除；仅留卡拒绝立即恢复按钮。未改请求、等待时限、退场或清单接入。
-- 深色桌面 1276×858、浅色 390×520 的真实添加慢保存截图显示：退场中「保存」透明度为 0，「正在保存」为 1，转圈仍在；
-  成功提示与高亮行在退场后出现。首次截图脚本的样式插入被 CSP 拒绝，改用浏览器动画 API 取样后两个视口均验证通过。
-- 两套 Playwright 的 `[Task64.2]` 各 13 项通过，覆盖添加／编辑／复制慢保存退场、快回执不显示进度、减动效、留卡拒绝和原回归。
-  四个指定 Vitest 文件分组共 191 项通过；TypeScript、ESLint、Prettier、构建、治理及差异检查通过。Vite 仍有大 chunk 提示。
-  并行验证按墙钟计共 61 秒，含补充取样。
-- 候选：本提交交 B 审查；加入报告前的源码／测试 Git tree 为 `de8f433b54b4e3d47b78f2221fef2f0f6e7797f7`。
-  本机日志与截图在 `.git/validation-evidence/<本提交完整 SHA>/task-64.2-exit-progress-developer/`。
-  完整固定稿逐帧对照及 T4 门禁待 B 续验。
+- 仅更新既有「添加存储」浏览器回归：在整份 POST 的精确匹配中验证 `submissionId` 为 UUID v4。单次 POST、原 Active 身份、
+  表单字段、无额外权限信息以及清单读回断言保留。产品源码和配置未改；验证使用的生产 Web 资产哈希与上一候选一致。
+- 指定 Playwright 用例 1/1 通过，ESLint、Prettier、治理及差异检查通过。并行验证墙钟 2 秒。
+- 候选：本提交交 B 审查；加入报告前的源码／测试 Git tree 为 `3257bf52e50f508856343a7ac5ace3c461635e87`。
+  本机日志在 `.git/validation-evidence/<本提交完整 SHA>/task-64.2-add-request-developer/`。全量门禁待 B 续验。
 
 ## B Review Result
 
