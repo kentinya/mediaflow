@@ -141,7 +141,7 @@ function lifecycleFailureMessage(
     case "configuration_object_referenced":
       return "未移除：仍有库引用此存储。请先解除全部引用，再重新确认。";
     case "storage_not_found":
-      return `未${label}：该存储已被移除。`;
+      return `${label}未完成：清单中已没有该存储，请查看更新后的清单。`;
     case "forbidden":
       return `未${label}：当前账号没有管理并激活存储配置的权限。`;
     case "configuration_unavailable":
@@ -156,7 +156,7 @@ function lifecycleFailureMessage(
     case "storage_enable_stale":
     case "storage_disable_stale":
     case "storage_remove_stale":
-      return `未${label}：当前配置已变化。请从清单重新打开确认。`;
+      return `${label}未完成：生效配置已变化，本次未生效。请核对更新后的清单再操作。`;
     default:
       return `未${label}：命令未生效。请从清单重新打开确认。`;
   }

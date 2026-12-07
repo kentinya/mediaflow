@@ -1122,7 +1122,9 @@ test("[Task64.3] the first reopen after a timed-out removal uses the peer's Acti
       failure: { code: "storage_remove_stale" },
     });
     await expect(confirm).toBeEnabled();
-    await expect(page.getByText(/^未移除：|^已移除|^已核对：/)).toHaveCount(0);
+    await expect(
+      page.getByText(/^未移除：|^移除未完成：|^已移除|^已核对：/),
+    ).toHaveCount(0);
     expect(receiptReads).toEqual(originalReads);
     expect(writes).toHaveLength(1);
 
@@ -1439,19 +1441,49 @@ test("[Task64.3] lifecycle feedback finishes the backdrop fade before moving the
   expect(writes).toEqual([`/api/storages/${id}`]);
 });
 
-for (const afterRead of [false, true]) {
-  test(`[Task64.3] a second session removes the target ${afterRead ? "after" : "before"} the confirmation read`, async ({
+for (const race of [
+  {
+    scenario: "removes the target before the confirmation read",
+    suffix: "before-read",
+    name: "确认读取前并发移除",
+    message: "未移除：当前配置已变化，本次未提交。请从清单重新打开确认。",
+  },
+  {
+    scenario: "removes the target after the confirmation read",
+    suffix: "after-read",
+    name: "确认读取后并发移除",
+    message: "移除未完成：清单中已没有该存储，请查看更新后的清单。",
+  },
+  {
+    scenario: "adds another storage after the confirmation read",
+    suffix: "changed-version",
+    name: "确认读取后配置换版",
+    message:
+      "移除未完成：生效配置已变化，本次未生效。请核对更新后的清单再操作。",
+  },
+] as const) {
+  test(`[Task64.3] a second session ${race.scenario}`, async ({
     page,
     browser,
-  }) => {
-    const id = afterRead
-      ? "lifecycle-race-after-read"
-      : "lifecycle-race-before-read";
-    const name = afterRead ? "确认读取后并发移除" : "确认读取前并发移除";
+  }, testInfo) => {
+    const { suffix, name, message } = race;
+    const id = `lifecycle-race-${suffix}`;
+    const peerId = "lifecycle-race-peer";
+    const beforeRead = suffix === "before-read";
+    const missing = suffix === "after-read";
     const secondary = await browser.newContext();
     try {
       const other = await secondary.newPage();
+      if (!beforeRead) {
+        await page.setViewportSize({ width: 390, height: 520 });
+      }
       await prepareStorageForConcurrentChange(page, other, id, name);
+      if (!beforeRead) {
+        await expect(page.locator("html")).toHaveAttribute(
+          "data-appearance-scheme",
+          "dark",
+        );
+      }
       const more = page.getByLabel(`更多操作 ${name}`);
       await more.click();
       await page.getByRole("menuitem", { name: "移除配置" }).click();
@@ -1473,36 +1505,81 @@ for (const afterRead of [false, true]) {
           receiptReads.push(url.searchParams.get("submissionId")!);
       });
       let originalId = "";
-      if (afterRead) {
+      if (beforeRead) {
+        await removeUnreferencedStorage(other, id, name);
+      } else {
         await page.route(`**/api/storages/${id}`, async (route) => {
           originalId = route.request().postDataJSON().submissionId;
-          await removeUnreferencedStorage(other, id, name);
+          if (missing) {
+            await removeUnreferencedStorage(other, id, name);
+          } else {
+            await other.getByRole("button", { name: "+ 添加存储" }).click();
+            await fillLocalCard(other, {
+              id: peerId,
+              name: "并发新增归档盘",
+              rootPath: "/tmp",
+            });
+            await card(other, "添加存储")
+              .getByRole("button", { name: "保存" })
+              .click();
+            await expect(
+              other.getByRole("row").filter({ hasText: peerId }),
+            ).toBeVisible();
+          }
           const rejected = await route.fetch();
-          expect(rejected.status()).toBe(404);
+          expect(rejected.status()).toBe(missing ? 404 : 409);
           expect(await rejected.json()).toMatchObject({
             state: "NOT_COMMITTED",
-            failure: { code: "storage_not_found" },
+            failure: {
+              code: missing ? "storage_not_found" : "storage_remove_stale",
+            },
           });
-          await route.abort("connectionreset");
+          if (missing) await route.abort("connectionreset");
+          else await route.fulfill({ response: rejected });
         });
-      } else {
-        await removeUnreferencedStorage(other, id, name);
       }
-      await confirm.click();
-      await expect(
-        page.getByText(
-          afterRead
-            ? "未移除：该存储已被移除。"
-            : /未移除：当前配置已变化，本次未提交/,
-        ),
-      ).toBeVisible();
-      await expect(remove).toHaveCount(0);
-      await expect(page.getByRole("row").filter({ hasText: id })).toHaveCount(
-        0,
+      const presentation = await page.evaluateHandle(
+        (message) => ({
+          shownWithCard: new Promise<boolean>((resolve) => {
+            const observer = new MutationObserver(() => {
+              const feedback = document.querySelector(
+                ".mf-storage-success-feedback.is-corner",
+              );
+              if (!feedback?.textContent?.includes(message)) return;
+              observer.disconnect();
+              resolve(document.querySelector(".mf-modal-layer") !== null);
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+          }),
+        }),
+        message,
       );
+      await confirm.click();
+      await waitCardDetached(page);
+      const toast = page.getByText(message, { exact: true });
+      await expect(toast).toBeVisible();
+      await expect(toast).toHaveCount(1);
+      expect(await presentation.evaluate((state) => state.shownWithCard)).toBe(
+        false,
+      );
+      const row = page.getByRole("row").filter({ hasText: id });
+      if (beforeRead || missing) {
+        await expect(row).toHaveCount(0);
+      } else {
+        await expect(row).toBeVisible();
+        await expect(
+          page.getByRole("row").filter({ hasText: peerId }),
+        ).toBeVisible();
+      }
       await expect(page.getByText(/^已核对：|^已移除/)).toHaveCount(0);
-      expect(writes).toBe(afterRead ? 1 : 0);
-      expect(receiptReads).toEqual(afterRead ? [originalId] : []);
+      expect(writes).toBe(beforeRead ? 0 : 1);
+      expect(receiptReads).toEqual(missing ? [originalId] : []);
+      if (!beforeRead) {
+        await page.screenshot({
+          animations: "disabled",
+          path: testInfo.outputPath(`refusal-dark-390x520-${suffix}.png`),
+        });
+      }
     } finally {
       await secondary.close();
     }

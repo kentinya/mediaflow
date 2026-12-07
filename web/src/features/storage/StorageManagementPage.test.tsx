@@ -4264,7 +4264,9 @@ describe("Storage lifecycle actions", () => {
         }),
       );
       expect(
-        await screen.findByText(/未(启用|停用)：当前配置已变化/),
+        await screen.findByText(
+          `${target === "enable" ? "启用" : "停用"}未完成：生效配置已变化，本次未生效。请核对更新后的清单再操作。`,
+        ),
       ).toBeVisible();
       expect(card).not.toBeInTheDocument();
       const rowAfter = screen.getByRole("row", { name: /R2 media/ });

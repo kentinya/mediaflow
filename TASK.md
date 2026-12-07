@@ -7,7 +7,7 @@
 Task ID: 64.3
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf
 Difficulty: High
 Test Level: T4
@@ -127,3 +127,16 @@ Slice 重评：结果 1–3 与添加／编辑／复制保留先前验收记录�
   `9694ce560179f2e9fe50377f1224cefce32b851b`。命令、日志、截图和资产摘要在
   `.git/validation-evidence/<本提交完整 SHA>/task-64.3-reopen-current-developer/`。
 - 双会话回归覆盖了清单首页。待 B 独立复验续页、固定稿逐态及 T4。
+
+## Developer 并发拒绝文案修正交接
+
+- 最终写请求明确拒绝后，对象已不存在时提示查看更新后的清单；生效配置换版时明确本次未生效，提示核对清单再操作。确认前零写仍显示「本次未提交」。
+- 真实双会话从「更多 → 移除配置」复验：读取前并发移除发零次 DELETE；读取后同一存储被移除返回
+  `404 / NOT_COMMITTED / storage_not_found`，断线后只核对原回执，读回清单不再显示原行；读取后新增其他存储返回
+  `409 / NOT_COMMITTED / storage_remove_stale`，读回保留目标和新增行。两条明确拒绝各发一次 DELETE，卡片退场后各提示一次，不补成功。
+- Vitest 两文件 149 项、Playwright fixture 9 项、真实 Python／SQLite 13 项通过；指定双会话定向 2 项通过，最终候选重开定向 1 项通过。
+  生产构建、类型、变更文件 ESLint／Prettier、治理与差异检查通过。
+- 修正基于 `0aa65eadc343741aa7023fe783566bd53d242541`；加入本报告前的源码与测试 Git tree 为
+  `cdeef40d492dc91981d27f82ba11169dec6b7200`。命令、固定稿文案、生产资产摘要和暗色 390×520 截图在
+  `.git/validation-evidence/<本提交完整 SHA>/task-64.3-refusal-copy-developer/`。
+- 本轮双会话复验覆盖清单首页；交 B 按真实错误原因独立对照固定稿，并执行完整真实浏览器回归与 T4。
