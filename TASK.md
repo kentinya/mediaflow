@@ -7,7 +7,7 @@
 Task ID: 64.3
 Task Type: SLICE
 Parent Slice: 64
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf
 Difficulty: High
 Test Level: T4
@@ -64,30 +64,38 @@ Planner / Reviewer: B
 ## B Review Result
 
 ```text
-Reviewed: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf..41269af3d619e8c464f398969e2a89687028ab00
+Reviewed: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf..e66aca1795d0387fe9479b8942a670ad7fbc4b11
 Decision: FIX REQUIRED
-Slice Required Outcomes / Surfaces all satisfied: NO
+Slice Required Outcomes / Surfaces all verified: NO
 Next: SAME TASK FIX LOOP
 ```
 
-- **P1／结果 4、AC-02／AC-04：并发移除后，明确拒绝提示缺少下一步。** 管理员确认移除「S3 周转区」，
-  另一会话在最终读取后、写入前先移除了该存储。第一个请求被明确拒绝，卡片退场并读回清单，原行消失；
-  右上角仅出现「未移除：该存储已被移除。」固定稿在对应状态明确指引核对更新后的清单，再决定是否操作。
-  实际提示没有交代该去哪里核对，也未达到约定的提示文案对照。
-- **B 验证：** 生产资产校验通过。真实浏览器定向 5 项通过：目标仍在时首次重开、目标已移除后重开、读回失败后重读、页面刷新及明确回滚。
-  暗色 390×520 的同对象并发拒绝对照未通过；T4 留待修正候选。日志和截图在 Git common dir
-  `validation-evidence/41269af3d619e8c464f398969e2a89687028ab00/task-64.3-b-review/`。
+- **上一轮问题已通过。** 管理员点「更多 → 移除配置 → 确认移除」，另一会话抢先移除同一存储时，卡片退场后只提示一次，
+  指引查看更新后的清单；清单确实不再显示该行。另一会话仅新增存储时，提示本次未生效，读回同时保留原行和新增行。
+  暗色 390×520 两条提示与固定稿一致，各只发一次 DELETE。
+- **AC-02 验收阻塞：完整真实浏览器回归还有两处断言失败。** 管理员点「更多 → 停用」还没确认时，画面只有「确认停用」；
+  旧断言把按钮中为保持宽度而保留的透明等待文字也算入，读成「确认停用正在停用」。
+  管理员滚到「Source → 编辑」，读失败后点「关闭」应回到该行；测试在滚到该行之前记录了页首位置，
+  把 Playwright 为点击入口而产生的滚动算到了关卡上。两处修正都在浏览器用例，不改产品交互。
+- **B 验证：** 真实浏览器 47 通过、2 失败，Task 64.3 的 13 项均通过。停用按钮等待、退场和状态接入按固定稿做了两主题、
+  桌面／390×520／矮窗的截图和连续帧对照。Python 全量 2,393 项（7 跳过、无失败），静态检查、
+  生产资产校验、wheel 和 Docker 发布安全复跑通过。Vitest 和默认浏览器全量提前停止（后者 275 通过）；续页生命周期读回未完成。
+  日志、失败 trace 和截图在 Git common dir 的
+  `validation-evidence/e66aca1795d0387fe9479b8942a670ad7fbc4b11/task-64.3-b-review/`。
 
 ### Developer 修正指导
 
-1. 对照固定稿 `#preview` 的并发拒绝状态，修正 `lifecycleFailureMessage` 中写请求已明确遭拒的提示。
-   服务端确认对象已不存在时，保留明确原因，用「移除未完成：清单中已没有该存储，请查看更新后的清单。」的对应文案；
-   明确版本冲突时采用固定稿的「本次未生效／核对更新后的清单」表达。保持两种真实原因的区别，不把确认前零写的「未提交」或超时结果混进来。
-2. 复用 `storage-dialog.python.spec.ts` 的双会话 `[Task64.3]` 用例，核对退场后提示一次、下一步可见、当前页真实行消失，
-   原请求未生效且未重发。用 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'second session removes the target'`
-   复验，另跑上面的 Web 受影响测试。不改引用、回执、开卡和发布逻辑。
+1. 在 `storage-dialog.python.spec.ts` 的 `aligns View and Lifecycle card surfaces` 中，按按钮顺序核对精确可访问名称；
+   确认按钮未提交时仍核对普通标签可见、等待标签透明。保留尺寸、颜色、焦点、开卡帧和零写请求断言。
+2. 在同文件 `opens complete Add, Edit and Copy forms after closing a failed read` 中，先把实际入口滚入视口，再采样背景；
+   保留失败退场前后几何、滚动、回焦、同入口重开和零写请求断言。
+3. 在 `web/` 对生产资产复验两项：
+   `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'aligns View and Lifecycle card surfaces|opens complete Add, Edit and Copy forms after closing a failed read'`。
+   按现有受影响测试计划交接，B 重跑完整真实浏览器和剩余 T4 门禁。
 
-Slice 重评：结果 1–3 与添加／编辑／复制保留先前验收记录；结果 4 的两条超时重开路径与明确回滚已通过，仍缺并发拒绝后的下一步提示。留在 Task 64.3，不开新 Task，不交 A。
+Slice 重评：结果 1 的清单和结果 3 的独立只读查看保留验收；结果 2 的真实开卡回归需恢复上述两项断言。
+结果 4 的添加／编辑／复制保留验收，生命周期定向 13 项通过；续页读回及完整 T4 尚未验完。
+Slice 64 保持 ACTIVE，留在 Task 64.3，不开新 Task。
 
 ## Developer 修正交接
 
