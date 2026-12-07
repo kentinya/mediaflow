@@ -443,6 +443,94 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual(self.source.read_calls + self.target.read_calls, [])
         self.assertEqual(self.source.mutations + self.target.mutations, [])
 
+    def test_form_receipts_report_sqlite_publication_rollback(self):
+        source_id = "source-storage"
+        marker = self.root / "source" / "incoming" / "kept.mkv"
+        marker.write_bytes(b"unchanged media")
+        active = self.configuration.active()
+        self.assertEqual(self.active_identity()["revisionId"], active.revision_id)
+        binding = self.api._runtime_binding
+        self.assertEqual(binding.snapshot_id, active.revision_id)
+        revisions = self.configuration_repository.list_revisions()
+        audits = self.configuration_repository.list_revision_audits(active.revision_id)
+        authority = {
+            "expectedRevisionId": active.revision_id,
+            "expectedVersion": active.revision_sequence,
+            "expectedDigest": active.digest,
+        }
+        cases = (
+            ("POST", SAVE_ROUTE, self.add_body(storageId="rollback-add")),
+            ("PUT", f"{SAVE_ROUTE}/{source_id}", self.add_body(storageId=source_id)),
+            (
+                "POST",
+                f"{SAVE_ROUTE}/{source_id}/copy",
+                {
+                    **authority,
+                    "candidate": add_body(storageId="rollback-copy", rootPath=str(marker.parent)),
+                },
+            ),
+        )
+        with closing(sqlite3.connect(self.configuration_repository.database_path)) as conn:
+            for method, path, command in cases:
+                with self.subTest(method=method, path=path):
+                    conn.execute("""
+                        CREATE TRIGGER fail_form_activation_audit
+                        BEFORE INSERT ON configuration_change_audits
+                        WHEN NEW.action = 'activate'
+                        BEGIN SELECT RAISE(ABORT, 'fixture activation audit failure'); END
+                    """)
+                    submission_id = str(uuid4())
+                    body = {**command, "submissionId": submission_id}
+                    expected = {
+                        "submissionId": submission_id,
+                        "state": "NOT_COMMITTED",
+                        "failure": {"code": "storage_persistence_failed", "status": 503},
+                    }
+                    try:
+                        self.assertEqual(
+                            request(self.api, path, method=method, body=body), (503, expected)
+                        )
+                        self.assertEqual(
+                            request(
+                                self.api, SUBMISSION_ROUTE, query=f"submissionId={submission_id}"
+                            ),
+                            (200, expected),
+                        )
+                        status, legacy = request(self.api, path, method=method, body=command)
+                        self.assertEqual(
+                            (status, legacy["error"]["code"]), (503, "storage_persistence_failed")
+                        )
+                    finally:
+                        conn.execute("DROP TRIGGER fail_form_activation_audit")
+                    self.assertEqual(
+                        request(self.api, path, method=method, body=body), (503, expected)
+                    )
+                    audit = self.configuration_repository.get_configuration_audit(
+                        StorageSubmission("admin", submission_id).audit_id
+                    )
+                    self.assertEqual(audit.actor, "admin")
+                    self.assertEqual(audit.action, "storage_form_not_committed")
+                    after = audit.safe_after()
+                    self.assertRegex(after["objectChange"].pop("requestDigest"), r"^[0-9a-f]{64}$")
+                    self.assertEqual(
+                        after,
+                        {
+                            "objectChange": {
+                                "storageSubmissionId": submission_id,
+                                "failure": expected["failure"],
+                            }
+                        },
+                    )
+                    self.assertEqual(self.configuration.active(), active)
+                    self.assertEqual(self.configuration_repository.list_revisions(), revisions)
+                    self.assertEqual(
+                        self.configuration_repository.list_revision_audits(active.revision_id),
+                        audits,
+                    )
+                    self.assertIs(self.api._runtime_binding, binding)
+                    self.assertEqual(marker.read_bytes(), b"unchanged media")
+        self.assertEqual(self.source.mutations + self.target.mutations, [])
+
     def test_form_refusals_are_terminal_but_a_failed_publication_without_evidence_is_unknown(self):
         cases = (
             (400, "invalid_request", self.add_body(rootPath="/")),

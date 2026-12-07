@@ -2484,6 +2484,7 @@ class ConfigurationObjectService:
         expected_digest: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
         audit_id: str | None = None,
+        on_rollback: Callable[[], None] | None = None,
         audit_metadata: Mapping[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Publish one explicit copy of an exact Active Storage.
@@ -2609,6 +2610,7 @@ class ConfigurationObjectService:
             actor=actor,
             before_publish=before_publish,
             audit_id=audit_id,
+            on_rollback=on_rollback,
             audit_metadata=audit_metadata,
             expected_revision_id=active.revision_id,
             expected_version=active.revision_sequence or active.version,

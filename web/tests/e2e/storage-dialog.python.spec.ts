@@ -4,7 +4,13 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 import {
   expectRailAboveForm,
@@ -1150,10 +1156,15 @@ test("[Task64.3] the first reopen after a timed-out removal uses the peer's Acti
   }
 });
 
-test("[Task64.3] SQLite publication rollback closes Remove with the known failure", async ({
-  page,
-  request,
-}, testInfo) => {
+const failActivationAudit = `
+  CREATE TRIGGER fail_storage_activation_audit
+  BEFORE INSERT ON configuration_change_audits
+  WHEN NEW.action = 'activate'
+  BEGIN SELECT RAISE(ABORT, 'fixture activation audit failure'); END
+`;
+const restoreActivationAudit = "DROP TRIGGER fail_storage_activation_audit";
+
+async function startStorageRollbackHarness(request: APIRequestContext) {
   const root = resolve(process.cwd(), "..");
   const python = join(root, ".venv", "bin", "python");
   const dir = await mkdtemp(join(tmpdir(), "mediaflow-storage-rollback-"));
@@ -1181,6 +1192,11 @@ test("[Task64.3] SQLite publication rollback closes Remove with the known failur
       database,
       sql,
     ]);
+  const close = async () => {
+    server.kill();
+    await exited;
+    await rm(dir, { recursive: true, force: true });
+  };
   try {
     await expect
       .poll(async () => {
@@ -1193,6 +1209,20 @@ test("[Task64.3] SQLite publication rollback closes Remove with the known failur
       .toBe(true);
     await mkdir(media);
     await writeFile(marker, "unchanged media");
+    return { base, media, marker, executeSql, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+test("[Task64.3] SQLite publication rollback closes Remove with the known failure", async ({
+  page,
+  request,
+}, testInfo) => {
+  const { base, media, marker, executeSql, close } =
+    await startStorageRollbackHarness(request);
+  try {
     await connectOn(page, base);
     await page
       .getByRole("link", { name: "Storage management", exact: true })
@@ -1208,12 +1238,7 @@ test("[Task64.3] SQLite publication rollback closes Remove with the known failur
     await expect(row).toBeVisible();
 
     // Fail the real SQLite audit INSERT, not the HTTP write or its response.
-    await executeSql(`
-      CREATE TRIGGER fail_lifecycle_activation_audit
-      BEFORE INSERT ON configuration_change_audits
-      WHEN NEW.action = 'activate'
-      BEGIN SELECT RAISE(ABORT, 'fixture activation audit failure'); END
-    `);
+    await executeSql(failActivationAudit);
     const active = async () =>
       (await (await page.request.get(`${base}/api/storages`)).json()).active;
     const before = await active();
@@ -1266,7 +1291,7 @@ test("[Task64.3] SQLite publication rollback closes Remove with the known failur
       path: testInfo.outputPath("storage-removal-rollback.png"),
     });
 
-    await executeSql("DROP TRIGGER fail_lifecycle_activation_audit");
+    await executeSql(restoreActivationAudit);
     await openRemove();
     expect(writes).toHaveLength(1);
     await confirm.click();
@@ -1276,11 +1301,158 @@ test("[Task64.3] SQLite publication rollback closes Remove with the known failur
     expect(writes[1]).not.toBe(writes[0]);
     expect(await readFile(marker, "utf8")).toBe("unchanged media");
   } finally {
-    server.kill();
-    await exited;
-    await rm(dir, { recursive: true, force: true });
+    await close();
   }
 });
+
+for (const operation of ["add", "edit", "copy"] as const) {
+  test(`[A64-01] SQLite publication rollback keeps the ${operation} form${operation === "copy" ? " after a lost write reply" : ""}`, async ({
+    page,
+    request,
+  }, testInfo) => {
+    const { base, media, marker, executeSql, close } =
+      await startStorageRollbackHarness(request);
+    try {
+      await connectOn(page, base);
+      await page
+        .getByRole("link", { name: "Storage management", exact: true })
+        .click();
+      await expect(
+        page.getByRole("heading", { name: "存储管理" }),
+      ).toBeVisible();
+      const adding = operation === "add";
+      const copying = operation === "copy";
+      const sourceId = "source-storage";
+      const targetId =
+        operation === "edit" ? sourceId : `rollback-${operation}`;
+      const input = {
+        id: targetId,
+        name: `保留输入 ${operation}`,
+        rootPath: media,
+      };
+      const sourceRow = page.getByRole("row").filter({ hasText: sourceId });
+      const form = card(
+        page,
+        adding ? "添加存储" : copying ? "复制存储" : `编辑存储 ${sourceId}`,
+      );
+      if (adding) {
+        await page.getByRole("button", { name: "+ 添加存储" }).click();
+      } else if (copying) {
+        await sourceRow.getByLabel("更多操作 Source").click();
+        await sourceRow.getByRole("menuitem", { name: "复制" }).click();
+      } else {
+        await sourceRow.getByRole("button", { name: "编辑 Source" }).click();
+      }
+      await form.getByLabel("名称 *").fill(input.name);
+      if (operation !== "edit") {
+        await form.getByLabel("存储 ID *").fill(input.id);
+      }
+      const next = form.getByRole("button", { name: "下一步" });
+      await next.click();
+      await form.getByLabel("根路径 *").fill(input.rootPath);
+      await next.click();
+      await next.click();
+
+      const active = async () =>
+        (await (await page.request.get(`${base}/api/storages`)).json()).active;
+      const before = await active();
+      await executeSql(failActivationAudit);
+
+      const writePath = adding
+        ? "/api/storages"
+        : `/api/storages/${sourceId}${copying ? "/copy" : ""}`;
+      const writeMethod = operation === "edit" ? "PUT" : "POST";
+      const writes: string[] = [];
+      page.on("request", (outgoing) => {
+        const path = new URL(outgoing.url()).pathname;
+        if (path.startsWith("/api/storages") && outgoing.method() !== "GET") {
+          expect([outgoing.method(), path]).toEqual([writeMethod, writePath]);
+          writes.push(outgoing.postDataJSON().submissionId);
+        }
+      });
+      let lostReply: { status: number; receipt: unknown } | undefined;
+      if (copying) {
+        await page.route(`**${writePath}`, async (route) => {
+          if (route.request().method() !== writeMethod || writes.length !== 1)
+            return route.continue();
+          const upstream = await route.fetch();
+          lostReply = {
+            status: upstream.status(),
+            receipt: await upstream.json(),
+          };
+          await route.abort("connectionreset");
+        });
+      }
+      const reply = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return copying
+          ? url.pathname === "/api/operations/storage-management/submission" &&
+              url.searchParams.get("submissionId") === writes[0]
+          : url.pathname === writePath &&
+              response.request().method() === writeMethod;
+      });
+      const save = form.getByRole("button", {
+        name: adding ? "保存" : copying ? "保存副本" : "保存并激活",
+        exact: true,
+      });
+      const success = page.getByText(
+        `已${adding ? "添加" : copying ? "复制" : "保存"}存储「${input.name}」。`,
+        { exact: true },
+      );
+      await save.click();
+      const failure = form.getByRole("alert", { name: "保存结果" });
+      await expect(failure).toContainText(
+        /无法持久化,未发布.*请检查配置存储健康状态后重试/,
+        { timeout: 7_000 },
+      );
+      const rejected = await reply;
+      const receipt = {
+        submissionId: writes[0],
+        state: "NOT_COMMITTED",
+        failure: { code: "storage_persistence_failed", status: 503 },
+      };
+      expect(rejected.status()).toBe(copying ? 200 : 503);
+      expect(await rejected.json()).toEqual(receipt);
+      if (copying) expect(lostReply).toEqual({ status: 503, receipt });
+      expect(writes).toEqual([expect.any(String)]);
+      await expect(
+        form.getByRole("heading", { name: "确认", exact: true }),
+      ).toBeVisible();
+      for (const value of Object.values(input)) {
+        await expect(form.getByText(value, { exact: true })).toBeVisible();
+      }
+      await expect(success).toHaveCount(0);
+      await expect(page.getByText("操作超时，请以实际页面为准")).toHaveCount(0);
+      await expect(
+        page.getByRole("row").filter({ hasText: input.name }),
+      ).toHaveCount(0);
+      await expect(
+        sourceRow.getByText("Source", { exact: true }),
+      ).toBeVisible();
+      expect(await active()).toEqual(before);
+      expect(await readFile(marker, "utf8")).toBe("unchanged media");
+      await page.screenshot({
+        path: testInfo.outputPath(`storage-${operation}-rollback.png`),
+      });
+
+      await executeSql(restoreActivationAudit);
+      expect(writes).toHaveLength(1);
+      await save.click();
+      await expect(form).toHaveCount(0);
+      await expect(success).toBeVisible();
+      const savedRow = page.getByRole("row").filter({ hasText: targetId });
+      await expect(savedRow).toContainText(input.name);
+      await expect(savedRow).toContainText(input.rootPath);
+      if (copying) await expect(savedRow).toContainText("已停用");
+      expect(writes).toHaveLength(2);
+      expect(writes[1]).not.toBe(writes[0]);
+      expect(await active()).not.toEqual(before);
+      expect(await readFile(marker, "utf8")).toBe("unchanged media");
+    } finally {
+      await close();
+    }
+  });
+}
 
 test("[Task64.3] lifecycle feedback opens only the reference card for real reference blocks", async ({
   page,
