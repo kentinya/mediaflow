@@ -1,4 +1,9 @@
-# Task 64.2 — A 复审退回，待 B 接续修正
+# Task 64.2 — 存储表单写入失败：在原卡恢复
+
+按已提交 [Slice 64](SLICE.md#a-final-review--复审退回) 结果 4／AC-02、AC-04 接续 A64-02。
+按 [开发流程](docs/development-workflow.md#6-test-levels) 验收。A64-01 已通过 A 复验；
+原计划见 `5add3706:TASK.md`，上一轮 B 验收及四项结果见 `5c1aad79:TASK.md`。
+本轮起点为干净的 `main@2536975894f30fbbe68c08e7e4b17ea8f3e8ea36`。
 
 ```text
 Task ID: 64.2
@@ -9,11 +14,73 @@ Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
-Implementation Authorization: B CORRECTION PLAN REQUIRED BEFORE DEVELOPER WORK
-Next Action: B CONTINUES TASK 64.2 FOR A64-02
+Implementation Authorization: DEVELOPER MAY CORRECT A64-02 ONLY
+Next Action: DEVELOPER CORRECTS THE FORM WRITE FAILURE GUIDANCE
 ```
 
-A64-01 已复验通过。[A64-02（P1）](SLICE.md#a-final-review--复审退回)：表单写入失败的提示指向
-不能诊断该故障的系统设置。由 B 接续原 Task，补齐可执行的恢复指引与验收，再提交 Slice Closure Packet。
-原目标、范围、Base 不变。原计划见 `5add3706:TASK.md`；
-B 对 A64-01 的复核及 Closure Packet 保留在 `5c1aad797f07cc571a5cb5eba76bc79a8dd99626:TASK.md`。
+## Goal
+
+管理员从「存储管理」添加、编辑或复制，最终保存确证未发布时，原卡说明本次未生效、
+部署侧要查什么，并保留输入。部署管理员排除写入故障后，操作者在原卡再次点保存，
+成功后收卡并从实际 Active 读回清单。
+
+## Implementation Scope — Developer 指导
+
+1. 只改 `web/src/features/storage/StorageManagementPage.tsx` 中
+   `storageSaveFailure` 的 `storage_persistence_failed` 表单提示。保留「保存失败」标题、
+   警示图标和「关闭保存提示」。正文：
+   「新配置写入失败，本次未生效。请联系部署管理员检查配置数据库的写入权限和磁盘空间，修复后在此卡再次保存。」
+   复用原浮层和原保存按钮。
+2. 在 [部署指南的故障恢复](docs/deployment.md#failure-and-recovery) 补一条对应流程：
+   查配置数据库所在磁盘的空间，以及 API 服务对数据库文件和所在目录的写权限；
+   恢复后让操作者在保留输入的原卡再保存。Web 提示直接给出行动，不要求另开页面才能读到下一步。
+3. 对齐两套现有 E2E 的旧正文断言：默认浏览器的 `a failed Save keeps correctable input and the prior Active state`
+   和真实浏览器的三条 `[A64-01]` 回滚用例。保留真实 SQLite 回滚、复制丢回执、
+   窄屏正文换行、确认区域位置、写请求数、留输入及显式再保存后的读回断言。
+
+## Acceptance Criteria
+
+- [ ] 从正式登录进入「存储管理」，添加、编辑、复制保存遇到确证回滚，原卡显示「本次未生效」并给出部署侧检查与原卡续存动作。
+  复制丢写响应仍按原请求回执显示同一指引。桌面与 390×520 下正文、关闭按钮可见，确认步骤、摘要和页脚不移位。
+- [ ] 首次失败只发一次写请求，原 Active、运行时和媒体不变。关闭提示后原输入仍在；
+  解除故障后在原卡显式保存，才发新请求、成功收卡并读回清单。缺确证的回执仍按未知处理。
+
+## Required Tests
+
+每轮测试用时少于总用时的一半；未完成的必跑门禁留待补验。
+
+### Developer — affected tests
+
+在 `web/` 运行：
+
+```sh
+npm run build
+npm run test:e2e -- tests/e2e/storage-management.spec.ts -g 'a failed Save keeps correctable input and the prior Active state|storage feedback keeps the (add|edit) card and its confirmation in place'
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'A64-01'
+npm run typecheck
+npx eslint src/features/storage/StorageManagementPage.tsx tests/e2e/storage-management.spec.ts tests/e2e/storage-dialog.python.spec.ts
+npx prettier --check src/features/storage/StorageManagementPage.tsx tests/e2e/storage-management.spec.ts tests/e2e/storage-dialog.python.spec.ts
+```
+
+核对真实回滚截图的正文、关闭按钮及确认区，保留写请求与读回结果。根目录运行 `git diff --check`。
+
+### B — acceptance and full regression
+
+独立审查完整 Task Base..候选 SHA。用候选生产资产走正式登录、三种回滚、复制丢回执和原卡恢复；
+对照已提交合同验桌面和窄屏，核对部署指南能完成提示给出的检查。按
+[T4 门禁](docs/development-workflow.md#shared-full-regression-commands) 复验受影响项，
+只沿用源码、测试、夹具、配置、依赖和产物均匹配的证据。PASS 后重评 Slice 四项结果，更新 Closure Packet 交 A。
+
+## Non-goals
+
+不改系统设置、后端回执、提交状态、其它错误或启停／移除反馈。不新增诊断、写入探针或恢复按钮。
+
+## Developer Completion Report
+
+待提交候选 SHA、受影响测试和截图。
+
+## B Review Result
+
+**FIX REQUIRED — A64-02。** `1fc89f8d` 的正式保存提示要求查系统设置，但 A 在同一写入故障持续时
+打开「系统设置 → 配置工具 → 诊断」，仍看到「存储配置：可用」。该项是命令就绪状态，不是本次写入结果。
+A64-01 的回滚认定和留卡已通过复验；同一 Task 只修上面的恢复指引。
