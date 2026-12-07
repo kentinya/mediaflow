@@ -479,6 +479,88 @@ class StoragePageLocalSaveTests(unittest.TestCase):
             "UNRESOLVED",
         )
 
+    def test_edit_and_copy_receipts_distinguish_missing_subject_from_stale_active(self):
+        storage_id = "removable-form-source"
+        path = f"{SAVE_ROUTE}/{storage_id}"
+        root_path = str(self.root / "six-local")
+        self.assertEqual(
+            request(
+                self.api,
+                SAVE_ROUTE,
+                method="POST",
+                body=self.add_body(storageId=storage_id, rootPath=root_path),
+            )[0],
+            200,
+        )
+        opened = self.form_identity(storage_id)
+        edit = edit_body(opened, storage_id, rootPath=root_path)
+        copy_candidate = add_body(storageId="never-published-copy", rootPath=root_path)
+        copy = {
+            "candidate": copy_candidate,
+            "expectedRevisionId": opened["revisionId"],
+            "expectedVersion": opened["revisionSequence"],
+            "expectedDigest": opened["digest"],
+        }
+        self.assertEqual(
+            request(self.api, path, method="PUT", body={**edit, "name": "Concurrent rename"})[0],
+            200,
+        )
+        commands = (
+            ("PUT", path, edit, "configuration_version_conflict"),
+            ("POST", f"{path}/copy", copy, "storage_copy_stale"),
+        )
+        stale_receipts = []
+        for method, route, payload, code in commands:
+            body = {**payload, "submissionId": str(uuid4())}
+            status, refusal = request(self.api, route, method=method, body=body)
+            self.assertEqual((status, refusal["state"]), (409, "NOT_COMMITTED"), refusal)
+            self.assertEqual(refusal["failure"]["code"], code)
+            stale_receipts.append((body, refusal))
+
+        active = self.form_identity(storage_id)
+        status, removed = request(
+            self.api,
+            path,
+            method="DELETE",
+            body={
+                "expectedRevisionId": active["revisionId"],
+                "expectedVersion": active["revisionSequence"],
+                "expectedDigest": active["digest"],
+            },
+        )
+        self.assertEqual(status, 200, removed)
+        winner = self.configuration.active().revision_id
+        for (method, route, payload, code), (old_body, old_receipt) in zip(
+            commands, stale_receipts, strict=True
+        ):
+            with self.subTest(method=method):
+                self.assertEqual(
+                    request(self.api, route, method=method, body=old_body), (409, old_receipt)
+                )
+                self.assertEqual(
+                    request(
+                        self.api,
+                        SUBMISSION_ROUTE,
+                        query=f"submissionId={old_body['submissionId']}",
+                    ),
+                    (200, old_receipt),
+                )
+                submission_id = str(uuid4())
+                status, refusal = request(
+                    self.api, route, method=method, body={**payload, "submissionId": submission_id}
+                )
+                self.assertEqual((status, refusal["state"]), (404, "NOT_COMMITTED"), refusal)
+                self.assertEqual(refusal["failure"]["code"], "storage_not_found")
+                self.assertEqual(
+                    request(self.api, SUBMISSION_ROUTE, query=f"submissionId={submission_id}"),
+                    (200, refusal),
+                )
+                status, legacy = request(self.api, route, method=method, body=payload)
+                self.assertEqual((status, legacy["error"]["code"]), (409, code))
+        self.assertEqual(self.configuration.active().revision_id, winner)
+        self.assertIsNone(self.storage_of(storage_id))
+        self.assertIsNone(self.storage_of(copy_candidate["storageId"]))
+
     def test_form_commit_is_read_back_when_the_publisher_loses_its_return(self):
         submission_id = str(uuid4())
         publish = self.configuration_repository.publish_revision_with_audit

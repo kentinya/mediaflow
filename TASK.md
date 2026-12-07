@@ -7,7 +7,7 @@
 Task ID: 64.2
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
@@ -97,17 +97,14 @@ Planner / Reviewer: B
 
 ## Developer Completion Report
 
-- 实现：添加／编辑／复制冻结原点击和 Active，只发一次写请求。原请求证据与发布同事务，核对按认证主体限域；没有证据仍是未知。
-  表单在 0.5 秒后只显示主按钮进度，至少保留 2 秒；8 秒未定则收卡并停止核对。成功退场后以实际清单接入，明确拒绝保留输入；
-  原账号登录回来须先核对再保存。启停、移除及查看保留各自机制。
-- 源码与验证：本提交是交 B 的 checkpoint；不含本报告改动的源码／测试 Git tree 为
-  `4ef70b075492e5884a004bc7913b48f0f2355dd3`。本机原始日志在
-  `.git/validation-evidence/<本提交完整 SHA>/task-64.2-developer/`，包含开发中失败及修复后的结果。
-- 实测：Python 四个 Task 指定套件分别 34／11／5／54 项通过，另配置对象 70 项通过。Vitest 四文件按套件分组，
-  存储页面 113 项（32／35／46）、SDK 与模型 78 项通过；分组过滤不计为未覆盖用例。Playwright `[Task64.2]`：Node 12 项、
-  真实 Python API／SQLite 7 项通过。Ruff、ESLint、Prettier、TypeScript、生产构建、治理与差异检查通过；Vite 提示产物 chunk 较大。
-- 待 B：独立复验第二浏览器会话改动／移除目标及异账号返回（Developer 已验证 API 证据隔离、换版和移除，同账号已走正式登录），
-  依固定稿做同视口逐帧对照，并执行完整真实浏览器回归及 T4 门禁。
+- 返工：保存时用同一份已验证 Active 区分对象已移除与普通换版。编辑／复制因移除明确未发布时，直接退场、提示原因、回焦至「添加存储」，
+  只读刷新当前页；读失败可重读，不重发保存。普通冲突以及拒绝后才发现的移除仍保留输入；不带提交 ID 的 API 契约不变。
+- 候选：本提交交 B 审查。加入本报告前的源码／测试 Git tree 为 `b73bbb28fd7619855b0e4afc6001bf28c61b5644`。
+  本机日志在 `.git/validation-evidence/<本提交完整 SHA>/task-64.2-fix-developer/`。
+- 验证：三个 Storage Python 套件 35／11／5 项通过。Vitest 分组 190 项通过，添加开卡回焦一项在并行回归中失败，最终候选单跑通过。
+  加入移除回焦前，标记的 Playwright 用例真实 API 10 项、Node 12 项通过；最终候选重跑三个双会话场景均通过。
+  Ruff、ESLint、Prettier、TypeScript、生产构建、治理和差异检查通过；Vite 仍提示 chunk 较大。
+- 待 B：基于最终候选独立复验、完整真实浏览器回归、固定稿逐帧对照及 T4 门禁。
 
 ## B Review Result
 

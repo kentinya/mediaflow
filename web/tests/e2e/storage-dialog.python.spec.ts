@@ -2942,3 +2942,198 @@ test("[Task64.2] real signed-out Save restores only the same administrator input
   ).toBeVisible();
   expect(writes).toBe(2);
 });
+
+async function prepareStorageForConcurrentChange(
+  page: Page,
+  other: Page,
+  id: string,
+  name: string,
+) {
+  await openStorage(page);
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  await fillLocalCard(page, { id, name, rootPath: "/tmp" });
+  await card(page, "添加存储").getByRole("button", { name: "保存" }).click();
+  await expect(
+    page.getByRole("button", { name: `编辑 ${name}` }),
+  ).toBeVisible();
+  await openStorage(other);
+}
+
+async function finishStorageForm(form: Locator, name: string) {
+  await form.getByLabel("名称 *").fill(name);
+  for (let step = 1; step <= 3; step += 1) {
+    await form.getByRole("button", { name: "下一步" }).click();
+  }
+}
+
+async function removeUnreferencedStorage(page: Page, id: string, name: string) {
+  const row = page.getByRole("row").filter({ hasText: id });
+  await row.getByLabel(`更多操作 ${name}`).click();
+  await row.getByRole("menuitem", { name: "移除配置" }).click();
+  const removed = page.waitForResponse(
+    (response) =>
+      response.request().method() === "DELETE" &&
+      new URL(response.url()).pathname === `/api/storages/${id}`,
+  );
+  await page
+    .getByRole("alertdialog", { name: `移除存储配置 ${name}` })
+    .getByRole("button", { name: "确认移除" })
+    .click();
+  expect((await removed).status()).toBe(200);
+  await expect(row).toHaveCount(0);
+}
+
+for (const operation of ["edit", "copy"] as const) {
+  test(`[Task64.2] ${operation} closes before rereading when another session removes its source before Save`, async ({
+    page,
+    browser,
+  }) => {
+    const copying = operation === "copy";
+    const id = `native-removed-before-${operation}`;
+    const name = copying ? "待复制的存储" : "待编辑的存储";
+    const input = copying ? "未发布的副本" : "未发布的名称";
+    const second = await browser.newContext();
+    try {
+      const other = await second.newPage();
+      await prepareStorageForConcurrentChange(page, other, id, name);
+      const row = page.getByRole("row").filter({ hasText: id });
+      if (copying) {
+        await row.getByLabel(`更多操作 ${name}`).click();
+        await row.getByRole("menuitem", { name: "复制" }).click();
+      } else {
+        await row.getByRole("button", { name: `编辑 ${name}` }).click();
+      }
+      const form = card(page, copying ? "复制存储" : `编辑存储 ${id}`);
+      await finishStorageForm(form, input);
+      await removeUnreferencedStorage(other, id, name);
+      await expect(row).toBeVisible();
+
+      const writeMethod = copying ? "POST" : "PUT";
+      const writePath = `/api/storages/${id}${copying ? "/copy" : ""}`;
+      const writes: string[] = [];
+      page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (path.startsWith("/api/storages") && request.method() !== "GET") {
+          writes.push(`${request.method()} ${path}`);
+        }
+      });
+      let submissionId: string | undefined;
+      const receiptReads: (string | null)[] = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === "/api/operations/storage-management/submission")
+          receiptReads.push(url.searchParams.get("submissionId"));
+      });
+      await page.route(`**${writePath}`, async (route) => {
+        if (route.request().method() !== writeMethod) return route.continue();
+        submissionId = route.request().postDataJSON().submissionId;
+        const response = await route.fetch();
+        expect(response.status()).toBe(404);
+        expect(await response.json()).toMatchObject({
+          state: "NOT_COMMITTED",
+          failure: { code: "storage_not_found" },
+        });
+        if (copying) await route.abort("connectionreset");
+        else await route.fulfill({ response });
+      });
+      const reads: string[] = [];
+      await page.route(
+        /\/api\/operations\/storage-management\/inventory(?:\?|$)/,
+        async (route) => {
+          // The confirmed close completes (card and shade) before the read.
+          expect(await form.count()).toBe(0);
+          expect(await page.locator(".mf-modal-backdrop").count()).toBe(0);
+          reads.push(new URL(route.request().url()).search);
+          if (!copying && reads.length === 1)
+            await route.abort("connectionreset");
+          else await route.continue();
+        },
+      );
+      const message = copying
+        ? "未保存：复制源已被移除。"
+        : "未保存：要编辑的存储已被移除。";
+      await form
+        .getByRole("button", { name: copying ? "保存副本" : "保存并激活" })
+        .click();
+      await expect(page.getByText(message, { exact: true })).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "+ 添加存储" }),
+      ).toBeFocused();
+      await expect(
+        page.getByRole("button", { name: "放弃并关闭" }),
+      ).toHaveCount(0);
+      if (!copying) {
+        await expect(
+          page.getByText("清单未更新，显示上次结果。"),
+        ).toBeVisible();
+        await expect(row).toBeVisible();
+        await page.getByRole("button", { name: "重新读取" }).click();
+      }
+      await expect(row).toHaveCount(0);
+      await expect(page.getByText(input, { exact: true })).toHaveCount(0);
+      await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
+      expect(writes).toEqual([`${writeMethod} ${writePath}`]);
+      expect(submissionId).toBeTruthy();
+      if (copying) expect(receiptReads).toContain(submissionId);
+      expect(reads).toHaveLength(copying ? 1 : 2);
+      expect(new Set(reads).size).toBe(1);
+    } finally {
+      await second.close();
+    }
+  });
+}
+
+test("[Task64.2] a known Edit conflict stays in the form when the object is removed only after refusal", async ({
+  page,
+  browser,
+}) => {
+  const id = "native-removed-after-conflict";
+  const name = "仍存在的编辑对象";
+  const newer = "另一会话保存的名称";
+  const input = "保留的编辑输入";
+  const title = `编辑存储 ${id}`;
+  const second = await browser.newContext();
+  try {
+    const other = await second.newPage();
+    await prepareStorageForConcurrentChange(page, other, id, name);
+    await page.getByRole("button", { name: `编辑 ${name}` }).click();
+    const form = card(page, title);
+    await finishStorageForm(form, input);
+
+    await other.getByRole("button", { name: `编辑 ${name}` }).click();
+    const otherForm = card(other, title);
+    await finishStorageForm(otherForm, newer);
+    await otherForm.getByRole("button", { name: "保存并激活" }).click();
+    await expect(
+      other.getByRole("button", { name: `编辑 ${newer}` }),
+    ).toBeVisible();
+
+    const response = page.waitForResponse(
+      (reply) =>
+        reply.request().method() === "PUT" &&
+        new URL(reply.url()).pathname === `/api/storages/${id}`,
+    );
+    const save = form.getByRole("button", { name: "保存并激活" });
+    await save.click();
+    const refused = await response;
+    expect(refused.status()).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      state: "NOT_COMMITTED",
+      failure: { code: "configuration_version_conflict" },
+    });
+    await expect(form.getByText(/Active 配置在打开表单后已变化/)).toBeVisible();
+    await expect(form.getByText(input)).toBeVisible();
+    await expect(save).toBeDisabled();
+
+    await removeUnreferencedStorage(other, id, newer);
+    await form.getByRole("button", { name: "重新读取" }).click();
+    await expect(form.getByText(/要编辑的存储已不在当前配置中/)).toBeVisible();
+    await expect(form.getByText(input)).toBeVisible();
+    await expect(save).toBeDisabled();
+    await expect(page.getByText("未保存：要编辑的存储已被移除。")).toHaveCount(
+      0,
+    );
+  } finally {
+    await second.close();
+  }
+});

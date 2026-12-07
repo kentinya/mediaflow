@@ -1832,6 +1832,7 @@ export function StorageManagementPage() {
   useEffect(() => abandonDrawerPreflight, [token, abandonDrawerPreflight]);
   const [savePresentation, setSavePresentation] = useState<{
     readonly retainedPage: RetainedStoragePage | null;
+    readonly subjectRemoved: boolean;
   } | null>(null);
   const confirmedSaveExit = savePresentation !== null;
   const lastCandidateRef = useRef<StorageSaveCandidate | null>(null);
@@ -1842,6 +1843,7 @@ export function StorageManagementPage() {
     generation: number;
     message: string;
     warning: boolean;
+    afterExit?: () => void;
   } | null>(null);
   const authorityReadRef = useRef(0);
   const authRejected = useRejectedAuthorityEntry();
@@ -2830,6 +2832,7 @@ export function StorageManagementPage() {
     saveExitNotice.current = null;
     if (notice !== null && notice.generation === authStore.getGeneration()) {
       showStorageToast(notice.message, notice.warning, true);
+      notice.afterExit?.();
     }
   }, [showStorageToast]);
 
@@ -3003,17 +3006,40 @@ export function StorageManagementPage() {
         saveWaiting.current = null;
         setSavingDrawer(false);
         setSaveProgress(false);
-        const present = (message: string, warning = false) => {
-          saveExitNotice.current = { generation, message, warning };
-          setSavePresentation({ retainedPage: captureInventoryPage(token) });
+        const present = (
+          message: string,
+          kind: "saved" | "timeout" | "subject-removed" = "saved",
+        ) => {
+          const subjectRemoved = kind === "subject-removed";
+          saveExitNotice.current = {
+            generation,
+            message,
+            warning: kind !== "saved",
+            afterExit: subjectRemoved
+              ? () => void inventoryQuery.refetch({ cancelRefetch: true })
+              : undefined,
+          };
+          setSavePresentation({
+            retainedPage: captureInventoryPage(token),
+            subjectRemoved,
+          });
         };
         if (result === "timeout") {
-          present(STORAGE_FORM_TIMEOUT, true);
+          present(STORAGE_FORM_TIMEOUT, "timeout");
           return;
         }
         if (result.state === "NOT_COMMITTED" || result.state === "MISMATCH") {
           const code =
             result.state === "MISMATCH" ? "submission_mismatch" : result.code;
+          if (code === "storage_not_found" && (editing || copying)) {
+            present(
+              copying
+                ? "未保存：复制源已被移除。"
+                : "未保存：要编辑的存储已被移除。",
+              "subject-removed",
+            );
+            return;
+          }
           if (code === "unauthorized") {
             formLoginRecovery = { principal: token, drawer, values, candidate };
             authStore.setEntryNotice({
@@ -3269,9 +3295,11 @@ export function StorageManagementPage() {
                     editing={drawer.editing}
                     copying={drawer.copying}
                     invokerId={
-                      drawer.open
-                        ? drawer.invokerId
-                        : (drawerOpening?.entryId ?? "mf-add-storage-button")
+                      savePresentation?.subjectRemoved
+                        ? "mf-add-storage-button"
+                        : drawer.open
+                          ? drawer.invokerId
+                          : (drawerOpening?.entryId ?? "mf-add-storage-button")
                     }
                     copySourceName={
                       drawer.copying ? drawer.subject?.values.name : undefined

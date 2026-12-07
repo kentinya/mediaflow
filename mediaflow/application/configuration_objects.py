@@ -2311,6 +2311,8 @@ class ConfigurationObjectService:
             or expected_version != (active.revision_sequence or active.version)
             or expected_digest != active.digest
         ):
+            if edit and audit_id is not None:
+                self._active_storage(active, storage_id)
             raise ConfigurationVersionConflict(
                 "Storage Save is stale; refresh the Active configuration before saving",
                 revision_id=active.revision_id,
@@ -2497,6 +2499,7 @@ class ConfigurationObjectService:
             expected_version=expected_version,
             expected_digest=expected_digest,
             action="copy",
+            check_subject_on_conflict=audit_id is not None,
         )
         source = self._active_storage(active, storage_id)
         candidate = copy.deepcopy(source)
@@ -2760,6 +2763,7 @@ class ConfigurationObjectService:
         expected_version: int,
         expected_digest: str,
         action: str,
+        check_subject_on_conflict: bool = False,
     ) -> ManagedConfigurationRevision:
         if not isinstance(storage_id, str) or not self._STORAGE_SAVE_ID.fullmatch(storage_id):
             raise ValueError("Storage command requires a valid Storage ID")
@@ -2775,6 +2779,8 @@ class ConfigurationObjectService:
             or (active.revision_sequence or active.version) != expected_version
             or active.digest != expected_digest
         ):
+            if check_subject_on_conflict:
+                self._active_storage(active, storage_id)
             raise ResourceLibrarySaveError(
                 f"storage_{action}_stale",
                 f"the Storage {action} decision is stale; the current Active remains in use",
