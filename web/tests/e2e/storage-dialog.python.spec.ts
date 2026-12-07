@@ -855,84 +855,163 @@ for (const slow of [false, true]) {
   });
 }
 
-test("[Task64.3] a timed-out removal stops original receipt reads and reloads only inventory", async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await openStorage(page);
-  const id = "native-removal-reload";
-  const name = "移除刷新测试";
-  await page.getByRole("button", { name: "+ 添加存储" }).click();
-  await fillLocalCard(page, { id, name, rootPath: "/tmp" });
-  await card(page, "添加存储").getByRole("button", { name: "保存" }).click();
-  const row = page.getByRole("row").filter({ hasText: id });
-  await row.getByLabel(`更多操作 ${name}`).click();
-  await row.getByRole("menuitem", { name: "移除配置" }).click();
-  const remove = page.getByRole("alertdialog", {
-    name: `移除存储配置 ${name}`,
-  });
-  const confirm = remove.getByRole("button", { name: "确认移除" });
-  await expect(confirm).toBeEnabled();
+for (const recovery of [
+  "reopen",
+  "reopen-readback-failed",
+  "reload",
+] as const) {
+  test(`[Task64.3] a timed-out removal reads current inventory on ${recovery} without resending`, async ({
+    page,
+  }, testInfo) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openStorage(page);
+    const id = `native-removal-${recovery}`;
+    const name = "移除刷新测试";
+    await page.getByRole("button", { name: "+ 添加存储" }).click();
+    await fillLocalCard(page, { id, name, rootPath: "/tmp" });
+    await card(page, "添加存储").getByRole("button", { name: "保存" }).click();
+    const row = page.getByRole("row").filter({ hasText: id });
+    const more = row.getByLabel(`更多操作 ${name}`);
+    await more.click();
+    await row.getByRole("menuitem", { name: "移除配置" }).click();
+    const remove = page.getByRole("alertdialog", {
+      name: `移除存储配置 ${name}`,
+    });
+    const confirm = remove.getByRole("button", { name: "确认移除" });
+    await expect(confirm).toBeEnabled();
 
-  let deletes = 0;
-  let committed = false;
-  let releaseWrite = () => {};
-  const heldWrite = new Promise<void>((resolve) => {
-    releaseWrite = resolve;
-  });
-  await page.route(`**/api/storages/${id}`, async (route) => {
-    deletes += 1;
-    const response = await route.fetch();
-    expect((await response.json()).state).toBe("COMMITTED");
-    committed = true;
-    await heldWrite;
-    await route.fulfill({ response });
-  });
-  let verificationReads = 0;
-  const submissionPath =
-    /\/api\/operations\/storage-management\/submission\?submissionId=/;
-  let releaseRead = () => {};
-  const heldRead = new Promise<void>((resolve) => {
-    releaseRead = resolve;
-  });
-  await page.route(submissionPath, async (route) => {
-    verificationReads += 1;
-    await heldRead;
-    await route.continue();
-  });
-  const toast = page.getByText("操作超时，请以实际页面为准");
-  await page.clock.install();
-  await page.clock.pauseAt(new Date(Date.now() + 1000));
-  try {
-    await confirm.click({ force: true });
-    await expect.poll(() => committed).toBe(true);
-    await page.clock.runFor(1_000);
-    await expect.poll(() => verificationReads).toBe(1);
-    await page.clock.runFor(6_999);
-    await expect(remove).toBeVisible();
-    await expect(toast).toHaveCount(0);
-    const readAborted = page.waitForEvent("requestfailed", (request) =>
-      submissionPath.test(request.url()),
+    let deletes = 0;
+    let committed = false;
+    let releaseWrite = () => {};
+    const heldWrite = new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+    await page.route(`**/api/storages/${id}`, async (route) => {
+      deletes += 1;
+      const response = await route.fetch();
+      expect((await response.json()).state).toBe("COMMITTED");
+      committed = true;
+      await heldWrite;
+      await route.fulfill({ response });
+    });
+    let verificationReads = 0;
+    const submissionPath =
+      /\/api\/operations\/storage-management\/submission\?submissionId=/;
+    let releaseRead = () => {};
+    const heldRead = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    await page.route(submissionPath, async (route) => {
+      verificationReads += 1;
+      await heldRead;
+      await route.continue();
+    });
+    const lateWrite = page.waitForResponse(
+      (response) =>
+        response.request().method() === "DELETE" &&
+        new URL(response.url()).pathname === `/api/storages/${id}`,
     );
-    await page.clock.runFor(1);
-    await readAborted;
-    await expect(remove).toHaveCount(0);
-    await expect(toast).toBeVisible();
-    await expect(row).toBeVisible();
-  } finally {
-    releaseRead();
-    releaseWrite();
-    await page.clock.resume();
-  }
-  await expect(page.getByText(/^已核对：/)).toHaveCount(0);
-  await expect(page.getByText(`已移除「${name}」的配置。`)).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "存储管理" })).toBeVisible();
-  await expect(row).toHaveCount(0);
-  await expect(page.getByText(/^已核对：/)).toHaveCount(0);
-  expect(verificationReads).toBe(1);
-  expect(deletes).toBe(1);
-});
+    const toast = page.getByText("操作超时，请以实际页面为准");
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(Date.now() + 1000));
+    try {
+      await confirm.click({ force: true });
+      await expect.poll(() => committed).toBe(true);
+      await page.clock.runFor(1_000);
+      await expect.poll(() => verificationReads).toBe(1);
+      await page.clock.runFor(6_999);
+      await expect(remove).toBeVisible();
+      await expect(toast).toHaveCount(0);
+      const readAborted = page.waitForEvent("requestfailed", (request) =>
+        submissionPath.test(request.url()),
+      );
+      await page.clock.runFor(1);
+      await readAborted;
+      await expect(remove).toHaveCount(0);
+      await expect(toast).toBeVisible();
+      await expect(row).toBeVisible();
+    } finally {
+      releaseRead();
+      releaseWrite();
+      await page.clock.resume();
+    }
+    expect((await (await lateWrite).json()).state).toBe("COMMITTED");
+    await expect(page.getByText(/^已核对：/)).toHaveCount(0);
+    await expect(page.getByText(`已移除「${name}」的配置。`)).toHaveCount(0);
+    const inventoryPath = "/api/operations/storage-management/inventory";
+    let inventoryReads = 0;
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "GET" && path === inventoryPath)
+        inventoryReads += 1;
+      if (request.isNavigationRequest() || request.method() !== "GET") {
+        requests.push(`${request.method()} ${path}`);
+      }
+    });
+    if (recovery !== "reload") {
+      const failReadback = recovery === "reopen-readback-failed";
+      if (failReadback) {
+        await page.route(
+          (url) => url.pathname === inventoryPath,
+          (route) =>
+            route.fulfill({
+              status: 503,
+              json: { error: { code: "service_unavailable" } },
+            }),
+          { times: 1 },
+        );
+      }
+      const projection = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === `/api/storages/${id}/edit`,
+      );
+      await more.click();
+      await row.getByRole("menuitem", { name: "移除配置" }).click();
+      const missing = await projection;
+      expect(missing.status()).toBe(404);
+      expect((await missing.json()).error.code).toBe("storage_not_found");
+      await expect(page.getByText("存储已不在当前配置中。")).toBeVisible();
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
+      await expect(
+        page.getByRole("dialog", { name: `移除存储配置 ${name}` }),
+      ).toHaveCount(0);
+      if (failReadback) {
+        await expect(
+          page.getByText("清单未更新，显示上次结果。"),
+        ).toBeVisible();
+        await expect(row).toBeVisible();
+      }
+      await expect(
+        page.getByRole("button", { name: "+ 添加存储" }),
+      ).toBeFocused();
+      if (failReadback) {
+        await page.keyboard.press("Tab");
+        await expect(
+          page.getByRole("button", { name: "重新读取" }),
+        ).toBeFocused();
+        await page.keyboard.press("Enter");
+      }
+      await expect(row).toHaveCount(0);
+      expect(requests).toEqual([]);
+      await page.screenshot({
+        animations: "disabled",
+        path: testInfo.outputPath("storage-removal-timeout-reopen.png"),
+      });
+    } else {
+      await page.reload();
+      await expect(
+        page.getByRole("heading", { name: "存储管理" }),
+      ).toBeVisible();
+    }
+    expect(inventoryReads).toBe(recovery === "reopen-readback-failed" ? 2 : 1);
+    await expect(row).toHaveCount(0);
+    await expect(page.getByText(/^已核对：/)).toHaveCount(0);
+    await expect(page.getByText(`已移除「${name}」的配置。`)).toHaveCount(0);
+    expect(verificationReads).toBe(1);
+    expect(deletes).toBe(1);
+  });
+}
 
 test("[Task64.3] SQLite publication rollback closes Remove with the known failure", async ({
   page,

@@ -2004,6 +2004,7 @@ export function StorageManagementPage() {
   const inventoryQuery = useQuery(
     storageInventoryQueryOptions(token, selection),
   );
+  const { refetch: refetchInventory } = inventoryQuery;
   // Slice52 RO-3: the content-shaped panel is mounted only when the inventory
   // read is genuinely slow; a fast or cached return presents the workspace
   // directly without the panel flashing in and out.
@@ -2256,6 +2257,14 @@ export function StorageManagementPage() {
     return () => document.removeEventListener("keydown", cancelOnEscape);
   }, [abandonDrawerPreflight, abandonLifecyclePreflight]);
 
+  const completeLifecycleExit = useCallback((returnFocus: () => void) => {
+    lifecycleFocusAfterCloseRef.current = returnFocus;
+    setLifecycle(null);
+    setLifecycleProgress(false);
+    setLifecyclePresentation(null);
+    lifecycleInvokerRef.current = null;
+  }, []);
+
   /**
    * One read of the current authority, projection and detail for a lifecycle
    * confirmation.
@@ -2264,8 +2273,8 @@ export function StorageManagementPage() {
    * second, one compact loading card that stays at least two seconds for a
    * slow read, then the real confirmation on that same card. A failure stays
    * on that card as its failure mark, and an eight-second deadline is the
-   * timeout. The read is cancelled with its intent, so a late answer can never
-   * rewrite a later card.
+   * timeout. A missing subject returns to the current list instead. The read
+   * is cancelled with its intent, so a late answer cannot rewrite a later card.
    */
   const loadLifecycleConfirmation = useCallback(
     (item: StorageRowItem, requestId: number, key: string, opening = false) => {
@@ -2281,12 +2290,32 @@ export function StorageManagementPage() {
       }>;
       lifecycleOpeningCancelRef.current?.();
       lifecycleOpeningCancelRef.current = null;
-      const apply = (patch: LifecyclePatch, revealed = false) => {
+      const apply = (result: LifecyclePatch | "missing", revealed = false) => {
         // A close or a replaced intent already bumped the request, so an
         // answer that reaches its reveal afterwards never settles the card
         // being withdrawn.
         if (lifecycleRequestRef.current !== requestId) return;
-        const { refresh, ...lifecyclePatch } = patch;
+        if (result === "missing") {
+          const finish = () => {
+            if (lifecycleRequestRef.current !== requestId) return;
+            // The list reread may disable all row actions. The Add entry
+            // remains available on the retained page.
+            completeLifecycleExit(() =>
+              document
+                .getElementById("mf-add-storage-button")
+                ?.focus({ preventScroll: true }),
+            );
+            showStorageToast("存储已不在当前配置中。", true, false, true);
+            void refetchInventory({ cancelRefetch: true });
+          };
+          if (!opening || revealed) {
+            setLifecyclePresentation({ retainedPage: null, complete: finish });
+          } else {
+            finish();
+          }
+          return;
+        }
+        const { refresh, ...lifecyclePatch } = result;
         setLifecycle((current) =>
           current === null || current.key !== key
             ? current
@@ -2309,7 +2338,9 @@ export function StorageManagementPage() {
        * this only once the shared opening delivers its outcome, so the compact
        * stage keeps its own minimum.
        */
-      const verify = async (signal?: AbortSignal) => {
+      const verify = async (
+        signal?: AbortSignal,
+      ): Promise<LifecyclePatch | "missing"> => {
         const readWithSignal: FetchLike = (url, init) =>
           fetch(url, {
             ...init,
@@ -2327,6 +2358,13 @@ export function StorageManagementPage() {
           );
         } catch {
           return { reading: false, readFailed: true } satisfies LifecyclePatch;
+        }
+        if (
+          !projection.ok &&
+          projection.status === 404 &&
+          projection.code === "storage_not_found"
+        ) {
+          return "missing";
         }
         if (!authority?.ok || !projection?.ok) {
           return { reading: false, readFailed: true } satisfies LifecyclePatch;
@@ -2390,7 +2428,7 @@ export function StorageManagementPage() {
           () => apply({ reading: true }, true),
           (outcome) => {
             if (outcome.kind === "ready") {
-              apply(outcome.value);
+              apply(outcome.value, outcome.shown);
               return;
             }
             if (outcome.kind === "timeout") {
@@ -2412,7 +2450,15 @@ export function StorageManagementPage() {
       }
       void verify().then(apply);
     },
-    [inventory, retainedPageFailure, token, refreshInventoryAuthority],
+    [
+      inventory,
+      retainedPageFailure,
+      token,
+      refreshInventoryAuthority,
+      completeLifecycleExit,
+      refetchInventory,
+      showStorageToast,
+    ],
   );
 
   const openDrawer = useCallback(
@@ -2666,14 +2712,6 @@ export function StorageManagementPage() {
     },
     [],
   );
-
-  const completeLifecycleExit = useCallback((returnFocus: () => void) => {
-    lifecycleFocusAfterCloseRef.current = returnFocus;
-    setLifecycle(null);
-    setLifecycleProgress(false);
-    setLifecyclePresentation(null);
-    lifecycleInvokerRef.current = null;
-  }, []);
 
   const closeLifecycle = useCallback(() => {
     if (lifecycle?.busy) return;

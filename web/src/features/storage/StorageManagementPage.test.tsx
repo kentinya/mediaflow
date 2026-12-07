@@ -1908,7 +1908,7 @@ function commandInventoryPayload(
   items: unknown[],
   canManage = true,
   revisionId = "rev-1",
-): unknown {
+) {
   const families: Record<string, number> = {};
   for (const item of items) {
     const family = (item as { family: string }).family;
@@ -3913,6 +3913,76 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(confirmEnable);
     await waitFor(() => expect(enablePosts).toBe(1));
     expect(await screen.findByText("已启用「R2 media」。")).toBeVisible();
+  });
+
+  it("closes a slow missing lifecycle opening and retries only the failed list read", async () => {
+    const current = {
+      ...SMB_EDIT_PROJECTION.active,
+      revisionId: "rev-2",
+      version: 4,
+      revisionSequence: 3,
+      digest: "digest-2",
+    };
+    let finishProjection!: (response: Response) => void;
+    const projection = new Promise<Response>((resolve) => {
+      finishProjection = resolve;
+    });
+    let inventoryReads = 0;
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = String(input);
+      if (url.startsWith(INVENTORY_PATH)) {
+        inventoryReads += 1;
+        if (inventoryReads === 2) {
+          return jsonResponse(errorPayload("service_unavailable"), 503);
+        }
+        return jsonResponse(
+          inventoryReads === 1
+            ? commandInventoryPayload([STORAGE_R2, STORAGE_SMB])
+            : { ...commandInventoryPayload([STORAGE_SMB]), active: current },
+        );
+      }
+      if (url === "/api/storages") {
+        return jsonResponse({
+          active: current,
+          sideEffects: "none",
+        });
+      }
+      if (url === "/api/storages/r2-media/edit") return projection;
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    const more = await screen.findByLabelText("更多操作 R2 media");
+    await userEvent.click(more);
+    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+    const loading = await screen.findByRole("dialog", {
+      name: "移除存储配置 R2 media",
+    });
+    expect(within(loading).getByText("加载中")).toBeVisible();
+    finishProjection(jsonResponse(errorPayload("storage_not_found"), 404));
+    expect(loading).toBeVisible();
+    expect(inventoryReads).toBe(1);
+    expect(
+      await screen.findByText("存储已不在当前配置中。", {}, { timeout: 4_000 }),
+    ).toBeVisible();
+    expect(loading).not.toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await screen.findByText(/清单未更新，显示上次结果/)).toBeVisible();
+    expect(more).toBeVisible();
+    expect(screen.getByRole("button", { name: "+ 添加存储" })).toHaveFocus();
+
+    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
+    await waitFor(() => expect(more).not.toBeInTheDocument());
+    expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull();
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      expect.stringContaining(INVENTORY_PATH),
+      "/api/storages",
+      "/api/storages/r2-media/edit",
+      expect.stringContaining(INVENTORY_PATH),
+      expect.stringContaining(INVENTORY_PATH),
+    ]);
   });
 
   it("rejects a row from an older Active before lifecycle confirmation", async () => {

@@ -7,7 +7,7 @@
 Task ID: 64.3
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf
 Difficulty: High
 Test Level: T4
@@ -100,3 +100,16 @@ Slice 重评：结果 1–3 与添加／编辑／复制保留先前验收记录�
   `5f964f6033142bd0c218078877e099efb7cc56e0`。命令、日志、390×520 截图及资产摘要在
   `.git/validation-evidence/<本提交完整 SHA>/task-64.3-rollback-developer/`。
 - 剩余：若拒绝审计也无法写入且无已发布证据，原请求仍无终局回执。交 B 独立复验回滚、固定稿逐态对照、完整真实浏览器回归与 T4。
+
+## Developer 超时重开修正交接
+
+- 旧行重开收到 `404 storage_not_found` 时不打开确认卡；慢读已显示的加载卡正常退场。提示「存储已不在当前配置中。」，
+  仅重读当前页，不补旧请求结果。焦点回到仍可用的「添加存储」；若清单读回失败，可 Tab 到「重新读取」。其他开卡读取失败仍显示「加载失败」。
+- 用真实「更多 → 移除配置 → 确认移除」在前一版本复现。候选构建复验直接重开、首个清单 GET 失败后的键盘恢复、浏览器刷新和明确回滚：
+  前三条超时路径的原移除各只发一次，重开或刷新不查旧回执、不补成功提示。
+- 受影响回归：Python 55 项；焦点调整前 Vitest 两文件 144 项、Playwright fixture 9 项、真实 SQLite 10 项通过。
+  最终候选复验慢读与读回失败组件用例 1 项、真实 SQLite 的三条超时恢复路径和回滚用例；生产构建、类型、ESLint／Prettier、治理及差异检查通过。
+- 修正基于 `b1f26051a890d1ecaa652bae38fbe4f3b38f15d1`；加入本报告前的源码与测试 Git tree 为
+  `6dfda1785f5cb8e5fe0eb49cee70a9107646c07e`。命令、日志、截图及资产摘要见
+  `.git/validation-evidence/<本提交完整 SHA>/task-64.3-timeout-reopen-developer/`。
+- 本轮真实浏览器复验为清单首页；待 B 独立复验续页、固定稿逐态、完整真实浏览器回归与 T4。
