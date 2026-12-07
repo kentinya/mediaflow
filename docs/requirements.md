@@ -1254,7 +1254,7 @@ Storage ID
 当前不是首页时提供「返回第一页」。
 `GET /api/operations/storage-management/inventory` 的 `q` 与 `family` 保持独立调用契约。
 
-支持：
+V1 原始操作范围（当前 V2 以本节末尾的说明为准）：
 
 - 新增。
 - 修改。

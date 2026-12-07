@@ -107,7 +107,7 @@ MEDIAFLOW_API_HOST=127.0.0.1 MEDIAFLOW_API_PORT=8787 \
 | `.env.mediaflow` | Compose 使用的环境文件，仅存放可选的服务凭据。 |
 | `TMDB_ACCESS_TOKEN` | 使用 TMDB 探索或元数据匹配时设置。 |
 | Web「系统设置」 | 查看已发布配置和诊断，直接应用修改，导入或下载完整配置包。 |
-| Web「存储」「文件」「媒体库」「整理规则」 | 配置输入、目标和整理方式。首次整理时可先用少量文件复核方案。 |
+| Web「[存储管理](docs/product-experience.md#storage-management-and-root-recovery)」「文件」「媒体库」「整理规则」 | 配置输入、目标和整理方式。首次整理时可先用少量文件复核方案。 |
 
 Web 从 `/` 登录，脚本使用分权限令牌访问 `/api/*`。`GET /health` 可查看进程和首次设置状态。[脚本令牌](docs/deployment.md#script-api-tokens) · [部署边界](docs/deployment.md#boundary)
 

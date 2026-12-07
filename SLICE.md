@@ -30,13 +30,13 @@ Next Action: A SELECTS THE NEXT LARGE SLICE
   复制源换版后的「重新读取」以结果 4 的直接回填为准，不复刻设计稿的二选一。
   表单写入失败仍按稿显示浮层；下一步按现有部署诊断和原卡恢复指引，不复刻设计稿中不存在的「系统设置」写入诊断。
 - 规划基线为上方已提交的 `main`，起始工作树干净，工作区与 Git 可写。Slice 39／50／61–63 与独立修正的
-  验收不重开。用户授权激活 Slice 并由本轮代理代 B 规划和激活首个 Task；本轮不实施、不代行评审。
-- 本轮合同同步由 B 按用户授权代 A 完成，范围为保存时已移除与复制源重读；不代行 A Final Review。
+  验收不重开。激活时，用户授权 A 代 B 规划和激活首个 Task，未授权 A 实施或代行 Task 评审。
+- 用户授权 B 代 A 同步两处合同：保存时对象已移除、复制源换版后重读。A 独立终审。
 - 依照 [当前存储旅程](docs/product-experience.md#storage-management-and-root-recovery)、
   [配置发布／存储合同](docs/architecture.md#storage-abstraction)、
   `REQ-STO-001–007`、`REQ-CONFIG-005/006/008/009`、`V2-UX-007/008`、
   `V2-STO-001`、`V2-CONFIG-005` 与 `V2-AUTH-010/011`。
-  本合同规划替换存储页旧开卡等待、提交反馈和超时后核对；不改变当前其他入口的核对机制。
+  本 Slice 替换存储页旧开卡等待、提交反馈和超时后核对；不改变其他入口的核对机制。
 
 ## Required Outcomes / Surfaces
 
@@ -85,7 +85,7 @@ Next Action: A SELECTS THE NEXT LARGE SLICE
 - 保存、复制、启停、移除只改配置。按 Slice 63，本地校验和发布不查部署凭据、不探测挂载或远端、不启动工作、
   不移动或删除媒体；只读诊断仍按权限和 Storage 根边界执行。新准入使用真实 Active，已受理工作保留原 pin。
 - 不重做共享 Shell、其他页面、配置发布引擎、库管理、存储适配器或任务执行；不新增存储类型、写入探针、
-  文件管理功能、数据库迁移或新权限。既有受支持部署无需重建数据；不扩大跨版本兼容承诺，不推送或部署。
+  文件管理功能、数据库迁移或新权限。既有受支持部署无需重建数据；不扩大跨版本兼容承诺。
 
 ## Acceptance Criteria
 
@@ -98,20 +98,15 @@ Next Action: A SELECTS THE NEXT LARGE SLICE
 
 ## 最终验证与交接
 
-Slice 激活后由 B 按实际代码划分 Task；建议按「清单、开卡与查看」「三种表单保存与原请求核对」
-「启停／移除与引用保护」评估，非 Task 授权。Developer 只跑直接受影响的验证；
-B 负责 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)，加现有 Storage 单测、命令与权限回归、
-`web/tests/e2e/storage-management.spec.ts`、`web/tests/e2e/storage-dialog.python.spec.ts` 的正式链路。
-采用临时 SQLite、临时根与本地服务／可控回执；保存候选提交、日志、设计稿校验和及同视口对照证据。
-A 按完整 Base..Head 审查并独立复核高风险场景；验收通过后才更新现行需求、旅程和架构。
-
-- B Closure Packet：`c7ea84cbe6acaa4951375890ba5491c6d6073844:TASK.md`。
+三个 Task 分别交付清单、开卡与查看，三种表单保存与原请求核对，以及启停／移除与引用保护。
+B 的 [T4 门禁](docs/development-workflow.md#shared-full-regression-commands) 及 Storage 专项证据见
+[Slice 64 验收记录](docs/progress.md#latest-accepted-closure--slice-64)中的 B Closure Packet。
 
 ## A Final Review — PASS / CLOSED
 
 2026-12-08，独立审查完整范围
 `045d42fbf89208895ee15b86d869d59370a9896f..ca569c820a3ada315a4a109628e870d85cfc26ca`。
-交接提交只改治理文档。本轮生产变更限于确证写入失败的指引及部署文档，两套浏览器用例同步正文；
+交接提交只改治理文档。最后一轮修正限于确证写入失败的指引及部署文档，两套浏览器用例同步正文；
 后端发布、回执、只读检查、权限、引用和任务 pin 不变。
 
 - **AC-01–03：** 核对固定稿散列、同视口与连续帧证据及真实 Active 路径。清单分页、空与不可用分离，
@@ -129,4 +124,4 @@ A 按完整 Base..Head 审查并独立复核高风险场景；验收通过后才
 
 本地证据在 Git common dir 的 `validation-evidence/ca569c820a3ada315a4a109628e870d85cfc26ca/` 下，
 A 见 `slice-64-a-final/`，B 见 `task-64.2-a64-02-b-review/`。前两次退回保留于
-`80c1922f:SLICE.md` 和 `25369758:SLICE.md`。本次不推送、不部署，不扩大数据库兼容性。
+`80c1922f:SLICE.md` 和 `25369758:SLICE.md`。终审未执行推送或部署，未扩大数据库兼容性。

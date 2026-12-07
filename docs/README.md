@@ -28,7 +28,7 @@
 | [部署指南](deployment.md) | 媒体挂载、健康检查、重启和备份。 |
 | [用户操作](product-experience.md) · [任务中心](task-center-page-spec.md) | 日常文件操作、整理、自动化及恢复。 |
 | [文件页](file-page-visual-spec.md) · [媒体库](media-library-page-visual-spec.md) | 两类库的页面行为。 |
-| [发布验证](release.md) · [存储验收](storage-acceptance.md) | 制品门禁、实际验证和支持范围。 |
+| [发布验证](release.md) · [存储适配器验收记录](storage-acceptance.md) | 制品门禁、支持范围及已验证的隔离环境。 |
 
 ## 维护和开发
 

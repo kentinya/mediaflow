@@ -18,8 +18,8 @@ Exact receipts are read only during the submit window; View retains its independ
 diagnostic. Confirmed write failures keep input and direct the operator to deployment recovery
 before an explicit Save. Writes change only configuration; exact Active authority and existing
 task pins are preserved.
-[A Final Review](../SLICE.md#a-final-review--pass--closed) · B Closure Packet at
-`c7ea84cbe6acaa4951375890ba5491c6d6073844:TASK.md`.
+[A Final Review](https://github.com/kentinya/mediaflow/blob/9c785c25580e097658239e9eb7df81b1741265c7/SLICE.md#a-final-review--pass--closed) ·
+[B Closure Packet](https://github.com/kentinya/mediaflow/blob/c7ea84cbe6acaa4951375890ba5491c6d6073844/TASK.md#b-复核与-slice-64-交接).
 
 ## Latest accepted closures — Slices 61 and 62
 
