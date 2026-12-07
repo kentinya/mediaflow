@@ -61,7 +61,7 @@ Planner / Reviewer: B
 
 ## Required Tests
 
-### Developer — 直接受影响
+### Developer — 新增／修改与直接受影响测试
 
 - 根目录：`python3 scripts/check_governance.py`、`git diff --check`。
 - `web/`：`npm run typecheck`；`npm run test -- run src/features/storage/StorageManagementPage.test.tsx src/shared/api/storage-management-api.test.ts src/entities/storage/storage-management.test.ts`。
@@ -72,7 +72,7 @@ Planner / Reviewer: B
   新开卡和时序用例以 `[Task64.1]` 标识；从真实入口验清单、详情、四步卡、引用、迟到和 Slice 63 的现有边界。
   不跑全套 E2E 或发布矩阵。
 
-### B — 验收与全量回归
+### B — acceptance and full regression
 
 - 在提交候选执行 [适用 T4 共享全量门禁](docs/development-workflow.md#shared-full-regression-commands)；
   Python 全量包含 `tests/test_v2_storage_operations.py`、`tests/test_storage_page_local_save.py` 和首发用例。
