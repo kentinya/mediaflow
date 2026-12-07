@@ -7,7 +7,7 @@
 Task ID: 64.1
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 96ba008909813d088f523a503949b574f259d6f0
 Difficulty: High
 Test Level: T4
@@ -290,3 +290,17 @@ Esc 可以关闭并回「更多」；问题在开卡和交接，不在回焦。
 **Slice 64 重评：** 清单及 OpenList 双根此前定向通过；七类开卡中的生命周期卡仍有上述阻塞；
 查看卡外观复验通过，只读诊断丢回执与身份切换仍待独立验收。六类最终提交的新反馈与原请求核对尚未交付，
 不属于本 Task。本轮不开下一 Task。
+
+## Developer Fix Report — 64.1-07
+
+Checkpoint: `cef4d2da65accf96fe6d6992c5f43d743339ce7a` on `main`（未推送）。
+
+- 生命周期卡首次可见即聚焦右上角关闭键；同卡换面保留仍在卡内的焦点，若原按钮被替换则回到关闭键。
+  验证有／无引用的快读、慢读、失败和超时，以及 Esc 回「更多」、Enter 重开；开关卡未发配置写请求。
+- 交接按不含入场缩放的边框盒测量。旧构建复现焦点缺失、S3 卡首帧 374px 和查看首帧 351px；
+  修正后与固定稿同数据对照，S3 的 390×520 深色和 390×300 浅色在前后两帧均为 382×194，
+  分别展开至 382×296 和 382×292；查看交接两帧均为 358×194。时序、缓动、减动效及原有提交逻辑未改。
+- 受影响检查通过：governance、`git diff --check`、改动文件 ESLint/Prettier、typecheck、生产构建；
+  Vitest 5 文件 180 项、真实 Python/API/SQLite 浏览器定向 29 项、默认 Storage 浏览器 63 项。
+  复现 trace、逐帧对照及日志见 Git common dir 的
+  `validation-evidence/cef4d2da65accf96fe6d6992c5f43d743339ce7a/64.1-07-developer/`。待 B 独立复核及 T4 全量门禁。
