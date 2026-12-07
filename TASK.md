@@ -7,7 +7,7 @@
 Task ID: 64.2
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
@@ -98,15 +98,13 @@ Planner / Reviewer: B
 
 ## Developer Completion Report
 
-- 添加、编辑、复制保存成功后，短提示恢复存储页原有的响应式位置；仅表单超时纯文字提示贴角。退场、清单读回和提示次数不变。
-- 真实浏览器对照固定稿：深色桌面 1276×858 成功提示距顶 70 px，浅色 390×520 距顶 72 px；两种视口的超时提示均距顶 12 px。
-  首轮真实 API Playwright 11 项通过（含复制重读和两项先移除后保存），窄屏用例因同名行在测试中匹配到两项。
-  改用本次新增存储的 ID 定位读回行后，最终候选的桌面和窄屏落位用例 2/2 通过。
-- Node Playwright 的 `[Task64.2]` 12 项、四个指定 Vitest 文件分组 191 项通过；ESLint、Prettier、TypeScript、构建、治理和差异检查通过。
-  并行验证窗口（含定向复跑）共 60 秒，Vite 仍提示 chunk 较大。
-- 候选：本提交交 B 审查；加入报告前的源码／测试 Git tree 为 `656b37ec70da3ec87a8dc93b6238be666daa9335`。
-  本机日志、截图及位置对照在 `.git/validation-evidence/<本提交完整 SHA>/task-64.2-toast-fix-developer/`。
-  完整真实浏览器回归、固定稿逐帧对照及 T4 门禁待 B 执行。
+- 只更新既有 SMB 真实浏览器回归：保存断言 `COMMITTED` 和同一提交 ID；清单读回启用状态，编辑读回两个环境变量引用。
+  保存和编辑期间零检查，「查看」才发一次绑定回执版本的检查；详情报告凭据缺失，凭据状态项仅显示字段和「缺失」。
+- 指定真实 API Playwright 用例 1/1 通过；变更文件的 ESLint、Prettier、治理和 Git 差异检查通过。并行验证窗口 4 秒。
+  产品源码和配置未变；用于验证的生产 Web 入口、JS 和 CSS 哈希与上一候选一致。
+- 候选：本提交交 B 审查；加入报告前的源码／测试 Git tree 为 `0469234d3063133791978bb1777bd62e778ff734`。
+  本机日志在 `.git/validation-evidence/<本提交完整 SHA>/task-64.2-smb-fix-developer/`。
+  完整浏览器回归、固定稿逐帧对照及 T4 门禁待 B 续验。
 
 ## B Review Result
 

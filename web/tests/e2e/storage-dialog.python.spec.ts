@@ -219,9 +219,11 @@ test("[Task63.4][Task63.5] adds OpenList without a token and reads back its read
   await expect(edit.getByText(/部署尚未注入这些凭据引用/)).toHaveCount(0);
 });
 
-test("[Task63.5] SMB saves without credentials and View reports their absence", async ({
+test("[Task63.5][Task64.2] SMB saves without credentials and View reports their absence", async ({
   page,
 }) => {
+  const usernameEnv = "MF_TASK63_MISSING_USER";
+  const passwordEnv = "MF_TASK63_MISSING_PASSWORD";
   await page.setViewportSize({ width: 390, height: 840 });
   await openStorage(page);
   await page.getByRole("button", { name: "+ 添加存储" }).click();
@@ -233,8 +235,8 @@ test("[Task63.5] SMB saves without credentials and View reports their absence", 
   await form.getByLabel("根路径 *").fill("media");
   await form.getByLabel(/主机地址/).fill("nas.invalid");
   await form.getByLabel(/共享名称/).fill("movies");
-  await form.getByLabel(/用户名环境变量/).fill("MF_TASK63_MISSING_USER");
-  await form.getByLabel(/密码环境变量/).fill("MF_TASK63_MISSING_PASSWORD");
+  await form.getByLabel(/用户名环境变量/).fill(usernameEnv);
+  await form.getByLabel(/密码环境变量/).fill(passwordEnv);
   await form.getByRole("button", { name: "下一步" }).click();
   await form.getByRole("button", { name: "下一步" }).click();
   await expect(
@@ -256,19 +258,26 @@ test("[Task63.5] SMB saves without credentials and View reports their absence", 
   await form.getByRole("button", { name: "保存", exact: true }).click();
   const response = await published;
   expect(response.status()).toBe(200);
+  const { submissionId } = response.request().postDataJSON();
+  expect(submissionId).toEqual(expect.any(String));
   const saved = await response.json();
-  expect(saved.storage).toMatchObject({
-    id: "offline-smb",
-    enabled: true,
-    options: {
-      usernameEnv: "MF_TASK63_MISSING_USER",
-      passwordEnv: "MF_TASK63_MISSING_PASSWORD",
-    },
-    secretReadiness: [],
+  expect(saved).toMatchObject({
+    state: "COMMITTED",
+    submissionId,
+    revisionId: expect.any(String),
   });
   await expect(form).toHaveCount(0);
   const row = page.getByRole("row", { name: /offline-smb/ });
   await expect(row).toContainText("缺凭据的 SMB");
+  await expect(row.getByText("已启用", { exact: true })).toBeVisible();
+
+  await row.getByRole("button", { name: "编辑 缺凭据的 SMB" }).click();
+  const edit = card(page, "编辑存储 offline-smb");
+  await edit.getByRole("button", { name: /2 连接配置/ }).click();
+  await expect(edit.getByLabel(/用户名环境变量/)).toHaveValue(usernameEnv);
+  await expect(edit.getByLabel(/密码环境变量/)).toHaveValue(passwordEnv);
+  await edit.getByRole("button", { name: "关闭编辑存储" }).click();
+  await expect(edit).toHaveCount(0);
   expect(checks).toHaveLength(0);
 
   const check = page.waitForResponse(
@@ -279,7 +288,7 @@ test("[Task63.5] SMB saves without credentials and View reports their absence", 
   await row.getByRole("button", { name: "查看 缺凭据的 SMB" }).click();
   const checked = await check;
   expect(checked.request().postDataJSON()).toMatchObject({
-    expectedRevisionId: saved.active.revisionId,
+    expectedRevisionId: saved.revisionId,
   });
   expect(await checked.json()).toMatchObject({
     status: "failed",
@@ -290,12 +299,9 @@ test("[Task63.5] SMB saves without credentials and View reports their absence", 
     detail.getByRole("alert", { name: "存储详情问题" }),
   ).toContainText("请修正凭据引用或部署凭据，再重新查看。");
   for (const field of ["usernameEnv", "passwordEnv"]) {
-    await expect(
-      detail
-        .getByRole("listitem")
-        .filter({ hasText: field })
-        .getByText("缺失", { exact: true }),
-    ).toBeVisible();
+    const readiness = detail.getByRole("listitem").filter({ hasText: field });
+    await expect(readiness.getByText("缺失", { exact: true })).toBeVisible();
+    await expect(readiness).toHaveText(new RegExp(`^${field}\\s*缺失$`));
   }
   expect(checks).toHaveLength(1);
 });
