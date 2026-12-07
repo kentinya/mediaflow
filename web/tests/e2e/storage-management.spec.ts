@@ -2660,6 +2660,7 @@ test.describe("Storage management", () => {
     "add",
     "edit",
     "copy",
+    "edit with fast reply",
     "edit without motion",
   ] as const) {
     test(`[Task64.2] storage feedback waits for the ${action} save exit before highlighting`, async ({
@@ -2667,6 +2668,7 @@ test.describe("Storage management", () => {
     }) => {
       const adding = action === "add";
       const copying = action === "copy";
+      const fast = action === "edit with fast reply";
       const reducedMotion = action === "edit without motion";
       await page.emulateMedia({
         reducedMotion: reducedMotion ? "reduce" : "no-preference",
@@ -2752,14 +2754,30 @@ test.describe("Storage management", () => {
           new URL(response.url()).pathname ===
           "/api/operations/storage-management/inventory",
       );
-      await drawer
-        .getByRole("button", {
-          name: adding ? "保存" : copying ? "保存副本" : "保存并激活",
-          exact: true,
-        })
-        .click();
+      const saveLabel = adding ? "保存" : copying ? "保存副本" : "保存并激活";
+      const primary = drawer.getByRole("button", {
+        name: saveLabel,
+        exact: true,
+      });
+      const progress = drawer.getByRole("button", {
+        name: "正在保存",
+        exact: true,
+      });
+      if (fast) {
+        await page.clock.install();
+        await page.clock.pauseAt(new Date(Date.now() + 1000));
+        await primary.press("Enter");
+      } else {
+        await primary.click();
+      }
       await arrived;
       const during = await background();
+      if (!fast) {
+        await expect(progress).toHaveAttribute("aria-busy", "true");
+        await expect(
+          progress.locator(".mf-storage-form-submit-progress"),
+        ).toHaveCSS("opacity", "1");
+      }
       releaseWrite();
       expect(during).toEqual(before);
 
@@ -2775,6 +2793,19 @@ test.describe("Storage management", () => {
       expect((await readback).ok()).toBe(true);
       if (!reducedMotion) {
         await expect(toast).toHaveCount(0);
+        await expect(backdrop).toHaveCSS("opacity", "1");
+        if (fast) {
+          await expect(primary).toBeDisabled();
+          await expect(progress).toHaveCount(0);
+        } else {
+          await expect(progress).toHaveAttribute("aria-busy", "true");
+          await expect(
+            progress.locator(".mf-storage-form-submit-idle"),
+          ).toHaveCSS("opacity", "0");
+          await expect(
+            progress.locator(".mf-storage-form-submit-spinner"),
+          ).toHaveCSS("animation-name", "mf-card-opening-spin");
+        }
         // Longer than the previous 160ms timeout, while the animation is paused.
         await page.waitForTimeout(250);
         await expect(backdrop).toHaveCSS("opacity", "1");
@@ -2783,6 +2814,7 @@ test.describe("Storage management", () => {
         await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
         await paused.evaluate((style) => (style as HTMLStyleElement).remove());
       }
+      if (fast) await page.clock.resume();
       await expect(drawer).toHaveCount(0);
       await expect(backdrop).toHaveCount(0);
       await expect(toast).toBeVisible();

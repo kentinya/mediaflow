@@ -2966,8 +2966,6 @@ export function StorageManagementPage() {
         unsubscribe();
         if (!current()) return;
         saveWaiting.current = null;
-        setSavingDrawer(false);
-        setSaveProgress(false);
         const present = (
           message: string,
           kind: "saved" | "timeout" | "subject-removed" = "saved",
@@ -3015,6 +3013,8 @@ export function StorageManagementPage() {
             authRejected();
             return;
           }
+          setSavingDrawer(false);
+          setSaveProgress(false);
           const failure = storageSaveFailure(
             code,
             {

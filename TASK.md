@@ -7,7 +7,7 @@
 Task ID: 64.2
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
@@ -98,13 +98,15 @@ Planner / Reviewer: B
 
 ## Developer Completion Report
 
-- 只更新既有 SMB 真实浏览器回归：保存断言 `COMMITTED` 和同一提交 ID；清单读回启用状态，编辑读回两个环境变量引用。
-  保存和编辑期间零检查，「查看」才发一次绑定回执版本的检查；详情报告凭据缺失，凭据状态项仅显示字段和「缺失」。
-- 指定真实 API Playwright 用例 1/1 通过；变更文件的 ESLint、Prettier、治理和 Git 差异检查通过。并行验证窗口 4 秒。
-  产品源码和配置未变；用于验证的生产 Web 入口、JS 和 CSS 哈希与上一候选一致。
-- 候选：本提交交 B 审查；加入报告前的源码／测试 Git tree 为 `0469234d3063133791978bb1777bd62e778ff734`。
-  本机日志在 `.git/validation-evidence/<本提交完整 SHA>/task-64.2-smb-fix-developer/`。
-  完整浏览器回归、固定稿逐帧对照及 T4 门禁待 B 续验。
+- 收卡时保留提交按钮已有状态，退场结束后由 `closeDrawer` 清除；仅留卡拒绝立即恢复按钮。未改请求、等待时限、退场或清单接入。
+- 深色桌面 1276×858、浅色 390×520 的真实添加慢保存截图显示：退场中「保存」透明度为 0，「正在保存」为 1，转圈仍在；
+  成功提示与高亮行在退场后出现。首次截图脚本的样式插入被 CSP 拒绝，改用浏览器动画 API 取样后两个视口均验证通过。
+- 两套 Playwright 的 `[Task64.2]` 各 13 项通过，覆盖添加／编辑／复制慢保存退场、快回执不显示进度、减动效、留卡拒绝和原回归。
+  四个指定 Vitest 文件分组共 191 项通过；TypeScript、ESLint、Prettier、构建、治理及差异检查通过。Vite 仍有大 chunk 提示。
+  并行验证按墙钟计共 61 秒，含补充取样。
+- 候选：本提交交 B 审查；加入报告前的源码／测试 Git tree 为 `de8f433b54b4e3d47b78f2221fef2f0f6e7797f7`。
+  本机日志与截图在 `.git/validation-evidence/<本提交完整 SHA>/task-64.2-exit-progress-developer/`。
+  完整固定稿逐帧对照及 T4 门禁待 B 续验。
 
 ## B Review Result
 
