@@ -13966,6 +13966,11 @@ html[data-appearance-scheme="light"]
   gap: 0;
 }
 
+/* The card body, its one opening surface and the settled scroll column form
+   the same vertical chain: the content region below the header is the only
+   part that scrolls, at every opening stage. */
+.mf-notification-card-body > .mf-card-opening-surface,
+.mf-notification-card-body .mf-card-opening-surface .mf-scroll-frame,
 .mf-notification-card-body > .mf-scroll-frame {
   flex: 1 1 auto;
   min-height: 0;
@@ -13973,7 +13978,9 @@ html[data-appearance-scheme="light"]
   flex-direction: column;
 }
 
-.mf-notification-card-body > .mf-scroll-frame > .mf-notification-card-scroll {
+.mf-notification-card-body
+  .mf-card-opening-surface
+  .mf-notification-card-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
@@ -13981,7 +13988,7 @@ html[data-appearance-scheme="light"]
   padding: 14px 24px 20px;
 }
 
-.mf-notification-card-body > .mf-notification-attention {
+.mf-notification-card-body .mf-notification-attention {
   flex: 0 0 auto;
   padding: 12px 24px 0;
 }
@@ -14285,11 +14292,13 @@ html[data-appearance-scheme="light"]
     margin-top: 6px;
   }
 
-  .mf-notification-card-body > .mf-scroll-frame > .mf-notification-card-scroll {
+  .mf-notification-card-body
+    .mf-card-opening-surface
+    .mf-notification-card-scroll {
     padding: 12px 16px 18px;
   }
 
-  .mf-notification-card-body > .mf-notification-attention {
+  .mf-notification-card-body .mf-notification-attention {
     padding: 10px 16px 0;
   }
 
@@ -14309,7 +14318,9 @@ html[data-appearance-scheme="light"]
 }
 
 @media (max-height: 760px) and (min-width: 641px) {
-  .mf-notification-card-body > .mf-scroll-frame > .mf-notification-card-scroll {
+  .mf-notification-card-body
+    .mf-card-opening-surface
+    .mf-notification-card-scroll {
     padding-bottom: 14px;
   }
 
@@ -20813,4 +20824,145 @@ html[data-appearance-scheme="dark"]
   .mf-storage-form-submit[data-pending] .mf-storage-form-submit-spinner {
     animation: none;
   }
+}
+
+/* --- Notification workspace (Slice65) ----------------------------------- */
+/* The Notification list is the design's two-tab inventory: one header with the
+   primary create action, the tabbed sections, and a card list whose entries are
+   read-only rows. The card actions carry the whole Webhook journey, so the page
+   itself adds no refresh or filter toolbar to the ordinary state. */
+.mf-notifications-page .mf-notification-open-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mf-notification-detail-card {
+  width: min(584px, 100%);
+}
+
+.mf-notification-form-card {
+  width: min(666px, 100%);
+}
+
+/* The compact read card is one 424x194 shell; the settled card grows from that
+   same box. */
+.mf-modal-card.mf-notification-detail-card.mf-card-opening-compact,
+.mf-modal-card.mf-notification-form-card.mf-card-opening-compact {
+  width: min(424px, 100vw - 32px);
+  height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+}
+
+/* The settled definition/delivery card reads as one column of facts. */
+.mf-notification-facts {
+  display: grid;
+  grid-template-columns: minmax(105px, 0.35fr) minmax(0, 1fr);
+  margin: 0;
+}
+
+.mf-notification-facts dt,
+.mf-notification-facts dd {
+  margin: 0;
+  padding-block: 10px;
+  min-width: 0;
+  border-bottom: 1px solid var(--theme-edge);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.mf-notification-facts dt {
+  color: var(--theme-muted);
+  padding-right: 10px;
+}
+
+.mf-notification-facts dd {
+  color: var(--theme-ink);
+}
+
+.mf-notification-identity {
+  padding: 11px 12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 9px;
+  background: var(--theme-field);
+  min-width: 0;
+}
+
+.mf-notification-identity strong {
+  display: block;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.mf-notification-identity-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mf-notification-identity-head strong {
+  margin: 0;
+}
+
+.mf-notification-list-card .mf-notification-id-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mf-notification-list-card .mf-notification-diagnostics {
+  margin-top: 2px;
+}
+
+.mf-notification-secondary-list-link,
+.mf-notification-list-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--theme-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mf-notification-list-link:focus-visible,
+.mf-notification-secondary-list-link:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.mf-notification-read-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* The compact read card's bounded failure/timeout line. The mark keeps its
+   single design line; this detail only names the stage that stopped. */
+.mf-card-opening-label {
+  font-weight: 600;
+}
+
+.mf-card-opening-detail {
+  display: block;
+  max-width: 30ch;
+  color: var(--theme-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.mf-notification-filter-label {
+  color: var(--muted);
+  font-size: 13px;
 }

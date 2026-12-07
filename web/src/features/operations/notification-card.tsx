@@ -13,12 +13,14 @@
  * - a deliberate navigation after a known command result bypasses the guard.
  */
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import {
   ModalCardShell,
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
+import { CardOpeningSurface } from "../../shared/ui/CardOpening";
+import type { NotificationOpenPhase } from "./notification-opening";
 import {
   FormDiscardConfirmation,
   useFormExitHandoff,
@@ -40,6 +42,12 @@ export interface NotificationCardGuardOptions {
   readonly onDiscard: () => void;
   readonly firstFieldId: string;
   readonly fallbackFocusId?: string;
+  /**
+   * The card exists on screen. While the opening is still inside its silent
+   * first half second nothing is painted, so this layer owns no scroll lock,
+   * no background inertness and no focus trap.
+   */
+  readonly painted?: boolean;
 }
 
 export type NotificationLeavePromptMode = "busy" | "discard" | "clean";
@@ -70,6 +78,7 @@ export function useNotificationCardGuard(
   options: NotificationCardGuardOptions,
 ): NotificationCardGuard {
   const { busy, dirty, onClose, onDiscard } = options;
+  const painted = options.painted ?? true;
   const stateRef = useRef({ busy, dirty });
   useEffect(() => {
     stateRef.current = { busy, dirty };
@@ -107,7 +116,8 @@ export function useNotificationCardGuard(
   const { layerRef } = useModalLayer({
     onEscape: () => attemptCloseRef.current(),
     escapeDisabled: () => stateRef.current.busy || !handoff.formActive,
-    active: handoff.formActive,
+    active: handoff.formActive && painted,
+    scrollLock: painted,
     fallbackFocusId: options.fallbackFocusId,
   });
   useEffect(() => {
@@ -199,12 +209,26 @@ export function NotificationDiscardConfirmation({
   );
 }
 
+/**
+ * The opening stage of one Notification read card.
+ *
+ * The silent half second renders nothing at all, so the list keeps its focus,
+ * scroll and keyboard. Every later stage is the same card: the compact loading
+ * mark, its failure or timeout mark and the settled content share one body, and
+ * the settled content grows this card from its own measured compact box.
+ */
+export type NotificationOpeningPresentation = {
+  readonly phase: NotificationOpenPhase;
+  readonly shown: boolean;
+};
+
 export interface NotificationCardProps {
   readonly layerRef: ReturnType<typeof useModalLayer>["layerRef"];
   readonly closing: boolean;
   readonly busy: boolean;
   readonly title: string;
   readonly titleId: string;
+  readonly accessibleName?: string;
   readonly description?: ReactNode;
   readonly closeDisabled: boolean;
   readonly onRequestClose: () => void;
@@ -213,6 +237,46 @@ export interface NotificationCardProps {
   readonly size?: "form" | "detail";
   readonly footer?: ReactNode;
   readonly children: ReactNode;
+  /** A bounded opening: compact mark, settled content and close-only recovery. */
+  readonly opening?: NotificationOpeningPresentation;
+  /** Extra classes for a card whose settled shell differs from the baseline. */
+  readonly cardClassName?: string;
+}
+
+/** The one compact read card's only action: close and return to the entry. */
+function NotificationOpeningDismiss({
+  onRequestClose,
+}: {
+  readonly onRequestClose: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="mf-button mf-button-primary mf-card-opening-dismiss"
+      onClick={onRequestClose}
+    >
+      关闭
+    </button>
+  );
+}
+
+/**
+ * The card takes the operator's focus when its compact stage is painted.
+ * Nothing was mounted before that, so the background list keeps the keyboard
+ * for the silent first half second.
+ */
+function useNotificationOpeningFocus(
+  layerRef: ReturnType<typeof useModalLayer>["layerRef"],
+  phase: NotificationOpenPhase,
+) {
+  useLayoutEffect(() => {
+    const layer = layerRef.current;
+    if (layer === null) return;
+    if (layer.contains(document.activeElement)) return;
+    layer
+      .querySelector<HTMLElement>(".mf-card-opening-dismiss")
+      ?.focus({ preventScroll: true });
+  }, [layerRef, phase]);
 }
 
 /** One card shell for the six Notification surfaces. */
@@ -222,6 +286,7 @@ export function NotificationCard({
   busy,
   title,
   titleId,
+  accessibleName,
   description,
   closeDisabled,
   onRequestClose,
@@ -230,25 +295,69 @@ export function NotificationCard({
   size = "detail",
   footer,
   children,
+  opening,
+  cardClassName,
 }: NotificationCardProps) {
+  const phase = opening?.phase ?? "ready";
+  useNotificationOpeningFocus(layerRef, phase);
+  if (phase === "reading") return null;
+  const compact = phase !== "ready";
+  const classes = [
+    cardClassName ?? "",
+    size === "form"
+      ? "mf-notification-form-card"
+      : "mf-notification-detail-card",
+    compact ? "mf-card-opening-compact" : "",
+  ]
+    .filter((value) => value !== "")
+    .join(" ");
   return (
     <ModalCardShell
       layerRef={layerRef}
       closing={closing}
-      busy={busy}
+      busy={compact ? phase === "loading" : busy}
       title={title}
       titleId={titleId}
-      description={description}
-      closeLabel="关闭通知卡片"
+      accessibleName={accessibleName}
+      description={compact ? null : description}
+      closeLabel={compact ? null : "关闭通知卡片"}
       closeDisabled={closeDisabled}
       onRequestClose={onRequestClose}
       hidden={hidden}
       inert={inert}
       size={size}
-      bodyClassName="mf-notification-card-body"
-      footer={footer}
+      cardClassName={classes}
+      bodyClassName={
+        compact ? "mf-card-opening-body" : "mf-notification-card-body"
+      }
+      footer={
+        compact ? (
+          <NotificationOpeningDismiss onRequestClose={onRequestClose} />
+        ) : (
+          footer
+        )
+      }
     >
-      {children}
+      {compact ? (
+        <CardOpeningSurface
+          phase={
+            phase === "timeout"
+              ? "timeout"
+              : phase === "failed"
+                ? "failed"
+                : "loading"
+          }
+          shown={opening?.shown ?? false}
+        >
+          {null}
+        </CardOpeningSurface>
+      ) : opening === undefined ? (
+        children
+      ) : (
+        <CardOpeningSurface phase="ready" shown={opening.shown}>
+          {children}
+        </CardOpeningSurface>
+      )}
     </ModalCardShell>
   );
 }

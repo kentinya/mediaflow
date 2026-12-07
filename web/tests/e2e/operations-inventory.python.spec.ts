@@ -7319,10 +7319,14 @@ test("the dead-letter delivery the browser requeues keeps its original identity 
   await connect(page, ADMIN_TOKEN);
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   await page.getByRole("link", { name: "投递记录", exact: true }).click();
-  await page
-    .getByRole("combobox", { name: "投递状态" })
-    .selectOption("dead-letter");
+  // The ordinary delivery list carries no filter toolbar (the design shows the
+  // cards directly), so the durable filtered entry is its own deep link.
+  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveCount(0);
+  await page.goto("/operations/notifications/deliveries?status=dead-letter");
   await expect(page).toHaveURL(/status=dead-letter/);
+  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveValue(
+    "dead-letter",
+  );
   // The exact durable row, opened from the filtered list, never the newest card.
   const deliveryCard = page.locator(
     `#notification-delivery-${seededDelivery.deliveryId}`,
@@ -7382,4 +7386,221 @@ test("the dead-letter delivery the browser requeues keeps its original identity 
   expect(recovered.attempts).toBe(0);
   expect(recovered.retrySafe).toBe(true);
   expect(recovered.recovery.availableActions).toEqual([]);
+});
+
+test("[Task65.1] the Notification inventory opens a definition in one bounded card and returns focus to its entry", async ({
+  page,
+}, testInfo) => {
+  const api = recordApiCalls(page);
+  await connect(page, ADMIN_TOKEN);
+  const listRead = page.waitForResponse(
+    (response) =>
+      response.request().method() === "GET" &&
+      new URL(response.url()).pathname ===
+        "/api/operations/notifications/webhooks",
+  );
+  await page.getByRole("link", { name: "Notifications", exact: true }).click();
+  await expect(page).toHaveURL(/\/operations\/notifications$/);
+  expect((await listRead).status()).toBe(200);
+
+  // The ordinary Webhook list carries no refresh or filter toolbar: the design
+  // shows the definitions and their actions directly.
+  await expect(page.getByRole("button", { name: "刷新" })).toHaveCount(0);
+  await expect(
+    page.getByRole("navigation", { name: "通知分区" }).getByRole("link"),
+  ).toHaveCount(2);
+  const entry = page.locator("#notification-definition-operations-webhook");
+  await expect(entry).toBeVisible();
+
+  // A fast read opens the complete card directly: no compact mark flashes.
+  const detailRead = page.waitForResponse(
+    (response) =>
+      response.request().method() === "GET" &&
+      new URL(response.url()).pathname ===
+        "/api/operations/notifications/webhooks/operations-webhook",
+  );
+  const view = entry.getByRole("link", { name: "查看定义", exact: true });
+  await view.click();
+  expect((await detailRead).status()).toBe(200);
+  const dialog = page.getByRole("dialog", {
+    name: "Webhook operations-webhook",
+  });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("加载中")).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "通知", exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("notification-definition-open.png"),
+  });
+
+  // Closing returns focus to the same entry of the still-mounted list.
+  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/operations\/notifications$/);
+  await expect(view).toBeFocused();
+
+  // The whole card journey only ever read.
+  expect(
+    api.filter(
+      (call) =>
+        call.method !== "GET" && /notifications|webhooks/.test(call.path),
+    ),
+  ).toEqual([]);
+});
+
+test("[Task65.1] a slow and a failed definition read show the same close-only card and reopen from the entry", async ({
+  page,
+}, testInfo) => {
+  const definitionPath =
+    "/api/operations/notifications/webhooks/operations-webhook";
+  let releaseDetail!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseDetail = resolve;
+  });
+  await page.route(`**${definitionPath}`, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await connect(page, ADMIN_TOKEN);
+  await page.getByRole("link", { name: "Notifications", exact: true }).click();
+  const entry = page.locator("#notification-definition-operations-webhook");
+  await expect(entry).toBeVisible();
+  await entry.getByRole("link", { name: "查看定义", exact: true }).click();
+
+  // Inside the first half second nothing is mounted: the list keeps its
+  // keyboard and scroll, and no card layer or scroll lock exists yet.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // After 0.5 seconds the compact card is the one visible card.
+  const compact = page.getByRole("dialog", {
+    name: "Webhook operations-webhook",
+  });
+  await expect(compact.getByRole("status")).toHaveText("加载中", {
+    timeout: 4_000,
+  });
+  await page.screenshot({
+    path: testInfo.outputPath("notification-definition-compact.png"),
+  });
+  releaseDetail();
+  const settled = page.getByRole("dialog", {
+    name: "Webhook operations-webhook",
+  });
+  await expect(settled.getByText("HTTPS 接收地址")).toBeVisible({
+    timeout: 6_000,
+  });
+  await page.unroute(`**${definitionPath}`);
+  await settled.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // An explicit read failure is the same close-only card with no command.
+  await page.route(
+    `**${definitionPath}`,
+    async (route) => {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "service_unavailable" } }),
+      });
+    },
+    { times: 1 },
+  );
+  await entry.getByRole("link", { name: "查看定义", exact: true }).click();
+  const failed = page.getByRole("dialog", {
+    name: "Webhook operations-webhook",
+  });
+  await expect(failed.getByRole("alert")).toHaveText("加载失败", {
+    timeout: 6_000,
+  });
+  await expect(
+    failed.getByRole("button", { name: "发送签名测试" }),
+  ).toHaveCount(0);
+  await expect(failed.getByRole("button", { name: "启用定义" })).toHaveCount(0);
+  await expect(
+    failed.getByRole("button", { name: "编辑定义", exact: true }),
+  ).toHaveCount(0);
+  await failed.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/operations\/notifications$/);
+  await expect(
+    entry.getByRole("link", { name: "查看定义", exact: true }),
+  ).toBeFocused();
+
+  // Reopening the same entry reads again and shows the settled card.
+  const reopened = entry.getByRole("link", { name: "查看定义", exact: true });
+  await reopened.click();
+  const recovered = page.getByRole("dialog", {
+    name: "Webhook operations-webhook",
+  });
+  await expect(recovered.getByText("HTTPS 接收地址")).toBeVisible({
+    timeout: 6_000,
+  });
+  await recovered.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("[Task65.1] a filtered delivery page opens one delivery and returns to the same page, position and focus", async ({
+  page,
+}, testInfo) => {
+  const seeded = await page.request.post(
+    `${BASE}/__harness__/seed-dead-letter-delivery`,
+  );
+  expect(seeded.ok()).toBeTruthy();
+  const seededDelivery = (await seeded.json()) as {
+    readonly deliveryId: string;
+    readonly status: string;
+  };
+  expect(seededDelivery.status).toBe("dead-letter");
+
+  await connect(page, ADMIN_TOKEN);
+  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  await expect(page).toHaveURL(/status=dead-letter/);
+  // Only the applied condition's own switching control is present.
+  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveValue(
+    "dead-letter",
+  );
+  const list = page.getByRole("region", { name: "投递记录", exact: true });
+  await expect(list).toBeVisible();
+  await page.mouse.wheel(0, 200);
+  await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>(".mf-shell-main");
+    if (scroller !== null) scroller.scrollTop = 120;
+  });
+  const scrolledTop = await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>(".mf-shell-main");
+    return scroller === null ? 0 : scroller.scrollTop;
+  });
+
+  const card = page.locator(
+    `#notification-delivery-${seededDelivery.deliveryId}`,
+  );
+  await expect(card).toBeVisible();
+  const open = card.getByRole("link", { name: "查看投递", exact: true });
+  await open.click();
+  const dialog = page.getByRole("dialog", {
+    name: `投递 ${seededDelivery.deliveryId}`,
+  });
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByText("接收端返回 HTTP 400", { exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("notification-delivery-open.png"),
+  });
+
+  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/status=dead-letter/);
+  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveValue(
+    "dead-letter",
+  );
+  await expect(open).toBeFocused();
+  // Closing restores the same scroll position of the preserved list.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const scroller = document.querySelector<HTMLElement>(".mf-shell-main");
+        return scroller === null ? 0 : scroller.scrollTop;
+      }),
+    )
+    .toBe(scrolledTop);
 });

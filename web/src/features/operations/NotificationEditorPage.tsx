@@ -49,6 +49,7 @@ import {
   useLastSuccessfulRead,
   useNotificationCardGuard,
 } from "./notification-card";
+import { useNotificationQueryOpening } from "./notification-opening";
 import {
   newNotificationSubmissionId,
   notificationApplyScope,
@@ -159,6 +160,13 @@ export function NotificationEditorPage() {
     notificationDefinitionDetailQueryOptions(token, webhookId),
   );
   useAuthorizedReadAuthorityRecovery(definitionQuery);
+  // The edit card opens with the same half second / two seconds / eight seconds
+  // rules as every other read card. A settled re-read never replays it.
+  const opening = useNotificationQueryOpening({
+    subject: `${token === null ? "anonymous" : webhookId}`,
+    pending: definitionQuery.data === undefined && !definitionQuery.isError,
+    failed: definitionQuery.isError,
+  });
 
   const liveDefinitionModel =
     definitionQuery.data?.ok === true ? definitionQuery.data.model : null;
@@ -650,6 +658,7 @@ export function NotificationEditorPage() {
     },
     firstFieldId: "notification-edit-url",
     fallbackFocusId: "notification-definitions-background",
+    painted: opening.phase !== "reading",
   });
 
   const issues = currentForm === null ? [] : webhookFormIssues(currentForm);
@@ -766,6 +775,7 @@ export function NotificationEditorPage() {
         }
         closeDisabled={busy}
         onRequestClose={guard.attemptClose}
+        opening={opening}
         size="form"
         footer={
           <>

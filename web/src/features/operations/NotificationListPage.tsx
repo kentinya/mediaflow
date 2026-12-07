@@ -8,7 +8,9 @@
  *
  * The page is always the background of the Notification cards: creating,
  * viewing and editing open over this list, so the route/browser-back journey
- * preserves its filter, scroll and focus.
+ * preserves its filter, scroll and focus. The ordinary state carries no refresh
+ * or filter toolbar: the list is read when it is entered and after a command
+ * whose card already shows the read-back.
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -61,8 +63,8 @@ export function NotificationListPage() {
                 <RefreshControl
                   onRefresh={refresh}
                   refreshing={isFetching}
-                  label="刷新"
-                  refreshingLabel="刷新中…"
+                  label="重试读取"
+                  refreshingLabel="正在重试…"
                 />
               </div>
             </StatusBanner>
@@ -76,14 +78,11 @@ export function NotificationListPage() {
             id="notification-definitions-background"
             tabIndex={-1}
           >
-            <NotificationWorkspaceHeader
-              section="webhooks"
-              refresh={refresh}
-              refreshing={isFetching}
-            >
+            <NotificationWorkspaceHeader section="webhooks">
               {create.available && (
                 <Link
-                  className="mf-button mf-button-primary"
+                  className="mf-button mf-button-primary mf-card-opening-invoker"
+                  id="notification-create-entry"
                   to="/operations/notifications/webhooks/new"
                 >
                   新建 Webhook
@@ -111,19 +110,26 @@ export function NotificationListPage() {
                 <ul className="mf-notification-cards">
                   {page.items.map((item) => {
                     const document = item.document;
+                    const entryId = `notification-definition-${document.id}`;
                     return (
                       <li
                         className="mf-notification-list-card"
                         key={document.id}
                         tabIndex={-1}
-                        id={`notification-definition-${document.id}`}
+                        id={entryId}
                       >
                         <div className="mf-notification-card-head">
-                          <div>
+                          <div className="mf-notification-id-row">
                             <strong className="mf-notification-webhook-name">
                               {document.id}
                             </strong>
-                            <span className="mf-notification-badge">
+                            <span
+                              className={
+                                document.enabled
+                                  ? "mf-notification-badge mf-notification-badge-active"
+                                  : "mf-notification-badge"
+                              }
+                            >
                               {document.enabled ? "已启用" : "已停用"}
                             </span>
                             {!document.structuralValid && (
@@ -132,10 +138,6 @@ export function NotificationListPage() {
                               </span>
                             )}
                           </div>
-                          <span className="mf-notification-secret-state">
-                            密钥引用：
-                            {secretReadinessLabel(document.secretReadiness)}
-                          </span>
                         </div>
                         <p
                           className="mf-notification-endpoint"
@@ -150,9 +152,14 @@ export function NotificationListPage() {
                             </span>
                           ))}
                         </p>
-                        <div className="mf-notification-actions">
+                        <div
+                          className="mf-notification-actions"
+                          role="group"
+                          aria-label={`${document.id} 的操作`}
+                        >
                           <Link
-                            className="mf-button mf-button-secondary"
+                            className="mf-button mf-button-secondary mf-card-opening-invoker"
+                            id={`notification-view-${document.id}`}
                             to="/operations/notifications/webhooks/$webhookId"
                             params={{ webhookId: document.id }}
                           >
@@ -160,7 +167,8 @@ export function NotificationListPage() {
                           </Link>
                           {item.actions.edit.available ? (
                             <Link
-                              className="mf-button mf-button-secondary"
+                              className="mf-button mf-button-secondary mf-card-opening-invoker"
+                              id={`notification-edit-${document.id}`}
                               to="/operations/notifications/editor/$webhookId"
                               params={{ webhookId: document.id }}
                             >
@@ -193,6 +201,10 @@ export function NotificationListPage() {
                             <dt>密钥引用</dt>
                             <dd>
                               {secretReadinessDetail(document.secretReadiness)}
+                            </dd>
+                            <dt>密钥就绪状态</dt>
+                            <dd>
+                              {secretReadinessLabel(document.secretReadiness)}
                             </dd>
                             <dt>已生效修订</dt>
                             <dd>

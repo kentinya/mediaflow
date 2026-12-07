@@ -147,8 +147,13 @@ test("the Operations landing links the Notification workspace with the exact Act
   ).toBeVisible();
   await expect(page.getByText(WEBHOOK_ID)).toBeVisible();
   await expect(page.getByText("已启用", { exact: true })).toBeVisible();
+  // Readiness is an operator fact under the collapsed diagnostics, never a
+  // second badge competing with the definition's own enabled state.
+  await expect(page.getByText("密钥引用：已就绪", { exact: true })).toHaveCount(
+    0,
+  );
   await expect(
-    page.getByText("密钥引用：已就绪", { exact: true }),
+    page.getByText(/MEDIAFLOW_WEBHOOK_SECRET: 已设置/),
   ).toBeVisible();
   // Definitions publish directly: the create entry is available without a
   // Draft, and the list still links the durable delivery history.

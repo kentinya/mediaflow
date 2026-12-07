@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authStore } from "../../shared/api/auth-store";
+import {
+  CARD_OPENING_DEADLINE_MS,
+  CARD_OPENING_LEAVING_MS,
+  CARD_OPENING_MINIMUM_MS,
+  CARD_OPENING_REVEAL_MS,
+} from "../../shared/ui/card-opening";
 import { renderApp } from "../../../tests/utils";
 
 const TOKEN = "notification-token";
@@ -22,8 +28,9 @@ interface Call {
 }
 
 function recordingFetch(
-  respond: (call: Call) => Response | Promise<Response> | undefined = () =>
-    undefined,
+  respond: (
+    call: Call,
+  ) => Response | Promise<Response | undefined> | undefined = () => undefined,
 ): { calls: Call[] } {
   const calls: Call[] = [];
   vi.stubGlobal(
@@ -74,7 +81,17 @@ afterEach(() => {
   authStore.clearToken();
   authStore.clearIntendedPath();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
+
+/** One controllable response the test releases exactly when it decides to. */
+function heldResponse() {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { gate, release };
+}
 
 function webhookDocument(
   overrides: Record<string, unknown> = {},
@@ -946,5 +963,364 @@ describe("V2 Notification direct publication", () => {
     expect(await screen.findByText("还没有 Webhook 定义。")).toBeVisible();
     expect(screen.queryByRole("link", { name: "新建 Webhook" })).toBeNull();
     expect(screen.queryByRole("button", { name: /草稿/ })).toBeNull();
+  });
+});
+
+describe("[Task65.1] Notification card opening", () => {
+  const DELIVERY_ID = "delivery-opening-1";
+  const definitionUrl = `/api/operations/notifications/webhooks/${WEBHOOK_ID}`;
+  const deliveryUrl = `/api/operations/notifications/deliveries/${DELIVERY_ID}`;
+
+  /**
+   * The exact bounded delivery-detail document the real API publishes: the
+   * one delivery, its lease, its advertised recovery and its transports.
+   */
+  function deliveryDetailPayload(): Record<string, unknown> {
+    return {
+      deliveryId: DELIVERY_ID,
+      webhookId: WEBHOOK_ID,
+      eventType: "task.failed",
+      eventId: "task:task-1:failed",
+      status: "dead-letter",
+      attempts: 3,
+      failureCategory: "http_400",
+      responseStatus: 400,
+      nextAttemptAt: "2026-12-04T00:24:00Z",
+      createdAt: "2026-12-04T00:20:00Z",
+      updatedAt: "2026-12-04T00:24:00Z",
+      deliveredAt: null,
+      lease: { state: "not_leased" },
+      knownEffects: "the receiver may have processed one request",
+      retrySafe: true,
+      nextAction: "the receiver must tolerate a duplicate",
+      recovery: {
+        availableActions: ["requeue-dead-letter"],
+        reason: "the delivery reached the terminal dead-letter state",
+        actions: [
+          {
+            name: "requeue-dead-letter",
+            durableState:
+              "the delivery returns to pending with the same identity; attempts are reset",
+            sideEffects:
+              "no new delivery and no media, Task, Job, schedule or Storage change",
+            retrySafe: true,
+            duplicateImplication:
+              "the receiver may process the event more than once (at-least-once)",
+            nextAction: "explicitly requeue, then refresh",
+          },
+        ],
+      },
+      actions: {
+        requeue: {
+          available: true,
+          reason: null,
+          method: "POST",
+          path: `/api/notifications/${DELIVERY_ID}/requeue`,
+          requiresConfirmation: true,
+          sideEffects: "delivery_queue_state_only",
+          durableOutcome:
+            "the dead-letter delivery returns to pending with the same identity",
+          nextAction: "confirm the exact delivery",
+        },
+        resolveStale: null,
+      },
+    };
+  }
+
+  it("opens a fast definition read directly without painting a compact card", async () => {
+    const { calls } = recordingFetch();
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/webhooks/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    expect(await view.findByText("定义", { selector: "h3" })).toBeVisible();
+    // The compact mark never painted, and the card did not open a second read.
+    expect(screen.queryByText("加载中")).toBeNull();
+    expect(
+      calls.filter(
+        (call) => call.method === "GET" && call.url === definitionUrl,
+      ),
+    ).toHaveLength(1);
+    expect(calls.some((call) => call.method !== "GET")).toBe(false);
+  });
+
+  it("shows the compact card for a slow definition read and closes back to its entry", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const held = heldResponse();
+    let released = false;
+    recordingFetch(async (call) => {
+      if (call.method === "GET" && call.url === definitionUrl) {
+        await held.gate;
+        released = true;
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/webhooks/${WEBHOOK_ID}`);
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_REVEAL_MS + 20));
+    const compact = await screen.findByRole("dialog");
+    expect(within(compact).getByRole("status")).toHaveTextContent("加载中");
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS - 200));
+    // Still the same compact card inside its own minimum.
+    expect(screen.getByRole("dialog")).toBe(compact);
+    expect(released).toBe(false);
+    held.release();
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS + 60));
+    const settled = await screen.findByRole("dialog");
+    expect(
+      await within(settled).findByRole("heading", { name: /Webhook/ }),
+    ).toBeVisible();
+    // The same card handed over: the leaving loading mark completes its own
+    // exit inside this card instead of a second card replacing it.
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_LEAVING_MS));
+    expect(screen.queryByText("加载中")).toBeNull();
+  });
+
+  it("times out at eight seconds, drops the late answer and reopens from the entry", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const held = heldResponse();
+    const { calls } = recordingFetch(async (call) => {
+      if (call.method === "GET" && call.url === definitionUrl) {
+        await held.gate;
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp(
+      `/operations/notifications/webhooks/${WEBHOOK_ID}`,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_DEADLINE_MS + 40));
+    const timedOut = await screen.findByRole("dialog");
+    expect(within(timedOut).getByRole("alert")).toHaveTextContent("加载超时");
+    expect(
+      within(timedOut).queryByRole("button", { name: "发送签名测试" }),
+    ).toBeNull();
+    held.release();
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS * 2));
+    // The late answer never opens content that no longer has an intent.
+    expect(screen.queryByText("发送签名测试")).toBeNull();
+    await userEvent.click(
+      within(timedOut).getByRole("button", { name: "关闭" }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/operations/notifications"),
+    );
+    expect(
+      calls.filter(
+        (call) => call.method === "GET" && call.url === definitionUrl,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("keeps a read failed definition in a close-only card and rereads on reopen", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let attempts = 0;
+    recordingFetch((call) => {
+      if (call.method === "GET" && call.url === definitionUrl) {
+        attempts += 1;
+        if (attempts === 1) {
+          return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+        }
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp(
+      `/operations/notifications/webhooks/${WEBHOOK_ID}`,
+    );
+    // A read that fails inside the silent window shows its failure mark
+    // directly: there is no content to hand over, so nothing flashes.
+    const failed = within(await dialog());
+    expect(failed.getByRole("alert")).toHaveTextContent("加载失败");
+    expect(failed.queryByRole("button", { name: "发送签名测试" })).toBeNull();
+    await userEvent.click(failed.getByRole("button", { name: "关闭" }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/operations/notifications"),
+    );
+    await router.navigate({
+      to: "/operations/notifications/webhooks/$webhookId",
+      params: { webhookId: WEBHOOK_ID },
+    });
+    const reopened = within(await dialog());
+    expect(await reopened.findByText("定义", { selector: "h3" })).toBeVisible();
+    expect(attempts).toBe(2);
+  });
+
+  it("opens a slow delivery read in the same card and keeps its close back to the filtered list", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const held = heldResponse();
+    const { calls } = recordingFetch(async (call) => {
+      if (call.method === "GET" && call.url === deliveryUrl) {
+        await held.gate;
+        return jsonResponse(deliveryDetailPayload());
+      }
+
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        return jsonResponse({
+          limit: 20,
+          status: null,
+          items: [
+            {
+              deliveryId: DELIVERY_ID,
+              webhookId: WEBHOOK_ID,
+              eventType: "task.failed",
+              eventId: "task:task-1:failed",
+              status: "dead-letter",
+              attempts: 3,
+              failureCategory: "http_400",
+              responseStatus: 400,
+              nextAttemptAt: "2026-12-04T00:24:00Z",
+              createdAt: "2026-12-04T00:20:00Z",
+              updatedAt: "2026-12-04T00:24:00Z",
+              deliveredAt: null,
+            },
+          ],
+          previous_cursor: null,
+          next_cursor: null,
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(
+      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_REVEAL_MS + 20));
+    const compact = await screen.findByRole("dialog");
+    expect(within(compact).getByRole("status")).toHaveTextContent("加载中");
+    held.release();
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS + 60));
+    const settled = within(await dialog());
+    expect(settled.getByText("死信")).toBeVisible();
+    expect(
+      settled.getByRole("button", { name: "重新入队死信投递" }),
+    ).toBeDisabled();
+    expect(calls.some((call) => call.method !== "GET")).toBe(false);
+    expect(calls.filter((call) => call.url === deliveryUrl)).toHaveLength(1);
+  });
+});
+
+describe("[Task65.1] Notification inventory read states", () => {
+  it("keeps the ordinary lists free of refresh and filter toolbars", async () => {
+    recordingFetch((call) => {
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        return jsonResponse({
+          limit: 20,
+          status: null,
+          items: [],
+          previous_cursor: null,
+          next_cursor: null,
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications/deliveries");
+    await screen.findByRole("region", { name: "投递记录" });
+    // The design's ordinary state carries neither a refresh control nor a
+    // permanent filter toolbar.
+    expect(screen.queryByRole("button", { name: "刷新" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "投递状态" })).toBeNull();
+    expect(screen.getByText("暂无投递记录。")).toBeVisible();
+  });
+
+  it("offers only the needed switch and page controls on a filtered continuation page", async () => {
+    recordingFetch((call) => {
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        return jsonResponse({
+          limit: 20,
+          status: "dead-letter",
+          items: [
+            {
+              deliveryId: "delivery-page-1",
+              webhookId: WEBHOOK_ID,
+              eventType: "task.failed",
+              eventId: "task:task-1:failed",
+              status: "dead-letter",
+              attempts: 2,
+              failureCategory: "http_400",
+              responseStatus: 400,
+              nextAttemptAt: "2026-12-04T00:24:00Z",
+              createdAt: "2026-12-04T00:20:00Z",
+              updatedAt: "2026-12-04T00:24:00Z",
+              deliveredAt: null,
+            },
+          ],
+          previous_cursor: null,
+          next_cursor: "cursor-next-page",
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp(
+      "/operations/notifications/deliveries?status=dead-letter",
+    );
+    await screen.findByRole("region", { name: "投递记录" });
+    // A filtered page keeps only the control that switches its own condition
+    // and the bounded continuation control.
+    expect(screen.getByRole("combobox", { name: "投递状态" })).toHaveValue(
+      "dead-letter",
+    );
+    expect(screen.getByRole("button", { name: "下一页" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        "/operations/notifications/deliveries",
+      ),
+    );
+    expect(router.state.location.search).toEqual({});
+  });
+
+  it("distinguishes a real empty list from an unusable Active", async () => {
+    recordingFetch((call) => {
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        return jsonResponse(
+          listPayload({
+            activeConfiguration: null,
+            items: [],
+            total: 0,
+            actions: {
+              create: {
+                available: false,
+                reason: "no Active configuration exists",
+                method: "POST",
+                path: null,
+                sideEffects: "none",
+                durableOutcome: "none",
+                nextAction: "initialize configuration in Settings",
+              },
+            },
+          }),
+        );
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications");
+    expect(await screen.findByText("还没有 Webhook 定义。")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "新建 Webhook" })).toBeNull();
+    expect(screen.getByText(/完成配置初始化|配置/)).toBeVisible();
+  });
+
+  it("presents a failed inventory read as its own bounded state", async () => {
+    recordingFetch((call) => {
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications");
+    // A failed read is never presented as an empty inventory: the card list is
+    // absent and the bounded failure names the same read-only retry.
+    expect(await screen.findByText("Operations unavailable")).toBeVisible();
+    expect(screen.getByRole("button", { name: "重试读取" })).toBeEnabled();
+    expect(screen.queryByText("还没有 Webhook 定义。")).toBeNull();
   });
 });

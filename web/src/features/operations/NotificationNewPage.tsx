@@ -50,6 +50,7 @@ import {
   useLastSuccessfulRead,
   useNotificationCardGuard,
 } from "./notification-card";
+import { useNotificationQueryOpening } from "./notification-opening";
 import {
   newNotificationSubmissionId,
   notificationApplyScope,
@@ -128,6 +129,13 @@ export function NotificationNewPage() {
 
   const query = useQuery(notificationListQueryOptions(token));
   useAuthorizedReadAuthorityRecovery(query);
+  // The create card opens with the same half second / two seconds / eight
+  // seconds rules as every other read card; a settled re-read never replays it.
+  const opening = useNotificationQueryOpening({
+    subject: token === null ? "anonymous" : "create",
+    pending: query.data === undefined && !query.isError,
+    failed: query.isError,
+  });
 
   const createMutation = useMutation({
     mutationFn: (input: {
@@ -304,6 +312,7 @@ export function NotificationNewPage() {
     },
     firstFieldId: "notification-new-id",
     fallbackFocusId: "notification-definitions-background",
+    painted: opening.phase !== "reading",
   });
 
   const verifyApplicationOutcome = async (
@@ -519,6 +528,7 @@ export function NotificationNewPage() {
         titleId={titleId}
         closeDisabled={busy}
         onRequestClose={guard.attemptClose}
+        opening={opening}
         size="form"
         footer={
           <>

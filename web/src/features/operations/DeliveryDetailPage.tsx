@@ -14,25 +14,32 @@
  */
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
   useNavigate,
   useParams,
   useSearch,
 } from "@tanstack/react-router";
-import { useAuthToken } from "../../shared/api/auth-context";
+import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
+  fetchNotificationDeliveryDetail,
   requeueDeadLetterDelivery,
   resolveStaleDelivery,
+  type NotificationDeliveryDetailRead,
 } from "../../shared/api/api-client";
 import {
   notificationDeliveryQueryKey,
-  notificationDeliveryQueryOptions,
   notificationDeliveriesQueryKey,
 } from "./notification-query";
-import { NOTIFICATION_DELIVERY_STATUSES } from "../../entities/operations/notification";
-import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
+import {
+  NOTIFICATION_DELIVERY_STATUSES,
+  type NotificationDeliveryDetailModel,
+} from "../../entities/operations/notification";
+import {
+  useNotificationOpening,
+  useNotificationReadback,
+} from "./notification-opening";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
@@ -49,11 +56,61 @@ import {
 } from "./notification-presentation";
 import {
   NotificationCard,
-  NotificationCardStatus,
   NotificationDiscardConfirmation,
-  useLastSuccessfulRead,
   useNotificationCardGuard,
 } from "./notification-card";
+
+const DELIVERY_READ_FAILURE_TITLES: Readonly<Record<string, string>> = {
+  forbidden: "当前账号不能读取这条投递",
+  unauthorized: "读取需要重新登录",
+  unavailable: "通知投递服务暂时不可用",
+  rejected: "这条投递当前不可读",
+  malformed: "投递读取结果无法理解",
+  not_found: "这条投递已不存在",
+};
+
+const DELIVERY_READ_FAILURE_NEXT_ACTIONS: Readonly<Record<string, string>> = {
+  forbidden:
+    "保持当前登录；改用有投递读取权限的账号后，从投递记录重新打开这一条。",
+  unauthorized: "通过正式登录恢复会话后，从原入口重新打开这条投递。",
+  unavailable: "确认 MediaFlow 服务可用后，从原入口重新打开这条投递。",
+  rejected: "关闭卡片，在投递记录里重新选择当前可读的投递。",
+  malformed: "关闭后从原入口重新打开；服务端可能正在更新。",
+  not_found: "关闭卡片，在投递记录里选择仍然存在的投递。",
+};
+
+/**
+ * Keep the last successfully read delivery for the same authenticated
+ * authority. A failed re-read never erases a known recovery result, and no
+ * content of another account survives a session change.
+ */
+function useRetainedDelivery(
+  value: NotificationDeliveryDetailModel | null,
+  generation: number,
+  deliveryId: string,
+): NotificationDeliveryDetailModel | null {
+  const [retained, setRetained] = useState<{
+    readonly generation: number;
+    readonly deliveryId: string;
+    readonly value: NotificationDeliveryDetailModel | null;
+  }>({ generation, deliveryId, value: null });
+  const current =
+    retained.generation === generation && retained.deliveryId === deliveryId
+      ? retained.value
+      : null;
+  // Adopt a freshly read delivery during render (React's own "adjust state
+  // when the input changes" pattern); a failed later read keeps this snapshot
+  // instead of erasing a known recovery result.
+  if (
+    value !== null &&
+    (retained.generation !== generation ||
+      retained.deliveryId !== deliveryId ||
+      retained.value !== value)
+  ) {
+    setRetained({ generation, deliveryId, value });
+  }
+  return value ?? current;
+}
 
 function nextStepForStatus(status: string): string {
   switch (status) {
@@ -95,8 +152,22 @@ export function DeliveryDetailPage() {
   const [confirmResolve, setConfirmResolve] = useState(false);
   const [recoveryOutcome, setRecoveryOutcome] = useState<string | null>(null);
 
-  const query = useQuery(notificationDeliveryQueryOptions(token, deliveryId));
-  useAuthorizedReadAuthorityRecovery(query);
+  // The delivery card opens with one bounded read of this exact delivery,
+  // from a list click as well as from the authenticated deep link.
+  const authGeneration = useAuthGeneration();
+  const subject = token === null ? "" : `${token.length}:${deliveryId}`;
+  const opening = useNotificationOpening<NotificationDeliveryDetailRead>({
+    subject,
+    read: (fetchImpl) =>
+      fetchNotificationDeliveryDetail(token, deliveryId, fetchImpl),
+    isFailure: (read) => !read.ok,
+  });
+  const readback = useNotificationReadback<NotificationDeliveryDetailRead>({
+    subject,
+    read: (fetchImpl) =>
+      fetchNotificationDeliveryDetail(token, deliveryId, fetchImpl),
+  });
+  const currentRead = readback.value ?? opening.value;
 
   const recoveryMutation = useMutation({
     mutationFn: (input: {
@@ -120,6 +191,10 @@ export function DeliveryDetailPage() {
       setConfirmResolve(false);
     },
     onSuccess: (result, input) => {
+      // The card reads its own delivery again in place whatever the command
+      // concluded: the settled result is proof of the command, not of the
+      // current durable row.
+      readback.read();
       if (result.ok) {
         setRecoveryOutcome(
           `${input.kind === "requeue" ? "重新入队" : "过期租约恢复"}已完成：投递状态从 ${deliveryStatusLabel(result.model.previousStatus)} 变为 ${deliveryStatusLabel(result.model.status)}。${result.model.atLeastOnce} 下一步：${result.model.nextAction}`,
@@ -168,10 +243,14 @@ export function DeliveryDetailPage() {
     },
     firstFieldId: "notification-delivery-close",
     fallbackFocusId: "notification-deliveries-background",
+    painted: opening.phase !== "reading",
   });
 
-  const liveModel = query.data?.ok === true ? query.data.model : null;
-  const model = useLastSuccessfulRead(liveModel);
+  const liveModel =
+    currentRead !== null && currentRead.ok ? currentRead.model : null;
+  const readFailure =
+    currentRead !== null && !currentRead.ok ? currentRead.failure : null;
+  const model = useRetainedDelivery(liveModel, authGeneration, deliveryId);
   const readDegraded = liveModel === null && model !== null;
   const delivery = model?.delivery ?? null;
   const requeue = model?.actions.requeue ?? null;
@@ -197,6 +276,8 @@ export function DeliveryDetailPage() {
         description="一条持久通知投递。恢复只改变这一行，不会重新执行、改写或回滚已完成的媒体工作。"
         closeDisabled={busy}
         onRequestClose={guard.attemptClose}
+        opening={opening}
+        accessibleName={`投递 ${deliveryId}`}
         footer={
           <>
             <Button
@@ -218,46 +299,16 @@ export function DeliveryDetailPage() {
           </>
         }
       >
-        {query.isError && model === null && (
-          <NotificationCardStatus variant="error" title="投递读取失败">
-            <p>没有读取到持久投递状态，因此不会提供恢复动作。</p>
-            <div className="mf-actions">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => void query.refetch()}
-                disabled={query.isFetching}
-              >
-                {query.isFetching ? "正在重试…" : "重试读取"}
-              </Button>
-            </div>
-          </NotificationCardStatus>
-        )}
-        {query.data === undefined && !query.isError && (
-          <NotificationCardStatus title="正在读取投递">
-            <p>读取精确的持久投递状态和可用恢复动作。</p>
-          </NotificationCardStatus>
-        )}
-        {query.data !== undefined &&
-          query.data.ok === false &&
-          model === null && (
-            <NotificationCardStatus
-              variant="error"
-              title={query.data.failure.title}
+        {readFailure !== null && model === null && (
+          <div className="mf-notification-card-status">
+            <StatusBanner
+              variant={readFailure.kind === "forbidden" ? "warning" : "error"}
+              title={DELIVERY_READ_FAILURE_TITLES[readFailure.kind]}
             >
-              <p>{query.data.failure.nextAction}</p>
-              <div className="mf-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => void query.refetch()}
-                  disabled={query.isFetching}
-                >
-                  {query.isFetching ? "正在重试…" : "重试读取"}
-                </Button>
-              </div>
-            </NotificationCardStatus>
-          )}
+              <p>{DELIVERY_READ_FAILURE_NEXT_ACTIONS[readFailure.kind]}</p>
+            </StatusBanner>
+          </div>
+        )}
         {model !== null && delivery !== null && (
           <ScrollRegion className="mf-notification-card-scroll" axis="y">
             {readDegraded && (
@@ -265,16 +316,9 @@ export function DeliveryDetailPage() {
                 <p>
                   显示的是上次成功读取的投递状态。已完成的恢复命令结果仍然有效；恢复读取后再决定新的恢复动作。
                 </p>
-                <div className="mf-actions">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => void query.refetch()}
-                    disabled={query.isFetching}
-                  >
-                    {query.isFetching ? "正在重试…" : "重试读取"}
-                  </Button>
-                </div>
+                <p>
+                  关闭卡片后从原入口重新打开即可重新读取，不会重放任何恢复命令。
+                </p>
               </StatusBanner>
             )}
             {recoveryOutcome !== null && (
@@ -307,10 +351,10 @@ export function DeliveryDetailPage() {
                   <Button
                     type="button"
                     variant="secondary"
-                    disabled={busy || query.isFetching}
-                    onClick={() => void query.refetch()}
+                    disabled={busy || readback.fetching}
+                    onClick={readback.read}
                   >
-                    {query.isFetching ? "正在读取…" : "读取最新投递"}
+                    {readback.fetching ? "正在读取…" : "读取最新投递"}
                   </Button>
                 </span>
               )}

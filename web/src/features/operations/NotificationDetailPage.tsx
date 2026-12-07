@@ -11,20 +11,25 @@
  */
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
-import { useAuthToken } from "../../shared/api/auth-context";
+import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
   copyWebhookDefinition,
+  fetchNotificationDefinition,
   setWebhookDefinitionEnabled,
   testWebhookDefinition,
+  type NotificationDefinitionRead,
 } from "../../shared/api/api-client";
 import {
   notificationDefinitionQueryKey,
-  notificationDefinitionQueryOptions,
   notificationListQueryKey,
 } from "./notification-query";
-import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
+import type { WebhookDefinitionModel } from "../../entities/operations/notification";
+import {
+  useNotificationOpening,
+  useNotificationReadback,
+} from "./notification-opening";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
@@ -40,11 +45,28 @@ import {
 } from "./notification-presentation";
 import {
   NotificationCard,
-  NotificationCardStatus,
   NotificationDiscardConfirmation,
-  useLastSuccessfulRead,
   useNotificationCardGuard,
 } from "./notification-card";
+
+const READ_FAILURE_TITLES: Readonly<Record<string, string>> = {
+  forbidden: "当前账号不能读取这个定义",
+  unauthorized: "读取需要重新登录",
+  unavailable: "通知服务暂时不可用",
+  rejected: "定义读取被拒绝",
+  malformed: "定义读取结果无法理解",
+  not_found: "这个 Webhook 定义已不在当前配置中",
+};
+
+const READ_FAILURE_NEXT_ACTIONS: Readonly<Record<string, string>> = {
+  forbidden:
+    "保持当前登录；改用有配置读取权限的账号后，从通知清单重新打开这个定义。",
+  unauthorized: "通过正式登录恢复会话后，从原入口重新打开这个定义。",
+  unavailable: "确认 MediaFlow 服务可用后，从原入口重新打开这个定义。",
+  rejected: "这个定义当前不可读；从通知清单重新选择现有定义。",
+  malformed: "关闭后从原入口重新打开；服务端可能正在更新。",
+  not_found: "关闭卡片，在通知清单里选择仍然存在的定义。",
+};
 
 interface KnownOutcome {
   readonly title: string;
@@ -97,6 +119,35 @@ function readActivationOutcome(
   };
 }
 
+/**
+ * Keep the last successfully read definition while this card's own re-read
+ * fails or while another definition replaces it.
+ *
+ * The retained document is never presented as current truth: the card labels
+ * it stale and offers the same read again. A different authenticated authority
+ * drops it, so no content of another account survives a session change.
+ */
+function useRetainedDefinition(
+  value: WebhookDefinitionModel | null,
+  generation: number,
+): WebhookDefinitionModel | null {
+  const [retained, setRetained] = useState<{
+    readonly generation: number;
+    readonly value: WebhookDefinitionModel | null;
+  }>({ generation, value: null });
+  const current = retained.generation === generation ? retained.value : null;
+  // Adopt a freshly read document during render, which is React's own
+  // "adjust state when the input changes" pattern; a failed later read keeps
+  // this snapshot instead of erasing a known command result.
+  if (
+    value !== null &&
+    (retained.generation !== generation || retained.value !== value)
+  ) {
+    setRetained({ generation, value });
+  }
+  return value ?? current;
+}
+
 export function NotificationDetailPage() {
   const { webhookId } = useParams({
     from: "/operations/notifications/webhooks/$webhookId",
@@ -111,11 +162,32 @@ export function NotificationDetailPage() {
     readonly message: string;
   } | null>(null);
 
-  const query = useQuery(notificationDefinitionQueryOptions(token, webhookId));
-  useAuthorizedReadAuthorityRecovery(query);
+  // One bounded opening owns this card's first read. It starts with the
+  // authenticated route entry exactly as it starts with a list click, so a deep
+  // link, a browser Back and a fresh tab share the same 0.5/2/8 second rules.
+  const authGeneration = useAuthGeneration();
+  const subject = token === null ? "" : `${token.length}:${webhookId}`;
+  const opening = useNotificationOpening<NotificationDefinitionRead>({
+    subject,
+    read: (fetchImpl) =>
+      fetchNotificationDefinition(token, webhookId, fetchImpl),
+    isFailure: (read) => !read.ok,
+  });
+  // The already open card re-reads its own subject in place: no entrance is
+  // replayed and a known command result survives a failed refresh.
+  const readback = useNotificationReadback<NotificationDefinitionRead>({
+    subject,
+    read: (fetchImpl) =>
+      fetchNotificationDefinition(token, webhookId, fetchImpl),
+  });
+  const currentRead: NotificationDefinitionRead | null =
+    readback.value ?? opening.value;
 
-  const liveDefinition = query.data?.ok === true ? query.data.model : null;
-  const definition = useLastSuccessfulRead(liveDefinition);
+  const liveDefinition =
+    currentRead !== null && currentRead.ok ? currentRead.model : null;
+  const readFailure =
+    currentRead !== null && !currentRead.ok ? currentRead.failure : null;
+  const definition = useRetainedDefinition(liveDefinition, authGeneration);
   const readDegraded = liveDefinition === null && definition !== null;
   const document = definition?.document ?? null;
   const active = definition?.activeConfiguration ?? null;
@@ -189,13 +261,17 @@ export function NotificationDetailPage() {
     retry: false,
     onMutate: () => setError(null),
     onSuccess: (result, input) => {
+      // Whatever the command concluded, the card reads its own subject again in
+      // place: a settled command result is never proof of the current durable
+      // definition, and a refusal is explained against what is durable now.
+      readback.read();
+      void queryClient.invalidateQueries({
+        queryKey: [notificationDefinitionQueryKey],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [notificationListQueryKey],
+      });
       if (result.ok) {
-        void queryClient.invalidateQueries({
-          queryKey: [notificationDefinitionQueryKey],
-        });
-        void queryClient.invalidateQueries({
-          queryKey: [notificationListQueryKey],
-        });
         if (input.kind === "copy") {
           guard.guardNavigation(() =>
             navigate({
@@ -241,6 +317,7 @@ export function NotificationDetailPage() {
     onDiscard: () => setError(null),
     firstFieldId: "notification-detail-close",
     fallbackFocusId: "notification-definitions-background",
+    painted: opening.phase !== "reading",
   });
 
   const knownOutcome =
@@ -272,6 +349,14 @@ export function NotificationDetailPage() {
         }
         closeDisabled={busy}
         onRequestClose={guard.attemptClose}
+        opening={{
+          phase:
+            knownOutcome !== null &&
+            (opening.phase === "failed" || opening.phase === "timeout")
+              ? "ready"
+              : opening.phase,
+          shown: opening.shown,
+        }}
         footer={
           <>
             <Button
@@ -319,46 +404,32 @@ export function NotificationDetailPage() {
             </StatusBanner>
           </div>
         )}
-        {query.isError && definition === null && (
-          <NotificationCardStatus variant="error" title="定义读取失败">
-            <p>没有读取到精确的定义，因此不会提供测试或修改动作。</p>
-            <div className="mf-actions">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => void query.refetch()}
-                disabled={query.isFetching}
-              >
-                {query.isFetching ? "正在重试…" : "重试读取"}
-              </Button>
-            </div>
-          </NotificationCardStatus>
+        {knownOutcome !== null && definition === null && (
+          <div className="mf-notification-card-status">
+            <StatusBanner variant="warning" title="定义的后续读取没有完成">
+              <p>
+                上面这条命令结果仍然有效。关闭卡片后从原入口重新打开即可读取当前定义，不会重发命令。
+              </p>
+            </StatusBanner>
+          </div>
         )}
-        {query.data === undefined && !query.isError && (
-          <NotificationCardStatus title="正在读取定义">
-            <p>读取精确的 Webhook 定义和可用动作。</p>
-          </NotificationCardStatus>
+        {knownOutcome !== null && readFailure !== null && (
+          <div className="mf-notification-card-status">
+            <StatusBanner variant="warning" title="命令结果有效，定义暂不可读">
+              <p>{READ_FAILURE_NEXT_ACTIONS[readFailure.kind]}</p>
+            </StatusBanner>
+          </div>
         )}
-        {query.data !== undefined &&
-          query.data.ok === false &&
-          definition === null && (
-            <NotificationCardStatus
-              variant="error"
-              title={query.data.failure.title}
+        {readFailure !== null && definition === null && (
+          <div className="mf-notification-card-status">
+            <StatusBanner
+              variant={readFailure.kind === "forbidden" ? "warning" : "error"}
+              title={READ_FAILURE_TITLES[readFailure.kind]}
             >
-              <p>{query.data.failure.nextAction}</p>
-              <div className="mf-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => void query.refetch()}
-                  disabled={query.isFetching}
-                >
-                  {query.isFetching ? "正在重试…" : "重试读取"}
-                </Button>
-              </div>
-            </NotificationCardStatus>
-          )}
+              <p>{READ_FAILURE_NEXT_ACTIONS[readFailure.kind]}</p>
+            </StatusBanner>
+          </div>
+        )}
         {definition !== null && document !== null && (
           <ScrollRegion className="mf-notification-card-scroll" axis="y">
             {readDegraded && (
@@ -366,16 +437,9 @@ export function NotificationDetailPage() {
                 <p>
                   显示的是上次成功读取的定义。已知测试结果仍然有效；恢复读取后再执行新的测试或修改。
                 </p>
-                <div className="mf-actions">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => void query.refetch()}
-                    disabled={query.isFetching}
-                  >
-                    {query.isFetching ? "正在重试…" : "重试读取"}
-                  </Button>
-                </div>
+                <p>
+                  关闭卡片后从原入口重新打开即可重新读取，不会写入任何配置。
+                </p>
               </StatusBanner>
             )}
             <div className="mf-notification-detail-badges">
@@ -398,10 +462,10 @@ export function NotificationDetailPage() {
                   <Button
                     type="button"
                     variant="secondary"
-                    disabled={busy || query.isFetching}
-                    onClick={() => void query.refetch()}
+                    disabled={busy || readback.fetching}
+                    onClick={readback.read}
                   >
-                    {query.isFetching ? "正在读取…" : "读取最新定义"}
+                    {readback.fetching ? "正在读取…" : "读取最新定义"}
                   </Button>
                 </span>
               )}

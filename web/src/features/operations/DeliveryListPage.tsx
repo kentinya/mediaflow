@@ -8,6 +8,11 @@
  * categories and due times are shown in operator language; delivery bodies,
  * signed headers, secret values and raw exceptions are never published by the
  * API and never appear here.
+ *
+ * The ordinary list adds no filter toolbar of its own: the design shows the
+ * delivery cards directly. A status filter entered through its durable deep
+ * link, or a bounded continuation page, adds only the control needed to clear
+ * or page that state.
  */
 
 import { useState } from "react";
@@ -36,12 +41,6 @@ function readSafeSearchValue(
 ): string | null {
   const value = search[key];
   return typeof value === "string" && value.length > 0 ? value : null;
-}
-
-function deliveriesSearch(
-  status: NotificationDeliveryStatus | "all",
-): Record<string, string> | undefined {
-  return status === "all" ? undefined : { status };
 }
 
 export function DeliveryListPage() {
@@ -90,56 +89,67 @@ export function DeliveryListPage() {
                 <RefreshControl
                   onRefresh={refresh}
                   refreshing={isFetching}
-                  label="刷新"
-                  refreshingLabel="刷新中…"
+                  label="重试读取"
+                  refreshingLabel="正在重试…"
                 />
               </div>
             </StatusBanner>
           );
         }
         const page = data.model;
+        const paged = page.previousCursor !== null || page.nextCursor !== null;
         return (
           <div
             className="mf-notifications-page"
             id="notification-deliveries-background"
             tabIndex={-1}
           >
-            <NotificationWorkspaceHeader
-              section="deliveries"
-              refresh={refresh}
-              refreshing={isFetching}
-            />
-            <div className="mf-notification-toolbar">
-              <div className="mf-notification-toolbar-primary">
-                <label
-                  className="mf-notification-filter"
-                  htmlFor="delivery-status-filter"
-                >
-                  投递状态
-                  <select
-                    id="delivery-status-filter"
-                    value={statusFilter}
-                    onChange={(event) => {
+            <NotificationWorkspaceHeader section="deliveries" />
+            {statusFilter !== "all" && (
+              <div className="mf-notification-toolbar">
+                <div className="mf-notification-toolbar-primary">
+                  <label
+                    className="mf-notification-filter"
+                    htmlFor="delivery-status-filter"
+                  >
+                    投递状态
+                    <select
+                      id="delivery-status-filter"
+                      value={statusFilter}
+                      onChange={(event) => {
+                        setCursor(null);
+                        const next = event.target.value as
+                          NotificationDeliveryStatus | "all";
+                        void navigate({
+                          to: "/operations/notifications/deliveries",
+                          search: next === "all" ? {} : { status: next },
+                        });
+                      }}
+                    >
+                      <option value="all">全部状态</option>
+                      {NOTIFICATION_DELIVERY_STATUSES.map((status) => (
+                        <option key={status} value={status}>
+                          {deliveryStatusLabel(status)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="mf-button mf-button-secondary"
+                    onClick={() => {
                       setCursor(null);
                       void navigate({
                         to: "/operations/notifications/deliveries",
-                        search: deliveriesSearch(
-                          event.target.value as
-                            NotificationDeliveryStatus | "all",
-                        ),
+                        search: {},
                       });
                     }}
                   >
-                    <option value="all">全部状态</option>
-                    {NOTIFICATION_DELIVERY_STATUSES.map((status) => (
-                      <option key={status} value={status}>
-                        {deliveryStatusLabel(status)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    清除筛选
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             <section
               className="mf-notification-list-section"
@@ -147,116 +157,111 @@ export function DeliveryListPage() {
             >
               {page.items.length === 0 ? (
                 <div className="mf-notification-empty">
-                  <p>当前筛选下没有投递记录。</p>
+                  <p>暂无投递记录。</p>
                 </div>
               ) : (
                 <ul className="mf-notification-cards">
-                  {page.items.map((item) => (
-                    <li
-                      className="mf-notification-list-card"
-                      key={item.deliveryId}
-                      tabIndex={-1}
-                      id={`notification-delivery-${item.deliveryId}`}
-                    >
-                      <div className="mf-notification-card-head">
-                        <div>
-                          <strong className="mf-notification-webhook-name">
-                            {notificationEventLabel(item.eventType)}
-                          </strong>
-                          <span
-                            className={
-                              item.status === "dead-letter"
-                                ? "mf-notification-badge mf-notification-badge-danger"
-                                : item.status === "delivered"
-                                  ? "mf-notification-badge mf-notification-badge-active"
-                                  : "mf-notification-badge"
-                            }
-                          >
-                            {deliveryStatusLabel(item.status)}
-                          </span>
-                          {item.attempts > 0 && (
-                            <span className="mf-notification-badge">
-                              尝试 {item.attempts} 次
+                  {page.items.map((item) => {
+                    const category = failureCategoryLabel(item.failureCategory);
+                    return (
+                      <li
+                        className="mf-notification-list-card"
+                        key={item.deliveryId}
+                        tabIndex={-1}
+                        id={`notification-delivery-${item.deliveryId}`}
+                      >
+                        <div className="mf-notification-card-head">
+                          <div className="mf-notification-id-row">
+                            <strong className="mf-notification-webhook-name">
+                              {notificationEventLabel(item.eventType)}
+                            </strong>
+                            <span
+                              className={
+                                item.status === "dead-letter"
+                                  ? "mf-notification-badge mf-notification-badge-danger"
+                                  : item.status === "delivered"
+                                    ? "mf-notification-badge mf-notification-badge-active"
+                                    : "mf-notification-badge"
+                              }
+                            >
+                              {deliveryStatusLabel(item.status)}
                             </span>
-                          )}
+                          </div>
                         </div>
-                        <span className="mf-notification-secret-state">
-                          {formatNotificationTime(item.updatedAt)}
-                        </span>
-                      </div>
-                      <p className="mf-notification-events">
-                        {item.responseStatus !== null &&
-                          item.failureCategory !==
-                            `http_${item.responseStatus}` && (
-                            <span className="mf-notification-event">
-                              HTTP {item.responseStatus}
+                        <p className="mf-notification-events">
+                          {item.webhookId} ·{" "}
+                          {formatNotificationTime(item.updatedAt)} · 尝试{" "}
+                          {item.attempts} 次
+                        </p>
+                        <p className="mf-notification-events">
+                          {category !== null && (
+                            <span className="mf-notification-event mf-notification-event-danger">
+                              {category}
                             </span>
                           )}
-                        {failureCategoryLabel(item.failureCategory) !==
-                          null && (
-                          <span className="mf-notification-event mf-notification-event-danger">
-                            {failureCategoryLabel(item.failureCategory)}
-                          </span>
-                        )}
-                      </p>
-                      <div className="mf-notification-actions">
-                        <Link
-                          className="mf-button mf-button-secondary"
-                          to="/operations/notifications/deliveries/$deliveryId"
-                          params={{ deliveryId: item.deliveryId }}
-                          search={(previous) => ({
-                            ...previous,
-                            ...(statusFilter === "all"
-                              ? {}
-                              : { status: statusFilter }),
-                          })}
-                        >
-                          查看投递
-                        </Link>
-                      </div>
-                      <details className="mf-notification-diagnostics">
-                        <summary>诊断信息</summary>
-                        <dl>
-                          <dt>投递标识</dt>
-                          <dd>{item.deliveryId}</dd>
-                          <dt>Webhook</dt>
-                          <dd>{item.webhookId}</dd>
-                          <dt>事件标识</dt>
-                          <dd>
-                            {item.eventType}（{item.eventId}）
-                          </dd>
-                          <dt>上次更新</dt>
-                          <dd>{item.updatedAt}</dd>
-                          <dt>下次自动尝试</dt>
-                          <dd>{item.nextAttemptAt}</dd>
-                          <dt>失败类别</dt>
-                          <dd>{item.failureCategory ?? "无"}</dd>
-                        </dl>
-                      </details>
-                    </li>
-                  ))}
+                        </p>
+                        <div className="mf-notification-actions">
+                          <Link
+                            className="mf-button mf-button-secondary mf-card-opening-invoker"
+                            id={`notification-delivery-view-${item.deliveryId}`}
+                            to="/operations/notifications/deliveries/$deliveryId"
+                            params={{ deliveryId: item.deliveryId }}
+                            search={(previous) => ({
+                              ...previous,
+                              ...(statusFilter === "all"
+                                ? {}
+                                : { status: statusFilter }),
+                            })}
+                          >
+                            查看投递
+                          </Link>
+                        </div>
+                        <details className="mf-notification-diagnostics">
+                          <summary>诊断信息</summary>
+                          <dl>
+                            <dt>投递标识</dt>
+                            <dd>{item.deliveryId}</dd>
+                            <dt>Webhook</dt>
+                            <dd>{item.webhookId}</dd>
+                            <dt>事件标识</dt>
+                            <dd>
+                              {item.eventType}（{item.eventId}）
+                            </dd>
+                            <dt>上次更新</dt>
+                            <dd>{item.updatedAt}</dd>
+                            <dt>下次自动尝试</dt>
+                            <dd>{item.nextAttemptAt}</dd>
+                            <dt>失败类别</dt>
+                            <dd>{item.failureCategory ?? "无"}</dd>
+                          </dl>
+                        </details>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </section>
 
-            <div className="mf-notification-pagination">
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                disabled={page.previousCursor === null || isFetching}
-                onClick={() => setCursor(page.previousCursor)}
-              >
-                上一页
-              </button>
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                disabled={page.nextCursor === null || isFetching}
-                onClick={() => setCursor(page.nextCursor)}
-              >
-                下一页
-              </button>
-            </div>
+            {paged && (
+              <div className="mf-notification-pagination">
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  disabled={page.previousCursor === null || isFetching}
+                  onClick={() => setCursor(page.previousCursor)}
+                >
+                  上一页
+                </button>
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  disabled={page.nextCursor === null || isFetching}
+                  onClick={() => setCursor(page.nextCursor)}
+                >
+                  下一页
+                </button>
+              </div>
+            )}
           </div>
         );
       }}

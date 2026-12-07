@@ -95,7 +95,32 @@ Task Base 沿用规划时的 `main` 基线。激活前工作区和暂存区干�
 
 ### Developer Completion Report
 
-未开始。
+- Checkpoint: Status READY FOR B REVIEW（见该 Checkpoint 提交说明）。
+- 新增 `notification-opening.ts`：一次开卡只拥有一个意图，复用 `startCardOpening` 的 0.5／2／8 秒；
+  同一主体就地重读（不重播进场），换主体、换账号、关闭或超时后撤销并中止，迟到结果不入卡。
+- 四个入口（新建、查看定义、编辑、查看投递）接线：`reading` 不挂载任何遮罩、锁定或焦点陷阱，
+  `loading` 才挂最紧凑卡并在同卡交接到内容。清单的读数改为路由级开卡读取，命令结果后再就地读回。
+- 清单：去掉稿外常驻刷新与筛选工具栏；投递列表在已应用状态时只保留该状态的切换与清除，
+  续页时才出现翻页。真实空清单、无可用 Active、权限拒绝与读失败仍分开呈现。
+- 详情页保留已知命令结果：命令成功后的读回失败不抹掉「定义已发布」等结论，并提示关闭后重开。
+- 合法命令与回执路径未改：Save／签名测试／启停／复制／投递恢复仍走原 mutation 与既有防重；
+  仅把最终的「读回」从被 invalidate 的 query 换成卡片自己的就地读。
+
+测试（本轮实际执行，均通过）：
+
+- `web/`：`npm run typecheck`；`npm run test -- run`（6 个文件，111 passed）；
+  `npm run build`；`npx eslint`／`npx prettier --check`（改动文件）。
+- `web/`：`npm run test:e2e -- tests/e2e/notifications.spec.ts`（11 passed）；
+  `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts
+  -g 'Task65\.1|Notification|Webhook|two editors|outbox delivery|dead-letter delivery'`（12 passed）。
+- 根目录：`python3 scripts/check_governance.py`、`git diff --check`。
+
+既有旅程的定位改动：`notifications.spec.ts` 的密钥就绪断言移到诊断信息内（与设计一致），
+`operations-inventory.python.spec.ts` 的死信用例改为按已筛选深链进入（常态页不再有筛选工具栏）。
+未改安全断言。
+
+剩余风险与待 B 复核：B 仍须按 Task 跑 T3 门禁、两种主题／三类视口并排截图与连续帧，
+并确认滑动、矮窗与分页状态条件。Slice 最终 T4 未在本轮执行。
 
 ### B Review Result
 
