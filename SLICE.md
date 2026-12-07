@@ -4,14 +4,14 @@
 Slice ID: 65
 Name: Notification Workspace and Webhook Interaction Parity
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: PLANNED
+Status: ACTIVE
 Base SHA: 4df89b63d8d9b11239a363280eabd17ea5324fe9
 Implementation Head: NOT SET
 Working Branch: main
-Development Authorization: PLANNING ONLY
+Development Authorization: USER AUTHORIZED TASK 65.1 ACTIVATION
 Risk: High
 Target Test Level: T4
-Next Action: USER AUTHORIZES ACTIVATION; THEN B PLANS THE FIRST TASK
+Next Action: EXECUTE TASK 65.1; THEN INDEPENDENT B REVIEW
 ```
 
 ## 用户目标与设计基准
@@ -26,6 +26,7 @@ Next Action: USER AUTHORIZES ACTIVATION; THEN B PLANS THE FIRST TASK
 - **1:1 包含视觉和交互。** 同主题、视口、数据和操作状态比对布局、间距、字号、颜色、图标、文案、滚动及焦点；
   对照进场、同卡展开、按钮等待、提示、退场和清单更新的顺序、时长、缓动与连续画面。两种主题都验收。
 - 基线是以上 `main` 提交，规划前工作区、暂存区干净。Slice 28、33、60、62–64 的已接受基础不重开。
+  用户授权 A 代 B 规划首个 Task，随后确认激活 Task 65.1；实施和独立评审仍按工作流分工。
   [当前通知旅程](docs/product-experience.md#notification-definitions-and-deliveries)和
   [通知／Outbox 合同](docs/architecture.md#notifications-and-operational-logging)维持现行事实。
   本 Slice 是通知页的目标合同，承接 `REQ-NOTIFY-001/002`、`REQ-CONFIG-005/006/008–010`、
@@ -100,7 +101,7 @@ Next Action: USER AUTHORIZES ACTIVATION; THEN B PLANS THE FIRST TASK
 
 ## 验证与交接
 
-建议按「清单与开卡 → 表单发布 → 行内启停／删除 → 两种签名测试 → 投递恢复」组织工作；实际 Task 由 B 在激活后规划。
+首个 Task 为清单与开卡。其余表单发布、行内启停／删除、签名测试与投递恢复由 B 按未交付结果规划。
 B 按[工作流门禁](docs/development-workflow.md#shared-full-regression-commands)执行 T4、通知专项和生产资产的视觉／原生旅程验证，
 提交 Closure Packet；A 独立审查 Base..Implementation Head，闭环后再同步 CURRENT 文档及验收账本。
 
