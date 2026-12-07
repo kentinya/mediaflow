@@ -4,14 +4,14 @@
 Slice ID: 64
 Name: Storage Management Workspace and Operation Feedback
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: READY FOR A REVIEW
+Status: PASS / CLOSED
 Base SHA: 045d42fbf89208895ee15b86d869d59370a9896f
 Implementation Head: ca569c820a3ada315a4a109628e870d85cfc26ca
 Working Branch: main
 Development Authorization: NO ACTIVE IMPLEMENTATION TASK
 Risk: High
 Target Test Level: T4
-Next Action: A REVIEWS ENTIRE SLICE BASE..IMPLEMENTATION HEAD
+Next Action: A SELECTS THE NEXT LARGE SLICE
 ```
 
 ## 用户目标与验收基准
@@ -105,44 +105,28 @@ B 负责 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-c
 采用临时 SQLite、临时根与本地服务／可控回执；保存候选提交、日志、设计稿校验和及同视口对照证据。
 A 按完整 Base..Head 审查并独立复核高风险场景；验收通过后才更新现行需求、旅程和架构。
 
-- 本次 B Closure Packet：[B 复核与 Slice 64 交接](TASK.md#b-复核与-slice-64-交接)，含 A64-02 修正。
-- A64-01 交接：`5c1aad797f07cc571a5cb5eba76bc79a8dd99626:TASK.md`。
-- 上次交接：`aae464c9e693428a196156fcf7e95c762aca9803:TASK.md`。
+- B Closure Packet：`c7ea84cbe6acaa4951375890ba5491c6d6073844:TASK.md`。
 
-## A Final Review — FIX REQUIRED
+## A Final Review — PASS / CLOSED
 
-审查范围：`045d42fbf89208895ee15b86d869d59370a9896f..62f5dbcfc1e8d6460227dc188f8b9d14b2f16008`。
-交接提交只改 Slice／Task 文档。核对 B 的 T4 原始结果、沿用范围和生产资产散列，并查看固定稿的同视口对照和连续帧数据。
-A 重建生产资产，使用真实 API／SQLite 复跑 5 项浏览器用例（开卡与双主题布局、超时重开、移除回滚、复制重读）及 39 项 Storage API 测试，均通过。
+2026-12-08，独立审查完整范围
+`045d42fbf89208895ee15b86d869d59370a9896f..ca569c820a3ada315a4a109628e870d85cfc26ca`。
+交接提交只改治理文档。本轮生产变更限于确证写入失败的指引及部署文档，两套浏览器用例同步正文；
+后端发布、回执、只读检查、权限、引用和任务 pin 不变。
 
-**A64-01（P1，结果 4／AC-04）：添加、编辑与复制把已回滚的发布当成超时，并丢失输入。**
-管理员从正式登录、侧栏「存储管理」进入「添加存储」、行「编辑」或「更多 → 复制」，走到最终保存。
-沿用现有移除回滚用例的 SQLite 故障注入，在隔离库的发布审计写入处令事务在提交前回滚，不拦截或伪造 HTTP 回执。
-三种保存都只发一次写请求，却返回 `503 UNRESOLVED`，原请求回执亦未确认；约 8 秒后收卡，只提示「操作超时，请以实际页面为准」。
-Active、发布审计计数和媒体均未变化；解除故障后从同一入口显式新保存成功。
+- **AC-01–03：** 核对固定稿散列、同视口与连续帧证据及真实 Active 路径。清单分页、空与不可用分离，
+  六类表单与 OpenList 根值支持保留；快慢开卡、失败／超时恢复及独立只读查看满足合同。
+- **AC-04：** 六类提交使用原请求回执，配置发布保持精确 Active、权限、引用和审计；超时不重放，
+  旧确认不能覆盖并发方的发布。A64-01/02 都已修复：从正式入口复验添加、编辑和复制，提交前 SQLite
+  回滚明确告知未生效；复制在丢写回执时仍凭原证据核对。表单留输入，提示检查部署侧数据库写权限和
+  磁盘空间，排除故障后只在原卡显式重存时写一次并读回真实清单。没有新增设置诊断。
 
-根因：`_storage_form_write` 准备好运行时绑定后，没有接收 SQLite 的回滚证据，因此无法区分已回滚和结果未知。
-`55054eb1` 引入表单回执路径；`5bce6e21` 的事务回滚证据只接入启用、停用、移除。
-验收要求：三种表单保存确证未发布时，原卡保留输入，说明写入失败和下一步；原响应丢失时可在等待窗读取该请求的确证结果。
-事务结果确实不明时仍按未知处理，不重发，不用当前配置推断原请求。
+**验证。** A 重建生产资产，与 B 候选及 Docker 散列一致；独立复跑实际 Web／Python／SQLite 浏览器
+8/8（表单与移除回滚、丢回执、并发拒绝和开卡期限）。B 的默认浏览器 347 项、真实存储浏览器 52 项
+覆盖清单逐项吻合，101 条续页恢复与并发新增引用专项通过。Vitest 覆盖 121 文件、1,936 项；
+原日志保留端口、计时和拦截失败，B 用原配置或原断言复验，未更改断言。Python 全量 2,394 项
+（7 跳过）及 wheel 沿用同一输入；候选 Docker 四服务发布安全与 Worker 重启通过。
 
-本地证据：Git common dir 的 `validation-evidence/62f5dbcfc1e8d6460227dc188f8b9d14b2f16008/slice-64-a-review/`，
-含 `form-rollback.mjs`、日志和三种入口截图。
-
-## A Final Review — 复审退回
-
-完整审查范围：`045d42fbf89208895ee15b86d869d59370a9896f..1fc89f8de006c53513ee0226c47209cb81723590`。
-独立重建资产与 B 散列一致；真实 Python／SQLite 浏览器全组 52/52，Storage API 40/40。
-**A64-01 已修复。** 添加、编辑、复制经正式 Web、真实 API／SQLite 复测，回滚被明确判为未生效，原卡和输入保留；
-复制丢回执时能按原请求核对，解除故障后只在显式再次保存时写入。
-
-**A64-02（P1，结果 4／AC-04）：已确认未发布，但提示指向无法诊断该故障的页面。**
-从「添加存储」提交并确认回滚后，提示要求检查「系统设置中的配置存储状态」。
-保持同一个故障，在另一标签进入真实「系统设置 → 配置工具 → 诊断」，页面仍显示「存储配置：可用」「不可用原因：无」，
-没有配置库写入状态或处理动作。这些字段反映当前 Active 可读及命令就绪，不反映刚才的写入失败。
-`74a303d6` 将离线稿的示例指引带入正式页面，但没有对应的诊断能力。
-
-保留按稿的浮层及原卡输入。写入失败应指向[部署侧检查](docs/deployment.md#failure-and-recovery)，说明排除故障后在原卡显式保存；
-不新增系统设置诊断、不把既有就绪状态当作写入状态、不自动重发。
-证据位于 Git common dir 的 `validation-evidence/1fc89f8de006c53513ee0226c47209cb81723590/slice-64-a-review/`
-（`rollback-settings.log`、浏览器截图与回归日志）。由 B 接续原 [Task 64.2](TASK.md)，Slice 不关闭。
+本地证据在 Git common dir 的 `validation-evidence/ca569c820a3ada315a4a109628e870d85cfc26ca/` 下，
+A 见 `slice-64-a-final/`，B 见 `task-64.2-a64-02-b-review/`。前两次退回保留于
+`80c1922f:SLICE.md` 和 `25369758:SLICE.md`。本次不推送、不部署，不扩大数据库兼容性。

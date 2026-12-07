@@ -11,7 +11,8 @@
 共享顶栏只提供账户入口。通过侧栏「通知」新建 Webhook 或打开投递记录。[通知与投递恢复](product-experience.md#notification-definitions-and-deliveries)
 
 在「存储管理」分页浏览全部存储。「查看」展示配置和库引用，满足条件时自动只读检查连接和根目录。
-从「更多」可复制、启用或停用、移除配置；副本以停用状态保存。移除回执丢失时由系统自动核对。
+从「更多」可复制、启用或停用、移除配置；副本以停用状态保存。配置操作超时后可直接重开，
+刷新只读取当前清单，不续查或重发旧提交。
 [存储管理与故障恢复](product-experience.md#storage-management-and-root-recovery)
 
 全新数据库由 API 在启动时自动发布默认配置。创建管理员后，可直接进入「整理规则」，按需设置识别条件、策略和目标媒体库；「系统设置」负责配置诊断、直接应用和配置包导入导出。[整理规则](product-experience.md#recognition-and-rules) · [系统设置](configuration.md#system-settings-web)

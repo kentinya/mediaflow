@@ -289,19 +289,8 @@ Dashboard API／CLI 也按用户明确要求完全退出：正常配置／合法
   返回当前页后再迁回行内；同文件正在编辑的决定输入在筛选／位置迁移时保留。
   完整位置与返回规则见[任务正文与文件证据](task-center-page-spec.md#current--任务正文与文件证据)及其中的固定 B 验收。
 
-**存储卡片与更多菜单（用户 3、4）：**
-
-- 目标/入口：从存储列表查看、添加、编辑，或打开某行“更多”。三个查看/表单入口均打开
-  列表背景上的居中卡片，与自动化新建/编辑卡片视觉、进出效果一致。
-- 可见状态/动作：查看以“基本信息”“引用情况”展示状态/位置、能力和引用；详情确认对象、
-  启用状态、权限及所见 Active 后自动执行一次只读检查，配置和引用可先阅读。添加/编辑保留
-  各 Provider 已有字段和值，按卡片安排分组/步骤。“更多”锚定当前行，图标/文字、行距、
-  边界与普通/危险操作清楚；按原顺序仅提供复制、启停、移除，权限/确认不变。
-- 成功/退出：保存仍通过现有 checked publication，读回真实状态后返回原列表；关闭/取消
-  恢复焦点，未保存输入和在途提交按已有规则保护。菜单与卡片在窄屏/键盘下可用。
-- 失败/恢复：字段校验/引用/权限/并发拒绝保留输入与旧 Active，并给出现有合法纠正；未知
-  发布先核对原命令。查看检查区分连接、根目录、凭据和 Active 变化；未知回执在重新查看时
-  仅读取详情核对原检查，不自动重发。查看/检查/开关菜单不变更媒体，不新增发布步骤或重复确认。
+**存储卡片与更多菜单（用户 3、4）：** [现行存储旅程](#storage-management-and-root-recovery)
+以 Slice 64 的清单、卡片与操作反馈为准；原验收保留在 Git。
 
 **两种库布局与配置卡片（用户 5、6、7）：**
 
@@ -776,99 +765,61 @@ read/check.
 
 ## Storage management and root recovery
 
-- **Goal/entry:** inspect or maintain configured locations through `存储管理` (`/storage`).
-- **State/action:** `查看` opens a card with `基本信息` and `引用情况`: real provider, identity,
-  root, enabled/read-only/readiness, declared capabilities and library references. A successful
-  initial read opens the complete card without a loading card. Fresh detail for the selected
-  Storage admits at most one bounded read-only check per View when it is enabled, the account has
-  check permission and Active still matches the list. The check and any follow-up read do not
-  display progress or shift the configuration and references. No secrets/private host paths or
-  mutation-based probes.
-- **Add, Edit and Copy:** open the complete form in one entrance animation when its values and
-  save authority are ready.
-- **Opening reads:** while reads are pending, View, Add, Edit, Copy, Enable, Disable and Remove
-  stay silent for the first second, then show only a small `读取中…` label by the invoked control
-  (by `更多` for menu actions). The list and buttons do not move. Sequential reads share one
-  eight-second opening deadline.
-  Repeated clicks do not restart it; leaving abandons the opening. If a read fails or times out,
-  the pop-up shows only `读取失败` and `关闭`. Close to return to the same list and reopen from the
-  original entry. No empty form, retry button, or toast appears.
-- **More menu:** `复制` uses the Add Storage card's four steps, prefills the source settings, and
-  suggests an editable unused ID. A copy saves as disabled; use its own `更多 → 启用` when ready.
-  Enable, Disable and Remove show a compact centered confirmation card with the selected identity
-  and impact. Long paths and library references wrap; if the body needs more room, it scrolls
-  vertically without moving the action buttons. The full card opens after its facts have been read.
-  While the command or a follow-up read is pending, the card and its buttons stay unchanged without
-  progress text or spinners. Cancel does not write. Enabled library references
-  block Disable; any library reference blocks Remove. A reference block opens only the reference
-  card, with the relevant libraries and what to change, not a second confirmation. A blocked
-  Disable lists enabled libraries only; a blocked Remove also lists disabled libraries.
-  Enable does not apply the Disable reference check. Remove changes configuration only, never
-  physical files. Save and Enable validate local configuration; use `查看` to check the
-  connection and credential readiness separately.
-- **Browse:** the table browses the complete Active set through the bounded `继续显示更多` /
-  `返回第一页` paging. There is no provider count summary above it, no type filter, no pressed
-  control or keyboard stop, and no `全部类型` entry. `继续显示更多` appears only when the page
-  has a further page; `返回第一页` appears whenever the shown page is not the first one, so a
-  Storage reached on the last page is never a one-way trip, including a last page emptied by its
-  own removals. Add guidance appears only when the whole configuration has no Storage. When a page
-  change keeps earlier rows visible during loading, the page labels them as not yet updated. The new
-  response supplies that page's rows, paging controls or the genuine empty state. Inventory
-  browsing sends neither `family` nor `q`; the Copy form may still look up a proposed ID using
-  `q`. The provider type remains in the Add/Edit/Copy forms and the table's type column.
-- **Success:** the root check records evidence without a success panel. Confirmed Add, Edit, Copy,
-  Enable, Disable and Remove return to the same page with a green-check message in the upper right;
-  an edited or added disabled Storage says it is currently disabled. The message disappears after
-  about four seconds without moving the list or taking focus. The list itself is refreshed from the
-  published successor only: no row is inserted optimistically. Confirmed operations reread the list
-  in parallel without changing it behind the card and backdrop fade. Once the fade finishes, a row
-  read back at the published revision is highlighted once for Add, Edit or Copy; a slow reread can
-  still highlight the row after the short message has gone. Enable and Disable reveal the read-back
-  state after the fade. Remove moves the remaining rows into place once. Reduced motion updates
-  without a fade or slide.
-- **List readback:** post-operation reads do not display progress, even when slow. If the
-  reread is temporarily unavailable, the same account and page keep their last list explicitly
-  marked as not current and only that page read can be retried; the confirmed write is never
-  resent. The page's paging block stays in place, so waiting, failed and recovered rereads never
-  move the table; `继续显示更多` waits for that page to be read again, while the cursor-decided
-  `返回第一页` stays usable. A rejected result is never presented as a refreshed confirmation, and
-  authentication, permission, a genuine empty Active and an unusable Active snapshot keep their own
-  authoritative states.
-- **Save feedback:** a rejected Add/Edit/Copy Save shows one Chinese reason and next step above
-  the card without moving the summary, step rail or footer. While submitting, the form and its
-  controls keep their content, positions and appearance without spinners or process text.
-  Closing a rejection notice keeps the input and does not bypass any required reread of Active.
-- **Detail failure/recovery:** explain actual failures in a Chinese floating notice without moving
-  the facts when already loaded. For a known, retry-safe check
-  failure, correct the service or mount, path, permissions or credentials as indicated, then reopen
-  View. Reopening while a check is in flight shares that attempt. For a lost or unsafe result,
-  reopen to read newer evidence for the same Storage and Active without another POST; old, absent
-  or unreadable evidence cannot settle it. If Active changed or the item was removed, close the
-  card and let the inventory update before selecting a current item. If Active is
-  missing or unusable, resolve configuration readiness in System Settings. Configuration
-  validation, permission or reference refusals preserve prior Active. Worker waiting leads to
-  readiness diagnosis, not request resubmission.
-- **More-menu recovery:** a Chinese problem notice floats over the confirmation card without
-  moving its facts or buttons. After a stale rejection, reread the current object and Active;
-  reconfirm only if the intended change is still needed. A reference block opens only the
-  reference card.
-- **Unconfirmed writes:** Add, Edit, Copy, Enable, Disable and Remove all use the same two-second
-  window from the final submit click. The system handles a definitive reply or read-only
-  verification as soon as it arrives. Until then the original card is steady and shows no
-  progress notice. If the result is still unknown at two seconds, the card begins its usual fade
-  and the upper right shows only `结果暂未确认，请刷新页面核对。` There is no pending label in the
-  table, banner or manual verification button. Reloading the page checks the original target
-  without resubmitting. A later verified result reports the current configuration once; an
-  inconclusive read does not claim success or failure.
+- **Entry and inventory:** open `存储管理` (`/storage`) from the sidebar. The inventory
+  shows name, type, location, state, references and row actions from the current Active.
+  `继续显示更多` appears only when another page exists and `返回第一页` on any later page,
+  even one emptied after removal. A genuinely empty Active and an unavailable Active have
+  separate states. There is no keyword search, type filter or provider count.
+- **Open a card:** View, Add, Edit, Copy, Enable, Disable and Remove wait silently for the first
+  0.5 seconds. A fast read opens the complete card; a slow read shows the compact `加载中`
+  card for at least 2 seconds before handing over in place. Reads share one 8-second deadline
+  from the original click. `加载失败` and `加载超时` are distinct; close and reopen from the
+  original control. Repeated clicks do not restart the clock, and late reads cannot replace
+  a withdrawn card. The list retains its position and focus returns to the invoking control
+  or its fallback when the row is gone.
+- **View and diagnose:** show `基本信息` and `引用情况` before the check result. Only a matching
+  enabled Storage on the observed Active, with the required permission, gets a bounded read-only
+  check. A successful check silently updates supported evidence. On a root or credential fault,
+  keep the facts visible; fix the indicated service, mount, path, permissions or credentials
+  and reopen View if safe. Reopening during the check shares it. After a lost or unsafe result,
+  reopening only reads newer evidence for the same Storage and Active without a new POST.
+  Old, missing or unreadable evidence cannot settle the result.
+- **Form and More actions:** Add, Edit and Copy use four steps for the six provider choices.
+  Edit keeps its ID; Copy prefills the source and suggests an editable ID, then saves disabled.
+  OpenList empty root and `/` both display as `提供商根目录` and keep their exact saved form.
+  Canceling changed input uses the discard confirmation. Disable blocks enabled library
+  references; Remove blocks every library reference. A blocked action opens only the reference
+  card. Long references wrap and the card body scrolls without hiding the action buttons.
+  Enable does not reuse the Disable check. Before sending a lifecycle command the browser
+  rereads current authority; if it cannot read or the baseline changed, no write is sent and
+  the operator is directed to reopen from the current list.
+- **Wait and read back:** the final click sends at most one write. Nothing changes for the
+  first 0.5 seconds; on a slow command only the primary button shows progress for at least
+  2 seconds. A confirmed success closes with an upper-right message lasting about four seconds.
+  The list incorporates the real Active readback after exit, not a placeholder. Add/Edit/Copy can highlight
+  a row when the exact published revision is read back. Enable and Disable reveal the new state;
+  on removal the remaining rows settle once. Reduced motion skips the transition. A failed
+  readback marks the prior list as not current and only that page can be read again.
+- **Confirmed refusal:** a form keeps input and explains the field, conflicting state or
+  failure and next action. A confirmed write failure directs the deployment administrator to
+  [database permissions and disk space](deployment.md#failure-and-recovery); save explicitly in
+  the same card after repair. After a conflict reread and review before a new save. If the Copy
+  source changed, `重新读取` fills the latest source settings while keeping the copy name and ID.
+  If the server rejected Save because the edited object or copy source was already removed, the
+  card closes, shows why it was not saved and rereads the current inventory page. Lifecycle
+  refusals close and explain the reason and next action. Session expiry requires signing in
+  again; only the same administrator can recover form input for review and explicit Save.
+  Lifecycle commands must be selected again. A permission refusal is not session expiry.
+- **Unconfirmed command:** only the original request's receipt can prove a publication or
+  refusal during the wait. A later Active change can be shown separately from a proved
+  publication. If still unconfirmed at 8 seconds, the card closes and shows
+  `操作超时，请以实际页面为准`. A late response does not surface; refresh reads only the current
+  list. Reopen directly from the original entry if needed. It does not resume the old command,
+  restore its draft or send another write without explicit confirmation. Timeout is not rollback.
 
-OpenList `rootPath` may be empty or `/`: display `提供商根目录` and preserve the exact provider-valid
-value through Save, inventory, detail and Edit. Other providers retain their own rules. A failed
-list read after Save is a read/presentation failure, not proof of rollback: verify durable state,
-never automatically Add again, reset the database or move media. Existing saved values remain readable.
-
-[Storage View acceptance](https://github.com/kentinya/mediaflow/blob/3874cf5193cf5c979e9887a97c5cbb209594b7de/TASK.md) ·
-[Storage lifecycle and feedback acceptance](https://github.com/kentinya/mediaflow/blob/6219f892ec78ff40f749c093ef32e5a284ffa985/TASK.md) ·
-[Storage feedback and list stability acceptance](https://github.com/kentinya/mediaflow/blob/9c6d283d04060f6f6f132cf1a7f8144d0328bc60/TASK.md)
+Storage Save and lifecycle commands only change configuration. They do not probe the provider,
+start work or move/delete files; already admitted work keeps its own pin.
+[Slice 64 acceptance](progress.md#latest-accepted-closure--slice-64)
 
 ## Recognition and rules
 

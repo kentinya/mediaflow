@@ -362,9 +362,10 @@ The runtime loader supports these Storage types:
 
 In Storage Management, use `更多 → 复制` to prefill the Add Storage form. The new configuration
 is saved disabled; enable it separately when ready. Removing a configuration does not delete files.
-See [Storage management and root recovery](product-experience.md#storage-management-and-root-recovery)
-for library reference checks and recovery: the system checks an unconfirmed removal automatically;
-an unconfirmed Enable or Disable keeps its read-only verification entry.
+After a submission times out, refreshing reads only the current inventory. Reopen the action
+from the original entry if needed; neither path verifies or resends the old command. See the
+[Storage journey](product-experience.md#storage-management-and-root-recovery) for library
+references and confirmed-failure recovery.
 
 The Local examples are in the top-level `storages` array. Templates for the other providers are
 under `_examples.storages`. Replace the example hosts, endpoint or bucket as applicable and set the

@@ -8,7 +8,18 @@ workflow authority. Closure rules live only in
 
 ## Current development pointer
 
-[Slice 64](../SLICE.md) is **ACTIVE**. See [current Task](../TASK.md).
+[Slice 64](../SLICE.md) is **PASS / CLOSED**. [No active implementation Task](../TASK.md).
+
+## Latest accepted closure — Slice 64
+
+The Storage Management workspace uses the pinned design for its inventory, seven card entrances
+and six configuration submissions. It distinguishes read, confirmed failure, success and timeout.
+Exact receipts are read only during the submit window; View retains its independent read-only
+diagnostic. Confirmed write failures keep input and direct the operator to deployment recovery
+before an explicit Save. Writes change only configuration; exact Active authority and existing
+task pins are preserved.
+[A Final Review](../SLICE.md#a-final-review--pass--closed) · B Closure Packet at
+`c7ea84cbe6acaa4951375890ba5491c6d6073844:TASK.md`.
 
 ## Latest accepted closures — Slices 61 and 62
 
@@ -142,6 +153,7 @@ backfilled or guessed; consult Git and the legacy archive for their detailed lin
 
 | Slice | Status | Base | Implementation Head | Final Audit | Delivered | Deferred |
 |---|---|---|---|---|---|---|
+| 64 — Storage Management Workspace and Operation Feedback | PASS / CLOSED | `045d42fbf89208895ee15b86d869d59370a9896f` | `ca569c820a3ada315a4a109628e870d85cfc26ca` | Independent A Final Review on 2026-12-08; A64-01/02 corrected | Reference-aligned inventory and cards, bounded opening and submit feedback, exact receipts, no replay, preserved read-only diagnostics and checked publication | Other workspaces, Storage adapters, task execution, deployment rollout and cross-version migration |
 | 61 — Unified Rules Workspace and Recognition Configuration | PASS / CLOSED | `d4314c7f209fa3975b76d9d9783e0b3a231ab333` | `fde0ae2410d751f7dbfc3f14e254e299e775e3b4` | Independent A Final Review on 2026-12-06 | Five native Rules tabs, unified recognition-owned destination, exact safe publication/feedback, settings retirement and combined token acceptance | Previous DB/rule shapes, cross-version migration and production rollout |
 | 62 — Single Web Administrator and Two API Token Scopes | PASS / CLOSED | `d4314c7f209fa3975b76d9d9783e0b3a231ab333` | `a92b7ba90cf5073fa33d3c5942afdfe01252cc1b` | Independent A Final Review on 2026-12-06; AC-04 on `fde0ae2410d751f7dbfc3f14e254e299e775e3b4` | Read-only and administrator tokens, shared checked business API, durable admitted work and scoped schedules across token changes | Multi-account Web access, cross-version migration and production rollout |
 | 63 — Local Validation for All Configuration Saves and Publications | PASS / CLOSED | `d4314c7f209fa3975b76d9d9783e0b3a231ab333` | `bf37cfcfbb55a08dec2127dbfeb169fd54be916e` | Independent A Final Review on 2026-12-06; A63-01 corrected | System default first publication, local-only save and atomic publication, exact full JSON overwrite confirmation and non-replay | Slice 61/62 integration and production rollout |

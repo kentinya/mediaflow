@@ -406,8 +406,10 @@ presentation only; Router/Query retain ownership of reads and mounted route life
 their action menus/confirmation presentation while using existing exact Active projections,
 provider-specific form models and focused checked commands. Preserve unexposed fields, immutable
 edit IDs, RBAC, references, optimistic concurrency, input/error state and unknown-publication
-reconciliation. Library configuration removal is distinct from physical entry Delete. No UI
-presentation step creates/migrates/deletes a directory, grants authority or replays work.
+reconciliation. The Storage workspace's current presentation and receipts are specified in
+[Storage abstraction](#storage-abstraction). Library configuration removal is distinct from
+physical entry Delete. No UI presentation step creates/migrates/deletes a directory, grants
+authority or replays work.
 
 **Files navigation and loading:** remove both page-local directory-tree render/state dependencies
 that are no longer consumed, while preserving exact library-kind/path identity, breadcrumbs,
@@ -1040,31 +1042,39 @@ own timeout, retry and streaming rules. Read-only checks use a guarded adapter v
 never inferred from capability metadata and no production adapter is assumed to support every
 operation.
 
-Storage Management uses the shared Web opening feedback. Sequential reads required to open one
-card share one eight-second deadline. A failed View opening does not trigger diagnostics.
+Storage Management uses a bounded card opening over the existing inventory. Required reads share
+one eight-second deadline; the Web reveals loading after 0.5 seconds and hands the same card to
+ready or failed content. Closing or changing the intent fences out late reads. A failed View
+opening does not trigger diagnostics.
 
-Storage Management detail requires `read`; the existing diagnostic POST separately requires
+Storage Management detail requires `read`; the diagnostic POST separately requires
 `manage_configuration` and binds the Storage ID to the expected Active revision and version.
-It reads the configured root and records revision-scoped diagnostic evidence without publishing
-configuration, starting work, probing writes or mutating Storage. Web View uses the fresh
-detail's availability decision to admit the POST. If a result is unknown or unsafe to repeat,
-the browser reconciles through detail reads for the same Storage and Active; newer evidence can
-describe the current diagnostic state, not prove delivery of the original response. Publication
-does not run or require this check.
+It reads the configured root and records scoped diagnostic evidence without publishing
+configuration, starting work, probing writes or mutating Storage. Web View admits the POST
+only when the Storage is enabled and the detail matches the observed Active and permission.
+After an unknown or unsafe check result, the browser only reads newer detail evidence for
+the same Storage and Active; it does not resubmit the check. Publication never requires it.
 
-`POST /api/storages/{id}/copy` requires configuration management and activation permissions
-and the exact Active revision ID, sequence, and digest. It accepts either a complete Storage
-`candidate` or the legacy `newStorageId` and `name` fields. The backend saves a typed copy as
-disabled; the legacy form retains the source's enabled state. Both copy configuration only,
-without copying media files.
+Storage configuration uses checked local publication. It binds commands to the exact Active
+revision, sequence and digest and retains server-side permission and reference checks.
+`POST /api/storages/{id}/copy` accepts a full `candidate` (saved disabled) or the compatible
+`newStorageId` and `name` body (retains the source enabled state). These configuration commands
+do not move or delete media or change an existing task pin. The inventory API keeps `q` and `family`
+for existing callers; normal Web browsing sends neither.
 
-Storage configuration writes retain principal-scoped target evidence in the browser session.
-After a missing reply, the Web checks the exact ID against one consistent Active revision different
-from the submitted baseline. It compares the desired enabled state, a fingerprint of the saved
-configuration, or confirmed absence for removal. This proves the current state, not which request
-published it. The two-second card deadline does not cancel the write or authorize replay.
-Refresh reads retained evidence again. The browser does not retain raw form credentials for this
-check, and it never retries the write automatically.
+Web writes carry a submission UUID. The audit records the actual principal and a digest of the
+exact command. The activation audit and successor Active publish together; a known refusal
+uses the same unique audit identity, so only one terminal result can win. In particular, a
+confirmed SQLite rollback before commit is not confused with an unknown result. The existing
+storage-management route family exposes a bounded `GET /api/operations/storage-management/submission`
+with the same mutation permissions, scoped to the authenticated principal and that UUID.
+A matched receipt proves the original outcome; comparing a proved published object with current
+Active can explain later changes but cannot prove the original outcome by itself.
+
+The browser only reconciles the original write within the eight-second submit window.
+Expiry does not cancel the server write; page refresh or a new card never resumes the old
+receipt poll or retries the write. The inventory reread uses true Active and does not create
+a successor. The View diagnostic's evidence reconciliation is separate.
 
 OpenList metadata and content access have separate HTTP paths. `HttpOpenListClient.stat()`
 locates the exact basename in paged `/api/fs/list` responses; `exists()` uses that metadata path.
