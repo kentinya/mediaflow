@@ -7,7 +7,7 @@
 Task ID: 64.2
 Task Type: SLICE
 Parent Slice: 64
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
@@ -108,4 +108,33 @@ Planner / Reviewer: B
 
 ## B Review Result
 
-待 B 独立审查。
+```text
+Reviewed: eccef26d64291897468c3e442dc9f442c6c40512..55054eb1516bfdea68d09c7fe7332244ff84db38
+Decision: FIX REQUIRED
+Slice Required Outcomes / Surfaces all satisfied: NO
+Next: SAME TASK FIX LOOP
+```
+
+**P1 — 编辑对象被移除后，关闭表单回不到当前清单。** 两个浏览器会话以管理员登录。甲从存储清单打开编辑并修改名称，
+乙从「更多 → 移除配置」移除同一个无引用存储。甲保存收到明确拒绝，原输入仍在；点击「重新读取」后按提示关闭，清单却未标明过期，
+仍显示已移除的行。再次点该行「编辑」只会打开「加载失败」。移除已生效，甲的保存未发布。
+
+### 本轮返工 — Developer 指导
+
+1. 在 `StorageManagementPage.tsx` 的保存与核对恢复中，确认编辑对象或复制源已移除时，保留表单输入并只读更新当前清单页。
+   关卡后按实际清单恢复选择；若清单读取失败，沿用「清单未更新 → 重新读取」，不让旧行看起来仍是当前配置。
+   不重发保存、不替换表单基线、不改变启停或移除回执。
+2. 在现有真实浏览器 spec 补 `[Task64.2]` 回归：两个管理员会话分别经「编辑」／「复制」和「更多 → 移除配置」操作同一存储。
+   核对只有一次写请求且被明确拒绝、输入仍在，按提示关卡后不用刷新浏览器即可回到当前清单；清单读失败时的恢复仅发读请求。
+   在 `web/` 跑 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'Task64[.]2'`、
+   `npm run test -- run src/features/storage/StorageManagementPage.test.tsx`（用相关用例名称筛选）和 `npm run typecheck`；
+   变更文件跑 ESLint、Prettier 与 `git diff --check`。
+
+### 本轮验收与 Slice 重评
+
+- B 构建生产 Web 资产并用真实 API／临时 SQLite 运行三个浏览器场景：三种表单丢回执核对、同管理员重新登录恢复通过；
+  双会话并发移除后的编辑恢复失败。原始日志、复现和 trace 在 Git common dir 的
+  `validation-evidence/55054eb1516bfdea68d09c7fe7332244ff84db38/task-64.2-b-review/`。
+  初次探测误用放弃按钮名，修正定位后确认上述产品问题。全量 T4 及同稿逐帧验收等修正提交。
+- 结果 1–3 仍以 64.1 验收记录为准；结果 4 的表单恢复未通过，启用／停用／移除仍使用旧提交反馈。
+  不开下一 Task，不交 A 收尾。
