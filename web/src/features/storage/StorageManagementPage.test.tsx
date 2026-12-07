@@ -3985,36 +3985,132 @@ describe("Storage lifecycle actions", () => {
     ]);
   });
 
-  it("rejects a row from an older Active before lifecycle confirmation", async () => {
-    const fetchMock = stubWorkspace({
-      items: [STORAGE_R2],
-      authority: {
+  it.each([
+    "ready",
+    "referenced",
+    "already disabled",
+    "projection drift",
+    "detail drift",
+    "detail unavailable",
+  ] as const)(
+    "opens Disable from an older inventory when the current reads are %s",
+    async (scenario) => {
+      const current = {
         ...SMB_EDIT_PROJECTION.active,
         revisionId: "rev-2",
+        version: 4,
         revisionSequence: 3,
         digest: "digest-2",
-      },
-      detail: detailPayload(STORAGE_R2),
-    });
-    authStore.setToken(TOKEN);
-    renderApp("/storage");
+      };
+      const latest =
+        scenario === "detail drift"
+          ? {
+              ...current,
+              revisionId: "rev-3",
+              version: 5,
+              revisionSequence: 4,
+              digest: "digest-3",
+            }
+          : current;
+      const storage = {
+        ...STORAGE_SMB,
+        name: "当前媒体存储",
+        enabled: scenario !== "already disabled",
+      };
+      const resourceLibraries =
+        scenario === "referenced"
+          ? [{ id: "archive", name: "归档库", enabled: true, path: "Archive" }]
+          : [];
+      const references = {
+        resourceLibraries,
+        mediaLibraries: [],
+        total: resourceLibraries.length,
+        truncated: false,
+      };
+      let inventoryReads = 0;
+      const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+        const url = String(input);
+        expect(init?.method ?? "GET").toBe("GET");
+        if (url.startsWith(INVENTORY_PATH)) {
+          return jsonResponse(
+            ++inventoryReads === 1
+              ? commandInventoryPayload([STORAGE_SMB])
+              : { ...commandInventoryPayload([storage]), active: latest },
+          );
+        }
+        if (url === "/api/storages") {
+          return jsonResponse({ active: current, sideEffects: "none" });
+        }
+        if (url === "/api/storages/nas-media/edit") {
+          return jsonResponse(
+            scenario === "projection drift"
+              ? SMB_EDIT_PROJECTION
+              : {
+                  ...SMB_EDIT_PROJECTION,
+                  active: current,
+                  storage: { ...SMB_EDIT_PROJECTION.storage, ...storage },
+                },
+          );
+        }
+        if (url === "/api/operations/storage-management/storage/nas-media") {
+          if (scenario === "detail unavailable") {
+            return jsonResponse(errorPayload("service_unavailable"), 503);
+          }
+          return jsonResponse(
+            detailPayload(storage, { activeConfiguration: latest, references }),
+          );
+        }
+        throw new Error(`Unexpected request: ${url}`);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      authStore.setToken(TOKEN);
+      renderApp("/storage");
 
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
-    const remove = await screen.findByRole("alertdialog", {
-      name: "移除存储配置 R2 media",
-    });
-    expect(
-      await within(remove).findByText(/当前 Active 已在清单显示后发生变化/),
-    ).toBeVisible();
-    expect(
-      fetchMock.mock.calls.some(
-        ([url, init]) =>
-          String(url).endsWith("/api/storages/r2-media") &&
-          (init as RequestInit | undefined)?.method === "DELETE",
-      ),
-    ).toBe(false);
-  });
+      await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
+      await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+      if (scenario === "referenced") {
+        const block = await screen.findByRole("alertdialog", {
+          name: "仍有启用的库引用 当前媒体存储",
+        });
+        expect(within(block).getByText(/归档库/)).toBeVisible();
+        expect(
+          within(block).queryByRole("button", { name: "确认停用" }),
+        ).toBeNull();
+      } else if (scenario === "detail unavailable") {
+        const failed = await screen.findByRole("dialog", {
+          name: "停用存储 NAS 媒体",
+        });
+        expect(within(failed).getByRole("alert")).toHaveTextContent("加载失败");
+        expect(
+          within(failed).queryByRole("button", { name: "确认停用" }),
+        ).toBeNull();
+      } else {
+        const drift =
+          scenario === "projection drift" || scenario === "detail drift";
+        const dialog = await screen.findByRole("dialog", {
+          name: `停用存储 ${drift ? "NAS 媒体" : storage.name}`,
+        });
+        const confirm = within(dialog).getByRole("button", {
+          name: "确认停用",
+        });
+        if (scenario === "ready") expect(confirm).toBeEnabled();
+        else expect(confirm).toBeDisabled();
+        if (drift)
+          expect(
+            within(dialog).getByText(/读取时当前配置已变化，本次没有提交/),
+          ).toBeVisible();
+        if (scenario === "already disabled") {
+          expect(within(dialog).getByText(/无需再次提交/)).toBeVisible();
+          expect(
+            within(dialog).queryByRole("button", { name: "确认启用" }),
+          ).toBeNull();
+        }
+      }
+      await waitFor(() => expect(inventoryReads).toBe(2));
+      expect(commandCalls(fetchMock, "POST")).toHaveLength(0);
+      expect(commandCalls(fetchMock, "DELETE")).toHaveLength(0);
+    },
+  );
 
   it("closes unresolved Disable with only the upper-right warning", async () => {
     const fetchMock = stubWorkspace({

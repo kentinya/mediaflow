@@ -1013,6 +1013,141 @@ for (const recovery of [
   });
 }
 
+test("[Task64.3] the first reopen after a timed-out removal uses the peer's Active", async ({
+  page,
+  browser,
+}, testInfo) => {
+  const id = "native-removal-reopen-present";
+  const name = "仍在清单的周转盘";
+  const peerId = "native-removal-peer-add";
+  const peerName = "新归档盘";
+  const secondary = await browser.newContext();
+  let releaseWrite = () => {};
+  const heldWrite = new Promise<void>((resolve) => {
+    releaseWrite = resolve;
+  });
+  try {
+    const other = await secondary.newPage();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await prepareStorageForConcurrentChange(page, other, id, name);
+    const row = page.getByRole("row").filter({ hasText: id });
+    const peer = page.getByRole("row").filter({ hasText: peerId });
+    const remove = page.getByRole("alertdialog", {
+      name: `移除存储配置 ${name}`,
+    });
+    const confirm = remove.getByRole("button", { name: "确认移除" });
+    const openRemove = async () => {
+      await row.getByLabel(`更多操作 ${name}`).click();
+      await row.getByRole("menuitem", { name: "移除配置" }).click();
+      await expect(remove).toBeVisible();
+    };
+    await openRemove();
+    await expect(confirm).toBeEnabled();
+
+    const path = `/api/storages/${id}`;
+    const writes: Record<string, unknown>[] = [];
+    await page.route(`**${path}`, async (route) => {
+      writes.push(route.request().postDataJSON());
+      if (writes.length === 1) await heldWrite;
+      await route.continue();
+    });
+    const receiptReads: string[] = [];
+    let inventoryReads = 0;
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith("/storage-management/submission")) {
+        receiptReads.push(url.searchParams.get("submissionId")!);
+      }
+      if (url.pathname.endsWith("/storage-management/inventory")) {
+        inventoryReads += 1;
+      }
+    });
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(Date.now() + 1000));
+    try {
+      await confirm.click({ force: true });
+      await expect.poll(() => writes.length).toBe(1);
+      await page.clock.runFor(1_000);
+      await expect.poll(() => receiptReads.length).toBeGreaterThan(0);
+      await page.clock.runFor(7_000);
+      await expect(remove).toHaveCount(0);
+      await expect(page.getByText("操作超时，请以实际页面为准")).toBeVisible();
+    } finally {
+      await page.clock.resume();
+    }
+    const originalReads = [...receiptReads];
+    expect(new Set(originalReads)).toEqual(new Set([writes[0].submissionId]));
+
+    await other.getByRole("button", { name: "+ 添加存储" }).click();
+    await fillLocalCard(other, {
+      id: peerId,
+      name: peerName,
+      rootPath: "/tmp",
+    });
+    await card(other, "添加存储").getByRole("button", { name: "保存" }).click();
+    await expect(
+      other.getByRole("row").filter({ hasText: peerId }),
+    ).toBeVisible();
+    const { active } = await (await other.request.get("/api/storages")).json();
+    expect(active.revisionId).not.toBe(writes[0].expectedRevisionId);
+    await expect(peer).toHaveCount(0);
+    expect(inventoryReads).toBe(0);
+
+    await openRemove();
+    expect(await confirm.isEnabled()).toBe(true);
+    await expect(remove.getByText("已启用 · 共 0 项库引用")).toBeVisible();
+    await expect(peer).toBeVisible();
+    expect(inventoryReads).toBe(1);
+    expect(writes).toHaveLength(1);
+    expect(receiptReads).toEqual(originalReads);
+    await page.screenshot({
+      animations: "disabled",
+      path: testInfo.outputPath(
+        "storage-removal-reopened-on-current-active.png",
+      ),
+    });
+
+    const waitForWrite = () =>
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "DELETE" &&
+          new URL(response.url()).pathname === path,
+      );
+    const original = waitForWrite();
+    releaseWrite();
+    const stale = await original;
+    expect(stale.status()).toBe(409);
+    expect(await stale.json()).toMatchObject({
+      state: "NOT_COMMITTED",
+      failure: { code: "storage_remove_stale" },
+    });
+    await expect(confirm).toBeEnabled();
+    await expect(page.getByText(/^未移除：|^已移除|^已核对：/)).toHaveCount(0);
+    expect(receiptReads).toEqual(originalReads);
+    expect(writes).toHaveLength(1);
+
+    const current = waitForWrite();
+    await confirm.click();
+    expect(await (await current).json()).toMatchObject({ state: "COMMITTED" });
+    await expect(page.getByText(`已移除「${name}」的配置。`)).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await expect(peer).toBeVisible();
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).toMatchObject({
+      expectedRevisionId: active.revisionId,
+      expectedVersion: active.revisionSequence,
+      expectedDigest: active.digest,
+    });
+    expect(writes[1].submissionId).not.toBe(writes[0].submissionId);
+    expect(receiptReads.filter((id) => id === writes[0].submissionId)).toEqual(
+      originalReads,
+    );
+  } finally {
+    releaseWrite();
+    await secondary.close();
+  }
+});
+
 test("[Task64.3] SQLite publication rollback closes Remove with the known failure", async ({
   page,
   request,

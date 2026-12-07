@@ -940,6 +940,7 @@ function StorageLifecycleConfirmCard({
   readonly onClose: () => void;
 }) {
   const closing = cancelling || onExitFinished !== null;
+  const subject = detail?.storage ?? item;
   // Every lifecycle stage returns to the 更多 the operator used: the cancel,
   // failure and reference-block cards are the same opening, and the row is
   // still there until a successful removal rereads the list.
@@ -1034,8 +1035,8 @@ function StorageLifecycleConfirmCard({
       }
       title={compact ? openingTitle : title}
       titleId="mf-storage-lifecycle-title"
-      accessibleName={`${compact ? openingTitle : title} ${item.name}`}
-      description={`${item.name} · ${item.id}`}
+      accessibleName={`${compact ? openingTitle : title} ${subject.name}`}
+      description={`${subject.name} · ${subject.id}`}
       closeLabel={`关闭${compact ? openingTitle : title}`}
       closeDisabled={closeLocked}
       keepCloseStyle
@@ -2325,7 +2326,7 @@ export function StorageManagementPage() {
                 ...(revealed ? { revealed } : {}),
               },
         );
-        if (refresh === true) refreshInventoryAuthority();
+        if (refresh === true) void refetchInventory({ cancelRefetch: true });
       };
       // An opening is bounded by the shared opening deadline and its abort
       // signal; a later explicit re-read keeps its own bounded deadline.
@@ -2369,47 +2370,35 @@ export function StorageManagementPage() {
         if (!authority?.ok || !projection?.ok) {
           return { reading: false, readFailed: true } satisfies LifecyclePatch;
         }
-        const projectionAuthority = {
-          expectedRevisionId: projection.model.activeRevisionId,
-          expectedVersion: projection.model.activeRevisionSequence,
-          expectedDigest: projection.model.activeDigest,
-        };
         if (
-          projectionAuthority.expectedRevisionId !==
-            authority.model.expectedRevisionId ||
-          projectionAuthority.expectedVersion !==
-            authority.model.expectedVersion ||
-          projectionAuthority.expectedDigest !==
-            authority.model.expectedDigest ||
-          // A retained earlier page is not current state, so it cannot fence a
-          // new decision; that path re-reads the authority itself below.
-          (inventory !== null &&
-            !retainedPageFailure &&
-            inventory.active !== null &&
-            !activeMatchesAuthority(inventory.active, authority.model))
+          !sameFormValue(projectionAuthority(projection.model), authority.model)
         ) {
           return {
             reading: false,
             error:
-              "当前 Active 已在清单显示后发生变化，本次没有提交。请关闭并从当前清单重新发起。",
+              "读取时当前配置已变化，本次没有提交。请核实当前状态后再决定。",
             needsVerify: true,
             refresh: true,
           } satisfies LifecyclePatch;
         }
+        const listChanged =
+          inventory?.active != null &&
+          !activeMatchesAuthority(inventory.active, authority.model);
         let detail: StorageDetailModel;
         try {
           detail = await readBeforeDeadline((fetchLike) =>
             fetchStorageDetail(token, item.id, read ?? fetchLike),
           );
         } catch {
-          return { reading: false, readFailed: true } satisfies LifecyclePatch;
+          return {
+            reading: false,
+            readFailed: true,
+            refresh: listChanged,
+          } satisfies LifecyclePatch;
         }
         const matchesAuthority =
-          detail.activeConfiguration?.revisionId ===
-            authority.model.expectedRevisionId &&
-          (detail.activeConfiguration.revisionSequence ??
-            detail.activeConfiguration.version) ===
-            authority.model.expectedVersion;
+          detail.activeConfiguration !== null &&
+          activeMatchesAuthority(detail.activeConfiguration, authority.model);
         return {
           reading: false,
           error: matchesAuthority
@@ -2418,7 +2407,7 @@ export function StorageManagementPage() {
           detail: matchesAuthority ? detail : null,
           authority: matchesAuthority ? authority.model : null,
           needsVerify: !matchesAuthority,
-          refresh: !matchesAuthority,
+          refresh: !matchesAuthority || listChanged,
         } satisfies LifecyclePatch;
       };
 
@@ -2452,9 +2441,7 @@ export function StorageManagementPage() {
     },
     [
       inventory,
-      retainedPageFailure,
       token,
-      refreshInventoryAuthority,
       completeLifecycleExit,
       refetchInventory,
       showStorageToast,
@@ -2758,7 +2745,7 @@ export function StorageManagementPage() {
     )
       return;
 
-    const { action, authority, item, target } = lifecycle;
+    const { action, authority, detail, item, target } = lifecycle;
     const requestId = lifecycleRequestRef.current;
     const generation = authStore.getGeneration();
     const current = () =>
@@ -2882,8 +2869,8 @@ export function StorageManagementPage() {
             : reconciled
               ? "已核对：本次提交已生效。"
               : action === "remove"
-                ? `已移除「${item.name}」的配置。`
-                : `已${label}「${item.name}」。`;
+                ? `已移除「${detail.storage.name}」的配置。`
+                : `已${label}「${detail.storage.name}」。`;
           present(
             message,
             "success",

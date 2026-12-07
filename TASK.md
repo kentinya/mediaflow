@@ -7,7 +7,7 @@
 Task ID: 64.3
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf
 Difficulty: High
 Test Level: T4
@@ -113,3 +113,16 @@ Slice 重评：结果 1–3 与添加／编辑／复制保留先前验收记录�
   `6dfda1785f5cb8e5fe0eb49cee70a9107646c07e`。命令、日志、截图及资产摘要见
   `.git/validation-evidence/<本提交完整 SHA>/task-64.3-timeout-reopen-developer/`。
 - 本轮真实浏览器复验为清单首页；待 B 独立复验续页、固定稿逐态、完整真实浏览器回归与 T4。
+
+## Developer 现行配置重开修正交接
+
+- 旧清单换版只触发当前页读回；开卡的发布基线、编辑投影和详情一致时，首次重开即展示当前对象及引用。
+  已阻断时显示引用卡，启停已经达到原意图时不切换方向。开卡读错版不提供确认；确认点击后的精确 Active 检查不变。
+- 真实双会话复现旧版首次重开不可确认。修正后，另一会话添加「新归档盘」，首次重开即可核对；旧移除迟到被拒，
+  不改变新卡、不追加旧回执 GET。仅在新确认点击后按现行版本移除目标，并保留新归档盘。
+- Python 三组 55 项通过。第一轮 Vitest 两文件 148 项、Playwright fixture 9 项通过；真实浏览器 11 项通过、1 项测试误期望通用冲突码，
+  改为实测的 `storage_remove_stale` 后，最终候选 Vitest、真实 SQLite 各定向 8 项通过；构建、类型、ESLint／Prettier、治理及差异检查通过。
+- 修正基于 `d1e1ad5ac722b44d39c95740415ec1e864937f47`，加入本报告前的源码与测试 Git tree 为
+  `9694ce560179f2e9fe50377f1224cefce32b851b`。命令、日志、截图和资产摘要在
+  `.git/validation-evidence/<本提交完整 SHA>/task-64.3-reopen-current-developer/`。
+- 双会话回归覆盖了清单首页。待 B 独立复验续页、固定稿逐态及 T4。
