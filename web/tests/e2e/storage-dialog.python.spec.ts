@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 import {
   expectRailAboveForm,
@@ -1793,11 +1793,45 @@ test("[Task64.1] keeps the compact opening card readable on narrow, short and li
   await page.unroute(path);
 });
 
-test("[Task64.1] hands the lifecycle card over in place after a slow read", async ({
+async function chooseLifecycleAction(
+  page: Page,
+  more: Locator,
+  action: "停用" | "移除配置",
+): Promise<void> {
+  await more.focus();
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "复制" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  if (action === "移除配置") await page.keyboard.press("Tab");
+  await expect(menu.getByRole("menuitem", { name: action })).toBeFocused();
+  await page.keyboard.press("Enter");
+}
+
+async function escapeToMore(page: Page, more: Locator): Promise<void> {
+  await page.keyboard.press("Escape");
+  await waitCardDetached(page);
+  await expect(more).toBeFocused();
+}
+
+test("[Task64.1] keeps the keyboard inside the referenced lifecycle card across opening outcomes", async ({
   page,
 }) => {
   await openStorage(page);
   const path = /\/api\/storages\/source-storage\/edit$/;
+  const more = page.getByLabel("更多操作 Source");
+  const compact = card(page, "停用存储 Source");
+  const dismiss = compact.getByRole("button", { name: "关闭", exact: true });
+  const blocked = page.getByRole("alertdialog", {
+    name: "仍有启用的库引用 Source",
+  });
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && request.url().includes("/api/storages")) {
+      writes.push(request.method());
+    }
+  });
+
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -1811,38 +1845,75 @@ test("[Task64.1] hands the lifecycle card over in place after a slow read", asyn
     },
     { times: 1 },
   );
-  const more = page.getByLabel("更多操作 Source");
-  // The compact opening carries the intended operation in its title.
-  const compact = card(page, "停用存储 Source");
-  const writes: string[] = [];
-  page.on("request", (request) => {
-    if (request.method() !== "GET" && request.url().includes("/api/storages")) {
-      writes.push(request.method());
-    }
-  });
-  const request = page.waitForRequest(path);
+
   const started = Date.now();
-  await more.click();
-  await page.getByRole("menuitem", { name: "停用" }).click();
-  await request;
+  await chooseLifecycleAction(page, more, "停用");
   await expect(compact.getByRole("status")).toHaveText("加载中");
   expect(Date.now() - started).toBeGreaterThanOrEqual(400);
-  await expect(page.getByRole("dialog")).toHaveCount(1);
-  release();
-  await page.unroute(path);
-  // The settled state is the real reference block on that same card: Source
-  // is used by enabled libraries, so disabling it can never be submitted.
-  const confirmation = page.getByRole("alertdialog", {
-    name: "仍有启用的库引用 Source",
-  });
   await expect(
-    confirmation.getByText(/本次未停用/, { exact: false }),
-  ).toBeVisible({ timeout: 6_000 });
+    compact.getByRole("button", { name: "关闭停用存储" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dismiss).toBeFocused();
+  release();
+  await expect(blocked.getByText(/本次未停用/)).toBeVisible({ timeout: 6_000 });
   expect(Date.now() - started).toBeGreaterThanOrEqual(2_100);
   await expect(page.locator("[data-modal-card]")).toHaveCount(1);
-  await confirmation.getByRole("button", { name: "关闭", exact: true }).click();
-  await expect(page.locator(".mf-modal-layer")).toHaveCount(0);
-  await expect(more).toBeFocused();
+  await expect(
+    blocked.getByRole("button", { name: "关闭", exact: true }),
+  ).toBeFocused();
+  await escapeToMore(page, more);
+
+  await page.route(
+    path,
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: { code: "service_unavailable" } },
+      }),
+    { times: 1 },
+  );
+  await chooseLifecycleAction(page, more, "停用");
+  await expect(compact.getByRole("alert")).toHaveText("加载失败");
+  await expect(
+    compact.getByRole("button", { name: "关闭停用存储" }),
+  ).toBeFocused();
+  await escapeToMore(page, more);
+
+  await page.clock.install();
+  let releaseLate = () => {};
+  const late = new Promise<void>((resolve) => {
+    releaseLate = resolve;
+  });
+  await page.route(
+    path,
+    async (route) => {
+      const response = await route.fetch();
+      await late;
+      await route.fulfill({ response }).catch(() => {});
+    },
+    { times: 1 },
+  );
+  const requested = page.waitForRequest(path);
+  await chooseLifecycleAction(page, more, "停用");
+  await requested;
+  await page.clock.fastForward(8_100);
+  await expect(compact.getByRole("alert")).toHaveText("加载超时");
+  await expect(
+    compact.getByRole("button", { name: "关闭停用存储" }),
+  ).toBeFocused();
+  releaseLate();
+  await escapeToMore(page, more);
+
+  // Reopen from the returned keyboard focus and let the fresh read finish fast.
+  await chooseLifecycleAction(page, more, "停用");
+  await expect(
+    blocked.getByRole("button", { name: "关闭仍有启用的库引用" }),
+  ).toBeFocused();
+  await expect(blocked.getByRole("button", { name: "确认停用" })).toHaveCount(
+    0,
+  );
+  await escapeToMore(page, more);
   expect(writes).toEqual([]);
 });
 
@@ -1902,6 +1973,17 @@ async function readOpeningFrames(page: Page): Promise<OpeningFrame[]> {
   );
 }
 
+function expectContinuousHandoff(frames: OpeningFrame[]) {
+  const start = frames.findIndex((frame) => frame.leaving !== null);
+  expect(start).toBeGreaterThan(0);
+  const lastLoading = frames[start - 1];
+  const firstHandoff = frames[start];
+  expect(lastLoading.h).toBe(194);
+  expect(firstHandoff.w!).toBeGreaterThanOrEqual(lastLoading.w!);
+  expect(firstHandoff.h!).toBeGreaterThanOrEqual(lastLoading.h!);
+  return { lastLoading, firstHandoff };
+}
+
 test("[Task64.1] hands one detail card over in place inside the 390x520 list", async ({
   page,
 }) => {
@@ -1949,6 +2031,10 @@ test("[Task64.1] hands one detail card over in place inside the 390x520 list", a
     .toBeGreaterThan(0);
   await page.waitForTimeout(700);
   const frames = await readOpeningFrames(page);
+  await test.info().attach("view-handoff-390x520", {
+    body: JSON.stringify(expectContinuousHandoff(frames)),
+    contentType: "application/json",
+  });
   await expect(page.locator("[data-modal-card]")).toHaveCount(1);
   await page.screenshot({
     path: testInfoOutput(page, "fix-detail-settled"),
@@ -2624,11 +2710,65 @@ test("[Task64.1] aligns View and Lifecycle card surfaces to the reference across
         file: "blocked",
       },
     ] as const) {
-      await page.setViewportSize(desktop);
       const more = page.getByLabel(`更多操作 ${decision.row}`);
-      await more.click();
-      await page.getByRole("menuitem", { name: decision.menu }).click();
       const dialog = page.getByRole(decision.role, { name: decision.name });
+      const close = dialog.locator(".mf-modal-close");
+      if (decision.file === "disable") {
+        const motionViewport = viewports[scheme === "dark" ? 1 : 2];
+        await page.setViewportSize(motionViewport);
+        let release = () => {};
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route(
+          /\/api\/storages\/s3-staging\/edit$/,
+          async (route) => {
+            const response = await route.fetch();
+            await held;
+            await route.fulfill({ response });
+          },
+          { times: 1 },
+        );
+        await chooseLifecycleAction(page, more, decision.menu);
+        await expect(dialog.getByRole("status")).toHaveText("加载中");
+        await expect(close).toBeFocused();
+        // Leave focus on the header in one run, and focus the footer in the
+        // other. The footer is replaced by Cancel/Confirm at the handoff.
+        if (scheme === "light") {
+          await page.keyboard.press("Shift+Tab");
+          await expect(
+            dialog.getByRole("button", { name: "关闭", exact: true }),
+          ).toBeFocused();
+        }
+        await sampleOpeningFrames(page);
+        release();
+        await expect(dialog.getByText("当前位置")).toBeVisible({
+          timeout: 6_000,
+        });
+        const height = scheme === "dark" ? 296 : 292;
+        await expect
+          .poll(async () => (await readOpeningFrames(page)).at(-1)?.h)
+          .toBe(height);
+        const frames = await readOpeningFrames(page);
+        const edges = expectContinuousHandoff(frames);
+        expect(edges.lastLoading.w).toBe(382);
+        expect(edges.firstHandoff.w).toBe(382);
+        expect(
+          frames.some(
+            (frame) => (frame.h ?? 0) > 194 && (frame.h ?? 0) < height,
+          ),
+        ).toBe(true);
+        expect(frames.every((frame) => frame.cards === 1)).toBe(true);
+        await expect(close).toBeFocused();
+        await testInfo.attach(`s3-handoff-${scheme}-${motionViewport.height}`, {
+          body: JSON.stringify({ ...edges, frames }),
+          contentType: "application/json",
+        });
+      } else {
+        await page.setViewportSize(desktop);
+        await chooseLifecycleAction(page, more, decision.menu);
+        await expect(close).toBeFocused();
+      }
       await expect(
         dialog.getByText(
           decision.file === "blocked" ? /本次未停用/ : "已启用 · 共 0 项库引用",
@@ -2661,11 +2801,13 @@ test("[Task64.1] aligns View and Lifecycle card surfaces to the reference across
           await expect(confirm).toHaveCSS("color", ink);
         }
       }
-      await dialog
-        .getByRole("button", { name: decision.labels[0], exact: true })
-        .click();
-      await waitCardDetached(page);
-      await expect(more).toBeFocused();
+      await escapeToMore(page, more);
+      if (decision.file === "disable") {
+        await chooseLifecycleAction(page, more, decision.menu);
+        await expect(dialog.getByText("当前位置")).toBeVisible();
+        await expect(close).toBeFocused();
+        await escapeToMore(page, more);
+      }
     }
   }
   expect(writesAfterCreate).toEqual([]);

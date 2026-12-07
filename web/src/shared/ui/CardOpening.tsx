@@ -96,15 +96,17 @@ export function CardOpeningSurface({
   const handoff = shown && phase !== "loading";
   const measured = grow === "measured";
 
-  // The compact box is measured while the loading mark is painted; that box is
-  // what the settled card grows from.
+  // Read the layout border box, not the painted rect: the entrance transform
+  // can still scale the card when the observer first records its size.
   useLayoutEffect(() => {
     if (!measured || phase !== "loading") return undefined;
-    const card = surfaceRef.current?.closest(".mf-modal-card");
+    const card = surfaceRef.current?.closest<HTMLElement>(".mf-modal-card");
     if (!card) return undefined;
     const measure = () => {
-      const rect = card.getBoundingClientRect();
-      compactBoxRef.current = { width: rect.width, height: rect.height };
+      compactBoxRef.current = {
+        width: card.offsetWidth,
+        height: card.offsetHeight,
+      };
     };
     measure();
     if (typeof ResizeObserver === "undefined") return undefined;
@@ -116,20 +118,21 @@ export function CardOpeningSurface({
   // The handoff grows the one card from that box to its settled size.
   useLayoutEffect(() => {
     if (!measured || !handoff || prefersReducedMotion()) return undefined;
-    const card = surfaceRef.current?.closest(".mf-modal-card");
+    const card = surfaceRef.current?.closest<HTMLElement>(".mf-modal-card");
     const box = compactBoxRef.current;
     if (!card || box === null) return undefined;
-    const rect = card.getBoundingClientRect();
+    const width = card.offsetWidth;
+    const height = card.offsetHeight;
     if (
-      Math.abs(rect.width - box.width) <= 1 &&
-      Math.abs(rect.height - box.height) <= 1
+      Math.abs(width - box.width) <= 1 &&
+      Math.abs(height - box.height) <= 1
     ) {
       return undefined;
     }
     const animation = card.animate(
       [
         { width: `${box.width}px`, height: `${box.height}px` },
-        { width: `${rect.width}px`, height: `${rect.height}px` },
+        { width: `${width}px`, height: `${height}px` },
       ],
       {
         duration: CARD_OPENING_HANDOFF_MS,

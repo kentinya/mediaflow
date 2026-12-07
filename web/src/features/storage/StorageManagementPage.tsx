@@ -21,6 +21,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -866,6 +867,22 @@ function lifecycleBlockingReferences(
   return { references, blocked, incomplete };
 }
 
+function useStorageOpeningFocus(
+  layerRef: RefObject<HTMLDivElement | null>,
+  phase: CardOpeningViewPhase | "ready" | "reading",
+) {
+  useLayoutEffect(() => {
+    const layer = layerRef.current;
+    // On entry, or when a focused control is removed at handoff, land on
+    // Close. A control that survives the handoff keeps the operator's focus.
+    if (layer !== null && !layer.contains(document.activeElement)) {
+      layer
+        .querySelector<HTMLButtonElement>(".mf-modal-close")
+        ?.focus({ preventScroll: true });
+    }
+  }, [layerRef, phase]);
+}
+
 /**
  * The Enable/Disable/Remove entry point.
  *
@@ -928,6 +945,7 @@ function StorageLifecycleConfirmCard({
     invokerId: entryId,
     fallbackFocusId: entryId,
   });
+  useStorageOpeningFocus(layer.layerRef, opening.phase);
   useConfirmedStorageExit(layer.layerRef, onExitFinished);
   const target = lifecycleTarget(action, item);
   const impact =
@@ -1026,6 +1044,7 @@ function StorageLifecycleConfirmCard({
       footer={
         compact || referenceOnly ? (
           <button
+            key="dismiss"
             type="button"
             className="mf-button mf-button-primary mf-card-opening-dismiss"
             aria-disabled={closeLocked || undefined}
@@ -1187,11 +1206,7 @@ function StorageDetailCard({
     invokerId: entryId,
     fallbackFocusId: entryId,
   });
-  useEffect(() => {
-    card.layerRef.current
-      ?.querySelector<HTMLElement>(".mf-modal-close")
-      ?.focus({ preventScroll: true });
-  }, [card.layerRef]);
+  useStorageOpeningFocus(card.layerRef, opening.phase);
   const ready = opening.phase === "ready" && detail !== null;
   const title = "查看存储";
   const compact = opening.phase !== "ready";
