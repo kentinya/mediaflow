@@ -1429,7 +1429,7 @@ for (const operation of ["add", "edit", "copy"] as const) {
       await expect(failure).toBeVisible({ timeout: 7_000 });
       const title = failure.getByText("保存失败", { exact: true });
       const message = failure.getByText(
-        "新配置写入失败，本次未生效。请检查系统设置中的配置存储状态。",
+        "新配置写入失败，本次未生效。请联系部署管理员检查配置数据库的写入权限和磁盘空间，修复后在此卡再次保存。",
         { exact: true },
       );
       const dismiss = failure.getByRole("button", { name: "关闭保存提示" });

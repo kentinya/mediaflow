@@ -2452,7 +2452,7 @@ test.describe("Storage management", () => {
     ).toBeVisible();
     await expect(
       saveLayer.getByText(
-        "新配置写入失败，本次未生效。请检查系统设置中的配置存储状态。",
+        "新配置写入失败，本次未生效。请联系部署管理员检查配置数据库的写入权限和磁盘空间，修复后在此卡再次保存。",
         { exact: true },
       ),
     ).toBeVisible();

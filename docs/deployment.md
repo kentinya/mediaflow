@@ -658,6 +658,12 @@ pinned context; those are distinct signals, not hidden failures.
 - **Inaccessible `/data`:** preflight reports the exact directory and the
   container healthcheck marks the service unhealthy. Fix UID/GID ownership or
   mount authority and retry; MediaFlow never falls back to root or another path.
+- **Storage Save reports a confirmed configuration write failure:** Keep the
+  Storage form open. The deployment administrator locates SQLite using
+  `persistence.databasePath` in the mounted bootstrap, checks free space on its
+  backing volume, and checks that the `api` service can write both the database
+  file and its parent directory as its configured UID/GID. After the issue is
+  fixed, the operator clicks Save again in the same form with the retained input.
 - **Database from another MediaFlow version:** startup and healthchecks stop
   before the repository opens the file, and the message names the previous
   runtime or store origin marker and the new empty data directory to use. This
