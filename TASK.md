@@ -1,140 +1,67 @@
-# Task 64.2 — 存储表单保存反馈与原请求核对
+# NO ACTIVE IMPLEMENTATION TASK
 
-范围由已提交的 [Slice 64](SLICE.md) 决定；流程见 [开发流程](docs/development-workflow.md)，实施见 [Developer 指南](docs/agent-experience/developer-implementation-role.md)。
-用户已授权激活 Task 64.2。Task 64.1 的存储清单、开卡和只读查看已通过 T4 验收，记录见 `git show eccef26d:TASK.md`。
+## Task 64.2 — 存储表单保存反馈与原请求核对
 
 ```text
-Task ID: 64.2
-Task Type: SLICE
-Parent Slice: 64
-Status: READY FOR B REVIEW
-Task Base: eccef26d64291897468c3e442dc9f442c6c40512
-Difficulty: High
+Reviewed: eccef26d64291897468c3e442dc9f442c6c40512..87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf
+Decision: PASS
 Test Level: T4
-Planner / Reviewer: B
-```
-
-## Goal
-
-完成 Slice 64 结果 4 的添加／编辑／复制，以及 AC-02、AC-04 的表单提交部分。管理员从侧栏进入「存储管理」，从「添加存储」、
-行「编辑」或「更多 → 复制」走完四步，点「保存」后能区分本次已生效、明确未生效、仍未确认。保存时编辑对象或复制源已被移除，
-直接收卡并刷新当前清单；其他明确拒绝在原卡修正；
-结果未明则到时收卡，可直接从原入口重开。现在 `submitDrawer` 仍借用两秒回执和刷新续查机制，按当前配置指纹核对，不能证明是哪一次请求生效。
-
-## Implementation Scope — Developer 指导
-
-1. **冻结这次点击。** 从 `StorageEditDrawer.tsx` 的确认步接到 `StorageManagementPage.tsx` 的 `submitDrawer`：
-   冻结操作、目标、复制源、候选和表单所见精确 Active，分配一个提交 ID。立即锁住本次提交，只调用一次
-   `POST /api/storages`、`PUT /api/storages/{id}` 或 `POST /api/storages/{sourceId}/copy`。保留四步、类型字段、
-   编辑 ID 不可变、同类型未编辑选项、复制默认停用和未保存退出确认。未带提交 ID 的调用保持原契约，包括旧式 `newStorageId/name` 复制。
-2. **把原请求证据接到现有发布。** 以 `recognition_submission.py`、`_rules_object_write` 为现有范例，在 Storage 独立命名空间复用配置审计。
-   绑定真实主体、提交 ID 及含操作、目标、复制源、精确基线和候选的规范请求摘要。从 `save_storage` 与 `copy_storage_checked`
-   把身份和脱敏元数据带入 `publish_validated_successor`，成功证据和后继 Active 在同一 SQLite 事务写入。
-   明确未发布的拒绝与成功共用唯一审计身份；同 ID 同请求返回已定结果，换内容拒绝，不再发布。仅在现有命令边界确知未发布时记录拒绝；
-   事务或响应不明就读已有证据，仍无证则未知。保留原权限、精确 Active、运行时切换和审计，不把未定结果或通用 5xx 包装成拒绝。
-3. **在等待窗只读核对。** 在既有 `/api/operations/storage-management` 路由族补一个按提交 ID 读取的 Storage 回执（计划
-   `GET /api/operations/storage-management/submission?submissionId=…`）。服务端用当前认证主体限域，沿用保存所需权限，不接受指定操作者；
-   只给有界脱敏的终态、发布版本或拒绝原因。先用原请求审计证明发布；如真实当前 Active 已修改或移除该对象，说明「曾生效但当前已变更」。
-   当前同值、对象缺失、读证据失败或无记录不能证明原请求的任何结果；当前清单不可读也不能推翻已有发布证据。
-4. **换掉表单的旧回执与反馈。** 参考 `waitForRulesCommand`，以最终点击为时钟：前 0.5 秒静默，之后只让主按钮显示转圈和「正在保存」，
-   出现后至少保留 2 秒；8 秒仍无确证就收卡，右上角只提示「操作超时，请以实际页面为准」。停止旧核对，关闭、离页或换账号后不接受迟到回执。
-   表单不再写入 `storage-receipt-check.ts` 的刷新／重连记录，已有旧表单记录也不再续查；保留生命周期记录与 `storage-detail-check.ts` 的独立恢复。
-   超时不取消服务端写入；刷新只读当前清单，不查原请求、不恢复旧草稿、不重发；立即重开使用新投影，仍须显式点保存。
-5. **按确证回到原旅程。** 成功沿用卡片与遮罩退场、右上角一次短提示、真实清单读回和目标行高亮；可并行读回但不提前改变背景，
-   只高亮经读回证实的目标，不把历史发布显示为当前值。读回失败标明「清单未更新」，原页只重读清单。保存时编辑对象或复制源
-   已被移除的拒绝直接收卡、提示后只读刷新当前页；其他明确拒绝沿用
-   `storageSaveFailure` 和 `rereadSaveAuthority`，在卡内保留输入、给具体下一步；复制源有变化时，点「重新读取」直接回填最新源设置，
-   不再给二选一，仍需核对后显式保存。明确的提交 401 走正式登录（参考规则页的内存恢复和 `authStore.clearRejectedAuthority`）：仅原管理员可取回原表单的可修正输入，
-   先核对当前配置再显式保存；异主体不显示也不继承该草稿。403 是权限拒绝，不引导重新登录；核对请求的 401 不证明原写未执行。
-
-## Acceptance Criteria
-
-- [ ] 管理员分别从添加、编辑、复制走完四步；快回执无进度，慢回执仅主按钮进度，重复点击只发一次写请求。按固定稿对照 0.5／2／8 秒、
-  退场、提示、表格接入和高亮；两主题、桌面、390×520 和矮窗下保持键盘、回焦、滚动、减动效。慢读回不闪换背景；
-  失败重读不重发写请求、不重复提示且分页不跳动。
-- [ ] 保存时编辑对象或复制源已被移除：明确拒绝后直接收卡，右上角说明本次未保存的原因，再自动只读刷新当前清单页。
-  字段无效、ID 重复、对象仍在的版本冲突、编辑停用受启用库引用阻断、整图校验、Active 不可用、写入或运行时切换失败
-  均在拒绝时保留原输入并说明原因。复制源换版后点「重新读取」直接显示最新源设置，保留副本名称和 ID，副本仍为停用；
-  不出现额外选择，重读不提交。读失败保留原输入。真实登录过期和 403 走不同路径；
-  原管理员恢复后还须核对与保存，另一个账号不继承输入。
-- [ ] 隐去正式 API 的回执：8 秒内能核对该次确证发布或未发布；别的会话后来编辑或移除目标时不冒充当前配置；
-  别的请求恰好保存同值、对象不见、读不到记录或出现通用错误时不推断本次结果。超时后迟到无旧卡／提示，刷新与重开不查不重放；
-  新显式确认与旧在途请求竞争不能覆盖新 Active，同一基线最多发布一个后继。核对同 ID 重复、内容不符和权限隔离。
-- [ ] 对照请求数、真实 Active、运行时与审计操作者；证据、错误和日志不泄露秘密。合法但无法连通的配置仍可保存；保存和核对
-  不查部署凭据、不探测存储、不启动工作、不改媒体，已受理工作保留原 pin。64.1 的开卡、引用卡和只读检查不变。
-
-## Required Tests
-
-测试级别与分工见[开发流程](docs/development-workflow.md#6-test-levels)。
-
-### Developer — affected tests
-
-- 根目录：`.venv/bin/python -m unittest discover -s tests -p 'test_storage_page_local_save.py'`、
-  `.venv/bin/python -m unittest discover -s tests -p 'test_storage_configuration_management.py'`、
-  `.venv/bin/python -m unittest discover -s tests -p 'test_guided_storage_lifecycle.py'`。在现有真实 API／SQLite 夹具补发布、拒绝、缺证、并发、权限和旧调用；
-  如改动共享证据边界，加跑 `.venv/bin/python -m unittest discover -s tests -p 'test_v2_rules_workspace_commands.py'`。
-  用 `.venv/bin/ruff format --check`、`.venv/bin/ruff check` 检查变更的 Python 文件，另跑 `git diff --check`。
-- `web/`：`npm run test -- run src/features/storage/StorageManagementPage.test.tsx src/shared/api/storage-management-api.test.ts src/entities/storage/storage-form.test.ts src/entities/storage/storage-management.test.ts`；
-  `npm run typecheck`、对变更文件执行 `npx eslint` 与 `npx prettier --check`、`npm run build`。
-- `web/`：在现有用例增补或修改时标记 `[Task64.2]`，用
-  `npm run test:e2e -- tests/e2e/storage-management.spec.ts -g 'Task64[.]2'` 和
-  `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'Task64[.]2'`
-  验证表单正式入口、时序、回执及恢复。让真实 API 处理写请求，用现有测试截取／延迟回执；只替换旧表单续查断言，保留生命周期及只读回归。
-
-### B — acceptance and full regression
-
-- 独立审查完整 Task Base..Head；以生产 Web 资产正式登录，使用真实 API、临时 SQLite／临时根复验三种表单、第二会话换版、
-  缺回执、超时重开、登录与权限、只重读清单。执行完整真实存储浏览器 spec：
-  `cd web && npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts`，另执行
-  [T4 共享全量门禁](docs/development-workflow.md#shared-full-regression-commands)，记录实际结果。
-- 按 Slice 固定稿 SHA-256 `0bdaec32f16149b596ffca050e0b29f4964037a736f406301eb58b9502e15651` 的 `#preview`，
-  用同主题／视口／内容并排截图与连续帧验收从保存到列表接入的全过程，不复刻外层演示。保留候选 SHA、对照证据与运行日志；
-  PASS 后重评全部 Slice 结果。
-
-## Non-goals
-
-启用、停用、移除的最终确认前读取、新提交反馈和拒绝收卡留待后续 Task；不改变其现有行为。不重做发布引擎或其他页面，
-不加权限或数据库迁移，也不改变存储适配器、媒体操作或 Slice 64.1 的独立只读核对。
-
-## Developer Completion Report
-
-- 仅更新既有「添加存储」浏览器回归：在整份 POST 的精确匹配中验证 `submissionId` 为 UUID v4。单次 POST、原 Active 身份、
-  表单字段、无额外权限信息以及清单读回断言保留。产品源码和配置未改；验证使用的生产 Web 资产哈希与上一候选一致。
-- 指定 Playwright 用例 1/1 通过，ESLint、Prettier、治理及差异检查通过。并行验证墙钟 2 秒。
-- 候选：本提交交 B 审查；加入报告前的源码／测试 Git tree 为 `3257bf52e50f508856343a7ac5ace3c461635e87`。
-  本机日志在 `.git/validation-evidence/<本提交完整 SHA>/task-64.2-add-request-developer/`。全量门禁待 B 续验。
-
-## B Review Result
-
-```text
-Reviewed: eccef26d64291897468c3e442dc9f442c6c40512..90fab2b1ea1b6a1fc7de27c4ecc98f903557bfb4
-Decision: FIX REQUIRED
+Task blockers: NONE
 Slice Required Outcomes / Surfaces all satisfied: NO
-Next: SAME TASK FIX LOOP
+Next Action: WAIT FOR USER AUTHORIZATION TO ACTIVATE TASK 64.3
 ```
 
-**退场修复通过。** 正式登录后添加本地存储，慢回执的「正在保存」与转圈随卡片淡出，退完才显示成功提示和读回行。
-生产 Web 与真实 API 的桌面 1276×858、窄屏 390×520、矮窗 1276×410 已对照固定稿、连续帧和键盘回焦。
+### B 验收
 
-**阻塞 — 默认浏览器回归仍按旧请求格式验收。** 从「存储管理 → 添加存储」填完四步并保存，卡片关闭，清单读回新行。
-`web/tests/e2e/storage-management.spec.ts:2263` 的精确匹配没有列出本次保存编号 `submissionId`，这是实际请求和旧期望的唯一区别。
+- 登录后从「存储管理」添加、编辑或复制，慢保存只有主按钮显示转圈和「正在保存」，随卡淡出，之后才提示并接入读回行。
+  双会话先移除再保存：编辑或复制直接关卡并刷新原清单；对象仍在的换版拒绝保留表单，复制点「重新读取」直接载入最新源设置，
+  保留副本名称和 ID、不自动保存。真实浏览器 41 项通过，含缺回执、超时、登录恢复和独立「查看」。固定稿、两主题及桌面／窄屏／矮窗对照通过。
+- 上轮失败的新增用例在本候选独立复验通过：只发一次 POST，精确匹配 UUID v4 保存编号、原 Active 和表单字段；确认后关卡并读回新行。
+  默认浏览器补跑新增用例与完整账号回归 17 项，沿用上一候选执行输入未变的 330 项，共 347 项通过。Vitest 全量 121 文件、1,925 项通过。
+- Web 类型、Lint、格式通过。生产代码、配置、依赖、真实存储用例及其夹具未变，生产资产校验一致；沿用上一候选有效门禁：
+  Python 全量 2,389 项（无失败，7 跳过）、静态检查、样例配置、生产构建、已安装 wheel 冒烟、Docker 发布安全与 Worker 重启通过。
+- 日志在 Git common dir 的 `validation-evidence/87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf/task-64.2-b-review/`；
+  沿用依据见 `reuse.txt`，真实浏览器日志、固定稿对照截图与连续帧在 `validation-evidence/90fab2b1ea1b6a1fc7de27c4ecc98f903557bfb4/task-64.2-b-review/`。
 
-### 本轮返工 — Developer 指导
+### Slice 64 重评
 
-- 只改现有新增回归的精确请求匹配：把 `submissionId` 加入预期对象，校验其为合法 UUID。继续精确匹配整份请求，
-  保留单次 POST、原 Active 身份、表单字段、不外露权限信息与清单读回断言。产品代码不变。
-- 在 `web/` 复跑 `npm run test:e2e -- tests/e2e/storage-management.spec.ts -g 'add publishes one checked Active successor'`，
-  并对该文件执行 `npx eslint tests/e2e/storage-management.spec.ts` 和
-  `npx prettier --check tests/e2e/storage-management.spec.ts`。B 负责续验 T4。
+结果 1–3 保留 Task 64.1 的清单与卡片、按读速开卡、独立只读查看验收（`git show eccef26d:TASK.md`）。
+结果 4 的添加、编辑、复制已交付；启用、停用、移除仍需最终确认前读状态、原请求回执及失败／超时恢复。
+[Slice 64](SLICE.md) 保持 **ACTIVE**，不交 A 收尾。
 
-### 本轮验收与 Slice 重评
+## Task 64.3 草案 — 存储启用、停用、移除的最终确认
 
-- 真实存储浏览器 41 项通过：包括 SMB 保存与独立「查看」、保存时目标已被移除则收卡刷新、复制冲突直接回填最新源且不自动保存、
-  超时及登录恢复。另以真实 API 确认改用只读账号登录时不继承草稿、不重发。默认浏览器的 5 项保存退场用例通过。
-- Python 全量 2,389 项（7 跳过、无失败）。Python 静态门禁、Web 类型／Lint／格式、生产构建、wheel 安装冒烟、
-  Docker 发布安全冒烟及 Worker 重启通过。
-- 默认浏览器全量在上述断言失败后中止：332 通过、1 失败、1 中止、13 未运行。Vitest 全量中止，T4 未通过。
-- 证据：Git common dir 下 `validation-evidence/90fab2b1ea1b6a1fc7de27c4ecc98f903557bfb4/task-64.2-b-review/`，
-  包含 `default.log`、失败 trace、`native.log`、`visual-frames.json`、`fade.log` 和固定稿对照截图。
-- Slice 结果 1–3 保留 64.1 验收；结果 4 的表单待通过全量门禁，启用／停用／移除仍用旧提交反馈。
-  不启动下一 Task，不交 A 收尾。
+**待用户授权激活，不实施。** 范围来自已提交的 [Slice 64](SLICE.md) 结果 4、AC-02／AC-04 的生命周期部分。拟从已审候选 `87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf` 开始；难度 High，测试 T4。
+
+### 目标与现状
+
+管理员从「存储管理 → 更多」选择启用、停用或移除，核对卡片后点最终确认。能看出本次未提交、已生效、明确未生效或未能确认，结果出现后回到原清单继续操作。现在 `confirmLifecycle` 直接按开卡时读取的配置发命令，仍走两秒旧回执、按当前对象推断及刷新续查；提交后的明确拒绝留卡。
+
+### 实施范围 — Developer 指导
+
+1. **确认时先读，再发一次命令。** 在 `StorageManagementPage.tsx` 的 `confirmLifecycle` 锁定卡片显示的操作、对象、账号及 Active。用现有 `fetchStorageAuthority` 只读核对修订 ID、序号和摘要；同一快照才按原确认发写入。读不到则零写，按稿收卡提示「本次未提交」；版本变化则零写、更新原清单，管理员从原入口核对再确认。确认前读取、写入和回执核对共用最终点击开始的等待窗；读超时不能继续发写。保留开卡引用卡：停用检查启用的库，移除检查全部库，启用不套用停用条件。
+2. **复用精确原请求回执。** 接现有启用／停用 POST、移除 DELETE、`StorageSubmission` 和现有回执 GET；未带提交 ID 的调用保留原契约。把提交 ID 和脱敏请求摘要传到 `set_storage_enabled_checked`、`remove_storage_checked` 的发布审计，用同一事务写入发布成功证据；只在确知未发布时记录拒绝。保留服务端版本与引用检查；读后有并发写仍不能绕过。按原回执证明本次结果，不用清单里的同状态或对象缺失代替证据；原移除已生效后对象若被新建，说明当前已变更。
+3. **按稿显示并退场。** 复用 64.2 的等待时钟：前 0.5 秒静默；其后仅主按钮显示对应的「正在启用／正在停用／正在移除」和转圈，显示后至少 2 秒并随卡退场。明确拒绝收卡，右上角说明原因及下一步；401 走正式登录、回清单重选，403 说明权限不足。已发写入仍未确认，到 8 秒收卡，仅提示「操作超时，请以实际页面为准」，停止核对旧操作。关闭、离页或换账号后不接受迟到回执。移除旧配置续查；刷新只读清单，「查看」的独立证据恢复不动。
+4. **接入原页真实清单。** 用现有退场、当前页读回与回焦；卡片淡完才显示提示和新清单。只有本次确证移除且当前页读回已无目标时，后续行才做一次移位。读回失败在原位只重读清单；再次打开从原入口读当前配置，不延续上次确认。
+
+### 验收
+
+- 从同一清单的三个正式入口核对快回执、慢回执、8 秒超时、迟到结果、减动效和键盘回焦；两主题、桌面、390×520 和矮窗按固定稿逐态对照。成功、明确拒绝及超时各一次提示，无背景闪动。
+- 停用从有启用库引用的行只开引用卡；只有停用库时允许停用、不允许移除；启用不受此限制。在卡片打开后用另一会话新增引用、修改或移除存储：确认前读到新版本时零写；确认读后发生的竞争由后端拒绝，回到原清单重开显示当前状态。无法读取配置时零写，提示本次未提交。
+- 拦截真实回执：确证已发布、未发布、曾生效但当前已变更分别呈现；并发方达成同一状态或移除不算本次成功。读回失败、刷新、重开、重复点击和登录恢复均不重放；新的明确确认也不能覆盖较新的 Active。核对请求数、审计、旧 API 兼容、原有工作 pin 和媒体零更改。
+
+### Required Tests
+
+按 [测试分工](docs/development-workflow.md#6-test-levels) 执行。
+
+#### Developer — affected tests
+
+- 根目录：`.venv/bin/python -m unittest discover -s tests -p 'test_guided_storage_lifecycle.py'`、`.venv/bin/python -m unittest discover -s tests -p 'test_storage_page_local_save.py'` 和 `.venv/bin/python -m unittest discover -s tests -p 'test_storage_configuration_management.py'`。验证引用、原回执、权限、旧请求格式和配置发布；改动共享证据时加跑 `.venv/bin/python -m unittest discover -s tests -p 'test_v2_rules_workspace_commands.py'`。
+- `web/`：`npm run test -- run src/features/storage/StorageManagementPage.test.tsx src/shared/api/storage-management-api.test.ts`；在已有两套浏览器 spec 更新生命周期用例并标记 `[Task64.3]`，先 `npm run build`，再运行 `npm run test:e2e -- tests/e2e/storage-management.spec.ts -g 'Task64[.]3'` 与 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'Task64[.]3'`。对变更文件执行 Ruff／ESLint／Prettier 检查，另跑 `npm run typecheck` 和 `git diff --check`。
+- 从现有真实用例 `lifecycle feedback verifies a real removal after the reply is lost` 和 `lifecycle feedback verifies a timed-out removal after reloading` 改起：保留真实 API 写入和请求计数，把旧的当前状态核对及刷新续查断言替换为原回执与刷新只读清单。保留引用卡和媒体无变化的验证。
+
+#### B — acceptance and full regression
+
+独立审查完整 Base..Head。以生产 Web、真实登录、真实 API 和临时 SQLite 完整执行 `cd web && npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts`；复验第二会话换版、回执丢失、会话和分页读回，按 Slice 固定稿 `#preview` 对比等待到清单接入的截图和连续帧；执行 [T4 共享门禁](docs/development-workflow.md#shared-full-regression-commands)。通过后重评整个 Slice。
+
+**不纳入：** 清单与开卡改版、添加／编辑／复制改动、存储适配器、发布引擎重做、新权限或数据库迁移。
