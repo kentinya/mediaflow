@@ -7,7 +7,7 @@
 Task ID: 64.2
 Task Type: SLICE
 Parent Slice: 64
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
@@ -109,35 +109,34 @@ Planner / Reviewer: B
 ## B Review Result
 
 ```text
-Reviewed: eccef26d64291897468c3e442dc9f442c6c40512..6df92bd0ec87c32c5b8770d9b2d1a951309edf80
+Reviewed: eccef26d64291897468c3e442dc9f442c6c40512..97a4ffd5426de76ae2808d9deb002b3ff2dd3e6c
 Decision: FIX REQUIRED
 Slice Required Outcomes / Surfaces all satisfied: NO
 Next: SAME TASK FIX LOOP
 ```
 
-**保存提示修复通过。** 从「存储管理 → 添加存储」实际保存并读回新增行。对照固定稿截图，普通成功提示在深色桌面
-1276×858 回到顶栏下方（距顶 70 px），浅色 390×520 回到第二排（距顶 72 px）；仅超时纯文字提示距顶、距右各 12 px。
-两会话确认：点保存前对象或复制源已移除，明确拒绝后先收卡再刷新清单；源仍在但已换版，点「重新读取」直接回填最新设置，
-保留副本名称、ID 与停用状态，不另弹选择，不替用户保存。
+**SMB 回归通过。** 从「存储管理 → 添加存储」填写未部署的凭据引用并保存；清单显示已启用，编辑能读回两个引用。
+点「查看」前零检查，点后只查一次，绑定本次发布版本并报告缺少凭据。该修复只改测试，产品源码、配置和生产 Web 产物不变。
 
-**阻塞（AC-04 回归）— 真实浏览器的 SMB 用例仍读取旧保存响应。**
-[现有用例](web/tests/e2e/storage-dialog.python.spec.ts#L260) 断言 `saved.storage`，后面还取 `saved.active.revisionId`。
-Web 已改为用本次提交的回执确认发布，配置从现有读取接口取回，因此第一处断言失败。B 从正式页面另行走完
-「添加未部署凭据的 SMB → 保存 → 清单出现 → 编辑读回凭据引用 → 查看」，实际保存成功；保存和编辑不触发诊断，
-「查看」才对本次发布的版本发起一次检查，并提示缺少凭据。
+**阻塞（AC-02）— 慢保存成功时，按钮在卡片淡出中闪回「保存」。**
+登录后添加本地存储，填完四步点击「保存」。慢回执先显示「正在保存」；收到成功结果开始淡出时，正式页面把按钮改回「保存」，
+两段文字在淡出中叠在一起。固定稿的预览一直保留「正在保存」和转圈，和卡片一起退场。深色桌面 1276×858、
+浅色 390×520 的连续帧都复现；桌面同一淡出阶段的截图证实文字叠在一起。卡片退完之后才显示成功提示和读回行，这部分顺序正确。
 
 ### 本轮返工 — Developer 指导
 
-在同一个真实浏览器用例中，断言保存回执为 `COMMITTED`，提交 ID 与请求一致；从清单及现有编辑入口读回启用状态和两个凭据引用。
-保留「查看前零检查」「查看只发一次检查」「检查绑定回执的 `revisionId`」「详情报告凭据缺失、不显示秘密值」的验证。
-不改产品响应、不删原旅程。用 `cd web && npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'SMB saves without credentials'` 复跑，
-并检查该测试文件的 ESLint、Prettier 和 Git 差异。全量门禁仍由 B 执行。
+- 在 `StorageManagementPage.tsx` 的保存结果回调中，收卡分支沿用退出前的按钮显示，交给既有 `closeDrawer` 清除进度。
+  留在原卡的明确拒绝才当场恢复按钮。快回执不补进度，减少动效仍直接收卡。不要改请求、等待时长、淡出、提示或清单读回顺序。
+- 扩充现有 `storage-management.spec.ts` 的 `save exit before highlighting` 用例：从添加、编辑、复制入口提交，先看到「正在保存」，
+  再放行请求；用现有的遮罩退场暂停来检查按钮仍是进度态。保留快回执、卡内拒绝、不重发及读回验证，按上方 Developer 验证命令复跑。
 
 ### 本轮验收与 Slice 重评
 
-- 真实 Python/API/SQLite 的 `[Task64.2]` 用例 12/12 通过。Python 静态门禁、Web 类型／Lint／格式、生产构建、已安装 wheel 冒烟通过。
-- 完整真实存储浏览器回归：26 通过，1 项 SMB 旧断言失败，随后中止；默认浏览器回归中止前 98 通过。
-  Python 全量与 Vitest 全量中止。Docker 镜像已构建，安全冒烟在启动容器时被本机临时目录挂载失败阻断，由 B 续验。
-  完整 T4 与固定稿全流程逐帧对照未完成。
-- 日志与截图：Git common dir 下 `validation-evidence/6df92bd0ec87c32c5b8770d9b2d1a951309edf80/task-64.2-b-review/`。
-  结果 1–3 保留 64.1 验收；结果 4 的表单交付待本轮回归通过，启用／停用／移除仍用旧提交反馈。不启动下一 Task，不交 A 收尾。
+- 独立复跑修正后的真实 SMB 用例通过。Python 静态门禁、Web 类型／Lint／格式、生产构建、已安装 wheel 冒烟通过；
+  以 Colima 可挂载目录执行的 Docker 发布安全冒烟及 Worker 重启通过。
+- 确认退场差异后停止全量门禁：真实存储浏览器 32 项通过、默认浏览器 135 项通过，均未跑完；Python 全量与 Vitest 全量中止。
+  完整 T4 和固定稿全流程对照待修后继续。
+- 证据：Git common dir 下 `validation-evidence/97a4ffd5426de76ae2808d9deb002b3ff2dd3e6c/task-64.2-b-review/`，
+  包含 `visual-frames.json`、`fade-design.png`、`fade-product.png` 及原始门禁日志。
+- Slice 结果 1–3 保留 64.1 验收；结果 4 的表单退场待修，启用／停用／移除仍用旧提交反馈。
+  不启动下一 Task，不交 A 收尾。
