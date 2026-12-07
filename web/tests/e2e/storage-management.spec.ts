@@ -2445,12 +2445,17 @@ test.describe("Storage management", () => {
     await fillLocalAdd(drawer, "local-fail", "/media/fail", "失败重试");
     await drawer.getByRole("button", { name: "保存" }).click();
 
-    // The failure is one Chinese reason above the form; the confirmation and
-    // the footer action keep their text and position.
-    const saveLayer = drawer.locator(".mf-storage-save-layer");
+    const saveLayer = drawer.getByRole("alert", { name: "保存结果" });
     await expect(saveLayer).toBeVisible();
-    await expect(saveLayer).toContainText("保存失败");
-    await expect(saveLayer).toContainText("请检查配置存储健康状态后重试");
+    await expect(
+      saveLayer.getByText("保存失败", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      saveLayer.getByText(
+        "新配置写入失败，本次未生效。请检查系统设置中的配置存储状态。",
+        { exact: true },
+      ),
+    ).toBeVisible();
     await expect(
       drawer.getByRole("button", { name: "保存", exact: true }),
     ).toHaveAttribute("aria-label", "保存");
@@ -2460,15 +2465,13 @@ test.describe("Storage management", () => {
     // No automatic replay of a known failed Save.
     expect(posts).toHaveLength(1);
 
-    // The rejected candidate stays correctable: walking back to step 1 shows
-    // the entered input instead of discarding it.
+    await saveLayer.getByRole("button", { name: "关闭保存提示" }).click();
+    await expect(saveLayer).toHaveCount(0);
+    // Closing the notice leaves the rejected candidate available for review.
     await drawer.getByRole("button", { name: /基本信息/ }).click();
     await expect(drawer.getByLabel("名称 *")).toHaveValue("失败重试");
     await expect(drawer.getByLabel("存储 ID *")).toHaveValue("local-fail");
 
-    // Correcting the named blocker and saving again succeeds explicitly. The
-    // ordinary notice is closed first; it never discards the retained input.
-    await drawer.getByRole("button", { name: "关闭提示" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
