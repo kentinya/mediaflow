@@ -7,7 +7,7 @@
 Task ID: 64.1
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 96ba008909813d088f523a503949b574f259d6f0
 Difficulty: High
 Test Level: T4
@@ -279,3 +279,17 @@ Next: SAME TASK FIX LOOP
 
 **Slice 64 重评：** 清单双根、慢读表单、切换和退场回焦已有定向通过；结果 1–3 的视觉验收仍未完成，
 只读检查丢回执及身份切换待复核。结果 4 的六类提交新反馈和原请求核对仍未交付。本轮不开下一 Task。
+
+## Developer Fix Report — 64.1-06
+
+Checkpoint: `41baeba1bb4fb26a7dee571f39ece491576fb02b` on `main`（未推送）。
+
+- 查看卡沿用统一不透明卡面、带框关闭按钮和 77px 页脚操作；加载、失败、超时与详情保持同一卡面，
+  详情按内容高度收拢，矮窗仅正文滚动。
+- 启停／移除采用 424px 紧凑确认卡，「取消」在前，「确认移除」用危险实底样式；引用阻断仍只允许关闭。
+  未改检查准入、引用规则、确认写请求、回执或四步表单提交。
+- 受影响检查通过：governance、`git diff --check`、改动文件 ESLint/Prettier、typecheck、生产构建；
+  Vitest 4 文件 166 项，真实 Python/API/SQLite 浏览器定向 29 项，默认 Storage 浏览器 63 项。
+- 固定稿和生产画面的并排截图覆盖深浅主题、1274×725、390×520、390×300。日志、截图及构建摘要见 Git common dir
+  的 `validation-evidence/41baeba1bb4fb26a7dee571f39ece491576fb02b/64.1-06-developer/`；引用卡使用各自夹具的真实引用内容。
+  B 负责 AC-02 独立复核及 T4 全量门禁。
