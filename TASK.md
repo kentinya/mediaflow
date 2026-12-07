@@ -1,57 +1,19 @@
-# NO ACTIVE IMPLEMENTATION TASK
-
-Next Action: A REVIEWS SLICE 64
-
-Task 64.2 **PASS**。Slice 64 **READY FOR A REVIEW**。
-
-## B 复核与 Slice 64 交接
+# Task 64.2 — A 复审退回，待 B 接续修正
 
 ```text
-Slice 64 Base: 045d42fbf89208895ee15b86d869d59370a9896f
-Task 64.2 Reviewed: eccef26d64291897468c3e442dc9f442c6c40512..1fc89f8de006c53513ee0226c47209cb81723590
-Implementation Head: 1fc89f8de006c53513ee0226c47209cb81723590
-Tasks completed: 64.1, 64.2, 64.3
-Required Outcomes and Surfaces: COMPLETE
-Decision: SLICE READY FOR A REVIEW
+Task ID: 64.2
+Task Type: SLICE
+Parent Slice: 64
+Status: FIX REQUIRED
+Task Base: eccef26d64291897468c3e442dc9f442c6c40512
+Difficulty: High
+Test Level: T4
+Planner / Reviewer: B
+Implementation Authorization: B CORRECTION PLAN REQUIRED BEFORE DEVELOPER WORK
+Next Action: B CONTINUES TASK 64.2 FOR A64-02
 ```
 
-### 合同验收
-
-1. **清单和卡片（AC-01）。** 正式登录后从侧栏进入「存储管理」，清单读取真实 Active，独立呈现空清单与不可用状态。
-   六类存储保留四步表单，OpenList 两种根路径原值往返。复测 101 条存储：末页读回失败留在原页并标为未更新，
-   「重新读取」只读该页；移除末页最后一项后可回首页，媒体不变。
-2. **开卡（AC-02）。** 七个入口快读直接开卡；慢读按固定稿显示加载卡并在同一卡片内切换；
-   失败或超时可关闭后从原入口重开，迟到结果不换卡。两主题、桌面／390×520／矮窗的布局、连续帧、键盘回焦和减动效保留验收。
-3. **只读查看（AC-03）。** 先显示详情与真实引用；符合条件才发一次只读检查，失败保留详情并提示修复。
-   在途重开共享检查，回执丢失后只读取同对象、同 Active 的新证据，不重发检查，不写媒体或发布配置。
-4. **六类提交（AC-02／AC-04）。** 最终确认只发一次写入；快慢回执、明确拒绝和八秒未确认分别呈现，读回失败只重读清单。
-   双会话新增引用后，旧移除被拒，重开只显示引用卡。添加、编辑、复制遇真实 SQLite 回滚，显示按稿的「保存失败」并保留输入；
-   复制丢回执仍能凭原请求确认未生效。关闭提示后输入仍在，排除写入故障后在原卡显式再保存，成功才收卡并读回清单。
-   回滚保持原 Active、运行时绑定和媒体不变；未确认不判失败、不重放。权限、精确原请求证据、审计和既有工作 pin 纳入回归。
-
-结果 1–3 的原验收见 `eccef26d:TASK.md`；表单和生命周期的固定稿对照、连续帧及回执证据见
-`01dc1301:TASK.md` 与 `aae464c9:TASK.md`。本轮复核修正影响只在结果 4 的表单回滚及浮层；
-启停、移除、清单、开卡与只读查看无需返工。
-
-### T4 最终验证
-
-- 默认 Playwright **347 项通过**：在候选上独立通过原失败的「添加 → 保存失败 → 关闭提示 → 核对原输入 → 显式再保存 → 清单读回」，
-  保留首次只发一次请求和重存后共两次的断言。候选用例清单按文件及标题逐项匹配，行号偏移来自同一用例的改动；
-  其余 **346 项** 沿用 `74a303d6` 的通过结果。TypeScript、改动 spec 的 ESLint 和 Prettier 通过。
-- 真实 Python／SQLite 浏览器 **52 项**：首跑 48 通过、4 失败（时间／拦截断言），4 项按原断言隔离复验通过；
-  A64-01 与移除回滚定向 **4/4**，另通过 101 条续页恢复和双会话新增引用。
-  固定稿对照覆盖写入失败浮层的桌面深色和 390×520 浅色。
-- Python 全量 **2,394 项，7 跳过、无失败**。Vitest 全量覆盖 **121 文件、1,936 项**：
-  首跑 1,932 通过、4 超时；隔离复验原 Storage 页面测试文件 121 项通过（含上述 4 项）。
-  Python 质量、样例加载、禁止依赖检查、Web 静态检查和生产构建、已安装 wheel 冒烟、Docker 四服务发布安全和 Worker 重启通过。
-- `74a303d6..1fc89f8d` 仅变更一条默认浏览器用例和 Task 文档。产品、真实浏览器用例、夹具、依赖与配置不变，
-  生产 HTML／JS／CSS 散列一致；因此沿用未受影响的门禁。候选之后的交接仅改治理文档。
-- 本地日志、清单和散列位于 Git common dir 的
-  `validation-evidence/1fc89f8de006c53513ee0226c47209cb81723590/task-64.2-b-review/`；
-  前次全量原始结果及桌面／窄屏对照位于
-  `validation-evidence/74a303d6bd6409c01d7678fdbc95ed32af10d9c3/task-64.2-b-review/`。
-
-### 交 A
-
-无验收阻塞，不再规划 Task。A 对完整 Slice 独立终审；通过后再同步 V2 要求、存储旅程、架构中的开卡／回执／超时说明及 Roadmap／Progress。
-存储适配器、库管理、任务执行与部署不在本 Slice 范围。
+A64-01 已复验通过。[A64-02（P1）](SLICE.md#a-final-review--复审退回)：表单写入失败的提示指向
+不能诊断该故障的系统设置。由 B 接续原 Task，补齐可执行的恢复指引与验收，再提交 Slice Closure Packet。
+原目标、范围、Base 不变。原计划见 `5add3706:TASK.md`；
+B 对 A64-01 的复核及 Closure Packet 保留在 `5c1aad797f07cc571a5cb5eba76bc79a8dd99626:TASK.md`。

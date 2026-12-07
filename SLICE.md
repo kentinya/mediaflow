@@ -4,14 +4,14 @@
 Slice ID: 64
 Name: Storage Management Workspace and Operation Feedback
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: READY FOR A REVIEW
+Status: FIX REQUIRED
 Base SHA: 045d42fbf89208895ee15b86d869d59370a9896f
 Implementation Head: 1fc89f8de006c53513ee0226c47209cb81723590
 Working Branch: main
-Development Authorization: NO ACTIVE IMPLEMENTATION TASK
+Development Authorization: B CORRECTION PLAN REQUIRED BEFORE DEVELOPER WORK
 Risk: High
 Target Test Level: T4
-Next Action: A REVIEWS ENTIRE SLICE BASE..IMPLEMENTATION HEAD
+Next Action: B CONTINUES TASK 64.2 FOR A64-02
 ```
 
 ## 用户目标与验收基准
@@ -28,6 +28,7 @@ Next Action: A REVIEWS ENTIRE SLICE BASE..IMPLEMENTATION HEAD
   未展示的权限和异常保持真实可恢复，不用样例伪造生效或失败。
   保存时编辑对象或复制源已被移除的反馈，以结果 4 的收卡与清单读回为准。
   复制源换版后的「重新读取」以结果 4 的直接回填为准，不复刻设计稿的二选一。
+  表单写入失败仍按稿显示浮层；下一步按现有部署诊断和原卡恢复指引，不复刻设计稿中不存在的「系统设置」写入诊断。
 - 规划基线为上方已提交的 `main`，起始工作树干净，工作区与 Git 可写。Slice 39／50／61–63 与独立修正的
   验收不重开。用户授权激活 Slice 并由本轮代理代 B 规划和激活首个 Task；本轮不实施、不代行评审。
 - 本轮合同同步由 B 按用户授权代 A 完成，范围为保存时已移除与复制源重读；不代行 A Final Review。
@@ -104,7 +105,7 @@ B 负责 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-c
 采用临时 SQLite、临时根与本地服务／可控回执；保存候选提交、日志、设计稿校验和及同视口对照证据。
 A 按完整 Base..Head 审查并独立复核高风险场景；验收通过后才更新现行需求、旅程和架构。
 
-- Closure Packet：[B 复核与 Slice 64 交接](TASK.md#b-复核与-slice-64-交接)。Task 64.1–64.3 已通过 B 验收，含 A64-01 修正。
+- 本次 B Closure Packet：`5c1aad797f07cc571a5cb5eba76bc79a8dd99626:TASK.md`。
 - 上次交接：`aae464c9e693428a196156fcf7e95c762aca9803:TASK.md`。
 
 ## A Final Review — FIX REQUIRED
@@ -125,4 +126,22 @@ Active、发布审计计数和媒体均未变化；解除故障后从同一入�
 事务结果确实不明时仍按未知处理，不重发，不用当前配置推断原请求。
 
 本地证据：Git common dir 的 `validation-evidence/62f5dbcfc1e8d6460227dc188f8b9d14b2f16008/slice-64-a-review/`，
-含 `form-rollback.mjs`、日志和三种入口截图。由 B 接续原 [Task 64.2](TASK.md)，复验后更新 Closure Packet；Slice 不关闭。
+含 `form-rollback.mjs`、日志和三种入口截图。
+
+## A Final Review — 复审退回
+
+完整审查范围：`045d42fbf89208895ee15b86d869d59370a9896f..1fc89f8de006c53513ee0226c47209cb81723590`。
+独立重建资产与 B 散列一致；真实 Python／SQLite 浏览器全组 52/52，Storage API 40/40。
+**A64-01 已修复。** 添加、编辑、复制经正式 Web、真实 API／SQLite 复测，回滚被明确判为未生效，原卡和输入保留；
+复制丢回执时能按原请求核对，解除故障后只在显式再次保存时写入。
+
+**A64-02（P1，结果 4／AC-04）：已确认未发布，但提示指向无法诊断该故障的页面。**
+从「添加存储」提交并确认回滚后，提示要求检查「系统设置中的配置存储状态」。
+保持同一个故障，在另一标签进入真实「系统设置 → 配置工具 → 诊断」，页面仍显示「存储配置：可用」「不可用原因：无」，
+没有配置库写入状态或处理动作。这些字段反映当前 Active 可读及命令就绪，不反映刚才的写入失败。
+`74a303d6` 将离线稿的示例指引带入正式页面，但没有对应的诊断能力。
+
+保留按稿的浮层及原卡输入。写入失败应指向[部署侧检查](docs/deployment.md#failure-and-recovery)，说明排除故障后在原卡显式保存；
+不新增系统设置诊断、不把既有就绪状态当作写入状态、不自动重发。
+证据位于 Git common dir 的 `validation-evidence/1fc89f8de006c53513ee0226c47209cb81723590/slice-64-a-review/`
+（`rollback-settings.log`、浏览器截图与回归日志）。由 B 接续原 [Task 64.2](TASK.md)，Slice 不关闭。
