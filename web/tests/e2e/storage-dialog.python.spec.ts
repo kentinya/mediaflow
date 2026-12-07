@@ -965,6 +965,18 @@ test("lifecycle feedback opens only the reference card for real reference blocks
     await blocked.getByRole("button", { name: "知道了" }).click();
     await expect(blocked).toHaveCount(0);
     await expect(more).toBeFocused();
+    // The focused entry opens the same card again from the keyboard.
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: action }).click();
+    await expect(
+      page.getByRole("alertdialog", { name: "仍有启用的库引用 Source" }),
+    ).toBeVisible();
+    await page
+      .getByRole("alertdialog", { name: "仍有启用的库引用 Source" })
+      .getByRole("button", { name: "知道了" })
+      .click();
+    await expect(blocked).toHaveCount(0);
+    await expect(more).toBeFocused();
   }
   expect(writes).toEqual([]);
 });
@@ -2253,4 +2265,124 @@ test("[Task64.1] shows both OpenList service-root spellings as the provider root
     await edit.getByRole("button", { name: "取消" }).click();
     await page.locator(".mf-modal-layer").waitFor({ state: "detached" });
   }
+});
+
+test("[Task64.1] keeps a closed opening card on its loading mark and reopens from the entry", async ({
+  page,
+}) => {
+  await openStorage(page);
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && request.url().includes("/api/storages")) {
+      writes.push(request.method());
+    }
+  });
+
+  for (const attempt of [
+    {
+      path: /\/api\/storages$/,
+      entry: page.getByRole("button", { name: "+ 添加存储" }),
+      opening: "添加存储",
+      hasCheck: false,
+      // The compact card and the settled form are the same card, so the
+      // settled form's own grid is what proves the handoff happened.
+      settledPattern: ".mf-storage-card-grid",
+      reopen: async () => {
+        const reopened = card(page, "添加存储");
+        await expect(reopened.getByLabel("名称 *")).toBeVisible({
+          timeout: 8_000,
+        });
+        await reopened.getByRole("button", { name: "取消" }).click();
+      },
+    },
+    {
+      path: /\/api\/operations\/storage-management\/storage\/source-storage$/,
+      entry: page.getByRole("button", { name: "查看 Source" }),
+      opening: "查看存储",
+      hasCheck: true,
+      settledPattern: ".mf-storage-detail-grid",
+      reopen: async () => {
+        // The same card is named 查看存储 while it reads and 存储详情 once the
+        // detail settles; both are one dialog on the same surface.
+        const reopened = page.locator(".mf-storage-detail-card");
+        await expect(
+          reopened.getByText("基本信息", { exact: true }),
+        ).toBeVisible({ timeout: 8_000 });
+        await reopened.getByRole("button", { name: "关闭存储详情" }).click();
+      },
+    },
+  ]) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(attempt.path, async (route) => {
+      const response = await route.fetch();
+      await held;
+      await route.fulfill({ response }).catch(() => {});
+    });
+    let checks = 0;
+    if (attempt.hasCheck) {
+      page.on("request", (request) => {
+        if (request.url().endsWith("/check") && request.method() === "POST") {
+          checks += 1;
+        }
+      });
+    }
+    const started = Date.now();
+    const requested = page.waitForRequest(attempt.path);
+    await attempt.entry.click();
+    await requested;
+    const compact = card(page, attempt.opening);
+    await expect(compact.getByRole("status")).toHaveText("加载中");
+
+    // The answer arrives while the compact card still owes its minimum, which
+    // ends 2.52s after the entry was clicked. Close just before that point, so
+    // the waiting handoff lands inside the card's own exit.
+    const answered = page.waitForResponse(attempt.path);
+    release();
+    await answered;
+    await page.waitForTimeout(Math.max(0, 2_390 - (Date.now() - started)));
+    await expect(compact.getByRole("status")).toHaveText("加载中");
+    await expect(page.locator(attempt.settledPattern)).toHaveCount(0);
+
+    // Every frame from the close request until the card is gone records
+    // whether the settled content was ever painted behind the exit.
+    await page.evaluate((pattern) => {
+      const frames: { layer: boolean; settled: boolean }[] = [];
+      const tick = () => {
+        frames.push({
+          layer: document.querySelector(".mf-modal-layer") !== null,
+          settled: document.querySelector(pattern) !== null,
+        });
+        if (frames.length < 240) requestAnimationFrame(tick);
+      };
+      (window as unknown as { __closeFrames: unknown[] }).__closeFrames =
+        frames;
+      requestAnimationFrame(tick);
+    }, attempt.settledPattern);
+    await compact.getByRole("button", { name: "关闭", exact: true }).click();
+    await page.locator(".mf-modal-layer").waitFor({ state: "detached" });
+    await page.waitForTimeout(120);
+    const frames = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __closeFrames: { layer: boolean; settled: boolean }[];
+          }
+        ).__closeFrames,
+    );
+    expect(frames.filter((frame) => frame.layer).length).toBeGreaterThan(1);
+    expect(frames.filter((frame) => frame.layer && frame.settled)).toEqual([]);
+    await expect(attempt.entry).toBeFocused();
+    await page.unroute(attempt.path);
+    if (attempt.hasCheck) expect(checks).toBe(0);
+
+    // The same entry reopens against the real service and reads its own data.
+    await attempt.entry.click();
+    await attempt.reopen();
+    await expect(page.locator(".mf-modal-layer")).toHaveCount(0);
+    await expect(attempt.entry).toBeFocused();
+  }
+  expect(writes).toEqual([]);
 });

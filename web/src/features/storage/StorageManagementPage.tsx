@@ -884,6 +884,7 @@ function StorageLifecycleCard({
 function StorageLifecycleConfirmCard({
   action,
   item,
+  entryId,
   detail,
   opening,
   reading,
@@ -898,6 +899,8 @@ function StorageLifecycleConfirmCard({
 }: {
   readonly action: StorageLifecycleConfirmationAction;
   readonly item: StorageRowItem;
+  /** The 更多 entry this card belongs to, kept for every stage of the card. */
+  readonly entryId: string;
   readonly detail: StorageDetailModel | null;
   readonly opening: {
     readonly phase: CardOpeningViewPhase | "ready" | "reading";
@@ -916,15 +919,14 @@ function StorageLifecycleConfirmCard({
   readonly onClose: () => void;
 }) {
   const closing = cancelling || onExitFinished !== null;
-  const invokerId =
-    action === "toggle"
-      ? `mf-more-storage-${item.id}`
-      : `mf-view-storage-${item.id}`;
+  // Every lifecycle stage returns to the 更多 the operator used: the cancel,
+  // failure and reference-block cards are the same opening, and the row is
+  // still there until a successful removal rereads the list.
   const layer = useModalLayer({
     onEscape: onClose,
     escapeDisabled: () => busy || closing,
-    invokerId,
-    fallbackFocusId: invokerId,
+    invokerId: entryId,
+    fallbackFocusId: entryId,
   });
   useConfirmedStorageExit(layer.layerRef, onExitFinished);
   const target = lifecycleTarget(action, item);
@@ -1839,6 +1841,8 @@ export function StorageManagementPage() {
     readonly action: StorageLifecycleConfirmationAction;
     readonly target: StorageLifecycleTarget;
     readonly item: StorageRowItem;
+    /** The 更多 entry this confirmation was invoked from. */
+    readonly entryId: string;
     readonly detail: StorageDetailModel | null;
     readonly authority: StorageSaveAuthority | null;
     readonly reading: boolean;
@@ -2189,6 +2193,9 @@ export function StorageManagementPage() {
       lifecycleOpeningCancelRef.current?.();
       lifecycleOpeningCancelRef.current = null;
       const apply = (patch: LifecyclePatch, revealed = false) => {
+        // A close or a replaced intent already bumped the request, so an
+        // answer that reaches its reveal afterwards never settles the card
+        // being withdrawn.
         if (lifecycleRequestRef.current !== requestId) return;
         const { refresh, ...lifecyclePatch } = patch;
         setLifecycle((current) =>
@@ -2470,6 +2477,9 @@ export function StorageManagementPage() {
           );
         },
         (outcome) => {
+          // A close gesture increments the request, so an answer that reaches
+          // its reveal after the operator asked to leave never turns this
+          // compact card into a form or a later stage.
           if (!current()) return;
           if (outcome.kind === "ready") {
             const value = outcome.value;
@@ -2524,6 +2534,7 @@ export function StorageManagementPage() {
         action,
         target,
         item,
+        entryId: `mf-more-storage-${item.id}`,
         detail: null,
         authority: null,
         reading: true,
@@ -2746,9 +2757,10 @@ export function StorageManagementPage() {
   }, [lifecycle, loadLifecycleConfirmation]);
 
   const closeDetailCard = useCallback(() => {
-    // The close gesture immediately withdraws this View's admission for a new
-    // check: a detail that arrives while the exit animation still plays can
-    // no longer POST. An already submitted check keeps its own lifecycle.
+    // The close gesture immediately withdraws this View: its pending read can
+    // no longer swap the compact card for a detail or admit a new check while
+    // the exit animation still plays. An already submitted check keeps its
+    // own lifecycle.
     withdrawDetail();
     detailExit.beginClose(discardDetailIntent);
   }, [withdrawDetail, detailExit, discardDetailIntent]);
@@ -2772,6 +2784,12 @@ export function StorageManagementPage() {
   // Ordinary closes use the shared exit. Submitted results wait for the
   // rendered card and backdrop animations before releasing the list.
   const beginDrawerExit = useCallback(() => {
+    // The close gesture ends this opening at once: its read is aborted and a
+    // result still waiting for the compact card's minimum can never hand the
+    // card over to the form while it fades out.
+    drawerOpeningCancelRef.current?.();
+    drawerOpeningCancelRef.current = null;
+    drawerRequestRef.current += 1;
     editExit.beginClose(closeDrawer);
   }, [editExit, closeDrawer]);
 
@@ -3084,6 +3102,7 @@ export function StorageManagementPage() {
                 <StorageLifecycleCard
                   action={lifecycle.action}
                   item={lifecycle.item}
+                  entryId={lifecycle.entryId}
                   detail={lifecycle.detail}
                   opening={{
                     phase: lifecycleOpeningPhase,

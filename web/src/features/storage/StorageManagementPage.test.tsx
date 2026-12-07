@@ -5788,4 +5788,203 @@ describe("Storage opening feedback", () => {
       expect(commandCalls(fetchMock, "POST")).toHaveLength(0);
     }
   }, 15_000);
+
+  it("returns the reference block of a removal to the More entry it came from", async () => {
+    const fetchMock = stubWorkspace({ items: [STORAGE_LOCAL] });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    const more = await screen.findByLabelText("更多操作 Local source");
+    await userEvent.click(more);
+    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+    const blocked = await screen.findByRole("alertdialog", {
+      name: "仍有启用的库引用 Local source",
+    });
+    expect(within(blocked).getByText(/Source.*已启用/)).toBeVisible();
+    await userEvent.click(
+      within(blocked).getByRole("button", { name: "知道了" }),
+    );
+    await waitFor(() => expect(blocked).not.toBeInTheDocument());
+    // The card is the removal opening, so the entry is the 更多 that started
+    // it even though this row's removal never confirms.
+    expect(more).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: "查看 Local source" }),
+    ).not.toHaveFocus();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).startsWith("/api/storages/") &&
+          ["POST", "DELETE"].includes(
+            (init as RequestInit | undefined)?.method ?? "GET",
+          ),
+      ),
+    ).toBe(false);
+  });
+
+  it("returns a cancelled and a failed lifecycle card to its More entry", async () => {
+    let authorityAttempts = 0;
+    const fetchMock = stubWorkspace({
+      items: [UNREFERENCED],
+      detail: detailPayload(UNREFERENCED),
+    });
+    const innerFetch = fetchMock.getMockImplementation() as unknown as (
+      input: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/storages" && (init?.method ?? "GET") === "GET") {
+        authorityAttempts += 1;
+        if (authorityAttempts === 2) {
+          return jsonResponse(errorPayload("service_unavailable"), 503);
+        }
+      }
+      return innerFetch(input, init);
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    const more = await screen.findByLabelText("更多操作 R2 media");
+    await userEvent.click(more);
+    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    const card = await screen.findByRole("dialog", {
+      name: "停用存储 R2 media",
+    });
+    await userEvent.click(within(card).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(card).not.toBeInTheDocument());
+    expect(more).toHaveFocus();
+
+    await userEvent.click(more);
+    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    const failed = await screen.findByRole("dialog", {
+      name: "停用存储 R2 media",
+    });
+    await within(failed).findByRole("alert");
+    expect(within(failed).getByRole("alert")).toHaveTextContent("加载失败");
+    await userEvent.click(within(failed).getByRole("button", { name: "关闭" }));
+    await waitFor(() => expect(failed).not.toBeInTheDocument());
+    expect(more).toHaveFocus();
+  });
+
+  it("keeps the closing Add card on its loading mark when the answer arrives", async () => {
+    let resolveAuthority: (response: Response) => void = () => {};
+    const authority = new Promise<Response>((resolve) => {
+      resolveAuthority = resolve;
+    });
+    const fetchMock = stubWorkspace({
+      items: [UNREFERENCED],
+      detail: detailPayload(UNREFERENCED),
+    });
+    const innerFetch = fetchMock.getMockImplementation() as unknown as (
+      input: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/storages" && (init?.method ?? "GET") === "GET") {
+        return authority;
+      }
+      return innerFetch(input, init);
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    const entry = await screen.findByRole("button", { name: "+ 添加存储" });
+    // A controlled clock separates the reveal point from the exit window: the
+    // answer arrives while the compact card is still waiting for its minimum,
+    // and the operator closes inside the last stretch of that wait.
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(entry);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      const compact = screen.getByRole("dialog", { name: "添加存储" });
+      expect(within(compact).getByRole("status")).toHaveTextContent("加载中");
+      await act(async () => {
+        resolveAuthority(
+          jsonResponse({
+            active: SMB_EDIT_PROJECTION.active,
+            sideEffects: "none",
+          }),
+        );
+        await vi.advanceTimersByTimeAsync(1_800);
+      });
+      // The compact card has been up for almost its two seconds, and the
+      // answer is waiting for that minimum.
+      expect(screen.queryByLabelText("名称 *")).toBeNull();
+      fireEvent.click(within(compact).getByRole("button", { name: "关闭" }));
+      // The waiting answer reaches its handoff while the card is still fading
+      // out. The withdrawn opening never turns it into the four-step form.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(140);
+      });
+      expect(screen.queryByLabelText("名称 *")).toBeNull();
+      expect(screen.queryByRole("button", { name: "下一步" })).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.queryByLabelText("名称 *")).toBeNull();
+    await waitFor(() => expect(entry).toHaveFocus());
+    expect(commandCalls(fetchMock, "POST")).toHaveLength(0);
+  });
+
+  it("keeps the closing View card on its loading mark when the detail arrives", async () => {
+    let resolveDetail: (response: Response) => void = () => {};
+    const detail = new Promise<Response>((resolve) => {
+      resolveDetail = resolve;
+    });
+    const fetchMock = stubWorkspace({
+      items: [UNREFERENCED],
+      detail: detailPayload(UNREFERENCED),
+    });
+    const innerFetch = fetchMock.getMockImplementation() as unknown as (
+      input: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/storage/r2-media")) return detail;
+      return innerFetch(input, init);
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    const view = await screen.findByRole("button", { name: "查看 R2 media" });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(view);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      const compact = screen.getByRole("dialog", { name: "查看存储" });
+      expect(within(compact).getByRole("status")).toHaveTextContent("加载中");
+      await act(async () => {
+        resolveDetail(jsonResponse(detailPayload(UNREFERENCED)));
+        await vi.advanceTimersByTimeAsync(1_800);
+      });
+      expect(screen.queryByText("基本信息")).toBeNull();
+      fireEvent.click(within(compact).getByRole("button", { name: "关闭" }));
+      // The detail reaches its handoff while the card is still fading out:
+      // the loading mark never hands over to the facts.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(140);
+      });
+      expect(screen.queryByText("基本信息")).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.queryByText("基本信息")).toBeNull();
+    await waitFor(() => expect(view).toHaveFocus());
+    expect(storageCheckPosts(fetchMock, UNREFERENCED.id)).toHaveLength(0);
+  }, 10_000);
 });

@@ -548,11 +548,12 @@ export function useStorageDetailCheck(
       authStore.getGeneration() === generation;
     // Admission for a new check POST: revoked the moment the operator starts
     // closing this View, so a detail that arrives during the exit animation
-    // can never send a check the operator no longer asked for.
+    // can neither paint over the closing card nor send a check the operator
+    // no longer asked for.
     const admitsNewCheck = () =>
       isCurrent() && withdrawnRef.current !== intent.intentId;
     const publishNotice = (notice: StorageDetailNotice | null) => {
-      if (!isCurrent()) return;
+      if (!admitsNewCheck()) return;
       setState((previous) => ({ ...previous, notice }));
     };
     const unsubscribe = subscribe(() => {
@@ -585,10 +586,21 @@ export function useStorageDetailCheck(
           attempt.storageId,
         );
         if (!currentViewForAttempt()) return;
-        if (
+        const sameView =
           refreshed.storage.id === attempt.storageId &&
-          sameActive(refreshed.activeConfiguration, attempt.active)
-        ) {
+          sameActive(refreshed.activeConfiguration, attempt.active);
+        // A View the operator is closing is never repainted: this exact intent
+        // is withdrawn and still the one on screen. A View reopened for the
+        // same subject is another intent and does receive the read-back.
+        const closingThisView =
+          intentRef.current?.intentId === intent.intentId &&
+          withdrawnRef.current === intent.intentId;
+        if (closingThisView) {
+          // The already issued check keeps its own settlement.
+          if (!sameView) activeChangeRef.current();
+          return;
+        }
+        if (sameView) {
           setState((previous) => ({
             ...previous,
             detail: refreshed,
@@ -766,6 +778,10 @@ export function useStorageDetailCheck(
     };
 
     const acceptDetail = (detail: StorageDetailModel, shown: boolean) => {
+      // A close gesture already withdrew this opening: the late detail keeps
+      // the card the operator is dismissing exactly as it was and admits no
+      // check.
+      if (!admitsNewCheck()) return;
       setState((previous) => ({
         ...previous,
         detail,
@@ -861,7 +877,7 @@ export function useStorageDetailCheck(
           phase: "loading",
         })),
       (outcome) => {
-        if (!isCurrent()) return;
+        if (!admitsNewCheck()) return;
         if (outcome.kind === "timeout") {
           setState({
             detail: null,

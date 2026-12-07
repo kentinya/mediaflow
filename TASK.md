@@ -240,3 +240,40 @@ Next: SAME TASK FIX LOOP
 
 **Slice 64 重评：** 清单双根、三种慢读表单和静默期切换已有定向通过；卡片退场与回焦仍阻塞结果 1–3，
 诊断丢回执、身份切换及完整视觉矩阵仍待验收。结果 4 的六类提交反馈和原请求核对尚未交付，不开下一 Task。
+
+## Developer Fix Report — 退场与回焦
+
+Checkpoint: 本次提交 on `main`（Task Base `96ba0089`，未推送）。
+
+修正：
+- **64.1-04 · 关闭即撤销开卡。** 三条开卡路径的关闭手势现在先结束本次意图，再播放退场：
+  `beginDrawerExit` 中止 Add/Edit/Copy 读取并把请求号前移，`closeDetailCard` 既撤回检查准入也拒绝换面，
+  `closeLifecycle` 沿用同一请求号隔离。`CardOpeningSurface` 的等待结果因此不再进入正在淡出的卡：
+  添加卡保持「加载中」的标记与关闭按钮，查看卡保持「查看存储」紧凑面，都不再换出表单、详情或新提示。
+  退场结束才卸载并回焦；已发出的只读检查仍按原机制独立结算，`refreshAuthoritativeDetail`
+  只跳过对已关闭意图的重绘。
+- **64.1-05 · 生命周期卡回自己的「更多」。** 生命周期开卡在 Intent 里记录 `entryId`
+  （`mf-more-storage-<id>`），`StorageLifecycleConfirmCard` 用它作为 `invokerId`／`fallbackFocusId`，
+  不再按 action 猜。取消、失败、超时与停用/移除引用阻断四种收敛共用这一个入口；
+  成功移除仍走既有相邻行接续。
+
+受影响测试：
+- `python3 scripts/check_governance.py` PASS；`git diff --check` 无输出。
+- `cd web && npm run typecheck` PASS；`npx eslint` 与 `npx prettier --check`（4 个改动文件）无输出。
+- `cd web && npm run build` PASS（`dist/assets/index-*.js` 1,794.37 kB）。
+- `npx vitest run src/features/storage/StorageManagementPage.test.tsx src/shared/api/storage-management-api.test.ts src/entities/storage/storage-management.test.ts src/shared/ui/card-opening.test.ts`
+  4 files / 165 tests passed。新增用例（先在修正前实现上复现失败）：移除引用卡回「更多」、
+  停用取消与读失败同样回「更多」、关闭添加卡后回执到达不换出表单、关闭查看卡后详情到达不换出正文，
+  两条退场用例都以受控时钟把回执的展示时点放进退场窗口。
+- `npx playwright test --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'Task64.1|Task63.2|Task63.5|unfiltered inventory|opens complete Add|opens a complete detail|More is keyboard|shared visible exit|reduced motion|fresh stable card|slow copy|opens only the reference card'`
+  24 passed。新增 `[Task64.1] keeps a closed opening card on its loading mark and reopens from the entry`：
+  真实 Python/API/SQLite 下逐帧记录关闭到卸载之间的每帧，断言退场期间从未出现表单网格或详情网格，
+  回原入口后键盘可重开且第二次读取正常；修正前该断言在两条入口上都拿到已换面的帧。
+  既有 `opens only the reference card for real reference blocks` 增加了「回焦后 Enter 可重开」，
+  其回焦断言在修正前失败、修正后通过。
+  截图/输出见 `web/test-results/64-1-developer/`。
+
+剩余风险 / 本轮未覆盖：
+- 两主题逐态并排对照与关键帧仍待 B 按 AC-02 执行；本轮只复验深浅两套既有紧凑卡截图路径。
+- 生命周期开卡仍只在真实 harness 的 Source（引用阻断）路径上验证；可提交确认的慢读与最终提交反馈不在本 Task。
+- 检查诊断的丢回执、身份切换路径本轮未新增用例，语义未改。
