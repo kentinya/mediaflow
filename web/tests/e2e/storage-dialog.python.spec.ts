@@ -1695,6 +1695,7 @@ test("[Task64.1] opens complete Add, Edit and Copy forms after closing a failed 
         await page.getByRole("menuitem", { name: "复制" }).click();
       }
     };
+    await attempt.entry.scrollIntoViewIfNeeded();
     const before = await background();
     try {
       const requested = page.waitForRequest(attempt.path);
@@ -3328,12 +3329,22 @@ test("[Task64.1] aligns View and Lifecycle card surfaces to the reference across
             decision.file === "disable" ? 232 : 233,
           );
         }
-        const footer = dialog.locator(".mf-modal-footer");
-        await expect(footer.getByRole("button")).toHaveText(
-          decision.labels.slice(),
-        );
+        const buttons = dialog.locator(".mf-modal-footer").getByRole("button");
+        await expect(buttons).toHaveCount(decision.labels.length);
+        for (const [index, label] of decision.labels.entries()) {
+          await expect(buttons.nth(index)).toHaveAccessibleName(label);
+        }
+        if (decision.file !== "blocked") {
+          const confirm = buttons.nth(1);
+          const idle = confirm.locator(".mf-storage-form-submit-idle");
+          await expect(idle).toBeVisible();
+          await expect(idle).toHaveCSS("opacity", "1");
+          await expect(
+            confirm.locator(".mf-storage-form-submit-progress"),
+          ).toHaveCSS("opacity", "0");
+        }
         if (decision.file === "remove") {
-          const confirm = footer.getByRole("button", { name: "确认移除" });
+          const confirm = buttons.nth(1);
           const [fill, ink] =
             scheme === "dark"
               ? ["rgb(71, 38, 54)", "rgb(255, 190, 200)"]

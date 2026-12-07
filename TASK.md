@@ -7,7 +7,7 @@
 Task ID: 64.3
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf
 Difficulty: High
 Test Level: T4
@@ -148,3 +148,10 @@ Slice 64 保持 ACTIVE，留在 Task 64.3，不开新 Task。
   `cdeef40d492dc91981d27f82ba11169dec6b7200`。命令、固定稿文案、生产资产摘要和暗色 390×520 截图在
   `.git/validation-evidence/<本提交完整 SHA>/task-64.3-refusal-copy-developer/`。
 - 本轮双会话复验覆盖清单首页；交 B 按真实错误原因独立对照固定稿，并执行完整真实浏览器回归与 T4。
+
+## Developer 浏览器断言修正交接
+
+- 生命周期卡按按钮顺序核对精确可访问名称，并分别核对普通标签可见、等待标签透明。表单读取失败用例在实际入口滚入视口后采样背景，继续核对退场后的几何、滚动、回焦、同入口重开及零写请求。保留卡片尺寸、颜色和开卡连续帧断言。
+- 生产资产上的两项真实 Python／SQLite 浏览器复验均通过；构建、类型、变更文件 ESLint／Prettier、治理和差异检查通过。只改浏览器用例和本交接，重建产物 SHA-256 与 B 上轮审查的产物一致。
+- 修正基于 `13ded23a731196e960d3232bc4faee764ab2ac2e`。日志、产物摘要、截图及源码身份记录在
+  `.git/validation-evidence/<本提交完整 SHA>/task-64.3-browser-assertions-developer/`。完整真实浏览器、续页生命周期读回及剩余 T4 由 B 复验。
