@@ -8,13 +8,13 @@
 Task ID: 64.2
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: DEVELOPER MAY CORRECT A64-01 ONLY
-Next Action: DEVELOPER CORRECTS A64-01 IN TASK 64.2
+Next Action: B REVIEWS A64-01 IN TASK 64.2
 ```
 
 ## Goal
@@ -79,7 +79,18 @@ Next Action: DEVELOPER CORRECTS A64-01 IN TASK 64.2
 
 ## Developer Completion Report
 
-待交修正候选 SHA、受影响测试实测结果和剩余项。
+- 源码候选：`bef073a32b3b2cba15c7d1dfa28cf164bcb3c1b1`。本轮从干净的
+  `main@fbcca8f5cb5da747dc9402a51b18b0d8aa2bb7f9` 开始；交接提交仅改本文件。
+- 添加、编辑、复制复用 SQLite 已完成回滚的信号，以原提交 ID 写入未发布回执。
+  浏览器保留确认步和输入；复制丢失写响应时在等待窗内凭原请求 GET 显示同一失败。
+  恢复后显式保存使用新提交 ID、收卡并读回清单，副本为停用。
+- 按上文 Developer 命令实测：Python API／SQLite **40 项通过**（2.58 秒）；
+  生产 Web 构建成功、Chromium **4 项通过**（14.98 秒，含原移除回滚回归）；
+  Ruff 格式与检查、Prettier、Git 空白检查通过。合计约 19 秒（含构建和静态检查），
+  低于本轮耗时的 30%。
+- 日志、产物散列和失败卡截图：Git common dir 的
+  `validation-evidence/bef073a32b3b2cba15c7d1dfa28cf164bcb3c1b1/task-64.2-developer/`。
+- 拒绝回执无法持久化或读回时仍按未确认处理。完整浏览器 spec、T4 门禁与视觉验收由 B 复核。
 
 ## B Review Result
 
