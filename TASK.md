@@ -8,13 +8,13 @@
 Task ID: 64.2
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: DEVELOPER MAY CORRECT A64-01 ONLY
-Next Action: DEVELOPER ALIGNS THE A64-01 FORM FAILURE NOTICE
+Next Action: B REVIEWS THE A64-01 FORM FAILURE NOTICE
 ```
 
 ## Goal
@@ -90,18 +90,18 @@ Next Action: DEVELOPER ALIGNS THE A64-01 FORM FAILURE NOTICE
 
 ## Developer Completion Report
 
-- 源码候选：`bef073a32b3b2cba15c7d1dfa28cf164bcb3c1b1`。本轮从干净的
-  `main@fbcca8f5cb5da747dc9402a51b18b0d8aa2bb7f9` 开始；交接提交仅改本文件。
-- 添加、编辑、复制复用 SQLite 已完成回滚的信号，以原提交 ID 写入未发布回执。
-  浏览器保留确认步和输入；复制丢失写响应时在等待窗内凭原请求 GET 显示同一失败。
-  恢复后显式保存使用新提交 ID、收卡并读回清单，副本为停用。
-- 按上文 Developer 命令实测：Python API／SQLite **40 项通过**（2.58 秒）；
-  生产 Web 构建成功、Chromium **4 项通过**（14.98 秒，含原移除回滚回归）；
-  Ruff 格式与检查、Prettier、Git 空白检查通过。合计约 19 秒（含构建和静态检查），
-  低于本轮耗时的 30%。
-- 日志、产物散列和失败卡截图：Git common dir 的
-  `validation-evidence/bef073a32b3b2cba15c7d1dfa28cf164bcb3c1b1/task-64.2-developer/`。
-- 拒绝回执无法持久化或读回时仍按未确认处理。完整浏览器 spec、T4 门禁与视觉验收由 B 复核。
+- 源码候选：`74a303d6bd6409c01d7678fdbc95ed32af10d9c3`。从干净的
+  `main@abc2304b2a562cd1261ffdac2cdf1ed898409696` 开始；交接提交仅改本文件。
+- 只按稿修正存储表单的写入失败浮层：警示图标、独立标题、正文和关闭按钮。对照固定稿
+  1276×858 深色与 390×520 浅色；窄屏正文换行，确认摘要、步骤和页脚在提示前后位置一致。
+  关闭提示保留输入，恢复后从原卡显式保存；回执、其它错误与生命周期反馈不变。
+- 按上文 Developer 命令实测：Storage 页面单测 **121 项通过**；两次运行间的差异仅为 Vitest
+  禁用的 CSS 和排除的浏览器 spec。最终生产构建成功，真实 Chromium **4 项通过**，
+  含三种表单、复制丢回执与原移除回滚。首轮窄屏在登录完成前换页失败，改为从正式侧栏进入设置。
+  TypeScript、Prettier、改动 TS 文件 ESLint、Git 空白检查通过；无 Python 改动，未重跑。
+- 测试墙钟用时约 83 秒，含初跑与并行检查。日志、产物散列和同视口浮层截图见 Git common dir 的
+  `validation-evidence/74a303d6bd6409c01d7678fdbc95ed32af10d9c3/task-64.2-notice-developer/`。
+- 完整存储浏览器 spec、T4 门禁及整体视觉验收由 B 复核。上轮回执实现报告见 `910d9a7e:TASK.md`。
 
 ## B Review Result
 
