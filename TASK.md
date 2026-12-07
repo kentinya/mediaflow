@@ -7,7 +7,7 @@
 Task ID: 64.3
 Task Type: SLICE
 Parent Slice: 64
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf
 Difficulty: High
 Test Level: T4
@@ -63,4 +63,32 @@ Planner / Reviewer: B
 
 ## B Review Result
 
-待 B 独立审查。
+```text
+Reviewed: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf..b6818e0e0095ddfc8ac0d468d0b6abd10d39a622
+Decision: FIX REQUIRED
+Slice Required Outcomes / Surfaces all satisfied: NO
+Next: SAME TASK FIX LOOP
+```
+
+- **P1／结果 4、AC-04：配置写入已明确回滚，页面却提示超时。** 登录后从「存储管理 → S3 周转区 → 更多 → 移除配置 → 确认移除」提交。
+  在临时 SQLite 中复现发布审计写入失败：事务回滚，原生效版本和存储行保留，只发一次移除请求；服务端返回 `UNRESOLVED`，
+  页面等满 8 秒才提示「操作超时，请以实际页面为准」。固定稿在同一入口收卡后提示
+  「移除未完成：配置写入失败，本次未生效。请检查配置存储状态。」
+- **B 验证：** 生产资产校验通过；真实 API／SQLite 浏览器定向 3 项通过（移除退场后移位、第二会话在最终读取前／后移除）。
+  写入回滚场景未通过；T4 留待修正候选。日志与截图在 Git common dir
+  `validation-evidence/b6818e0e0095ddfc8ac0d468d0b6abd10d39a622/task-64.3-b-review/`。
+
+### Developer 修正指导
+
+1. 由 SQLite 发布事务指出「提交前失败且已回滚」，通过现有服务将该结果传到 `_storage_lifecycle_write`。
+   用事务结果区分已回滚和结果未明，不用 `prepared` 或当前对象状态代替原请求证据。
+   对有回滚证据的启用／停用／移除，用现有 `StorageSubmission` 记录并返回该请求的
+   `NOT_COMMITTED / storage_persistence_failed`。保留旧 API 响应和原请求已发布的证据路径；没有终局证据时仍按原等待窗处理。
+2. 复用明确拒绝的退场、右上角提示和当前页读回。用固定稿的写入失败文案说明本次未生效及下一步；原清单行不变。
+   管理员检查配置存储后，从原入口重新打开、确认；不自动重发。
+3. 在现有 `test_storage_page_local_save.py` 中区分实际 SQLite 审计写入失败并回滚、以及无法确定提交结果两种情况。
+   前者验证三条命令的原请求回执、原生效版本和媒体不变；后者保留缺证不下结论的断言。
+   从 `storage-dialog.python.spec.ts` 的真实移除入口复验回滚后收卡、原因及下一步、清单行保留和只发一次写请求。
+   用 `[Task64.3]` 标记回归，执行上面的 Developer 受影响测试。
+
+Slice 重评：结果 1–3 与添加／编辑／复制保留先前验收记录；结果 4 尚缺已知写入失败的正确反馈。留在 Task 64.3，不开新 Task，不交 A。
