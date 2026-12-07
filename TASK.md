@@ -7,7 +7,7 @@
 Task ID: 64.2
 Task Type: SLICE
 Parent Slice: 64
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
@@ -111,30 +111,35 @@ Planner / Reviewer: B
 ## B Review Result
 
 ```text
-Reviewed: eccef26d64291897468c3e442dc9f442c6c40512..c0223ce0f9194be53697cf45141b06cdb9d582c8
+Reviewed: eccef26d64291897468c3e442dc9f442c6c40512..6df92bd0ec87c32c5b8770d9b2d1a951309edf80
 Decision: FIX REQUIRED
 Slice Required Outcomes / Surfaces all satisfied: NO
 Next: SAME TASK FIX LOOP
 ```
 
-**复制重读通过。** 双会话中，源改为 OpenList、并发改为 17 后，原复制卡点「重新读取」直接显示最新设置，
-副本名称和 ID 保留，不出现二选一、不新增写请求；手动保存后从新副本读回 17。先移除再保存的退场分支未改。
+**保存提示修复通过。** 从「存储管理 → 添加存储」实际保存并读回新增行。对照固定稿截图，普通成功提示在深色桌面
+1276×858 回到顶栏下方（距顶 70 px），浅色 390×520 回到第二排（距顶 72 px）；仅超时纯文字提示距顶、距右各 12 px。
+两会话确认：点保存前对象或复制源已移除，明确拒绝后先收卡再刷新清单；源仍在但已换版，点「重新读取」直接回填最新设置，
+保留副本名称、ID 与停用状态，不另弹选择，不替用户保存。
 
-**P1（AC-02）— 正常保存成功提示套用了超时提示的位置。** 登录后从「存储管理 → 添加存储」完成表单并保存。
-同主题、同视口、同成功提示对照固定稿：深色桌面 1276×858，稿中提示在顶栏下方（距顶 70 px），候选放到距顶 12 px，
-与账号按钮重叠；浅色 390×520 则从稿中的第二排移到了第一排（72 px → 12 px）。清单已读回新增项，问题是成功反馈落位，
-不是发布失败。固定稿的纯文字超时提示是另一个位置。
+**阻塞（AC-04 回归）— 真实浏览器的 SMB 用例仍读取旧保存响应。**
+[现有用例](web/tests/e2e/storage-dialog.python.spec.ts#L260) 断言 `saved.storage`，后面还取 `saved.active.revisionId`。
+Web 已改为用本次提交的回执确认发布，配置从现有读取接口取回，因此第一处断言失败。B 从正式页面另行走完
+「添加未部署凭据的 SMB → 保存 → 清单出现 → 编辑读回凭据引用 → 查看」，实际保存成功；保存和编辑不触发诊断，
+「查看」才对本次发布的版本发起一次检查，并提示缺少凭据。
 
 ### 本轮返工 — Developer 指导
 
-1. 在 `StorageManagementPage.tsx` 和 `styles.css` 中，让添加、编辑、复制的正常成功提示沿用现有存储成功提示的响应式位置；
-   仅超时纯文字提示使用贴角样式。保留退场、真实清单读回和一次提示，不改其他提交结果或共享顶栏。
-2. 在现有 `[Task64.2]` 浏览器用例验证正常成功与超时各用其位置：从实际表单保存，在桌面及 390×520 对照固定稿；
-   另保留复制重读和先移除后保存用例。按上方 Developer 命令验证受影响的 Web 用例、类型、格式和构建。
+在同一个真实浏览器用例中，断言保存回执为 `COMMITTED`，提交 ID 与请求一致；从清单及现有编辑入口读回启用状态和两个凭据引用。
+保留「查看前零检查」「查看只发一次检查」「检查绑定回执的 `revisionId`」「详情报告凭据缺失、不显示秘密值」的验证。
+不改产品响应、不删原旅程。用 `cd web && npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'SMB saves without credentials'` 复跑，
+并检查该测试文件的 ESLint、Prettier 和 Git 差异。全量门禁仍由 B 执行。
 
 ### 本轮验收与 Slice 重评
 
-- 生产 Web 构建通过；真实 Web/API/临时 SQLite 的复制冲突重读浏览器用例 1/1 通过。
-  正常成功提示在深色桌面、浅色窄屏均与固定稿位置不符；日志和截图在 Git common dir 的
-  `validation-evidence/c0223ce0f9194be53697cf45141b06cdb9d582c8/task-64.2-b-review/`。全量 T4 和完整逐帧对照待修正提交。
-- 结果 1–3 保留 64.1 的验收；结果 4 的表单成功提示待修正，启用／停用／移除仍使用旧提交反馈。不启动下一 Task，不交 A 收尾。
+- 真实 Python/API/SQLite 的 `[Task64.2]` 用例 12/12 通过。Python 静态门禁、Web 类型／Lint／格式、生产构建、已安装 wheel 冒烟通过。
+- 完整真实存储浏览器回归：26 通过，1 项 SMB 旧断言失败，随后中止；默认浏览器回归中止前 98 通过。
+  Python 全量与 Vitest 全量中止。Docker 镜像已构建，安全冒烟在启动容器时被本机临时目录挂载失败阻断，由 B 续验。
+  完整 T4 与固定稿全流程逐帧对照未完成。
+- 日志与截图：Git common dir 下 `validation-evidence/6df92bd0ec87c32c5b8770d9b2d1a951309edf80/task-64.2-b-review/`。
+  结果 1–3 保留 64.1 验收；结果 4 的表单交付待本轮回归通过，启用／停用／移除仍用旧提交反馈。不启动下一 Task，不交 A 收尾。
