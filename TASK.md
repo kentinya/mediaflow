@@ -7,7 +7,7 @@
 Task ID: 64.2
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
@@ -98,15 +98,15 @@ Planner / Reviewer: B
 
 ## Developer Completion Report
 
-- 复制源换版后，「重新读取」直接载入同一 Active 下的最新源设置，回到「基本信息」供核对，保留副本当前名称和 ID，副本仍为停用。
-  源未变或读取失败不覆盖输入；移除二选一，重读不写入，仍需显式保存。已通过 B 复验的移除后收卡路径未改。
-- 候选：本提交交 B 审查；加入本报告前的源码／测试 Git tree 为 `87219090673bff67841e3a3a72a386342729f4b2`。
-  本机日志位于 `.git/validation-evidence/<本提交完整 SHA>/task-64.2-copy-fix-developer/`。
-- 三个指定 Storage Python 套件 35／11／5 项通过；四个指定 Vitest 文件分组共 191 项通过。
-  真实 API Playwright 的 `[Task64.2]` 11 项通过，覆盖原移除场景和新增双会话 OpenList 回归：
-  首次重读断线时保留空值，重读成功显示 17 且不提交，显式保存后重开仍为 17。Node Playwright 的 `[Task64.2]` 加分页复制共 13 项通过。
-- ESLint、Prettier、TypeScript、构建、治理和差异检查通过；构建仍有 Vite 大 chunk 提示。并行验证窗口共 53 秒。
-  待 B 按候选独立复验，执行完整真实浏览器回归、固定稿逐帧对照及 T4 门禁。
+- 添加、编辑、复制保存成功后，短提示恢复存储页原有的响应式位置；仅表单超时纯文字提示贴角。退场、清单读回和提示次数不变。
+- 真实浏览器对照固定稿：深色桌面 1276×858 成功提示距顶 70 px，浅色 390×520 距顶 72 px；两种视口的超时提示均距顶 12 px。
+  首轮真实 API Playwright 11 项通过（含复制重读和两项先移除后保存），窄屏用例因同名行在测试中匹配到两项。
+  改用本次新增存储的 ID 定位读回行后，最终候选的桌面和窄屏落位用例 2/2 通过。
+- Node Playwright 的 `[Task64.2]` 12 项、四个指定 Vitest 文件分组 191 项通过；ESLint、Prettier、TypeScript、构建、治理和差异检查通过。
+  并行验证窗口（含定向复跑）共 60 秒，Vite 仍提示 chunk 较大。
+- 候选：本提交交 B 审查；加入报告前的源码／测试 Git tree 为 `656b37ec70da3ec87a8dc93b6238be666daa9335`。
+  本机日志、截图及位置对照在 `.git/validation-evidence/<本提交完整 SHA>/task-64.2-toast-fix-developer/`。
+  完整真实浏览器回归、固定稿逐帧对照及 T4 门禁待 B 执行。
 
 ## B Review Result
 

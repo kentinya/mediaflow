@@ -1843,6 +1843,7 @@ export function StorageManagementPage() {
     generation: number;
     message: string;
     warning: boolean;
+    timeout: boolean;
     afterExit?: () => void;
   } | null>(null);
   const authorityReadRef = useRef(0);
@@ -1901,7 +1902,7 @@ export function StorageManagementPage() {
     readonly sequence: number;
     readonly messages: readonly string[];
     readonly warning: boolean;
-    readonly form: boolean;
+    readonly timeout: boolean;
   } | null>(null);
   const storageToastSequenceRef = useRef(0);
   // The one row this page published, bound to the exact successor Active.
@@ -1941,13 +1942,13 @@ export function StorageManagementPage() {
   );
 
   const showStorageToast = useCallback(
-    (message: string | readonly string[], warning = false, form = false) => {
+    (message: string | readonly string[], warning = false, timeout = false) => {
       storageToastSequenceRef.current += 1;
       setStorageToast({
         sequence: storageToastSequenceRef.current,
         messages: typeof message === "string" ? [message] : message,
         warning,
-        form,
+        timeout,
       });
     },
     [],
@@ -2827,7 +2828,7 @@ export function StorageManagementPage() {
     const notice = saveExitNotice.current;
     saveExitNotice.current = null;
     if (notice !== null && notice.generation === authStore.getGeneration()) {
-      showStorageToast(notice.message, notice.warning, true);
+      showStorageToast(notice.message, notice.warning, notice.timeout);
       notice.afterExit?.();
     }
   }, [showStorageToast]);
@@ -2976,6 +2977,7 @@ export function StorageManagementPage() {
             generation,
             message,
             warning: kind !== "saved",
+            timeout: kind === "timeout",
             afterExit: subjectRemoved
               ? () => void inventoryQuery.refetch({ cancelRefetch: true })
               : undefined,
@@ -3289,16 +3291,16 @@ export function StorageManagementPage() {
       </AuthorizedReadBoundary>
       {token !== null && storageToast !== null && (
         <div
-          className={`mf-storage-success-feedback${storageToast.form ? " is-form-result" : ""}`}
+          className={`mf-storage-success-feedback${storageToast.timeout ? " is-timeout" : ""}`}
           aria-live="polite"
         >
           {storageToast.messages.map((message) => (
             <div
-              className={`mf-storage-success-toast${storageToast.warning ? " is-warning" : ""}${message === STORAGE_FORM_TIMEOUT ? " is-timeout" : ""}`}
+              className={`mf-storage-success-toast${storageToast.warning ? " is-warning" : ""}${storageToast.timeout ? " is-timeout" : ""}`}
               key={message}
               role="status"
             >
-              {message === STORAGE_FORM_TIMEOUT ? (
+              {storageToast.timeout ? (
                 message
               ) : (
                 <>

@@ -2786,6 +2786,10 @@ test.describe("Storage management", () => {
       await expect(drawer).toHaveCount(0);
       await expect(backdrop).toHaveCount(0);
       await expect(toast).toBeVisible();
+      await expect(page.locator(".mf-storage-success-feedback")).toHaveCSS(
+        "top",
+        "70px",
+      );
       await expect(row).toHaveAttribute("data-updated", "true");
       await expect(page.locator("tr[data-updated='true']")).toHaveCount(1);
       expect(writes).toBe(1);

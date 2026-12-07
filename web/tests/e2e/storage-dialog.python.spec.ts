@@ -2828,77 +2828,113 @@ test("[Task64.2] a missing duplicate reply retains the original input from its r
   expect(dispatched).toBe(1);
 });
 
-test("[Task64.2] timeout stops the old receipt, and a later explicit save wins the same Active", async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await openStorage(page);
-  const id = "native-timeout-race";
-  const openAdd = async (name: string) => {
-    await page.getByRole("button", { name: "+ 添加存储" }).click();
-    await fillLocalCard(page, { id, name, rootPath: "/tmp" });
-    return card(page, "添加存储");
-  };
-  const writes: { submissionId: string; expectedRevisionId: string }[] = [];
-  let releaseOld = () => {};
-  const held = new Promise<void>((resolve) => {
-    releaseOld = resolve;
-  });
-  let oldStatus: number | undefined;
-  let receiptReads = 0;
-  await page.route(
-    "**/api/operations/storage-management/submission?*",
-    async (route) => {
-      receiptReads += 1;
-      // A missing receipt read cannot establish what the write did.
-      await route.abort("connectionreset");
-    },
-  );
-  await page.route("**/api/storages", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
-    writes.push(route.request().postDataJSON());
-    if (writes.length !== 1) return route.continue();
-    await held;
-    const response = await route.fetch();
-    oldStatus = response.status();
-    await route.fulfill({ response });
-  });
-  const old = await openAdd("旧在途提交");
-  await page.clock.install();
-  await old.getByRole("button", { name: "保存", exact: true }).click();
-  await expect.poll(() => receiptReads).toBeGreaterThan(0);
-  await page.clock.fastForward(8100);
-  await expect(old).toHaveCount(0);
-  await expect(page.getByText("操作超时，请以实际页面为准")).toBeVisible();
-  const oldReads = receiptReads;
+for (const { scheme, size, successTop, successRight } of [
+  {
+    scheme: "dark",
+    size: { width: 1276, height: 858 },
+    successTop: 70,
+    successRight: 18,
+  },
+  {
+    scheme: "light",
+    size: { width: 390, height: 520 },
+    successTop: 72,
+    successRight: 12,
+  },
+]) {
+  test(`[Task64.2] timeout and later explicit save use different positions (${scheme} ${size.width}×${size.height})`, async ({
+    page,
+  }, testInfo) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1276, height: 858 });
+    await openStorage(page);
+    await page.goto("/configuration?panel=appearance");
+    await page
+      .getByRole("radio", {
+        name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+      })
+      .click();
+    await page.getByRole("link", { name: "Storage management" }).click();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-appearance-scheme",
+      scheme,
+    );
+    await page.setViewportSize(size);
+    const id = `native-timeout-race-${scheme}`;
+    const savedName = "保存反馈复核";
+    const savedRow = page.getByRole("row").filter({ hasText: id });
+    const openAdd = async (name: string) => {
+      await page.getByRole("button", { name: "+ 添加存储" }).click();
+      await fillLocalCard(page, { id, name, rootPath: "/tmp" });
+      return card(page, "添加存储");
+    };
+    const writes: { submissionId: string; expectedRevisionId: string }[] = [];
+    let releaseOld = () => {};
+    const held = new Promise<void>((resolve) => {
+      releaseOld = resolve;
+    });
+    let oldStatus: number | undefined;
+    let receiptReads = 0;
+    await page.route(
+      "**/api/operations/storage-management/submission?*",
+      async (route) => {
+        receiptReads += 1;
+        // A missing receipt read cannot establish what the write did.
+        await route.abort("connectionreset");
+      },
+    );
+    await page.route("**/api/storages", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      writes.push(route.request().postDataJSON());
+      if (writes.length !== 1) return route.continue();
+      await held;
+      const response = await route.fetch();
+      oldStatus = response.status();
+      await route.fulfill({ response });
+    });
+    const old = await openAdd("旧在途提交");
+    await page.clock.install();
+    await old.getByRole("button", { name: "保存", exact: true }).click();
+    await expect.poll(() => receiptReads).toBeGreaterThan(0);
+    await page.clock.fastForward(8100);
+    await expect(old).toHaveCount(0);
+    const feedback = page.locator(".mf-storage-success-feedback");
+    const toast = feedback.getByRole("status");
+    await expect(toast).toBeVisible();
+    await expect(toast).toHaveText("操作超时，请以实际页面为准");
+    await expect(feedback).toHaveCSS("top", "12px");
+    await expect(feedback).toHaveCSS("right", "12px");
+    await page.screenshot({ path: testInfo.outputPath("timeout.png") });
+    const oldReads = receiptReads;
 
-  try {
-    const fresh = await openAdd("新显式提交");
-    expect(writes).toHaveLength(1);
-    await fresh.getByRole("button", { name: "保存", exact: true }).click();
+    try {
+      const fresh = await openAdd(savedName);
+      expect(writes).toHaveLength(1);
+      await fresh.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(savedRow).toContainText(savedName);
+      await expect(toast).toContainText(`已添加存储「${savedName}」。`);
+      await expect(feedback).toHaveCSS("top", `${successTop}px`);
+      await expect(feedback).toHaveCSS("right", `${successRight}px`);
+      await page.screenshot({ path: testInfo.outputPath("success.png") });
+      expect(writes).toHaveLength(2);
+      expect(writes[0].submissionId).not.toBe(writes[1].submissionId);
+      expect(writes[0].expectedRevisionId).toBe(writes[1].expectedRevisionId);
+    } finally {
+      releaseOld();
+    }
+    await expect.poll(() => oldStatus).toBe(409);
     await expect(
-      page.getByRole("row").filter({ hasText: "新显式提交" }),
-    ).toBeVisible();
+      page.getByRole("row").filter({ hasText: "旧在途提交" }),
+    ).toHaveCount(0);
+    await page.reload();
+    await expect(savedRow).toContainText(savedName);
+    await page.clock.fastForward(2000);
+    expect(receiptReads).toBe(oldReads);
     expect(writes).toHaveLength(2);
-    expect(writes[0].submissionId).not.toBe(writes[1].submissionId);
-    expect(writes[0].expectedRevisionId).toBe(writes[1].expectedRevisionId);
-  } finally {
-    releaseOld();
-  }
-  await expect.poll(() => oldStatus).toBe(409);
-  await expect(
-    page.getByRole("row").filter({ hasText: "旧在途提交" }),
-  ).toHaveCount(0);
-  await page.reload();
-  await expect(
-    page.getByRole("row").filter({ hasText: "新显式提交" }),
-  ).toBeVisible();
-  await page.clock.fastForward(2000);
-  expect(receiptReads).toBe(oldReads);
-  expect(writes).toHaveLength(2);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByText("操作超时，请以实际页面为准")).toHaveCount(0);
-});
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByText("操作超时，请以实际页面为准")).toHaveCount(0);
+  });
+}
 
 test("[Task64.2] real signed-out Save restores only the same administrator input after sign-in", async ({
   page,
