@@ -64,6 +64,11 @@ export interface StorageDrawerContent {
   readonly secretReadiness: readonly StorageSecretReadinessEntry[];
 }
 
+export interface StorageSaveNotice {
+  readonly message: string;
+  readonly title?: string;
+}
+
 /** Build the open-time form content for one explicit Add or Edit intent. */
 export function addStorageContent(
   type: StorageProviderType,
@@ -127,7 +132,7 @@ interface Props {
   /** The card is playing its shared exit; close gestures and commands wait. */
   readonly closing: boolean;
   readonly confirmedSaveExit: boolean;
-  readonly saveError: string | null;
+  readonly saveError: string | StorageSaveNotice | null;
   /** A rejected save must reread Active before submitting again. */
   readonly authorityRefreshRequired: boolean;
   readonly onRefreshAuthority: () => void;
@@ -478,6 +483,9 @@ function StorageEditCardBody({
       {confirmation}
     </>
   );
+  const saveNotice =
+    typeof saveError === "string" ? { message: saveError } : saveError;
+  const saveTitle = saveNotice?.title;
 
   return withConfirmation(
     <ModalCardShell
@@ -614,12 +622,25 @@ function StorageEditCardBody({
                 className={
                   saveError === null
                     ? "mf-storage-save-layer"
-                    : "mf-storage-save-layer is-error"
+                    : `mf-storage-save-layer is-error${saveTitle ? " mf-storage-save-layer-titled" : ""}`
                 }
                 role={saveError === null ? "status" : "alert"}
                 aria-label="保存结果"
               >
-                {saveError !== null && <p>{saveError}</p>}
+                {saveNotice !== null &&
+                  (saveTitle ? (
+                    <>
+                      <span className="mf-storage-save-mark" aria-hidden="true">
+                        !
+                      </span>
+                      <div>
+                        <strong>{saveTitle}</strong>
+                        <p>{saveNotice.message}</p>
+                      </div>
+                    </>
+                  ) : (
+                    <p>{saveNotice.message}</p>
+                  ))}
                 {authorityRefreshRequired && (
                   <div className="mf-storage-save-next">
                     <p>
@@ -640,7 +661,7 @@ function StorageEditCardBody({
                   <button
                     type="button"
                     className="mf-modal-close"
-                    aria-label="关闭提示"
+                    aria-label={saveTitle ? "关闭保存提示" : "关闭提示"}
                     onClick={onDismissSaveError}
                   >
                     ×

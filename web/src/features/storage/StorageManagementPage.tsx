@@ -99,6 +99,7 @@ import {
   copyStorageContent,
   editStorageContent,
   type StorageDrawerContent,
+  type StorageSaveNotice,
 } from "./StorageEditDrawer";
 
 const PROVIDER_TYPE_LABELS: Readonly<Record<string, string>> = {
@@ -1473,8 +1474,7 @@ function StorageDetailFacts({
   );
 }
 
-interface StorageSaveFailureView {
-  readonly message: string;
+interface StorageSaveFailureView extends StorageSaveNotice {
   readonly refreshAuthoritativeState: boolean;
 }
 
@@ -1594,8 +1594,8 @@ export function storageSaveFailure(
       };
     case "storage_persistence_failed":
       return {
-        message:
-          "保存失败:候选配置无法持久化,未发布;旧 Active 仍在使用。请检查配置存储健康状态后重试。",
+        title: "保存失败",
+        message: "新配置写入失败，本次未生效。请检查系统设置中的配置存储状态。",
         refreshAuthoritativeState: false,
       };
     case "storage_runtime_failed":
@@ -1875,7 +1875,9 @@ export function StorageManagementPage() {
     },
     [token],
   );
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | StorageSaveNotice | null>(
+    null,
+  );
   const [authorityRefreshRequired, setAuthorityRefreshRequired] =
     useState(false);
   const [lifecycle, setLifecycle] = useState<{
@@ -3133,7 +3135,7 @@ export function StorageManagementPage() {
             },
             copying,
           );
-          setSaveError(failure.message);
+          setSaveError(failure);
           setAuthorityRefreshRequired(failure.refreshAuthoritativeState);
           return;
         }

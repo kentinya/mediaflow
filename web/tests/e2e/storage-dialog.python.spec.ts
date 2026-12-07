@@ -1313,13 +1313,29 @@ for (const operation of ["add", "edit", "copy"] as const) {
     const { base, media, marker, executeSql, close } =
       await startStorageRollbackHarness(request);
     try {
+      const narrow = operation === "edit";
+      await page.setViewportSize({ width: 1276, height: 858 });
       await connectOn(page, base);
+      if (narrow) {
+        await page
+          .getByRole("link", { name: "Configuration", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "外观设置", exact: true })
+          .click();
+        await page.getByRole("radio", { name: /通透浅色/ }).click();
+      }
       await page
         .getByRole("link", { name: "Storage management", exact: true })
         .click();
       await expect(
         page.getByRole("heading", { name: "存储管理" }),
       ).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-appearance-scheme",
+        narrow ? "light" : "dark",
+      );
+      if (narrow) await page.setViewportSize({ width: 390, height: 520 });
       const adding = operation === "add";
       const copying = operation === "copy";
       const sourceId = "source-storage";
@@ -1399,12 +1415,42 @@ for (const operation of ["add", "edit", "copy"] as const) {
         `已${adding ? "添加" : copying ? "复制" : "保存"}存储「${input.name}」。`,
         { exact: true },
       );
+      const formLayout = () =>
+        form
+          .locator(
+            ".mf-files-drawer-steps, .mf-files-drawer-summary, .mf-modal-footer",
+          )
+          .evaluateAll((items) =>
+            items.map((item) => item.getBoundingClientRect().toJSON()),
+          );
+      const layout = await formLayout();
       await save.click();
       const failure = form.getByRole("alert", { name: "保存结果" });
-      await expect(failure).toContainText(
-        /无法持久化,未发布.*请检查配置存储健康状态后重试/,
-        { timeout: 7_000 },
+      await expect(failure).toBeVisible({ timeout: 7_000 });
+      const title = failure.getByText("保存失败", { exact: true });
+      const message = failure.getByText(
+        "新配置写入失败，本次未生效。请检查系统设置中的配置存储状态。",
+        { exact: true },
       );
+      const dismiss = failure.getByRole("button", { name: "关闭保存提示" });
+      for (const part of [
+        failure.getByText("!", { exact: true }),
+        title,
+        message,
+        dismiss,
+      ]) {
+        await expect(part).toBeInViewport({ ratio: 1 });
+      }
+      if (narrow) {
+        expect(
+          await message.evaluate((element) => {
+            const text = document.createRange();
+            text.selectNodeContents(element);
+            return text.getClientRects().length;
+          }),
+        ).toBeGreaterThan(1);
+      }
+      expect(await formLayout()).toEqual(layout);
       const rejected = await reply;
       const receipt = {
         submissionId: writes[0],
@@ -1434,7 +1480,16 @@ for (const operation of ["add", "edit", "copy"] as const) {
       await page.screenshot({
         path: testInfo.outputPath(`storage-${operation}-rollback.png`),
       });
+      await failure.screenshot({
+        animations: "disabled",
+        path: testInfo.outputPath(`storage-${operation}-notice.png`),
+      });
 
+      await dismiss.click();
+      await expect(failure).toHaveCount(0);
+      for (const value of Object.values(input)) {
+        await expect(form.getByText(value, { exact: true })).toBeVisible();
+      }
       await executeSql(restoreActivationAudit);
       expect(writes).toHaveLength(1);
       await save.click();
