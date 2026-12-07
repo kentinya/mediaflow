@@ -1,6 +1,5 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Next Action: A SELECTS THE NEXT LARGE SLICE
+Next Action: USER AUTHORIZES SLICE 65 ACTIVATION; THEN B PLANS THE FIRST TASK
 
-Slice 64 **PASS / CLOSED**. Accepted implementation: `ca569c820a3ada315a4a109628e870d85cfc26ca`.
-[Closure record and evidence](docs/progress.md#latest-accepted-closure--slice-64).
+[Slice 65](SLICE.md) is **PLANNED**. This checkpoint does not authorize implementation.
