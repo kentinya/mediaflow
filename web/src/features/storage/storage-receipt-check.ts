@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useRef } from "react";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
 import { authStore } from "../../shared/api/auth-store";
 import {
   fetchStorageAuthority,
@@ -10,7 +8,6 @@ import {
 } from "../../shared/api/api-client";
 import { principalIdStorageSegment } from "../../shared/auth/principal-identity";
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
-import { storageEffectIdentity } from "../../entities/storage/storage-form";
 
 const PREFIX = "mediaflow.storage.receipts:";
 const EARLY_READ_MS = 1_000;
@@ -36,14 +33,10 @@ function sameSaveAuthority(
   );
 }
 
-type ReceiptTarget =
-  | { kind: "remove" }
-  | { kind: "toggle"; enabled: boolean }
-  | { kind: "save"; fingerprint: string };
+type ReceiptTarget = { kind: "remove" } | { kind: "toggle"; enabled: boolean };
 
 interface ReceiptIntent {
   storageId: string;
-  copySourceId?: string;
   authority: StorageSaveAuthority;
   target: ReceiptTarget;
 }
@@ -51,10 +44,6 @@ interface ReceiptIntent {
 interface VerifiedReceipt {
   message: string;
   revisionId: string;
-}
-
-export function storageReceiptFingerprint(effect: string): string {
-  return bytesToHex(sha256(new TextEncoder().encode(effect)));
 }
 
 function sessionKey(principal: string): string {
@@ -68,7 +57,11 @@ function readIntents(principal: string): ReceiptIntent[] {
     );
     return Array.isArray(entries)
       ? entries.filter(
-          (entry) => entry?.storageId && entry.authority && entry.target,
+          (entry) =>
+            entry?.storageId &&
+            entry.authority &&
+            (entry.target?.kind === "toggle" ||
+              entry.target?.kind === "remove"),
         )
       : [];
   } catch {
@@ -140,18 +133,9 @@ async function checkReceipt(
     return null;
 
   const values = target.model.values;
-  if (intent.target.kind === "toggle") {
-    return values.enabled === intent.target.enabled
-      ? {
-          message: `已核对：「${values.name}」当前为${values.enabled ? "已启用" : "已停用"}。`,
-          revisionId,
-        }
-      : null;
-  }
-  return storageReceiptFingerprint(storageEffectIdentity(target.model)) ===
-    intent.target.fingerprint
+  return values.enabled === intent.target.enabled
     ? {
-        message: `已核对：当前配置中「${values.name}」与本次保存一致。`,
+        message: `已核对：「${values.name}」当前为${values.enabled ? "已启用" : "已停用"}。`,
         revisionId,
       }
     : null;
@@ -165,14 +149,6 @@ type ReceiptOutcome<T> =
 interface ActiveReceipt {
   intent: ReceiptIntent;
   check: () => Promise<void>;
-}
-
-function sameOperationTarget(left: ReceiptIntent, right: ReceiptIntent) {
-  return (
-    left.storageId === right.storageId ||
-    (left.copySourceId !== undefined &&
-      left.copySourceId === right.copySourceId)
-  );
 }
 
 export function useStorageReceiptCheck(
@@ -268,12 +244,12 @@ export function useStorageReceiptCheck(
       const entries = readIntents(owner);
       const key = JSON.stringify(intent);
       if (
-        [...active.current.values()].some((entry) =>
-          sameOperationTarget(entry.intent, intent),
+        [...active.current.values()].some(
+          (entry) => entry.intent.storageId === intent.storageId,
         ) ||
         entries.some(
           (entry) =>
-            sameOperationTarget(entry, intent) &&
+            entry.storageId === intent.storageId &&
             sameSaveAuthority(entry.authority, intent.authority),
         )
       ) {

@@ -198,13 +198,14 @@ def request(
     method: str = "GET",
     body: object | None = None,
     token: str = "admin-token",
+    query: str = "",
 ):
     payload = b"" if body is None else json.dumps(body).encode("utf-8")
     statuses: list[str] = []
     environ = {
         "REQUEST_METHOD": method,
         "PATH_INFO": path,
-        "QUERY_STRING": "",
+        "QUERY_STRING": query,
         "CONTENT_LENGTH": str(len(payload)),
         "wsgi.input": io.BytesIO(payload),
         "REMOTE_ADDR": "127.0.0.1",

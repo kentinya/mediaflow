@@ -2215,6 +2215,7 @@ class ConfigurationObjectService:
         storage = self._active_storage(active, storage_id)
         return {
             "storage": self.storage_form_document(storage),
+            "storageDigest": canonical_document_digest(storage),
             "active": active.summary(),
             "sideEffects": "none",
         }
@@ -2225,6 +2226,8 @@ class ConfigurationObjectService:
         *,
         actor: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
+        audit_id: str | None = None,
+        audit_metadata: Mapping[str, object] | None = None,
         expected_revision_id: str | None = None,
         expected_version: int | None = None,
         expected_digest: str | None = None,
@@ -2233,8 +2236,7 @@ class ConfigurationObjectService:
         """Save one Storage Add/Edit candidate as a managed successor.
 
         Compose the Storage successor from the captured Active, validate
-        the configuration and deployment credentials, then publish without
-        checking connectivity.
+        the configuration locally, then publish without checking connectivity.
         """
 
         if not isinstance(candidate, Mapping):
@@ -2394,7 +2396,11 @@ class ConfigurationObjectService:
                     expected_version=draft.version,
                     actor=actor,
                     audit_action="storage_edit" if edit else "storage_save",
-                    audit_metadata={"surface": "storage", "candidate": normalized},
+                    audit_metadata={
+                        "surface": "storage",
+                        "candidate": normalized,
+                        **({**audit_metadata, "storageId": storage_id} if audit_metadata else {}),
+                    },
                 )
             except (ConfigurationVersionConflict, ConfigurationActivationConflict, ValueError):
                 raise
@@ -2439,6 +2445,7 @@ class ConfigurationObjectService:
                     active=active,
                     actor=actor,
                     before_publish=before_publish,
+                    audit_id=audit_id,
                 )
             except (
                 ConfigurationActivationConflict,
@@ -2472,6 +2479,8 @@ class ConfigurationObjectService:
         expected_version: int,
         expected_digest: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
+        audit_id: str | None = None,
+        audit_metadata: Mapping[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Publish one explicit copy of an exact Active Storage.
 
@@ -2594,6 +2603,8 @@ class ConfigurationObjectService:
             save_candidate,
             actor=actor,
             before_publish=before_publish,
+            audit_id=audit_id,
+            audit_metadata=audit_metadata,
             expected_revision_id=active.revision_id,
             expected_version=active.revision_sequence or active.version,
             expected_digest=active.digest,

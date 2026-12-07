@@ -677,6 +677,7 @@ import {
   type LifecycleProjection,
 } from "../../entities/operations/lifecycle";
 import { OperationsApiError } from "./api-errors";
+import { isRequestId } from "./request-id";
 
 export type OperationsReadErrorCategory =
   | "unauthorized"
@@ -6841,6 +6842,147 @@ export async function copyStorage(
     normalizeStorageSave,
     fetchImpl,
   );
+}
+
+export type StorageFormSubmission = {
+  readonly submissionId: string;
+  readonly candidate: StorageSaveCandidate;
+  readonly authority: StorageSaveAuthority;
+  readonly operation: "add" | "edit" | "copy";
+  readonly sourceId: string | null;
+};
+
+export type StorageSubmissionReceipt =
+  | { readonly state: "UNRESOLVED" }
+  | { readonly state: "MISMATCH" }
+  | {
+      readonly state: "COMMITTED";
+      readonly revisionId: string;
+      readonly currentChanged: boolean;
+    }
+  | {
+      readonly state: "NOT_COMMITTED";
+      readonly code: string;
+      readonly reason?: string;
+      readonly nextAction?: string;
+    };
+
+function storageSubmissionReceipt(
+  payload: unknown,
+  submissionId: string,
+  status: number,
+  writing: boolean,
+): StorageSubmissionReceipt {
+  const value = readRecord(payload, "storage submission");
+  if (value.submissionId === submissionId) {
+    if (
+      status === 200 &&
+      value.state === "COMMITTED" &&
+      typeof value.revisionId === "string" &&
+      isSafeIdentifier(value.revisionId)
+    ) {
+      return {
+        state: "COMMITTED",
+        revisionId: value.revisionId,
+        currentChanged: value.currentChanged === true,
+      };
+    }
+    if (writing && status === 409 && value.state === "MISMATCH")
+      return { state: "MISMATCH" };
+    if (value.state === "NOT_COMMITTED") {
+      const failure = readRecord(value.failure, "storage refusal");
+      if (
+        !(writing ? failure.status === status : status === 200) ||
+        typeof failure.code !== "string" ||
+        !isSafeIdentifier(failure.code)
+      )
+        return { state: "UNRESOLVED" };
+      return {
+        state: "NOT_COMMITTED",
+        code: failure.code,
+        ...(typeof failure.reason === "string" &&
+        isSafeIdentifier(failure.reason)
+          ? { reason: failure.reason }
+          : {}),
+        ...(failure.code === "storage_disable_referenced" &&
+        typeof failure.nextAction === "string" &&
+        failure.nextAction.length <= 120
+          ? { nextAction: failure.nextAction }
+          : {}),
+      };
+    }
+  }
+  return { state: "UNRESOLVED" };
+}
+
+export async function submitStorageForm(
+  token: string | null,
+  command: StorageFormSubmission,
+  fetchImpl: FetchLike = fetch,
+): Promise<StorageSubmissionReceipt> {
+  const { submissionId, candidate, authority, operation, sourceId } = command;
+  const edit = operation === "edit";
+  const copy = operation === "copy";
+  if (
+    !isRequestId(submissionId) ||
+    !validateStorageCandidate(candidate, edit) ||
+    (copy && (sourceId === null || !isSafeIdentifier(sourceId)))
+  ) {
+    return { state: "NOT_COMMITTED", code: "invalid_request" };
+  }
+  const url = copy
+    ? `${STORAGE_COMMAND_BASE}/${encodeURIComponent(sourceId!)}/copy`
+    : edit
+      ? `${STORAGE_COMMAND_BASE}/${encodeURIComponent(candidate.storageId)}`
+      : STORAGE_COMMAND_BASE;
+  try {
+    const response = await fetchImpl(url, {
+      method: edit ? "PUT" : "POST",
+      headers: operationsMutationHeaders(token),
+      body: JSON.stringify({
+        ...(copy ? { candidate } : candidate),
+        ...authority,
+        submissionId,
+      }),
+    });
+    if (response.status === 401 || response.status === 403)
+      return {
+        state: "NOT_COMMITTED",
+        code: response.status === 401 ? "unauthorized" : "forbidden",
+      };
+    return storageSubmissionReceipt(
+      await response.json(),
+      submissionId,
+      response.status,
+      true,
+    );
+  } catch {
+    return { state: "UNRESOLVED" };
+  }
+}
+
+export async function readStorageFormSubmission(
+  token: string | null,
+  submissionId: string,
+  signal: AbortSignal,
+  fetchImpl: FetchLike = fetch,
+): Promise<StorageSubmissionReceipt> {
+  try {
+    const response = await fetchImpl(
+      `${STORAGE_BASE}/submission?submissionId=${encodeURIComponent(submissionId)}`,
+      { headers: operationsHeaders(token), cache: "no-store", signal },
+    );
+    if (response.ok)
+      return storageSubmissionReceipt(
+        await response.json(),
+        submissionId,
+        response.status,
+        false,
+      );
+  } catch {
+    // No original-request evidence was read.
+  }
+  return { state: "UNRESOLVED" };
 }
 
 export async function setStorageEnabled(

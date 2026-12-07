@@ -9,8 +9,6 @@ import {
   isSafeRemoteRoot,
   normalizeStorageEditProjection,
   normalizeStorageSave,
-  storageEffectIdentity,
-  submittedStorageEffect,
   storageSummary,
   toSaveBody,
   toSaveOptions,
@@ -463,91 +461,16 @@ describe("Storage option payload", () => {
     });
   });
 
-  it("reconciles copy intent against persisted defaults and preserved options", () => {
-    const source = normalizeStorageEditProjection(
-      editProjection({
-        id: "nas-source",
-        type: "smb",
-        name: "NAS source",
-        rootPath: "media",
-        options: {
-          host: "nas.example",
-          share: "media",
-          usernameEnv: "MF_NAS_USER",
-          passwordEnv: "MF_NAS_PASSWORD",
-          connectTimeout: 30,
-          operationTimeout: 13,
-          maxConcurrency: 4,
-          pageSize: 1000,
-        },
-      }),
-    );
-    const target = normalizeStorageEditProjection(
-      editProjection({
-        id: "nas-source-copy",
-        type: "smb",
-        name: "NAS source copy",
-        rootPath: "media",
-        enabled: false,
-        options: {
-          host: "nas.example",
-          share: "media",
-          usernameEnv: "MF_NAS_USER",
-          passwordEnv: "MF_NAS_PASSWORD",
-          connectTimeout: 30,
-          operationTimeout: 60,
-          maxConcurrency: 4,
-          pageSize: 1000,
-        },
-      }),
-    );
-    const candidate = {
-      storageId: "nas-source-copy",
-      name: "NAS source copy",
-      type: "smb" as const,
-      rootPath: "media",
-      readOnly: false,
-      enabled: true,
-      options: {
-        host: "nas.example",
-        share: "media",
-        usernameEnv: "MF_NAS_USER",
-        passwordEnv: "MF_NAS_PASSWORD",
-        operationTimeout: null,
-      },
-    };
-
-    const effect = storageEffectIdentity(
-      submittedStorageEffect(candidate, source, true),
-    );
-    expect(effect).toBe(storageEffectIdentity(target));
-    expect(effect).not.toBe(
-      storageEffectIdentity(
-        normalizeStorageEditProjection(
-          editProjection({
-            id: "nas-source-copy",
-            type: "smb",
-            name: "NAS source copy",
-            rootPath: "media",
-            enabled: false,
-            options: {
-              host: "nas.example",
-              share: "media",
-              usernameEnv: "MF_NAS_USER",
-              passwordEnv: "MF_NAS_PASSWORD",
-              connectTimeout: 30,
-              operationTimeout: 61,
-              maxConcurrency: 4,
-              pageSize: 1000,
-            },
-          }),
-        ),
-      ),
-    );
+  it("[Task64.2] keeps the exact object digest paired with the Edit projection", () => {
+    const projection = editProjection({ id: "nas-source", type: "smb" });
+    const model = normalizeStorageEditProjection({
+      ...projection,
+      storageDigest: "c".repeat(64),
+    });
+    expect(model.storageDigest).toBe("c".repeat(64));
+    expect(model.activeRevisionId).toBe(projection.active.revisionId);
   });
-});
 
-describe("Storage edit projection normalization", () => {
   it("prefills typed values plus secret-reference readiness", () => {
     const model = normalizeStorageEditProjection(
       editProjection({

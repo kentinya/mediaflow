@@ -5,12 +5,16 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
+from uuid import uuid4
 
 from mediaflow.application.configuration_objects import ConfigurationObjectService
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
+from mediaflow.application.storage_submission import StorageSubmission
 from mediaflow.domain.configuration_management import (
     ConfigurationDestinationPrecheckStatus,
     ConfigurationStorageCheckStatus,
@@ -28,6 +32,7 @@ from tests.test_configuration_objects import example_document, request
 
 SAVE_ROUTE = "/api/storages"
 INVENTORY_ROUTE = "/api/operations/storage-management/inventory"
+SUBMISSION_ROUTE = "/api/operations/storage-management/submission"
 
 # Sentinel credential values.  They are injected only to prove that no response,
 # audit record, validation error or log ever carries a secret value: the Storage
@@ -337,6 +342,220 @@ class StoragePageLocalSaveTests(unittest.TestCase):
 
     # ------------------------------------------------------------------
     # Edit projection
+
+    def test_form_receipt_is_atomic_actor_scoped_and_distinct_from_current(self) -> None:
+        submission_id = str(uuid4())
+        body = self.add_body(
+            submissionId=submission_id,
+            storageId="submission-openlist",
+            name="Tracked OpenList",
+            type="openlist",
+            rootPath="",
+            options={"baseUrl": "https://unreachable.invalid", "tokenEnv": "OPENLIST_TOKEN"},
+        )
+        status, receipt = request(self.api, SAVE_ROUTE, method="POST", body=body)
+        self.assertEqual(status, 200, receipt)
+        self.assertEqual(receipt["state"], "COMMITTED")
+        published = self.configuration.active()
+        self.assertEqual(receipt["revisionId"], published.revision_id)
+        self.assertEqual(receipt["revisionSequence"], published.revision_sequence)
+        self.assertEqual(self.api._runtime_binding.snapshot_id, published.revision_id)
+
+        audit = self.configuration_repository.get_configuration_audit(
+            StorageSubmission("admin", submission_id).audit_id
+        )
+        self.assertEqual(audit.actor, "admin")
+        self.assertEqual(audit.object_id, published.revision_id)
+        self.assertEqual(audit.safe_after()["objectChange"]["storageSubmissionId"], submission_id)
+        self.assert_no_secret_values(audit.safe_after())
+        self.assert_no_secret_values(receipt)
+        self.assertEqual(request(self.api, SAVE_ROUTE, method="POST", body=body), (200, receipt))
+        status, mismatch = request(
+            self.api, SAVE_ROUTE, method="POST", body={**body, "name": "Different intent"}
+        )
+        self.assertEqual((status, mismatch["state"]), (409, "MISMATCH"))
+        query = f"submissionId={submission_id}"
+        self.assertEqual(request(self.api, SUBMISSION_ROUTE, query=query), (200, receipt))
+        self.assertEqual(
+            request(self.api, SUBMISSION_ROUTE, query=query, token="viewer-token")[0], 403
+        )
+        self.assertEqual(request(self.api, SUBMISSION_ROUTE, query=f"{query}&actor=admin")[0], 400)
+        other = ResolvedApiPrincipal("other-admin", "other-token", frozenset(ApiPermission))
+        other_api = MediaFlowApi(
+            self.runtime_repository,
+            principals=(other,),
+            configuration_service=self.configuration,
+            storage_adapters=self.adapters,
+        )
+        self.assertEqual(
+            request(other_api, SUBMISSION_ROUTE, token="other-token", query=query)[1]["state"],
+            "UNRESOLVED",
+        )
+        # A different actor publishes through the same formal Edit route.
+        status, edited = request(
+            other_api,
+            f"{SAVE_ROUTE}/submission-openlist",
+            method="PUT",
+            token="other-token",
+            body=edit_body(
+                self.form_identity("submission-openlist"),
+                "submission-openlist",
+                name="Edited later",
+                type="openlist",
+                rootPath="",
+                options={"baseUrl": "https://unreachable.invalid", "tokenEnv": "OPENLIST_TOKEN"},
+            ),
+        )
+        self.assertEqual(status, 200, edited)
+        self.assertEqual(
+            request(self.api, SUBMISSION_ROUTE, query=query),
+            (200, {**receipt, "currentChanged": True}),
+        )
+        current = self.configuration.active()
+        status, removed = request(
+            other_api,
+            f"{SAVE_ROUTE}/submission-openlist",
+            method="DELETE",
+            token="other-token",
+            body={
+                "expectedRevisionId": current.revision_id,
+                "expectedVersion": current.revision_sequence,
+                "expectedDigest": current.digest,
+            },
+        )
+        self.assertEqual(status, 200, removed)
+        self.assertEqual(
+            request(self.api, SUBMISSION_ROUTE, query=query),
+            (200, {**receipt, "currentChanged": True}),
+        )
+        management_api = MediaFlowApi(
+            self.runtime_repository,
+            principals=(self.admin,),
+            configuration_service=self.configuration,
+            storage_adapters=self.adapters,
+            management_only=True,
+        )
+        with patch.object(
+            self.configuration_repository, "get_active_revision", side_effect=OSError
+        ):
+            self.assertEqual(request(management_api, SUBMISSION_ROUTE, query=query), (200, receipt))
+        self.assertEqual(self.source.read_calls + self.target.read_calls, [])
+        self.assertEqual(self.source.mutations + self.target.mutations, [])
+
+    def test_form_refusals_are_terminal_but_a_failed_publication_without_evidence_is_unknown(self):
+        cases = (
+            (400, "invalid_request", self.add_body(rootPath="/")),
+            (409, "storage_duplicate", self.add_body(storageId="source-storage")),
+        )
+        for status, code, body in cases:
+            with self.subTest(code=code):
+                submission_id = str(uuid4())
+                payload = {**body, "submissionId": submission_id}
+                query = f"submissionId={submission_id}"
+                returned_status, refusal = request(
+                    self.api, SAVE_ROUTE, method="POST", body=payload
+                )
+                self.assertEqual(
+                    (returned_status, refusal["state"], refusal["failure"]["code"]),
+                    (status, "NOT_COMMITTED", code),
+                )
+                self.assertEqual(request(self.api, SUBMISSION_ROUTE, query=query), (200, refusal))
+                self.assertEqual(
+                    request(self.api, SAVE_ROUTE, method="POST", body=payload), (status, refusal)
+                )
+
+        unknown_id = str(uuid4())
+        body = self.add_body(submissionId=unknown_id, storageId="future-same-value")
+        with patch.object(
+            self.configuration_repository, "publish_revision_with_audit", side_effect=OSError
+        ):
+            status, unknown = request(self.api, SAVE_ROUTE, method="POST", body=body)
+        self.assertEqual((status, unknown["state"]), (503, "UNRESOLVED"))
+        self.assertEqual(self.configuration.active().revision_id, self.active.revision_id)
+        other_body = {**body, "submissionId": str(uuid4())}
+        self.assertEqual(request(self.api, SAVE_ROUTE, method="POST", body=other_body)[0], 200)
+        self.assertEqual(
+            request(self.api, SUBMISSION_ROUTE, query=f"submissionId={unknown_id}")[1]["state"],
+            "UNRESOLVED",
+        )
+
+    def test_form_commit_is_read_back_when_the_publisher_loses_its_return(self):
+        submission_id = str(uuid4())
+        publish = self.configuration_repository.publish_revision_with_audit
+
+        def lose_return(*args, **kwargs):
+            publish(*args, **kwargs)
+            raise OSError("publication returned no result")
+
+        with patch.object(
+            self.configuration_repository, "publish_revision_with_audit", lose_return
+        ):
+            status, receipt = request(
+                self.api, SAVE_ROUTE, method="POST", body=self.add_body(submissionId=submission_id)
+            )
+        self.assertEqual((status, receipt["state"]), (200, "COMMITTED"))
+        self.assertEqual(receipt["revisionId"], self.configuration.active().revision_id)
+        self.assertEqual(request(self.api, INVENTORY_ROUTE)[0], 200)
+        self.assertEqual(self.api._runtime_binding.snapshot_id, receipt["revisionId"])
+
+    def test_in_flight_form_writes_from_one_active_cannot_both_publish(self):
+        repository = SQLiteConfigurationRepository(self.root / "configuration.sqlite3")
+        self.addCleanup(repository.close)
+        managed = ManagedConfigurationService(
+            repository, bootstrap_database_path=str(self.root / "configuration.sqlite3")
+        )
+        second = MediaFlowApi(
+            self.runtime_repository,
+            principals=(self.admin,),
+            configuration_service=managed,
+            storage_adapters=self.adapters,
+        )
+        barrier = Barrier(2, timeout=5)
+
+        def synchronize(prepare):
+            def both_ready(revision):
+                binding = prepare(revision)
+                barrier.wait()
+                return binding
+
+            return both_ready
+
+        bodies = [
+            self.add_body(submissionId=str(uuid4()), storageId=f"racing-storage-{index}")
+            for index in range(2)
+        ]
+        with (
+            patch.object(
+                self.api,
+                "_prepare_storage_binding_for_revision",
+                synchronize(self.api._prepare_storage_binding_for_revision),
+            ),
+            patch.object(
+                second,
+                "_prepare_storage_binding_for_revision",
+                synchronize(second._prepare_storage_binding_for_revision),
+            ),
+            ThreadPoolExecutor(max_workers=2) as threads,
+        ):
+
+            def write_attempt(api, body):
+                return request(api, SAVE_ROUTE, method="POST", body=body)
+
+            attempts = [
+                threads.submit(write_attempt, api, body)
+                for api, body in zip((self.api, second), bodies, strict=True)
+            ]
+            results = [attempt.result() for attempt in attempts]
+        self.assertEqual(sorted(status for status, _ in results), [200, 409], results)
+        for body, (status, response) in zip(bodies, results, strict=True):
+            self.assertEqual(
+                request(self.api, SUBMISSION_ROUTE, query=f"submissionId={body['submissionId']}"),
+                (200, response),
+            )
+            self.assertEqual(self.storage_of(body["storageId"]) is not None, status == 200)
+        self.assertEqual(
+            self.configuration.active().revision_sequence, self.active.revision_sequence + 1
+        )
 
     def test_edit_projection_is_typed_secret_free_and_bound_to_active(self) -> None:
         status, projection = request(self.api, f"{SAVE_ROUTE}/source-storage/edit")

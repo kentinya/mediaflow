@@ -635,127 +635,6 @@ export function toSaveBody(
   };
 }
 
-const STORAGE_OPTION_DEFAULTS: Readonly<
-  Partial<
-    Record<StorageProviderType, Readonly<Record<string, StorageFieldValue>>>
-  >
-> = {
-  openlist: {
-    connectTimeout: "10",
-    requestTimeout: "60",
-    maxConcurrency: "4",
-    maxRetries: "2",
-    pageSize: "100",
-  },
-  smb: {
-    port: "445",
-    connectTimeout: "30",
-    operationTimeout: "60",
-    maxConcurrency: "4",
-  },
-  s3: {
-    connectTimeout: "10",
-    requestTimeout: "60",
-    maxConcurrency: "4",
-    forcePathStyle: false,
-    maxRetries: "2",
-    pageSize: "1000",
-    multipartThreshold: "67108864",
-    multipartPartSize: "16777216",
-  },
-  r2: {
-    connectTimeout: "10",
-    requestTimeout: "60",
-    maxConcurrency: "4",
-    forcePathStyle: false,
-    maxRetries: "2",
-    pageSize: "1000",
-    multipartThreshold: "67108864",
-    multipartPartSize: "16777216",
-  },
-  "s3-compatible": {
-    connectTimeout: "10",
-    requestTimeout: "60",
-    maxConcurrency: "4",
-    forcePathStyle: false,
-    maxRetries: "2",
-    pageSize: "1000",
-    multipartThreshold: "67108864",
-    multipartPartSize: "16777216",
-  },
-};
-
-function defaultOptionValue(
-  type: StorageProviderType,
-  field: StorageFieldSpec,
-): StorageFieldValue {
-  return (
-    STORAGE_OPTION_DEFAULTS[type]?.[field.key] ??
-    (field.kind === "boolean" ? null : "")
-  );
-}
-
-type StorageFormEffect = Pick<StorageFormModel, "values" | "unexposedOptions">;
-
-export function submittedStorageEffect(
-  candidate: StorageSaveCandidate,
-  source: StorageFormEffect | null,
-  copying: boolean,
-): StorageFormEffect {
-  const sameProvider = source?.values.type === candidate.type;
-  const fields = STORAGE_PROVIDER_FIELDS[candidate.type];
-  const exposed = new Set(fields.map((field) => field.key));
-  const options: Record<string, StorageFieldValue> = {};
-  for (const field of fields) {
-    const value = candidate.options[field.key];
-    options[field.key] =
-      value === undefined
-        ? sameProvider
-          ? (source.values.options[field.key] ??
-            (field.kind === "boolean" ? null : ""))
-          : defaultOptionValue(candidate.type, field)
-        : value === null
-          ? defaultOptionValue(candidate.type, field)
-          : typeof value === "number"
-            ? String(value)
-            : value;
-  }
-  const unexposedOptions = new Set(sameProvider ? source.unexposedOptions : []);
-  for (const [key, value] of Object.entries(candidate.options)) {
-    if (exposed.has(key)) continue;
-    if (value === null) unexposedOptions.delete(key);
-    else unexposedOptions.add(key);
-  }
-  return {
-    values: {
-      id: candidate.storageId,
-      name: candidate.name,
-      type: candidate.type,
-      rootPath: candidate.rootPath,
-      readOnly: candidate.readOnly,
-      enabled: !copying && candidate.enabled,
-      options,
-    },
-    unexposedOptions: [...unexposedOptions],
-  };
-}
-
-export function storageEffectIdentity({
-  values: { id, name, type, rootPath, readOnly, enabled, options },
-  unexposedOptions,
-}: StorageFormEffect): string {
-  return JSON.stringify([
-    id,
-    name,
-    type,
-    rootPath,
-    readOnly,
-    enabled,
-    STORAGE_PROVIDER_FIELDS[type].map(({ key }) => options[key] ?? null),
-    [...unexposedOptions].sort(),
-  ]);
-}
-
 // ---------------------------------------------------------------------------
 // Response normalization
 
@@ -834,6 +713,7 @@ export interface StorageFormModel {
   readonly activeRevisionId: string;
   readonly activeRevisionSequence: number;
   readonly activeDigest: string;
+  readonly storageDigest?: string;
 }
 
 function normalizeFormValues(source: Record<string, unknown>): {
@@ -913,6 +793,15 @@ export function normalizeStorageEditProjection(
   return {
     values,
     unexposedOptions: Object.keys(options).filter((key) => !exposed.has(key)),
+    ...(source.storageDigest === undefined
+      ? {}
+      : {
+          storageDigest: normalizeIdentityText(
+            source.storageDigest,
+            "storageDigest",
+            MAX_TOKEN,
+          ),
+        }),
     secretReadiness: readiness,
     activeRevisionId: normalizeIdentityText(
       active.revisionId,

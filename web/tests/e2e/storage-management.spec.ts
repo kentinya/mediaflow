@@ -1146,28 +1146,45 @@ test.describe("Storage management", () => {
     expect(versions).toEqual([2, 3]);
   });
 
-  test("copy failure names the dependency and stale copy has explicit review recovery", async ({
+  test("[Task64.2] duplicate Copy keeps input and verifies the current source on conflict", async ({
     page,
   }) => {
-    await resetStorage(page, "?copyFail=dependency");
+    await resetStorage(page);
     await connect(page);
     await openStorageManagement(page);
     const row = page.getByRole("row").filter({ hasText: "本地媒体" });
     await row.getByLabel(/更多操作/).click();
     await row.getByRole("menuitem", { name: "复制" }).click();
     const copy = page.getByRole("dialog", { name: "复制存储" });
-    await fillCopy(copy, "retained-stale-copy-recheck", "Retained Stale Copy");
+    await fillCopy(copy, "local-media", "Retained Stale Copy");
     await copy.getByRole("button", { name: "保存副本" }).click();
-    await expect(copy.getByText(/存储「Media target」/)).toBeVisible();
-    await expect(
-      copy.getByText(/找不到根目录，请核对路径和挂载/),
-    ).toBeVisible();
-    await expect(copy.getByText(/not_found/)).toHaveCount(0);
-    await expect(copy.getByText("retained-stale-copy-recheck")).toBeVisible();
+    await expect(copy.getByText(/该存储 ID 已存在/)).toBeVisible();
+    await copy.getByRole("button", { name: /基本信息/ }).click();
+    await fillCopy(copy, "retained-copy-recheck", "Retained Stale Copy");
 
-    await page.evaluate(async () => {
-      await fetch("/__test__/advance-storage-active", { method: "POST" });
+    const advanced = await page.evaluate(async () => {
+      const authority = await fetch("/api/storages").then((response) =>
+        response.json(),
+      );
+      const response = await fetch("/api/storages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storageId: "other-writer",
+          name: "Other Writer",
+          type: "local",
+          rootPath: "/media/other-writer",
+          enabled: true,
+          readOnly: false,
+          options: {},
+          expectedRevisionId: authority.active.revisionId,
+          expectedVersion: authority.active.revisionSequence,
+          expectedDigest: authority.active.digest,
+        }),
+      });
+      return response.status;
     });
+    expect(advanced).toBe(200);
     await copy.getByRole("button", { name: "保存副本" }).click();
     await expect(copy.getByText(/复制源或当前 Active 已变化/)).toBeVisible();
     await expect(copy.getByRole("button", { name: "保存副本" })).toBeDisabled();
@@ -1194,7 +1211,7 @@ test.describe("Storage management", () => {
     await expect(
       copy.getByText("Retained Stale Copy", { exact: true }),
     ).toBeVisible();
-    await expect(copy.getByText("retained-stale-copy-recheck")).toBeVisible();
+    await expect(copy.getByText("retained-copy-recheck")).toBeVisible();
     expect(writes).toEqual([]);
   });
 
@@ -2383,10 +2400,10 @@ test.describe("Storage management", () => {
     expect(options.pageSize).toBeUndefined();
   });
 
-  test("a failed Save keeps correctable input and the prior Active state", async ({
+  test("[Task64.2] a failed Save keeps correctable input and the prior Active state", async ({
     page,
   }) => {
-    await resetStorage(page, "?saveFail=check");
+    await resetStorage(page, "?saveFail=persistence");
     const posts: number[] = [];
     page.on("request", (request) => {
       if (
@@ -2408,13 +2425,10 @@ test.describe("Storage management", () => {
     const saveLayer = drawer.locator(".mf-storage-save-layer");
     await expect(saveLayer).toBeVisible();
     await expect(saveLayer).toContainText("保存失败");
-    await expect(saveLayer).toContainText("原配置仍在使用，输入已保留");
-    await expect(saveLayer).toContainText(
-      "请检查挂载、访问权限或连接配置，修正后再保存",
-    );
+    await expect(saveLayer).toContainText("请检查配置存储健康状态后重试");
     await expect(
       drawer.getByRole("button", { name: "保存", exact: true }),
-    ).toHaveText("保存");
+    ).toHaveAttribute("aria-label", "保存");
     await expect(
       drawer.getByRole("button", { name: "保存", exact: true }),
     ).toBeEnabled();
@@ -2457,10 +2471,10 @@ test.describe("Storage management", () => {
       height: 520,
     },
   ] as const) {
-    test(`storage feedback keeps the ${scenario.name} card and its confirmation in place`, async ({
+    test(`[Task64.2] storage feedback keeps the ${scenario.name} card and its confirmation in place`, async ({
       page,
     }) => {
-      await resetStorage(page, "?saveFail=check");
+      await resetStorage(page, "?saveFail=persistence");
       await page.setViewportSize({
         width: scenario.width,
         height: scenario.height,
@@ -2513,8 +2527,9 @@ test.describe("Storage management", () => {
         drawer.evaluate((dialog, label) => {
           const buttons = [...dialog.querySelectorAll("footer button")];
           const primary =
-            buttons.find((button) => button.textContent?.trim() === label) ??
-            buttons[buttons.length - 1];
+            buttons.find(
+              (button) => button.getAttribute("aria-label") === label,
+            ) ?? buttons[buttons.length - 1];
           const box = dialog.getBoundingClientRect();
           const body = dialog.querySelector(".mf-files-drawer-body");
           const summary = dialog.querySelector(".mf-files-drawer-summary");
@@ -2523,7 +2538,7 @@ test.describe("Storage management", () => {
           const formTop = body?.getBoundingClientRect().top ?? 0;
           const summaryBox = summary?.getBoundingClientRect();
           return {
-            label: primary.textContent?.trim() ?? null,
+            label: primary.getAttribute("aria-label"),
             width: Math.round(primary.getBoundingClientRect().width),
             color: getComputedStyle(primary).color,
             background: getComputedStyle(primary).backgroundColor,
@@ -2547,6 +2562,11 @@ test.describe("Storage management", () => {
         .click();
       await requestArrived;
       const pending = await geometry();
+      const working = drawer.getByRole("button", { name: "正在保存" });
+      await expect(working).toHaveAttribute("aria-busy", "true");
+      expect({ ...(await geometry()), label: scenario.primary }).toEqual(
+        before,
+      );
       release();
       const failure = drawer.locator(".mf-storage-save-layer");
       await expect(failure).toBeVisible();
@@ -2642,7 +2662,7 @@ test.describe("Storage management", () => {
     "copy",
     "edit without motion",
   ] as const) {
-    test(`storage feedback waits for the ${action} save exit before highlighting`, async ({
+    test(`[Task64.2] storage feedback waits for the ${action} save exit before highlighting`, async ({
       page,
     }) => {
       const adding = action === "add";
@@ -2752,9 +2772,9 @@ test.describe("Storage management", () => {
       const backdrop = page.locator(
         ".mf-modal-layer-exiting > .mf-modal-backdrop",
       );
-      await expect(toast).toBeVisible();
       expect((await readback).ok()).toBe(true);
       if (!reducedMotion) {
+        await expect(toast).toHaveCount(0);
         // Longer than the previous 160ms timeout, while the animation is paused.
         await page.waitForTimeout(250);
         await expect(backdrop).toHaveCSS("opacity", "1");
@@ -2772,7 +2792,7 @@ test.describe("Storage management", () => {
     });
   }
 
-  test("storage feedback highlights the published row after a held list reread", async ({
+  test("[Task64.2] storage feedback highlights the published row after a held list reread", async ({
     page,
   }) => {
     await resetStorage(page);
@@ -2858,7 +2878,7 @@ test.describe("Storage management", () => {
     await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
   });
 
-  test("storage feedback retries only the list read after a failed reread", async ({
+  test("[Task64.2] storage feedback retries only the list read after a failed reread", async ({
     page,
   }) => {
     // The reported journey: from the last page of a legal over-limit list at
@@ -3042,7 +3062,7 @@ test.describe("Storage management", () => {
     await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
   });
 
-  test("a stale Active rejection asks for a refresh instead of overwriting", async ({
+  test("[Task64.2] a stale Active rejection asks for a refresh instead of overwriting", async ({
     page,
   }) => {
     await resetStorage(page);
@@ -3059,9 +3079,29 @@ test.describe("Storage management", () => {
 
     // Another writer publishes a successor Active while this candidate is
     // being reviewed, so the captured identity is now stale.
-    await page.evaluate(async () => {
-      await fetch("/__test__/advance-storage-active", { method: "POST" });
+    const advanced = await page.evaluate(async () => {
+      const authority = await fetch("/api/storages").then((response) =>
+        response.json(),
+      );
+      const response = await fetch("/api/storages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storageId: "other-writer",
+          name: "Other Writer",
+          type: "local",
+          rootPath: "/media/other-writer",
+          enabled: true,
+          readOnly: false,
+          options: {},
+          expectedRevisionId: authority.active.revisionId,
+          expectedVersion: authority.active.revisionSequence,
+          expectedDigest: authority.active.digest,
+        }),
+      });
+      return response.status;
     });
+    expect(advanced).toBe(200);
     await drawer.getByRole("button", { name: "保存并激活" }).click();
 
     await expect(
@@ -3072,7 +3112,6 @@ test.describe("Storage management", () => {
       drawer.getByRole("button", { name: "保存并激活" }),
     ).toBeDisabled();
     await drawer.getByRole("button", { name: "重新读取" }).click();
-    await expect(drawer.getByText(/已核实当前存储/)).toBeVisible();
     await expect(
       drawer.getByRole("button", { name: "保存并激活" }),
     ).toBeEnabled();
@@ -3099,7 +3138,7 @@ test.describe("Storage management", () => {
     ).toBeVisible();
   });
 
-  test("an unknown Add closes without requiring manual verification", async ({
+  test("[Task64.2] an unknown Add closes without requiring manual verification", async ({
     page,
   }) => {
     await resetStorage(page, "?saveFail=unknown");
@@ -3117,11 +3156,11 @@ test.describe("Storage management", () => {
     await page.getByRole("button", { name: "+ 添加存储" }).click();
     const drawer = storageDrawer(page);
     await fillLocalAdd(drawer, "local-unknown", "/media/unknown", "未知结果");
+    await page.clock.install();
     await drawer.getByRole("button", { name: "保存" }).click();
+    await page.clock.fastForward(8100);
 
-    await expect(
-      page.getByText("结果暂未确认，请刷新页面核对。"),
-    ).toBeVisible();
+    await expect(page.getByText("操作超时，请以实际页面为准")).toBeVisible();
     await expect(drawer).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "核实当前状态" }),

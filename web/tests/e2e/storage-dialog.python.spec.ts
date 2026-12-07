@@ -300,7 +300,7 @@ test("[Task63.5] SMB saves without credentials and View reports their absence", 
   expect(checks).toHaveLength(1);
 });
 
-test("[Task63.2] editing a referenced Storage cannot disable it", async ({
+test("[Task63.2][Task64.2] editing a referenced Storage cannot disable it", async ({
   page,
 }) => {
   await openStorage(page);
@@ -367,7 +367,7 @@ test("keeps Add and Edit rail and one form viewport aligned at both widths", asy
   await expect(editTrigger).toBeFocused();
 });
 
-test("keeps in-flight Add and Edit cards open on backdrop clicks", async ({
+test("[Task64.2] keeps in-flight Add and Edit cards open on backdrop clicks", async ({
   page,
 }) => {
   const commands: string[] = [];
@@ -410,17 +410,10 @@ test("keeps in-flight Add and Edit cards open on backdrop clicks", async ({
   const addPrimaryBox = await addPrimary.boundingBox();
   await addPrimary.click();
   await addRequestStarted;
-  await expect(addCard).toHaveAttribute("aria-busy", "true");
-  // The in-flight action keeps its own text and width and stays readable; only
-  // the existing duplicate-submit gate applies.
-  await expect(addCard.getByRole("button", { name: "保存" })).toBeVisible();
-  await expect(addCard.getByRole("button", { name: "保存" })).toBeDisabled();
-  await expect(
-    addCard.getByRole("button", { name: "保存", exact: true }),
-  ).toHaveText("保存");
-  const addPrimaryAfter = await addCard
-    .getByRole("button", { name: "保存" })
-    .boundingBox();
+  await expect(addPrimary).toBeDisabled();
+  const workingAdd = addCard.getByRole("button", { name: "正在保存" });
+  await expect(workingAdd).toHaveAttribute("aria-busy", "true");
+  const addPrimaryAfter = await workingAdd.boundingBox();
   expect(Math.round(addPrimaryAfter?.width ?? 0)).toBe(
     Math.round(addPrimaryBox?.width ?? 1),
   );
@@ -476,16 +469,10 @@ test("keeps in-flight Add and Edit cards open on backdrop clicks", async ({
   const editPrimaryBox = await editPrimary.boundingBox();
   await editPrimary.click();
   await editRequestStarted;
-  await expect(editCard).toHaveAttribute("aria-busy", "true");
-  await expect(
-    editCard.getByRole("button", { name: "保存并激活" }),
-  ).toBeDisabled();
-  await expect(
-    editCard.getByRole("button", { name: "保存并激活", exact: true }),
-  ).toHaveText("保存并激活");
-  const editPrimaryAfter = await editCard
-    .getByRole("button", { name: "保存并激活" })
-    .boundingBox();
+  await expect(editPrimary).toBeDisabled();
+  const workingEdit = editCard.getByRole("button", { name: "正在保存" });
+  await expect(workingEdit).toHaveAttribute("aria-busy", "true");
+  const editPrimaryAfter = await workingEdit.boundingBox();
   expect(Math.round(editPrimaryAfter?.width ?? 0)).toBe(
     Math.round(editPrimaryBox?.width ?? 1),
   );
@@ -532,7 +519,9 @@ test("keeps in-flight Add and Edit cards open on backdrop clicks", async ({
   });
   await duplicateCard.getByRole("button", { name: "保存" }).click();
   await duplicateRequestStarted;
-  await expect(duplicateCard).toHaveAttribute("aria-busy", "true");
+  await expect(
+    duplicateCard.getByRole("button", { name: "保存", exact: true }),
+  ).toBeDisabled();
   await expect(
     duplicateCard.getByRole("button", { name: "取消" }),
   ).toBeDisabled();
@@ -549,11 +538,12 @@ test("keeps in-flight Add and Edit cards open on backdrop clicks", async ({
     postsBeforeDuplicate + 1,
   );
   await duplicateCard.getByRole("button", { name: "取消" }).click();
+  await page.getByRole("button", { name: "放弃并关闭" }).click();
   await expect(duplicateCard).toHaveCount(0);
   await page.unroute(/\/api\/storages$/);
 });
 
-test("storage feedback keeps a duplicate rejection inside the card and preserves the input", async ({
+test("[Task64.2] storage feedback keeps a duplicate rejection inside the card and preserves the input", async ({
   page,
 }) => {
   await openStorage(page);
@@ -593,6 +583,7 @@ test("storage feedback keeps a duplicate rejection inside the card and preserves
   await expect(form.getByLabel("名称 *")).toHaveValue("重复存储卡");
   await expect(form.getByLabel("存储 ID *")).toHaveValue("ui-card-dup");
   await form.getByRole("button", { name: "取消" }).click();
+  await page.getByRole("button", { name: "放弃并关闭" }).click();
   await expect(form).toHaveCount(0);
 
   // The earlier row settled and no longer carries the mark.
@@ -640,7 +631,7 @@ test("unfiltered inventory keeps the last page returnable and starts no family r
   }
 });
 
-test("automatically verifies real Add, Edit and Copy when their HTTP replies are missing", async ({
+test("[Task64.2] verifies the original Add, Edit and Copy when HTTP replies are missing", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -677,12 +668,8 @@ test("automatically verifies real Add, Edit and Copy when their HTTP replies are
     });
   }
   const expectVerified = async (currentName: string) => {
-    await expect(
-      page.getByText(`已核对：当前配置中「${currentName}」与本次保存一致。`),
-    ).toBeVisible();
-    await expect(page.getByText("结果暂未确认，请刷新页面核对。")).toHaveCount(
-      0,
-    );
+    await expect(page.getByText("已核对：本次提交已生效。")).toBeVisible();
+    await expect(page.getByText("操作超时，请以实际页面为准")).toHaveCount(0);
     await expect(
       page.getByRole("row").filter({ hasText: currentName }),
     ).toHaveCount(1);
@@ -2811,4 +2798,147 @@ test("[Task64.1] aligns View and Lifecycle card surfaces to the reference across
     }
   }
   expect(writesAfterCreate).toEqual([]);
+});
+
+test("[Task64.2] a missing duplicate reply retains the original input from its receipt", async ({
+  page,
+}) => {
+  await openStorage(page);
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  await fillLocalCard(page, {
+    id: "source-storage",
+    name: "未发布的重复存储",
+    rootPath: "/tmp",
+  });
+  let dispatched = 0;
+  await page.route("**/api/storages", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    dispatched += 1;
+    const response = await route.fetch();
+    expect(response.status()).toBe(409);
+    await route.abort("connectionreset");
+  });
+  const form = card(page, "添加存储");
+  await form.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(form.getByText(/该存储 ID 已存在/)).toBeVisible();
+  await expect(form.getByText("未发布的重复存储")).toBeVisible();
+  await expect(
+    page.getByRole("row").filter({ hasText: "未发布的重复存储" }),
+  ).toHaveCount(0);
+  expect(dispatched).toBe(1);
+});
+
+test("[Task64.2] timeout stops the old receipt, and a later explicit save wins the same Active", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openStorage(page);
+  const id = "native-timeout-race";
+  const openAdd = async (name: string) => {
+    await page.getByRole("button", { name: "+ 添加存储" }).click();
+    await fillLocalCard(page, { id, name, rootPath: "/tmp" });
+    return card(page, "添加存储");
+  };
+  const writes: { submissionId: string; expectedRevisionId: string }[] = [];
+  let releaseOld = () => {};
+  const held = new Promise<void>((resolve) => {
+    releaseOld = resolve;
+  });
+  let oldStatus: number | undefined;
+  let receiptReads = 0;
+  await page.route(
+    "**/api/operations/storage-management/submission?*",
+    async (route) => {
+      receiptReads += 1;
+      // A missing receipt read cannot establish what the write did.
+      await route.abort("connectionreset");
+    },
+  );
+  await page.route("**/api/storages", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    writes.push(route.request().postDataJSON());
+    if (writes.length !== 1) return route.continue();
+    await held;
+    const response = await route.fetch();
+    oldStatus = response.status();
+    await route.fulfill({ response });
+  });
+  const old = await openAdd("旧在途提交");
+  await page.clock.install();
+  await old.getByRole("button", { name: "保存", exact: true }).click();
+  await expect.poll(() => receiptReads).toBeGreaterThan(0);
+  await page.clock.fastForward(8100);
+  await expect(old).toHaveCount(0);
+  await expect(page.getByText("操作超时，请以实际页面为准")).toBeVisible();
+  const oldReads = receiptReads;
+
+  try {
+    const fresh = await openAdd("新显式提交");
+    expect(writes).toHaveLength(1);
+    await fresh.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      page.getByRole("row").filter({ hasText: "新显式提交" }),
+    ).toBeVisible();
+    expect(writes).toHaveLength(2);
+    expect(writes[0].submissionId).not.toBe(writes[1].submissionId);
+    expect(writes[0].expectedRevisionId).toBe(writes[1].expectedRevisionId);
+  } finally {
+    releaseOld();
+  }
+  await expect.poll(() => oldStatus).toBe(409);
+  await expect(
+    page.getByRole("row").filter({ hasText: "旧在途提交" }),
+  ).toHaveCount(0);
+  await page.reload();
+  await expect(
+    page.getByRole("row").filter({ hasText: "新显式提交" }),
+  ).toBeVisible();
+  await page.clock.fastForward(2000);
+  expect(receiptReads).toBe(oldReads);
+  expect(writes).toHaveLength(2);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("操作超时，请以实际页面为准")).toHaveCount(0);
+});
+
+test("[Task64.2] real signed-out Save restores only the same administrator input after sign-in", async ({
+  page,
+}) => {
+  await openStorage(page);
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  await fillLocalCard(page, {
+    id: "native-save-reauth",
+    name: "登录恢复输入",
+    rootPath: "/tmp",
+  });
+  const form = card(page, "添加存储");
+  let writes = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/api/storages"))
+      writes += 1;
+  });
+  const expired = await page.request.post("/api/auth/logout", {
+    data: {},
+    headers: { Origin: new URL(page.url()).origin },
+  });
+  expect(expired.ok()).toBe(true);
+  const response = page.waitForResponse(
+    (reply) =>
+      reply.request().method() === "POST" &&
+      reply.url().endsWith("/api/storages"),
+  );
+  await form.getByRole("button", { name: "保存", exact: true }).click();
+  expect((await response).status()).toBe(401);
+  await page.getByRole("link", { name: /sign in again/i }).click();
+  await submitSignIn(page, "admin");
+  await expect(form.getByText("登录恢复输入")).toBeVisible();
+  const save = form.getByRole("button", { name: "保存", exact: true });
+  await expect(save).toBeDisabled();
+  await form.getByRole("button", { name: "重新读取" }).click();
+  await expect(save).toBeEnabled();
+  expect(writes).toBe(1);
+  await save.click();
+  await expect(
+    page.getByRole("row").filter({ hasText: "登录恢复输入" }),
+  ).toBeVisible();
+  expect(writes).toBe(2);
 });

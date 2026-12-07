@@ -119,6 +119,7 @@ from mediaflow.application.storage_browser import (
     RuntimeFilesBrowserService,
     StorageBrowserError,
 )
+from mediaflow.application.storage_submission import StorageSubmission
 from mediaflow.application.system_settings import (
     SystemSettingsService,
     SystemSettingsValidationError,
@@ -1807,6 +1808,16 @@ class MediaFlowApi:
             and len(parts) >= 5
             and parts[4] in RULE_WORKSPACE_FAMILIES
         )
+        storage_form_route = parts[:2] == ["api", "storages"] and (
+            (method == "POST" and (len(parts) == 2 or (len(parts) == 4 and parts[3] == "copy")))
+            or (method == "PUT" and len(parts) == 3)
+        )
+        storage_submission_route = method == "GET" and parts == [
+            "api",
+            "operations",
+            "storage-management",
+            "submission",
+        ]
         automation_definition_route = parts[:3] == [
             "api",
             "automation",
@@ -1865,6 +1876,8 @@ class MediaFlowApi:
         resource_library_save_route = parts == ["api", "resource-libraries"] and method == "POST"
         if (
             not recognition_submission_route
+            and not storage_form_route
+            and not storage_submission_route
             and self._is_management_only_setup()
             and self._is_workflow_producing_route(method, parts)
             and not resource_library_save_route
@@ -1875,6 +1888,8 @@ class MediaFlowApi:
             not configuration_route
             and not recognition_submission_route
             and not policy_submission_route
+            and not storage_form_route
+            and not storage_submission_route
             and not management_readiness_route
             and not automation_definition_route
             and not task_read_route
@@ -5037,6 +5052,11 @@ class MediaFlowApi:
                     ),
                 },
             )
+        if storage_form_route:
+            action = "edit" if method == "PUT" else "copy" if len(parts) == 4 else "add"
+            return self._storage_form_write(
+                start_response, principal, environ, action, parts[2] if len(parts) > 2 else None
+            )
         if (
             len(parts) == 4
             and parts[:2] == ["api", "storages"]
@@ -5060,7 +5080,7 @@ class MediaFlowApi:
         if (
             len(parts) == 4
             and parts[:2] == ["api", "storages"]
-            and parts[3] in {"copy", "enable", "disable"}
+            and parts[3] in {"enable", "disable"}
             and method == "POST"
         ):
             self._require_empty_query(environ, "Storage lifecycle command")
@@ -5075,66 +5095,22 @@ class MediaFlowApi:
                 )
             document = self._document(environ)
             required = {"expectedRevisionId", "expectedVersion", "expectedDigest"}
-            action = parts[3]
-            if action == "copy":
-                legacy_copy_fields = required | {"newStorageId", "name"}
-                candidate_copy_fields = required | {"candidate"}
-                if set(document) not in {
-                    frozenset(legacy_copy_fields),
-                    frozenset(candidate_copy_fields),
-                }:
-                    raise ValueError(
-                        "Storage copy accepts a complete candidate or newStorageId and name, "
-                        "with the exact Active identity"
-                    )
-                copy_candidate = document.get("candidate")
-                if copy_candidate is not None and not isinstance(copy_candidate, dict):
-                    raise ValueError("Storage copy candidate must be an object")
-
-                def command(callback):
-                    return self._configuration_objects.copy_storage_checked(
-                        parts[2],
-                        new_storage_id=document.get("newStorageId"),
-                        new_name=document.get("name"),
-                        form_candidate=copy_candidate,
-                        actor=principal.principal_id,
-                        before_publish=callback,
-                        expected_revision_id=document["expectedRevisionId"],
-                        expected_version=document["expectedVersion"],
-                        expected_digest=document["expectedDigest"],
-                    )
-
-                result_id = None
-            else:
-                if set(document) != required | {"enabled"}:
-                    raise ValueError(
-                        "Storage state change requires enabled and exact Active identity"
-                    )
-
-                def command(callback):
-                    return self._configuration_objects.set_storage_enabled_checked(
-                        parts[2],
-                        enabled=document["enabled"],
-                        actor=principal.principal_id,
-                        before_publish=callback,
-                        expected_revision_id=document["expectedRevisionId"],
-                        expected_version=document["expectedVersion"],
-                        expected_digest=document["expectedDigest"],
-                    )
-
-                result_id = parts[2]
+            if set(document) != required | {"enabled"}:
+                raise ValueError("Storage state change requires enabled and exact Active identity")
             prepared: list[_ApiRuntimeBinding] = []
             with self._runtime_binding_lock:
                 self._refresh_configuration_binding_locked()
-                revision = command(
-                    lambda rev: prepared.append(self._prepare_storage_binding_for_revision(rev))
+                revision = self._configuration_objects.set_storage_enabled_checked(
+                    parts[2],
+                    enabled=document["enabled"],
+                    actor=principal.principal_id,
+                    before_publish=lambda rev: prepared.append(
+                        self._prepare_storage_binding_for_revision(rev)
+                    ),
+                    expected_revision_id=document["expectedRevisionId"],
+                    expected_version=document["expectedVersion"],
+                    expected_digest=document["expectedDigest"],
                 )
-                if result_id is None:
-                    result_id = (
-                        copy_candidate["storageId"]
-                        if copy_candidate is not None
-                        else document["newStorageId"]
-                    )
                 if len(prepared) != 1:
                     raise ResourceLibrarySaveError(
                         "storage_runtime_failed",
@@ -5145,7 +5121,7 @@ class MediaFlowApi:
                         next_action="refresh the current Active configuration and retry",
                     )
                 self._publish_runtime_binding(prepared[0])
-            return self._storage_save_response(start_response, revision, result_id)
+            return self._storage_save_response(start_response, revision, parts[2])
         if len(parts) == 3 and parts[:2] == ["api", "storages"] and method == "DELETE":
             self._require_empty_query(environ, "Storage removal")
             self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
@@ -5196,70 +5172,6 @@ class MediaFlowApi:
                     ),
                 },
             )
-        if len(parts) == 3 and parts[:2] == ["api", "storages"] and method == "PUT":
-            self._require_empty_query(environ, "Storage edit")
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            document = self._document(environ)
-            allowed = {
-                "storageId",
-                "name",
-                "type",
-                "rootPath",
-                "readOnly",
-                "enabled",
-                "options",
-                "expectedRevisionId",
-                "expectedVersion",
-                "expectedDigest",
-            }
-            # The ID is immutable after creation: an Edit may only address the
-            # Active Storage it opened, never publish a re-identified object.
-            if set(document) != allowed or document["storageId"] != parts[2]:
-                raise ValueError("Storage edit requires immutable matching ID and Active identity")
-            candidate = {
-                "id": parts[2],
-                "name": document["name"],
-                "type": document["type"],
-                "rootPath": document["rootPath"],
-                "readOnly": document["readOnly"],
-                "enabled": document["enabled"],
-                "options": document["options"],
-            }
-            prepared: list[_ApiRuntimeBinding] = []
-            with self._runtime_binding_lock:
-                self._refresh_configuration_binding_locked()
-                try:
-                    revision = self._configuration_objects.save_storage(
-                        candidate,
-                        actor=principal.principal_id,
-                        before_publish=lambda rev: prepared.append(
-                            self._prepare_storage_binding_for_revision(rev)
-                        ),
-                        expected_revision_id=document["expectedRevisionId"],
-                        expected_version=document["expectedVersion"],
-                        expected_digest=document["expectedDigest"],
-                        edit=True,
-                    )
-                except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                    self._refresh_configuration_binding_locked()
-                    raise
-                if len(prepared) != 1:
-                    raise ResourceLibrarySaveError(
-                        "storage_runtime_failed",
-                        "the successor runtime binding was not prepared; the previous Active "
-                        "remains in use",
-                        status=503,
-                    )
-                self._publish_runtime_binding(prepared[0])
-            return self._storage_save_response(start_response, revision, parts[2])
         if parts == ["api", "storages"] and method == "GET":
             self._require_empty_query(environ, "Storage form authority")
             self._require(principal, ApiPermission.READ)
@@ -5273,82 +5185,6 @@ class MediaFlowApi:
             return self._response(
                 start_response, 200, self._configuration_objects.storage_form_authority()
             )
-        if parts == ["api", "storages"] and method == "POST":
-            self._require_empty_query(environ, "Storage Save")
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            document = self._document(environ)
-            allowed = {
-                "storageId",
-                "name",
-                "type",
-                "rootPath",
-                "readOnly",
-                "enabled",
-                "options",
-                "expectedRevisionId",
-                "expectedVersion",
-                "expectedDigest",
-            }
-            if set(document) != allowed:
-                raise ValueError(
-                    "Storage Save requires only storageId, name, type, rootPath, readOnly, "
-                    "enabled, options, and exact Active identity"
-                )
-            candidate = {
-                "id": document["storageId"],
-                "name": document["name"],
-                "type": document["type"],
-                "rootPath": document["rootPath"],
-                "readOnly": document["readOnly"],
-                "enabled": document["enabled"],
-                "options": document["options"],
-            }
-            prepared: list[_ApiRuntimeBinding] = []
-            with self._runtime_binding_lock:
-                # Pin the process to the same save-time Active before any
-                # successor work begins.  A failed Save must leave a usable
-                # old binding, while a competing winner can be refreshed
-                # explicitly below if publication loses the race.
-                self._refresh_configuration_binding_locked()
-
-                def before_publish(revision) -> None:
-                    prepared.append(self._prepare_storage_binding_for_revision(revision))
-
-                try:
-                    revision = self._configuration_objects.save_storage(
-                        candidate,
-                        actor=principal.principal_id,
-                        before_publish=before_publish,
-                        expected_revision_id=document["expectedRevisionId"],
-                        expected_version=document["expectedVersion"],
-                        expected_digest=document["expectedDigest"],
-                    )
-                except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                    # The repository has authoritative concurrency fencing;
-                    # if another Active won, make this process consume that
-                    # winner before returning the stale/conflict result.
-                    self._refresh_configuration_binding_locked()
-                    raise
-                if len(prepared) != 1:
-                    raise ResourceLibrarySaveError(
-                        "storage_runtime_failed",
-                        "the successor runtime binding was not prepared; the previous Active "
-                        "remains in use",
-                        status=503,
-                        revision_id=revision.revision_id,
-                        durable_state="active_preserved",
-                        next_action="refresh the current Active configuration and retry Save",
-                    )
-                self._publish_runtime_binding(prepared[0])
-            return self._storage_save_response(start_response, revision, candidate["id"])
         if parts == ["api", "system", "status"]:
             if method != "GET":
                 return self._error(start_response, 405, "method_not_allowed", "GET required")
@@ -8615,6 +8451,8 @@ class MediaFlowApi:
             # Storage IDs in audit evidence.
             if len(parts) == 4 and parts[3] == "inventory":
                 return "/api/operations/storage-management/inventory"
+            if parts[3:] == ["submission"]:
+                return "/api/operations/storage-management/submission"
             if len(parts) == 5 and parts[3] == "storage":
                 return "/api/operations/storage-management/storage/{id}"
             if len(parts) == 6 and parts[3] == "storage" and parts[5] == "check":
@@ -17043,6 +16881,147 @@ class MediaFlowApi:
     # route here scans recursively, calls a Metadata Provider, creates
     # Jobs/Tasks, mutates Storage or claims write capability from a read.
 
+    def _storage_form_write(self, start_response, principal, environ, action, addressed_id):
+        self._require_empty_query(
+            environ,
+            {"add": "Storage Save", "edit": "Storage edit", "copy": "Storage lifecycle command"}[
+                action
+            ],
+        )
+        self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
+        self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
+        objects = self._configuration_objects
+        managed = self._configuration_service
+        if objects is None or managed is None:
+            return self._error(
+                start_response,
+                503,
+                "service_unavailable",
+                "managed configuration object service is unavailable",
+            )
+        document = self._document(environ)
+        submission = None
+        context = {}
+        if "submissionId" in document:
+            submission = StorageSubmission(principal.principal_id, document.pop("submissionId"))
+            context = submission.context(
+                {"action": action, "addressedId": addressed_id, "command": document}
+            )
+            result = submission.read(managed, request_digest=context["requestDigest"])
+            if result["state"] != "UNRESOLVED":
+                return self._storage_submission_response(start_response, submission, result)
+
+        prepared: list[_ApiRuntimeBinding] = []
+
+        def before_publish(revision):
+            prepared.append(self._prepare_storage_binding_for_revision(revision))
+
+        try:
+            authority_fields = {"expectedRevisionId", "expectedVersion", "expectedDigest"}
+            fields = {"name", "type", "rootPath", "readOnly", "enabled", "options"}
+            if action == "copy":
+                if document.keys() == authority_fields | {"candidate"}:
+                    if not isinstance(document["candidate"], dict):
+                        raise ValueError("Storage copy candidate must be an object")
+                    candidate = {"form_candidate": document["candidate"]}
+                elif document.keys() == authority_fields | {"newStorageId", "name"}:
+                    candidate = {
+                        "new_storage_id": document["newStorageId"],
+                        "new_name": document["name"],
+                    }
+                else:
+                    raise ValueError(
+                        "Storage copy accepts a complete candidate or newStorageId and name, "
+                        "with the exact Active identity"
+                    )
+            else:
+                if document.keys() != authority_fields | fields | {"storageId"} or (
+                    action == "edit" and document["storageId"] != addressed_id
+                ):
+                    raise ValueError(
+                        "Storage edit requires immutable matching ID and Active identity"
+                        if action == "edit"
+                        else "Storage Save requires only storageId, name, type, rootPath, "
+                        "readOnly, enabled, options, and exact Active identity"
+                    )
+                candidate = {"id": document["storageId"], **{key: document[key] for key in fields}}
+
+            options = dict(
+                actor=principal.principal_id,
+                before_publish=before_publish,
+                expected_revision_id=document["expectedRevisionId"],
+                expected_version=document["expectedVersion"],
+                expected_digest=document["expectedDigest"],
+            )
+            if submission is not None:
+                options.update(audit_id=submission.audit_id, audit_metadata=context)
+            with self._runtime_binding_lock:
+                self._refresh_configuration_binding_locked()
+                try:
+                    if action == "copy":
+                        revision = objects.copy_storage_checked(
+                            addressed_id, **candidate, **options
+                        )
+                    else:
+                        revision = objects.save_storage(candidate, edit=action == "edit", **options)
+                except (ConfigurationActivationConflict, ConfigurationVersionConflict):
+                    self._refresh_configuration_binding_locked()
+                    raise
+                self._publish_runtime_binding(prepared[0])
+        except Exception as error:
+            if submission is None:
+                raise
+            failure = self._storage_submission_refusal(error, publication_started=bool(prepared))
+            result = (
+                submission.refuse(managed, context, failure)
+                if failure is not None
+                else submission.read(managed, request_digest=context["requestDigest"])
+            )
+            return self._storage_submission_response(start_response, submission, result)
+
+        if submission is not None:
+            result = submission.read(managed, request_digest=context["requestDigest"])
+            return self._storage_submission_response(start_response, submission, result)
+        if action == "copy":
+            storage_id = (
+                document["candidate"]["storageId"]
+                if "candidate" in document
+                else document["newStorageId"]
+            )
+        else:
+            storage_id = document["storageId"]
+        return self._storage_save_response(start_response, revision, storage_id)
+
+    @staticmethod
+    def _storage_submission_refusal(error, *, publication_started):
+        if isinstance(error, (ConfigurationActivationConflict, ConfigurationVersionConflict)):
+            return {"code": "configuration_version_conflict", "status": 409}
+        if publication_started:
+            return None
+        if isinstance(error, ResourceLibrarySaveError):
+            failure = {"code": error.code, "status": error.status}
+            if error.code == "storage_disable_referenced":
+                failure["nextAction"] = error.next_action
+            return failure
+        if isinstance(error, RuntimeSnapshotUnavailable):
+            reason = (
+                "active_unavailable"
+                if error.reason == "active_missing" and error.revision_id is not None
+                else error.reason
+            )
+            return {"code": "configuration_unavailable", "status": 503, "reason": reason}
+        if isinstance(error, ValueError):
+            return {"code": "invalid_request", "status": 400}
+        return None
+
+    def _storage_submission_response(self, start_response, submission, result):
+        status = {"COMMITTED": 200, "MISMATCH": 409, "UNRESOLVED": 503}.get(result["state"])
+        if status is None:
+            status = result["failure"]["status"]
+        return self._response(
+            start_response, status, {**result, "submissionId": submission.submission_id}
+        )
+
     def _storage_operations_projection(
         self,
         parts: list[str],
@@ -17053,6 +17032,24 @@ class MediaFlowApi:
     ):
         if len(parts) == 2:
             return self._error(start_response, 404, "not_found", "route was not found")
+        if parts[3:] == ["submission"]:
+            if method != "GET":
+                return self._error(start_response, 405, "method_not_allowed", "GET required")
+            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
+            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
+            query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
+            if query.keys() != {"submissionId"} or len(query["submissionId"]) != 1:
+                raise ValueError("Storage receipt requires one submissionId")
+            submission = StorageSubmission(principal.principal_id, query["submissionId"][0])
+            managed = self._configuration_service
+            if managed is None:
+                return self._error(
+                    start_response, 503, "service_unavailable", "configuration unavailable"
+                )
+            result = submission.read(managed)
+            return self._response(
+                start_response, 200, {**result, "submissionId": submission.submission_id}
+            )
         if parts[2] == "storage-management" and len(parts) == 4 and parts[3] == "inventory":
             if method != "GET":
                 return self._error(start_response, 405, "method_not_allowed", "GET required")

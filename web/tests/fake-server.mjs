@@ -6731,7 +6731,34 @@ function storageSaveSuccess(state, storage, record) {
   };
 }
 
+function storageFormResult(res, state, token, status, receipt) {
+  const submissionId = res.storageSubmissionId;
+  const document = { ...receipt, submissionId };
+  state.formReceipts ??= new Map();
+  state.formReceipts.set(`${token}:${submissionId}`, document);
+  sendJson(res, status, document);
+}
+
+function storageFormSuccess(res, state, token, result) {
+  if (!res.storageSubmissionId) return sendJson(res, 200, result);
+  storageFormResult(res, state, token, 200, {
+    state: "COMMITTED",
+    revisionId: result.active.revisionId,
+    revisionSequence: result.active.revisionSequence,
+  });
+}
+
 function storageRejected(res, status, code, message, details) {
+  if (
+    res.storageSubmissionId &&
+    (status < 500 || code === "storage_persistence_failed")
+  ) {
+    const { state, token } = res.storageFormContext;
+    return storageFormResult(res, state, token, status, {
+      state: "NOT_COMMITTED",
+      failure: { code, status },
+    });
+  }
   sendJson(res, status, {
     error: { code, message, details },
   });
@@ -7985,6 +8012,21 @@ const server = createServer(async (req, res) => {
   // operations route BEFORE the generic alias rewrite so the exact path
   // contract of /api/operations/storage-management/* is what the browser
   // exercises.
+  if (
+    url.pathname === "/api/operations/storage-management/submission" &&
+    req.method === "GET"
+  ) {
+    if (!storagePermissions(token).canManage) {
+      sendJson(res, 403, { error: { code: "forbidden" } });
+      return;
+    }
+    const submissionId = url.searchParams.get("submissionId");
+    const receipt = storageState(session).formReceipts?.get(
+      `${token}:${submissionId}`,
+    );
+    sendJson(res, 200, receipt ?? { state: "UNRESOLVED", submissionId });
+    return;
+  }
   const storageInventoryMatch =
     url.pathname === "/api/operations/storage-management/inventory";
   const storageDetailMatch = url.pathname.match(
@@ -8283,6 +8325,10 @@ const server = createServer(async (req, res) => {
         storageLifecycleMatch?.[1] ?? storageItemMatch[1],
       );
       const action = storageLifecycleMatch?.[2] ?? "remove";
+      if (action === "copy" && typeof fields.submissionId === "string") {
+        res.storageSubmissionId = fields.submissionId;
+        res.storageFormContext = { state: commandState, token };
+      }
       const fixture = storageFixture(commandState);
       const existingIndex = fixture.findIndex((item) => item.id === storageId);
       if (
@@ -8404,7 +8450,12 @@ const server = createServer(async (req, res) => {
                   )
                 : { ...(source.options ?? storageFixtureOptions(source)) },
         };
-        sendJson(res, 200, storageSaveSuccess(commandState, copied));
+        storageFormSuccess(
+          res,
+          commandState,
+          token,
+          storageSaveSuccess(commandState, copied),
+        );
         return;
       }
       if (action === "disable" && source.references.total > 0) {
@@ -8485,6 +8536,11 @@ const server = createServer(async (req, res) => {
     const parsed = await readBoundedJsonBody(req, res);
     if (!parsed.ok) return;
     const fields = parsed.document;
+    if (typeof fields.submissionId === "string") {
+      res.storageSubmissionId = fields.submissionId;
+      res.storageFormContext = { state: commandState, token };
+      delete fields.submissionId;
+    }
     const invalid = validateStorageCandidate(fields, editing);
     if (invalid !== null) {
       storageRejected(
@@ -8575,6 +8631,17 @@ const server = createServer(async (req, res) => {
       );
       return;
     }
+    if (commandState.saveFail === "persistence") {
+      commandState.saveFail = null;
+      storageRejected(
+        res,
+        503,
+        "storage_persistence_failed",
+        "candidate was not persisted",
+        {},
+      );
+      return;
+    }
     if (
       commandState.saveFail === "check" ||
       commandState.saveFail === "strategy"
@@ -8603,9 +8670,10 @@ const server = createServer(async (req, res) => {
     }
     const options = storageMergedOptions(existing, fields);
     const storage = storageInternalFromCandidate(fields, options, existing);
-    sendJson(
+    storageFormSuccess(
       res,
-      200,
+      commandState,
+      token,
       storageSaveSuccess(commandState, storage, (entry) =>
         recordManualRequestForSession(entry),
       ),
@@ -16443,7 +16511,7 @@ const server = createServer(async (req, res) => {
       // deterministic Save failure (`check`, `strategy`, `unknown`).
       storages: null,
       digest: "e2e-digest-3",
-      saveFail: ["check", "strategy", "unknown"].includes(
+      saveFail: ["persistence", "check", "strategy", "unknown"].includes(
         params.get("saveFail"),
       )
         ? params.get("saveFail")

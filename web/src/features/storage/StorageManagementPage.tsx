@@ -29,7 +29,12 @@ import { useAuthToken } from "../../shared/api/auth-context";
 import type { FetchLike } from "../../shared/api/api-client";
 import { authStore } from "../../shared/api/auth-store";
 import { ApiReadError } from "../../shared/api/api-errors";
-import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
+import {
+  AuthorizedReadBoundary,
+  useRejectedAuthorityEntry,
+} from "../../shared/auth/AuthorizedReadBoundary";
+import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
+import { newRequestId } from "../../shared/api/request-id";
 import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { LoadingPanel } from "../../shared/ui/LoadingPanel";
@@ -59,22 +64,16 @@ import {
 import type {
   StorageFieldValue,
   StorageFormModel,
+  StorageFormValues,
   StorageSaveCandidate,
 } from "../../entities/storage/storage-form";
 import {
-  storageEffectIdentity,
-  submittedStorageEffect,
-} from "../../entities/storage/storage-form";
-import {
-  editStorage,
   fetchStorageEdit,
   fetchStorageAuthority,
   fetchStorageDetail,
   fetchStorageInventory,
-  copyStorage,
   setStorageEnabled,
   removeStorage,
-  saveStorage,
 } from "../../shared/api/api-client";
 import {
   StorageManagementApiError,
@@ -83,8 +82,11 @@ import {
 import type { AutomationMutationFailureDetails } from "../../shared/api/api-client";
 import { useConfirmedStorageExit } from "./confirmed-storage-exit";
 import {
+  STORAGE_FORM_TIMEOUT,
+  waitForStorageForm,
+} from "./storage-form-feedback";
+import {
   STORAGE_RECEIPT_PENDING,
-  storageReceiptFingerprint,
   useStorageReceiptCheck,
 } from "./storage-receipt-check";
 import {
@@ -1465,33 +1467,6 @@ interface StorageSaveFailureView {
  * unknown or missing category gets a bounded fallback instead of echoing an
  * internal code or provider-authored prose.
  */
-function storageCheckReason(category: string | undefined): string {
-  switch (category) {
-    case "not_found":
-      return "找不到根目录，请核对路径和挂载。";
-    case "invalid_path":
-      return "根目录路径无效，请核对该存储的根路径。";
-    case "permission_denied":
-      return "无法读取根目录，请检查访问权限。";
-    case "authentication_failed":
-      return "连接凭据未被接受，请核对部署注入的凭据引用。";
-    case "missing_secret":
-      return "缺少凭据引用，请检查部署设置。";
-    case "timeout":
-      return "连接超时，请检查存储服务状态后再保存。";
-    case "connection_failed":
-      return "无法连接，请检查存储服务与连接配置。";
-    case "rate_limited":
-      return "存储服务限制了请求，请稍后重试。";
-    case "read_only_violation":
-      return "只读检查尝试了写入，已拒绝；请核对存储的只读意图。";
-    case "invalid_configuration":
-      return "该存储的连接配置不完整，请检查必填字段。";
-    default:
-      return "请检查挂载、访问权限或连接配置，修正后再保存。";
-  }
-}
-
 export function storageSaveFailure(
   code: string,
   details?: {
@@ -1502,6 +1477,7 @@ export function storageSaveFailure(
     readonly affectedStorageName?: string;
     readonly nextAction?: string;
   },
+  copying = false,
 ): StorageSaveFailureView {
   if (
     code === "configuration_unavailable" ||
@@ -1562,8 +1538,9 @@ export function storageSaveFailure(
     case "storage_not_found":
     case "not_found":
       return {
-        message:
-          "保存失败:该存储已不在当前 Active 配置中,未创建新对象;请刷新存储清单后重新选择。",
+        message: copying
+          ? "未保存：复制源已不在当前配置中。请关闭卡片后从清单重新选择。"
+          : "未保存：要编辑的存储已不在当前配置中。请关闭卡片后从清单重新选择。",
         refreshAuthoritativeState: true,
       };
     case "storage_validation_failed":
@@ -1583,6 +1560,11 @@ export function storageSaveFailure(
         message: "保存失败:登录状态已失效,未执行任何更改;请重新连接后再试。",
         refreshAuthoritativeState: false,
       };
+    case "submission_mismatch":
+      return {
+        message: "本次提交未生效。请关闭卡片后从原入口重新打开。",
+        refreshAuthoritativeState: true,
+      };
     case "configuration_conflict":
     case "configuration_version_conflict":
       return {
@@ -1591,29 +1573,6 @@ export function storageSaveFailure(
             ? "保存失败:Active 已被其他变更替换,本次候选未保存;当前获胜的 Active 仍为权威。请刷新后核对再重试。"
             : "保存失败:Active 配置在打开表单后已变化,本次候选未保存;请刷新当前状态后重试。",
         refreshAuthoritativeState: true,
-      };
-    case "configuration_credential_missing":
-      return {
-        message: `未保存，原配置和输入已保留。${details?.nextAction ?? "请补齐部署凭据并重新加载服务环境后再次保存。"}`,
-        refreshAuthoritativeState: false,
-      };
-    case "storage_storage_check_failed": {
-      const affected =
-        details?.affectedStorageName ||
-        details?.affectedStorageId ||
-        "相关存储";
-      return {
-        message: `保存失败：存储「${affected}」未通过只读检查，原配置仍在使用，输入已保留。${storageCheckReason(details?.failureCategory)}`,
-        refreshAuthoritativeState: false,
-      };
-    }
-    case "storage_strategy_test_failed":
-    case "storage_destination_check_failed":
-    case "storage_evidence_failed":
-      return {
-        message:
-          "保存失败:离线识别策略测试或目标预检未通过,候选未发布;旧 Active 仍在使用,请修正相关策略后重试。",
-        refreshAuthoritativeState: false,
       };
     case "storage_persistence_failed":
       return {
@@ -1770,6 +1729,56 @@ interface RetainedStoragePage {
   readonly inventory: StorageInventoryModel;
 }
 
+type StorageDrawerState = {
+  readonly open: boolean;
+  readonly editing: boolean;
+  readonly copying: boolean;
+  readonly subject: StorageFormModel | null;
+  readonly storageId: string | null;
+  /** The exact list entry this opening was invoked from. */
+  readonly invokerId: string;
+  readonly requestId: number;
+  readonly content: StorageDrawerContent;
+  readonly originalOptions: Readonly<Record<string, StorageFieldValue>> | null;
+  readonly expected: {
+    readonly expectedRevisionId: string;
+    readonly expectedVersion: number;
+    readonly expectedDigest: string;
+  } | null;
+  readonly restoredValues?: StorageFormValues;
+};
+
+let formLoginRecovery: {
+  principal: string;
+  drawer: StorageDrawerState;
+  values: StorageFormValues;
+  candidate: StorageSaveCandidate;
+} | null = null;
+registerPrincipalSessionDataCleaner(() => {
+  formLoginRecovery = null;
+});
+
+function sameStorageSubject(
+  opened: StorageFormModel | null,
+  fresh: StorageFormModel,
+) {
+  return (
+    opened !== null &&
+    (opened.storageDigest !== undefined && fresh.storageDigest !== undefined
+      ? opened.storageDigest === fresh.storageDigest
+      : sameFormValue(opened.values, fresh.values) &&
+        sameFormValue(opened.unexposedOptions, fresh.unexposedOptions))
+  );
+}
+
+function projectionAuthority(model: StorageFormModel): StorageSaveAuthority {
+  return {
+    expectedRevisionId: model.activeRevisionId,
+    expectedVersion: model.activeRevisionSequence,
+    expectedDigest: model.activeDigest,
+  };
+}
+
 export function StorageManagementPage() {
   const token = useAuthToken();
   const queryClient = useQueryClient();
@@ -1783,29 +1792,11 @@ export function StorageManagementPage() {
   const detailIntentIdRef = useRef(0);
 
   // A prepared form and the exact Active it can save against open together.
-  const [drawer, setDrawer] = useState<{
-    readonly open: boolean;
-    readonly editing: boolean;
-    readonly copying: boolean;
-    readonly copySource: StorageFormModel | null;
-    readonly storageId: string | null;
-    /** The exact list entry this opening was invoked from. */
-    readonly invokerId: string;
-    readonly requestId: number;
-    readonly content: StorageDrawerContent;
-    readonly originalOptions: Readonly<
-      Record<string, StorageFieldValue>
-    > | null;
-    readonly expected: {
-      readonly expectedRevisionId: string;
-      readonly expectedVersion: number;
-      readonly expectedDigest: string;
-    } | null;
-  }>({
+  const [drawer, setDrawer] = useState<StorageDrawerState>({
     open: false,
     editing: false,
     copying: false,
-    copySource: null,
+    subject: null,
     storageId: null,
     invokerId: "mf-add-storage-button",
     requestId: 0,
@@ -1845,10 +1836,27 @@ export function StorageManagementPage() {
   const confirmedSaveExit = savePresentation !== null;
   const lastCandidateRef = useRef<StorageSaveCandidate | null>(null);
   const [savingDrawer, setSavingDrawer] = useState(false);
+  const [saveProgress, setSaveProgress] = useState(false);
+  const saveWaiting = useRef<(() => void) | null>(null);
+  const saveExitNotice = useRef<{
+    generation: number;
+    message: string;
+    warning: boolean;
+  } | null>(null);
+  const authorityReadRef = useRef(0);
+  const authRejected = useRejectedAuthorityEntry();
+  useLayoutEffect(
+    () => () => {
+      saveWaiting.current?.();
+      saveWaiting.current = null;
+      saveExitNotice.current = null;
+      authorityReadRef.current += 1;
+    },
+    [token],
+  );
   const [saveError, setSaveError] = useState<string | null>(null);
   const [authorityRefreshRequired, setAuthorityRefreshRequired] =
     useState(false);
-  const authorityReadRef = useRef(0);
   const [copySourceReview, setCopySourceReview] =
     useState<StorageFormModel | null>(null);
   const [lifecycle, setLifecycle] = useState<{
@@ -1893,6 +1901,7 @@ export function StorageManagementPage() {
     readonly sequence: number;
     readonly messages: readonly string[];
     readonly warning: boolean;
+    readonly form: boolean;
   } | null>(null);
   const storageToastSequenceRef = useRef(0);
   // The one row this page published, bound to the exact successor Active.
@@ -1932,12 +1941,13 @@ export function StorageManagementPage() {
   );
 
   const showStorageToast = useCallback(
-    (message: string | readonly string[], warning = false) => {
+    (message: string | readonly string[], warning = false, form = false) => {
       storageToastSequenceRef.current += 1;
       setStorageToast({
         sequence: storageToastSequenceRef.current,
         messages: typeof message === "string" ? [message] : message,
         warning,
+        form,
       });
     },
     [],
@@ -1972,6 +1982,34 @@ export function StorageManagementPage() {
   );
 
   const inventory = inventoryQuery.data ?? null;
+  useEffect(() => {
+    if (token === null || formLoginRecovery === null) return;
+    const recovery = formLoginRecovery;
+    if (token !== recovery.principal) {
+      formLoginRecovery = null;
+      return;
+    }
+    if (!inventory?.available || !inventory.canManage) return;
+    formLoginRecovery = null;
+    const requestId = ++drawerRequestRef.current;
+    lastCandidateRef.current = recovery.candidate;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Restore the one-shot draft after the signed-in inventory resolves.
+    setAuthorityRefreshRequired(true);
+    setSaveError("登录已恢复。请先核对当前配置，再保存保留的输入。");
+    setDrawer({
+      ...recovery.drawer,
+      requestId,
+      restoredValues: recovery.values,
+    });
+    setDrawerOpening({
+      sequence: ++drawerOpeningSequenceRef.current,
+      entryId: recovery.drawer.invokerId,
+      principalId: token,
+      phase: "ready",
+      shown: false,
+      timeout: false,
+    });
+  }, [token, inventory]);
   const retainedLifecyclePage = lifecyclePresentation?.retainedPage;
   const heldLifecyclePage =
     retainedLifecyclePage?.principalId === token &&
@@ -2401,7 +2439,7 @@ export function StorageManagementPage() {
           open: true,
           editing,
           copying,
-          copySource: copying ? source : null,
+          subject: source,
           storageId,
           invokerId,
           requestId,
@@ -2447,16 +2485,6 @@ export function StorageManagementPage() {
             content: editStorageContent(source),
             expected,
             source,
-          };
-        }
-        if (
-          inventory?.active &&
-          !activeMatchesAuthority(inventory.active, expected)
-        ) {
-          return {
-            warning:
-              "当前 Active 已变化，没有创建副本；请刷新清单后重新发起复制。",
-            refresh: true,
           };
         }
         const available = await availableCopyIdentity(
@@ -2524,7 +2552,6 @@ export function StorageManagementPage() {
       abandonLifecyclePreflight,
       discardDetailIntent,
       drawerOpening,
-      inventory,
       refreshInventoryAuthority,
       showStorageToast,
       token,
@@ -2782,27 +2809,31 @@ export function StorageManagementPage() {
   }, [withdrawDetail, detailExit, discardDetailIntent]);
 
   const closeDrawer = useCallback(() => {
-    // Invalidate any in-flight Add authority / Edit projection read so a late
-    // response can never reopen the card or overwrite a newer intent. The
-    // card's own layer lists every entry it can be opened from, so focus
-    // returns there when it unmounts.
     drawerOpeningCancelRef.current?.();
     drawerOpeningCancelRef.current = null;
+    saveWaiting.current?.();
+    saveWaiting.current = null;
     drawerRequestRef.current += 1;
     setSavePresentation(null);
-    setDrawer((current) => ({ ...current, open: false }));
+    setDrawer((current) => ({
+      ...current,
+      open: false,
+      restoredValues: undefined,
+    }));
     setDrawerOpening(null);
+    setSavingDrawer(false);
+    setSaveProgress(false);
     setSaveError(null);
     setAuthorityRefreshRequired(false);
     setCopySourceReview(null);
-  }, []);
+    const notice = saveExitNotice.current;
+    saveExitNotice.current = null;
+    if (notice !== null && notice.generation === authStore.getGeneration()) {
+      showStorageToast(notice.message, notice.warning, true);
+    }
+  }, [showStorageToast]);
 
-  // Ordinary closes use the shared exit. Submitted results wait for the
-  // rendered card and backdrop animations before releasing the list.
   const beginDrawerExit = useCallback(() => {
-    // The close gesture ends this opening at once: its read is aborted and a
-    // result still waiting for the compact card's minimum can never hand the
-    // card over to the form while it fades out.
     drawerOpeningCancelRef.current?.();
     drawerOpeningCancelRef.current = null;
     drawerRequestRef.current += 1;
@@ -2811,134 +2842,77 @@ export function StorageManagementPage() {
 
   const rereadSaveAuthority = useCallback(async () => {
     const verificationId = ++authorityReadRef.current;
-    const drawerRequestId = drawer.requestId;
+    const generation = authStore.getGeneration();
     const stillCurrent = () =>
       authorityReadRef.current === verificationId &&
-      drawerRequestRef.current === drawerRequestId;
-    if (drawer.copying && drawer.storageId !== null) {
-      const [sourceResult, authorityResult] = await Promise.all([
-        fetchStorageEdit(token, drawer.storageId),
-        fetchStorageAuthority(token),
-      ]);
-      if (!stillCurrent()) return;
-      const currentAuthority: StorageSaveAuthority | null = sourceResult.ok
-        ? {
-            expectedRevisionId: sourceResult.model.activeRevisionId,
-            expectedVersion: sourceResult.model.activeRevisionSequence,
-            expectedDigest: sourceResult.model.activeDigest,
-          }
-        : authorityResult.ok
-          ? authorityResult.model
-          : null;
-      if (currentAuthority === null) {
-        setSaveError("无法读取当前 Active 或复制源，请稍后重新读取。");
-        return;
-      }
-      if (!sourceResult.ok) {
-        setSaveError(
-          sourceResult.code === "storage_not_found" ||
-            sourceResult.code === "not_found"
-            ? "复制源已不在当前 Active 中；输入已保留。请关闭后刷新清单。"
-            : "无法读取当前复制源，请稍后重新读取。",
-        );
-        return;
-      }
-      const current = sourceResult.model;
-      const sourceChanged =
-        drawer.copySource === null ||
-        !sameFormValue(current.values, drawer.copySource.values);
-      setDrawer((previous) => ({
-        ...previous,
-        expected: currentAuthority,
-        copySource: current,
-      }));
-      if (sourceChanged) {
-        setCopySourceReview(current);
-        setSaveError(
-          "复制源配置已更新。请核对最新源设置，然后采用当前源设置或保留本次输入；本次只读取配置，没有提交。",
-        );
-        return;
-      }
-      setAuthorityRefreshRequired(false);
-      setCopySourceReview(null);
-      setSaveError(null);
-      return;
-    }
-    const result = await fetchStorageAuthority(token);
+      drawerRequestRef.current === drawer.requestId &&
+      authStore.getGeneration() === generation;
+    const targetId = lastCandidateRef.current?.storageId;
+    const [authority, source, target] = await Promise.all([
+      fetchStorageAuthority(token),
+      drawer.storageId === null
+        ? null
+        : fetchStorageEdit(token, drawer.storageId),
+      drawer.editing || !targetId ? null : fetchStorageEdit(token, targetId),
+    ]);
     if (!stillCurrent()) return;
-    if (!result.ok) {
-      setSaveError("无法读取当前状态，请确认 API 可用后重新读取。");
-      return;
-    }
-    // A failed inventory read must not unlock Save. React Query's default
-    // refetch resolves even on error, so explicitly request error propagation.
-    try {
-      const current = await inventoryQuery.refetch({ throwOnError: true });
-      if (!stillCurrent()) return;
-      if (
-        !current.data?.available ||
-        current.data.active?.revisionId !== result.model.expectedRevisionId
-      ) {
-        setSaveError("当前配置仍不可用或已再次变化；请重新核实后再保存。");
-        return;
-      }
-    } catch {
-      setSaveError("无法读取当前状态，请确认 API 可用后重新读取。");
-      return;
-    }
-    const changed =
-      result.model.expectedRevisionId !== drawer.expected?.expectedRevisionId;
-    if (changed) {
-      // Inspect the current object before allowing the retained input to be
-      // applied to a newer snapshot. Never silently rebase or replay Save.
-      const id = lastCandidateRef.current?.storageId;
-      if (id) {
-        const current = await fetchStorageEdit(token, id);
-        if (!stillCurrent()) return;
-        if (current.ok) {
-          setSaveError(
-            `已核实当前存储：${current.model.values.name}，${providerTypeLabel(current.model.values.type)}，${rootPathLabel(current.model.values.type, current.model.values.rootPath)}。当前 Active 已变化；请核对保留的输入后再明确保存，或关闭并重新编辑。`,
-          );
-          setDrawer((previous) => ({
-            ...previous,
-            expected: {
-              expectedRevisionId: current.model.activeRevisionId,
-              expectedVersion: current.model.activeRevisionSequence,
-              expectedDigest: current.model.activeDigest,
-            },
-          }));
-          if (!drawer.editing) {
-            setSaveError(
-              "已核实：此 ID 已存在于当前 Active。请关闭后查看该存储，再选择编辑；不会重复新增。",
-            );
-            return;
-          }
-        } else if (current.code !== "storage_not_found") {
-          setSaveError("无法核实该存储的当前状态；请稍后再次核实。");
-          return;
-        } else {
-          setDrawer((previous) => ({ ...previous, expected: result.model }));
-          setSaveError(
-            "已核实：当前 Active 已变化且该 ID 不存在。请核对保留的输入后再明确保存。",
-          );
-        }
-      }
-    } else {
+    if (!authority.ok) {
       setSaveError(
-        "已核实：Active 未变化，本次候选尚未发布；可修正输入后手动保存。",
+        "无法读取当前状态；请在系统设置中确认配置可用，再重新读取。",
       );
+      return;
     }
+    const missing = (code: string) =>
+      code === "storage_not_found" || code === "not_found";
+    if (source && !source.ok) {
+      setSaveError(
+        missing(source.code)
+          ? (drawer.copying
+              ? "复制源已不在当前配置中。"
+              : "要编辑的存储已不在当前配置中。") + "请关闭后从清单重新选择。"
+          : "无法读取当前存储，请重新读取。",
+      );
+      return;
+    }
+    if (target && !target.ok && !missing(target.code)) {
+      setSaveError("无法核对该存储 ID，请重新读取。");
+      return;
+    }
+    if (
+      (source?.ok &&
+        !sameFormValue(projectionAuthority(source.model), authority.model)) ||
+      (target?.ok &&
+        !sameFormValue(projectionAuthority(target.model), authority.model))
+    ) {
+      setSaveError("读取期间配置再次变化，请重新读取。");
+      return;
+    }
+    if (
+      drawer.editing &&
+      source?.ok &&
+      !sameStorageSubject(drawer.subject, source.model)
+    ) {
+      setSaveError(
+        `当前存储「${source.model.values.name}」已被修改。请关闭卡片，重新打开编辑后在当前设置上处理改动。`,
+      );
+      return;
+    }
+    if (
+      drawer.copying &&
+      source?.ok &&
+      !sameStorageSubject(drawer.subject, source.model)
+    ) {
+      setCopySourceReview(source.model);
+      setSaveError("复制源配置已更新。请选择采用当前源设置或保留本次输入。");
+      return;
+    }
+    setDrawer((previous) => ({ ...previous, expected: authority.model }));
     setAuthorityRefreshRequired(false);
-  }, [
-    token,
-    inventoryQuery,
-    drawer.expected,
-    drawer.editing,
-    drawer.copying,
-    drawer.storageId,
-    drawer.copySource,
-    drawer.requestId,
-  ]);
+    setCopySourceReview(null);
+    setSaveError(
+      target?.ok ? "上次填写的存储 ID 已存在，请换用其他 ID 后保存。" : null,
+    );
+  }, [token, drawer]);
 
   const adoptCopySource = useCallback(() => {
     const source = copySourceReview;
@@ -2957,7 +2931,9 @@ export function StorageManagementPage() {
     setDrawer((previous) => ({
       ...previous,
       content: adopted,
-      copySource: source,
+      subject: source,
+      expected: projectionAuthority(source),
+      restoredValues: undefined,
       originalOptions: source.values.options,
     }));
     setCopySourceReview(null);
@@ -2968,7 +2944,12 @@ export function StorageManagementPage() {
   const keepCopyInput = useCallback(() => {
     const source = copySourceReview;
     if (source === null) return;
-    setDrawer((previous) => ({ ...previous, copySource: source }));
+    setDrawer((previous) => ({
+      ...previous,
+      subject: source,
+      expected: projectionAuthority(source),
+      originalOptions: source.values.options,
+    }));
     setCopySourceReview(null);
     setAuthorityRefreshRequired(false);
     setSaveError(null);
@@ -2978,91 +2959,112 @@ export function StorageManagementPage() {
     setSaveError(null);
   }, []);
 
-  const submitDrawer = (candidate: StorageSaveCandidate) => {
-    const {
-      copying,
-      editing,
-      content,
-      expected,
-      copySource,
-      storageId,
-      requestId,
-    } = drawer;
-    if (savingDrawer || authorityRefreshRequired || expected === null) return;
-    const effect = submittedStorageEffect(
-      candidate,
-      copying ? copySource : editing ? content : null,
-      copying,
-    );
+  const submitDrawer = (
+    candidate: StorageSaveCandidate,
+    values: StorageFormValues,
+  ) => {
+    const { copying, editing, expected, storageId, requestId } = drawer;
+    if (
+      token === null ||
+      saveWaiting.current !== null ||
+      saveExitNotice.current !== null ||
+      authorityRefreshRequired ||
+      expected === null
+    )
+      return;
+    const submissionId = newRequestId();
+    if (submissionId === null) {
+      setSaveError("本次未提交，请重新打开页面后保存。");
+      return;
+    }
+    const generation = authStore.getGeneration();
+    const current = () =>
+      drawerRequestRef.current === requestId &&
+      authStore.getGeneration() === generation;
     lastCandidateRef.current = candidate;
+    setSaveError(null);
     setSavingDrawer(true);
-    submitWithReceipt(
+    const operation = copying ? "copy" : editing ? "edit" : "add";
+    const cancel = waitForStorageForm(
+      token,
       {
-        storageId: candidate.storageId,
-        copySourceId: copying ? storageId! : undefined,
+        submissionId,
+        operation,
+        candidate,
         authority: expected,
-        target: {
-          kind: "save",
-          fingerprint: storageReceiptFingerprint(storageEffectIdentity(effect)),
-        },
+        sourceId: copying ? storageId : null,
       },
-      () =>
-        copying
-          ? copyStorage(token, {
-              storageId: storageId!,
-              candidate,
-              authority: expected,
-            })
-          : editing
-            ? editStorage(token, candidate, expected)
-            : saveStorage(token, candidate, expected),
-      (outcome, released) => {
-        const current = !released && drawerRequestRef.current === requestId;
-        const present = (message: string, revisionId?: string) => {
-          if (current) {
-            setSavingDrawer(false);
-            setSavePresentation({
-              retainedPage: token === null ? null : captureInventoryPage(token),
-            });
-          }
-          showStorageToast(message, revisionId === undefined);
-          if (revisionId !== undefined) {
-            markUpdatedRow(candidate.storageId, revisionId);
-            refreshInventoryAuthority();
-          }
+      () => {
+        if (current()) setSaveProgress(true);
+      },
+      (result, reconciled) => {
+        unsubscribe();
+        if (!current()) return;
+        saveWaiting.current = null;
+        setSavingDrawer(false);
+        setSaveProgress(false);
+        const present = (message: string, warning = false) => {
+          saveExitNotice.current = { generation, message, warning };
+          setSavePresentation({ retainedPage: captureInventoryPage(token) });
         };
-        if (outcome.kind === "pending") {
-          present(STORAGE_RECEIPT_PENDING);
+        if (result === "timeout") {
+          present(STORAGE_FORM_TIMEOUT, true);
           return;
         }
-        if (outcome.kind === "verified") {
-          present(outcome.proof.message, outcome.proof.revisionId);
+        if (result.state === "NOT_COMMITTED" || result.state === "MISMATCH") {
+          const code =
+            result.state === "MISMATCH" ? "submission_mismatch" : result.code;
+          if (code === "unauthorized") {
+            formLoginRecovery = { principal: token, drawer, values, candidate };
+            authStore.setEntryNotice({
+              kind: "warning",
+              title: "登录已过期",
+              message: "本次未执行。",
+              nextAction: "请重新登录后核对当前配置。",
+            });
+            closeDrawer();
+            authRejected();
+            return;
+          }
+          const failure = storageSaveFailure(
+            code,
+            {
+              reason:
+                result.state === "NOT_COMMITTED" ? result.reason : undefined,
+              nextAction:
+                result.state === "NOT_COMMITTED"
+                  ? result.nextAction
+                  : undefined,
+            },
+            copying,
+          );
+          setSaveError(failure.message);
+          setAuthorityRefreshRequired(failure.refreshAuthoritativeState);
           return;
         }
-        const { result } = outcome;
-        if (!result.ok) {
-          const failure = storageSaveFailure(result.code, result.details);
-          if (current) {
-            setSavingDrawer(false);
-            setSaveError(failure.message);
-            setAuthorityRefreshRequired(failure.refreshAuthoritativeState);
-          } else showStorageToast(failure.message, true);
-          if (failure.refreshAuthoritativeState) refreshInventoryAuthority();
-          return;
-        }
-        const { name, enabled } = result.model.values;
-        const message = copying
-          ? `已复制存储「${name}」。`
-          : editing
-            ? enabled
-              ? `已保存存储「${name}」。`
-              : `已保存存储「${name}」；当前仍为停用。`
-            : enabled
-              ? `已添加存储「${name}」。`
-              : `已添加存储「${name}」；当前为停用。`;
-        present(message, result.model.activeRevisionId);
+        const label = copying ? "复制" : editing ? "保存" : "添加";
+        const message = result.currentChanged
+          ? "已核对：本次提交曾生效，当前配置已变更。"
+          : reconciled
+            ? "已核对：本次提交已生效。"
+            : `已${label}存储「${candidate.name}」${copying || candidate.enabled ? "。" : "；保存为停用。"}`;
+        present(message);
+        if (!result.currentChanged)
+          markUpdatedRow(candidate.storageId, result.revisionId);
+        void inventoryQuery.refetch({ cancelRefetch: true });
       },
     );
+    const unsubscribe = authStore.subscribe(() => {
+      if (!current()) {
+        cancel();
+        unsubscribe();
+        saveWaiting.current = null;
+      }
+    });
+    saveWaiting.current = () => {
+      cancel();
+      unsubscribe();
+    };
   };
 
   return (
@@ -3255,55 +3257,71 @@ export function StorageManagementPage() {
                   closing={detailExit.closing}
                 />
               ) : null}
-              {(drawer.open || drawerOpening !== null) && (
-                <StorageEditCard
-                  open={drawer.open}
-                  opening={{
-                    phase: drawerOpeningPhase,
-                    shown: drawerOpening?.shown ?? false,
-                    kind: drawerOpeningKind,
-                  }}
-                  editing={drawer.editing}
-                  copying={drawer.copying}
-                  invokerId={
-                    drawer.open
-                      ? drawer.invokerId
-                      : (drawerOpening?.entryId ?? "mf-add-storage-button")
-                  }
-                  copySourceName={drawer.copySource?.values.name}
-                  content={drawer.content}
-                  originalOptions={drawer.originalOptions}
-                  saving={savingDrawer}
-                  saveError={saveError}
-                  authorityRefreshRequired={authorityRefreshRequired}
-                  copySourceReview={copySourceReview}
-                  onRefreshAuthority={() => {
-                    void rereadSaveAuthority();
-                  }}
-                  onAdoptCopySource={adoptCopySource}
-                  onKeepCopyInput={keepCopyInput}
-                  onDismissSaveError={dismissSaveError}
-                  onClose={beginDrawerExit}
-                  onClosed={closeDrawer}
-                  closing={editExit.closing || confirmedSaveExit}
-                  confirmedSaveExit={confirmedSaveExit}
-                  onSave={submitDrawer}
-                />
-              )}
+              {drawerOpening?.principalId === token &&
+                (drawer.open || drawerOpening !== null) && (
+                  <StorageEditCard
+                    open={drawer.open}
+                    opening={{
+                      phase: drawerOpeningPhase,
+                      shown: drawerOpening?.shown ?? false,
+                      kind: drawerOpeningKind,
+                    }}
+                    editing={drawer.editing}
+                    copying={drawer.copying}
+                    invokerId={
+                      drawer.open
+                        ? drawer.invokerId
+                        : (drawerOpening?.entryId ?? "mf-add-storage-button")
+                    }
+                    copySourceName={
+                      drawer.copying ? drawer.subject?.values.name : undefined
+                    }
+                    content={drawer.content}
+                    originalOptions={drawer.originalOptions}
+                    saving={savingDrawer}
+                    saveProgress={saveProgress}
+                    restoredValues={drawer.restoredValues}
+                    saveError={saveError}
+                    authorityRefreshRequired={authorityRefreshRequired}
+                    copySourceReview={copySourceReview}
+                    onRefreshAuthority={() => {
+                      void rereadSaveAuthority();
+                    }}
+                    onAdoptCopySource={adoptCopySource}
+                    onKeepCopyInput={keepCopyInput}
+                    onDismissSaveError={dismissSaveError}
+                    onClose={beginDrawerExit}
+                    onClosed={closeDrawer}
+                    closing={editExit.closing || confirmedSaveExit}
+                    confirmedSaveExit={confirmedSaveExit}
+                    onSave={submitDrawer}
+                  />
+                )}
             </div>
           );
         }}
       </AuthorizedReadBoundary>
       {token !== null && storageToast !== null && (
-        <div className="mf-storage-success-feedback" aria-live="polite">
+        <div
+          className={`mf-storage-success-feedback${storageToast.form ? " is-form-result" : ""}`}
+          aria-live="polite"
+        >
           {storageToast.messages.map((message) => (
             <div
-              className={`mf-storage-success-toast${storageToast.warning ? " is-warning" : ""}`}
+              className={`mf-storage-success-toast${storageToast.warning ? " is-warning" : ""}${message === STORAGE_FORM_TIMEOUT ? " is-timeout" : ""}`}
               key={message}
               role="status"
             >
-              <span aria-hidden="true">{storageToast.warning ? "!" : "✓"}</span>
-              <span>{message}</span>
+              {message === STORAGE_FORM_TIMEOUT ? (
+                message
+              ) : (
+                <>
+                  <span aria-hidden="true">
+                    {storageToast.warning ? "!" : "✓"}
+                  </span>
+                  <span>{message}</span>
+                </>
+              )}
             </div>
           ))}
         </div>

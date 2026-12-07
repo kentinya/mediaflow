@@ -6,12 +6,15 @@ import {
   fetchStorageDetail,
   fetchStorageEdit,
   fetchStorageInventory,
+  readStorageFormSubmission,
   removeStorage,
   saveStorage,
   setStorageEnabled,
   StorageManagementApiError,
+  submitStorageForm,
 } from "./api-client";
 import { authStore } from "./auth-store";
+import { newRequestId } from "./request-id";
 
 /**
  * API boundary regressions for the V2 Storage management journey (Slice 39,
@@ -856,5 +859,70 @@ describe("Storage lifecycle command API", () => {
     expect(result.code).toBe("storage_remove_stale");
     expect(result.details?.durableState).toBe("active_winner_preserved");
     expect(result.details?.nextAction).toContain("review the changed Storage");
+  });
+});
+
+describe("[Task64.2] Storage form submission receipts", () => {
+  it("pairs the checked Copy command and receipt with the same submission", async () => {
+    const submissionId = newRequestId()!;
+    const fetchImpl = vi.fn(async () =>
+      Response.json({
+        submissionId,
+        state: "COMMITTED",
+        revisionId: "rev-2",
+        currentChanged: true,
+      }),
+    );
+    await expect(
+      submitStorageForm(
+        "t",
+        {
+          submissionId,
+          operation: "copy",
+          sourceId: "nas-source",
+          authority: storageAuthority,
+          candidate: smbCandidate,
+        },
+        fetchImpl,
+      ),
+    ).resolves.toEqual({
+      state: "COMMITTED",
+      revisionId: "rev-2",
+      currentChanged: true,
+    });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/storages/nas-source/copy",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          candidate: smbCandidate,
+          ...storageAuthority,
+          submissionId,
+        }),
+      }),
+    );
+  });
+
+  it("does not turn a receipt read's 401, unrelated receipt or generic failure into a rejection", async () => {
+    const submissionId = newRequestId()!;
+    const signal = new AbortController().signal;
+    for (const response of [
+      Response.json({ error: { code: "unauthorized" } }, { status: 401 }),
+      Response.json({
+        submissionId: newRequestId(),
+        state: "COMMITTED",
+        revisionId: "rev-2",
+      }),
+      Response.json({ error: { code: "internal_error" } }, { status: 503 }),
+    ]) {
+      const fetchImpl = vi.fn(async () => response);
+      await expect(
+        readStorageFormSubmission("t", submissionId, signal, fetchImpl),
+      ).resolves.toEqual({ state: "UNRESOLVED" });
+      expect(fetchImpl).toHaveBeenCalledWith(
+        `/api/operations/storage-management/submission?submissionId=${submissionId}`,
+        expect.objectContaining({ signal, cache: "no-store" }),
+      );
+    }
   });
 });

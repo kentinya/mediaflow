@@ -45,6 +45,7 @@ import {
   validateStep,
   type StorageFieldValue,
   type StorageFormModel,
+  type StorageFormValues,
   type StorageProviderType,
   type StorageSaveCandidate,
   type StorageSecretReadinessEntry,
@@ -121,6 +122,8 @@ interface Props {
   /** Persisted option values captured when the Edit form opened. */
   readonly originalOptions: Readonly<Record<string, StorageFieldValue>> | null;
   readonly saving: boolean;
+  readonly saveProgress: boolean;
+  readonly restoredValues?: StorageFormValues;
   /** The card is playing its shared exit; close gestures and commands wait. */
   readonly closing: boolean;
   readonly confirmedSaveExit: boolean;
@@ -139,7 +142,10 @@ interface Props {
   readonly onClose: () => void;
   /** Final owner close after the exit played (discard or confirmed save). */
   readonly onClosed: () => void;
-  readonly onSave: (candidate: StorageSaveCandidate) => void;
+  readonly onSave: (
+    candidate: StorageSaveCandidate,
+    values: StorageFormValues,
+  ) => void;
 }
 
 function OptionInput({
@@ -234,6 +240,8 @@ function StorageEditCardBody({
   content,
   originalOptions,
   saving,
+  saveProgress,
+  restoredValues,
   closing,
   confirmedSaveExit,
   saveError,
@@ -247,8 +255,8 @@ function StorageEditCardBody({
   onClosed,
   onSave,
 }: Props) {
-  const [step, setStep] = useState(1);
-  const [values, setValues] = useState(content.values);
+  const [step, setStep] = useState(restoredValues ? 4 : 1);
+  const [values, setValues] = useState(restoredValues ?? content.values);
   const [baseline, setBaseline] = useState<StorageDrawerContent>(content);
   const [fieldErrors, setFieldErrors] = useState<
     Readonly<Record<string, string>>
@@ -257,10 +265,7 @@ function StorageEditCardBody({
   const formLayerRef = useRef<HTMLDivElement | null>(null);
   const attemptCloseRef = useRef<() => void>(() => {});
   const handoff = useFormExitHandoff({
-    isDirty: () =>
-      !saving &&
-      !authorityRefreshRequired &&
-      !sameFormValue(values, baseline.values),
+    isDirty: () => !saving && !sameFormValue(values, baseline.values),
     isBusy: () => saving,
     formRef: formLayerRef,
     onDiscard: () => {
@@ -300,12 +305,17 @@ function StorageEditCardBody({
   const [seededFor, setSeededFor] = useState<{
     readonly open: boolean;
     readonly content: StorageDrawerContent;
-  }>({ open, content });
-  if (seededFor.open !== open || seededFor.content !== content) {
-    setSeededFor({ open, content });
+    readonly restoredValues?: StorageFormValues;
+  }>({ open, content, restoredValues });
+  if (
+    seededFor.open !== open ||
+    seededFor.content !== content ||
+    seededFor.restoredValues !== restoredValues
+  ) {
+    setSeededFor({ open, content, restoredValues });
     setBaseline(content);
-    setValues(content.values);
-    setStep(1);
+    setValues(restoredValues ?? content.values);
+    setStep(restoredValues ? 4 : 1);
     setFieldErrors({});
   }
 
@@ -350,6 +360,7 @@ function StorageEditCardBody({
         ? "关闭复制存储"
         : "关闭添加存储";
   const actionsLocked = saving || closing || !handoff.formActive;
+  const saveLabel = editing ? "保存并激活" : copying ? "保存副本" : "保存";
 
   const setOption = (key: string, value: StorageFieldValue) => {
     setFieldErrors({});
@@ -420,6 +431,7 @@ function StorageEditCardBody({
         values,
         values.type === content.values.type ? originalOptions : null,
       ),
+      values,
     );
   };
 
@@ -472,7 +484,7 @@ function StorageEditCardBody({
       closing={closing || handoff.formExiting}
       hidden={handoff.formHidden}
       inert={handoff.formInert}
-      busy={saving}
+      busy={false}
       title={
         compactOpening
           ? openingTitle
@@ -555,16 +567,29 @@ function StorageEditCardBody({
             ) : (
               <button
                 type="button"
-                className="mf-button mf-button-primary"
+                className="mf-button mf-button-primary mf-storage-form-submit"
                 onClick={save}
                 disabled={authorityRefreshRequired}
                 aria-disabled={actionsLocked || undefined}
-                aria-busy={saving}
+                aria-busy={saveProgress || undefined}
+                aria-label={saveProgress ? "正在保存" : saveLabel}
+                data-pending={saveProgress || undefined}
                 title={
                   authorityRefreshRequired ? "请先重新读取当前配置" : undefined
                 }
               >
-                {editing ? "保存并激活" : copying ? "保存副本" : "保存"}
+                <span
+                  className="mf-storage-form-submit-labels"
+                  aria-hidden="true"
+                >
+                  <span className="mf-storage-form-submit-idle">
+                    {saveLabel}
+                  </span>
+                  <span className="mf-storage-form-submit-progress">
+                    <span className="mf-storage-form-submit-spinner" />
+                    正在保存
+                  </span>
+                </span>
               </button>
             )}
           </>

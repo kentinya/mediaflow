@@ -2006,6 +2006,47 @@ function errorPayload(code: string, details: Record<string, unknown> = {}) {
   };
 }
 
+function formWriteResponse(
+  payload: unknown,
+  status: number,
+  init?: RequestInit,
+) {
+  const body = JSON.parse(String(init?.body ?? "{}")) as {
+    submissionId?: string;
+  };
+  const { submissionId } = body;
+  if (!submissionId) return jsonResponse(payload, status);
+  const document = payload as {
+    active?: { revisionId: string };
+    error?: { code: string; details?: { reason?: string } };
+  };
+  if (status === 200 && document.active) {
+    return jsonResponse({
+      state: "COMMITTED",
+      submissionId,
+      revisionId: document.active.revisionId,
+    });
+  }
+  if (
+    document.error &&
+    (status < 500 || document.error.code === "configuration_unavailable")
+  ) {
+    return jsonResponse(
+      {
+        state: "NOT_COMMITTED",
+        submissionId,
+        failure: {
+          code: document.error.code,
+          status,
+          reason: document.error.details?.reason,
+        },
+      },
+      status,
+    );
+  }
+  return jsonResponse(payload, status);
+}
+
 /**
  * Serve the workspace reads plus the `/api/storages*` command surface.
  * `onSave` answers one POST/PUT with a [status, payload] pair.
@@ -2014,7 +2055,7 @@ function stubWorkspace(options: {
   items?: unknown[];
   canManage?: boolean;
   editProjection?: unknown | (() => unknown | Promise<unknown>);
-  authority?: unknown;
+  authority?: unknown | (() => unknown);
   inventory?: unknown;
   detail?: unknown;
   onSave?: (
@@ -2022,12 +2063,16 @@ function stubWorkspace(options: {
     body: Record<string, unknown>,
   ) => [number, unknown] | Promise<[number, unknown]>;
 }): ReturnType<typeof vi.fn> {
+  let submittedTargetId: unknown;
   const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method ?? "GET").toUpperCase();
     if (url === "/api/storages" && method === "GET") {
       return jsonResponse({
-        active: options.authority ?? SMB_EDIT_PROJECTION.active,
+        active:
+          (typeof options.authority === "function"
+            ? options.authority()
+            : options.authority) ?? SMB_EDIT_PROJECTION.active,
         sideEffects: "none",
       });
     }
@@ -2039,18 +2084,27 @@ function stubWorkspace(options: {
         typeof options.editProjection === "function"
           ? await options.editProjection()
           : (options.editProjection ?? SMB_EDIT_PROJECTION);
-      return jsonResponse(projection);
+      const projected = projection as { storage?: { id?: string } };
+      return url.endsWith(`/${submittedTargetId}/edit`) &&
+        projected?.storage?.id !== submittedTargetId
+        ? jsonResponse(errorPayload("storage_not_found"), 404)
+        : jsonResponse(projection);
     }
     if (url === "/api/storages" || url.startsWith("/api/storages/")) {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<
         string,
         unknown
       >;
+      if (body.submissionId) {
+        submittedTargetId =
+          (body.candidate as { storageId?: string } | undefined)?.storageId ??
+          body.storageId;
+      }
       const [status, payload] = await (options.onSave?.(
         method as "POST" | "PUT" | "DELETE",
         body,
       ) ?? [200, saveResponsePayload()]);
-      return jsonResponse(payload, status);
+      return formWriteResponse(payload, status, init);
     }
     if (url.startsWith(INVENTORY_PATH)) {
       return jsonResponse(
@@ -2253,7 +2307,6 @@ describe("Storage lifecycle actions", () => {
   it("confirms a new Storage once with a short toast and no banner", async () => {
     const fetchMock = stubWorkspace({
       items: [STORAGE_LOCAL],
-      onSave: () => [200, saveResponsePayload({ name: "新增后读回名称" })],
     });
     authStore.setToken(TOKEN);
     renderApp("/storage");
@@ -2261,16 +2314,16 @@ describe("Storage lifecycle actions", () => {
     await fillLocalAdd(form, "toast-added");
     await userEvent.click(form.getByRole("button", { name: "保存" }));
 
-    // The message names the values the published successor actually holds.
+    // The confirmed receipt belongs to the values of the original click.
     expect(
-      await screen.findByText("已添加存储「新增后读回名称」。"),
+      await screen.findByText("已添加存储「新的本地存储」。"),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "知道了" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "已保存" })).toBeNull();
     expect(commandCalls(fetchMock, "POST")).toHaveLength(1);
     await waitFor(
       () =>
-        expect(screen.queryByText("已添加存储「新增后读回名称」。")).toBeNull(),
+        expect(screen.queryByText("已添加存储「新的本地存储」。")).toBeNull(),
       { timeout: 5_000 },
     );
     expect(screen.queryByRole("heading", { name: "已保存" })).toBeNull();
@@ -2294,7 +2347,7 @@ describe("Storage lifecycle actions", () => {
     expect(saveButton).not.toHaveTextContent("保存中");
     expect(saveButton).toBeEnabled();
     expect(saveButton).toHaveAttribute("aria-disabled", "true");
-    expect(saveButton).toHaveAttribute("aria-busy", "true");
+    expect(saveButton).not.toHaveAttribute("aria-busy");
     expect(
       document
         .querySelector(".mf-files-drawer-summary")
@@ -2310,14 +2363,7 @@ describe("Storage lifecycle actions", () => {
 
   it("floats a known failure above the form and keeps the confirmed summary in place", async () => {
     const fetchMock = stubWorkspace({
-      onSave: () => [
-        409,
-        errorPayload("storage_storage_check_failed", {
-          durableState: "active_preserved",
-          affectedStorageName: "Media target",
-          failureCategory: "permission_denied",
-        }),
-      ],
+      onSave: () => [400, errorPayload("invalid_request")],
     });
     authStore.setToken(TOKEN);
     renderApp("/storage");
@@ -2329,9 +2375,8 @@ describe("Storage lifecycle actions", () => {
 
     const failure = await form.findByLabelText("保存结果");
     expect(failure).toHaveClass("mf-storage-save-layer");
-    expect(within(failure).getByText(/存储「Media target」/)).toBeVisible();
     expect(
-      within(failure).getByText(/无法读取根目录，请检查访问权限/),
+      within(failure).getByText(/请修正名称、存储 ID、类型、根路径或连接参数/),
     ).toBeVisible();
     // The notice did not enter the scrolling body, so the confirmation did not
     // move and the footer kept the same enabled action text.
@@ -2354,7 +2399,7 @@ describe("Storage lifecycle actions", () => {
     expect(commandCalls(fetchMock, "POST")).toHaveLength(1);
   });
 
-  it("closes a Copy after two seconds even while its HTTP response is still held", async () => {
+  it("[Task64.2] closes a Copy after eight seconds even while its HTTP response is still held", async () => {
     let releaseSave: () => void = () => {};
     const saveGate = new Promise<[number, unknown]>((resolve) => {
       releaseSave = () => resolve([500, errorPayload("internal_error")]);
@@ -2369,20 +2414,19 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
     await finishCopySteps(copy, "nas-copy-unknown", "NAS Copy Unknown");
-    await userEvent.click(
-      within(copy).getByRole("button", { name: "保存副本" }),
-    );
+    vi.useFakeTimers();
+    fireEvent.click(within(copy).getByRole("button", { name: "保存副本" }));
 
     expect(
       within(copy).getByRole("button", { name: "保存副本" }),
     ).toHaveAttribute("aria-disabled", "true");
     expect(within(copy).queryByLabelText("保存结果")).toBeNull();
     expect(screen.queryByText("结果暂未确认，请刷新页面核对。")).toBeNull();
-    const warning = await screen.findByText(
-      "结果暂未确认，请刷新页面核对。",
-      {},
-      { timeout: 3500 },
-    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8100);
+    });
+    vi.useRealTimers();
+    const warning = screen.getByText("操作超时，请以实际页面为准");
     expect(warning.closest(".mf-storage-success-toast")).toHaveClass(
       "is-warning",
     );
@@ -2410,7 +2454,11 @@ describe("Storage lifecycle actions", () => {
       if (url === "/api/storages/nas-media" && method === "PUT") {
         revision = "rev-2";
         items = [{ ...STORAGE_SMB, name: "NAS 媒体已更名" }];
-        return jsonResponse(saveResponsePayload({ name: "NAS 媒体已更名" }));
+        return formWriteResponse(
+          saveResponsePayload({ name: "NAS 媒体已更名" }),
+          200,
+          init,
+        );
       }
       if (url.startsWith(INVENTORY_PATH)) {
         return jsonResponse(commandInventoryPayload(items, true, revision));
@@ -2498,8 +2546,10 @@ describe("Storage lifecycle actions", () => {
           revision = "rev-2";
           items = [{ ...STORAGE_SMB, name: "NAS 媒体慢读名称" }];
           holdReadback = true;
-          return jsonResponse(
+          return formWriteResponse(
             saveResponsePayload({ name: "NAS 媒体慢读名称" }),
+            200,
+            init,
           );
         }
         if (url.startsWith(INVENTORY_PATH)) {
@@ -2599,7 +2649,11 @@ describe("Storage lifecycle actions", () => {
       }
       if (url === "/api/storages/nas-media" && method === "PUT") {
         saveApplied = true;
-        return jsonResponse(saveResponsePayload({ name: "保存后读回失败" }));
+        return formWriteResponse(
+          saveResponsePayload({ name: "保存后读回失败" }),
+          200,
+          init,
+        );
       }
       if (url.startsWith(INVENTORY_PATH)) {
         if (saveApplied) {
@@ -2699,7 +2753,7 @@ describe("Storage lifecycle actions", () => {
       if (url === "/api/storages/local-mid" && method === "PUT") {
         saveApplied = true;
         failReads = true;
-        return jsonResponse(publication);
+        return formWriteResponse(publication, 200, init);
       }
       if (url.startsWith(INVENTORY_PATH)) {
         inventoryReads += 1;
@@ -2837,7 +2891,11 @@ describe("Storage lifecycle actions", () => {
       }
       if (url === "/api/storages/nas-media" && method === "PUT") {
         saveApplied = true;
-        return jsonResponse(saveResponsePayload({ name: "慢读后已保存" }));
+        return formWriteResponse(
+          saveResponsePayload({ name: "慢读后已保存" }),
+          200,
+          init,
+        );
       }
       if (url.startsWith(INVENTORY_PATH)) {
         if (saveApplied) {
@@ -3032,7 +3090,11 @@ describe("Storage lifecycle actions", () => {
       }
       if (url === "/api/storages/nas-media" && method === "PUT") {
         failReads = true;
-        return jsonResponse(saveResponsePayload({ name: "读回失败已保存" }));
+        return formWriteResponse(
+          saveResponsePayload({ name: "读回失败已保存" }),
+          200,
+          init,
+        );
       }
       if (url.startsWith(INVENTORY_PATH)) {
         if (failReads) {
@@ -3108,18 +3170,13 @@ describe("Storage lifecycle actions", () => {
     expect(within(drawer).getByLabelText("存储类型 *")).toBeVisible();
   });
 
-  it("keeps a known copy failure in the form with the affected dependency", async () => {
+  it("[Task64.2] keeps duplicate copy input for correction", async () => {
     stubWorkspace({
       items: [STORAGE_SMB],
       onSave: () => [
         409,
-        errorPayload("storage_storage_check_failed", {
-          affectedStorageId: "media-target",
-          affectedStorageName: "Media target",
-          failureCategory: "not_found",
-          candidateState: "not_published",
-          durableState: "active_preserved",
-          nextAction: "repair the target root, then retry",
+        errorPayload("storage_duplicate", {
+          nextAction: "choose a different Storage ID",
         }),
       ],
     });
@@ -3134,14 +3191,12 @@ describe("Storage lifecycle actions", () => {
     );
     // The affected dependency and one authored Chinese reason/next step are
     // shown; the backend category code and free-form English prose are not.
-    expect(
-      await within(copy).findByText(/存储「Media target」未通过只读检查/),
-    ).toBeVisible();
-    expect(
-      within(copy).getByText(/找不到根目录，请核对路径和挂载/),
-    ).toBeVisible();
+    expect(await within(copy).findByText(/该存储 ID 已存在/)).toBeVisible();
+    expect(within(copy).getByText(/请更换 ID/)).toBeVisible();
     expect(within(copy).queryByText(/not_found/)).toBeNull();
-    expect(within(copy).queryByText(/repair the target root/)).toBeNull();
+    expect(
+      within(copy).queryByText(/choose a different Storage ID/),
+    ).toBeNull();
     await userEvent.click(
       within(copy).getByRole("button", { name: /1\s*基本信息/ }),
     );
@@ -3154,6 +3209,15 @@ describe("Storage lifecycle actions", () => {
     let stale = true;
     const fetchMock = stubWorkspace({
       items: [STORAGE_SMB],
+      authority: () =>
+        stale
+          ? SMB_EDIT_PROJECTION.active
+          : {
+              ...SMB_EDIT_PROJECTION.active,
+              revisionId: "rev-2",
+              revisionSequence: 3,
+              digest: "digest-2",
+            },
       editProjection: () =>
         stale
           ? SMB_EDIT_PROJECTION
@@ -3291,9 +3355,10 @@ describe("Storage lifecycle actions", () => {
     ).toHaveLength(1);
   });
 
-  it("verifies an unknown copy outcome by exact target without resubmitting", async () => {
+  it("[Task64.2] verifies a copy from its original receipt without resubmitting", async () => {
     let applied = false;
     let copyPosts = 0;
+    let submittedId: string | undefined;
     const activeIdentity = () =>
       applied
         ? {
@@ -3321,6 +3386,16 @@ describe("Storage lifecycle actions", () => {
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
+      if (url.startsWith("/api/operations/storage-management/submission?")) {
+        const submissionId = new URL(url, "http://test").searchParams.get(
+          "submissionId",
+        );
+        return jsonResponse(
+          submissionId === submittedId
+            ? { state: "COMMITTED", submissionId, revisionId: "rev-2" }
+            : { state: "UNRESOLVED", submissionId },
+        );
+      }
       if (url === "/api/storages" && method === "GET") {
         return jsonResponse({
           active: activeIdentity(),
@@ -3340,6 +3415,7 @@ describe("Storage lifecycle actions", () => {
       if (url.endsWith("/api/storages/nas-media/copy") && method === "POST") {
         copyPosts += 1;
         applied = true;
+        submittedId = JSON.parse(String(init?.body)).submissionId;
         return jsonResponse(errorPayload("internal_error"), 500);
       }
       if (url.startsWith(INVENTORY_PATH)) {
@@ -3360,16 +3436,18 @@ describe("Storage lifecycle actions", () => {
     );
     expect(
       await screen.findByText(
-        "已核对：当前配置中「NAS Copy Unknown」与本次保存一致。",
+        "已核对：本次提交已生效。",
+        {},
+        { timeout: 3500 },
       ),
     ).toBeVisible();
-    expect(screen.queryByText("结果暂未确认，请刷新页面核对。")).toBeNull();
+    expect(screen.queryByText("操作超时，请以实际页面为准")).toBeNull();
     await waitFor(() => expect(copy).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "核对复制结果" })).toBeNull();
     expect(copyPosts).toBe(1);
   });
 
-  it("keeps lost OpenList copy reconciliation available after its source disappears", async () => {
+  it("[Task64.2] reconciles a copy after its source is removed", async () => {
     const beforeActive = SMB_EDIT_PROJECTION.active;
     const afterActive = {
       revisionId: "rev-2",
@@ -3380,6 +3458,7 @@ describe("Storage lifecycle actions", () => {
     };
     let applied = false;
     let copyPosts = 0;
+    let submittedId: string | undefined;
     const sourceProjection = {
       ...SMB_EDIT_PROJECTION,
       storage: {
@@ -3412,6 +3491,16 @@ describe("Storage lifecycle actions", () => {
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
+      if (url.startsWith("/api/operations/storage-management/submission?")) {
+        const submissionId = new URL(url, "http://test").searchParams.get(
+          "submissionId",
+        );
+        return jsonResponse(
+          submissionId === submittedId
+            ? { state: "COMMITTED", submissionId, revisionId: "rev-2" }
+            : { state: "UNRESOLVED", submissionId },
+        );
+      }
       if (url === "/api/storages" && method === "GET") {
         return jsonResponse({
           active: applied ? afterActive : beforeActive,
@@ -3434,6 +3523,7 @@ describe("Storage lifecycle actions", () => {
       ) {
         copyPosts += 1;
         applied = true;
+        submittedId = JSON.parse(String(init?.body)).submissionId;
         return jsonResponse(errorPayload("internal_error"), 500);
       }
       if (url.startsWith(INVENTORY_PATH)) {
@@ -3475,10 +3565,12 @@ describe("Storage lifecycle actions", () => {
     );
     expect(
       await screen.findByText(
-        "已核对：当前配置中「OpenList copy」与本次保存一致。",
+        "已核对：本次提交已生效。",
+        {},
+        { timeout: 3500 },
       ),
     ).toBeVisible();
-    expect(screen.queryByText("结果暂未确认，请刷新页面核对。")).toBeNull();
+    expect(screen.queryByText("操作超时，请以实际页面为准")).toBeNull();
     await waitFor(() => expect(copy).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "核对复制结果" })).toBeNull();
     expect(copyPosts).toBe(1);
@@ -4413,7 +4505,10 @@ describe("Storage Add/Edit drawer", () => {
     await userEvent.click(form.getByRole("button", { name: "保存" }));
 
     const card = screen.getByRole("dialog", { name: "添加存储" });
-    await waitFor(() => expect(card).toHaveAttribute("aria-busy", "true"));
+    expect(card.querySelector(".mf-storage-form-submit")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(form.getByRole("button", { name: "取消" })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -4457,7 +4552,10 @@ describe("Storage Add/Edit drawer", () => {
     const card = screen.getByRole("dialog", {
       name: "编辑存储 nas-media",
     });
-    await waitFor(() => expect(card).toHaveAttribute("aria-busy", "true"));
+    expect(card.querySelector(".mf-storage-form-submit")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(form.getByRole("button", { name: "取消" })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -4482,7 +4580,7 @@ describe("Storage Add/Edit drawer", () => {
     expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
   });
 
-  it("ignores backdrop clicks during Add, then fades without keeping a recovery card", async () => {
+  it("[Task64.2] ignores backdrop clicks during Add, then fades without keeping a recovery card", async () => {
     const deferred = deferredSave();
     const fetchMock = stubWorkspace({
       items: [STORAGE_LOCAL],
@@ -4492,22 +4590,24 @@ describe("Storage Add/Edit drawer", () => {
     renderApp("/storage");
     const form = within(await openAddDrawer());
     await fillLocalAdd(form, "unknown-backdrop");
-    await userEvent.click(form.getByRole("button", { name: "保存" }));
+    vi.useFakeTimers();
+    fireEvent.click(form.getByRole("button", { name: "保存" }));
 
     const card = screen.getByRole("dialog", { name: "添加存储" });
-    await waitFor(() => expect(card).toHaveAttribute("aria-busy", "true"));
+    expect(form.getByRole("button", { name: "保存" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     dismissThroughBackdrop(card);
     expect(screen.getByRole("dialog", { name: "添加存储" })).toBeVisible();
 
     deferred.release([500, errorPayload("internal_error")]);
     expect(form.queryByLabelText("保存结果")).toBeNull();
-    expect(
-      await screen.findByText(
-        "结果暂未确认，请刷新页面核对。",
-        {},
-        { timeout: 3500 },
-      ),
-    ).toBeVisible();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8100);
+    });
+    vi.useRealTimers();
+    expect(screen.getByText("操作超时，请以实际页面为准")).toBeVisible();
     await waitFor(() => expect(card).not.toBeInTheDocument());
     expect(commandCalls(fetchMock, "POST")).toHaveLength(1);
   });
@@ -4619,7 +4719,7 @@ describe("Storage Add/Edit drawer", () => {
     {
       enabled: false,
       name: "停用存储已编辑",
-      message: "已保存存储「停用存储已编辑」；当前仍为停用。",
+      message: "已保存存储「停用存储已编辑」；保存为停用。",
       expires: false,
     },
   ])(
@@ -4665,7 +4765,7 @@ describe("Storage Add/Edit drawer", () => {
     },
   );
 
-  it("closes unresolved Edit without showing a success toast", async () => {
+  it("[Task64.2] closes unresolved Edit without showing a success toast", async () => {
     const fetchMock = stubWorkspace({
       onSave: () => [500, errorPayload("internal_error")],
     });
@@ -4679,17 +4779,13 @@ describe("Storage Add/Edit drawer", () => {
       name: "编辑存储 nas-media",
     });
     await advanceEditToReview(drawer, "未知编辑结果");
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "保存并激活" }),
-    );
-
-    expect(
-      await screen.findByText(
-        "结果暂未确认，请刷新页面核对。",
-        {},
-        { timeout: 3500 },
-      ),
-    ).toBeVisible();
+    vi.useFakeTimers();
+    fireEvent.click(within(drawer).getByRole("button", { name: "保存并激活" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8100);
+    });
+    vi.useRealTimers();
+    expect(screen.getByText("操作超时，请以实际页面为准")).toBeVisible();
     await waitFor(() => expect(drawer).not.toBeInTheDocument());
     expect(screen.queryByText(/已保存存储「/)).toBeNull();
     expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
@@ -4720,7 +4816,11 @@ describe("Storage Add/Edit drawer", () => {
       }
       if (url === "/api/storages/nas-media" && method === "PUT") {
         putCount += 1;
-        return jsonResponse(saveResponsePayload({ name: "刷新失败后已保存" }));
+        return formWriteResponse(
+          saveResponsePayload({ name: "刷新失败后已保存" }),
+          200,
+          init,
+        );
       }
       return jsonResponse(errorPayload("not_found"), 404);
     });
@@ -4811,57 +4911,17 @@ describe("Storage Add/Edit drawer", () => {
   });
 
   it.each([
-    [403, errorPayload("forbidden", {}), /没有管理与激活存储配置的权限/],
+    [403, errorPayload("forbidden"), /没有管理与激活存储配置的权限/],
+    [400, errorPayload("invalid_request"), /请修正名称、存储 ID/],
+    [422, errorPayload("storage_validation_failed"), /未通过完整校验/],
     [
       409,
-      errorPayload("storage_storage_check_failed", {
-        durableState: "active_preserved",
-        affectedStorageId: "media-target",
-        affectedStorageName: "Media target",
-        failureCategory: "not_found",
-        nextAction:
-          "make the configured root available, reload, and retry the read-only check",
-      }),
-      /存储「Media target」未通过只读检查.*找不到根目录，请核对路径和挂载/,
-    ],
-    [
-      409,
-      errorPayload("storage_storage_check_failed", {
-        durableState: "active_preserved",
-        affectedStorageName: "Media target",
-        failureCategory: "read_only_violation",
-      }),
-      /存储「Media target」未通过只读检查.*只读检查尝试了写入/,
-    ],
-    [
-      409,
-      errorPayload("storage_storage_check_failed", {
-        durableState: "active_preserved",
-        affectedStorageId: "media-target",
-        failureCategory: "unmapped_provider_state",
-        nextAction: "internal backend prose that must not be shown",
-      }),
-      /存储「media-target」未通过只读检查.*请检查挂载、访问权限或连接配置/,
-    ],
-    [
-      409,
-      errorPayload("storage_strategy_test_failed", {
-        durableState: "active_preserved",
-      }),
-      /离线识别策略测试或目标预检未通过/,
-    ],
-    [
-      409,
-      errorPayload("configuration_version_conflict", {
-        durableState: "active_winner_preserved",
-      }),
-      /Active 已被其他变更替换/,
+      errorPayload("configuration_version_conflict"),
+      /Active 配置在打开表单后已变化/,
     ],
     [
       503,
-      errorPayload("configuration_unavailable", {
-        durableState: "no_active_configuration",
-      }),
+      errorPayload("configuration_unavailable", { reason: "active_missing" }),
       /没有已激活的托管配置/,
     ],
   ] as Array<[number, Record<string, unknown>, RegExp]>)(
@@ -5434,8 +5494,8 @@ describe("Storage centered cards and More menu", () => {
     await fillLocalAdd(form, "exit-save");
     await userEvent.click(form.getByRole("button", { name: "保存" }));
     await waitFor(() =>
-      expect(screen.getByRole("dialog", { name: "添加存储" })).toHaveAttribute(
-        "aria-busy",
+      expect(screen.getByRole("button", { name: "保存" })).toHaveAttribute(
+        "aria-disabled",
         "true",
       ),
     );
