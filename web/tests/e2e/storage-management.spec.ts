@@ -913,7 +913,7 @@ test.describe("Storage management", () => {
           Math.round(element.getBoundingClientRect().width),
         ),
       )
-      .toBe(760);
+      .toBe(780);
     await copy.getByRole("button", { name: /关闭复制存储/ }).click();
     await expect(copy).toHaveCount(0);
   });

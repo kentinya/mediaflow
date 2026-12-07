@@ -74,22 +74,32 @@ export function CardOpeningState({
 export function CardOpeningSurface({
   phase,
   shown,
+  grow = "measured",
   children,
 }: {
   readonly phase: CardOpeningViewState;
   /** The compact loading card was already on screen for this outcome. */
   readonly shown: boolean;
+  /**
+   * How the one card reaches its settled box. `measured` grows it from its own
+   * painted compact box (detail and lifecycle cards). `styles` leaves the box
+   * to the card's own width/height transition, so a card whose settled shell
+   * already declares those sizes — the four-step form — grows by its real
+   * style change instead of a second, independent animation.
+   */
+  readonly grow?: "measured" | "styles";
   readonly children: ReactNode;
 }) {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const compactBoxRef = useRef<CompactBox | null>(null);
   const [markGone, setMarkGone] = useState(false);
   const handoff = shown && phase !== "loading";
+  const measured = grow === "measured";
 
   // The compact box is measured while the loading mark is painted; that box is
   // what the settled card grows from.
   useLayoutEffect(() => {
-    if (phase !== "loading") return undefined;
+    if (!measured || phase !== "loading") return undefined;
     const card = surfaceRef.current?.closest(".mf-modal-card");
     if (!card) return undefined;
     const measure = () => {
@@ -101,11 +111,11 @@ export function CardOpeningSurface({
     const observer = new ResizeObserver(measure);
     observer.observe(card);
     return () => observer.disconnect();
-  }, [phase]);
+  }, [phase, measured]);
 
   // The handoff grows the one card from that box to its settled size.
   useLayoutEffect(() => {
-    if (!handoff || prefersReducedMotion()) return undefined;
+    if (!measured || !handoff || prefersReducedMotion()) return undefined;
     const card = surfaceRef.current?.closest(".mf-modal-card");
     const box = compactBoxRef.current;
     if (!card || box === null) return undefined;
@@ -128,7 +138,7 @@ export function CardOpeningSurface({
       },
     );
     return () => animation.cancel();
-  }, [handoff]);
+  }, [handoff, measured]);
 
   // The leaving mark keeps its own exit before it leaves the surface.
   useEffect(() => {

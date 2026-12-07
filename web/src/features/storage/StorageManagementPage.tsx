@@ -1165,12 +1165,15 @@ function StorageDetailEntry({
 
 function StorageDetailCard({
   detail,
+  entryId,
   notice,
   opening,
   closing,
   onClose,
 }: {
   readonly detail: StorageDetailModel | null;
+  /** The list entry this View was invoked from, before any content arrived. */
+  readonly entryId: string;
   readonly notice: StorageDetailNotice | null;
   readonly opening: {
     readonly phase: "loading" | "failed" | "timeout" | "ready";
@@ -1181,13 +1184,11 @@ function StorageDetailCard({
   readonly closing: boolean;
   readonly onClose: () => void;
 }) {
-  const invokerId =
-    detail === null ? undefined : `mf-view-storage-${detail.storage.id}`;
   const card = useModalLayer({
     onEscape: onClose,
     escapeDisabled: () => closing,
-    invokerId,
-    fallbackFocusId: invokerId,
+    invokerId: entryId,
+    fallbackFocusId: entryId,
   });
   useEffect(() => {
     card.layerRef.current
@@ -2134,13 +2135,23 @@ export function StorageManagementPage() {
     lifecycleFocusAfterCloseRef.current = null;
   }, [lifecycleVisible]);
   const abandonLifecyclePreflight = useCallback(() => {
-    if (lifecycle === null || lifecycleVisible) return;
+    // Only an opening whose card has not been painted can still be replaced by
+    // another entry. A painted compact card, a failure, a timeout and a
+    // settled confirmation already own their own close control.
+    if (
+      lifecycle === null ||
+      lifecycle.detail !== null ||
+      lifecycle.error !== null ||
+      lifecycle.readFailed === true ||
+      lifecycle.revealed === true
+    )
+      return;
     lifecycleOpeningCancelRef.current?.();
     lifecycleOpeningCancelRef.current = null;
     lifecycleRequestRef.current += 1;
     lifecycleInvokerRef.current = null;
     setLifecycle(null);
-  }, [lifecycle, lifecycleVisible]);
+  }, [lifecycle]);
 
   useEffect(() => {
     const cancelOnEscape = (event: KeyboardEvent) => {
@@ -3168,6 +3179,7 @@ export function StorageManagementPage() {
                       intentId: ++detailIntentIdRef.current,
                       principalId: token,
                       storageId: id,
+                      entryId: `mf-view-storage-${id}`,
                       active: data.active,
                     });
                   }}
@@ -3194,6 +3206,10 @@ export function StorageManagementPage() {
               {detailVisible ? (
                 <StorageDetailEntry
                   detail={detailRead.detail}
+                  entryId={
+                    detailRead.entryId ??
+                    `mf-view-storage-${activeDetailIntent.storageId}`
+                  }
                   notice={detailRead.notice}
                   opening={{
                     phase: detailOpeningPhase,

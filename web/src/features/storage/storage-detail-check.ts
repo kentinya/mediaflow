@@ -18,6 +18,14 @@ export interface StorageViewIntent {
   readonly intentId: number;
   readonly principalId: string;
   readonly storageId: string;
+  /**
+   * The exact list entry this View was invoked from.
+   *
+   * The card is painted later than the click, so the entry is taken from the
+   * gesture rather than from whatever the document focuses meanwhile: closing
+   * the loading, failed or timed-out card returns here.
+   */
+  readonly entryId: string;
   readonly active: StorageActiveIdentity;
 }
 
@@ -37,6 +45,8 @@ export interface StorageDetailReadState {
   readonly phase: StorageDetailOpeningPhase;
   /** The compact loading card was already on screen for this outcome. */
   readonly shown: boolean;
+  /** The entry this View was opened from, kept for every stage of the card. */
+  readonly entryId: string | null;
 }
 
 type CheckFailureKind =
@@ -479,6 +489,7 @@ const INITIAL_STATE: StorageDetailReadState = {
   notice: null,
   phase: "reading",
   shown: false,
+  entryId: null,
 };
 
 /**
@@ -758,6 +769,7 @@ export function useStorageDetailCheck(
       setState((previous) => ({
         ...previous,
         detail,
+        entryId: intent.entryId,
         failed: false,
         phase: "ready",
         shown,
@@ -845,6 +857,7 @@ export function useStorageDetailCheck(
       () =>
         setState((previous) => ({
           ...previous,
+          entryId: intent.entryId,
           phase: "loading",
         })),
       (outcome) => {
@@ -852,6 +865,7 @@ export function useStorageDetailCheck(
         if (outcome.kind === "timeout") {
           setState({
             detail: null,
+            entryId: intent.entryId,
             failed: true,
             notice: null,
             phase: "timeout",
@@ -875,6 +889,7 @@ export function useStorageDetailCheck(
           }
           setState({
             detail: null,
+            entryId: intent.entryId,
             failed: true,
             notice: null,
             phase: "failed",

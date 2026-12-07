@@ -5220,11 +5220,16 @@ describe("Storage centered cards and More menu", () => {
     );
     const card = await screen.findByRole("dialog", { name: "添加存储" });
     // The compact mark keeps its own minimum before the same card hands over
-    // to the complete form.
+    // to the complete form: one card, the same surface, the mark leaving and
+    // the real form entering, and no second card.
     await within(card).findByLabelText("名称 *", undefined, {
       timeout: 4_000,
     });
-    expect(within(card).queryByText("加载中")).toBeNull();
+    expect(screen.getAllByRole("dialog")).toEqual([card]);
+    expect(card.querySelector(".mf-storage-card-grid")).not.toBeNull();
+    await waitFor(() => expect(within(card).queryByText("加载中")).toBeNull(), {
+      timeout: 1_500,
+    });
   });
 
   it("discards a late edit projection after switching to another object", async () => {
@@ -5650,6 +5655,91 @@ describe("Storage opening feedback", () => {
     );
     expect(screen.getAllByRole("dialog")).toEqual([loading]);
     expect(within(loading).getByText(/共 \d+ 项库引用/)).toBeVisible();
+  });
+
+  it("lets a later entry replace a lifecycle opening that painted nothing", async () => {
+    const fetchMock = stubWorkspace({
+      items: [UNREFERENCED],
+      detail: detailPayload(UNREFERENCED),
+    });
+    const innerFetch = fetchMock.getMockImplementation() as unknown as (
+      input: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    // The lifecycle projection never answers, so its own card never paints.
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/storages/r2-media/edit")) {
+        return new Promise<Response>(() => {});
+      }
+      return innerFetch(input, init);
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    const more = await screen.findByLabelText("更多操作 R2 media");
+    await userEvent.click(more);
+    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    // The silent stage mounts nothing, so the next entry can still replace it.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const add = await screen.findByRole("button", { name: "+ 添加存储" });
+    await userEvent.click(add);
+
+    // The Add form appears and remains the only card: the replaced intent
+    // never paints a compact card or a confirmation over it.
+    const form = await screen.findByRole(
+      "dialog",
+      { name: "添加存储" },
+      { timeout: 3_000 },
+    );
+    expect(within(form).getByLabelText("名称 *")).toBeVisible();
+    expect(screen.getAllByRole("dialog")).toEqual([form]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("returns a closed keyboard View to the entry it was opened from", async () => {
+    const fetchMock = stubWorkspace({
+      items: [UNREFERENCED],
+      detail: detailPayload(UNREFERENCED),
+    });
+    const innerFetch = fetchMock.getMockImplementation() as unknown as (
+      input: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    // The detail read is slow enough to paint the compact card.
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/storage/r2-media")) {
+        await new Promise((resolveDone) => setTimeout(resolveDone, 900));
+      }
+      return innerFetch(input, init);
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    const view = await screen.findByRole("button", {
+      name: "查看 R2 media",
+    });
+    const edit = screen.getByRole("button", { name: "编辑 R2 media" });
+    view.focus();
+    await userEvent.keyboard("{Enter}");
+    // Silent stage: the list keeps its Tab order, so the entry this View was
+    // opened from is not the focused control any more.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.tab();
+    expect(edit).toHaveFocus();
+
+    const compact = await screen.findByRole(
+      "dialog",
+      { name: "查看存储" },
+      { timeout: 3_000 },
+    );
+    expect(within(compact).getByRole("status")).toHaveTextContent("加载中");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The card was opened from 查看, not from whatever the list focused while
+    // it was silent.
+    expect(view).toHaveFocus();
   });
 
   it("reports a timed-out lifecycle read on the same compact card", async () => {

@@ -1988,6 +1988,157 @@ test("[Task64.1] hands one detail card over in place inside the 390x520 list", a
   expect(reopenedWidths).toEqual(columnWidths);
 });
 
+test("[Task64.1] hands the Add, Edit and Copy forms over inside one growing card", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1274, height: 725 });
+  await openStorage(page);
+  const layers = page.locator(".mf-modal-layer");
+  const attempts = [
+    {
+      path: /\/api\/storages$/,
+      open: async () => {
+        await page.getByRole("button", { name: "+ 添加存储" }).click();
+      },
+      name: "添加存储",
+      opening: "添加存储",
+      field: "名称 *",
+    },
+    {
+      path: /\/api\/storages\/source-storage\/edit$/,
+      open: async () => {
+        await page.getByRole("button", { name: "编辑 Source" }).click();
+      },
+      name: "编辑存储 source-storage",
+      opening: "编辑存储",
+      field: "名称 *",
+    },
+    {
+      path: /\/api\/operations\/storage-management\/inventory\?q=source-storage-copy/,
+      open: async () => {
+        await page.getByLabel("更多操作 Source").click();
+        await page.getByRole("menuitem", { name: "复制" }).click();
+      },
+      name: "复制存储",
+      opening: "复制存储",
+      field: "名称 *",
+    },
+  ];
+
+  for (const attempt of attempts) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      attempt.path,
+      async (route) => {
+        const response = await route.fetch();
+        await held;
+        await route.fulfill({ response }).catch(() => {});
+      },
+      { times: 1 },
+    );
+    const requested = page.waitForRequest(attempt.path);
+    await attempt.open();
+    await requested;
+    const compact = card(page, attempt.opening);
+    const compactBox = await compact.boundingBox();
+    expect(Math.round(compactBox?.width ?? 0)).toBe(424);
+    expect(Math.round(compactBox?.height ?? 0)).toBe(194);
+    await expect(compact.getByRole("status")).toHaveText("加载中");
+    await sampleOpeningFrames(page);
+    release();
+    await page.unroute(attempt.path);
+
+    const form = card(page, attempt.name);
+    await expect(form.getByLabel(attempt.field)).toBeVisible({
+      timeout: 6_000,
+    });
+    await page.waitForTimeout(700);
+    const frames = await readOpeningFrames(page);
+    await page.screenshot({
+      path: testInfoOutput(page, `form-handoff-${attempt.opening}`),
+      animations: "disabled",
+    });
+    // One card only, grown by its own box change: the compact 424x194 shell
+    // reaches the approved 780x689 form through intermediate frames while the
+    // loading mark leaves and the real form enters.
+    await expect(layers).toHaveCount(1);
+    expect(frames.length).toBeGreaterThan(3);
+    expect(frames.every((frame) => frame.cards <= 1)).toBe(true);
+    const heights = frames
+      .map((frame) => frame.h ?? 0)
+      .filter((height) => height > 0);
+    expect(heights[heights.length - 1]).toBeGreaterThan(600);
+    expect(
+      new Set(heights.filter((height) => height > 194 && height < 600)).size,
+    ).toBeGreaterThan(2);
+    expect(frames.some((frame) => (frame.leaving ?? 0) > 0)).toBe(true);
+    expect(frames.some((frame) => (frame.entering ?? 1) < 1)).toBe(true);
+    const settled = await form.boundingBox();
+    expect(Math.round(settled?.width ?? 0)).toBe(780);
+
+    await form.getByRole("button", { name: "取消" }).click();
+    await expect(layers).toHaveCount(0);
+  }
+});
+
+test("[Task64.1] lets a later entry replace a lifecycle opening that painted nothing", async ({
+  page,
+}) => {
+  await openStorage(page);
+  // The lifecycle read is held for longer than the whole opening deadline, so
+  // its own card never appears; the Add entry then replaces that intent.
+  await page.route(
+    /\/api\/storages\/source-storage\/edit$/,
+    async () => {
+      await new Promise((resolve) => setTimeout(resolve, 9_000));
+    },
+    { times: 1 },
+  );
+  await page.getByLabel("更多操作 Source").click();
+  await page.getByRole("menuitem", { name: "停用" }).click();
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  const add = card(page, "添加存储");
+  await expect(add.getByLabel("名称 *")).toBeVisible();
+  await expect(add.getByLabel("名称 *")).toBeFocused();
+  // Whatever the replaced read answers afterwards, only the Add form exists.
+  await page.waitForTimeout(4_500);
+  await expect(page.locator("[data-modal-card]")).toHaveCount(1);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(add.getByLabel("名称 *")).toBeFocused();
+  await add.getByRole("button", { name: "取消" }).click();
+  await expect(page.locator(".mf-modal-layer")).toHaveCount(0);
+});
+
+test("[Task64.1] returns a closed keyboard View to the entry it was opened from", async ({
+  page,
+}) => {
+  await openStorage(page);
+  await page.route(
+    /\/api\/operations\/storage-management\/storage\/source-storage$/,
+    async () => {
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+    },
+    { times: 1 },
+  );
+  const view = page.getByRole("button", { name: "查看 Source" });
+  await view.focus();
+  await page.keyboard.press("Enter");
+  // During the silent half second Tab still walks the list, so the entry this
+  // View was opened from is no longer the focused control.
+  await page.waitForTimeout(240);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "编辑 Source" })).toBeFocused();
+  const compact = card(page, "查看存储");
+  await expect(compact.getByRole("status")).toHaveText("加载中");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".mf-modal-layer")).toHaveCount(0);
+  await expect(view).toBeFocused();
+});
+
 test("[Task64.1] keeps the Add and View card silent for the first half second", async ({
   page,
 }) => {

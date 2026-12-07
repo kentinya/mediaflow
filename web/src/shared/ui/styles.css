@@ -20591,11 +20591,27 @@ html[data-appearance-scheme="dark"]
 }
 
 /* The compact opening card: one 424x194 shell. The settled card grows this
-   same box into the real card. */
+   same box into the real card. The third class outranks the settled form
+   card's own width so the painted compact shell is really 424 wide. */
+.mf-modal-card.mf-storage-drawer.mf-card-opening-compact {
+  width: min(424px, 100vw - 32px);
+  height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+}
+
 .mf-modal-card.mf-card-opening-compact {
   width: min(424px, 100vw - 32px);
   height: min(194px, calc(100dvh - 24px));
   max-height: min(194px, calc(100dvh - 24px));
+}
+
+/* The one card hands over by its own declared box change, not by a second
+   measured animation: the four-step form declares 780x720 here and the card
+   grows from the compact shell it already painted. */
+.mf-modal-card.mf-card-opening-transition {
+  transition:
+    width 280ms cubic-bezier(0.24, 0.65, 0.35, 1),
+    height 280ms cubic-bezier(0.24, 0.65, 0.35, 1);
 }
 
 .mf-modal-card.mf-card-opening-compact > .mf-modal-header > div {
@@ -20615,12 +20631,12 @@ html[data-appearance-scheme="dark"]
 }
 
 .mf-modal-card.mf-card-opening-compact.is-drawer > .mf-modal-header {
-  padding: 12px 14px 10px;
+  padding: 18px var(--config-gutter, 26px) 14px;
 }
 
 .mf-modal-card.mf-card-opening-compact.is-drawer > .mf-modal-header h2 {
-  font-size: 18px;
-  line-height: 24px;
+  font-size: 22px;
+  line-height: 1.28;
 }
 
 .mf-modal-card.mf-card-opening-compact.is-lifecycle > .mf-modal-header {
@@ -20651,6 +20667,13 @@ html[data-appearance-scheme="dark"]
   padding: 8px 14px;
 }
 
+/* The compact form keeps the unified card's own header and footer rhythm, so
+   the one card hands over without changing its chrome. */
+.mf-modal-card.mf-card-opening-compact.is-drawer > .mf-modal-footer {
+  min-height: 55px;
+  padding: 8px var(--config-gutter, 26px);
+}
+
 .mf-modal-card.mf-card-opening-compact.is-lifecycle > .mf-modal-footer {
   min-height: 53px;
   padding: 7px 14px 8px;
@@ -20668,6 +20691,10 @@ html[data-appearance-scheme="dark"]
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .mf-modal-card.mf-card-opening-transition {
+    transition: none;
+  }
+
   .mf-card-opening-spinner,
   .mf-card-opening-content.is-entering {
     animation: none;
