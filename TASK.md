@@ -7,7 +7,7 @@
 Task ID: 64.2
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
@@ -98,14 +98,15 @@ Planner / Reviewer: B
 
 ## Developer Completion Report
 
-- 返工：保存时用同一份已验证 Active 区分对象已移除与普通换版。编辑／复制因移除明确未发布时，直接退场、提示原因、回焦至「添加存储」，
-  只读刷新当前页；读失败可重读，不重发保存。普通冲突以及拒绝后才发现的移除仍保留输入；不带提交 ID 的 API 契约不变。
-- 候选：本提交交 B 审查。加入本报告前的源码／测试 Git tree 为 `b73bbb28fd7619855b0e4afc6001bf28c61b5644`。
-  本机日志在 `.git/validation-evidence/<本提交完整 SHA>/task-64.2-fix-developer/`。
-- 验证：三个 Storage Python 套件 35／11／5 项通过。Vitest 分组 190 项通过，添加开卡回焦一项在并行回归中失败，最终候选单跑通过。
-  加入移除回焦前，标记的 Playwright 用例真实 API 10 项、Node 12 项通过；最终候选重跑三个双会话场景均通过。
-  Ruff、ESLint、Prettier、TypeScript、生产构建、治理和差异检查通过；Vite 仍提示 chunk 较大。
-- 待 B：基于最终候选独立复验、完整真实浏览器回归、固定稿逐帧对照及 T4 门禁。
+- 复制源换版后，「重新读取」直接载入同一 Active 下的最新源设置，回到「基本信息」供核对，保留副本当前名称和 ID，副本仍为停用。
+  源未变或读取失败不覆盖输入；移除二选一，重读不写入，仍需显式保存。已通过 B 复验的移除后收卡路径未改。
+- 候选：本提交交 B 审查；加入本报告前的源码／测试 Git tree 为 `87219090673bff67841e3a3a72a386342729f4b2`。
+  本机日志位于 `.git/validation-evidence/<本提交完整 SHA>/task-64.2-copy-fix-developer/`。
+- 三个指定 Storage Python 套件 35／11／5 项通过；四个指定 Vitest 文件分组共 191 项通过。
+  真实 API Playwright 的 `[Task64.2]` 11 项通过，覆盖原移除场景和新增双会话 OpenList 回归：
+  首次重读断线时保留空值，重读成功显示 17 且不提交，显式保存后重开仍为 17。Node Playwright 的 `[Task64.2]` 加分页复制共 13 项通过。
+- ESLint、Prettier、TypeScript、构建、治理和差异检查通过；构建仍有 Vite 大 chunk 提示。并行验证窗口共 53 秒。
+  待 B 按候选独立复验，执行完整真实浏览器回归、固定稿逐帧对照及 T4 门禁。
 
 ## B Review Result
 

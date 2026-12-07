@@ -10283,10 +10283,6 @@ tr[aria-selected="true"] {
   line-height: 1;
 }
 
-.mf-storage-save-layer .mf-files-drawer-summary {
-  margin: 0;
-}
-
 @media (max-width: 1080px) {
   .mf-storage-save-layer {
     grid-column: 1;

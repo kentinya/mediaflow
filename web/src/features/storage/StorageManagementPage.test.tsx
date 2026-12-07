@@ -3298,29 +3298,32 @@ describe("Storage lifecycle actions", () => {
     ).toHaveLength(2);
   });
 
-  it("offers adopt or keep when stale verification finds a changed copy source", async () => {
-    let reads = 0;
+  it("[Task64.2] refills a changed copy source without replacing the current copy identity", async () => {
+    let changed = false;
+    const latestActive = {
+      ...SMB_EDIT_PROJECTION.active,
+      revisionId: "rev-2",
+      revisionSequence: 3,
+      digest: "digest-2",
+    };
     const fetchMock = stubWorkspace({
       items: [STORAGE_SMB],
-      editProjection: () => {
-        reads += 1;
-        return reads === 1
-          ? SMB_EDIT_PROJECTION
-          : {
+      authority: () => (changed ? latestActive : SMB_EDIT_PROJECTION.active),
+      editProjection: () =>
+        changed
+          ? {
               ...SMB_EDIT_PROJECTION,
+              active: latestActive,
               storage: {
                 ...SMB_EDIT_PROJECTION.storage,
                 rootPath: "media-updated",
               },
-            };
+            }
+          : SMB_EDIT_PROJECTION,
+      onSave: () => {
+        changed = true;
+        return [409, errorPayload("storage_copy_stale")];
       },
-      onSave: () => [
-        409,
-        errorPayload("storage_copy_stale", {
-          durableState: "active_preserved",
-          candidateState: "not_published",
-        }),
-      ],
     });
     authStore.setToken(TOKEN);
     renderApp("/storage");
@@ -3331,18 +3334,33 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(copy).getByRole("button", { name: "保存副本" }),
     );
+    await within(copy).findByText(/复制源或当前 Active 已变化/);
+    await userEvent.click(
+      within(copy).getByRole("button", { name: /基本信息/ }),
+    );
+    const name = within(copy).getByLabelText("名称 *");
+    const id = within(copy).getByLabelText("存储 ID *");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Edited After Rejection");
+    await userEvent.clear(id);
+    await userEvent.type(id, "edited-after-rejection");
     await userEvent.click(
       within(copy).getByRole("button", { name: "重新读取" }),
     );
-    expect(
-      await within(copy).findByRole("button", { name: "采用当前源设置" }),
-    ).toBeVisible();
-    await userEvent.click(
-      within(copy).getByRole("button", { name: "采用当前源设置" }),
+    await waitFor(() =>
+      expect(within(copy).queryByLabelText("保存结果")).toBeNull(),
     );
     expect(within(copy).getByLabelText("名称 *")).toHaveValue(
-      "Copy Current Source",
+      "Edited After Rejection",
     );
+    expect(within(copy).getByLabelText("存储 ID *")).toHaveValue(
+      "edited-after-rejection",
+    );
+    expect(
+      within(copy).queryByRole("button", {
+        name: /采用当前源设置|保留我的输入/,
+      }),
+    ).toBeNull();
     await userEvent.click(within(copy).getByRole("button", { name: "下一步" }));
     expect(within(copy).getByLabelText("根路径 *")).toHaveValue(
       "media-updated",

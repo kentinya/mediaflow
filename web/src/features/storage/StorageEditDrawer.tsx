@@ -130,10 +130,7 @@ interface Props {
   readonly saveError: string | null;
   /** A rejected save must reread Active before submitting again. */
   readonly authorityRefreshRequired: boolean;
-  readonly copySourceReview: StorageFormModel | null;
   readonly onRefreshAuthority: () => void;
-  readonly onAdoptCopySource: () => void;
-  readonly onKeepCopyInput: () => void;
   /**
    * Dismiss the ordinary Save notice. It never discards input, never clears a
    * required authority reread and never unlocks another submission.
@@ -246,10 +243,7 @@ function StorageEditCardBody({
   confirmedSaveExit,
   saveError,
   authorityRefreshRequired,
-  copySourceReview,
   onRefreshAuthority,
-  onAdoptCopySource,
-  onKeepCopyInput,
   onDismissSaveError,
   onClose,
   onClosed,
@@ -300,8 +294,8 @@ function StorageEditCardBody({
   useEffect(() => {
     attemptCloseRef.current = attemptClose;
   });
-  // Explicit Add/Edit opens step 1 with fresh content; a failed Save keeps the
-  // entered values because the drawer state is only replaced by a new intent.
+  // A changed Copy source is refilled in the open card. Its name and ID
+  // belong to the copy, not the source settings being replaced.
   const [seededFor, setSeededFor] = useState<{
     readonly open: boolean;
     readonly content: StorageDrawerContent;
@@ -312,9 +306,16 @@ function StorageEditCardBody({
     seededFor.content !== content ||
     seededFor.restoredValues !== restoredValues
   ) {
+    const refillingCopy =
+      copying && open && seededFor.open && seededFor.content !== content;
     setSeededFor({ open, content, restoredValues });
     setBaseline(content);
-    setValues(restoredValues ?? content.values);
+    setValues(
+      restoredValues ??
+        (refillingCopy
+          ? { ...content.values, id: values.id, name: values.name }
+          : content.values),
+    );
     setStep(restoredValues ? 4 : 1);
     setFieldErrors({});
   }
@@ -336,7 +337,7 @@ function StorageEditCardBody({
       active.closest(".mf-files-drawer-panel") !== null;
     if (!insideField) firstFieldRef.current?.focus({ preventScroll: true });
     return undefined;
-  }, [open]);
+  }, [open, content]);
 
   const summary = useMemo(
     () => storageSummary(values, editing),
@@ -605,13 +606,10 @@ function StorageEditCardBody({
           <div className="mf-storage-card-grid">
             {/*
              * Save feedback floats above the form instead of entering the
-             * scrolling step body: a rejected save or a changed
-             * copy source must not shift the confirmation the operator is
-             * reading, nor resize the footer.
+             * scrolling step body: a rejected save must not shift the
+             * confirmation or resize the footer.
              */}
-            {(saveError !== null ||
-              authorityRefreshRequired ||
-              copySourceReview !== null) && (
+            {(saveError !== null || authorityRefreshRequired) && (
               <section
                 className={
                   saveError === null
@@ -624,7 +622,11 @@ function StorageEditCardBody({
                 {saveError !== null && <p>{saveError}</p>}
                 {authorityRefreshRequired && (
                   <div className="mf-storage-save-next">
-                    <p>请先重新读取当前配置。</p>
+                    <p>
+                      {copying
+                        ? "复制源若有变化，将载入最新源设置，保留副本名称和 ID。"
+                        : "请先重新读取当前配置。"}
+                    </p>
                     <button
                       type="button"
                       className="mf-button mf-button-secondary"
@@ -632,55 +634,6 @@ function StorageEditCardBody({
                     >
                       重新读取
                     </button>
-                  </div>
-                )}
-                {copySourceReview !== null && (
-                  <div className="mf-storage-save-next">
-                    <p>
-                      当前复制源已变化。可核对其最新名称、类型与根路径后采用，或保留当前输入并重新绑定到最新
-                      Active。
-                    </p>
-                    <dl className="mf-files-drawer-summary">
-                      <div>
-                        <dt>当前源名称</dt>
-                        <dd>{copySourceReview.values.name}</dd>
-                      </div>
-                      <div>
-                        <dt>当前源类型</dt>
-                        <dd>
-                          {
-                            STORAGE_PROVIDER_PRESENTATION[
-                              copySourceReview.values.type
-                            ].label
-                          }
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>当前源根路径</dt>
-                        <dd>
-                          {copySourceReview.values.type !== "local" &&
-                          copySourceReview.values.rootPath === ""
-                            ? "提供商根目录"
-                            : copySourceReview.values.rootPath}
-                        </dd>
-                      </div>
-                    </dl>
-                    <div className="mf-actions">
-                      <button
-                        type="button"
-                        className="mf-button mf-button-primary"
-                        onClick={onAdoptCopySource}
-                      >
-                        采用当前源设置
-                      </button>
-                      <button
-                        type="button"
-                        className="mf-button mf-button-secondary"
-                        onClick={onKeepCopyInput}
-                      >
-                        保留我的输入
-                      </button>
-                    </div>
                   </div>
                 )}
                 {saveError !== null && (

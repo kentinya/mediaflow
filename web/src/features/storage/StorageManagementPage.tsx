@@ -1859,8 +1859,6 @@ export function StorageManagementPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [authorityRefreshRequired, setAuthorityRefreshRequired] =
     useState(false);
-  const [copySourceReview, setCopySourceReview] =
-    useState<StorageFormModel | null>(null);
   const [lifecycle, setLifecycle] = useState<{
     readonly key: string;
     readonly principalId: string;
@@ -2436,7 +2434,6 @@ export function StorageManagementPage() {
         );
         setSaveError(null);
         setAuthorityRefreshRequired(false);
-        setCopySourceReview(null);
         setDrawer({
           open: true,
           editing,
@@ -2827,7 +2824,6 @@ export function StorageManagementPage() {
     setSaveProgress(false);
     setSaveError(null);
     setAuthorityRefreshRequired(false);
-    setCopySourceReview(null);
     const notice = saveExitNotice.current;
     saveExitNotice.current = null;
     if (notice !== null && notice.generation === authStore.getGeneration()) {
@@ -2905,58 +2901,23 @@ export function StorageManagementPage() {
       source?.ok &&
       !sameStorageSubject(drawer.subject, source.model)
     ) {
-      setCopySourceReview(source.model);
-      setSaveError("复制源配置已更新。请选择采用当前源设置或保留本次输入。");
-      return;
+      const latest = source.model;
+      setDrawer((previous) => ({
+        ...previous,
+        content: copyStorageContent(latest),
+        subject: latest,
+        expected: authority.model,
+        originalOptions: latest.values.options,
+        restoredValues: undefined,
+      }));
+    } else {
+      setDrawer((previous) => ({ ...previous, expected: authority.model }));
     }
-    setDrawer((previous) => ({ ...previous, expected: authority.model }));
     setAuthorityRefreshRequired(false);
-    setCopySourceReview(null);
     setSaveError(
       target?.ok ? "上次填写的存储 ID 已存在，请换用其他 ID 后保存。" : null,
     );
   }, [token, drawer]);
-
-  const adoptCopySource = useCallback(() => {
-    const source = copySourceReview;
-    const candidate = lastCandidateRef.current;
-    if (source === null || candidate === null) return;
-    const content = copyStorageContent(source);
-    const adopted: StorageDrawerContent = {
-      ...content,
-      values: {
-        ...content.values,
-        id: candidate.storageId,
-        name: candidate.name,
-        enabled: false,
-      },
-    };
-    setDrawer((previous) => ({
-      ...previous,
-      content: adopted,
-      subject: source,
-      expected: projectionAuthority(source),
-      restoredValues: undefined,
-      originalOptions: source.values.options,
-    }));
-    setCopySourceReview(null);
-    setAuthorityRefreshRequired(false);
-    setSaveError(null);
-  }, [copySourceReview]);
-
-  const keepCopyInput = useCallback(() => {
-    const source = copySourceReview;
-    if (source === null) return;
-    setDrawer((previous) => ({
-      ...previous,
-      subject: source,
-      expected: projectionAuthority(source),
-      originalOptions: source.values.options,
-    }));
-    setCopySourceReview(null);
-    setAuthorityRefreshRequired(false);
-    setSaveError(null);
-  }, [copySourceReview]);
 
   const dismissSaveError = useCallback(() => {
     setSaveError(null);
@@ -3311,12 +3272,9 @@ export function StorageManagementPage() {
                     restoredValues={drawer.restoredValues}
                     saveError={saveError}
                     authorityRefreshRequired={authorityRefreshRequired}
-                    copySourceReview={copySourceReview}
                     onRefreshAuthority={() => {
                       void rereadSaveAuthority();
                     }}
-                    onAdoptCopySource={adoptCopySource}
-                    onKeepCopyInput={keepCopyInput}
                     onDismissSaveError={dismissSaveError}
                     onClose={beginDrawerExit}
                     onClosed={closeDrawer}

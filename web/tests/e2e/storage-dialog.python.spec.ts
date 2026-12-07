@@ -3137,3 +3137,126 @@ test("[Task64.2] a known Edit conflict stays in the form when the object is remo
     await second.close();
   }
 });
+
+test("[Task64.2] a Copy reread refills the other session's OpenList settings without saving", async ({
+  page,
+  browser,
+}) => {
+  const sourceId = "native-copy-source-reread";
+  const sourceName = "复制重读的本地源";
+  const copyId = "native-copy-reread-result";
+  const copyName = "核对最新设置的副本";
+  const next = (form: Locator) =>
+    form.getByRole("button", { name: "下一步" }).click();
+  const configureOpenList = async (
+    form: Locator,
+    service: string,
+    concurrency: string,
+  ) => {
+    await form.getByLabel("存储类型 *").selectOption("openlist");
+    await next(form);
+    await form.getByLabel(/服务地址/).fill(service);
+    await form.getByLabel(/令牌环境变量/).fill("MF_COPY_REREAD_OPENLIST");
+    await next(form);
+    await form.getByLabel("最大并发").fill(concurrency);
+    await next(form);
+  };
+  const second = await browser.newContext();
+  try {
+    const other = await second.newPage();
+    await prepareStorageForConcurrentChange(page, other, sourceId, sourceName);
+    await page.getByLabel(`更多操作 ${sourceName}`).click();
+    await page.getByRole("menuitem", { name: "复制" }).click();
+    const copy = card(page, "复制存储");
+    await copy.getByLabel("名称 *").fill(copyName);
+    await copy.getByLabel("存储 ID *").fill(copyId);
+    await configureOpenList(copy, "https://draft.example.invalid", "");
+
+    await other.getByRole("button", { name: `编辑 ${sourceName}` }).click();
+    const edit = card(other, `编辑存储 ${sourceId}`);
+    const service = "https://current.example.invalid";
+    await configureOpenList(edit, service, "17");
+    await edit.getByRole("button", { name: "保存并激活" }).click();
+    await expect(edit).toHaveCount(0);
+
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (
+        path.startsWith("/api/") &&
+        !["GET", "HEAD"].includes(request.method())
+      )
+        writes.push(`${request.method()} ${path}`);
+    });
+    const writePath = `/api/storages/${sourceId}/copy`;
+    const copyReply = () =>
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === writePath,
+      );
+    const save = copy.getByRole("button", { name: "保存副本" });
+    const first = copyReply();
+    await save.click();
+    const stale = await first;
+    expect(stale.status()).toBe(409);
+    expect(await stale.json()).toMatchObject({
+      state: "NOT_COMMITTED",
+      failure: { code: "storage_copy_stale" },
+    });
+    await expect(save).toBeDisabled();
+    await expect(
+      copy.getByText("复制源若有变化，将载入最新源设置，保留副本名称和 ID。"),
+    ).toBeVisible();
+
+    const reread = copy.getByRole("button", { name: "重新读取" });
+    await page.route(
+      `**/api/storages/${sourceId}/edit`,
+      (route) => route.abort("connectionreset"),
+      { times: 1 },
+    );
+    await reread.click();
+    await expect(
+      copy.getByText("无法读取当前存储，请重新读取。"),
+    ).toBeVisible();
+    await expect(save).toBeDisabled();
+    await expect(copy.getByText(copyName, { exact: true })).toBeVisible();
+    await copy.getByRole("button", { name: "上一步" }).click();
+    await expect(copy.getByLabel("最大并发")).toHaveValue("");
+    expect(writes).toEqual([`POST ${writePath}`]);
+
+    await reread.click();
+    await expect(copy.getByLabel("名称 *")).toHaveValue(copyName);
+    await expect(copy.getByLabel("存储 ID *")).toHaveValue(copyId);
+    await expect(copy.getByLabel("存储类型 *")).toHaveValue("openlist");
+    await expect(
+      copy.getByRole("button", { name: /采用当前源设置|保留我的输入/ }),
+    ).toHaveCount(0);
+    await next(copy);
+    await expect(copy.getByLabel(/服务地址/)).toHaveValue(service);
+    await next(copy);
+    await expect(copy.getByLabel("最大并发")).toHaveValue("17");
+    await next(copy);
+    expect(writes).toEqual([`POST ${writePath}`]);
+
+    const secondReply = copyReply();
+    await save.click();
+    const published = await secondReply;
+    expect(published.status()).toBe(200);
+    expect(published.request().postDataJSON().candidate).toMatchObject({
+      storageId: copyId,
+      name: copyName,
+      enabled: false,
+      options: { maxConcurrency: 17 },
+    });
+    const row = page.getByRole("row").filter({ hasText: copyId });
+    await expect(row).toContainText("已停用");
+    await row.getByRole("button", { name: `编辑 ${copyName}` }).click();
+    const saved = card(page, `编辑存储 ${copyId}`);
+    await saved.getByRole("button", { name: /3 高级设置/ }).click();
+    await expect(saved.getByLabel("最大并发")).toHaveValue("17");
+    expect(writes).toEqual([`POST ${writePath}`, `POST ${writePath}`]);
+  } finally {
+    await second.close();
+  }
+});
