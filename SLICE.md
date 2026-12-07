@@ -4,14 +4,14 @@
 Slice ID: 64
 Name: Storage Management Workspace and Operation Feedback
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: ACTIVE
+Status: READY FOR A REVIEW
 Base SHA: 045d42fbf89208895ee15b86d869d59370a9896f
-Implementation Head: NOT SET
+Implementation Head: 62f5dbcfc1e8d6460227dc188f8b9d14b2f16008
 Working Branch: main
 Development Authorization: USER AUTHORIZED SLICE ACTIVATION AND FIRST TASK PLANNING
 Risk: High
 Target Test Level: T4
-Next Action: CORRECT TASK 64.2 AND RETURN FOR B REVIEW
+Next Action: A REVIEWS ENTIRE SLICE BASE..IMPLEMENTATION HEAD
 ```
 
 ## 用户目标与验收基准
@@ -104,5 +104,5 @@ B 负责 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-c
 采用临时 SQLite、临时根与本地服务／可控回执；保存候选提交、日志、设计稿校验和及同视口对照证据。
 A 按完整 Base..Head 审查并独立复核高风险场景；验收通过后才更新现行需求、旅程和架构。
 
-- Closure Packet：待 B 验收。
+- Closure Packet：[B 复核与交接](TASK.md#b-复核与-slice-64-交接)。Task 64.1–64.3 已通过 B 验收。
 - A Final Review：未开始。
