@@ -121,6 +121,44 @@ Remaining risks / not covered by Developer:
 - 生命周期开卡仅在真实 harness 的 Source（引用阻断）路径上验证慢读；真实可提交确认的慢读与最终提交反馈不在本 Task。
 - 检查诊断（storage-detail-check）原有语义未改，其失败/丢回执重开路径本轮未新增用例。
 
+## Developer Fix Report
+
+Checkpoint: `97b2e4d1` 及随后的 TASK 记录提交（Task Base `96ba0089`，未推送）。
+
+修正：
+- **64.1-01 查看卡按稿同卡交接。** `CardOpeningSurface` 现在是三类卡的唯一卡面：紧凑加载卡被画出时
+  测量它自己的盒子，读出后同一张卡从该盒子逐帧长到真实尺寸（280ms，`cubic-bezier(.24,.65,.35,1)`），
+  同时加载标记淡出、正文淡入（各 240ms，同一缓动）；加载标记在交接期间固定在头部下方的原始高度带内。
+  查看卡去掉了头部副标题，把存储名称、类型与 ID 放进「基本信息」首行「存储」，并在两种阶段都保留底部
+  「关闭」。失败与超时也是同一张卡面上的标记，不再另开卡或直接跳到正文。
+- **64.1-02 卡片可见才接管键盘。** 新增 `StorageDetailEntry`、`StorageLifecycleCard` 与
+  `StorageEditCard` 外层三个入口包装，静默期返回 `null`：无 layer、无滚动锁、无 inert 背景、无焦点陷阱，
+  列表保留 Tab 顺序。紧凑卡被画出的那一刻才挂载 layer，焦点进入卡内（紧凑卡关闭按钮／四步表单第一格）。
+  新增 `useModalLayer` 的可选 `invokerId`：开卡晚于手势的卡片显式记住真实入口，关卡回到本次入口，
+  不再退回“挂载瞬间文档里的焦点”。抽屉把本次入口 id 存进 drawer 状态，读失败、换对象的迟到结果都不会
+  换掉它。
+- **64.1-03 OpenList 的 `/` 也是提供商根目录。** `storedRootLabel` 只对 OpenList 把空根与 `/` 都
+  呈现为「提供商根目录」；表单原值、请求和其他类型的路径语义不变。清单与「当前位置」共用这一规则。
+  旧测试对清单裸 `/` 的预期已改为两种写法都归一到提供商根目录，并新增 `/` 的编辑回填用例。
+
+Affected test results:
+- `python3 scripts/check_governance.py` PASS；`git diff --check` 无输出。
+- `cd web && npm run typecheck` PASS；`npx eslint`（7 个改动 web 文件）无输出；`npx prettier --check` PASS。
+- `cd web && npm run build` PASS（`dist/assets/index-*.js` 1,793.86 kB）。
+- `npx vitest run src/features/storage/StorageManagementPage.test.tsx src/shared/api/storage-management-api.test.ts src/entities/storage/storage-management.test.ts`
+  3 files / 154 tests passed；另加 `src/shared/ui/modal-card.test.tsx`、`form-exit.test.tsx`、`card-opening.test.ts`
+  共 6 files / 179 tests passed。
+- `npx playwright test --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'Task64.1|Task63.2|Task63.5|unfiltered inventory|opens complete Add|opens a complete detail|More is keyboard|shared visible exit|reduced motion|fresh stable card|slow copy'`
+  19 passed。新增 `[Task64.1]` 用例：390×520 同卡逐帧交接（尺寸连续、标记淡出、正文淡入、始终 1 张卡、
+  列宽关卡前后一致、基本信息「存储」行与底部关闭）、静默期无 layer/无滚动锁/无焦点抢占且紧凑卡内接管、
+  OpenList 空根与 `/` 从真实 Add→Save→清单→Edit 往返。截图见 `web/test-results/64-1-developer/`。
+
+Remaining risks / not covered by Developer:
+- 浅色主题仅核对紧凑卡；B 尚需按 AC-02 做同视口逐态并排对照与关键帧。
+- 生命周期开卡只在真实 harness 的 Source（引用阻断）路径上验证慢读；真实可提交确认的慢读与最终提交反馈不在本 Task。
+- 检查诊断（storage-detail-check）原有语义未改，其失败/丢回执重开路径本轮未新增用例。
+- 卡面高度过渡依赖卡片按内容尺寸测量；B 需在桌面与矮窗各复核一次交接帧。
+
 ## B Review Result
 
 ```text
