@@ -200,3 +200,47 @@ Next: SAME TASK FIX LOOP
 **Slice 64 重评：** 清单双根正确，查看基础卡面和过渡已有定向通过；卡片 1:1 与七入口开卡仍未验收，
 查看的取消回焦需修正，诊断丢回执与身份切换待复核。六类提交的新反馈和原请求核对仍未交付。
 本轮不开下一 Task。
+
+## Developer Fix Report — 修正复审
+
+Checkpoint: `bee614fa` on `main`（Task Base `96ba0089`，未推送）。工作树在该提交后干净。
+
+修正：
+- **64.1-01 · 四步表单在同一张卡里展开。** `CardOpeningSurface` 现在包住真实的四步表单：
+  紧凑阶段与完成阶段共用同一张卡与遮罩，表单不再是另一棵树。Add/Edit/Copy 卡改用稿件统一表单外形
+  （780×720、26px 内边距、自己的头尾节奏），完成阶段声明该盒子，由 280ms `width`/`height`
+  过渡从紧凑壳长到完成尺寸；加载标记与正文沿用 `240ms` 交叉淡换。紧凑壳的 424×194
+  现在真正生效（第三类选择器压过表单卡自身宽度）。减少动效时只换阶段，不展开、不淡换。
+  1274×725 实测：紧凑 424×194 → 完成 780×689，中间 19 帧、标记不透明度 1→0、正文 0→1；
+  390×520 为 358×194 → 382×484，矮窗 382×284，两主题均与稿件同视口一致。
+- **64.1-02 · 只有已画出的开卡才拦下一次入口。** `abandonLifecyclePreflight` 改为按开卡真实阶段判断：
+  静默期（未画出）的启停／移除意图可被添加、翻页或 Escape 取代并中止读取；已画出的紧凑卡、
+  失败、超时和已结算确认仍从自己的关闭入口退出。复验「更多 → 停用（读取挂住）→ 添加存储」：
+  停用卡始终不出现，只剩添加表单且其首格持有焦点，迟到答案不弹第二张卡。
+- **64.1-02 · 查看回到打开它的入口。** `StorageViewIntent` 从选中行记录 `entryId`，
+  `StorageDetailCard` 用它作为 `invokerId`／`fallbackFocusId`，加载、失败、超时与完成四态一致。
+  复验「查看 → 静默期 Tab（焦点到旁行编辑）→ Escape」回「查看」。
+
+受影响测试：
+- `python3 scripts/check_governance.py` PASS；`git diff --check` 无输出。
+- `cd web && npm run typecheck` PASS；`npx eslint`（8 个改动 web 文件）无输出；
+  `npx prettier --check` PASS。
+- `cd web && npm run build` PASS（`dist/assets/index-*.js` 1,794.22 kB）。
+- `npx vitest run src/features/storage/StorageManagementPage.test.tsx src/shared/api/storage-management-api.test.ts src/entities/storage/storage-management.test.ts`
+  3 files / 156 tests passed；另加 `src/shared/ui/card-opening.test.ts`、`modal-card.test.tsx`、`form-exit.test.tsx`
+  共 6 files / 181 tests passed。新增用例：未画出的生命周期开卡可被添加取代、查看关卡回本次入口。
+- `npx playwright test --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'Task64.1|Task63.2|Task63.5|unfiltered inventory|opens complete Add|opens a complete detail|More is keyboard|shared visible exit|reduced motion|fresh stable card|slow copy'`
+  22 passed。新增 `[Task64.1]` 用例：Add/Edit/Copy 三入口同卡逐帧交接（紧凑 424×194、完成 780、
+  中间高度唯一值 > 2 个、标记淡出、正文淡入、全程 1 张卡）、未画出的生命周期开卡被取代、
+  键盘查看关卡回原按钮。
+- 默认浏览器门禁相关 `npm run test:e2e -- tests/e2e/storage-management.spec.ts` 63 passed
+  （含统一表单几何、两侧栏位对齐、两主题弃改卡；复制卡宽度断言按稿件由 760 改为 780）。
+  截图在 `web/test-results/64-1-developer/` 与 `web/test-results/64-1-dev-c/`。
+
+剩余风险 / 本轮未覆盖：
+- 只核对了 Add 的逐帧交接与未画出的生命周期取代；Edit/Copy 的逐帧同款断言已在同一用例里按
+  三入口循环通过，但浅色主题仅核对了完成态表单与紧凑卡截图，B 仍需按 AC-02 做两主题逐主题盲对照。
+- 生命周期开卡仍只在真实 harness 的 Source（引用阻断）路径上验证；可提交确认的慢读与最终提交反馈不在本 Task。
+- 检查诊断（storage-detail-check）语义未改，其失败／丢回执重开路径本轮未新增用例。
+- 完成态表单沿用稿件 720px 高壳，矮窗（390×300）会压到 284px，正文仍可滚动、页脚可见；
+  B 需在矮窗复核交接帧。
