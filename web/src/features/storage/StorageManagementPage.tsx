@@ -992,7 +992,7 @@ function StorageLifecycleConfirmCard({
   const compact = openingPhase !== "ready";
   const cardClassName = [
     "mf-storage-lifecycle-confirm-card",
-    compact ? "mf-card-opening-compact is-lifecycle" : "",
+    compact ? "mf-card-opening-compact" : "",
     !compact && detail === null ? "mf-storage-operation-empty" : "",
   ]
     .filter((value) => value !== "")
@@ -1022,8 +1022,9 @@ function StorageLifecycleConfirmCard({
       bodyClassName={
         compact ? "mf-card-opening-body" : "mf-storage-operation-body"
       }
+      footerClassName="mf-storage-card-actions"
       footer={
-        compact ? (
+        compact || referenceOnly ? (
           <button
             type="button"
             className="mf-button mf-button-primary mf-card-opening-dismiss"
@@ -1036,32 +1037,26 @@ function StorageLifecycleConfirmCard({
           </button>
         ) : (
           <>
-            {!referenceOnly && (
-              <button
-                type="button"
-                className={
-                  action === "remove"
-                    ? "mf-button mf-button-secondary mf-storage-more-danger"
-                    : "mf-button mf-button-primary"
-                }
-                onClick={() => {
-                  if (!confirmLocked) onConfirm();
-                }}
-                disabled={confirmUnavailable}
-                aria-disabled={confirmLocked || undefined}
-              >
-                {confirmLabel}
-              </button>
-            )}
             <button
               type="button"
               className="mf-button mf-button-secondary"
+              aria-disabled={closeLocked || undefined}
               onClick={() => {
                 if (!closeLocked) onClose();
               }}
-              aria-disabled={closeLocked || undefined}
             >
-              {referenceOnly ? "知道了" : "取消"}
+              取消
+            </button>
+            <button
+              type="button"
+              className={`mf-button mf-storage-lifecycle-confirm ${action === "remove" ? "mf-button-danger" : "mf-button-primary"}`}
+              disabled={confirmUnavailable}
+              aria-disabled={confirmLocked || undefined}
+              onClick={() => {
+                if (!confirmLocked) onConfirm();
+              }}
+            >
+              {confirmLabel}
             </button>
           </>
         )
@@ -1201,8 +1196,11 @@ function StorageDetailCard({
   const title = "查看存储";
   const compact = opening.phase !== "ready";
   const cardClassName = [
+    "mf-rules-form-card",
+    "mf-rules-form-card-complex",
+    "mf-unified-card",
     "mf-storage-detail-card",
-    compact ? "mf-card-opening-compact is-detail" : "",
+    compact ? "mf-card-opening-compact" : "",
   ]
     .filter((value) => value !== "")
     .join(" ");
@@ -1221,11 +1219,14 @@ function StorageDetailCard({
       onRequestClose={onClose}
       size="detail"
       cardClassName={cardClassName}
-      bodyClassName={ready ? "mf-storage-operation-body" : undefined}
+      bodyClassName={
+        ready ? "mf-storage-operation-body" : "mf-card-opening-body"
+      }
+      footerClassName="mf-storage-card-actions"
       footer={
         <button
           type="button"
-          className="mf-button mf-button-primary"
+          className={`mf-button mf-button-primary${compact ? " mf-card-opening-dismiss" : ""}`}
           aria-disabled={closing || undefined}
           onClick={() => {
             if (!closing) onClose();

@@ -962,7 +962,7 @@ test("lifecycle feedback opens only the reference card for real reference blocks
     );
     await expect(page.getByRole("button", { name: command })).toHaveCount(0);
     await expect(blocked.getByRole("alert")).toHaveCount(0);
-    await blocked.getByRole("button", { name: "知道了" }).click();
+    await blocked.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(blocked).toHaveCount(0);
     await expect(more).toBeFocused();
     // The focused entry opens the same card again from the keyboard.
@@ -973,7 +973,7 @@ test("lifecycle feedback opens only the reference card for real reference blocks
     ).toBeVisible();
     await page
       .getByRole("alertdialog", { name: "仍有启用的库引用 Source" })
-      .getByRole("button", { name: "知道了" })
+      .getByRole("button", { name: "关闭", exact: true })
       .click();
     await expect(blocked).toHaveCount(0);
     await expect(more).toBeFocused();
@@ -1840,7 +1840,7 @@ test("[Task64.1] hands the lifecycle card over in place after a slow read", asyn
   ).toBeVisible({ timeout: 6_000 });
   expect(Date.now() - started).toBeGreaterThanOrEqual(2_100);
   await expect(page.locator("[data-modal-card]")).toHaveCount(1);
-  await confirmation.getByRole("button", { name: "知道了" }).click();
+  await confirmation.getByRole("button", { name: "关闭", exact: true }).click();
   await expect(page.locator(".mf-modal-layer")).toHaveCount(0);
   await expect(more).toBeFocused();
   expect(writes).toEqual([]);
@@ -2385,4 +2385,288 @@ test("[Task64.1] keeps a closed opening card on its loading mark and reopens fro
     await expect(attempt.entry).toBeFocused();
   }
   expect(writes).toEqual([]);
+});
+
+test("[Task64.1] aligns View and Lifecycle card surfaces to the reference across schemes and viewports", async ({
+  page,
+}, testInfo) => {
+  const desktop = { width: 1274, height: 725 };
+  const viewports = [
+    desktop,
+    { width: 390, height: 520 },
+    { width: 390, height: 300 },
+  ];
+  await page.setViewportSize(desktop);
+  await connectOn(page, "/explore");
+  await page.getByRole("link", { name: "Storage management" }).click();
+  await expect(page.getByRole("heading", { name: "存储管理" })).toBeVisible();
+
+  // Use the real form and the same unreferenced S3 settings as the fixed draft.
+  await page.getByRole("button", { name: "+ 添加存储" }).click();
+  const add = card(page, "添加存储");
+  await add.getByLabel("名称 *").fill("S3 周转区");
+  await add.getByLabel("存储 ID *").fill("s3-staging");
+  await add.getByLabel("存储类型 *").selectOption("s3");
+  await add.getByRole("button", { name: "下一步" }).click();
+  await add.getByLabel("根路径 *").fill("staging");
+  await add.getByLabel("存储桶").fill("media-staging");
+  await add.getByLabel("区域(可选)").fill("ap-east-1");
+  await add.getByLabel("Access Key 环境变量").fill("MF_S3_ACCESS");
+  await add.getByLabel("Secret Key 环境变量").fill("MF_S3_SECRET");
+  await add.getByRole("button", { name: "下一步" }).click();
+  await add.getByRole("button", { name: "下一步" }).click();
+  await add.getByRole("button", { name: "保存" }).click();
+  await waitCardDetached(page);
+  const s3 = page.getByRole("row").filter({ hasText: "S3 周转区" });
+  await expect(s3).toBeVisible();
+  // Keep the fixture-creation toast out of the visual comparisons.
+  await expect(page.getByText("已添加存储「S3 周转区」。")).toHaveCount(0, {
+    timeout: 6_000,
+  });
+  await page.clock.install();
+
+  const writesAfterCreate: string[] = [];
+  page.on("request", (request) => {
+    if (
+      ["POST", "PUT", "DELETE", "PATCH"].includes(request.method()) &&
+      request.url().includes("/api/storages")
+    ) {
+      writesAfterCreate.push(`${request.method()} ${request.url()}`);
+    }
+  });
+
+  const detailPath =
+    /\/api\/operations\/storage-management\/storage\/s3-staging$/;
+  const view = page.getByRole("button", { name: "查看 S3 周转区" });
+  const compact = card(page, "查看存储");
+  const settled = card(page, "存储详情 S3 周转区");
+
+  const measure = (dialog: typeof compact) =>
+    dialog.evaluate((element) => {
+      const header = element.querySelector(".mf-modal-header")!;
+      const close = element.querySelector(".mf-modal-close")!;
+      const footer = element.querySelector(".mf-modal-footer button")!;
+      const size = (part: Element) => {
+        const { width, height } = part.getBoundingClientRect();
+        return [Math.round(width), Math.round(height)];
+      };
+      return {
+        card: size(element),
+        background: getComputedStyle(element).backgroundColor,
+        headerHeight: size(header)[1],
+        close: size(close),
+        closeBorder: getComputedStyle(close).borderTopStyle,
+        footer: size(footer),
+      };
+    });
+
+  const expectViewChrome = async (
+    dialog: typeof compact,
+    viewport: typeof desktop,
+    isCompact: boolean,
+  ) => {
+    const metrics = await measure(dialog);
+    const scheme = await page
+      .locator("html")
+      .getAttribute("data-appearance-scheme");
+    expect(metrics.background).toBe(
+      scheme === "dark" ? "rgb(28, 37, 62)" : "rgb(248, 248, 255)",
+    );
+    expect(metrics.headerHeight).toBe(viewport === desktop ? 68 : 58);
+    expect(metrics.close).toEqual([35, 35]);
+    expect(metrics.closeBorder).toBe("solid");
+    expect(metrics.footer).toEqual([77, 39]);
+    if (isCompact) {
+      expect(metrics.card).toEqual([viewport === desktop ? 424 : 358, 194]);
+    } else {
+      expect(metrics.card[0]).toBe(viewport === desktop ? 780 : 382);
+      const clearance = viewport.height <= 425 ? 16 : 36;
+      expect(metrics.card[1]).toBeLessThanOrEqual(viewport.height - clearance);
+    }
+  };
+
+  for (const scheme of ["dark", "light"] as const) {
+    const capture = async (state: string) => {
+      const { width, height } = page.viewportSize()!;
+      await page.mouse.move(1, 1);
+      await page.screenshot({
+        path: testInfo.outputPath(`${scheme}-${width}x${height}-${state}.png`),
+        animations: "disabled",
+      });
+    };
+
+    await page.setViewportSize(desktop);
+    if (scheme === "light") {
+      await page.goto("/configuration?panel=appearance");
+      await page.getByRole("radio", { name: /通透浅色/ }).click();
+      await page.getByRole("link", { name: "Storage management" }).click();
+      await expect(s3).toBeVisible();
+    }
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-appearance-scheme",
+      scheme,
+    );
+
+    await page.getByRole("button", { name: "+ 添加存储" }).click();
+    await expect(add.getByLabel("名称 *")).toHaveValue("");
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      await capture("add-local");
+    }
+    await add.getByRole("button", { name: "关闭添加存储" }).click();
+    await waitCardDetached(page);
+
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.setViewportSize(desktop);
+    await page.route(
+      detailPath,
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await view.click();
+    await expect(compact.getByRole("status")).toHaveText("加载中");
+
+    for (const [dialog, state] of [
+      [compact, "view-loading"],
+      [settled, "view-ready"],
+    ] as const) {
+      for (const viewport of viewports) {
+        await page.setViewportSize(viewport);
+        await capture(state);
+        await expectViewChrome(dialog, viewport, state === "view-loading");
+      }
+      if (state === "view-loading") {
+        // Give the transition its original desktop start and end boxes.
+        await page.setViewportSize(desktop);
+        release();
+        await expect(
+          settled.getByText("基本信息", { exact: true }),
+        ).toBeVisible({ timeout: 6_000 });
+      }
+    }
+
+    await settled.getByRole("button", { name: "关闭", exact: true }).click();
+    await waitCardDetached(page);
+    await expect(view).toBeFocused();
+
+    for (const [state, label] of [
+      ["failure", "加载失败"],
+      ["timeout", "加载超时"],
+    ] as const) {
+      await page.setViewportSize(desktop);
+      let releaseLate = () => {};
+      const late = new Promise<void>((resolve) => {
+        releaseLate = resolve;
+      });
+      await page.route(
+        detailPath,
+        async (route) => {
+          if (state === "failure") {
+            await route.fulfill({
+              status: 503,
+              json: { error: { code: "service_unavailable" } },
+            });
+          } else {
+            const response = await route.fetch();
+            await late;
+            await route.fulfill({ response }).catch(() => {});
+          }
+        },
+        { times: 1 },
+      );
+      const requested = page.waitForRequest(detailPath);
+      await view.click();
+      await requested;
+      if (state === "timeout") {
+        await page.clock.fastForward(8_100);
+        releaseLate();
+      }
+      await expect(compact.getByRole("alert")).toHaveText(label);
+      for (const viewport of viewports) {
+        await page.setViewportSize(viewport);
+        await capture(state);
+        await expectViewChrome(compact, viewport, true);
+      }
+      await compact.getByRole("button", { name: "关闭", exact: true }).click();
+      await waitCardDetached(page);
+      await expect(view).toBeFocused();
+    }
+
+    for (const decision of [
+      {
+        row: "S3 周转区",
+        menu: "停用",
+        name: "停用存储 S3 周转区",
+        role: "dialog",
+        labels: ["取消", "确认停用"],
+        file: "disable",
+      },
+      {
+        row: "S3 周转区",
+        menu: "移除配置",
+        name: "移除存储配置 S3 周转区",
+        role: "alertdialog",
+        labels: ["取消", "确认移除"],
+        file: "remove",
+      },
+      {
+        row: "Source",
+        menu: "停用",
+        name: "仍有启用的库引用 Source",
+        role: "alertdialog",
+        labels: ["关闭"],
+        file: "blocked",
+      },
+    ] as const) {
+      await page.setViewportSize(desktop);
+      const more = page.getByLabel(`更多操作 ${decision.row}`);
+      await more.click();
+      await page.getByRole("menuitem", { name: decision.menu }).click();
+      const dialog = page.getByRole(decision.role, { name: decision.name });
+      await expect(
+        dialog.getByText(
+          decision.file === "blocked" ? /本次未停用/ : "已启用 · 共 0 项库引用",
+        ),
+      ).toBeVisible();
+      for (const viewport of viewports) {
+        await page.setViewportSize(viewport);
+        await capture(decision.file);
+        const geometry = await dialog.boundingBox();
+        expect(geometry?.width).toBe(viewport === desktop ? 424 : 382);
+        expect(geometry?.height).toBeLessThan(viewport.height);
+        if (viewport === desktop && decision.file !== "blocked") {
+          // The reference's settled confirmations are 232 and 233px tall.
+          expect(geometry?.height).toBe(
+            decision.file === "disable" ? 232 : 233,
+          );
+        }
+        const footer = dialog.locator(".mf-modal-footer");
+        await expect(footer.getByRole("button")).toHaveText(
+          decision.labels.slice(),
+        );
+        if (decision.file === "remove") {
+          const confirm = footer.getByRole("button", { name: "确认移除" });
+          const [fill, ink] =
+            scheme === "dark"
+              ? ["rgb(71, 38, 54)", "rgb(255, 190, 200)"]
+              : ["rgb(255, 229, 236)", "rgb(142, 40, 59)"];
+          await expect(confirm).toHaveCSS("background-color", fill);
+          await expect(confirm).toHaveCSS("border-top-color", ink);
+          await expect(confirm).toHaveCSS("color", ink);
+        }
+      }
+      await dialog
+        .getByRole("button", { name: decision.labels[0], exact: true })
+        .click();
+      await waitCardDetached(page);
+      await expect(more).toBeFocused();
+    }
+  }
+  expect(writesAfterCreate).toEqual([]);
 });

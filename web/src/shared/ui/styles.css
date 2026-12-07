@@ -1569,7 +1569,8 @@ body {
   font: inherit;
 }
 
-.mf-files-page .mf-button {
+/* Storage View and lifecycle footers use the shared modal button styles. */
+.mf-files-page .mf-button:not(:where(.mf-storage-card-actions > *)) {
   border: 1px solid var(--files-line);
   border-radius: 6px;
   background: var(--files-surface);
@@ -1579,35 +1580,46 @@ body {
 }
 
 .mf-files-page
-  .mf-button.mf-button-secondary:not(:disabled):is(:focus-visible, :active) {
+  .mf-button:not(:where(.mf-storage-card-actions > *)).mf-button-secondary:not(
+    :disabled
+  ):is(:focus-visible, :active) {
   border-color: var(--files-accent);
   background: var(--files-accent-soft);
   color: var(--files-accent-strong);
 }
 
 @media (hover: hover) {
-  .mf-files-page .mf-button.mf-button-secondary:not(:disabled):hover {
+  .mf-files-page
+    .mf-button:not(
+      :where(.mf-storage-card-actions > *)
+    ).mf-button-secondary:not(:disabled):hover {
     border-color: var(--files-accent);
     background: var(--files-accent-soft);
     color: var(--files-accent-strong);
   }
 }
 
-.mf-files-page .mf-button-primary:not(:disabled):is(:focus-visible, :active) {
+.mf-files-page
+  .mf-button-primary:not(:where(.mf-storage-card-actions > *)):not(
+    :disabled
+  ):is(:focus-visible, :active) {
   border-color: var(--files-button-fill-strong);
   background: var(--files-button-fill-strong);
   color: #ffffff;
 }
 
 @media (hover: hover) {
-  .mf-files-page .mf-button-primary:not(:disabled):hover {
+  .mf-files-page
+    .mf-button-primary:not(:where(.mf-storage-card-actions > *)):not(
+      :disabled
+    ):hover {
     border-color: var(--files-button-fill-strong);
     background: var(--files-button-fill-strong);
     color: #ffffff;
   }
 }
 
-.mf-files-page .mf-button:disabled {
+.mf-files-page .mf-button:not(:where(.mf-storage-card-actions > *)):disabled {
   border-color: var(--files-disabled-line);
   background: var(--files-disabled-surface);
   color: var(--files-disabled-ink);
@@ -1615,13 +1627,13 @@ body {
   cursor: default;
 }
 
-.mf-files-page .mf-button-primary {
+.mf-files-page .mf-button-primary:not(:where(.mf-storage-card-actions > *)) {
   background: var(--files-button-fill);
   border-color: var(--files-button-fill);
   color: #ffffff;
 }
 
-.mf-files-page .mf-button-secondary {
+.mf-files-page .mf-button-secondary:not(:where(.mf-storage-card-actions > *)) {
   background: var(--files-surface);
 }
 
@@ -2805,7 +2817,7 @@ button.mf-grid-button {
   padding-top: 11px;
 }
 
-.mf-files-page .mf-button {
+.mf-files-page .mf-button:not(:where(.mf-storage-card-actions > *)) {
   min-height: 40px;
   border-color: var(--theme-edge);
   border-radius: 5px;
@@ -2818,20 +2830,21 @@ button.mf-grid-button {
 /* The later geometry block above paints every Files action white, so the
    unavailable and primary palettes are restated here at the same specificity
    to keep a disabled label legible and the primary fill white-on-blue. */
-.mf-files-page .mf-button:disabled {
+.mf-files-page .mf-button:not(:where(.mf-storage-card-actions > *)):disabled {
   border-color: var(--files-disabled-line);
   background: var(--files-disabled-surface);
   color: var(--files-disabled-ink);
   opacity: 1;
 }
 
-.mf-files-page .mf-button-primary {
+.mf-files-page .mf-button-primary:not(:where(.mf-storage-card-actions > *)) {
   border-color: var(--files-button-fill);
   background: var(--files-button-fill);
   color: #ffffff;
 }
 
-.mf-files-page .mf-button-primary:disabled {
+.mf-files-page
+  .mf-button-primary:not(:where(.mf-storage-card-actions > *)):disabled {
   border-color: var(--files-disabled-line);
   background: var(--files-disabled-surface);
   color: var(--files-disabled-ink);
@@ -9960,28 +9973,6 @@ tr[aria-selected="true"] {
   height: auto;
 }
 
-/* The approved Storage view card alone is wider on desktop and sizes to its
-   own content: a short shell never shows a blank body, while the header,
-   close control and single body scroll stay shared. Growth is capped by the
-   viewport so long content scrolls inside the card instead of overflowing. */
-.mf-modal-card.mf-storage-detail-card {
-  width: min(784px, 100%);
-  height: auto;
-  max-height: calc(100dvh - 48px);
-}
-
-@media (max-width: 720px) {
-  .mf-modal-card.mf-storage-detail-card {
-    max-height: calc(100dvh - 16px);
-  }
-}
-
-@media (max-width: 420px) {
-  .mf-modal-card.mf-storage-detail-card {
-    max-height: calc(100dvh - 8px);
-  }
-}
-
 .mf-modal-layer[hidden],
 .mf-automation-create-layer[hidden] {
   display: none !important;
@@ -10004,9 +9995,24 @@ tr[aria-selected="true"] {
 }
 
 .mf-modal-card.mf-storage-lifecycle-confirm-card {
-  width: min(520px, 100%);
+  width: min(424px, 100%);
   height: auto;
   max-height: min(88dvh, 620px);
+}
+
+.mf-modal-card.mf-storage-lifecycle-confirm-card > .mf-modal-header {
+  padding: 10px 14px 8px;
+}
+
+.mf-modal-card.mf-storage-lifecycle-confirm-card > .mf-modal-header h2 {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.mf-modal-card.mf-storage-lifecycle-confirm-card > .mf-modal-header p {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  margin-top: 2px;
 }
 
 /* The problem layer covers the scroll frame without sizing the body.
@@ -10050,22 +10056,37 @@ tr[aria-selected="true"] {
   opacity: 1;
 }
 
-.mf-storage-lifecycle-confirm-card .mf-modal-header p,
 .mf-storage-lifecycle-confirm-card .mf-storage-detail-fact dd {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
-.mf-storage-lifecycle-confirm-card .mf-modal-body-scroll {
+.mf-modal-card.mf-storage-lifecycle-confirm-card .mf-modal-body-scroll {
   overflow-x: hidden;
   overflow-y: auto;
   overflow-wrap: anywhere;
   word-break: break-word;
+  padding: 9px 14px 11px;
+  font-size: 14px;
 }
 
-.mf-storage-lifecycle-confirm-card .mf-modal-footer {
+.mf-modal-card.mf-storage-lifecycle-confirm-card .mf-modal-body-scroll p {
+  margin: 0;
+}
+
+.mf-modal-card.mf-storage-lifecycle-confirm-card > .mf-modal-footer {
   flex-wrap: wrap;
-  padding-top: 8px;
+  align-items: center;
+  min-height: 53px;
+  padding: 7px 14px 8px;
+}
+
+.mf-storage-lifecycle-confirm-card .mf-storage-card-actions > .mf-button {
+  min-height: 34px;
+}
+
+.mf-storage-lifecycle-confirm {
+  min-width: 114px;
 }
 
 .mf-form-exit-confirmation .mf-modal-footer {
@@ -10478,11 +10499,6 @@ tr[aria-selected="true"] {
 .mf-storage-more-menu button.mf-storage-more-danger:disabled,
 .mf-storage-more-menu button.mf-storage-more-danger:disabled svg {
   color: var(--theme-muted);
-}
-
-.mf-modal-footer .mf-button.mf-storage-more-danger:not(:disabled) {
-  border-color: color-mix(in srgb, var(--theme-bad) 72%, var(--theme-edge));
-  color: var(--theme-bad);
 }
 
 .mf-storage-success-feedback {
@@ -20590,19 +20606,23 @@ html[data-appearance-scheme="dark"]
   }
 }
 
+/* View uses the unified width and viewport cap without a fixed form height. */
+.mf-modal-card.mf-unified-card.mf-storage-detail-card {
+  height: auto;
+}
+
 /* The compact opening card: one 424x194 shell. The settled card grows this
-   same box into the real card. The third class outranks the settled form
-   card's own width so the painted compact shell is really 424 wide. */
-.mf-modal-card.mf-storage-drawer.mf-card-opening-compact {
+   same box into the real card. The unified compact selector outranks the
+   settled form/detail rules so the painted compact shell stays compact. */
+.mf-modal-card.mf-unified-card.mf-card-opening-compact,
+.mf-modal-card.mf-card-opening-compact {
   width: min(424px, 100vw - 32px);
   height: min(194px, calc(100dvh - 24px));
   max-height: min(194px, calc(100dvh - 24px));
 }
 
-.mf-modal-card.mf-card-opening-compact {
-  width: min(424px, 100vw - 32px);
-  height: min(194px, calc(100dvh - 24px));
-  max-height: min(194px, calc(100dvh - 24px));
+.mf-modal-card.mf-storage-lifecycle-confirm-card.mf-card-opening-compact {
+  width: min(424px, 100%);
 }
 
 /* The one card hands over by its own declared box change, not by a second
@@ -20618,18 +20638,6 @@ html[data-appearance-scheme="dark"]
   min-width: 0;
 }
 
-/* The detail and form openings keep their own header rhythm; the lifecycle
-   opening keeps its compact confirmation header — all at the same 424x194
-   shell. */
-.mf-modal-card.mf-card-opening-compact.is-detail > .mf-modal-header {
-  padding: 12px 14px 10px;
-}
-
-.mf-modal-card.mf-card-opening-compact.is-detail > .mf-modal-header h2 {
-  font-size: 19px;
-  line-height: 1.3;
-}
-
 .mf-modal-card.mf-card-opening-compact.is-drawer > .mf-modal-header {
   padding: 18px var(--config-gutter, 26px) 14px;
 }
@@ -20639,19 +20647,9 @@ html[data-appearance-scheme="dark"]
   line-height: 1.28;
 }
 
-.mf-modal-card.mf-card-opening-compact.is-lifecycle > .mf-modal-header {
-  padding: 10px 14px 8px;
-}
-
-.mf-modal-card.mf-card-opening-compact.is-lifecycle > .mf-modal-header h2 {
-  font-size: 18px;
-  line-height: 24px;
-}
-
 .mf-modal-card.mf-card-opening-compact > .mf-modal-header p {
   overflow: hidden;
   margin-top: 2px;
-  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -20660,23 +20658,6 @@ html[data-appearance-scheme="dark"]
    own inset and the settled content owns its geometry. */
 .mf-modal-card.mf-card-opening-compact .mf-card-opening-body {
   padding: 0;
-}
-
-.mf-modal-card.mf-card-opening-compact > .mf-modal-footer {
-  min-height: 52px;
-  padding: 8px 14px;
-}
-
-/* The compact form keeps the unified card's own header and footer rhythm, so
-   the one card hands over without changing its chrome. */
-.mf-modal-card.mf-card-opening-compact.is-drawer > .mf-modal-footer {
-  min-height: 55px;
-  padding: 8px var(--config-gutter, 26px);
-}
-
-.mf-modal-card.mf-card-opening-compact.is-lifecycle > .mf-modal-footer {
-  min-height: 53px;
-  padding: 7px 14px 8px;
 }
 
 /* While the same card hands the compact stage over to real content, the
@@ -20688,6 +20669,14 @@ html[data-appearance-scheme="dark"]
   .mf-card-opening-status.is-leaving {
   inset-block-end: auto;
   height: 75px;
+}
+
+.mf-storage-detail-card
+  .mf-card-opening-expanding
+  .mf-card-opening-status.is-leaving {
+  inset-block-end: 0;
+  height: auto;
+  max-height: 75px;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -888,7 +888,7 @@ test.describe("Storage management", () => {
           Math.round(element.getBoundingClientRect().width),
         ),
       )
-      .toBe(784);
+      .toBe(780);
     // Content-adaptive height: a short shell never keeps the fixed 88dvh
     // (792px at this viewport) blank body.
     const shortHeight = await drawer.evaluate((element) =>
@@ -971,10 +971,11 @@ test.describe("Storage management", () => {
       name: `存储详情 ${longName}`,
     });
     await expect(detail.getByText("基本信息")).toBeVisible();
-    const box = await detail.boundingBox();
-    expect(box).not.toBeNull();
-    // Capped by the viewport (100dvh - 48px layer padding), not stretched.
-    expect(box?.height ?? 9999).toBeLessThanOrEqual(560 - 48 + 2);
+    // With this overflowing body, the unified reference cap is exactly
+    // 100dvh - 36px once the entrance animation finishes.
+    await expect
+      .poll(async () => Math.round((await detail.boundingBox())?.height ?? 0))
+      .toBe(560 - 36);
     const body = detail.getByRole("region", { name: "存储详情正文" });
     await expect
       .poll(() =>
@@ -1831,7 +1832,7 @@ test.describe("Storage management", () => {
             name: removing ? "确认移除" : "确认停用",
           }),
         ).toHaveCount(0);
-        const cancel = card.getByRole("button", { name: "知道了" });
+        const cancel = card.getByRole("button", { name: "关闭", exact: true });
         await expect(cancel).toBeEnabled();
         await cancel.click();
         await expect(card).toHaveCount(0);

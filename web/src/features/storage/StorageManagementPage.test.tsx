@@ -3603,7 +3603,7 @@ describe("Storage lifecycle actions", () => {
     expect(within(disable).getByText(/Source.*已启用/)).toBeVisible();
     expect(within(disable).queryByText(/Movies/)).toBeNull();
     await userEvent.click(
-      within(disable).getByRole("button", { name: "知道了" }),
+      within(disable).getByRole("button", { name: /^关闭$/ }),
     );
     await waitFor(() => expect(disable).not.toBeInTheDocument());
 
@@ -3673,11 +3673,11 @@ describe("Storage lifecycle actions", () => {
         within(card).queryByRole("button", { name: "确认移除" }),
       ).toBeNull();
       expect(
-        within(card).getByRole("button", { name: "知道了" }),
+        within(card).getByRole("button", { name: /^关闭$/ }),
       ).toBeEnabled();
       expect(commandCalls(fetchMock, "DELETE")).toHaveLength(0);
       await userEvent.click(
-        within(card).getByRole("button", { name: "知道了" }),
+        within(card).getByRole("button", { name: /^关闭$/ }),
       );
       await waitFor(() => expect(card).not.toBeInTheDocument());
       await userEvent.click(screen.getByLabelText("更多操作 Local source"));
@@ -5802,7 +5802,7 @@ describe("Storage opening feedback", () => {
     });
     expect(within(blocked).getByText(/Source.*已启用/)).toBeVisible();
     await userEvent.click(
-      within(blocked).getByRole("button", { name: "知道了" }),
+      within(blocked).getByRole("button", { name: /^关闭$/ }),
     );
     await waitFor(() => expect(blocked).not.toBeInTheDocument());
     // The card is the removal opening, so the entry is the 更多 that started
@@ -5987,4 +5987,117 @@ describe("Storage opening feedback", () => {
     await waitFor(() => expect(view).toHaveFocus());
     expect(storageCheckPosts(fetchMock, UNREFERENCED.id)).toHaveLength(0);
   }, 10_000);
+
+  it("uses the unified card shell for View and puts Cancel before Confirm with a danger Remove button", async () => {
+    let viewReadStarted = false;
+    let resolveDetail: (response: Response) => void = () => {};
+    const pendingDetail = new Promise<Response>((resolve) => {
+      resolveDetail = resolve;
+    });
+    const fetchMock = stubWorkspace({
+      items: [UNREFERENCED, STORAGE_LOCAL],
+      detail: detailPayload(UNREFERENCED),
+    });
+    const innerFetch = fetchMock.getMockImplementation() as unknown as (
+      input: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith(`/storage/${UNREFERENCED.id}`) && !viewReadStarted) {
+        viewReadStarted = true;
+        return pendingDetail;
+      }
+      if (url.endsWith(`/storage/${STORAGE_LOCAL.id}`)) {
+        return jsonResponse(detailPayload(STORAGE_LOCAL));
+      }
+      return innerFetch(input, init);
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    const view = await screen.findByRole("button", { name: "查看 R2 media" });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(view);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      const compactView = screen.getByRole("dialog", { name: "查看存储" });
+      expect(compactView).toHaveClass(
+        "mf-rules-form-card",
+        "mf-unified-card",
+        "mf-storage-detail-card",
+        "mf-card-opening-compact",
+      );
+      await act(async () => {
+        resolveDetail(jsonResponse(detailPayload(UNREFERENCED)));
+        await vi.advanceTimersByTimeAsync(2_100);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    const settledView = await screen.findByRole("dialog", {
+      name: "存储详情 R2 media",
+    });
+    expect(settledView).toHaveClass(
+      "mf-rules-form-card",
+      "mf-unified-card",
+      "mf-storage-detail-card",
+    );
+    expect(settledView).not.toHaveClass("mf-card-opening-compact");
+    await userEvent.click(
+      within(settledView).getByRole("button", { name: /^关闭$/ }),
+    );
+    await waitFor(() => expect(settledView).not.toBeInTheDocument());
+
+    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    const disableCard = await screen.findByRole("dialog", {
+      name: "停用存储 R2 media",
+    });
+    const disableFooterButtons = Array.from(
+      disableCard.querySelectorAll(".mf-modal-footer button"),
+    );
+    expect(disableFooterButtons.map((button) => button.textContent)).toEqual([
+      "取消",
+      "确认停用",
+    ]);
+    expect(disableFooterButtons[0]).toHaveClass("mf-button-secondary");
+    expect(disableFooterButtons[1]).toHaveClass("mf-button-primary");
+    await userEvent.click(disableFooterButtons[0] as HTMLElement);
+    await waitFor(() => expect(disableCard).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByLabelText("更多操作 R2 media"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+    const removeCard = await screen.findByRole("alertdialog", {
+      name: "移除存储配置 R2 media",
+    });
+    const removeFooterButtons = Array.from(
+      removeCard.querySelectorAll(".mf-modal-footer button"),
+    );
+    expect(removeFooterButtons.map((button) => button.textContent)).toEqual([
+      "取消",
+      "确认移除",
+    ]);
+    expect(removeFooterButtons[0]).toHaveClass("mf-button-secondary");
+    expect(removeFooterButtons[1]).toHaveClass("mf-button-danger");
+    expect(removeFooterButtons[1]).not.toHaveClass("mf-button-secondary");
+    await userEvent.click(removeFooterButtons[0] as HTMLElement);
+    await waitFor(() => expect(removeCard).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByLabelText("更多操作 Local source"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    const blocked = await screen.findByRole("alertdialog", {
+      name: "仍有启用的库引用 Local source",
+    });
+    const blockedButton = within(blocked).getByRole("button", {
+      name: /^关闭$/,
+    });
+    expect(blockedButton).toHaveClass("mf-button-primary");
+    await userEvent.click(blockedButton);
+    await waitFor(() => expect(blocked).not.toBeInTheDocument());
+    expect(commandCalls(fetchMock, "POST")).toHaveLength(0);
+    expect(commandCalls(fetchMock, "DELETE")).toHaveLength(0);
+  }, 15_000);
 });
