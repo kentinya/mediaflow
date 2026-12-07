@@ -15,7 +15,7 @@ Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: DEVELOPER MAY CORRECT A64-02 ONLY
-Next Action: B REVIEWS THE FORM WRITE FAILURE GUIDANCE
+Next Action: B COMPLETES T4 ON THE CANDIDATE
 ```
 
 ## Goal
@@ -40,9 +40,9 @@ Next Action: B REVIEWS THE FORM WRITE FAILURE GUIDANCE
 
 ## Acceptance Criteria
 
-- [ ] 从正式登录进入「存储管理」，添加、编辑、复制保存遇到确证回滚，原卡显示「本次未生效」并给出部署侧检查与原卡续存动作。
+- [x] 从正式登录进入「存储管理」，添加、编辑、复制保存遇到确证回滚，原卡显示「本次未生效」并给出部署侧检查与原卡续存动作。
   复制丢写响应仍按原请求回执显示同一指引。桌面与 390×520 下正文、关闭按钮可见，确认步骤、摘要和页脚不移位。
-- [ ] 首次失败只发一次写请求，原 Active、运行时和媒体不变。关闭提示后原输入仍在；
+- [x] 首次失败只发一次写请求，原 Active、运行时和媒体不变。关闭提示后原输入仍在；
   解除故障后在原卡显式保存，才发新请求、成功收卡并读回清单。缺确证的回执仍按未知处理。
 
 ## Required Tests
@@ -91,6 +91,19 @@ npx prettier --check src/features/storage/StorageManagementPage.tsx tests/e2e/st
 
 ## B Review Result
 
-**FIX REQUIRED — A64-02。** `1fc89f8d` 的正式保存提示要求查系统设置，但 A 在同一写入故障持续时
-打开「系统设置 → 配置工具 → 诊断」，仍看到「存储配置：可用」。该项是命令就绪状态，不是本次写入结果。
-A64-01 的回滚认定和留卡已通过复验；同一 Task 只修上面的恢复指引。
+**A64-02 行为验收通过；Task 保持 READY FOR B REVIEW，待 T4 补齐。**
+审查 `eccef26d64291897468c3e442dc9f442c6c40512..ca569c820a3ada315a4a109628e870d85cfc26ca`。
+从正式登录进「存储管理」，添加、编辑、复制遇到 SQLite 确证回滚，原卡提示查配置数据库权限和磁盘空间，
+不再指向系统设置。部署指南的路径与实际 Compose 挂载及 bootstrap 的 `persistence.databasePath` 一致。
+复制丢回执仍能认定本次未生效；关闭提示保留输入，解除故障后显式再保存才写入并读回清单。
+桌面和 390×520 的实拍正文、关闭按钮可读，确认区未移位。
+
+- B 重建生产资产，散列与候选交接一致；默认浏览器定向 **3 项**、真实浏览器定向 **3 项**通过。
+  TypeScript、改动文件 ESLint／Prettier、发布规则 **8 项**、治理和 Git 空白检查通过。
+- 后端及纯 Python 测试、打包输入不变：沿用 `5c1aad79:TASK.md` 的 Python 全量（2,394 项，7 跳过）和 wheel 证据，
+  本轮复验读取 Task 文档的发布规则。Web 生产 JS 已变，**Web 单测全量、默认及真实浏览器全量与 Slice 专项、候选 Docker 发布安全／Worker 重启待 B 补验**。
+- 证据：Git common dir 的
+  `validation-evidence/ca569c820a3ada315a4a109628e870d85cfc26ca/task-64.2-a64-02-b-review/`。
+
+对照 `5c1aad79:TASK.md` 重评：结果 1 清单与卡片、2 开卡、3 只读查看，本轮无实现变更；
+结果 4 的表单恢复指引已复验，启停、移除与回执逻辑不变。未发现开发返工项，T4 齐全后再交 A。
