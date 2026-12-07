@@ -4,14 +4,14 @@
 Slice ID: 64
 Name: Storage Management Workspace and Operation Feedback
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: READY FOR A REVIEW
+Status: FIX REQUIRED
 Base SHA: 045d42fbf89208895ee15b86d869d59370a9896f
 Implementation Head: 62f5dbcfc1e8d6460227dc188f8b9d14b2f16008
 Working Branch: main
-Development Authorization: USER AUTHORIZED SLICE ACTIVATION AND FIRST TASK PLANNING
+Development Authorization: B CORRECTION PLAN REQUIRED BEFORE DEVELOPER WORK
 Risk: High
 Target Test Level: T4
-Next Action: A REVIEWS ENTIRE SLICE BASE..IMPLEMENTATION HEAD
+Next Action: B CONTINUES TASK 64.2 FOR A64-01
 ```
 
 ## 用户目标与验收基准
@@ -104,5 +104,24 @@ B 负责 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-c
 采用临时 SQLite、临时根与本地服务／可控回执；保存候选提交、日志、设计稿校验和及同视口对照证据。
 A 按完整 Base..Head 审查并独立复核高风险场景；验收通过后才更新现行需求、旅程和架构。
 
-- Closure Packet：[B 复核与交接](TASK.md#b-复核与-slice-64-交接)。Task 64.1–64.3 已通过 B 验收。
-- A Final Review：未开始。
+- Closure Packet：`aae464c9e693428a196156fcf7e95c762aca9803:TASK.md`。保留原 B 验收记录。
+
+## A Final Review — FIX REQUIRED
+
+审查范围：`045d42fbf89208895ee15b86d869d59370a9896f..62f5dbcfc1e8d6460227dc188f8b9d14b2f16008`。
+交接提交只改 Slice／Task 文档。核对 B 的 T4 原始结果、沿用范围和生产资产散列，并查看固定稿的同视口对照和连续帧数据。
+A 重建生产资产，使用真实 API／SQLite 复跑 5 项浏览器用例（开卡与双主题布局、超时重开、移除回滚、复制重读）及 39 项 Storage API 测试，均通过。
+
+**A64-01（P1，结果 4／AC-04）：添加、编辑与复制把已回滚的发布当成超时，并丢失输入。**
+管理员从正式登录、侧栏「存储管理」进入「添加存储」、行「编辑」或「更多 → 复制」，走到最终保存。
+沿用现有移除回滚用例的 SQLite 故障注入，在隔离库的发布审计写入处令事务在提交前回滚，不拦截或伪造 HTTP 回执。
+三种保存都只发一次写请求，却返回 `503 UNRESOLVED`，原请求回执亦未确认；约 8 秒后收卡，只提示「操作超时，请以实际页面为准」。
+Active、发布审计计数和媒体均未变化；解除故障后从同一入口显式新保存成功。
+
+根因：`_storage_form_write` 准备好运行时绑定后，没有接收 SQLite 的回滚证据，因此无法区分已回滚和结果未知。
+`55054eb1` 引入表单回执路径；`5bce6e21` 的事务回滚证据只接入启用、停用、移除。
+验收要求：三种表单保存确证未发布时，原卡保留输入，说明写入失败和下一步；原响应丢失时可在等待窗读取该请求的确证结果。
+事务结果确实不明时仍按未知处理，不重发，不用当前配置推断原请求。
+
+本地证据：Git common dir 的 `validation-evidence/62f5dbcfc1e8d6460227dc188f8b9d14b2f16008/slice-64-a-review/`，
+含 `form-rollback.mjs`、日志和三种入口截图。由 B 接续原 [Task 64.2](TASK.md)，复验后更新 Closure Packet；Slice 不关闭。
