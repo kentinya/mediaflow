@@ -5,6 +5,7 @@ import json
 import secrets
 import sqlite3
 import threading
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -887,13 +888,14 @@ class SQLiteConfigurationRepository:
         evidence: tuple[object, ...] = (),
         *,
         token_publication: tuple[str, bool] | None = None,
+        on_rollback: Callable[[], None] | None = None,
     ) -> ManagedConfigurationRevision:
         """Publish one complete Active snapshot in a single transaction.
 
         The revision, its bound read-only evidence, the superseded predecessor,
-        the activation audit and the authority marker are written together.  A
-        failure rolls every one of them back, so no unpublished revision or
-        orphan evidence survives the command.
+        the activation audit and the authority marker are written together.
+        The rollback callback reports a SQLite failure rolled back before a
+        commit attempt. A failure during or after commit does not report it.
         """
 
         self._validate_revision(revision)
@@ -972,6 +974,13 @@ class SQLiteConfigurationRepository:
                         audit.occurred_at.isoformat(),
                     ),
                 )
+            except Exception as error:
+                self._connection.rollback()
+                if on_rollback is not None and isinstance(error, sqlite3.Error):
+                    on_rollback()
+                raise
+            # A commit error is not evidence that publication did not commit.
+            try:
                 self._connection.commit()
             except Exception:
                 self._connection.rollback()

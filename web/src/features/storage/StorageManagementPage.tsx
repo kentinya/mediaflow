@@ -149,7 +149,7 @@ function lifecycleFailureMessage(
     case "storage_validation_failed":
       return `未${label}：配置校验未通过。请修正当前配置后再操作。`;
     case "storage_persistence_failed":
-      return `未${label}：配置写入失败。请检查配置存储后再操作。`;
+      return `${label}未完成：配置写入失败，本次未生效。请检查配置存储状态。`;
     case "storage_runtime_failed":
       return `未${label}：运行配置无法切换。请检查系统设置后再操作。`;
     case "configuration_version_conflict":

@@ -16937,6 +16937,12 @@ class MediaFlowApi:
                 return self._storage_submission_response(start_response, submission, result)
 
         prepared: list[_ApiRuntimeBinding] = []
+        rolled_back = False
+
+        def record_rollback() -> None:
+            nonlocal rolled_back
+            rolled_back = True
+
         try:
             required = {"expectedRevisionId", "expectedVersion", "expectedDigest"}
             if removing and document.keys() != required:
@@ -16957,7 +16963,11 @@ class MediaFlowApi:
                 expected_digest=document["expectedDigest"],
             )
             if submission is not None:
-                options.update(audit_id=submission.audit_id, audit_metadata=context)
+                options.update(
+                    audit_id=submission.audit_id,
+                    audit_metadata=context,
+                    on_rollback=record_rollback,
+                )
             with self._runtime_binding_lock:
                 self._refresh_configuration_binding_locked()
                 revision = (
@@ -16971,7 +16981,11 @@ class MediaFlowApi:
         except Exception as error:
             if submission is None:
                 raise
-            failure = self._storage_submission_refusal(error, publication_started=bool(prepared))
+            failure = (
+                {"code": "storage_persistence_failed", "status": 503}
+                if rolled_back
+                else self._storage_submission_refusal(error, publication_started=bool(prepared))
+            )
             result = (
                 submission.refuse(managed, context, failure)
                 if failure is not None

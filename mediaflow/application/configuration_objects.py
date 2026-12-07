@@ -2227,6 +2227,7 @@ class ConfigurationObjectService:
         actor: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
         audit_id: str | None = None,
+        on_rollback: Callable[[], None] | None = None,
         audit_metadata: Mapping[str, object] | None = None,
         expected_revision_id: str | None = None,
         expected_version: int | None = None,
@@ -2448,6 +2449,7 @@ class ConfigurationObjectService:
                     actor=actor,
                     before_publish=before_publish,
                     audit_id=audit_id,
+                    on_rollback=on_rollback,
                 )
             except (
                 ConfigurationActivationConflict,
@@ -2624,6 +2626,7 @@ class ConfigurationObjectService:
         expected_digest: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
         audit_id: str | None = None,
+        on_rollback: Callable[[], None] | None = None,
         audit_metadata: Mapping[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Publish one explicit enabled-state successor for an exact Active Storage."""
@@ -2645,6 +2648,7 @@ class ConfigurationObjectService:
             actor=actor,
             before_publish=before_publish,
             audit_id=audit_id,
+            on_rollback=on_rollback,
             audit_metadata=audit_metadata,
             expected_revision_id=active.revision_id,
             expected_version=active.revision_sequence or active.version,
@@ -2676,6 +2680,7 @@ class ConfigurationObjectService:
         expected_digest: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
         audit_id: str | None = None,
+        on_rollback: Callable[[], None] | None = None,
         audit_metadata: Mapping[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Remove only an unreferenced Storage configuration through atomic publication."""
@@ -2742,6 +2747,7 @@ class ConfigurationObjectService:
                     actor=actor,
                     before_publish=before_publish,
                     audit_id=audit_id,
+                    on_rollback=on_rollback,
                 )
             except (
                 ConfigurationActivationConflict,

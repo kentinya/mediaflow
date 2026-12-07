@@ -977,6 +977,7 @@ class ManagedConfigurationService:
         actor: str,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
         audit_id: str | None = None,
+        on_rollback: Callable[[], None] | None = None,
     ) -> ManagedConfigurationRevision:
         """Publish an object candidate against the Active used to compose it."""
 
@@ -1006,6 +1007,7 @@ class ManagedConfigurationService:
             evidence=(),
             audit_context=self.transient_audit_context(revision.revision_id),
             audit_id=audit_id,
+            on_rollback=on_rollback,
         )
 
     def _publish_prepared(
@@ -1018,6 +1020,7 @@ class ManagedConfigurationService:
         audit_context: dict[str, object] | None = None,
         automation_intent_ids: tuple[str, ...] = (),
         audit_id: str | None = None,
+        on_rollback: Callable[[], None] | None = None,
     ) -> ManagedConfigurationRevision:
         """Atomically publish one already validated in-memory candidate."""
 
@@ -1076,13 +1079,18 @@ class ManagedConfigurationService:
         )
         if audit_id is not None:
             audit = replace(audit, audit_id=audit_id)
+        rollback_options = {"on_rollback": on_rollback} if on_rollback is not None else {}
         if token_publication is not None:
             return self._repository.publish_revision_with_audit(
-                active_revision, audit, evidence, token_publication=token_publication
+                active_revision,
+                audit,
+                evidence,
+                token_publication=token_publication,
+                **rollback_options,
             )
         publish = getattr(self._repository, "publish_revision_with_audit", None)
         if callable(publish):
-            return publish(active_revision, audit, evidence)
+            return publish(active_revision, audit, evidence, **rollback_options)
         # Focused in-memory repositories keep the historical two-step API.  The
         # production SQLite repository always takes the single-transaction path.
         create = getattr(self._repository, "create_revision_with_audit", None)

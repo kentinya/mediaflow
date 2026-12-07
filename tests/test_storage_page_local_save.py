@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Barrier
@@ -2022,6 +2023,86 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual(self.source.mutations + self.target.mutations, [])
         self.assertEqual(marker.read_bytes(), b"unchanged")
 
+    def test_lifecycle_receipts_report_sqlite_publication_rollback(self):
+        storage_id = "lifecycle-rollback"
+        route = f"{SAVE_ROUTE}/{storage_id}"
+        marker = self.root / "six-local" / "kept.mkv"
+        marker.write_bytes(b"unchanged media")
+        self.assertEqual(
+            request(
+                self.api,
+                SAVE_ROUTE,
+                method="POST",
+                body=self.add_body(
+                    storageId=storage_id, rootPath=str(marker.parent), enabled=False
+                ),
+            )[0],
+            200,
+        )
+        with closing(sqlite3.connect(self.configuration_repository.database_path)) as conn:
+            reject_audit = """
+                CREATE TRIGGER fail_lifecycle_activation_audit
+                BEFORE INSERT ON configuration_change_audits
+                WHEN NEW.action = 'activate'
+                BEGIN SELECT RAISE(ABORT, 'fixture activation audit failure'); END
+                """
+            conn.execute(reject_audit)
+
+            def check_rollback(method, suffix, extra):
+                active = self.configuration.active()
+                revisions = self.configuration_repository.list_revisions()
+                authority = {
+                    "expectedRevisionId": active.revision_id,
+                    "expectedVersion": active.revision_sequence,
+                    "expectedDigest": active.digest,
+                }
+                submission_id = str(uuid4())
+                body = {**authority, **extra, "submissionId": submission_id}
+                query = f"submissionId={submission_id}"
+                status, receipt = request(self.api, route + suffix, method=method, body=body)
+                self.assertEqual(status, 503, receipt)
+                self.assertEqual(
+                    receipt,
+                    {
+                        "submissionId": submission_id,
+                        "state": "NOT_COMMITTED",
+                        "failure": {"code": "storage_persistence_failed", "status": 503},
+                    },
+                )
+                self.assertEqual(request(self.api, SUBMISSION_ROUTE, query=query), (200, receipt))
+                self.assertEqual(
+                    request(self.api, route + suffix, method=method, body=body), (503, receipt)
+                )
+                status, legacy = request(
+                    self.api, route + suffix, method=method, body={**authority, **extra}
+                )
+                self.assertEqual(
+                    (status, legacy["error"]["code"]), (503, "storage_persistence_failed")
+                )
+                self.assertEqual(self.configuration.active(), active)
+                self.assertEqual(self.configuration_repository.list_revisions(), revisions)
+                self.assertEqual(self.api._runtime_binding.snapshot_id, active.revision_id)
+                self.assertEqual(marker.read_bytes(), b"unchanged media")
+                return authority
+
+            authority = check_rollback("POST", "/enable", {"enabled": True})
+            self.assertFalse(self.storage_of(storage_id)["enabled"])
+            conn.execute("DROP TRIGGER fail_lifecycle_activation_audit")
+            self.assertEqual(
+                request(
+                    self.api,
+                    route + "/enable",
+                    method="POST",
+                    body={**authority, "enabled": True},
+                )[0],
+                200,
+            )
+            conn.execute(reject_audit)
+            check_rollback("POST", "/disable", {"enabled": False})
+            check_rollback("DELETE", "", {})
+            self.assertTrue(self.storage_of(storage_id)["enabled"])
+        self.assertEqual(self.source.mutations + self.target.mutations, [])
+
     def test_lifecycle_refusal_is_exact_and_unproven_effect_stays_unknown(self):
         def command(storage_id, suffix, method, **fields):
             active = self.form_identity(storage_id)
@@ -2066,11 +2147,19 @@ class StoragePageLocalSaveTests(unittest.TestCase):
             200,
         )
         path, method, body = command(storage_id, "", "DELETE")
-        with patch.object(
-            self.configuration_repository, "publish_revision_with_audit", side_effect=OSError
-        ):
+
+        def deny_commit(operation, argument, *_):
+            if operation == sqlite3.SQLITE_TRANSACTION and argument == "COMMIT":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        connection = self.configuration_repository._connection
+        connection.set_authorizer(deny_commit)
+        try:
             status, receipt = request(self.api, path, method=method, body=body)
             self.assertEqual((status, receipt["state"]), (503, "UNRESOLVED"))
+        finally:
+            connection.set_authorizer(None)
         # A different request removes the same object; it is not the original evidence.
         winner = {**body, "submissionId": str(uuid4())}
         self.assertEqual(request(self.api, path, method=method, body=winner)[0], 200)
@@ -2082,6 +2171,42 @@ class StoragePageLocalSaveTests(unittest.TestCase):
             (status, receipt["state"], receipt["failure"]["code"]),
             (404, "NOT_COMMITTED", "storage_not_found"),
         )
+
+    def test_lifecycle_uses_its_activation_audit_if_publication_return_is_lost(self):
+        storage_id = "committed-before-return"
+        self.assertEqual(
+            request(self.api, SAVE_ROUTE, method="POST", body=self.add_body(storageId=storage_id))[
+                0
+            ],
+            200,
+        )
+        active = self.configuration.active()
+        submission_id = str(uuid4())
+        body = {
+            "expectedRevisionId": active.revision_id,
+            "expectedVersion": active.revision_sequence,
+            "expectedDigest": active.digest,
+            "submissionId": submission_id,
+        }
+        publish = self.configuration_repository.publish_revision_with_audit
+
+        def lose_result(*args, **kwargs):
+            publish(*args, **kwargs)
+            raise OSError("fixture publication result unavailable after commit")
+
+        with patch.object(
+            self.configuration_repository, "publish_revision_with_audit", side_effect=lose_result
+        ):
+            status, receipt = request(
+                self.api, f"{SAVE_ROUTE}/{storage_id}", method="DELETE", body=body
+            )
+        self.assertEqual((status, receipt["state"]), (200, "COMMITTED"))
+        self.assertEqual(self.configuration.active().revision_id, receipt["revisionId"])
+        self.assertEqual(
+            request(self.api, SUBMISSION_ROUTE, query=f"submissionId={submission_id}"),
+            (200, receipt),
+        )
+        self.assertIsNone(self.storage_of(storage_id))
 
     def test_remove_rejects_authority_captured_before_concurrent_edit(self) -> None:
         status, created = request(

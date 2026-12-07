@@ -1,3 +1,9 @@
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 import {
@@ -926,6 +932,138 @@ test("[Task64.3] a timed-out removal stops original receipt reads and reloads on
   await expect(page.getByText(/^已核对：/)).toHaveCount(0);
   expect(verificationReads).toBe(1);
   expect(deletes).toBe(1);
+});
+
+test("[Task64.3] SQLite publication rollback closes Remove with the known failure", async ({
+  page,
+  request,
+}, testInfo) => {
+  const root = resolve(process.cwd(), "..");
+  const python = join(root, ".venv", "bin", "python");
+  const dir = await mkdtemp(join(tmpdir(), "mediaflow-storage-rollback-"));
+  const database = join(dir, "operations.sqlite3");
+  const media = join(dir, "media");
+  const marker = join(media, "keep.mkv");
+  const port = "4208";
+  const base = `http://127.0.0.1:${port}`;
+  const server = spawn(
+    python,
+    [
+      join(root, "scripts", "operations_inventory_harness.py"),
+      "--port",
+      port,
+      "--database",
+      database,
+    ],
+    { cwd: root, stdio: ["ignore", "ignore", "inherit"] },
+  );
+  const exited = once(server, "exit");
+  const executeSql = (sql: string) =>
+    promisify(execFile)(python, [
+      "-c",
+      "import sqlite3, sys; sqlite3.connect(sys.argv[1]).execute(sys.argv[2])",
+      database,
+      sql,
+    ]);
+  try {
+    await expect
+      .poll(async () => {
+        try {
+          return (await request.get(`${base}/api/auth/status`)).ok();
+        } catch {
+          return false;
+        }
+      })
+      .toBe(true);
+    await mkdir(media);
+    await writeFile(marker, "unchanged media");
+    await connectOn(page, base);
+    await page
+      .getByRole("link", { name: "Storage management", exact: true })
+      .click();
+    await page.setViewportSize({ width: 390, height: 520 });
+    const id = "native-removal-rollback";
+    const name = "移除回滚测试";
+    await page.getByRole("button", { name: "+ 添加存储" }).click();
+    await fillLocalCard(page, { id, name, rootPath: media });
+    await card(page, "添加存储").getByRole("button", { name: "保存" }).click();
+    const row = page.getByRole("row").filter({ hasText: id });
+    const more = row.getByLabel(`更多操作 ${name}`);
+    await expect(row).toBeVisible();
+
+    // Fail the real SQLite audit INSERT, not the HTTP write or its response.
+    await executeSql(`
+      CREATE TRIGGER fail_lifecycle_activation_audit
+      BEFORE INSERT ON configuration_change_audits
+      WHEN NEW.action = 'activate'
+      BEGIN SELECT RAISE(ABORT, 'fixture activation audit failure'); END
+    `);
+    const active = async () =>
+      (await (await page.request.get(`${base}/api/storages`)).json()).active;
+    const before = await active();
+    const writes: string[] = [];
+    const isRemoval = (url: string) =>
+      new URL(url).pathname === `/api/storages/${id}`;
+    page.on("request", (outgoing) => {
+      if (outgoing.method() === "DELETE" && isRemoval(outgoing.url())) {
+        writes.push(outgoing.postDataJSON().submissionId);
+      }
+    });
+    const remove = page.getByRole("alertdialog", {
+      name: `移除存储配置 ${name}`,
+    });
+    const confirm = remove.getByRole("button", { name: "确认移除" });
+    const openRemove = async () => {
+      await more.click();
+      await page.getByRole("menuitem", { name: "移除配置" }).click();
+      await expect(confirm).toBeEnabled();
+    };
+
+    await openRemove();
+    const response = page.waitForResponse(
+      (reply) =>
+        reply.request().method() === "DELETE" && isRemoval(reply.url()),
+    );
+    await confirm.click();
+    const rejected = await response;
+    expect(rejected.status()).toBe(503);
+    const receipt = await rejected.json();
+    expect(receipt).toEqual({
+      submissionId: writes[0],
+      state: "NOT_COMMITTED",
+      failure: { code: "storage_persistence_failed", status: 503 },
+    });
+    await expect(
+      page.getByText(
+        "移除未完成：配置写入失败，本次未生效。请检查配置存储状态。",
+      ),
+    ).toBeVisible();
+    await expect(remove).toHaveCount(0);
+    await expect(page.getByText("操作超时，请以实际页面为准")).toHaveCount(0);
+    await expect(more).toBeFocused();
+    await expect(row.getByText("已启用", { exact: true })).toBeVisible();
+    expect(await active()).toEqual(before);
+    expect(await readFile(marker, "utf8")).toBe("unchanged media");
+    expect(writes).toHaveLength(1);
+    await page.screenshot({
+      animations: "disabled",
+      path: testInfo.outputPath("storage-removal-rollback.png"),
+    });
+
+    await executeSql("DROP TRIGGER fail_lifecycle_activation_audit");
+    await openRemove();
+    expect(writes).toHaveLength(1);
+    await confirm.click();
+    await expect(page.getByText(`已移除「${name}」的配置。`)).toBeVisible();
+    await expect(row).toHaveCount(0);
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).not.toBe(writes[0]);
+    expect(await readFile(marker, "utf8")).toBe("unchanged media");
+  } finally {
+    server.kill();
+    await exited;
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("[Task64.3] lifecycle feedback opens only the reference card for real reference blocks", async ({

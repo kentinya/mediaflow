@@ -7,7 +7,7 @@
 Task ID: 64.3
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf
 Difficulty: High
 Test Level: T4
@@ -92,3 +92,16 @@ Next: SAME TASK FIX LOOP
    用 `[Task64.3]` 标记回归，执行上面的 Developer 受影响测试。
 
 Slice 重评：结果 1–3 与添加／编辑／复制保留先前验收记录；结果 4 尚缺已知写入失败的正确反馈。留在 Task 64.3，不开新 Task，不交 A。
+
+## Developer 修正交接
+
+- SQLite 发布在尝试提交前失败、且回滚成功时，启用／停用／移除以原提交 ID 记录并返回
+  `NOT_COMMITTED / storage_persistence_failed`。提交阶段异常不据此判失败；已有发布审计仍可证明该请求已生效。旧 API 响应不变。
+- 从正式「更多 → 移除配置 → 确认移除」复验：退场后提示「移除未完成：配置写入失败，本次未生效。请检查配置存储状态。」，
+  回焦「更多」，保留原行、Active 和媒体，只发一次写请求。解除故障后，重新确认才发新请求。
+- 旧代码复现回执为 `UNRESOLVED`。修正后：Python 六组 168 项、Vitest 两文件 143 项、Playwright
+  `[Task64.3]` fixture 与真实 Python／SQLite 各 9 项通过。类型、变更文件 Ruff／ESLint／Prettier、生产构建、治理和差异检查通过。
+- 修正基于 `7ccd375d866b366075e647eddf5bb02f00627b37`；加入本报告前的源码与测试 Git tree 为
+  `5f964f6033142bd0c218078877e099efb7cc56e0`。命令、日志、390×520 截图及资产摘要在
+  `.git/validation-evidence/<本提交完整 SHA>/task-64.3-rollback-developer/`。
+- 剩余：若拒绝审计也无法写入且无已发布证据，原请求仍无终局回执。交 B 独立复验回滚、固定稿逐态对照、完整真实浏览器回归与 T4。
