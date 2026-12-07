@@ -7,7 +7,7 @@
 Task ID: 64.3
 Task Type: SLICE
 Parent Slice: 64
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf
 Difficulty: High
 Test Level: T4
@@ -64,29 +64,30 @@ Planner / Reviewer: B
 ## B Review Result
 
 ```text
-Reviewed: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf..038a2d50f0cbb3b1de9c8ceba173fc158bd83207
+Reviewed: 87349e0152cafb3a7d0d5472eb7ef07e8bedd4bf..41269af3d619e8c464f398969e2a89687028ab00
 Decision: FIX REQUIRED
 Slice Required Outcomes / Surfaces all satisfied: NO
 Next: SAME TASK FIX LOOP
 ```
 
-- **P1／结果 4、AC-04：超时后，仍可操作的存储不能从原入口一次重开。** 管理员确认移除「临时周转盘」，请求未及时到达服务端，页面超时收卡。
-  另一会话通过「添加存储」发布了「新归档盘」，未改动临时周转盘。管理员直接重开「更多 → 移除配置」，服务端已返回现行对象，
-  页面却因旧清单版本不同而给出不可确认的卡片，提示关闭重开；第二次进入才可确认。旧请求迟到时被服务端拒绝，新的确认保留了新归档盘。
-- **B 验证：** 生产资产校验通过。真实浏览器定向 4 项通过：目标已移除时直接重开、清单读失败后重读、浏览器刷新、明确回滚后重新确认。
-  两会话下目标仍在的首次重开未通过；T4 留待修正候选。日志和截图在 Git common dir
-  `validation-evidence/038a2d50f0cbb3b1de9c8ceba173fc158bd83207/task-64.3-b-review/`。
+- **P1／结果 4、AC-02／AC-04：并发移除后，明确拒绝提示缺少下一步。** 管理员确认移除「S3 周转区」，
+  另一会话在最终读取后、写入前先移除了该存储。第一个请求被明确拒绝，卡片退场并读回清单，原行消失；
+  右上角仅出现「未移除：该存储已被移除。」固定稿在对应状态明确指引核对更新后的清单，再决定是否操作。
+  实际提示没有交代该去哪里核对，也未达到约定的提示文案对照。
+- **B 验证：** 生产资产校验通过。真实浏览器定向 5 项通过：目标仍在时首次重开、目标已移除后重开、读回失败后重读、页面刷新及明确回滚。
+  暗色 390×520 的同对象并发拒绝对照未通过；T4 留待修正候选。日志和截图在 Git common dir
+  `validation-evidence/41269af3d619e8c464f398969e2a89687028ab00/task-64.3-b-review/`。
 
 ### Developer 修正指导
 
-1. 在 `loadLifecycleConfirmation` 将旧清单版本与本次开卡读取分开。旧清单落后时只读刷新当前页；
-   本次权限、对象及详情读到同一个生效版本、原选操作仍适用时，在同一次开卡内展示当前事实，等管理员显式确认。
-   当前引用已阻断就显示引用卡；目标已不存在沿用本轮回清单处理；启停状态变了不反向替用户选择。保留开卡共用期限和最终确认换版零写检查。
-2. 在 `storage-dialog.python.spec.ts` 的 `[Task64.3]` 超时重开覆盖另一会话发布无关配置、目标仍可操作的路径。
-   首次重开显示当前确认，未点击不发新命令、不查旧回执；旧请求迟到不改新卡，新确认使用新版本并保留另一会话的变更。
-   保留已移除、真实读取失败与明确回滚回归，执行上面的 Developer 受影响测试。
+1. 对照固定稿 `#preview` 的并发拒绝状态，修正 `lifecycleFailureMessage` 中写请求已明确遭拒的提示。
+   服务端确认对象已不存在时，保留明确原因，用「移除未完成：清单中已没有该存储，请查看更新后的清单。」的对应文案；
+   明确版本冲突时采用固定稿的「本次未生效／核对更新后的清单」表达。保持两种真实原因的区别，不把确认前零写的「未提交」或超时结果混进来。
+2. 复用 `storage-dialog.python.spec.ts` 的双会话 `[Task64.3]` 用例，核对退场后提示一次、下一步可见、当前页真实行消失，
+   原请求未生效且未重发。用 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts -g 'second session removes the target'`
+   复验，另跑上面的 Web 受影响测试。不改引用、回执、开卡和发布逻辑。
 
-Slice 重评：结果 1–3 与添加／编辑／复制保留先前验收记录。结果 4 的回滚和目标已移除后的恢复通过，目标仍可操作时的直接重开未通过。留在 Task 64.3，不开新 Task，不交 A。
+Slice 重评：结果 1–3 与添加／编辑／复制保留先前验收记录；结果 4 的两条超时重开路径与明确回滚已通过，仍缺并发拒绝后的下一步提示。留在 Task 64.3，不开新 Task，不交 A。
 
 ## Developer 修正交接
 
