@@ -8,13 +8,13 @@
 Task ID: 64.2
 Task Type: SLICE
 Parent Slice: 64
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: eccef26d64291897468c3e442dc9f442c6c40512
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: DEVELOPER MAY CORRECT A64-01 ONLY
-Next Action: DEVELOPER UPDATES THE EXISTING SAVE FAILURE REGRESSION
+Next Action: B REVIEWS THE UPDATED SAVE FAILURE REGRESSION
 ```
 
 ## Goal
@@ -85,7 +85,14 @@ Next Action: DEVELOPER UPDATES THE EXISTING SAVE FAILURE REGRESSION
 ## Developer Completion Report
 
 浮层候选及定向测试见 `644015ab:TASK.md`，回执实现见 `910d9a7e:TASK.md`。
-本轮待提交默认浏览器用例的修正 SHA 和定向结果。
+- 测试候选：`1fc89f8de006c53513ee0226c47209cb81723590`，起点为干净的
+  `main@6705b4ba5a220d690d5672fa2020bf09d961a09e`。只改指定浏览器用例；产品代码和夹具不变。
+- 按上文 Developer 命令实测：Chromium **1 项通过**（命令墙钟 3.24 秒），验证新标题、正文、
+  关闭提示后原输入仍在、首次失败未重发、显式再次保存后读回新行。Prettier 和 Git 空白检查通过。
+  使用 B 审查过的 HTML、JS、CSS，散列核对一致。
+- 证据：Git common dir 的
+  `validation-evidence/1fc89f8de006c53513ee0226c47209cb81723590/task-64.2-default-developer/`。
+  未重跑真实浏览器、API 或全量门禁；由 B 核对可沿用的验收证据。
 
 ## B Review Result
 
