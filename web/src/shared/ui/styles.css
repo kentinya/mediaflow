@@ -20522,6 +20522,7 @@ html[data-appearance-scheme="dark"]
 .mf-card-opening-status {
   position: absolute;
   inset: 0;
+  padding: 0 14px;
   display: grid;
   place-content: center;
   justify-items: center;
@@ -20589,7 +20590,8 @@ html[data-appearance-scheme="dark"]
   }
 }
 
-/* The compact opening card: one 424x194 shell. */
+/* The compact opening card: one 424x194 shell. The settled card grows this
+   same box into the real card. */
 .mf-modal-card.mf-card-opening-compact {
   width: min(424px, 100vw - 32px);
   height: min(194px, calc(100dvh - 24px));
@@ -20638,6 +20640,8 @@ html[data-appearance-scheme="dark"]
   white-space: nowrap;
 }
 
+/* The compact body adds no inner padding: the mark keeps the compact card's
+   own inset and the settled content owns its geometry. */
 .mf-modal-card.mf-card-opening-compact .mf-card-opening-body {
   padding: 0;
 }
@@ -20653,26 +20657,20 @@ html[data-appearance-scheme="dark"]
 }
 
 /* While the same card hands the compact stage over to real content, the
-   leaving loading mark stays in the header band instead of following the
-   growing card into the middle of the details. */
+   leaving loading mark keeps the compact body's own band instead of following
+   the growing card into the middle of the details: it stays under the fixed
+   header, centred in the height it had while the card was compact. */
 .mf-card-opening-expanding .mf-card-opening-status.is-leaving,
 .mf-modal-card.mf-card-opening-compact.mf-card-opening-expanding
   .mf-card-opening-status.is-leaving {
-  max-height: 75px;
-}
-
-.mf-card-opening-transition {
-  transition:
-    height 280ms cubic-bezier(0.24, 0.65, 0.35, 1),
-    width 280ms cubic-bezier(0.24, 0.65, 0.35, 1);
+  inset-block-end: auto;
+  height: 75px;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .mf-card-opening-spinner,
-  .mf-card-opening-content.is-entering,
-  .mf-card-opening-transition {
+  .mf-card-opening-content.is-entering {
     animation: none;
-    transition: none;
   }
 
   .mf-card-opening-status.is-leaving {

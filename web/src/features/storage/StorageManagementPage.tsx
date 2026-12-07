@@ -40,7 +40,6 @@ import {
 } from "../../shared/ui/CardOpening";
 import { createCardReadDeadline } from "../../shared/ui/card-opening-read";
 import { startCardOpening } from "../../shared/ui/card-opening";
-import { useOpeningReveal } from "./storage-opening";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   ModalCardShell,
@@ -161,18 +160,34 @@ function lifecycleFailureMessage(
 }
 
 /**
+ * Label one stored provider root for operator-facing text.
+ *
+ * OpenList resolves both an empty root and a stored `/` to the same service
+ * root, so both are shown as the same provider root instead of repeating a `/`
+ * that reads like a subdirectory. A genuinely empty root of any remote provider
+ * is its provider root too; every other stored root keeps its own characters.
+ * Local roots are execution-environment paths and are shown as stored.
+ */
+function storedRootLabel(type: string, rootPath: string): string {
+  if (rootPath === "") return PROVIDER_ROOT_LABEL;
+  if (type === "openlist" && rootPath === "/") return PROVIDER_ROOT_LABEL;
+  return rootPath;
+}
+
+/**
  * Render one provider-safe location for display.
  *
- * The stored root characters are shown exactly as the Active snapshot holds
- * them. Only a genuinely empty provider root gets the explicit provider-root
- * label, so the operator can tell the service root apart from a stored `/` or a
- * real subdirectory without opening the detail view.
+ * The stored root characters are shown as the Active snapshot holds them, and
+ * the two OpenList spellings of its service root share one label. The operator
+ * can still tell the provider root apart from a real subdirectory without
+ * opening the detail view.
  */
-function locationLabel(location: StorageDetailSafeLocation): string {
-  const root = location.rootPath;
-  const emptyRoot = root === "";
+function locationLabel(
+  type: string,
+  location: StorageDetailSafeLocation,
+): string {
   if (location.kind === "local") {
-    return emptyRoot ? "/" : root;
+    return location.rootPath === "" ? "/" : location.rootPath;
   }
   const parts: string[] = [];
   if (location.endpoint) parts.push(location.endpoint);
@@ -182,7 +197,7 @@ function locationLabel(location: StorageDetailSafeLocation): string {
     );
   }
   if (location.bucket) parts.push(location.bucket);
-  const rootLabel = emptyRoot ? PROVIDER_ROOT_LABEL : root;
+  const rootLabel = storedRootLabel(type, location.rootPath);
   if (parts.length === 0) {
     return rootLabel;
   }
@@ -193,15 +208,14 @@ function locationLabel(location: StorageDetailSafeLocation): string {
  * Label one stored root for operator-facing text outside the location cell.
  *
  * Local roots are execution-environment paths and are never empty, so they are
- * shown as stored. A remote provider that is deliberately rooted at its service
- * root shows the explicit provider-root label instead of an empty cell or a
- * misleading `/`.
+ * shown as stored. A provider root shows the explicit provider-root label
+ * instead of an empty cell or a misleading `/`.
  */
 function rootPathLabel(type: string, rootPath: string): string {
-  if (type !== "local" && rootPath === "") {
-    return PROVIDER_ROOT_LABEL;
+  if (type === "local") {
+    return rootPath === "" ? "/" : rootPath;
   }
-  return rootPath === "" ? "/" : rootPath;
+  return storedRootLabel(type, rootPath);
 }
 
 interface StorageDetailSafeLocation {
@@ -455,7 +469,7 @@ function InventoryTable({
               </td>
               <td>{providerTypeLabel(item.type)}</td>
               <td className="mf-storage-location">
-                {locationLabel(item.location)}
+                {locationLabel(item.type, item.location)}
               </td>
               <td>
                 <StateBadge enabled={item.enabled} />
@@ -852,6 +866,21 @@ function lifecycleBlockingReferences(
   return { references, blocked, incomplete };
 }
 
+/**
+ * The Enable/Disable/Remove entry point.
+ *
+ * Before the shared opening paints the compact stage this component mounts
+ * nothing: no layer, no scroll lock, no inert list and no focus trap. The
+ * visible compact card and the settled confirmation are the same card.
+ */
+function StorageLifecycleCard({
+  opening,
+  ...props
+}: Parameters<typeof StorageLifecycleConfirmCard>[0]) {
+  if (opening.phase === "loading" && !opening.painted) return null;
+  return <StorageLifecycleConfirmCard opening={opening} {...props} />;
+}
+
 function StorageLifecycleConfirmCard({
   action,
   item,
@@ -873,6 +902,8 @@ function StorageLifecycleConfirmCard({
   readonly opening: {
     readonly phase: CardOpeningViewPhase | "ready" | "reading";
     readonly shown: boolean;
+    /** The compact stage has already been painted for this read. */
+    readonly painted?: boolean;
   };
   readonly reading: boolean;
   readonly error: string | null;
@@ -885,13 +916,15 @@ function StorageLifecycleConfirmCard({
   readonly onClose: () => void;
 }) {
   const closing = cancelling || onExitFinished !== null;
+  const invokerId =
+    action === "toggle"
+      ? `mf-more-storage-${item.id}`
+      : `mf-view-storage-${item.id}`;
   const layer = useModalLayer({
     onEscape: onClose,
     escapeDisabled: () => busy || closing,
-    fallbackFocusId:
-      action === "toggle"
-        ? `mf-more-storage-${item.id}`
-        : `mf-view-storage-${item.id}`,
+    invokerId,
+    fallbackFocusId: invokerId,
   });
   useConfirmedStorageExit(layer.layerRef, onExitFinished);
   const target = lifecycleTarget(action, item);
@@ -951,15 +984,14 @@ function StorageLifecycleConfirmCard({
     </div>
   );
   const openingPhase = opening.phase;
+  // The loading mark, the failure mark and the timeout mark are one compact
+  // card with its single close control; only the settled confirmation grows
+  // this same card in place.
   const compact = openingPhase !== "ready";
   const cardClassName = [
     "mf-storage-lifecycle-confirm-card",
     compact ? "mf-card-opening-compact is-lifecycle" : "",
     !compact && detail === null ? "mf-storage-operation-empty" : "",
-    opening.shown && openingPhase === "ready"
-      ? "mf-card-opening-transition"
-      : "",
-    opening.shown && compact ? "mf-card-opening-expanding" : "",
   ]
     .filter((value) => value !== "")
     .join(" ");
@@ -1033,88 +1065,102 @@ function StorageLifecycleConfirmCard({
         )
       }
     >
-      {compact ? (
-        <CardOpeningSurface
-          phase={openingPhase === "reading" ? "loading" : openingPhase}
-          shown={opening.shown}
-        >
-          {null}
-        </CardOpeningSurface>
-      ) : (
-        <>
-          {error !== null && (
-            <StorageProblem label="存储操作问题">
-              <p>{error}</p>
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                aria-disabled={reading || closing || undefined}
-                onClick={() => {
-                  if (!reading && !closing) onVerify();
-                }}
-              >
-                重新读取
-              </button>
-            </StorageProblem>
-          )}
-          <ScrollRegion
-            className="mf-modal-body mf-modal-body-scroll"
-            frameClassName="mf-modal-body-frame"
-            axis="y"
-            label={referenceOnly ? "存储库引用" : "存储操作确认正文"}
-            focusable
-            role="region"
-          >
-            {referenceOnly ? (
-              <p>
-                {target === "remove"
-                  ? "本次未移除配置。请先在对应库中解除全部引用，包括已停用的库，再重新发起移除。"
-                  : impact.blocked.length > 0
-                    ? "本次未停用。请先把这些库改绑到其他已启用的存储，或停用对应库，再重新发起停用。"
-                    : "本次未停用。核对全部引用后，再重新发起停用。"}
-              </p>
-            ) : (
-              <p>
-                {action === "remove"
-                  ? "仅移除配置，不会删除磁盘或远程存储上的文件。"
-                  : target === "disable"
-                    ? "停用后配置仍保留，新的库绑定和媒体操作不再使用此存储。"
-                    : "启用后，此存储可重新用于新的库绑定与媒体操作。"}
-              </p>
+      <CardOpeningSurface
+        phase={openingPhase === "reading" ? "loading" : openingPhase}
+        shown={opening.shown}
+      >
+        {compact ? null : (
+          <>
+            {error !== null && (
+              <StorageProblem label="存储操作问题">
+                <p>{error}</p>
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  aria-disabled={reading || closing || undefined}
+                  onClick={() => {
+                    if (!reading && !closing) onVerify();
+                  }}
+                >
+                  重新读取
+                </button>
+              </StorageProblem>
             )}
-            {!referenceOnly && detail !== null && (
-              <>
-                <dl className="mf-storage-detail-facts">
-                  <div className="mf-storage-detail-fact">
-                    <dt>当前位置</dt>
-                    <dd>
-                      {rootPathLabel(
-                        detail.storage.type,
-                        detail.storage.location.rootPath,
-                      )}
-                    </dd>
-                  </div>
-                  <div className="mf-storage-detail-fact">
-                    <dt>当前状态</dt>
-                    <dd>
-                      {detail.storage.enabled ? "已启用" : "已停用"} · 共{" "}
-                      {detail.references.total} 项库引用
-                    </dd>
-                  </div>
-                </dl>
-                {targetReached && (
-                  <p role="status">
-                    当前状态已达到本次操作意图，无需再次提交；本次只读取了当前配置。
-                  </p>
-                )}
-              </>
-            )}
-            {blockedReferences}
-          </ScrollRegion>
-        </>
-      )}
+            <ScrollRegion
+              className="mf-modal-body mf-modal-body-scroll"
+              frameClassName="mf-modal-body-frame"
+              axis="y"
+              label={referenceOnly ? "存储库引用" : "存储操作确认正文"}
+              focusable
+              role="region"
+            >
+              {referenceOnly ? (
+                <p>
+                  {target === "remove"
+                    ? "本次未移除配置。请先在对应库中解除全部引用，包括已停用的库，再重新发起移除。"
+                    : impact.blocked.length > 0
+                      ? "本次未停用。请先把这些库改绑到其他已启用的存储，或停用对应库，再重新发起停用。"
+                      : "本次未停用。核对全部引用后，再重新发起停用。"}
+                </p>
+              ) : (
+                <p>
+                  {action === "remove"
+                    ? "仅移除配置，不会删除磁盘或远程存储上的文件。"
+                    : target === "disable"
+                      ? "停用后配置仍保留，新的库绑定和媒体操作不再使用此存储。"
+                      : "启用后，此存储可重新用于新的库绑定与媒体操作。"}
+                </p>
+              )}
+              {!referenceOnly && detail !== null && (
+                <>
+                  <dl className="mf-storage-detail-facts">
+                    <div className="mf-storage-detail-fact">
+                      <dt>当前位置</dt>
+                      <dd>
+                        {rootPathLabel(
+                          detail.storage.type,
+                          detail.storage.location.rootPath,
+                        )}
+                      </dd>
+                    </div>
+                    <div className="mf-storage-detail-fact">
+                      <dt>当前状态</dt>
+                      <dd>
+                        {detail.storage.enabled ? "已启用" : "已停用"} · 共{" "}
+                        {detail.references.total} 项库引用
+                      </dd>
+                    </div>
+                  </dl>
+                  {targetReached && (
+                    <p role="status">
+                      当前状态已达到本次操作意图，无需再次提交；本次只读取了当前配置。
+                    </p>
+                  )}
+                </>
+              )}
+              {blockedReferences}
+            </ScrollRegion>
+          </>
+        )}
+      </CardOpeningSurface>
     </ModalCardShell>
   );
+}
+
+/**
+ * The View entry point.
+ *
+ * The silent first half second of a View mount nothing: no layer, no scroll
+ * lock, no inert list and no focus trap. The visible compact card and the
+ * settled detail are the same card, and the list keeps its keyboard until that
+ * card can be seen.
+ */
+function StorageDetailEntry({
+  opening,
+  ...props
+}: Parameters<typeof StorageDetailCard>[0]) {
+  if (opening.phase === "loading" && !opening.painted) return null;
+  return <StorageDetailCard opening={opening} {...props} />;
 }
 
 function StorageDetailCard({
@@ -1129,14 +1175,19 @@ function StorageDetailCard({
   readonly opening: {
     readonly phase: "loading" | "failed" | "timeout" | "ready";
     readonly shown: boolean;
+    /** The compact stage has already been painted for this read. */
+    readonly painted?: boolean;
   };
   readonly closing: boolean;
   readonly onClose: () => void;
 }) {
+  const invokerId =
+    detail === null ? undefined : `mf-view-storage-${detail.storage.id}`;
   const card = useModalLayer({
     onEscape: onClose,
-    fallbackFocusId:
-      detail === null ? undefined : `mf-view-storage-${detail.storage.id}`,
+    escapeDisabled: () => closing,
+    invokerId,
+    fallbackFocusId: invokerId,
   });
   useEffect(() => {
     card.layerRef.current
@@ -1149,10 +1200,6 @@ function StorageDetailCard({
   const cardClassName = [
     "mf-storage-detail-card",
     compact ? "mf-card-opening-compact is-detail" : "",
-    opening.shown && opening.phase === "ready"
-      ? "mf-card-opening-transition"
-      : "",
-    opening.shown && compact ? "mf-card-opening-expanding" : "",
   ]
     .filter((value) => value !== "")
     .join(" ");
@@ -1163,60 +1210,50 @@ function StorageDetailCard({
       busy={opening.phase === "loading"}
       title={title}
       titleId="mf-storage-detail-title"
-      accessibleName={ready ? `存储详情 ${detail.storage.name}` : "查看存储"}
-      description={
-        ready
-          ? `${providerTypeLabel(detail.storage.type)} · ${detail.storage.id}`
-          : null
-      }
+      accessibleName={ready ? `存储详情 ${detail.storage.name}` : undefined}
+      description={null}
       closeLabel={ready ? "关闭存储详情" : "关闭查看存储"}
       closeDisabled={closing}
       keepCloseStyle
       onRequestClose={onClose}
       size="detail"
       cardClassName={cardClassName}
-      bodyClassName={
-        ready ? "mf-storage-operation-body" : "mf-card-opening-body"
-      }
+      bodyClassName={ready ? "mf-storage-operation-body" : undefined}
       footer={
-        ready ? undefined : (
-          <button
-            type="button"
-            className="mf-button mf-button-primary mf-card-opening-dismiss"
-            aria-disabled={closing || undefined}
-            onClick={() => {
-              if (!closing) onClose();
-            }}
-          >
-            关闭
-          </button>
-        )
+        <button
+          type="button"
+          className="mf-button mf-button-primary"
+          aria-disabled={closing || undefined}
+          onClick={() => {
+            if (!closing) onClose();
+          }}
+        >
+          关闭
+        </button>
       }
     >
-      {ready ? (
-        <>
-          {notice !== null && (
-            <StorageProblem label="存储详情问题">
-              <h3>{notice.title}</h3>
-              <p>{notice.summary}</p>
-            </StorageProblem>
-          )}
-          <ScrollRegion
-            className="mf-modal-body mf-modal-body-scroll"
-            frameClassName="mf-modal-body-frame"
-            axis="y"
-            label="存储详情正文"
-            focusable
-            role="region"
-          >
-            <StorageDetailFacts detail={detail} />
-          </ScrollRegion>
-        </>
-      ) : (
-        <CardOpeningSurface phase={opening.phase} shown={opening.shown}>
-          {null}
-        </CardOpeningSurface>
-      )}
+      <CardOpeningSurface phase={opening.phase} shown={opening.shown}>
+        {ready ? (
+          <>
+            {notice !== null && (
+              <StorageProblem label="存储详情问题">
+                <h3>{notice.title}</h3>
+                <p>{notice.summary}</p>
+              </StorageProblem>
+            )}
+            <ScrollRegion
+              className="mf-modal-body mf-modal-body-scroll"
+              frameClassName="mf-modal-body-frame"
+              axis="y"
+              label="存储详情正文"
+              focusable
+              role="region"
+            >
+              <StorageDetailFacts detail={detail} />
+            </ScrollRegion>
+          </>
+        ) : null}
+      </CardOpeningSurface>
     </ModalCardShell>
   );
 }
@@ -1278,6 +1315,13 @@ function StorageDetailFacts({
         <h3 id="mf-storage-detail-facts">基本信息</h3>
         <dl className="mf-storage-detail-facts">
           <div className="mf-storage-detail-fact">
+            <dt>存储</dt>
+            <dd>
+              {storage.name} · {providerTypeLabel(storage.type)} ·{" "}
+              <code>{storage.id}</code>
+            </dd>
+          </div>
+          <div className="mf-storage-detail-fact">
             <dt>配置状态</dt>
             <dd className="mf-storage-detail-badges">
               <StateBadge enabled={storage.enabled} />
@@ -1290,7 +1334,7 @@ function StorageDetailFacts({
             <dt>根路径 / 位置</dt>
             <dd>
               <code className="mf-storage-detail-path">
-                {locationLabel(storage.location)}
+                {locationLabel(storage.type, storage.location)}
               </code>
             </dd>
           </div>
@@ -1726,6 +1770,8 @@ export function StorageManagementPage() {
     readonly copying: boolean;
     readonly copySource: StorageFormModel | null;
     readonly storageId: string | null;
+    /** The exact list entry this opening was invoked from. */
+    readonly invokerId: string;
     readonly requestId: number;
     readonly content: StorageDrawerContent;
     readonly originalOptions: Readonly<
@@ -1742,6 +1788,7 @@ export function StorageManagementPage() {
     copying: false,
     copySource: null,
     storageId: null,
+    invokerId: "mf-add-storage-button",
     requestId: 0,
     content: addStorageContent("local"),
     originalOptions: null,
@@ -1797,6 +1844,8 @@ export function StorageManagementPage() {
     readonly error: string | null;
     readonly readFailed?: boolean;
     readonly timeout?: boolean;
+    /** The shared opening already painted this read's compact loading card. */
+    readonly revealed?: boolean;
     readonly busy: boolean;
     readonly needsVerify: boolean;
   } | null>(null);
@@ -2040,19 +2089,8 @@ export function StorageManagementPage() {
   const detailExit = useModalCardExit();
   const editExit = useModalCardExit();
   const lifecycleExit = useModalCardExit();
-  const lifecycleShowing =
-    lifecycle !== null &&
-    (lifecycle.detail !== null ||
-      lifecycle.error !== null ||
-      lifecycle.readFailed === true);
-  // A lifecycle confirmation shows nothing for its first half second; a
-  // slower read paints the same card as a compact loading stage, and a
-  // failure or timeout is that same card with a failure mark.
-  const lifecyclePending = lifecycle !== null && !lifecycleShowing;
-  const lifecycleRevealed = useOpeningReveal(lifecyclePending);
-  const lifecycleVisible =
-    lifecycle !== null &&
-    (lifecycleShowing || lifecycleRevealed || lifecycle.readFailed === true);
+  // The intended operation names the compact card before its read settles;
+  // the settled title follows what the read actually found.
   const lifecycleOpeningPhase: "loading" | "ready" | "failed" | "timeout" =
     lifecycle === null
       ? "loading"
@@ -2060,13 +2098,19 @@ export function StorageManagementPage() {
         ? lifecycle.timeout
           ? "timeout"
           : "failed"
-        : lifecycleShowing
+        : lifecycle.detail !== null || lifecycle.error !== null
           ? "ready"
           : "loading";
-  // The detail card's own opening keeps the silent first half second: the
-  // phase stays "reading" until the shared opening reports the compact card.
+  // The entry wrappers below decide when a card becomes a visible layer:
+  // until the shared opening paints its compact stage they mount nothing, so
+  // the list keeps its keyboard, its scroll and its Tab order. The failure,
+  // timeout and settled stages are the same card and mount as soon as they are
+  // reported.
+  const lifecycleRevealed = lifecycle?.revealed === true;
+  const lifecycleVisible = lifecycle !== null;
   const detailOpeningPhase: "loading" | "ready" | "failed" | "timeout" =
     detailRead.phase === "reading" ? "loading" : detailRead.phase;
+  const detailVisible = activeDetailIntent !== null;
   const drawerOpeningPhase: CardOpeningViewPhase | "ready" | "reading" =
     drawer.open ? "ready" : (drawerOpening?.phase ?? "reading");
   const drawerOpeningKind: "add" | "edit" | "copy" = drawer.open
@@ -2084,19 +2128,19 @@ export function StorageManagementPage() {
           : "copy";
 
   useEffect(() => {
-    if (lifecycleShowing) return;
+    if (lifecycleVisible) return;
     // The confirmation's unmount releases the inert list before it can take focus.
     lifecycleFocusAfterCloseRef.current?.();
     lifecycleFocusAfterCloseRef.current = null;
-  }, [lifecycleShowing]);
+  }, [lifecycleVisible]);
   const abandonLifecyclePreflight = useCallback(() => {
-    if (lifecycle === null || lifecycleShowing) return;
+    if (lifecycle === null || lifecycleVisible) return;
     lifecycleOpeningCancelRef.current?.();
     lifecycleOpeningCancelRef.current = null;
     lifecycleRequestRef.current += 1;
     lifecycleInvokerRef.current = null;
     setLifecycle(null);
-  }, [lifecycle, lifecycleShowing]);
+  }, [lifecycle, lifecycleVisible]);
 
   useEffect(() => {
     const cancelOnEscape = (event: KeyboardEvent) => {
@@ -2133,13 +2177,17 @@ export function StorageManagementPage() {
       }>;
       lifecycleOpeningCancelRef.current?.();
       lifecycleOpeningCancelRef.current = null;
-      const apply = (patch: LifecyclePatch) => {
+      const apply = (patch: LifecyclePatch, revealed = false) => {
         if (lifecycleRequestRef.current !== requestId) return;
         const { refresh, ...lifecyclePatch } = patch;
         setLifecycle((current) =>
           current === null || current.key !== key
             ? current
-            : { ...current, ...lifecyclePatch },
+            : {
+                ...current,
+                ...lifecyclePatch,
+                ...(revealed ? { revealed } : {}),
+              },
         );
         if (refresh === true) refreshInventoryAuthority();
       };
@@ -2232,7 +2280,7 @@ export function StorageManagementPage() {
       if (opening) {
         const started = startCardOpening(
           verify,
-          () => apply({ reading: true }),
+          () => apply({ reading: true }, true),
           (outcome) => {
             if (outcome.kind === "ready") {
               apply(outcome.value);
@@ -2321,6 +2369,7 @@ export function StorageManagementPage() {
           copying,
           copySource: copying ? source : null,
           storageId,
+          invokerId,
           requestId,
           content,
           originalOptions: source?.values.options ?? null,
@@ -2695,8 +2744,9 @@ export function StorageManagementPage() {
 
   const closeDrawer = useCallback(() => {
     // Invalidate any in-flight Add authority / Edit projection read so a late
-    // response can never reopen the card or overwrite a newer intent. Focus
-    // return is owned by the card's unmount (preventScroll).
+    // response can never reopen the card or overwrite a newer intent. The
+    // card's own layer lists every entry it can be opened from, so focus
+    // returns there when it unmounts.
     drawerOpeningCancelRef.current?.();
     drawerOpeningCancelRef.current = null;
     drawerRequestRef.current += 1;
@@ -3020,13 +3070,15 @@ export function StorageManagementPage() {
                 onAdd={() => void openDrawer({ kind: "add" })}
               />
               {lifecycleVisible && lifecycle !== null && (
-                <StorageLifecycleConfirmCard
+                <StorageLifecycleCard
                   action={lifecycle.action}
                   item={lifecycle.item}
                   detail={lifecycle.detail}
                   opening={{
                     phase: lifecycleOpeningPhase,
                     shown: lifecycleRevealed,
+                    painted:
+                      lifecycleOpeningPhase !== "loading" || lifecycleRevealed,
                   }}
                   reading={lifecycle.reading}
                   error={lifecycle.error}
@@ -3139,19 +3191,19 @@ export function StorageManagementPage() {
                   <p>当前 Active 配置中没有存储对象。可以添加一个存储。</p>
                 </StatusBanner>
               ) : null}
-              {activeDetailIntent !== null &&
-                detailRead.phase !== "reading" && (
-                  <StorageDetailCard
-                    detail={detailRead.detail}
-                    notice={detailRead.notice}
-                    opening={{
-                      phase: detailOpeningPhase,
-                      shown: detailRead.shown,
-                    }}
-                    onClose={closeDetailCard}
-                    closing={detailExit.closing}
-                  />
-                )}
+              {detailVisible ? (
+                <StorageDetailEntry
+                  detail={detailRead.detail}
+                  notice={detailRead.notice}
+                  opening={{
+                    phase: detailOpeningPhase,
+                    shown: detailRead.shown,
+                    painted: detailRead.phase !== "reading",
+                  }}
+                  onClose={closeDetailCard}
+                  closing={detailExit.closing}
+                />
+              ) : null}
               {(drawer.open || drawerOpening !== null) && (
                 <StorageEditCard
                   open={drawer.open}
@@ -3162,7 +3214,11 @@ export function StorageManagementPage() {
                   }}
                   editing={drawer.editing}
                   copying={drawer.copying}
-                  copySourceId={drawer.storageId ?? undefined}
+                  invokerId={
+                    drawer.open
+                      ? drawer.invokerId
+                      : (drawerOpening?.entryId ?? "mf-add-storage-button")
+                  }
                   copySourceName={drawer.copySource?.values.name}
                   content={drawer.content}
                   originalOptions={drawer.originalOptions}

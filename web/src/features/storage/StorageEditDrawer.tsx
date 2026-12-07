@@ -114,7 +114,8 @@ interface Props {
   };
   readonly editing: boolean;
   readonly copying: boolean;
-  readonly copySourceId?: string;
+  /** The exact list entry this opening was invoked from. */
+  readonly invokerId: string;
   readonly copySourceName?: string;
   readonly content: StorageDrawerContent;
   /** Persisted option values captured when the Edit form opened. */
@@ -210,12 +211,25 @@ function OptionInput({
   );
 }
 
-export function StorageEditCard({
+/**
+ * The Add/Edit/Copy entry point.
+ *
+ * The silent first half second of an opening mounts nothing at all: no layer,
+ * no scroll lock, no inert background and no focus trap. Only the visible
+ * compact stage and the settled form mount the card below, so the list keeps
+ * its own keyboard and Tab order until the operator can actually see a card.
+ */
+export function StorageEditCard({ open, opening, ...props }: Props) {
+  if (!open && opening.phase === "reading") return null;
+  return <StorageEditCardBody open={open} opening={opening} {...props} />;
+}
+
+function StorageEditCardBody({
   open,
   opening,
   editing,
   copying,
-  copySourceId,
+  invokerId,
   copySourceName,
   content,
   originalOptions,
@@ -267,11 +281,8 @@ export function StorageEditCard({
     onEscape: () => attemptCloseRef.current(),
     escapeDisabled: () => saving || closing || !handoff.formActive,
     active: handoff.formActive,
-    fallbackFocusId: editing
-      ? `mf-edit-storage-${content.values.id}`
-      : copying
-        ? `mf-more-storage-${copySourceId ?? content.values.id}`
-        : "mf-add-storage-button",
+    invokerId,
+    fallbackFocusId: invokerId,
   });
   useConfirmedStorageExit(card.layerRef, confirmedSaveExit ? onClosed : null);
   useEffect(() => {
@@ -298,14 +309,14 @@ export function StorageEditCard({
     setFieldErrors({});
   }
 
-  // Focus moves only when the prepared card opens.
+  // Focus enters the visible card: the compact stage from its close control,
+  // the settled form from its first field. A card that is not painted yet owns
+  // no focus and leaves the invoking entry where the operator left it.
   useEffect(() => {
-    if (!open) return undefined;
     card.layerRef.current
       ?.querySelector<HTMLElement>(".mf-modal-close")
       ?.focus({ preventScroll: true });
-    return undefined;
-  }, [open, card.layerRef]);
+  }, [card.layerRef]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -322,13 +333,9 @@ export function StorageEditCard({
     [values, editing],
   );
 
-  const openingPhase = opening.phase;
-  // A failed or timed-out opening is its own compact card and has no form
-  // behind it. `reading` shows nothing at all during the first half second;
-  // a ready opening is the real opened form.
-  if (!open && (openingPhase === "ready" || openingPhase === "reading")) {
-    return null;
-  }
+  // The loading, failure and timeout stages are one compact card; the settled
+  // form grows that same card in place.
+  const openingPhase = opening.phase === "reading" ? "loading" : opening.phase;
   const compactOpening = openingPhase !== "ready";
   const openingTitle =
     opening.kind === "edit"
@@ -494,8 +501,6 @@ export function StorageEditCard({
       cardClassName={[
         "mf-storage-drawer",
         compactOpening ? "mf-card-opening-compact is-drawer" : "",
-        opening.shown && !compactOpening ? "mf-card-opening-transition" : "",
-        opening.shown && compactOpening ? "mf-card-opening-expanding" : "",
       ]
         .filter((value) => value !== "")
         .join(" ")}
@@ -924,10 +929,7 @@ export function StorageEditCard({
           </ScrollRegion>
         </div>
       ) : (
-        <CardOpeningSurface
-          phase={openingPhase === "reading" ? "loading" : openingPhase}
-          shown={opening.shown}
-        >
+        <CardOpeningSurface phase={openingPhase} shown={opening.shown}>
           {null}
         </CardOpeningSurface>
       )}

@@ -22,6 +22,12 @@ export const CARD_OPENING_DEADLINE_MS = 8_000;
 export const CARD_OPENING_PAINT_ALLOWANCE_MS = 20;
 /** How long the leaving loading mark keeps its own exit. */
 export const CARD_OPENING_CROSSFADE_MS = 240;
+/** The leaving mark survives its own exit before it unmounts. */
+export const CARD_OPENING_LEAVING_MS = 260;
+/** The same card grows from its measured compact box to the settled one. */
+export const CARD_OPENING_HANDOFF_MS = 280;
+/** Shared easing of the card box and of its exiting/entering marks. */
+export const CARD_OPENING_EASING = "cubic-bezier(0.24, 0.65, 0.35, 1)";
 
 export type CardOpeningOutcome<T> =
   | {

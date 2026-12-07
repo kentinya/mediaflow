@@ -1833,3 +1833,273 @@ test("[Task64.1] hands the lifecycle card over in place after a slow read", asyn
   await expect(more).toBeFocused();
   expect(writes).toEqual([]);
 });
+
+/** Sample the one opening card frame by frame while a handoff plays. */
+interface OpeningFrame {
+  readonly t: number;
+  readonly w: number | null;
+  readonly h: number | null;
+  readonly leaving: number | null;
+  readonly entering: number | null;
+  readonly cards: number;
+}
+
+async function sampleOpeningFrames(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const frames: unknown[] = [];
+    const started = performance.now();
+    const tick = () => {
+      const opening = document.querySelector<HTMLElement>(
+        ".mf-card-opening-surface",
+      );
+      const card = opening?.closest<HTMLElement>(".mf-modal-card");
+      if (card !== null && card !== undefined) {
+        const rect = card.getBoundingClientRect();
+        const leaving = document.querySelector<HTMLElement>(
+          ".mf-card-opening-status.is-leaving",
+        );
+        const entering = document.querySelector<HTMLElement>(
+          ".mf-card-opening-content.is-entering",
+        );
+        frames.push({
+          t: Math.round(performance.now() - started),
+          w: Math.round(rect.width),
+          h: Math.round(rect.height),
+          leaving:
+            leaving === null ? null : Number(getComputedStyle(leaving).opacity),
+          entering:
+            entering === null
+              ? null
+              : Number(getComputedStyle(entering).opacity),
+          cards: document.querySelectorAll(".mf-modal-card").length,
+        });
+      }
+      if (performance.now() - started < 4_000) requestAnimationFrame(tick);
+    };
+    (window as unknown as { __openingFrames: unknown[] }).__openingFrames =
+      frames;
+    requestAnimationFrame(tick);
+  });
+}
+
+async function readOpeningFrames(page: Page): Promise<OpeningFrame[]> {
+  return page.evaluate(
+    () =>
+      (window as unknown as { __openingFrames: OpeningFrame[] })
+        .__openingFrames,
+  );
+}
+
+test("[Task64.1] hands one detail card over in place inside the 390x520 list", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  await openStorage(page);
+  const path =
+    /\/api\/operations\/storage-management\/storage\/source-storage$/;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    path,
+    async (route) => {
+      const response = await route.fetch();
+      await held;
+      await route.fulfill({ response }).catch(() => {});
+    },
+    { times: 1 },
+  );
+
+  const view = page.getByRole("button", { name: "查看 Source" });
+  const compact = card(page, "查看存储");
+  const requested = page.waitForRequest(path);
+  await view.click();
+  await requested;
+  await expect(compact.getByRole("status")).toHaveText("加载中");
+  const compactBox = await compact.boundingBox();
+  expect(Math.round(compactBox?.height ?? 0)).toBe(194);
+  await page.screenshot({
+    path: testInfoOutput(page, "fix-detail-loading"),
+  });
+
+  await sampleOpeningFrames(page);
+  release();
+  await page.unroute(path);
+  const details = card(page, "存储详情 Source");
+  await expect(details.getByText("基本信息", { exact: true })).toBeVisible({
+    timeout: 6_000,
+  });
+  await expect
+    .poll(async () => (await readOpeningFrames(page)).length, {
+      timeout: 8_000,
+    })
+    .toBeGreaterThan(0);
+  await page.waitForTimeout(700);
+  const frames = await readOpeningFrames(page);
+  await expect(page.locator("[data-modal-card]")).toHaveCount(1);
+  await page.screenshot({
+    path: testInfoOutput(page, "fix-detail-settled"),
+    animations: "disabled",
+  });
+
+  // The compact box grows into the settled one, the loading mark fades out
+  // while the real content fades in, and only one card is ever mounted.
+  // The compact box only grows once the read settles, and the sampling window
+  // must cover that handoff, so keep the last frames for the handoff check.
+  await page.screenshot({
+    path: testInfoOutput(page, "fix-detail-handoff"),
+    animations: "disabled",
+  });
+  const compactFrames = frames.filter((frame) => frame.leaving === null);
+  const growing = frames.filter(
+    (frame) => frame.h !== null && (frame.h ?? 0) > 194,
+  );
+  expect(compactFrames.length).toBeGreaterThan(0);
+  expect(growing.length).toBeGreaterThan(3);
+  expect(frames.some((frame) => (frame.leaving ?? 0) > 0)).toBe(true);
+  expect(frames.every((frame) => frame.cards <= 1)).toBe(true);
+  const heights = frames.map((frame) => frame.h ?? 0);
+  expect(Math.max(...heights)).toBeGreaterThan(400);
+  const widths = frames.map((frame) => frame.w ?? 0);
+  expect(Math.max(...widths)).toBeGreaterThan((compactBox?.width ?? 0) + 4);
+
+  // 基本信息 names the stored object and the card keeps its 关闭 footer in
+  // both stages, above a list that is not narrowed.
+  await expect(details.getByText("存储", { exact: true })).toBeVisible();
+  await expect(details.getByText(/Source · 本地存储/)).toBeVisible();
+  const footer = details.getByRole("button", { name: "关闭", exact: true });
+  await expect(footer).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
+  const columnWidths = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("thead th")).map((cell) =>
+      Math.round(cell.getBoundingClientRect().width),
+    ),
+  );
+
+  await footer.click();
+  await page.locator(".mf-modal-layer").waitFor({ state: "detached" });
+  await expect(view).toBeFocused();
+  const reopenedWidths = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("thead th")).map((cell) =>
+      Math.round(cell.getBoundingClientRect().width),
+    ),
+  );
+  expect(reopenedWidths).toEqual(columnWidths);
+});
+
+test("[Task64.1] keeps the Add and View card silent for the first half second", async ({
+  page,
+}) => {
+  await openStorage(page);
+  const addPath = /\/api\/storages$/;
+  let releaseAdd = () => {};
+  const addHeld = new Promise<void>((resolve) => {
+    releaseAdd = resolve;
+  });
+  await page.route(
+    addPath,
+    async (route) => {
+      const response = await route.fetch();
+      await addHeld;
+      await route.fulfill({ response }).catch(() => {});
+    },
+    { times: 1 },
+  );
+
+  // Enter on the entry: the silent stage takes no keyboard, no scroll lock and
+  // no layer at all, so Tab still moves through the list.
+  const addEntry = page.getByRole("button", { name: "+ 添加存储" });
+  await addEntry.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(240);
+  await expect(page.locator(".mf-modal-layer")).toHaveCount(0);
+  expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
+  await expect(addEntry).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(addEntry).not.toBeFocused();
+
+  // Once the compact card is painted it owns the keyboard from inside.
+  const compact = card(page, "添加存储");
+  await expect(compact.getByRole("status")).toHaveText("加载中");
+  await expect(
+    compact.getByRole("button", { name: "关闭添加存储" }),
+  ).toBeFocused();
+  expect(await page.evaluate(() => document.body.style.overflow)).toBe(
+    "hidden",
+  );
+  await page.screenshot({ path: testInfoOutput(page, "fix-add-compact") });
+
+  await page.keyboard.press("Escape");
+  await page.locator(".mf-modal-layer").waitFor({ state: "detached" });
+  await expect(addEntry).toBeFocused();
+  releaseAdd();
+  await expect
+    .poll(() => page.evaluate(() => document.body.style.overflow))
+    .toBe("");
+
+  // The same rule reopens the card from its entry and settles into the form.
+  await addEntry.click();
+  const reopened = card(page, "添加存储");
+  await reopened.getByLabel("名称 *").waitFor({ timeout: 6_000 });
+  await page.waitForTimeout(300);
+  await page.screenshot({
+    path: testInfoOutput(page, "fix-add-settled"),
+    animations: "disabled",
+  });
+  await reopened.getByRole("button", { name: "取消" }).click();
+  await page.locator(".mf-modal-layer").waitFor({ state: "detached" });
+  await expect(addEntry).toBeFocused();
+});
+
+test("[Task64.1] shows both OpenList service-root spellings as the provider root", async ({
+  page,
+}) => {
+  await openStorage(page);
+  const created: string[] = [];
+  const save = async (id: string, name: string, rootPath: string) => {
+    await page.getByRole("button", { name: "+ 添加存储" }).click();
+    const form = card(page, "添加存储");
+    await form.getByLabel("名称 *").fill(name);
+    await form.getByLabel("存储 ID *").fill(id);
+    await form.getByLabel("存储类型 *").selectOption("openlist");
+    await form.getByRole("button", { name: "下一步" }).click();
+    await form.getByLabel(/服务地址/).fill("https://openlist.example.invalid");
+    await form.getByLabel(/令牌环境变量/).fill("MF_TASK641_OPENLIST");
+    await form.getByLabel("根路径 *").fill(rootPath);
+    await form.getByRole("button", { name: "下一步" }).click();
+    await form.getByRole("button", { name: "下一步" }).click();
+    const write = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/storages",
+    );
+    await form.getByRole("button", { name: "保存", exact: true }).click();
+    expect((await write).status()).toBe(200);
+    await expect(form).toHaveCount(0);
+    created.push(id);
+  };
+
+  // Both writes publish, and the list labels each as the one service root.
+  await save("offline-openlist-empty", "OpenList 空根", "");
+  const emptyRow = page.getByRole("row", { name: /offline-openlist-empty/ });
+  await expect(emptyRow).toContainText("提供商根目录");
+
+  await save("offline-openlist-slash", "OpenList 斜杠根", "/");
+  const slashRow = page.getByRole("row", { name: /offline-openlist-slash/ });
+  await expect(slashRow).toContainText("提供商根目录");
+
+  // The Edit form keeps each stored value exactly, so a save round-trip never
+  // rewrites the operator's input.
+  for (const [id, name, stored] of [
+    ["offline-openlist-empty", "OpenList 空根", ""],
+    ["offline-openlist-slash", "OpenList 斜杠根", "/"],
+  ] as const) {
+    await page.getByRole("button", { name: `编辑 ${name}` }).click();
+    const edit = card(page, `编辑存储 ${id}`);
+    await edit.getByRole("button", { name: /2 连接配置/ }).click();
+    await expect(edit.getByLabel("根路径 *")).toHaveValue(stored);
+    await edit.getByRole("button", { name: "取消" }).click();
+    await page.locator(".mf-modal-layer").waitFor({ state: "detached" });
+  }
+});

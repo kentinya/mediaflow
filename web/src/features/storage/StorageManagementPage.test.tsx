@@ -735,12 +735,12 @@ describe("Storage management journey", () => {
     // The valid Local row is still listed: the empty root hid nothing.
     expect(screen.getByText("Local source")).toBeVisible();
     expect(screen.getByText("OpenList root")).toBeVisible();
-    // An empty root is labelled truthfully and stays distinguishable from a
-    // `/` the operator actually stored.
+    // An empty root and a stored `/` name the same OpenList service root, so
+    // the list shows that one truth for both entries instead of repeating a
+    // `/` that reads like a subdirectory.
     expect(
-      screen.getByText("https://openlist.example / 提供商根目录"),
-    ).toBeVisible();
-    expect(screen.getByText("https://openlist.example / /")).toBeVisible();
+      screen.getAllByText("https://openlist.example / 提供商根目录"),
+    ).toHaveLength(2);
     // No malformed-inventory banner anywhere on the page.
     expect(screen.queryByText("存储管理不可用")).toBeNull();
   });
@@ -799,6 +799,61 @@ describe("Storage management journey", () => {
     // The empty provider root is prefilled, not blanked, guessed or rewritten
     // to `/`.
     expect(root).toHaveValue("");
+  });
+
+  it("keeps an OpenList `/` root as stored in the prefilled Edit form", async () => {
+    const fetchMock = stubInventory([STORAGE_OPENLIST_SLASH]);
+    fetchMock.mockImplementation(async (input: string) => {
+      const url = String(input);
+      if (url.startsWith(INVENTORY_PATH)) {
+        return jsonResponse(inventoryPayload([STORAGE_OPENLIST_SLASH]));
+      }
+      if (url === "/api/storages/openlist-slash/edit") {
+        return jsonResponse({
+          storage: {
+            id: "openlist-slash",
+            name: "OpenList slash",
+            type: "openlist",
+            // The operator stored `/`; the list labels it as the provider root
+            // but the form keeps the exact stored characters.
+            rootPath: "/",
+            readOnly: true,
+            enabled: false,
+            options: {
+              baseUrl: "https://openlist.example",
+              tokenEnv: "OPENLIST_TOKEN",
+            },
+            secretReadiness: [
+              { field: "tokenEnv", env: "OPENLIST_TOKEN", state: "UNSET" },
+            ],
+          },
+          active: {
+            revisionId: "rev-1",
+            version: 3,
+            revisionSequence: 2,
+            status: "active",
+            digest: "digest-1",
+          },
+          sideEffects: "none",
+        });
+      }
+      return jsonResponse({ error: { code: "not_found" } }, 404);
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await screen.findByRole("heading", { name: "存储管理" });
+    await userEvent.click(
+      screen.getByRole("button", { name: "编辑 OpenList slash" }),
+    );
+    const drawer = await screen.findByRole("dialog", {
+      name: "编辑存储 openlist-slash",
+    });
+    await userEvent.click(
+      within(drawer).getByRole("button", { name: /2\s*连接配置/ }),
+    );
+    const root = await within(drawer).findByLabelText("根路径 *");
+    expect(root).toHaveValue("/");
   });
 
   it("offers the current initialization path instead of a resumable draft", async () => {
@@ -971,6 +1026,11 @@ describe("Storage management journey", () => {
       name: "存储详情 Local source",
     });
     expect(within(drawer).getByText("引用情况")).toBeVisible();
+    // 基本信息 names the stored object itself, and the card keeps one 关闭
+    // action in its footer for the whole reading journey.
+    expect(within(drawer).getByText("存储")).toBeVisible();
+    expect(within(drawer).getByText(/Local source · 本地存储/)).toBeVisible();
+    expect(within(drawer).getByRole("button", { name: "关闭" })).toBeVisible();
     expect(within(drawer).getByText("Source")).toBeVisible();
     expect(within(drawer).getByText("source")).toBeVisible();
     expect(within(drawer).getByText("Movies")).toBeVisible();
@@ -4317,8 +4377,12 @@ describe("Storage Add/Edit drawer", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "添加存储" })).toBeNull(),
     );
-    expect(document.activeElement?.getAttribute("id")).toBe(
-      "mf-add-storage-button",
+    // The layer's unmount restores focus to the invoking entry, which lands in
+    // the same commit that removes the card.
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("id")).toBe(
+        "mf-add-storage-button",
+      ),
     );
     expect(commandCalls(fetchMock, "POST")).toHaveLength(0);
   });
@@ -5128,14 +5192,22 @@ describe("Storage centered cards and More menu", () => {
 
     const entry = await screen.findByRole("button", { name: "+ 添加存储" });
     await userEvent.click(entry);
-    // The first half second stays silent, with the list still interactive.
+    // The first half second stays silent, with the list still interactive: no
+    // layer, no scroll lock, no inert background and focus still on the entry.
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(entry.closest("[inert]")).toBeNull();
     expect(entry).toBeEnabled();
+    expect(document.body.style.overflow).toBe("");
+    expect(entry).toHaveFocus();
     // A slower read then paints the same entry's compact loading card, and
-    // the list behind it is no longer the interactive surface.
+    // only then does the card take the keyboard: its close control is focused
+    // inside the card, with the list behind it no longer interactive.
     const loading = await screen.findByRole("dialog", { name: "添加存储" });
     expect(within(loading).getByRole("status")).toHaveTextContent("加载中");
+    expect(
+      within(loading).getByRole("button", { name: "关闭添加存储" }),
+    ).toHaveFocus();
+    expect(document.body.style.overflow).toBe("hidden");
     // The compact card owns the interaction now: the page behind it is the
     // same list, and no other dialog was created for this entry.
     expect(screen.getAllByRole("dialog")).toEqual([loading]);
@@ -5303,8 +5375,12 @@ describe("Storage centered cards and More menu", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "添加存储" })).toBeNull(),
     );
-    expect(document.activeElement?.getAttribute("id")).toBe(
-      "mf-add-storage-button",
+    // The layer's unmount restores focus to the invoking entry, which lands in
+    // the same commit that removes the card.
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("id")).toBe(
+        "mf-add-storage-button",
+      ),
     );
     expect(commandCalls(fetchMock, "POST")).toHaveLength(0);
   });

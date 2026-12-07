@@ -160,6 +160,16 @@ export interface ModalLayerOptions {
   readonly onEscape: () => void;
   /** The owner's freshest "a command is in flight" decision. */
   readonly escapeDisabled?: () => boolean;
+  /**
+   * The control this layer was opened from.
+   *
+   * A card that mounts some time after the invoking gesture (a bounded opening
+   * that waits for its read) cannot capture the invoking control from the
+   * document's focus at mount time. Naming the entry here makes closing return
+   * focus to the real control rather than to whatever the operator had focused
+   * in between.
+   */
+  readonly invokerId?: string;
   /** Focus target when the invoking control no longer exists. */
   readonly fallbackFocusId?: string;
   /**
@@ -220,6 +230,7 @@ export function useModalLayer(options: ModalLayerOptions): ModalLayer {
   const escapeRef = useRef(options.onEscape);
   const escapeDisabledRef = useRef(options.escapeDisabled);
   const fallbackFocusRef = useRef(options.fallbackFocus);
+  const invokerIdRef = useRef(options.invokerId);
   const active = options.active ?? true;
   // The unmount cleanup below reads the latest owner state instead of the
   // value captured when the focus-return lifetime started.
@@ -228,6 +239,7 @@ export function useModalLayer(options: ModalLayerOptions): ModalLayer {
     escapeRef.current = options.onEscape;
     escapeDisabledRef.current = options.escapeDisabled;
     fallbackFocusRef.current = options.fallbackFocus;
+    invokerIdRef.current = options.invokerId;
     activeRef.current = active;
   });
 
@@ -296,6 +308,16 @@ export function useModalLayer(options: ModalLayerOptions): ModalLayer {
   useEffect(
     () => {
       const restoreFocus = () => {
+        // A named entry is the control this card was invoked from, so it wins
+        // over whatever the document happened to focus while the card opened.
+        const named =
+          invokerIdRef.current === undefined
+            ? null
+            : document.getElementById(invokerIdRef.current);
+        if (named !== null && named.closest("[inert]") === null) {
+          named.focus({ preventScroll: true });
+          return;
+        }
         const invoker = invokerRef.current;
         if (
           invoker !== null &&
