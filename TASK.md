@@ -8,7 +8,7 @@
 Task ID: 65.1
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 7d69508859426573f29f51798d1a4e4ae119a5f2
 Difficulty: Medium
 Test Level: T3
@@ -185,3 +185,38 @@ Task Base 沿用规划时的 `main` 基线。激活前工作区和暂存区干�
 | 6 退出、登录与稿外状态 | 静默期 Escape 与原位回焦复验通过；慢读进入完整卡的焦点未通过，命令后的续转随对应路径验收。 |
 
 下一步：Developer 修复 65.1 后交 B 复审。未开启下一 Task。
+
+### Developer Round 2 (after FIX REQUIRED)
+
+Status: READY FOR B REVIEW。修复只落在通知开卡接线与用例，未改 Storage 共用开卡、后端或命令路径。
+
+- `notification-opening.ts`：`useNotificationQueryOpening` 的 `shown` 改为「本次开卡已画出紧凑卡」的稳定事实
+  （`phase === "timeout" || shownAt !== null`），结算为 `ready`／`failed` 时不再归零。慢读结算后仍把紧凑卡尺寸交给
+  `CardOpeningSurface`，快读（从未画紧凑卡）保持 `shown: false`。
+- `notification-card.tsx`：开卡期间只挂载**一个** `CardOpeningSurface` 实例，`loading → ready/failed/timeout`
+  都在同一实例内切换；`ready` 阶段不再换成第二个 surface，因此 `compactBoxRef` 的紧凑盒尺寸与 280ms 交接动画继续生效，
+  没有第二个遮罩或整页重播。焦点：紧凑期落在 `.mf-card-opening-dismiss`；交接时该按钮被移除后，
+  `useNotificationOpeningFocus` 依 `phase` 再落到本卡 `.mf-modal-close`（其次首个可用按钮），
+  快读直接打开完整卡时同样进入卡内；关卡仍由 `useModalLayer` 回到原入口。
+
+测试（本轮修复候选实际执行，均通过）：
+
+- `web/`：`npm run typecheck`；`npx eslint`（3 个改动 TS 文件）；
+  `npx prettier --check`（改动 Web 文件）；`npm run build`。
+- `web/`：`npm run test -- run src/features/operations/NotificationRouter.test.tsx
+  src/features/operations/notification-opening.test.ts src/features/operations/notification-presentation.test.ts
+  src/entities/operations/notification.test.ts src/shared/ui/card-opening.test.ts src/shared/ui/modal-card.test.tsx`
+  （6 文件，118 passed）。新增 `notification-opening.test.ts` 用例断言慢读结算保留 `shown: true`。
+- `web/`：`npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts
+  -g 'Task65\.1'`（6 passed，生产 Web 资产 + 真实 Python/API/SQLite/Notification Worker）。
+  新增 `[Task65.1] a slow edit grows the same card into its form and keeps focus inside`：连续帧采样宽度、
+  是否挂载真实表单、焦点是否在卡内、有无 280ms 交接，断言出现中间宽度（424→…→666）、交接动画存在、
+  每个已就绪帧焦点都在卡内；并核对关卡回原入口、减动效下无 280ms 动画且焦点仍进入卡内。
+- `web/`：`npm run test:e2e -- tests/e2e/notifications.spec.ts`（11 passed）。
+- 根目录：`python3 scripts/check_governance.py`；`git diff --check`；
+  `.venv/bin/python -m unittest discover -s tests -p test_v2_notification_operations.py`（30 passed）。
+- 另用 B 上一轮的复现源 `b-task65-1-handoff.python.spec.ts` 在本候选上重跑：通过；
+  产品帧宽度为 424…666 的连续序列、`animate: true`、每帧 `inside: true`，与固定稿帧一致。
+  该临时用例已删除，不进入提交。
+
+本轮未复核的项：两种主题／三类视口并排截图、矮窗与分页状态条件、Slice 最终 T4；由 B 在复审候选上执行。

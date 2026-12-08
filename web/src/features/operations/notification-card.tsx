@@ -265,7 +265,10 @@ function NotificationOpeningDismiss({
 /**
  * The card takes the operator's focus when its compact stage is painted.
  * Nothing was mounted before that, so the background list keeps the keyboard
- * for the silent first half second.
+ * for the silent first half second. The compact stage's only control is the
+ * dismiss button; once the settled stage replaces it that button is gone, so
+ * focus moves to this card's own close control instead of falling back to the
+ * page body.
  */
 function useNotificationOpeningFocus(
   layerRef: ReturnType<typeof useModalLayer>["layerRef"],
@@ -275,9 +278,11 @@ function useNotificationOpeningFocus(
     const layer = layerRef.current;
     if (layer === null) return;
     if (layer.contains(document.activeElement)) return;
-    layer
-      .querySelector<HTMLElement>(".mf-card-opening-dismiss")
-      ?.focus({ preventScroll: true });
+    const target =
+      layer.querySelector<HTMLElement>(".mf-card-opening-dismiss") ??
+      layer.querySelector<HTMLElement>(".mf-modal-close") ??
+      layer.querySelector<HTMLElement>("button:not(:disabled)");
+    target?.focus({ preventScroll: true });
   }, [layerRef, phase]);
 }
 
@@ -369,25 +374,27 @@ export function NotificationCard({
         )
       }
     >
-      {compact ? (
+      {opening === undefined ? (
+        children
+      ) : (
+        // One surface instance for every stage of this opening: the compact
+        // box it measured is the box the settled card grows from, and the
+        // leaving loading mark fades out inside the same card instead of a
+        // second card replacing it.
         <CardOpeningSurface
           phase={
             phase === "timeout"
               ? "timeout"
               : phase === "failed"
                 ? "failed"
-                : "loading"
+                : phase === "ready"
+                  ? "ready"
+                  : "loading"
           }
-          shown={opening?.shown ?? false}
+          shown={opening.shown}
           detail={openingDetail ?? null}
         >
-          {null}
-        </CardOpeningSurface>
-      ) : opening === undefined ? (
-        children
-      ) : (
-        <CardOpeningSurface phase="ready" shown={opening.shown}>
-          {children}
+          {phase === "ready" ? children : null}
         </CardOpeningSurface>
       )}
     </ModalCardShell>

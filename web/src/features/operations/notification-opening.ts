@@ -283,6 +283,11 @@ export function useNotificationReadback<T>(input: {
 
 export interface NotificationQueryOpening {
   readonly phase: NotificationOpenPhase;
+  /**
+   * The compact card of this opening was already painted. A settled stage of
+   * this same opening keeps that fact so the one card hands over from its
+   * compact box instead of being painted again at its settled size.
+   */
   readonly shown: boolean;
 }
 
@@ -363,7 +368,13 @@ export function useNotificationQueryOpening(input: {
         setState((previous) =>
           previous.subject === subject &&
           (previous.phase === "reading" || previous.phase === "loading")
-            ? { ...previous, phase: failed ? "failed" : "ready" }
+            ? {
+                ...previous,
+                phase: failed ? "failed" : "ready",
+                // The painted compact box is the box the settled card grows
+                // from; a fast read that never painted keeps `shown` false.
+                shown: previous.shownAt !== null,
+              }
             : previous,
         );
       },
@@ -374,6 +385,8 @@ export function useNotificationQueryOpening(input: {
 
   return {
     phase: state.phase,
-    shown: state.phase === "loading" || state.phase === "timeout",
+    // A timeout always came after the painted compact card. Every other stage
+    // reports the compact card this opening actually painted.
+    shown: state.phase === "timeout" || state.shownAt !== null,
   };
 }

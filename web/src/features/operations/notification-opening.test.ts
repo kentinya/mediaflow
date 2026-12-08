@@ -242,6 +242,29 @@ describe("[Task65.1] Notification form opening", () => {
     deadline.unmount();
   });
 
+  it("keeps the painted compact card's handoff state for a settled slow read", async () => {
+    vi.useFakeTimers();
+    const { result, rerender } = renderHook(
+      ({ pending }: { readonly pending: boolean }) =>
+        useNotificationQueryOpening({
+          subject: "edit:slow-handoff",
+          pending,
+          failed: false,
+        }),
+      { initialProps: { pending: true } },
+    );
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_REVEAL_MS + 1));
+    expect(result.current.phase).toBe("loading");
+    expect(result.current.shown).toBe(true);
+    rerender({ pending: false });
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS + 60));
+    // A slow read settles after its compact card, so the settled stage keeps
+    // reporting the painted compact box: the one card grows from it rather
+    // than being painted at its settled size.
+    expect(result.current.phase).toBe("ready");
+    expect(result.current.shown).toBe(true);
+  });
+
   it("reports a query failure once the compact card has shown itself", async () => {
     vi.useFakeTimers();
     const { result, rerender } = renderHook(

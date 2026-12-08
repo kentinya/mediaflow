@@ -7538,6 +7538,179 @@ test("[Task65.1] a slow and a failed definition read show the same close-only ca
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("[Task65.1] a slow edit grows the same card into its form and keeps focus inside", async ({
+  page,
+}, testInfo) => {
+  const detailPath =
+    "/api/operations/notifications/webhooks/operations-webhook";
+  await connect(page, ADMIN_TOKEN);
+  await page.getByRole("link", { name: "Notifications", exact: true }).click();
+  const entry = page.locator("#notification-definition-operations-webhook");
+  const edit = entry.getByRole("link", { name: "编辑定义", exact: true });
+  await expect(edit).toBeVisible();
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reads = 0;
+  await page.route(`**${detailPath}`, async (route) => {
+    reads += 1;
+    if (reads === 1) await held;
+    await route.continue().catch(() => undefined);
+  });
+
+  // Sample every frame of the one card from the click: its width, whether the
+  // real form is mounted, where the keyboard focus lives, and whether the
+  // shared 280ms handoff is playing.
+  await page.evaluate(() => {
+    const samples: {
+      t: number;
+      width: number;
+      ready: boolean;
+      focusedInside: boolean;
+      handoff: boolean;
+    }[] = [];
+    (window as unknown as { openingFrames: typeof samples }).openingFrames =
+      samples;
+    const started = performance.now();
+    const sample = () => {
+      const card = document.querySelector<HTMLElement>(".mf-modal-card");
+      if (card !== null) {
+        samples.push({
+          t: Math.round(performance.now() - started),
+          width: Math.round(card.getBoundingClientRect().width),
+          ready: card.querySelector("#notification-edit-url") !== null,
+          focusedInside: card.contains(document.activeElement),
+          handoff: card.getAnimations().some((animation) => {
+            const timing = animation.effect?.getTiming();
+            return timing?.duration === 280;
+          }),
+        });
+      }
+      if (performance.now() - started < 4_200) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  try {
+    await edit.click();
+    const compact = page.getByRole("dialog", { name: "编辑 Webhook 定义" });
+    await expect(compact.getByRole("status")).toHaveText("加载中", {
+      timeout: 4_000,
+    });
+    // The compact card owns the keyboard while it waits.
+    await expect
+      .poll(() =>
+        compact.evaluate((node) => node.contains(document.activeElement)),
+      )
+      .toBe(true);
+    release();
+    const settled = page.getByRole("dialog", {
+      name: "编辑 Webhook operations-webhook",
+    });
+    await expect(settled.locator("#notification-edit-url")).toBeVisible({
+      timeout: 6_000,
+    });
+    await expect(
+      settled.getByRole("button", { name: "关闭", exact: true }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("notification-editor-slow-ready.png"),
+    });
+    // The form keeps the same dialog element: no second card replaced it.
+    expect(await settled.evaluate((node) => node.isConnected)).toBe(true);
+    expect(
+      await page.evaluate(() => {
+        const card = document.querySelector(".mf-modal-card");
+        return card !== null && card.querySelector("#notification-edit-url");
+      }),
+    ).toBeTruthy();
+
+    const frames = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            openingFrames: {
+              t: number;
+              width: number;
+              ready: boolean;
+              focusedInside: boolean;
+              handoff: boolean;
+            }[];
+          }
+        ).openingFrames,
+    );
+    const ready = frames.filter((frame) => frame.ready);
+    expect(ready.length).toBeGreaterThan(0);
+    // The settled form grew from the compact box through intermediate widths
+    // instead of jumping to its 666px width.
+    expect(
+      ready.some((frame) => frame.width > 435 && frame.width < 655),
+      JSON.stringify(ready.slice(0, 20)),
+    ).toBe(true);
+    expect(ready.some((frame) => frame.handoff)).toBe(true);
+    // The focus is inside the card at every painted frame, including the very
+    // first settled one where the compact close control is removed.
+    expect(ready.every((frame) => frame.focusedInside)).toBe(true);
+    expect(frames.filter((frame) => !frame.focusedInside)).toEqual([]);
+
+    // Closing returns focus to the same entry of the preserved list.
+    await settled.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(edit).toBeFocused();
+  } finally {
+    release();
+    await page.unroute(`**${detailPath}`);
+  }
+
+  // Under reduced motion the same card opens without the growth animation and
+  // still lands the focus inside the settled form.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let reduceRelease!: () => void;
+  const reduceHeld = new Promise<void>((resolve) => {
+    reduceRelease = resolve;
+  });
+  await page.route(`**${detailPath}`, async (route) => {
+    await reduceHeld;
+    await route.continue().catch(() => undefined);
+  });
+  try {
+    await edit.click();
+    // A previous successful read keeps this card's title while its own new
+    // read is still pending; the loading mark identifies the stage.
+    const reducing = page.getByRole("dialog");
+    await expect(reducing.getByRole("status")).toHaveText("加载中", {
+      timeout: 4_000,
+    });
+    reduceRelease();
+    const reduced = page.getByRole("dialog");
+    await expect(reduced.locator("#notification-edit-url")).toBeVisible({
+      timeout: 6_000,
+    });
+    expect(
+      await reduced.evaluate((node) =>
+        node
+          .closest(".mf-modal-layer")
+          ?.querySelector(".mf-modal-card")
+          ?.getAnimations()
+          .some((animation) => animation.effect?.getTiming().duration === 280),
+      ),
+    ).toBe(false);
+    await expect
+      .poll(() =>
+        reduced.evaluate((node) => node.contains(document.activeElement)),
+      )
+      .toBe(true);
+    await reduced.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    reduceRelease();
+    await page.unroute(`**${detailPath}`);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+  }
+});
+
 test("[Task65.1] an editor read failure, a timed-out reopen, and a silent-stage Escape keep the one bounded card", async ({
   page,
 }, testInfo) => {
