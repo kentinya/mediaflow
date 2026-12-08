@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -20,6 +20,23 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
 当时工作区与暂存区干净，规划和激活提交仅变更了 `TASK.md`。
 
 ## Developer 返工交接 — READY FOR B REVIEW
+
+- 起点为干净的 `main@a0d69bfca7b152f731d8f4177795b240b9683894`；源码候选
+  `f2809627154cdd004ae46f9fda5f25e242d77322`，原 Task Base、High／T4 不变。
+- 服务端字段拒绝保留原 400 分类，原响应及原请求核对都只附带字段键。新建、编辑、复制在卡内说明未保存，
+  将范围贴到「请求超时」，展开对应设置并保留输入；键盘关闭提示回焦字段，修改后仍需明确保存。
+  不改变服务端校验范围、权限或发布规则。
+- 真实生产 Web／Chromium／Python API／临时 SQLite 首批 20/20，含同名修正、换版、真实 401、浏览器拒写、
+  发布回滚和未知超时。最终构建重点复验 5/5：三卡 0.05 秒均实际被拒绝且 Active 不变，改为 0.1 后
+  显式保存一次并读回；丢失原 400 后可从原回执定位字段；合法输入的签名测试与保存仍可用。
+  深色窄窗和浅色矮窗均核对卡内提示、贴字段提示及键盘回焦。
+- Python 通知／配置对象／Storage 兼容共 112/112（最终 Python 源码相同）；Vitest 首批 136/136，
+  最终按名称定向 2/2（40 条未选）。治理、差异、Ruff、Web 类型、变更文件 ESLint／Prettier、生产构建通过。
+  两批验证墙钟 69 秒，低于本轮时间的 30%。
+- 证据：`.git/validation-evidence/f2809627154cdd004ae46f9fda5f25e242d77322/task65.2-developer/`。
+  构建仍有包体积提示；全量 T4、独立视觉终验及打包待 B。
+
+## 上轮 Developer 返工交接 — 留卡保存反馈
 
 - 起点为干净的 `main@6058ab7e5009a4e9d1e315ff22221d54101b0266`；源码候选
   `69a982530d79e97a2368af02862c52403e00cdc9`，独立评审区间为原 Task Base 到该候选。
@@ -36,7 +53,7 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
   `.git/validation-evidence/69a982530d79e97a2368af02862c52403e00cdc9/task65.2-developer/`。
   构建仍有包体积提示；全量 T4、独立视觉终验和打包待 B。
 
-## B 独立复核 — FIX REQUIRED
+## 上轮 B 独立复核 — FIX REQUIRED（字段拒绝）
 
 - 完整复核 `208df992d6a939cd8f9aa6da174130508de74b85..d9b3ca9a`，`main` 开始干净；
   源码候选为 `69a982530d79e97a2368af02862c52403e00cdc9`，其后只改交接文档。
@@ -76,7 +93,7 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
 | 5 查看投递与安全恢复 | 65.1 只读详情已通过；恢复确认、并发状态及丢回执处理待交付。 |
 | 6 退出、登录与稿外状态 | 真实 401 续转、减动效和回焦已有通过记录；本轮故障恢复可用，字段拒绝的可见与键盘旅程待复验。 |
 
-下一步：Developer 修复同一 Task，原 Base、High／T4 不变，不开下一 Task。
+本节保留上轮评审记录；当前源码及待验门禁见本轮 Developer 交接。
 
 ## Goal
 
