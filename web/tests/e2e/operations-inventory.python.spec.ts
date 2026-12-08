@@ -8656,6 +8656,24 @@ function expectWebhookExit(motion: WebhookSaveMotion) {
   expect(motion.removed! - motion.exit!.at).toBeGreaterThanOrEqual(125);
 }
 
+async function expectNextWebhookCard(
+  card: Locator,
+  title: string,
+  previousNotice: Locator,
+) {
+  await expect(
+    card.getByRole("heading", { name: title, exact: true }),
+  ).toBeInViewport({
+    ratio: 1,
+  });
+  await expect(
+    card.getByRole("button", { name: "关闭通知卡片" }),
+  ).toBeInViewport({
+    ratio: 1,
+  });
+  expect(await previousNotice.count()).toBe(0);
+}
+
 for (const scheme of ["dark", "light"] as const) {
   for (const viewport of [
     { width: 1280, height: 800, label: "desktop" },
@@ -8701,6 +8719,11 @@ for (const scheme of ["dark", "light"] as const) {
       }
 
       const id = `form-${scheme}-${viewport.label}`;
+      const notices = {
+        new: page.getByText(`已新建 Webhook「${id}」。`, { exact: true }),
+        edit: page.getByText(`已保存 Webhook「${id}」。`, { exact: true }),
+        copy: page.getByText(`已保存停用副本「${id}-copy」。`, { exact: true }),
+      };
       for (const mode of ["new", "edit", "copy"] as const) {
         const targetId = mode === "copy" ? `${id}-copy` : id;
         const row = webhookRow(page, id);
@@ -8716,7 +8739,14 @@ for (const scheme of ["dark", "light"] as const) {
               });
         const url = `https://example.invalid/hooks/${id}${mode === "edit" ? "-edited" : mode === "copy" ? "-copy" : ""}`;
         if (mode !== "new") {
+          const previousNotice = notices[mode === "edit" ? "new" : "edit"];
+          await expect(previousNotice).toBeVisible();
           await opener.click();
+          await expectNextWebhookCard(
+            card,
+            mode === "edit" ? "编辑定义" : "复制 Webhook",
+            previousNotice,
+          );
           await card.getByLabel("HTTPS 接收地址").fill(url);
         }
         await expect(card.getByLabel("标识符")).toHaveValue(targetId);
@@ -8772,8 +8802,14 @@ for (const scheme of ["dark", "light"] as const) {
         expect(events[0].y).toBeCloseTo(events[1].y);
         expect(events[0].y).toBeLessThan(events[2].y);
         expect(events[2].y).toBeCloseTo(events[3].y);
-        const identifier = (await card.getByLabel("标识符").boundingBox())!;
-        const secret = (await card.getByLabel("密钥环境变量").boundingBox())!;
+        const [identifier, secret] = await card
+          .getByLabel(/^(标识符|密钥环境变量)$/)
+          .evaluateAll((fields) =>
+            fields.map((field) => {
+              const { x, y } = field.getBoundingClientRect();
+              return { x, y };
+            }),
+          );
         if (mode === "copy" && viewport.label === "narrow") {
           expect(identifier.x).toBeCloseTo(secret.x);
           expect(identifier.y).toBeLessThan(secret.y);
@@ -8834,16 +8870,23 @@ for (const scheme of ["dark", "light"] as const) {
             ? opener
             : saved.getByRole("link", { name: "查看定义" }),
         ).toBeFocused();
-        const notice = {
-          new: `已新建 Webhook「${targetId}」。`,
-          edit: `已保存 Webhook「${targetId}」。`,
-          copy: `已保存停用副本「${targetId}」。`,
-        }[mode];
-        await expect(page.getByText(notice, { exact: true })).toBeVisible();
+        await expect(notices[mode]).toBeVisible();
         await page.screenshot({
           path: testInfo.outputPath(`${mode}-saved.png`),
         });
       }
+      const copyView = webhookRow(page, `${id}-copy`).getByRole("link", {
+        name: "查看定义",
+        exact: true,
+      });
+      await expect(notices.copy).toBeVisible();
+      await copyView.press("Enter");
+      const detail = page.getByRole("dialog", { name: `Webhook ${id}-copy` });
+      await expectNextWebhookCard(detail, "查看定义", notices.copy);
+      await detail.getByRole("button", { name: "关闭通知卡片" }).click();
+      await expect(detail).toHaveCount(0);
+      await expect(copyView).toBeFocused();
+      expect(await notices.copy.count()).toBe(0);
       expect(
         calls.filter(
           (call) =>

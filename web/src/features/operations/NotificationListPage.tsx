@@ -16,7 +16,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import { fetchNotificationDefinition } from "../../shared/api/api-client";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { useAuthToken } from "../../shared/api/auth-context";
@@ -53,6 +58,7 @@ export function NotificationListPage() {
   const token = useAuthToken();
   const navigate = useNavigate();
   const location = useLocation();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const [saved, setSaved] = useState<SavedOutcome | null>(null);
   const [expiredMark, setExpiredMark] = useState<SavedOutcome | null>(null);
@@ -158,8 +164,23 @@ export function NotificationListPage() {
   useEffect(() => {
     if (toast === null) return;
     const timer = window.setTimeout(() => setToast(null), 4_000);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
+    const unsubscribe = router.subscribe(
+      "onBeforeNavigate",
+      ({ toLocation }) => {
+        if (
+          /^\/operations\/notifications\/(webhooks|editor|copy)\//.test(
+            toLocation.pathname,
+          )
+        ) {
+          setToast(null);
+        }
+      },
+    );
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [router, toast]);
 
   const notice =
     toast === null
