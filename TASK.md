@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -18,6 +18,19 @@ Planner / Reviewer: B
 用户已授权激活。Developer 在同一 Task 内返工，完成受影响测试后交 B 独立复核。
 Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f02199a9efe4c2`，
 当时工作区与暂存区干净，规划和激活提交仅变更了 `TASK.md`。
+
+## Developer 复制显式保存返工交接 — READY FOR B REVIEW
+
+- 从干净的 `main@66a6b77f43387b0f4ac80370df985cc7d8607cc5` 开始，源码候选
+  `6dbab31bf2bbed95f2470266d5f615caebece9d7`。复制只由「保存」按钮触发原提交；
+  在接收地址内按 Enter 留卡、保留输入与焦点，不发写请求。未改新建、编辑、共享弹卡或 API。
+- 按 B 指定筛选运行生产 Chromium／真实 Python API／临时 SQLite **4/4**：输入框 Enter 零写且
+  Active 不变，Tab 到保存后 Enter 只写一次，读回停用副本且源不变；两主题窄窗验证等待焦点和读回，
+  真实字段拒绝后键盘修正、Space 显式保存。Vitest 鼠标保存与取消零写 **2/2**（只选这两条）。
+  生产构建、类型、改动文件 ESLint／Prettier、治理和差异检查通过。
+- 日志、截图、构建摘要和计时：
+  `.git/validation-evidence/6dbab31bf2bbed95f2470266d5f615caebece9d7/task65.2-developer/`。
+  完整 T4 回归、固定稿终验和 Docker 门禁交 B；Task Base、High／T4 不变。
 
 ## Developer 键盘焦点返工交接 — READY FOR B REVIEW
 
