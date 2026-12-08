@@ -464,8 +464,19 @@ export function NotificationDetailPage() {
                   恢复读取后再执行新的测试或修改。
                 </p>
                 <p>
-                  关闭卡片后从原入口重新打开即可重新读取，不会写入任何配置。
+                  就地重新读取只会发出一次
+                  GET，不会写入任何配置；也可以关闭卡片后从原入口重新打开。
                 </p>
+                <div className="mf-notification-read-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy || readback.fetching}
+                    onClick={readback.read}
+                  >
+                    {readback.fetching ? "正在读取…" : "重新读取定义"}
+                  </Button>
+                </div>
               </StatusBanner>
             )}
             {refreshing && (
@@ -492,16 +503,6 @@ export function NotificationDetailPage() {
                     定义无效
                   </span>
                 )}
-                <span className="mf-notification-read-action">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={busy || readback.fetching}
-                    onClick={readback.read}
-                  >
-                    {readback.fetching ? "正在读取…" : "读取最新定义"}
-                  </Button>
-                </span>
               </div>
             </div>
 
@@ -515,12 +516,14 @@ export function NotificationDetailPage() {
               <dt>HTTPS 接收地址</dt>
               <dd className="mf-notification-endpoint">{document.url}</dd>
               <dt>订阅事件</dt>
-              <dd className="mf-notification-events">
-                {document.events.map((event) => (
-                  <span className="mf-notification-event" key={event}>
-                    {notificationEventLabel(event)}
-                  </span>
-                ))}
+              <dd>
+                <span className="mf-notification-events">
+                  {document.events.map((event) => (
+                    <span className="mf-notification-event" key={event}>
+                      {notificationEventLabel(event)}
+                    </span>
+                  ))}
+                </span>
               </dd>
               <dt>请求超时</dt>
               <dd>{document.timeoutSeconds} 秒</dd>
@@ -550,6 +553,16 @@ export function NotificationDetailPage() {
                 <dt>发布方式</dt>
                 <dd>直接校验并发布为生效配置</dd>
               </dl>
+              <div className="mf-notification-diagnostics-actions">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busy || readback.fetching}
+                  onClick={readback.read}
+                >
+                  {readback.fetching ? "正在读取…" : "读取最新定义"}
+                </Button>
+              </div>
             </details>
 
             <section className="mf-notification-form-section">

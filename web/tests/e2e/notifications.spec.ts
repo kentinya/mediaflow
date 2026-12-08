@@ -520,6 +520,12 @@ test("the delivery list filters dead letters and the detail card requeues with e
   await expect(
     page.getByRole("dialog").getByText(/接收端尚未收到/),
   ).toHaveCount(0);
+  // Reading this delivery again is a diagnostics action, so the assertion
+  // opens them first instead of expecting the control on the first screen.
+  await page
+    .getByRole("dialog")
+    .locator("summary", { hasText: "诊断信息" })
+    .click();
   await expect(
     page.getByRole("dialog").getByRole("button", { name: "读取最新投递" }),
   ).toBeVisible();

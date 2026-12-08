@@ -352,8 +352,19 @@ export function DeliveryDetailPage() {
                   恢复读取后再决定新的恢复动作。
                 </p>
                 <p>
-                  关闭卡片后从原入口重新打开即可重新读取，不会重放任何恢复命令。
+                  就地重新读取只会发出一次
+                  GET，不会重放任何恢复命令；也可以关闭卡片后从原入口重新打开。
                 </p>
+                <div className="mf-notification-read-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy || readback.fetching}
+                    onClick={readback.read}
+                  >
+                    {readback.fetching ? "正在读取…" : "重新读取投递"}
+                  </Button>
+                </div>
               </StatusBanner>
             )}
             {refreshing && (
@@ -383,16 +394,6 @@ export function DeliveryDetailPage() {
                   }
                 >
                   {deliveryStatusLabel(delivery.status)}
-                </span>
-                <span className="mf-notification-read-action">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={busy || readback.fetching}
-                    onClick={readback.read}
-                  >
-                    {readback.fetching ? "正在读取…" : "读取最新投递"}
-                  </Button>
                 </span>
               </div>
             </div>
@@ -461,6 +462,16 @@ export function DeliveryDetailPage() {
                 <dt>服务端下一步</dt>
                 <dd>{model.nextAction}</dd>
               </dl>
+              <div className="mf-notification-diagnostics-actions">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busy || readback.fetching}
+                  onClick={readback.read}
+                >
+                  {readback.fetching ? "正在读取…" : "读取最新投递"}
+                </Button>
+              </div>
             </details>
             <p className="mf-notification-field-help">
               投递正文、签名请求头和密钥值不会显示。

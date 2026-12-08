@@ -1437,6 +1437,23 @@ describe("[Task65.1] Notification card opening", () => {
     expect(
       view.getByText("接收端返回 HTTP 400", { exact: true }),
     ).toBeVisible();
+    // The manual read of an already open card lives in the collapsed
+    // diagnostics; the ordinary first screen is the identity row and facts.
+    const deliveryDiagnostics = card.querySelector(
+      ".mf-notification-diagnostics",
+    );
+    if (deliveryDiagnostics === null) throw new Error("no diagnostics block");
+    // The diagnostics are collapsed, so the read control is present but not
+    // painted until the operator opens them.
+    expect(deliveryDiagnostics.hasAttribute("open")).toBe(false);
+    expect(
+      within(deliveryDiagnostics as HTMLElement).getByRole("button", {
+        hidden: true,
+      }).textContent,
+    ).toBe("读取最新投递");
+    expect(
+      card.querySelector(".mf-notification-identity")?.textContent,
+    ).not.toContain("读取最新投递");
     const identity = card.querySelector(".mf-notification-identity");
     if (identity === null) throw new Error("no identity row");
     expect(identity.textContent).not.toContain(DELIVERY_ID);
@@ -1636,11 +1653,17 @@ describe("[Task65.1] Notification inventory read states", () => {
     const diagnostics = card.querySelector(".mf-notification-diagnostics");
     if (diagnostics === null) throw new Error("no diagnostics block");
     expect(diagnostics.hasAttribute("open")).toBe(false);
-    expect(
-      diagnostics.querySelector("dt")?.textContent,
-      "the secret reference belongs to the collapsed diagnostics",
-    ).toBe("Webhook 标识");
+    expect(diagnostics.querySelector("dt")?.textContent).toBe("Webhook 标识");
     expect(within(diagnostics as HTMLElement).getByText("密钥环境变量"));
+    // The manual re-read of an already open card sits with the diagnostics, so
+    // the first screen keeps the facts the design shows without scrolling.
+    expect(
+      within(diagnostics as HTMLElement).getByRole("button", { hidden: true })
+        .textContent,
+    ).toBe("读取最新定义");
+    expect(
+      card.querySelector(".mf-notification-identity")?.textContent,
+    ).not.toContain("读取最新定义");
     // The facts above the diagnostics do not repeat the secret reference.
     expect(view.queryByText("密钥引用", { selector: "dt" })).toBeNull();
     expect(view.queryByText(/密钥引用：/)).toBeNull();

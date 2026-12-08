@@ -310,3 +310,44 @@ Next: SAME TASK FIX LOOP
 | 4 两种签名测试 | 既有显式签名测试不回归；清单确认、结果分类和超时交接待交付。 |
 | 5 查看投递与安全恢复 | 真实投递、既有重入队及失败读回通过；详情首屏和按稿确认、租约变化及未知回执恢复待交付。 |
 | 6 退出、登录与稿外状态 | 现有续转、回焦及减动效保留；新增命令的认证和退出随对应 Task 验收。 |
+
+### Developer Round 4 (after FIX REQUIRED)
+
+Status: READY FOR B REVIEW。修复只落在两个只读详情卡、通知详情样式和对应用例；
+未改共享 Shell、后端、命令提交与回执路径。
+
+- `NotificationDetailPage.tsx`：身份行只保留标识与启停（及「定义无效」标记），手动「读取最新定义」移到折叠的
+  「诊断信息」末尾；读回失效时「重新读取定义」直接出现在「最新读取失败」提示旁。事件徽标收进单个
+  `dd` 值容器，事实列按稿连续排列，不再被两层网格叠加出一行额外间距。
+- `DeliveryDetailPage.tsx`：身份行只保留事件与状态，手动「读取最新投递」移到诊断末尾；读回失效提示旁同样
+  给出「重新读取投递」。事实列顺序与稿一致：Webhook、投递标识、更新时间、已尝试、最近结果、已知接收效果。
+- `styles.css`：`.mf-notification-card-scroll` 与 `.mf-notification-facts` 的间距归零（稿内事实行只有
+  自身的 10px 行距），新增 `.mf-notification-diagnostics-actions` 与事件值容器规则。命令、恢复与状态提示未动。
+- `NotificationRouter.test.tsx`：两处详情归属用例改为断言诊断折叠时手动读取只在诊断内、身份行不含读取控件。
+- `operations-inventory.python.spec.ts`：`[Task65.1]` 的两卡用例改为真实导航后测量首屏——未滚动时身份行与
+  前四条事实在可见读数区内，390×520 的「诊断信息」入口也在可视区；打开诊断后点「读取最新定义」只增加
+  一次该定义的 GET；投递卡同法核对「更新时间」在首屏、诊断内「读取最新投递」只增加一次投递 GET，
+  两者都断言窗口内无任何非 GET。截图取样在未操作前完成。
+- `notifications.spec.ts`：「读取最新投递」断言先打开诊断（与设计一致），命令与防重断言未改。
+
+测试（本候选实际执行，均通过）：
+
+- 根目录：`python3 scripts/check_governance.py`；`git diff --check`；
+  `.venv/bin/python -m unittest discover -s tests -p test_v2_notification_operations.py`（30 passed）。
+- `web/`：`npm run typecheck`；`npx eslint`／`npx prettier --check`（改动 Web 文件）；`npm run build`。
+- `web/`：`npm run test -- run src/features/operations/NotificationRouter.test.tsx
+  src/features/operations/notification-opening.test.ts src/features/operations/notification-presentation.test.ts
+  src/entities/operations/notification.test.ts src/shared/ui/card-opening.test.ts src/shared/ui/modal-card.test.tsx`
+  （6 文件，121 passed）。
+- `web/`：`npm run test:e2e -- tests/e2e/notifications.spec.ts`（11 passed）；
+  `npm run test:e2e -- --config=playwright.python.config.ts
+  tests/e2e/operations-inventory.python.spec.ts -g 'Task65\.1'`（8 passed）；
+  同文件的 `-g 'Notification|Webhook|two editors|outbox delivery|dead-letter delivery'`（10 passed，
+  生产 Web 资产 + 真实 Python/API/SQLite/Notification Worker）。
+
+首屏实测（生产资产，未滚动、未点任何控件）：390×520 定义卡的身份行、五行事实与「诊断信息」入口都在
+读数列可视区内；390×520 与 1280×380 的投递卡「更新时间」都在可视区内；1280×380 的定义卡身份行与前四条
+事实在可视区内（稿内在该矮窗同样只到「请求超时」）。证据：
+`.git/validation-evidence/878553689d575111e89bd9a39f4afbb146aca8ea/65-1-developer-round4/`。
+
+本轮未复核：两种主题／三类视口并排截图的逐像素差、Slice 最终 T4；由 B 在复审候选执行。

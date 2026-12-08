@@ -8111,6 +8111,7 @@ test("[Task65.1] the two read-only cards keep the design's identity row, fact co
   ] as const) {
     await page.setViewportSize(viewport);
     await connect(page, ADMIN_TOKEN);
+    const apiCalls = recordApiCalls(page);
     // The narrow shell keeps the primary navigation behind its menu control.
     const menu = page.getByRole("button", { name: "Open menu" });
     if (await menu.isVisible()) await menu.click();
@@ -8127,6 +8128,92 @@ test("[Task65.1] the two read-only cards keep the design's identity row, fact co
     await expect(
       view.getByText("HTTPS 接收地址", { exact: true }),
     ).toBeVisible();
+    // Nothing is scrolled and no control is clicked. The design shows the
+    // definition's identity row and every fact of the first screen without a
+    // manual read row pushing them apart; the card's own expansion is complete
+    // before measuring.
+    await expect(view.locator(".mf-notification-card-scroll")).toBeVisible();
+    await page.waitForTimeout(400);
+    const definitionSummary = view.locator(
+      ".mf-notification-diagnostics summary",
+    );
+    const firstScreen = await view.evaluate((card) => {
+      const reading = card.querySelector(".mf-notification-card-scroll");
+      if (reading === null) return null;
+      const column = reading.getBoundingClientRect();
+      const rows = [
+        ...card.querySelectorAll(
+          ".mf-notification-identity, .mf-notification-facts dt",
+        ),
+      ].map((node) => Math.round(node.getBoundingClientRect().top));
+      return {
+        scrolled: reading.scrollTop > 0,
+        columnTop: Math.round(column.top),
+        columnBottom: Math.round(column.bottom),
+        rows,
+      };
+    });
+    expect(firstScreen).not.toBeNull();
+    expect(firstScreen?.scrolled).toBe(false);
+    // The identity row and the first four facts stay inside the visible reading
+    // column at both viewports; the design's 390x520 shot reaches the
+    // diagnostics summary too, so that entry is checked there.
+    expect(firstScreen?.rows.length).toBe(6);
+    for (const top of firstScreen?.rows.slice(0, 5) ?? []) {
+      expect(top).toBeGreaterThanOrEqual(firstScreen?.columnTop ?? 0);
+      expect(top).toBeLessThan(firstScreen?.columnBottom ?? 0);
+    }
+    if (label === "390x520") {
+      const summaryTop = await definitionSummary.evaluate((node) =>
+        Math.round(node.getBoundingClientRect().top),
+      );
+      expect(summaryTop).toBeLessThan(firstScreen?.columnBottom ?? 0);
+    }
+    // The manual re-read of an already open card belongs to the diagnostics;
+    // the identity row keeps only the identifier and its enabled state.
+    await definitionSummary.click();
+    await expect(
+      view.locator(".mf-notification-diagnostics").getByRole("button", {
+        name: "读取最新定义",
+        exact: true,
+      }),
+    ).toBeVisible();
+    const readCall = page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        new URL(response.url()).pathname ===
+          "/api/operations/notifications/webhooks/operations-webhook",
+    );
+    const definitionReadsBefore = apiCalls.filter(
+      (call) =>
+        call.method === "GET" &&
+        call.path ===
+          "/api/operations/notifications/webhooks/operations-webhook",
+    ).length;
+    await view
+      .locator(".mf-notification-diagnostics")
+      .getByRole("button", { name: "读取最新定义", exact: true })
+      .click();
+    expect((await readCall).status()).toBe(200);
+    await expect(
+      view.getByText("HTTPS 接收地址", { exact: true }),
+    ).toBeVisible();
+    expect(
+      apiCalls.filter(
+        (call) =>
+          call.method === "GET" &&
+          call.path ===
+            "/api/operations/notifications/webhooks/operations-webhook",
+      ).length,
+    ).toBe(definitionReadsBefore + 1);
+    // The manual read is a plain GET: no configuration, test or delivery write
+    // happens while the card is open.
+    expect(apiCalls.filter((call) => call.method !== "GET")).toEqual([]);
+    // Back to the design's collapsed first screen for the shot below.
+    await definitionSummary.click();
+    await expect(
+      view.locator(".mf-notification-diagnostics"),
+    ).not.toHaveAttribute("open", "");
     // The identity row states only the identifier and its enabled state; the
     // secret reference is not a second main-area row competing with the facts.
     const identity = view.locator(".mf-notification-identity");
@@ -8141,6 +8228,11 @@ test("[Task65.1] the two read-only cards keep the design's identity row, fact co
     await expect(facts).toContainText("最大尝试次数");
     await expect(facts).toContainText("重试间隔");
     await expect(facts).not.toContainText("密钥");
+    // The diagnostics were opened above; the operator is back at the top of the
+    // card, which is the first screen measured before any control was used.
+    await view.locator(".mf-notification-card-scroll").evaluate((element) => {
+      element.scrollTop = 0;
+    });
     await page.screenshot({
       path: testInfo.outputPath(`definition-view-${label}.png`),
       animations: "disabled",
@@ -8169,6 +8261,7 @@ test("[Task65.1] the two read-only cards keep the design's identity row, fact co
     await view.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
+    // The delivery card opens its own read column from the top.
     await page.getByRole("link", { name: "投递记录", exact: true }).click();
     const row = page.locator(
       `#notification-delivery-${seededDelivery.deliveryId}`,
@@ -8179,6 +8272,41 @@ test("[Task65.1] the two read-only cards keep the design's identity row, fact co
       name: `投递 ${seededDelivery.deliveryId}`,
     });
     await expect(delivery.getByText("最近结果", { exact: true })).toBeVisible();
+    await page.waitForTimeout(400);
+    const deliveryStart = await delivery.evaluate((card) => {
+      const reading = card.querySelector(".mf-notification-card-scroll");
+      return reading === null ? null : reading.scrollTop;
+    });
+    expect(deliveryStart).toBe(0);
+    // The design's first screen reaches the update time without scrolling this
+    // reading column: the fact order is webhook, delivery identity, update time.
+    const updateTimeVisible = await delivery.evaluate((card) => {
+      const reading = card.querySelector(".mf-notification-card-scroll");
+      if (reading === null) return null;
+      const column = reading.getBoundingClientRect();
+      const label = [
+        ...card.querySelectorAll(".mf-notification-facts dt"),
+      ].find((node) => node.textContent === "更新时间");
+      if (label === undefined) return null;
+      const row = label.getBoundingClientRect();
+      return {
+        scrolled: reading.scrollTop > 0,
+        visible: row.top >= column.top && row.bottom <= column.bottom,
+        labelTop: Math.round(row.top),
+        columnBottom: Math.round(column.bottom),
+      };
+    });
+    expect(updateTimeVisible).not.toBeNull();
+    expect(updateTimeVisible?.scrolled).toBe(false);
+    expect(updateTimeVisible?.visible).toBe(true);
+    expect(updateTimeVisible?.labelTop ?? 0).toBeLessThan(
+      updateTimeVisible?.columnBottom ?? 0,
+    );
+    // The design's first screen, before any control is used, is the shot below.
+    await page.screenshot({
+      path: testInfo.outputPath(`delivery-view-${label}.png`),
+      animations: "disabled",
+    });
     // The long delivery identity belongs to the fact column, never to the
     // heading area that states the event and its status.
     const deliveryIdentity = delivery.locator(".mf-notification-identity");
@@ -8191,13 +8319,39 @@ test("[Task65.1] the two read-only cards keep the design's identity row, fact co
     await expect(deliveryFacts).toContainText("更新时间");
     await expect(deliveryFacts).toContainText("已尝试");
     await expect(deliveryFacts).toContainText("最近结果");
+    // The manual re-read sits inside the diagnostics, and reading it again
+    // sends exactly one more GET.
+    await delivery.locator(".mf-notification-diagnostics summary").click();
+    await expect(
+      delivery.locator(".mf-notification-diagnostics").getByRole("button", {
+        name: "读取最新投递",
+        exact: true,
+      }),
+    ).toBeVisible();
+    const deliveryPath = `/api/operations/notifications/deliveries/${seededDelivery.deliveryId}`;
+    const deliveryRead = page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        new URL(response.url()).pathname === deliveryPath,
+    );
+    const deliveryReadsBefore = apiCalls.filter(
+      (call) => call.method === "GET" && call.path === deliveryPath,
+    ).length;
+    await delivery
+      .locator(".mf-notification-diagnostics")
+      .getByRole("button", { name: "读取最新投递", exact: true })
+      .click();
+    expect((await deliveryRead).status()).toBe(200);
+    await expect(delivery.getByText("最近结果", { exact: true })).toBeVisible();
+    expect(
+      apiCalls.filter(
+        (call) => call.method === "GET" && call.path === deliveryPath,
+      ).length,
+    ).toBe(deliveryReadsBefore + 1);
+    expect(apiCalls.filter((call) => call.method !== "GET")).toEqual([]);
     await expect(
       delivery.getByRole("button", { name: "关闭", exact: true }),
     ).toBeInViewport();
-    await page.screenshot({
-      path: testInfo.outputPath(`delivery-view-${label}.png`),
-      animations: "disabled",
-    });
     await delivery.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);

@@ -13978,6 +13978,15 @@ html[data-appearance-scheme="light"]
   overflow-wrap: anywhere;
 }
 
+/* The manual read of an already open card belongs to the diagnostics: the
+   ordinary first screen carries identity, status and the fact column only. */
+.mf-notification-diagnostics-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 /* ---- inside the shared modal card --------------------------------- */
 
 .mf-notification-card-body {
@@ -20890,10 +20899,29 @@ html[data-appearance-scheme="dark"]
 }
 
 /* The settled definition/delivery card reads as one column of facts. */
+.mf-notification-card-scroll {
+  display: grid;
+  align-content: start;
+  gap: 0;
+  min-width: 0;
+}
+
 .mf-notification-facts {
   display: grid;
   grid-template-columns: minmax(105px, 0.35fr) minmax(0, 1fr);
   margin: 0;
+}
+
+.mf-notification-card-scroll .mf-notification-facts {
+  gap: 0;
+}
+
+/* The event badges already wrap inside the fact value; nothing may add the
+   enclosing column's own row gap above them. */
+.mf-notification-facts dd.mf-notification-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .mf-notification-facts dt,
