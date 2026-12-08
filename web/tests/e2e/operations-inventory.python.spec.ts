@@ -9116,6 +9116,138 @@ test.describe("Webhook save failure recovery", () => {
   }
 });
 
+for (const mode of ["new", "copy"] as const) {
+  test(`[Task65.2] ${mode} keeps Save disabled for a locally invalid timeout in collapsed settings`, async ({
+    page,
+    request,
+  }, testInfo) => {
+    const source = "operations-webhook";
+    const target = `local-timeout-${mode}`;
+    const before = await activeWebhooks(request);
+    const definition = async (id: string) => {
+      const response = await request.get(`${WEBHOOK_LIST}/${id}`, {
+        headers: WEBHOOK_ADMIN,
+      });
+      expect(response.ok()).toBe(true);
+      const {
+        id: webhookId,
+        url,
+        secretEnv,
+        events,
+        enabled,
+        timeoutSeconds,
+        maxAttempts,
+        baseRetrySeconds,
+        maxRetrySeconds,
+      } = (await response.json()).webhook;
+      return {
+        id: webhookId,
+        url,
+        secretEnv,
+        events,
+        enabled,
+        timeoutSeconds,
+        maxAttempts,
+        baseRetrySeconds,
+        maxRetrySeconds,
+      };
+    };
+    const original = await definition(source);
+    await page.setViewportSize({ width: 390, height: 520 });
+    await openWebhooks(page);
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-appearance-scheme",
+      "dark",
+    );
+
+    const calls = recordApiCalls(page);
+    const writes = () => calls.filter((call) => call.method !== "GET");
+    if (mode === "new") {
+      await openNewWebhook(page, target);
+    } else {
+      await webhookRow(page, source)
+        .getByRole("link", { name: "复制", exact: true })
+        .click();
+    }
+    const card = page.getByRole("dialog", {
+      name: mode === "new" ? "新建 Webhook" : `复制 Webhook ${source}`,
+    });
+    const identifier = card.getByLabel("标识符");
+    await identifier.fill("not a valid id");
+    await identifier.press("Tab");
+    const save = card.getByRole("button", { name: "保存", exact: true });
+    await expect(save).toBeDisabled();
+    await expect(identifier).toHaveAttribute("aria-invalid", "true");
+    await identifier.fill(target);
+    await expect(save).toBeEnabled();
+
+    const summary = card.locator("summary").filter({ hasText: "超时与重试" });
+    const advanced = summary.locator("..");
+    const timeout = card.getByLabel("请求超时（秒）", { exact: true });
+    await summary.press("Enter");
+    await timeout.fill("0");
+    await summary.press("Enter");
+    await expect(advanced).not.toHaveAttribute("open");
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await expect(save).toBeDisabled();
+    expect(writes()).toEqual([]);
+    expect(await activeWebhooks(request)).toEqual(before);
+    await page.screenshot({
+      path: testInfo.outputPath(`${mode}-local-invalid-collapsed.png`),
+      animations: "disabled",
+    });
+
+    await page.keyboard.press("Enter");
+    await expect(advanced).toHaveAttribute("open", "");
+    await page.keyboard.press("Tab");
+    await expect(timeout).toBeFocused();
+    await expect(timeout).toHaveValue("0");
+    await expect(timeout).toHaveAttribute("aria-invalid", "true");
+    const range = "超时必须在 0.1 到 120 秒之间";
+    await expect(timeout).toHaveAccessibleDescription(range);
+    const hint = card.getByText(range, { exact: true });
+    await hint.scrollIntoViewIfNeeded();
+    await expect(hint).toBeInViewport({ ratio: 1 });
+    await expect(timeout).toBeInViewport({ ratio: 1 });
+    await expect(timeout).toBeFocused();
+    await expect(save).toBeDisabled();
+    await page.screenshot({
+      path: testInfo.outputPath(`${mode}-local-invalid-field.png`),
+      animations: "disabled",
+    });
+
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.insertText("10");
+    await expect(timeout).toHaveAttribute("aria-invalid", "false");
+    await expect(save).toBeEnabled();
+    expect(writes()).toEqual([]);
+    const path = `${webhookObjects(before.activeConfiguration)}${mode === "copy" ? `/${source}/copy` : ""}`;
+    const reply = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === path &&
+        response.request().method() === "POST",
+    );
+    await save.press("Enter");
+    expect((await reply).status()).toBe(200);
+    await expect(card).toHaveCount(0);
+    await expect(webhookRow(page, target)).toBeVisible();
+    const after = await activeWebhooks(request);
+    expect(after.activeConfiguration.revisionId).not.toBe(
+      before.activeConfiguration.revisionId,
+    );
+    const enabled = mode === "new";
+    expect(after.items.filter(({ id }) => id === target)).toEqual([
+      expect.objectContaining({ id: target, enabled }),
+    ]);
+    expect(await definition(target)).toMatchObject({
+      timeoutSeconds: 10,
+      enabled,
+    });
+    expect(await definition(source)).toEqual(original);
+    expect(writes()).toEqual([{ method: "POST", path, search: "" }]);
+  });
+}
+
 for (const { mode, dropReply } of [
   { mode: "edit", dropReply: false },
   { mode: "new", dropReply: false },

@@ -99,17 +99,6 @@ import {
   type NotificationFormOutcome,
 } from "./notification-form-result";
 
-const ALL_FORM_FIELDS: readonly (WebhookFormField | "id")[] = [
-  "id",
-  "url",
-  "secretEnv",
-  "events",
-  "timeoutSeconds",
-  "maxAttempts",
-  "baseRetrySeconds",
-  "maxRetrySeconds",
-];
-
 const NUMBER_FIELDS: readonly WebhookFormField[] = [
   "timeoutSeconds",
   "maxAttempts",
@@ -137,7 +126,6 @@ export function NotificationCopyPage() {
   const [filledFor, setFilledFor] = useState<string | null>(null);
   const [baseline, setBaseline] = useState<SourceBaseline | null>(null);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
-  const [showIssues, setShowIssues] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [notice, setNotice] = useState<{
     readonly tone: "error" | "warning" | "success";
@@ -239,7 +227,14 @@ export function NotificationCopyPage() {
     if (active === null) return;
     if (filledFor === definition.document.id) return;
     setFilledFor(definition.document.id);
-    setForm(webhookCopyForm(sourceValues));
+    const prefilled = webhookCopyForm(sourceValues);
+    setForm(prefilled);
+    setTouched(
+      new Set([
+        "id",
+        ...webhookFormIssues(prefilled).map(({ field }) => field),
+      ]),
+    );
     setCopyId(
       webhookCopyCandidateId(
         definition.document.id,
@@ -278,6 +273,12 @@ export function NotificationCopyPage() {
       return;
     }
     setForm(draft.form);
+    setTouched(
+      new Set([
+        "id",
+        ...webhookFormIssues(draft.form).map(({ field }) => field),
+      ]),
+    );
     setCheckAfterSignIn(draft.checkAfterSignIn === true);
     const retainedSource = draft.sourceValues ?? baseline.sourceValues;
     if (draft.checkAfterSignIn) {
@@ -342,6 +343,7 @@ export function NotificationCopyPage() {
 
   const issues = form === null ? [] : webhookFormIssues(form);
   const copyIdentifier = copyId.trim();
+  const invalidIdentifier = webhookIdentifierIssue(copyIdentifier);
   const identifierTaken =
     (refusedIdentifier !== null && refusedIdentifier === copyIdentifier) ||
     (inventory?.items ?? []).some(
@@ -349,20 +351,32 @@ export function NotificationCopyPage() {
     );
   const identifierIssue = identifierTaken
     ? "此标识符已存在，请换一个。"
-    : (showIssues || touched.has("id")) && copyIdentifier.length === 0
-      ? "请输入标识符。"
-      : (showIssues || touched.has("id")) &&
-          webhookIdentifierIssue(copyIdentifier) !== null
-        ? webhookIdentifierIssue(copyIdentifier)
-        : null;
+    : touched.has("id")
+      ? copyIdentifier.length === 0
+        ? "请输入标识符。"
+        : invalidIdentifier
+      : null;
   const fieldIssue = (field: WebhookFormField): string | null =>
     saveFieldIssue?.field === field
       ? saveFieldIssue.message
-      : showIssues || touched.has(field)
+      : touched.has(field)
         ? webhookFormIssueFor(issues, field)
         : null;
   const markTouched = (field: WebhookFormField | "id") =>
     setTouched((previous) => new Set(previous).add(field));
+  const busy = locked;
+  const saveDisabled =
+    busy ||
+    form === null ||
+    baseline === null ||
+    definition === null ||
+    !canCopy ||
+    checkRequired ||
+    readDegraded ||
+    saveFieldIssue !== null ||
+    issues.length > 0 ||
+    invalidIdentifier !== null ||
+    identifierTaken;
 
   const copyMutation = useMutation({
     mutationFn: (input: {
@@ -393,7 +407,6 @@ export function NotificationCopyPage() {
           (inventory?.items ?? []).map((item) => item.document.id),
         );
 
-  const busy = locked;
   const closeCard = () => {
     submissionRef.current?.stop();
     submissionRef.current = null;
@@ -412,7 +425,6 @@ export function NotificationCopyPage() {
       clearNotificationFormDraft(principalId, applyScope);
       setForm(null);
       setTouched(new Set());
-      setShowIssues(false);
       setNotice(null);
       setCheckRequired(false);
       setDraftNotice(null);
@@ -435,53 +447,16 @@ export function NotificationCopyPage() {
 
   const submit = () => {
     if (
-      saveFieldIssue !== null ||
+      saveDisabled ||
       form === null ||
       baseline === null ||
       definition === null ||
-      busy ||
-      !canCopy ||
-      checkRequired ||
-      readDegraded ||
       principalId === null
     ) {
       return;
     }
     setSaveChecked(false);
     setSaveFailure(null);
-    setShowIssues(true);
-    setTouched((previous) => new Set([...previous, ...ALL_FORM_FIELDS]));
-    if (issues.length > 0) {
-      setAdvancedOpen(
-        issues.some((issue) => NUMBER_FIELDS.includes(issue.field)),
-      );
-      setNotice({
-        tone: "error",
-        title: "本次未保存",
-        message: "请修正标有说明的字段后再保存。",
-      });
-      return;
-    }
-    const identifierProblem =
-      copyIdentifier.length === 0
-        ? "请输入副本标识符后再保存。"
-        : webhookIdentifierIssue(copyIdentifier);
-    if (identifierProblem !== null) {
-      setNotice({
-        tone: "error",
-        title: "本次未保存",
-        message: identifierProblem,
-      });
-      return;
-    }
-    if (identifierTaken) {
-      setNotice({
-        tone: "error",
-        title: "本次未保存",
-        message: "此标识符已存在，请换一个后保存。",
-      });
-      return;
-    }
     setNotice(null);
     const submissionId = newNotificationSubmissionId();
     if (submissionId === null) {
@@ -705,17 +680,6 @@ export function NotificationCopyPage() {
   };
 
   const titleId = "notification-copy-title";
-  const saveDisabled =
-    saveFieldIssue !== null ||
-    busy ||
-    form === null ||
-    baseline === null ||
-    definition === null ||
-    !canCopy ||
-    checkRequired ||
-    readDegraded ||
-    identifierTaken ||
-    copyIdentifier.length === 0;
 
   return (
     <>

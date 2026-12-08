@@ -50,6 +50,7 @@ import {
   webhookFormIssueFor,
   webhookFormIssues,
   webhookIdentifierIssue,
+  type WebhookFormField,
   type WebhookFormValues,
   isUnknownCommandResult,
   unknownTestMessage,
@@ -110,16 +111,6 @@ const INITIAL_FORM: WebhookFormValues = {
   maxRetrySeconds: "300",
 };
 
-const ALL_FORM_FIELDS = [
-  "url",
-  "secretEnv",
-  "events",
-  "timeoutSeconds",
-  "maxAttempts",
-  "baseRetrySeconds",
-  "maxRetrySeconds",
-] as const;
-
 const NUMBER_FIELDS: ReadonlySet<string> = new Set([
   "timeoutSeconds",
   "maxAttempts",
@@ -138,7 +129,6 @@ export function NotificationNewPage() {
   } | null>(null);
   const [form, setForm] = useState<WebhookFormValues>(INITIAL_FORM);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
-  const [showIssues, setShowIssues] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{
     readonly context: string;
@@ -324,7 +314,6 @@ export function NotificationNewPage() {
       setIdRefusal(null);
       setForm(INITIAL_FORM);
       setTouched(new Set());
-      setShowIssues(false);
       setError(null);
       setRefusalStage(null);
       setCheckRequired(false);
@@ -362,6 +351,12 @@ export function NotificationNewPage() {
     setCheckAfterSignIn(draft.checkAfterSignIn === true);
     setWebhookId(draft.subject);
     setForm(draft.form);
+    setTouched(
+      new Set([
+        "id",
+        ...webhookFormIssues(draft.form).map(({ field }) => field),
+      ]),
+    );
     const matches =
       activeConfiguration !== null &&
       activeConfiguration.revisionId === draft.revisionId &&
@@ -417,11 +412,11 @@ export function NotificationNewPage() {
   ]);
 
   const issues = webhookFormIssues(form);
-  const fieldIssue = (field: string): string | null =>
+  const fieldIssue = (field: WebhookFormField): string | null =>
     saveFieldIssue?.field === field
       ? saveFieldIssue.message
-      : showIssues || touched.has(field)
-        ? webhookFormIssueFor(issues, field as (typeof ALL_FORM_FIELDS)[number])
+      : touched.has(field)
+        ? webhookFormIssueFor(issues, field)
         : null;
   const markTouched = (field: string) =>
     setTouched((previous) => new Set(previous).add(field));
@@ -433,9 +428,17 @@ export function NotificationNewPage() {
     livePage?.items.some((item) => item.document.id === identifier) === true;
   const identifierIssue = identifierInUse
     ? "标识符已被占用。请更换标识符，再保存。"
-    : (showIssues || touched.has("id")) && invalidIdentifier
+    : touched.has("id") && invalidIdentifier
       ? webhookIdentifierIssue(identifier)
       : null;
+  const saveDisabled =
+    busy ||
+    readDegraded ||
+    checkRequired ||
+    saveFieldIssue !== null ||
+    issues.length > 0 ||
+    invalidIdentifier ||
+    identifierInUse;
   const testContext = JSON.stringify([
     revisionId,
     revisionVersion,
@@ -522,38 +525,16 @@ export function NotificationNewPage() {
 
   const submit = () => {
     if (
-      busy ||
-      readDegraded ||
-      saveFieldIssue !== null ||
+      saveDisabled ||
       !createReady ||
       revisionId === null ||
       revisionVersion === null ||
-      identifierInUse ||
       principalId === null
     ) {
       return;
     }
-    if (checkRequired) {
-      setError(
-        refusalStage === "test"
-          ? "本次签名测试没有发出。请先核对当前配置，再明确测试或保存。"
-          : "当前配置已变化。请先核对当前配置，再明确保存。",
-      );
-      return;
-    }
     setSaveChecked(false);
     setSaveFailure(null);
-    setShowIssues(true);
-    setTouched((previous) => new Set([...previous, ...ALL_FORM_FIELDS, "id"]));
-    if (issues.length > 0 || invalidIdentifier || identifier.length === 0) {
-      setAdvancedOpen(issues.some((issue) => NUMBER_FIELDS.has(issue.field)));
-      setError(
-        identifier.length === 0
-          ? "请先填写标识符和标有说明的字段。"
-          : "请修正标有说明的字段后再保存。",
-      );
-      return;
-    }
     setError(null);
     const submissionId = newNotificationSubmissionId();
     if (submissionId === null) {
@@ -755,14 +736,7 @@ export function NotificationNewPage() {
                   type="submit"
                   form="notification-new-form"
                   id="notification-new-save"
-                  disabled={
-                    saveFieldIssue !== null ||
-                    busy ||
-                    readDegraded ||
-                    checkRequired ||
-                    identifier.length === 0 ||
-                    identifierInUse
-                  }
+                  disabled={saveDisabled}
                   progress={{
                     shown: saving,
                     label: "正在保存",
