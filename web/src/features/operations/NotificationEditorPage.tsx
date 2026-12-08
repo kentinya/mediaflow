@@ -63,13 +63,16 @@ import {
   notificationSaveConflictFeedback,
   notificationSavePreflightFailure,
   notificationSaveSignInFeedback,
-  type NotificationSaveReviewFeedback,
   type NotificationSaveReviewState,
   useLastSuccessfulRead,
   useNotificationCardGuard,
+  useNotificationSaveFailure,
 } from "./notification-card";
 import { useNotificationQueryOpening } from "./notification-opening";
-import { NotificationWebhookFormFields } from "./NotificationWebhookFormFields";
+import {
+  NotificationWebhookFormFields,
+  webhookFormFieldId,
+} from "./NotificationWebhookFormFields";
 import {
   startNotificationSubmission,
   type NotificationSubmission,
@@ -79,6 +82,7 @@ import {
   notificationApplyScope,
   notificationPublicationAnswered,
   notificationPublicationFailure,
+  notificationPublicationFieldIssue,
   readNotificationApply,
   retainNotificationApply,
   type PendingNotificationApply,
@@ -143,8 +147,13 @@ export function NotificationEditorPage() {
   const [checkRequired, setCheckRequired] = useState(false);
   const [saveReview, setSaveReview] =
     useState<NotificationSaveReviewState>(null);
-  const [saveFailure, setSaveFailure] =
-    useState<NotificationSaveReviewFeedback | null>(null);
+  const {
+    feedback: saveFailure,
+    fieldIssue: saveFieldIssue,
+    setFeedback: setSaveFailure,
+    refuseField: refuseSaveField,
+    changeFields: changeSaveFields,
+  } = useNotificationSaveFailure();
   const [saveChecked, setSaveChecked] = useState(false);
   const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -505,14 +514,17 @@ export function NotificationEditorPage() {
 
   const issues = currentForm === null ? [] : webhookFormIssues(currentForm);
   const fieldIssue = (field: string): string | null =>
-    showIssues || touched.has(field)
-      ? webhookFormIssueFor(issues, field as (typeof ALL_FORM_FIELDS)[number])
-      : null;
+    saveFieldIssue?.field === field
+      ? saveFieldIssue.message
+      : showIssues || touched.has(field)
+        ? webhookFormIssueFor(issues, field as (typeof ALL_FORM_FIELDS)[number])
+        : null;
   const markTouched = (field: string) =>
     setTouched((previous) => new Set(previous).add(field));
 
   const updateForm = (patch: Partial<WebhookFormValues>) => {
     if (currentForm === null) return;
+    changeSaveFields(patch);
     const next = { ...currentForm, ...patch };
     formRef.current = next;
     setForm(next);
@@ -525,6 +537,7 @@ export function NotificationEditorPage() {
     currentForm !== null &&
     baseline !== null &&
     !checkRequired &&
+    saveFieldIssue === null &&
     webhookFormIssues(currentForm).length === 0 &&
     definition?.actions.test.available === true;
   const editable =
@@ -537,6 +550,7 @@ export function NotificationEditorPage() {
         : `编辑 Webhook ${definition.document.id}`;
   const titleId = "notification-edit-title";
   const saveDisabled =
+    saveFieldIssue !== null ||
     busy ||
     readDegraded ||
     checkRequired ||
@@ -634,6 +648,7 @@ export function NotificationEditorPage() {
 
   const submit = () => {
     if (
+      saveFieldIssue !== null ||
       busy ||
       readDegraded ||
       definition === null ||
@@ -760,6 +775,12 @@ export function NotificationEditorPage() {
           checkedSource.current = submittedBaseline;
           setCheckRequired(true);
           setSaveReview(notificationSaveConflictFeedback);
+          return;
+        }
+        const refusedField = notificationPublicationFieldIssue(result);
+        if (refusedField !== null) {
+          if (NUMBER_FIELDS.has(refusedField.field)) setAdvancedOpen(true);
+          refuseSaveField(refusedField);
           return;
         }
         const failure = notificationPublicationFailure(result.code);
@@ -1114,7 +1135,17 @@ export function NotificationEditorPage() {
           <NotificationSaveReview
             feedback={saveReview ?? saveFailure}
             checking={checking}
-            returnFocusId={saveReview === null ? SAVE_BUTTON_ID : undefined}
+            returnFocusId={
+              saveReview !== null
+                ? undefined
+                : saveFieldIssue !== null
+                  ? webhookFormFieldId(
+                      "notification-edit",
+                      saveFieldIssue.field,
+                    )
+                  : SAVE_BUTTON_ID
+            }
+            revealReturnFocus={saveReview === null && saveFieldIssue !== null}
             onDismiss={() => {
               if (saveReview === null) setSaveFailure(null);
               else setSaveReview("dismissed");

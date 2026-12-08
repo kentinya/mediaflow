@@ -245,6 +245,14 @@ class NotificationDeliveryStatus(StrEnum):
     DEAD_LETTER = "dead-letter"
 
 
+class WebhookFieldError(ValueError):
+    """A rejected field of a Webhook definition."""
+
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
+
+
 @dataclass(frozen=True)
 class WebhookDefinition:
     webhook_id: str
@@ -271,12 +279,14 @@ class WebhookDefinition:
             or len(self.url) > 2048
             or "\x00" in self.url
         ):
-            raise ValueError("Webhook URL must be bounded text")
+            raise WebhookFieldError("url", "Webhook URL must be bounded text")
         url_problem = webhook_url_validation_error(self.url)
         if url_problem is not None:
-            raise ValueError(url_problem)
+            raise WebhookFieldError("url", url_problem)
         if not isinstance(self.secret_env, str) or not WEBHOOK_ENV_NAME.fullmatch(self.secret_env):
-            raise ValueError("Webhook secretEnv must be a valid environment variable name")
+            raise WebhookFieldError(
+                "secretEnv", "Webhook secretEnv must be a valid environment variable name"
+            )
         if (
             not isinstance(self.events, tuple)
             or not self.events
@@ -284,7 +294,8 @@ class WebhookDefinition:
             or any(not isinstance(event, NotificationEventType) for event in self.events)
             or len(self.events) != len(set(self.events))
         ):
-            raise ValueError(
+            raise WebhookFieldError(
+                "events",
                 "Webhook events must be a non-empty unique collection of supported events"
             )
         if not isinstance(self.enabled, bool):
@@ -295,13 +306,17 @@ class WebhookDefinition:
             or not isinstance(self.timeout_seconds, (int, float))
             or not WEBHOOK_TIMEOUT_MIN <= timeout <= WEBHOOK_TIMEOUT_MAX
         ):
-            raise ValueError("Webhook timeoutSeconds must be a bounded positive number")
+            raise WebhookFieldError(
+                "timeoutSeconds", "Webhook timeoutSeconds must be a bounded positive number"
+            )
         if (
             isinstance(self.max_attempts, bool)
             or not isinstance(self.max_attempts, int)
             or not 1 <= self.max_attempts <= WEBHOOK_ATTEMPTS_MAX
         ):
-            raise ValueError("Webhook maxAttempts must be a bounded positive integer")
+            raise WebhookFieldError(
+                "maxAttempts", "Webhook maxAttempts must be a bounded positive integer"
+            )
         for name, value in (
             ("baseRetrySeconds", self.base_retry_seconds),
             ("maxRetrySeconds", self.max_retry_seconds),
@@ -311,9 +326,11 @@ class WebhookDefinition:
                 or not isinstance(value, (int, float))
                 or not WEBHOOK_RETRY_MIN <= float(value) <= WEBHOOK_RETRY_MAX
             ):
-                raise ValueError(f"Webhook {name} must be a bounded positive number")
+                raise WebhookFieldError(name, f"Webhook {name} must be a bounded positive number")
         if float(self.max_retry_seconds) < float(self.base_retry_seconds):
-            raise ValueError("Webhook maxRetrySeconds must be at least baseRetrySeconds")
+            raise WebhookFieldError(
+                "maxRetrySeconds", "Webhook maxRetrySeconds must be at least baseRetrySeconds"
+            )
 
     @classmethod
     def from_document(cls, value: Mapping[str, object]) -> WebhookDefinition:
@@ -348,15 +365,15 @@ class WebhookDefinition:
         secret_env = value.get("secretEnv")
         raw_events = value.get("events")
         if not isinstance(raw_events, list) or not raw_events:
-            raise ValueError("Webhook events must be a non-empty array")
+            raise WebhookFieldError("events", "Webhook events must be a non-empty array")
         events = []
         try:
             for item in raw_events:
                 events.append(NotificationEventType.parse(item))
         except (TypeError, ValueError) as error:
-            raise ValueError("Webhook contains an unsupported event") from error
+            raise WebhookFieldError("events", "Webhook contains an unsupported event") from error
         if len(events) != len(set(events)):
-            raise ValueError("Webhook events must be unique")
+            raise WebhookFieldError("events", "Webhook events must be unique")
         enabled = value.get("enabled", True)
         if not isinstance(enabled, bool):
             raise ValueError("Webhook enabled must be boolean")
@@ -370,9 +387,9 @@ class WebhookDefinition:
             ("maxRetrySeconds", max_retry_seconds),
         ):
             if isinstance(item, bool) or not isinstance(item, (int, float)):
-                raise ValueError(f"Webhook {field} must be numeric")
+                raise WebhookFieldError(field, f"Webhook {field} must be numeric")
         if isinstance(max_attempts, bool) or not isinstance(max_attempts, int):
-            raise ValueError("Webhook maxAttempts must be an integer")
+            raise WebhookFieldError("maxAttempts", "Webhook maxAttempts must be an integer")
         return cls(
             webhook_id,  # type: ignore[arg-type]
             url,  # type: ignore[arg-type]

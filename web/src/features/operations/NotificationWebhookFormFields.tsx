@@ -15,6 +15,20 @@ import {
   type WebhookFormValues,
 } from "./notification-presentation";
 
+const fieldSuffix: Record<WebhookFormField, string> = {
+  secretEnv: "secret",
+  url: "url",
+  events: "events",
+  timeoutSeconds: "timeout",
+  maxAttempts: "attempts",
+  baseRetrySeconds: "base-retry",
+  maxRetrySeconds: "max-retry",
+};
+
+export function webhookFormFieldId(prefix: string, field: WebhookFormField) {
+  return `${prefix}-${fieldSuffix[field]}`;
+}
+
 export interface WebhookFormFieldsProps {
   /** Prefix of every field id, so two cards never share one input. */
   readonly idPrefix: string;
@@ -73,6 +87,24 @@ export function NotificationWebhookFormFields({
   onAdvanced,
 }: WebhookFormFieldsProps) {
   const fieldId = (name: string) => `${idPrefix}-${name}`;
+  const controlId = (field: WebhookFormField) =>
+    webhookFormFieldId(idPrefix, field);
+  const issueId = (field: WebhookFormField) => `${controlId(field)}-error`;
+  const fieldError = (field: WebhookFormField) => {
+    const issue = fieldIssue(field);
+    return issue === null ? null : (
+      <p id={issueId(field)} className="mf-notification-field-error">
+        {issue}
+      </p>
+    );
+  };
+  const issueAttributes = (field: WebhookFormField) => {
+    const invalid = fieldIssue(field) !== null;
+    return {
+      "aria-invalid": invalid,
+      "aria-describedby": invalid ? issueId(field) : undefined,
+    };
+  };
   return (
     <div className="mf-notification-form-fields">
       <div className="mf-notification-form-grid">
@@ -104,30 +136,26 @@ export function NotificationWebhookFormFields({
           </div>
         )}
         <div className="mf-notification-field">
-          <label htmlFor={fieldId("secret")}>密钥环境变量</label>
+          <label htmlFor={controlId("secretEnv")}>密钥环境变量</label>
           <input
-            id={fieldId("secret")}
+            id={controlId("secretEnv")}
             value={form.secretEnv}
             disabled={locked}
             maxLength={128}
             autoCapitalize="off"
             spellCheck={false}
             placeholder="如 WEBHOOK_SECRET"
-            aria-invalid={fieldIssue("secretEnv") !== null}
+            {...issueAttributes("secretEnv")}
             onChange={(event) => onChange({ secretEnv: event.target.value })}
             onBlur={() => onTouched("secretEnv")}
           />
-          {fieldIssue("secretEnv") !== null && (
-            <p className="mf-notification-field-error">
-              {fieldIssue("secretEnv")}
-            </p>
-          )}
+          {fieldError("secretEnv")}
         </div>
       </div>
       <div className="mf-notification-field">
-        <label htmlFor={fieldId("url")}>HTTPS 接收地址</label>
+        <label htmlFor={controlId("url")}>HTTPS 接收地址</label>
         <input
-          id={fieldId("url")}
+          id={controlId("url")}
           value={form.url}
           disabled={locked}
           maxLength={2048}
@@ -135,16 +163,19 @@ export function NotificationWebhookFormFields({
           autoCapitalize="off"
           spellCheck={false}
           placeholder="https://notify.example.invalid/media"
-          aria-invalid={fieldIssue("url") !== null}
+          {...issueAttributes("url")}
           onChange={(event) => onChange({ url: event.target.value })}
           onBlur={() => onTouched("url")}
         />
-        {fieldIssue("url") !== null && (
-          <p className="mf-notification-field-error">{fieldIssue("url")}</p>
-        )}
+        {fieldError("url")}
       </div>
 
-      <fieldset className="mf-notification-event-fieldset">
+      <fieldset
+        id={controlId("events")}
+        className="mf-notification-event-fieldset"
+        tabIndex={-1}
+        {...issueAttributes("events")}
+      >
         <legend>订阅事件</legend>
         <div className="mf-notification-form-events">
           {events.map((event) => (
@@ -165,9 +196,7 @@ export function NotificationWebhookFormFields({
             </label>
           ))}
         </div>
-        {fieldIssue("events") !== null && (
-          <p className="mf-notification-field-error">{fieldIssue("events")}</p>
-        )}
+        {fieldError("events")}
       </fieldset>
 
       <label
@@ -203,80 +232,68 @@ export function NotificationWebhookFormFields({
         </summary>
         <div className="mf-notification-form-grid">
           <div className="mf-notification-field">
-            <label htmlFor={fieldId("timeout")}>请求超时（秒）</label>
+            <label htmlFor={controlId("timeoutSeconds")}>请求超时（秒）</label>
             <input
-              id={fieldId("timeout")}
+              id={controlId("timeoutSeconds")}
               value={form.timeoutSeconds}
               disabled={locked}
               inputMode="decimal"
-              aria-invalid={fieldIssue("timeoutSeconds") !== null}
+              {...issueAttributes("timeoutSeconds")}
               onChange={(event) =>
                 onChange({ timeoutSeconds: event.target.value })
               }
               onBlur={() => onTouched("timeoutSeconds")}
             />
-            {fieldIssue("timeoutSeconds") !== null && (
-              <p className="mf-notification-field-error">
-                {fieldIssue("timeoutSeconds")}
-              </p>
-            )}
+            {fieldError("timeoutSeconds")}
           </div>
           <div className="mf-notification-field">
-            <label htmlFor={fieldId("attempts")}>最大尝试次数</label>
+            <label htmlFor={controlId("maxAttempts")}>最大尝试次数</label>
             <input
-              id={fieldId("attempts")}
+              id={controlId("maxAttempts")}
               value={form.maxAttempts}
               disabled={locked}
               inputMode="numeric"
-              aria-invalid={fieldIssue("maxAttempts") !== null}
+              {...issueAttributes("maxAttempts")}
               onChange={(event) =>
                 onChange({ maxAttempts: event.target.value })
               }
               onBlur={() => onTouched("maxAttempts")}
             />
-            {fieldIssue("maxAttempts") !== null && (
-              <p className="mf-notification-field-error">
-                {fieldIssue("maxAttempts")}
-              </p>
-            )}
+            {fieldError("maxAttempts")}
           </div>
           <div className="mf-notification-field">
-            <label htmlFor={fieldId("base-retry")}>基础重试间隔（秒）</label>
+            <label htmlFor={controlId("baseRetrySeconds")}>
+              基础重试间隔（秒）
+            </label>
             <input
-              id={fieldId("base-retry")}
+              id={controlId("baseRetrySeconds")}
               value={form.baseRetrySeconds}
               disabled={locked}
               inputMode="decimal"
-              aria-invalid={fieldIssue("baseRetrySeconds") !== null}
+              {...issueAttributes("baseRetrySeconds")}
               onChange={(event) =>
                 onChange({ baseRetrySeconds: event.target.value })
               }
               onBlur={() => onTouched("baseRetrySeconds")}
             />
-            {fieldIssue("baseRetrySeconds") !== null && (
-              <p className="mf-notification-field-error">
-                {fieldIssue("baseRetrySeconds")}
-              </p>
-            )}
+            {fieldError("baseRetrySeconds")}
           </div>
           <div className="mf-notification-field">
-            <label htmlFor={fieldId("max-retry")}>最大重试间隔（秒）</label>
+            <label htmlFor={controlId("maxRetrySeconds")}>
+              最大重试间隔（秒）
+            </label>
             <input
-              id={fieldId("max-retry")}
+              id={controlId("maxRetrySeconds")}
               value={form.maxRetrySeconds}
               disabled={locked}
               inputMode="decimal"
-              aria-invalid={fieldIssue("maxRetrySeconds") !== null}
+              {...issueAttributes("maxRetrySeconds")}
               onChange={(event) =>
                 onChange({ maxRetrySeconds: event.target.value })
               }
               onBlur={() => onTouched("maxRetrySeconds")}
             />
-            {fieldIssue("maxRetrySeconds") !== null && (
-              <p className="mf-notification-field-error">
-                {fieldIssue("maxRetrySeconds")}
-              </p>
-            )}
+            {fieldError("maxRetrySeconds")}
           </div>
         </div>
       </details>

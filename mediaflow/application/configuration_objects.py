@@ -115,6 +115,7 @@ from mediaflow.domain.naming import (
 )
 from mediaflow.domain.notification import (
     WebhookDefinition,
+    WebhookFieldError,
     accepted_webhook_definition,
     redact_webhook_url_value,
 )
@@ -9075,6 +9076,8 @@ class ConfigurationObjectService:
                 # The domain validator messages are bounded and never contain
                 # submitted secret values; keep that property at the API edge.
                 message = cls._bounded_utf8(str(error), 384)
+                if isinstance(error, WebhookFieldError):
+                    raise WebhookFieldError(error.field, f"Webhook {message}") from error
                 raise ValueError(f"Webhook {message}") from error
             return cls._bounded_object(section, definition.document())
         if kind is ConfigurationObjectKind.ORGANIZE_POLICY:

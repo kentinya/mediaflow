@@ -65,13 +65,16 @@ import {
   notificationSaveConflictFeedback,
   notificationSavePreflightFailure,
   notificationSaveSignInFeedback,
-  type NotificationSaveReviewFeedback,
   type NotificationSaveReviewState,
   useLastSuccessfulRead,
   useNotificationCardGuard,
+  useNotificationSaveFailure,
 } from "./notification-card";
 import { useNotificationQueryOpening } from "./notification-opening";
-import { NotificationWebhookFormFields } from "./NotificationWebhookFormFields";
+import {
+  NotificationWebhookFormFields,
+  webhookFormFieldId,
+} from "./NotificationWebhookFormFields";
 import {
   startNotificationSubmission,
   type NotificationSubmission,
@@ -81,6 +84,7 @@ import {
   notificationApplyScope,
   notificationPublicationAnswered,
   notificationPublicationFailure,
+  notificationPublicationFieldIssue,
   readNotificationApply,
   retainNotificationApply,
   type PendingNotificationApply,
@@ -145,8 +149,13 @@ export function NotificationCopyPage() {
   const [checkRequired, setCheckRequired] = useState(false);
   const [saveReview, setSaveReview] =
     useState<NotificationSaveReviewState>(null);
-  const [saveFailure, setSaveFailure] =
-    useState<NotificationSaveReviewFeedback | null>(null);
+  const {
+    feedback: saveFailure,
+    fieldIssue: saveFieldIssue,
+    setFeedback: setSaveFailure,
+    refuseField: refuseSaveField,
+    changeFields: changeSaveFields,
+  } = useNotificationSaveFailure();
   const [saveChecked, setSaveChecked] = useState(false);
   const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -347,9 +356,11 @@ export function NotificationCopyPage() {
         ? webhookIdentifierIssue(copyIdentifier)
         : null;
   const fieldIssue = (field: WebhookFormField): string | null =>
-    showIssues || touched.has(field)
-      ? webhookFormIssueFor(issues, field)
-      : null;
+    saveFieldIssue?.field === field
+      ? saveFieldIssue.message
+      : showIssues || touched.has(field)
+        ? webhookFormIssueFor(issues, field)
+        : null;
   const markTouched = (field: WebhookFormField | "id") =>
     setTouched((previous) => new Set(previous).add(field));
 
@@ -424,6 +435,7 @@ export function NotificationCopyPage() {
 
   const submit = () => {
     if (
+      saveFieldIssue !== null ||
       form === null ||
       baseline === null ||
       definition === null ||
@@ -591,6 +603,12 @@ export function NotificationCopyPage() {
           setSaveReview(notificationSaveConflictFeedback);
           return;
         }
+        const refusedField = notificationPublicationFieldIssue(result);
+        if (refusedField !== null) {
+          if (NUMBER_FIELDS.includes(refusedField.field)) setAdvancedOpen(true);
+          refuseSaveField(refusedField);
+          return;
+        }
         const failure = notificationPublicationFailure(result.code);
         if (failure !== null) {
           setSaveFailure({ title: "本次未保存", message: failure });
@@ -688,6 +706,7 @@ export function NotificationCopyPage() {
 
   const titleId = "notification-copy-title";
   const saveDisabled =
+    saveFieldIssue !== null ||
     busy ||
     form === null ||
     baseline === null ||
@@ -865,6 +884,7 @@ export function NotificationCopyPage() {
                     issue: identifierIssue,
                   }}
                   onChange={(patch) => {
+                    changeSaveFields(patch);
                     setForm({ ...form, ...patch });
                     setNotice(null);
                   }}
@@ -887,8 +907,16 @@ export function NotificationCopyPage() {
             feedback={saveReview ?? saveFailure}
             checking={checking}
             returnFocusId={
-              saveReview === null ? "notification-copy-save" : undefined
+              saveReview !== null
+                ? undefined
+                : saveFieldIssue !== null
+                  ? webhookFormFieldId(
+                      "notification-copy",
+                      saveFieldIssue.field,
+                    )
+                  : "notification-copy-save"
             }
+            revealReturnFocus={saveReview === null && saveFieldIssue !== null}
             onDismiss={() => {
               if (saveReview === null) setSaveFailure(null);
               else setSaveReview("dismissed");

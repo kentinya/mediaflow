@@ -178,6 +178,7 @@ from mediaflow.domain.media_discovery import (
 from mediaflow.domain.notification import (
     NotificationDeliveryConflict,
     NotificationDeliveryStatus,
+    WebhookFieldError,
 )
 from mediaflow.domain.operations_run import (
     DISCOVERY_COMMAND_LABEL,
@@ -1733,6 +1734,8 @@ class MediaFlowApi:
                         "reason": "invalid_environment_variable_name",
                     }
                     if isinstance(error, InvalidWebhookSecretReference)
+                    else {"field": error.field}
+                    if isinstance(error, WebhookFieldError)
                     else None
                 ),
             )
@@ -18191,6 +18194,11 @@ class MediaFlowApi:
                         **context,
                         "sourceId": object_id if action == "copy" else None,
                         "code": code,
+                        **(
+                            {"field": error.field}
+                            if code == "invalid_request" and isinstance(error, WebhookFieldError)
+                            else {}
+                        ),
                     },
                 )
             if refusal is not error:

@@ -9116,6 +9116,207 @@ test.describe("Webhook save failure recovery", () => {
   }
 });
 
+for (const { mode, dropReply } of [
+  { mode: "edit", dropReply: false },
+  { mode: "new", dropReply: false },
+  { mode: "copy", dropReply: false },
+  { mode: "edit", dropReply: true },
+] as const) {
+  test(`[Task65.2] ${mode} associates a rejected timeout with its field before explicit correction${dropReply ? " after a lost reply" : ""}`, async ({
+    page,
+    request,
+  }, testInfo) => {
+    const target = `repair-timeout-${mode}${dropReply ? "-receipt" : ""}`;
+    const source = mode === "edit" ? target : "operations-webhook";
+    const initial = (await activeWebhooks(request)).activeConfiguration;
+    if (mode === "edit") await publishWebhook(request, initial, source);
+    const before = await activeWebhooks(request);
+    const readDefinition = async (id: string) => {
+      const response = await request.get(`${WEBHOOK_LIST}/${id}`, {
+        headers: WEBHOOK_ADMIN,
+      });
+      expect(response.ok()).toBe(true);
+      return (await response.json()).webhook;
+    };
+    const original = await readDefinition(source);
+
+    await connect(page, ADMIN_TOKEN);
+    if (mode === "copy") {
+      await page.goto("/configuration");
+      await page.getByRole("button", { name: "外观设置", exact: true }).click();
+      await page.getByRole("radio", { name: /通透浅色/ }).check();
+    }
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-appearance-scheme",
+      mode === "copy" ? "light" : "dark",
+    );
+    await page.setViewportSize(
+      mode === "copy"
+        ? { width: 1280, height: 380 }
+        : { width: 390, height: 520 },
+    );
+    await enterWebhooks(page);
+    if (mode === "new") {
+      await openNewWebhook(page, target);
+    } else {
+      await webhookRow(page, source)
+        .getByRole("link", {
+          name: mode === "edit" ? "编辑定义" : "复制",
+          exact: true,
+        })
+        .click();
+    }
+    const card = page.getByRole("dialog", {
+      name:
+        mode === "new"
+          ? "新建 Webhook"
+          : `${mode === "edit" ? "编辑" : "复制"} Webhook ${source}`,
+    });
+    const identifier = card.getByLabel("标识符");
+    if (mode === "copy") await identifier.fill(target);
+    const address = card.getByLabel("HTTPS 接收地址");
+    const receiver = `https://example.invalid/hooks/${target}-retained`;
+    await address.fill(receiver);
+    const advanced = card.locator("details").filter({ hasText: "超时与重试" });
+    const summary = advanced.locator("summary");
+    await summary.click();
+    const timeout = card.getByLabel("请求超时（秒）", { exact: true });
+    await timeout.fill("0.05");
+    if (mode === "copy") await summary.click();
+    else await card.getByLabel("最大重试间隔（秒）").scrollIntoViewIfNeeded();
+    const save = card.getByRole("button", { name: "保存", exact: true });
+    const path = `${webhookObjects(before.activeConfiguration)}${mode === "new" ? "" : `/${source}${mode === "copy" ? "/copy" : ""}`}`;
+    const method = mode === "edit" ? "PUT" : "POST";
+    const calls = recordApiCalls(page);
+    const writes = () => calls.filter((call) => call.method !== "GET");
+    const reply = () =>
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === path &&
+          response.request().method() === method,
+      );
+    const receiptRead = dropReply
+      ? page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname ===
+            "/api/system/settings/reconcile",
+        )
+      : null;
+    let rejectedWrite:
+      { status: number; error: unknown; submissionId: string } | undefined;
+    if (dropReply) {
+      await page.route(
+        path,
+        async (route) => {
+          const actual = await route.fetch();
+          rejectedWrite = {
+            status: actual.status(),
+            error: (await actual.json()).error,
+            submissionId: route.request().postDataJSON().submissionId,
+          };
+          await route.abort("connectionreset");
+        },
+        { times: 1 },
+      );
+    }
+    const pending = dropReply ? null : reply();
+    await save.press("Enter");
+    if (pending !== null) {
+      const response = await pending;
+      rejectedWrite = {
+        status: response.status(),
+        error: (await response.json()).error,
+        submissionId: response.request().postDataJSON().submissionId,
+      };
+    }
+    const reconciled = await receiptRead;
+    expect(rejectedWrite?.status).toBe(400);
+    expect(rejectedWrite?.error).toMatchObject({
+      code: "invalid_request",
+      details: { field: "timeoutSeconds" },
+    });
+    const submissionId = rejectedWrite!.submissionId;
+    const receipt =
+      reconciled ??
+      (await page.request.get(
+        `/api/system/settings/reconcile?submissionId=${submissionId}`,
+      ));
+    expect(receipt.ok()).toBe(true);
+    expect(await receipt.json()).toMatchObject({
+      state: "NOT_COMMITTED",
+      webhookReceipt: {
+        code: "invalid_request",
+        field: "timeoutSeconds",
+        objectId: target,
+      },
+    });
+
+    const message = "请求超时必须在 0.1 至 120 秒之间。";
+    const feedback = card.getByRole("alert").filter({ hasText: "本次未保存" });
+    const close = feedback.getByRole("button", { name: "关闭提示" });
+    await expect(feedback).toHaveCSS("opacity", "1");
+    await expect(
+      feedback.getByText(`${message} 输入已保留。`, { exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+    await expect(close).toBeFocused();
+    await expect(advanced).toHaveAttribute("open", "");
+    await expect(timeout).toHaveValue("0.05");
+    await expect(timeout).toHaveAttribute("aria-invalid", "true");
+    await expect(timeout).toHaveAccessibleDescription(message);
+    await expect(save).toBeDisabled();
+    if (mode !== "copy") {
+      await expect(
+        card.getByRole("button", { name: "发送签名测试" }),
+      ).toBeDisabled();
+    }
+    expect(await activeWebhooks(request)).toEqual(before);
+    expect(await readDefinition(source)).toEqual(original);
+    expect(writes()).toEqual([{ method, path, search: "" }]);
+    await page.screenshot({
+      path: testInfo.outputPath(`${mode}-timeout-refusal.png`),
+      animations: "disabled",
+    });
+
+    await page.keyboard.press("Enter");
+    await expect(feedback).toHaveCount(0);
+    await expect(timeout).toBeFocused();
+    await expect(timeout).toBeInViewport({ ratio: 1 });
+    await expect(timeout).toHaveAccessibleDescription(message);
+    await expect(card.getByText(message, { exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+    await page.screenshot({
+      path: testInfo.outputPath(`${mode}-timeout-field.png`),
+      animations: "disabled",
+    });
+    await expect(address).toHaveValue(receiver);
+    await expect(identifier).toHaveValue(target);
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.insertText("0.1");
+    await expect(timeout).toHaveAttribute("aria-invalid", "false");
+    await expect(timeout).not.toHaveAttribute("aria-describedby");
+    await expect(save).toBeEnabled();
+    expect(writes()).toHaveLength(1);
+    const accepted = reply();
+    await save.press("Enter");
+    const saved = await accepted;
+    expect(saved.status()).toBe(200);
+    expect(saved.request().postDataJSON().submissionId).not.toBe(submissionId);
+    await expect(card).toHaveCount(0);
+    await expect(webhookRow(page, target)).toBeVisible();
+    expect(await readDefinition(target)).toMatchObject({
+      url: receiver,
+      timeoutSeconds: 0.1,
+    });
+    expect(
+      (await activeWebhooks(request)).activeConfiguration.revisionId,
+    ).not.toBe(before.activeConfiguration.revisionId);
+    expect(writes()).toEqual(
+      Array.from({ length: 2 }, () => ({ method, path, search: "" })),
+    );
+  });
+}
+
 interface WebhookSaveMotion {
   progress?: number;
   exit?: { at: number; locked: boolean; duration: number | undefined };

@@ -34,6 +34,10 @@ import {
   useRetainedFormNavigation,
 } from "../../shared/ui/form-exit";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
+import type {
+  WebhookFormIssue,
+  WebhookFormValues,
+} from "./notification-presentation";
 
 export const NOTIFICATION_DISCARD_CONTINUE_ID =
   "notification-card-discard-continue";
@@ -71,15 +75,42 @@ export function notificationSavePreflightFailure(
   };
 }
 
+export function useNotificationSaveFailure() {
+  const [feedback, setFeedback] =
+    useState<NotificationSaveReviewFeedback | null>(null);
+  const [fieldIssue, setFieldIssue] = useState<WebhookFormIssue | null>(null);
+
+  return {
+    feedback,
+    fieldIssue,
+    setFeedback,
+    refuseField: (issue: WebhookFormIssue) => {
+      setFieldIssue(issue);
+      setFeedback({
+        title: "本次未保存",
+        message: `${issue.message} 输入已保留。`,
+      });
+    },
+    changeFields: (patch: Partial<WebhookFormValues>) => {
+      if (fieldIssue !== null && fieldIssue.field in patch) {
+        setFieldIssue(null);
+        setFeedback(null);
+      }
+    },
+  };
+}
+
 export function NotificationSaveReview({
   feedback,
   checking,
   returnFocusId = NOTIFICATION_SAVE_REVIEW_CHECK_ID,
+  revealReturnFocus = false,
   onDismiss,
 }: {
   readonly feedback: NotificationSaveReviewState;
   readonly checking: boolean;
   readonly returnFocusId?: string;
+  readonly revealReturnFocus?: boolean;
   readonly onDismiss: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -107,7 +138,7 @@ export function NotificationSaveReview({
           onDismiss();
           document
             .getElementById(returnFocusId)
-            ?.focus({ preventScroll: true });
+            ?.focus({ preventScroll: !revealReturnFocus });
         }}
       >
         ×

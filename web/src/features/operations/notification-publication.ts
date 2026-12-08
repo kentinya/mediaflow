@@ -16,7 +16,10 @@
 
 import type { AutomationMutationResult } from "../../shared/api/api-client";
 import { reconcileSystemSettings } from "../../shared/api/configuration-api";
-import { isUnknownCommandResult } from "./notification-presentation";
+import {
+  isUnknownCommandResult,
+  type WebhookFormIssue,
+} from "./notification-presentation";
 
 export type NotificationPublicationAction = "create" | "edit" | "copy";
 
@@ -140,9 +143,47 @@ export async function readNotificationApply(
         : code === "invalid_request"
           ? 400
           : 409;
-    return { ok: false, status, code };
+    return {
+      ok: false,
+      status,
+      code,
+      ...(code === "invalid_request" &&
+      "field" in receipt &&
+      typeof receipt.field === "string"
+        ? { details: { field: receipt.field } }
+        : {}),
+    };
   }
   return null;
+}
+
+const publicationFieldIssues: readonly WebhookFormIssue[] = [
+  {
+    field: "url",
+    message: "请输入不含用户名、密码、查询字符串或片段的有效 HTTPS 地址。",
+  },
+  { field: "secretEnv", message: "请输入合法的密钥环境变量名。" },
+  { field: "events", message: "请选择至少一个受支持的订阅事件。" },
+  { field: "timeoutSeconds", message: "请求超时必须在 0.1 至 120 秒之间。" },
+  { field: "maxAttempts", message: "最大尝试次数必须为 1 至 20 之间的整数。" },
+  {
+    field: "baseRetrySeconds",
+    message: "基础重试间隔必须在 0.1 至 86400 秒之间。",
+  },
+  {
+    field: "maxRetrySeconds",
+    message: "最大重试间隔必须在 0.1 至 86400 秒之间，且不能小于基础重试间隔。",
+  },
+];
+
+export function notificationPublicationFieldIssue(
+  result: Extract<AutomationMutationResult<unknown>, { ok: false }>,
+): WebhookFormIssue | null {
+  return result.status === 400 && result.code === "invalid_request"
+    ? (publicationFieldIssues.find(
+        (issue) => issue.field === result.details?.field,
+      ) ?? null)
+    : null;
 }
 
 export function notificationPublicationFailure(code: string): string | null {
