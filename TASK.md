@@ -9,7 +9,7 @@ Outcome 6 的退出与正式登录；验收 AC-01/02 的相应部分和 AC-04 �
 Task ID: 65.3
 Task Type: SLICE
 Parent Slice: 65
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 7b6a7c12a4d280a707d0e2fefca2fe529352a5de
 Difficulty: High
 Test Level: T4
@@ -19,48 +19,34 @@ Planner / Reviewer: B
 规划开始于 `/Users/songzhidong/mediaflow` 的 `main`，HEAD 为上列 Task Base，工作区与暂存区干净。
 用户已授权激活。Developer 完成受影响测试后提交候选 SHA 与实际结果，交 B 独立复核。
 
-## Developer 交接 — READY FOR B REVIEW
+## B 独立复核 — FIX REQUIRED
 
-- 源码候选 `d712df7a268765c293fcef29441df48397d38eb8`，区间
-  `7b6a7c12a4d280a707d0e2fefca2fe529352a5de..d712df7a268765c293fcef29441df48397d38eb8`，
-  从干净的 Task Base 开始，未改写历史、未推送。
-- **行内三条确认。** 清单每行在「启用／停用」和「删除」上开 `NotificationActionConfirmation`：
-  卡内只显示所选标识符、接收地址、该动作的结果说明和「取消／确认…」。删除为 `alertdialog`，
-  文案写明停止生成新通知、历史投递仍可查看、已发请求不撤回。取消或关闭零写并回到原入口。
-- **服务端。** 既有 `.../webhooks/{id}/{enable|disable}` 与同对象 `DELETE` 补上可选 `submissionId`，
-  仍只变更所选定义：`set_object_enabled` 现在把 `audit_metadata` 传入 `mutate`，使启停的审计带上
-  操作者、对象、动作与基线；删除走 `_publish_webhook_form(delete=True)` 并以 `guided_delete` 记账。
-  旧请求体（仅 `expectedVersion`）照旧可用；多传字段按 400 拒绝。精确 Active／`expectedVersion`、
-  本地校验、原子发布与审计仍由 `ConfigurationObjectService` 承担。
-- **投影。** `enable`／`disable` 标 `requiresConfirmation` 并补上「不外发、不建媒体任务」的
-  durable outcome；新增 `delete` 动作（`DELETE`，同对象路径）。web 端
-  `ACTION_METHODS` 增加 `DELETE`，`normalizeWebhookDefinitionMutation` 增加 `expectedRemoved`。
-- **一次提交与原请求核对。** 复用 `startNotificationSubmission`／`readNotificationApply`：
-  确认前把 `submissionId` 与基线放进 principal 作用域的会话存储，存不下则留卡说明未提交、零写。
-  前 0.5 秒无进度、之后只在确认按钮转圈并至少保留 2 秒；丢回执只在 8 秒内按
-  `{操作者, 对象, 动作, 基线}` 读 `/api/system/settings/reconcile` 的确证。到 8 秒收卡并只提示
-  「操作超时，请以实际页面为准」，不取消已发出的写、不重放。
-- **结果与恢复。** 成功后收卡、短提示并读回清单；启停聚焦同行反向动作，删除聚焦后一行「查看定义」
-  （无则前一行；空表回到可聚焦的清单容器）。409 留卡说明「配置已被更新，本次未应用」并指向核对
-  最新清单；`webhook_definition_not_found` 说明定义已不在当前配置；403／401 各自说明且不自动重试。
-- **详情旁路移除。** `NotificationDetailPage` 不再渲染「启用定义／停用定义」，保留查看、复制、
-  独立签名测试和诊断中的手动重读。
-- **已验证。** `check_governance`、`git diff --check`、`ruff check`／`ruff format --check`、
-  `compileall` 通过；Python 全量 **2,409 通过、7 跳过**，其中
-  `test_v2_notification_operations.py` **45/45**（新增 8 项行内动作用例）、
-  `test_configuration_objects.py` **70/70**、`test_webhook_management.py` **8/8**。
-  Web：`npm run typecheck`／`lint`／`format:check`／`build` 通过，`npm run test -- run`
-  **124 文件、2,003 项**全部通过（新增 5 项确认卡旅程与 2 项 API 传输用例）。
-  默认 Playwright **347/347**；生产资产 Python／SQLite 用例
-  `tests/e2e/operations-inventory.python.spec.ts` 全文件 **116/116**，其中 `[Task65.3]` **8/8**
-  （三条确认与回焦、并发 409 不覆盖、两主题三视口卡片几何与 Escape 回焦）。
-  截图与日志在 `web/test-results/65-3-developer/`、`web/test-results/65-3-developer-full/`。
-- **同时修正的既有夹具。** `web/tests/fake-server.mjs` 的通知动作契约补 `delete` 与三条
-  `requiresConfirmation`；Task63.5 中原本驱动详情直达启停的断言改为断言旁路不存在。
-- **剩余风险。** 本 Task 未接「发送测试」行内入口（属 Outcome 4 的后续 Task），因此行内
-  实际为五个入口而非六个；B 需按 Slice 全量门禁复核。删除后「投递记录」仍可读由
-  `test_a_removal_keeps_stored_delivery_history_readable` 与页面读取证明，后续匹配事件不再生成投递
-  由 Active 不再包含该定义证明，未在该用例中再跑一次真实 Worker 投递。
+- 完整区间：`7b6a7c12a4d280a707d0e2fefca2fe529352a5de..d712df7a268765c293fcef29441df48397d38eb8`。
+  复核从干净的 `main`、`2db6308a7071d2af99e9b85a83f159eb0c77bbc9` 开始；该提交只增加 Developer 交接，可在 Git 中查阅。
+- **换版后未回到清单（P1）。** 两个正式登录会话从「通知」选中同一条 Webhook。A 打开删除确认后，
+  B 先停用并发布。A 确认删除收到 409；定义保留为停用，但 A 必须手动关卡才能查看最新清单。
+  合同要求收卡，说明本次未应用，并回清单重新选择。
+- **写入回执一直未到时没有核对（P1）。** 管理员从清单确认启用，服务端一次写入成功，原请求回执在窗口内已可读取。
+  浏览器一直未收到写入响应，8 秒窗口内发出零次回执读取，最后只显示超时。此时清单能看到已启用，但页面没有确认是本次请求完成。
+- **键盘重开删除卡时焦点直接落到「确认删除」（P1）。** 管理员键盘打开删除确认，按 Escape 返回原行，再按 Enter 重开，
+  当前实现把焦点放在危险动作上。固定稿的焦点在卡片容器或关闭入口，不默认选中删除。
+- **本轮实测。** 生产构建通过；通知 Python 专项 45/45；生产资产 Chromium `[Task65.3]` 8/8
+  （三条成功路径、两主题三视口、Escape 回焦；现有换版测试把留卡写成了预期）。
+  三个阻塞已在生产资产／真实 API／临时 SQLite 上独立复现。完整 T4、视觉连续画面及真实 Worker 历史对账留到修正候选。
+  证据：`.git/validation-evidence/d712df7a268765c293fcef29441df48397d38eb8/task65-3-b/`。
+
+### Slice 65 六项交付现状
+
+| Outcome | 交付与剩余 |
+|---|---|
+| 1 清单、详情与开卡 | 两页签、详情、分页和开卡已验收；三条行内确认已接入清单，待本 Task 通过；行内发送测试尚未接入。 |
+| 2 新建／编辑／复制 | 65.2 已验收三张表单保存及读回；此次若调整共用提交节奏，回归三张表单。 |
+| 3 启停／删除与配置提交反馈 | 三条清单操作实测能成功并读回；拒绝收尾、回执窗口和确认卡焦点须在本 Task 修正。 |
+| 4 两种签名测试 | 现有详情和表单测试仍在；清单入口、按稿反馈、分类与恢复尚未交付。 |
+| 5 查看投递与安全恢复 | 只读详情已验收；安全恢复的按稿确认、并发和丢回执处理尚未交付，删除后的真实 Worker 对账仍属本 Task 验收。 |
+| 6 退出、登录与稿外状态 | 已验收入口的退场和续转保持；本 Task 的确认卡、权限及重新登录随修正候选验收。 |
+
+继续修正 Task 65.3，保留原 Task Base；不启动下一 Task。
 
 ## Goal
 
@@ -71,6 +57,23 @@ Planner / Reviewer: B
 [清单](web/src/features/operations/NotificationListPage.tsx)已有查看、编辑、复制入口；
 [详情](web/src/features/operations/NotificationDetailPage.tsx)仍可直接启停。把启停迁到清单确认，
 并把现有服务端删除命令接入同行；查看深链和原有表单保持可用。
+
+## 本轮修正 / 开发指导
+
+1. 把行内确认的已知拒绝交给清单收尾。在
+   [确认卡](web/src/features/operations/NotificationActionConfirmation.tsx) 区分未提交、已应用、明确未应用和超时；
+   明确换版、目标不存在或拒绝后退场，由[清单](web/src/features/operations/NotificationListPage.tsx)统一提示并读回一次。
+   换版和并发删除指向从最新清单重选；本地校验和明确写入失败分别指向修正配置和恢复部署状态。
+   拿到确证的拒绝与直接回执使用同一反馈。提交前存不下核对信息仍留卡；401 走正式登录后回清单重选，403 保持登录。
+2. 用[现有提交节奏](web/src/features/operations/notification-submission.ts)处理写请求已发送但响应悬挂的情况：
+   尚未收到明确回执时，在当前 8 秒窗内就开始核对原请求；直接回执与精确核对结果任一先确证即可收尾。
+   保留 0.5 秒／2 秒按钮节奏；窗口关闭即停止核对，不取消写、不补提示、不重发。只将属于原操作者、动作、对象和基线的
+   结果用作确证，不从新清单推断。不要另建轮询工具或回执协议。
+3. 删除卡使用现有卡片的非破坏性初始焦点，不在开卡时把焦点移到「确认删除」。确认仍能通过 Tab 到达；
+   Escape 或取消返回原行。验收同一会话首次开卡和关卡后键盘重开。
+4. 更新现有通知用例：从两个正式登录会话复现先发布及先删行，断言收卡、提示、清单和一次写；
+   用现有真实 API／SQLite 夹具暂扣写响应，分别验证原请求已应用、明确未应用和无确证。断言超时后刷新／重开只有当前读，
+   已知成功后读回失败只有手动重读，并回归三张表单。沿用下列受影响测试，B 复核通过后再完成 T4。
 
 ## Implementation Scope / 开发指导
 
