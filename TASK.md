@@ -9,7 +9,7 @@ Outcome 6 的退出与正式登录；验收 AC-01/02 的相应部分和 AC-04 �
 Task ID: 65.3
 Task Type: SLICE
 Parent Slice: 65
-Status: PLANNED
+Status: IN PROGRESS
 Task Base: 7b6a7c12a4d280a707d0e2fefca2fe529352a5de
 Difficulty: High
 Test Level: T4
@@ -17,6 +17,7 @@ Planner / Reviewer: B
 ```
 
 规划开始于 `/Users/songzhidong/mediaflow` 的 `main`，HEAD 为上列 Task Base，工作区与暂存区干净。
+用户已授权激活。Developer 完成受影响测试后提交候选 SHA 与实际结果，交 B 独立复核。
 
 ## Goal
 
