@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -18,6 +18,19 @@ Planner / Reviewer: B
 用户已授权激活。Developer 在同一 Task 内返工，完成受影响测试后交 B 独立复核。
 Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f02199a9efe4c2`，
 当时工作区与暂存区干净，规划和激活提交仅变更了 `TASK.md`。
+
+## Developer 键盘焦点返工交接 — READY FOR B REVIEW
+
+- 从干净的 `main@254c8dda4987d5788c7e607e04464e12ad209ede` 开始，源码候选
+  `12e6a740bbb66c7e27be06ca870f013dae16b91e`。三卡只在现有保存锁生效时暂停卡内
+  Tab／Shift+Tab；焦点留在主按钮。结算后沿用成功回焦与失败字段定位，未改共享弹卡、发布或计时。
+- 按 B 指定筛选运行生产 Chromium／Python API／临时 SQLite **6/6**。两主题 390×520 的三卡均
+  从真实入口用 Tab 到达保存，静默和转圈期间双向 Tab 不移焦，每次只写一次并退场读回；
+  四条真实拒绝旅程验证留卡、恢复双向 Tab、键盘修正再显式保存。生产构建、类型、
+  改动文件 ESLint／Prettier、治理与差异检查通过。
+- 日志、截图、构建摘要和计时见
+  `.git/validation-evidence/12e6a740bbb66c7e27be06ca870f013dae16b91e/task65.2-developer/`。
+  完整 T4 回归、固定稿终验与打包门禁交 B。
 
 ## Developer 等待态返工交接 — READY FOR B REVIEW
 
