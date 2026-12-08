@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -19,7 +19,24 @@ Planner / Reviewer: B
 Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f02199a9efe4c2`，
 当时工作区与暂存区干净，规划和激活提交仅变更了 `TASK.md`。
 
-## B 独立复核 — FIX REQUIRED
+## Developer 返工交接 — READY FOR B REVIEW
+
+- 本轮起点：`main@2c18e03a3f3beda40b6f6bbec4c9e146cac05385`，工作区和暂存区干净。
+  源码候选：`26a3fb248380875957baa89d9c7b9ec0d3d434e5`；Task Base 保持不变。
+- 保存时在原子发布入口区分目标／复制源被移除与版本冲突；丢失拒绝回包时，按原操作者、动作、对象、复制源和基线核对。
+  两种复制共用候选运行绑定；副本固定停用，源不变。已证实的写入回滚提示恢复部署端数据库后再保存。
+- 三张表单收到明确 401 后进入正式登录；同一管理员返回原卡，保留输入并在只读核对后显式保存。旧请求不重发。
+  读回失败保留已知结果及标记为旧读的清单；满 100 条时只补读本次目标并保持显示上限，被移除的目标不补行。
+- 受影响验证：Python 通知 **37/37**、配置对象 **70/70**、Storage 历史入口 **5/5**；Web 六个 Vitest 文件 **123/123**；
+  Task65.2／63.3／63.5 的生产资产 Chromium／Python API／SQLite **17/17**（39.6 秒）。
+  治理、差异检查、Ruff、ESLint、Prettier、类型检查及生产构建均通过；构建仍提示较大 JS 块。
+- 原始命令、结果、浏览器产物及生成资产 SHA-256：
+  `.git/validation-evidence/26a3fb248380875957baa89d9c7b9ec0d3d434e5/task65.2-developer/`。
+  首轮失败日志与最终验证分开；最后只调整了 Python 回滚夹具的连接关闭，并重跑通知全组。
+  两批验证墙钟共 112 秒，并行命令不重复累计。
+- 剩余验证：B 独立核验两主题、390×520、矮窗和连续帧，执行完整 T4 与打包门禁。本轮未推送或发布。
+
+## 上轮 B 独立复核 — FIX REQUIRED
 
 - 完整范围：`208df992d6a939cd8f9aa6da174130508de74b85..011c0ab4f40566c496ff25fa66c5200f34c4230e`。
   复核开始时 `main` 工作区、暂存区干净。上轮决定见 `8e077f29:TASK.md`，本轮开发交接见 `011c0ab4:TASK.md`。
@@ -65,7 +82,7 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
 | 5 查看投递与安全恢复 | 65.1 已通过只读详情；按稿确认、并发状态与丢回执处理待交付。 |
 | 6 退出、登录与稿外状态 | 65.1 已通过读卡回焦与减动效；表单 401 登录续转仍阻塞，其他命令随各自交付。 |
 
-下一步：Developer 继续修复 Task 65.2，保留 Task Base、High／T4，不开下一 Task。
+上轮决定：在原 Task 65.2 修复，保留 Task Base、High／T4，不开下一 Task。
 
 ## Goal
 
