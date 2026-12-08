@@ -1349,7 +1349,10 @@ test("[Task60.3] both selected schemes reach all nine real pages and their modal
 
       if (destination.name === "Notifications") {
         await page.getByRole("link", { name: "新建 Webhook" }).click();
-        const dialog = page.getByRole("dialog");
+        const dialog = page.getByRole("dialog", {
+          name: "新建 Webhook",
+          exact: true,
+        });
         await expect(dialog).toBeVisible();
         const modal = await dialog.evaluate((element) => ({
           background: getComputedStyle(element).backgroundColor,
@@ -1359,7 +1362,9 @@ test("[Task60.3] both selected schemes reach all nine real pages and their modal
         if (scheme === "dark") {
           expect(modal.background).not.toBe("rgb(255, 255, 255)");
         }
-        await page.getByRole("button", { name: "关闭", exact: true }).click();
+        await dialog
+          .getByRole("button", { name: "关闭通知卡片", exact: true })
+          .click();
         await expect(dialog).toHaveCount(0);
       }
     }
