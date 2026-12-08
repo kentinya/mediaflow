@@ -1522,6 +1522,351 @@ class WebhookCopyFormTests(unittest.TestCase):
                 harness.close()
 
 
+class WebhookInLineActionTests(unittest.TestCase):
+    """The inventory's in-line enable, disable and delete confirmations.
+
+    Every command is bound to the exact published Active a row was read from,
+    records its own durable receipt for the exact operator/object/action pair,
+    and changes only the selected definition: no notification, no delivery and
+    no media work is created, and stored delivery history is untouched.
+    """
+
+    def _toggle(self, harness, action: str, *, submission=None, version=None, token=ADMIN_TOKEN):
+        active = harness.configuration.active()
+        body = {"expectedVersion": active.version if version is None else version}
+        if submission is not None:
+            body["submissionId"] = submission
+        return _request(
+            harness.api,
+            f"/api/configuration/revisions/{active.revision_id}/objects/webhooks/"
+            f"{WEBHOOK_ID}/{action}",
+            method="POST",
+            body=body,
+            token=token,
+        )
+
+    def _delete(
+        self,
+        harness,
+        *,
+        submission=None,
+        version=None,
+        webhook_id=WEBHOOK_ID,
+        token=ADMIN_TOKEN,
+    ):
+        active = harness.configuration.active()
+        body = {"expectedVersion": active.version if version is None else version}
+        if submission is not None:
+            body["submissionId"] = submission
+        return _request(
+            harness.api,
+            f"/api/configuration/revisions/{active.revision_id}/objects/webhooks/{webhook_id}",
+            method="DELETE",
+            body=body,
+            token=token,
+        )
+
+    def test_row_carries_the_delete_entry_and_confirmations_beside_its_toggle(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                status, page = _request(harness.api, OPERATIONS_ROUTE)
+                self.assertEqual(status, 200, page)
+                actions = page["items"][0]["actions"]
+                self.assertEqual(
+                    set(actions),
+                    {"detail", "test", "edit", "copy", "enable", "disable", "delete"},
+                )
+                for name in ("enable", "disable", "delete"):
+                    self.assertTrue(actions[name]["requiresConfirmation"], name)
+                active_id = harness.configuration.active().revision_id
+                self.assertEqual(
+                    actions["delete"]["method"],
+                    "DELETE",
+                )
+                self.assertEqual(
+                    actions["delete"]["path"],
+                    f"/api/configuration/revisions/{active_id}/objects/webhooks/{WEBHOOK_ID}",
+                )
+                self.assertEqual(actions["delete"]["sideEffects"], "none")
+                _assert_operator_document_clean(page)
+
+                status, viewer = _request(harness.api, OPERATIONS_ROUTE, token=VIEWER_TOKEN)
+                self.assertEqual(status, 200)
+                for name in ("enable", "disable", "delete"):
+                    withheld = viewer["items"][0]["actions"][name]
+                    self.assertFalse(withheld["available"], name)
+                    self.assertIn("permission", withheld["reason"])
+            finally:
+                harness.close()
+
+    def test_enable_disable_and_delete_change_only_the_selected_definition(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                harness.publish_webhook(_webhook_document(id="sibling-webhook", enabled=False))
+                sibling = next(
+                    item
+                    for item in harness.configuration.active().document["webhooks"]
+                    if item["id"] == "sibling-webhook"
+                )
+                status, disabled = self._toggle(harness, "disable")
+                self.assertEqual(status, 200, disabled)
+                self.assertFalse(disabled["object"]["enabled"])
+                document = harness.configuration.active().document
+                self.assertFalse(
+                    next(item for item in document["webhooks"] if item["id"] == WEBHOOK_ID)[
+                        "enabled"
+                    ]
+                )
+                self.assertEqual(
+                    next(item for item in document["webhooks"] if item["id"] == "sibling-webhook"),
+                    sibling,
+                )
+
+                status, enabled = self._toggle(harness, "enable")
+                self.assertEqual(status, 200, enabled)
+                self.assertTrue(enabled["object"]["enabled"])
+                self.assertEqual(
+                    next(
+                        item
+                        for item in harness.configuration.active().document["webhooks"]
+                        if item["id"] == "sibling-webhook"
+                    ),
+                    sibling,
+                )
+
+                status, removed = self._delete(harness)
+                self.assertEqual(status, 200, removed)
+                ids = [item["id"] for item in harness.configuration.active().document["webhooks"]]
+                self.assertEqual(ids, ["sibling-webhook"])
+                self.assertEqual(harness.transport.requests, [])
+                self.assertEqual(harness.repository.list_deliveries(), ())
+                self.assertEqual(harness.repository.list_tasks(), ())
+                revisions = harness.configuration_repository.list_revisions(limit=100)
+                self.assertFalse(
+                    any(revision.status.value in {"draft", "validated"} for revision in revisions)
+                )
+            finally:
+                harness.close()
+
+    def test_commands_keep_the_historical_request_shapes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                # The historical enable/disable and DELETE bodies carry only the
+                # optimistic version, and still publish exactly one revision.
+                status, toggled = self._toggle(harness, "disable")
+                self.assertEqual(status, 200, toggled)
+                self.assertNotIn("submissionId", toggled)
+                status, removed = self._delete(harness)
+                self.assertEqual(status, 200, removed)
+                self.assertNotIn("submissionId", removed)
+
+                # A changed request shape is refused instead of being guessed.
+                status, refused = self._toggle(harness, "enable", version=1)
+                self.assertEqual(status, 409, refused)
+                active = harness.configuration.active()
+                status, refused = _request(
+                    harness.api,
+                    f"/api/configuration/revisions/{active.revision_id}/objects/"
+                    f"webhooks/{WEBHOOK_ID}/enable",
+                    method="POST",
+                    body={"expectedVersion": active.version, "object": _webhook_document()},
+                )
+                self.assertEqual(status, 400, refused)
+            finally:
+                harness.close()
+
+    def test_a_removal_retains_its_own_receipt_and_never_claims_another_request(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                base = harness.configuration.active()
+                own = "0c9c1a3f-5b5c-4c6f-9a41-2d59d6f4f001"
+                other = "0c9c1a3f-5b5c-4c6f-9a41-2d59d6f4f002"
+                status, removed = self._delete(harness, submission=own)
+                self.assertEqual(status, 200, removed)
+                self.assertEqual(removed["submissionId"], own)
+
+                status, receipt = _request(
+                    harness.api,
+                    "/api/system/settings/reconcile",
+                    query=f"submissionId={own}",
+                )
+                self.assertEqual(status, 200, receipt)
+                self.assertEqual(receipt["state"], "COMMITTED")
+                self.assertEqual(
+                    receipt["webhookReceipt"],
+                    {
+                        "action": "guided_delete",
+                        "objectId": WEBHOOK_ID,
+                        "sourceId": None,
+                        "baselineRevisionId": base.revision_id,
+                        "baselineVersion": base.version,
+                        "code": None,
+                    },
+                )
+
+                # An identity this deployment never used proves nothing.
+                status, unresolved = _request(
+                    harness.api,
+                    "/api/system/settings/reconcile",
+                    query=f"submissionId={other}",
+                )
+                self.assertEqual(status, 200, unresolved)
+                self.assertEqual(unresolved["state"], "UNRESOLVED")
+                self.assertNotIn("webhookReceipt", unresolved)
+            finally:
+                harness.close()
+
+    def test_a_toggle_records_its_own_action_and_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                base = harness.configuration.active()
+                submission = "7f5b0a2e-1c7d-4f39-8f24-a1a0a4c1b001"
+                status, toggled = self._toggle(harness, "disable", submission=submission)
+                self.assertEqual(status, 200, toggled)
+                status, receipt = _request(
+                    harness.api,
+                    "/api/system/settings/reconcile",
+                    query=f"submissionId={submission}",
+                )
+                self.assertEqual(status, 200, receipt)
+                self.assertEqual(receipt["state"], "COMMITTED")
+                self.assertEqual(
+                    receipt["webhookReceipt"],
+                    {
+                        "action": "disable",
+                        "objectId": WEBHOOK_ID,
+                        "sourceId": None,
+                        "baselineRevisionId": base.revision_id,
+                        "baselineVersion": base.version,
+                        "code": None,
+                    },
+                )
+                # The neighbouring enable records under its own action, so one
+                # action's receipt is never read as the other's.
+                second = "7f5b0a2e-1c7d-4f39-8f24-a1a0a4c1b002"
+                status, toggled = self._toggle(harness, "enable", submission=second)
+                self.assertEqual(status, 200, toggled)
+                status, receipt = _request(
+                    harness.api,
+                    "/api/system/settings/reconcile",
+                    query=f"submissionId={second}",
+                )
+                self.assertEqual(status, 200, receipt)
+                self.assertEqual(receipt["webhookReceipt"]["action"], "enable")
+            finally:
+                harness.close()
+
+    def test_stale_or_missing_definitions_are_refused_without_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                base = harness.configuration.active()
+                stale_revision = base.revision_id
+                # Another publication moves the Active away from the row's
+                # baseline: the confirmation is refused, never applied.
+                harness.publish_webhook(_webhook_document(id="sibling-webhook"))
+                winner = harness.configuration.active()
+                status, refused = _request(
+                    harness.api,
+                    f"/api/configuration/revisions/{stale_revision}/objects/webhooks/"
+                    f"{WEBHOOK_ID}/disable",
+                    method="POST",
+                    body={"expectedVersion": base.version, "submissionId": "a" * 8},
+                )
+                self.assertEqual(status, 409, refused)
+                self.assertEqual(refused["error"]["code"], "configuration_version_conflict")
+                self.assertEqual(harness.configuration.active(), winner)
+
+                # A definition the exact Active no longer holds is answered with
+                # its own bounded not-found code and no winner is replaced.
+                status, removed = self._delete(harness)
+                self.assertEqual(status, 200, removed)
+                current = harness.configuration.active()
+                submission = "6d1b9d0c-8f0c-4c25-9f7f-3f0c1a0b0001"
+                status, missing = _request(
+                    harness.api,
+                    f"/api/configuration/revisions/{current.revision_id}/objects/webhooks/"
+                    f"{WEBHOOK_ID}/enable",
+                    method="POST",
+                    body={"expectedVersion": current.version, "submissionId": submission},
+                )
+                self.assertEqual(status, 404, missing)
+                status, receipt = _request(
+                    harness.api,
+                    "/api/system/settings/reconcile",
+                    query=f"submissionId={submission}",
+                )
+                self.assertEqual(status, 200, receipt)
+                self.assertEqual(receipt["state"], "NOT_COMMITTED")
+                self.assertEqual(receipt["webhookReceipt"]["code"], "webhook_definition_not_found")
+                self.assertEqual(
+                    receipt["webhookReceipt"]["action"],
+                    "enable",
+                )
+                self.assertEqual(harness.configuration.active(), current)
+                self.assertEqual(harness.transport.requests, [])
+            finally:
+                harness.close()
+
+    def test_management_and_publication_permissions_are_required(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                for token in (VIEWER_TOKEN, MANAGER_TOKEN, ACTIVATOR_TOKEN):
+                    for action in ("enable", "disable"):
+                        status, denied = self._toggle(harness, action, token=token)
+                        self.assertEqual(status, 403, (token, action, denied))
+                    status, denied = self._delete(harness, token=token)
+                    self.assertEqual(status, 403, (token, denied))
+                self.assertEqual(harness.transport.requests, [])
+                self.assertEqual(
+                    [item["id"] for item in harness.configuration.active().document["webhooks"]],
+                    [WEBHOOK_ID],
+                )
+            finally:
+                harness.close()
+
+    def test_a_removal_keeps_stored_delivery_history_readable(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                harness.publish_webhook()
+                delivery = harness.publish_delivery("inline-removal-event")
+                status, removed = self._delete(harness)
+                self.assertEqual(status, 200, removed)
+                status, page = _request(harness.api, "/api/notifications")
+                self.assertEqual(status, 200, page)
+                listed = next(
+                    item
+                    for item in page["items"]
+                    if item.get("deliveryId", item.get("id")) == delivery.delivery_id
+                )
+                self.assertEqual(listed["webhookId"], WEBHOOK_ID)
+                self.assertEqual(listed["status"], delivery.status.value)
+                status, detail = _request(
+                    harness.api,
+                    f"/api/operations/notifications/deliveries/{delivery.delivery_id}",
+                )
+                self.assertEqual(status, 200, detail)
+                _assert_operator_document_clean(detail)
+                # The removed definition is no longer a lawful recipient, so a
+                # later matching event produces no delivery for it.
+                document = harness.configuration.active().document
+                self.assertNotIn(
+                    WEBHOOK_ID,
+                    [str(item.get("id")) for item in document.get("webhooks", [])],
+                )
+                self.assertEqual(harness.transport.requests, [])
+                self.assertEqual(harness.repository.list_tasks(), ())
+            finally:
+                harness.close()
+
+
 class DeliveryProjectionTests(unittest.TestCase):
     def prepare_enabled_webhook(self, harness: NotificationHarness) -> None:
         harness.publish_webhook()

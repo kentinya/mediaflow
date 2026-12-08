@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   readonly variant?: "primary" | "secondary";
@@ -14,24 +14,40 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     readonly idleLabel: string;
   };
   readonly children: ReactNode;
+  /** The element itself, so an owner can move focus to this control. */
+  readonly ref?: Ref<HTMLButtonElement>;
 }
 
 export function Button({
   variant = "primary",
   children,
   progress,
+  ref,
+  className,
   ...rest
 }: ButtonProps) {
+  // A caller's own class names join the shared button classes instead of
+  // replacing them: the shared geometry, colour and progress rules always own
+  // the control.
+  const classes = (extra: string) =>
+    extra === "" || extra === undefined
+      ? `mf-button mf-button-${variant}`
+      : `mf-button mf-button-${variant} ${extra}`;
   if (progress === undefined) {
     return (
-      <button className={`mf-button mf-button-${variant}`} {...rest}>
+      <button ref={ref} className={classes(className ?? "")} {...rest}>
         {children}
       </button>
     );
   }
   return (
     <button
-      className={`mf-button mf-button-${variant} mf-command-button`}
+      ref={ref}
+      className={classes(
+        className === undefined
+          ? "mf-command-button"
+          : `mf-command-button ${className}`,
+      )}
       data-pending={progress.shown || undefined}
       aria-busy={progress.shown || undefined}
       aria-label={progress.shown ? progress.label : progress.idleLabel}

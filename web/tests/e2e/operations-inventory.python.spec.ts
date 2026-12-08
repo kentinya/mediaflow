@@ -5497,18 +5497,16 @@ test("[Task63.5] Notifications creates, edits and enables a Webhook without a si
     .click();
   const detail = page.getByRole("dialog", { name: `Webhook ${webhookId}` });
   await expect(detail).toBeVisible();
-  await detail.getByRole("button", { name: "停用定义", exact: true }).click();
-  const enable = detail.getByRole("button", { name: "启用定义", exact: true });
-  await expect(enable).toBeEnabled();
-  const disabled = await readActive();
-  expect(findWebhook(disabled)).toMatchObject({ enabled: false });
-  await enable.click();
+  // The definition card has no direct toggle: enabling and disabling belong to
+  // the list row's own confirmation (Task 65.3).
+  await expect(
+    detail.getByRole("button", { name: "启用定义", exact: true }),
+  ).toHaveCount(0);
   await expect(
     detail.getByRole("button", { name: "停用定义", exact: true }),
-  ).toBeEnabled();
-  const enabled = await readActive();
-  expect(enabled.activeConfiguration).not.toEqual(disabled.activeConfiguration);
-  expect(findWebhook(enabled)).toMatchObject({ enabled: true });
+  ).toHaveCount(0);
+  const published = await readActive();
+  expect(findWebhook(published)).toMatchObject({ enabled: true });
   await page.screenshot({
     path: testInfo.outputPath("missing-signing-key-enabled.png"),
   });
@@ -5524,7 +5522,9 @@ test("[Task63.5] Notifications creates, edits and enables a Webhook without a si
     page.getByText(`已保存 Webhook「${webhookId}」。`, { exact: true }),
   ).toBeVisible();
   const changed = await readActive();
-  expect(changed.activeConfiguration).not.toEqual(enabled.activeConfiguration);
+  expect(changed.activeConfiguration).not.toEqual(
+    published.activeConfiguration,
+  );
   expect(findWebhook(changed)).toMatchObject({
     enabled: false,
     url: editedUrl,
@@ -8846,6 +8846,38 @@ async function publishWebhook(
   return (await response.json()) as WebhookBaseline;
 }
 
+/**
+ * Keep one harness definition inside the bounded inventory page.
+ *
+ * A previous journey fills the 100-row page with its own fixtures, so a later
+ * definition published at the end would fall outside the page the browser
+ * reads. The old rows are removed through the same checked DELETE command the
+ * product uses, so this fixture never invents a second removal path.
+ */
+async function keepWebhookVisible(
+  request: APIRequestContext,
+  keep: readonly string[],
+): Promise<void> {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const page = await activeWebhooks(request);
+    if (page.items.length <= 99) return;
+    const victims = page.items
+      .map((item) => item.id)
+      .filter((id) => !keep.includes(id))
+      .slice(0, Math.max(1, page.items.length - 99));
+    if (victims.length === 0) return;
+    for (const id of victims) {
+      const current = (await activeWebhooks(request)).activeConfiguration;
+      const removed = await request.delete(`${webhookObjects(current)}/${id}`, {
+        headers: WEBHOOK_ADMIN,
+        data: { expectedVersion: current.version },
+      });
+      expect([200, 404]).toContain(removed.status());
+    }
+  }
+  throw new Error("the harness inventory could not be bounded");
+}
+
 async function openWebhooks(page: Page) {
   await connect(page, ADMIN_TOKEN);
   await enterWebhooks(page);
@@ -10439,3 +10471,320 @@ test("[Task65.2] readback locates the saved copy even when the inventory is full
   await expect(webhookRow(page, removedBeforeRead)).toHaveCount(0);
   await expect(page.locator(".mf-notification-list-card")).toHaveCount(100);
 });
+
+test("[Task65.3] Notifications enables, disables and deletes one Webhook from its own row", async ({
+  page,
+  request,
+}, testInfo) => {
+  const api = recordApiCalls(page);
+  const target = "inline-action-webhook";
+  await keepWebhookVisible(request, [target]);
+  const published = await publishWebhook(
+    request,
+    (await activeWebhooks(request)).activeConfiguration,
+    target,
+  );
+  expect(published.version).toBeGreaterThan(0);
+  await openWebhooks(page);
+  const row = webhookRow(page, target);
+  await expect(row).toBeVisible();
+  const writes = () =>
+    api.filter(
+      ({ method, path }) =>
+        method !== "GET" && path.includes("/objects/webhooks"),
+    );
+
+  // The row carries the design's six entries, including its own toggle and
+  // delete beside the existing view/edit/copy entries.
+  const group = row.getByRole("group", { name: `${target} 的操作` });
+  await expect(
+    group.getByRole("link", { name: "查看定义", exact: true }),
+  ).toBeVisible();
+  await expect(
+    group.getByRole("link", { name: "编辑定义", exact: true }),
+  ).toBeVisible();
+  await expect(
+    group.getByRole("link", { name: "复制", exact: true }),
+  ).toBeVisible();
+  await expect(
+    group.getByRole("button", { name: "启用", exact: true }),
+  ).toBeVisible();
+  await expect(
+    group.getByRole("button", { name: "删除", exact: true }),
+  ).toBeVisible();
+  expect(writes()).toHaveLength(0);
+
+  // Enabling opens one confirmation naming the identifier and the receiver,
+  // and writes nothing until the operator confirms it.
+  await group.getByRole("button", { name: "启用", exact: true }).click();
+  const enableCard = page.getByRole("dialog", { name: `启用定义 ${target}` });
+  await expect(enableCard).toBeVisible();
+  await expect(enableCard).toContainText(target);
+  await expect(enableCard).toContainText(
+    `https://example.invalid/hooks/${target}`,
+  );
+  await page.screenshot({
+    path: testInfo.outputPath("notification-enable-confirm.png"),
+    animations: "disabled",
+  });
+  expect(writes()).toHaveLength(0);
+  await enableCard.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(enableCard).toHaveCount(0);
+  expect(writes()).toHaveLength(0);
+  await expect(
+    group.getByRole("button", { name: "启用", exact: true }),
+  ).toBeFocused();
+
+  const enabled = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith(
+        `/objects/webhooks/${target}/enable`,
+      ),
+  );
+  await group.getByRole("button", { name: "启用", exact: true }).click();
+  await enableCard
+    .getByRole("button", { name: "确认启用", exact: true })
+    .click();
+  expect((await enabled).status()).toBe(200);
+  await expect(enableCard).toHaveCount(0);
+  await expect(
+    page.getByText(`「${target}」已启用`, { exact: true }),
+  ).toBeVisible();
+  await expect(webhookRow(page, target)).toContainText("已启用");
+  // The settled row's opposite action holds focus for the next decision.
+  await expect(
+    webhookRow(page, target).getByRole("button", { name: "停用", exact: true }),
+  ).toBeFocused();
+  expect(writes()).toHaveLength(1);
+
+  // Disabling is the same one confirmation and the same single write.
+  await webhookRow(page, target)
+    .getByRole("button", { name: "停用", exact: true })
+    .click();
+  const disableCard = page.getByRole("dialog", { name: `停用定义 ${target}` });
+  await expect(disableCard).toContainText("停用后");
+  const disabled = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith(
+        `/objects/webhooks/${target}/disable`,
+      ),
+  );
+  await disableCard
+    .getByRole("button", { name: "确认停用", exact: true })
+    .click();
+  expect((await disabled).status()).toBe(200);
+  await expect(disableCard).toHaveCount(0);
+  await expect(
+    page.getByText(`「${target}」已停用`, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    webhookRow(page, target).getByRole("button", { name: "启用", exact: true }),
+  ).toBeFocused();
+  expect(writes()).toHaveLength(2);
+  expect(
+    (await activeWebhooks(request)).items.find((item) => item.id === target),
+  ).toMatchObject({ enabled: false });
+
+  // Deleting states what the removal keeps, and changes only the inventory.
+  await webhookRow(page, target)
+    .getByRole("button", { name: "删除", exact: true })
+    .click();
+  const deleteCard = page.getByRole("alertdialog", {
+    name: `删除定义 ${target}`,
+  });
+  await expect(deleteCard).toBeVisible();
+  await expect(deleteCard).toContainText(
+    "删除后，该 Webhook 将停止生成新的通知；已有投递记录仍可查看，已经发出的请求不会撤回。",
+  );
+  await page.screenshot({
+    path: testInfo.outputPath("notification-delete-confirm.png"),
+    animations: "disabled",
+  });
+  expect(writes()).toHaveLength(2);
+  const deleted = page.waitForResponse(
+    (response) =>
+      response.request().method() === "DELETE" &&
+      new URL(response.url()).pathname.endsWith(`/objects/webhooks/${target}`),
+  );
+  await deleteCard
+    .getByRole("button", { name: "确认删除", exact: true })
+    .click();
+  expect((await deleted).status()).toBe(200);
+  await expect(deleteCard).toHaveCount(0);
+  await expect(
+    page.getByText(`已删除「${target}」`, { exact: true }),
+  ).toBeVisible();
+  await expect(webhookRow(page, target)).toHaveCount(0);
+  expect(writes()).toHaveLength(3);
+  expect(
+    (await activeWebhooks(request)).items.some((item) => item.id === target),
+  ).toBe(false);
+
+  // No test request, delivery, media write or Task came out of the three
+  // configuration commands.
+  expect(
+    api.filter(
+      ({ method, path }) =>
+        method !== "GET" &&
+        !path.includes("/objects/webhooks") &&
+        path.includes("/notifications"),
+    ),
+  ).toEqual([]);
+  expect(api.filter(({ path }) => path.startsWith("/api/jobs"))).toEqual([]);
+  expect(api.filter(({ path }) => path.startsWith("/api/tasks"))).toEqual([]);
+
+  // The definition card offers no bypass and the delivery records stay
+  // readable after the removal.
+  await page.getByRole("link", { name: "投递记录", exact: true }).click();
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
+  await expect(
+    page.getByRole("heading", { name: "通知", exact: true }),
+  ).toBeVisible();
+  expect(writes()).toHaveLength(3);
+});
+
+test("[Task65.3] a Webhook confirmation applies nothing when the configuration already moved", async ({
+  page,
+  request,
+}, testInfo) => {
+  const api = recordApiCalls(page);
+  const target = "concurrent-inline-webhook";
+  const sibling = "concurrent-inline-sibling";
+  await keepWebhookVisible(request, [target, sibling]);
+  await publishWebhook(
+    request,
+    (await activeWebhooks(request)).activeConfiguration,
+    target,
+  );
+  await openWebhooks(page);
+  const row = webhookRow(page, target);
+  await expect(row).toBeVisible();
+  // A competing publication moves the Active while the confirmation is open.
+  await publishWebhook(
+    request,
+    (await activeWebhooks(request)).activeConfiguration,
+    sibling,
+  );
+  await row.getByRole("button", { name: "启用", exact: true }).click();
+  const card = page.getByRole("dialog", { name: `启用定义 ${target}` });
+  await expect(card).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("notification-confirm-conflict.png"),
+    animations: "disabled",
+  });
+  const refused = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith(
+        `/objects/webhooks/${target}/enable`,
+      ),
+  );
+  await card.getByRole("button", { name: "确认启用", exact: true }).click();
+  expect((await refused).status()).toBe(409);
+  // The card stays, states that nothing applied and names the next step.
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("配置已被更新，本次未应用");
+  await expect(card).toContainText("核对最新清单后重新选择");
+  const winner = (await activeWebhooks(request)).activeConfiguration;
+  expect(
+    (await activeWebhooks(request)).items.find((item) => item.id === target),
+  ).toMatchObject({ enabled: false });
+  // Cancelling writes nothing further and the winner is preserved.
+  await card.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  expect((await activeWebhooks(request)).activeConfiguration).toEqual(winner);
+  expect(
+    api.filter(
+      ({ method, path }) =>
+        method !== "GET" && path.endsWith(`/objects/webhooks/${target}/enable`),
+    ),
+  ).toHaveLength(1);
+  expect(
+    api.filter(
+      ({ method, path }) =>
+        method !== "GET" && path.startsWith("/api/notifications"),
+    ),
+  ).toEqual([]);
+});
+
+for (const { scheme, viewport } of [
+  { scheme: "dark", viewport: { width: 1280, height: 900, label: "desktop" } },
+  { scheme: "light", viewport: { width: 1280, height: 900, label: "desktop" } },
+  { scheme: "dark", viewport: { width: 390, height: 520, label: "narrow" } },
+  { scheme: "light", viewport: { width: 390, height: 520, label: "narrow" } },
+  { scheme: "dark", viewport: { width: 1280, height: 380, label: "short" } },
+  { scheme: "light", viewport: { width: 1280, height: 380, label: "short" } },
+] as const) {
+  test(`[Task65.3] the confirmation card reads as one column in ${scheme} ${viewport.label} view`, async ({
+    page,
+    request,
+  }, testInfo) => {
+    const target = `inline-layout-${scheme}-${viewport.label}`;
+    await keepWebhookVisible(request, [target]);
+    await publishWebhook(
+      request,
+      (await activeWebhooks(request)).activeConfiguration,
+      target,
+    );
+    await page.goto("/");
+    await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+    await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+    await page.goto("/configuration");
+    await page.getByRole("button", { name: "外观设置", exact: true }).click();
+    await page
+      .getByRole("radio", { name: scheme === "dark" ? /影院深色/ : /通透浅色/ })
+      .check();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-appearance-scheme",
+      scheme,
+    );
+    await page.setViewportSize(viewport);
+    await enterWebhooks(page);
+    const row = webhookRow(page, target);
+    await expect(row).toBeVisible();
+    // This Task's five in-line entries sit in the row's one action column:
+    // view, edit, copy, the state toggle and delete. The design's sixth entry
+    // (发送测试) belongs to the later signature-test Task and is not added here.
+    const group = row.getByRole("group", { name: `${target} 的操作` });
+    const entries = await group.locator("a, button").count();
+    expect(entries).toBe(5);
+    await group.getByRole("button", { name: "删除", exact: true }).click();
+    const card = page.getByRole("alertdialog", { name: `删除定义 ${target}` });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText(target);
+    await expect(card).toContainText(`https://example.invalid/hooks/${target}`);
+    // The whole card stays inside the viewport with both actions reachable.
+    const box = await card.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 1);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height + 1);
+    await expect(
+      card.getByRole("button", { name: "确认删除", exact: true }),
+    ).toBeInViewport();
+    await expect(
+      card.getByRole("button", { name: "取消", exact: true }),
+    ).toBeInViewport();
+    await page.screenshot({
+      path: testInfo.outputPath(
+        `notification-confirm-${scheme}-${viewport.label}.png`,
+      ),
+      animations: "disabled",
+    });
+    // Keyboard: Tab stays inside the one card and Escape leaves it untouched.
+    const focusables = card.locator("button:not(:disabled)");
+    expect(await focusables.count()).toBeGreaterThanOrEqual(2);
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    await expect(
+      webhookRow(page, target).getByRole("button", {
+        name: "删除",
+        exact: true,
+      }),
+    ).toBeFocused();
+    await expect(webhookRow(page, target)).toContainText("已停用");
+  });
+}

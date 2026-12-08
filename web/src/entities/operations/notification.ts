@@ -132,6 +132,7 @@ export type NotificationActionKind =
   | "webhook-copy"
   | "webhook-enable"
   | "webhook-disable"
+  | "webhook-delete"
   | "list-create"
   | "delivery-detail"
   | "delivery-requeue"
@@ -184,7 +185,7 @@ export const NOTIFICATION_ACTION_CONTRACTS: Readonly<
     method: "POST",
     routePrefix: CONFIGURATION_REVISIONS_ROUTE,
     suffix: "objects/webhooks/*/enable",
-    requiresConfirmation: false,
+    requiresConfirmation: true,
     offeredWithoutTransport: false,
     objectBound: true,
   },
@@ -192,7 +193,15 @@ export const NOTIFICATION_ACTION_CONTRACTS: Readonly<
     method: "POST",
     routePrefix: CONFIGURATION_REVISIONS_ROUTE,
     suffix: "objects/webhooks/*/disable",
-    requiresConfirmation: false,
+    requiresConfirmation: true,
+    offeredWithoutTransport: false,
+    objectBound: true,
+  },
+  "webhook-delete": {
+    method: "DELETE",
+    routePrefix: CONFIGURATION_REVISIONS_ROUTE,
+    suffix: "objects/webhooks/*",
+    requiresConfirmation: true,
     offeredWithoutTransport: false,
     objectBound: true,
   },
@@ -488,6 +497,7 @@ export interface WebhookDefinitionModel {
     readonly copy: NotificationActionModel;
     readonly enable: NotificationActionModel;
     readonly disable: NotificationActionModel;
+    readonly delete: NotificationActionModel;
   };
 }
 
@@ -545,6 +555,13 @@ export function normalizeWebhookDefinition(
         actions["disable"],
         `${field}.actions.disable`,
         "webhook-disable",
+        revisionIdentity,
+        identity,
+      ),
+      delete: normalizeNotificationAction(
+        actions["delete"],
+        `${field}.actions.delete`,
+        "webhook-delete",
         revisionIdentity,
         identity,
       ),
@@ -699,8 +716,8 @@ export interface WebhookDefinitionMutationRequestBinding {
   readonly documentField: "webhook" | "object";
   /**
    * The exact definition identity the mutation answers for: the submitted
-   * create id, or the edited/toggled id. `null` only for a copy whose new
-   * identity is derived from the copied-from source.
+   * create id, or the edited/toggled/deleted id. `null` only for a copy whose
+   * new identity is derived from the copied-from source.
    */
   readonly expectedId: string | null;
   /** The copied-from source id for a copy; `null` for every other mutation. */
@@ -709,6 +726,11 @@ export interface WebhookDefinitionMutationRequestBinding {
   readonly copyNewId: string | null;
   /** The enabled state the mutation must have produced; `null` when untouched. */
   readonly expectedEnabled: boolean | null;
+  /**
+   * The definition must have left the published document; its own enabled flag
+   * is then absent rather than proved by a value the reply carries.
+   */
+  readonly expectedRemoved?: boolean;
 }
 
 export interface WebhookDefinitionMutationModel {
@@ -758,6 +780,18 @@ export function normalizeWebhookDefinitionMutation(
     version !== requested.expectedVersion + 1
   ) {
     return fail("revisionId");
+  }
+  if (requested.expectedRemoved === true) {
+    // A removal answers from the new Active revision; the removed definition
+    // has no document to echo, so only its absence and the new identity can be
+    // bound to this exact request.
+    if (
+      requested.documentField in source &&
+      source[requested.documentField] !== null
+    ) {
+      return fail(requested.documentField);
+    }
+    return { revisionId, version, id: requested.expectedId ?? "" };
   }
   const document = requiredRecord(
     source[requested.documentField],

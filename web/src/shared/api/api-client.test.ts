@@ -2,10 +2,12 @@ import recordFixture from "../../../tests/fixtures/automation-records-prestart.j
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   automationRecordsUrl,
+  deleteWebhookDefinition,
   fetchAutomationRecords,
   admitAutomationRunOnce,
   reconcileAutomationRunOnce,
   searchTaskItemMetadata,
+  setWebhookDefinitionEnabled,
 } from "./api-client";
 
 const TOKEN = "memory-only-token-value";
@@ -196,5 +198,111 @@ describe("task item Metadata search", () => {
     >;
     expect(secondBody).toHaveProperty("year", null);
     expect(Object.hasOwn(secondBody, "year")).toBe(true);
+  });
+});
+
+function mutationPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    revisionId: "revision-next",
+    version: 4,
+    revisionSequence: 3,
+    status: "active",
+    publishedFromRevisionId: "revision-active",
+    publishedFromVersion: 3,
+    object: { id: "ops-webhook", enabled: false },
+    ...overrides,
+  };
+}
+
+describe("[Task65.3] in-list Webhook commands", () => {
+  it("sends one bounded enable/disable request and binds the reply to it", async () => {
+    const fetchMock = stubFetch(async () =>
+      jsonResponse(
+        mutationPayload({ object: { id: "ops-webhook", enabled: false } }),
+      ),
+    );
+    const result = await setWebhookDefinitionEnabled(TOKEN, {
+      revisionId: "revision-active",
+      webhookId: "ops-webhook",
+      expectedVersion: 3,
+      enabled: false,
+      submissionId: "5a1d0e4c-5a44-4b6e-9c0f-2b2b5f6f7a01",
+    });
+    expect(result.ok).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      "/api/configuration/revisions/revision-active/objects/webhooks/ops-webhook/disable",
+    );
+    expect(init.method).toBe("POST");
+    // The historical body plus the one optional request identity.
+    expect(JSON.parse(String(init.body))).toEqual({
+      expectedVersion: 3,
+      submissionId: "5a1d0e4c-5a44-4b6e-9c0f-2b2b5f6f7a01",
+    });
+
+    // A reply that names another revision is not this request's outcome.
+    stubFetch(async () =>
+      jsonResponse(mutationPayload({ publishedFromVersion: 2 })),
+    );
+    const mismatched = await setWebhookDefinitionEnabled(TOKEN, {
+      revisionId: "revision-active",
+      webhookId: "ops-webhook",
+      expectedVersion: 3,
+      enabled: false,
+    });
+    expect(mismatched).toEqual({
+      ok: false,
+      status: 200,
+      code: "malformed_response",
+    });
+  });
+
+  it("sends one DELETE without a published object and accepts only its absence", async () => {
+    const fetchMock = stubFetch(async () =>
+      jsonResponse({
+        revisionId: "revision-next",
+        version: 4,
+        publishedFromRevisionId: "revision-active",
+        publishedFromVersion: 3,
+        submissionId: "5a1d0e4c-5a44-4b6e-9c0f-2b2b5f6f7a02",
+      }),
+    );
+    const result = await deleteWebhookDefinition(TOKEN, {
+      revisionId: "revision-active",
+      webhookId: "ops-webhook",
+      expectedVersion: 3,
+      submissionId: "5a1d0e4c-5a44-4b6e-9c0f-2b2b5f6f7a02",
+    });
+    expect(result.ok).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      "/api/configuration/revisions/revision-active/objects/webhooks/ops-webhook",
+    );
+    expect(init.method).toBe("DELETE");
+    expect(JSON.parse(String(init.body))).toEqual({
+      expectedVersion: 3,
+      submissionId: "5a1d0e4c-5a44-4b6e-9c0f-2b2b5f6f7a02",
+    });
+
+    // A reply still carrying the definition is not this removal's outcome.
+    stubFetch(async () =>
+      jsonResponse({
+        revisionId: "revision-next",
+        version: 4,
+        publishedFromRevisionId: "revision-active",
+        publishedFromVersion: 3,
+        object: { id: "ops-webhook", enabled: true },
+      }),
+    );
+    const carried = await deleteWebhookDefinition(TOKEN, {
+      revisionId: "revision-active",
+      webhookId: "ops-webhook",
+      expectedVersion: 3,
+    });
+    expect(carried).toEqual({
+      ok: false,
+      status: 200,
+      code: "malformed_response",
+    });
   });
 });

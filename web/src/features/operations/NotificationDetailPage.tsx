@@ -11,19 +11,14 @@
  */
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
   fetchNotificationDefinition,
-  setWebhookDefinitionEnabled,
   testWebhookDefinition,
   type NotificationDefinitionRead,
 } from "../../shared/api/api-client";
-import {
-  notificationDefinitionQueryKey,
-  notificationListQueryKey,
-} from "./notification-query";
 import type { WebhookDefinitionModel } from "../../entities/operations/notification";
 import {
   useNotificationOpening,
@@ -38,7 +33,6 @@ import {
   notificationReasonLabel,
   secretReadinessDetail,
   isUnknownCommandResult,
-  unknownCommandMessage,
   unknownTestMessage,
 } from "./notification-presentation";
 import {
@@ -167,7 +161,6 @@ export function NotificationDetailPage() {
   const token = useAuthToken();
   const navigate = useNavigate();
   const location = useLocation();
-  const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{
     readonly context: string;
@@ -261,63 +254,7 @@ export function NotificationDetailPage() {
     },
   });
 
-  const definitionMutation = useMutation({
-    mutationFn: (input: {
-      kind: "enable" | "disable";
-      expectedVersion: number;
-    }) => {
-      const revisionId = definition?.activeConfiguration?.revisionId ?? null;
-      if (revisionId === null) {
-        return Promise.reject(new Error("no published definition"));
-      }
-      return setWebhookDefinitionEnabled(token, {
-        revisionId,
-        webhookId,
-        expectedVersion: input.expectedVersion,
-        enabled: input.kind === "enable",
-      });
-    },
-    retry: false,
-    onMutate: () => setError(null),
-    onSuccess: (result, input) => {
-      // Whatever the command concluded, the card reads its own subject again in
-      // place: a settled command result is never proof of the current durable
-      // definition, and a refusal is explained against what is durable now.
-      readback.read();
-      void queryClient.invalidateQueries({
-        queryKey: [notificationDefinitionQueryKey],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: [notificationListQueryKey],
-      });
-      if (result.ok) {
-        return;
-      }
-      if (isUnknownCommandResult(result.status, result.code)) {
-        setError(
-          unknownCommandMessage(
-            `${input.kind === "enable" ? "启用" : "停用"}可能已经写入定义`,
-          ),
-        );
-        return;
-      }
-      if (
-        input.kind === "enable" &&
-        result.code === "configuration_credential_missing" &&
-        result.details?.nextAction
-      ) {
-        setError(result.details.nextAction);
-        return;
-      }
-      setError(
-        result.status === 409
-          ? "定义在动作执行前已经变化。重新读取定义后再试；服务端保留了胜出的版本。"
-          : `${input.kind === "enable" ? "启用" : "停用"}动作没有执行（${result.code}）。重新读取当前持久状态后再试；系统没有自动重试。`,
-      );
-    },
-  });
-
-  const busy = testMutation.isPending || definitionMutation.isPending;
+  const busy = testMutation.isPending;
   const closeCard = () => {
     void navigate({ to: "/operations/notifications" });
   };
@@ -336,8 +273,6 @@ export function NotificationDetailPage() {
     readCreatedOutcome(location.state, webhookId);
   const canEdit = definition?.actions.edit.available ?? false;
   const canCopy = definition?.actions.copy.available ?? false;
-  const canEnable = definition?.actions.enable.available ?? false;
-  const canDisable = definition?.actions.disable.available ?? false;
   const testContextActive =
     testResult !== null && testResult.context === displayedTestContext;
 
@@ -595,7 +530,7 @@ export function NotificationDetailPage() {
             <section className="mf-notification-form-section">
               <h3>定义内动作</h3>
               <p className="mf-notification-field-help">
-                复制会打开可编辑的副本表单，只有明确保存才发布一个停用副本；启用和停用会直接校验并发布为新的生效配置快照。失败时当前
+                复制会打开可编辑的副本表单，只有明确保存才发布一个停用副本。启用、停用和删除在通知清单的行内确认；失败时当前
                 Active 保持不变。
               </p>
               <div className="mf-notification-actions">
@@ -617,50 +552,6 @@ export function NotificationDetailPage() {
                   }
                 >
                   复制定义
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={!canEnable || busy || readUnavailable}
-                  title={notificationReasonLabel(
-                    definition.actions.enable.reason,
-                    "当前不能启用定义",
-                  )}
-                  onClick={() => {
-                    if (
-                      active?.version !== null &&
-                      active?.version !== undefined
-                    ) {
-                      definitionMutation.mutate({
-                        kind: "enable",
-                        expectedVersion: active.version,
-                      });
-                    }
-                  }}
-                >
-                  启用定义
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={!canDisable || busy || readUnavailable}
-                  title={notificationReasonLabel(
-                    definition.actions.disable.reason,
-                    "当前不能停用定义",
-                  )}
-                  onClick={() => {
-                    if (
-                      active?.version !== null &&
-                      active?.version !== undefined
-                    ) {
-                      definitionMutation.mutate({
-                        kind: "disable",
-                        expectedVersion: active.version,
-                      });
-                    }
-                  }}
-                >
-                  停用定义
                 </Button>
               </div>
             </section>

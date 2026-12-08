@@ -49,10 +49,26 @@ import {
   readNotificationFormOutcome,
   type NotificationFormOutcome,
 } from "./notification-form-result";
+import {
+  NotificationActionConfirmation,
+  type NotificationListActionKind,
+  type NotificationListActionResult,
+} from "./NotificationActionConfirmation";
+import { NOTIFICATION_TIMEOUT_MESSAGE } from "./notification-submission";
 
 import { useLastSuccessfulRead } from "./notification-card";
 
 type SavedOutcome = Extract<NotificationFormOutcome, { webhookId: string }>;
+
+/** The row one in-list confirmation was opened from. */
+interface ActionTarget {
+  readonly action: NotificationListActionKind;
+  readonly webhookId: string;
+  readonly url: string;
+  readonly enabled: boolean;
+  readonly revisionId: string;
+  readonly version: number;
+}
 
 export function NotificationListPage() {
   const token = useAuthToken();
@@ -66,6 +82,20 @@ export function NotificationListPage() {
     typeof notificationFormNotice
   > | null>(null);
   const presentedOutcome = useRef<unknown>(null);
+  const [actionTarget, setActionTarget] = useState<ActionTarget | null>(null);
+  // The row position this command started from, so the settled list can
+  // continue from the row that really rendered in its place.
+  const actionRowIndex = useRef(0);
+  const [actionNotice, setActionNotice] = useState<{
+    readonly message: string;
+    readonly tone: "status" | "error" | "warning";
+  } | null>(null);
+  const [focusAfterRead, setFocusAfterRead] = useState<{
+    readonly action: "view" | "enable" | "disable";
+    readonly webhookId: string;
+    readonly ordinal: number;
+    readonly index: number;
+  } | null>(null);
 
   const query = useQuery(notificationListQueryOptions(token));
   const livePage =
@@ -183,24 +213,128 @@ export function NotificationListPage() {
   }, [router, toast]);
 
   const notice =
-    toast === null
-      ? null
-      : createPortal(
+    actionNotice !== null
+      ? createPortal(
           <div className="mf-storage-success-feedback mf-notification-outcome">
             <div
-              className={`mf-storage-success-toast mf-notification-outcome-${toast.tone}`}
-              role={toast.tone === "error" ? "alert" : "status"}
+              className={`mf-storage-success-toast mf-notification-outcome-${actionNotice.tone}`}
+              role={actionNotice.tone === "error" ? "alert" : "status"}
             >
-              {toast.tone !== "warning" && (
+              {actionNotice.tone !== "warning" && (
                 <span aria-hidden="true">
-                  {toast.tone === "status" ? "✓" : "×"}
+                  {actionNotice.tone === "status" ? "✓" : "×"}
                 </span>
               )}
-              <span>{toast.message}</span>
+              <span>{actionNotice.message}</span>
             </div>
           </div>,
           document.body,
-        );
+        )
+      : toast === null
+        ? null
+        : createPortal(
+            <div className="mf-storage-success-feedback mf-notification-outcome">
+              <div
+                className={`mf-storage-success-toast mf-notification-outcome-${toast.tone}`}
+                role={toast.tone === "error" ? "alert" : "status"}
+              >
+                {toast.tone !== "warning" && (
+                  <span aria-hidden="true">
+                    {toast.tone === "status" ? "✓" : "×"}
+                  </span>
+                )}
+                <span>{toast.message}</span>
+              </div>
+            </div>,
+            document.body,
+          );
+
+  useEffect(() => {
+    if (actionNotice === null) return;
+    const timer = window.setTimeout(() => setActionNotice(null), 4_000);
+    return () => window.clearTimeout(timer);
+  }, [actionNotice]);
+
+  // A settled in-list command reads the real inventory and then continues from
+  // the row that really rendered: the same row's opposite action for a toggle,
+  // and the neighbour of a removed row (the previous row when it was last).
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    if (focusAfterRead === null) return;
+    if (query.isFetching || livePage === null) return;
+    setFocusAfterRead(null);
+    if (focusAfterRead.action === "view") {
+      const rows = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          ".mf-notifications-page .mf-notification-list-card",
+        ),
+      );
+      if (rows.length === 0) {
+        document
+          .getElementById("notification-definitions-background")
+          ?.focus({ preventScroll: true });
+        return;
+      }
+      const order = [
+        ...rows.slice(focusAfterRead.index),
+        ...rows.slice(0, focusAfterRead.index).reverse(),
+      ];
+      const target = order.find((row) =>
+        row.querySelector("[id^='notification-view-']"),
+      );
+      target?.querySelector<HTMLElement>("[id^='notification-view-']")?.focus({
+        preventScroll: true,
+      });
+      return;
+    }
+    document
+      .getElementById(
+        `notification-${focusAfterRead.action}-${focusAfterRead.webhookId}`,
+      )
+      ?.focus({ preventScroll: true });
+  }, [focusAfterRead, livePage, query.isFetching]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  const settleAction = (result: NotificationListActionResult) => {
+    setActionTarget(null);
+    if (result.kind === "timeout") {
+      setActionNotice({
+        message: NOTIFICATION_TIMEOUT_MESSAGE,
+        tone: "warning",
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [notificationListQueryKey],
+      });
+      return;
+    }
+    const verb =
+      result.action === "delete"
+        ? "删除"
+        : result.action === "enable"
+          ? "启用"
+          : "停用";
+    setActionNotice({
+      message:
+        result.action === "delete"
+          ? `已删除「${result.webhookId}」`
+          : `「${result.webhookId}」已${verb}`,
+      tone: "status",
+    });
+    setFocusAfterRead({
+      action:
+        result.action === "delete"
+          ? "view"
+          : result.action === "enable"
+            ? "disable"
+            : "enable",
+      webhookId: result.webhookId,
+      ordinal: result.action === "enable" ? 0 : 1,
+      index: actionRowIndex.current,
+    });
+    void queryClient.invalidateQueries({
+      queryKey: [notificationListQueryKey],
+    });
+  };
 
   const inventory = (
     <AuthorizedReadBoundary
@@ -310,9 +444,34 @@ export function NotificationListPage() {
                 </div>
               ) : (
                 <ul className="mf-notification-cards">
-                  {rows.map((item) => {
+                  {rows.map((item, rowIndex) => {
                     const document = item.document;
                     const entryId = `notification-definition-${document.id}`;
+                    const toggleAction = document.enabled
+                      ? "disable"
+                      : "enable";
+                    const toggleProjection =
+                      toggleAction === "enable"
+                        ? item.actions.enable
+                        : item.actions.disable;
+                    const actionBaseline =
+                      item.activeConfiguration ?? page.activeConfiguration;
+                    const actionable =
+                      !stale &&
+                      actionBaseline !== null &&
+                      actionBaseline !== undefined;
+                    const openAction = (action: NotificationListActionKind) => {
+                      if (!actionable || actionBaseline === null) return;
+                      actionRowIndex.current = rowIndex;
+                      setActionTarget({
+                        action,
+                        webhookId: document.id,
+                        url: document.url,
+                        enabled: document.enabled,
+                        revisionId: actionBaseline.revisionId,
+                        version: actionBaseline.version,
+                      });
+                    };
                     return (
                       <li
                         className={
@@ -426,6 +585,60 @@ export function NotificationListPage() {
                                 复制（不可用）
                               </button>
                             )}
+                            {toggleProjection.available && actionable ? (
+                              <button
+                                type="button"
+                                className="mf-button mf-button-secondary"
+                                id={`notification-${toggleAction}-${document.id}`}
+                                onClick={() => openAction(toggleAction)}
+                              >
+                                {toggleAction === "enable" ? "启用" : "停用"}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="mf-button mf-button-secondary"
+                                disabled
+                                title={
+                                  actionable
+                                    ? notificationReasonLabel(
+                                        toggleProjection.reason,
+                                        "当前不能更改这个定义的启用状态",
+                                      )
+                                    : "当前清单没有已生效配置，无法更改启用状态"
+                                }
+                              >
+                                {toggleAction === "enable"
+                                  ? "启用（不可用）"
+                                  : "停用（不可用）"}
+                              </button>
+                            )}
+                            {item.actions.delete.available && actionable ? (
+                              <button
+                                type="button"
+                                className="mf-button mf-button-secondary mf-notification-danger-text"
+                                id={`notification-delete-${document.id}`}
+                                onClick={() => openAction("delete")}
+                              >
+                                删除
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="mf-button mf-button-secondary mf-notification-danger-text"
+                                disabled
+                                title={
+                                  actionable
+                                    ? notificationReasonLabel(
+                                        item.actions.delete.reason,
+                                        "当前不能删除这个定义",
+                                      )
+                                    : "当前清单没有已生效配置，无法删除定义"
+                                }
+                              >
+                                删除（不可用）
+                              </button>
+                            )}
                           </div>
                         )}
                         <details className="mf-notification-diagnostics">
@@ -477,6 +690,20 @@ export function NotificationListPage() {
     <>
       {notice}
       {inventory}
+      {actionTarget !== null && (
+        <NotificationActionConfirmation
+          action={actionTarget.action}
+          target={actionTarget}
+          returnFocusId={
+            actionTarget.action === "delete"
+              ? `notification-delete-${actionTarget.webhookId}`
+              : `notification-${actionTarget.action}-${actionTarget.webhookId}`
+          }
+          fallbackFocusId="notification-definitions-background"
+          onClose={() => setActionTarget(null)}
+          onSettled={settleAction}
+        />
+      )}
     </>
   );
 }

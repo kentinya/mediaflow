@@ -4159,12 +4159,14 @@ class MediaFlowApi:
                     "managed configuration service is unavailable",
                 )
             kind = self._configuration_object_kind(parts[5])
+            webhook_kind = kind is ConfigurationObjectKind.WEBHOOK_DEFINITION
             document = self._document(environ)
             expected = document.get("expectedVersion")
             if isinstance(expected, bool) or not isinstance(expected, int):
                 raise ValueError("configuration expectedVersion must be an integer")
             action = parts[7]
             label = parts[5][:-1] if parts[5].endswith("s") else parts[5]
+            submission_id = None
             if action == "copy":
                 webhook_copy = kind is ConfigurationObjectKind.WEBHOOK_DEFINITION
                 allowed = {"expectedVersion", "newId", "id", "newName", "name"}
@@ -4224,6 +4226,23 @@ class MediaFlowApi:
                         submission_id=submission_id,
                         target_id=new_id,
                     )
+            elif webhook_kind:
+                # The Webhook enable/disable command keeps its historical
+                # request shape and adds only the optional operator request
+                # identity, so a lost receipt is reconciled by this exact
+                # request instead of by the resulting enabled state.
+                allowed = {"expectedVersion", "submissionId"}
+                if set(document).difference(allowed):
+                    raise ValueError("Webhook enable/disable fields are invalid")
+                revision, submission_id = self._publish_webhook_object(
+                    document=document,
+                    expected=expected,
+                    value=None,
+                    source_revision_id=parts[3],
+                    principal=principal,
+                    webhook_id=parts[6],
+                    action=action,
+                )
             else:
                 if set(document) != {"expectedVersion"}:
                     raise ValueError(f"{label} enable/disable requires expectedVersion")
@@ -4241,6 +4260,8 @@ class MediaFlowApi:
             response = revision.summary()
             response["publishedFromRevisionId"] = parts[3]
             response["publishedFromVersion"] = expected
+            if webhook_kind and submission_id is not None:
+                response["submissionId"] = submission_id
             section = ConfigurationObjectService._SECTIONS.get(kind, parts[5])
             items = revision.document.get(section) if section in revision.document else None
             updated = None
@@ -4318,7 +4339,7 @@ class MediaFlowApi:
                     source_revision_id=parts[3],
                     principal=principal,
                     webhook_id=parts[6],
-                    action="update",
+                    action="save",
                 )
             else:
                 revision = self._publish_configuration_object(
@@ -4377,12 +4398,32 @@ class MediaFlowApi:
                     "managed configuration service is unavailable",
                 )
             kind = self._configuration_object_kind(parts[5])
+            webhook_kind = kind is ConfigurationObjectKind.WEBHOOK_DEFINITION
             document = self._document(environ)
-            if set(document) != {"expectedVersion"}:
+            allowed = {"expectedVersion"} | ({"submissionId"} if webhook_kind else set())
+            if not {"expectedVersion"} <= set(document) or set(document).difference(allowed):
                 raise ValueError("configuration object deletion requires expectedVersion")
             expected = document["expectedVersion"]
             if isinstance(expected, bool) or not isinstance(expected, int):
                 raise ValueError("configuration expectedVersion must be an integer")
+            if webhook_kind:
+                revision, submission_id = self._publish_webhook_object(
+                    document=document,
+                    expected=expected,
+                    value=None,
+                    source_revision_id=parts[3],
+                    principal=principal,
+                    webhook_id=parts[6],
+                    action="remove",
+                    delete=True,
+                )
+                self._refresh_configuration_binding()
+                response = revision.summary()
+                response["publishedFromRevisionId"] = parts[3]
+                response["publishedFromVersion"] = expected
+                if submission_id is not None:
+                    response["submissionId"] = submission_id
+                return self._response(start_response, 200, response)
             revision = self._publish_configuration_object(
                 kind,
                 object_id=parts[6],
@@ -17796,9 +17837,11 @@ class MediaFlowApi:
                     if revision_id is not None
                     else None
                 ),
+                "requiresConfirmation": True,
                 "sideEffects": "none",
                 "durableOutcome": (
-                    "the definition is enabled in the new immutable Active configuration"
+                    "the definition is enabled in the new immutable Active configuration; "
+                    "no notification is sent and no media work is created"
                 ),
                 "nextAction": "review the published state; the change is already effective",
             },
@@ -17812,11 +17855,32 @@ class MediaFlowApi:
                     if revision_id is not None
                     else None
                 ),
+                "requiresConfirmation": True,
                 "sideEffects": "none",
                 "durableOutcome": (
-                    "the definition is disabled in the new immutable Active configuration"
+                    "the definition is disabled in the new immutable Active configuration; "
+                    "no notification is sent and no media work is created"
                 ),
                 "nextAction": "review the published state; the change is already effective",
+            },
+            "delete": {
+                "available": publish_reason is None,
+                "reason": publish_reason,
+                "method": "DELETE",
+                "path": (
+                    f"/api/configuration/revisions/{revision_id}/objects/webhooks/{webhook_id}"
+                    if revision_id is not None
+                    else None
+                ),
+                "requiresConfirmation": True,
+                "sideEffects": "none",
+                "durableOutcome": (
+                    "the definition leaves the new immutable Active configuration; "
+                    "existing deliveries and their recorded effects are retained"
+                ),
+                "nextAction": (
+                    "review the current Webhook list; existing delivery records stay readable"
+                ),
             },
         }
 
@@ -18105,9 +18169,10 @@ class MediaFlowApi:
         object_id: str | None,
         expected_version: int,
         source_revision_id: str,
+        receipt_action: str | None = None,
         **kwargs,
     ):
-        receipt_action = (
+        receipt_action = receipt_action or (
             "copy" if action == "copy" else "guided_update" if object_id else "guided_create"
         )
         context = {
@@ -18168,6 +18233,11 @@ class MediaFlowApi:
                 code = refusal.code
             elif isinstance(error, WebhookDefinitionRemoved):
                 code = "webhook_definition_not_found"
+            elif isinstance(error, LookupError):
+                # The selected definition left the exact Active this command was
+                # submitted against. Nothing was written, and the operator needs
+                # this request's own durable answer instead of a silent 404.
+                code = "webhook_definition_not_found"
             elif isinstance(error, WebhookIdentifierInUse):
                 code = "webhook_id_already_exists"
             elif isinstance(error, (ConfigurationActivationConflict, ConfigurationVersionConflict)):
@@ -18212,28 +18282,48 @@ class MediaFlowApi:
         *,
         document: dict,
         expected: int,
-        value: dict,
+        value: dict | None,
         source_revision_id: str,
         principal: ResolvedApiPrincipal,
         webhook_id: str,
         action: str,
+        delete: bool = False,
     ) -> tuple[object, str | None]:
-        """Publish one Webhook form and retain its exact submission outcome."""
+        """Publish one Webhook command and retain its exact submission outcome.
+
+        ``action`` is the configuration command this call performs (``save``,
+        ``enable``, ``disable`` or ``remove``); the receipt action recorded
+        beside the retained request identity names the operator action the
+        browser submitted, so a lost reply is only ever reconciled against the
+        same operator, object and action.
+        """
 
         submission_id = document.get("submissionId")
         if submission_id is not None and (
             not isinstance(submission_id, str) or not submission_id.strip()
         ):
             raise ValueError("submissionId must be a non-empty string")
+        # Only a form command submits replacement values. Enable, disable and
+        # delete compose their candidate from the stored definition, and the
+        # removal command reports no published object back at all.
+        receipt_action = {
+            "create": "guided_create",
+            "save": "guided_update",
+            "enable": "enable",
+            "disable": "disable",
+            "remove": "guided_delete",
+        }[action]
         revision = self._publish_webhook_form(
-            object_id=webhook_id if action == "update" else None,
-            value=value,
+            object_id=webhook_id if action != "create" else None,
+            value=value if action in {"create", "save"} else None,
             expected_version=expected,
             actor=principal.principal_id,
-            action="save",
+            action=action,
             source_revision_id=source_revision_id,
             submission_id=submission_id,
             target_id=webhook_id,
+            receipt_action=receipt_action,
+            **({} if not delete else {"delete": True}),
         )
         return revision, submission_id
 

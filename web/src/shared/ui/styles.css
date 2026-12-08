@@ -13774,10 +13774,16 @@ html[data-appearance-scheme="light"]
     align-self: center;
   }
 
+  /* The design's six in-line entries form a 3x2 grid in the row's action
+     column, so the toggle and delete sit beside the existing entries instead
+     of stretching the row. */
   .mf-notification-list-card > .mf-notification-actions {
     grid-column: 2;
     grid-row: 1;
     align-self: center;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
   }
 
   .mf-notification-list-card > .mf-notification-diagnostics {
@@ -21293,6 +21299,82 @@ html[data-appearance-scheme="dark"]
 
 .mf-notification-detail-card {
   width: min(584px, 100%);
+}
+
+/* The in-list confirmation card of the design: one narrow column naming the
+   selected definition and the one command being confirmed. */
+/* The design's confirmation card is the one card that sizes to its content
+   instead of filling the shared height. */
+.mf-modal-card.mf-notification-confirm-card {
+  width: min(462px, 100vw - 32px);
+  height: auto;
+  max-height: min(88dvh, 820px);
+}
+
+.mf-notification-confirm-body {
+  display: grid;
+  align-content: start;
+  gap: 11px;
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 18px 24px;
+}
+
+.mf-notification-confirm-card .mf-notification-identity {
+  padding: 11px 12px;
+  background: var(--theme-field);
+  border: 1px solid var(--theme-edge);
+  border-radius: 9px;
+  min-width: 0;
+}
+
+.mf-notification-confirm-card .mf-notification-identity strong {
+  display: block;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.mf-notification-confirm-card .mf-notification-identity p {
+  margin: 0;
+}
+
+.mf-notification-confirm-statement {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.mf-notification-danger-text {
+  color: var(--theme-bad);
+}
+
+/* The design's destructive confirmation button keeps its danger colours over
+   the shared primary fill. The theme rule that paints a primary button is
+   scoped to the appearance attribute, so this rule names the same scope and
+   wins on order instead of relying on an invented stronger selector. */
+html[data-appearance-scheme] .mf-notification-danger-action.mf-button-primary {
+  color: var(--theme-bad);
+  background: var(--theme-bad-bg);
+  border-color: color-mix(in srgb, var(--theme-bad) 45%, transparent);
+}
+
+html[data-appearance-scheme]
+  .mf-notification-danger-action.mf-button-primary:not(:disabled):hover,
+html[data-appearance-scheme]
+  .mf-notification-danger-action.mf-button-primary:not(:disabled):is(
+    :focus-visible,
+    :active
+  ) {
+  color: var(--theme-bad);
+  background: color-mix(in srgb, var(--theme-bad) 17%, var(--theme-panel));
+  border-color: var(--theme-bad);
+}
+
+@media (max-width: 720px) {
+  .mf-notification-confirm-body {
+    padding: 14px 16px;
+  }
 }
 
 .mf-notification-form-card {

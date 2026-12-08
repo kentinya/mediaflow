@@ -21,7 +21,8 @@ import {
   type WebhookFormIssue,
 } from "./notification-presentation";
 
-export type NotificationPublicationAction = "create" | "edit" | "copy";
+export type NotificationPublicationAction =
+  "create" | "edit" | "copy" | "enable" | "disable" | "delete";
 
 const PENDING_APPLY_PREFIX = "mediaflow.notification.apply-pending:v1:";
 
@@ -87,12 +88,24 @@ export function retainNotificationApply(
  * its source, so each card owns exactly one input and one request identity.
  */
 export function notificationApplyScope(
-  kind: "editor" | "create" | "copy",
+  kind: "editor" | "create" | "copy" | "list-action",
   webhookId: string,
 ): string {
   if (kind === "create") return "create";
+  if (kind === "list-action") return `action:${webhookId}`;
   return kind === "copy" ? `copy:${webhookId}` : `editor:${webhookId}`;
 }
+
+/** The retained receipt action name each submitted operator action records. */
+const RECEIPT_ACTIONS: Readonly<Record<NotificationPublicationAction, string>> =
+  {
+    create: "guided_create",
+    edit: "guided_update",
+    copy: "copy",
+    enable: "enable",
+    disable: "disable",
+    delete: "guided_delete",
+  };
 
 export async function readNotificationApply(
   token: string | null,
@@ -105,11 +118,7 @@ export async function readNotificationApply(
     (url, init) => fetch(url, { ...init, signal }),
   );
   const receipt = result.webhookReceipt;
-  const action = {
-    create: "guided_create",
-    edit: "guided_update",
-    copy: "copy",
-  }[pending.action];
+  const action = RECEIPT_ACTIONS[pending.action];
   if (
     result.submissionId !== pending.submissionId ||
     typeof receipt !== "object" ||

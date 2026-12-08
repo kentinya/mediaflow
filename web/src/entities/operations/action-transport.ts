@@ -20,7 +20,7 @@ import {
 } from "../shared/normalize";
 
 /** The methods an operator-facing action may ever advertise. */
-export const ACTION_METHODS = ["GET", "POST", "PUT"] as const;
+export const ACTION_METHODS = ["GET", "POST", "PUT", "DELETE"] as const;
 
 /** The side-effect statements an operator-facing action may ever advertise. */
 export const ACTION_SIDE_EFFECTS = [
@@ -38,7 +38,7 @@ export const ACTION_SIDE_EFFECTS = [
  */
 export interface ActionTransportContract {
   /** The one method this action may ever advertise (null = methodless). */
-  readonly method: "GET" | "POST" | "PUT" | null;
+  readonly method: "GET" | "POST" | "PUT" | "DELETE" | null;
   /**
    * The bounded collection route this action's object lives under. For a
    * collection-level action (no object identity) this is the exact collection

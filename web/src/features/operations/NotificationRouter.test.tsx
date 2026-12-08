@@ -179,7 +179,7 @@ function definitionActions(): Record<string, unknown> {
       reason: null,
       method: "POST",
       path: `${editPath}/enable`,
-      requiresConfirmation: false,
+      requiresConfirmation: true,
       sideEffects: "none",
       durableOutcome: "the definition is enabled in the Active configuration",
       nextAction: "refresh the definition",
@@ -189,10 +189,20 @@ function definitionActions(): Record<string, unknown> {
       reason: null,
       method: "POST",
       path: `${editPath}/disable`,
-      requiresConfirmation: false,
+      requiresConfirmation: true,
       sideEffects: "none",
       durableOutcome: "the definition is disabled in the Active configuration",
       nextAction: "refresh the definition",
+    },
+    delete: {
+      available: true,
+      reason: null,
+      method: "DELETE",
+      path: editPath,
+      requiresConfirmation: true,
+      sideEffects: "none",
+      durableOutcome: "the definition leaves the Active configuration",
+      nextAction: "review the current Webhook list",
     },
   };
 }
@@ -2436,5 +2446,490 @@ describe("[Task65.1] Notification inventory read states", () => {
     // The facts above the diagnostics do not repeat the secret reference.
     expect(view.queryByText("密钥引用", { selector: "dt" })).toBeNull();
     expect(view.queryByText(/密钥引用：/)).toBeNull();
+  });
+});
+
+describe("[Task65.3] in-list enable, disable and delete", () => {
+  function actionPayload(overrides: Record<string, unknown> = {}) {
+    return {
+      revisionId: "revision-next",
+      version: 4,
+      revisionSequence: 3,
+      status: "active",
+      publishedFromRevisionId: ACTIVE_REVISION,
+      publishedFromVersion: 3,
+      object: {
+        id: WEBHOOK_ID,
+        enabled: false,
+        url: "https://example.invalid/hooks/mediaflow",
+      },
+      ...overrides,
+    };
+  }
+
+  it("opens one confirmation from the row and writes only after the operator confirms", async () => {
+    const { calls } = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/webhooks/${WEBHOOK_ID}/disable`)
+      ) {
+        return jsonResponse(actionPayload());
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications");
+    const row = await waitFor(() => {
+      const element = document.getElementById(
+        `notification-definition-${WEBHOOK_ID}`,
+      );
+      if (element === null) throw new Error("row is not rendered yet");
+      return element;
+    });
+    const toggle = within(row).getByRole("button", { name: "停用" });
+    const deleteEntry = within(row).getByRole("button", { name: "删除" });
+    expect(deleteEntry).toBeVisible();
+    const writes = () => calls.filter((call) => call.method !== "GET");
+
+    // Nothing is written while the confirmation is open, and it names the
+    // selected identifier and receiver address.
+    await userEvent.click(toggle);
+    const card = await dialog();
+    expect(within(card).getByText(WEBHOOK_ID)).toBeVisible();
+    expect(
+      within(card).getByText("https://example.invalid/hooks/mediaflow"),
+    ).toBeVisible();
+    expect(within(card).getByText(/停用后/)).toBeVisible();
+    expect(writes()).toEqual([]);
+
+    // Cancelling leaves the list exactly as it was.
+    await userEvent.click(within(card).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(writes()).toEqual([]);
+
+    await userEvent.click(toggle);
+    const confirmed = await dialog();
+    await userEvent.click(
+      within(confirmed).getByRole("button", { name: "确认停用" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Exactly one write, on the exact route and bound to the row's baseline.
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]?.url).toBe(
+      `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks/${WEBHOOK_ID}/disable`,
+    );
+    expect(writes()[0]?.body).toMatchObject({ expectedVersion: 3 });
+    // No notification test, no delivery and no configuration publication.
+    expect(
+      calls.filter(
+        (call) =>
+          call.method !== "GET" &&
+          !call.url.endsWith(`/webhooks/${WEBHOOK_ID}/disable`),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("[Task65.3] Webhook in-list removal and its recovery", () => {
+  function removalPayload(overrides: Record<string, unknown> = {}) {
+    return {
+      revisionId: "revision-next",
+      version: 4,
+      revisionSequence: 3,
+      status: "active",
+      publishedFromRevisionId: ACTIVE_REVISION,
+      publishedFromVersion: 3,
+      ...overrides,
+    };
+  }
+
+  /** The next inventory read answers without the removed definition. */
+  function inventoryWithoutRemoved() {
+    return listPayload({
+      items: [],
+      total: 0,
+    });
+  }
+
+  it("removes one definition from its row and states what the removal keeps", async () => {
+    let inventoryRead = 0;
+    const { calls } = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "DELETE" &&
+        call.url ===
+          `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks/${WEBHOOK_ID}`
+      ) {
+        return jsonResponse(removalPayload());
+      }
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        inventoryRead += 1;
+        return jsonResponse(
+          inventoryRead === 1 ? listPayload() : inventoryWithoutRemoved(),
+        );
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications");
+    const row = await waitFor(() => {
+      const element = document.getElementById(
+        `notification-definition-${WEBHOOK_ID}`,
+      );
+      if (element === null) throw new Error("row is not rendered yet");
+      return element;
+    });
+    await userEvent.click(within(row).getByRole("button", { name: "删除" }));
+    // A destructive confirmation is the shared alert dialog.
+    const card = await screen.findByRole("alertdialog");
+    expect(within(card).getByText(WEBHOOK_ID)).toBeVisible();
+    // The confirmation states exactly what a removal keeps.
+    expect(
+      within(card).getByText(/停止生成新的通知；已有投递记录仍可查看/),
+    ).toBeVisible();
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+
+    await userEvent.click(
+      within(card).getByRole("button", { name: "确认删除" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const writes = calls.filter((call) => call.method !== "GET");
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.url).toBe(
+      `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks/${WEBHOOK_ID}`,
+    );
+    expect(writes[0]?.body).toMatchObject({ expectedVersion: 3 });
+    // The known result is stated once and the list is read again.
+    expect(await screen.findByText(`已删除「${WEBHOOK_ID}」`)).toBeVisible();
+    expect(inventoryRead).toBeGreaterThan(1);
+    // A removal is not a notification: no test, delivery or media command.
+    expect(
+      calls.filter(
+        (call) =>
+          call.method !== "GET" &&
+          !call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}`),
+      ),
+    ).toEqual([]);
+    await waitFor(() =>
+      expect(screen.getByText("还没有 Webhook 定义。")).toBeVisible(),
+    );
+    expect(
+      document
+        .getElementById("notification-definitions-background")
+        ?.contains(document.activeElement),
+    ).toBe(true);
+  });
+
+  it("keeps the card open and applies nothing when the configuration already moved", async () => {
+    let inventoryRead = 0;
+    const { calls } = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/webhooks/${WEBHOOK_ID}/disable`)
+      ) {
+        return jsonResponse(
+          {
+            error: {
+              code: "configuration_version_conflict",
+              message: "the displayed configuration is stale",
+              details: {
+                durableState: "active_preserved",
+                sideEffects: "none",
+              },
+            },
+          },
+          409,
+        );
+      }
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        inventoryRead += 1;
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications");
+    const row = await waitFor(() => {
+      const element = document.getElementById(
+        `notification-definition-${WEBHOOK_ID}`,
+      );
+      if (element === null) throw new Error("row is not rendered yet");
+      return element;
+    });
+    await userEvent.click(within(row).getByRole("button", { name: "停用" }));
+    const card = await dialog();
+    await userEvent.click(
+      within(card).getByRole("button", { name: "确认停用" }),
+    );
+    // The card stays, says the change did not apply and names the next step.
+    expect(
+      await within(card).findByText(/配置已被更新，本次未应用/),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+    expect(
+      calls.filter(
+        (call) => call.method !== "GET" && call.url.endsWith("/disable"),
+      ),
+    ).toHaveLength(1);
+    const readsBefore = inventoryRead;
+    await userEvent.click(within(card).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Leaving the refused card writes nothing and re-reads nothing by itself.
+    expect(
+      calls.filter(
+        (call) => call.method !== "GET" && call.url.endsWith("/disable"),
+      ),
+    ).toHaveLength(1);
+    expect(inventoryRead).toBe(readsBefore);
+  });
+
+  it("has no direct enable or disable command on the definition card", async () => {
+    const { calls } = recordingFetch((call) =>
+      call.url === "/api/auth/principal"
+        ? jsonResponse({ principal_id: "notification-admin" })
+        : undefined,
+    );
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/webhooks/${WEBHOOK_ID}`);
+    const card = await dialog();
+    expect(within(card).queryByRole("button", { name: "启用定义" })).toBeNull();
+    expect(within(card).queryByRole("button", { name: "停用定义" })).toBeNull();
+    // The read-only and independent entries stay available.
+    expect(within(card).getByRole("button", { name: "关闭" })).toBeVisible();
+    expect(within(card).getByText("定义内动作")).toBeVisible();
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+  });
+});
+
+describe("[Task65.3] confirmation submission rhythm and receipt", () => {
+  function nextRevision(overrides: Record<string, unknown> = {}) {
+    return {
+      revisionId: "revision-next",
+      version: 4,
+      revisionSequence: 3,
+      status: "active",
+      publishedFromRevisionId: ACTIVE_REVISION,
+      publishedFromVersion: 3,
+      object: { id: WEBHOOK_ID, enabled: true },
+      ...overrides,
+    };
+  }
+
+  async function openRow() {
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications");
+    return waitFor(() => {
+      const element = document.getElementById(
+        `notification-definition-${WEBHOOK_ID}`,
+      );
+      if (element === null) throw new Error("row is not rendered yet");
+      return element;
+    });
+  }
+
+  it("shows no progress for the first half second and then only on the confirm button", async () => {
+    let releaseHeldResponse!: () => void;
+    const heldResponseGate = new Promise<void>((resolve) => {
+      releaseHeldResponse = resolve;
+    });
+    const { calls } = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/webhooks/${WEBHOOK_ID}/disable`)
+      ) {
+        return heldResponseGate.then(() =>
+          jsonResponse(
+            nextRevision({ object: { id: WEBHOOK_ID, enabled: false } }),
+          ),
+        );
+      }
+      return undefined;
+    });
+    const row = await openRow();
+    await userEvent.click(within(row).getByRole("button", { name: "停用" }));
+    const card = await dialog();
+    const confirm = within(card).getByRole("button", { name: "确认停用" });
+    await userEvent.click(confirm);
+    // The silent half second paints nothing at all.
+    expect(confirm.getAttribute("aria-busy")).toBeNull();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    // After the reveal only the main button carries the spinner and its words.
+    const inFlight = await waitFor(() => {
+      const element = card.querySelector<HTMLElement>(
+        "button[aria-label='正在停用']",
+      );
+      if (element === null) throw new Error("progress was not revealed yet");
+      return element;
+    });
+    expect(inFlight.getAttribute("aria-busy")).toBe("true");
+    expect(
+      within(card)
+        .getByRole("button", { name: "取消" })
+        .getAttribute("aria-busy"),
+    ).toBeNull();
+    expect(
+      calls.filter(
+        (call) => call.method !== "GET" && call.url.endsWith("/disable"),
+      ),
+    ).toHaveLength(1);
+    releaseHeldResponse();
+  });
+
+  it("reconciles a lost toggle reply by its own request and never repeats the write", async () => {
+    let writes = 0;
+    let reconcileReads = 0;
+    const { calls } = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/webhooks/${WEBHOOK_ID}/disable`)
+      ) {
+        writes += 1;
+        return jsonResponse(
+          nextRevision({ object: { id: WEBHOOK_ID, enabled: false } }),
+          503,
+        );
+      }
+      if (call.url.startsWith("/api/system/settings/reconcile")) {
+        reconcileReads += 1;
+        return jsonResponse({
+          state: "COMMITTED",
+          committed: true,
+          submissionId: new URL(call.url, "http://localhost").searchParams.get(
+            "submissionId",
+          ),
+          committedRevisionId: "revision-next",
+          committedRevisionVersion: 4,
+          nextAction: "this exact submission published",
+          sideEffects: "none",
+          webhookReceipt: {
+            action: "disable",
+            objectId: WEBHOOK_ID,
+            sourceId: null,
+            baselineRevisionId: ACTIVE_REVISION,
+            baselineVersion: 3,
+            code: null,
+          },
+        });
+      }
+      return undefined;
+    });
+    const row = await openRow();
+    await userEvent.click(within(row).getByRole("button", { name: "停用" }));
+    const card = await dialog();
+    await userEvent.click(
+      within(card).getByRole("button", { name: "确认停用" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), {
+      timeout: 6_000,
+    });
+    expect(writes).toBe(1);
+    expect(reconcileReads).toBeGreaterThanOrEqual(1);
+    // The read names the exact retained request; no second write is sent.
+    expect(
+      calls.filter(
+        (call) => call.method !== "GET" && call.url.endsWith("/disable"),
+      ),
+    ).toHaveLength(1);
+    expect(await screen.findByText(`「${WEBHOOK_ID}」已停用`)).toBeVisible();
+  });
+
+  it("closes with the timeout statement and only reads when nothing confirmed the request", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let writes = 0;
+    const { calls } = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/webhooks/${WEBHOOK_ID}/disable`)
+      ) {
+        writes += 1;
+        return new Promise<Response>(() => {});
+      }
+      if (call.url.startsWith("/api/system/settings/reconcile")) {
+        return jsonResponse({ state: "UNRESOLVED", committed: false });
+      }
+      return undefined;
+    });
+    const row = await openRow();
+    await userEvent.click(within(row).getByRole("button", { name: "停用" }));
+    const card = await dialog();
+    await userEvent.click(
+      within(card).getByRole("button", { name: "确认停用" }),
+    );
+    // Eight seconds without a confirmed answer closes the card with the one
+    // timeout statement; the already sent write is not cancelled or repeated.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9_000);
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("操作超时，请以实际页面为准")).toBeVisible();
+    expect(writes).toBe(1);
+    const readsAfterClose = calls.filter((call) =>
+      call.url.startsWith("/api/system/settings/reconcile"),
+    ).length;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+    });
+    // Nothing reads an old receipt after the timeout closed the card.
+    expect(
+      calls.filter((call) =>
+        call.url.startsWith("/api/system/settings/reconcile"),
+      ),
+    ).toHaveLength(readsAfterClose);
+    expect(
+      calls.filter(
+        (call) => call.method !== "GET" && call.url.endsWith("/disable"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("sends nothing when the browser cannot retain the request identity", async () => {
+    const { calls } = recordingFetch((call) =>
+      call.url === "/api/auth/principal"
+        ? jsonResponse({ principal_id: "notification-admin" })
+        : undefined,
+    );
+    const row = await openRow();
+    await userEvent.click(within(row).getByRole("button", { name: "停用" }));
+    const card = await dialog();
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("storage unavailable");
+      });
+    try {
+      await userEvent.click(
+        within(card).getByRole("button", { name: "确认停用" }),
+      );
+      expect(
+        await within(card).findByText(/无法保存这次的核对信息，本次未提交/),
+      ).toBeVisible();
+      expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+    } finally {
+      setItem.mockRestore();
+    }
   });
 });

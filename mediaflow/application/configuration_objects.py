@@ -914,6 +914,7 @@ class ConfigurationObjectService:
                 enabled=action == "enable",
                 expected_version=expected_version,
                 actor=actor,
+                audit_metadata=audit_metadata,
             )
         if value is None and not delete:
             raise ValueError("configuration object update requires an object")
@@ -3344,6 +3345,7 @@ class ConfigurationObjectService:
         enabled: bool,
         expected_version: int,
         actor: str,
+        audit_metadata: Mapping[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Enable or disable a managed configuration object in the candidate Draft only."""
 
@@ -3377,6 +3379,7 @@ class ConfigurationObjectService:
             expected_version=expected_version,
             actor=actor,
             audit_action="enable" if enabled else "disable",
+            audit_metadata=audit_metadata,
         )
 
     # --- delegates for existing named helpers ---

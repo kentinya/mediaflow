@@ -6000,6 +6000,7 @@ export async function createWebhookDefinition(
         copySourceId: null,
         copyNewId: null,
         expectedEnabled: null,
+        expectedRemoved: false,
       }),
     fetchImpl,
   );
@@ -6045,6 +6046,7 @@ export async function saveWebhookDefinition(
         copySourceId: null,
         copyNewId: null,
         expectedEnabled: null,
+        expectedRemoved: false,
       }),
     fetchImpl,
   );
@@ -6117,6 +6119,7 @@ export async function copyWebhookDefinition(
         copyNewId: requestedNewId,
         // The managed copy stores and publishes a new, disabled definition.
         expectedEnabled: false,
+        expectedRemoved: false,
       }),
     fetchImpl,
   );
@@ -6127,6 +6130,8 @@ export interface SetWebhookDefinitionEnabledOptions {
   readonly webhookId: string;
   readonly expectedVersion: number;
   readonly enabled: boolean;
+  /** The operator request identity a lost response is reconciled by. */
+  readonly submissionId?: string;
 }
 
 export async function setWebhookDefinitionEnabled(
@@ -6144,7 +6149,12 @@ export async function setWebhookDefinitionEnabled(
     token,
     "POST",
     `/api/configuration/revisions/${encodeURIComponent(options.revisionId)}/objects/webhooks/${encodeURIComponent(options.webhookId)}/${options.enabled ? "enable" : "disable"}`,
-    { expectedVersion: options.expectedVersion },
+    {
+      expectedVersion: options.expectedVersion,
+      ...(options.submissionId === undefined
+        ? {}
+        : { submissionId: options.submissionId }),
+    },
     (payload) =>
       normalizeWebhookDefinitionMutation(payload, {
         revisionId: options.revisionId,
@@ -6154,6 +6164,58 @@ export async function setWebhookDefinitionEnabled(
         copySourceId: null,
         copyNewId: null,
         expectedEnabled: options.enabled,
+        expectedRemoved: false,
+      }),
+    fetchImpl,
+  );
+}
+
+export interface DeleteWebhookDefinitionOptions {
+  readonly revisionId: string;
+  readonly webhookId: string;
+  readonly expectedVersion: number;
+  /** The operator request identity a lost response is reconciled by. */
+  readonly submissionId?: string;
+}
+
+/**
+ * Remove one Webhook definition from the published configuration.
+ *
+ * The command publishes the remaining document as the new immutable Active;
+ * it never touches a stored delivery, its receiver identity or its recorded
+ * effects, and it creates no notification and no media work.
+ */
+export async function deleteWebhookDefinition(
+  token: string | null,
+  options: DeleteWebhookDefinitionOptions,
+  fetchImpl: FetchLike = fetch,
+): Promise<AutomationMutationResult<WebhookDefinitionMutationModel>> {
+  if (
+    !isSafeIdentifier(options.revisionId) ||
+    !isSafeIdentifier(options.webhookId)
+  ) {
+    return { ok: false, status: 400, code: "invalid_request" };
+  }
+  return submitAutomationMutation(
+    token,
+    "DELETE",
+    `/api/configuration/revisions/${encodeURIComponent(options.revisionId)}/objects/webhooks/${encodeURIComponent(options.webhookId)}`,
+    {
+      expectedVersion: options.expectedVersion,
+      ...(options.submissionId === undefined
+        ? {}
+        : { submissionId: options.submissionId }),
+    },
+    (payload) =>
+      normalizeWebhookDefinitionMutation(payload, {
+        revisionId: options.revisionId,
+        expectedVersion: options.expectedVersion,
+        documentField: "object",
+        expectedId: options.webhookId,
+        copySourceId: null,
+        copyNewId: null,
+        expectedEnabled: null,
+        expectedRemoved: true,
       }),
     fetchImpl,
   );

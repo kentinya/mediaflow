@@ -5144,8 +5144,10 @@ function webhookActions(state, token, webhookId = NOTIFICATION_WEBHOOK_ID) {
         ? null
         : "the connected API principal cannot manage Webhook Definitions (required permission: manage_configuration)",
       path: `${editPath}/enable`,
-      durableOutcome: "the definition is enabled in the new Active snapshot",
-      nextAction: "test the current form, then apply the enabled definition",
+      requiresConfirmation: true,
+      durableOutcome:
+        "the definition is enabled in the new Active snapshot; no notification is sent",
+      nextAction: "review the published state; the change is already effective",
     }),
     disable: notificationAction({
       available: manage,
@@ -5153,8 +5155,22 @@ function webhookActions(state, token, webhookId = NOTIFICATION_WEBHOOK_ID) {
         ? null
         : "the connected API principal cannot manage Webhook Definitions (required permission: manage_configuration)",
       path: `${editPath}/disable`,
-      durableOutcome: "the definition is disabled in the new Active snapshot",
-      nextAction: "apply the disabled definition",
+      requiresConfirmation: true,
+      durableOutcome:
+        "the definition is disabled in the new Active snapshot; no notification is sent",
+      nextAction: "review the published state; the change is already effective",
+    }),
+    delete: notificationAction({
+      available: manage,
+      reason: manage
+        ? null
+        : "the connected API principal cannot manage Webhook Definitions (required permission: manage_configuration)",
+      method: "DELETE",
+      path: editPath,
+      requiresConfirmation: true,
+      durableOutcome:
+        "the definition leaves the new Active snapshot; stored deliveries are retained",
+      nextAction: "review the current Webhook list",
     }),
   };
 }
