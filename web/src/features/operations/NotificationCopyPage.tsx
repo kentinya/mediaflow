@@ -63,7 +63,9 @@ import {
   NotificationSaveChecked,
   NOTIFICATION_SAVE_REVIEW_CHECK_ID,
   notificationSaveConflictFeedback,
+  notificationSavePreflightFailure,
   notificationSaveSignInFeedback,
+  type NotificationSaveReviewFeedback,
   type NotificationSaveReviewState,
   useLastSuccessfulRead,
   useNotificationCardGuard,
@@ -143,6 +145,8 @@ export function NotificationCopyPage() {
   const [checkRequired, setCheckRequired] = useState(false);
   const [saveReview, setSaveReview] =
     useState<NotificationSaveReviewState>(null);
+  const [saveFailure, setSaveFailure] =
+    useState<NotificationSaveReviewFeedback | null>(null);
   const [saveChecked, setSaveChecked] = useState(false);
   const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -432,6 +436,7 @@ export function NotificationCopyPage() {
       return;
     }
     setSaveChecked(false);
+    setSaveFailure(null);
     setShowIssues(true);
     setTouched((previous) => new Set([...previous, ...ALL_FORM_FIELDS]));
     if (issues.length > 0) {
@@ -465,14 +470,10 @@ export function NotificationCopyPage() {
       });
       return;
     }
+    setNotice(null);
     const submissionId = newNotificationSubmissionId();
     if (submissionId === null) {
-      setNotice({
-        tone: "error",
-        title: "本次未提交",
-        message:
-          "浏览器无法生成这次复制的请求身份，本次未提交，也没有写入。请更新浏览器后重试。",
-      });
+      setSaveFailure(notificationSavePreflightFailure("identity"));
       return;
     }
     const pending: PendingNotificationApply = {
@@ -484,19 +485,13 @@ export function NotificationCopyPage() {
       sourceWebhookId: definition.document.id,
     };
     if (!retainNotificationApply(principalId, applyScope, pending)) {
-      setNotice({
-        tone: "error",
-        title: "本次未提交",
-        message:
-          "浏览器无法保存这次复制的核对信息，本次复制未提交，也没有写入。输入已保留；恢复后可再次保存。",
-      });
+      setSaveFailure(notificationSavePreflightFailure("storage"));
       return;
     }
     const submittedValues = { ...form, enabled: false };
     const submittedBaseline = baseline;
     const sourceId = definition.document.id;
     const generation = authStore.getGeneration();
-    setNotice(null);
     setSaving(false);
     setLocked(true);
     submissionRef.current = startNotificationSubmission({
@@ -596,12 +591,15 @@ export function NotificationCopyPage() {
           setSaveReview(notificationSaveConflictFeedback);
           return;
         }
+        const failure = notificationPublicationFailure(result.code);
+        if (failure !== null) {
+          setSaveFailure({ title: "本次未保存", message: failure });
+          return;
+        }
         setNotice({
           tone: "error",
           title: "本次未保存",
-          message:
-            notificationPublicationFailure(result.code) ??
-            "复制没有发布，输入已保留。请修正后重新保存。",
+          message: "复制没有发布，输入已保留。请修正后重新保存。",
         });
       },
     });
@@ -886,9 +884,15 @@ export function NotificationCopyPage() {
           )}
         {canCopy && (
           <NotificationSaveReview
-            feedback={saveReview}
+            feedback={saveReview ?? saveFailure}
             checking={checking}
-            onDismiss={() => setSaveReview("dismissed")}
+            returnFocusId={
+              saveReview === null ? "notification-copy-save" : undefined
+            }
+            onDismiss={() => {
+              if (saveReview === null) setSaveFailure(null);
+              else setSaveReview("dismissed");
+            }}
           />
         )}
         {saveChecked && (

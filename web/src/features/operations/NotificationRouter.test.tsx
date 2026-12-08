@@ -1531,11 +1531,64 @@ describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
       );
       await userEvent.click(view.getAllByRole("checkbox")[0]);
       await userEvent.click(view.getByRole("button", { name: "保存" }));
-      expect(await view.findByText(/本次创建未提交，也没有写入/)).toBeVisible();
+      const feedback = within(await view.findByRole("alert"));
+      expect(feedback.getByText("本次未提交，没有写入")).toBeVisible();
+      expect(
+        feedback.getByText(/恢复此站点的会话存储后，再保存/),
+      ).toBeVisible();
       expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
     } finally {
       setItem.mockRestore();
     }
+  });
+
+  it("shows deployment recovery when the edited candidate cannot load", async () => {
+    const { calls } = recordingFetch((call) => {
+      if (
+        call.method === "PUT" &&
+        call.url ===
+          `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks/${WEBHOOK_ID}`
+      ) {
+        return jsonResponse(
+          {
+            error: {
+              code: "webhook_runtime_failed",
+              details: {
+                durableState: "active_preserved",
+                sideEffects: "none",
+              },
+            },
+          },
+          503,
+        );
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    const address = await view.findByLabelText("HTTPS 接收地址");
+    const receiver = "https://example.invalid/hooks/candidate";
+    await userEvent.clear(address);
+    await userEvent.type(address, receiver);
+    const save = view.getByRole("button", { name: "保存" });
+    await userEvent.click(save);
+
+    const feedback = within(await view.findByRole("alert"));
+    expect(feedback.getByText("本次未保存")).toBeVisible();
+    expect(
+      feedback.getByText(/候选配置未能载入，原配置仍生效。.*恢复配置运行状态/),
+    ).toBeVisible();
+    expect(address).toHaveValue(receiver);
+    const close = feedback.getByRole("button", { name: "关闭提示" });
+    expect(close).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(view.queryByRole("alert")).not.toBeInTheDocument();
+    expect(save).toHaveFocus();
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
+    expect(
+      calls.filter((call) => call.url.includes("/reconcile")),
+    ).toHaveLength(0);
   });
 
   it("times out a lost creation receipt without a jump or a second write", async () => {

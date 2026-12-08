@@ -1,5 +1,10 @@
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
 import {
   expect,
   test,
@@ -8847,6 +8852,269 @@ async function openNewWebhook(page: Page, id: string) {
   await form.getByRole("checkbox").first().check();
   return form;
 }
+
+async function startWebhookRollbackHarness(request: APIRequestContext) {
+  const root = resolve(process.cwd(), "..");
+  const python = join(root, ".venv", "bin", "python");
+  const dir = await mkdtemp(join(tmpdir(), "mediaflow-webhook-rollback-"));
+  const database = join(dir, "operations.sqlite3");
+  const port = "4218";
+  const base = `http://127.0.0.1:${port}`;
+  const server = spawn(
+    python,
+    [
+      join(root, "scripts", "operations_inventory_harness.py"),
+      "--port",
+      port,
+      "--database",
+      database,
+    ],
+    { cwd: root, stdio: ["ignore", "ignore", "inherit"] },
+  );
+  const exited = once(server, "exit");
+  const executeSql = (sql: string) =>
+    promisify(execFile)(python, [
+      "-c",
+      "import sqlite3, sys; sqlite3.connect(sys.argv[1]).execute(sys.argv[2])",
+      database,
+      sql,
+    ]);
+  const close = async () => {
+    server.kill();
+    await exited;
+    await rm(dir, { recursive: true, force: true });
+  };
+  try {
+    await expect
+      .poll(async () => {
+        try {
+          return (await request.get(`${base}/__harness__/health`)).ok();
+        } catch {
+          return false;
+        }
+      })
+      .toBe(true);
+    return { base, executeSql, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+test.describe("Webhook save failure recovery", () => {
+  let harness: Awaited<ReturnType<typeof startWebhookRollbackHarness>>;
+  test.beforeAll(async ({ request }) => {
+    harness = await startWebhookRollbackHarness(request);
+  });
+  test.afterAll(async () => {
+    await harness?.close();
+  });
+
+  for (const { mode, rollback, scheme, short } of [
+    { mode: "new", rollback: false, scheme: "dark", short: true },
+    { mode: "new", rollback: true, scheme: "light", short: false },
+    { mode: "edit", rollback: false, scheme: "light", short: false },
+    { mode: "edit", rollback: true, scheme: "dark", short: false },
+    { mode: "copy", rollback: false, scheme: "dark", short: false },
+    { mode: "copy", rollback: true, scheme: "light", short: true },
+  ] as const) {
+    const failure = rollback ? "SQLite rollback" : "session storage refusal";
+    test(`[Task65.2] ${mode} shows ${failure} at the scroll end in ${scheme} ${short ? "short" : "narrow"} view`, async ({
+      page,
+    }, testInfo) => {
+      const { base, executeSql } = harness;
+      const source = "operations-webhook";
+      const target =
+        mode === "edit"
+          ? source
+          : `save-recovery-${mode}-${rollback ? "db" : "browser"}`;
+      const read = async (path: string) => {
+        const response = await page.request.get(`${base}${path}`, {
+          headers: WEBHOOK_ADMIN,
+        });
+        expect(response.ok()).toBe(true);
+        return response.json();
+      };
+      const inventory = () => read(WEBHOOK_LIST);
+      const definition = async (id: string) =>
+        (await read(`${WEBHOOK_LIST}/${id}`)).webhook;
+
+      await page.goto(base);
+      await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+      await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+      await page.goto(`${base}/configuration`);
+      await page.getByRole("button", { name: "外观设置", exact: true }).click();
+      await page
+        .getByRole("radio", {
+          name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+        })
+        .check();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-appearance-scheme",
+        scheme,
+      );
+      await page.setViewportSize(
+        short ? { width: 1280, height: 380 } : { width: 390, height: 520 },
+      );
+      await enterWebhooks(page);
+
+      if (mode === "new") {
+        await openNewWebhook(page, target);
+      } else {
+        await webhookRow(page, source)
+          .getByRole("link", {
+            name: mode === "edit" ? "编辑定义" : "复制",
+            exact: true,
+          })
+          .click();
+      }
+      const title =
+        mode === "new"
+          ? "新建 Webhook"
+          : `${mode === "edit" ? "编辑" : "复制"} Webhook ${source}`;
+      const card = page.getByRole("dialog", { name: title });
+      const save = card.getByRole("button", { name: "保存", exact: true });
+      const identifier = card.getByLabel("标识符");
+      const address = card.getByLabel("HTTPS 接收地址");
+      const attempts = card.getByLabel("最大尝试次数", { exact: true });
+      const receiver = `https://example.invalid/hooks/${target}-${rollback ? "db" : "browser"}`;
+      if (mode === "copy") await identifier.fill(target);
+      await address.fill(receiver);
+      await card.locator("summary", { hasText: "超时与重试" }).click();
+      await attempts.fill("7");
+      const scroll = card.locator(".mf-notification-form-scroll");
+      await scroll.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      const offset = await webhookFormScrollTop(card);
+      expect(offset).toBeGreaterThan(0);
+      await expect(card.getByLabel("最大重试间隔（秒）")).toBeInViewport({
+        ratio: 1,
+      });
+
+      const before = await inventory();
+      const sourceBefore = await definition(source);
+      const path = `${webhookObjects(before.activeConfiguration)}${mode === "new" ? "" : `/${source}${mode === "copy" ? "/copy" : ""}`}`;
+      const method = mode === "edit" ? "PUT" : "POST";
+      const calls = recordApiCalls(page);
+      const writes = () => calls.filter((call) => call.method !== "GET");
+      const saveReply = () =>
+        page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === path &&
+            response.request().method() === method,
+        );
+      const restoreSql = "DROP TRIGGER IF EXISTS fail_webhook_activation";
+      const restoreStorage = rollback
+        ? null
+        : await page.evaluateHandle(() => {
+            const set = Storage.prototype.setItem;
+            Storage.prototype.setItem = function (key, value) {
+              if (
+                this === sessionStorage &&
+                key.startsWith("mediaflow.notification.apply-pending:")
+              ) {
+                throw new DOMException("fixture quota", "QuotaExceededError");
+              }
+              set.call(this, key, value);
+            };
+            return () => {
+              Storage.prototype.setItem = set;
+            };
+          });
+      try {
+        if (rollback) {
+          await executeSql(`
+            CREATE TRIGGER fail_webhook_activation
+            BEFORE INSERT ON configuration_change_audits
+            WHEN NEW.action = 'activate'
+            BEGIN SELECT RAISE(ABORT, 'fixture activation audit failure'); END
+          `);
+        }
+        const pending = rollback ? saveReply() : null;
+        await save.click();
+        if (pending !== null) {
+          const refused = await pending;
+          expect(refused.status()).toBe(503);
+          expect(await refused.json()).toMatchObject({
+            error: {
+              code: "webhook_persistence_failed",
+              details: { durableState: "active_preserved" },
+            },
+          });
+        }
+        const feedback = card.getByRole("alert").filter({
+          hasText: rollback ? "本次未保存" : "本次未提交，没有写入",
+        });
+        const detail = feedback.getByText(
+          rollback
+            ? /配置写入已回滚，原配置仍生效。.*恢复配置数据库写入/
+            : /浏览器无法保存核对信息。.*恢复此站点的会话存储/,
+        );
+        const close = feedback.getByRole("button", { name: "关闭提示" });
+        await expect(feedback).toHaveCSS("opacity", "1");
+        await expect(feedback).toBeInViewport({ ratio: 1 });
+        await expect(detail).toBeInViewport({ ratio: 1 });
+        await expect(close).toBeFocused();
+        if (!rollback && mode === "edit") {
+          await save.click();
+          await expect(close).toBeFocused();
+        }
+        await expect(identifier).toHaveValue(target);
+        await expect(address).toHaveValue(receiver);
+        await expect(attempts).toHaveValue("7");
+        expect(await webhookFormScrollTop(card)).toBe(offset);
+        const after = await inventory();
+        expect(after.activeConfiguration).toEqual(before.activeConfiguration);
+        expect(after.items).toEqual(before.items);
+        expect(await definition(source)).toEqual(sourceBefore);
+        expect(writes()).toEqual(
+          rollback ? [{ method, path, search: "" }] : [],
+        );
+        await page.screenshot({
+          path: testInfo.outputPath(
+            `${mode}-${rollback ? "rollback" : "preflight"}.png`,
+          ),
+          animations: "disabled",
+        });
+
+        if (rollback) await executeSql(restoreSql);
+        else await restoreStorage!.evaluate((restore) => restore());
+        await page.keyboard.press("Enter");
+        await expect(feedback).toHaveCount(0);
+        await expect(
+          card.getByRole("button", { name: "核对当前配置", exact: true }),
+        ).toHaveCount(0);
+        await expect(save).toBeFocused();
+        expect(await webhookFormScrollTop(card)).toBe(offset);
+        expect(writes()).toHaveLength(rollback ? 1 : 0);
+
+        const accepted = saveReply();
+        await page.keyboard.press("Enter");
+        expect((await accepted).status()).toBe(200);
+        await expect(card).toHaveCount(0);
+        await expect(webhookRow(page, target)).toBeVisible();
+        expect((await inventory()).activeConfiguration.revisionId).not.toBe(
+          before.activeConfiguration.revisionId,
+        );
+        expect(await definition(target)).toMatchObject({
+          url: receiver,
+          maxAttempts: 7,
+        });
+        expect(writes()).toEqual(
+          Array.from({ length: rollback ? 2 : 1 }, () => ({
+            method,
+            path,
+            search: "",
+          })),
+        );
+      } finally {
+        if (rollback) await executeSql(restoreSql);
+        else await restoreStorage!.dispose();
+      }
+    });
+  }
+});
 
 interface WebhookSaveMotion {
   progress?: number;

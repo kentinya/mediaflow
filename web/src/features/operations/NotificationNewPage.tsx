@@ -62,7 +62,9 @@ import {
   NotificationSaveChecked,
   NOTIFICATION_SAVE_REVIEW_CHECK_ID,
   notificationSaveConflictFeedback,
+  notificationSavePreflightFailure,
   notificationSaveSignInFeedback,
+  type NotificationSaveReviewFeedback,
   type NotificationSaveReviewState,
   useLastSuccessfulRead,
   useNotificationCardGuard,
@@ -145,6 +147,8 @@ export function NotificationNewPage() {
   const [checkRequired, setCheckRequired] = useState(false);
   const [saveReview, setSaveReview] =
     useState<NotificationSaveReviewState>(null);
+  const [saveFailure, setSaveFailure] =
+    useState<NotificationSaveReviewFeedback | null>(null);
   const [saveChecked, setSaveChecked] = useState(false);
   const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -526,6 +530,7 @@ export function NotificationNewPage() {
       return;
     }
     setSaveChecked(false);
+    setSaveFailure(null);
     setShowIssues(true);
     setTouched((previous) => new Set([...previous, ...ALL_FORM_FIELDS, "id"]));
     if (issues.length > 0 || invalidIdentifier || identifier.length === 0) {
@@ -537,11 +542,10 @@ export function NotificationNewPage() {
       );
       return;
     }
+    setError(null);
     const submissionId = newNotificationSubmissionId();
     if (submissionId === null) {
-      setError(
-        "浏览器无法生成这次创建的请求身份，本次未提交，也没有写入。请更新浏览器后重试。",
-      );
+      setSaveFailure(notificationSavePreflightFailure("identity"));
       return;
     }
     const pending: PendingNotificationApply = {
@@ -560,13 +564,10 @@ export function NotificationNewPage() {
       )
     ) {
       // A request whose receipt could never be reconciled is not sent at all.
-      setError(
-        "浏览器无法保存这次创建的核对信息，本次创建未提交，也没有写入。输入已保留；恢复后可再次保存。",
-      );
+      setSaveFailure(notificationSavePreflightFailure("storage"));
       return;
     }
     const generation = authStore.getGeneration();
-    setError(null);
     setSaving(false);
     setLocked(true);
     submissionRef.current = startNotificationSubmission({
@@ -644,10 +645,12 @@ export function NotificationNewPage() {
           setSaveReview(notificationSaveConflictFeedback);
           return;
         }
-        setError(
-          notificationPublicationFailure(result.code) ??
-            "定义没有发布，输入已保留。请修正后重新保存。",
-        );
+        const failure = notificationPublicationFailure(result.code);
+        if (failure !== null) {
+          setSaveFailure({ title: "本次未保存", message: failure });
+          return;
+        }
+        setError("定义没有发布，输入已保留。请修正后重新保存。");
       },
     });
   };
@@ -922,9 +925,15 @@ export function NotificationNewPage() {
         )}
         {createReady && (
           <NotificationSaveReview
-            feedback={saveReview}
+            feedback={saveReview ?? saveFailure}
             checking={checking}
-            onDismiss={() => setSaveReview("dismissed")}
+            returnFocusId={
+              saveReview === null ? "notification-new-save" : undefined
+            }
+            onDismiss={() => {
+              if (saveReview === null) setSaveFailure(null);
+              else setSaveReview("dismissed");
+            }}
           />
         )}
         {saveChecked && (

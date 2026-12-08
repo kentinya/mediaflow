@@ -147,10 +147,10 @@ export async function readNotificationApply(
 
 export function notificationPublicationFailure(code: string): string | null {
   if (code === "webhook_persistence_failed") {
-    return "配置写入已回滚，输入已保留。请在部署端恢复配置数据库写入，再保存。";
+    return "配置写入已回滚，原配置仍生效。请在部署端恢复配置数据库写入，再保存。";
   }
   if (code === "webhook_runtime_failed") {
-    return "候选配置未能载入，输入已保留。请在部署端恢复配置运行状态，再保存。";
+    return "候选配置未能载入，原配置仍生效。请在部署端恢复配置运行状态，再保存。";
   }
   return null;
 }

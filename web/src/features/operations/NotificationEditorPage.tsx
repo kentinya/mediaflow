@@ -61,7 +61,9 @@ import {
   NotificationSaveChecked,
   NOTIFICATION_SAVE_REVIEW_CHECK_ID,
   notificationSaveConflictFeedback,
+  notificationSavePreflightFailure,
   notificationSaveSignInFeedback,
+  type NotificationSaveReviewFeedback,
   type NotificationSaveReviewState,
   useLastSuccessfulRead,
   useNotificationCardGuard,
@@ -141,6 +143,8 @@ export function NotificationEditorPage() {
   const [checkRequired, setCheckRequired] = useState(false);
   const [saveReview, setSaveReview] =
     useState<NotificationSaveReviewState>(null);
+  const [saveFailure, setSaveFailure] =
+    useState<NotificationSaveReviewFeedback | null>(null);
   const [saveChecked, setSaveChecked] = useState(false);
   const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -647,6 +651,7 @@ export function NotificationEditorPage() {
     }
     if (!dirty) return;
     setSaveChecked(false);
+    setSaveFailure(null);
     setShowIssues(true);
     setTouched(new Set(ALL_FORM_FIELDS));
     if (issues.length > 0) {
@@ -654,11 +659,10 @@ export function NotificationEditorPage() {
       setError("请修正标有说明的字段后再保存。");
       return;
     }
+    setError(null);
     const submissionId = newNotificationSubmissionId();
     if (submissionId === null) {
-      setError(
-        "浏览器无法生成这次保存的请求身份，本次未提交，也没有写入。请更新浏览器后重试。",
-      );
+      setSaveFailure(notificationSavePreflightFailure("identity"));
       return;
     }
     const values = canonicalWebhookForm(currentForm);
@@ -671,14 +675,11 @@ export function NotificationEditorPage() {
       sourceWebhookId: null,
     };
     if (!retainNotificationApply(principalId, applyScope, pending)) {
-      setError(
-        "浏览器无法保存这次保存的核对信息，本次未提交，也没有写入。输入已保留；恢复后可再次保存。",
-      );
+      setSaveFailure(notificationSavePreflightFailure("storage"));
       return;
     }
     const submittedBaseline = baseline;
     const generation = authStore.getGeneration();
-    setError(null);
     setSavedNotice(null);
     setSaving(false);
     setLocked(true);
@@ -761,10 +762,12 @@ export function NotificationEditorPage() {
           setSaveReview(notificationSaveConflictFeedback);
           return;
         }
-        setError(
-          notificationPublicationFailure(result.code) ??
-            "更改没有发布，输入已保留。请修正后重新保存。",
-        );
+        const failure = notificationPublicationFailure(result.code);
+        if (failure !== null) {
+          setSaveFailure({ title: "本次未保存", message: failure });
+          return;
+        }
+        setError("更改没有发布，输入已保留。请修正后重新保存。");
       },
     });
   };
@@ -1109,9 +1112,13 @@ export function NotificationEditorPage() {
         )}
         {editable && (
           <NotificationSaveReview
-            feedback={saveReview}
+            feedback={saveReview ?? saveFailure}
             checking={checking}
-            onDismiss={() => setSaveReview("dismissed")}
+            returnFocusId={saveReview === null ? SAVE_BUTTON_ID : undefined}
+            onDismiss={() => {
+              if (saveReview === null) setSaveFailure(null);
+              else setSaveReview("dismissed");
+            }}
           />
         )}
         {saveChecked && (

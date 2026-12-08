@@ -40,7 +40,7 @@ export const NOTIFICATION_DISCARD_CONTINUE_ID =
 export const NOTIFICATION_SAVE_REVIEW_CHECK_ID =
   "notification-save-review-check";
 
-interface NotificationSaveReviewFeedback {
+export interface NotificationSaveReviewFeedback {
   readonly title: string;
   readonly message: string;
 }
@@ -59,13 +59,27 @@ export const notificationSaveSignInFeedback: NotificationSaveReviewFeedback = {
   message: "输入已保留，未重发。核对后可再次保存。",
 };
 
+export function notificationSavePreflightFailure(
+  reason: "identity" | "storage",
+): NotificationSaveReviewFeedback {
+  return {
+    title: "本次未提交，没有写入",
+    message:
+      reason === "identity"
+        ? "浏览器无法生成请求身份。请更新浏览器后，再保存。"
+        : "浏览器无法保存核对信息。请恢复此站点的会话存储后，再保存。",
+  };
+}
+
 export function NotificationSaveReview({
   feedback,
   checking,
+  returnFocusId = NOTIFICATION_SAVE_REVIEW_CHECK_ID,
   onDismiss,
 }: {
   readonly feedback: NotificationSaveReviewState;
   readonly checking: boolean;
+  readonly returnFocusId?: string;
   readonly onDismiss: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -92,7 +106,7 @@ export function NotificationSaveReview({
         onClick={() => {
           onDismiss();
           document
-            .getElementById(NOTIFICATION_SAVE_REVIEW_CHECK_ID)
+            .getElementById(returnFocusId)
             ?.focus({ preventScroll: true });
         }}
       >
