@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -19,7 +19,25 @@ Planner / Reviewer: B
 Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f02199a9efe4c2`，
 当时工作区与暂存区干净，规划和激活提交仅变更了 `TASK.md`。
 
-## B 独立复核 — FIX REQUIRED
+## Developer 返工交接 — READY FOR B REVIEW
+
+- 本轮从干净的 `main@9cb0f04cb3123fd2f2993ba12b937e77e1684c1a` 开始。
+  源码候选：`4b9eb3d141e87ac25b52d173ee3c0a2d1aedd6dd`；原 Task Base 不变。
+- 三卡的四个订阅事件在 390×520 保持两列。新建和编辑把「发送签名测试」移到固定底栏，与「取消／保存」同屏，
+  保留原测试请求与结果；复制保持固定停用，无测试按钮，窄窗标识符与密钥上下排，折叠区可滚动查看。
+- 成功、明确移除和未知超时收卡先播放既有 160ms 退场，再回清单显示短提示、读回和回焦；退场期间仍锁定，
+  减动效跳过动画。影院深色 390×520 实测三卡约 0.50 秒显示等待、2.50 秒开始退场、2.67 秒卸载。
+  原 8 秒核对窗口、401 续转及迟到回包不重发保持不变。
+- 受影响验证：真实生产资产 Chromium／Python API／SQLite 的 19 条非稿面回归通过；最终稿面矩阵 6/6（两主题、
+  桌面／390×520／1280×380，共 18 次表单保存）。首轮 23/25，两个失败把窄窗复制的折叠项误要求为首屏可见；
+  参考稿需滚动到该项，修正为验证滚动、键盘展开及固定底栏，复跑矩阵 6/6。两批产品验证墙钟合计 126 秒。
+  Python 通知 37/37、配置对象 70/70、Storage 兼容 5/5；Vitest 115/115。治理、差异、类型、变更文件 ESLint／Prettier、
+  生产构建通过，构建仍有包体积提示。
+- 命令、结果、固定稿与产品截图、连续退出时间记录、源码和产物 SHA-256：
+  `.git/validation-evidence/4b9eb3d141e87ac25b52d173ee3c0a2d1aedd6dd/task65.2-developer/`。
+  窄窗立即打开下一卡时，上一条短提示仍可短暂遮到标题；本轮未调整既有提示寿命。全量 T4、独立视觉确认和打包门禁交 B。
+
+## 上轮 B 独立复核 — FIX REQUIRED
 
 - 已审完整 `208df992d6a939cd8f9aa6da174130508de74b85..42fe26b87e745bd94664c5d7379ed633a7387eb8`。
   `main` 开始干净；`26a3fb248380875957baa89d9c7b9ec0d3d434e5` 到该 HEAD 只变更 `TASK.md`。
