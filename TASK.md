@@ -8,14 +8,16 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: PLANNED
+Status: IN PROGRESS
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 ```
 
-本记录只规划，待用户授权后实施。规划基线为 `main`，工作区与暂存区干净。
+用户已授权激活。Developer 按本 Task 实施，完成受影响测试后交 B 独立评审。
+Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f02199a9efe4c2`，
+工作区与暂存区干净，规划至今仅变更了 `TASK.md`。
 
 ## Goal
 
