@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -18,6 +18,18 @@ Planner / Reviewer: B
 用户已授权激活。Developer 在同一 Task 内返工，完成受影响测试后交 B 独立复核。
 Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f02199a9efe4c2`，
 当时工作区与暂存区干净，规划和激活提交仅变更了 `TASK.md`。
+
+## Developer 跨主题用例返工交接 — READY FOR B REVIEW
+
+- 从干净的 `main@ef4ac97e30c78f24fdccf7b52d2826f3996bef9d` 开始，测试候选
+  `79f241c278a85aa49db6163df450391478231719`。仅修改跨主题用例的通知分支，在「新建 Webhook」
+  对话框内点击「关闭通知卡片」。两主题、九页、关卡及零写断言保留。产品源码和生产资产与
+  `9d2b215675f0c34492cfea3329f758c801a5d08d` 一致。
+- `npm run build`、治理、差异、改动文件 ESLint／Prettier 通过；
+  `npm run test:e2e -- tests/e2e/page-transition.spec.ts:1233 --output=test-results/65-2-theme-close`
+  实测 **1/1**。日志、产物哈希和计时见
+  `.git/validation-evidence/79f241c278a85aa49db6163df450391478231719/task65.2-developer/`。
+  B 复验修正用例并完成剩余 T4 门禁。
 
 ## Developer 三卡显式保存交接 — READY FOR B REVIEW
 
