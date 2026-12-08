@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -32,47 +32,33 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
   `.git/validation-evidence/12e6a740bbb66c7e27be06ca870f013dae16b91e/task65.2-developer/`。
   完整 T4 回归、固定稿终验与打包门禁交 B。
 
-## Developer 等待态返工交接 — READY FOR B REVIEW
-
-- 从干净的 `main@8f9a07e198513fa3a4c6546a49017757a442462b` 开始，源码候选
-  `5c3edaa0cdc4fb1c487275bccbda1d9ec8c3cb55`；Task Base、High／T4 不变。
-- 新建、编辑、复制保存中保留紫底白字和已有键盘焦点，沿用提交锁、0.5／2／8 秒节奏和 Active 读回。
-  无效输入仍禁用保存；发布协议、权限和回执未改。两条旧浏览器用例改查现有字段、折叠设置、
-  底栏签名测试、实际滚动和键盘取消回焦，保留两页签、两主题和零写断言。
-- `npm run build`、Web 类型、改动文件 ESLint／Prettier、治理与差异检查通过。
-  真实 Python／SQLite 生产浏览器定向 **12/12**：两主题 390×520 的三卡静默及转圈帧、
-  连续按键仍各只提交一次、退场读回，并覆盖减动效、无效输入、拒绝修正、对象移除和 8 秒超时。
-  `npm run test:e2e -- tests/e2e/notifications.spec.ts` **11/11**。首轮发现滚动提示尚未收起及
-  Vitest 仍要求原生禁用；更新对应断言后整份通知浏览器回归和该 Vitest 用例复验通过。
-- 截图、命令、日志、构建摘要和计时见
-  `.git/validation-evidence/5c3edaa0cdc4fb1c487275bccbda1d9ec8c3cb55/task65.2-developer/`。
-  受 30% 时间上限，本轮真实浏览器仅跑直接受影响用例，未重跑全部 Task／关联用例；
-  独立视觉、完整 T4 回归与打包门禁交 B。
-
 ## B 独立复核 — FIX REQUIRED
 
-- 完整评审区间 `208df992d6a939cd8f9aa6da174130508de74b85..b04432d573dead828e196b3868022364ca6021ba`；
-  起始 `main` 干净，源码候选 `5c3edaa0cdc4fb1c487275bccbda1d9ec8c3cb55`，其后只改交接文档。
-  历史决定和前轮验收见 `8f9a07e1:TASK.md`。
-- **AC-01：按 Tab 会离开正在保存的按钮。** 正式登录后从侧栏「通知」依次新建、编辑、复制。
-  在影院深色 390×520 窗口中，用 Tab 移到「保存」，按 Enter 后等待真实 API 回执。
-  三张卡刚出现「正在保存」时均已恢复紫底白字、焦点在主按钮；此时再按 Tab，固定稿留在主按钮，
-  产品却将焦点移到等待时不能展开的「超时与重试」。三次各仅发一次写请求，均成功收卡并读回真实 Active。
-- 生产 Chromium／Python API／临时 SQLite 的 Task 与关联回归 **43/43**。治理、完整区间差异检查、Python 静态、
-  Web 类型／lint／格式、生产构建、wheel 安装冒烟及 Docker 运行安全通过。
-- 确认阻塞后停止剩余全量回归：默认浏览器 124 条通过、1 条中止、222 条未运行，未跑到通知用例；
-  更新后的通知浏览器回归 11/11 为 Developer 的结果。Python、Vitest 和 Docker 重启冒烟中止，无完整结论。
-- 证据：`.git/validation-evidence/5c3edaa0cdc4fb1c487275bccbda1d9ec8c3cb55/b-task65.2-review/` 下
-  `paired-keyboard.json`、三卡 Tab 后对照截图及门禁日志。
+- 完整评审区间 `208df992d6a939cd8f9aa6da174130508de74b85..770ea8a7316488a1bb2eaa8d376af86791dce6fa`；
+  起始 `main` 干净，源码候选 `12e6a740bbb66c7e27be06ca870f013dae16b91e`，其后只改交接文档。
+  上轮复核与证据见 `254c8dda:TASK.md`。
+- **上轮已修好。** 正式登录后从「通知」依次新建、编辑、复制，键盘移到「保存」并提交，等待时 Tab／Shift+Tab
+  与固定稿一样留在主按钮；三次各写一次、退场并读回。真实字段拒绝用例也通过，留卡后恢复键盘导航和修正。
+- **AC-01／AC-02：在接收地址里按 Enter 就创建了副本。** 管理员在清单选择某定义的「复制」，修改合法 HTTPS 接收地址，
+  光标仍在该输入框时按 Enter。固定稿保留输入、留在复制卡，只有明确按「保存」才创建。生产 Web 已发出一次复制请求，
+  API 返回 200，卡片关闭，Active 清单出现用新地址的停用副本；没有按过「保存」。回执等待中焦点还会从输入框掉到页面，
+  此时按 Tab 会进入暂不能操作的「超时与重试」。两种现象源于同一个隐式提交入口。
+- 治理、完整区间差异检查、Python 静态检查、Web 类型／lint／格式、生产构建和 wheel 冒烟通过。
+  发现阻塞后中止：真实浏览器 30 条通过、1 条中止、12 条未运行；默认浏览器 74 条通过、1 条中止、
+  272 条未运行；Python 和 Vitest 无全量结论。Docker 安全冒烟停在隔离环境挂载临时媒体目录，未验证运行安全；
+  Docker 重启未运行。这不是返工项，留给 B 在修正候选重验。
+- 证据：`.git/validation-evidence/12e6a740bbb66c7e27be06ca870f013dae16b91e/b-task65.2-review/` 下
+  `paired-keyboard.json`、`copy-input-key.json`、截图和门禁日志。
 
 ### 返工开发指导（同一 Task）
 
-1. 沿用三张通知表单的提交锁。从「保存」提交后，Tab／Shift+Tab 留在主按钮，等待时不能操作的「超时与重试」
-   不进入这一阶段的焦点循环。只改通知表单等待态；结算后沿用现有成功退场回焦和失败定位修正。
-2. 扩充 `operations-inventory.python.spec.ts` 中三卡的两主题窄窗用例：正式登录后从通知清单键盘提交，
-   在静默和转圈时用 `page.keyboard.press` 送出 Tab／Shift+Tab，核对焦点仍在主按钮，并保留一次写入、
-   成功退场读回和明确失败留卡可键盘修正。保留 0.5／2／8 秒、减动效及无效输入断言。
-   Developer 用下方真实浏览器命令，以 `-g 'three Webhook forms share.*narrow|associates a rejected timeout'`
+1. 让复制表单只从「保存」按钮进入现有提交函数：鼠标点击或焦点在按钮上按 Enter／Space 均可保存，
+   正在编辑字段时按 Enter 不提交、保留当前表单和输入。移除复制卡底栏保存按钮与原生隐式提交的关联；
+   沿用有效输入判断、提交锁、回执、超时、读回和失败修正。不改 API、共享弹卡或其他表单入口。
+2. 扩充 `operations-inventory.python.spec.ts` 中的可编辑复制用例：从正式登录的通知清单打开复制，
+   填写合法地址，光标在该字段时按 Enter，核对留卡、输入和焦点不变、零写、Active 未变；
+   再用 Tab 移到「保存」并按 Enter，核对一次写入、真实读回停用副本和源不变。保留取消零写、等待焦点与失败回焦。
+   Developer 用下方真实浏览器命令，以 `-g 'copies a Webhook through the editable form|three Webhook forms share.*narrow|copy associates a rejected timeout'`
    选择受影响旅程；全量门禁由 B 执行。
 
 ### Slice 65 六项复盘
@@ -80,11 +66,11 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
 | Outcome | 当前结果 |
 |---|---|
 | 1 清单、详情与开卡 | 65.1 两页签、详情、分页和开卡已通过；复制入口已接通；行内测试新交互、启停、删除待交付。 |
-| 2 新建／编辑／复制 | 三卡校验、换版、发布及 Active 读回已有实证；等待期间按 Tab 离开主操作，阻塞 AC-01。 |
-| 3 启停／删除与配置提交反馈 | 三卡等待配色已恢复，单写、退场、回执、拒绝和回滚已有通过记录；行内启停／删除待交付。 |
+| 2 新建／编辑／复制 | 三卡校验、换版、发布及读回已有通过记录；复制字段内按 Enter 会发布，阻塞显式保存。 |
+| 3 启停／删除与配置提交反馈 | 明确按保存时，三卡等待焦点、反馈及一次写入已复验；行内启停／删除待交付。 |
 | 4 两种签名测试 | 新建／编辑仍保留独立测试；两种测试的确认、结果分类和恢复重做待交付。 |
 | 5 查看投递与安全恢复 | 65.1 只读详情已通过；恢复确认、并发状态和丢回执处理待交付。 |
-| 6 退出、登录与稿外状态 | 真实 401 续转、退出、窄窗字段修正及减动效已有通过记录；等待期间键盘焦点仍有阻塞。 |
+| 6 退出、登录与稿外状态 | 真实 401 续转、退出、字段修正及减动效已有通过记录；明确保存后的双向 Tab 已修好，复制误提交仍阻塞。 |
 
 ## Goal
 
