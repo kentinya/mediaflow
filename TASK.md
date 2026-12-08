@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -32,29 +32,35 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
   `.git/validation-evidence/9d2b215675f0c34492cfea3329f758c801a5d08d/task65.2-developer/`。
   完整 T4 回归、固定稿终验和 Docker 门禁交 B；Task Base、High／T4 不变。
 
-## B 独立复核 — 本轮结果
+## B 独立复核 — FIX REQUIRED
 
-- 已审完整区间 `208df992d6a939cd8f9aa6da174130508de74b85..b2a07762dcedf272e6011041ba49571e76bfbcd4`。
-  起始 `main` 干净；源码候选 `9d2b215675f0c34492cfea3329f758c801a5d08d`，候选之后只有 `TASK.md` 交接。
-  上轮返工判定见 `1b59a1b9:TASK.md`。
-- **AC-01／AC-02 上轮阻塞已修复。** 管理员正式登录，从侧栏「通知」依次新建、编辑和复制。
-  修改 HTTPS 地址后在输入框内按 Enter，三张卡都按固定稿保留输入和焦点，不提交。
-  Tab 到「保存」再按 Enter 才各发一次写请求；等待期间 Tab 和 Shift+Tab 均留在主按钮，
-  关闭后回焦到结果行，读回实际定义。编辑地址已更新，复制只新增停用副本，源定义不变。
-- 真实生产资产浏览器及关联回归 **43/43** 通过；固定稿键盘对照、治理、完整区间差异检查、
-  Python／Web 静态检查、生产构建、wheel 和 Docker 运行安全冒烟通过。
-- **T4 尚未完成，保持 READY FOR B REVIEW。** 为控制本轮测试时长停止 Python 全量、Vitest、
-  默认浏览器和 Docker 重启冒烟。默认浏览器已通过 164 条，1 条中止，182 条未运行。
-  没有新增产品返工项；B 在相同候选补齐门禁后给出正式结论。
-- 证据：`.git/validation-evidence/9d2b215675f0c34492cfea3329f758c801a5d08d/b-task65.2-review/`，
-  含固定稿摘要、`all-form-entry.json`、`paired-keyboard.json`、截图及门禁日志。
+- 完整区间 `208df992d6a939cd8f9aa6da174130508de74b85..f8ed51146c8332740fbd7f5dae5ca20063f3297f`；
+  起始 `main` 干净。源码候选 `9d2b215675f0c34492cfea3329f758c801a5d08d`，之后只改 `TASK.md`。
+- **三卡显式保存仍通过。** 从正式登录进入「通知」，新建、编辑和复制在地址框内按 Enter 都留卡、保留输入和焦点。
+  明确按「保存」才各写一次；等待焦点保留，退场读回新地址和停用副本，源定义不变。真实生产资产浏览器 **43/43**，
+  默认浏览器通知专题 **11/11**，固定稿键盘对照通过。
+- **唯一返工项：跨主题浏览器用例仍在找旧的关闭按钮名。** 登录选主题，从侧栏进入「通知」并打开「新建 Webhook」，
+  卡正常显示，右上角按钮叫「关闭通知卡片」。`page-transition.spec.ts:1233` 的用例找「关闭」，超时停在卡内。
+  这是测试未跟上现有入口，不改产品关闭行为。
+- Python 全量覆盖 **2,401 项，2,394 通过、7 跳过**（未配置真实存储／耐久夹具）；其中一个发布质量测试初次发现本 Task
+  分工标题不匹配，B 修正后复跑该模块 **8/8**。Vitest **124 文件、1,993 项**、Docker 安全及重启冒烟，
+  静态检查、生产构建、wheel、治理及差异检查通过。默认浏览器累计 **273/347** 通过，1 条失败、1 条中止、72 条待跑。
+- 证据位于 `.git/validation-evidence/9d2b215675f0c34492cfea3329f758c801a5d08d/` 下的
+  `b-task65.2-review/` 和 `b-task65.2-t4-continuation/`；后者含失败快照及 `browser-missing-ids.txt`。
+
+### 返工开发指导（同一 Task，仅测试）
+
+1. 在 `web/tests/e2e/page-transition.spec.ts` 的通知分支，从已打开的对话框内按现有可访问名称「关闭通知卡片」关闭。
+   保留关卡断言、暗／浅两主题、九个页面检查和零写入断言，不改产品、夹具、超时或其他用例。
+2. 在 `web/` 运行 `npm run build` 和 `npm run test:e2e -- tests/e2e/page-transition.spec.ts:1233 --output=test-results/65-2-theme-close`；
+   根目录运行 `python3 scripts/check_governance.py`、`git diff --check`，提交同一 Task 检查点。B 补验修正用例与尚未完成的门禁。
 
 ### Slice 65 六项复盘
 
 | Outcome | 当前结果 |
 |---|---|
 | 1 清单、详情与开卡 | 65.1 两页签、详情、分页和开卡已通过；可编辑复制入口已验证。行内发送测试、启停、删除待交付。 |
-| 2 新建／编辑／复制 | 三卡显式保存、换版核对、回执和 Active 读回已验证；Task 等完整 T4。 |
+| 2 新建／编辑／复制 | 三卡显式保存、换版核对、回执和 Active 读回已验证；跨主题测试修正后完成 T4。 |
 | 3 启停／删除与配置提交反馈 | 三卡一次写入、提交反馈和失败恢复已验证；行内启停／删除待交付。 |
 | 4 两种签名测试 | 新建／编辑保留独立签名测试，不是保存条件；两种测试的确认、分类和恢复重做待交付。 |
 | 5 查看投递与安全恢复 | 65.1 只读详情已通过；恢复确认、并发状态和丢回执处理待交付。 |
