@@ -55,6 +55,10 @@ import {
   NotificationCard,
   NotificationCardStatus,
   NotificationDiscardConfirmation,
+  NotificationSaveReview,
+  NOTIFICATION_SAVE_REVIEW_CHECK_ID,
+  notificationSaveConflictFeedback,
+  type NotificationSaveReviewState,
   useLastSuccessfulRead,
   useNotificationCardGuard,
 } from "./notification-card";
@@ -134,6 +138,8 @@ export function NotificationNewPage() {
     null,
   );
   const [checkRequired, setCheckRequired] = useState(false);
+  const [saveReview, setSaveReview] =
+    useState<NotificationSaveReviewState>(null);
   const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -415,6 +421,10 @@ export function NotificationNewPage() {
 
   const checkCurrent = async () => {
     if (checking || busy) return;
+    const report = (title: string, message: string) => {
+      if (saveReview === null) setError(message);
+      else setSaveReview({ title, message });
+    };
     setChecking(true);
     try {
       const refreshed = await query.refetch();
@@ -423,7 +433,8 @@ export function NotificationNewPage() {
           ? refreshed.data.model
           : null;
       if (latest === null) {
-        setError(
+        report(
+          "暂无法核对",
           "核对没有完成：读取当前配置失败，输入仍保留。恢复读取后再核对。",
         );
         return;
@@ -432,7 +443,8 @@ export function NotificationNewPage() {
         latest.actions.create.available !== true ||
         latest.activeConfiguration === null
       ) {
-        setError(
+        report(
+          "当前配置不可用",
           "当前没有可发布 Webhook 的生效配置；本次没有保存。请先处理配置状态，输入仍保留。",
         );
         return;
@@ -440,12 +452,14 @@ export function NotificationNewPage() {
       setReviewed(latest.activeConfiguration);
       setCheckAfterSignIn(false);
       setCheckRequired(false);
+      setSaveReview(null);
       setError(null);
       setDraftNotice(
         `已核对当前配置（版本 ${latest.activeConfiguration.version}）。确认后再明确保存。`,
       );
     } catch {
-      setError(
+      report(
+        "暂无法核对",
         "核对没有完成：读取当前配置失败，输入仍保留。恢复读取后再核对。",
       );
     } finally {
@@ -599,9 +613,7 @@ export function NotificationNewPage() {
           setTestResult(null);
           setRefusalStage(null);
           setCheckRequired(true);
-          setError(
-            "配置在你填写期间已更新，本次没有创建。输入已保留；请先核对当前配置。",
-          );
+          setSaveReview(notificationSaveConflictFeedback);
           return;
         }
         setError(
@@ -681,6 +693,7 @@ export function NotificationNewPage() {
                 <Button
                   type="button"
                   variant="secondary"
+                  id={NOTIFICATION_SAVE_REVIEW_CHECK_ID}
                   disabled={checking || busy}
                   onClick={() => void checkCurrent()}
                 >
@@ -877,6 +890,13 @@ export function NotificationNewPage() {
               />
             </form>
           </ScrollRegion>
+        )}
+        {createReady && (
+          <NotificationSaveReview
+            feedback={saveReview}
+            checking={checking}
+            onDismiss={() => setSaveReview("dismissed")}
+          />
         )}
       </NotificationCard>
       <NotificationDiscardConfirmation guard={guard} />

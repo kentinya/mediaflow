@@ -57,6 +57,10 @@ import {
   NotificationCard,
   NotificationCardStatus,
   NotificationDiscardConfirmation,
+  NotificationSaveReview,
+  NOTIFICATION_SAVE_REVIEW_CHECK_ID,
+  notificationSaveConflictFeedback,
+  type NotificationSaveReviewState,
   useLastSuccessfulRead,
   useNotificationCardGuard,
 } from "./notification-card";
@@ -133,6 +137,8 @@ export function NotificationEditorPage() {
     readonly message: string;
   } | null>(null);
   const [checkRequired, setCheckRequired] = useState(false);
+  const [saveReview, setSaveReview] =
+    useState<NotificationSaveReviewState>(null);
   const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -556,6 +562,10 @@ export function NotificationEditorPage() {
    */
   const checkCurrent = async () => {
     if (checking || busy || baseline === null) return;
+    const report = (title: string, message: string) => {
+      if (saveReview === null) setError(message);
+      else setSaveReview({ title, message });
+    };
     setChecking(true);
     try {
       const refreshed = await definitionQuery.refetch();
@@ -564,7 +574,8 @@ export function NotificationEditorPage() {
           ? refreshed.data.model.webhook
           : null;
       if (latest === null || latest.activeConfiguration === null) {
-        setError(
+        report(
+          "暂无法核对",
           "核对没有完成：当前定义不可读。输入仍保留；恢复读取后再核对，不会重发原请求。",
         );
         return;
@@ -573,7 +584,8 @@ export function NotificationEditorPage() {
       const compared = checkedSource.current ?? baseline;
       const unchanged = sameWebhookForm(latestValues, compared.values);
       if (!unchanged) {
-        setError(
+        report(
+          "当前配置已被修改",
           "当前定义已被修改，本次输入不会覆盖新配置。请关闭后从清单重新打开。",
         );
         setCheckRequired(true);
@@ -590,12 +602,14 @@ export function NotificationEditorPage() {
       checkedSource.current = null;
       setCheckAfterSignIn(false);
       setCheckRequired(false);
+      setSaveReview(null);
       setError(null);
       setDraftNotice(
         `已核对当前配置（版本 ${checked.revisionVersion}）。确认后可明确保存。`,
       );
     } catch {
-      setError(
+      report(
+        "暂无法核对",
         "核对没有完成：读取当前定义失败。输入仍保留；恢复读取后再核对，不会重发原请求。",
       );
     } finally {
@@ -732,7 +746,7 @@ export function NotificationEditorPage() {
           clearTestResult();
           checkedSource.current = submittedBaseline;
           setCheckRequired(true);
-          setError("配置已更新，本次未保存。输入已保留；请先核对当前配置。");
+          setSaveReview(notificationSaveConflictFeedback);
           return;
         }
         setError(
@@ -807,6 +821,7 @@ export function NotificationEditorPage() {
                 <Button
                   type="button"
                   variant="secondary"
+                  id={NOTIFICATION_SAVE_REVIEW_CHECK_ID}
                   disabled={checking || busy}
                   onClick={() => void checkCurrent()}
                 >
@@ -1079,6 +1094,13 @@ export function NotificationEditorPage() {
               />
             </form>
           </ScrollRegion>
+        )}
+        {editable && (
+          <NotificationSaveReview
+            feedback={saveReview}
+            checking={checking}
+            onDismiss={() => setSaveReview("dismissed")}
+          />
         )}
       </NotificationCard>
       <NotificationDiscardConfirmation guard={guard} />

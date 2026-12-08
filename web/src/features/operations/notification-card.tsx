@@ -30,6 +30,65 @@ import { StatusBanner } from "../../shared/ui/StatusBanner";
 
 export const NOTIFICATION_DISCARD_CONTINUE_ID =
   "notification-card-discard-continue";
+export const NOTIFICATION_SAVE_REVIEW_CHECK_ID =
+  "notification-save-review-check";
+
+interface NotificationSaveReviewFeedback {
+  readonly title: string;
+  readonly message: string;
+}
+
+export type NotificationSaveReviewState =
+  NotificationSaveReviewFeedback | "dismissed" | null;
+
+export const notificationSaveConflictFeedback: NotificationSaveReviewFeedback =
+  {
+    title: "配置已更新，未保存",
+    message: "输入已保留。请先核对当前配置。",
+  };
+
+export function NotificationSaveReview({
+  feedback,
+  checking,
+  onDismiss,
+}: {
+  readonly feedback: NotificationSaveReviewState;
+  readonly checking: boolean;
+  readonly onDismiss: () => void;
+}) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    closeRef.current?.focus({ preventScroll: true });
+  }, [feedback]);
+
+  if (feedback === null || feedback === "dismissed") return null;
+  return (
+    <div className="mf-notification-save-review" role="alert">
+      <span className="mf-notification-save-review-mark" aria-hidden="true">
+        !
+      </span>
+      <div>
+        <strong>{feedback.title}</strong>
+        <p>{feedback.message}</p>
+      </div>
+      <button
+        ref={closeRef}
+        type="button"
+        className="mf-modal-close"
+        aria-label="关闭提示"
+        disabled={checking}
+        onClick={() => {
+          onDismiss();
+          document
+            .getElementById(NOTIFICATION_SAVE_REVIEW_CHECK_ID)
+            ?.focus({ preventScroll: true });
+        }}
+      >
+        ×
+      </button>
+    </div>
+  );
+}
 
 export interface NotificationCardGuardOptions {
   /** A command is in flight; no exit may abandon or repeat it. */

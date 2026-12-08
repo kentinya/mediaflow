@@ -58,6 +58,10 @@ import {
   NotificationCard,
   NotificationCardStatus,
   NotificationDiscardConfirmation,
+  NotificationSaveReview,
+  NOTIFICATION_SAVE_REVIEW_CHECK_ID,
+  notificationSaveConflictFeedback,
+  type NotificationSaveReviewState,
   useLastSuccessfulRead,
   useNotificationCardGuard,
 } from "./notification-card";
@@ -134,6 +138,8 @@ export function NotificationCopyPage() {
   const [locked, setLocked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [checkRequired, setCheckRequired] = useState(false);
+  const [saveReview, setSaveReview] =
+    useState<NotificationSaveReviewState>(null);
   const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
   const [refusedIdentifier, setRefusedIdentifier] = useState<string | null>(
@@ -578,11 +584,7 @@ export function NotificationCopyPage() {
         if (result.status === 409) {
           checkedSource.current = submittedBaseline.sourceValues;
           setCheckRequired(true);
-          setNotice({
-            tone: "warning",
-            title: "配置已更新，未保存",
-            message: "输入已保留。请先核对当前配置，再明确保存。",
-          });
+          setSaveReview(notificationSaveConflictFeedback);
           return;
         }
         setNotice({
@@ -603,6 +605,10 @@ export function NotificationCopyPage() {
    */
   const checkCurrent = async () => {
     if (checking || busy || baseline === null) return;
+    const report = (feedback: NonNullable<typeof notice>) => {
+      if (saveReview === null) setNotice(feedback);
+      else setSaveReview(feedback);
+    };
     setChecking(true);
     try {
       const refreshed = await definitionQuery.refetch();
@@ -611,7 +617,7 @@ export function NotificationCopyPage() {
           ? refreshed.data.model.webhook
           : null;
       if (latest === null) {
-        setNotice({
+        report({
           tone: "error",
           title: "暂无法核对",
           message:
@@ -620,7 +626,7 @@ export function NotificationCopyPage() {
         return;
       }
       if (latest.activeConfiguration === null) {
-        setNotice({
+        report({
           tone: "warning",
           title: "当前配置不可用",
           message: "没有读到当前生效版本，输入已保留。请恢复读取后再核对。",
@@ -630,7 +636,7 @@ export function NotificationCopyPage() {
       const latestValues = webhookFormFromDocument(latest.document);
       const compared = checkedSource.current ?? baseline.sourceValues;
       if (!sameWebhookForm(latestValues, compared)) {
-        setNotice({
+        report({
           tone: "warning",
           title: "当前配置已被修改",
           message:
@@ -647,13 +653,14 @@ export function NotificationCopyPage() {
       checkedSource.current = null;
       setCheckAfterSignIn(false);
       setCheckRequired(false);
+      setSaveReview(null);
       setNotice({
         tone: "success",
         title: "已核对当前配置",
         message: "复制源没有变化，可按实际核对过的基线再次明确保存。",
       });
     } catch {
-      setNotice({
+      report({
         tone: "error",
         title: "暂无法核对",
         message:
@@ -714,6 +721,7 @@ export function NotificationCopyPage() {
                   <Button
                     type="button"
                     variant="secondary"
+                    id={NOTIFICATION_SAVE_REVIEW_CHECK_ID}
                     disabled={checking || busy}
                     onClick={() => void checkCurrent()}
                   >
@@ -858,6 +866,13 @@ export function NotificationCopyPage() {
               </form>
             </ScrollRegion>
           )}
+        {canCopy && (
+          <NotificationSaveReview
+            feedback={saveReview}
+            checking={checking}
+            onDismiss={() => setSaveReview("dismissed")}
+          />
+        )}
       </NotificationCard>
       <NotificationDiscardConfirmation guard={guard} />
     </>

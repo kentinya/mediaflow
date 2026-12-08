@@ -1361,7 +1361,7 @@ describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
     // Another publication moves the Active while this card keeps its input.
     activeVersion = 4;
     await userEvent.click(view.getByRole("button", { name: "保存" }));
-    expect(await view.findByText(/配置已更新，本次未保存/)).toBeVisible();
+    expect(await view.findByText("配置已更新，未保存")).toBeVisible();
     expect(view.getByLabelText("最大尝试次数")).toHaveValue("7");
     await waitFor(() =>
       expect(view.getByRole("button", { name: "保存" })).toBeDisabled(),
@@ -1451,7 +1451,7 @@ describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
     await userEvent.clear(attempts);
     await userEvent.type(attempts, "7");
     await userEvent.click(view.getByRole("button", { name: "保存" }));
-    expect(await view.findByText(/配置已更新，本次未保存/)).toBeVisible();
+    expect(await view.findByText("配置已更新，未保存")).toBeVisible();
     await userEvent.click(
       view.getAllByRole("button", { name: "核对当前配置" })[0],
     );

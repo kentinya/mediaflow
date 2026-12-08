@@ -5689,6 +5689,41 @@ test("[Task65.2] a lost creation receipt is reconciled by its own request inside
   expect(publishRequests).toBe(1);
 });
 
+function webhookFormScrollTop(card: Locator) {
+  return card
+    .locator(".mf-notification-form-scroll")
+    .evaluate((scroll) => scroll.scrollTop);
+}
+
+async function expectWebhookSaveConflict(card: Locator, scrollTop: number) {
+  const feedback = card.getByRole("alert").filter({
+    hasText: "配置已更新，未保存",
+  });
+  await expect(feedback).toHaveCSS("opacity", "1");
+  await expect(feedback).toBeInViewport({ ratio: 1 });
+  await expect(
+    feedback.getByText("输入已保留。请先核对当前配置。", { exact: true }),
+  ).toBeInViewport({ ratio: 1 });
+  await expect(
+    feedback.getByRole("button", { name: "关闭提示" }),
+  ).toBeFocused();
+  await expect(
+    card.getByRole("button", { name: "核对当前配置", exact: true }),
+  ).toBeInViewport({ ratio: 1 });
+  await expect(
+    card.getByRole("button", { name: "保存", exact: true }),
+  ).toBeDisabled();
+  const form = card.locator(".mf-notification-form-scroll");
+  const [feedbackBox, formBox] = await Promise.all([
+    feedback.boundingBox(),
+    form.boundingBox(),
+  ]);
+  const topGap = feedbackBox!.y - formBox!.y;
+  expect(topGap).toBeGreaterThanOrEqual(0);
+  expect(topGap).toBeLessThan(24);
+  expect(await webhookFormScrollTop(card)).toBe(scrollTop);
+}
+
 test("[Task63.3] recovers a concurrent Webhook creation conflict with the same identifier", async ({
   page,
   browser,
@@ -5700,11 +5735,8 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
   const firstApi = recordApiCalls(page);
   const secondContext = await browser.newContext();
   try {
-    await connect(page, ADMIN_TOKEN);
-    await page
-      .getByRole("link", { name: "Notifications", exact: true })
-      .click();
-    await expect(page).toHaveURL(/\/operations\/notifications$/);
+    await page.setViewportSize({ width: 1280, height: 380 });
+    await openWebhooks(page);
     await page.getByRole("link", { name: "新建 Webhook" }).click();
     await expect(page).toHaveURL(/\/operations\/notifications\/webhooks\/new$/);
     await page.getByLabel("标识符").fill(webhookId);
@@ -5713,6 +5745,10 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
     await page.getByRole("checkbox").first().check();
     await page.locator("summary").filter({ hasText: "超时与重试" }).click();
     await page.getByLabel("最大尝试次数").fill("7");
+    const card = page.getByRole("dialog", { name: "新建 Webhook" });
+    await card.getByLabel("最大重试间隔（秒）").scrollIntoViewIfNeeded();
+    const scrollTop = await webhookFormScrollTop(card);
+    expect(scrollTop).toBeGreaterThan(0);
 
     // Publish a Webhook from a second browser before saving the first form.
     const secondPage = await secondContext.newPage();
@@ -5758,12 +5794,8 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
     expect(refusal.request().postDataJSON().expectedVersion).toBe(
       winnerResponse.request().postDataJSON().expectedVersion,
     );
-    await expect(
-      page.getByText(/配置在你填写期间已更新，本次没有创建/),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "核对当前配置" }).first(),
-    ).toBeVisible();
+    await expectWebhookSaveConflict(card, scrollTop);
+    await card.screenshot({ path: testInfo.outputPath("new-conflict.png") });
 
     // Only the winner published; the losing form keeps its own receiver.
     const refusedList = await page.request.get(
@@ -5816,6 +5848,7 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
     await page.getByRole("button", { name: "核对当前配置" }).first().click();
     expect((await refreshed).status()).toBe(200);
     await expect(page.getByText(/已核对当前配置/).first()).toBeVisible();
+    await expect(card.getByRole("button", { name: "关闭提示" })).toHaveCount(0);
     expect(writesAfterConflict).toEqual([]);
     await expect(page.getByLabel("最大尝试次数")).toHaveValue("7");
     const idField = page.getByLabel("标识符");
@@ -5898,115 +5931,174 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
   }
 });
 
-test("[Task63.3] two editors keep the losing input until an explicit save against the winner", async ({
-  page,
-  browser,
-}, testInfo) => {
-  const secondContext = await browser.newContext();
-  try {
-    const secondPage = await secondContext.newPage();
-    const openEditor = async (tab: Page) => {
-      await connect(tab, ADMIN_TOKEN);
-      await tab
-        .getByRole("link", { name: "Notifications", exact: true })
-        .click();
-      await tab
-        .locator("#notification-definition-operations-webhook")
-        .getByRole("link", { name: "编辑定义", exact: true })
-        .click();
-      return tab.getByRole("dialog", {
-        name: "编辑 Webhook operations-webhook",
-      });
-    };
-    const submitEditor = async (tab: Page, card: Locator) => {
-      const response = tab.waitForResponse(
-        (candidate) =>
-          candidate.request().method() === "PUT" &&
-          new URL(candidate.url()).pathname.endsWith(
-            "/objects/webhooks/operations-webhook",
-          ),
+for (const { scheme, viewport } of [
+  { scheme: "dark", viewport: { width: 390, height: 520 } },
+  { scheme: "light", viewport: { width: 390, height: 520 } },
+  { scheme: "light", viewport: { width: 1280, height: 380 } },
+] as const) {
+  test(`[Task63.3] two editors keep the losing input until an explicit save against the winner (${scheme} ${viewport.width}×${viewport.height})`, async ({
+    page,
+    browser,
+  }, testInfo) => {
+    const secondContext = await browser.newContext();
+    try {
+      const secondPage = await secondContext.newPage();
+      const openEditor = async (tab: Page) => {
+        await tab
+          .locator("#notification-definition-operations-webhook")
+          .getByRole("link", { name: "编辑定义", exact: true })
+          .click();
+        return tab.getByRole("dialog", {
+          name: "编辑 Webhook operations-webhook",
+        });
+      };
+      const submitEditor = async (tab: Page, card: Locator) => {
+        const response = tab.waitForResponse(
+          (candidate) =>
+            candidate.request().method() === "PUT" &&
+            new URL(candidate.url()).pathname.endsWith(
+              "/objects/webhooks/operations-webhook",
+            ),
+        );
+        await card.getByRole("button", { name: "保存", exact: true }).click();
+        return await response;
+      };
+      if (viewport.height === 380) {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+      }
+      await connect(page, ADMIN_TOKEN);
+      await page.goto("/configuration");
+      await page.getByRole("button", { name: "外观设置", exact: true }).click();
+      await page
+        .getByRole("radio", {
+          name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+        })
+        .check();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-appearance-scheme",
+        scheme,
       );
-      await card.getByRole("button", { name: "保存", exact: true }).click();
-      return await response;
-    };
-    const api = recordApiCalls(page);
-    const editor = await openEditor(page);
-    const secondEditor = await openEditor(secondPage);
-    for (const card of [editor, secondEditor]) {
-      await card.locator("summary").filter({ hasText: "超时与重试" }).click();
-    }
-    const attempts = editor.getByLabel("最大尝试次数");
-    const baselineAttempts = Number(await attempts.inputValue());
-    const localAttempts = baselineAttempts === 6 ? 7 : 6;
-    const remoteAttempts = baselineAttempts === 9 ? 10 : 9;
-    await attempts.fill(String(localAttempts));
-    await secondEditor.getByLabel("最大尝试次数").fill(String(remoteAttempts));
-    const winner = await submitEditor(secondPage, secondEditor);
-    expect(winner.status()).toBe(200);
-    const rejected = await submitEditor(page, editor);
-    expect(rejected.status()).toBe(409);
-    expect(rejected.url()).toBe(winner.url());
-    expect(rejected.request().postDataJSON().expectedVersion).toBe(
-      winner.request().postDataJSON().expectedVersion,
-    );
-    await expect(editor.getByText(/配置已更新，本次未保存/)).toBeVisible();
-    await expect(attempts).toHaveValue(String(localAttempts));
-    await expect(
-      editor.getByRole("button", { name: "保存", exact: true }),
-    ).toBeDisabled();
-    // The explicit check reads the current definition once and never writes.
-    // The winner changed this same definition, so the card keeps the input and
-    // states that it must be closed and reopened from the inventory instead of
-    // silently saving over the newer values.
-    await editor.getByRole("button", { name: "核对当前配置" }).first().click();
-    await expect(
-      editor.getByText(/当前定义已被修改，本次输入不会覆盖新配置/),
-    ).toBeVisible();
-    await editor.screenshot({
-      path: testInfo.outputPath("edit-conflict.png"),
-    });
-    await expect(attempts).toHaveValue(String(localAttempts));
-    expect(api.filter(({ method }) => method === "PUT")).toHaveLength(1);
-    await editor.getByRole("button", { name: "取消", exact: true }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.setViewportSize(viewport);
+      await connect(secondPage, ADMIN_TOKEN);
+      await enterWebhooks(page);
+      await enterWebhooks(secondPage);
+      const api = recordApiCalls(page);
+      const editor = await openEditor(page);
+      const secondEditor = await openEditor(secondPage);
+      for (const card of [editor, secondEditor]) {
+        await card.locator("summary").filter({ hasText: "超时与重试" }).click();
+      }
+      const attempts = editor.getByLabel("最大尝试次数");
+      const baselineAttempts = Number(await attempts.inputValue());
+      const localAttempts = baselineAttempts === 6 ? 7 : 6;
+      const remoteAttempts = baselineAttempts === 9 ? 10 : 9;
+      await attempts.fill(String(localAttempts));
+      await secondEditor
+        .getByLabel("最大尝试次数")
+        .fill(String(remoteAttempts));
+      const winner = await submitEditor(secondPage, secondEditor);
+      expect(winner.status()).toBe(200);
+      await editor.getByLabel("最大重试间隔（秒）").scrollIntoViewIfNeeded();
+      const scrollTop = await webhookFormScrollTop(editor);
+      expect(scrollTop).toBeGreaterThan(0);
+      const rejected = await submitEditor(page, editor);
+      expect(rejected.status()).toBe(409);
+      expect(rejected.url()).toBe(winner.url());
+      expect(rejected.request().postDataJSON().expectedVersion).toBe(
+        winner.request().postDataJSON().expectedVersion,
+      );
+      await expectWebhookSaveConflict(editor, scrollTop);
+      await expect(attempts).toHaveValue(String(localAttempts));
+      await editor.screenshot({
+        path: testInfo.outputPath("edit-conflict.png"),
+      });
+      const close = editor.getByRole("button", { name: "关闭提示" });
+      const check = editor.getByRole("button", {
+        name: "核对当前配置",
+        exact: true,
+      });
+      const save = editor.getByRole("button", { name: "保存", exact: true });
+      await close.press("Enter");
+      await expect(close).toHaveCount(0);
+      await expect(check).toBeFocused();
+      await expect(save).toBeDisabled();
+      expect(await webhookFormScrollTop(editor)).toBe(scrollTop);
+      // The explicit check reads the current definition once and never writes.
+      // The winner changed this same definition, so the card keeps the input and
+      // states that it must be closed and reopened from the inventory instead of
+      // silently saving over the newer values.
+      const beforeCheck = api.length;
+      const readCurrent = page.waitForResponse(
+        (response) =>
+          response.request().method() === "GET" &&
+          new URL(response.url()).pathname ===
+            `${WEBHOOK_LIST}/operations-webhook`,
+      );
+      await check.press("Enter");
+      expect((await readCurrent).status()).toBe(200);
+      await expect(
+        editor.getByText(/当前定义已被修改，本次输入不会覆盖新配置/),
+      ).toBeInViewport({ ratio: 1 });
+      await expect(save).toBeDisabled();
+      await expect(attempts).toHaveValue(String(localAttempts));
+      expect(await webhookFormScrollTop(editor)).toBe(scrollTop);
+      expect(
+        api.slice(beforeCheck).filter(({ method }) => method !== "GET"),
+      ).toEqual([]);
+      await editor.screenshot({
+        path: testInfo.outputPath("edit-conflict-checked.png"),
+        animations: "disabled",
+      });
+      expect(api.filter(({ method }) => method === "PUT")).toHaveLength(1);
+      await editor.getByRole("button", { name: "取消", exact: true }).click();
+      await page
+        .getByRole("button", { name: "放弃并关闭", exact: true })
+        .click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
 
-    // Reopened from the inventory, the same operator can apply the reviewed
-    // value against the winner's Active with exactly one more explicit save.
-    const reopened = await openEditor(page);
-    await reopened.locator("summary").filter({ hasText: "超时与重试" }).click();
-    const reopenedAttempts = reopened.getByLabel("最大尝试次数");
-    await expect(reopenedAttempts).toHaveValue(String(remoteAttempts));
-    await reopenedAttempts.fill(String(localAttempts));
-    const saved = await submitEditor(page, reopened);
-    expect(saved.status()).toBe(200);
-    const winningRevision = await winner.json();
-    expect(new URL(saved.url()).pathname).toContain(
-      `/revisions/${winningRevision.revisionId}/`,
-    );
-    expect(saved.request().postDataJSON().expectedVersion).toBe(
-      winningRevision.version,
-    );
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(
-      page.getByText("已保存 Webhook「operations-webhook」。", { exact: true }),
-    ).toBeVisible();
-    const read = await page.request.get(
-      "/api/operations/notifications/webhooks/operations-webhook",
-    );
-    expect(read.ok()).toBe(true);
-    expect(await read.json()).toMatchObject({
-      activeConfiguration: { revisionId: (await saved.json()).revisionId },
-      webhook: { maxAttempts: localAttempts },
-    });
-    expect(
-      api.filter(
-        ({ method, path }) => method === "POST" && path.endsWith("/test"),
-      ),
-    ).toHaveLength(0);
-  } finally {
-    await secondContext.close();
-  }
-});
+      // Reopened from the inventory, the same operator can apply the reviewed
+      // value against the winner's Active with exactly one more explicit save.
+      const reopened = await openEditor(page);
+      await reopened
+        .locator("summary")
+        .filter({ hasText: "超时与重试" })
+        .click();
+      const reopenedAttempts = reopened.getByLabel("最大尝试次数");
+      await expect(reopenedAttempts).toHaveValue(String(remoteAttempts));
+      await reopenedAttempts.fill(String(localAttempts));
+      const saved = await submitEditor(page, reopened);
+      expect(saved.status()).toBe(200);
+      const winningRevision = await winner.json();
+      expect(new URL(saved.url()).pathname).toContain(
+        `/revisions/${winningRevision.revisionId}/`,
+      );
+      expect(saved.request().postDataJSON().expectedVersion).toBe(
+        winningRevision.version,
+      );
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(
+        page.getByText("已保存 Webhook「operations-webhook」。", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      const read = await page.request.get(
+        "/api/operations/notifications/webhooks/operations-webhook",
+      );
+      expect(read.ok()).toBe(true);
+      expect(await read.json()).toMatchObject({
+        activeConfiguration: { revisionId: (await saved.json()).revisionId },
+        webhook: { maxAttempts: localAttempts },
+      });
+      expect(
+        api.filter(
+          ({ method, path }) => method === "POST" && path.endsWith("/test"),
+        ),
+      ).toHaveLength(0);
+    } finally {
+      await secondContext.close();
+    }
+  });
+}
 
 test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed test", async ({
   page,
@@ -9104,7 +9196,7 @@ test("[Task65.2] failed readback keeps known success and the last inventory; ret
 test("[Task65.2] changing only source enablement requires reopening the copy", async ({
   page,
   request,
-}) => {
+}, testInfo) => {
   const id = "copy-enable-source";
   const active = await publishWebhook(
     request,
@@ -9113,6 +9205,7 @@ test("[Task65.2] changing only source enablement requires reopening the copy", a
   );
   const path = `${webhookObjects(active)}/${id}`;
   const calls = recordApiCalls(page);
+  await page.setViewportSize({ width: 390, height: 520 });
   await openWebhooks(page);
   const copy = webhookRow(page, id).getByRole("link", {
     name: "复制",
@@ -9122,15 +9215,37 @@ test("[Task65.2] changing only source enablement requires reopening the copy", a
   const card = page.getByRole("dialog", { name: `复制 Webhook ${id}` });
   const url = card.getByLabel("HTTPS 接收地址");
   await url.fill("https://example.invalid/hooks/copy-enable-review");
+  await card.locator("summary").filter({ hasText: "超时与重试" }).click();
+  const attempts = card.getByLabel("最大尝试次数");
+  await attempts.fill("7");
+  await card.getByLabel("最大重试间隔（秒）").scrollIntoViewIfNeeded();
+  const scrollTop = await webhookFormScrollTop(card);
+  expect(scrollTop).toBeGreaterThan(0);
   const enabled = await request.post(`${path}/enable`, {
     headers: WEBHOOK_ADMIN,
     data: { expectedVersion: active.version },
   });
   expect(enabled.status()).toBe(200);
   const save = card.getByRole("button", { name: "保存", exact: true });
+  const refused = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === `${path}/copy`,
+  );
   await save.click();
+  expect((await refused).status()).toBe(409);
+  await expectWebhookSaveConflict(card, scrollTop);
+  await card.screenshot({ path: testInfo.outputPath("copy-conflict.png") });
+  const beforeCheck = calls.length;
   await card.getByRole("button", { name: "核对当前配置", exact: true }).click();
-  await expect(card.getByText(/复制源已变化.*从清单重新打开/)).toBeVisible();
+  await expect(card.getByText(/复制源已变化.*从清单重新打开/)).toBeInViewport({
+    ratio: 1,
+  });
+  expect(
+    calls.slice(beforeCheck).filter(({ method }) => method !== "GET"),
+  ).toEqual([]);
+  expect(await webhookFormScrollTop(card)).toBe(scrollTop);
+  await expect(attempts).toHaveValue("7");
   await expect(url).toHaveValue(
     "https://example.invalid/hooks/copy-enable-review",
   );
