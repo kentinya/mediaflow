@@ -338,6 +338,19 @@ class GuidedStorageLifecycleTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(copied_again["storage"]["id"], "compatible-guided-copy-2")
 
+                status, duplicate = request(
+                    api,
+                    f"/api/configuration/revisions/{revision_id}/objects/storages/{value['id']}/copy",
+                    method="POST",
+                    body={
+                        "expectedVersion": copied_again["version"],
+                        "newId": copied["storage"]["id"],
+                    },
+                )
+                self.assertEqual(status, 400, duplicate)
+                self.assertEqual(duplicate["error"]["code"], "invalid_request")
+                self.assertEqual(service.active().revision_id, copied_again["revisionId"])
+
                 edited = copy.deepcopy(copied["storage"])
                 edited["name"] = "Edited compatible"
                 with patch.object(os.environ, "get", wraps=os.environ.get) as lookup:

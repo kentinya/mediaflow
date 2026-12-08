@@ -14,6 +14,10 @@
  * submitted.
  */
 
+import type { AutomationMutationResult } from "../../shared/api/api-client";
+import { reconcileSystemSettings } from "../../shared/api/configuration-api";
+import { isUnknownCommandResult } from "./notification-presentation";
+
 export type NotificationPublicationAction = "create" | "edit" | "copy";
 
 const PENDING_APPLY_PREFIX = "mediaflow.notification.apply-pending:v1:";
@@ -85,4 +89,78 @@ export function notificationApplyScope(
 ): string {
   if (kind === "create") return "create";
   return kind === "copy" ? `copy:${webhookId}` : `editor:${webhookId}`;
+}
+
+export async function readNotificationApply(
+  token: string | null,
+  pending: PendingNotificationApply,
+  signal: AbortSignal,
+): Promise<AutomationMutationResult<null> | null> {
+  const result = await reconcileSystemSettings(
+    token,
+    pending.submissionId,
+    (url, init) => fetch(url, { ...init, signal }),
+  );
+  const receipt = result.webhookReceipt;
+  const action = {
+    create: "guided_create",
+    edit: "guided_update",
+    copy: "copy",
+  }[pending.action];
+  if (
+    result.submissionId !== pending.submissionId ||
+    typeof receipt !== "object" ||
+    receipt === null ||
+    !("action" in receipt && receipt.action === action) ||
+    !("objectId" in receipt && receipt.objectId === pending.webhookId) ||
+    !("sourceId" in receipt && receipt.sourceId === pending.sourceWebhookId) ||
+    !(
+      "baselineRevisionId" in receipt &&
+      receipt.baselineRevisionId === pending.baselineRevisionId
+    ) ||
+    !(
+      "baselineVersion" in receipt &&
+      receipt.baselineVersion === pending.baselineVersion
+    )
+  ) {
+    return null;
+  }
+  if (result.state === "COMMITTED" || result.state === "SUPERSEDED") {
+    return { ok: true, status: 200, model: null };
+  }
+  if (
+    result.state === "NOT_COMMITTED" &&
+    "code" in receipt &&
+    typeof receipt.code === "string"
+  ) {
+    const code = receipt.code;
+    const status =
+      notificationPublicationFailure(code) !== null
+        ? 503
+        : code === "invalid_request"
+          ? 400
+          : 409;
+    return { ok: false, status, code };
+  }
+  return null;
+}
+
+export function notificationPublicationFailure(code: string): string | null {
+  if (code === "webhook_persistence_failed") {
+    return "配置写入已回滚，输入已保留。请在部署端恢复配置数据库写入，再保存。";
+  }
+  if (code === "webhook_runtime_failed") {
+    return "候选配置未能载入，输入已保留。请在部署端恢复配置运行状态，再保存。";
+  }
+  return null;
+}
+
+export function notificationPublicationAnswered(
+  status: number,
+  code: string,
+): boolean {
+  return (
+    notificationPublicationFailure(code) !== null ||
+    !isUnknownCommandResult(status, code)
+  );
 }

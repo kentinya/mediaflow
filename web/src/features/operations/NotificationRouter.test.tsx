@@ -703,6 +703,7 @@ describe("V2 Notification direct publication", () => {
 
   it("reconciles a lost apply response without publishing again", async () => {
     let published = false;
+    let submissionId: string | undefined;
     let publishWrites = 0;
     let reconcileReads = 0;
     const { calls } = recordingFetch((call) => {
@@ -736,6 +737,7 @@ describe("V2 Notification direct publication", () => {
       ) {
         publishWrites += 1;
         published = true;
+        submissionId = (call.body as { submissionId: string }).submissionId;
         throw new TypeError("network lost after commit");
       }
       if (
@@ -746,7 +748,14 @@ describe("V2 Notification direct publication", () => {
         return jsonResponse({
           state: "COMMITTED",
           committed: true,
-          submissionId: "submission-lost",
+          submissionId,
+          webhookReceipt: {
+            action: "guided_update",
+            objectId: WEBHOOK_ID,
+            sourceId: null,
+            baselineRevisionId: ACTIVE_REVISION,
+            baselineVersion: 3,
+          },
           committedRevisionId: "revision-active-2",
           committedRevisionVersion: 4,
           current: null,
@@ -812,8 +821,9 @@ describe("V2 Notification direct publication", () => {
     ).toHaveLength(1);
   });
 
-  it("restores a pending new-definition apply after a reload", async () => {
+  it("reconciles creation within the request window and only reads after reload", async () => {
     let publishWrites = 0;
+    let submissionId: string | undefined;
     let reconcileReads = 0;
     const { calls } = recordingFetch((call) => {
       if (
@@ -845,6 +855,7 @@ describe("V2 Notification direct publication", () => {
           `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks`
       ) {
         publishWrites += 1;
+        submissionId = (call.body as { submissionId: string }).submissionId;
         throw new TypeError("network lost after commit");
       }
       if (
@@ -864,7 +875,14 @@ describe("V2 Notification direct publication", () => {
         return jsonResponse({
           state: "COMMITTED",
           committed: true,
-          submissionId: "submission-new-lost",
+          submissionId,
+          webhookReceipt: {
+            action: "guided_create",
+            objectId: "new-webhook",
+            sourceId: null,
+            baselineRevisionId: ACTIVE_REVISION,
+            baselineVersion: 3,
+          },
           committedRevisionId: "revision-active-2",
           committedRevisionVersion: 4,
           current: null,
@@ -1221,7 +1239,7 @@ describe("[Task65.2] Webhook form publication", () => {
     await userEvent.click(save);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(
-      screen.getByText(`复制源「${WEBHOOK_ID}」已被移除，本次未保存。`, {
+      screen.getByText("复制源已被移除，本次未保存。", {
         exact: true,
       }),
     ).toBeVisible();
@@ -1481,7 +1499,7 @@ describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
     await userEvent.click(view.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(
-      screen.getByText(`编辑对象「${WEBHOOK_ID}」已被移除，本次未保存。`, {
+      screen.getByText("编辑对象已被移除，本次未保存。", {
         exact: true,
       }),
     ).toBeVisible();

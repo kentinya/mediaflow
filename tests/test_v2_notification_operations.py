@@ -22,6 +22,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -1084,18 +1085,37 @@ class WebhookDirectPublicationTests(unittest.TestCase):
                 repo = harness.configuration_repository
                 prior = repo.list_revisions()
                 route = f"/api/configuration/revisions/{before.revision_id}/objects/webhooks"
-                # Fail the audit write inside the same SQLite transaction as publication.
-                with patch.object(repo, "_insert_audit", side_effect=sqlite3.OperationalError):
-                    status, failure = _request(
-                        harness.api,
-                        f"{route}/{WEBHOOK_ID}",
-                        method="PUT",
-                        body={
-                            "object": _webhook_document(maxAttempts=8),
-                            "expectedVersion": before.version,
-                        },
+                # Fail the activation audit inside the publication transaction;
+                # the separate refusal audit can still be written after rollback.
+                with closing(sqlite3.connect(repo.database_path)) as connection:
+                    connection.execute(
+                        """CREATE TRIGGER fail_webhook_activation
+                        BEFORE INSERT ON configuration_change_audits
+                        WHEN NEW.action = 'activate'
+                        BEGIN SELECT RAISE(ABORT, 'test publication rollback'); END"""
                     )
-                self.assertEqual(status, 500, failure)
+                    connection.commit()
+                status, failure = _request(
+                    harness.api,
+                    f"{route}/{WEBHOOK_ID}",
+                    method="PUT",
+                    body={
+                        "object": _webhook_document(maxAttempts=8),
+                        "expectedVersion": before.version,
+                        "submissionId": "webhook-rollback",
+                    },
+                )
+                self.assertEqual(status, 503, failure)
+                self.assertEqual(failure["error"]["code"], "webhook_persistence_failed")
+                self.assertEqual(failure["error"]["details"]["durableState"], "active_preserved")
+                status, receipt = _request(
+                    harness.api,
+                    "/api/system/settings/reconcile",
+                    query="submissionId=webhook-rollback",
+                )
+                self.assertEqual(status, 200, receipt)
+                self.assertEqual(receipt["state"], "NOT_COMMITTED")
+                self.assertEqual(receipt["webhookReceipt"]["code"], "webhook_persistence_failed")
                 self.assertEqual(harness.configuration.active(), before)
                 self.assertEqual(repo.list_revisions(), prior)
                 self.assertEqual(harness.transport.requests, [])
@@ -1308,7 +1328,7 @@ class WebhookCopyFormTests(unittest.TestCase):
                 harness.close()
 
     @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE})
-    def test_copy_identity_and_missing_source_have_bounded_refusals(self) -> None:
+    def test_copy_identity_and_stale_existing_source_have_bounded_refusals(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
             try:
@@ -1324,22 +1344,6 @@ class WebhookCopyFormTests(unittest.TestCase):
                 self.assertEqual(harness.configuration.active(), current)
 
                 active = harness.configuration.active()
-                status, missing = _request(
-                    harness.api,
-                    f"/api/configuration/revisions/{active.revision_id}/objects/"
-                    "webhooks/ghost-webhook/copy",
-                    method="POST",
-                    body={
-                        "expectedVersion": active.version,
-                        "newId": "ghost-copy",
-                        "object": {**form, "id": "ghost-copy"},
-                    },
-                )
-                self.assertEqual(status, 409, missing)
-                self.assertEqual(missing["error"]["code"], "webhook_definition_not_found")
-                self.assertEqual(missing["error"]["details"]["durableState"], "active_preserved")
-                self.assertEqual(harness.configuration.active(), active)
-
                 # A stale baseline is still a conflict and publishes nothing:
                 # the form names a revision that is no longer the exact Active.
                 status, stale = _request(
@@ -1400,37 +1404,89 @@ class WebhookCopyFormTests(unittest.TestCase):
             finally:
                 harness.close()
 
-    @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE})
-    def test_edit_of_a_removed_definition_is_a_known_refusal(self) -> None:
+    def test_both_copy_shapes_prepare_the_runtime_before_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)
             try:
                 before = harness.configuration.active()
-                status, refused = _request(
-                    harness.api,
-                    f"/api/configuration/revisions/{before.revision_id}/objects/"
-                    "webhooks/ghost-webhook",
-                    method="PUT",
-                    body={
-                        "expectedVersion": before.version,
-                        "object": _webhook_document(id="ghost-webhook"),
-                        "submissionId": "webhook-edit-removed",
-                    },
+                build_binding = harness.api._build_runtime_binding
+
+                def reject_successor(**binding):
+                    if binding["snapshot_id"] != before.revision_id:
+                        raise RuntimeError("test candidate runtime failure")
+                    return build_binding(**binding)
+
+                for form in ({}, {"object": _webhook_document(id="reviewed-copy")}):
+                    with self.subTest(editable=bool(form)):
+                        with patch.object(
+                            harness.api, "_build_runtime_binding", side_effect=reject_successor
+                        ):
+                            status, result = self._copy(harness, **form)
+                        self.assertEqual(status, 503, result)
+                        self.assertEqual(result["error"]["code"], "webhook_runtime_failed")
+                        self.assertEqual(harness.configuration.active(), before)
+                self.assertEqual(harness.transport.requests, [])
+            finally:
+                harness.close()
+
+    @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE})
+    def test_forms_refuse_a_definition_removed_from_the_exact_read_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                status, detail = _request(harness.api, f"{OPERATIONS_ROUTE}/{WEBHOOK_ID}")
+                self.assertEqual(status, 200, detail)
+                baseline = detail["activeConfiguration"]
+                route = (
+                    f"/api/configuration/revisions/{baseline['revisionId']}/objects/webhooks/"
+                    f"{WEBHOOK_ID}"
                 )
-                self.assertEqual(status, 409, refused)
-                self.assertEqual(refused["error"]["code"], "webhook_definition_not_found")
-                self.assertEqual(refused["error"]["details"]["durableState"], "active_preserved")
-                self.assertEqual(refused["error"]["details"]["sideEffects"], "none")
-                self.assertEqual(harness.configuration.active(), before)
-                # The refusal has its own terminal not-committed answer, so a
-                # lost transport can never leave the card permanently blocked.
-                status, reconciled = _request(
+                status, removed = _request(
                     harness.api,
-                    "/api/system/settings/reconcile",
-                    query="submissionId=webhook-edit-removed",
+                    route,
+                    method="DELETE",
+                    body={"expectedVersion": baseline["version"]},
                 )
-                self.assertEqual(status, 200, reconciled)
-                self.assertEqual(reconciled["state"], "NOT_COMMITTED")
+                self.assertEqual(status, 200, removed)
+                winner = harness.configuration.active()
+                for method, suffix, action, target in (
+                    ("PUT", "", "guided_update", WEBHOOK_ID),
+                    ("POST", "/copy", "copy", "removed-source-copy"),
+                ):
+                    with self.subTest(action=action):
+                        submission = f"webhook-removed-{action}"
+                        status, refused = _request(
+                            harness.api,
+                            route + suffix,
+                            method=method,
+                            body={
+                                "expectedVersion": baseline["version"],
+                                "object": _webhook_document(id=target, maxAttempts=8),
+                                "submissionId": submission,
+                            },
+                        )
+                        self.assertEqual(status, 409, refused)
+                        self.assertEqual(refused["error"]["code"], "webhook_definition_not_found")
+                        status, receipt = _request(
+                            harness.api,
+                            "/api/system/settings/reconcile",
+                            query=f"submissionId={submission}",
+                        )
+                        self.assertEqual(status, 200, receipt)
+                        self.assertEqual(receipt["state"], "NOT_COMMITTED")
+                        self.assertEqual(
+                            receipt["webhookReceipt"],
+                            {
+                                "action": action,
+                                "objectId": target,
+                                "sourceId": WEBHOOK_ID if suffix else None,
+                                "baselineRevisionId": baseline["revisionId"],
+                                "baselineVersion": baseline["version"],
+                                "code": "webhook_definition_not_found",
+                            },
+                        )
+                        self.assertEqual(harness.configuration.active(), winner)
+                self.assertEqual(harness.transport.requests, [])
             finally:
                 harness.close()
 

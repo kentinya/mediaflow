@@ -14,14 +14,20 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createPortal } from "react-dom";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { fetchNotificationDefinition } from "../../shared/api/api-client";
+import { ApiReadError } from "../../shared/api/api-errors";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
   notificationListQueryKey,
   notificationListQueryOptions,
 } from "./notification-query";
-import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
+import {
+  AuthorizedReadBoundary,
+  useAuthorizedReadAuthorityRecovery,
+} from "../../shared/auth/AuthorizedReadBoundary";
 import { RefreshControl } from "../../shared/ui/RefreshControl";
 import { NotificationWorkspaceHeader } from "./NotificationWorkspaceHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
@@ -36,120 +42,162 @@ import {
   notificationFormNotice,
   orderNotificationRows,
   readNotificationFormOutcome,
+  type NotificationFormOutcome,
 } from "./notification-form-result";
+
+import { useLastSuccessfulRead } from "./notification-card";
+
+type SavedOutcome = Extract<NotificationFormOutcome, { webhookId: string }>;
 
 export function NotificationListPage() {
   const token = useAuthToken();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
-  const outcome = readNotificationFormOutcome(location.state);
-  const [highlighted, setHighlighted] = useState<string | null>(null);
-  const [placedAfter, setPlacedAfter] = useState<string | null>(null);
-  const [toast, setToast] = useState<{
-    readonly sequence: number;
-    readonly message: string;
-    readonly tone: "status" | "warning" | "error";
-  } | null>(null);
-  const toastSequence = useRef(0);
+  const [saved, setSaved] = useState<SavedOutcome | null>(null);
+  const [expiredMark, setExpiredMark] = useState<SavedOutcome | null>(null);
+  const [toast, setToast] = useState<ReturnType<
+    typeof notificationFormNotice
+  > | null>(null);
   const presentedOutcome = useRef<unknown>(null);
 
   const query = useQuery(notificationListQueryOptions(token));
-  // A fast or cached read presents the inventory directly instead of swapping
-  // a short loading banner for the whole page.
+  const livePage =
+    !query.isError && query.data?.ok === true ? query.data.model : null;
+  const page = useLastSuccessfulRead(livePage);
+  const authorityError =
+    query.error instanceof ApiReadError &&
+    (query.error.category === "unauthorized" ||
+      query.error.category === "forbidden");
+  const stale = page !== null && livePage === null && !authorityError;
   const showLoadingWait = useReadReveal(
     query.data === undefined && !query.isError,
   );
 
-  // A settled form leaves one bounded outcome behind: a short notice in the
-  // operator's words and the row it really named. The list itself is the
-  // authoritative read after the command, so the notice waits for the row to
-  // arrive rather than being derived from the form.
   useEffect(() => {
-    if (outcome === null) return;
-    if (presentedOutcome.current === location.state) return;
+    const outcome = readNotificationFormOutcome(location.state);
+    if (outcome === null || presentedOutcome.current === location.state) return;
     presentedOutcome.current = location.state;
-    const notice = notificationFormNotice(outcome);
-    setToast({
-      sequence: ++toastSequence.current,
-      message: notice.message,
-      tone: notice.tone,
-    });
-    setHighlighted(notice.mark);
-    setPlacedAfter(notice.after);
-    void queryClient.invalidateQueries({
-      queryKey: [notificationListQueryKey],
-    });
+    setToast(notificationFormNotice(outcome));
+    void queryClient
+      .invalidateQueries({
+        queryKey: [notificationListQueryKey],
+      })
+      .then(() => {
+        if (presentedOutcome.current === location.state) {
+          setSaved("webhookId" in outcome ? outcome : null);
+        }
+      });
     void navigate({
       to: "/operations/notifications",
       search: {},
       state: {} as never,
       replace: true,
     });
-  }, [location.state, navigate, outcome, queryClient]);
+  }, [location.state, navigate, queryClient]);
 
-  // The row mark and the notice are both bounded: they name one outcome and
-  // drop away, so a later reconnect never re-presents an old receipt.
+  const targetId = saved?.webhookId ?? null;
+  const inPage =
+    targetId !== null &&
+    livePage?.items.some((item) => item.document.id === targetId);
+  const needsDetail =
+    targetId !== null && !inPage && livePage?.truncated === true;
+  const detail = useQuery({
+    queryKey: [
+      "operations.notification-readback",
+      targetId,
+      query.dataUpdatedAt,
+    ],
+    queryFn:
+      targetId === null
+        ? skipToken
+        : ({ signal }) =>
+            fetchNotificationDefinition(token, targetId, (url, init) =>
+              fetch(url, { ...init, signal }),
+            ),
+    enabled: token !== null && needsDetail,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: 0,
+  });
+  useAuthorizedReadAuthorityRecovery(detail);
+
+  const exact = needsDetail && detail.data?.ok ? detail.data.model : null;
+  const active = livePage?.activeConfiguration;
+  const extra =
+    exact !== null &&
+    exact.activeConfiguration?.revisionId === active?.revisionId &&
+    exact.activeConfiguration?.version === active?.version
+      ? exact
+      : null;
+  const detailFailed =
+    needsDetail &&
+    (detail.isError ||
+      (detail.data?.ok === false && detail.data.failure.kind !== "not_found") ||
+      (exact !== null && extra === null));
+  const verified = inPage || extra !== null ? targetId : null;
+  const copySource = saved?.kind === "copied" ? saved.sourceWebhookId : null;
+  const position = saved?.kind === "saved" ? null : verified;
+
   useEffect(() => {
-    if (highlighted === null) return undefined;
+    if (verified === null) return;
     const element = document.getElementById(
-      `notification-definition-${highlighted}`,
+      `notification-definition-${verified}`,
     );
     element?.scrollIntoView?.({ block: "nearest" });
-    const timer = window.setTimeout(() => setHighlighted(null), 6_000);
+    if (position !== null) {
+      document
+        .getElementById(`notification-view-${verified}`)
+        ?.focus({ preventScroll: true });
+    }
+    const timer = window.setTimeout(() => setExpiredMark(saved), 6_000);
     return () => window.clearTimeout(timer);
-  }, [highlighted]);
+  }, [position, saved, verified]);
+
   useEffect(() => {
-    if (toast === null) return undefined;
-    const timer = window.setTimeout(() => setToast(null), 6_000);
+    if (toast === null) return;
+    const timer = window.setTimeout(() => setToast(null), 4_000);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // The one settled notice belongs to the command, not to the inventory read:
-  // a failed read-back keeps it and labels the list as its last successful read
-  // instead of erasing a known publication result.
   const notice =
-    toast === null ? null : (
-      <div
-        className="mf-notification-outcome"
-        data-tone={toast.tone}
-        role={toast.tone === "status" ? "status" : "alert"}
-      >
-        <span className="mf-notification-outcome-mark" aria-hidden="true">
-          {toast.tone === "status" ? "✓" : "!"}
-        </span>
-        <p>{toast.message}</p>
-        <button
-          type="button"
-          className="mf-notification-outcome-close"
-          aria-label="关闭提示"
-          onClick={() => setToast(null)}
-        >
-          ×
-        </button>
-      </div>
-    );
-
-  return (
-    <AuthorizedReadBoundary query={query} unavailableTitle="通知定义暂时不可用">
-      {({ data, isFetching, refresh }) => {
-        if (data === undefined) {
-          if (!showLoadingWait && notice === null) return null;
-          return (
-            <>
-              {notice}
-              {showLoadingWait && (
-                <StatusBanner variant="info" title="正在读取通知定义">
-                  <p>读取当前已生效的 Webhook 定义。</p>
-                </StatusBanner>
+    toast === null
+      ? null
+      : createPortal(
+          <div className="mf-storage-success-feedback mf-notification-outcome">
+            <div
+              className={`mf-storage-success-toast mf-notification-outcome-${toast.tone}`}
+              role={toast.tone === "error" ? "alert" : "status"}
+            >
+              {toast.tone !== "warning" && (
+                <span aria-hidden="true">
+                  {toast.tone === "status" ? "✓" : "×"}
+                </span>
               )}
-            </>
+              <span>{toast.message}</span>
+            </div>
+          </div>,
+          document.body,
+        );
+
+  const inventory = (
+    <AuthorizedReadBoundary
+      query={stale ? { ...query, isError: false } : query}
+      unavailableTitle="通知定义暂时不可用"
+    >
+      {({ data, isFetching, refresh }) => {
+        if (page === null && data === undefined) {
+          if (!showLoadingWait) return null;
+          return (
+            <StatusBanner variant="info" title="正在读取通知定义">
+              <p>读取当前已生效的 Webhook 定义。</p>
+            </StatusBanner>
           );
         }
-        if (!data.ok) {
+        if (page === null && data?.ok === false) {
           return (
             <>
-              {notice}
               <StatusBanner variant="error" title={data.failure.title}>
                 <p>{data.failure.nextAction}</p>
                 <div className="mf-actions">
@@ -170,17 +218,34 @@ export function NotificationListPage() {
             </>
           );
         }
-        const page = data.model;
+        if (page === null) return null;
         const create = page.actions.create;
+        const items =
+          extra === null
+            ? page.items
+            : [...page.items, extra].filter((_, index) => {
+                const last = page.items.length - 1;
+                return (
+                  index !==
+                  (page.items[last]?.document.id === copySource
+                    ? last - 1
+                    : last)
+                );
+              });
+        const rows = orderNotificationRows(
+          items,
+          position,
+          copySource,
+          (item) => item.document.id,
+        );
         return (
           <div
             className="mf-notifications-page"
             id="notification-definitions-background"
             tabIndex={-1}
           >
-            {notice}
             <NotificationWorkspaceHeader section="webhooks">
-              {create.available && (
+              {!stale && create.available && (
                 <Link
                   className="mf-button mf-button-primary mf-card-opening-invoker"
                   id="notification-create-entry"
@@ -190,7 +255,22 @@ export function NotificationListPage() {
                 </Link>
               )}
             </NotificationWorkspaceHeader>
-            {!create.available && create.reason !== null && (
+            {(stale || detailFailed) && (
+              <StatusBanner
+                variant="warning"
+                title={
+                  stale ? "清单读取失败 · 上次读取" : "未能核对保存后的定义"
+                }
+              >
+                <RefreshControl
+                  onRefresh={refresh}
+                  refreshing={isFetching}
+                  label="重试读取"
+                  refreshingLabel="正在重试…"
+                />
+              </StatusBanner>
+            )}
+            {!stale && !create.available && create.reason !== null && (
               <p className="mf-notification-inline-reason">
                 {notificationReasonLabel(
                   create.reason,
@@ -209,18 +289,13 @@ export function NotificationListPage() {
                 </div>
               ) : (
                 <ul className="mf-notification-cards">
-                  {orderNotificationRows(
-                    page.items,
-                    highlighted,
-                    placedAfter,
-                    (item) => item.document.id,
-                  ).map((item) => {
+                  {rows.map((item) => {
                     const document = item.document;
                     const entryId = `notification-definition-${document.id}`;
                     return (
                       <li
                         className={
-                          highlighted === document.id
+                          saved !== expiredMark && verified === document.id
                             ? "mf-notification-list-card mf-automation-row-created"
                             : "mf-notification-list-card"
                         }
@@ -272,64 +347,66 @@ export function NotificationListPage() {
                             </p>
                           )}
                         </div>
-                        <div
-                          className="mf-notification-actions"
-                          role="group"
-                          aria-label={`${document.id} 的操作`}
-                        >
-                          <Link
-                            className="mf-button mf-button-secondary mf-card-opening-invoker"
-                            id={`notification-view-${document.id}`}
-                            to="/operations/notifications/webhooks/$webhookId"
-                            params={{ webhookId: document.id }}
+                        {!stale && (
+                          <div
+                            className="mf-notification-actions"
+                            role="group"
+                            aria-label={`${document.id} 的操作`}
                           >
-                            查看定义
-                          </Link>
-                          {item.actions.edit.available ? (
                             <Link
                               className="mf-button mf-button-secondary mf-card-opening-invoker"
-                              id={`notification-edit-${document.id}`}
-                              to="/operations/notifications/editor/$webhookId"
+                              id={`notification-view-${document.id}`}
+                              to="/operations/notifications/webhooks/$webhookId"
                               params={{ webhookId: document.id }}
                             >
-                              编辑定义
+                              查看定义
                             </Link>
-                          ) : (
-                            <button
-                              type="button"
-                              className="mf-button mf-button-secondary"
-                              disabled
-                              title={notificationReasonLabel(
-                                item.actions.edit.reason,
-                                "当前没有可编辑的定义",
-                              )}
-                            >
-                              编辑定义（不可用）
-                            </button>
-                          )}
-                          {item.actions.copy.available ? (
-                            <Link
-                              className="mf-button mf-button-secondary mf-card-opening-invoker"
-                              id={`notification-copy-${document.id}`}
-                              to="/operations/notifications/copy/$webhookId"
-                              params={{ webhookId: document.id }}
-                            >
-                              复制
-                            </Link>
-                          ) : (
-                            <button
-                              type="button"
-                              className="mf-button mf-button-secondary"
-                              disabled
-                              title={notificationReasonLabel(
-                                item.actions.copy.reason,
-                                "当前没有可复制的定义",
-                              )}
-                            >
-                              复制（不可用）
-                            </button>
-                          )}
-                        </div>
+                            {item.actions.edit.available ? (
+                              <Link
+                                className="mf-button mf-button-secondary mf-card-opening-invoker"
+                                id={`notification-edit-${document.id}`}
+                                to="/operations/notifications/editor/$webhookId"
+                                params={{ webhookId: document.id }}
+                              >
+                                编辑定义
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                className="mf-button mf-button-secondary"
+                                disabled
+                                title={notificationReasonLabel(
+                                  item.actions.edit.reason,
+                                  "当前没有可编辑的定义",
+                                )}
+                              >
+                                编辑定义（不可用）
+                              </button>
+                            )}
+                            {item.actions.copy.available ? (
+                              <Link
+                                className="mf-button mf-button-secondary mf-card-opening-invoker"
+                                id={`notification-copy-${document.id}`}
+                                to="/operations/notifications/copy/$webhookId"
+                                params={{ webhookId: document.id }}
+                              >
+                                复制
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                className="mf-button mf-button-secondary"
+                                disabled
+                                title={notificationReasonLabel(
+                                  item.actions.copy.reason,
+                                  "当前没有可复制的定义",
+                                )}
+                              >
+                                复制（不可用）
+                              </button>
+                            )}
+                          </div>
+                        )}
                         <details className="mf-notification-diagnostics">
                           <summary>诊断信息</summary>
                           <dl>
@@ -366,12 +443,19 @@ export function NotificationListPage() {
             </section>
             {page.truncated && (
               <p className="mf-dashboard-meta">
-                仅显示前 {page.items.length} 条 Webhook。
+                仅显示 {page.items.length} 条 Webhook。
               </p>
             )}
           </div>
         );
       }}
     </AuthorizedReadBoundary>
+  );
+
+  return (
+    <>
+      {notice}
+      {inventory}
+    </>
   );
 }

@@ -117,8 +117,8 @@ export function notificationFormNotice(
       return {
         message:
           outcome.action === "copy"
-            ? `复制源「${outcome.subject}」已被移除，本次未保存。`
-            : `编辑对象「${outcome.subject}」已被移除，本次未保存。`,
+            ? "复制源已被移除，本次未保存。"
+            : "编辑对象已被移除，本次未保存。",
         tone: "error",
         mark: null,
         after: null,

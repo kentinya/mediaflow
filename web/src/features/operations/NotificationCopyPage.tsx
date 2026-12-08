@@ -32,21 +32,21 @@ import {
   fetchAuthenticatedPrincipal,
   fetchNotificationDefinitionDetail,
 } from "../../shared/api/api-client";
-import { reconcileSystemSettings } from "../../shared/api/configuration-api";
 import {
   notificationDefinitionDetailQueryKey,
   notificationListQueryOptions,
 } from "./notification-query";
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
+import { useNotificationFormSignIn } from "./notification-form-sign-in";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   buildWebhookObject,
-  isUnknownCommandResult,
   notificationReasonLabel,
   webhookCopyCandidateId,
   webhookCopyForm,
+  sameWebhookForm,
   webhookFormFromDocument,
   webhookFormIssueFor,
   webhookFormIssues,
@@ -70,6 +70,9 @@ import {
 import {
   newNotificationSubmissionId,
   notificationApplyScope,
+  notificationPublicationAnswered,
+  notificationPublicationFailure,
+  readNotificationApply,
   retainNotificationApply,
   type PendingNotificationApply,
 } from "./notification-publication";
@@ -112,6 +115,7 @@ export function NotificationCopyPage() {
     from: "/operations/notifications/copy/$webhookId",
   });
   const token = useAuthToken();
+  const returnToSignIn = useNotificationFormSignIn();
   const navigate = useNavigate();
   const authGeneration = useAuthGeneration();
 
@@ -130,6 +134,7 @@ export function NotificationCopyPage() {
   const [locked, setLocked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [checkRequired, setCheckRequired] = useState(false);
+  const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
   const [refusedIdentifier, setRefusedIdentifier] = useState<string | null>(
     null,
@@ -239,9 +244,10 @@ export function NotificationCopyPage() {
     const draft = readNotificationFormDraft(principalId, applyScope);
     if (draft === null) return;
     if (
+      !draft.checkAfterSignIn &&
       draft.sourceValues !== undefined &&
       sourceValues !== null &&
-      !sameAsSource(draft.sourceValues, sourceValues)
+      !sameWebhookForm(draft.sourceValues, sourceValues)
     ) {
       // The copy source changed under this input; the current read is the only
       // safe starting point, so reopening never re-binds stale values.
@@ -249,20 +255,27 @@ export function NotificationCopyPage() {
       return;
     }
     setForm(draft.form);
+    setCheckAfterSignIn(draft.checkAfterSignIn === true);
+    const retainedSource = draft.sourceValues ?? baseline.sourceValues;
+    if (draft.checkAfterSignIn) {
+      setBaseline({
+        revisionId: draft.revisionId,
+        version: draft.version,
+        sourceValues: retainedSource,
+      });
+    }
     if (draft.copyId !== undefined) setCopyId(draft.copyId);
     const matches =
       active !== null &&
       active.revisionId === draft.revisionId &&
       active.version === draft.version;
-    if (matches) {
+    if (matches && !draft.checkAfterSignIn) {
       setDraftNotice("已恢复上次未保存的输入。核对后可明确保存。");
       return;
     }
-    checkedSource.current = baseline.sourceValues;
+    checkedSource.current = retainedSource;
     setCheckRequired(true);
-    setDraftNotice(
-      "已恢复上次未保存的输入；当前配置已变化，请先核对当前配置。",
-    );
+    setDraftNotice("已恢复未保存的输入。请先核对当前配置。");
   }, [active, applyScope, baseline, principalId, sourceValues]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -287,8 +300,18 @@ export function NotificationCopyPage() {
       form,
       copyId,
       sourceValues: baseline.sourceValues,
+      checkAfterSignIn,
     });
-  }, [applyScope, baseline, copyId, form, locked, principalId, webhookId]);
+  }, [
+    applyScope,
+    baseline,
+    checkAfterSignIn,
+    copyId,
+    form,
+    locked,
+    principalId,
+    webhookId,
+  ]);
 
   const issues = form === null ? [] : webhookFormIssues(form);
   const copyIdentifier = copyId.trim();
@@ -470,22 +493,10 @@ export function NotificationCopyPage() {
           sourceId,
           submissionId,
         }),
-      reconcile: async () => {
-        try {
-          const result = await reconcileSystemSettings(token, submissionId);
-          const state =
-            typeof result.state === "string" ? result.state : "UNRESOLVED";
-          return state === "COMMITTED" ||
-            state === "SUPERSEDED" ||
-            state === "NOT_COMMITTED"
-            ? state
-            : null;
-        } catch {
-          return null;
-        }
-      },
+      reconcile: (signal) => readNotificationApply(token, pending, signal),
       answered: (result) =>
-        result.ok || !isUnknownCommandResult(result.status, result.code),
+        result.ok ||
+        notificationPublicationAnswered(result.status, result.code),
       isCurrent: () => generationRef.current === generation,
       onProgress: () => setSaving(true),
       onOutcome: (outcome) => {
@@ -501,18 +512,8 @@ export function NotificationCopyPage() {
           finish({ kind: "timeout" });
           return;
         }
-        if (outcome.kind === "evidence") {
-          const state = outcome.value as
-            "COMMITTED" | "SUPERSEDED" | "NOT_COMMITTED";
-          if (state === "NOT_COMMITTED") {
-            setNotice({
-              tone: "error",
-              title: "本次未保存",
-              message:
-                "已通过同一请求身份的持久证据确认本次复制没有发布。输入已保留，可修正后再次保存。",
-            });
-            return;
-          }
+        const result = outcome.value;
+        if (result.ok) {
           clearNotificationFormDraft(principalId, applyScope);
           finish({
             kind: "copied",
@@ -521,23 +522,25 @@ export function NotificationCopyPage() {
           });
           return;
         }
-        const result = outcome.value;
-        if (result.ok) {
-          clearNotificationFormDraft(principalId, applyScope);
-          finish({
-            kind: "copied",
-            webhookId: result.model.id,
-            sourceWebhookId: sourceId,
-          });
-          return;
-        }
         if (result.status === 401) {
+          sealed.current = true;
+          writeNotificationFormDraft(principalId, applyScope, {
+            kind: "copy",
+            subject: sourceId,
+            revisionId: submittedBaseline.revisionId,
+            version: submittedBaseline.version,
+            form: submittedValues,
+            copyId,
+            sourceValues: submittedBaseline.sourceValues,
+            checkAfterSignIn: true,
+          });
           authStore.setEntryNotice({
             kind: "warning",
             title: "登录已过期",
             message: "本次复制未提交。",
             nextAction: "请重新登录后回到本卡核对已保留的输入，再明确保存。",
           });
+          returnToSignIn();
           return;
         }
         if (result.status === 403) {
@@ -582,10 +585,8 @@ export function NotificationCopyPage() {
           tone: "error",
           title: "本次未保存",
           message:
-            result.code === "configuration_credential_missing" &&
-            result.details?.nextAction
-              ? result.details.nextAction
-              : "复制没有发布，输入已保留。请修正后重新保存。",
+            notificationPublicationFailure(result.code) ??
+            "复制没有发布，输入已保留。请修正后重新保存。",
         });
       },
     });
@@ -602,7 +603,9 @@ export function NotificationCopyPage() {
     try {
       const refreshed = await definitionQuery.refetch();
       const latest =
-        refreshed.data?.ok === true ? refreshed.data.model.webhook : null;
+        refreshed.isSuccess && refreshed.data?.ok === true
+          ? refreshed.data.model.webhook
+          : null;
       if (latest === null) {
         setNotice({
           tone: "error",
@@ -622,7 +625,7 @@ export function NotificationCopyPage() {
       }
       const latestValues = webhookFormFromDocument(latest.document);
       const compared = checkedSource.current ?? baseline.sourceValues;
-      if (!sameAsSource(latestValues, compared)) {
+      if (!sameWebhookForm(latestValues, compared)) {
         setNotice({
           tone: "warning",
           title: "当前配置已被修改",
@@ -638,6 +641,7 @@ export function NotificationCopyPage() {
         sourceValues: latestValues,
       });
       checkedSource.current = null;
+      setCheckAfterSignIn(false);
       setCheckRequired(false);
       setNotice({
         tone: "success",
@@ -799,11 +803,7 @@ export function NotificationCopyPage() {
               >
                 {draftNotice !== null && notice === null && (
                   <StatusBanner variant="info" title="保留的表单输入">
-                    <p>
-                      {checkRequired
-                        ? `配置已更新，未保存。${draftNotice}`
-                        : draftNotice}
-                    </p>
+                    <p>{draftNotice}</p>
                   </StatusBanner>
                 )}
                 {notice !== null && (

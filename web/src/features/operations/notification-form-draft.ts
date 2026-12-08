@@ -27,6 +27,7 @@ export interface NotificationFormDraft {
   readonly revisionId: string;
   readonly version: number;
   readonly form: WebhookFormValues;
+  readonly checkAfterSignIn?: boolean;
   /** The copy identity the operator chose; only a copy draft carries one. */
   readonly copyId?: string;
   /**
@@ -137,6 +138,9 @@ export function readNotificationFormDraft(
       revisionId,
       version,
       form,
+      ...(record["checkAfterSignIn"] === true
+        ? { checkAfterSignIn: true }
+        : {}),
       ...(typeof copyId === "string" ? { copyId } : {}),
       ...(sourceValues === null || sourceValues === undefined
         ? {}

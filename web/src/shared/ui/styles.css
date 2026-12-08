@@ -14294,57 +14294,23 @@ input.mf-notification-switch:disabled {
   white-space: nowrap;
 }
 
-/* One bounded outcome notice above the inventory, in the shared toast corner. */
-.mf-notification-outcome {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--theme-edge-strong);
-  border-radius: 9px;
-  background: var(--theme-panel);
-  color: var(--theme-ink);
-  font-size: 13px;
+.mf-storage-success-feedback.mf-notification-outcome {
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  max-width: min(380px, calc(100vw - 24px));
 }
 
-.mf-notification-outcome[data-tone="warning"] {
-  border-color: var(--theme-warn);
-  background: var(--theme-warn-bg);
-  color: var(--theme-warn);
+.mf-storage-success-toast.mf-notification-outcome-warning {
+  display: block;
 }
 
-.mf-notification-outcome[data-tone="error"] {
-  border-color: var(--theme-bad);
-  background: var(--theme-bad-bg);
-  color: var(--theme-bad);
-}
-
-.mf-notification-outcome > p {
-  flex: 1 1 auto;
-  margin: 0;
-  min-width: 0;
-}
-
-.mf-notification-outcome-mark {
-  flex: none;
-  font-weight: 700;
-}
-
-.mf-notification-outcome-close {
-  flex: none;
-  border: 0;
-  background: transparent;
+.mf-storage-success-toast.mf-notification-outcome-warning > span:first-child {
   color: inherit;
   font: inherit;
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
 }
 
-.mf-notification-outcome-close:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
+.mf-storage-success-toast.mf-notification-outcome-error > span:first-child {
+  color: var(--theme-bad);
 }
 
 /* The design keeps identifier and secret side by side down to the narrow

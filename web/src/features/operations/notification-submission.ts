@@ -38,7 +38,7 @@ export interface NotificationSubmissionOptions<T, E = never> {
    * Read this exact request's evidence. Returning `null` means the evidence
    * does not settle the request yet; a thrown read is the same as `null`.
    */
-  readonly reconcile?: () => Promise<E | null>;
+  readonly reconcile?: (signal: AbortSignal) => Promise<E | null>;
   /** Whether the reply really answers this request rather than being unknown. */
   readonly answered?: (value: T) => boolean;
   /** Still the same authenticated operator and page that submitted. */
@@ -70,6 +70,7 @@ export function startNotificationSubmission<T, E = never>(
   let settled = false;
   let stopped = false;
   const timers: ReturnType<typeof setTimeout>[] = [];
+  const receipt = new AbortController();
 
   const stopTimers = () => {
     for (const timer of timers) clearTimeout(timer);
@@ -82,6 +83,7 @@ export function startNotificationSubmission<T, E = never>(
     if (stopped) return;
     stopped = true;
     stopTimers();
+    receipt.abort();
   };
   type Outcome =
     | NotificationSubmissionOutcome<T>
@@ -137,12 +139,16 @@ export function startNotificationSubmission<T, E = never>(
     let evidence: E | null = null;
     if (options.reconcile !== undefined) {
       try {
-        evidence = await options.reconcile();
+        evidence = await options.reconcile(receipt.signal);
       } catch {
         evidence = null;
       }
     }
     if (settled || stopped) return;
+    if (!isCurrent()) {
+      deliver({ kind: "abandoned" });
+      return;
+    }
     if (evidence !== null) {
       settle({ kind: "evidence", value: evidence });
       return;

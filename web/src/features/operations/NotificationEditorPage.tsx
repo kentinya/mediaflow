@@ -34,9 +34,9 @@ import {
   saveWebhookDefinition,
   testWebhookDefinitionForm,
 } from "../../shared/api/api-client";
-import { reconcileSystemSettings } from "../../shared/api/configuration-api";
 import { notificationDefinitionDetailQueryOptions } from "./notification-query";
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
+import { useNotificationFormSignIn } from "./notification-form-sign-in";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
@@ -69,6 +69,9 @@ import {
 import {
   newNotificationSubmissionId,
   notificationApplyScope,
+  notificationPublicationAnswered,
+  notificationPublicationFailure,
+  readNotificationApply,
   retainNotificationApply,
   type PendingNotificationApply,
 } from "./notification-publication";
@@ -114,6 +117,7 @@ export function NotificationEditorPage() {
     from: "/operations/notifications/editor/$webhookId",
   });
   const token = useAuthToken();
+  const returnToSignIn = useNotificationFormSignIn();
   const navigate = useNavigate();
   const [form, setForm] = useState<WebhookFormValues | null>(null);
   const [baseline, setBaseline] = useState<SavedDefinition | null>(null);
@@ -129,6 +133,7 @@ export function NotificationEditorPage() {
     readonly message: string;
   } | null>(null);
   const [checkRequired, setCheckRequired] = useState(false);
+  const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -308,6 +313,7 @@ export function NotificationEditorPage() {
     const draft = readNotificationFormDraft(principalId, applyScope);
     if (draft === null) return;
     if (
+      !draft.checkAfterSignIn &&
       draft.sourceValues !== undefined &&
       serverValues !== null &&
       !sameWebhookForm(draft.sourceValues, serverValues)
@@ -318,19 +324,25 @@ export function NotificationEditorPage() {
       return;
     }
     setForm(draft.form);
+    setCheckAfterSignIn(draft.checkAfterSignIn === true);
+    const retainedBaseline = {
+      ...baseline,
+      revisionId: draft.revisionId,
+      revisionVersion: draft.version,
+      values: draft.sourceValues ?? baseline.values,
+    };
+    if (draft.checkAfterSignIn) setBaseline(retainedBaseline);
     const matches =
       activeConfiguration !== null &&
       activeConfiguration.revisionId === draft.revisionId &&
       activeConfiguration.version === draft.version;
-    if (matches) {
+    if (matches && !draft.checkAfterSignIn) {
       setDraftNotice("已恢复上次未保存的输入。核对后可明确保存。");
       return;
     }
-    checkedSource.current = baseline;
+    checkedSource.current = retainedBaseline;
     setCheckRequired(true);
-    setDraftNotice(
-      "已恢复上次未保存的输入；当前配置已变化，请先核对当前配置。",
-    );
+    setDraftNotice("已恢复未保存的输入。请先核对当前配置。");
   }, [activeConfiguration, applyScope, baseline, principalId, serverValues]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -354,10 +366,12 @@ export function NotificationEditorPage() {
       version: baseline.revisionVersion,
       form: currentForm,
       sourceValues: baseline.values,
+      checkAfterSignIn,
     });
   }, [
     applyScope,
     baseline,
+    checkAfterSignIn,
     currentForm,
     dirty,
     locked,
@@ -544,7 +558,9 @@ export function NotificationEditorPage() {
     try {
       const refreshed = await definitionQuery.refetch();
       const latest =
-        refreshed.data?.ok === true ? refreshed.data.model.webhook : null;
+        refreshed.isSuccess && refreshed.data?.ok === true
+          ? refreshed.data.model.webhook
+          : null;
       if (latest === null || latest.activeConfiguration === null) {
         setError(
           "核对没有完成：当前定义不可读。输入仍保留；恢复读取后再核对，不会重发原请求。",
@@ -570,6 +586,7 @@ export function NotificationEditorPage() {
       setBaseline(checked);
       baselineRef.current = checked;
       checkedSource.current = null;
+      setCheckAfterSignIn(false);
       setCheckRequired(false);
       setError(null);
       setDraftNotice(
@@ -646,22 +663,10 @@ export function NotificationEditorPage() {
           values,
           submissionId,
         }),
-      reconcile: async () => {
-        try {
-          const result = await reconcileSystemSettings(token, submissionId);
-          const state =
-            typeof result.state === "string" ? result.state : "UNRESOLVED";
-          return state === "COMMITTED" ||
-            state === "SUPERSEDED" ||
-            state === "NOT_COMMITTED"
-            ? state
-            : null;
-        } catch {
-          return null;
-        }
-      },
+      reconcile: (signal) => readNotificationApply(token, pending, signal),
       answered: (result) =>
-        result.ok || !isUnknownCommandResult(result.status, result.code),
+        result.ok ||
+        notificationPublicationAnswered(result.status, result.code),
       isCurrent: () => generationRef.current === generation,
       onProgress: () => setSaving(true),
       onOutcome: (outcome) => {
@@ -674,33 +679,30 @@ export function NotificationEditorPage() {
           finish({ kind: "timeout" });
           return;
         }
-        if (outcome.kind === "evidence") {
-          const state = outcome.value as
-            "COMMITTED" | "SUPERSEDED" | "NOT_COMMITTED";
-          if (state === "NOT_COMMITTED") {
-            setError(
-              "已通过同一请求身份的持久证据确认本次没有发布。输入仍保留，可修正后再次保存。",
-            );
-            return;
-          }
-          clearNotificationFormDraft(principalId, applyScope);
-          setSavedNotice(null);
-          finish({ kind: "saved", webhookId });
-          return;
-        }
         const result = outcome.value;
         if (result.ok) {
           clearNotificationFormDraft(principalId, applyScope);
-          finish({ kind: "saved", webhookId: result.model.id });
+          finish({ kind: "saved", webhookId });
           return;
         }
         if (result.status === 401) {
+          sealed.current = true;
+          writeNotificationFormDraft(principalId, applyScope, {
+            kind: "edit",
+            subject: webhookId,
+            revisionId: submittedBaseline.revisionId,
+            version: submittedBaseline.revisionVersion,
+            form: currentForm,
+            sourceValues: submittedBaseline.values,
+            checkAfterSignIn: true,
+          });
           authStore.setEntryNotice({
             kind: "warning",
             title: "登录已过期",
             message: "本次编辑未提交。",
             nextAction: "请重新登录后回到本卡核对已保留的输入，再明确保存。",
           });
+          returnToSignIn();
           return;
         }
         if (result.status === 403) {
@@ -728,10 +730,8 @@ export function NotificationEditorPage() {
           return;
         }
         setError(
-          result.code === "configuration_credential_missing" &&
-            result.details?.nextAction
-            ? result.details.nextAction
-            : "更改没有发布，输入已保留。请修正后重新保存。",
+          notificationPublicationFailure(result.code) ??
+            "更改没有发布，输入已保留。请修正后重新保存。",
         );
       },
     });
@@ -989,11 +989,7 @@ export function NotificationEditorPage() {
               )}
               {draftNotice !== null && error === null && (
                 <StatusBanner variant="info" title="保留的表单输入">
-                  <p>
-                    {checkRequired
-                      ? `配置已更新，未保存。${draftNotice}`
-                      : draftNotice}
-                  </p>
+                  <p>{draftNotice}</p>
                 </StatusBanner>
               )}
               {error !== null && (
@@ -1003,18 +999,6 @@ export function NotificationEditorPage() {
                     title={checkRequired ? "配置已更新，未保存" : "本次未保存"}
                   >
                     <p>{error}</p>
-                    {checkRequired && (
-                      <div className="mf-actions">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={checking || busy}
-                          onClick={() => void checkCurrent()}
-                        >
-                          {checking ? "核对中…" : "核对当前配置"}
-                        </Button>
-                      </div>
-                    )}
                   </StatusBanner>
                 </div>
               )}

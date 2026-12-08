@@ -536,6 +536,23 @@ class SystemSettingsService:
                 continue
             if change.get("submissionId") != submission_id:
                 continue
+            webhook_receipt = (
+                {
+                    "webhookReceipt": {
+                        key: change.get(key)
+                        for key in (
+                            "action",
+                            "objectId",
+                            "sourceId",
+                            "baselineRevisionId",
+                            "baselineVersion",
+                            "code",
+                        )
+                    }
+                }
+                if change.get("kind") == "webhook_definition"
+                else {}
+            )
             if audit.action == "settings_outcome":
                 return {
                     "state": "NOT_COMMITTED",
@@ -546,6 +563,7 @@ class SystemSettingsService:
                     "nextAction": str(change.get("nextAction") or ""),
                     "sideEffects": "none",
                     "evidenceComplete": complete,
+                    **webhook_receipt,
                 }
             revision = None
             try:
@@ -567,6 +585,7 @@ class SystemSettingsService:
                     ),
                     "sideEffects": "none",
                     "evidenceComplete": complete,
+                    **webhook_receipt,
                 }
         return {
             "state": "UNRESOLVED",

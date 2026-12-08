@@ -1327,7 +1327,7 @@ class MediaFlowApi:
                     "durableState": "active_preserved",
                     "sideEffects": "none",
                     "retrySafe": True,
-                    "nextAction": "本页显示的最新清单已不含这个定义；本次未保存。",
+                    "nextAction": "read the current Webhook list; this form was not saved",
                 },
             )
         except WebhookIdentifierInUse as error:
@@ -4207,50 +4207,19 @@ class MediaFlowApi:
                         new_name=new_name,
                         source_revision_id=parts[3],
                     )
-                elif isinstance(submission_id, str):
-                    try:
-                        revision = self._publish_webhook_copy_object(
-                            document=document,
-                            expected=expected,
-                            copy_value=copy_value,
-                            new_id=new_id,
-                            new_name=new_name,
-                            source_id=parts[6],
-                            source_revision_id=parts[3],
-                            principal=principal,
-                            submission_id=submission_id,
-                        )
-                    except Exception as error:
-                        if self._system_settings is not None:
-                            # A refused copy still needs a terminal durable
-                            # answer for this exact request, so its lost
-                            # transport cannot leave the card permanently
-                            # unable to settle.
-                            self._system_settings.record_submission_outcome(
-                                actor=principal.principal_id,
-                                submission_id=submission_id,
-                                stage="publish",
-                                next_action=(
-                                    "review the reported condition and the current "
-                                    "Active, then save the intended copy again"
-                                ),
-                                kind="configuration_webhook",
-                                object_id=new_id or parts[6],
-                                action="webhook_copy",
-                                extra={"code": type(error).__name__},
-                            )
-                        raise
                 else:
-                    revision = self._publish_webhook_copy_object(
-                        document=document,
-                        expected=expected,
-                        copy_value=copy_value,
-                        new_id=new_id,
-                        new_name=new_name,
-                        source_id=parts[6],
+                    revision = self._publish_webhook_form(
+                        action="copy",
+                        object_id=parts[6],
+                        value=None,
+                        copy_fields=copy_value,
+                        new_object_id=new_id,
+                        new_name=new_name if copy_value is None else None,
+                        expected_version=expected,
                         source_revision_id=parts[3],
-                        principal=principal,
-                        submission_id=None,
+                        actor=principal.principal_id,
+                        submission_id=submission_id,
+                        target_id=new_id,
                     )
             else:
                 if set(document) != {"expectedVersion"}:
@@ -4264,7 +4233,8 @@ class MediaFlowApi:
                     action=action,
                     source_revision_id=parts[3],
                 )
-            self._refresh_configuration_binding()
+            if kind is not ConfigurationObjectKind.WEBHOOK_DEFINITION or action != "copy":
+                self._refresh_configuration_binding()
             response = revision.summary()
             response["publishedFromRevisionId"] = parts[3]
             response["publishedFromVersion"] = expected
@@ -7992,19 +7962,27 @@ class MediaFlowApi:
         if ApiPermission.EXECUTE_MANUAL_ORGANIZE not in principal.permissions:
             raise ApiPermissionDenied("principal lacks execute_manual_organize permission")
 
-    def _publish_configuration_object(self, kind: ConfigurationObjectKind, **kwargs):
+    def _publish_configuration_object(
+        self,
+        kind: ConfigurationObjectKind,
+        *,
+        on_prepared: Callable[[], None] | None = None,
+        **kwargs,
+    ):
         if kind not in ConfigurationObjectService.LOCAL_PUBLICATION_KINDS:
             return self._configuration_objects.publish_object(kind, **kwargs)
         with self._runtime_binding_lock:
             self._refresh_configuration_binding_locked()
             prepared = []
+
+            def prepare(revision) -> None:
+                prepared.append(self._prepare_runtime_binding_for_revision(revision))
+                if on_prepared is not None:
+                    on_prepared()
+
             try:
                 revision = self._configuration_objects.publish_object(
-                    kind,
-                    **kwargs,
-                    before_publish=lambda rev: prepared.append(
-                        self._prepare_runtime_binding_for_revision(rev)
-                    ),
+                    kind, **kwargs, before_publish=prepare
                 )
             except (ConfigurationActivationConflict, ConfigurationVersionConflict):
                 self._refresh_configuration_binding_locked()
@@ -18114,57 +18092,112 @@ class MediaFlowApi:
             },
         )
 
-    def _publish_webhook_copy_object(
+    def _publish_webhook_form(
         self,
         *,
-        document: dict,
-        expected: int,
-        copy_value: dict | None,
-        new_id: str | None,
-        new_name: str | None,
-        source_id: str,
-        source_revision_id: str,
-        principal: ResolvedApiPrincipal,
         submission_id: str | None,
+        target_id: str | None,
+        actor: str,
+        action: str,
+        object_id: str | None,
+        expected_version: int,
+        source_revision_id: str,
+        **kwargs,
     ):
-        """Publish one Webhook copy from the exact read baseline.
-
-        A copy without a reviewed form is the historical server-assembled copy:
-        it keeps the compatible body and stores a disabled definition. A copy
-        with a reviewed form publishes exactly the submitted values, still
-        disabled by policy and still against the exact source identity. The
-        source is never edited and no sibling definition changes.
-        """
-
-        publisher = (
-            self._configuration_objects.publish_webhook_copy
-            if copy_value is not None
-            else self._publish_configuration_object
+        receipt_action = (
+            "copy" if action == "copy" else "guided_update" if object_id else "guided_create"
         )
-        if copy_value is not None:
-            return publisher(
-                source_id=source_id,
-                copy_id=new_id,
-                value=copy_value,
-                expected_version=expected,
-                actor=principal.principal_id,
+        context = {
+            "submissionId": submission_id,
+            "baselineRevisionId": source_revision_id,
+            "baselineVersion": expected_version,
+        }
+        rolled_back = False
+        prepared = False
+
+        def record_prepared() -> None:
+            nonlocal prepared
+            prepared = True
+
+        def record_rollback() -> None:
+            nonlocal rolled_back
+            rolled_back = True
+
+        try:
+            return self._publish_configuration_object(
+                ConfigurationObjectKind.WEBHOOK_DEFINITION,
+                actor=actor,
+                action=action,
+                object_id=object_id,
+                expected_version=expected_version,
                 source_revision_id=source_revision_id,
-                audit_metadata=(
-                    {"submissionId": submission_id} if submission_id is not None else None
-                ),
+                audit_metadata=context if submission_id is not None else None,
+                on_prepared=record_prepared,
+                on_rollback=record_rollback,
+                **kwargs,
             )
-        return publisher(
-            ConfigurationObjectKind.WEBHOOK_DEFINITION,
-            object_id=source_id,
-            value=None,
-            expected_version=expected,
-            actor=principal.principal_id,
-            action="copy",
-            new_object_id=new_id,
-            new_name=new_name,
-            source_revision_id=source_revision_id,
-            audit_metadata=({"submissionId": submission_id} if submission_id is not None else None),
-        )
+        except Exception as error:
+            if rolled_back:
+                refusal = ResourceLibrarySaveError(
+                    "webhook_persistence_failed",
+                    "the Webhook publication was rolled back",
+                    status=503,
+                    durable_state="active_preserved",
+                    side_effects="none",
+                    next_action="restore configuration database writes, then read Active",
+                )
+            elif (
+                isinstance(error, ResourceLibrarySaveError)
+                and error.code == "resource_library_runtime_failed"
+            ):
+                refusal = ResourceLibrarySaveError(
+                    "webhook_runtime_failed",
+                    "the Webhook candidate could not be bound to the runtime",
+                    status=503,
+                    durable_state="active_preserved",
+                    side_effects="none",
+                    next_action="restore configuration runtime readiness, then read Active",
+                )
+            else:
+                refusal = error
+
+            if isinstance(refusal, ResourceLibrarySaveError):
+                code = refusal.code
+            elif isinstance(error, WebhookDefinitionRemoved):
+                code = "webhook_definition_not_found"
+            elif isinstance(error, WebhookIdentifierInUse):
+                code = "webhook_id_already_exists"
+            elif isinstance(error, (ConfigurationActivationConflict, ConfigurationVersionConflict)):
+                code = "configuration_version_conflict"
+            elif isinstance(error, ValueError) and not prepared:
+                code = "invalid_request"
+            else:
+                code = None
+            if (
+                code is not None
+                and submission_id is not None
+                and target_id is not None
+                and self._system_settings is not None
+            ):
+                self._system_settings.record_submission_outcome(
+                    actor=actor,
+                    submission_id=submission_id,
+                    stage="publish",
+                    next_action="review the reported condition before saving again",
+                    kind=ConfigurationObjectKind.WEBHOOK_DEFINITION.value,
+                    object_id=target_id,
+                    action=receipt_action,
+                    extra={
+                        **context,
+                        "sourceId": object_id if action == "copy" else None,
+                        "code": code,
+                    },
+                )
+            if refusal is not error:
+                raise refusal from error
+            if code is None and isinstance(error, ValueError):
+                raise RuntimeError("Webhook publication outcome is unconfirmed") from error
+            raise
 
     def _publish_webhook_object(
         self,
@@ -18184,35 +18217,16 @@ class MediaFlowApi:
             not isinstance(submission_id, str) or not submission_id.strip()
         ):
             raise ValueError("submissionId must be a non-empty string")
-        try:
-            revision = self._publish_configuration_object(
-                ConfigurationObjectKind.WEBHOOK_DEFINITION,
-                object_id=(webhook_id if action == "update" else None),
-                value=value,
-                expected_version=expected,
-                actor=principal.principal_id,
-                action="save",
-                source_revision_id=source_revision_id,
-                audit_metadata=(
-                    {"submissionId": submission_id} if isinstance(submission_id, str) else None
-                ),
-            )
-        except Exception as error:
-            if submission_id is not None and self._system_settings is not None:
-                self._system_settings.record_submission_outcome(
-                    actor=principal.principal_id,
-                    submission_id=submission_id,
-                    stage="publish",
-                    next_action=(
-                        "review the reported condition and the current Active definition, "
-                        "then save the intended form again"
-                    ),
-                    kind="configuration_webhook",
-                    object_id=webhook_id,
-                    action=("webhook_update" if action == "update" else "webhook_create"),
-                    extra={"code": type(error).__name__},
-                )
-            raise
+        revision = self._publish_webhook_form(
+            object_id=webhook_id if action == "update" else None,
+            value=value,
+            expected_version=expected,
+            actor=principal.principal_id,
+            action="save",
+            source_revision_id=source_revision_id,
+            submission_id=submission_id,
+            target_id=webhook_id,
+        )
         return revision, submission_id
 
     def _notification_delivery_operator_detail(

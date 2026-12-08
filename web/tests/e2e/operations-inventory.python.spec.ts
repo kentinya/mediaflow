@@ -8515,3 +8515,452 @@ test("[Task65.2] Notifications copies a Webhook through the editable form and wr
     ),
   ).toHaveLength(1);
 });
+
+const WEBHOOK_LIST = "/api/operations/notifications/webhooks";
+const WEBHOOK_ADMIN = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+
+type WebhookBaseline = { revisionId: string; version: number };
+
+async function activeWebhooks(request: APIRequestContext) {
+  const response = await request.get(WEBHOOK_LIST, { headers: WEBHOOK_ADMIN });
+  expect(response.ok()).toBe(true);
+  return (await response.json()) as {
+    activeConfiguration: WebhookBaseline;
+    items: { id: string; enabled: boolean }[];
+  };
+}
+
+function webhookObjects(active: WebhookBaseline) {
+  return `/api/configuration/revisions/${active.revisionId}/objects/webhooks`;
+}
+
+async function publishWebhook(
+  request: APIRequestContext,
+  active: WebhookBaseline,
+  id: string,
+): Promise<WebhookBaseline> {
+  const response = await request.post(webhookObjects(active), {
+    headers: WEBHOOK_ADMIN,
+    data: {
+      expectedVersion: active.version,
+      object: {
+        id,
+        url: `https://example.invalid/hooks/${id}`,
+        secretEnv: "MEDIAFLOW_WEBHOOK_SECRET",
+        events: ["task.completed"],
+        enabled: false,
+        timeoutSeconds: 10,
+        maxAttempts: 5,
+        baseRetrySeconds: 5,
+        maxRetrySeconds: 300,
+      },
+    },
+  });
+  expect(response.status()).toBe(200);
+  return (await response.json()) as WebhookBaseline;
+}
+
+async function openWebhooks(page: Page) {
+  await connect(page, ADMIN_TOKEN);
+  await page.getByRole("link", { name: "Notifications", exact: true }).click();
+  await expect(page).toHaveURL(/\/operations\/notifications$/);
+}
+
+function webhookRow(page: Page, id: string) {
+  return page.locator(`#notification-definition-${id}`);
+}
+
+async function openNewWebhook(page: Page, id: string) {
+  await page.getByRole("link", { name: "新建 Webhook" }).click();
+  const form = page.getByRole("dialog", { name: "新建 Webhook" });
+  await form.getByLabel("标识符").fill(id);
+  await form
+    .getByLabel("HTTPS 接收地址")
+    .fill(`https://example.invalid/hooks/${id}`);
+  await form.getByLabel("密钥环境变量").fill("MEDIAFLOW_WEBHOOK_SECRET");
+  await form.getByRole("checkbox").first().check();
+  return form;
+}
+
+for (const mode of ["edit", "copy"] as const) {
+  test(`[Task65.2] ${mode} of a concurrently removed definition closes without saving`, async ({
+    page,
+    request,
+  }) => {
+    const id = `concurrently-removed-${mode}`;
+    const targetId = mode === "copy" ? `${id}-reviewed` : id;
+    const initial = await activeWebhooks(request);
+    const active = await publishWebhook(
+      request,
+      initial.activeConfiguration,
+      id,
+    );
+    const path = `${webhookObjects(active)}/${id}`;
+    const writes = recordApiCalls(page);
+    const actionLabel = mode === "edit" ? "编辑" : "复制";
+    await openWebhooks(page);
+    await webhookRow(page, id)
+      .getByRole("link", {
+        name: mode === "edit" ? "编辑定义" : "复制",
+        exact: true,
+      })
+      .click();
+    const card = page.getByRole("dialog", {
+      name: `${actionLabel} Webhook ${id}`,
+    });
+    if (mode === "copy") await card.getByLabel("标识符").fill(targetId);
+    await card
+      .getByLabel("HTTPS 接收地址")
+      .fill("https://example.invalid/hooks/removed-input");
+    const deleted = await request.delete(path, {
+      headers: WEBHOOK_ADMIN,
+      data: { expectedVersion: active.version },
+    });
+    expect(deleted.status()).toBe(200);
+    const removed = (await deleted.json()) as WebhookBaseline;
+
+    const writePath = mode === "copy" ? `${path}/copy` : path;
+    if (mode === "copy") {
+      await page.route(`**${writePath}`, async (route) => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(409);
+        expect((await response.json()).error.code).toBe(
+          "webhook_definition_not_found",
+        );
+        await route.abort("failed");
+      });
+    }
+    const save = card.getByRole("button", { name: "保存", exact: true });
+    const reply =
+      mode === "edit"
+        ? page.waitForResponse(
+            (response) =>
+              response.request().method() === "PUT" &&
+              new URL(response.url()).pathname === writePath,
+          )
+        : null;
+    await save.click();
+    if (reply !== null) {
+      const response = await reply;
+      expect(response.status()).toBe(409);
+      expect((await response.json()).error.code).toBe(
+        "webhook_definition_not_found",
+      );
+    }
+    await expect(
+      page.getByText(
+        `${mode === "edit" ? "编辑对象" : "复制源"}已被移除，本次未保存。`,
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await expect(webhookRow(page, id)).toHaveCount(0);
+    const after = await activeWebhooks(request);
+    expect(after.activeConfiguration.revisionId).toBe(removed.revisionId);
+    expect(after.items.some((item) => item.id === targetId)).toBe(false);
+    expect(writes.filter((call) => call.path === writePath)).toHaveLength(1);
+    expect(
+      writes.filter((call) => call.path === "/api/system/settings/reconcile"),
+    ).toHaveLength(mode === "edit" ? 0 : 1);
+  });
+}
+
+for (const mode of ["new", "edit", "copy"] as const) {
+  test(`[Task65.2] a real 401 returns ${mode} through formal sign-in and requires explicit review`, async ({
+    page,
+    request,
+  }) => {
+    const id = `relogin-${mode}`;
+    const baseline = (await activeWebhooks(request)).activeConfiguration;
+    const active =
+      mode === "new" ? baseline : await publishWebhook(request, baseline, id);
+    const path = `${webhookObjects(active)}${mode === "new" ? "" : `/${id}${mode === "copy" ? "/copy" : ""}`}`;
+    const method = mode === "edit" ? "PUT" : "POST";
+    const target = mode === "copy" ? `${id}-reviewed` : id;
+    const receiver = `https://example.invalid/hooks/${target}-input`;
+    const calls = recordApiCalls(page);
+    await openWebhooks(page);
+    if (mode === "new") {
+      await openNewWebhook(page, id);
+    } else {
+      await webhookRow(page, id)
+        .getByRole("link", {
+          name: mode === "edit" ? "编辑定义" : "复制",
+          exact: true,
+        })
+        .click();
+    }
+    const title =
+      mode === "new"
+        ? "新建 Webhook"
+        : `${mode === "edit" ? "编辑" : "复制"} Webhook ${id}`;
+    const card = page.getByRole("dialog", { name: title });
+    if (mode === "copy") await card.getByLabel("标识符").fill(target);
+    await card.getByLabel("HTTPS 接收地址").fill(receiver);
+    const signOut = await page.request.post("/api/auth/logout", {
+      headers: { Origin: new URL(page.url()).origin },
+      data: {},
+    });
+    expect(signOut.status()).toBe(200);
+
+    const reply = () =>
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === path &&
+          response.request().method() === method,
+      );
+    const denied = reply();
+    await card.getByRole("button", { name: "保存", exact: true }).click();
+    expect((await denied).status()).toBe(401);
+    await expect(page.getByLabel("账号", { exact: true })).toBeVisible();
+    await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+    await expect(card.getByLabel("标识符")).toHaveValue(target);
+    await expect(card.getByLabel("HTTPS 接收地址")).toHaveValue(receiver);
+    const save = card.getByRole("button", { name: "保存", exact: true });
+    await expect(save).toBeDisabled();
+    await card
+      .getByRole("button", { name: "核对当前配置", exact: true })
+      .click();
+    await expect(save).toBeEnabled();
+    expect(
+      calls.filter((call) => call.path === path && call.method === method),
+    ).toHaveLength(1);
+    expect(
+      calls.filter((call) => call.path === "/api/system/settings/reconcile"),
+    ).toHaveLength(0);
+    const accepted = reply();
+    await save.click();
+    expect((await accepted).status()).toBe(200);
+    await expect(card).toHaveCount(0);
+    await expect(webhookRow(page, target)).toContainText(receiver);
+    expect(
+      calls.filter((call) => call.path === path && call.method === method),
+    ).toHaveLength(2);
+  });
+}
+
+test("[Task65.2] failed readback keeps known success and the last inventory; retry is read-only", async ({
+  page,
+  request,
+}) => {
+  const id = "save-with-stale-inventory";
+  const source = (await activeWebhooks(request)).items[0].id;
+  const calls = recordApiCalls(page);
+  await openWebhooks(page);
+  await expect(webhookRow(page, source)).toBeVisible();
+  const card = await openNewWebhook(page, id);
+  const readPattern = `**${WEBHOOK_LIST}`;
+  await page.route(readPattern, (route) => route.abort("failed"));
+  await card.getByRole("button", { name: "保存", exact: true }).click();
+  const toast = page.getByText(`已新建 Webhook「${id}」。`, { exact: true });
+  await expect(toast).toBeVisible();
+  const rect = await toast.boundingBox();
+  expect(rect?.y).toBeLessThan(48);
+  expect(rect?.x).toBeGreaterThan(page.viewportSize()!.width / 2);
+  await expect(
+    page.getByText("清单读取失败 · 上次读取", { exact: true }),
+  ).toBeVisible();
+  await expect(webhookRow(page, source)).toBeVisible();
+  await expect(webhookRow(page, id)).toHaveCount(0);
+  await page.unroute(readPattern);
+  await page.getByRole("button", { name: "重试读取", exact: true }).click();
+  await expect(webhookRow(page, id)).toHaveClass(/mf-automation-row-created/);
+  await expect(page.locator(".mf-notification-list-card").first()).toHaveId(
+    `notification-definition-${id}`,
+  );
+  await expect(
+    page.getByText("清单读取失败 · 上次读取", { exact: true }),
+  ).toHaveCount(0);
+  expect(
+    calls.filter(
+      (call) =>
+        call.method === "POST" && call.path.endsWith("/objects/webhooks"),
+    ),
+  ).toHaveLength(1);
+});
+
+test("[Task65.2] changing only source enablement requires reopening the copy", async ({
+  page,
+  request,
+}) => {
+  const id = "copy-enable-source";
+  const active = await publishWebhook(
+    request,
+    (await activeWebhooks(request)).activeConfiguration,
+    id,
+  );
+  const path = `${webhookObjects(active)}/${id}`;
+  const calls = recordApiCalls(page);
+  await openWebhooks(page);
+  const copy = webhookRow(page, id).getByRole("link", {
+    name: "复制",
+    exact: true,
+  });
+  await copy.click();
+  const card = page.getByRole("dialog", { name: `复制 Webhook ${id}` });
+  const url = card.getByLabel("HTTPS 接收地址");
+  await url.fill("https://example.invalid/hooks/copy-enable-review");
+  const enabled = await request.post(`${path}/enable`, {
+    headers: WEBHOOK_ADMIN,
+    data: { expectedVersion: active.version },
+  });
+  expect(enabled.status()).toBe(200);
+  const save = card.getByRole("button", { name: "保存", exact: true });
+  await save.click();
+  await card.getByRole("button", { name: "核对当前配置", exact: true }).click();
+  await expect(card.getByText(/复制源已变化.*从清单重新打开/)).toBeVisible();
+  await expect(url).toHaveValue(
+    "https://example.invalid/hooks/copy-enable-review",
+  );
+  await expect(save).toBeDisabled();
+  expect(
+    calls.filter(
+      (call) => call.method === "POST" && call.path === `${path}/copy`,
+    ),
+  ).toHaveLength(1);
+  await card.getByRole("button", { name: "取消", exact: true }).click();
+  await page.getByRole("button", { name: "放弃并关闭", exact: true }).click();
+  await copy.click();
+  await expect(url).toHaveValue(`https://example.invalid/hooks/${id}`);
+  await expect(
+    card.getByRole("switch", { name: "启用 Webhook" }),
+  ).not.toBeChecked();
+  await expect(save).toBeEnabled();
+});
+
+test("[Task65.2] a late save reply cannot reopen the card or replace the timeout notice", async ({
+  page,
+}) => {
+  const id = "late-webhook-reply";
+  const calls = recordApiCalls(page);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    "**/api/configuration/revisions/*/objects/webhooks",
+    async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      await gate;
+      await route.fulfill({ response });
+    },
+  );
+  try {
+    await openWebhooks(page);
+    const card = await openNewWebhook(page, id);
+    await card.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      page.getByText("操作超时，请以实际页面为准", { exact: true }),
+    ).toBeVisible();
+    await expect(webhookRow(page, id)).toBeVisible();
+    const delivered = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/objects/webhooks"),
+    );
+    release();
+    expect((await delivered).status()).toBe(200);
+    await expect(page).toHaveURL(/\/operations\/notifications$/);
+    await expect(card).toHaveCount(0);
+    await expect(
+      page.getByText("操作超时，请以实际页面为准", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(`已新建 Webhook「${id}」。`)).toHaveCount(0);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" && call.path.endsWith("/objects/webhooks"),
+      ),
+    ).toHaveLength(1);
+    expect(
+      calls.filter((call) => call.path === "/api/system/settings/reconcile"),
+    ).toHaveLength(0);
+  } finally {
+    release();
+  }
+});
+
+test("[Task65.2] readback locates the saved copy even when the inventory is full", async ({
+  page,
+  request,
+}) => {
+  const current = await activeWebhooks(request);
+  const source = current.items[0].id;
+  let active = current.activeConfiguration;
+  for (let index = current.items.length; index < 100; index += 1) {
+    active = await publishWebhook(request, active, `bounded-webhook-${index}`);
+  }
+  expect((await activeWebhooks(request)).items).toHaveLength(100);
+  const calls = recordApiCalls(page);
+  const target = "bounded-inventory-copy";
+  await openWebhooks(page);
+  await webhookRow(page, source)
+    .getByRole("link", { name: "复制", exact: true })
+    .click();
+  const card = page.getByRole("dialog", { name: `复制 Webhook ${source}` });
+  await card.getByLabel("标识符").fill(target);
+  await card.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(
+    page.getByText(`已保存停用副本「${target}」。`, { exact: true }),
+  ).toBeVisible();
+  await expect(webhookRow(page, target)).toHaveClass(
+    /mf-automation-row-created/,
+  );
+  await expect(
+    page.locator(
+      `#notification-definition-${source} + #notification-definition-${target}`,
+    ),
+  ).toHaveCount(1);
+  await expect(
+    webhookRow(page, target).getByRole("link", { name: "查看定义" }),
+  ).toBeFocused();
+  await expect(page.locator(".mf-notification-list-card")).toHaveCount(100);
+  expect(
+    calls.filter(
+      (call) =>
+        call.method === "GET" && call.path === `${WEBHOOK_LIST}/${target}`,
+    ),
+  ).toHaveLength(1);
+  const detail = await request.get(`${WEBHOOK_LIST}/${target}`, {
+    headers: WEBHOOK_ADMIN,
+  });
+  expect(detail.ok()).toBe(true);
+  expect((await detail.json()).webhook).toMatchObject({
+    id: target,
+    enabled: false,
+  });
+  expect(
+    (await activeWebhooks(request)).items.some((item) => item.id === target),
+  ).toBe(false);
+
+  const removedBeforeRead = "bounded-copy-removed-before-read";
+  await page.route(`**${WEBHOOK_LIST}/${removedBeforeRead}`, async (route) => {
+    const latest = (await activeWebhooks(request)).activeConfiguration;
+    const deleted = await request.delete(
+      `${webhookObjects(latest)}/${removedBeforeRead}`,
+      {
+        headers: WEBHOOK_ADMIN,
+        data: { expectedVersion: latest.version },
+      },
+    );
+    expect(deleted.status()).toBe(200);
+    await route.continue();
+  });
+  await webhookRow(page, source)
+    .getByRole("link", { name: "复制", exact: true })
+    .click();
+  await card.getByLabel("标识符").fill(removedBeforeRead);
+  const currentRead = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname ===
+      `${WEBHOOK_LIST}/${removedBeforeRead}`,
+  );
+  await card.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(
+    page.getByText(`已保存停用副本「${removedBeforeRead}」。`, { exact: true }),
+  ).toBeVisible();
+  expect((await currentRead).status()).toBe(404);
+  await expect(webhookRow(page, removedBeforeRead)).toHaveCount(0);
+  await expect(page.locator(".mf-notification-list-card")).toHaveCount(100);
+});

@@ -173,7 +173,7 @@ describe("[Task65.2] Notification form outcomes", () => {
         subject: "gone",
       }),
     ).toMatchObject({
-      message: "复制源「gone」已被移除，本次未保存。",
+      message: "复制源已被移除，本次未保存。",
       tone: "error",
     });
     expect(notificationFormNotice({ kind: "timeout" })).toMatchObject({

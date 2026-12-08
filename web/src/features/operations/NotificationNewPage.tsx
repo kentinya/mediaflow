@@ -34,9 +34,9 @@ import {
   fetchAuthenticatedPrincipal,
   testWebhookDefinitionForm,
 } from "../../shared/api/api-client";
-import { reconcileSystemSettings } from "../../shared/api/configuration-api";
 import { notificationListQueryOptions } from "./notification-query";
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
+import { useNotificationFormSignIn } from "./notification-form-sign-in";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
@@ -67,6 +67,9 @@ import {
 import {
   newNotificationSubmissionId,
   notificationApplyScope,
+  notificationPublicationAnswered,
+  notificationPublicationFailure,
+  readNotificationApply,
   retainNotificationApply,
   type PendingNotificationApply,
 } from "./notification-publication";
@@ -111,6 +114,7 @@ const NUMBER_FIELDS: ReadonlySet<string> = new Set([
 
 export function NotificationNewPage() {
   const token = useAuthToken();
+  const returnToSignIn = useNotificationFormSignIn();
   const navigate = useNavigate();
   const [webhookId, setWebhookId] = useState("");
   const [idRefusal, setIdRefusal] = useState<{
@@ -130,6 +134,7 @@ export function NotificationNewPage() {
     null,
   );
   const [checkRequired, setCheckRequired] = useState(false);
+  const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -184,8 +189,12 @@ export function NotificationNewPage() {
   const activeConfiguration = page?.activeConfiguration ?? null;
   const createReady =
     page !== null && create?.available === true && activeConfiguration !== null;
-  const revisionId = activeConfiguration?.revisionId ?? null;
-  const revisionVersion = activeConfiguration?.version ?? null;
+  const [reviewed, setReviewed] = useState<{
+    revisionId: string;
+    version: number;
+  } | null>(null);
+  const revisionId = (reviewed ?? activeConfiguration)?.revisionId ?? null;
+  const revisionVersion = (reviewed ?? activeConfiguration)?.version ?? null;
 
   const createMutation = useMutation({
     mutationFn: (input: {
@@ -307,30 +316,38 @@ export function NotificationNewPage() {
   // Active has moved, the input stays and this card asks for one explicit
   // current-configuration check before it may save.
   useEffect(() => {
-    if (sealed.current || filledDraft || principalId === null || page === null)
+    if (
+      sealed.current ||
+      filledDraft ||
+      principalId === null ||
+      activeConfiguration === null
+    )
       return;
     const draft = readNotificationFormDraft(
       principalId,
       notificationApplyScope("create", ""),
     );
-    if (draft === null) {
-      setFilledDraft(true);
-      return;
-    }
     setFilledDraft(true);
+    setReviewed(
+      draft === null
+        ? activeConfiguration
+        : { revisionId: draft.revisionId, version: draft.version },
+    );
+    if (draft === null) return;
+    setCheckAfterSignIn(draft.checkAfterSignIn === true);
     setWebhookId(draft.subject);
     setForm(draft.form);
     const matches =
       activeConfiguration !== null &&
       activeConfiguration.revisionId === draft.revisionId &&
       activeConfiguration.version === draft.version;
-    setCheckRequired(!matches);
+    setCheckRequired(!matches || draft.checkAfterSignIn === true);
     setDraftNotice(
-      matches
-        ? "已恢复上次未保存的输入。核对后可明确保存。"
-        : "已恢复上次未保存的输入；当前配置已变化，请先核对当前配置。",
+      matches && !draft.checkAfterSignIn
+        ? "已恢复未保存的输入。"
+        : "已恢复未保存的输入。请先核对当前配置。",
     );
-  }, [activeConfiguration, filledDraft, page, principalId]);
+  }, [activeConfiguration, filledDraft, principalId]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Every reviewed change is retained as input for this exact card, so a
@@ -357,9 +374,18 @@ export function NotificationNewPage() {
         revisionId,
         version: revisionVersion,
         form,
+        checkAfterSignIn,
       },
     );
-  }, [form, locked, principalId, revisionId, revisionVersion, webhookId]);
+  }, [
+    checkAfterSignIn,
+    form,
+    locked,
+    principalId,
+    revisionId,
+    revisionVersion,
+    webhookId,
+  ]);
 
   const issues = webhookFormIssues(form);
   const fieldIssue = (field: string): string | null =>
@@ -411,6 +437,8 @@ export function NotificationNewPage() {
         );
         return;
       }
+      setReviewed(latest.activeConfiguration);
+      setCheckAfterSignIn(false);
       setCheckRequired(false);
       setError(null);
       setDraftNotice(
@@ -511,22 +539,10 @@ export function NotificationNewPage() {
           object: buildWebhookObject(identifier, form),
           submissionId,
         }),
-      reconcile: async () => {
-        try {
-          const result = await reconcileSystemSettings(token, submissionId);
-          const state =
-            typeof result.state === "string" ? result.state : "UNRESOLVED";
-          return state === "COMMITTED" ||
-            state === "SUPERSEDED" ||
-            state === "NOT_COMMITTED"
-            ? state
-            : null;
-        } catch {
-          return null;
-        }
-      },
+      reconcile: (signal) => readNotificationApply(token, pending, signal),
       answered: (result) =>
-        result.ok || !isUnknownCommandResult(result.status, result.code),
+        result.ok ||
+        notificationPublicationAnswered(result.status, result.code),
       isCurrent: () => generationRef.current === generation,
       onProgress: () => setSaving(true),
       onOutcome: (outcome) => {
@@ -543,37 +559,29 @@ export function NotificationNewPage() {
           finish({ kind: "timeout" });
           return;
         }
-        if (outcome.kind === "evidence") {
-          const state = outcome.value as
-            "COMMITTED" | "SUPERSEDED" | "NOT_COMMITTED";
-          if (state === "NOT_COMMITTED") {
-            setError(
-              "已通过同一请求身份的持久证据确认本次没有创建。输入仍保留，可修正后再次保存。",
-            );
-            return;
-          }
-          clearNotificationFormDraft(principalId, scope);
-          finish({
-            kind: "created",
-            webhookId: identifier,
-          });
-          return;
-        }
         const result = outcome.value;
         if (result.ok) {
           clearNotificationFormDraft(principalId, scope);
-          finish({ kind: "created", webhookId: result.model.id });
+          finish({ kind: "created", webhookId: identifier });
           return;
         }
         if (result.status === 401) {
-          // The formal sign-in continuation returns to this same card; the
-          // retained input is reviewed there again before any explicit save.
+          sealed.current = true;
+          writeNotificationFormDraft(principalId, scope, {
+            kind: "create",
+            subject: identifier,
+            revisionId,
+            version: revisionVersion,
+            form,
+            checkAfterSignIn: true,
+          });
           authStore.setEntryNotice({
             kind: "warning",
             title: "登录已过期",
             message: "本次新建未提交。",
             nextAction: "请重新登录后回到本卡核对已保留的输入，再明确保存。",
           });
+          returnToSignIn();
           return;
         }
         if (result.status === 403) {
@@ -597,10 +605,8 @@ export function NotificationNewPage() {
           return;
         }
         setError(
-          result.code === "configuration_credential_missing" &&
-            result.details?.nextAction
-            ? result.details.nextAction
-            : "定义没有发布，输入已保留。请修正后重新保存。",
+          notificationPublicationFailure(result.code) ??
+            "定义没有发布，输入已保留。请修正后重新保存。",
         );
       },
     });
@@ -640,6 +646,16 @@ export function NotificationNewPage() {
             >
               关闭
             </Button>
+            {createReady && checkRequired && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={checking || busy}
+                onClick={() => void checkCurrent()}
+              >
+                {checking ? "核对中…" : "核对当前配置"}
+              </Button>
+            )}
             {createReady && (
               <Button
                 type="submit"
@@ -766,11 +782,7 @@ export function NotificationNewPage() {
               )}
               {draftNotice !== null && error === null && (
                 <StatusBanner variant="info" title="保留的表单输入">
-                  <p>
-                    {checkRequired
-                      ? `配置已更新，未保存。${draftNotice}`
-                      : draftNotice}
-                  </p>
+                  <p>{draftNotice}</p>
                 </StatusBanner>
               )}
               {error !== null && (
@@ -786,18 +798,6 @@ export function NotificationNewPage() {
                     }
                   >
                     <p>{error}</p>
-                    {checkRequired && (
-                      <div className="mf-actions">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={checking || busy}
-                          onClick={() => void checkCurrent()}
-                        >
-                          {checking ? "核对中…" : "核对当前配置"}
-                        </Button>
-                      </div>
-                    )}
                   </StatusBanner>
                 </div>
               )}

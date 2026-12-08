@@ -720,6 +720,7 @@ class ConfigurationObjectService:
         source_revision_id: str | None = None,
         audit_metadata: Mapping[str, object] | None = None,
         copy_fields: Mapping[str, object] | None = None,
+        on_rollback: Callable[[], None] | None = None,
     ) -> ManagedConfigurationRevision:
         """Apply one object command and publish the transient successor directly."""
 
@@ -775,6 +776,33 @@ class ConfigurationObjectService:
                     and original_source.digest == active.digest
                     and original_source.base_active_revision_id == active.base_active_revision_id
                 )
+        if webhook and object_id is not None and not delete and action in {"save", "copy"}:
+            if not any(
+                item.get("id") == object_id
+                for item in self._webhook_definition_objects(active.document)
+            ):
+                read_baseline = (
+                    self._managed.repository.get_revision(source_revision_id)
+                    if stale_source and source_revision_id is not None
+                    else active
+                )
+                if (
+                    read_baseline is not None
+                    and read_baseline.version == expected_version
+                    and (
+                        not stale_source
+                        or (
+                            read_baseline.status is ManagedConfigurationStatus.SUPERSEDED
+                            and any(
+                                item.get("id") == object_id
+                                for item in self._webhook_definition_objects(read_baseline.document)
+                            )
+                        )
+                    )
+                ):
+                    raise WebhookDefinitionRemoved(
+                        "the selected Webhook is not in the current Active configuration"
+                    )
         if stale_source or expected_version not in {base_version, current_version}:
             raise ConfigurationVersionConflict(
                 "the displayed configuration is stale; reload before saving",
@@ -795,31 +823,20 @@ class ConfigurationObjectService:
             actor=actor,
         )
         try:
-            try:
-                edited = self._compose_object_action(
-                    draft.revision_id,
-                    kind=kind,
-                    action=action,
-                    object_id=object_id,
-                    value=value,
-                    delete=delete,
-                    new_object_id=new_object_id,
-                    new_name=new_name,
-                    expected_version=draft.version,
-                    actor=actor,
-                    audit_metadata=audit_metadata,
-                    copy_fields=copy_fields,
-                )
-            except LookupError as error:
-                if webhook and object_id is not None:
-                    # The operator submitted a form against the exact Active it
-                    # read and that Webhook left the baseline in between. No
-                    # revision was written, so this is a known refusal of this
-                    # request, not a failed or missing read.
-                    raise WebhookDefinitionRemoved(
-                        f"Webhook {object_id!r} is no longer in the current Active configuration"
-                    ) from error
-                raise
+            edited = self._compose_object_action(
+                draft.revision_id,
+                kind=kind,
+                action=action,
+                object_id=object_id,
+                value=value,
+                delete=delete,
+                new_object_id=new_object_id,
+                new_name=new_name,
+                expected_version=draft.version,
+                actor=actor,
+                audit_metadata=audit_metadata,
+                copy_fields=copy_fields,
+            )
             validated = self._managed.validate(edited.revision_id, actor=actor)
             if validated.status is not ManagedConfigurationStatus.VALIDATED:
                 detail = "; ".join(validated.validation_errors) or "validation failed"
@@ -827,7 +844,11 @@ class ConfigurationObjectService:
             source_audit_context = self._managed.transient_audit_context(validated.revision_id)
             if kind in self.LOCAL_PUBLICATION_KINDS:
                 published = self._managed.publish_validated_successor(
-                    validated, active=active, actor=actor, before_publish=before_publish
+                    validated,
+                    active=active,
+                    actor=actor,
+                    before_publish=before_publish,
+                    on_rollback=on_rollback,
                 )
             else:
                 if kind is not ConfigurationObjectKind.SCHEDULE:
@@ -3231,43 +3252,6 @@ class ConfigurationObjectService:
         candidate["events"] = [event.value for event in accepted.events]
         return candidate
 
-    def publish_webhook_copy(
-        self,
-        *,
-        source_id: str,
-        copy_id: str | None,
-        value: Mapping[str, object],
-        expected_version: int,
-        actor: str,
-        source_revision_id: str,
-        before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
-        audit_metadata: Mapping[str, object] | None = None,
-    ) -> ManagedConfigurationRevision:
-        """Publish one editable Webhook copy from the exact read baseline.
-
-        The source definition and the copy identity are both checked against
-        the same Active this form was read from: a source that left it or a
-        copy ID that is already used are refusals with no mutation. The stored
-        copy is always disabled by policy, so the form's enablement can never
-        create an immediately active duplicate. Only the new copy is written;
-        the source and every sibling definition stay as read.
-        """
-
-        return self.publish_object(
-            ConfigurationObjectKind.WEBHOOK_DEFINITION,
-            object_id=source_id,
-            value=None,
-            expected_version=expected_version,
-            actor=actor,
-            action="copy",
-            new_object_id=copy_id,
-            new_name=None,
-            source_revision_id=source_revision_id,
-            before_publish=before_publish,
-            copy_fields=value,
-            audit_metadata=audit_metadata,
-        )
-
     def copy_object(
         self,
         revision_id: str,
@@ -3328,11 +3312,9 @@ class ConfigurationObjectService:
         else:
             candidate_id = new_object_id
         if any(item.get("id") == candidate_id for item in values):
-            # A copy identity became used since this form read the baseline.
-            # The card reports the same "identifier exists" refusal as create.
-            raise WebhookIdentifierInUse(
-                f"the Webhook identifier {candidate_id!r} is already in use"
-            )
+            if kind is ConfigurationObjectKind.WEBHOOK_DEFINITION:
+                raise WebhookIdentifierInUse("the Webhook identifier is already in use")
+            raise ValueError(f"{kind.value} {candidate_id!r} already exists")
         candidate["id"] = candidate_id
         if new_name is not None:
             candidate["name"] = new_name
