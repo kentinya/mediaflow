@@ -55,7 +55,7 @@ export async function readNotificationIdentifierTaken(
   const result = await fetchNotificationDefinition(token, identifier);
   if (result.ok) return true;
   if (result.failure.kind === "not_found") return false;
-  throw new OperationsApiError(result.failure.kind);
+  throw new OperationsApiError("unavailable");
 }
 
 export function notificationDefinitionQueryOptions(
