@@ -9593,6 +9593,7 @@ for (const scheme of ["dark", "light"] as const) {
   ] as const) {
     test(`[Task65.2] three Webhook forms share the ${scheme} ${viewport.label} layout and exit before Active readback`, async ({
       page,
+      request,
     }, testInfo) => {
       const slow = viewport.label === "narrow";
       const reduced = scheme === "light" && viewport.label === "short";
@@ -9615,6 +9616,11 @@ for (const scheme of ["dark", "light"] as const) {
       await enterWebhooks(page);
 
       const calls = recordApiCalls(page);
+      const writes = () =>
+        calls.filter(
+          (call) =>
+            call.method !== "GET" && call.path.includes("/objects/webhooks"),
+        );
       if (slow) {
         await page.route(
           /\/api\/configuration\/revisions\/[^/]+\/objects\/webhooks(?:\/.*)?$/,
@@ -9630,6 +9636,8 @@ for (const scheme of ["dark", "light"] as const) {
       }
 
       const id = `form-${scheme}-${viewport.label}`;
+      const originalUrl = `https://example.invalid/hooks/${id}`;
+      const editedUrl = `${originalUrl}-edited`;
       const notices = {
         new: page.getByText(`已新建 Webhook「${id}」。`, { exact: true }),
         edit: page.getByText(`已保存 Webhook「${id}」。`, { exact: true }),
@@ -9648,7 +9656,13 @@ for (const scheme of ["dark", "light"] as const) {
             : page.getByRole("dialog", {
                 name: `${mode === "edit" ? "编辑" : "复制"} Webhook ${id}`,
               });
-        const url = `https://example.invalid/hooks/${id}${mode === "edit" ? "-edited" : mode === "copy" ? "-copy" : ""}`;
+        const address = card.getByLabel("HTTPS 接收地址");
+        const url =
+          mode === "edit"
+            ? editedUrl
+            : mode === "copy"
+              ? `${originalUrl}-copy`
+              : originalUrl;
         if (mode !== "new") {
           const previousNotice = notices[mode === "edit" ? "new" : "edit"];
           await expect(previousNotice).toBeVisible();
@@ -9658,7 +9672,7 @@ for (const scheme of ["dark", "light"] as const) {
             mode === "edit" ? "编辑定义" : "复制 Webhook",
             previousNotice,
           );
-          await card.getByLabel("HTTPS 接收地址").fill(url);
+          await address.fill(url);
         }
         await expect(card.getByLabel("标识符")).toHaveValue(targetId);
         const footer = card.locator(".mf-modal-footer");
@@ -9744,7 +9758,18 @@ for (const scheme of ["dark", "light"] as const) {
           await summary.press("Space");
         }
         const readMotion = await watchWebhookSave(save);
+        const writesBefore = writes().length;
         if (slow) {
+          const before = await activeWebhooks(request);
+          await address.click();
+          await page.keyboard.press("Enter");
+          await expect(card).toBeVisible();
+          await expect(address).toBeFocused();
+          await expect(address).toHaveValue(url);
+          await expect(save).toBeEnabled();
+          expect(writes()).toHaveLength(writesBefore);
+          expect(await activeWebhooks(request)).toEqual(before);
+
           for (
             let tab = 0;
             tab < 20 &&
@@ -9756,7 +9781,7 @@ for (const scheme of ["dark", "light"] as const) {
             await page.keyboard.press("Tab");
           }
           await expect(save).toBeFocused();
-          await page.keyboard.press("Enter");
+          await page.keyboard.press(mode === "edit" ? "Space" : "Enter");
           for (const key of ["Tab", "Shift+Tab"]) {
             await page.keyboard.press(key);
             await expect(save).toBeFocused();
@@ -9773,7 +9798,7 @@ for (const scheme of ["dark", "light"] as const) {
           }
           await page.keyboard.press("Space");
           await expect(cancel).toBeDisabled();
-          await expect(card.getByLabel("HTTPS 接收地址")).toBeDisabled();
+          await expect(address).toBeDisabled();
           if (mode !== "copy") await expect(signature).toBeDisabled();
           await page.keyboard.press("Escape");
           await expect(card).toBeVisible();
@@ -9816,6 +9841,18 @@ for (const scheme of ["dark", "light"] as const) {
         }
         const saved = webhookRow(page, targetId);
         await expect(saved.getByText(url, { exact: true })).toBeVisible();
+        expect(writes()).toHaveLength(writesBefore + 1);
+        expect(writes().at(-1)?.method).toBe(mode === "edit" ? "PUT" : "POST");
+        if (mode === "edit") {
+          await expect(
+            saved.getByText(originalUrl, { exact: true }),
+          ).toHaveCount(0);
+        } else if (mode === "copy") {
+          await expect(row.getByText(editedUrl, { exact: true })).toBeVisible();
+          await expect(
+            saved.getByText("已停用", { exact: true }),
+          ).toBeVisible();
+        }
         await expect(
           mode === "edit"
             ? opener
@@ -9838,12 +9875,7 @@ for (const scheme of ["dark", "light"] as const) {
       await expect(detail).toHaveCount(0);
       await expect(copyView).toBeFocused();
       expect(await notices.copy.count()).toBe(0);
-      expect(
-        calls.filter(
-          (call) =>
-            call.method !== "GET" && call.path.includes("/objects/webhooks"),
-        ),
-      ).toHaveLength(3);
+      expect(writes()).toHaveLength(3);
       expect(
         calls.filter(
           (call) => call.method === "POST" && call.path.endsWith("/test"),

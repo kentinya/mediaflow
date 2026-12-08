@@ -867,11 +867,11 @@ export function NotificationEditorPage() {
               )}
               {definition !== null && !readOnlyDefinition && saveAvailable && (
                 <Button
-                  type="submit"
-                  form="notification-edit-form"
+                  type="button"
                   id={SAVE_BUTTON_ID}
                   disabled={!locked && saveDisabled}
                   aria-disabled={locked || undefined}
+                  onClick={submit}
                   progress={{
                     shown: saving,
                     label: "正在保存",
@@ -1050,15 +1050,7 @@ export function NotificationEditorPage() {
             className="mf-notification-card-scroll mf-notification-form-scroll"
             axis="y"
           >
-            <form
-              id="notification-edit-form"
-              className="mf-notification-seamless-form"
-              noValidate
-              onSubmit={(event) => {
-                event.preventDefault();
-                submit();
-              }}
-            >
+            <div className="mf-notification-seamless-form">
               {readDegraded && (
                 <StatusBanner variant="warning" title="最新读取失败">
                   <p>
@@ -1130,7 +1122,7 @@ export function NotificationEditorPage() {
                 advancedOpen={advancedOpen}
                 onAdvanced={setAdvancedOpen}
               />
-            </form>
+            </div>
           </ScrollRegion>
         )}
         {editable && (

@@ -734,11 +734,11 @@ export function NotificationNewPage() {
               )}
               {createReady && (
                 <Button
-                  type="submit"
-                  form="notification-new-form"
+                  type="button"
                   id="notification-new-save"
                   disabled={!locked && saveDisabled}
                   aria-disabled={locked || undefined}
+                  onClick={submit}
                   progress={{
                     shown: saving,
                     label: "正在保存",
@@ -830,15 +830,7 @@ export function NotificationNewPage() {
             className="mf-notification-card-scroll mf-notification-form-scroll"
             axis="y"
           >
-            <form
-              id="notification-new-form"
-              className="mf-notification-seamless-form"
-              noValidate
-              onSubmit={(event) => {
-                event.preventDefault();
-                submit();
-              }}
-            >
+            <div className="mf-notification-seamless-form">
               {readDegraded && (
                 <StatusBanner variant="warning" title="最新读取失败">
                   <p>
@@ -917,7 +909,7 @@ export function NotificationNewPage() {
                 advancedOpen={advancedOpen}
                 onAdvanced={setAdvancedOpen}
               />
-            </form>
+            </div>
           </ScrollRegion>
         )}
         {createReady && (
