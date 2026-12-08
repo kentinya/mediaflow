@@ -1032,7 +1032,10 @@ describe("[Task65.1] Notification card opening", () => {
     authStore.setToken(TOKEN);
     renderApp(`/operations/notifications/webhooks/${WEBHOOK_ID}`);
     const view = within(await dialog());
-    expect(await view.findByText("定义", { selector: "h3" })).toBeVisible();
+    expect(
+      await view.findByRole("heading", { name: "查看定义" }),
+    ).toBeVisible();
+    expect(view.getByText("HTTPS 接收地址")).toBeVisible();
     // The compact mark never painted, and the card did not open a second read.
     expect(screen.queryByText("加载中")).toBeNull();
     expect(
@@ -1067,7 +1070,7 @@ describe("[Task65.1] Notification card opening", () => {
     await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS + 60));
     const settled = await screen.findByRole("dialog");
     expect(
-      await within(settled).findByRole("heading", { name: /Webhook/ }),
+      await within(settled).findByRole("heading", { name: "查看定义" }),
     ).toBeVisible();
     // The same card handed over: the leaving loading mark completes its own
     // exit inside this card instead of a second card replacing it.
@@ -1141,7 +1144,9 @@ describe("[Task65.1] Notification card opening", () => {
       params: { webhookId: WEBHOOK_ID },
     });
     const reopened = within(await dialog());
-    expect(await reopened.findByText("定义", { selector: "h3" })).toBeVisible();
+    expect(
+      await reopened.findByRole("heading", { name: "查看定义" }),
+    ).toBeVisible();
     expect(attempts).toBe(2);
   });
 
@@ -1323,7 +1328,8 @@ describe("[Task65.1] Notification card opening", () => {
     });
     authStore.setToken(TOKEN);
     renderApp(`/operations/notifications/deliveries/${DELIVERY_ID}`);
-    const view = within(await dialog());
+    const card = await dialog();
+    const view = within(card);
     await userEvent.click(
       await view.findByLabelText("我确认重新入队这条精确的死信投递"),
     );
@@ -1388,14 +1394,58 @@ describe("[Task65.1] Notification card opening", () => {
     held.release();
     await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS + 60));
     const settled = within(await dialog());
-    // The status appears once as the card badge and once as the section
-    // conclusion; both come from the same durable row.
-    expect(settled.getAllByText("死信")).toHaveLength(2);
+    // The design's card states the status once, in the identity row above the
+    // facts; the row's own next step is the only other line.
+    expect(settled.getAllByText("死信")).toHaveLength(1);
     expect(
       settled.getByRole("button", { name: "重新入队死信投递" }),
     ).toBeDisabled();
     expect(calls.some((call) => call.method !== "GET")).toBe(false);
     expect(calls.filter((call) => call.url === deliveryUrl)).toHaveLength(1);
+  });
+
+  it("states the delivery facts and its recent result in the identity row and one column", async () => {
+    recordingFetch((call) => {
+      if (call.method === "GET" && call.url === deliveryUrl) {
+        return jsonResponse(deliveryDetailPayload());
+      }
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        return jsonResponse({
+          limit: 20,
+          status: null,
+          items: [],
+          previous_cursor: null,
+          next_cursor: null,
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/deliveries/${DELIVERY_ID}`);
+    const card = await dialog();
+    const view = within(card);
+    // The event name and the status sit in the identity row; the webhook, the
+    // delivery identity, the update time, the attempts and the latest result
+    // are the facts. The long identity never occupies the heading area.
+    expect(view.getByText("任务失败", { selector: "strong" })).toBeVisible();
+    expect(view.getByText("死信", { exact: true })).toBeVisible();
+    expect(view.getByText("Webhook")).toBeVisible();
+    expect(view.getByText("投递标识")).toBeVisible();
+    expect(view.getByText("更新时间")).toBeVisible();
+    expect(view.getByText("已尝试")).toBeVisible();
+    expect(view.getByText("最近结果")).toBeVisible();
+    expect(
+      view.getByText("接收端返回 HTTP 400", { exact: true }),
+    ).toBeVisible();
+    const identity = card.querySelector(".mf-notification-identity");
+    if (identity === null) throw new Error("no identity row");
+    expect(identity.textContent).not.toContain(DELIVERY_ID);
+    const facts = card.querySelector(".mf-notification-facts");
+    if (facts === null) throw new Error("no facts column");
+    expect(within(facts as HTMLElement).getByText(DELIVERY_ID)).toBeVisible();
+    expect(
+      card.querySelector(".mf-notification-diagnostics")?.textContent,
+    ).toContain("task.failed（task:task-1:failed）");
   });
 });
 
@@ -1522,5 +1572,77 @@ describe("[Task65.1] Notification inventory read states", () => {
     expect(await screen.findByText("Operations unavailable")).toBeVisible();
     expect(screen.getByRole("button", { name: "重试读取" })).toBeEnabled();
     expect(screen.queryByText("还没有 Webhook 定义。")).toBeNull();
+  });
+
+  it("offers the status switch on a bounded continuation page without a status condition", async () => {
+    recordingFetch((call) => {
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        return jsonResponse({
+          limit: 20,
+          status: null,
+          items: [
+            {
+              deliveryId: "delivery-page-1",
+              webhookId: WEBHOOK_ID,
+              eventType: "task.failed",
+              eventId: "task:task-1:failed",
+              status: "dead-letter",
+              attempts: 2,
+              failureCategory: "http_400",
+              responseStatus: 400,
+              nextAttemptAt: "2026-12-04T00:24:00Z",
+              createdAt: "2026-12-04T00:20:00Z",
+              updatedAt: "2026-12-04T00:24:00Z",
+              deliveredAt: null,
+            },
+          ],
+          previous_cursor: null,
+          next_cursor: "cursor-next-page",
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp("/operations/notifications/deliveries");
+    await screen.findByRole("region", { name: "投递记录" });
+    // A continuation page has no status condition of its own, so it keeps the
+    // switch that reaches another condition but adds no clear action.
+    const switcher = screen.getByRole("combobox", { name: "投递状态" });
+    expect(switcher).toHaveValue("all");
+    expect(screen.queryByRole("button", { name: "清除筛选" })).toBeNull();
+    expect(screen.getByRole("button", { name: "下一页" })).toBeEnabled();
+    await userEvent.selectOptions(switcher, "dead-letter");
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ status: "dead-letter" }),
+    );
+  });
+
+  it("states the definition facts above a diagnostics block and keeps readiness inside it", async () => {
+    recordingFetch();
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/webhooks/${WEBHOOK_ID}`);
+    const card = await dialog();
+    const view = within(card);
+    // The design gives the identity and its enabled state first, then the
+    // address, events, timeout, attempts and retry interval as one reading
+    // column.
+    const identity = view.getByText(WEBHOOK_ID, { selector: "strong" });
+    expect(identity).toBeVisible();
+    expect(view.getByText("HTTPS 接收地址")).toBeVisible();
+    expect(view.getByText("订阅事件")).toBeVisible();
+    expect(view.getByText("请求超时", { selector: "dt" })).toBeVisible();
+    expect(view.getByText("最大尝试次数")).toBeVisible();
+    expect(view.getByText("重试间隔")).toBeVisible();
+    const diagnostics = card.querySelector(".mf-notification-diagnostics");
+    if (diagnostics === null) throw new Error("no diagnostics block");
+    expect(diagnostics.hasAttribute("open")).toBe(false);
+    expect(
+      diagnostics.querySelector("dt")?.textContent,
+      "the secret reference belongs to the collapsed diagnostics",
+    ).toBe("Webhook 标识");
+    expect(within(diagnostics as HTMLElement).getByText("密钥环境变量"));
+    // The facts above the diagnostics do not repeat the secret reference.
+    expect(view.queryByText("密钥引用", { selector: "dt" })).toBeNull();
+    expect(view.queryByText(/密钥引用：/)).toBeNull();
   });
 });

@@ -8013,3 +8013,193 @@ test("[Task65.1] a filtered delivery page opens one delivery and returns to the 
     )
     .toBe(scrolledTop);
 });
+
+test("[Task65.1] a paged delivery list offers the status switch, keeps the page through one detail and clears to the first page", async ({
+  page,
+}, testInfo) => {
+  // One bounded page holds 20 deliveries; 21 real dead letters make the
+  // second page reachable through the ordinary next-page control.
+  for (let index = 0; index < 21; index += 1) {
+    const seeded = await page.request.post(
+      `${BASE}/__harness__/seed-dead-letter-delivery`,
+    );
+    expect(seeded.ok()).toBeTruthy();
+  }
+  await connect(page, ADMIN_TOKEN);
+  const api = recordApiCalls(page);
+  await page.getByRole("link", { name: "Notifications", exact: true }).click();
+  await page.getByRole("link", { name: "投递记录", exact: true }).click();
+  const list = page.getByRole("region", { name: "投递记录", exact: true });
+  await expect(list).toBeVisible();
+  const cards = list.getByRole("listitem");
+  await expect(cards).toHaveCount(20);
+
+  // A continuation page carries no status condition of its own, so it shows
+  // the switch that reaches another condition but no clear action.
+  const switcher = page.getByRole("combobox", { name: "投递状态" });
+  await expect(switcher).toBeVisible();
+  await expect(switcher).toHaveValue("all");
+  await expect(page.getByRole("button", { name: "清除筛选" })).toHaveCount(0);
+  await page.screenshot({
+    path: testInfo.outputPath("paged-first-page.png"),
+    animations: "disabled",
+  });
+
+  const firstId = await cards.first().getAttribute("id");
+  const next = page.getByRole("button", { name: "下一页", exact: true });
+  await next.click();
+  await expect(page.getByRole("button", { name: "上一页" })).toBeEnabled();
+  const secondId = await cards.first().getAttribute("id");
+  expect(secondId).not.toBe(firstId);
+
+  // Opening one delivery from the second page and closing it returns to the
+  // same page and the same entry.
+  const open = cards.first().getByRole("link", {
+    name: "查看投递",
+    exact: true,
+  });
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: /^投递 / });
+  await expect(dialog.getByText("最近结果", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("更新时间", { exact: true })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("paged-delivery-detail.png"),
+    animations: "disabled",
+  });
+  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await expect(cards.first()).toHaveAttribute("id", secondId!);
+
+  // Clearing returns to the first unfiltered page and the ordinary short
+  // toolbar state is not invented: only the switch remains.
+  await page.getByRole("button", { name: "上一页" }).click();
+  await expect(cards.first()).toHaveAttribute("id", firstId!);
+  await switcher.selectOption("dead-letter");
+  await expect(page).toHaveURL(/status=dead-letter/);
+  await expect(
+    page.getByRole("button", { name: "清除筛选", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "清除筛选", exact: true }).click();
+  await expect(page).not.toHaveURL(/status=/);
+  await expect(cards.first()).toHaveAttribute("id", firstId!);
+  // Paging, switching and clearing only ever read.
+  expect(
+    api.filter(
+      (call) =>
+        call.method !== "GET" && call.path.startsWith("/api/notifications"),
+    ),
+  ).toEqual([]);
+});
+
+test("[Task65.1] the two read-only cards keep the design's identity row, fact column and collapsed diagnostics at 390x520 and in a short window", async ({
+  page,
+}, testInfo) => {
+  const seeded = await page.request.post(
+    `${BASE}/__harness__/seed-dead-letter-delivery`,
+  );
+  expect(seeded.ok()).toBeTruthy();
+  const seededDelivery = (await seeded.json()) as {
+    readonly deliveryId: string;
+    readonly status: string;
+  };
+  expect(seededDelivery.status).toBe("dead-letter");
+
+  for (const [viewport, label] of [
+    [{ width: 390, height: 520 }, "390x520"],
+    [{ width: 1280, height: 380 }, "1280x380"],
+  ] as const) {
+    await page.setViewportSize(viewport);
+    await connect(page, ADMIN_TOKEN);
+    // The narrow shell keeps the primary navigation behind its menu control.
+    const menu = page.getByRole("button", { name: "Open menu" });
+    if (await menu.isVisible()) await menu.click();
+    await page
+      .getByRole("link", { name: "Notifications", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/operations\/notifications$/);
+    const entry = page.locator("#notification-definition-operations-webhook");
+    await expect(entry).toBeVisible();
+    await entry.getByRole("link", { name: "查看定义", exact: true }).click();
+    const view = page.getByRole("dialog", {
+      name: "Webhook operations-webhook",
+    });
+    await expect(
+      view.getByText("HTTPS 接收地址", { exact: true }),
+    ).toBeVisible();
+    // The identity row states only the identifier and its enabled state; the
+    // secret reference is not a second main-area row competing with the facts.
+    const identity = view.locator(".mf-notification-identity");
+    await expect(identity).toContainText("operations-webhook");
+    await expect(identity).toContainText("已启用");
+    await expect(identity).not.toContainText("密钥");
+    await expect(view.getByText(/密钥引用：/)).toHaveCount(0);
+    const facts = view.locator(".mf-notification-facts");
+    await expect(facts).toContainText("HTTPS 接收地址");
+    await expect(facts).toContainText("订阅事件");
+    await expect(facts).toContainText("请求超时");
+    await expect(facts).toContainText("最大尝试次数");
+    await expect(facts).toContainText("重试间隔");
+    await expect(facts).not.toContainText("密钥");
+    await page.screenshot({
+      path: testInfo.outputPath(`definition-view-${label}.png`),
+      animations: "disabled",
+    });
+    const diagnostics = view.locator(".mf-notification-diagnostics");
+    await expect(diagnostics).not.toHaveAttribute("open", "");
+    await diagnostics.locator("summary").click();
+    await expect(diagnostics).toContainText("密钥环境变量");
+    await expect(diagnostics).toContainText("MEDIAFLOW_WEBHOOK_SECRET");
+    await expect(diagnostics).toContainText("已生效修订");
+    await page.screenshot({
+      path: testInfo.outputPath(`definition-diagnostics-${label}.png`),
+      animations: "disabled",
+    });
+    // A short or narrow card scrolls its own reading column and keeps the
+    // close action reachable.
+    const body = view.locator(".mf-notification-card-scroll");
+    const reachable = await body.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+      return element.scrollTop > 0;
+    });
+    expect(reachable).toBe(true);
+    await expect(
+      view.getByRole("button", { name: "关闭", exact: true }),
+    ).toBeInViewport();
+    await view.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await page.getByRole("link", { name: "投递记录", exact: true }).click();
+    const row = page.locator(
+      `#notification-delivery-${seededDelivery.deliveryId}`,
+    );
+    await expect(row).toBeVisible();
+    await row.getByRole("link", { name: "查看投递", exact: true }).click();
+    const delivery = page.getByRole("dialog", {
+      name: `投递 ${seededDelivery.deliveryId}`,
+    });
+    await expect(delivery.getByText("最近结果", { exact: true })).toBeVisible();
+    // The long delivery identity belongs to the fact column, never to the
+    // heading area that states the event and its status.
+    const deliveryIdentity = delivery.locator(".mf-notification-identity");
+    await expect(deliveryIdentity).toContainText("任务完成");
+    await expect(deliveryIdentity).toContainText("死信");
+    await expect(deliveryIdentity).not.toContainText(seededDelivery.deliveryId);
+    const deliveryFacts = delivery.locator(".mf-notification-facts");
+    await expect(deliveryFacts).toContainText("Webhook");
+    await expect(deliveryFacts).toContainText(seededDelivery.deliveryId);
+    await expect(deliveryFacts).toContainText("更新时间");
+    await expect(deliveryFacts).toContainText("已尝试");
+    await expect(deliveryFacts).toContainText("最近结果");
+    await expect(
+      delivery.getByRole("button", { name: "关闭", exact: true }),
+    ).toBeInViewport();
+    await page.screenshot({
+      path: testInfo.outputPath(`delivery-view-${label}.png`),
+      animations: "disabled",
+    });
+    await delivery.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
+  }
+});

@@ -118,40 +118,50 @@ export function NotificationListPage() {
                         tabIndex={-1}
                         id={entryId}
                       >
-                        <div className="mf-notification-card-head">
-                          <div className="mf-notification-id-row">
-                            <strong className="mf-notification-webhook-name">
-                              {document.id}
-                            </strong>
-                            <span
-                              className={
-                                document.enabled
-                                  ? "mf-notification-badge mf-notification-badge-active"
-                                  : "mf-notification-badge"
-                              }
-                            >
-                              {document.enabled ? "已启用" : "已停用"}
-                            </span>
-                            {!document.structuralValid && (
-                              <span className="mf-notification-badge mf-notification-badge-danger">
-                                定义无效
+                        <div className="mf-notification-list-info">
+                          <div className="mf-notification-card-head">
+                            <div className="mf-notification-id-row">
+                              <strong className="mf-notification-webhook-name">
+                                {document.id}
+                              </strong>
+                              <span
+                                className={
+                                  document.enabled
+                                    ? "mf-notification-badge mf-notification-badge-active"
+                                    : "mf-notification-badge"
+                                }
+                              >
+                                {document.enabled ? "已启用" : "已停用"}
                               </span>
-                            )}
+                              {!document.structuralValid && (
+                                <span className="mf-notification-badge mf-notification-badge-danger">
+                                  定义无效
+                                </span>
+                              )}
+                            </div>
                           </div>
+                          <p
+                            className="mf-notification-endpoint"
+                            title={document.url}
+                          >
+                            {document.url}
+                          </p>
+                          <p className="mf-notification-events">
+                            {document.events.map((event) => (
+                              <span
+                                className="mf-notification-event"
+                                key={event}
+                              >
+                                {notificationEventLabel(event)}
+                              </span>
+                            ))}
+                          </p>
+                          {document.validationError !== null && (
+                            <p className="mf-notification-card-error">
+                              {document.validationError}
+                            </p>
+                          )}
                         </div>
-                        <p
-                          className="mf-notification-endpoint"
-                          title={document.url}
-                        >
-                          {document.url}
-                        </p>
-                        <p className="mf-notification-events">
-                          {document.events.map((event) => (
-                            <span className="mf-notification-event" key={event}>
-                              {notificationEventLabel(event)}
-                            </span>
-                          ))}
-                        </p>
                         <div
                           className="mf-notification-actions"
                           role="group"
@@ -188,11 +198,6 @@ export function NotificationListPage() {
                             </button>
                           )}
                         </div>
-                        {document.validationError !== null && (
-                          <p className="mf-notification-card-error">
-                            {document.validationError}
-                          </p>
-                        )}
                         <details className="mf-notification-diagnostics">
                           <summary>诊断信息</summary>
                           <dl>

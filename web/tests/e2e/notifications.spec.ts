@@ -265,15 +265,18 @@ test("the signed test sends exactly one bound request and never touches deliveri
   await expect(page).toHaveURL(
     new RegExp(`/operations/notifications/webhooks/${WEBHOOK_ID}$`),
   );
+  const detail = page.getByRole("dialog", { name: `Webhook ${WEBHOOK_ID}` });
   await expect(
-    page.getByRole("dialog").getByText("密钥引用：已就绪", { exact: true }),
+    detail.getByText("HTTPS 接收地址", { exact: true }),
   ).toBeVisible();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "读取最新定义" })
-    .click();
+  // Readiness is an operator fact of the collapsed diagnostics, not a second
+  // badge competing with the definition's own enabled state.
+  await expect(detail.getByText(/密钥引用：/)).toHaveCount(0);
+  await detail.locator("summary", { hasText: "诊断信息" }).click();
+  await expect(detail.getByText("密钥环境变量", { exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "读取最新定义" }).click();
   await expect(
-    page.getByRole("dialog").getByText("密钥引用：已就绪", { exact: true }),
+    detail.getByText(/MEDIAFLOW_WEBHOOK_SECRET: 已设置/),
   ).toBeVisible();
   await page.getByRole("button", { name: "发送签名测试" }).click();
   await expect(page.getByText(/测试成功/)).toBeVisible();

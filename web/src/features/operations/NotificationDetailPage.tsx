@@ -38,7 +38,6 @@ import {
   notificationEventLabel,
   notificationReasonLabel,
   secretReadinessDetail,
-  secretReadinessLabel,
   isUnknownCommandResult,
   unknownCommandMessage,
   unknownTestMessage,
@@ -366,15 +365,10 @@ export function NotificationDetailPage() {
         hidden={guard.formHidden}
         inert={guard.formInert}
         busy={busy}
-        title={
-          document === null ? `Webhook ${webhookId}` : `Webhook ${document.id}`
-        }
+        title="查看定义"
         titleId="notification-detail-title"
-        description={
-          definition === null
-            ? "读取精确的 Webhook 定义。"
-            : "这个定义属于当前不可变的已生效配置。"
-        }
+        accessibleName={`Webhook ${webhookId}`}
+        description={null}
         closeDisabled={busy}
         onRequestClose={guard.attemptClose}
         opening={{
@@ -481,31 +475,34 @@ export function NotificationDetailPage() {
                 </p>
               </StatusBanner>
             )}
-            <div className="mf-notification-detail-badges">
-              <span className="mf-notification-badge mf-notification-badge-active">
-                已生效
-              </span>
-              <span className="mf-notification-badge">
-                {document.enabled ? "已启用" : "已停用"}
-              </span>
-              <span className="mf-notification-badge">
-                密钥引用：{secretReadinessLabel(document.secretReadiness)}
-              </span>
-              {!document.structuralValid && (
-                <span className="mf-notification-badge mf-notification-badge-danger">
-                  定义无效
-                </span>
-              )}
-              <span className="mf-notification-read-action">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={busy || readback.fetching}
-                  onClick={readback.read}
+            <div className="mf-notification-identity">
+              <div className="mf-notification-identity-head">
+                <strong>{document.id}</strong>
+                <span
+                  className={
+                    document.enabled
+                      ? "mf-notification-badge mf-notification-badge-active"
+                      : "mf-notification-badge"
+                  }
                 >
-                  {readback.fetching ? "正在读取…" : "读取最新定义"}
-                </Button>
-              </span>
+                  {document.enabled ? "已启用" : "已停用"}
+                </span>
+                {!document.structuralValid && (
+                  <span className="mf-notification-badge mf-notification-badge-danger">
+                    定义无效
+                  </span>
+                )}
+                <span className="mf-notification-read-action">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy || readback.fetching}
+                    onClick={readback.read}
+                  >
+                    {readback.fetching ? "正在读取…" : "读取最新定义"}
+                  </Button>
+                </span>
+              </div>
             </div>
 
             {!document.structuralValid && document.validationError !== null && (
@@ -514,48 +511,46 @@ export function NotificationDetailPage() {
               </StatusBanner>
             )}
 
-            <section className="mf-notification-form-section">
-              <h3>定义</h3>
-              <dl className="mf-notification-facts">
-                <dt>HTTPS 接收地址</dt>
-                <dd className="mf-notification-endpoint">{document.url}</dd>
-                <dt>密钥引用</dt>
+            <dl className="mf-notification-facts">
+              <dt>HTTPS 接收地址</dt>
+              <dd className="mf-notification-endpoint">{document.url}</dd>
+              <dt>订阅事件</dt>
+              <dd className="mf-notification-events">
+                {document.events.map((event) => (
+                  <span className="mf-notification-event" key={event}>
+                    {notificationEventLabel(event)}
+                  </span>
+                ))}
+              </dd>
+              <dt>请求超时</dt>
+              <dd>{document.timeoutSeconds} 秒</dd>
+              <dt>最大尝试次数</dt>
+              <dd>{document.maxAttempts} 次</dd>
+              <dt>重试间隔</dt>
+              <dd>
+                {document.baseRetrySeconds}–{document.maxRetrySeconds} 秒
+              </dd>
+            </dl>
+
+            <details className="mf-notification-diagnostics">
+              <summary>诊断信息</summary>
+              <dl>
+                <dt>Webhook 标识</dt>
+                <dd>{document.id}</dd>
+                <dt>密钥环境变量</dt>
+                <dd>{document.secretEnv}</dd>
+                <dt>密钥引用状态</dt>
                 <dd>{secretReadinessDetail(document.secretReadiness)}</dd>
-                <dt>订阅事件</dt>
+                <dt>事件标识</dt>
+                <dd>{document.events.join(", ")}</dd>
+                <dt>已生效修订</dt>
                 <dd>
-                  {document.events.map((event) => (
-                    <span className="mf-notification-event" key={event}>
-                      {notificationEventLabel(event)}
-                    </span>
-                  ))}
+                  {activeConfigurationSummary(definition.activeConfiguration)}
                 </dd>
-                <dt>超时与重试</dt>
-                <dd>
-                  超时 {document.timeoutSeconds} 秒 · 最多尝试{" "}
-                  {document.maxAttempts} 次 · 重试 {document.baseRetrySeconds}–
-                  {document.maxRetrySeconds} 秒
-                </dd>
+                <dt>发布方式</dt>
+                <dd>直接校验并发布为生效配置</dd>
               </dl>
-              <details className="mf-notification-diagnostics">
-                <summary>诊断信息</summary>
-                <dl>
-                  <dt>定义状态</dt>
-                  <dd>当前生效配置</dd>
-                  <dt>Webhook 标识</dt>
-                  <dd>{document.id}</dd>
-                  <dt>事件标识</dt>
-                  <dd>{document.events.join(", ")}</dd>
-                  <dt>密钥引用状态</dt>
-                  <dd>{secretReadinessDetail(document.secretReadiness)}</dd>
-                  <dt>已生效配置</dt>
-                  <dd>
-                    {activeConfigurationSummary(definition.activeConfiguration)}
-                  </dd>
-                  <dt>发布方式</dt>
-                  <dd>直接校验并发布为生效配置</dd>
-                </dl>
-              </details>
-            </section>
+            </details>
 
             <section className="mf-notification-form-section">
               <h3>发送一次签名测试</h3>

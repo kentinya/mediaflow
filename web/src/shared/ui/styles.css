@@ -13755,7 +13755,7 @@ html[data-appearance-scheme="light"]
   display: grid;
   gap: 8px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 16px 18px 13px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
@@ -13764,22 +13764,42 @@ html[data-appearance-scheme="light"]
 @media (min-width: 761px) {
   .mf-notification-list-card {
     grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 16px;
+    grid-template-rows: auto auto;
+    gap: 11px 24px;
+  }
+
+  .mf-notification-list-card > .mf-notification-list-info {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
   }
 
   .mf-notification-list-card > .mf-notification-actions {
     grid-column: 2;
-    grid-row: 1 / span 3;
+    grid-row: 1;
     align-self: center;
-  }
-
-  .mf-notification-list-card > :not(.mf-notification-actions) {
-    grid-column: 1;
   }
 
   .mf-notification-list-card > .mf-notification-diagnostics {
     grid-column: 1 / -1;
+    grid-row: 2;
   }
+}
+
+.mf-notification-list-info {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mf-notification-list-card > .mf-notification-actions .mf-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 5px 10px;
+  white-space: nowrap;
+  font-size: 13px;
 }
 
 .mf-notification-list-card:focus-visible {

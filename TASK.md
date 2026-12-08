@@ -8,7 +8,7 @@
 Task ID: 65.1
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 7d69508859426573f29f51798d1a4e4ae119a5f2
 Difficulty: Medium
 Test Level: T3
@@ -225,3 +225,47 @@ Status: READY FOR B REVIEW。修复只落在通知开卡接线与用例，未改
 | 6 退出、登录与稿外状态 | 当前登录续转、关闭回焦与减动效通过；新命令的登录续转随对应路径验收。 |
 
 下一步：Developer 修复 65.1 后交 B 复审。未开启下一 Task。
+
+### Developer Round 3 (after FIX REQUIRED)
+
+Status: READY FOR B REVIEW。修复只落在两个只读详情卡、投递清单工具栏和对应用例；
+未改共享 Shell、后端、命令与回执路径。
+
+- `NotificationDetailPage.tsx`：标题改为稿内「查看定义」，主体先给标识与启停的 identity 行，
+  随后是一列事实：HTTPS 接收地址、订阅事件、请求超时、最大尝试次数、重试间隔。密钥环境变量、
+  密钥引用状态、修订与发布方式移入折叠的「诊断信息」；主区不再重复密钥引用。可访问名仍是
+  `Webhook <id>`，编辑、签名测试和读取最新定义的入口与提交路径未动。
+- `DeliveryDetailPage.tsx`：标题改为「查看投递」，identity 行给事件名与状态；事实列给 Webhook、
+  投递标识、更新时间、已尝试、最近结果和已知接收效果。长 ID 与更新时间不再占用标题区，
+  诊断集中保留事件标识、失败类别、租约、下次自动尝试、服务端证据等。恢复命令、确认与回执未改。
+- `NotificationListPage.tsx`、`DeliveryListPage.tsx`、`styles.css`：清单卡改为稿内的信息列＋
+  入口列＋跨列诊断两行网格，入口最小高度与字号对齐稿内入口。投递清单在有续页或已有状态条件时
+  提供状态切换，只在已应用状态时显示「清除筛选」；短清单仍无工具栏。
+- `NotificationRouter.test.tsx`：新增三例——续页无状态条件时只给切换不给清除，且切换进入该条件；
+  定义卡事实列与折叠诊断的归属（密钥引用不在主区）；投递卡 identity／事实列归属。
+  既有用例的标题与状态计数断言随真实布局更新，安全断言未变。
+- `operations-inventory.python.spec.ts`：新增两例真实夹具用例 `[Task65.1]`——21 条真实投递的
+  续页切换、第 2 页开详情、关卡回同一页与同入口、清除回第一页且全程只发 GET；两种视口
+  （390×520、1280×380）下两个详情卡的信息区、折叠诊断与卡内滚动、关闭可见。
+- `notifications.spec.ts`：密钥就绪与「读取最新定义」断言移到诊断内，命令与防重断言未改。
+
+测试（修复候选实际执行，均通过）：
+
+- 根目录：`python3 scripts/check_governance.py`；`git diff --check`；
+  `.venv/bin/python -m unittest discover -s tests -p test_v2_notification_operations.py`（30 passed）。
+- `web/`：`npm run typecheck`；`npx eslint`／`npx prettier --check`（改动 Web 文件）；`npm run build`。
+- `web/`：`npm run test -- run src/features/operations/NotificationRouter.test.tsx
+  src/features/operations/notification-opening.test.ts
+  src/features/operations/notification-presentation.test.ts
+  src/entities/operations/notification.test.ts src/shared/ui/card-opening.test.ts
+  src/shared/ui/modal-card.test.tsx`（6 文件，121 passed）；
+  全量 Web 单测 `npm run test -- run`（122 文件，1964 passed）。
+- `web/`：`npm run test:e2e -- tests/e2e/notifications.spec.ts`（11 passed）；
+  `npm run test:e2e -- --config=playwright.python.config.ts
+  tests/e2e/operations-inventory.python.spec.ts -g 'Task65\.1'`（8 passed，生产 Web 资产 + 真实
+  Python/API/SQLite/Notification Worker）。
+- 另用 B 上一轮的两份复现源在候选上重跑：视觉对照 6 组视口全部
+  `readinessBeforeDiagnostics: false` 且标题一致；分页用例在 21 条投递上找到状态切换并通过。
+  两份临时用例已删除，不进入提交。
+
+本轮未复核的项：两种主题／三类视口并排截图的逐像素差、Slice 最终 T4；由 B 在复审候选上执行。

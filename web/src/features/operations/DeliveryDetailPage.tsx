@@ -300,9 +300,9 @@ export function DeliveryDetailPage() {
         hidden={guard.formHidden}
         inert={guard.formInert}
         busy={busy}
-        title={`投递 ${deliveryId}`}
+        title="查看投递"
         titleId="notification-delivery-title"
-        description="一条持久通知投递。恢复只改变这一行，不会重新执行、改写或回滚已完成的媒体工作。"
+        description={null}
         closeDisabled={busy}
         onRequestClose={guard.attemptClose}
         opening={opening}
@@ -370,53 +370,73 @@ export function DeliveryDetailPage() {
               </StatusBanner>
             )}
 
-            <div className="mf-notification-detail-badges">
-              <span
-                className={
-                  delivery.status === "dead-letter"
-                    ? "mf-notification-badge mf-notification-badge-danger"
-                    : delivery.status === "delivered"
-                      ? "mf-notification-badge mf-notification-badge-active"
-                      : "mf-notification-badge"
-                }
-              >
-                {deliveryStatusLabel(delivery.status)}
-              </span>
-              <span className="mf-notification-badge">
-                尝试 {delivery.attempts} 次
-              </span>
-              <span className="mf-notification-badge">
-                {notificationEventLabel(delivery.eventType)}
-              </span>
-              <span className="mf-notification-read-action">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={busy || readback.fetching}
-                  onClick={readback.read}
+            <div className="mf-notification-identity">
+              <div className="mf-notification-identity-head">
+                <strong>{notificationEventLabel(delivery.eventType)}</strong>
+                <span
+                  className={
+                    delivery.status === "dead-letter"
+                      ? "mf-notification-badge mf-notification-badge-danger"
+                      : delivery.status === "delivered"
+                        ? "mf-notification-badge mf-notification-badge-active"
+                        : "mf-notification-badge"
+                  }
                 >
-                  {readback.fetching ? "正在读取…" : "读取最新投递"}
-                </Button>
-              </span>
+                  {deliveryStatusLabel(delivery.status)}
+                </span>
+                <span className="mf-notification-read-action">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy || readback.fetching}
+                    onClick={readback.read}
+                  >
+                    {readback.fetching ? "正在读取…" : "读取最新投递"}
+                  </Button>
+                </span>
+              </div>
             </div>
 
-            <section className="mf-notification-form-section">
-              <h3>结论与已知影响</h3>
-              <p className="mf-notification-conclusion">
-                {delivery.status === "pending"
-                  ? "待投递 · 等待下一次尝试"
-                  : deliveryStatusLabel(delivery.status)}
-              </p>
-              <p className="mf-notification-field-help">
-                {nextStepForStatus(delivery.status)}
-              </p>
-              <dl className="mf-notification-facts">
-                <dt>最近结果</dt>
-                <dd>{latestResult ?? "等待下一次投递"}</dd>
-                <dt>事件</dt>
-                <dd>{notificationEventLabel(delivery.eventType)}</dd>
-                <dt>Webhook</dt>
-                <dd>{delivery.webhookId}</dd>
+            <dl className="mf-notification-facts">
+              <dt>Webhook</dt>
+              <dd>{delivery.webhookId}</dd>
+              <dt>投递标识</dt>
+              <dd>{delivery.deliveryId}</dd>
+              <dt>更新时间</dt>
+              <dd>
+                <time dateTime={delivery.updatedAt}>
+                  {formatNotificationTime(delivery.updatedAt)}
+                </time>
+              </dd>
+              <dt>已尝试</dt>
+              <dd>{delivery.attempts} 次</dd>
+              <dt>最近结果</dt>
+              <dd>{latestResult ?? "等待下一次投递"}</dd>
+              <dt>已知接收效果</dt>
+              <dd>
+                {knownNotificationEffects(
+                  delivery.status,
+                  model.lease.state,
+                  delivery.failureCategory,
+                )}
+              </dd>
+            </dl>
+
+            <p className="mf-notification-field-help">
+              {nextStepForStatus(delivery.status)}
+            </p>
+
+            <details className="mf-notification-diagnostics">
+              <summary>诊断信息</summary>
+              <dl>
+                <dt>事件标识</dt>
+                <dd>
+                  {delivery.eventType}（{delivery.eventId}）
+                </dd>
+                <dt>状态</dt>
+                <dd>{delivery.status}</dd>
+                <dt>失败类别</dt>
+                <dd>{delivery.failureCategory ?? "无"}</dd>
                 <dt>租约</dt>
                 <dd>
                   {leaseStateLabel(model.lease.state)}
@@ -430,48 +450,21 @@ export function DeliveryDetailPage() {
                     {formatNotificationTime(delivery.nextAttemptAt)}
                   </time>
                 </dd>
-                <dt>已知接收效果</dt>
-                <dd>
-                  {knownNotificationEffects(
-                    delivery.status,
-                    model.lease.state,
-                    delivery.failureCategory,
-                  )}
-                </dd>
+                <dt>创建时间</dt>
+                <dd>{delivery.createdAt}</dd>
+                <dt>送达时间</dt>
+                <dd>{delivery.deliveredAt ?? "未送达"}</dd>
+                <dt>重试安全性</dt>
+                <dd>{model.retrySafe ? "可安全重试" : "不可安全重试"}</dd>
+                <dt>服务端影响证据</dt>
+                <dd>{model.knownEffects}</dd>
+                <dt>服务端下一步</dt>
+                <dd>{model.nextAction}</dd>
               </dl>
-              <details className="mf-notification-diagnostics">
-                <summary>诊断信息</summary>
-                <dl>
-                  <dt>投递标识</dt>
-                  <dd>{delivery.deliveryId}</dd>
-                  <dt>事件标识</dt>
-                  <dd>
-                    {delivery.eventType}（{delivery.eventId}）
-                  </dd>
-                  <dt>状态</dt>
-                  <dd>{delivery.status}</dd>
-                  <dt>失败类别</dt>
-                  <dd>{delivery.failureCategory ?? "无"}</dd>
-                  <dt>租约状态</dt>
-                  <dd>{model.lease.state}</dd>
-                  <dt>创建时间</dt>
-                  <dd>{delivery.createdAt}</dd>
-                  <dt>更新时间</dt>
-                  <dd>{delivery.updatedAt}</dd>
-                  <dt>送达时间</dt>
-                  <dd>{delivery.deliveredAt ?? "未送达"}</dd>
-                  <dt>重试安全性</dt>
-                  <dd>{model.retrySafe ? "可安全重试" : "不可安全重试"}</dd>
-                  <dt>服务端影响证据</dt>
-                  <dd>{model.knownEffects}</dd>
-                  <dt>服务端下一步</dt>
-                  <dd>{model.nextAction}</dd>
-                </dl>
-              </details>
-              <p className="mf-notification-field-help">
-                投递正文、签名请求头和密钥值不会显示。
-              </p>
-            </section>
+            </details>
+            <p className="mf-notification-field-help">
+              投递正文、签名请求头和密钥值不会显示。
+            </p>
 
             <section className="mf-notification-form-section">
               <h3>恢复所选投递</h3>

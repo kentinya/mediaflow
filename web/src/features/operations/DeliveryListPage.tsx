@@ -98,6 +98,11 @@ export function DeliveryListPage() {
         }
         const page = data.model;
         const paged = page.previousCursor !== null || page.nextCursor !== null;
+        // The ordinary short list carries no toolbar. A status condition and a
+        // bounded continuation page are the two states that need one: the first
+        // keeps its own switch and clear entry, the second only needs the switch
+        // that reaches another condition from this page.
+        const showStatusSwitch = statusFilter !== "all" || paged;
         return (
           <div
             className="mf-notifications-page"
@@ -105,7 +110,7 @@ export function DeliveryListPage() {
             tabIndex={-1}
           >
             <NotificationWorkspaceHeader section="deliveries" />
-            {statusFilter !== "all" && (
+            {showStatusSwitch && (
               <div className="mf-notification-toolbar">
                 <div className="mf-notification-toolbar-primary">
                   <label
@@ -134,19 +139,21 @@ export function DeliveryListPage() {
                       ))}
                     </select>
                   </label>
-                  <button
-                    type="button"
-                    className="mf-button mf-button-secondary"
-                    onClick={() => {
-                      setCursor(null);
-                      void navigate({
-                        to: "/operations/notifications/deliveries",
-                        search: {},
-                      });
-                    }}
-                  >
-                    清除筛选
-                  </button>
+                  {statusFilter !== "all" && (
+                    <button
+                      type="button"
+                      className="mf-button mf-button-secondary"
+                      onClick={() => {
+                        setCursor(null);
+                        void navigate({
+                          to: "/operations/notifications/deliveries",
+                          search: {},
+                        });
+                      }}
+                    >
+                      清除筛选
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -176,42 +183,44 @@ export function DeliveryListPage() {
                         tabIndex={-1}
                         id={`notification-delivery-${item.deliveryId}`}
                       >
-                        <div className="mf-notification-card-head">
-                          <div className="mf-notification-id-row">
-                            <strong className="mf-notification-webhook-name">
-                              {notificationEventLabel(item.eventType)}
-                            </strong>
-                            <span
-                              className={
-                                item.status === "dead-letter"
-                                  ? "mf-notification-badge mf-notification-badge-danger"
-                                  : item.status === "delivered"
-                                    ? "mf-notification-badge mf-notification-badge-active"
-                                    : "mf-notification-badge"
-                              }
-                            >
-                              {deliveryStatusLabel(item.status)}
-                            </span>
+                        <div className="mf-notification-list-info">
+                          <div className="mf-notification-card-head">
+                            <div className="mf-notification-id-row">
+                              <strong className="mf-notification-webhook-name">
+                                {notificationEventLabel(item.eventType)}
+                              </strong>
+                              <span
+                                className={
+                                  item.status === "dead-letter"
+                                    ? "mf-notification-badge mf-notification-badge-danger"
+                                    : item.status === "delivered"
+                                      ? "mf-notification-badge mf-notification-badge-active"
+                                      : "mf-notification-badge"
+                                }
+                              >
+                                {deliveryStatusLabel(item.status)}
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                        <p className="mf-notification-events">
-                          {item.webhookId} ·{" "}
-                          {formatNotificationTime(item.updatedAt)} · 尝试{" "}
-                          {item.attempts} 次
-                        </p>
-                        {latestResult !== null && (
                           <p className="mf-notification-events">
-                            <span
-                              className={
-                                failed
-                                  ? "mf-notification-event mf-notification-event-danger"
-                                  : "mf-notification-event"
-                              }
-                            >
-                              {latestResult}
-                            </span>
+                            {item.webhookId} ·{" "}
+                            {formatNotificationTime(item.updatedAt)} · 尝试{" "}
+                            {item.attempts} 次
                           </p>
-                        )}
+                          {latestResult !== null && (
+                            <p className="mf-notification-events">
+                              <span
+                                className={
+                                  failed
+                                    ? "mf-notification-event mf-notification-event-danger"
+                                    : "mf-notification-event"
+                                }
+                              >
+                                {latestResult}
+                              </span>
+                            </p>
+                          )}
+                        </div>
                         <div className="mf-notification-actions">
                           <Link
                             className="mf-button mf-button-secondary mf-card-opening-invoker"
