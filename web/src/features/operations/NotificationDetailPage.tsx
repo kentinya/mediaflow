@@ -58,6 +58,20 @@ const READ_FAILURE_TITLES: Readonly<Record<string, string>> = {
   not_found: "这个 Webhook 定义已不在当前配置中",
 };
 
+/**
+ * The one bounded line under this card's failure mark.
+ *
+ * A read that answered with its own failure document names its real cause; a
+ * read that answered with nothing at all names only the fact that it did not
+ * finish, so the card never claims that the definition is absent.
+ */
+function readFailureDetail(
+  read: NotificationDefinitionRead | null,
+): string | null {
+  if (read === null) return "本次读取没有完成";
+  return read.ok ? null : READ_FAILURE_TITLES[read.failure.kind];
+}
+
 const READ_FAILURE_NEXT_ACTIONS: Readonly<Record<string, string>> = {
   forbidden:
     "保持当前登录；改用有配置读取权限的账号后，从通知清单重新打开这个定义。",
@@ -180,15 +194,29 @@ export function NotificationDetailPage() {
     read: (fetchImpl) =>
       fetchNotificationDefinition(token, webhookId, fetchImpl),
   });
-  const currentRead: NotificationDefinitionRead | null =
-    readback.value ?? opening.value;
+  // Once this opening re-read its subject, only that read decides what the card
+  // shows: the opening answer is history, not the current durable definition.
+  const currentRead: NotificationDefinitionRead | null = readback.attempted
+    ? readback.value
+    : opening.value;
+  // A re-read that is still in flight has not made the retained document
+  // current truth: no command is offered until its own answer arrives.
+  const refreshing = readback.attempted && readback.fetching;
 
   const liveDefinition =
     currentRead !== null && currentRead.ok ? currentRead.model : null;
   const readFailure =
     currentRead !== null && !currentRead.ok ? currentRead.failure : null;
   const definition = useRetainedDefinition(liveDefinition, authGeneration);
-  const readDegraded = liveDefinition === null && definition !== null;
+  // The retained document is labelled as not current only once this opening's
+  // own re-read has actually failed or timed out; while it is still in flight
+  // the card says that instead.
+  const readDegraded =
+    liveDefinition === null && definition !== null && !refreshing;
+  // Every command of this card needs a definition that is current now: while
+  // its own re-read is in flight or after that re-read failed, the retained
+  // document stays visible but its test, copy, enable and disable do not.
+  const readUnavailable = readDegraded || refreshing;
   const document = definition?.document ?? null;
   const active = definition?.activeConfiguration ?? null;
   const displayedTestContext =
@@ -357,6 +385,9 @@ export function NotificationDetailPage() {
               : opening.phase,
           shown: opening.shown,
         }}
+        openingDetail={
+          opening.phase === "failed" ? readFailureDetail(opening.value) : null
+        }
         footer={
           <>
             <Button
@@ -435,10 +466,18 @@ export function NotificationDetailPage() {
             {readDegraded && (
               <StatusBanner variant="warning" title="最新读取失败">
                 <p>
-                  显示的是上次成功读取的定义。已知测试结果仍然有效；恢复读取后再执行新的测试或修改。
+                  显示的是上次成功读取的定义，不是当前状态。已知测试或命令结果仍然有效；
+                  恢复读取后再执行新的测试或修改。
                 </p>
                 <p>
                   关闭卡片后从原入口重新打开即可重新读取，不会写入任何配置。
+                </p>
+              </StatusBanner>
+            )}
+            {refreshing && (
+              <StatusBanner variant="info" title="正在读取最新定义">
+                <p>
+                  读取返回前，下面显示的是上次读取的定义；在这段时间内不会执行测试或修改。
                 </p>
               </StatusBanner>
             )}
@@ -457,18 +496,16 @@ export function NotificationDetailPage() {
                   定义无效
                 </span>
               )}
-              {!readDegraded && (
-                <span className="mf-notification-read-action">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={busy || readback.fetching}
-                    onClick={readback.read}
-                  >
-                    {readback.fetching ? "正在读取…" : "读取最新定义"}
-                  </Button>
-                </span>
-              )}
+              <span className="mf-notification-read-action">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busy || readback.fetching}
+                  onClick={readback.read}
+                >
+                  {readback.fetching ? "正在读取…" : "读取最新定义"}
+                </Button>
+              </span>
             </div>
 
             {!document.structuralValid && document.validationError !== null && (
@@ -534,7 +571,7 @@ export function NotificationDetailPage() {
                 <div className="mf-notification-actions">
                   <Button
                     type="button"
-                    disabled={busy || readDegraded}
+                    disabled={busy || readUnavailable}
                     onClick={() => {
                       const revisionId = active?.revisionId ?? null;
                       const version = active?.version ?? null;
@@ -573,7 +610,7 @@ export function NotificationDetailPage() {
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={!canCopy || busy || readDegraded}
+                  disabled={!canCopy || busy || readUnavailable}
                   title={notificationReasonLabel(
                     definition.actions.copy.reason,
                     "当前不能复制定义",
@@ -595,7 +632,7 @@ export function NotificationDetailPage() {
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={!canEnable || busy || readDegraded}
+                  disabled={!canEnable || busy || readUnavailable}
                   title={notificationReasonLabel(
                     definition.actions.enable.reason,
                     "当前不能启用定义",
@@ -617,7 +654,7 @@ export function NotificationDetailPage() {
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={!canDisable || busy || readDegraded}
+                  disabled={!canDisable || busy || readUnavailable}
                   title={notificationReasonLabel(
                     definition.actions.disable.reason,
                     "当前不能停用定义",

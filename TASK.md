@@ -8,7 +8,7 @@
 Task ID: 65.1
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 7d69508859426573f29f51798d1a4e4ae119a5f2
 Difficulty: Medium
 Test Level: T3
@@ -95,7 +95,24 @@ Task Base 沿用规划时的 `main` 基线。激活前工作区和暂存区干�
 
 ### Developer Completion Report
 
-- Checkpoint: Status READY FOR B REVIEW（见该 Checkpoint 提交说明）。
+- Checkpoint: Status READY FOR B REVIEW（见该 Checkpoint 提交说明；本轮为 FIX REQUIRED 后的修复候选）。
+
+#### FIX REQUIRED 修复轮次
+
+1. **开卡失败后重新读取。** 编辑卡的定界开卡改由本次入口自己的读取决定：
+   `notificationDefinitionDetailQueryOptions` 变为每次进入都读取，且该查询携带自身取消信号；
+   `useNotificationQueryOpening` 以 `isFetchedAfterMount` 判定本次读取是否已落定，5xx 的**失败文档**
+   （`data.ok === false`）与抛出错误归为同一 `failed`。关闭编辑卡时
+   `cancelQueries` 结束本次读取，重开即新 GET。开卡失败不再显示「当前生效配置不包含这个 Webhook 定义」，
+   卡片在失败标记下给出定界原因行；新建仍只使用清单本身的有效读取，Escape 取消仅结束本次开卡意图。
+2. **静默 0.5 秒可 Escape。** `NotificationCard` 在 `reading` 阶段挂一个只作用于本卡的开卡退出监听：
+   不建遮罩、不锁滚动、不设焦点陷阱，回原入口；进卡后的 Escape、脏表单退出与浏览器返回仍走 `useModalCardGuard`。
+   它复用同一 `attemptClose`，因此静默期按 Escape 与按关闭走完全相同的退出与脏输入确认，不新增旁路。
+3. **投递结果与旧状态。** `useNotificationReadback` 新增 `attempted`：本次开卡一旦重读，卡片只由该重读决定；
+   重读在途时保留旧行并提示「正在读取最新投递」，重读失败或超时标为「最新读取失败」并禁用恢复；
+   已完成的命令结论（如「重新入队已完成」）继续显示。`notification-presentation` 新增
+   `deliveryLatestResultLabel`：HTTP 2xx 回执直接显示 `HTTP 204`，`http_NNN` 失败类别只显示一次，
+   清单与详情都改用它；详情去掉重复的「响应证据」并新增「最近结果」，命令与恢复路径未改。
 - 新增 `notification-opening.ts`：一次开卡只拥有一个意图，复用 `startCardOpening` 的 0.5／2／8 秒；
   同一主体就地重读（不重播进场），换主体、换账号、关闭或超时后撤销并中止，迟到结果不入卡。
 - 四个入口（新建、查看定义、编辑、查看投递）接线：`reading` 不挂载任何遮罩、锁定或焦点陷阱，
@@ -106,14 +123,23 @@ Task Base 沿用规划时的 `main` 基线。激活前工作区和暂存区干�
 - 合法命令与回执路径未改：Save／签名测试／启停／复制／投递恢复仍走原 mutation 与既有防重；
   仅把最终的「读回」从被 invalidate 的 query 换成卡片自己的就地读。
 
-测试（本轮实际执行，均通过）：
+测试（修复候选实际执行，均通过）：
 
-- `web/`：`npm run typecheck`；`npm run test -- run`（6 个文件，111 passed）；
-  `npm run build`；`npx eslint`／`npx prettier --check`（改动文件）。
+- `web/`：`npm run typecheck`；`npx eslint`／`npx prettier --check`（改动 Web 文件）；
+  `npm run build`。
+- `web/`：`npm run test -- run src/features/operations/NotificationRouter.test.tsx
+  src/features/operations/notification-opening.test.ts src/features/operations/notification-presentation.test.ts
+  src/entities/operations/notification.test.ts src/shared/ui/card-opening.test.ts src/shared/ui/modal-card.test.tsx`
+  （6 个文件，117 passed），含新增的编辑 503、编辑超时后重开新 GET、静默期 Escape（查看定义与新建深链）、
+  投递读回超时后旧状态标记与已知命令结果、以及投递最近结果映射。
 - `web/`：`npm run test:e2e -- tests/e2e/notifications.spec.ts`（11 passed）；
   `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts
-  -g 'Task65\.1|Notification|Webhook|two editors|outbox delivery|dead-letter delivery'`（12 passed）。
-- 根目录：`python3 scripts/check_governance.py`、`git diff --check`。
+  -g 'Task65\.1'`（5 passed，生产 Web 资产 + 真实 Python/API/SQLite/Notification Worker）。
+- 根目录：`python3 scripts/check_governance.py`；`git diff --check`；
+  `.venv/bin/python -m unittest discover -s tests -p test_v2_notification_operations.py`（30 passed，读投影未变）。
+- 另外用 B 的复现源（B 证据目录中的三份 Playwright 用例）在修复候选上重跑：3/3 通过，
+  其中超时后重开确实发出第二次定义 GET；投递复现用例在修复候选上通过（清单显示 `HTTP 204`）。
+  这些临时用例已删除，不进入本次提交。
 
 既有旅程的定位改动：`notifications.spec.ts` 的密钥就绪断言移到诊断信息内（与设计一致），
 `operations-inventory.python.spec.ts` 的死信用例改为按已筛选深链进入（常态页不再有筛选工具栏）。
@@ -167,4 +193,4 @@ T3 剩余回归和双主题／三视口对照在修复候选上验收。
 | 5 查看投递与恢复 | 既有死信恢复走到真实 Outbox；按稿确认、租约变化后核对与未知回执恢复待交付。 |
 | 6 退出、登录与稿外状态 | 沿用现有退出保护和登录入口；静默期 Escape 未通过，命令后的完整续转随对应路径验收。 |
 
-下一步：Developer 修复 65.1 后交 B 复审。未开启下一 Task。
+下一步：B 复审修复候选（先复现原缺口，再按原 T3 门禁验收）。未开启下一 Task。

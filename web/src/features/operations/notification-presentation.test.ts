@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildWebhookObject,
   canonicalWebhookForm,
+  deliveryLatestResultLabel,
   deliveryStatusLabel,
   failureCategoryLabel,
   formatNotificationTime,
@@ -38,6 +39,19 @@ describe("notification presentation helpers", () => {
     expect(notificationEventLabel("future.event")).toBe("future.event");
     expect(deliveryStatusLabel("dead-letter")).toBe("死信");
     expect(deliveryStatusLabel("new-status")).toBe("new-status");
+  });
+
+  it("shows the latest delivered HTTP receipt and never repeats one HTTP value", () => {
+    // A delivered row keeps its successful receipt as the latest result.
+    expect(deliveryLatestResultLabel(204, null)).toBe("HTTP 204");
+    // A failure category that is that same HTTP value appears once.
+    expect(deliveryLatestResultLabel(400, "http_400")).toBe(
+      "接收端返回 HTTP 400",
+    );
+    // A non-HTTP failure names the category and its own recorded status.
+    expect(deliveryLatestResultLabel(503, "transport")).toBe("网络传输失败");
+    expect(deliveryLatestResultLabel(null, null)).toBeNull();
+    expect(deliveryLatestResultLabel(null, "timeout")).toBe("请求超时");
   });
 
   it("turns a bounded failure category into a readable reason", () => {

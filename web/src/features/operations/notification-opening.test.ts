@@ -8,6 +8,7 @@ import {
 import {
   useNotificationOpening,
   useNotificationQueryOpening,
+  useNotificationReadback,
 } from "./notification-opening";
 import { authStore } from "../../shared/api/auth-store";
 
@@ -263,5 +264,39 @@ describe("[Task65.1] Notification form opening", () => {
     expect(result.current.phase).toBe("loading");
     await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS + 40));
     expect(result.current.phase).toBe("failed");
+  });
+});
+
+describe("[Task65.1] Notification settled re-read", () => {
+  it("keeps the opening answer until its own re-read settles, then lets the re-read decide", async () => {
+    vi.useFakeTimers();
+    authStore.setToken("opening-token");
+    const pending = deferred<string>();
+    const { result } = renderHook(() =>
+      useNotificationReadback({
+        subject: "webhook:ops",
+        read: () => pending.promise,
+      }),
+    );
+    // Nothing was re-read yet, so the opening's own answer still stands.
+    expect(result.current.attempted).toBe(false);
+    expect(result.current.value).toBeNull();
+
+    let read!: () => void;
+    act(() => {
+      result.current.read();
+      read = result.current.read;
+    });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(result.current.attempted).toBe(true);
+    expect(result.current.fetching).toBe(true);
+    expect(result.current.value).toBeNull();
+
+    pending.resolve("current");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(result.current.fetching).toBe(false);
+    expect(result.current.failed).toBe(false);
+    expect(result.current.value).toBe("current");
+    void read;
   });
 });

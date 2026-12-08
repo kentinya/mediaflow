@@ -166,8 +166,14 @@ export function useNotificationOpening<T>(
 export interface NotificationReadback<T> {
   /** The same-subject value this card read itself. */
   readonly value: T | null;
+  /**
+   * This opening already re-read its own subject. Until it does, the card may
+   * still present the opening read; afterwards only the re-read decides what
+   * the card shows, including an answer that never arrived.
+   */
+  readonly attempted: boolean;
   readonly fetching: boolean;
-  /** The latest re-read failed; `value` is then shown as not current. */
+  /** The latest re-read failed or timed out; `value` is then shown as not current. */
   readonly failed: boolean;
   read: () => void;
 }
@@ -189,11 +195,24 @@ export function useNotificationReadback<T>(input: {
   const [state, setState] = useState<{
     readonly subject: string;
     readonly value: T | null;
+    readonly attempted: boolean;
     readonly fetching: boolean;
     readonly failed: boolean;
-  }>({ subject, value: null, fetching: false, failed: false });
+  }>({
+    subject,
+    value: null,
+    attempted: false,
+    fetching: false,
+    failed: false,
+  });
   if (state.subject !== subject) {
-    setState({ subject, value: null, fetching: false, failed: false });
+    setState({
+      subject,
+      value: null,
+      attempted: false,
+      fetching: false,
+      failed: false,
+    });
   }
   const ticketRef = useRef(0);
   const readRef = useRef(read);
@@ -211,7 +230,9 @@ export function useNotificationReadback<T>(input: {
     const generation = authStore.getGeneration();
     const ticket = ++ticketRef.current;
     setState((previous) =>
-      previous.subject === owner ? { ...previous, fetching: true } : previous,
+      previous.subject === owner
+        ? { ...previous, attempted: true, fetching: true }
+        : previous,
     );
     void createCardReadDeadline()(current).then(
       (value) => {
@@ -223,7 +244,13 @@ export function useNotificationReadback<T>(input: {
         ) {
           return;
         }
-        setState({ subject: owner, value, fetching: false, failed: false });
+        setState({
+          subject: owner,
+          value,
+          attempted: true,
+          fetching: false,
+          failed: false,
+        });
       },
       (error: unknown) => {
         if (ticket !== ticketRef.current) return;
@@ -247,6 +274,7 @@ export function useNotificationReadback<T>(input: {
   const current = state.subject === subject ? state : null;
   return {
     value: current?.value ?? null,
+    attempted: current?.attempted ?? false,
     fetching: current?.fetching ?? false,
     failed: current?.failed ?? false,
     read: runRead,

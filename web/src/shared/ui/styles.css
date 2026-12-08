@@ -20603,11 +20603,16 @@ html[data-appearance-scheme="dark"]
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 7px;
   color: var(--theme-muted);
   font-size: 12px;
   line-height: 1.4;
   text-align: center;
+}
+
+.mf-card-opening-mark {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
 }
 
 .mf-card-opening-spinner {
@@ -20640,6 +20645,14 @@ html[data-appearance-scheme="dark"]
 
 .mf-card-opening-dismiss {
   margin-inline-start: auto;
+}
+
+/* One bounded line under the failed mark: it names why this read did not
+   settle, inside the same compact card, and never carries a raw exception. */
+.mf-card-opening-detail {
+  max-width: 28ch;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
 }
 
 @keyframes mf-card-opening-spin {

@@ -25,37 +25,47 @@ export type CardOpeningViewState = CardOpeningViewPhase | "ready";
 export function CardOpeningState({
   kind,
   leaving = false,
+  detail = null,
 }: {
   readonly kind: CardOpeningViewPhase;
   readonly leaving?: boolean;
+  /** One bounded line naming why the read failed, never a raw exception. */
+  readonly detail?: ReactNode;
 }) {
   const loading = kind === "loading";
   return (
     <div
       className={`mf-card-opening-status${leaving ? " is-leaving" : ""}`}
-      role={leaving ? undefined : loading ? "status" : "alert"}
       aria-hidden={leaving ? true : undefined}
     >
-      {loading ? (
-        <span className="mf-card-opening-spinner" aria-hidden="true" />
-      ) : (
-        <svg
-          className="mf-card-opening-error"
-          viewBox="0 0 48 48"
-          fill="none"
-          aria-hidden="true"
-        >
-          <path
-            d="M16 16l16 16M32 16 16 32"
-            stroke="currentColor"
-            strokeWidth="3"
-            strokeLinecap="round"
-          />
-        </svg>
+      <div
+        className="mf-card-opening-mark"
+        role={leaving ? undefined : loading ? "status" : "alert"}
+      >
+        {loading ? (
+          <span className="mf-card-opening-spinner" aria-hidden="true" />
+        ) : (
+          <svg
+            className="mf-card-opening-error"
+            viewBox="0 0 48 48"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M16 16l16 16M32 16 16 32"
+              stroke="currentColor"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+          </svg>
+        )}
+        <span className="mf-card-opening-label">
+          {loading ? "加载中" : kind === "timeout" ? "加载超时" : "加载失败"}
+        </span>
+      </div>
+      {!loading && detail !== null && detail !== undefined && (
+        <span className="mf-card-opening-detail">{detail}</span>
       )}
-      <span className="mf-card-opening-label">
-        {loading ? "加载中" : kind === "timeout" ? "加载超时" : "加载失败"}
-      </span>
     </div>
   );
 }
@@ -75,6 +85,7 @@ export function CardOpeningSurface({
   phase,
   shown,
   grow = "measured",
+  detail = null,
   children,
 }: {
   readonly phase: CardOpeningViewState;
@@ -88,6 +99,8 @@ export function CardOpeningSurface({
    * style change instead of a second, independent animation.
    */
   readonly grow?: "measured" | "styles";
+  /** One bounded line under the failed mark, matching that same card. */
+  readonly detail?: ReactNode;
   readonly children: ReactNode;
 }) {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -167,6 +180,7 @@ export function CardOpeningSurface({
           ) : (
             <CardOpeningState
               kind={phase === "timeout" ? "timeout" : "failed"}
+              detail={phase === "failed" ? detail : null}
             />
           )}
         </div>

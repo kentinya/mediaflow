@@ -131,10 +131,15 @@ export function NotificationNewPage() {
   useAuthorizedReadAuthorityRecovery(query);
   // The create card opens with the same half second / two seconds / eight
   // seconds rules as every other read card; a settled re-read never replays it.
+  // Both a thrown read and the bounded failure document the API publishes for
+  // an unavailable service are one settled failure of this opening; only a real
+  // inventory opens the create form. An inventory the list already read is a
+  // valid answer here: it is the same Active this form composes against.
+  const inventoryReadFailed = query.isError || query.data?.ok === false;
   const opening = useNotificationQueryOpening({
     subject: token === null ? "anonymous" : "create",
     pending: query.data === undefined && !query.isError,
-    failed: query.isError,
+    failed: inventoryReadFailed,
   });
 
   const createMutation = useMutation({
@@ -529,6 +534,13 @@ export function NotificationNewPage() {
         closeDisabled={busy}
         onRequestClose={guard.attemptClose}
         opening={opening}
+        openingDetail={
+          opening.phase === "failed"
+            ? query.data !== undefined && query.data.ok === false
+              ? query.data.failure.title
+              : "本次读取没有完成"
+            : null
+        }
         size="form"
         footer={
           <>

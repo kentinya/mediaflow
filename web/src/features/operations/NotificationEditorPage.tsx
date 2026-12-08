@@ -161,11 +161,19 @@ export function NotificationEditorPage() {
   );
   useAuthorizedReadAuthorityRecovery(definitionQuery);
   // The edit card opens with the same half second / two seconds / eight seconds
-  // rules as every other read card. A settled re-read never replays it.
+  // rules as every other read card. Both a thrown read and the bounded failure
+  // document the API publishes for an unavailable service settle this opening as
+  // a failure; only a real definition document opens the form.
+  const definitionReadFailed =
+    definitionQuery.isError || definitionQuery.data?.ok === false;
+  // This opening owns the read it started on entry: until that read settles,
+  // the card stays in its opening stages, and an answer cached from an earlier
+  // opening never presents itself as this entry's result.
+  const definitionSettled = definitionQuery.isFetchedAfterMount;
   const opening = useNotificationQueryOpening({
     subject: `${token === null ? "anonymous" : webhookId}`,
-    pending: definitionQuery.data === undefined && !definitionQuery.isError,
-    failed: definitionQuery.isError,
+    pending: !definitionSettled,
+    failed: definitionSettled && definitionReadFailed,
   });
 
   const liveDefinitionModel =
@@ -630,6 +638,12 @@ export function NotificationEditorPage() {
 
   const closeCard = () => {
     const reconciled = reconciliation?.committed === true;
+    // Leaving ends this opening's read. A read that never settled is cancelled
+    // with its transport, so re-entering the same definition starts its own
+    // request instead of joining the abandoned one.
+    void queryClient.cancelQueries({
+      queryKey: [notificationDefinitionDetailQueryKey, webhookId],
+    });
     void navigate({ to: "/operations/notifications" }).then(() => {
       if (reconciled) {
         // A reconciled apply changed the published identity while the list was
@@ -754,6 +768,12 @@ export function NotificationEditorPage() {
     pendingApply !== null ||
     issues.length > 0;
 
+  const definitionFailureDetail = !definitionReadFailed
+    ? null
+    : definitionQuery.data !== undefined && definitionQuery.data.ok === false
+      ? definitionQuery.data.failure.title
+      : "本次读取没有完成";
+
   return (
     <>
       <NotificationCard
@@ -768,7 +788,7 @@ export function NotificationEditorPage() {
           retainedLocalInput
             ? "当前没有可编辑的 Webhook 定义；你尚未保存的输入仍保留在此卡片中，不会写入服务端。"
             : definition === null
-              ? "当前生效配置不包含这个 Webhook 定义。"
+              ? "读取当前生效配置中的这个 Webhook 定义。"
               : readOnlyDefinition
                 ? "当前账号只能查看这个定义，不能应用修改或发送测试。"
                 : "保存后，新定义成为生效配置。"
@@ -776,6 +796,7 @@ export function NotificationEditorPage() {
         closeDisabled={busy}
         onRequestClose={guard.attemptClose}
         opening={opening}
+        openingDetail={definitionFailureDetail}
         size="form"
         footer={
           <>
@@ -813,11 +834,6 @@ export function NotificationEditorPage() {
                 {definitionQuery.isFetching ? "正在重试…" : "重试读取"}
               </Button>
             </div>
-          </NotificationCardStatus>
-        )}
-        {definitionQuery.data === undefined && !definitionQuery.isError && (
-          <NotificationCardStatus title="正在读取定义">
-            <p>读取当前生效配置中的 Webhook 定义。</p>
           </NotificationCardStatus>
         )}
         {definitionQuery.data !== undefined &&

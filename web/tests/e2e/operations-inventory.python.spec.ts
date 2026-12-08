@@ -7340,7 +7340,7 @@ test("the dead-letter delivery the browser requeues keeps its original identity 
   });
   await expect(deliveryDialog).toBeVisible();
   await expect(
-    deliveryDialog.getByText("接收端返回 HTTP 400", { exact: true }),
+    deliveryDialog.getByText("接收端返回 HTTP 400", { exact: true }).first(),
   ).toBeVisible();
   await expect(
     deliveryDialog.getByText(seededDelivery.webhookId, { exact: true }),
@@ -7538,6 +7538,242 @@ test("[Task65.1] a slow and a failed definition read show the same close-only ca
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("[Task65.1] an editor read failure, a timed-out reopen, and a silent-stage Escape keep the one bounded card", async ({
+  page,
+}, testInfo) => {
+  const detailPath =
+    "/api/operations/notifications/webhooks/operations-webhook";
+  await connect(page, ADMIN_TOKEN);
+  await page.getByRole("link", { name: "Notifications", exact: true }).click();
+  const entry = page.locator("#notification-definition-operations-webhook");
+  const edit = entry.getByRole("link", { name: "编辑定义", exact: true });
+  await expect(edit).toBeVisible();
+
+  // A definite 503 is a failed read: the same close-only card, no claim that
+  // the definition is absent, and no writable form.
+  await page.route(
+    `**${detailPath}`,
+    async (route) => {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "service_unavailable" } }),
+      });
+    },
+    { times: 1 },
+  );
+  await edit.click();
+  // The opening card carries the route's own title until the read settles.
+  const failed = page.getByRole("dialog", { name: "编辑 Webhook 定义" });
+  await expect(failed.getByRole("alert")).toContainText("加载失败", {
+    timeout: 6_000,
+  });
+  await expect(
+    failed.getByText("当前生效配置不包含这个 Webhook 定义。"),
+  ).toHaveCount(0);
+  await expect(failed.getByRole("button", { name: "保存" })).toHaveCount(0);
+  await page.screenshot({
+    path: testInfo.outputPath("notification-editor-read-failed.png"),
+  });
+  await failed.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/operations\/notifications$/);
+  await expect(edit).toBeFocused();
+  await page.unroute(`**${detailPath}`);
+
+  // A read that never answers times out after eight seconds; closing the
+  // timed-out card and reopening the same entry starts its own new GET.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reads = 0;
+  await page.route(`**${detailPath}`, async (route) => {
+    reads += 1;
+    if (reads === 1) await held;
+    await route.continue().catch(() => undefined);
+  });
+  try {
+    await edit.click();
+    const timedOut = page.getByRole("dialog", { name: "编辑 Webhook 定义" });
+    await expect(timedOut.getByRole("status")).toHaveText("加载中", {
+      timeout: 4_000,
+    });
+    await expect(timedOut.getByRole("alert")).toHaveText("加载超时", {
+      timeout: 9_000,
+    });
+    await timedOut.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(edit).toBeFocused();
+    await edit.click();
+    const reopened = page.getByRole("dialog", {
+      name: "编辑 Webhook operations-webhook",
+    });
+    await expect(reopened.getByLabel("HTTPS 接收地址")).toBeVisible({
+      timeout: 6_000,
+    });
+    // The second GET completed while the abandoned first one never answered.
+    expect(reads).toBe(2);
+    await reopened.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    release();
+    await page.unroute(`**${detailPath}`);
+  }
+
+  // Escape inside the silent first half second ends the opening in place: no
+  // card paints, the list keeps its focus, and no write is issued.
+  const api = recordApiCalls(page);
+  let releaseSilent!: () => void;
+  const silent = new Promise<void>((resolve) => {
+    releaseSilent = resolve;
+  });
+  await page.route(`**${detailPath}`, async (route) => {
+    await silent;
+    await route.continue().catch(() => undefined);
+  });
+  try {
+    const view = entry.getByRole("link", { name: "查看定义", exact: true });
+    await view.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/webhooks\/operations-webhook$/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(/\/operations\/notifications$/, {
+      timeout: 4_000,
+    });
+    await page.waitForTimeout(650);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(view).toBeFocused();
+    expect(
+      api.filter(
+        (call) =>
+          call.method !== "GET" && /notifications|webhooks/.test(call.path),
+      ),
+    ).toEqual([]);
+  } finally {
+    releaseSilent();
+    await page.unroute(`**${detailPath}`);
+  }
+});
+
+test("[Task65.1] a timed-out recovery re-read keeps the known result and marks the row as last read, and the list shows the real HTTP 204", async ({
+  page,
+}, testInfo) => {
+  const seeded = await page.request.post(
+    `${BASE}/__harness__/seed-dead-letter-delivery`,
+  );
+  expect(seeded.ok()).toBeTruthy();
+  const seededDelivery = (await seeded.json()) as {
+    readonly deliveryId: string;
+  };
+
+  await connect(page, ADMIN_TOKEN);
+  await page.getByRole("link", { name: "Notifications", exact: true }).click();
+  await page.getByRole("link", { name: "投递记录", exact: true }).click();
+  const row = page.locator(
+    `#notification-delivery-${seededDelivery.deliveryId}`,
+  );
+  // The list's latest result is the recorded receiver response, once.
+  await expect(
+    row.getByText("接收端返回 HTTP 400", { exact: true }),
+  ).toBeVisible();
+  await expect(row.getByText("HTTP 400", { exact: true })).toHaveCount(0);
+  await page.screenshot({
+    path: testInfo.outputPath("notification-delivery-list-latest-result.png"),
+  });
+  await row.getByRole("link", { name: "查看投递", exact: true }).click();
+  const card = page.getByRole("dialog", {
+    name: `投递 ${seededDelivery.deliveryId}`,
+  });
+  await expect(
+    card.getByText("接收端返回 HTTP 400", { exact: true }).first(),
+  ).toBeVisible();
+
+  // Hold this card's own re-read past the eight second deadline: the known
+  // recovery result must survive, and the retained row must be labelled as the
+  // last read instead of being presented as the current one.
+  const detailPath = `/api/operations/notifications/deliveries/${seededDelivery.deliveryId}`;
+  let start!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**${detailPath}`, async (route) => {
+    start();
+    await held;
+    await route.continue().catch(() => undefined);
+  });
+  const api = recordApiCalls(page);
+  try {
+    await card.getByLabel("我确认重新入队这条精确的死信投递").check();
+    await card.getByRole("button", { name: "重新入队死信投递" }).click();
+    await started;
+    await expect(card.getByText(/重新入队已完成/)).toBeVisible();
+    await expect(card.getByText("最新读取失败", { exact: true })).toBeVisible({
+      timeout: 9_500,
+    });
+    await expect(
+      card.getByRole("button", { name: "重新入队死信投递" }),
+    ).toBeDisabled();
+    await page.screenshot({
+      path: testInfo.outputPath(
+        "notification-delivery-stale-after-requeue.png",
+      ),
+    });
+  } finally {
+    release();
+    await page.unroute(`**${detailPath}`);
+  }
+  await card.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // The real Notification Worker sends the requeued delivery to the controlled
+  // receiver, which answers HTTP 204. The list's latest result shows that
+  // receipt, not only the "已投递" status.
+  await page.evaluate(async () => {
+    await fetch("/__harness__/seed-dead-letter-delivery", { method: "POST" });
+  });
+  await expect
+    .poll(
+      async () => {
+        const response = await page.request.get(
+          `${BASE}/api/operations/notifications/deliveries/${seededDelivery.deliveryId}`,
+          { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+        );
+        const detail = (await response.json()) as {
+          readonly status: string;
+          readonly responseStatus: number | null;
+        };
+        return { status: detail.status, responseStatus: detail.responseStatus };
+      },
+      { timeout: 20_000 },
+    )
+    .toEqual({ status: "delivered", responseStatus: 204 });
+  await page.reload();
+  const deliveredRow = page.locator(
+    `#notification-delivery-${seededDelivery.deliveryId}`,
+  );
+  await expect(deliveredRow.getByText("已投递", { exact: true })).toBeVisible();
+  await expect(
+    deliveredRow.getByText("HTTP 204", { exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("notification-delivery-latest-http.png"),
+  });
+  // The whole read and recovery journey issued exactly one write: the explicit
+  // requeue. The failed re-read only sent GET.
+  expect(
+    api.filter(
+      (call) =>
+        call.method !== "GET" && call.path.startsWith("/api/notifications/"),
+    ),
+  ).toHaveLength(1);
+});
+
 test("[Task65.1] a filtered delivery page opens one delivery and returns to the same page, position and focus", async ({
   page,
 }, testInfo) => {
@@ -7581,7 +7817,7 @@ test("[Task65.1] a filtered delivery page opens one delivery and returns to the 
   });
   await expect(dialog).toBeVisible();
   await expect(
-    dialog.getByText("接收端返回 HTTP 400", { exact: true }),
+    dialog.getByText("接收端返回 HTTP 400", { exact: true }).first(),
   ).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("notification-delivery-open.png"),

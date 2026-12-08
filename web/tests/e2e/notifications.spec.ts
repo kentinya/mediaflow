@@ -492,7 +492,10 @@ test("the delivery list filters dead letters and the detail card requeues with e
   );
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(
-    page.getByRole("dialog").getByText("接收端返回 HTTP 400", { exact: true }),
+    page
+      .getByRole("dialog")
+      .getByText("接收端返回 HTTP 400", { exact: true })
+      .first(),
   ).toBeVisible();
 
   // Recovery requires the explicit confirmation checkbox.

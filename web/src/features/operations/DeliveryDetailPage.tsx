@@ -44,8 +44,8 @@ import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
+  deliveryLatestResultLabel,
   deliveryStatusLabel,
-  failureCategoryLabel,
   formatNotificationTime,
   knownNotificationEffects,
   leaseStateLabel,
@@ -68,6 +68,14 @@ const DELIVERY_READ_FAILURE_TITLES: Readonly<Record<string, string>> = {
   malformed: "投递读取结果无法理解",
   not_found: "这条投递已不存在",
 };
+
+/** The one bounded reason line under this card's failure mark. */
+function deliveryFailureDetail(
+  read: NotificationDeliveryDetailRead | null,
+): string {
+  if (read === null || read.ok) return "本次读取没有完成";
+  return DELIVERY_READ_FAILURE_TITLES[read.failure.kind];
+}
 
 const DELIVERY_READ_FAILURE_NEXT_ACTIONS: Readonly<Record<string, string>> = {
   forbidden:
@@ -167,7 +175,15 @@ export function DeliveryDetailPage() {
     read: (fetchImpl) =>
       fetchNotificationDeliveryDetail(token, deliveryId, fetchImpl),
   });
-  const currentRead = readback.value ?? opening.value;
+  // Once this opening re-read its own delivery, only that read decides what the
+  // card shows: the opening answer is history, not the current durable row.
+  const currentRead: NotificationDeliveryDetailRead | null = readback.attempted
+    ? readback.value
+    : opening.value;
+  // A re-read that is still in flight has not made the retained delivery
+  // current truth: no recovery is offered from what is on screen until its own
+  // answer arrives.
+  const refreshing = readback.attempted && readback.fetching;
 
   const recoveryMutation = useMutation({
     mutationFn: (input: {
@@ -251,7 +267,13 @@ export function DeliveryDetailPage() {
   const readFailure =
     currentRead !== null && !currentRead.ok ? currentRead.failure : null;
   const model = useRetainedDelivery(liveModel, authGeneration, deliveryId);
-  const readDegraded = liveModel === null && model !== null;
+  // The retained row is labelled as not current only once this opening's own
+  // re-read has actually failed or timed out; while it is still in flight the
+  // card says that instead.
+  const readDegraded = liveModel === null && model !== null && !refreshing;
+  // Both a re-read in flight and a re-read that never answered keep the
+  // retained row on screen without offering its recovery again.
+  const readUnavailable = readDegraded || refreshing;
   const delivery = model?.delivery ?? null;
   const requeue = model?.actions.requeue ?? null;
   const resolveStale = model?.actions.resolveStale ?? null;
@@ -262,6 +284,13 @@ export function DeliveryDetailPage() {
           expectedStatus: delivery.status,
           expectedUpdatedAt: delivery.updatedAt,
         };
+  const latestResult =
+    delivery === null
+      ? null
+      : deliveryLatestResultLabel(
+          delivery.responseStatus,
+          delivery.failureCategory,
+        );
 
   return (
     <>
@@ -277,6 +306,11 @@ export function DeliveryDetailPage() {
         closeDisabled={busy}
         onRequestClose={guard.attemptClose}
         opening={opening}
+        openingDetail={
+          opening.phase === "failed"
+            ? deliveryFailureDetail(opening.value)
+            : null
+        }
         accessibleName={`投递 ${deliveryId}`}
         footer={
           <>
@@ -314,10 +348,18 @@ export function DeliveryDetailPage() {
             {readDegraded && (
               <StatusBanner variant="warning" title="最新读取失败">
                 <p>
-                  显示的是上次成功读取的投递状态。已完成的恢复命令结果仍然有效；恢复读取后再决定新的恢复动作。
+                  显示的是上次成功读取的投递状态，不是当前状态。已完成的恢复命令结果仍然有效；
+                  恢复读取后再决定新的恢复动作。
                 </p>
                 <p>
                   关闭卡片后从原入口重新打开即可重新读取，不会重放任何恢复命令。
+                </p>
+              </StatusBanner>
+            )}
+            {refreshing && (
+              <StatusBanner variant="info" title="正在读取最新投递">
+                <p>
+                  读取返回前，下面显示的是上次读取的投递；这段时间内不会执行新的恢复。
                 </p>
               </StatusBanner>
             )}
@@ -346,46 +388,35 @@ export function DeliveryDetailPage() {
               <span className="mf-notification-badge">
                 {notificationEventLabel(delivery.eventType)}
               </span>
-              {!readDegraded && (
-                <span className="mf-notification-read-action">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={busy || readback.fetching}
-                    onClick={readback.read}
-                  >
-                    {readback.fetching ? "正在读取…" : "读取最新投递"}
-                  </Button>
-                </span>
-              )}
+              <span className="mf-notification-read-action">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busy || readback.fetching}
+                  onClick={readback.read}
+                >
+                  {readback.fetching ? "正在读取…" : "读取最新投递"}
+                </Button>
+              </span>
             </div>
 
             <section className="mf-notification-form-section">
               <h3>结论与已知影响</h3>
               <p className="mf-notification-conclusion">
-                {failureCategoryLabel(delivery.failureCategory) ??
-                  (delivery.status === "pending"
-                    ? "待投递 · 等待下一次尝试"
-                    : deliveryStatusLabel(delivery.status))}
+                {delivery.status === "pending"
+                  ? "待投递 · 等待下一次尝试"
+                  : deliveryStatusLabel(delivery.status)}
               </p>
               <p className="mf-notification-field-help">
                 {nextStepForStatus(delivery.status)}
               </p>
               <dl className="mf-notification-facts">
+                <dt>最近结果</dt>
+                <dd>{latestResult ?? "等待下一次投递"}</dd>
                 <dt>事件</dt>
                 <dd>{notificationEventLabel(delivery.eventType)}</dd>
                 <dt>Webhook</dt>
                 <dd>{delivery.webhookId}</dd>
-                <dt>响应证据</dt>
-                <dd>
-                  {delivery.responseStatus !== null
-                    ? `HTTP ${delivery.responseStatus}`
-                    : "没有记录响应"}
-                  {failureCategoryLabel(delivery.failureCategory) !== null &&
-                  delivery.failureCategory !== `http_${delivery.responseStatus}`
-                    ? ` · ${failureCategoryLabel(delivery.failureCategory)}`
-                    : ""}
-                </dd>
                 <dt>租约</dt>
                 <dd>
                   {leaseStateLabel(model.lease.state)}
@@ -472,7 +503,7 @@ export function DeliveryDetailPage() {
                       !requeue.available ||
                       !confirmRequeue ||
                       recoveryMutation.isPending ||
-                      readDegraded
+                      readUnavailable
                     }
                     onClick={() => {
                       if (observed !== null) {
@@ -520,7 +551,7 @@ export function DeliveryDetailPage() {
                       !resolveStale.available ||
                       !confirmResolve ||
                       recoveryMutation.isPending ||
-                      readDegraded
+                      readUnavailable
                     }
                     onClick={() => {
                       if (observed !== null) {

@@ -8,6 +8,7 @@
  */
 
 import { queryOptions } from "@tanstack/react-query";
+import type { FetchLike } from "../../shared/api/api-client";
 import {
   fetchNotificationDefinition,
   fetchNotificationDefinitionDetail,
@@ -17,6 +18,15 @@ import {
 } from "../../shared/api/api-client";
 
 export const notificationListQueryKey = "operations.notification-list" as const;
+
+/**
+ * The read transport of one query: the query's own cancellation signal is
+ * carried into the request, so closing or replacing an opening really stops
+ * the read it started instead of leaving it in flight.
+ */
+function readFetch(signal?: AbortSignal): FetchLike {
+  return (url, init) => fetch(url, { ...init, signal });
+}
 
 export function notificationListQueryOptions(
   token: string | null,
@@ -63,12 +73,17 @@ export function notificationDefinitionDetailQueryOptions(
 ) {
   return queryOptions({
     queryKey: [notificationDefinitionDetailQueryKey, webhookId],
-    queryFn: () => fetchNotificationDefinitionDetail(token, webhookId),
+    queryFn: ({ signal }) =>
+      fetchNotificationDefinitionDetail(token, webhookId, readFetch(signal)),
     enabled: token !== null && webhookId.length > 0 && enabled,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    staleTime: 5_000,
+    // Entering the edit card is an explicit read of this exact definition, so
+    // every (re)entry reads it again instead of presenting an earlier answer,
+    // including an earlier failure, as this opening's result.
+    refetchOnMount: "always",
+    staleTime: 0,
   });
 }
 

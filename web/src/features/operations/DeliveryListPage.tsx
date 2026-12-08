@@ -29,8 +29,8 @@ import { RefreshControl } from "../../shared/ui/RefreshControl";
 import { NotificationWorkspaceHeader } from "./NotificationWorkspaceHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import {
+  deliveryLatestResultLabel,
   deliveryStatusLabel,
-  failureCategoryLabel,
   formatNotificationTime,
   notificationEventLabel,
 } from "./notification-presentation";
@@ -162,7 +162,13 @@ export function DeliveryListPage() {
               ) : (
                 <ul className="mf-notification-cards">
                   {page.items.map((item) => {
-                    const category = failureCategoryLabel(item.failureCategory);
+                    const latestResult = deliveryLatestResultLabel(
+                      item.responseStatus,
+                      item.failureCategory,
+                    );
+                    const failed =
+                      item.failureCategory !== null &&
+                      item.failureCategory !== `http_${item.responseStatus}`;
                     return (
                       <li
                         className="mf-notification-list-card"
@@ -193,13 +199,19 @@ export function DeliveryListPage() {
                           {formatNotificationTime(item.updatedAt)} · 尝试{" "}
                           {item.attempts} 次
                         </p>
-                        <p className="mf-notification-events">
-                          {category !== null && (
-                            <span className="mf-notification-event mf-notification-event-danger">
-                              {category}
+                        {latestResult !== null && (
+                          <p className="mf-notification-events">
+                            <span
+                              className={
+                                failed
+                                  ? "mf-notification-event mf-notification-event-danger"
+                                  : "mf-notification-event"
+                              }
+                            >
+                              {latestResult}
                             </span>
-                          )}
-                        </p>
+                          </p>
+                        )}
                         <div className="mf-notification-actions">
                           <Link
                             className="mf-button mf-button-secondary mf-card-opening-invoker"

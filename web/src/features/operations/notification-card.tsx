@@ -239,6 +239,8 @@ export interface NotificationCardProps {
   readonly children: ReactNode;
   /** A bounded opening: compact mark, settled content and close-only recovery. */
   readonly opening?: NotificationOpeningPresentation;
+  /** One bounded reason line under the opening's failure mark. */
+  readonly openingDetail?: ReactNode;
   /** Extra classes for a card whose settled shell differs from the baseline. */
   readonly cardClassName?: string;
 }
@@ -279,6 +281,33 @@ function useNotificationOpeningFocus(
   }, [layerRef, phase]);
 }
 
+/**
+ * While the opening is still silent, nothing owns the keyboard, so the card's
+ * own layer cannot hear Escape. This listener ends the opening in place: the
+ * list keeps its focus, scroll and keyboard, no layer is mounted, and a later
+ * stage mounts the untouched card for a new entry only.
+ */
+function useSilentOpeningEscape(
+  phase: NotificationOpenPhase,
+  onRequestClose: () => void,
+) {
+  const closeRef = useRef(onRequestClose);
+  useEffect(() => {
+    closeRef.current = onRequestClose;
+  });
+  useEffect(() => {
+    if (phase !== "reading") return undefined;
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeRef.current();
+    };
+    document.addEventListener("keydown", handleKey, true);
+    return () => document.removeEventListener("keydown", handleKey, true);
+  }, [phase]);
+}
+
 /** One card shell for the six Notification surfaces. */
 export function NotificationCard({
   layerRef,
@@ -296,10 +325,12 @@ export function NotificationCard({
   footer,
   children,
   opening,
+  openingDetail,
   cardClassName,
 }: NotificationCardProps) {
   const phase = opening?.phase ?? "ready";
   useNotificationOpeningFocus(layerRef, phase);
+  useSilentOpeningEscape(phase, onRequestClose);
   if (phase === "reading") return null;
   const compact = phase !== "ready";
   const classes = [
@@ -348,6 +379,7 @@ export function NotificationCard({
                 : "loading"
           }
           shown={opening?.shown ?? false}
+          detail={openingDetail ?? null}
         >
           {null}
         </CardOpeningSurface>

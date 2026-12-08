@@ -68,6 +68,33 @@ export function failureCategoryLabel(category: string | null): string | null {
   return labels[category] ?? category;
 }
 
+/**
+ * The bounded statement of the latest recorded delivery result.
+ *
+ * A successful HTTP receipt is shown as that receipt even when the durable
+ * status has since moved on, and a failure names its category once: an
+ * ``http_NNN`` failure category *is* its response status, so the same HTTP
+ * value never appears twice.
+ */
+export function deliveryLatestResultLabel(
+  responseStatus: number | null,
+  failureCategory: string | null,
+): string | null {
+  const category = failureCategoryLabel(failureCategory);
+  if (
+    responseStatus !== null &&
+    responseStatus >= 200 &&
+    responseStatus < 300
+  ) {
+    return `HTTP ${responseStatus}`;
+  }
+  if (category !== null) return category;
+  if (responseStatus !== null) return `HTTP ${responseStatus}`;
+  // No attempt has recorded a receiver response yet: the card and the list
+  // then say nothing rather than inventing one.
+  return null;
+}
+
 export function secretReadinessLabel(
   readiness: readonly WebhookSecretReadinessModel[],
 ): string {

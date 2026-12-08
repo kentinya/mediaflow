@@ -1145,6 +1145,204 @@ describe("[Task65.1] Notification card opening", () => {
     expect(attempts).toBe(2);
   });
 
+  it("dismisses a create deep link with Escape during the silent stage without painting a card", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    recordingFetch(async (call) => {
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        await held;
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp("/operations/notifications/webhooks/new");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/operations/notifications"),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_REVEAL_MS + 40));
+    // The dismissed opening never paints its card, even though the inventory
+    // read it started is still in flight.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    release();
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS * 2));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "新建 Webhook" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the editor with the same bounded card on a definite read failure and rereads after closing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let attempts = 0;
+    recordingFetch((call) => {
+      if (
+        call.method === "GET" &&
+        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}`
+      ) {
+        attempts += 1;
+        if (attempts === 1) {
+          return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+        }
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp(
+      `/operations/notifications/editor/${WEBHOOK_ID}`,
+    );
+    const failed = within(await dialog());
+    expect(failed.getByRole("alert")).toHaveTextContent("加载失败");
+    // A 503 is a failed read, never a claim that the definition is gone.
+    expect(
+      failed.queryByText(/当前生效配置不包含这个 Webhook 定义/),
+    ).toBeNull();
+    expect(failed.queryByRole("button", { name: "保存" })).toBeNull();
+    await userEvent.click(failed.getByRole("button", { name: "关闭" }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/operations/notifications"),
+    );
+    await router.navigate({
+      to: "/operations/notifications/editor/$webhookId",
+      params: { webhookId: WEBHOOK_ID },
+    });
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_REVEAL_MS + 40));
+    const reopened = within(await dialog());
+    expect(await reopened.findByLabelText("HTTPS 接收地址")).toBeVisible();
+    // Reopening starts a new read of its own instead of joining the old one.
+    expect(attempts).toBe(2);
+  });
+
+  it("dismisses a definition opening with Escape during the silent stage without painting a card", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { calls } = recordingFetch(async (call) => {
+      if (
+        call.method === "GET" &&
+        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}`
+      ) {
+        await held;
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp("/operations/notifications");
+    const view = await screen.findByRole("link", { name: "查看定义" });
+    view.focus();
+    await router.navigate({
+      to: "/operations/notifications/webhooks/$webhookId",
+      params: { webhookId: WEBHOOK_ID },
+    });
+    // The first half second owns no layer at all: the list keeps its focus.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(view);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/operations/notifications"),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_REVEAL_MS + 40));
+    // The dismissed opening never paints its card, even though its read is
+    // still in flight.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    release();
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS * 2));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(view);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method !== "GET" && /notifications|webhooks/.test(call.url),
+      ),
+    ).toEqual([]);
+  });
+
+  it("marks the retained delivery as last read once its re-read fails and keeps the known recovery result", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let requeued = false;
+    let reads = 0;
+    recordingFetch((call) => {
+      if (call.method === "GET" && call.url === deliveryUrl) {
+        reads += 1;
+        if (requeued) {
+          return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+        }
+        return jsonResponse(deliveryDetailPayload());
+      }
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        return jsonResponse({
+          limit: 20,
+          status: null,
+          items: [
+            {
+              deliveryId: DELIVERY_ID,
+              webhookId: WEBHOOK_ID,
+              eventType: "task.failed",
+              eventId: "task:task-1:failed",
+              status: "dead-letter",
+              attempts: 3,
+              failureCategory: "http_400",
+              responseStatus: 400,
+              nextAttemptAt: "2026-12-04T00:24:00Z",
+              createdAt: "2026-12-04T00:20:00Z",
+              updatedAt: "2026-12-04T00:24:00Z",
+              deliveredAt: null,
+            },
+          ],
+          previous_cursor: null,
+          next_cursor: null,
+        });
+      }
+      if (
+        call.method === "POST" &&
+        call.url === `/api/notifications/${DELIVERY_ID}/requeue`
+      ) {
+        requeued = true;
+        return jsonResponse({
+          action: "requeue-dead-letter",
+          outcome: "requeued",
+          deliveryId: DELIVERY_ID,
+          previousStatus: "dead-letter",
+          status: "pending",
+          attempts: 0,
+          durableState: "pending again",
+          atLeastOnce: "the receiver may process the event more than once",
+          nextAction: "watch the worker reclaim it",
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/deliveries/${DELIVERY_ID}`);
+    const view = within(await dialog());
+    await userEvent.click(
+      await view.findByLabelText("我确认重新入队这条精确的死信投递"),
+    );
+    await userEvent.click(
+      view.getByRole("button", { name: "重新入队死信投递" }),
+    );
+    expect(await view.findByText(/重新入队已完成/)).toBeVisible();
+    // The re-read failed: the row on screen is labelled as the last read and
+    // the known command result stays visible.
+    expect(await view.findByText("最新读取失败")).toBeVisible();
+    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(
+      view.getByRole("button", { name: "重新入队死信投递" }),
+    ).toBeDisabled();
+    expect(view.getByRole("button", { name: "读取最新投递" })).toBeEnabled();
+    // The failed re-read issued no write of its own.
+    expect(view.queryByRole("button", { name: "解决过期租约" })).toBeNull();
+  });
+
   it("opens a slow delivery read in the same card and keeps its close back to the filtered list", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const held = heldResponse();
@@ -1190,7 +1388,9 @@ describe("[Task65.1] Notification card opening", () => {
     held.release();
     await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS + 60));
     const settled = within(await dialog());
-    expect(settled.getByText("死信")).toBeVisible();
+    // The status appears once as the card badge and once as the section
+    // conclusion; both come from the same durable row.
+    expect(settled.getAllByText("死信")).toHaveLength(2);
     expect(
       settled.getByRole("button", { name: "重新入队死信投递" }),
     ).toBeDisabled();
