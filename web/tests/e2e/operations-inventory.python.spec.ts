@@ -9449,7 +9449,16 @@ for (const { mode, dropReply } of [
   });
 }
 
+interface WebhookSaveFrame {
+  label: string | null;
+  fill: string;
+  color: string;
+  focused: boolean;
+}
+
 interface WebhookSaveMotion {
+  silentFrame?: WebhookSaveFrame;
+  progressFrame?: WebhookSaveFrame;
   progress?: number;
   exit?: { at: number; locked: boolean; duration: number | undefined };
   removed?: number;
@@ -9464,6 +9473,15 @@ async function watchWebhookSave(card: Locator) {
     const layer = element.closest(".mf-modal-layer")!;
     const save = element.querySelector<HTMLButtonElement>("button[form]")!;
     const motion = (body.webhookSaveMotion = {} as WebhookSaveMotion);
+    const readFrame = (): WebhookSaveFrame => {
+      const style = getComputedStyle(save);
+      return {
+        label: save.getAttribute("aria-label"),
+        fill: style.backgroundColor,
+        color: style.color,
+        focused: document.activeElement === save,
+      };
+    };
     let start = 0;
     save.addEventListener("click", () => (start = performance.now()), {
       capture: true,
@@ -9472,14 +9490,21 @@ async function watchWebhookSave(card: Locator) {
     const observer = new MutationObserver(() => {
       if (!start) return;
       const at = performance.now() - start;
-      if (save.getAttribute("aria-busy") === "true") motion.progress ??= at;
+      const unavailable =
+        save.getAttribute("aria-disabled") === "true" || save.disabled;
+      if (save.getAttribute("aria-busy") === "true") {
+        motion.progress ??= at;
+        motion.progressFrame ??= readFrame();
+      } else if (unavailable) {
+        motion.silentFrame ??= readFrame();
+      }
       if (layer.classList.contains("mf-modal-layer-exiting") && !motion.exit) {
         motion.exit = {
           at,
           locked:
-            save.disabled &&
-            [...element.querySelectorAll("input, button")].every((control) =>
-              control.matches(":disabled"),
+            unavailable &&
+            [...element.querySelectorAll("input, button")].every(
+              (control) => control === save || control.matches(":disabled"),
             ),
           duration: element
             .getAnimations()
@@ -9544,7 +9569,7 @@ for (const scheme of ["dark", "light"] as const) {
     test(`[Task65.2] three Webhook forms share the ${scheme} ${viewport.label} layout and exit before Active readback`, async ({
       page,
     }, testInfo) => {
-      const slow = scheme === "dark" && viewport.label === "narrow";
+      const slow = viewport.label === "narrow";
       const reduced = scheme === "light" && viewport.label === "short";
       await page.emulateMedia({
         reducedMotion: reduced ? "reduce" : "no-preference",
@@ -9696,10 +9721,16 @@ for (const scheme of ["dark", "light"] as const) {
         const readMotion = await watchWebhookSave(card);
         await save.press("Enter");
         if (slow) {
-          await expect(
-            footer.getByRole("button", { name: "正在保存", exact: true }),
-          ).toBeDisabled();
+          await page.keyboard.press("Enter");
+          const waiting = footer.getByRole("button", {
+            name: "正在保存",
+            exact: true,
+          });
+          await expect(waiting).toBeFocused();
+          await page.keyboard.press("Space");
           await expect(cancel).toBeDisabled();
+          await expect(card.getByLabel("HTTPS 接收地址")).toBeDisabled();
+          if (mode !== "copy") await expect(signature).toBeDisabled();
           await page.keyboard.press("Escape");
           await expect(card).toBeVisible();
           await page.screenshot({
@@ -9719,6 +9750,19 @@ for (const scheme of ["dark", "light"] as const) {
           expectWebhookExit(motion);
         }
         if (slow) {
+          const waitingPaletteAndFocus = {
+            fill: "rgb(74, 57, 174)",
+            color: "rgb(255, 255, 255)",
+            focused: true,
+          };
+          expect(motion.silentFrame).toEqual({
+            ...waitingPaletteAndFocus,
+            label: "保存",
+          });
+          expect(motion.progressFrame).toEqual({
+            ...waitingPaletteAndFocus,
+            label: "正在保存",
+          });
           expect(motion.progress).toBeGreaterThanOrEqual(480);
           expect(motion.exit!.at - motion.progress!).toBeGreaterThanOrEqual(
             1_980,

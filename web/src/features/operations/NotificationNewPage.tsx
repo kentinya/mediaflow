@@ -736,7 +736,8 @@ export function NotificationNewPage() {
                   type="submit"
                   form="notification-new-form"
                   id="notification-new-save"
-                  disabled={saveDisabled}
+                  disabled={!locked && saveDisabled}
+                  aria-disabled={locked || undefined}
                   progress={{
                     shown: saving,
                     label: "正在保存",

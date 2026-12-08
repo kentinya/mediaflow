@@ -730,7 +730,8 @@ export function NotificationCopyPage() {
                   type="submit"
                   form="notification-copy-form"
                   id="notification-copy-save"
-                  disabled={saveDisabled}
+                  disabled={!locked && saveDisabled}
+                  aria-disabled={locked || undefined}
                   progress={{
                     shown: saving,
                     label: "正在保存",

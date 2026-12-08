@@ -869,7 +869,8 @@ export function NotificationEditorPage() {
                   type="submit"
                   form="notification-edit-form"
                   id={SAVE_BUTTON_ID}
-                  disabled={saveDisabled}
+                  disabled={!locked && saveDisabled}
+                  aria-disabled={locked || undefined}
                   progress={{
                     shown: saving,
                     label: "正在保存",

@@ -922,13 +922,16 @@ describe("V2 Notification direct publication", () => {
     await userEvent.click(view.getAllByRole("checkbox")[0]);
     await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
     expect(await view.findByText(/签名测试成功/)).toBeVisible();
-    await userEvent.click(view.getByRole("button", { name: "保存" }));
+    const save = view.getByRole("button", { name: "保存" });
+    await userEvent.click(save);
 
     // While the request's own evidence is still unresolved the card keeps its
     // input locked; nothing is published twice.
     expect(publishWrites).toBe(1);
     expect(reconcileReads).toBeGreaterThanOrEqual(1);
-    expect(view.getByRole("button", { name: "保存" })).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(save).toHaveFocus();
+    expect(view.getByLabelText("HTTPS 接收地址")).toBeDisabled();
 
     // The reply was lost and then proven in the same request window: the card
     // closes onto the real inventory with the operator's own words. A reload

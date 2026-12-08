@@ -14384,6 +14384,13 @@ input.mf-notification-switch:disabled {
   white-space: nowrap;
 }
 
+.mf-notification-form-actions > .mf-command-button[aria-disabled="true"] {
+  background: var(--button-fill-strong);
+  border-color: var(--button-fill-strong);
+  color: white;
+  cursor: default;
+}
+
 .mf-storage-success-feedback.mf-notification-outcome {
   top: calc(env(safe-area-inset-top, 0px) + 12px);
   right: calc(env(safe-area-inset-right, 0px) + 12px);

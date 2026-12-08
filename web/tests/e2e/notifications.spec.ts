@@ -92,31 +92,56 @@ async function expectNotificationScrollRail(
   const body = dialog.locator(".mf-notification-card-scroll");
   const frame = body.locator("xpath=..");
   const cue = frame.locator(".mf-scroll-cue-y");
+  const advanced = dialog.locator("summary", { hasText: "超时与重试" });
+  const lastSetting = dialog.getByLabel("最大重试间隔（秒）");
+  await expect(dialog.getByLabel("标识符", { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByLabel("密钥环境变量", { exact: true }),
+  ).toBeVisible();
+  await expect(dialog.getByLabel("HTTPS 接收地址")).toBeVisible();
+  await expect(
+    dialog.getByRole("switch", { name: "启用 Webhook" }),
+  ).toBeVisible();
+  await expect(dialog.getByRole("checkbox")).toHaveCount(4);
+  await expect(advanced).toBeVisible();
+  await expect(lastSetting).toBeHidden();
+  const footer = dialog.locator(".mf-modal-footer");
+  const signature = footer.getByRole("button", { name: "发送签名测试" });
+  await expect(signature).toBeInViewport({ ratio: 1 });
+  await expect(signature).toBeDisabled();
+  await expect(footer.getByRole("button", { name: "保存" })).toBeDisabled();
+
+  await advanced.press("Enter");
+  await expect(lastSetting).toBeVisible();
   const initial = await body.evaluate((element) => ({
     range: element.scrollHeight - element.clientHeight,
+    offset: element.scrollTop,
     scrollbar: getComputedStyle(element).scrollbarWidth,
     overflowY: getComputedStyle(element).overflowY,
   }));
   expect(initial.overflowY, `${scheme} body overflow`).toBe("auto");
   expect(initial.range, `${scheme} scroll range`).toBeGreaterThan(0);
   expect(initial.scrollbar, `${scheme} native scrollbar`).toBe("none");
-  expect(await cue.getAttribute("data-available")).toBe("true");
-  expect(await cue.getAttribute("data-visible")).toBe("false");
+  await expect(cue).toHaveAttribute("data-available", "true");
+  await expect(cue).toHaveAttribute("data-visible", "false", {
+    timeout: 4_000,
+  });
   const box = await body.boundingBox();
   if (box === null) throw new Error(`${scheme} notification body has no box`);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, 150);
   await expect
     .poll(() => body.evaluate((element) => element.scrollTop))
-    .toBeGreaterThan(0);
+    .toBeGreaterThan(initial.offset);
   expect(await cue.getAttribute("data-visible")).toBe("true");
   await expect
     .poll(() => cue.getAttribute("data-visible"), { timeout: 4_000 })
     .toBe("false");
-  // The scrolling body never takes the close action with it.
-  await expect(
-    dialog.getByRole("button", { name: "关闭", exact: true }),
-  ).toBeInViewport();
+  const cancel = footer.getByRole("button", { name: "取消", exact: true });
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  await cancel.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "新建 Webhook" })).toBeFocused();
 }
 
 async function notificationsEvidence(page: Page) {
@@ -223,22 +248,11 @@ for (const width of [1440, 390]) {
       page.getByRole("heading", { name: "通知", exact: true }),
     ).toBeVisible();
     await create.click();
-    const form = page.getByRole("dialog");
-    const id = form.getByLabel("标识符", { exact: true });
-    const testButton = form.getByRole("button", { name: "发送签名测试" });
-    await expect(id).toBeVisible();
-    await expect(
-      form.getByRole("button", { name: "保存", exact: true }),
-    ).toBeDisabled();
-    await expect(form.getByLabel("最大尝试次数")).toBeHidden();
-    const formOrder = await form.locator("h3").allTextContents();
-    expect(formOrder.indexOf("基本设置")).toBeGreaterThanOrEqual(0);
-    expect(formOrder.indexOf("签名测试")).toBeGreaterThan(
-      formOrder.indexOf("基本设置"),
+    await expectNotificationScrollRail(
+      page,
+      page.getByRole("dialog"),
+      `dark ${width}px`,
     );
-    await expect(testButton).toBeDisabled();
-    await expectNotificationScrollRail(page, form, `dark ${width}px`);
-    await closeCard(page);
 
     // The other theme keeps the same measured body; both desktop and narrow
     // entries are checked without changing the form or writing anything.
@@ -248,10 +262,11 @@ for (const width of [1440, 390]) {
       page.getByRole("heading", { name: "通知", exact: true }),
     ).toBeVisible();
     await page.getByRole("link", { name: "新建 Webhook" }).click();
-    const lightForm = page.getByRole("dialog");
-    await expect(lightForm.getByLabel("标识符", { exact: true })).toBeVisible();
-    await expectNotificationScrollRail(page, lightForm, `light ${width}px`);
-    await closeCard(page);
+    await expectNotificationScrollRail(
+      page,
+      page.getByRole("dialog"),
+      `light ${width}px`,
+    );
     expect(writes).toEqual([]);
   });
 }
