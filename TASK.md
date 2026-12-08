@@ -19,6 +19,59 @@ Planner / Reviewer: B
 Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f02199a9efe4c2`，
 工作区与暂存区干净，规划至今仅变更了 `TASK.md`。
 
+## Developer 交接
+
+```text
+Candidate: 9d619a12 (base 208df992)
+Status: READY FOR B REVIEW
+```
+
+**已实施**
+
+- 共用表单 `NotificationWebhookFormFields.tsx`：标识符、密钥环境变量、HTTPS 地址、四个订阅事件、
+  「启用 Webhook」开关和折叠「超时与重试」，新建／编辑／复制三卡共用同一份标记与校验。
+- 可编辑复制新路由 `/operations/notifications/copy/$webhookId`（`NotificationCopyPage.tsx`）：
+  读精确源定义后预填源设置、可改且合法的建议副本 ID 与固定停用；打开、取消、放弃零写；无签名测试。
+  清单行内新增「复制」，详情卡旧「复制定义」改为打开同一表单，浏览器不再有直接写入旁路。
+- 后端在既有 `/objects/webhooks/{source}/copy` 上兼容旧 `{"expectedVersion"}` 请求，并接受
+  `{"expectedVersion","newId","object","submissionId"}` 形式：仍由 `publish_object` 走锁、
+  精确 Active 检查与原子发布，副本强制停用，只写副本；重复 ID 复用 409
+  `webhook_id_already_exists`，源已离开基线返回 409 `webhook_definition_not_found`
+  （`active_preserved`），不再表现为读取失败；`submissionId` 记录 `activate` 审计与
+  `settings_outcome` 未提交回执。
+- 提交节奏 `notification-submission.ts`：锁定输入与提交意图、前 0.5 秒无进度、之后仅主按钮转圈并至少
+  2 秒、8 秒内只认原请求自身回执（同一 `submissionId` 的 reconcile），超时收卡提示
+  「操作超时，请以实际页面为准」并停止旧回执读取，已发写请求不取消也不重发。
+- 无法保留核对信息的写入不发送；换版留卡并用「核对当前配置」只读；编辑／复制的对象或源被移除时收卡
+  提示「本次未保存」并刷新清单；新建／复制成功收卡、短提示并读真实 Active 清单，复制行标记读回的副本。
+
+**本轮实际验证**
+
+| 命令（cwd） | 结果 |
+|---|---|
+| `python3 scripts/check_governance.py`（根） | PASS |
+| `git diff --check`（根） | 无输出 |
+| `.venv/bin/python -m unittest discover -s tests -p test_v2_notification_operations.py` | 34 项通过（新增 4 项复制表单） |
+| `.venv/bin/python -m unittest discover -s tests -p test_configuration_objects.py` | 70 项通过 |
+| `.venv/bin/ruff format --check mediaflow tests` / `ruff check mediaflow tests` | 316 文件已格式化 / All checks passed |
+| `npm run typecheck`（web） | 通过 |
+| `npm run test -- run NotificationRouter notification-opening notification notification-submission api-client` | 5 文件 108 项通过 |
+| 改动 Web 文件 ESLint / Prettier（web） | 无告警 / 全部匹配 |
+| `npm run build`（web） | 通过（仍有既有包体积提示） |
+| `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts -g 'Task65\.2|Task63\.3|Task63\.5' --output=test-results/65-2-developer` | 8 项通过 |
+| 同上 `-g 'Task65\.1|Task65\.2|Task63\.3|Task63\.5'` | 16 项通过 |
+| 复制稿面对照（两主题 390×520，临时用例后已删除） | 已核对；产物 `web/test-results/65-2-visual/` |
+
+截图与 Playwright 输出另存 `.git/validation-evidence/9d619a12/b-task65.2-developer/`。
+
+**剩余风险 / 待 B 判断**
+
+- 编辑卡仍用既有跨刷新核对流程与本卡错误横幅，未迁移到统一的 0.5/2/8 秒提交节奏与「核对当前配置」
+  文案；Task 要求「三种保存」共用效果，需 B 按 AC 判断是否阻塞。
+- 新建成功仍进入详情卡（既有 Task63.5/63.3 用例依赖），尚未改为「收卡＋清单置顶」；复制已按稿收卡。
+- 清单只显示前 100 条；复制的副本若落在上限之外不会出现在首屏，本轮未加「用定义详情精确读目标」。
+- 未执行全量回归、生产镜像与 Docker 安全验证（按工作流属 B）。
+
 ## Goal
 
 管理员从侧栏「通知」新建、编辑或复制 Webhook，在卡内核对并修改设置，再明确保存。保存成功后回清单，
