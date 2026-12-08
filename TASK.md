@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -20,6 +20,20 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
 当时工作区与暂存区干净，规划和激活提交仅变更了 `TASK.md`。
 
 ## Developer 返工交接 — READY FOR B REVIEW
+
+- 起点为干净的 `main@4bdd6a8a4327320a3ddaba7de7bcad56e3f9df06`，源码候选
+  `1b19c12f4e63aa088918c4b3eec677e3f185f859`；原 Task Base、High／T4 不变。
+- 新建和复制用原有字段校验控制「保存」。已知无效的 0 秒在折叠设置后仍禁用保存，键盘展开可读到字段范围；
+  改为 10 秒后由用户明确提交。0.05 秒仍走原服务端拒绝和字段修正流程。API、权限、发布与编辑卡未改。
+- 生产 Chromium／真实 Python API／临时 SQLite：最终新增旅程 2/2，验证 390×520 下键盘展开、零写、原 Active 不变、
+  修正后仅一次 POST、清单和 Active 读回及复制源不变。同一生产构建其余定向回归 12/12，含三卡服务端拒绝、
+  丢失拒绝／成功回执、同名修正、真实 401 与可编辑复制。
+- Vitest 136/136，Python 通知／配置对象／Storage 兼容共 112/112。治理、差异、Web 类型、变更文件 ESLint／Prettier、
+  生产构建通过。初批发现复制卡初始化顺序问题，修正后类型检查和 Vitest 通过；浏览器的两条断言复验过程保留在原日志。
+- 原始命令、截图、构建摘要和计时见 `.git/validation-evidence/1b19c12f4e63aa088918c4b3eec677e3f185f859/task65.2-developer/`。
+  构建仍有既有包体积提示；全量 T4、独立视觉终验和打包待 B。
+
+## 上轮 Developer 返工交接 — 服务端字段拒绝
 
 - 起点为干净的 `main@a0d69bfca7b152f731d8f4177795b240b9683894`；源码候选
   `f2809627154cdd004ae46f9fda5f25e242d77322`，原 Task Base、High／T4 不变。
@@ -36,7 +50,7 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
 - 证据：`.git/validation-evidence/f2809627154cdd004ae46f9fda5f25e242d77322/task65.2-developer/`。
   构建仍有包体积提示；全量 T4、独立视觉终验及打包待 B。
 
-## B 独立复核 — FIX REQUIRED
+## 上轮 B 独立复核 — FIX REQUIRED（本地无效输入）
 
 - 完整评审区间 `208df992d6a939cd8f9aa6da174130508de74b85..ba310e87bacfb99dc8d66445a2e0edfb985a72d7`；
   起始 `main` 干净，源码候选 `f2809627154cdd004ae46f9fda5f25e242d77322`，之后只改交接文档。
