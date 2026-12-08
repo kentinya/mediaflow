@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -18,6 +18,17 @@ Planner / Reviewer: B
 用户已授权激活。Developer 按本 Task 实施，完成受影响测试后交 B 独立评审。
 Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f02199a9efe4c2`，
 当时工作区与暂存区干净，规划和激活提交仅变更了 `TASK.md`。
+
+## Developer 格式返工交接 — READY FOR B REVIEW
+
+- 本轮从干净的 `main@7c9100744dcda78b25c6560ee358c0df1bc97670` 开始，源码候选为
+  `58631d56f47a5a46f0502719f0b1e8fde7080ec6`。只用 Ruff 0.16.10 格式化 B 指出的两个 Python 文件；
+  与起点相比，两文件 AST 一致，未改动校验、回执、错误文案、表单或测试。Task Base、High／T4 不变。
+- 治理预检、`.venv/bin/ruff format --check .`（363 文件）、`.venv/bin/ruff check .` 和
+  `git diff --check` 均通过；`.venv/bin/python -m unittest discover -s tests -p test_v2_notification_operations.py`
+  通过 37/37。受影响检查合计 1.333 秒，占截至检查结束耗时的 3.68%。
+- 证据见 `.git/validation-evidence/58631d56f47a5a46f0502719f0b1e8fde7080ec6/task65.2-developer/`。
+  本轮未重跑浏览器；全量 T4 回归、固定稿终验和 Docker 运行安全门禁交 B 在新候选上复核。
 
 ## Developer 返工交接 — READY FOR B REVIEW
 
