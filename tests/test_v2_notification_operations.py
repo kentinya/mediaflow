@@ -1400,6 +1400,71 @@ class WebhookCopyFormTests(unittest.TestCase):
             finally:
                 harness.close()
 
+    @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE})
+    def test_edit_of_a_removed_definition_is_a_known_refusal(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                before = harness.configuration.active()
+                status, refused = _request(
+                    harness.api,
+                    f"/api/configuration/revisions/{before.revision_id}/objects/"
+                    "webhooks/ghost-webhook",
+                    method="PUT",
+                    body={
+                        "expectedVersion": before.version,
+                        "object": _webhook_document(id="ghost-webhook"),
+                        "submissionId": "webhook-edit-removed",
+                    },
+                )
+                self.assertEqual(status, 409, refused)
+                self.assertEqual(refused["error"]["code"], "webhook_definition_not_found")
+                self.assertEqual(refused["error"]["details"]["durableState"], "active_preserved")
+                self.assertEqual(refused["error"]["details"]["sideEffects"], "none")
+                self.assertEqual(harness.configuration.active(), before)
+                # The refusal has its own terminal not-committed answer, so a
+                # lost transport can never leave the card permanently blocked.
+                status, reconciled = _request(
+                    harness.api,
+                    "/api/system/settings/reconcile",
+                    query="submissionId=webhook-edit-removed",
+                )
+                self.assertEqual(status, 200, reconciled)
+                self.assertEqual(reconciled["state"], "NOT_COMMITTED")
+            finally:
+                harness.close()
+
+    @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE})
+    def test_a_changed_active_is_still_a_conflict_not_a_removal(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                harness.publish_webhook()
+                before = harness.configuration.active()
+                # Another publication moves the Active while the definition is
+                # still present: the card must check the current configuration
+                # instead of claiming the definition was removed.
+                harness.publish_webhook(_webhook_document(id="sibling-webhook"))
+                after = harness.configuration.active()
+                # The card still submits the exact revision and version it read.
+                status, refused = _request(
+                    harness.api,
+                    f"/api/configuration/revisions/{before.revision_id}/objects/"
+                    f"webhooks/{WEBHOOK_ID}/copy",
+                    method="POST",
+                    body={
+                        "expectedVersion": before.version,
+                        "newId": "stale-form-copy",
+                        "object": _webhook_document(id="stale-form-copy"),
+                    },
+                )
+                self.assertEqual(status, 409, refused)
+                self.assertEqual(refused["error"]["code"], "configuration_version_conflict")
+                self.assertEqual(harness.configuration.active(), after)
+                self.assertNotEqual(after.revision_id, before.revision_id)
+            finally:
+                harness.close()
+
 
 class DeliveryProjectionTests(unittest.TestCase):
     def prepare_enabled_webhook(self, harness: NotificationHarness) -> None:

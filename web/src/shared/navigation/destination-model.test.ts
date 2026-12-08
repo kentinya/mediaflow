@@ -41,6 +41,7 @@ describe("destination model", () => {
       "Create Webhook definition",
       "Webhook definition",
       "Webhook Draft editor",
+      "Copy Webhook definition",
       "Notification deliveries",
       "Notification delivery detail",
     ]);

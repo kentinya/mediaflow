@@ -5375,7 +5375,12 @@ test("[Task63.3] Notifications saves and reads back a changed endpoint after a r
     activeConfiguration: { revisionId: active.revisionId },
     webhook: { url: endpoint, maxAttempts: 7 },
   });
-  await expect(dialog.getByText(/更改已发布为新的生效配置/)).toBeVisible();
+  // The settled save closes the card onto the same list, states one short
+  // notice and marks the row the real read returned.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByText("已保存 Webhook「operations-webhook」。", { exact: true }),
+  ).toBeVisible();
   expect(
     api.filter(
       (entry) =>
@@ -5392,8 +5397,6 @@ test("[Task63.3] Notifications saves and reads back a changed endpoint after a r
     ),
   ).toHaveLength(1);
 
-  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
   const card = page
     .locator(".mf-notification-list-card")
     .filter({ hasText: "operations-webhook" })
@@ -5424,7 +5427,10 @@ test("[Task63.3] Notifications saves and reads back a changed endpoint after a r
   }
   // Later delivery fixtures pin the original shared receiver.
   await card.getByRole("link", { name: "编辑定义", exact: true }).click();
-  await address.fill(originalEndpoint);
+  const restoreDialog = page.getByRole("dialog", {
+    name: "编辑 Webhook operations-webhook",
+  });
+  await restoreDialog.getByLabel("HTTPS 接收地址").fill(originalEndpoint);
   const restored = page.waitForResponse(
     (candidate) =>
       candidate.request().method() === "PUT" &&
@@ -5432,9 +5438,14 @@ test("[Task63.3] Notifications saves and reads back a changed endpoint after a r
         "/objects/webhooks/operations-webhook",
       ),
   );
-  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await restoreDialog
+    .getByRole("button", { name: "保存", exact: true })
+    .click();
   expect((await restored).status()).toBe(200);
-  await expect(dialog.getByText(/更改已发布为新的生效配置/)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByText("已保存 Webhook「operations-webhook」。", { exact: true }),
+  ).toBeVisible();
   expect(api.filter((entry) => entry.path.startsWith("/api/jobs"))).toEqual([]);
 });
 
@@ -5465,14 +5476,22 @@ test("[Task63.5] Notifications creates, edits and enables a Webhook without a si
   await dialog.getByLabel("密钥环境变量").fill(signingEnv);
   await dialog.getByRole("checkbox").first().check();
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
-  const detail = page.getByRole("dialog", { name: `Webhook ${webhookId}` });
-  await expect(detail.getByText("定义已发布", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByText(`已新建 Webhook「${webhookId}」。`, { exact: true }),
+  ).toBeVisible();
   const findWebhook = (data: Awaited<ReturnType<typeof readActive>>) =>
     data.items.find((item: { id: string }) => item.id === webhookId);
   const created = await readActive();
   expect(created.activeConfiguration).not.toEqual(before.activeConfiguration);
   expect(findWebhook(created)).toMatchObject({ enabled: true, url });
 
+  await page
+    .locator(`#notification-definition-${webhookId}`)
+    .getByRole("link", { name: "查看定义", exact: true })
+    .click();
+  const detail = page.getByRole("dialog", { name: `Webhook ${webhookId}` });
+  await expect(detail).toBeVisible();
   await detail.getByRole("button", { name: "停用定义", exact: true }).click();
   const enable = detail.getByRole("button", { name: "启用定义", exact: true });
   await expect(enable).toBeEnabled();
@@ -5495,7 +5514,10 @@ test("[Task63.5] Notifications creates, edits and enables a Webhook without a si
   await edit.getByLabel("HTTPS 接收地址").fill(editedUrl);
   await edit.getByRole("switch", { name: "启用 Webhook" }).uncheck();
   await edit.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(edit.getByText(/更改已发布为新的生效配置/)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByText(`已保存 Webhook「${webhookId}」。`, { exact: true }),
+  ).toBeVisible();
   const changed = await readActive();
   expect(changed.activeConfiguration).not.toEqual(enabled.activeConfiguration);
   expect(findWebhook(changed)).toMatchObject({
@@ -5560,22 +5582,18 @@ test("[Task63.3] the Notification editor verifies a lost apply response after re
   await attempts.fill("8");
   await dialog.getByRole("button", { name: "保存" }).click();
   await firstReconcile;
-  await expect(dialog.getByText("应用结果待核实")).toBeVisible();
-  await expect(dialog.getByText(/无法完成只读核实/)).toBeVisible();
-  await expect(
-    dialog.getByRole("button", { name: "核实当前状态" }),
-  ).toBeEnabled();
-  expect(publishRequests).toBe(1);
 
-  // A reconnect carries the retained request identity into the same read-only
-  // reconciliation instead of publishing again or guessing from the form.
-  await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect(dialog.getByText(/本次请求已确认发布/)).toBeVisible();
-  await expect(dialog.getByText(/当前生效定义版本为 \d+/)).toBeVisible();
+  // The first read could not prove this request yet; the card keeps its input
+  // locked and the reply is not guessed from the form. Only the request's own
+  // retained identity is read again, and the sent write is never repeated.
+  await expect(dialog.getByRole("button", { name: "保存" })).toBeDisabled();
+  expect(publishRequests).toBe(1);
+  await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 9_000 });
+  await expect(
+    page.getByText("已保存 Webhook「operations-webhook」。", { exact: true }),
+  ).toBeVisible();
   expect(reconcileReads).toBeGreaterThanOrEqual(2);
   expect(publishRequests).toBe(1);
-  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
   const card = page
     .locator(".mf-notification-list-card")
     .filter({ hasText: "operations-webhook" })
@@ -5636,23 +5654,24 @@ test("[Task65.2] a lost creation receipt is reconciled by its own request inside
 
   // The reply was lost. Only this request's own identity is read, and the card
   // keeps the input locked until that answer arrives; nothing is republished.
-  await expect(
-    page.getByRole("heading", { name: "应用结果待核实" }),
-  ).toBeVisible();
   await expect(page.getByRole("button", { name: "保存" })).toBeDisabled();
   expect(publishRequests).toBe(1);
 
-  // The reconciled answer closes the card, shows the short notice and reads the
-  // real inventory; the created row is the definition the server published.
+  // The reconciled answer closes the card, shows the create short notice and
+  // reads the real inventory; the created row is the definition the server
+  // published, and a newly created definition is placed first.
   await expect(page).toHaveURL(/\/operations\/notifications$/, {
     timeout: 8_000,
   });
   await expect(
-    page.getByText(`已保存停用副本「${webhookId}」。`, { exact: true }),
+    page.getByText(`已新建 Webhook「${webhookId}」。`, { exact: true }),
   ).toBeVisible();
   await expect(
     page.locator(`#notification-definition-${webhookId}`),
   ).toHaveClass(/mf-automation-row-created/);
+  await expect(page.locator(".mf-notification-list-card").first()).toHaveId(
+    `notification-definition-${webhookId}`,
+  );
   expect(reconcileReads).toBeGreaterThanOrEqual(2);
   expect(publishRequests).toBe(1);
 
@@ -5665,7 +5684,7 @@ test("[Task65.2] a lost creation receipt is reconciled by its own request inside
     page.locator(`#notification-definition-${webhookId}`),
   ).toBeVisible();
   await expect(
-    page.getByText(`已保存停用副本「${webhookId}」。`, { exact: true }),
+    page.getByText(`已新建 Webhook「${webhookId}」。`, { exact: true }),
   ).toHaveCount(0);
   expect(publishRequests).toBe(1);
 });
@@ -5717,8 +5736,9 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
     await secondPage.getByRole("button", { name: "保存", exact: true }).click();
     const winnerResponse = await winner;
     expect(winnerResponse.status()).toBe(200);
+    await expect(secondPage.getByRole("dialog")).toHaveCount(0);
     await expect(
-      secondPage.getByText("定义已发布", { exact: true }),
+      secondPage.getByText(`已新建 Webhook「${webhookId}」。`, { exact: true }),
     ).toBeVisible();
 
     const refused = page.waitForResponse(
@@ -5742,7 +5762,7 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
       page.getByText(/配置在你填写期间已更新，本次没有创建/),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "读取最新配置" }),
+      page.getByRole("button", { name: "核对当前配置" }).first(),
     ).toBeVisible();
 
     // Only the winner published; the losing form keeps its own receiver.
@@ -5793,9 +5813,9 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
         new URL(response.url()).pathname ===
           "/api/operations/notifications/webhooks",
     );
-    await page.getByRole("button", { name: "读取最新配置" }).click();
+    await page.getByRole("button", { name: "核对当前配置" }).first().click();
     expect((await refreshed).status()).toBe(200);
-    await expect(page.getByText(/已读取最新配置/)).toBeVisible();
+    await expect(page.getByText(/已核对当前配置/).first()).toBeVisible();
     expect(writesAfterConflict).toEqual([]);
     await expect(page.getByLabel("最大尝试次数")).toHaveValue("7");
     const idField = page.getByLabel("标识符");
@@ -5846,14 +5866,11 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
     });
     expect(writesAfterConflict).toHaveLength(1);
     expect(writesAfterConflict[0]).toMatch(/^POST .*\/objects\/webhooks$/);
-    await expect(page).toHaveURL(
-      new RegExp(`/operations/notifications/webhooks/${recoveryId}$`),
-    );
-    const dialog = page.getByRole("dialog", { name: `Webhook ${recoveryId}` });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByText("定义已发布", { exact: true })).toBeVisible();
-    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(page).toHaveURL(/\/operations\/notifications$/);
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      page.getByText(`已新建 Webhook「${recoveryId}」。`, { exact: true }),
+    ).toBeVisible();
     await expect(
       page.locator(`#notification-definition-${recoveryId}`),
     ).toHaveCount(1);
@@ -5937,17 +5954,30 @@ test("[Task63.3] two editors keep the losing input until an explicit save agains
     await expect(
       editor.getByRole("button", { name: "保存", exact: true }),
     ).toBeDisabled();
-    await editor.getByRole("button", { name: "读取最新当前定义" }).click();
-    const keep = editor.getByRole("button", { name: "保留本地输入并重新保存" });
-    await expect(keep).toBeVisible();
-    await expect(editor.getByText(/请读取最新当前定义/)).toHaveCount(0);
-    await keep.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath("edit-conflict.png") });
-    await keep.click();
+    // The explicit check reads the current definition once and never writes.
+    // The winner changed this same definition, so the card keeps the input and
+    // states that it must be closed and reopened from the inventory instead of
+    // silently saving over the newer values.
+    await editor.getByRole("button", { name: "核对当前配置" }).first().click();
+    await expect(
+      editor.getByText(/当前定义已被修改，本次输入不会覆盖新配置/),
+    ).toBeVisible();
+    await editor.screenshot({
+      path: testInfo.outputPath("edit-conflict.png"),
+    });
     await expect(attempts).toHaveValue(String(localAttempts));
     expect(api.filter(({ method }) => method === "PUT")).toHaveLength(1);
+    await editor.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
 
-    const saved = await submitEditor(page, editor);
+    // Reopened from the inventory, the same operator can apply the reviewed
+    // value against the winner's Active with exactly one more explicit save.
+    const reopened = await openEditor(page);
+    await reopened.locator("summary").filter({ hasText: "超时与重试" }).click();
+    const reopenedAttempts = reopened.getByLabel("最大尝试次数");
+    await expect(reopenedAttempts).toHaveValue(String(remoteAttempts));
+    await reopenedAttempts.fill(String(localAttempts));
+    const saved = await submitEditor(page, reopened);
     expect(saved.status()).toBe(200);
     const winningRevision = await winner.json();
     expect(new URL(saved.url()).pathname).toContain(
@@ -5956,7 +5986,10 @@ test("[Task63.3] two editors keep the losing input until an explicit save agains
     expect(saved.request().postDataJSON().expectedVersion).toBe(
       winningRevision.version,
     );
-    await expect(editor.getByText(/更改已发布为新的生效配置/)).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      page.getByText("已保存 Webhook「operations-webhook」。", { exact: true }),
+    ).toBeVisible();
     const read = await page.request.get(
       "/api/operations/notifications/webhooks/operations-webhook",
     );
@@ -6041,9 +6074,6 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed t
     };
     expect(refusedEnvelope.error?.code).toBe("configuration_version_conflict");
     expect(refusedEnvelope.error?.details?.sideEffects).toBe("none");
-    await expect(
-      page.getByText("签名测试没有发出", { exact: true }),
-    ).toBeVisible();
     await expect(page.getByText(/测试请求未发往接收方/)).toBeVisible();
 
     // The refusal created nothing and kept the whole form, including the
@@ -6092,13 +6122,13 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed t
         new URL(response.url()).pathname ===
           "/api/operations/notifications/webhooks",
     );
-    await page.getByRole("button", { name: "读取最新配置" }).click();
+    await page.getByRole("button", { name: "核对当前配置" }).first().click();
     const refreshedResponse = await refreshed;
     expect(refreshedResponse.status()).toBe(200);
     const refreshedPayload = (await refreshedResponse.json()) as {
       readonly activeConfiguration?: { readonly version?: number };
     };
-    await expect(page.getByText(/已读取最新配置/)).toBeVisible();
+    await expect(page.getByText(/已核对当前配置/).first()).toBeVisible();
     expect(writesAfterRefusal).toEqual([]);
     await expect(page.getByLabel("最大尝试次数")).toHaveValue("6");
     await expect(
@@ -6128,14 +6158,11 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed t
     expect(publishRequest.expectedVersion).toBe(
       refreshedPayload.activeConfiguration?.version,
     );
-    await expect(page).toHaveURL(
-      new RegExp(`/operations/notifications/webhooks/${webhookId}$`),
-    );
-    const dialog = page.getByRole("dialog", { name: `Webhook ${webhookId}` });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByText("定义已发布", { exact: true })).toBeVisible();
-    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(page).toHaveURL(/\/operations\/notifications$/);
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      page.getByText(`已新建 Webhook「${webhookId}」。`, { exact: true }),
+    ).toBeVisible();
     await expect(
       page.locator(".mf-notification-list-card").filter({ hasText: webhookId }),
     ).toHaveCount(1);
@@ -8462,4 +8489,29 @@ test("[Task65.2] Notifications copies a Webhook through the editable form and wr
   await expect(page.locator(`#notification-definition-${copyId}`)).toHaveClass(
     /mf-automation-row-created/,
   );
+  // The published copy is placed directly after its source, both read back.
+  await expect(
+    page.locator(
+      `#notification-definition-${sourceId} + #notification-definition-${copyId}`,
+    ),
+  ).toHaveCount(1);
+
+  // A reloaded inventory reads the current Active only: no old notice and no
+  // second copy request.
+  await page.reload();
+  await reconnectAtCurrentRoute(page, ADMIN_TOKEN);
+  await expect(page).toHaveURL(/\/operations\/notifications$/);
+  await expect(
+    page.locator(`#notification-definition-${copyId}`),
+  ).toBeVisible();
+  await expect(
+    page.getByText(`已保存停用副本「${copyId}」。`, { exact: true }),
+  ).toHaveCount(0);
+  expect(
+    api.filter(
+      (call) =>
+        call.method !== "GET" &&
+        call.path.endsWith(`/objects/webhooks/${sourceId}/copy`),
+    ),
+  ).toHaveLength(1);
 });

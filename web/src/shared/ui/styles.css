@@ -21123,6 +21123,60 @@ html[data-appearance-scheme="dark"]
   }
 }
 
+/* One main-button progress mark for the Notification form cards. The silent
+   first half second paints nothing; once shown, the primary action alone keeps
+   its spinner and progress words for its own minimum before the card settles. */
+.mf-command-button .mf-command-labels {
+  display: inline-grid;
+  place-items: center;
+  white-space: nowrap;
+}
+
+.mf-command-button .mf-command-labels > span {
+  grid-area: 1 / 1;
+  transition:
+    opacity 200ms,
+    transform 200ms cubic-bezier(0.24, 0.65, 0.35, 1);
+}
+
+.mf-command-button .mf-command-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  transform: translateY(3px);
+}
+
+.mf-command-button[data-pending] .mf-command-idle {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
+.mf-command-button[data-pending] .mf-command-progress {
+  opacity: 1;
+  transform: none;
+}
+
+.mf-command-spinner {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  border: 1.5px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: mf-card-opening-spin 750ms linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-command-button .mf-command-labels > span {
+    transition: none;
+  }
+
+  .mf-command-spinner {
+    animation: none;
+  }
+}
+
 /* --- Notification workspace (Slice65) ----------------------------------- */
 /* The Notification list is the design's two-tab inventory: one header with the
    primary create action, the tabbed sections, and a card list whose entries are

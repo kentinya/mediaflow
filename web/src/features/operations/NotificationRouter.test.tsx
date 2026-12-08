@@ -529,7 +529,7 @@ describe("V2 Notification direct publication", () => {
     await userEvent.click(view.getAllByRole("checkbox")[0]);
     await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
     expect(await view.findByText(/测试请求未发往接收方/)).toBeVisible();
-    expect(view.getByText("签名测试没有发出", { exact: true })).toBeVisible();
+    expect(view.getByText("配置已更新，未保存", { exact: true })).toBeVisible();
     expect(view.getByLabelText("最大尝试次数")).toHaveValue("5");
     expect(view.getByRole("button", { name: "发送签名测试" })).toBeDisabled();
     expect(view.getByRole("button", { name: "保存" })).toBeDisabled();
@@ -538,9 +538,9 @@ describe("V2 Notification direct publication", () => {
       "POST /api/operations/notifications/webhooks/new-webhook/test",
     ]);
 
-    await userEvent.click(view.getByRole("button", { name: "读取最新配置" }));
-    expect(await view.findByText(/已读取最新配置（版本 4）/)).toBeVisible();
-    expect(view.getByText(/本次签名测试没有发出/)).toBeVisible();
+    await userEvent.click(view.getByRole("button", { name: "核对当前配置" }));
+    expect(await view.findByText(/已核对当前配置（版本 4）/)).toBeVisible();
+    expect(view.getByText(/已核对当前配置/)).toBeVisible();
     expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
     expect(view.getByRole("button", { name: "发送签名测试" })).toBeEnabled();
     expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
@@ -631,13 +631,13 @@ describe("V2 Notification direct publication", () => {
     await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
     expect(await view.findByText(/测试请求未发往接收方/)).toBeVisible();
 
-    await userEvent.click(view.getByRole("button", { name: "读取最新配置" }));
+    await userEvent.click(view.getByRole("button", { name: "核对当前配置" }));
     expect(
-      await view.findByText(
-        /签名测试没有发出：读取最新配置失败，表单输入仍保留/,
-      ),
+      await view.findByText(/核对没有完成：读取当前配置失败，输入仍保留/),
     ).toBeVisible();
-    expect(view.getByRole("button", { name: "读取最新配置" })).toBeEnabled();
+    expect(
+      view.getAllByRole("button", { name: "核对当前配置" })[0],
+    ).toBeEnabled();
     expect(view.getByRole("button", { name: "发送签名测试" })).toBeDisabled();
     expect(view.getByRole("button", { name: "保存" })).toBeDisabled();
     expect(view.getByLabelText("HTTPS 接收地址")).toHaveValue(
@@ -647,8 +647,8 @@ describe("V2 Notification direct publication", () => {
 
     // The same action stays available and completes the recovery read once the
     // read authority is back; only then does the explicit retest unlock.
-    await userEvent.click(view.getByRole("button", { name: "读取最新配置" }));
-    expect(await view.findByText(/已读取最新配置（版本 4）/)).toBeVisible();
+    await userEvent.click(view.getByRole("button", { name: "核对当前配置" }));
+    expect(await view.findByText(/已核对当前配置（版本 4）/)).toBeVisible();
     expect(view.getByRole("button", { name: "发送签名测试" })).toBeEnabled();
     expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
     expect(readAttempts).toBe(2);
@@ -791,8 +791,16 @@ describe("V2 Notification direct publication", () => {
     await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
     expect(await view.findByText(/签名测试成功/)).toBeVisible();
     await userEvent.click(view.getByRole("button", { name: "保存" }));
-    expect(await view.findByText(/本次请求已确认发布/)).toBeVisible();
-    expect(await view.findByText(/当前生效定义版本为 4/)).toBeVisible();
+
+    // The reply was lost. Only this request's own durable evidence settles it,
+    // and the card then closes onto the real inventory with one short notice.
+    // Nothing was published twice and no old receipt is presented in the card.
+    expect(
+      await screen.findByText(`已保存 Webhook「${WEBHOOK_ID}」。`, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(publishWrites).toBe(1);
     expect(reconcileReads).toBeGreaterThanOrEqual(1);
     expect(
@@ -802,7 +810,6 @@ describe("V2 Notification direct publication", () => {
           call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}`),
       ),
     ).toHaveLength(1);
-    expect(view.getByRole("button", { name: "保存" })).toBeDisabled();
   });
 
   it("restores a pending new-definition apply after a reload", async () => {
@@ -882,8 +889,8 @@ describe("V2 Notification direct publication", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    renderApp("/operations/notifications/webhooks/new");
-    let view = within(await dialog());
+    const first = renderApp("/operations/notifications/webhooks/new");
+    const view = within(await dialog());
     await userEvent.clear(await view.findByLabelText("标识符"));
     await userEvent.type(view.getByLabelText("标识符"), "new-webhook");
     await userEvent.type(
@@ -898,21 +905,33 @@ describe("V2 Notification direct publication", () => {
     await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
     expect(await view.findByText(/签名测试成功/)).toBeVisible();
     await userEvent.click(view.getByRole("button", { name: "保存" }));
-    expect(await view.findByText("应用结果待核实")).toBeVisible();
-    expect(publishWrites).toBe(1);
-    expect(reconcileReads).toBe(1);
 
-    // A full reload starts from an empty form; the retained request identity
-    // names the definition to reconcile instead of the form re-entry.
+    // While the request's own evidence is still unresolved the card keeps its
+    // input locked; nothing is published twice.
+    expect(publishWrites).toBe(1);
+    expect(reconcileReads).toBeGreaterThanOrEqual(1);
+    expect(view.getByRole("button", { name: "保存" })).toBeDisabled();
+
+    // The reply was lost and then proven in the same request window: the card
+    // closes onto the real inventory with the operator's own words. A reload
+    // after that reads current state only and replays nothing.
+    await waitFor(
+      () =>
+        expect(
+          screen.getByText(`已新建 Webhook「new-webhook」。`, { exact: true }),
+        ).toBeVisible(),
+      { timeout: 5_000 },
+    );
     cleanup();
-    const reloaded = renderApp("/operations/notifications/webhooks/new");
-    await waitFor(() => {
+    const reloaded = renderApp("/operations/notifications");
+    await waitFor(() =>
       expect(reloaded.router.state.location.pathname).toBe(
-        "/operations/notifications/webhooks/new-webhook",
-      );
-    });
-    view = within(await dialog());
-    expect(await view.findByText("定义已发布", { exact: true })).toBeVisible();
+        "/operations/notifications",
+      ),
+    );
+    expect(
+      screen.queryByText(`已新建 Webhook「new-webhook」。`, { exact: true }),
+    ).toBeNull();
     expect(reconcileReads).toBeGreaterThanOrEqual(2);
     expect(publishWrites).toBe(1);
     expect(
@@ -923,6 +942,9 @@ describe("V2 Notification direct publication", () => {
             `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks`,
       ),
     ).toHaveLength(1);
+    expect(first.router.state.location.pathname).toBe(
+      "/operations/notifications",
+    );
   });
 
   it("does not render a fillable form when no Active configuration exists", async () => {
@@ -1129,7 +1151,9 @@ describe("[Task65.2] Webhook form publication", () => {
     await waitFor(() =>
       expect(view.getByRole("button", { name: "保存" })).toBeDisabled(),
     );
-    expect(view.getByRole("button", { name: "核对当前配置" })).toBeEnabled();
+    expect(
+      view.getAllByRole("button", { name: "核对当前配置" })[0],
+    ).toBeEnabled();
     expect(publishes).toBe(1);
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
   });
@@ -1239,6 +1263,398 @@ describe("[Task65.2] Webhook form publication", () => {
     await userEvent.click(save);
     await waitFor(() => expect(reconcileReads).toBeGreaterThanOrEqual(1));
     expect(publishes).toBe(1);
+  });
+});
+
+describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
+  it("saves the editor only against the explicitly checked Active", async () => {
+    let publishes = 0;
+    let activeVersion = 3;
+    let reads = 0;
+    const { calls } = recordingFetch((call) => {
+      if (
+        call.method === "PUT" &&
+        call.url ===
+          `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks/${WEBHOOK_ID}`
+      ) {
+        publishes += 1;
+        const body = call.body as { readonly expectedVersion: number };
+        if (body.expectedVersion !== activeVersion) {
+          return jsonResponse(
+            {
+              error: {
+                code: "configuration_version_conflict",
+                details: { currentVersion: activeVersion },
+              },
+            },
+            409,
+          );
+        }
+        return jsonResponse({
+          revisionId: "revision-active-3",
+          version: activeVersion + 1,
+          publishedFromRevisionId: ACTIVE_REVISION,
+          publishedFromVersion: activeVersion,
+          webhook: webhookDocument({ maxAttempts: 7 }),
+        });
+      }
+      if (
+        call.method === "GET" &&
+        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}`
+      ) {
+        // A sibling publication moved the Active; this definition and its
+        // stored values are untouched, which the check must be able to prove.
+        // The Active version moves while this definition and its stored values
+        // stay exactly as the card read them.
+        const first = reads === 0;
+        reads += 1;
+        const version = first ? 3 : 4;
+        return jsonResponse({
+          webhook: {
+            ...definitionPayload(),
+            activeConfiguration: {
+              revisionId: ACTIVE_REVISION,
+              version,
+              revisionSequence: version,
+              status: "active",
+            },
+          },
+          activeConfiguration: {
+            revisionId: ACTIVE_REVISION,
+            version,
+            revisionSequence: version,
+            status: "active",
+          },
+          supportedEvents: ["task.completed", "task.failed"],
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.click(
+      await view.findByText("超时与重试", { selector: "summary span" }),
+    );
+    const attempts = await view.findByLabelText("最大尝试次数");
+    await userEvent.clear(attempts);
+    await userEvent.type(attempts, "7");
+
+    // Another publication moves the Active while this card keeps its input.
+    activeVersion = 4;
+    await userEvent.click(view.getByRole("button", { name: "保存" }));
+    expect(await view.findByText(/配置已更新，本次未保存/)).toBeVisible();
+    expect(view.getByLabelText("最大尝试次数")).toHaveValue("7");
+    await waitFor(() =>
+      expect(view.getByRole("button", { name: "保存" })).toBeDisabled(),
+    );
+    expect(
+      view.getAllByRole("button", { name: "核对当前配置" })[0],
+    ).toBeEnabled();
+
+    // The explicit check reads the current definition once. Because this
+    // definition is unchanged, that read becomes the checked baseline.
+    await userEvent.click(
+      view.getAllByRole("button", { name: "核对当前配置" })[0],
+    );
+    expect(await view.findByText(/已核对当前配置（版本 4）/)).toBeVisible();
+    await waitFor(() =>
+      expect(view.getByRole("button", { name: "保存" })).toBeEnabled(),
+    );
+    await userEvent.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(`已保存 Webhook「${WEBHOOK_ID}」。`, { exact: true }),
+      ).toBeVisible(),
+    );
+    expect(publishes).toBe(2);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "PUT" &&
+          call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}`),
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("requires a close and reopen when the edited definition itself changed", async () => {
+    let activeVersion = 3;
+    let prompted = false;
+    recordingFetch((call) => {
+      if (
+        call.method === "PUT" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}`)
+      ) {
+        activeVersion = 4;
+        prompted = true;
+        return jsonResponse(
+          {
+            error: {
+              code: "configuration_version_conflict",
+              details: { currentVersion: 4 },
+            },
+          },
+          409,
+        );
+      }
+      if (
+        call.method === "GET" &&
+        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}` &&
+        prompted
+      ) {
+        return jsonResponse({
+          webhook: definitionPayload({
+            maxAttempts: 9,
+            activeConfiguration: {
+              revisionId: ACTIVE_REVISION,
+              version: activeVersion,
+              revisionSequence: activeVersion,
+              status: "active",
+            },
+          }),
+          activeConfiguration: {
+            revisionId: ACTIVE_REVISION,
+            version: activeVersion,
+            revisionSequence: activeVersion,
+            status: "active",
+          },
+          supportedEvents: ["task.completed", "task.failed"],
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.click(
+      await view.findByText("超时与重试", { selector: "summary span" }),
+    );
+    const attempts = await view.findByLabelText("最大尝试次数");
+    await userEvent.clear(attempts);
+    await userEvent.type(attempts, "7");
+    await userEvent.click(view.getByRole("button", { name: "保存" }));
+    expect(await view.findByText(/配置已更新，本次未保存/)).toBeVisible();
+    await userEvent.click(
+      view.getAllByRole("button", { name: "核对当前配置" })[0],
+    );
+    expect(
+      await view.findByText(/当前定义已被修改，本次输入不会覆盖新配置/),
+    ).toBeVisible();
+    expect(view.getByLabelText("最大尝试次数")).toHaveValue("7");
+    await waitFor(() =>
+      expect(view.getByRole("button", { name: "保存" })).toBeDisabled(),
+    );
+  });
+
+  it("closes with 本次未保存 when the edited definition was removed", async () => {
+    let publishes = 0;
+    recordingFetch((call) => {
+      if (
+        call.method === "PUT" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}`)
+      ) {
+        publishes += 1;
+        return jsonResponse(
+          {
+            error: {
+              code: "webhook_definition_not_found",
+              details: {
+                durableState: "active_preserved",
+                sideEffects: "none",
+              },
+            },
+          },
+          409,
+        );
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.click(
+      await view.findByText("超时与重试", { selector: "summary span" }),
+    );
+    const attempts = await view.findByLabelText("最大尝试次数");
+    await userEvent.clear(attempts);
+    await userEvent.type(attempts, "7");
+    await userEvent.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      screen.getByText(`编辑对象「${WEBHOOK_ID}」已被移除，本次未保存。`, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(publishes).toBe(1);
+  });
+
+  it("does not send a write whose request identity could not be retained", async () => {
+    const { calls } = recordingFetch();
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("denied", "SecurityError");
+      });
+    try {
+      authStore.setToken(TOKEN);
+      renderApp("/operations/notifications/webhooks/new");
+      const view = within(await dialog());
+      await userEvent.type(view.getByLabelText("标识符"), "unretained-webhook");
+      await userEvent.type(
+        view.getByLabelText("HTTPS 接收地址"),
+        "https://example.invalid/hooks/unretained",
+      );
+      await userEvent.type(
+        view.getByLabelText("密钥环境变量"),
+        "MEDIAFLOW_WEBHOOK_SECRET",
+      );
+      await userEvent.click(view.getAllByRole("checkbox")[0]);
+      await userEvent.click(view.getByRole("button", { name: "保存" }));
+      expect(await view.findByText(/本次创建未提交，也没有写入/)).toBeVisible();
+      expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+
+  it("times out a lost creation receipt without a jump or a second write", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let publishes = 0;
+    recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url ===
+          `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks`
+      ) {
+        publishes += 1;
+        return new Promise<Response>(() => {});
+      }
+      if (
+        call.method === "GET" &&
+        call.url.startsWith("/api/system/settings/reconcile")
+      ) {
+        return jsonResponse({ state: "UNRESOLVED", committed: false });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const rendered = renderApp("/operations/notifications/webhooks/new");
+    const view = within(await dialog());
+    await userEvent.type(view.getByLabelText("标识符"), "timeout-webhook");
+    await userEvent.type(
+      view.getByLabelText("HTTPS 接收地址"),
+      "https://example.invalid/hooks/timeout",
+    );
+    await userEvent.type(
+      view.getByLabelText("密钥环境变量"),
+      "MEDIAFLOW_WEBHOOK_SECRET",
+    );
+    await userEvent.click(view.getAllByRole("checkbox")[0]);
+    await userEvent.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), {
+      timeout: 12_000,
+    });
+    expect(rendered.router.state.location.pathname).toBe(
+      "/operations/notifications",
+    );
+    expect(
+      screen.getByText("操作超时，请以实际页面为准", { exact: true }),
+    ).toBeVisible();
+    expect(publishes).toBe(1);
+  }, 20_000);
+});
+
+describe("[Task65.2] Notification outcome handoff", () => {
+  it("keeps the settled save when the read-back inventory fails", async () => {
+    let reads = 0;
+    recordingFetch((call) => {
+      if (
+        call.method === "PUT" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}`)
+      ) {
+        return jsonResponse({
+          revisionId: "revision-active-3",
+          version: 4,
+          publishedFromRevisionId: ACTIVE_REVISION,
+          publishedFromVersion: 3,
+          webhook: webhookDocument({ maxAttempts: 7 }),
+        });
+      }
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        reads += 1;
+        // The first read is this opening's own inventory; the read-back after
+        // the published save is the one that fails.
+        if (reads > 1) {
+          return jsonResponse(
+            {
+              error: {
+                code: "service_unavailable",
+                message: "unavailable",
+              },
+            },
+            503,
+          );
+        }
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.click(
+      await view.findByText("超时与重试", { selector: "summary span" }),
+    );
+    const attempts = await view.findByLabelText("最大尝试次数");
+    await userEvent.clear(attempts);
+    await userEvent.type(attempts, "7");
+    await userEvent.click(view.getByRole("button", { name: "保存" }));
+
+    // The known save result survives a failed read-back, and the read is
+    // offered again without repeating the write.
+    await expect(
+      screen.findByText(`已保存 Webhook「${WEBHOOK_ID}」。`, { exact: true }),
+    ).resolves.toBeVisible();
+    // The list states its own bounded read failure beside the known result.
+    await expect(
+      screen.findByRole("button", { name: "重试读取" }),
+    ).resolves.toBeEnabled();
+  });
+
+  it("never invents a published row the bounded inventory did not return", async () => {
+    recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}/copy`)
+      ) {
+        return jsonResponse({
+          revisionId: "revision-active-3",
+          version: 4,
+          publishedFromRevisionId: ACTIVE_REVISION,
+          publishedFromVersion: 3,
+          object: webhookDocument({ id: "beyond-the-page", enabled: false }),
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/copy/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.clear(await view.findByLabelText("标识符"));
+    await userEvent.type(view.getByLabelText("标识符"), "beyond-the-page");
+    await userEvent.click(view.getByRole("button", { name: "保存" }));
+    await expect(
+      screen.findByText("已保存停用副本「beyond-the-page」。", {
+        exact: true,
+      }),
+    ).resolves.toBeVisible();
+    // The bounded page still contains only the definitions it really returned.
+    expect(screen.queryByText("beyond-the-page", { exact: true })).toBeNull();
+    expect(
+      document.getElementById("notification-definition-beyond-the-page"),
+    ).toBeNull();
   });
 });
 

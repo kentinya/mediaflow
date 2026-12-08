@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -73,6 +73,60 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
 | 6 退出、登录与稿外状态 | 65.1 已通过读卡回焦与减动效；三表单的新提交及登录续转随本 Task 验收，其他命令随各自交付。 |
 
 下一步：Developer 修复 Task 65.2，保留 Task Base、High／T4。B 复验后再决定下一 Task。
+
+## Developer 返工交接
+
+```text
+Candidate: 工作区候选（未提交）；Task Base 208df992，返工起点 8e077f29
+Status: READY FOR B REVIEW
+```
+
+**按 B 的四条返工指导实施**
+
+1. **三张表单共用一次提交结果。** 新建／编辑／复制都先保留原请求核对信息（主体、动作、目标、复制源、
+   基线），保留失败则留卡、零写；发送后由同一 `startNotificationSubmission` 计时结果更新界面。移除了
+   `NotificationNewPage`、`NotificationCopyPage` 的旁路 mutation 回调，以及新建、编辑跨刷新／重连恢复旧核对的
+   路径（`notification-publication.ts` 只剩请求身份的生成与一次性保留，读回函数已删除）。点保存后锁定输入与
+   退出，前 0.5 秒无进度，之后只在主按钮（`Button` 的 `progress`）转圈并至少 2 秒；8 秒无确证收卡，
+   已发请求不取消，窗口外无旧核对、补提示或跳页。401 走正式登录续转（同一管理员回表单核对草稿后显式操作），
+   403 留在已登录状态。
+2. **核对真实发布的变化。** 开卡后另一个会话发布后，后端按同一 Active 区分换版与移除：换版走
+   `configuration_version_conflict`，编辑／复制目标已不在当前 Active 走 `webhook_definition_not_found`
+   （`active_preserved`、`sideEffects: none`，并写该请求的 `settings_outcome` 未提交回执）。卡内用
+   「核对当前配置」只读：目标／源未变则采用实际核对过的基线并可显式重存；已变则要求关闭后从清单重开；
+   移除分支收卡提示「本次未保存」并重读。新建换版也必须显式核对后才可保存。
+3. **成功回到真实清单。** 三卡成功统一走 `notification-form-result.ts`：收卡、右上短提示（新建／保存／
+   复制各自的措辞）、按读回结果放置（新建置顶、复制紧跟源）、高亮实际读回的行；清单读失败保留已知成功
+   结论并标旧读、只提供重读；超出清单上限的行不伪造，改用既有行/详情入口。
+4. **把复制改动收回 Webhook。** `service_api.py` 的共享 copy 分派改为：非 Webhook 仍走原对象复制路径
+   （`_publish_configuration_object`，保留原类型与运行态发布）；只有 Webhook 使用表单副本发布。
+   Storage 兼容用例恢复创建后连续复制。
+
+**本轮实际验证**
+
+| 命令（cwd） | 结果 |
+|---|---|
+| `python3 scripts/check_governance.py`（根） | PASS |
+| `git diff --check`（根） | 无输出 |
+| `.venv/bin/python -m unittest discover -s tests -p test_v2_notification_operations.py` | 36 项通过（新增编辑对象移除与换版分类） |
+| `.venv/bin/python -m unittest discover -s tests -p test_configuration_objects.py` | 70 项通过 |
+| `.venv/bin/python -m unittest discover -s tests -p test_guided_storage_lifecycle.py` | 5 项通过（创建后连续复制恢复） |
+| `.venv/bin/ruff format --check mediaflow tests` / `ruff check mediaflow tests` | 316 文件已格式化 / All checks passed |
+| `npm run typecheck`（web） | 通过 |
+| `npm run test -- run`（web） | 124 文件 1990 项通过 |
+| 改动 Web 文件 ESLint 与 `npm run format:check` | 无告警 / 全部匹配 |
+| `npm run build`（web） | 通过（仍有既有包体积提示） |
+| `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts -g 'Task65\.2|Task63\.3|Task63\.5' --output=test-results/65-2-developer` | 8 项通过 |
+
+浏览器证据在 `web/test-results/65-2-developer/`（已忽略）。
+
+**剩余风险 / 待 B 判断**
+
+- 未保留跨刷新的旧回执核对（按返工指导第 1 条移除），只保留未保存输入；刷新后一律读当前状态。
+- 进度的 0.5／2／8 秒节奏由 `notification-submission` 计时，未新增真实计时探针，实际等待边界仍需 B 用真实
+  浏览器连续帧核对。
+- 清单仍有既有 100 条上限：超出上限的副本不伪造行，只能从既有行／详情入口查看，未新增精确读回。
+- 未执行全量 Python／打包／Docker 与跨主题三视口终验（按工作流属 B）。
 
 ## Goal
 

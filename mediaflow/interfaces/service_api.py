@@ -4193,7 +4193,21 @@ class MediaFlowApi:
                     not isinstance(submission_id, str) or not submission_id.strip()
                 ):
                     raise ValueError("submissionId must be a non-empty string")
-                if isinstance(submission_id, str):
+                if not webhook_copy:
+                    # Every other object kind keeps its historical copy command,
+                    # including its own runtime-binding publication path.
+                    revision = self._publish_configuration_object(
+                        kind,
+                        object_id=parts[6],
+                        value=None,
+                        expected_version=expected,
+                        actor=principal.principal_id,
+                        action="copy",
+                        new_object_id=new_id,
+                        new_name=new_name,
+                        source_revision_id=parts[3],
+                    )
+                elif isinstance(submission_id, str):
                     try:
                         revision = self._publish_webhook_copy_object(
                             document=document,

@@ -9,13 +9,24 @@
  * schemes and credential-bearing endpoint components, so the client mirrors
  * those bounds for friction-free input but never becomes the authority.
  *
+ * One Save sends exactly one checked create command against the exact Active
+ * this card read:
+ *
+ * - field refusals and a used identifier keep the input and expand the block;
+ * - a changed Active holds the card behind one explicit read-only check;
+ * - a lost receipt is settled only by that request's own durable evidence
+ *   inside the shared eight second window, never by matching values or a later
+ *   publication;
+ * - a settled save closes the card, states one short notice and reads the real
+ *   Active inventory; the published row is the row the server read back.
+ *
  * Without an Active baseline the card renders no fillable form: it explains
  * the exact next action and never lets pointer or keyboard reach an invalid
  * submission.
  */
 
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
@@ -24,10 +35,7 @@ import {
   testWebhookDefinitionForm,
 } from "../../shared/api/api-client";
 import { reconcileSystemSettings } from "../../shared/api/configuration-api";
-import {
-  notificationListQueryKey,
-  notificationListQueryOptions,
-} from "./notification-query";
+import { notificationListQueryOptions } from "./notification-query";
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
@@ -56,15 +64,22 @@ import {
   startNotificationSubmission,
   type NotificationSubmission,
 } from "./notification-submission";
-import { authStore } from "../../shared/api/auth-store";
 import {
   newNotificationSubmissionId,
   notificationApplyScope,
-  readPendingNotificationApply,
   retainNotificationApply,
-  writePendingNotificationApply,
   type PendingNotificationApply,
 } from "./notification-publication";
+import {
+  clearNotificationFormDraft,
+  readNotificationFormDraft,
+  writeNotificationFormDraft,
+} from "./notification-form-draft";
+import {
+  notificationFormOutcomeState,
+  type NotificationFormOutcome,
+} from "./notification-form-result";
+import { authStore } from "../../shared/api/auth-store";
 
 const INITIAL_FORM: WebhookFormValues = {
   url: "",
@@ -87,10 +102,16 @@ const ALL_FORM_FIELDS = [
   "maxRetrySeconds",
 ] as const;
 
+const NUMBER_FIELDS: ReadonlySet<string> = new Set([
+  "timeoutSeconds",
+  "maxAttempts",
+  "baseRetrySeconds",
+  "maxRetrySeconds",
+]);
+
 export function NotificationNewPage() {
   const token = useAuthToken();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const [webhookId, setWebhookId] = useState("");
   const [idRefusal, setIdRefusal] = useState<{
     readonly id: string;
@@ -105,28 +126,20 @@ export function NotificationNewPage() {
     readonly success: boolean;
     readonly message: string;
   } | null>(null);
-  const [pendingApply, setPendingApply] =
-    useState<PendingNotificationApply | null>(null);
-  const [awaitingVerification, setAwaitingVerification] = useState(false);
-  const [verifying, setVerifying] = useState(false);
-  const [reconciliation, setReconciliation] = useState<string | null>(null);
-  const [reconciledVersion, setReconciledVersion] = useState<number | null>(
-    null,
-  );
   const [refusalStage, setRefusalStage] = useState<"create" | "test" | null>(
     null,
   );
-  const [readLatestRequired, setReadLatestRequired] = useState(false);
+  const [checkRequired, setCheckRequired] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [saveProgress, setSaveProgress] = useState(false);
-  const [saveLocked, setSaveLocked] = useState(false);
-  const submissionRef = useRef<NotificationSubmission | null>(null);
-  const verifiedSubmissionRef = useRef<string | null>(null);
-  const verificationInFlightRef = useRef(false);
-  const verifyOutcomeRef = useRef<(pending: PendingNotificationApply) => void>(
-    () => {},
-  );
+  const [saving, setSaving] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  const [filledDraft, setFilledDraft] = useState(false);
+  /** This request settled the card: its input is never retained after it. */
+  const sealed = useRef(false);
 
+  const submissionRef = useRef<NotificationSubmission | null>(null);
   const authGeneration = useAuthGeneration();
   const generationRef = useRef(authGeneration);
   useEffect(() => {
@@ -139,6 +152,7 @@ export function NotificationNewPage() {
     },
     [],
   );
+
   const principalQuery = useQuery({
     queryKey: ["authenticated-principal", authGeneration],
     queryFn: () => fetchAuthenticatedPrincipal(token),
@@ -155,8 +169,7 @@ export function NotificationNewPage() {
   // seconds rules as every other read card; a settled re-read never replays it.
   // Both a thrown read and the bounded failure document the API publishes for
   // an unavailable service are one settled failure of this opening; only a real
-  // inventory opens the create form. An inventory the list already read is a
-  // valid answer here: it is the same Active this form composes against.
+  // inventory opens the create form.
   const inventoryReadFailed = query.isError || query.data?.ok === false;
   const opening = useNotificationQueryOpening({
     subject: token === null ? "anonymous" : "create",
@@ -164,12 +177,21 @@ export function NotificationNewPage() {
     failed: inventoryReadFailed,
   });
 
+  const livePage = query.data?.ok === true ? query.data.model : null;
+  const page = useLastSuccessfulRead(livePage);
+  const readDegraded = livePage === null && page !== null;
+  const create = page?.actions.create ?? null;
+  const activeConfiguration = page?.activeConfiguration ?? null;
+  const createReady =
+    page !== null && create?.available === true && activeConfiguration !== null;
+  const revisionId = activeConfiguration?.revisionId ?? null;
+  const revisionVersion = activeConfiguration?.version ?? null;
+
   const createMutation = useMutation({
     mutationFn: (input: {
       revisionId: string;
       expectedVersion: number;
       object: Record<string, unknown>;
-      webhookId: string;
       submissionId: string;
     }) =>
       createWebhookDefinition(token, {
@@ -181,88 +203,6 @@ export function NotificationNewPage() {
     retry: false,
     onMutate: () => {
       setError(null);
-      setReconciliation(null);
-    },
-    onSuccess: (result, input) => {
-      if (result.ok) {
-        setRefusalStage(null);
-        setReadLatestRequired(false);
-        setPendingApply(null);
-        setAwaitingVerification(false);
-        writePendingNotificationApply(
-          principalId,
-          notificationApplyScope("create", input.webhookId),
-          null,
-        );
-        verifiedSubmissionRef.current = input.submissionId;
-        void queryClient.invalidateQueries({
-          queryKey: [notificationListQueryKey],
-        });
-        const createdId = result.model.id;
-        // The bound model is the exact created identity; the known result is
-        // delivered to the detail card even if its follow-up read is slow.
-        guard.guardNavigation(() =>
-          navigate({
-            to: "/operations/notifications/webhooks/$webhookId",
-            params: { webhookId: createdId },
-            state: {
-              notificationCreateOutcome: {
-                webhookId: createdId,
-                revisionId: input.revisionId,
-                version: result.model.version,
-              },
-            } as never,
-          }),
-        );
-        return;
-      }
-      if (isUnknownCommandResult(result.status, result.code)) {
-        const pending: PendingNotificationApply = {
-          submissionId: input.submissionId,
-          webhookId: input.webhookId,
-          baselineRevisionId: input.revisionId,
-          baselineVersion: input.expectedVersion,
-          action: "create",
-          sourceWebhookId: null,
-        };
-        setPendingApply(pending);
-        setAwaitingVerification(true);
-        writePendingNotificationApply(
-          principalId,
-          notificationApplyScope("create", input.webhookId),
-          pending,
-        );
-        setError(
-          "应用结果待核实：本次请求没有收到可确认的回包。系统不会重复发布；正在用同一请求身份只读核对本次结果和当前生效配置。",
-        );
-        return;
-      }
-      setPendingApply(null);
-      setAwaitingVerification(false);
-      setShowIssues(true);
-      if (result.code === "webhook_id_already_exists") {
-        setIdRefusal({ id: input.webhookId, revisionId: input.revisionId });
-        setRefusalStage(null);
-        setError(null);
-        return;
-      }
-      if (result.status === 409) {
-        setTestResult(null);
-        setRefusalStage("create");
-        setReadLatestRequired(true);
-        setError(
-          "配置在你填写期间已更新，本次没有创建。请读取最新配置，再保存保留的输入。",
-        );
-        return;
-      }
-      setRefusalStage(null);
-      setReadLatestRequired(false);
-      setError(
-        result.code === "configuration_credential_missing" &&
-          result.details?.nextAction
-          ? result.details.nextAction
-          : `定义没有发布（${result.code}）。修正表单后重试。`,
-      );
     },
   });
 
@@ -287,6 +227,7 @@ export function NotificationNewPage() {
     onSuccess: (result, input) => {
       if (result.ok) {
         setRefusalStage(null);
+        setCheckRequired(false);
         setTestResult({
           context: input.context,
           success: result.model.outcome === "success",
@@ -300,12 +241,12 @@ export function NotificationNewPage() {
       if (result.code === "configuration_version_conflict") {
         setTestResult(null);
         setRefusalStage("test");
-        setReadLatestRequired(true);
-        setError("生效配置已更新，测试请求未发往接收方。请先读取最新配置。");
+        setCheckRequired(true);
+        setError("生效配置已更新，测试请求未发往接收方。请先核对当前配置。");
         return;
       }
       setRefusalStage(null);
-      setReadLatestRequired(false);
+      setCheckRequired(false);
       if (isUnknownCommandResult(result.status, result.code)) {
         setTestResult({
           context: input.context,
@@ -314,26 +255,37 @@ export function NotificationNewPage() {
         });
         return;
       }
+      if (result.status === 401) {
+        setError(
+          "登录已过期，本次签名测试未发送。重新登录后回到本卡核对输入。",
+        );
+        return;
+      }
+      if (result.status === 403) {
+        setError("当前账号没有发送签名测试的权限；本次没有发出测试。");
+        return;
+      }
       setError(`测试没有执行（${result.code}）。`);
     },
   });
 
-  const busy =
-    createMutation.isPending ||
-    testMutation.isPending ||
-    verifying ||
-    saveLocked;
   const closeCard = () => {
+    submissionRef.current?.stop();
+    submissionRef.current = null;
     void navigate({ to: "/operations/notifications" });
   };
   const dirty =
     webhookId.trim().length > 0 || !sameWebhookForm(form, INITIAL_FORM);
-  const createInFlight = createMutation.isPending;
+  const busy = locked || testMutation.isPending;
   const guard = useNotificationCardGuard({
     busy,
     dirty,
     onClose: closeCard,
     onDiscard: () => {
+      clearNotificationFormDraft(
+        principalId,
+        notificationApplyScope("create", ""),
+      );
       setWebhookId("");
       setIdRefusal(null);
       setForm(INITIAL_FORM);
@@ -341,173 +293,73 @@ export function NotificationNewPage() {
       setShowIssues(false);
       setError(null);
       setRefusalStage(null);
-      setReadLatestRequired(false);
+      setCheckRequired(false);
+      setDraftNotice(null);
     },
     firstFieldId: "notification-new-id",
     fallbackFocusId: "notification-definitions-background",
     painted: opening.phase !== "reading",
   });
 
-  const verifyApplicationOutcome = async (
-    pending: PendingNotificationApply,
-  ) => {
-    if (verificationInFlightRef.current) return;
-    verificationInFlightRef.current = true;
-    verifiedSubmissionRef.current = pending.submissionId;
-    setVerifying(true);
-    setAwaitingVerification(true);
-    setError(null);
-    try {
-      const result = await reconcileSystemSettings(token, pending.submissionId);
-      const refreshed = await query.refetch();
-      const model = refreshed.data?.ok === true ? refreshed.data.model : null;
-      const currentVersion =
-        typeof model?.activeConfiguration?.version === "number"
-          ? model.activeConfiguration.version
-          : null;
-      const state =
-        typeof result.state === "string" ? result.state : "UNRESOLVED";
-      const committedVersion =
-        typeof result.committedRevisionVersion === "number"
-          ? result.committedRevisionVersion
-          : null;
-      const readShowsCommitted =
-        currentVersion !== null && currentVersion !== pending.baselineVersion;
-      setReconciledVersion(
-        state === "COMMITTED" &&
-          !readShowsCommitted &&
-          committedVersion !== null
-          ? committedVersion
-          : currentVersion,
-      );
-      if (state === "UNRESOLVED") {
-        setReconciliation("待核实");
-        setError(
-          "无法证明本次请求的持久结果；应用保持阻止，系统没有重新发布。恢复连接后可再次自动核实。",
-        );
-        return;
-      }
-      setAwaitingVerification(false);
-      setPendingApply(null);
-      writePendingNotificationApply(
-        principalId,
-        notificationApplyScope("create", pending.webhookId),
-        null,
-      );
-      if (state === "COMMITTED" || state === "SUPERSEDED") {
-        setReconciliation(
-          state === "COMMITTED"
-            ? "本次创建已确认发布"
-            : "本次创建已确认发布，之后的发布已成为当前生效值",
-        );
-        void queryClient.invalidateQueries({
-          queryKey: [notificationListQueryKey],
-        });
-        guard.guardNavigation(() =>
-          navigate({
-            to: "/operations/notifications/webhooks/$webhookId",
-            params: { webhookId: pending.webhookId },
-            state: {
-              notificationCreateOutcome: {
-                webhookId: pending.webhookId,
-                revisionId: pending.baselineRevisionId,
-                version: currentVersion,
-              },
-            } as never,
-          }),
-        );
-      } else {
-        setReconciliation("本次创建未发布");
-        setError(
-          `已通过同一请求身份的持久证据确认本次没有发布；当前生效配置版本为 ${currentVersion ?? "未知"}，表单输入仍保留。`,
-        );
-      }
-    } catch {
-      setError(
-        "无法完成只读核实；应用保持阻止。请确认服务可用后再次核实，系统不会自动重发发布请求。",
-      );
-    } finally {
-      verificationInFlightRef.current = false;
-      setVerifying(false);
-    }
-  };
-
-  useEffect(() => {
-    verifyOutcomeRef.current = (pending) => {
-      void verifyApplicationOutcome(pending);
-    };
-  });
-
   /* eslint-disable react-hooks/set-state-in-effect */
+  // A retained draft is input only: it restores exactly what was reviewed with
+  // the baseline it was reviewed against, and it never writes. When the current
+  // Active has moved, the input stays and this card asks for one explicit
+  // current-configuration check before it may save.
   useEffect(() => {
-    if (principalId === null) return;
-    const scope = notificationApplyScope("create", "");
-    const stored = readPendingNotificationApply(principalId, scope);
-    if (stored === null) return;
-    setWebhookId(stored.webhookId);
-    setPendingApply((previous) => previous ?? stored);
-    setAwaitingVerification(true);
-    setReconciliation(null);
-  }, [principalId]);
+    if (sealed.current || filledDraft || principalId === null || page === null)
+      return;
+    const draft = readNotificationFormDraft(
+      principalId,
+      notificationApplyScope("create", ""),
+    );
+    if (draft === null) {
+      setFilledDraft(true);
+      return;
+    }
+    setFilledDraft(true);
+    setWebhookId(draft.subject);
+    setForm(draft.form);
+    const matches =
+      activeConfiguration !== null &&
+      activeConfiguration.revisionId === draft.revisionId &&
+      activeConfiguration.version === draft.version;
+    setCheckRequired(!matches);
+    setDraftNotice(
+      matches
+        ? "已恢复上次未保存的输入。核对后可明确保存。"
+        : "已恢复上次未保存的输入；当前配置已变化，请先核对当前配置。",
+    );
+  }, [activeConfiguration, filledDraft, page, principalId]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
+  // Every reviewed change is retained as input for this exact card, so a
+  // reload or a formal sign-in continuation returns the operator's own form.
   useEffect(() => {
-    if (!awaitingVerification || pendingApply === null || busy) return;
-    if (verifiedSubmissionRef.current === pendingApply.submissionId) return;
-    void verifyApplicationOutcome(pendingApply);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [awaitingVerification, pendingApply, busy]);
-
-  useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === "hidden") return;
-      if (awaitingVerification && pendingApply !== null) {
-        verifyOutcomeRef.current(pendingApply);
-        return;
-      }
-      void query.refetch();
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-    window.addEventListener("online", refresh);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.removeEventListener("online", refresh);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [awaitingVerification, pendingApply, query.refetch]);
-
-  const readLatestConfiguration = async () => {
-    if (query.isFetching || busy) return;
-    const refusedTest = refusalStage === "test";
-    const readFailed = refusedTest
-      ? "签名测试没有发出：读取最新配置失败，表单输入仍保留。恢复读取后重试。"
-      : "定义没有创建：读取最新配置失败，表单输入仍保留。恢复读取后重试。";
-    try {
-      const refreshed = await query.refetch();
-      // A failed refetch keeps the last successful data, so the read outcome
-      // must come from the refetch status rather than the retained model.
-      const latest =
-        refreshed.status === "success" && refreshed.data?.ok === true
-          ? refreshed.data.model
-          : null;
-      if (latest === null) {
-        setError(readFailed);
-        return;
-      }
-      setReadLatestRequired(false);
-      const version = latest.activeConfiguration?.version ?? "未知";
-      setError(
-        refusedTest
-          ? `已读取最新配置（版本 ${version}）。本次签名测试没有发出。`
-          : `已读取最新配置（版本 ${version}）。`,
-      );
-    } catch {
-      setError(readFailed);
+    if (sealed.current) return;
+    if (
+      principalId === null ||
+      revisionId === null ||
+      revisionVersion === null ||
+      locked
+    ) {
+      return;
     }
-  };
+    if (webhookId.trim().length === 0 && sameWebhookForm(form, INITIAL_FORM)) {
+      return;
+    }
+    writeNotificationFormDraft(
+      principalId,
+      notificationApplyScope("create", ""),
+      {
+        kind: "create",
+        subject: webhookId.trim(),
+        revisionId,
+        version: revisionVersion,
+        form,
+      },
+    );
+  }, [form, locked, principalId, revisionId, revisionVersion, webhookId]);
 
   const issues = webhookFormIssues(form);
   const fieldIssue = (field: string): string | null =>
@@ -517,15 +369,6 @@ export function NotificationNewPage() {
   const markTouched = (field: string) =>
     setTouched((previous) => new Set(previous).add(field));
 
-  const livePage = query.data?.ok === true ? query.data.model : null;
-  const page = useLastSuccessfulRead(livePage);
-  const readDegraded = livePage === null && page !== null;
-  const create = page?.actions.create ?? null;
-  const activeConfiguration = page?.activeConfiguration ?? null;
-  const createReady =
-    page !== null && create?.available === true && activeConfiguration !== null;
-  const revisionId = activeConfiguration?.revisionId ?? null;
-  const revisionVersion = activeConfiguration?.version ?? null;
   const identifier = webhookId.trim();
   const invalidIdentifier = webhookIdentifierIssue(identifier) !== null;
   const identifierInUse =
@@ -544,8 +387,233 @@ export function NotificationNewPage() {
     form.secretEnv,
   ]);
 
+  const checkCurrent = async () => {
+    if (checking || busy) return;
+    setChecking(true);
+    try {
+      const refreshed = await query.refetch();
+      const latest =
+        refreshed.status === "success" && refreshed.data?.ok === true
+          ? refreshed.data.model
+          : null;
+      if (latest === null) {
+        setError(
+          "核对没有完成：读取当前配置失败，输入仍保留。恢复读取后再核对。",
+        );
+        return;
+      }
+      if (
+        latest.actions.create.available !== true ||
+        latest.activeConfiguration === null
+      ) {
+        setError(
+          "当前没有可发布 Webhook 的生效配置；本次没有保存。请先处理配置状态，输入仍保留。",
+        );
+        return;
+      }
+      setCheckRequired(false);
+      setError(null);
+      setDraftNotice(
+        `已核对当前配置（版本 ${latest.activeConfiguration.version}）。确认后再明确保存。`,
+      );
+    } catch {
+      setError(
+        "核对没有完成：读取当前配置失败，输入仍保留。恢复读取后再核对。",
+      );
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const finish = (
+    outcome: NotificationFormOutcome,
+    after: () => void = () => {},
+  ) => {
+    // This card is settled: nothing of it may be retained or restored again.
+    sealed.current = true;
+    guard.guardNavigation(() => {
+      void navigate({
+        to: "/operations/notifications",
+        state: notificationFormOutcomeState(outcome) as never,
+      });
+    });
+    after();
+  };
+
+  const submit = () => {
+    if (
+      busy ||
+      readDegraded ||
+      !createReady ||
+      revisionId === null ||
+      revisionVersion === null ||
+      identifierInUse ||
+      principalId === null
+    ) {
+      return;
+    }
+    if (checkRequired) {
+      setError(
+        refusalStage === "test"
+          ? "本次签名测试没有发出。请先核对当前配置，再明确测试或保存。"
+          : "当前配置已变化。请先核对当前配置，再明确保存。",
+      );
+      return;
+    }
+    setShowIssues(true);
+    setTouched((previous) => new Set([...previous, ...ALL_FORM_FIELDS, "id"]));
+    if (issues.length > 0 || invalidIdentifier || identifier.length === 0) {
+      setAdvancedOpen(issues.some((issue) => NUMBER_FIELDS.has(issue.field)));
+      setError(
+        identifier.length === 0
+          ? "请先填写标识符和标有说明的字段。"
+          : "请修正标有说明的字段后再保存。",
+      );
+      return;
+    }
+    const submissionId = newNotificationSubmissionId();
+    if (submissionId === null) {
+      setError(
+        "浏览器无法生成这次创建的请求身份，本次未提交，也没有写入。请更新浏览器后重试。",
+      );
+      return;
+    }
+    const pending: PendingNotificationApply = {
+      submissionId,
+      webhookId: identifier,
+      baselineRevisionId: revisionId,
+      baselineVersion: revisionVersion,
+      action: "create",
+      sourceWebhookId: null,
+    };
+    if (
+      !retainNotificationApply(
+        principalId,
+        notificationApplyScope("create", identifier),
+        pending,
+      )
+    ) {
+      // A request whose receipt could never be reconciled is not sent at all.
+      setError(
+        "浏览器无法保存这次创建的核对信息，本次创建未提交，也没有写入。输入已保留；恢复后可再次保存。",
+      );
+      return;
+    }
+    const generation = authStore.getGeneration();
+    setError(null);
+    setSaving(false);
+    setLocked(true);
+    submissionRef.current = startNotificationSubmission({
+      send: () =>
+        createMutation.mutateAsync({
+          revisionId,
+          expectedVersion: revisionVersion,
+          object: buildWebhookObject(identifier, form),
+          submissionId,
+        }),
+      reconcile: async () => {
+        try {
+          const result = await reconcileSystemSettings(token, submissionId);
+          const state =
+            typeof result.state === "string" ? result.state : "UNRESOLVED";
+          return state === "COMMITTED" ||
+            state === "SUPERSEDED" ||
+            state === "NOT_COMMITTED"
+            ? state
+            : null;
+        } catch {
+          return null;
+        }
+      },
+      answered: (result) =>
+        result.ok || !isUnknownCommandResult(result.status, result.code),
+      isCurrent: () => generationRef.current === generation,
+      onProgress: () => setSaving(true),
+      onOutcome: (outcome) => {
+        submissionRef.current = null;
+        setSaving(false);
+        setLocked(false);
+        if (outcome.kind === "abandoned") return;
+        const scope = notificationApplyScope("create", identifier);
+        if (outcome.kind === "timeout") {
+          // The card closes with the timeout statement and every read of this
+          // receipt stops; the sent write is not cancelled and no notice is
+          // restored on the next page.
+          clearNotificationFormDraft(principalId, scope);
+          finish({ kind: "timeout" });
+          return;
+        }
+        if (outcome.kind === "evidence") {
+          const state = outcome.value as
+            "COMMITTED" | "SUPERSEDED" | "NOT_COMMITTED";
+          if (state === "NOT_COMMITTED") {
+            setError(
+              "已通过同一请求身份的持久证据确认本次没有创建。输入仍保留，可修正后再次保存。",
+            );
+            return;
+          }
+          clearNotificationFormDraft(principalId, scope);
+          finish({
+            kind: "created",
+            webhookId: identifier,
+          });
+          return;
+        }
+        const result = outcome.value;
+        if (result.ok) {
+          clearNotificationFormDraft(principalId, scope);
+          finish({ kind: "created", webhookId: result.model.id });
+          return;
+        }
+        if (result.status === 401) {
+          // The formal sign-in continuation returns to this same card; the
+          // retained input is reviewed there again before any explicit save.
+          authStore.setEntryNotice({
+            kind: "warning",
+            title: "登录已过期",
+            message: "本次新建未提交。",
+            nextAction: "请重新登录后回到本卡核对已保留的输入，再明确保存。",
+          });
+          return;
+        }
+        if (result.status === 403) {
+          setError(
+            "当前账号没有创建 Webhook 的权限，本次没有提交。请改用具备配置管理权限的账号。",
+          );
+          return;
+        }
+        if (result.code === "webhook_id_already_exists") {
+          setIdRefusal({ id: identifier, revisionId });
+          setError("此标识符已存在，请换一个后保存。输入已保留。");
+          return;
+        }
+        if (result.status === 409) {
+          setTestResult(null);
+          setRefusalStage(null);
+          setCheckRequired(true);
+          setError(
+            "配置在你填写期间已更新，本次没有创建。输入已保留；请先核对当前配置。",
+          );
+          return;
+        }
+        setError(
+          result.code === "configuration_credential_missing" &&
+            result.details?.nextAction
+            ? result.details.nextAction
+            : "定义没有发布，输入已保留。请修正后重新保存。",
+        );
+      },
+    });
+  };
+
   const title = "新建 Webhook";
   const titleId = "notification-new-title";
+  const failureDetail =
+    opening.phase === "failed"
+      ? query.data !== undefined && query.data.ok === false
+        ? query.data.failure.title
+        : "本次读取没有完成"
+      : null;
 
   return (
     <>
@@ -560,13 +628,7 @@ export function NotificationNewPage() {
         closeDisabled={busy}
         onRequestClose={guard.attemptClose}
         opening={opening}
-        openingDetail={
-          opening.phase === "failed"
-            ? query.data !== undefined && query.data.ok === false
-              ? query.data.failure.title
-              : "本次读取没有完成"
-            : null
-        }
+        openingDetail={failureDetail}
         size="form"
         footer={
           <>
@@ -585,15 +647,17 @@ export function NotificationNewPage() {
                 disabled={
                   busy ||
                   readDegraded ||
-                  awaitingVerification ||
-                  pendingApply !== null ||
-                  readLatestRequired ||
-                  issues.length > 0 ||
+                  checkRequired ||
                   identifier.length === 0 ||
                   identifierInUse
                 }
+                progress={{
+                  shown: saving,
+                  label: "正在保存",
+                  idleLabel: "保存",
+                }}
               >
-                {saveProgress ? "保存中…" : "保存"}
+                保存
               </Button>
             )}
           </>
@@ -672,217 +736,17 @@ export function NotificationNewPage() {
             )}
           </ScrollRegion>
         )}
-        {createReady && revisionId !== null && (
+        {createReady && (
           <ScrollRegion className="mf-notification-card-scroll" axis="y">
             <form
               id="notification-new-form"
               className="mf-notification-seamless-form"
+              noValidate
               onSubmit={(event) => {
                 event.preventDefault();
-                if (
-                  busy ||
-                  readDegraded ||
-                  awaitingVerification ||
-                  pendingApply !== null ||
-                  identifierInUse
-                ) {
-                  return;
-                }
-                if (readLatestRequired) {
-                  setError(
-                    refusalStage === "test"
-                      ? "本次签名测试没有发出。请先读取最新配置。"
-                      : "本次没有创建。请先读取最新配置。",
-                  );
-                  return;
-                }
-                if (principalId === null) {
-                  setError(
-                    "还没有读到当前账号身份，无法保存可核实的请求标识；稍后重试。",
-                  );
-                  return;
-                }
-                setShowIssues(true);
-                setTouched(new Set(ALL_FORM_FIELDS));
-                if (issues.length > 0 && webhookId.trim().length === 0) {
-                  setError("请补全标有说明的字段后再保存。");
-                  return;
-                }
-                if (issues.length > 0) {
-                  setAdvancedOpen(
-                    issues.some(
-                      (issue) =>
-                        issue.field === "timeoutSeconds" ||
-                        issue.field === "maxAttempts" ||
-                        issue.field === "baseRetrySeconds" ||
-                        issue.field === "maxRetrySeconds",
-                    ),
-                  );
-                  setError("请修正标有说明的字段后再保存。");
-                  return;
-                }
-                if (invalidIdentifier) {
-                  setError(
-                    "标识符必须是以字母或数字开头的 1–64 个 URI 安全字符。",
-                  );
-                  return;
-                }
-                if (revisionId === null || revisionVersion === null) {
-                  setError(
-                    "当前配置缺少精确版本，不能安全保存。重新读取后再试。",
-                  );
-                  return;
-                }
-                const submissionId = newNotificationSubmissionId();
-                if (submissionId === null) {
-                  setError(
-                    "无法生成安全的请求标识；本次没有发送写入，请更新浏览器后重试。",
-                  );
-                  return;
-                }
-                const pending: PendingNotificationApply = {
-                  submissionId,
-                  webhookId: webhookId.trim(),
-                  baselineRevisionId: revisionId,
-                  baselineVersion: revisionVersion,
-                  action: "create",
-                  sourceWebhookId: null,
-                };
-                if (
-                  !retainNotificationApply(
-                    principalId,
-                    notificationApplyScope("create", webhookId.trim()),
-                    pending,
-                  )
-                ) {
-                  setError(
-                    "浏览器无法保存这次创建的核对信息，本次创建未提交，也没有写入。输入已保留；恢复后可再次保存。",
-                  );
-                  return;
-                }
-                setError(null);
-                setReconciliation(null);
-                setSaveProgress(false);
-                setSaveLocked(true);
-                const generation = authStore.getGeneration();
-                submissionRef.current = startNotificationSubmission({
-                  send: () =>
-                    createMutation.mutateAsync({
-                      revisionId,
-                      expectedVersion: revisionVersion,
-                      object: buildWebhookObject(webhookId.trim(), form),
-                      webhookId: webhookId.trim(),
-                      submissionId,
-                    }),
-                  reconcile: async () => {
-                    try {
-                      const result = await reconcileSystemSettings(
-                        token,
-                        submissionId,
-                      );
-                      const state =
-                        typeof result.state === "string"
-                          ? result.state
-                          : "UNRESOLVED";
-                      return state === "COMMITTED" ||
-                        state === "SUPERSEDED" ||
-                        state === "NOT_COMMITTED"
-                        ? state
-                        : null;
-                    } catch {
-                      return null;
-                    }
-                  },
-                  answered: (result) =>
-                    result.ok ||
-                    !isUnknownCommandResult(result.status, result.code),
-                  isCurrent: () => generationRef.current === generation,
-                  onProgress: () => setSaveProgress(true),
-                  onOutcome: (outcome) => {
-                    submissionRef.current = null;
-                    setSaveProgress(false);
-                    setSaveLocked(false);
-                    if (
-                      outcome.kind === "abandoned" ||
-                      outcome.kind === "reply"
-                    ) {
-                      return;
-                    }
-                    if (outcome.kind === "timeout") {
-                      // The card closes with the timeout statement and every
-                      // read of this receipt stops; the sent write is not
-                      // cancelled and nothing is restored later.
-                      writePendingNotificationApply(
-                        principalId,
-                        notificationApplyScope("create", webhookId.trim()),
-                        null,
-                      );
-                      guard.guardNavigation(() =>
-                        navigate({
-                          to: "/operations/notifications",
-                          search: { copyTimeout: "1" },
-                        }),
-                      );
-                      return;
-                    }
-                    const state = outcome.value as
-                      "COMMITTED" | "SUPERSEDED" | "NOT_COMMITTED";
-                    writePendingNotificationApply(
-                      principalId,
-                      notificationApplyScope("create", webhookId.trim()),
-                      null,
-                    );
-                    setAwaitingVerification(false);
-                    setPendingApply(null);
-                    if (state === "NOT_COMMITTED") {
-                      setError(
-                        "已通过同一请求身份的持久证据确认本次没有创建。输入仍保留在表单中。",
-                      );
-                      return;
-                    }
-                    void queryClient.invalidateQueries({
-                      queryKey: [notificationListQueryKey],
-                    });
-                    guard.guardNavigation(() =>
-                      navigate({
-                        to: "/operations/notifications",
-                        search: { copied: webhookId.trim() },
-                      }),
-                    );
-                  },
-                });
+                submit();
               }}
             >
-              {awaitingVerification && pendingApply !== null && (
-                <StatusBanner variant="error" title="应用结果待核实">
-                  <p>暂时无法确认是否已保存。请先核实结果。</p>
-                  <div className="mf-actions">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={verifying || busy}
-                      onClick={() =>
-                        void verifyApplicationOutcome(pendingApply)
-                      }
-                    >
-                      {verifying ? "核实中…" : "核实当前状态"}
-                    </Button>
-                  </div>
-                </StatusBanner>
-              )}
-              {reconciliation !== null && (
-                <StatusBanner
-                  variant={
-                    reconciliation.includes("已确认") ? "success" : "warning"
-                  }
-                  title="本次创建结果"
-                >
-                  <p>
-                    {reconciliation}；当前生效配置版本：
-                    {reconciledVersion ?? "不可用"}。页面没有重新发布。
-                  </p>
-                </StatusBanner>
-              )}
               {readDegraded && (
                 <StatusBanner variant="warning" title="最新读取失败">
                   <p>
@@ -900,36 +764,49 @@ export function NotificationNewPage() {
                   </div>
                 </StatusBanner>
               )}
-              {error !== null && (
-                <StatusBanner
-                  variant="error"
-                  title={
-                    refusalStage === "test"
-                      ? "签名测试没有发出"
-                      : "定义没有创建"
-                  }
-                >
-                  <p>{error}</p>
-                  {readLatestRequired && (
-                    <div className="mf-actions">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={busy || query.isFetching}
-                        onClick={() => void readLatestConfiguration()}
-                      >
-                        {query.isFetching ? "正在读取…" : "读取最新配置"}
-                      </Button>
-                    </div>
-                  )}
+              {draftNotice !== null && error === null && (
+                <StatusBanner variant="info" title="保留的表单输入">
+                  <p>
+                    {checkRequired
+                      ? `配置已更新，未保存。${draftNotice}`
+                      : draftNotice}
+                  </p>
                 </StatusBanner>
+              )}
+              {error !== null && (
+                <div className="mf-notification-save-feedback">
+                  <StatusBanner
+                    variant={checkRequired ? "warning" : "error"}
+                    title={
+                      checkRequired
+                        ? "配置已更新，未保存"
+                        : refusalStage === "test"
+                          ? "签名测试没有发出"
+                          : "本次未保存"
+                    }
+                  >
+                    <p>{error}</p>
+                    {checkRequired && (
+                      <div className="mf-actions">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={checking || busy}
+                          onClick={() => void checkCurrent()}
+                        >
+                          {checking ? "核对中…" : "核对当前配置"}
+                        </Button>
+                      </div>
+                    )}
+                  </StatusBanner>
+                </div>
               )}
 
               <NotificationWebhookFormFields
                 idPrefix="notification-new"
                 form={form}
                 events={page.supportedEvents}
-                locked={createInFlight}
+                locked={locked}
                 fieldIssue={fieldIssue}
                 identifier={{
                   kind: "editable",
@@ -947,7 +824,9 @@ export function NotificationNewPage() {
                 }}
                 onIdentifier={(value) => {
                   setWebhookId(value);
+                  setIdRefusal(null);
                   setTestResult(null);
+                  setError(null);
                 }}
                 onTouched={(field) => markTouched(field)}
                 advancedOpen={advancedOpen}
@@ -964,9 +843,10 @@ export function NotificationNewPage() {
                     variant="secondary"
                     disabled={
                       busy ||
-                      readLatestRequired ||
+                      locked ||
+                      checkRequired ||
                       issues.length > 0 ||
-                      webhookId.trim().length === 0 ||
+                      identifier.length === 0 ||
                       revisionId === null ||
                       revisionVersion === null
                     }
@@ -975,7 +855,7 @@ export function NotificationNewPage() {
                         return;
                       testMutation.mutate({
                         context: testContext,
-                        webhook: buildWebhookObject(webhookId.trim(), form),
+                        webhook: buildWebhookObject(identifier, form),
                         revisionId,
                         revisionVersion,
                       });

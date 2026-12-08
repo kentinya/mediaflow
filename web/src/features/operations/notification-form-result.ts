@@ -1,0 +1,159 @@
+/**
+ * The one bounded outcome a Notification form hands back to its inventory.
+ *
+ * The form cards open over the definition list, so a settled save closes the
+ * card and returns to that same mounted list with this outcome. The outcome is
+ * carried in the navigation entry's state rather than in the URL, so a reload
+ * or a later re-entry reads only the current Active and never replays an old
+ * notice. It names one exact action and the definition that action published;
+ * the row shown on the list is still the row the server read back.
+ */
+
+export type NotificationFormOutcome =
+  | {
+      readonly kind: "created";
+      readonly webhookId: string;
+    }
+  | {
+      readonly kind: "saved";
+      readonly webhookId: string;
+    }
+  | {
+      readonly kind: "copied";
+      readonly webhookId: string;
+      readonly sourceWebhookId: string;
+    }
+  | { readonly kind: "timeout" }
+  | {
+      readonly kind: "removed";
+      readonly action: "edit" | "copy";
+      readonly subject: string;
+    };
+
+const FORM_OUTCOME_KEY = "notificationFormOutcome";
+
+function boundedId(value: unknown): string | null {
+  return typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 64 &&
+    /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value)
+    ? value
+    : null;
+}
+
+/** Read the one outcome this navigation entry carries, or nothing. */
+export function readNotificationFormOutcome(
+  state: unknown,
+): NotificationFormOutcome | null {
+  if (state === null || typeof state !== "object") return null;
+  const value = (state as Record<string, unknown>)[FORM_OUTCOME_KEY];
+  if (value === null || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  const kind = record["kind"];
+  if (kind === "timeout") return { kind: "timeout" };
+  if (kind === "removed") {
+    const subject = boundedId(record["subject"]);
+    const action = record["action"];
+    if (subject === null) return null;
+    if (action !== "edit" && action !== "copy") return null;
+    return { kind: "removed", action, subject };
+  }
+  const webhookId = boundedId(record["webhookId"]);
+  if (kind === "created" || kind === "saved") {
+    return webhookId === null ? null : { kind, webhookId };
+  }
+  if (kind === "copied") {
+    const sourceWebhookId = boundedId(record["sourceWebhookId"]);
+    return webhookId === null || sourceWebhookId === null
+      ? null
+      : { kind: "copied", webhookId, sourceWebhookId };
+  }
+  return null;
+}
+
+/** The route state a settled form carries back to its inventory. */
+export function notificationFormOutcomeState(
+  outcome: NotificationFormOutcome,
+): Record<string, unknown> {
+  return { [FORM_OUTCOME_KEY]: outcome };
+}
+
+export interface NotificationFormNotice {
+  readonly message: string;
+  readonly tone: "status" | "warning" | "error";
+  /** The definition row this notice is about, when it was read back. */
+  readonly mark: string | null;
+  /** The copy source: the published copy is placed directly after it. */
+  readonly after: string | null;
+}
+
+/** The short top notice one outcome states, in the operator's own words. */
+export function notificationFormNotice(
+  outcome: NotificationFormOutcome,
+): NotificationFormNotice {
+  switch (outcome.kind) {
+    case "created":
+      return {
+        message: `已新建 Webhook「${outcome.webhookId}」。`,
+        tone: "status",
+        mark: outcome.webhookId,
+        after: null,
+      };
+    case "saved":
+      return {
+        message: `已保存 Webhook「${outcome.webhookId}」。`,
+        tone: "status",
+        mark: outcome.webhookId,
+        after: null,
+      };
+    case "copied":
+      return {
+        message: `已保存停用副本「${outcome.webhookId}」。`,
+        tone: "status",
+        mark: outcome.webhookId,
+        after: outcome.sourceWebhookId,
+      };
+    case "removed":
+      return {
+        message:
+          outcome.action === "copy"
+            ? `复制源「${outcome.subject}」已被移除，本次未保存。`
+            : `编辑对象「${outcome.subject}」已被移除，本次未保存。`,
+        tone: "error",
+        mark: null,
+        after: null,
+      };
+    case "timeout":
+      return {
+        message: "操作超时，请以实际页面为准",
+        tone: "warning",
+        mark: null,
+        after: null,
+      };
+  }
+}
+
+/**
+ * Place the just-published row where the design shows it without inventing it:
+ * a new definition first, a copy directly after its source, and every other
+ * row in the order the server read.
+ */
+export function orderNotificationRows<T>(
+  rows: readonly T[],
+  mark: string | null,
+  sourceId: string | null,
+  idOf: (row: T) => string,
+): T[] {
+  if (mark === null) return [...rows];
+  const target = rows.find((row) => idOf(row) === mark);
+  if (target === undefined) return [...rows];
+  const rest = rows.filter((row) => row !== target);
+  if (sourceId === null) return [target, ...rest];
+  const sourceIndex = rest.findIndex((row) => idOf(row) === sourceId);
+  if (sourceIndex < 0) return [...rest, target];
+  return [
+    ...rest.slice(0, sourceIndex + 1),
+    target,
+    ...rest.slice(sourceIndex + 1),
+  ];
+}

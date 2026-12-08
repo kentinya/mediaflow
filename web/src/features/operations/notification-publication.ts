@@ -1,5 +1,5 @@
 /**
- * Request identity and retained state for one Notification publication.
+ * Request identity for one Notification publication.
  *
  * A direct Webhook apply publishes a managed configuration revision. The
  * browser keeps the exact request identity so a lost response can be verified
@@ -7,13 +7,16 @@
  * principal and the definition (or new-definition/copy form) it belongs to, so
  * one card's outstanding publication can never be adopted by another.
  *
- * A write that cannot retain this identity before it is sent is never sent: the
- * card keeps its input and says the operation was not submitted.
+ * The identity lives only for the card's own eight second reconciliation
+ * window: a reload or a later visit reads the current Active and never resumes
+ * an old receipt. A write that cannot retain this identity before it is sent is
+ * never sent: the card keeps its input and says the operation was not
+ * submitted.
  */
 
-const PENDING_APPLY_PREFIX = "mediaflow.notification.apply-pending:v1:";
-
 export type NotificationPublicationAction = "create" | "edit" | "copy";
+
+const PENDING_APPLY_PREFIX = "mediaflow.notification.apply-pending:v1:";
 
 export interface PendingNotificationApply {
   readonly submissionId: string;
@@ -48,95 +51,6 @@ export function newNotificationSubmissionId(): string | null {
   }
 }
 
-function pendingKey(principalId: string, scope: string): string {
-  return `${PENDING_APPLY_PREFIX}${encodeURIComponent(principalId).slice(0, 160)}:${encodeURIComponent(scope).slice(0, 160)}`;
-}
-
-export function notificationApplyScope(
-  kind: "editor" | "create" | "copy",
-  webhookId: string,
-): string {
-  // The create card is one per-principal entry. Its saved request contains the
-  // identifier the operator typed, so a reload that starts with an empty form
-  // can find the request it must reconcile instead of losing it. A copy is
-  // scoped to its source, so the same source has one outstanding copy request.
-  if (kind === "create") return "create";
-  return kind === "copy" ? `copy:${webhookId}` : `editor:${webhookId}`;
-}
-
-function readAction(value: unknown): NotificationPublicationAction | null {
-  return value === "create" || value === "edit" || value === "copy"
-    ? value
-    : null;
-}
-
-export function readPendingNotificationApply(
-  principalId: string | null,
-  scope: string,
-): PendingNotificationApply | null {
-  if (principalId === null || typeof window === "undefined") return null;
-  try {
-    const raw = window.sessionStorage.getItem(pendingKey(principalId, scope));
-    if (raw === null) return null;
-    const value: unknown = JSON.parse(raw);
-    if (value === null || typeof value !== "object" || Array.isArray(value)) {
-      return null;
-    }
-    const record = value as Record<string, unknown>;
-    const submissionId = record["submissionId"];
-    const webhookId = record["webhookId"];
-    const baselineRevisionId = record["baselineRevisionId"];
-    const baselineVersion = record["baselineVersion"];
-    const action = readAction(record["action"]);
-    const sourceWebhookId = record["sourceWebhookId"];
-    if (
-      typeof submissionId !== "string" ||
-      submissionId === "" ||
-      typeof webhookId !== "string" ||
-      webhookId === "" ||
-      typeof baselineRevisionId !== "string" ||
-      baselineRevisionId === "" ||
-      typeof baselineVersion !== "number" ||
-      !Number.isSafeInteger(baselineVersion) ||
-      baselineVersion < 0 ||
-      action === null ||
-      (sourceWebhookId !== null && typeof sourceWebhookId !== "string")
-    ) {
-      return null;
-    }
-    return {
-      submissionId,
-      webhookId,
-      baselineRevisionId,
-      baselineVersion,
-      action,
-      sourceWebhookId,
-    };
-  } catch {
-    return null;
-  }
-}
-
-/** Retain or clear one exact request identity for this principal and scope. */
-export function writePendingNotificationApply(
-  principalId: string | null,
-  scope: string,
-  pending: PendingNotificationApply | null,
-): void {
-  if (principalId === null || typeof window === "undefined") return;
-  try {
-    const key = pendingKey(principalId, scope);
-    if (pending === null) {
-      window.sessionStorage.removeItem(key);
-    } else {
-      window.sessionStorage.setItem(key, JSON.stringify(pending));
-    }
-  } catch {
-    // Durable audit evidence remains authoritative; unavailable browser
-    // storage cannot change what this request published.
-  }
-}
-
 /**
  * Retain one request identity before it is sent, and report whether the
  * browser really kept it.
@@ -152,10 +66,23 @@ export function retainNotificationApply(
 ): boolean {
   if (principalId === null || typeof window === "undefined") return false;
   try {
-    const key = pendingKey(principalId, scope);
+    const key = `${PENDING_APPLY_PREFIX}${encodeURIComponent(principalId).slice(0, 160)}:${encodeURIComponent(scope).slice(0, 160)}`;
     window.sessionStorage.setItem(key, JSON.stringify(pending));
     return window.sessionStorage.getItem(key) !== null;
   } catch {
     return false;
   }
+}
+
+/**
+ * The exact card one retained form or request belongs to. The create card is
+ * one per-principal entry; an edit is scoped to its definition and a copy to
+ * its source, so each card owns exactly one input and one request identity.
+ */
+export function notificationApplyScope(
+  kind: "editor" | "create" | "copy",
+  webhookId: string,
+): string {
+  if (kind === "create") return "create";
+  return kind === "copy" ? `copy:${webhookId}` : `editor:${webhookId}`;
 }

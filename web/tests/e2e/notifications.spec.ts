@@ -396,7 +396,11 @@ test("[Task63.3] the editor can save a changed endpoint after an explicit test",
     .fill("https://example.invalid/hooks/saved");
   await expect(page.getByText(/签名测试成功/)).toHaveCount(0);
   await page.getByRole("button", { name: "保存" }).click();
-  await expect(page.getByText(/更改已发布为新的生效配置/)).toBeVisible();
+  // The settled save closes the card onto the same list with one short notice.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByText(`已保存 Webhook「${WEBHOOK_ID}」。`, { exact: true }),
+  ).toBeVisible();
 
   expect(mutations.filter((item) => item.includes("/test"))).toHaveLength(1);
   expect(
@@ -456,9 +460,11 @@ test("[Task63.3] the create form saves once without a signature test", async ({
   await page.getByLabel("密钥环境变量").fill("MEDIAFLOW_WEBHOOK_SECRET");
   await page.getByRole("checkbox").first().check();
   await page.getByRole("button", { name: "保存" }).click();
-  await expect(page).toHaveURL(
-    new RegExp(`/operations/notifications/webhooks/new-webhook$`),
-  );
+  await expect(page).toHaveURL(/\/operations\/notifications$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByText("已新建 Webhook「new-webhook」。", { exact: true }),
+  ).toBeVisible();
   expect(
     mutations.filter((item) => item.endsWith("/objects/webhooks")),
   ).toHaveLength(1);

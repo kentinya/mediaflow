@@ -228,6 +228,16 @@ const childDestinationData = [
     dynamicPrefix: "/operations/notifications/editor/" as const,
   },
   {
+    id: "operations-notification-copy",
+    label: "Copy Webhook definition",
+    path: "/operations/notifications/copy/$webhookId",
+    title: "复制 Webhook | MediaFlow",
+    availability: "implemented" as const,
+    description:
+      "Editable copy form that publishes one disabled definition beside its source.",
+    dynamicPrefix: "/operations/notifications/copy/" as const,
+  },
+  {
     id: "operations-notification-deliveries",
     label: "Notification deliveries",
     path: "/operations/notifications/deliveries",
@@ -996,6 +1006,7 @@ export function allowlistedDestinationSearch(
     path === "/operations/notifications/webhooks/new" ||
     path === "/operations/notifications/webhooks/$webhookId" ||
     path === "/operations/notifications/editor/$webhookId" ||
+    path === "/operations/notifications/copy/$webhookId" ||
     path === "/operations/notifications/deliveries/$deliveryId"
   ) {
     // The Automation lifecycle/occurrence pages carry exactly the bounded

@@ -15,7 +15,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
   notificationListQueryKey,
@@ -32,46 +32,27 @@ import {
   secretReadinessDetail,
   secretReadinessLabel,
 } from "./notification-presentation";
-
-/** Bounded outcome markers the definition cards hand back to this list. */
-interface NotificationListSearch {
-  /** The identity the server published as a copy; its row is marked once. */
-  readonly copied?: string;
-  readonly source?: string;
-  /** A copy whose source was removed; nothing was saved. */
-  readonly copyMissing?: string;
-  /** A copy whose receipt never settled inside its window. */
-  readonly copyTimeout?: string;
-}
-
-function readListSearch(
-  search: Record<string, unknown>,
-): NotificationListSearch {
-  const text = (value: unknown): string | undefined =>
-    typeof value === "string" && value.length > 0 && value.length <= 64
-      ? value
-      : undefined;
-  return {
-    copied: text(search["copied"]),
-    source: text(search["source"]),
-    copyMissing: text(search["copyMissing"]),
-    copyTimeout: text(search["copyTimeout"]),
-  };
-}
+import {
+  notificationFormNotice,
+  orderNotificationRows,
+  readNotificationFormOutcome,
+} from "./notification-form-result";
 
 export function NotificationListPage() {
   const token = useAuthToken();
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
-  const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
-  const outcome = readListSearch(searchParams);
+  const outcome = readNotificationFormOutcome(location.state);
   const [highlighted, setHighlighted] = useState<string | null>(null);
+  const [placedAfter, setPlacedAfter] = useState<string | null>(null);
   const [toast, setToast] = useState<{
     readonly sequence: number;
     readonly message: string;
     readonly tone: "status" | "warning" | "error";
   } | null>(null);
   const toastSequence = useRef(0);
+  const presentedOutcome = useRef<unknown>(null);
 
   const query = useQuery(notificationListQueryOptions(token));
   // A fast or cached read presents the inventory directly instead of swapping
@@ -80,50 +61,32 @@ export function NotificationListPage() {
     query.data === undefined && !query.isError,
   );
 
-  // The card that just finished leaves one bounded outcome behind: a short
-  // notice, the row the server really published, and a clean URL once both were
-  // presented. The list itself is the authoritative read after the command.
+  // A settled form leaves one bounded outcome behind: a short notice in the
+  // operator's words and the row it really named. The list itself is the
+  // authoritative read after the command, so the notice waits for the row to
+  // arrive rather than being derived from the form.
   useEffect(() => {
-    const present = (
-      message: string,
-      tone: "status" | "warning" | "error",
-      mark: string | null,
-    ) => {
-      setToast({ sequence: ++toastSequence.current, message, tone });
-      setHighlighted(mark);
-    };
-    if (outcome.copied !== undefined) {
-      present(
-        `已保存停用副本「${outcome.copied}」。`,
-        "status",
-        outcome.copied,
-      );
-    } else if (outcome.copyMissing !== undefined) {
-      present(
-        `复制源「${outcome.copyMissing}」已被移除，本次未保存。`,
-        "error",
-        null,
-      );
-    } else if (outcome.copyTimeout !== undefined) {
-      present("操作超时，请以实际页面为准", "warning", null);
-    } else {
-      return;
-    }
+    if (outcome === null) return;
+    if (presentedOutcome.current === location.state) return;
+    presentedOutcome.current = location.state;
+    const notice = notificationFormNotice(outcome);
+    setToast({
+      sequence: ++toastSequence.current,
+      message: notice.message,
+      tone: notice.tone,
+    });
+    setHighlighted(notice.mark);
+    setPlacedAfter(notice.after);
     void queryClient.invalidateQueries({
       queryKey: [notificationListQueryKey],
     });
     void navigate({
       to: "/operations/notifications",
       search: {},
+      state: {} as never,
       replace: true,
     });
-  }, [
-    navigate,
-    outcome.copied,
-    outcome.copyMissing,
-    outcome.copyTimeout,
-    queryClient,
-  ]);
+  }, [location.state, navigate, outcome, queryClient]);
 
   // The row mark and the notice are both bounded: they name one outcome and
   // drop away, so a later reconnect never re-presents an old receipt.
@@ -132,7 +95,7 @@ export function NotificationListPage() {
     const element = document.getElementById(
       `notification-definition-${highlighted}`,
     );
-    element?.scrollIntoView({ block: "nearest" });
+    element?.scrollIntoView?.({ block: "nearest" });
     const timer = window.setTimeout(() => setHighlighted(null), 6_000);
     return () => window.clearTimeout(timer);
   }, [highlighted]);
@@ -142,35 +105,69 @@ export function NotificationListPage() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  // The one settled notice belongs to the command, not to the inventory read:
+  // a failed read-back keeps it and labels the list as its last successful read
+  // instead of erasing a known publication result.
+  const notice =
+    toast === null ? null : (
+      <div
+        className="mf-notification-outcome"
+        data-tone={toast.tone}
+        role={toast.tone === "status" ? "status" : "alert"}
+      >
+        <span className="mf-notification-outcome-mark" aria-hidden="true">
+          {toast.tone === "status" ? "✓" : "!"}
+        </span>
+        <p>{toast.message}</p>
+        <button
+          type="button"
+          className="mf-notification-outcome-close"
+          aria-label="关闭提示"
+          onClick={() => setToast(null)}
+        >
+          ×
+        </button>
+      </div>
+    );
+
   return (
     <AuthorizedReadBoundary query={query} unavailableTitle="通知定义暂时不可用">
       {({ data, isFetching, refresh }) => {
         if (data === undefined) {
-          return showLoadingWait ? (
-            <StatusBanner variant="info" title="正在读取通知定义">
-              <p>读取当前已生效的 Webhook 定义。</p>
-            </StatusBanner>
-          ) : null;
+          if (!showLoadingWait && notice === null) return null;
+          return (
+            <>
+              {notice}
+              {showLoadingWait && (
+                <StatusBanner variant="info" title="正在读取通知定义">
+                  <p>读取当前已生效的 Webhook 定义。</p>
+                </StatusBanner>
+              )}
+            </>
+          );
         }
         if (!data.ok) {
           return (
-            <StatusBanner variant="error" title={data.failure.title}>
-              <p>{data.failure.nextAction}</p>
-              <div className="mf-actions">
-                <Link
-                  className="mf-button mf-button-secondary"
-                  to="/operations"
-                >
-                  返回运维总览
-                </Link>
-                <RefreshControl
-                  onRefresh={refresh}
-                  refreshing={isFetching}
-                  label="重试读取"
-                  refreshingLabel="正在重试…"
-                />
-              </div>
-            </StatusBanner>
+            <>
+              {notice}
+              <StatusBanner variant="error" title={data.failure.title}>
+                <p>{data.failure.nextAction}</p>
+                <div className="mf-actions">
+                  <Link
+                    className="mf-button mf-button-secondary"
+                    to="/operations"
+                  >
+                    返回运维总览
+                  </Link>
+                  <RefreshControl
+                    onRefresh={refresh}
+                    refreshing={isFetching}
+                    label="重试读取"
+                    refreshingLabel="正在重试…"
+                  />
+                </div>
+              </StatusBanner>
+            </>
           );
         }
         const page = data.model;
@@ -181,29 +178,7 @@ export function NotificationListPage() {
             id="notification-definitions-background"
             tabIndex={-1}
           >
-            {toast !== null && (
-              <div
-                className="mf-notification-outcome"
-                data-tone={toast.tone}
-                role={toast.tone === "status" ? "status" : "alert"}
-              >
-                <span
-                  className="mf-notification-outcome-mark"
-                  aria-hidden="true"
-                >
-                  {toast.tone === "status" ? "✓" : "!"}
-                </span>
-                <p>{toast.message}</p>
-                <button
-                  type="button"
-                  className="mf-notification-outcome-close"
-                  aria-label="关闭提示"
-                  onClick={() => setToast(null)}
-                >
-                  ×
-                </button>
-              </div>
-            )}
+            {notice}
             <NotificationWorkspaceHeader section="webhooks">
               {create.available && (
                 <Link
@@ -234,7 +209,12 @@ export function NotificationListPage() {
                 </div>
               ) : (
                 <ul className="mf-notification-cards">
-                  {page.items.map((item) => {
+                  {orderNotificationRows(
+                    page.items,
+                    highlighted,
+                    placedAfter,
+                    (item) => item.document.id,
+                  ).map((item) => {
                     const document = item.document;
                     const entryId = `notification-definition-${document.id}`;
                     return (
