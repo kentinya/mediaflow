@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -20,6 +20,23 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
 当时工作区与暂存区干净，规划和激活提交仅变更了 `TASK.md`。
 
 ## Developer 返工交接 — READY FOR B REVIEW
+
+- 起点为干净的 `main@6058ab7e5009a4e9d1e315ff22221d54101b0266`；源码候选
+  `69a982530d79e97a2368af02862c52403e00cdc9`，独立评审区间为原 Task Base 到该候选。
+- 新建、编辑、复制在滚动末端也能看见保存失败及恢复动作。浏览器无法保留核对信息时显示「本次未提交，没有写入」；
+  明确回滚或候选未载入时显示「本次未保存」、原配置仍生效及对应的部署恢复动作。保留输入和滚动；
+  键盘关闭提示后回焦「保存」，不会进入换版核对或重发。请求、回执分类、权限和数据库未改。
+- 最终生产 Chromium／Python API／临时 SQLite 定向 17/17。三卡两类失败覆盖深浅主题、390×520 和 1280×380；
+  会话存储拒写零请求，真实 503 回滚保留 Active 和原值，恢复后仅显式保存一次。换版、同名修正、五条真实 401、
+  保存退场、连续开卡和未知超时一并回归。候选未载入的卡内说明另有 Web 组件测试，真实失败语义由现有 Python 测试覆盖。
+- Vitest 首批 108/109，唯一失败定位仍用旧文案；修正后最终 124/124（两组）。Python 通知 37/37、
+  配置对象 70/70、Storage 兼容 5/5。治理、差异、Web 类型、变更文件 ESLint／Prettier、生产构建通过。
+  两批验证墙钟合计 77 秒，测试占比低于 30%。
+- 命令、日志、截图、计时及构建摘要：
+  `.git/validation-evidence/69a982530d79e97a2368af02862c52403e00cdc9/task65.2-developer/`。
+  构建仍有包体积提示；全量 T4、独立视觉终验和打包待 B。
+
+## 上轮 Developer 交接 — 正式登录续转
 
 - 从干净的 `main@4817bf226e2b9a48588c7e016a904adfc1c31acb` 返工；源码候选
   `62bd1ac38ada9b950ccbc6c7e0451cc2b6b1a6c3`，原 Task Base 不变。
@@ -34,7 +51,7 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
 - 命令、日志、截图和构建摘要见 `.git/validation-evidence/62bd1ac38ada9b950ccbc6c7e0451cc2b6b1a6c3/task65.2-developer/`。
   构建仍有包体积提示；全量 T4、独立视觉终验和打包待 B。
 
-## B 独立复核 — FIX REQUIRED
+## 上轮 B 独立复核 — FIX REQUIRED（留卡失败提示）
 
 - 完整复核 `208df992d6a939cd8f9aa6da174130508de74b85..325f4ecd`，`main` 开始干净；
   源码候选 `62bd1ac38ada9b950ccbc6c7e0451cc2b6b1a6c3`，之后只改交接文档。
@@ -76,7 +93,7 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
 | 5 查看投递与安全恢复 | 65.1 只读详情已通过；恢复确认、并发状态和丢回执处理待交付。 |
 | 6 退出、登录与稿外状态 | 本轮五条真实 401 通过；浏览器拒写和本地发布故障的恢复说明待修。 |
 
-下一步：Developer 修复同一 Task，原 Base、High／T4 不变，不开下一 Task。
+本节保留上轮评审记录；当前源码及待验门禁见本轮 Developer 交接。
 
 ## Goal
 
