@@ -106,7 +106,7 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
 
 ## Required Tests
 
-### Developer — 受影响测试
+### Developer — 新增／修改与直接受影响测试
 
 - 根目录：`python3 scripts/check_governance.py`、`git diff --check`；
   `.venv/bin/python -m unittest discover -s tests -p test_v2_notification_operations.py`、
@@ -120,7 +120,7 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
   `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts -g 'Task65\.2|Task63\.3|Task63\.5' --output=test-results/65-2-developer`。
   复用现有正式登录、SQLite 配置与受控读写响应；原跨刷新核对用例按新 8 秒合同改接，保留对原请求和零重发的断言。
 
-### B — 独立验收
+### B — acceptance and full regression
 
 - 复查真实 API／SQLite 的三条发布及跨会话旅程，使用上面的生产资产浏览器命令，输出到候选证据目录；
   对照固定稿两主题三视口、关键连续帧，独立对账原请求、Active、审计和零外发／媒体写入。
