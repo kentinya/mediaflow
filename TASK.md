@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -21,21 +21,19 @@ Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f021
 
 ## Developer 返工交接 — READY FOR B REVIEW
 
-- 返工从干净的 `main@7381ec505644c3abd2a3b1179c168aaab67ef1df` 开始；
-  源码候选 `7478f22b9bf8c574083bf46f98a62c1dea79ebfd`，Task Base 不变。
-- 新建、编辑、复制收到保存换版拒绝后，提示固定在卡内正文上缘，输入、滚动和底栏保留。
-  键盘关闭提示回焦「核对当前配置」，仍不能保存；核对只读，按原基线比较决定可否明确重存。
-- 生产 Chromium／Python API／SQLite 受影响回归 25/25。最终几何与截图断言复跑 5/5：
-  两个正式会话在深浅两主题 390×520、浅色减动效 1280×380 验证编辑真实 409、提示可见、
-  滚动位置及输入不变、键盘关闭和零写核对；同样复验新建与复制的真实 409。
-  连开卡、退场、登入续转及迟到回包保留原回归。
-- Vitest 115/115；Python 通知 37/37、配置对象 70/70、Storage 兼容 5/5。治理、差异、
-  类型、变更文件 ESLint／Prettier、生产构建通过。两批验证合计墙钟 95 秒。
-- 日志、确定版截图、源码和构建摘要：
-  `.git/validation-evidence/7478f22b9bf8c574083bf46f98a62c1dea79ebfd/task65.2-developer/`。
-  构建仍有包体积提示；全量 T4、独立视觉终验和打包交 B。
+- 从干净的 `main@dbefdbbd8f743904b2b114d597fd754d2df7515e` 返工；源码候选
+  `85ffbd71fd97236bff59939adccba21f96d185b1`，原 Task Base 不变。
+- 三张 Webhook 表单核对成功后撤下保存拒绝提示，右上显示「已核对当前配置」。保存可用时回焦保存，
+  保留输入和滚动；新建和复制同名时保留字段提示、禁用保存并聚焦标识符。核对只读，重存由用户明确发起并使用原核对规则。
+- 生产 Chromium／Python API／临时 SQLite 定向回归 16/16：正式双会话覆盖三表单换版后核对并重存、
+  新建与复制同名、原定义或复制源变化、签名测试换版、401 续转、退场和开下一张卡。
+  最终候选修正精确查 ID 的读错误类型后，重建并复跑双会话换版 5/5。核对零写，重存仅写一次且使用核对过的版本。
+- Vitest 115/115；Python 通知 37/37、配置对象 70/70、Storage 兼容 5/5。最终类型检查、变更文件
+  ESLint／Prettier、生产构建、治理及差异检查通过。初始导入和类型错误已修，原始日志保留。验证墙钟合计 82 秒（重叠不重复计）。
+- 命令、日志、截图和构建摘要在 `.git/validation-evidence/85ffbd71fd97236bff59939adccba21f96d185b1/task65.2-developer/`。
+  构建仍有包体积提示；全量 T4、独立视觉终验和打包待 B。
 
-## B 独立复核 — FIX REQUIRED
+## B 上轮独立复核 — FIX REQUIRED
 
 - 完整复核 `208df992d6a939cd8f9aa6da174130508de74b85..dde1728d`，`main` 开始干净；
   源码候选 `7478f22b9bf8c574083bf46f98a62c1dea79ebfd`，之后只改了交接文档。
