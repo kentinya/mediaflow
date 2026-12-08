@@ -1375,7 +1375,10 @@ describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
     await userEvent.click(
       view.getAllByRole("button", { name: "核对当前配置" })[0],
     );
-    expect(await view.findByText(/已核对当前配置（版本 4）/)).toBeVisible();
+    expect(
+      await screen.findByText("已核对当前配置", { exact: true }),
+    ).toBeVisible();
+    expect(view.getByRole("button", { name: "保存" })).toHaveFocus();
     await waitFor(() =>
       expect(view.getByRole("button", { name: "保存" })).toBeEnabled(),
     );

@@ -34,7 +34,10 @@ import {
   fetchAuthenticatedPrincipal,
   testWebhookDefinitionForm,
 } from "../../shared/api/api-client";
-import { notificationListQueryOptions } from "./notification-query";
+import {
+  notificationListQueryOptions,
+  readNotificationIdentifierTaken,
+} from "./notification-query";
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
 import { useNotificationFormSignIn } from "./notification-form-sign-in";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
@@ -56,6 +59,7 @@ import {
   NotificationCardStatus,
   NotificationDiscardConfirmation,
   NotificationSaveReview,
+  NotificationSaveChecked,
   NOTIFICATION_SAVE_REVIEW_CHECK_ID,
   notificationSaveConflictFeedback,
   type NotificationSaveReviewState,
@@ -140,6 +144,7 @@ export function NotificationNewPage() {
   const [checkRequired, setCheckRequired] = useState(false);
   const [saveReview, setSaveReview] =
     useState<NotificationSaveReviewState>(null);
+  const [saveChecked, setSaveChecked] = useState(false);
   const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -449,14 +454,31 @@ export function NotificationNewPage() {
         );
         return;
       }
+      if (saveReview !== null) {
+        const taken =
+          latest.items.some((item) => item.document.id === identifier) ||
+          (latest.truncated &&
+            !invalidIdentifier &&
+            (await readNotificationIdentifierTaken(token, identifier)));
+        setIdRefusal(
+          taken
+            ? {
+                id: identifier,
+                revisionId: latest.activeConfiguration.revisionId,
+              }
+            : null,
+        );
+        setSaveChecked(true);
+      } else {
+        setDraftNotice(
+          `已核对当前配置（版本 ${latest.activeConfiguration.version}）。确认后再明确保存。`,
+        );
+      }
       setReviewed(latest.activeConfiguration);
       setCheckAfterSignIn(false);
       setCheckRequired(false);
       setSaveReview(null);
       setError(null);
-      setDraftNotice(
-        `已核对当前配置（版本 ${latest.activeConfiguration.version}）。确认后再明确保存。`,
-      );
     } catch {
       report(
         "暂无法核对",
@@ -498,6 +520,7 @@ export function NotificationNewPage() {
       );
       return;
     }
+    setSaveChecked(false);
     setShowIssues(true);
     setTouched((previous) => new Set([...previous, ...ALL_FORM_FIELDS, "id"]));
     if (issues.length > 0 || invalidIdentifier || identifier.length === 0) {
@@ -704,6 +727,7 @@ export function NotificationNewPage() {
                 <Button
                   type="submit"
                   form="notification-new-form"
+                  id="notification-new-save"
                   disabled={
                     busy ||
                     readDegraded ||
@@ -896,6 +920,12 @@ export function NotificationNewPage() {
             feedback={saveReview}
             checking={checking}
             onDismiss={() => setSaveReview("dismissed")}
+          />
+        )}
+        {saveChecked && (
+          <NotificationSaveChecked
+            saveButtonId="notification-new-save"
+            identifierId="notification-new-id"
           />
         )}
       </NotificationCard>

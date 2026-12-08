@@ -35,6 +35,7 @@ import {
 import {
   notificationDefinitionDetailQueryKey,
   notificationListQueryOptions,
+  readNotificationIdentifierTaken,
 } from "./notification-query";
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
 import { useNotificationFormSignIn } from "./notification-form-sign-in";
@@ -59,6 +60,7 @@ import {
   NotificationCardStatus,
   NotificationDiscardConfirmation,
   NotificationSaveReview,
+  NotificationSaveChecked,
   NOTIFICATION_SAVE_REVIEW_CHECK_ID,
   notificationSaveConflictFeedback,
   type NotificationSaveReviewState,
@@ -140,6 +142,7 @@ export function NotificationCopyPage() {
   const [checkRequired, setCheckRequired] = useState(false);
   const [saveReview, setSaveReview] =
     useState<NotificationSaveReviewState>(null);
+  const [saveChecked, setSaveChecked] = useState(false);
   const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
   const [refusedIdentifier, setRefusedIdentifier] = useState<string | null>(
@@ -423,6 +426,7 @@ export function NotificationCopyPage() {
     ) {
       return;
     }
+    setSaveChecked(false);
     setShowIssues(true);
     setTouched((previous) => new Set([...previous, ...ALL_FORM_FIELDS]));
     if (issues.length > 0) {
@@ -645,6 +649,19 @@ export function NotificationCopyPage() {
         setCheckRequired(true);
         return;
       }
+      if (saveReview !== null) {
+        const taken =
+          webhookIdentifierIssue(copyIdentifier) === null &&
+          (await readNotificationIdentifierTaken(token, copyIdentifier));
+        setRefusedIdentifier(taken ? copyIdentifier : null);
+        setSaveChecked(true);
+      } else {
+        setNotice({
+          tone: "success",
+          title: "已核对当前配置",
+          message: "复制源没有变化，可按实际核对过的基线再次明确保存。",
+        });
+      }
       setBaseline({
         revisionId: latest.activeConfiguration.revisionId,
         version: latest.activeConfiguration.version,
@@ -654,11 +671,6 @@ export function NotificationCopyPage() {
       setCheckAfterSignIn(false);
       setCheckRequired(false);
       setSaveReview(null);
-      setNotice({
-        tone: "success",
-        title: "已核对当前配置",
-        message: "复制源没有变化，可按实际核对过的基线再次明确保存。",
-      });
     } catch {
       report({
         tone: "error",
@@ -731,6 +743,7 @@ export function NotificationCopyPage() {
                 <Button
                   type="submit"
                   form="notification-copy-form"
+                  id="notification-copy-save"
                   disabled={saveDisabled}
                   progress={{
                     shown: saving,
@@ -871,6 +884,12 @@ export function NotificationCopyPage() {
             feedback={saveReview}
             checking={checking}
             onDismiss={() => setSaveReview("dismissed")}
+          />
+        )}
+        {saveChecked && (
+          <NotificationSaveChecked
+            saveButtonId="notification-copy-save"
+            identifierId="notification-copy-id"
           />
         )}
       </NotificationCard>

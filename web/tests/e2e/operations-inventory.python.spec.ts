@@ -5845,9 +5845,13 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
         new URL(response.url()).pathname ===
           "/api/operations/notifications/webhooks",
     );
-    await page.getByRole("button", { name: "核对当前配置" }).first().click();
+    await card
+      .getByRole("button", { name: "核对当前配置", exact: true })
+      .press("Enter");
     expect((await refreshed).status()).toBe(200);
-    await expect(page.getByText(/已核对当前配置/).first()).toBeVisible();
+    await expect(
+      page.getByText("已核对当前配置", { exact: true }),
+    ).toBeInViewport({ ratio: 1 });
     await expect(card.getByRole("button", { name: "关闭提示" })).toHaveCount(0);
     expect(writesAfterConflict).toEqual([]);
     await expect(page.getByLabel("最大尝试次数")).toHaveValue("7");
@@ -5857,6 +5861,8 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
     });
     await expect(duplicate).toBeVisible();
     await expect(idField).toHaveAttribute("aria-invalid", "true");
+    await expect(idField).toBeFocused();
+    await expect(idField).toBeInViewport({ ratio: 1 });
     await expect(
       page.getByRole("button", { name: "发送签名测试" }),
     ).toBeEnabled();
@@ -6096,6 +6102,168 @@ for (const { scheme, viewport } of [
       ).toHaveLength(0);
     } finally {
       await secondContext.close();
+    }
+  });
+}
+
+for (const [mode, duplicate] of [
+  ["edit", false],
+  ["new", false],
+  ["copy", false],
+  ["copy", true],
+] as const) {
+  test(`[Task65.2] keyboard checks then explicitly saves ${mode}${duplicate ? " with a concurrently taken ID" : " after an unrelated publication"}`, async ({
+    page,
+    browser,
+  }, testInfo) => {
+    const source = "operations-webhook";
+    const requestedId =
+      mode === "edit"
+        ? source
+        : `review-${mode}-${duplicate ? "duplicate" : "kept"}`;
+    const target = duplicate ? `${requestedId}-corrected` : requestedId;
+    const otherId = duplicate ? requestedId : `review-other-${mode}`;
+    const otherContext = await browser.newContext();
+    try {
+      await page.setViewportSize({ width: 390, height: 520 });
+      await openWebhooks(page);
+      const title =
+        mode === "new"
+          ? "新建 Webhook"
+          : `${mode === "edit" ? "编辑" : "复制"} Webhook ${source}`;
+      const card = page.getByRole("dialog", { name: title });
+      if (mode === "new") {
+        await openNewWebhook(page, requestedId);
+      } else {
+        await webhookRow(page, source)
+          .getByRole("link", {
+            name: mode === "edit" ? "编辑定义" : "复制",
+            exact: true,
+          })
+          .click();
+      }
+      const id = card.getByLabel("标识符");
+      if (mode === "copy") await id.fill(requestedId);
+      await card.locator("summary").filter({ hasText: "超时与重试" }).click();
+      const attempts = card.getByLabel("最大尝试次数");
+      const kept = (await attempts.inputValue()) === "7" ? "8" : "7";
+      await attempts.fill(kept);
+      await card.getByLabel("最大重试间隔（秒）").scrollIntoViewIfNeeded();
+      const scrollTop = await webhookFormScrollTop(card);
+      expect(scrollTop).toBeGreaterThan(0);
+
+      const otherPage = await otherContext.newPage();
+      await openWebhooks(otherPage);
+      const other = await openNewWebhook(otherPage, otherId);
+      const published = otherPage.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname.endsWith("/objects/webhooks"),
+      );
+      await other.getByRole("button", { name: "保存", exact: true }).click();
+      const otherResult = await published;
+      expect(otherResult.status()).toBe(200);
+      const checkedBaseline = (await otherResult.json()) as WebhookBaseline;
+      await expect(webhookRow(otherPage, otherId)).toBeVisible();
+
+      const calls = recordApiCalls(page);
+      const suffix =
+        mode === "new"
+          ? "/objects/webhooks"
+          : `/objects/webhooks/${source}${mode === "copy" ? "/copy" : ""}`;
+      const saveResponse = () =>
+        page.waitForResponse(
+          (response) =>
+            response.request().method() ===
+              (mode === "edit" ? "PUT" : "POST") &&
+            new URL(response.url()).pathname.endsWith(suffix),
+        );
+      const save = card.getByRole("button", { name: "保存", exact: true });
+      const rejected = saveResponse();
+      await save.click();
+      expect((await rejected).status()).toBe(409);
+      await expectWebhookSaveConflict(card, scrollTop);
+      const beforeCheck = calls.length;
+      const check = card.getByRole("button", {
+        name: "核对当前配置",
+        exact: true,
+      });
+      await check.press("Enter");
+      const notice = page.getByText("已核对当前配置", { exact: true });
+      await expect(notice).toBeInViewport({ ratio: 1 });
+      const noticeBox = await notice.boundingBox();
+      expect(noticeBox!.y).toBeLessThan(48);
+      expect(noticeBox!.x).toBeGreaterThan(page.viewportSize()!.width / 2);
+      await expect(check).toHaveCount(0);
+      await expect(card.getByRole("button", { name: "关闭提示" })).toHaveCount(
+        0,
+      );
+      await expect(attempts).toHaveValue(kept);
+      await expect(id).toHaveValue(requestedId);
+      const checkCalls = calls.slice(beforeCheck);
+      expect(checkCalls.map(({ method, path }) => [method, path])).toEqual([
+        ["GET", mode === "new" ? WEBHOOK_LIST : `${WEBHOOK_LIST}/${source}`],
+        ...(mode === "copy" ? [["GET", `${WEBHOOK_LIST}/${requestedId}`]] : []),
+      ]);
+      if (duplicate) {
+        await expect(save).toBeDisabled();
+        await expect(id).toBeFocused();
+        await expect(id).toBeInViewport({ ratio: 1 });
+        await expect(id).toHaveAttribute("aria-invalid", "true");
+        await expect(
+          card.getByText("此标识符已存在，请换一个。", { exact: true }),
+        ).toBeInViewport({ ratio: 1 });
+      } else {
+        await expect(save).toBeFocused();
+        await expect(save).toBeEnabled();
+        expect(await webhookFormScrollTop(card)).toBe(scrollTop);
+        await expect(attempts).toBeInViewport({ ratio: 1 });
+      }
+      await page.screenshot({
+        path: testInfo.outputPath(
+          `checked-${mode}${duplicate ? "-duplicate" : ""}.png`,
+        ),
+        animations: "disabled",
+      });
+      if (duplicate) {
+        await id.fill(target);
+        await expect(id).toHaveAttribute("aria-invalid", "false");
+        await expect(save).toBeEnabled();
+      }
+      const retried = saveResponse();
+      await save.press("Enter");
+      const saved = await retried;
+      expect(saved.status()).toBe(200);
+      expect(new URL(saved.url()).pathname).toBe(
+        `${webhookObjects(checkedBaseline)}${suffix.slice("/objects/webhooks".length)}`,
+      );
+      expect(saved.request().postDataJSON()).toMatchObject({
+        expectedVersion: checkedBaseline.version,
+        object: { id: target, maxAttempts: Number(kept) },
+      });
+      await expect(card).toHaveCount(0);
+      await expect(notice).toHaveCount(0);
+      await expect(webhookRow(page, target)).toBeVisible();
+      await expect(
+        page.getByText(
+          mode === "edit"
+            ? `已保存 Webhook「${target}」。`
+            : mode === "new"
+              ? `已新建 Webhook「${target}」。`
+              : `已保存停用副本「${target}」。`,
+          { exact: true },
+        ),
+      ).toBeInViewport();
+      expect(
+        calls.slice(beforeCheck).filter(({ method }) => method !== "GET"),
+      ).toEqual([
+        expect.objectContaining({
+          method: mode === "edit" ? "PUT" : "POST",
+          path: new URL(saved.url()).pathname,
+        }),
+      ]);
+    } finally {
+      await otherContext.close();
     }
   });
 }

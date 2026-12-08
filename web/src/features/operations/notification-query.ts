@@ -16,6 +16,7 @@ import {
   fetchNotificationDeliveries,
   fetchNotificationDeliveryDetail,
 } from "../../shared/api/api-client";
+import { OperationsApiError } from "../../shared/api/api-errors";
 
 export const notificationListQueryKey = "operations.notification-list" as const;
 
@@ -46,6 +47,16 @@ export function notificationListQueryOptions(
 
 export const notificationDefinitionQueryKey =
   "operations.notification-definition" as const;
+
+export async function readNotificationIdentifierTaken(
+  token: string | null,
+  identifier: string,
+): Promise<boolean> {
+  const result = await fetchNotificationDefinition(token, identifier);
+  if (result.ok) return true;
+  if (result.failure.kind === "not_found") return false;
+  throw new OperationsApiError(result.failure.kind);
+}
 
 export function notificationDefinitionQueryOptions(
   token: string | null,

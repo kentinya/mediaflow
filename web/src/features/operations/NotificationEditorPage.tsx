@@ -58,6 +58,7 @@ import {
   NotificationCardStatus,
   NotificationDiscardConfirmation,
   NotificationSaveReview,
+  NotificationSaveChecked,
   NOTIFICATION_SAVE_REVIEW_CHECK_ID,
   notificationSaveConflictFeedback,
   type NotificationSaveReviewState,
@@ -139,6 +140,7 @@ export function NotificationEditorPage() {
   const [checkRequired, setCheckRequired] = useState(false);
   const [saveReview, setSaveReview] =
     useState<NotificationSaveReviewState>(null);
+  const [saveChecked, setSaveChecked] = useState(false);
   const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -604,9 +606,13 @@ export function NotificationEditorPage() {
       setCheckRequired(false);
       setSaveReview(null);
       setError(null);
-      setDraftNotice(
-        `已核对当前配置（版本 ${checked.revisionVersion}）。确认后可明确保存。`,
-      );
+      if (saveReview !== null) {
+        setSaveChecked(true);
+      } else {
+        setDraftNotice(
+          `已核对当前配置（版本 ${checked.revisionVersion}）。确认后可明确保存。`,
+        );
+      }
     } catch {
       report(
         "暂无法核对",
@@ -635,6 +641,7 @@ export function NotificationEditorPage() {
       return;
     }
     if (!dirty) return;
+    setSaveChecked(false);
     setShowIssues(true);
     setTouched(new Set(ALL_FORM_FIELDS));
     if (issues.length > 0) {
@@ -1101,6 +1108,9 @@ export function NotificationEditorPage() {
             checking={checking}
             onDismiss={() => setSaveReview("dismissed")}
           />
+        )}
+        {saveChecked && (
+          <NotificationSaveChecked saveButtonId={SAVE_BUTTON_ID} />
         )}
       </NotificationCard>
       <NotificationDiscardConfirmation guard={guard} />

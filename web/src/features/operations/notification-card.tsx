@@ -13,7 +13,14 @@
  * - a deliberate navigation after a known command result bypasses the guard.
  */
 
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import {
   ModalCardShell,
   useModalCardExit,
@@ -87,6 +94,38 @@ export function NotificationSaveReview({
         ×
       </button>
     </div>
+  );
+}
+
+export function NotificationSaveChecked({
+  saveButtonId,
+  identifierId,
+}: {
+  readonly saveButtonId: string;
+  readonly identifierId?: string;
+}) {
+  const [visible, setVisible] = useState(true);
+  useLayoutEffect(() => {
+    const save = document.getElementById(saveButtonId);
+    if (save instanceof HTMLButtonElement && !save.disabled) {
+      save.focus({ preventScroll: true });
+    } else if (identifierId !== undefined) {
+      document.getElementById(identifierId)?.focus();
+    }
+  }, [saveButtonId, identifierId]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(false), 4_000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (!visible) return null;
+  return createPortal(
+    <div className="mf-storage-success-feedback mf-notification-outcome">
+      <div className="mf-storage-success-toast" role="status">
+        <span aria-hidden="true">✓</span>
+        <span>已核对当前配置</span>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
