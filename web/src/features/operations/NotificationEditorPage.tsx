@@ -801,6 +801,7 @@ export function NotificationEditorPage() {
         hidden={guard.formHidden}
         inert={guard.formInert}
         busy={busy}
+        savePending={locked}
         title={editable ? "编辑定义" : title}
         accessibleName={title}
         titleId={titleId}

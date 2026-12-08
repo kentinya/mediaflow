@@ -377,6 +377,7 @@ export interface NotificationCardProps {
   readonly layerRef: ReturnType<typeof useModalLayer>["layerRef"];
   readonly closing: boolean;
   readonly busy: boolean;
+  readonly savePending?: boolean;
   readonly title: string;
   readonly titleId: string;
   readonly accessibleName?: string;
@@ -469,6 +470,7 @@ export function NotificationCard({
   layerRef,
   closing,
   busy,
+  savePending = false,
   title,
   titleId,
   accessibleName,
@@ -487,6 +489,22 @@ export function NotificationCard({
   const phase = opening?.phase ?? "ready";
   useNotificationOpeningFocus(layerRef, phase);
   useSilentOpeningEscape(phase, onRequestClose);
+  useLayoutEffect(() => {
+    if (!savePending) return;
+    const holdTab = (event: KeyboardEvent) => {
+      if (
+        event.key === "Tab" &&
+        event.target instanceof Node &&
+        layerRef.current?.contains(event.target)
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    // Run before the shared modal's document-level Tab loop.
+    window.addEventListener("keydown", holdTab, true);
+    return () => window.removeEventListener("keydown", holdTab, true);
+  }, [layerRef, savePending]);
   if (phase === "reading") return null;
   const compact = phase !== "ready";
   const classes = [

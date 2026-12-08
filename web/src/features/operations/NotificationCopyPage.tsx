@@ -689,6 +689,7 @@ export function NotificationCopyPage() {
         hidden={guard.formHidden}
         inert={guard.formInert}
         busy={busy}
+        savePending={locked}
         title="复制 Webhook"
         titleId={titleId}
         accessibleName={`复制 Webhook ${webhookId}`}

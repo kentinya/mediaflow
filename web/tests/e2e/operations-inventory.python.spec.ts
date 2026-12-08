@@ -9417,6 +9417,10 @@ for (const { mode, dropReply } of [
     await expect(card.getByText(message, { exact: true })).toBeInViewport({
       ratio: 1,
     });
+    await page.keyboard.press("Shift+Tab");
+    await expect(summary).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(timeout).toBeFocused();
     await page.screenshot({
       path: testInfo.outputPath(`${mode}-timeout-field.png`),
       animations: "disabled",
@@ -9719,14 +9723,33 @@ for (const scheme of ["dark", "light"] as const) {
           await summary.press("Space");
         }
         const readMotion = await watchWebhookSave(card);
-        await save.press("Enter");
         if (slow) {
+          for (
+            let tab = 0;
+            tab < 20 &&
+            !(await save.evaluate(
+              (button) => document.activeElement === button,
+            ));
+            tab += 1
+          ) {
+            await page.keyboard.press("Tab");
+          }
+          await expect(save).toBeFocused();
+          await page.keyboard.press("Enter");
+          for (const key of ["Tab", "Shift+Tab"]) {
+            await page.keyboard.press(key);
+            await expect(save).toBeFocused();
+          }
           await page.keyboard.press("Enter");
           const waiting = footer.getByRole("button", {
             name: "正在保存",
             exact: true,
           });
           await expect(waiting).toBeFocused();
+          for (const key of ["Tab", "Shift+Tab"]) {
+            await page.keyboard.press(key);
+            await expect(waiting).toBeFocused();
+          }
           await page.keyboard.press("Space");
           await expect(cancel).toBeDisabled();
           await expect(card.getByLabel("HTTPS 接收地址")).toBeDisabled();
@@ -9736,6 +9759,8 @@ for (const scheme of ["dark", "light"] as const) {
           await page.screenshot({
             path: testInfo.outputPath(`${mode}-waiting.png`),
           });
+        } else {
+          await save.press("Enter");
         }
         await expect(card).toHaveCount(0);
         const motion = await readMotion();

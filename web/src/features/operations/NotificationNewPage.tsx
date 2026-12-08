@@ -671,6 +671,7 @@ export function NotificationNewPage() {
         hidden={guard.formHidden}
         inert={guard.formInert}
         busy={busy}
+        savePending={locked}
         title={title}
         titleId={titleId}
         closeDisabled={busy}
