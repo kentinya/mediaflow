@@ -54,6 +54,11 @@ export const notificationSaveConflictFeedback: NotificationSaveReviewFeedback =
     message: "输入已保留。请先核对当前配置。",
   };
 
+export const notificationSaveSignInFeedback: NotificationSaveReviewFeedback = {
+  title: "已重新登录",
+  message: "输入已保留，未重发。核对后可再次保存。",
+};
+
 export function NotificationSaveReview({
   feedback,
   checking,

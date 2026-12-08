@@ -63,6 +63,7 @@ import {
   NotificationSaveChecked,
   NOTIFICATION_SAVE_REVIEW_CHECK_ID,
   notificationSaveConflictFeedback,
+  notificationSaveSignInFeedback,
   type NotificationSaveReviewState,
   useLastSuccessfulRead,
   useNotificationCardGuard,
@@ -284,7 +285,11 @@ export function NotificationCopyPage() {
     }
     checkedSource.current = retainedSource;
     setCheckRequired(true);
-    setDraftNotice("已恢复未保存的输入。请先核对当前配置。");
+    if (draft.checkAfterSignIn) {
+      setSaveReview(notificationSaveSignInFeedback);
+    } else {
+      setDraftNotice("已恢复未保存的输入。请先核对当前配置。");
+    }
   }, [active, applyScope, baseline, principalId, sourceValues]);
   /* eslint-enable react-hooks/set-state-in-effect */
 

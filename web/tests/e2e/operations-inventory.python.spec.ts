@@ -9247,77 +9247,219 @@ for (const mode of ["edit", "copy"] as const) {
   });
 }
 
-for (const mode of ["new", "edit", "copy"] as const) {
-  test(`[Task65.2] a real 401 returns ${mode} through formal sign-in and requires explicit review`, async ({
+for (const { mode, change } of [
+  { mode: "new", change: null },
+  { mode: "edit", change: null },
+  { mode: "copy", change: null },
+  { mode: "new", change: "identifier" },
+  { mode: "copy", change: "source" },
+] as const) {
+  test(`[Task65.2] a real 401 returns ${mode} through formal sign-in and requires explicit review${change ? ` after a concurrent ${change} change` : ""}`, async ({
     page,
     request,
-  }) => {
-    const id = `relogin-${mode}`;
+  }, testInfo) => {
+    const id = `relogin-${mode}${change ? `-${change}` : ""}`;
     const baseline = (await activeWebhooks(request)).activeConfiguration;
     const active =
       mode === "new" ? baseline : await publishWebhook(request, baseline, id);
-    const path = `${webhookObjects(active)}${mode === "new" ? "" : `/${id}${mode === "copy" ? "/copy" : ""}`}`;
+    const writePath = (revision: WebhookBaseline) =>
+      `${webhookObjects(revision)}${mode === "new" ? "" : `/${id}${mode === "copy" ? "/copy" : ""}`}`;
     const method = mode === "edit" ? "PUT" : "POST";
     const target = mode === "copy" ? `${id}-reviewed` : id;
     const receiver = `https://example.invalid/hooks/${target}-input`;
     const calls = recordApiCalls(page);
+    await page.setViewportSize({ width: 390, height: 520 });
     await openWebhooks(page);
+    const opener = webhookRow(page, id).getByRole("link", {
+      name: mode === "edit" ? "编辑定义" : "复制",
+      exact: true,
+    });
     if (mode === "new") {
       await openNewWebhook(page, id);
     } else {
-      await webhookRow(page, id)
-        .getByRole("link", {
-          name: mode === "edit" ? "编辑定义" : "复制",
-          exact: true,
-        })
-        .click();
+      await opener.click();
     }
     const title =
       mode === "new"
         ? "新建 Webhook"
         : `${mode === "edit" ? "编辑" : "复制"} Webhook ${id}`;
     const card = page.getByRole("dialog", { name: title });
-    if (mode === "copy") await card.getByLabel("标识符").fill(target);
-    await card.getByLabel("HTTPS 接收地址").fill(receiver);
+    const identifier = card.getByLabel("标识符");
+    const url = card.getByLabel("HTTPS 接收地址");
+    const attempts = card.getByLabel("最大尝试次数");
+    const advanced = card.locator("summary").filter({ hasText: "超时与重试" });
+    const lastRetryField = card.getByLabel("最大重试间隔（秒）");
+    if (mode === "copy") await identifier.fill(target);
+    await url.fill(receiver);
+    await advanced.click();
+    await attempts.fill("7");
+    await lastRetryField.scrollIntoViewIfNeeded();
+    expect(await webhookFormScrollTop(card)).toBeGreaterThan(0);
     const signOut = await page.request.post("/api/auth/logout", {
       headers: { Origin: new URL(page.url()).origin },
       data: {},
     });
     expect(signOut.status()).toBe(200);
 
-    const reply = () =>
+    const reply = (revision: WebhookBaseline) =>
       page.waitForResponse(
         (response) =>
-          new URL(response.url()).pathname === path &&
+          new URL(response.url()).pathname === writePath(revision) &&
           response.request().method() === method,
       );
-    const denied = reply();
-    await card.getByRole("button", { name: "保存", exact: true }).click();
+    const save = card.getByRole("button", { name: "保存", exact: true });
+    const denied = reply(active);
+    await save.click();
     expect((await denied).status()).toBe(401);
     await expect(page.getByLabel("账号", { exact: true })).toBeVisible();
+    let checked = active;
+    if (change === "identifier") {
+      checked = await publishWebhook(request, active, target);
+    } else if (change === "source") {
+      const enabled = await request.post(
+        `${webhookObjects(active)}/${id}/enable`,
+        {
+          headers: WEBHOOK_ADMIN,
+          data: { expectedVersion: active.version },
+        },
+      );
+      expect(enabled.status()).toBe(200);
+    }
     await submitSignIn(page, accountForToken(ADMIN_TOKEN));
-    await expect(card.getByLabel("标识符")).toHaveValue(target);
-    await expect(card.getByLabel("HTTPS 接收地址")).toHaveValue(receiver);
-    const save = card.getByRole("button", { name: "保存", exact: true });
+    await expect(identifier).toHaveValue(target);
+    await expect(url).toHaveValue(receiver);
+    await advanced.click();
+    await expect(attempts).toHaveValue("7");
+    await lastRetryField.scrollIntoViewIfNeeded();
+    const viewport = card.locator(".mf-notification-form-scroll");
+    const readScroll = () =>
+      viewport.evaluate((element) => ({
+        top: element.scrollTop,
+        height: element.clientHeight,
+        content: element.scrollHeight,
+      }));
+    const beforeScroll = await readScroll();
+    expect(beforeScroll.top).toBeGreaterThan(0);
+
+    const restored = card.getByRole("alert").filter({ hasText: "已重新登录" });
+    const close = restored.getByRole("button", { name: "关闭提示" });
+    const check = card.getByRole("button", {
+      name: "核对当前配置",
+      exact: true,
+    });
+    await expect(restored).toBeInViewport({ ratio: 1 });
     await expect(save).toBeDisabled();
-    await card
-      .getByRole("button", { name: "核对当前配置", exact: true })
-      .click();
-    await expect(save).toBeEnabled();
+    await close.press("Enter");
+    await expect(check).toBeFocused();
+    const beforeCheck = calls.length;
+    const readPath = mode === "new" ? WEBHOOK_LIST : `${WEBHOOK_LIST}/${id}`;
+    const refreshed = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === readPath &&
+        response.request().method() === "GET",
+    );
+    await page.keyboard.press("Enter");
+    expect((await refreshed).status()).toBe(200);
+    const notice = page.getByText("已核对当前配置", { exact: true });
+    if (change === "source") {
+      const refusal = card
+        .getByRole("alert")
+        .filter({ hasText: "当前配置已被修改" });
+      await expect(
+        refusal.getByText(/复制源已变化.*从清单重新打开/),
+      ).toBeInViewport({
+        ratio: 1,
+      });
+      await expect(
+        refusal.getByRole("button", { name: "关闭提示" }),
+      ).toBeFocused();
+      await expect(save).toBeDisabled();
+      await expect(notice).toHaveCount(0);
+      expect(await readScroll()).toEqual(beforeScroll);
+    } else {
+      await expect(notice).toBeInViewport({ ratio: 1 });
+      const bounds = await notice.boundingBox();
+      expect(bounds!.y).toBeLessThan(48);
+      expect(bounds!.x).toBeGreaterThan(page.viewportSize()!.width / 2);
+      await expect(check).toHaveCount(0);
+      if (change === "identifier") {
+        await expect(save).toBeDisabled();
+        await expect(identifier).toBeFocused();
+        await expect(identifier).toBeInViewport({ ratio: 1 });
+        await expect(identifier).toHaveAttribute("aria-invalid", "true");
+        await expect(card.getByText(/标识符已被占用/)).toBeInViewport({
+          ratio: 1,
+        });
+      } else {
+        await expect(save).toBeEnabled();
+        await expect(save).toBeFocused();
+        const afterScroll = await readScroll();
+        expect(afterScroll.content).toBe(beforeScroll.content);
+        // Removing the check button can unwrap the footer and let the body
+        // show more of the form. Only that native limit may clamp the offset.
+        expect(afterScroll.top).toBe(
+          Math.min(beforeScroll.top, afterScroll.content - afterScroll.height),
+        );
+        await expect(attempts).toBeInViewport({ ratio: 1 });
+      }
+    }
+    await expect(restored).toHaveCount(0);
+    await expect(attempts).toHaveValue("7");
+    await expect(identifier).toHaveValue(target);
+    await expect(url).toHaveValue(receiver);
     expect(
-      calls.filter((call) => call.path === path && call.method === method),
+      calls.slice(beforeCheck).filter((call) => call.method !== "GET"),
+    ).toEqual([]);
+    expect(
+      calls.filter(
+        (call) => call.path === writePath(active) && call.method === method,
+      ),
     ).toHaveLength(1);
     expect(
       calls.filter((call) => call.path === "/api/system/settings/reconcile"),
     ).toHaveLength(0);
-    const accepted = reply();
-    await save.click();
-    expect((await accepted).status()).toBe(200);
+    await page.screenshot({
+      path: testInfo.outputPath(
+        `401-${mode}${change ? `-${change}` : ""}-checked.png`,
+      ),
+      animations: "disabled",
+    });
+
+    if (change === "source") {
+      await card.getByRole("button", { name: "取消", exact: true }).click();
+      await page
+        .getByRole("button", { name: "放弃并关闭", exact: true })
+        .click();
+      await opener.click();
+      await expect(url).toHaveValue(`https://example.invalid/hooks/${id}`);
+      await expect(save).toBeEnabled();
+      expect(
+        calls.slice(beforeCheck).filter((call) => call.method !== "GET"),
+      ).toEqual([]);
+      return;
+    }
+
+    const savedId = change === "identifier" ? `${target}-corrected` : target;
+    const accepted = reply(checked);
+    if (change === "identifier") {
+      await identifier.fill(savedId);
+      await expect(save).toBeEnabled();
+      await save.press("Enter");
+    } else {
+      await page.keyboard.press("Enter");
+    }
+    const saved = await accepted;
+    expect(saved.status()).toBe(200);
+    expect(saved.request().postDataJSON()).toMatchObject({
+      expectedVersion: checked.version,
+      object: { id: savedId, maxAttempts: 7, url: receiver },
+    });
     await expect(card).toHaveCount(0);
-    await expect(webhookRow(page, target)).toContainText(receiver);
+    await expect(notice).toHaveCount(0);
+    await expect(webhookRow(page, savedId)).toContainText(receiver);
     expect(
-      calls.filter((call) => call.path === path && call.method === method),
-    ).toHaveLength(2);
+      calls.slice(beforeCheck).filter((call) => call.method !== "GET"),
+    ).toEqual([expect.objectContaining({ method, path: writePath(checked) })]);
   });
 }
 

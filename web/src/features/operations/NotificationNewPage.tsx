@@ -62,6 +62,7 @@ import {
   NotificationSaveChecked,
   NOTIFICATION_SAVE_REVIEW_CHECK_ID,
   notificationSaveConflictFeedback,
+  notificationSaveSignInFeedback,
   type NotificationSaveReviewState,
   useLastSuccessfulRead,
   useNotificationCardGuard,
@@ -353,11 +354,15 @@ export function NotificationNewPage() {
       activeConfiguration.revisionId === draft.revisionId &&
       activeConfiguration.version === draft.version;
     setCheckRequired(!matches || draft.checkAfterSignIn === true);
-    setDraftNotice(
-      matches && !draft.checkAfterSignIn
-        ? "已恢复未保存的输入。"
-        : "已恢复未保存的输入。请先核对当前配置。",
-    );
+    if (draft.checkAfterSignIn) {
+      setSaveReview(notificationSaveSignInFeedback);
+    } else {
+      setDraftNotice(
+        matches
+          ? "已恢复未保存的输入。"
+          : "已恢复未保存的输入。请先核对当前配置。",
+      );
+    }
   }, [activeConfiguration, filledDraft, principalId]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
