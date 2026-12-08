@@ -15,7 +15,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
-  copyWebhookDefinition,
   fetchNotificationDefinition,
   setWebhookDefinitionEnabled,
   testWebhookDefinition,
@@ -264,19 +263,12 @@ export function NotificationDetailPage() {
 
   const definitionMutation = useMutation({
     mutationFn: (input: {
-      kind: "copy" | "enable" | "disable";
+      kind: "enable" | "disable";
       expectedVersion: number;
     }) => {
       const revisionId = definition?.activeConfiguration?.revisionId ?? null;
       if (revisionId === null) {
         return Promise.reject(new Error("no published definition"));
-      }
-      if (input.kind === "copy") {
-        return copyWebhookDefinition(token, {
-          revisionId,
-          webhookId,
-          expectedVersion: input.expectedVersion,
-        });
       }
       return setWebhookDefinitionEnabled(token, {
         revisionId,
@@ -299,20 +291,12 @@ export function NotificationDetailPage() {
         queryKey: [notificationListQueryKey],
       });
       if (result.ok) {
-        if (input.kind === "copy") {
-          guard.guardNavigation(() =>
-            navigate({
-              to: "/operations/notifications/webhooks/$webhookId",
-              params: { webhookId: result.model.id },
-            }),
-          );
-        }
         return;
       }
       if (isUnknownCommandResult(result.status, result.code)) {
         setError(
           unknownCommandMessage(
-            `${input.kind === "copy" ? "复制" : input.kind === "enable" ? "启用" : "停用"}可能已经写入定义`,
+            `${input.kind === "enable" ? "启用" : "停用"}可能已经写入定义`,
           ),
         );
         return;
@@ -328,7 +312,7 @@ export function NotificationDetailPage() {
       setError(
         result.status === 409
           ? "定义在动作执行前已经变化。重新读取定义后再试；服务端保留了胜出的版本。"
-          : `${input.kind === "copy" ? "复制" : input.kind === "enable" ? "启用" : "停用"}动作没有执行（${result.code}）。重新读取当前持久状态后再试；系统没有自动重试。`,
+          : `${input.kind === "enable" ? "启用" : "停用"}动作没有执行（${result.code}）。重新读取当前持久状态后再试；系统没有自动重试。`,
       );
     },
   });
@@ -611,7 +595,7 @@ export function NotificationDetailPage() {
             <section className="mf-notification-form-section">
               <h3>定义内动作</h3>
               <p className="mf-notification-field-help">
-                复制、启用和停用会直接校验并发布为新的生效配置快照；失败时当前
+                复制会打开可编辑的副本表单，只有明确保存才发布一个停用副本；启用和停用会直接校验并发布为新的生效配置快照。失败时当前
                 Active 保持不变。
               </p>
               <div className="mf-notification-actions">
@@ -623,19 +607,16 @@ export function NotificationDetailPage() {
                     definition.actions.copy.reason,
                     "当前不能复制定义",
                   )}
-                  onClick={() => {
-                    if (
-                      active?.version !== null &&
-                      active?.version !== undefined
-                    ) {
-                      definitionMutation.mutate({
-                        kind: "copy",
-                        expectedVersion: active.version,
-                      });
-                    }
-                  }}
+                  onClick={() =>
+                    guard.guardNavigation(() =>
+                      navigate({
+                        to: "/operations/notifications/copy/$webhookId",
+                        params: { webhookId },
+                      }),
+                    )
+                  }
                 >
-                  {definitionMutation.isPending ? "正在执行…" : "复制定义"}
+                  复制定义
                 </Button>
                 <Button
                   type="button"

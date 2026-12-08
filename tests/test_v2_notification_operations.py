@@ -1243,6 +1243,164 @@ class WebhookDirectPublicationTests(unittest.TestCase):
                 harness.close()
 
 
+class WebhookCopyFormTests(unittest.TestCase):
+    """The editable copy card publishes exactly the reviewed copy."""
+
+    def _copy(self, harness, **body):
+        active = harness.configuration.active()
+        return _request(
+            harness.api,
+            f"/api/configuration/revisions/{active.revision_id}/objects/webhooks/{WEBHOOK_ID}/copy",
+            method="POST",
+            body={"expectedVersion": active.version, **body},
+        )
+
+    @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE})
+    def test_edited_copy_publishes_only_the_new_disabled_definition(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                harness.publish_webhook(_webhook_document(id="sibling-webhook", enabled=False))
+                before = harness.configuration.active()
+                form = _webhook_document(
+                    id="reviewed-copy",
+                    url="https://example.invalid/hooks/reviewed-copy",
+                    events=["task.failed", "schedule.emitted"],
+                    maxAttempts=3,
+                )
+                status, copied = self._copy(
+                    harness,
+                    newId="reviewed-copy",
+                    object=form,
+                    submissionId="webhook-copy-submission",
+                )
+                self.assertEqual(status, 200, copied)
+                self.assertEqual(copied["object"]["id"], "reviewed-copy")
+                self.assertFalse(copied["object"]["enabled"])
+                self.assertEqual(
+                    copied["object"]["url"], "https://example.invalid/hooks/reviewed-copy"
+                )
+                self.assertEqual(copied["object"]["events"], ["task.failed", "schedule.emitted"])
+                self.assertEqual(copied["publishedFromRevisionId"], before.revision_id)
+                active = harness.configuration.active()
+                self.assertEqual(
+                    [item["id"] for item in active.document["webhooks"]],
+                    [WEBHOOK_ID, "sibling-webhook", "reviewed-copy"],
+                )
+                # Every other definition is byte-identical to the read baseline.
+                self.assertEqual(
+                    [item for item in active.document["webhooks"] if item["id"] != "reviewed-copy"],
+                    before.document["webhooks"],
+                )
+                # No delivery, Task, Storage or test request was involved.
+                self.assertEqual(harness.transport.requests, [])
+                self.assertEqual(harness.repository.list_deliveries(), ())
+                self.assertEqual(harness.repository.list_tasks(), ())
+                status, reconciled = _request(
+                    harness.api,
+                    "/api/system/settings/reconcile",
+                    query="submissionId=webhook-copy-submission",
+                )
+                self.assertEqual(status, 200, reconciled)
+                self.assertEqual(reconciled["state"], "COMMITTED")
+                self.assertEqual(reconciled["committedRevisionId"], active.revision_id)
+            finally:
+                harness.close()
+
+    @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE})
+    def test_copy_identity_and_missing_source_have_bounded_refusals(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                before = harness.configuration.active()
+                status, copied = self._copy(harness, newId="taken-copy")
+                self.assertEqual(status, 200, copied)
+                current = harness.configuration.active()
+                form = _webhook_document(id="taken-copy")
+                status, duplicate = self._copy(harness, newId="taken-copy", object=form)
+                self.assertEqual(status, 409, duplicate)
+                self.assertEqual(duplicate["error"]["code"], "webhook_id_already_exists")
+                self.assertEqual(duplicate["error"]["details"]["durableState"], "active_preserved")
+                self.assertEqual(harness.configuration.active(), current)
+
+                active = harness.configuration.active()
+                status, missing = _request(
+                    harness.api,
+                    f"/api/configuration/revisions/{active.revision_id}/objects/"
+                    "webhooks/ghost-webhook/copy",
+                    method="POST",
+                    body={
+                        "expectedVersion": active.version,
+                        "newId": "ghost-copy",
+                        "object": {**form, "id": "ghost-copy"},
+                    },
+                )
+                self.assertEqual(status, 409, missing)
+                self.assertEqual(missing["error"]["code"], "webhook_definition_not_found")
+                self.assertEqual(missing["error"]["details"]["durableState"], "active_preserved")
+                self.assertEqual(harness.configuration.active(), active)
+
+                # A stale baseline is still a conflict and publishes nothing:
+                # the form names a revision that is no longer the exact Active.
+                status, stale = _request(
+                    harness.api,
+                    f"/api/configuration/revisions/{before.revision_id}/objects/"
+                    f"webhooks/{WEBHOOK_ID}/copy",
+                    method="POST",
+                    body={
+                        "expectedVersion": before.version,
+                        "newId": "stale-copy",
+                        "object": {**form, "id": "stale-copy"},
+                    },
+                )
+                self.assertEqual(status, 409, stale)
+                self.assertEqual(stale["error"]["code"], "configuration_version_conflict")
+                self.assertEqual(harness.configuration.active(), active)
+                self.assertEqual(harness.transport.requests, [])
+            finally:
+                harness.close()
+
+    def test_copy_form_still_requires_management_permissions(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                harness.publish_webhook()
+                active = harness.configuration.active()
+                for token in (VIEWER_TOKEN, MANAGER_TOKEN, ACTIVATOR_TOKEN):
+                    status, denied = _request(
+                        harness.api,
+                        f"/api/configuration/revisions/{active.revision_id}/objects/"
+                        f"webhooks/{WEBHOOK_ID}/copy",
+                        method="POST",
+                        token=token,
+                        body={
+                            "expectedVersion": active.version,
+                            "newId": "denied-copy",
+                            "object": _webhook_document(id="denied-copy"),
+                        },
+                    )
+                    self.assertEqual(status, 403, token)
+                self.assertEqual(harness.configuration.active(), active)
+            finally:
+                harness.close()
+
+    @patch.dict(os.environ, {SECRET_ENV: SECRET_VALUE})
+    def test_compatible_copy_request_without_a_form_is_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                harness.publish_webhook()
+                # The historical body keeps working and still stores a disabled
+                # server-assembled copy.
+                status, legacy = self._copy(harness)
+                self.assertEqual(status, 200, legacy)
+                self.assertEqual(legacy["object"]["id"], f"{WEBHOOK_ID}-copy")
+                self.assertFalse(legacy["object"]["enabled"])
+                self.assertEqual(legacy["object"]["url"], "https://example.invalid/hooks/mediaflow")
+            finally:
+                harness.close()
+
+
 class DeliveryProjectionTests(unittest.TestCase):
     def prepare_enabled_webhook(self, harness: NotificationHarness) -> None:
         harness.publish_webhook()

@@ -311,7 +311,7 @@ describe("V2 Notification direct publication", () => {
       "https://example.invalid/hooks/new",
     );
     await userEvent.type(
-      view.getByLabelText("密钥环境变量引用"),
+      view.getByLabelText("密钥环境变量"),
       "MEDIAFLOW_WEBHOOK_SECRET",
     );
     const eventOptions = view.getAllByRole("checkbox");
@@ -523,7 +523,7 @@ describe("V2 Notification direct publication", () => {
       "https://example.invalid/hooks/new",
     );
     await userEvent.type(
-      view.getByLabelText("密钥环境变量引用"),
+      view.getByLabelText("密钥环境变量"),
       "MEDIAFLOW_WEBHOOK_SECRET",
     );
     await userEvent.click(view.getAllByRole("checkbox")[0]);
@@ -624,7 +624,7 @@ describe("V2 Notification direct publication", () => {
       "https://example.invalid/hooks/new",
     );
     await userEvent.type(
-      view.getByLabelText("密钥环境变量引用"),
+      view.getByLabelText("密钥环境变量"),
       "MEDIAFLOW_WEBHOOK_SECRET",
     );
     await userEvent.click(view.getAllByRole("checkbox")[0]);
@@ -783,7 +783,7 @@ describe("V2 Notification direct publication", () => {
     renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
     const view = within(await dialog());
     await userEvent.click(
-      await view.findByText("超时与重试", { selector: "summary" }),
+      await view.findByText("超时与重试", { selector: "summary span" }),
     );
     const attempts = await view.findByLabelText("最大尝试次数");
     await userEvent.clear(attempts);
@@ -891,7 +891,7 @@ describe("V2 Notification direct publication", () => {
       "https://example.invalid/hooks/new",
     );
     await userEvent.type(
-      view.getByLabelText("密钥环境变量引用"),
+      view.getByLabelText("密钥环境变量"),
       "MEDIAFLOW_WEBHOOK_SECRET",
     );
     await userEvent.click(view.getAllByRole("checkbox")[0]);
@@ -963,6 +963,282 @@ describe("V2 Notification direct publication", () => {
     expect(await screen.findByText("还没有 Webhook 定义。")).toBeVisible();
     expect(screen.queryByRole("link", { name: "新建 Webhook" })).toBeNull();
     expect(screen.queryByRole("button", { name: /草稿/ })).toBeNull();
+  });
+});
+
+describe("[Task65.2] Webhook form publication", () => {
+  function copyMutationBody(calls: readonly Call[]) {
+    return calls.find(
+      (call) =>
+        call.method === "POST" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}/copy`),
+    );
+  }
+
+  it("opens an editable copy prefilled from the source and writes only on save", async () => {
+    let publishes = 0;
+    const { calls } = recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}/copy`)
+      ) {
+        publishes += 1;
+        return jsonResponse({
+          revisionId: "revision-active-2",
+          version: 4,
+          publishedFromRevisionId: ACTIVE_REVISION,
+          publishedFromVersion: 3,
+          object: {
+            ...webhookDocument({ id: "copied-webhook", enabled: false }),
+          },
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/copy/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    // The copy starts from the source settings, a fresh editable identity and
+    // the fixed disabled state; opening it wrote nothing.
+    expect(await view.findByLabelText("标识符")).toHaveValue(
+      `${WEBHOOK_ID}-copy`,
+    );
+    expect(view.getByLabelText("HTTPS 接收地址")).toHaveValue(
+      "https://example.invalid/hooks/mediaflow",
+    );
+    expect(
+      view.getByRole("switch", { name: "启用 Webhook" }),
+    ).not.toBeChecked();
+    expect(view.getByRole("switch", { name: "启用 Webhook" })).toBeDisabled();
+    expect(publishes).toBe(0);
+    expect(view.queryByRole("button", { name: "发送签名测试" })).toBeNull();
+
+    await userEvent.clear(view.getByLabelText("标识符"));
+    await userEvent.type(view.getByLabelText("标识符"), "copied-webhook");
+    await userEvent.type(view.getByLabelText("HTTPS 接收地址"), "-copied");
+    const published = view.getByRole("button", { name: "保存" });
+    await waitFor(() => expect(published).toBeEnabled());
+    await userEvent.click(published);
+    await waitFor(() => expect(publishes).toBe(1));
+    const write = copyMutationBody(calls);
+    expect(write?.body).toMatchObject({
+      expectedVersion: 3,
+      newId: "copied-webhook",
+      object: {
+        id: "copied-webhook",
+        enabled: false,
+        url: "https://example.invalid/hooks/mediaflow-copied",
+      },
+    });
+    expect(write?.body).not.toHaveProperty("testEvidenceId");
+  });
+
+  it("cancels an edited copy without writing", async () => {
+    const { calls } = recordingFetch();
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/copy/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.clear(await view.findByLabelText("标识符"));
+    await userEvent.type(view.getByLabelText("标识符"), "unwritten-copy");
+    await userEvent.click(view.getByRole("button", { name: "取消" }));
+    const discard = await screen.findByRole("alertdialog", {
+      name: "放弃未保存的修改？",
+    });
+    await userEvent.click(
+      within(discard).getByRole("button", { name: "放弃并关闭" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+  });
+
+  it("keeps the input and names the existing identifier on a duplicate refusal", async () => {
+    let publishes = 0;
+    recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}/copy`)
+      ) {
+        publishes += 1;
+        return jsonResponse(
+          {
+            error: {
+              code: "webhook_id_already_exists",
+              details: {
+                field: "id",
+                durableState: "active_preserved",
+                nextAction: "请更换标识符，再保存。",
+              },
+            },
+          },
+          409,
+        );
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/copy/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.clear(await view.findByLabelText("标识符"));
+    await userEvent.type(view.getByLabelText("标识符"), "taken-copy");
+    const save = view.getByRole("button", { name: "保存" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(
+        view.getByText("此标识符已存在，请换一个后保存。输入已保留。"),
+      ).toBeInTheDocument(),
+    );
+    expect(view.getAllByText("本次未保存").length).toBeGreaterThan(0);
+    expect(view.getByLabelText("标识符")).toHaveValue("taken-copy");
+    expect(publishes).toBe(1);
+  });
+
+  it("holds the copy until the operator checks a changed Active", async () => {
+    let publishes = 0;
+    const { calls } = recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}/copy`)
+      ) {
+        publishes += 1;
+        return jsonResponse(
+          {
+            error: {
+              code: "configuration_version_conflict",
+              details: { currentVersion: 4, durableState: "active_preserved" },
+            },
+          },
+          409,
+        );
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/copy/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.clear(await view.findByLabelText("标识符"));
+    await userEvent.type(view.getByLabelText("标识符"), "conflicted-copy");
+    const save = view.getByRole("button", { name: "保存" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    expect(
+      await view.findByText(/输入已保留。请先核对当前配置/),
+    ).toBeInTheDocument();
+    // The input survives and the same write is not repeated automatically.
+    expect(view.getByLabelText("标识符")).toHaveValue("conflicted-copy");
+    await waitFor(() =>
+      expect(view.getByRole("button", { name: "保存" })).toBeDisabled(),
+    );
+    expect(view.getByRole("button", { name: "核对当前配置" })).toBeEnabled();
+    expect(publishes).toBe(1);
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+  });
+
+  it("closes with the timeout statement when the copy never settles", async () => {
+    let publishes = 0;
+    recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}/copy`)
+      ) {
+        publishes += 1;
+        return new Promise<Response>(() => {});
+      }
+      if (
+        call.method === "GET" &&
+        call.url.startsWith("/api/system/settings/reconcile")
+      ) {
+        return jsonResponse({ state: "UNRESOLVED", committed: false });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/copy/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.clear(await view.findByLabelText("标识符"));
+    await userEvent.type(view.getByLabelText("标识符"), "slow-copy");
+    const save = view.getByRole("button", { name: "保存" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), {
+      timeout: 10_000,
+    });
+    expect(publishes).toBe(1);
+    expect(
+      screen.getByText("操作超时，请以实际页面为准", { exact: true }),
+    ).toBeVisible();
+  }, 15_000);
+
+  it("closes with 本次未保存 when the copy source was removed", async () => {
+    recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}/copy`)
+      ) {
+        return jsonResponse(
+          {
+            error: {
+              code: "webhook_definition_not_found",
+              details: { durableState: "active_preserved" },
+            },
+          },
+          409,
+        );
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/copy/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.clear(await view.findByLabelText("标识符"));
+    await userEvent.type(view.getByLabelText("标识符"), "orphan-copy");
+    const save = view.getByRole("button", { name: "保存" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      screen.getByText(`复制源「${WEBHOOK_ID}」已被移除，本次未保存。`, {
+        exact: true,
+      }),
+    ).toBeVisible();
+  });
+
+  it("reads only the request's own evidence when the copy reply is lost", async () => {
+    let publishes = 0;
+    let reconcileReads = 0;
+    recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}/copy`)
+      ) {
+        publishes += 1;
+        throw new TypeError("response lost after commit");
+      }
+      if (
+        call.method === "GET" &&
+        call.url.startsWith("/api/system/settings/reconcile")
+      ) {
+        reconcileReads += 1;
+        return jsonResponse({
+          state: "COMMITTED",
+          committed: true,
+          submissionId: "copy-lost",
+          committedRevisionId: "revision-active-2",
+          committedRevisionVersion: 4,
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/copy/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.clear(await view.findByLabelText("标识符"));
+    await userEvent.type(view.getByLabelText("标识符"), "verified-copy");
+    const save = view.getByRole("button", { name: "保存" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    await waitFor(() => expect(reconcileReads).toBeGreaterThanOrEqual(1));
+    expect(publishes).toBe(1);
   });
 });
 

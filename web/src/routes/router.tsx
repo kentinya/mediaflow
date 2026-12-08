@@ -29,6 +29,7 @@ import { NotificationListPage } from "../features/operations/NotificationListPag
 import { NotificationNewPage } from "../features/operations/NotificationNewPage";
 import { NotificationDetailPage } from "../features/operations/NotificationDetailPage";
 import { NotificationEditorPage } from "../features/operations/NotificationEditorPage";
+import { NotificationCopyPage } from "../features/operations/NotificationCopyPage";
 import { DeliveryListPage } from "../features/operations/DeliveryListPage";
 import { DeliveryDetailPage } from "../features/operations/DeliveryDetailPage";
 import { readOperationsDialog } from "../shared/navigation/operations-organize";
@@ -256,6 +257,17 @@ const notificationEditorRoute = createRoute({
   component: NotificationEditorPage,
 });
 
+/**
+ * The editable copy card. It is a sibling of the source's own routes because
+ * the copy has no identity until the operator saves it, while the view and
+ * edit cards address an existing definition.
+ */
+const notificationCopyRoute = createRoute({
+  getParentRoute: () => notificationListRoute,
+  path: "copy/$webhookId",
+  component: NotificationCopyPage,
+});
+
 const deliveryListRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "operations/notifications/deliveries",
@@ -311,6 +323,7 @@ const routeTree = rootRoute.addChildren([
     notificationNewRoute,
     notificationDefinitionRoute,
     notificationEditorRoute,
+    notificationCopyRoute,
   ]),
   deliveryListRoute.addChildren([deliveryDetailRoute]),
   configurationRoute,

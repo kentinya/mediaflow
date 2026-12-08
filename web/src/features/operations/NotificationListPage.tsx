@@ -13,10 +13,14 @@
  * whose card already shows the read-back.
  */
 
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useAuthToken } from "../../shared/api/auth-context";
-import { notificationListQueryOptions } from "./notification-query";
+import {
+  notificationListQueryKey,
+  notificationListQueryOptions,
+} from "./notification-query";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { RefreshControl } from "../../shared/ui/RefreshControl";
 import { NotificationWorkspaceHeader } from "./NotificationWorkspaceHeader";
@@ -29,8 +33,45 @@ import {
   secretReadinessLabel,
 } from "./notification-presentation";
 
+/** Bounded outcome markers the definition cards hand back to this list. */
+interface NotificationListSearch {
+  /** The identity the server published as a copy; its row is marked once. */
+  readonly copied?: string;
+  readonly source?: string;
+  /** A copy whose source was removed; nothing was saved. */
+  readonly copyMissing?: string;
+  /** A copy whose receipt never settled inside its window. */
+  readonly copyTimeout?: string;
+}
+
+function readListSearch(
+  search: Record<string, unknown>,
+): NotificationListSearch {
+  const text = (value: unknown): string | undefined =>
+    typeof value === "string" && value.length > 0 && value.length <= 64
+      ? value
+      : undefined;
+  return {
+    copied: text(search["copied"]),
+    source: text(search["source"]),
+    copyMissing: text(search["copyMissing"]),
+    copyTimeout: text(search["copyTimeout"]),
+  };
+}
+
 export function NotificationListPage() {
   const token = useAuthToken();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
+  const outcome = readListSearch(searchParams);
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    readonly sequence: number;
+    readonly message: string;
+    readonly tone: "status" | "warning" | "error";
+  } | null>(null);
+  const toastSequence = useRef(0);
 
   const query = useQuery(notificationListQueryOptions(token));
   // A fast or cached read presents the inventory directly instead of swapping
@@ -38,6 +79,68 @@ export function NotificationListPage() {
   const showLoadingWait = useReadReveal(
     query.data === undefined && !query.isError,
   );
+
+  // The card that just finished leaves one bounded outcome behind: a short
+  // notice, the row the server really published, and a clean URL once both were
+  // presented. The list itself is the authoritative read after the command.
+  useEffect(() => {
+    const present = (
+      message: string,
+      tone: "status" | "warning" | "error",
+      mark: string | null,
+    ) => {
+      setToast({ sequence: ++toastSequence.current, message, tone });
+      setHighlighted(mark);
+    };
+    if (outcome.copied !== undefined) {
+      present(
+        `已保存停用副本「${outcome.copied}」。`,
+        "status",
+        outcome.copied,
+      );
+    } else if (outcome.copyMissing !== undefined) {
+      present(
+        `复制源「${outcome.copyMissing}」已被移除，本次未保存。`,
+        "error",
+        null,
+      );
+    } else if (outcome.copyTimeout !== undefined) {
+      present("操作超时，请以实际页面为准", "warning", null);
+    } else {
+      return;
+    }
+    void queryClient.invalidateQueries({
+      queryKey: [notificationListQueryKey],
+    });
+    void navigate({
+      to: "/operations/notifications",
+      search: {},
+      replace: true,
+    });
+  }, [
+    navigate,
+    outcome.copied,
+    outcome.copyMissing,
+    outcome.copyTimeout,
+    queryClient,
+  ]);
+
+  // The row mark and the notice are both bounded: they name one outcome and
+  // drop away, so a later reconnect never re-presents an old receipt.
+  useEffect(() => {
+    if (highlighted === null) return undefined;
+    const element = document.getElementById(
+      `notification-definition-${highlighted}`,
+    );
+    element?.scrollIntoView({ block: "nearest" });
+    const timer = window.setTimeout(() => setHighlighted(null), 6_000);
+    return () => window.clearTimeout(timer);
+  }, [highlighted]);
+  useEffect(() => {
+    if (toast === null) return undefined;
+    const timer = window.setTimeout(() => setToast(null), 6_000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   return (
     <AuthorizedReadBoundary query={query} unavailableTitle="通知定义暂时不可用">
@@ -78,6 +181,29 @@ export function NotificationListPage() {
             id="notification-definitions-background"
             tabIndex={-1}
           >
+            {toast !== null && (
+              <div
+                className="mf-notification-outcome"
+                data-tone={toast.tone}
+                role={toast.tone === "status" ? "status" : "alert"}
+              >
+                <span
+                  className="mf-notification-outcome-mark"
+                  aria-hidden="true"
+                >
+                  {toast.tone === "status" ? "✓" : "!"}
+                </span>
+                <p>{toast.message}</p>
+                <button
+                  type="button"
+                  className="mf-notification-outcome-close"
+                  aria-label="关闭提示"
+                  onClick={() => setToast(null)}
+                >
+                  ×
+                </button>
+              </div>
+            )}
             <NotificationWorkspaceHeader section="webhooks">
               {create.available && (
                 <Link
@@ -113,7 +239,11 @@ export function NotificationListPage() {
                     const entryId = `notification-definition-${document.id}`;
                     return (
                       <li
-                        className="mf-notification-list-card"
+                        className={
+                          highlighted === document.id
+                            ? "mf-notification-list-card mf-automation-row-created"
+                            : "mf-notification-list-card"
+                        }
                         key={document.id}
                         tabIndex={-1}
                         id={entryId}
@@ -195,6 +325,28 @@ export function NotificationListPage() {
                               )}
                             >
                               编辑定义（不可用）
+                            </button>
+                          )}
+                          {item.actions.copy.available ? (
+                            <Link
+                              className="mf-button mf-button-secondary mf-card-opening-invoker"
+                              id={`notification-copy-${document.id}`}
+                              to="/operations/notifications/copy/$webhookId"
+                              params={{ webhookId: document.id }}
+                            >
+                              复制
+                            </Link>
+                          ) : (
+                            <button
+                              type="button"
+                              className="mf-button mf-button-secondary"
+                              disabled
+                              title={notificationReasonLabel(
+                                item.actions.copy.reason,
+                                "当前没有可复制的定义",
+                              )}
+                            >
+                              复制（不可用）
                             </button>
                           )}
                         </div>

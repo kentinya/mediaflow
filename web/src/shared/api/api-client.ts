@@ -6055,6 +6055,14 @@ export interface CopyWebhookDefinitionOptions {
   readonly webhookId: string;
   readonly expectedVersion: number;
   readonly newId?: string;
+  /**
+   * The reviewed copy settings. The editable copy card sends the exact values
+   * it displayed; omitting the object keeps the historical server-assembled
+   * copy request compatible.
+   */
+  readonly object?: Record<string, unknown>;
+  /** The operator request identity a lost response is reconciled by. */
+  readonly submissionId?: string;
 }
 
 /**
@@ -6081,10 +6089,18 @@ export async function copyWebhookDefinition(
   if (options.newId !== undefined && !isSafeIdentifier(options.newId)) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  const requestedNewId = options.newId ?? webhookCopyId(options.webhookId);
+  const requestedNewId =
+    options.newId ??
+    (typeof options.object?.["id"] === "string"
+      ? options.object["id"]
+      : webhookCopyId(options.webhookId));
   const body: Record<string, unknown> = {
     expectedVersion: options.expectedVersion,
     newId: requestedNewId,
+    ...(options.object === undefined ? {} : { object: options.object }),
+    ...(options.submissionId === undefined
+      ? {}
+      : { submissionId: options.submissionId }),
   };
   return submitAutomationMutation(
     token,

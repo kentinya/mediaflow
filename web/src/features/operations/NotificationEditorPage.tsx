@@ -50,6 +50,7 @@ import {
   useNotificationCardGuard,
 } from "./notification-card";
 import { useNotificationQueryOpening } from "./notification-opening";
+import { NotificationWebhookFormFields } from "./NotificationWebhookFormFields";
 import {
   newNotificationSubmissionId,
   notificationApplyScope,
@@ -79,6 +80,13 @@ const ALL_FORM_FIELDS = [
   "baseRetrySeconds",
   "maxRetrySeconds",
 ] as const;
+
+const NUMBER_FIELDS: ReadonlySet<string> = new Set([
+  "timeoutSeconds",
+  "maxAttempts",
+  "baseRetrySeconds",
+  "maxRetrySeconds",
+]);
 
 const SAVE_BUTTON_ID = "notification-edit-save";
 
@@ -116,6 +124,7 @@ export function NotificationEditorPage() {
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [savePermissionDenied, setSavePermissionDenied] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [testResult, setTestResult] = useState<{
     readonly context: string;
     readonly success: boolean;
@@ -364,6 +373,8 @@ export function NotificationEditorPage() {
           webhookId,
           baselineRevisionId: input.revisionId,
           baselineVersion: input.expectedVersion,
+          action: "edit",
+          sourceWebhookId: null,
         };
         submittedValuesRef.current = input.values;
         setPendingApply(pending);
@@ -1025,6 +1036,9 @@ export function NotificationEditorPage() {
                 setShowIssues(true);
                 setTouched(new Set(ALL_FORM_FIELDS));
                 if (issues.length > 0) {
+                  if (issues.some((issue) => NUMBER_FIELDS.has(issue.field))) {
+                    setAdvancedOpen(true);
+                  }
                   setError("请修正标有说明的字段后再保存。");
                   return;
                 }
@@ -1204,200 +1218,23 @@ export function NotificationEditorPage() {
                   </StatusBanner>
                 )}
 
-              <section className="mf-notification-form-section">
-                <h3>基本设置</h3>
-                <div className="mf-notification-form-grid">
-                  <div className="mf-notification-field mf-notification-field-full">
-                    <label htmlFor="notification-edit-url">
-                      HTTPS 接收地址
-                    </label>
-                    <input
-                      id="notification-edit-url"
-                      value={currentForm.url}
-                      disabled={activateInFlight}
-                      maxLength={2048}
-                      inputMode="url"
-                      autoCapitalize="off"
-                      spellCheck={false}
-                      aria-invalid={fieldIssue("url") !== null}
-                      onChange={(event) =>
-                        updateForm({ url: event.target.value })
-                      }
-                      onBlur={() => markTouched("url")}
-                    />
-                    <p className="mf-notification-field-help">
-                      使用 HTTPS 地址。
-                    </p>
-                    {fieldIssue("url") !== null && (
-                      <p className="mf-notification-field-error">
-                        {fieldIssue("url")}
-                      </p>
-                    )}
-                  </div>
-                  <div className="mf-notification-field mf-notification-field-full">
-                    <label htmlFor="notification-edit-secret">
-                      密钥环境变量引用
-                    </label>
-                    <input
-                      id="notification-edit-secret"
-                      value={currentForm.secretEnv}
-                      disabled={activateInFlight}
-                      maxLength={128}
-                      autoCapitalize="off"
-                      spellCheck={false}
-                      aria-invalid={fieldIssue("secretEnv") !== null}
-                      onChange={(event) =>
-                        updateForm({ secretEnv: event.target.value })
-                      }
-                      onBlur={() => markTouched("secretEnv")}
-                    />
-                    <p className="mf-notification-field-help">
-                      填写服务器上存放签名密钥的环境变量名。
-                    </p>
-                    {fieldIssue("secretEnv") !== null && (
-                      <p className="mf-notification-field-error">
-                        {fieldIssue("secretEnv")}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </section>
-
-              <section className="mf-notification-form-section">
-                <h3>事件与启用</h3>
-                <div className="mf-notification-form-grid">
-                  <fieldset className="mf-notification-field mf-notification-field-full">
-                    <legend>订阅事件</legend>
-                    <div className="mf-notification-event-options">
-                      {loadedDefinition?.supportedEvents.map((event) => (
-                        <label key={event} className="mf-notification-check">
-                          <input
-                            type="checkbox"
-                            disabled={activateInFlight}
-                            checked={currentForm.events.includes(event)}
-                            onChange={(changeEvent) => {
-                              const events = changeEvent.target.checked
-                                ? [...currentForm.events, event]
-                                : currentForm.events.filter(
-                                    (item) => item !== event,
-                                  );
-                              updateForm({ events });
-                              markTouched("events");
-                            }}
-                          />
-                          <span>{notificationEventLabel(event)}</span>
-                        </label>
-                      ))}
-                    </div>
-                    {fieldIssue("events") !== null && (
-                      <p className="mf-notification-field-error">
-                        {fieldIssue("events")}
-                      </p>
-                    )}
-                  </fieldset>
-                  <label className="mf-notification-switch">
-                    <input
-                      type="checkbox"
-                      disabled={activateInFlight}
-                      checked={currentForm.enabled}
-                      onChange={(event) =>
-                        updateForm({ enabled: event.target.checked })
-                      }
-                    />
-                    <span>
-                      <strong>启用这个 Webhook</strong>
-                    </span>
-                  </label>
-                </div>
-              </section>
-
-              <details className="mf-notification-form-section mf-notification-advanced">
-                <summary>超时与重试</summary>
-                <div className="mf-notification-form-grid">
-                  <div className="mf-notification-field">
-                    <label htmlFor="notification-edit-timeout">
-                      请求超时（秒）
-                    </label>
-                    <input
-                      id="notification-edit-timeout"
-                      value={currentForm.timeoutSeconds}
-                      disabled={activateInFlight}
-                      inputMode="decimal"
-                      aria-invalid={fieldIssue("timeoutSeconds") !== null}
-                      onChange={(event) =>
-                        updateForm({ timeoutSeconds: event.target.value })
-                      }
-                    />
-                    <p className="mf-notification-field-help">0.1–120 秒。</p>
-                    {fieldIssue("timeoutSeconds") !== null && (
-                      <p className="mf-notification-field-error">
-                        {fieldIssue("timeoutSeconds")}
-                      </p>
-                    )}
-                  </div>
-                  <div className="mf-notification-field">
-                    <label htmlFor="notification-edit-attempts">
-                      最大尝试次数
-                    </label>
-                    <input
-                      id="notification-edit-attempts"
-                      value={currentForm.maxAttempts}
-                      disabled={activateInFlight}
-                      inputMode="numeric"
-                      aria-invalid={fieldIssue("maxAttempts") !== null}
-                      onChange={(event) =>
-                        updateForm({ maxAttempts: event.target.value })
-                      }
-                    />
-                    <p className="mf-notification-field-help">1–20 次。</p>
-                    {fieldIssue("maxAttempts") !== null && (
-                      <p className="mf-notification-field-error">
-                        {fieldIssue("maxAttempts")}
-                      </p>
-                    )}
-                  </div>
-                  <div className="mf-notification-field">
-                    <label htmlFor="notification-edit-base-retry">
-                      基础重试间隔（秒）
-                    </label>
-                    <input
-                      id="notification-edit-base-retry"
-                      value={currentForm.baseRetrySeconds}
-                      disabled={activateInFlight}
-                      inputMode="decimal"
-                      aria-invalid={fieldIssue("baseRetrySeconds") !== null}
-                      onChange={(event) =>
-                        updateForm({ baseRetrySeconds: event.target.value })
-                      }
-                    />
-                    {fieldIssue("baseRetrySeconds") !== null && (
-                      <p className="mf-notification-field-error">
-                        {fieldIssue("baseRetrySeconds")}
-                      </p>
-                    )}
-                  </div>
-                  <div className="mf-notification-field">
-                    <label htmlFor="notification-edit-max-retry">
-                      最大重试间隔（秒）
-                    </label>
-                    <input
-                      id="notification-edit-max-retry"
-                      value={currentForm.maxRetrySeconds}
-                      disabled={activateInFlight}
-                      inputMode="decimal"
-                      aria-invalid={fieldIssue("maxRetrySeconds") !== null}
-                      onChange={(event) =>
-                        updateForm({ maxRetrySeconds: event.target.value })
-                      }
-                    />
-                    {fieldIssue("maxRetrySeconds") !== null && (
-                      <p className="mf-notification-field-error">
-                        {fieldIssue("maxRetrySeconds")}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </details>
+              <NotificationWebhookFormFields
+                idPrefix="notification-edit"
+                form={currentForm}
+                events={loadedDefinition?.supportedEvents ?? []}
+                locked={activateInFlight}
+                fieldIssue={fieldIssue}
+                identifier={{
+                  kind: "fixed",
+                  value: webhookId,
+                  issue: null,
+                }}
+                onChange={(patch) => updateForm(patch)}
+                onIdentifier={() => {}}
+                onTouched={(field) => markTouched(field)}
+                advancedOpen={advancedOpen}
+                onAdvanced={setAdvancedOpen}
+              />
 
               {currentForm !== null && baseline !== null && (
                 <section className="mf-notification-form-section">

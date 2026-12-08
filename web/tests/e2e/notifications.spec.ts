@@ -453,7 +453,7 @@ test("[Task63.3] the create form saves once without a signature test", async ({
   await page
     .getByLabel("HTTPS 接收地址")
     .fill("https://example.invalid/hooks/new");
-  await page.getByLabel("密钥环境变量引用").fill("MEDIAFLOW_WEBHOOK_SECRET");
+  await page.getByLabel("密钥环境变量").fill("MEDIAFLOW_WEBHOOK_SECRET");
   await page.getByRole("checkbox").first().check();
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page).toHaveURL(

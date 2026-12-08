@@ -189,6 +189,16 @@ class WebhookIdentifierInUse(ValueError):
     """The current publication baseline already contains the requested Webhook ID."""
 
 
+class WebhookDefinitionRemoved(LookupError):
+    """A copy/edit target no longer exists in the publication baseline.
+
+    The operator submitted a form that was validated against the exact Active
+    the card read. A target that has since left that baseline is a known,
+    non-mutating refusal: nothing was written and the served Active is intact.
+    It is distinct from an ordinary missing read, where no submission happened.
+    """
+
+
 class _DestinationPreviewFailure(ValueError):
     def __init__(self, category: str, message: str) -> None:
         super().__init__(message)
@@ -709,6 +719,7 @@ class ConfigurationObjectService:
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
         source_revision_id: str | None = None,
         audit_metadata: Mapping[str, object] | None = None,
+        copy_fields: Mapping[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Apply one object command and publish the transient successor directly."""
 
@@ -784,38 +795,31 @@ class ConfigurationObjectService:
             actor=actor,
         )
         try:
-            if action == "copy":
-                edited = self.copy_object(
+            try:
+                edited = self._compose_object_action(
                     draft.revision_id,
-                    kind,
-                    object_id=str(object_id),
+                    kind=kind,
+                    action=action,
+                    object_id=object_id,
+                    value=value,
+                    delete=delete,
                     new_object_id=new_object_id,
                     new_name=new_name,
                     expected_version=draft.version,
                     actor=actor,
-                )
-            elif action in {"enable", "disable"}:
-                edited = self.set_object_enabled(
-                    draft.revision_id,
-                    kind,
-                    object_id=str(object_id),
-                    enabled=action == "enable",
-                    expected_version=draft.version,
-                    actor=actor,
-                )
-            else:
-                if value is None and not delete:
-                    raise ValueError("configuration object update requires an object")
-                edited = self.mutate(
-                    draft.revision_id,
-                    kind,
-                    object_id=object_id,
-                    value=value,
-                    expected_version=draft.version,
-                    actor=actor,
-                    delete=delete,
                     audit_metadata=audit_metadata,
+                    copy_fields=copy_fields,
                 )
+            except LookupError as error:
+                if webhook and object_id is not None:
+                    # The operator submitted a form against the exact Active it
+                    # read and that Webhook left the baseline in between. No
+                    # revision was written, so this is a known refusal of this
+                    # request, not a failed or missing read.
+                    raise WebhookDefinitionRemoved(
+                        f"Webhook {object_id!r} is no longer in the current Active configuration"
+                    ) from error
+                raise
             validated = self._managed.validate(edited.revision_id, actor=actor)
             if validated.status is not ManagedConfigurationStatus.VALIDATED:
                 detail = "; ".join(validated.validation_errors) or "validation failed"
@@ -845,6 +849,62 @@ class ConfigurationObjectService:
             return published
         finally:
             self._managed.release_transient_revision(draft.revision_id)
+
+    def _compose_object_action(
+        self,
+        revision_id: str,
+        *,
+        kind: ConfigurationObjectKind,
+        action: str,
+        object_id: str | None,
+        value: Mapping[str, object] | None,
+        delete: bool,
+        new_object_id: str | None,
+        new_name: str | None,
+        expected_version: int,
+        actor: str,
+        audit_metadata: Mapping[str, object] | None,
+        copy_fields: Mapping[str, object] | None,
+    ) -> ManagedConfigurationRevision:
+        """Apply this command's one object change to the transient candidate."""
+
+        if action == "copy":
+            if object_id is None:
+                raise ValueError("configuration object copy requires a source id")
+            return self.copy_object(
+                revision_id,
+                kind,
+                object_id=object_id,
+                new_object_id=new_object_id,
+                new_name=new_name,
+                expected_version=expected_version,
+                actor=actor,
+                form_value=copy_fields,
+                audit_metadata=audit_metadata,
+            )
+        if action in {"enable", "disable"}:
+            if object_id is None:
+                raise ValueError(f"configuration object {action} requires an object id")
+            return self.set_object_enabled(
+                revision_id,
+                kind,
+                object_id=object_id,
+                enabled=action == "enable",
+                expected_version=expected_version,
+                actor=actor,
+            )
+        if value is None and not delete:
+            raise ValueError("configuration object update requires an object")
+        return self.mutate(
+            revision_id,
+            kind,
+            object_id=object_id,
+            value=value,
+            expected_version=expected_version,
+            actor=actor,
+            delete=delete,
+            audit_metadata=audit_metadata,
+        )
 
     def save_resource_library(
         self,
@@ -3171,6 +3231,43 @@ class ConfigurationObjectService:
         candidate["events"] = [event.value for event in accepted.events]
         return candidate
 
+    def publish_webhook_copy(
+        self,
+        *,
+        source_id: str,
+        copy_id: str | None,
+        value: Mapping[str, object],
+        expected_version: int,
+        actor: str,
+        source_revision_id: str,
+        before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
+        audit_metadata: Mapping[str, object] | None = None,
+    ) -> ManagedConfigurationRevision:
+        """Publish one editable Webhook copy from the exact read baseline.
+
+        The source definition and the copy identity are both checked against
+        the same Active this form was read from: a source that left it or a
+        copy ID that is already used are refusals with no mutation. The stored
+        copy is always disabled by policy, so the form's enablement can never
+        create an immediately active duplicate. Only the new copy is written;
+        the source and every sibling definition stay as read.
+        """
+
+        return self.publish_object(
+            ConfigurationObjectKind.WEBHOOK_DEFINITION,
+            object_id=source_id,
+            value=None,
+            expected_version=expected_version,
+            actor=actor,
+            action="copy",
+            new_object_id=copy_id,
+            new_name=None,
+            source_revision_id=source_revision_id,
+            before_publish=before_publish,
+            copy_fields=value,
+            audit_metadata=audit_metadata,
+        )
+
     def copy_object(
         self,
         revision_id: str,
@@ -3181,8 +3278,17 @@ class ConfigurationObjectService:
         new_name: str | None = None,
         expected_version: int,
         actor: str,
+        form_value: Mapping[str, object] | None = None,
+        audit_metadata: Mapping[str, object] | None = None,
     ) -> ManagedConfigurationRevision:
-        """Copy one managed configuration object as a new, disabled Draft object."""
+        """Copy one managed configuration object as a new, disabled object.
+
+        The server-assembled copy keeps the source's values and always stores
+        the copy disabled. ``form_value`` is the one Webhook-only exception: the
+        editable copy card submits the exact reviewed settings, so those values
+        replace the source defaults while the identity, the disabled state and
+        the "the source is unchanged" rule still belong to this command.
+        """
 
         section = self._section(kind)
         revision = self._managed.require(revision_id)
@@ -3201,6 +3307,10 @@ class ConfigurationObjectService:
             if kind is ConfigurationObjectKind.WEBHOOK_DEFINITION
             else copy.deepcopy(source)
         )
+        if form_value is not None:
+            # The editable copy form is the candidate; the source identity must
+            # still exist in this exact baseline, which the lookup above proved.
+            candidate = copy.deepcopy(dict(form_value))
         if new_object_id is None:
             existing = {str(item.get("id")) for item in values}
             base = f"{object_id}-copy"
@@ -3217,6 +3327,12 @@ class ConfigurationObjectService:
                     raise ValueError(f"could not allocate a unique copied {kind.value} id")
         else:
             candidate_id = new_object_id
+        if any(item.get("id") == candidate_id for item in values):
+            # A copy identity became used since this form read the baseline.
+            # The card reports the same "identifier exists" refusal as create.
+            raise WebhookIdentifierInUse(
+                f"the Webhook identifier {candidate_id!r} is already in use"
+            )
         candidate["id"] = candidate_id
         if new_name is not None:
             candidate["name"] = new_name
@@ -3233,7 +3349,7 @@ class ConfigurationObjectService:
             expected_version=expected_version,
             actor=actor,
             audit_action="copy",
-            audit_metadata={"sourceId": object_id},
+            audit_metadata={"sourceId": object_id, **dict(audit_metadata or {})},
         )
 
     def set_object_enabled(

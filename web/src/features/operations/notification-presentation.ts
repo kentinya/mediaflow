@@ -199,6 +199,44 @@ export interface WebhookFormIssue {
 
 const SECRET_ENV_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/** A Webhook identifier: one URI-safe segment, at most 64 characters. */
+export const WEBHOOK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+export function webhookIdentifierIssue(identifier: string): string | null {
+  if (WEBHOOK_ID_PATTERN.test(identifier)) return null;
+  return "以字母或数字开头，可用字母、数字、点、下划线和连字符，最长 64 字符。";
+}
+
+/**
+ * The suggested identity of a copy: "{source}-copy", shortened so the suffix
+ * always fits, and then "-2", "-3" … until it is free in the same inventory.
+ *
+ * The suggestion is only a starting point: the card keeps it editable and the
+ * server refuses a copy whose identity another writer took in the meantime.
+ */
+export function webhookCopyCandidateId(
+  sourceId: string,
+  existing: readonly string[],
+): string {
+  const taken = new Set(existing);
+  const withSuffix = (suffix: string) =>
+    `${sourceId.slice(0, 64 - suffix.length)}${suffix}`;
+  let candidate = withSuffix("-copy");
+  for (let count = 2; taken.has(candidate) && count < 100; count += 1) {
+    candidate = withSuffix(`-copy-${count}`);
+  }
+  return candidate;
+}
+
+/**
+ * The exact values a copy starts from: the source's settings, the suggested
+ * new identity and the fixed disabled state. Signing references, endpoint and
+ * retry bounds stay editable before the operator saves.
+ */
+export function webhookCopyForm(source: WebhookFormValues): WebhookFormValues {
+  return { ...source, enabled: false };
+}
+
 export function webhookFormIssues(
   form: WebhookFormValues,
 ): readonly WebhookFormIssue[] {
