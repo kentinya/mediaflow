@@ -453,19 +453,15 @@ export function NotificationNewPage() {
     }
   };
 
-  const finish = (
-    outcome: NotificationFormOutcome,
-    after: () => void = () => {},
-  ) => {
+  const finish = (outcome: NotificationFormOutcome) => {
     // This card is settled: nothing of it may be retained or restored again.
     sealed.current = true;
-    guard.guardNavigation(() => {
+    guard.closeAfterCommand(() => {
       void navigate({
         to: "/operations/notifications",
         state: notificationFormOutcomeState(outcome) as never,
       });
     });
-    after();
   };
 
   const submit = () => {
@@ -547,9 +543,11 @@ export function NotificationNewPage() {
       onProgress: () => setSaving(true),
       onOutcome: (outcome) => {
         submissionRef.current = null;
-        setSaving(false);
-        setLocked(false);
-        if (outcome.kind === "abandoned") return;
+        if (outcome.kind === "abandoned") {
+          setSaving(false);
+          setLocked(false);
+          return;
+        }
         const scope = notificationApplyScope("create", identifier);
         if (outcome.kind === "timeout") {
           // The card closes with the timeout statement and every read of this
@@ -565,6 +563,8 @@ export function NotificationNewPage() {
           finish({ kind: "created", webhookId: identifier });
           return;
         }
+        setSaving(false);
+        setLocked(false);
         if (result.status === 401) {
           sealed.current = true;
           writeNotificationFormDraft(principalId, scope, {
@@ -638,44 +638,76 @@ export function NotificationNewPage() {
         size="form"
         footer={
           <>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={busy}
-              onClick={guard.attemptClose}
-            >
-              关闭
-            </Button>
-            {createReady && checkRequired && (
+            {createReady && (
+              <div className="mf-notification-form-test">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={
+                    busy ||
+                    locked ||
+                    checkRequired ||
+                    issues.length > 0 ||
+                    identifier.length === 0 ||
+                    revisionId === null ||
+                    revisionVersion === null
+                  }
+                  onClick={() => {
+                    if (revisionId === null || revisionVersion === null) return;
+                    testMutation.mutate({
+                      context: testContext,
+                      webhook: buildWebhookObject(identifier, form),
+                      revisionId,
+                      revisionVersion,
+                    });
+                  }}
+                >
+                  {testMutation.isPending
+                    ? "正在发送签名测试…"
+                    : "发送签名测试"}
+                </Button>
+              </div>
+            )}
+            <div className="mf-notification-form-actions">
               <Button
                 type="button"
                 variant="secondary"
-                disabled={checking || busy}
-                onClick={() => void checkCurrent()}
+                disabled={busy}
+                onClick={guard.attemptClose}
               >
-                {checking ? "核对中…" : "核对当前配置"}
+                {createReady ? "取消" : "关闭"}
               </Button>
-            )}
-            {createReady && (
-              <Button
-                type="submit"
-                form="notification-new-form"
-                disabled={
-                  busy ||
-                  readDegraded ||
-                  checkRequired ||
-                  identifier.length === 0 ||
-                  identifierInUse
-                }
-                progress={{
-                  shown: saving,
-                  label: "正在保存",
-                  idleLabel: "保存",
-                }}
-              >
-                保存
-              </Button>
-            )}
+              {createReady && checkRequired && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={checking || busy}
+                  onClick={() => void checkCurrent()}
+                >
+                  {checking ? "核对中…" : "核对当前配置"}
+                </Button>
+              )}
+              {createReady && (
+                <Button
+                  type="submit"
+                  form="notification-new-form"
+                  disabled={
+                    busy ||
+                    readDegraded ||
+                    checkRequired ||
+                    identifier.length === 0 ||
+                    identifierInUse
+                  }
+                  progress={{
+                    shown: saving,
+                    label: "正在保存",
+                    idleLabel: "保存",
+                  }}
+                >
+                  保存
+                </Button>
+              )}
+            </div>
           </>
         }
       >
@@ -753,7 +785,10 @@ export function NotificationNewPage() {
           </ScrollRegion>
         )}
         {createReady && (
-          <ScrollRegion className="mf-notification-card-scroll" axis="y">
+          <ScrollRegion
+            className="mf-notification-card-scroll mf-notification-form-scroll"
+            axis="y"
+          >
             <form
               id="notification-new-form"
               className="mf-notification-seamless-form"
@@ -802,6 +837,14 @@ export function NotificationNewPage() {
                 </div>
               )}
 
+              {testResult !== null && testResult.context === testContext && (
+                <StatusBanner
+                  variant={testResult.success ? "success" : "error"}
+                  title="签名测试结果"
+                >
+                  <p>{testResult.message}</p>
+                </StatusBanner>
+              )}
               <NotificationWebhookFormFields
                 idPrefix="notification-new"
                 form={form}
@@ -832,49 +875,6 @@ export function NotificationNewPage() {
                 advancedOpen={advancedOpen}
                 onAdvanced={setAdvancedOpen}
               />
-              <section className="mf-notification-form-section">
-                <h3>签名测试</h3>
-                <p className="mf-notification-field-help">
-                  签名测试会向接收地址发送一条测试消息，不影响保存。修改地址或密钥后，测试结果不再适用。
-                </p>
-                <div className="mf-notification-actions">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={
-                      busy ||
-                      locked ||
-                      checkRequired ||
-                      issues.length > 0 ||
-                      identifier.length === 0 ||
-                      revisionId === null ||
-                      revisionVersion === null
-                    }
-                    onClick={() => {
-                      if (revisionId === null || revisionVersion === null)
-                        return;
-                      testMutation.mutate({
-                        context: testContext,
-                        webhook: buildWebhookObject(identifier, form),
-                        revisionId,
-                        revisionVersion,
-                      });
-                    }}
-                  >
-                    {testMutation.isPending
-                      ? "正在发送签名测试…"
-                      : "发送签名测试"}
-                  </Button>
-                </div>
-                {testResult !== null && testResult.context === testContext && (
-                  <StatusBanner
-                    variant={testResult.success ? "success" : "error"}
-                    title="签名测试结果"
-                  >
-                    <p>{testResult.message}</p>
-                  </StatusBanner>
-                )}
-              </section>
             </form>
           </ScrollRegion>
         )}

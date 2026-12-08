@@ -510,6 +510,8 @@ export function NotificationEditorPage() {
     !checkRequired &&
     webhookFormIssues(currentForm).length === 0 &&
     definition?.actions.test.available === true;
+  const editable =
+    !readOnlyDefinition && currentForm !== null && baseline !== null;
   const title =
     definition === null
       ? "编辑 Webhook 定义"
@@ -538,7 +540,7 @@ export function NotificationEditorPage() {
   const finish = (outcome: NotificationFormOutcome) => {
     // This card is settled: nothing of it may be retained or restored again.
     sealed.current = true;
-    guard.guardNavigation(() => {
+    guard.closeAfterCommand(() => {
       void navigate({
         to: "/operations/notifications",
         state: notificationFormOutcomeState(outcome) as never,
@@ -671,9 +673,11 @@ export function NotificationEditorPage() {
       onProgress: () => setSaving(true),
       onOutcome: (outcome) => {
         submissionRef.current = null;
-        setSaving(false);
-        setLocked(false);
-        if (outcome.kind === "abandoned") return;
+        if (outcome.kind === "abandoned") {
+          setSaving(false);
+          setLocked(false);
+          return;
+        }
         if (outcome.kind === "timeout") {
           clearNotificationFormDraft(principalId, applyScope);
           finish({ kind: "timeout" });
@@ -685,6 +689,16 @@ export function NotificationEditorPage() {
           finish({ kind: "saved", webhookId });
           return;
         }
+        if (result.code === "webhook_definition_not_found") {
+          // The edited definition left the exact Active this form was read
+          // from. Nothing was written; the card closes and the real list is
+          // read again.
+          clearNotificationFormDraft(principalId, applyScope);
+          finish({ kind: "removed", action: "edit", subject: webhookId });
+          return;
+        }
+        setSaving(false);
+        setLocked(false);
         if (result.status === 401) {
           sealed.current = true;
           writeNotificationFormDraft(principalId, applyScope, {
@@ -714,14 +728,6 @@ export function NotificationEditorPage() {
           void definitionQuery.refetch();
           return;
         }
-        if (result.code === "webhook_definition_not_found") {
-          // The edited definition left the exact Active this form was read
-          // from. Nothing was written; the card closes and the real list is
-          // read again.
-          clearNotificationFormDraft(principalId, applyScope);
-          finish({ kind: "removed", action: "edit", subject: webhookId });
-          return;
-        }
         if (result.status === 409) {
           clearTestResult();
           checkedSource.current = submittedBaseline;
@@ -745,14 +751,15 @@ export function NotificationEditorPage() {
         hidden={guard.formHidden}
         inert={guard.formInert}
         busy={busy}
-        title={title}
+        title={editable ? "编辑定义" : title}
+        accessibleName={title}
         titleId={titleId}
         description={
           definition === null
             ? "读取当前生效配置中的这个 Webhook 定义。"
             : readOnlyDefinition
               ? "当前账号只能查看这个定义，不能应用修改或发送测试。"
-              : "保存后，新定义成为生效配置。"
+              : null
         }
         closeDisabled={busy}
         onRequestClose={guard.attemptClose}
@@ -761,39 +768,67 @@ export function NotificationEditorPage() {
         size="form"
         footer={
           <>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={busy}
-              onClick={guard.attemptClose}
-            >
-              关闭
-            </Button>
-            {checkRequired && !readOnlyDefinition && definition !== null && (
+            {editable && (
+              <div className="mf-notification-form-test">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={!canTest || busy}
+                  title={notificationReasonLabel(
+                    definition?.actions.test.reason ?? null,
+                    "当前不能发送签名测试",
+                  )}
+                  onClick={() => {
+                    if (baseline === null) return;
+                    testMutation.mutate({
+                      context: testContext,
+                      webhook: buildWebhookObject(webhookId, currentForm),
+                      revisionId: baseline.revisionId,
+                      revisionVersion: baseline.revisionVersion,
+                    });
+                  }}
+                >
+                  {testMutation.isPending
+                    ? "正在发送签名测试…"
+                    : "发送签名测试"}
+                </Button>
+              </div>
+            )}
+            <div className="mf-notification-form-actions">
               <Button
                 type="button"
                 variant="secondary"
-                disabled={checking || busy}
-                onClick={() => void checkCurrent()}
+                disabled={busy}
+                onClick={guard.attemptClose}
               >
-                {checking ? "核对中…" : "核对当前配置"}
+                {editable ? "取消" : "关闭"}
               </Button>
-            )}
-            {definition !== null && !readOnlyDefinition && saveAvailable && (
-              <Button
-                type="submit"
-                form="notification-edit-form"
-                id={SAVE_BUTTON_ID}
-                disabled={saveDisabled}
-                progress={{
-                  shown: saving,
-                  label: "正在保存",
-                  idleLabel: "保存",
-                }}
-              >
-                保存
-              </Button>
-            )}
+              {checkRequired && editable && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={checking || busy}
+                  onClick={() => void checkCurrent()}
+                >
+                  {checking ? "核对中…" : "核对当前配置"}
+                </Button>
+              )}
+              {definition !== null && !readOnlyDefinition && saveAvailable && (
+                <Button
+                  type="submit"
+                  form="notification-edit-form"
+                  id={SAVE_BUTTON_ID}
+                  disabled={saveDisabled}
+                  progress={{
+                    shown: saving,
+                    label: "正在保存",
+                    idleLabel: "保存",
+                  }}
+                >
+                  保存
+                </Button>
+              )}
+            </div>
           </>
         }
       >
@@ -957,8 +992,11 @@ export function NotificationEditorPage() {
             </section>
           </ScrollRegion>
         )}
-        {!readOnlyDefinition && currentForm !== null && baseline !== null && (
-          <ScrollRegion className="mf-notification-card-scroll" axis="y">
+        {editable && (
+          <ScrollRegion
+            className="mf-notification-card-scroll mf-notification-form-scroll"
+            axis="y"
+          >
             <form
               id="notification-edit-form"
               className="mf-notification-seamless-form"
@@ -1014,6 +1052,14 @@ export function NotificationEditorPage() {
                 </StatusBanner>
               )}
 
+              {testResult !== null && testResult.context === testContext && (
+                <StatusBanner
+                  variant={testResult.success ? "success" : "error"}
+                  title="签名测试结果"
+                >
+                  <p>{testResult.message}</p>
+                </StatusBanner>
+              )}
               <NotificationWebhookFormFields
                 idPrefix="notification-edit"
                 form={currentForm}
@@ -1031,45 +1077,6 @@ export function NotificationEditorPage() {
                 advancedOpen={advancedOpen}
                 onAdvanced={setAdvancedOpen}
               />
-
-              <section className="mf-notification-form-section">
-                <h3>签名测试</h3>
-                <p className="mf-notification-field-help">
-                  签名测试会向接收地址发送一条测试消息，不影响保存。修改地址或密钥后，测试结果不再适用。
-                </p>
-                <div className="mf-notification-actions">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={!canTest || busy}
-                    title={notificationReasonLabel(
-                      definition?.actions.test.reason ?? null,
-                      "当前不能发送签名测试",
-                    )}
-                    onClick={() => {
-                      if (baseline === null) return;
-                      testMutation.mutate({
-                        context: testContext,
-                        webhook: buildWebhookObject(webhookId, currentForm),
-                        revisionId: baseline.revisionId,
-                        revisionVersion: baseline.revisionVersion,
-                      });
-                    }}
-                  >
-                    {testMutation.isPending
-                      ? "正在发送签名测试…"
-                      : "发送签名测试"}
-                  </Button>
-                </div>
-                {testResult !== null && testResult.context === testContext && (
-                  <StatusBanner
-                    variant={testResult.success ? "success" : "error"}
-                    title="签名测试结果"
-                  >
-                    <p>{testResult.message}</p>
-                  </StatusBanner>
-                )}
-              </section>
             </form>
           </ScrollRegion>
         )}

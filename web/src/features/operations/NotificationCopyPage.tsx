@@ -396,7 +396,7 @@ export function NotificationCopyPage() {
   const finish = (outcome: NotificationFormOutcome) => {
     // This card is settled: nothing of it may be retained or restored again.
     sealed.current = true;
-    guard.guardNavigation(() => {
+    guard.closeAfterCommand(() => {
       void navigate({
         to: "/operations/notifications",
         state: notificationFormOutcomeState(outcome) as never,
@@ -501,9 +501,11 @@ export function NotificationCopyPage() {
       onProgress: () => setSaving(true),
       onOutcome: (outcome) => {
         submissionRef.current = null;
-        setSaving(false);
-        setLocked(false);
-        if (outcome.kind === "abandoned") return;
+        if (outcome.kind === "abandoned") {
+          setSaving(false);
+          setLocked(false);
+          return;
+        }
         if (outcome.kind === "timeout") {
           // The card closes with the timeout statement and every read of this
           // receipt stops. The write that was already sent keeps running;
@@ -522,6 +524,15 @@ export function NotificationCopyPage() {
           });
           return;
         }
+        if (result.code === "webhook_definition_not_found") {
+          // The source left the exact Active this form was read from. Nothing
+          // was written; the card closes and the real list is read again.
+          clearNotificationFormDraft(principalId, applyScope);
+          finish({ kind: "removed", action: "copy", subject: sourceId });
+          return;
+        }
+        setSaving(false);
+        setLocked(false);
         if (result.status === 401) {
           sealed.current = true;
           writeNotificationFormDraft(principalId, applyScope, {
@@ -562,13 +573,6 @@ export function NotificationCopyPage() {
             title: "本次未保存",
             message: "此标识符已存在，请换一个后保存。输入已保留。",
           });
-          return;
-        }
-        if (result.code === "webhook_definition_not_found") {
-          // The source left the exact Active this form was read from. Nothing
-          // was written; the card closes and the real list is read again.
-          clearNotificationFormDraft(principalId, applyScope);
-          finish({ kind: "removed", action: "copy", subject: sourceId });
           return;
         }
         if (result.status === 409) {
@@ -697,36 +701,38 @@ export function NotificationCopyPage() {
               >
                 副本固定停用。
               </span>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={busy}
-                onClick={guard.attemptClose}
-              >
-                取消
-              </Button>
-              {checkRequired && (
+              <div className="mf-notification-form-actions">
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={checking || busy}
-                  onClick={() => void checkCurrent()}
+                  disabled={busy}
+                  onClick={guard.attemptClose}
                 >
-                  {checking ? "核对中…" : "核对当前配置"}
+                  取消
                 </Button>
-              )}
-              <Button
-                type="submit"
-                form="notification-copy-form"
-                disabled={saveDisabled}
-                progress={{
-                  shown: saving,
-                  label: "正在保存",
-                  idleLabel: "保存",
-                }}
-              >
-                保存
-              </Button>
+                {checkRequired && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={checking || busy}
+                    onClick={() => void checkCurrent()}
+                  >
+                    {checking ? "核对中…" : "核对当前配置"}
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  form="notification-copy-form"
+                  disabled={saveDisabled}
+                  progress={{
+                    shown: saving,
+                    label: "正在保存",
+                    idleLabel: "保存",
+                  }}
+                >
+                  保存
+                </Button>
+              </div>
             </>
           ) : null
         }
@@ -791,7 +797,10 @@ export function NotificationCopyPage() {
           canCopy &&
           form !== null &&
           baseline !== null && (
-            <ScrollRegion className="mf-notification-card-scroll" axis="y">
+            <ScrollRegion
+              className="mf-notification-card-scroll mf-notification-form-scroll"
+              axis="y"
+            >
               <form
                 id="notification-copy-form"
                 className="mf-notification-seamless-form mf-notification-copy-form"

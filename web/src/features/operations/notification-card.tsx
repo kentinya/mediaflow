@@ -68,10 +68,11 @@ export interface NotificationCardGuard {
   readonly commitDiscard: () => void;
   readonly cancelDiscard: () => void;
   /**
-   * Run a deliberate navigation after a known command result. The guard is
-   * bypassed once; the resulting destination owns its own card/read state.
+   * Run a deliberate transition to another route without an exit prompt.
    */
   readonly guardNavigation: (navigate: () => void) => void;
+  /** Play the settled command's exit before handing off to the list. */
+  readonly closeAfterCommand: (navigate: () => void) => void;
 }
 
 export function useNotificationCardGuard(
@@ -184,6 +185,8 @@ export function useNotificationCardGuard(
     commitDiscard: handoff.discardAndExit,
     cancelDiscard: handoff.continueEditing,
     guardNavigation,
+    closeAfterCommand: (navigate) =>
+      exit.beginClose(() => guardNavigation(navigate)),
   };
 }
 

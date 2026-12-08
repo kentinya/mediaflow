@@ -5967,7 +5967,7 @@ test("[Task63.3] two editors keep the losing input until an explicit save agains
     });
     await expect(attempts).toHaveValue(String(localAttempts));
     expect(api.filter(({ method }) => method === "PUT")).toHaveLength(1);
-    await editor.getByRole("button", { name: "关闭", exact: true }).click();
+    await editor.getByRole("button", { name: "取消", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
     // Reopened from the inventory, the same operator can apply the reviewed
@@ -7634,7 +7634,7 @@ test("[Task65.1] a slow edit grows the same card into its form and keeps focus i
       timeout: 6_000,
     });
     await expect(
-      settled.getByRole("button", { name: "关闭", exact: true }),
+      settled.getByRole("button", { name: "取消", exact: true }),
     ).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath("notification-editor-slow-ready.png"),
@@ -7677,7 +7677,7 @@ test("[Task65.1] a slow edit grows the same card into its form and keeps focus i
     expect(frames.filter((frame) => !frame.focusedInside)).toEqual([]);
 
     // Closing returns focus to the same entry of the preserved list.
-    await settled.getByRole("button", { name: "关闭", exact: true }).click();
+    await settled.getByRole("button", { name: "取消", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(edit).toBeFocused();
   } finally {
@@ -7723,7 +7723,7 @@ test("[Task65.1] a slow edit grows the same card into its form and keeps focus i
         reduced.evaluate((node) => node.contains(document.activeElement)),
       )
       .toBe(true);
-    await reduced.getByRole("button", { name: "关闭", exact: true }).click();
+    await reduced.getByRole("button", { name: "取消", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   } finally {
     reduceRelease();
@@ -7808,7 +7808,7 @@ test("[Task65.1] an editor read failure, a timed-out reopen, and a silent-stage 
     });
     // The second GET completed while the abandoned first one never answered.
     expect(reads).toBe(2);
-    await reopened.getByRole("button", { name: "关闭", exact: true }).click();
+    await reopened.getByRole("button", { name: "取消", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   } finally {
     release();
@@ -8562,6 +8562,12 @@ async function publishWebhook(
 
 async function openWebhooks(page: Page) {
   await connect(page, ADMIN_TOKEN);
+  await enterWebhooks(page);
+}
+
+async function enterWebhooks(page: Page) {
+  const menu = page.getByRole("button", { name: "Open menu" });
+  if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/notifications$/);
 }
@@ -8580,6 +8586,277 @@ async function openNewWebhook(page: Page, id: string) {
   await form.getByLabel("密钥环境变量").fill("MEDIAFLOW_WEBHOOK_SECRET");
   await form.getByRole("checkbox").first().check();
   return form;
+}
+
+interface WebhookSaveMotion {
+  progress?: number;
+  exit?: { at: number; locked: boolean; duration: number | undefined };
+  removed?: number;
+}
+
+async function watchWebhookSave(card: Locator) {
+  const page = card.page();
+  await card.evaluate((element) => {
+    const body = document.body as HTMLElement & {
+      webhookSaveMotion: WebhookSaveMotion;
+    };
+    const layer = element.closest(".mf-modal-layer")!;
+    const save = element.querySelector<HTMLButtonElement>("button[form]")!;
+    const motion = (body.webhookSaveMotion = {} as WebhookSaveMotion);
+    let start = 0;
+    save.addEventListener("click", () => (start = performance.now()), {
+      capture: true,
+      once: true,
+    });
+    const observer = new MutationObserver(() => {
+      if (!start) return;
+      const at = performance.now() - start;
+      if (save.getAttribute("aria-busy") === "true") motion.progress ??= at;
+      if (layer.classList.contains("mf-modal-layer-exiting") && !motion.exit) {
+        motion.exit = {
+          at,
+          locked:
+            save.disabled &&
+            [...element.querySelectorAll("input, button")].every((control) =>
+              control.matches(":disabled"),
+            ),
+          duration: element
+            .getAnimations()
+            .find(
+              (animation) =>
+                animation instanceof CSSAnimation &&
+                animation.animationName === "mf-automation-create-exit",
+            )
+            ?.effect?.getTiming().duration as number | undefined,
+        };
+      }
+      if (!layer.isConnected) {
+        motion.removed = at;
+        observer.disconnect();
+      }
+    });
+    observer.observe(body, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+    });
+  });
+  return () =>
+    page
+      .locator("body")
+      .evaluate(
+        (body) =>
+          (body as HTMLElement & { webhookSaveMotion: WebhookSaveMotion })
+            .webhookSaveMotion,
+      );
+}
+
+function expectWebhookExit(motion: WebhookSaveMotion) {
+  expect(motion.exit).toMatchObject({ locked: true, duration: 160 });
+  expect(motion.removed! - motion.exit!.at).toBeGreaterThanOrEqual(125);
+}
+
+for (const scheme of ["dark", "light"] as const) {
+  for (const viewport of [
+    { width: 1280, height: 800, label: "desktop" },
+    { width: 390, height: 520, label: "narrow" },
+    { width: 1280, height: 380, label: "short" },
+  ] as const) {
+    test(`[Task65.2] three Webhook forms share the ${scheme} ${viewport.label} layout and exit before Active readback`, async ({
+      page,
+    }, testInfo) => {
+      const slow = scheme === "dark" && viewport.label === "narrow";
+      const reduced = scheme === "light" && viewport.label === "short";
+      await page.emulateMedia({
+        reducedMotion: reduced ? "reduce" : "no-preference",
+      });
+      await connect(page, ADMIN_TOKEN);
+      await page.goto("/configuration");
+      await page.getByRole("button", { name: "外观设置", exact: true }).click();
+      await page
+        .getByRole("radio", {
+          name: scheme === "dark" ? /影院深色/ : /通透浅色/,
+        })
+        .check();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-appearance-scheme",
+        scheme,
+      );
+      await page.setViewportSize(viewport);
+      await enterWebhooks(page);
+
+      const calls = recordApiCalls(page);
+      if (slow) {
+        await page.route(
+          /\/api\/configuration\/revisions\/[^/]+\/objects\/webhooks(?:\/.*)?$/,
+          async (route) => {
+            if (!["PUT", "POST"].includes(route.request().method()))
+              return route.continue();
+            const response = await route.fetch();
+            // Only the reply is held; the actual SQLite-backed API performs the write.
+            await new Promise((release) => setTimeout(release, 1_200));
+            await route.fulfill({ response });
+          },
+        );
+      }
+
+      const id = `form-${scheme}-${viewport.label}`;
+      for (const mode of ["new", "edit", "copy"] as const) {
+        const targetId = mode === "copy" ? `${id}-copy` : id;
+        const row = webhookRow(page, id);
+        const opener = row.getByRole("link", {
+          name: mode === "edit" ? "编辑定义" : "复制",
+          exact: true,
+        });
+        const card =
+          mode === "new"
+            ? await openNewWebhook(page, id)
+            : page.getByRole("dialog", {
+                name: `${mode === "edit" ? "编辑" : "复制"} Webhook ${id}`,
+              });
+        const url = `https://example.invalid/hooks/${id}${mode === "edit" ? "-edited" : mode === "copy" ? "-copy" : ""}`;
+        if (mode !== "new") {
+          await opener.click();
+          await card.getByLabel("HTTPS 接收地址").fill(url);
+        }
+        await expect(card.getByLabel("标识符")).toHaveValue(targetId);
+        const footer = card.locator(".mf-modal-footer");
+        const cancel = footer.getByRole("button", {
+          name: "取消",
+          exact: true,
+        });
+        const save = footer.getByRole("button", { name: "保存", exact: true });
+        const signature = footer.getByRole("button", {
+          name: "发送签名测试",
+          exact: true,
+        });
+        await expect(cancel).toBeInViewport({ ratio: 1 });
+        await expect(save).toBeInViewport({ ratio: 1 });
+        const switchControl = card.getByRole("switch", {
+          name: "启用 Webhook",
+        });
+        if (mode === "copy") {
+          await expect(footer.getByText("副本固定停用。")).toBeInViewport({
+            ratio: 1,
+          });
+          await expect(signature).toHaveCount(0);
+          await expect(switchControl).toBeDisabled();
+          await expect(switchControl).not.toBeChecked();
+        } else {
+          await expect(signature).toBeInViewport({ ratio: 1 });
+          await expect(signature).toBeEnabled();
+        }
+        const summary = card.locator("summary", { hasText: "超时与重试" });
+        await expect(card.getByLabel("最大尝试次数")).toBeHidden();
+        const scrolls =
+          viewport.label === "short" ||
+          (viewport.label === "narrow" && mode === "copy");
+        if (!scrolls) {
+          await expect(summary).toBeInViewport({ ratio: 1 });
+          await expect(switchControl).toBeInViewport({ ratio: 1 });
+        }
+        const checkboxes = card.getByRole("checkbox");
+        if (viewport.label !== "short") {
+          await expect(checkboxes.last()).toBeInViewport({ ratio: 1 });
+        }
+        const events = await checkboxes.evaluateAll((boxes) =>
+          boxes.map((box) => {
+            const rect = box.closest("label")!.getBoundingClientRect();
+            return { x: rect.x, y: rect.y };
+          }),
+        );
+        expect(events).toHaveLength(4);
+        expect(events[0].x).toBeCloseTo(events[2].x);
+        expect(events[1].x).toBeCloseTo(events[3].x);
+        expect(events[0].x).toBeLessThan(events[1].x);
+        expect(events[0].y).toBeCloseTo(events[1].y);
+        expect(events[0].y).toBeLessThan(events[2].y);
+        expect(events[2].y).toBeCloseTo(events[3].y);
+        const identifier = (await card.getByLabel("标识符").boundingBox())!;
+        const secret = (await card.getByLabel("密钥环境变量").boundingBox())!;
+        if (mode === "copy" && viewport.label === "narrow") {
+          expect(identifier.x).toBeCloseTo(secret.x);
+          expect(identifier.y).toBeLessThan(secret.y);
+        } else {
+          expect(identifier.y).toBeCloseTo(secret.y);
+          expect(identifier.x).toBeLessThan(secret.x);
+        }
+        await page.screenshot({
+          path: testInfo.outputPath(`${mode}-form.png`),
+        });
+
+        if (scrolls) {
+          await summary.press("Space");
+          await expect(card.getByLabel("最大尝试次数")).toBeVisible();
+          await card.getByLabel("最大重试间隔（秒）").focus();
+          await expect(
+            card.locator(".mf-notification-card-scroll"),
+          ).not.toHaveJSProperty("scrollTop", 0);
+          await expect(save).toBeInViewport({ ratio: 1 });
+          await expect(cancel).toBeInViewport({ ratio: 1 });
+          await summary.press("Space");
+        }
+        const readMotion = await watchWebhookSave(card);
+        await save.press("Enter");
+        if (slow) {
+          await expect(
+            footer.getByRole("button", { name: "正在保存", exact: true }),
+          ).toBeDisabled();
+          await expect(cancel).toBeDisabled();
+          await page.keyboard.press("Escape");
+          await expect(card).toBeVisible();
+          await page.screenshot({
+            path: testInfo.outputPath(`${mode}-waiting.png`),
+          });
+        }
+        await expect(card).toHaveCount(0);
+        const motion = await readMotion();
+        await testInfo.attach(`${mode}-save-motion`, {
+          body: JSON.stringify(motion),
+          contentType: "application/json",
+        });
+        if (reduced) {
+          expect(motion.exit).toBeUndefined();
+          expect(motion.removed).toBeDefined();
+        } else {
+          expectWebhookExit(motion);
+        }
+        if (slow) {
+          expect(motion.progress).toBeGreaterThanOrEqual(480);
+          expect(motion.exit!.at - motion.progress!).toBeGreaterThanOrEqual(
+            1_980,
+          );
+        }
+        const saved = webhookRow(page, targetId);
+        await expect(saved.getByText(url, { exact: true })).toBeVisible();
+        await expect(
+          mode === "edit"
+            ? opener
+            : saved.getByRole("link", { name: "查看定义" }),
+        ).toBeFocused();
+        const notice = {
+          new: `已新建 Webhook「${targetId}」。`,
+          edit: `已保存 Webhook「${targetId}」。`,
+          copy: `已保存停用副本「${targetId}」。`,
+        }[mode];
+        await expect(page.getByText(notice, { exact: true })).toBeVisible();
+        await page.screenshot({
+          path: testInfo.outputPath(`${mode}-saved.png`),
+        });
+      }
+      expect(
+        calls.filter(
+          (call) =>
+            call.method !== "GET" && call.path.includes("/objects/webhooks"),
+        ),
+      ).toHaveLength(3);
+      expect(
+        calls.filter(
+          (call) => call.method === "POST" && call.path.endsWith("/test"),
+        ),
+      ).toHaveLength(0);
+    });
+  }
 }
 
 for (const mode of ["edit", "copy"] as const) {
@@ -8639,6 +8916,7 @@ for (const mode of ["edit", "copy"] as const) {
               new URL(response.url()).pathname === writePath,
           )
         : null;
+    const readMotion = await watchWebhookSave(card);
     await save.click();
     if (reply !== null) {
       const response = await reply;
@@ -8654,6 +8932,7 @@ for (const mode of ["edit", "copy"] as const) {
       ),
     ).toBeVisible();
     await expect(card).toHaveCount(0);
+    expectWebhookExit(await readMotion());
     await expect(webhookRow(page, id)).toHaveCount(0);
     const after = await activeWebhooks(request);
     expect(after.activeConfiguration.revisionId).toBe(removed.revisionId);
@@ -8849,10 +9128,14 @@ test("[Task65.2] a late save reply cannot reopen the card or replace the timeout
   try {
     await openWebhooks(page);
     const card = await openNewWebhook(page, id);
+    const readMotion = await watchWebhookSave(card);
     await card.getByRole("button", { name: "保存", exact: true }).click();
     await expect(
       page.getByText("操作超时，请以实际页面为准", { exact: true }),
     ).toBeVisible();
+    const motion = await readMotion();
+    expectWebhookExit(motion);
+    expect(motion.exit?.at).toBeGreaterThanOrEqual(7_950);
     await expect(webhookRow(page, id)).toBeVisible();
     const delivered = page.waitForResponse(
       (response) =>

@@ -8,6 +8,7 @@
  * offers, so they share this presentation and never fork the form markup.
  */
 
+import { Icon } from "../../shared/ui/Icons";
 import {
   notificationEventLabel,
   type WebhookFormField,
@@ -122,25 +123,25 @@ export function NotificationWebhookFormFields({
             </p>
           )}
         </div>
-        <div className="mf-notification-field mf-notification-field-full">
-          <label htmlFor={fieldId("url")}>HTTPS 接收地址</label>
-          <input
-            id={fieldId("url")}
-            value={form.url}
-            disabled={locked}
-            maxLength={2048}
-            inputMode="url"
-            autoCapitalize="off"
-            spellCheck={false}
-            placeholder="https://notify.example.invalid/media"
-            aria-invalid={fieldIssue("url") !== null}
-            onChange={(event) => onChange({ url: event.target.value })}
-            onBlur={() => onTouched("url")}
-          />
-          {fieldIssue("url") !== null && (
-            <p className="mf-notification-field-error">{fieldIssue("url")}</p>
-          )}
-        </div>
+      </div>
+      <div className="mf-notification-field">
+        <label htmlFor={fieldId("url")}>HTTPS 接收地址</label>
+        <input
+          id={fieldId("url")}
+          value={form.url}
+          disabled={locked}
+          maxLength={2048}
+          inputMode="url"
+          autoCapitalize="off"
+          spellCheck={false}
+          placeholder="https://notify.example.invalid/media"
+          aria-invalid={fieldIssue("url") !== null}
+          onChange={(event) => onChange({ url: event.target.value })}
+          onBlur={() => onTouched("url")}
+        />
+        {fieldIssue("url") !== null && (
+          <p className="mf-notification-field-error">{fieldIssue("url")}</p>
+        )}
       </div>
 
       <fieldset className="mf-notification-event-fieldset">
@@ -191,11 +192,14 @@ export function NotificationWebhookFormFields({
         open={advancedOpen}
         onToggle={(event) => onAdvanced(event.currentTarget.open)}
       >
-        <summary>
+        <summary
+          onClick={locked ? (event) => event.preventDefault() : undefined}
+        >
           <span className="mf-notification-advanced-label">超时与重试</span>
           <span className="mf-notification-advanced-values">
             {form.timeoutSeconds} 秒 · 最多 {form.maxAttempts} 次
           </span>
+          <Icon name="chevron-down" />
         </summary>
         <div className="mf-notification-form-grid">
           <div className="mf-notification-field">
