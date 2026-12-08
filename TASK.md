@@ -8,7 +8,7 @@ Task 65.1 已 PASS，验收与 Slice 六项复盘见 `208df992d6a939cd8f9aa6da17
 Task ID: 65.2
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 208df992d6a939cd8f9aa6da174130508de74b85
 Difficulty: High
 Test Level: T4
@@ -18,6 +18,23 @@ Planner / Reviewer: B
 用户已授权激活。Developer 按本 Task 实施，完成受影响测试后交 B 独立评审。
 Task Base 不变；激活前 `main` 的 HEAD 为 `370b932972041adb2d874d19b0f02199a9efe4c2`，
 当时工作区与暂存区干净，规划和激活提交仅变更了 `TASK.md`。
+
+## Developer 等待态返工交接 — READY FOR B REVIEW
+
+- 从干净的 `main@8f9a07e198513fa3a4c6546a49017757a442462b` 开始，源码候选
+  `5c3edaa0cdc4fb1c487275bccbda1d9ec8c3cb55`；Task Base、High／T4 不变。
+- 新建、编辑、复制保存中保留紫底白字和已有键盘焦点，沿用提交锁、0.5／2／8 秒节奏和 Active 读回。
+  无效输入仍禁用保存；发布协议、权限和回执未改。两条旧浏览器用例改查现有字段、折叠设置、
+  底栏签名测试、实际滚动和键盘取消回焦，保留两页签、两主题和零写断言。
+- `npm run build`、Web 类型、改动文件 ESLint／Prettier、治理与差异检查通过。
+  真实 Python／SQLite 生产浏览器定向 **12/12**：两主题 390×520 的三卡静默及转圈帧、
+  连续按键仍各只提交一次、退场读回，并覆盖减动效、无效输入、拒绝修正、对象移除和 8 秒超时。
+  `npm run test:e2e -- tests/e2e/notifications.spec.ts` **11/11**。首轮发现滚动提示尚未收起及
+  Vitest 仍要求原生禁用；更新对应断言后整份通知浏览器回归和该 Vitest 用例复验通过。
+- 截图、命令、日志、构建摘要和计时见
+  `.git/validation-evidence/5c3edaa0cdc4fb1c487275bccbda1d9ec8c3cb55/task65.2-developer/`。
+  受 30% 时间上限，本轮真实浏览器仅跑直接受影响用例，未重跑全部 Task／关联用例；
+  独立视觉、完整 T4 回归与打包门禁交 B。
 
 ## Developer 格式返工交接 — READY FOR B REVIEW
 
