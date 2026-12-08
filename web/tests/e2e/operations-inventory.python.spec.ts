@@ -8695,7 +8695,6 @@ test("[Task65.2] Notifications copies a Webhook through the editable form and wr
 
   // Change the identity, endpoint and events, then save explicitly.
   await identifier.fill(copyId);
-  await dialog.getByLabel("HTTPS 接收地址").fill(copyUrl);
   const events = dialog.getByRole("checkbox");
   const eventCount = await events.count();
   for (let index = 0; index < eventCount; index += 1) {
@@ -8703,6 +8702,28 @@ test("[Task65.2] Notifications copies a Webhook through the editable form and wr
     if (await box.isChecked()) await box.uncheck();
   }
   await dialog.getByRole("checkbox").first().check();
+  const address = dialog.getByLabel("HTTPS 接收地址");
+  await address.fill(copyUrl);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  await expect(address).toBeFocused();
+  await expect(address).toHaveValue(copyUrl);
+  await expect(identifier).toHaveValue(copyId);
+  expect(api.filter((call) => call.method !== "GET")).toHaveLength(
+    writesBefore,
+  );
+  expect(await readDefinitions()).toEqual(before);
+
+  const save = dialog.getByRole("button", { name: "保存", exact: true });
+  for (
+    let tab = 0;
+    tab < 20 &&
+    !(await save.evaluate((button) => document.activeElement === button));
+    tab += 1
+  ) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(save).toBeFocused();
 
   const publish = page.waitForResponse(
     (response) =>
@@ -8711,7 +8732,7 @@ test("[Task65.2] Notifications copies a Webhook through the editable form and wr
         `/objects/webhooks/${sourceId}/copy`,
       ),
   );
-  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await page.keyboard.press("Enter");
   const published = await publish;
   expect(published.status()).toBe(200);
   const body = published.request().postDataJSON() as {
@@ -9434,7 +9455,7 @@ for (const { mode, dropReply } of [
     await expect(save).toBeEnabled();
     expect(writes()).toHaveLength(1);
     const accepted = reply();
-    await save.press("Enter");
+    await save.press(mode === "copy" ? "Space" : "Enter");
     const saved = await accepted;
     expect(saved.status()).toBe(200);
     expect(saved.request().postDataJSON().submissionId).not.toBe(submissionId);
@@ -9468,14 +9489,14 @@ interface WebhookSaveMotion {
   removed?: number;
 }
 
-async function watchWebhookSave(card: Locator) {
-  const page = card.page();
-  await card.evaluate((element) => {
+async function watchWebhookSave(saveButton: Locator) {
+  const page = saveButton.page();
+  await saveButton.evaluate((save: HTMLButtonElement) => {
     const body = document.body as HTMLElement & {
       webhookSaveMotion: WebhookSaveMotion;
     };
-    const layer = element.closest(".mf-modal-layer")!;
-    const save = element.querySelector<HTMLButtonElement>("button[form]")!;
+    const element = save.closest(".mf-modal-card")!;
+    const layer = save.closest(".mf-modal-layer")!;
     const motion = (body.webhookSaveMotion = {} as WebhookSaveMotion);
     const readFrame = (): WebhookSaveFrame => {
       const style = getComputedStyle(save);
@@ -9722,7 +9743,7 @@ for (const scheme of ["dark", "light"] as const) {
           await expect(cancel).toBeInViewport({ ratio: 1 });
           await summary.press("Space");
         }
-        const readMotion = await watchWebhookSave(card);
+        const readMotion = await watchWebhookSave(save);
         if (slow) {
           for (
             let tab = 0;
@@ -9889,7 +9910,7 @@ for (const mode of ["edit", "copy"] as const) {
               new URL(response.url()).pathname === writePath,
           )
         : null;
-    const readMotion = await watchWebhookSave(card);
+    const readMotion = await watchWebhookSave(save);
     await save.click();
     if (reply !== null) {
       const response = await reply;
@@ -10266,8 +10287,9 @@ test("[Task65.2] a late save reply cannot reopen the card or replace the timeout
   try {
     await openWebhooks(page);
     const card = await openNewWebhook(page, id);
-    const readMotion = await watchWebhookSave(card);
-    await card.getByRole("button", { name: "保存", exact: true }).click();
+    const save = card.getByRole("button", { name: "保存", exact: true });
+    const readMotion = await watchWebhookSave(save);
+    await save.click();
     await expect(
       page.getByText("操作超时，请以实际页面为准", { exact: true }),
     ).toBeVisible();

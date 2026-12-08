@@ -728,11 +728,11 @@ export function NotificationCopyPage() {
                   </Button>
                 )}
                 <Button
-                  type="submit"
-                  form="notification-copy-form"
+                  type="button"
                   id="notification-copy-save"
                   disabled={!locked && saveDisabled}
                   aria-disabled={locked || undefined}
+                  onClick={submit}
                   progress={{
                     shown: saving,
                     label: "正在保存",
@@ -810,15 +810,7 @@ export function NotificationCopyPage() {
               className="mf-notification-card-scroll mf-notification-form-scroll"
               axis="y"
             >
-              <form
-                id="notification-copy-form"
-                className="mf-notification-seamless-form mf-notification-copy-form"
-                noValidate
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  submit();
-                }}
-              >
+              <div className="mf-notification-seamless-form mf-notification-copy-form">
                 {draftNotice !== null && notice === null && (
                   <StatusBanner variant="info" title="保留的表单输入">
                     <p>{draftNotice}</p>
@@ -865,7 +857,7 @@ export function NotificationCopyPage() {
                   advancedOpen={advancedOpen}
                   onAdvanced={setAdvancedOpen}
                 />
-              </form>
+              </div>
             </ScrollRegion>
           )}
         {canCopy && (
