@@ -295,8 +295,7 @@ class WebhookDefinition:
             or len(self.events) != len(set(self.events))
         ):
             raise WebhookFieldError(
-                "events",
-                "Webhook events must be a non-empty unique collection of supported events"
+                "events", "Webhook events must be a non-empty unique collection of supported events"
             )
         if not isinstance(self.enabled, bool):
             raise ValueError("Webhook enabled must be boolean")

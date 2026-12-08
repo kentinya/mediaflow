@@ -548,7 +548,8 @@ class SystemSettingsService:
                             "baselineVersion",
                             "code",
                         )
-                    } | ({"field": change["field"]} if "field" in change else {})
+                    }
+                    | ({"field": change["field"]} if "field" in change else {})
                 }
                 if change.get("kind") == "webhook_definition"
                 else {}
