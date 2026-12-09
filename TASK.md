@@ -7,7 +7,7 @@ Task 65.3 的 B 独立复核 PASS 和 Slice 六项交付复盘见 `3192eb2acdf12
 Task ID: 65.4
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 3192eb2acdf122f005c88e37355a4733379f04e6
 Difficulty: High
 Test Level: T4
@@ -84,6 +84,35 @@ Developer 按本 Task 实施，完成受影响测试后提交候选 SHA 与实�
 2. **保留键盘发起测试的焦点。** 在 390×520 的新建和编辑卡，用 Enter 发送一条慢测试，焦点立刻离开按钮并落到页面，按 Tab 跳回第一个字段。发送中沿用已有提交按钮的焦点保持方式，阻止重复提交，同时让原测试按钮保有焦点。用键盘复验静默期、按钮出现「发送中」、结果返回后的焦点和一次请求。
 3. **更新六个清单操作的回归断言。** 深色 390×520 的生产浏览器用例在打开停用卡之前因行内操作从五个变成六个而失败。将该参数化用例改为验证按稿的六个入口及顺序，继续验证启停／删除卡尺寸、地址换行和回焦。跑修改过的两主题三视口用例及直接受影响的 65.4 用例，再交 B 复核。
 
+
+## Developer 修正 — READY FOR B REVIEW（第 2 次）
+
+- 源码候选 `2eb263d0`，修正区间 `468148fc..2eb263d0`；完整范围
+  `3192eb2acdf122f005c88e37355a4733379f04e6..2eb263d0`。未改写历史、未推送。
+- **表单结果跟随同一次测试。** `testToast` 现与本次测试的 `context`（标识符、接收地址、
+  密钥引用与所见基线）同存；改地址、改密钥引用、改标识符或基线更新时，按钮旁结果和右上角
+  提示一起清除。成功提示正常消失时不再强制移动焦点，正在编辑的字段保持焦点。
+- **键盘焦点。** 新建和编辑的测试按钮在发送中改用 `aria-disabled` 和提交锁，不再设置
+  HTML `disabled`，因此 Enter 发起后按钮保有焦点；`submitTest` 的 `busy` 守卫阻止重复提交。
+  静默期、出现「发送中」、结果返回后均保持原按钮焦点。
+- **六个入口回归。** 深色／浅色、桌面／390×520／矮窗参数化用例改为校验六个入口及顺序：
+  查看定义、编辑定义、发送测试、复制、停用、删除；启停／删除卡尺寸、长地址换行和回焦断言保留。
+
+### 修正验证（Developer）
+
+- 重跑 B 的 `editor-review.cjs` 与 `form-review.cjs`（同正式登录、真实 API、390×520）：
+  `progress before Tab` 与 `progress after Tab` 均为 `BUTTON / 发送中`；改新地址后旧成功提示
+  `false`（已清除），焦点在 `INPUT notification-edit-url`／`notification-new-url`，提示到期后
+  仍在该输入；接收端只记录新测试发出前的首地址请求，没有新地址请求。
+- `npm run typecheck`、`npm run lint`、改动文件 Prettier、`npm run build`：通过。
+- 指定 Vitest：**5 文件、135 通过**（`NotificationRouter` **64 通过**，新增键盘焦点与
+  地址变化清结果用例）。
+- 指定 Python 套件：**48 通过**。
+- 默认 Playwright `notifications.spec.ts`：**11/11 通过**。
+- 真实 Python／SQLite Chromium：
+  `-g 'confirmation card reads as one column|Task65\.4'` **9/9 通过**（两主题三视口参数化
+  **6/6**，`[Task65.4]` **3/3**），证据在 `web/test-results/65-4-developer-fix/`。
+- `check_governance`、`git diff --check`：通过。本轮测试墙钟约 3 分钟，低于总用时 30%。
 
 ### 用户目标与现状
 
