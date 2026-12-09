@@ -97,14 +97,19 @@ export function DeliveryListPage() {
 
   const [recoveryOutcome, setRecoveryOutcome] =
     useState<DeliveryRecoveryOutcome | null>(null);
-  const [readbackOutcome, setReadbackOutcome] =
-    useState<DeliveryRecoveryOutcome | null>(null);
+  const [readback, setReadback] = useState<{
+    readonly outcome: DeliveryRecoveryOutcome;
+    readonly subject: string;
+    readonly dataUpdatedAt: number;
+  } | null>(null);
+  const activeReadback =
+    readback !== null && readback.subject === retainedSubject ? readback : null;
   const [focusAfterRead, setFocusAfterRead] = useState<{
     readonly deliveryId: string;
     readonly index: number;
   } | null>(null);
   const presentedState = useRef<unknown>(null);
-  const readbackWasStale = useRef(false);
+  const readbackFetching = useRef(false);
 
   useEffect(() => {
     const outcome = readDeliveryRecoveryOutcome(location.state);
@@ -120,7 +125,12 @@ export function DeliveryListPage() {
     );
     const index = row === null ? 0 : Math.max(0, rows.indexOf(row));
     setRecoveryOutcome(outcome);
-    setReadbackOutcome(outcome);
+    setReadback({
+      outcome,
+      subject: retainedSubject,
+      dataUpdatedAt: query.dataUpdatedAt,
+    });
+    readbackFetching.current = false;
     void queryClient
       .invalidateQueries({ queryKey: [notificationDeliveriesQueryKey] })
       .finally(() => {
@@ -132,18 +142,44 @@ export function DeliveryListPage() {
       state: {} as never,
       replace: true,
     });
-  }, [effectiveStatus, location.state, navigate, queryClient]);
+  }, [
+    effectiveStatus,
+    location.state,
+    navigate,
+    query.dataUpdatedAt,
+    queryClient,
+    retainedSubject,
+  ]);
 
   useEffect(() => {
-    if (stale) {
-      readbackWasStale.current = true;
+    if (readback === null) return;
+    if (readback.subject !== retainedSubject) {
+      // A filter or page change is its own read; the previous recovery result
+      // no longer describes this list's state.
+      readbackFetching.current = false;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setReadback(null);
       return;
     }
-    if (readbackWasStale.current && livePage !== null) {
-      readbackWasStale.current = false;
-      setReadbackOutcome(null);
+    if (query.isFetching) {
+      readbackFetching.current = true;
+      return;
     }
-  }, [livePage, stale]);
+    if (
+      livePage !== null &&
+      (readbackFetching.current ||
+        query.dataUpdatedAt !== readback.dataUpdatedAt)
+    ) {
+      readbackFetching.current = false;
+      setReadback(null);
+    }
+  }, [
+    livePage,
+    query.dataUpdatedAt,
+    query.isFetching,
+    readback,
+    retainedSubject,
+  ]);
 
   useEffect(() => {
     if (recoveryOutcome === null) return undefined;
@@ -242,9 +278,9 @@ export function DeliveryListPage() {
               tabIndex={-1}
             >
               <NotificationWorkspaceHeader section="deliveries" />
-              {readbackOutcome !== null && query.isFetching && !stale && (
+              {activeReadback !== null && query.isFetching && !stale && (
                 <StatusBanner variant="info" title="正在读回清单">
-                  <p>{readbackStatement(readbackOutcome)}</p>
+                  <p>{readbackStatement(activeReadback.outcome)}</p>
                   <p>
                     正在读取恢复后的投递记录；下面是上次读取的清单，不是当前状态。
                   </p>
@@ -252,8 +288,8 @@ export function DeliveryListPage() {
               )}
               {stale && (
                 <StatusBanner variant="warning" title="清单读取失败 · 上次读取">
-                  {readbackOutcome !== null && (
-                    <p>{readbackStatement(readbackOutcome)}</p>
+                  {activeReadback !== null && (
+                    <p>{readbackStatement(activeReadback.outcome)}</p>
                   )}
                   <p>显示的是上次成功读取的投递记录，不是当前状态。</p>
                   <RefreshControl

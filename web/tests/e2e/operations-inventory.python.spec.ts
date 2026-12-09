@@ -8511,6 +8511,77 @@ test("[Task65.1] an editor read failure, a timed-out reopen, and a silent-stage 
   }
 });
 
+test("[Task65.5] a completed recovery readback does not leak into a later filter read", async ({
+  page,
+}) => {
+  const seeded = await page.request.post(
+    `${BASE}/__harness__/seed-dead-letter-delivery`,
+  );
+  expect(seeded.ok()).toBeTruthy();
+  const seededDelivery = (await seeded.json()) as {
+    readonly deliveryId: string;
+  };
+
+  await connect(page, ADMIN_TOKEN);
+  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  const row = page.locator(
+    `#notification-delivery-${seededDelivery.deliveryId}`,
+  );
+  await expect(row.getByText("死信", { exact: true })).toBeVisible();
+  await row.getByRole("link", { name: "查看投递", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: `投递 ${seededDelivery.deliveryId}` })
+    .getByRole("button", { name: "重新入队" })
+    .click();
+  const confirmation = page.getByRole("dialog", {
+    name: `重新入队 ${seededDelivery.deliveryId}`,
+  });
+  await confirmation.getByRole("button", { name: "确认重新入队" }).click();
+  await expect(
+    page.getByText("已将投递重新入队。", { exact: true }),
+  ).toBeVisible();
+  // The original dead-letter list read succeeds; this request's statement now
+  // belongs only to that read.
+  await expect(page.getByText("暂无投递记录。")).toBeVisible();
+  await expect(
+    page.getByText(/本次恢复已确认：已将投递重新入队。/),
+  ).toHaveCount(0);
+
+  // The next independent filter read fails. It may show the last successful
+  // page for its own condition, but never the previous recovery statement.
+  let failNextList = true;
+  await page.route("**/api/notifications?*", async (route) => {
+    if (failNextList) {
+      failNextList = false;
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "service_unavailable" } }),
+      });
+      return;
+    }
+    await route.continue().catch(() => undefined);
+  });
+  try {
+    await page
+      .getByRole("combobox", { name: "投递状态" })
+      .selectOption("pending");
+    // The failed independent read states its own condition; it never revives
+    // the completed recovery statement.
+    await expect(page.getByRole("button", { name: "重试读取" })).toBeVisible();
+    await expect(
+      page.getByText(/本次恢复已确认：已将投递重新入队。/),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: "重试读取" }).click();
+    await expect(row.getByText("待投递", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(/本次恢复已确认：已将投递重新入队。/),
+    ).toHaveCount(0);
+  } finally {
+    await page.unroute("**/api/notifications?*");
+  }
+});
+
 test("[Task65.5] a lost recovery receipt keeps the timeout unknown while the old list reads back", async ({
   page,
 }, testInfo) => {
@@ -8616,16 +8687,51 @@ test("[Task65.5] a lost recovery receipt keeps the timeout unknown while the old
     // A read-only retry shows the real current row. It does not turn the
     // unknown original request into a success.
     await page.getByRole("button", { name: "重试读取" }).click();
-    // The current dead-letter page is now genuinely empty; the unknown
-    // statement belongs only to the failed read region, not to this read.
-    await expect(page.getByText("暂无投递记录。")).toBeVisible();
+    // The timeout statement ends with this condition's successful readback.
+    await expect(page.getByRole("button", { name: "重试读取" })).toHaveCount(0);
     await expect(
       page.getByText("本次恢复未确认：操作超时，请以实际页面为准", {
         exact: true,
       }),
     ).toHaveCount(0);
-    await page.getByRole("button", { name: "清除筛选" }).click();
-    await expect(row.getByText("待投递", { exact: true })).toBeVisible();
+
+    // A later independent filter read never shows that timeout statement
+    // again, even when the new read fails.
+    let failNextList = true;
+    await page.route("**/api/notifications?*", async (route) => {
+      if (failNextList) {
+        failNextList = false;
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "service_unavailable" } }),
+        });
+        return;
+      }
+      await route.continue().catch(() => undefined);
+    });
+    try {
+      await page
+        .getByRole("combobox", { name: "投递状态" })
+        .selectOption("pending");
+      await expect(
+        page.getByRole("button", { name: "重试读取" }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("本次恢复未确认：操作超时，请以实际页面为准", {
+          exact: true,
+        }),
+      ).toHaveCount(0);
+      await page.getByRole("button", { name: "重试读取" }).click();
+      await expect(row.getByText("待投递", { exact: true })).toBeVisible();
+      await expect(
+        page.getByText("本次恢复未确认：操作超时，请以实际页面为准", {
+          exact: true,
+        }),
+      ).toHaveCount(0);
+    } finally {
+      await page.unroute("**/api/notifications?*");
+    }
 
     // A late receipt changes neither the timeout conclusion nor the write
     // count, and it never replays a recovery.
