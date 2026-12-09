@@ -354,8 +354,7 @@ class NotificationWorker:
             failure_category=category,
             response_status=response_status,
         )
-        self._repository.update_delivery(updated)
-        return updated
+        return self._retain_claim_result(delivery, updated)
 
     def _finish(
         self,
@@ -373,5 +372,25 @@ class NotificationWorker:
             failure_category=category,
             response_status=response_status,
         )
-        self._repository.update_delivery(updated)
-        return updated
+        return self._retain_claim_result(delivery, updated)
+
+    def _retain_claim_result(
+        self,
+        claimed: NotificationDelivery,
+        result: NotificationDelivery,
+    ) -> NotificationDelivery:
+        """Persist a result only for the claim that produced it.
+
+        The Webhook response belongs to one claimed attempt.  If recovery or a
+        later claim already moved the same durable row, the old result is
+        discarded and the current attempt and its recorded outcome stay intact.
+        """
+
+        if self._repository.update_claimed_delivery(
+            result,
+            claimed_updated_at=claimed.updated_at,
+            claimed_attempts=claimed.attempts,
+        ):
+            return result
+        current = self._repository.get_delivery(claimed.delivery_id)
+        return current if current is not None else claimed

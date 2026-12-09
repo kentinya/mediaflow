@@ -10041,17 +10041,36 @@ class SQLiteTaskRepository:
             rows = self._connection.execute(query, tuple(parameters)).fetchall()
         return tuple(self._delivery(row) for row in rows)
 
-    def update_delivery(self, delivery: NotificationDelivery) -> None:
+    def update_claimed_delivery(
+        self,
+        delivery: NotificationDelivery,
+        *,
+        claimed_updated_at: datetime,
+        claimed_attempts: int,
+    ) -> bool:
+        """Write one Worker result only while it still owns the claim.
+
+        A recipient response can arrive after the operator resolved the stale
+        lease or another Worker reclaimed the delivery.  The ownership guard is
+        the exact delivering status, claim update time and attempt number in the
+        same statement as the result, so such a late result changes nothing.
+        """
+
         with self._lock, self._connection:
             cursor = self._connection.execute(
                 "UPDATE notification_deliveries SET webhook_id=?, event_id=?, event_type=?, "
                 "body=?, status=?, attempts=?, next_attempt_at=?, created_at=?, updated_at=?, "
                 "delivered_at=?, failure_category=?, response_status=?, target_digest=? "
-                "WHERE delivery_id=?",
-                (*self._delivery_values(delivery)[1:], delivery.delivery_id),
+                "WHERE delivery_id=? AND status=? AND updated_at=? AND attempts=?",
+                (
+                    *self._delivery_values(delivery)[1:],
+                    delivery.delivery_id,
+                    NotificationDeliveryStatus.DELIVERING.value,
+                    claimed_updated_at.isoformat(),
+                    claimed_attempts,
+                ),
             )
-            if cursor.rowcount != 1:
-                raise LookupError(f"notification delivery {delivery.delivery_id!r} was not found")
+            return cursor.rowcount == 1
 
     def requeue_dead_letter(
         self,

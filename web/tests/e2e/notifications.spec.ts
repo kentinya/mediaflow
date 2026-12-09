@@ -529,33 +529,47 @@ test("the delivery list filters dead letters and the detail card requeues with e
       .first(),
   ).toBeVisible();
 
-  // Recovery requires the explicit confirmation checkbox.
-  const requeue = page.getByRole("button", {
-    name: "重新入队死信投递",
+  // The footer action opens the exact confirmation card. Opening and
+  // cancelling it submit no command.
+  const recovery = page.getByRole("button", { name: "重新入队" });
+  await recovery.click();
+  const confirmation = page.getByRole("dialog", {
+    name: `重新入队 ${DELIVERY_ID}`,
   });
-  await expect(requeue).toBeDisabled();
-  await page.getByLabel("我确认重新入队这条精确的死信投递").check();
-  await requeue.click();
-  await expect(page.getByText(/重新入队已完成/)).toBeVisible();
+  await expect(confirmation).toBeVisible();
   await expect(
-    page.getByRole("dialog").getByText("待投递", { exact: true }).first(),
-  ).toBeVisible();
-  // The requeue only proves a new pending attempt. It never proves that the
-  // earlier HTTP 400 request was never received or processed.
-  await expect(
-    page.getByRole("dialog").getByText(/当前没有已确认的发送结果/),
+    confirmation.getByText(DELIVERY_ID, { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("dialog").getByText(/接收端尚未收到/),
+    confirmation.getByText("接收端可能收到重复通知。", { exact: true }),
+  ).toBeVisible();
+  await confirmation.getByRole("button", { name: "取消" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/status=dead-letter/);
+  expect(
+    (await notificationsEvidence(page)).items.filter(
+      (item) => item.objectType === "notification_delivery_recovery",
+    ),
+  ).toHaveLength(0);
+
+  // Reopen from the original list entry and explicitly confirm the exact
+  // delivery. One explicit confirmation sends one request and closes back to
+  // the filtered list.
+  await page.getByRole("link", { name: "查看投递" }).first().click();
+  await page.getByRole("button", { name: "重新入队" }).click();
+  await confirmation.getByRole("button", { name: "确认重新入队" }).click();
+  await expect(
+    page.getByText("已将投递重新入队。", { exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/status=dead-letter/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // The restored row leaves the dead-letter condition. Its list is read back
+  // and focus continues on the remaining adjacent entry.
+  await expect(
+    page.locator(`#notification-delivery-${DELIVERY_ID}`),
   ).toHaveCount(0);
-  // Reading this delivery again is a diagnostics action, so the assertion
-  // opens them first instead of expecting the control on the first screen.
-  await page
-    .getByRole("dialog")
-    .locator("summary", { hasText: "诊断信息" })
-    .click();
   await expect(
-    page.getByRole("dialog").getByRole("button", { name: "读取最新投递" }),
+    page.locator("#notification-delivery-delivery-e2e-002"),
   ).toBeVisible();
 
   const evidence = await notificationsEvidence(page);
@@ -571,13 +585,6 @@ test("the delivery list filters dead letters and the detail card requeues with e
   expect(JSON.stringify(evidence.items)).not.toMatch(
     /Bearer |X-MediaFlow-Signature|MEDIAFLOW_WEBHOOK_SECRET|sha256=/i,
   );
-
-  // Closing the card returns to the same filtered list state.
-  await closeCard(page);
-  await expect(page).toHaveURL(/status=dead-letter/);
-  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveValue(
-    "dead-letter",
-  );
 });
 
 test("a stale recovery is rejected once and never replayed automatically", async ({
@@ -587,15 +594,19 @@ test("a stale recovery is rejected once and never replayed automatically", async
   await openNotifications(page);
   await page.getByRole("link", { name: "投递记录", exact: true }).click();
   await page.getByRole("link", { name: "查看投递" }).first().click();
-  await page.getByLabel("我确认重新入队这条精确的死信投递").check();
-  await page.getByRole("button", { name: "重新入队死信投递" }).click();
-  await expect(
-    page
-      .getByRole("dialog")
-      .getByText(/恢复命令已完成|恢复没有应用|待投递/)
-      .first(),
-  ).toBeVisible({ timeout: 10_000 });
-
+  const detail = page.getByRole("dialog");
+  if ((await detail.getByRole("button", { name: "重新入队" }).count()) > 0) {
+    await detail.getByRole("button", { name: "重新入队" }).click();
+    const confirmation = page.getByRole("dialog", {
+      name: /^重新入队 /,
+    });
+    // One explicit confirmation sends at most one request; the card either
+    // closes on a proven result or stays with the conflict's explicit check.
+    await confirmation.getByRole("button", { name: "确认重新入队" }).click();
+    await expect(
+      page.getByText("已将投递重新入队。", { exact: true }),
+    ).toBeVisible();
+  }
   const evidence = await notificationsEvidence(page);
   const recoveries = evidence.items.filter(
     (item) => item.objectType === "notification_delivery_recovery",
@@ -649,14 +660,15 @@ test("keyboard-only operators can reach the workspace, filter deliveries and rec
   await expect(page).toHaveURL(/\/operations\/notifications\/deliveries/);
   await page.getByRole("link", { name: "查看投递" }).first().focus();
   await page.keyboard.press("Enter");
-  await page.getByLabel("我确认重新入队这条精确的死信投递").focus();
-  await page.keyboard.press("Space");
-  await page.getByRole("button", { name: "重新入队死信投递" }).focus();
+  const action = page.getByRole("button", { name: "重新入队" });
+  await action.focus();
+  await page.keyboard.press("Enter");
+  const confirm = page
+    .getByRole("dialog", { name: /^重新入队 / })
+    .getByRole("button", { name: "确认重新入队" });
+  await expect(confirm).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(
-    page
-      .getByRole("dialog")
-      .getByText(/恢复命令已完成|恢复没有应用|待投递/)
-      .first(),
+    page.getByText("已将投递重新入队。", { exact: true }),
   ).toBeVisible({ timeout: 10_000 });
 });

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Barrier, Thread
+from threading import Barrier, Event, Thread
 from unittest.mock import patch
 
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
@@ -732,6 +732,99 @@ class NotificationDeliveryCompatibilityTests(unittest.TestCase):
                 self.assertEqual(len(harness.repository.list_deliveries()), 2)
             finally:
                 harness.close()
+
+    def test_late_worker_result_is_discarded_after_recovery_or_new_claim(self) -> None:
+        for new_claim in (False, True):
+            with self.subTest(new_claim=new_claim):
+                with tempfile.TemporaryDirectory() as directory:
+                    harness = DeliveryManagementHarness(directory)
+                    try:
+                        delivery = publish(
+                            harness.repository,
+                            event_id=f"late-worker-{new_claim}",
+                        )
+                        request_sent = Event()
+                        release_result = Event()
+
+                        class BlockingTransport:
+                            def send(self, request) -> int:
+                                request_sent.set()
+                                if not release_result.wait(5):
+                                    raise AssertionError("the held attempt was not released")
+                                return 503
+
+                        old_worker = NotificationWorker(
+                            harness.repository,
+                            {"ops": (webhook(max_attempts=5), "secret")},
+                            BlockingTransport(),
+                            delivery_lease_seconds=LEASE_SECONDS,
+                            clock=lambda: NOW,
+                        )
+                        outcome: dict[str, object] = {}
+
+                        def run_old_attempt() -> None:
+                            outcome["result"] = old_worker.run_next()
+
+                        thread = Thread(target=run_old_attempt)
+                        thread.start()
+                        self.assertTrue(request_sent.wait(5))
+                        claimed = harness.repository.get_delivery(delivery.delivery_id)
+                        self.assertIsNotNone(claimed)
+                        assert claimed is not None
+                        self.assertEqual(claimed.delivery_id, delivery.delivery_id)
+                        self.assertEqual(claimed.status, NotificationDeliveryStatus.DELIVERING)
+
+                        recovery_now = NOW + timedelta(seconds=LEASE_SECONDS + 1)
+                        service = NotificationDeliveryService(
+                            harness.repository,
+                            clock=lambda: recovery_now,
+                        )
+                        recovered = service.resolve_stale(
+                            delivery.delivery_id,
+                            expected_status="delivering",
+                            expected_updated_at=claimed.updated_at.isoformat(),
+                            lease_seconds=LEASE_SECONDS,
+                        )
+                        self.assertEqual(recovered["status"], "pending")
+                        if new_claim:
+                            replacement = NotificationWorker(
+                                harness.repository,
+                                {"ops": (webhook(max_attempts=5), "secret")},
+                                FakeTransport(204),
+                                delivery_lease_seconds=LEASE_SECONDS,
+                                clock=lambda: recovery_now,
+                            ).run_next()
+                            self.assertIsNotNone(replacement)
+                            assert replacement is not None
+                            self.assertEqual(
+                                replacement.status, NotificationDeliveryStatus.DELIVERED
+                            )
+                            self.assertEqual(replacement.attempts, 2)
+
+                        release_result.set()
+                        thread.join(5)
+                        self.assertFalse(thread.is_alive())
+                        result = outcome.get("result")
+                        self.assertIsInstance(result, type(claimed))
+                        current = harness.repository.get_delivery(delivery.delivery_id)
+                        self.assertIsNotNone(current)
+                        assert current is not None
+                        # The late 503 never rewrites the recovered or replaced attempt.
+                        self.assertEqual(
+                            current.status,
+                            NotificationDeliveryStatus.DELIVERED
+                            if new_claim
+                            else NotificationDeliveryStatus.PENDING,
+                        )
+                        self.assertEqual(current.attempts, 2 if new_claim else 1)
+                        if new_claim:
+                            self.assertEqual(current.response_status, 204)
+                            self.assertIsNone(current.failure_category)
+                        else:
+                            self.assertIsNone(current.response_status)
+                            self.assertIsNone(current.failure_category)
+                    finally:
+                        harness.close()
 
     def test_definition_test_isolation_remains_with_delivery_recovery_surface(
         self,

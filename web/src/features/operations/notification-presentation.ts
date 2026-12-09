@@ -447,7 +447,51 @@ export function notificationReasonLabel(
   if (lowered.includes("target") && lowered.includes("changed")) {
     return "投递目标已变更；不会静默改用新的接收目标。";
   }
+  if (
+    lowered.includes("target") &&
+    (lowered.includes("missing") ||
+      lowered.includes("disabled") ||
+      lowered.includes("unavailable"))
+  ) {
+    return "原接收目标已缺失、停用或暂不可用；不会改用新的接收目标。";
+  }
   return fallback;
+}
+
+export interface DeliveryTargetBlockedEvidence {
+  readonly reason: string;
+  readonly nextAction: string;
+}
+
+/**
+ * The backend's existing unavailable-target evidence as operator language.
+ *
+ * A pending delivery whose current Active no longer publishes the original
+ * recipient or signing reference stays one durable row. No new request is
+ * permitted and no later definition is silently substituted; restoring the
+ * original target lets the existing retry and lease rules continue.
+ */
+export function deliveryTargetBlockedEvidence(
+  reason: string,
+  nextAction: string,
+): DeliveryTargetBlockedEvidence | null {
+  const lowered = reason.toLowerCase();
+  if (
+    !lowered.includes("target") ||
+    (!lowered.includes("missing") &&
+      !lowered.includes("changed") &&
+      !lowered.includes("disabled") &&
+      !lowered.includes("unavailable"))
+  ) {
+    return null;
+  }
+  return {
+    reason:
+      "原接收目标已缺失、变更、停用或暂不可用；不会自动改用新的接收目标。",
+    nextAction: nextAction.toLowerCase().includes("no proven target identity")
+      ? "这条历史投递缺少可证明的接收身份，已保留且不会自动发送；请先按事件标识向原接收方核对。"
+      : "恢复原来的已发布接收方、密钥引用和启用状态后，投递会按现有租约与重试规则继续；不需要另建一条。",
+  };
 }
 
 /**

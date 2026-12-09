@@ -472,7 +472,13 @@ class NotificationRepository(Protocol):
     def list_stale_deliveries(
         self, stale_before: datetime, *, limit: int | None = None
     ) -> tuple[NotificationDelivery, ...]: ...
-    def update_delivery(self, delivery: NotificationDelivery) -> None: ...
+    def update_claimed_delivery(
+        self,
+        delivery: NotificationDelivery,
+        *,
+        claimed_updated_at: datetime,
+        claimed_attempts: int,
+    ) -> bool: ...
     def requeue_dead_letter(
         self,
         delivery_id: str,

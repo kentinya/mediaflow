@@ -7972,7 +7972,7 @@ test("Task 59.6 hides Continue during Task Center preparation and recognition re
   expect(organizePosts()).toEqual(postsBeforeReopen);
 });
 
-test("the dead-letter delivery the browser requeues keeps its original identity and receiver", async ({
+test("[Task65.5] the dead-letter delivery the browser requeues keeps its original identity and receiver", async ({
   page,
   request,
 }) => {
@@ -8025,22 +8025,24 @@ test("the dead-letter delivery the browser requeues keeps its original identity 
     deliveryDialog.getByText(seededDelivery.webhookId, { exact: true }),
   ).toBeVisible();
 
-  // The explicit confirmation is the only path to the recovery command.
-  const requeue = deliveryDialog.getByRole("button", {
-    name: "重新入队死信投递",
+  // The footer action opens the fixed confirmation card; only its explicit
+  // confirm submits the exact status and update time this card displayed.
+  await deliveryDialog.getByRole("button", { name: "重新入队" }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: `重新入队 ${seededDelivery.deliveryId}`,
   });
-  await expect(requeue).toBeDisabled();
-  await deliveryDialog.getByLabel("我确认重新入队这条精确的死信投递").check();
-  await requeue.click();
-  await expect(deliveryDialog.getByText(/重新入队已完成/)).toBeVisible();
+  await expect(confirmation).toBeVisible();
   await expect(
-    deliveryDialog.getByText("待投递", { exact: true }).first(),
+    confirmation.getByText("接收端可能收到重复通知。", { exact: true }),
   ).toBeVisible();
+  await confirmation.getByRole("button", { name: "确认重新入队" }).click();
   await expect(
-    deliveryDialog.getByText(/当前没有已确认的发送结果/),
+    page.getByText("已将投递重新入队。", { exact: true }),
   ).toBeVisible();
-  // A requeue proves a new pending attempt, never that the receiver was reached.
-  await expect(deliveryDialog.getByText(/接收端尚未收到/)).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // The restored row has left the dead-letter condition, and the filtered list
+  // was read back instead of presenting the recovered detail as the list.
+  await expect(page.getByText("暂无投递记录。")).toBeVisible();
 
   // The formal API confirms the same durable delivery ID, event and receiving
   // Webhook, back at one fresh pending attempt against the original target.
@@ -8509,7 +8511,262 @@ test("[Task65.1] an editor read failure, a timed-out reopen, and a silent-stage 
   }
 });
 
-test("[Task65.1] a timed-out recovery re-read keeps the known result and marks the row as last read, and the list shows the real HTTP 204", async ({
+test("[Task65.5] expired-lease recovery keeps its identity, rejects a stale confirm and discards a late worker result", async ({
+  page,
+  request,
+}, testInfo) => {
+  const seeded = await request.post(
+    `${BASE}/__harness__/seed-expired-lease-delivery`,
+  );
+  expect(seeded.ok()).toBeTruthy();
+  const expired = (await seeded.json()) as {
+    readonly deliveryId: string;
+    readonly webhookId: string;
+    readonly eventId: string;
+    readonly status: string;
+    readonly attempts: number;
+  };
+  expect(expired.status).toBe("delivering");
+  expect(expired.attempts).toBe(1);
+
+  await connect(page, ADMIN_TOKEN);
+  await page.goto("/operations/notifications/deliveries?status=delivering");
+  const row = page.locator(`#notification-delivery-${expired.deliveryId}`);
+  await expect(row).toBeVisible();
+  const open = row.getByRole("link", { name: "查看投递", exact: true });
+  await open.click();
+  const detail = page.getByRole("dialog", {
+    name: `投递 ${expired.deliveryId}`,
+  });
+  await expect(
+    detail.getByText(/投递租约已过期/, { exact: false }).first(),
+  ).toBeVisible();
+  const api = recordApiCalls(page);
+
+  // Opening and cancelling the confirmation sends no command and returns focus
+  // to the original list entry.
+  await detail.getByRole("button", { name: "恢复过期租约" }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: `恢复过期租约 ${expired.deliveryId}`,
+  });
+  await expect(confirmation).toBeVisible();
+  await expect(
+    confirmation.getByText("原请求可能已到达接收端。恢复后可能重复投递。", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await confirmation.getByRole("button", { name: "取消" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(open).toBeFocused();
+  expect(api.filter((call) => call.method !== "GET")).toEqual([]);
+
+  // The explicit confirmation keeps the same delivery ID and attempt count.
+  await open.click();
+  await expect(detail).toBeVisible();
+  await detail.getByRole("button", { name: "恢复过期租约" }).click();
+  await confirmation.getByRole("button", { name: "确认恢复" }).click();
+  await expect(
+    page.getByText("已恢复过期租约。", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("暂无投递记录。")).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("notification-expired-lease-recovered.png"),
+  });
+  const recoveredResponse = await request.get(
+    `${BASE}/api/operations/notifications/deliveries/${expired.deliveryId}`,
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  const recovered = (await recoveredResponse.json()) as {
+    readonly deliveryId: string;
+    readonly webhookId: string;
+    readonly eventId: string;
+    readonly status: string;
+    readonly attempts: number;
+  };
+  expect(recovered).toMatchObject({
+    deliveryId: expired.deliveryId,
+    webhookId: expired.webhookId,
+    eventId: expired.eventId,
+    status: "pending",
+    attempts: 1,
+  });
+
+  // A stale confirmation stays on its card. The other session already moved
+  // the same delivery; the read-only check then shows that it changed.
+  const dead = await request.post(
+    `${BASE}/__harness__/seed-dead-letter-delivery`,
+  );
+  const deadDelivery = (await dead.json()) as { readonly deliveryId: string };
+  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  await page
+    .locator(`#notification-delivery-${deadDelivery.deliveryId}`)
+    .getByRole("link", { name: "查看投递", exact: true })
+    .click();
+  const deadDetail = page.getByRole("dialog", {
+    name: `投递 ${deadDelivery.deliveryId}`,
+  });
+  await deadDetail.getByRole("button", { name: "重新入队" }).click();
+  const staleConfirmation = page.getByRole("dialog", {
+    name: `重新入队 ${deadDelivery.deliveryId}`,
+  });
+  const deadDocument = await request.get(
+    `${BASE}/api/operations/notifications/deliveries/${deadDelivery.deliveryId}`,
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  const deadState = (await deadDocument.json()) as {
+    readonly status: string;
+    readonly updatedAt: string;
+  };
+  const otherSession = await request.post(
+    `${BASE}/api/notifications/${deadDelivery.deliveryId}/requeue`,
+    {
+      headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+      data: {
+        expectedStatus: deadState.status,
+        expectedUpdatedAt: deadState.updatedAt,
+      },
+    },
+  );
+  expect(otherSession.ok()).toBeTruthy();
+  await staleConfirmation.getByRole("button", { name: "确认重新入队" }).click();
+  await expect(
+    staleConfirmation.getByText("投递状态或租约已变化，未恢复", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    staleConfirmation.getByRole("button", { name: "确认重新入队" }),
+  ).toBeDisabled();
+  await staleConfirmation.getByRole("button", { name: "核对当前投递" }).click();
+  await expect(
+    staleConfirmation.getByText("当前投递已变化，未恢复", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    staleConfirmation.getByRole("button", { name: "确认重新入队" }),
+  ).toBeDisabled();
+  await staleConfirmation.getByRole("button", { name: "取消" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // One held real Worker attempt returns HTTP 503 only after the operator has
+  // recovered its expired lease. Its late result must not rewrite the current
+  // pending attempt.
+  const held = await request.post(
+    `${BASE}/__harness__/start-held-delivery-attempt`,
+  );
+  expect(held.ok()).toBeTruthy();
+  const heldDelivery = (await held.json()) as {
+    readonly deliveryId: string;
+    readonly status: string;
+    readonly attempts: number;
+  };
+  expect(heldDelivery.status).toBe("delivering");
+  await page.goto("/operations/notifications/deliveries?status=delivering");
+  await page
+    .locator(`#notification-delivery-${heldDelivery.deliveryId}`)
+    .getByRole("link", { name: "查看投递", exact: true })
+    .click();
+  const heldDetail = page.getByRole("dialog", {
+    name: `投递 ${heldDelivery.deliveryId}`,
+  });
+  await heldDetail.getByRole("button", { name: "恢复过期租约" }).click();
+  const heldConfirmation = page.getByRole("dialog", {
+    name: `恢复过期租约 ${heldDelivery.deliveryId}`,
+  });
+  await heldConfirmation.getByRole("button", { name: "确认恢复" }).click();
+  await expect(
+    page.getByText("已恢复过期租约。", { exact: true }),
+  ).toBeVisible();
+  const released = await request.post(
+    `${BASE}/__harness__/release-held-delivery-attempt`,
+  );
+  expect(released.ok()).toBeTruthy();
+  expect((await released.json()) as object).toMatchObject({
+    deliveryId: heldDelivery.deliveryId,
+    status: "pending",
+    attempts: 1,
+    failureCategory: null,
+    responseStatus: null,
+  });
+  const pendingAfterLateResult = await request.get(
+    `${BASE}/api/operations/notifications/deliveries/${heldDelivery.deliveryId}`,
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  expect(await pendingAfterLateResult.json()).toMatchObject({
+    deliveryId: heldDelivery.deliveryId,
+    status: "pending",
+    attempts: 1,
+    failureCategory: null,
+    responseStatus: null,
+  });
+
+  // The second order: a new attempt is delivered with HTTP 204 before the old
+  // attempt returns its 503. The delivered receipt and attempt count survive.
+  const secondHeld = await request.post(
+    `${BASE}/__harness__/start-held-delivery-attempt`,
+  );
+  const secondHeldDelivery = (await secondHeld.json()) as {
+    readonly deliveryId: string;
+    readonly status: string;
+  };
+  expect(secondHeldDelivery.status).toBe("delivering");
+  await page.goto("/operations/notifications/deliveries?status=delivering");
+  await page
+    .locator(`#notification-delivery-${secondHeldDelivery.deliveryId}`)
+    .getByRole("link", { name: "查看投递", exact: true })
+    .click();
+  const secondDetail = page.getByRole("dialog", {
+    name: `投递 ${secondHeldDelivery.deliveryId}`,
+  });
+  await secondDetail.getByRole("button", { name: "恢复过期租约" }).click();
+  const secondConfirmation = page.getByRole("dialog", {
+    name: `恢复过期租约 ${secondHeldDelivery.deliveryId}`,
+  });
+  await secondConfirmation.getByRole("button", { name: "确认恢复" }).click();
+  await expect(
+    page.getByText("已恢复过期租约。", { exact: true }),
+  ).toBeVisible();
+  const delivered = await request.post(
+    `${BASE}/__harness__/run-delivery-worker?deliveryId=${encodeURIComponent(
+      secondHeldDelivery.deliveryId,
+    )}`,
+  );
+  expect(delivered.ok()).toBeTruthy();
+  expect(await delivered.json()).toMatchObject({
+    processed: true,
+    deliveryId: secondHeldDelivery.deliveryId,
+    status: "delivered",
+    attempts: 2,
+    responseStatus: 204,
+  });
+  const secondReleased = await request.post(
+    `${BASE}/__harness__/release-held-delivery-attempt`,
+  );
+  expect(secondReleased.ok()).toBeTruthy();
+  expect(await secondReleased.json()).toMatchObject({
+    deliveryId: secondHeldDelivery.deliveryId,
+    status: "delivered",
+    attempts: 2,
+    failureCategory: null,
+    responseStatus: 204,
+  });
+  const deliveredAfterLateResult = await request.get(
+    `${BASE}/api/operations/notifications/deliveries/${secondHeldDelivery.deliveryId}`,
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  expect(await deliveredAfterLateResult.json()).toMatchObject({
+    deliveryId: secondHeldDelivery.deliveryId,
+    status: "delivered",
+    attempts: 2,
+    failureCategory: null,
+    responseStatus: 204,
+  });
+  await page.screenshot({
+    path: testInfo.outputPath("notification-late-worker-result.png"),
+  });
+});
+
+test("[Task65.5] a confirmed recovery keeps its known success when the list read fails and shows the worker's real HTTP 204", async ({
   page,
 }, testInfo) => {
   const seeded = await page.request.post(
@@ -8541,51 +8798,61 @@ test("[Task65.1] a timed-out recovery re-read keeps the known result and marks t
   await expect(
     card.getByText("接收端返回 HTTP 400", { exact: true }).first(),
   ).toBeVisible();
+  await card.getByRole("button", { name: "重新入队" }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: `重新入队 ${seededDelivery.deliveryId}`,
+  });
+  await expect(confirmation).toBeVisible();
 
-  // Hold this card's own re-read past the eight second deadline: the known
-  // recovery result must survive, and the retained row must be labelled as the
-  // last read instead of being presented as the current one.
-  const detailPath = `/api/operations/notifications/deliveries/${seededDelivery.deliveryId}`;
-  let start!: () => void;
-  let release!: () => void;
-  const started = new Promise<void>((resolve) => {
-    start = resolve;
-  });
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route(`**${detailPath}`, async (route) => {
-    start();
-    await held;
+  // Fail this recovery's list readback after the write has already succeeded.
+  // The known success must survive and the retained list must be labelled as
+  // the last read; its retry is read-only.
+  let failListRead = true;
+  const listRequests: string[] = [];
+  await page.route("**/api/notifications?*", async (route) => {
+    listRequests.push(route.request().url());
+    if (failListRead) {
+      failListRead = false;
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "service_unavailable" } }),
+      });
+      return;
+    }
     await route.continue().catch(() => undefined);
   });
   const api = recordApiCalls(page);
   try {
-    await card.getByLabel("我确认重新入队这条精确的死信投递").check();
-    await card.getByRole("button", { name: "重新入队死信投递" }).click();
-    await started;
-    await expect(card.getByText(/重新入队已完成/)).toBeVisible();
-    await expect(card.getByText("最新读取失败", { exact: true })).toBeVisible({
-      timeout: 9_500,
-    });
+    await confirmation.getByRole("button", { name: "确认重新入队" }).click();
     await expect(
-      card.getByRole("button", { name: "重新入队死信投递" }),
-    ).toBeDisabled();
+      page.getByText("已将投递重新入队。", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("清单读取失败 · 上次读取", { exact: true }),
+    ).toBeVisible();
+    // The retained list is the old dead-letter page, not current truth.
+    await expect(row.getByText("死信", { exact: true })).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath(
         "notification-delivery-stale-after-requeue.png",
       ),
     });
+    await page.getByRole("button", { name: "重试读取" }).click();
+    await expect(
+      page.getByText("清单读取失败 · 上次读取", { exact: true }),
+    ).toHaveCount(0);
+    // The same durable row is now pending; the retained dead-letter page is
+    // replaced by this read, not by the command's own statement.
+    await expect(row.getByText("待投递", { exact: true })).toBeVisible();
   } finally {
-    release();
-    await page.unroute(`**${detailPath}`);
+    await page.unroute("**/api/notifications?*");
   }
-  await card.getByRole("button", { name: "关闭", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(listRequests.length).toBeGreaterThanOrEqual(2);
 
   // The real Notification Worker sends the requeued delivery to the controlled
-  // receiver, which answers HTTP 204. The list's latest result shows that
-  // receipt, not only the "已投递" status.
+  // receiver, which answers HTTP 204. A normal list and detail read then show
+  // that exact durable receipt, not only the "已投递" status.
   await page.evaluate(async () => {
     await fetch("/__harness__/seed-dead-letter-delivery", { method: "POST" });
   });
@@ -8605,7 +8872,7 @@ test("[Task65.1] a timed-out recovery re-read keeps the known result and marks t
       { timeout: 20_000 },
     )
     .toEqual({ status: "delivered", responseStatus: 204 });
-  await page.reload();
+  await page.goto("/operations/notifications/deliveries");
   const deliveredRow = page.locator(
     `#notification-delivery-${seededDelivery.deliveryId}`,
   );
@@ -8617,7 +8884,7 @@ test("[Task65.1] a timed-out recovery re-read keeps the known result and marks t
     path: testInfo.outputPath("notification-delivery-latest-http.png"),
   });
   // The whole read and recovery journey issued exactly one write: the explicit
-  // requeue. The failed re-read only sent GET.
+  // requeue. The failed and retried list reads only sent GET.
   expect(
     api.filter(
       (call) =>

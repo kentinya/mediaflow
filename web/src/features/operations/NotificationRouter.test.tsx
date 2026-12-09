@@ -1760,7 +1760,9 @@ describe("[Task65.1] Notification card opening", () => {
    * The exact bounded delivery-detail document the real API publishes: the
    * one delivery, its lease, its advertised recovery and its transports.
    */
-  function deliveryDetailPayload(): Record<string, unknown> {
+  function deliveryDetailPayload(
+    overrides: Record<string, unknown> = {},
+  ): Record<string, unknown> {
     return {
       deliveryId: DELIVERY_ID,
       webhookId: WEBHOOK_ID,
@@ -1809,6 +1811,34 @@ describe("[Task65.1] Notification card opening", () => {
         },
         resolveStale: null,
       },
+      ...overrides,
+    };
+  }
+
+  function deliveryListPayload(
+    status = "dead-letter",
+  ): Record<string, unknown> {
+    return {
+      limit: 20,
+      status: status === "all" ? null : status,
+      items: [
+        {
+          deliveryId: DELIVERY_ID,
+          webhookId: WEBHOOK_ID,
+          eventType: "task.failed",
+          eventId: "task:task-1:failed",
+          status,
+          attempts: status === "pending" ? 0 : 3,
+          failureCategory: status === "dead-letter" ? "http_400" : null,
+          responseStatus: status === "dead-letter" ? 400 : null,
+          nextAttemptAt: "2026-12-04T00:24:00Z",
+          createdAt: "2026-12-04T00:20:00Z",
+          updatedAt: "2026-12-04T00:24:00Z",
+          deliveredAt: null,
+        },
+      ],
+      previous_cursor: null,
+      next_cursor: null,
     };
   }
 
@@ -2056,82 +2086,248 @@ describe("[Task65.1] Notification card opening", () => {
     ).toEqual([]);
   });
 
-  it("marks the retained delivery as last read once its re-read fails and keeps the known recovery result", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    let requeued = false;
-    let reads = 0;
-    recordingFetch((call) => {
+  it("opens the exact recovery confirmation without a command and cancels back to its row", async () => {
+    const { calls } = recordingFetch((call) => {
       if (call.method === "GET" && call.url === deliveryUrl) {
-        reads += 1;
-        if (requeued) {
-          return jsonResponse({ error: { code: "service_unavailable" } }, 503);
-        }
         return jsonResponse(deliveryDetailPayload());
       }
       if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
-        return jsonResponse({
-          limit: 20,
-          status: null,
-          items: [
-            {
-              deliveryId: DELIVERY_ID,
-              webhookId: WEBHOOK_ID,
-              eventType: "task.failed",
-              eventId: "task:task-1:failed",
-              status: "dead-letter",
-              attempts: 3,
-              failureCategory: "http_400",
-              responseStatus: 400,
-              nextAttemptAt: "2026-12-04T00:24:00Z",
-              createdAt: "2026-12-04T00:20:00Z",
-              updatedAt: "2026-12-04T00:24:00Z",
-              deliveredAt: null,
-            },
-          ],
-          previous_cursor: null,
-          next_cursor: null,
-        });
+        return jsonResponse(deliveryListPayload());
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp(
+      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
+    );
+    const detail = within(await dialog());
+    await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
+    const confirmation = within(
+      await screen.findByRole("dialog", {
+        name: `重新入队 ${DELIVERY_ID}`,
+      }),
+    );
+    expect(confirmation.getByText(DELIVERY_ID, { exact: true })).toBeVisible();
+    expect(confirmation.getByText(WEBHOOK_ID, { exact: true })).toBeVisible();
+    expect(
+      confirmation.getByText("接收端可能收到重复通知。", { exact: true }),
+    ).toBeVisible();
+    expect(calls.some((call) => call.method !== "GET")).toBe(false);
+
+    await userEvent.click(confirmation.getByRole("button", { name: "取消" }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        "/operations/notifications/deliveries",
+      ),
+    );
+    expect(calls.some((call) => call.method !== "GET")).toBe(false);
+  });
+
+  it("submits one exact recovery only after confirmation and reads the list back", async () => {
+    let listStatus = "dead-letter";
+    const { calls } = recordingFetch((call) => {
+      if (call.method === "GET" && call.url === deliveryUrl) {
+        return jsonResponse(deliveryDetailPayload());
+      }
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        return jsonResponse(deliveryListPayload(listStatus));
       }
       if (
         call.method === "POST" &&
         call.url === `/api/notifications/${DELIVERY_ID}/requeue`
       ) {
-        requeued = true;
+        listStatus = "pending";
         return jsonResponse({
           action: "requeue-dead-letter",
-          outcome: "requeued",
+          outcome: "success",
           deliveryId: DELIVERY_ID,
           previousStatus: "dead-letter",
           status: "pending",
           attempts: 0,
-          durableState: "pending again",
+          durableState: "dead_letter_requeued_same_identity",
+          sideEffects: "delivery_queue_state_only_no_new_row_no_media_change",
+          retrySafe: true,
           atLeastOnce: "the receiver may process the event more than once",
-          nextAction: "watch the worker reclaim it",
+          nextAction: "the worker will retry it",
         });
       }
       return undefined;
     });
     authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/deliveries/${DELIVERY_ID}`);
-    const card = await dialog();
-    const view = within(card);
-    await userEvent.click(
-      await view.findByLabelText("我确认重新入队这条精确的死信投递"),
+    const { router } = renderApp(
+      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
     );
-    await userEvent.click(
-      view.getByRole("button", { name: "重新入队死信投递" }),
+    const detail = within(await dialog());
+    await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
+    const confirmation = within(
+      await screen.findByRole("dialog", {
+        name: `重新入队 ${DELIVERY_ID}`,
+      }),
     );
-    expect(await view.findByText(/重新入队已完成/)).toBeVisible();
-    // The re-read failed: the row on screen is labelled as the last read and
-    // the known command result stays visible.
-    expect(await view.findByText("最新读取失败")).toBeVisible();
-    expect(reads).toBeGreaterThanOrEqual(2);
+    const confirm = confirmation.getByRole("button", {
+      name: "确认重新入队",
+    });
+    await userEvent.dblClick(confirm);
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        "/operations/notifications/deliveries",
+      ),
+    );
     expect(
-      view.getByRole("button", { name: "重新入队死信投递" }),
+      await screen.findByText("已将投递重新入队。", { exact: true }),
+    ).toBeVisible();
+    const posts = calls.filter(
+      (call) =>
+        call.method === "POST" &&
+        call.url === `/api/notifications/${DELIVERY_ID}/requeue`,
+    );
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body).toEqual({
+      expectedStatus: "dead-letter",
+      expectedUpdatedAt: "2026-12-04T00:24:00Z",
+    });
+  });
+
+  it("keeps a conflicting recovery on its card until the unchanged delivery is checked", async () => {
+    let attempts = 0;
+    recordingFetch((call) => {
+      if (call.method === "GET" && call.url === deliveryUrl) {
+        return jsonResponse(deliveryDetailPayload());
+      }
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        return jsonResponse(deliveryListPayload());
+      }
+      if (
+        call.method === "POST" &&
+        call.url === `/api/notifications/${DELIVERY_ID}/requeue`
+      ) {
+        attempts += 1;
+        if (attempts === 1) {
+          return jsonResponse(
+            { error: { code: "notification_delivery_conflict" } },
+            409,
+          );
+        }
+        return jsonResponse({
+          action: "requeue-dead-letter",
+          outcome: "success",
+          deliveryId: DELIVERY_ID,
+          previousStatus: "dead-letter",
+          status: "pending",
+          attempts: 0,
+          durableState: "dead_letter_requeued_same_identity",
+          sideEffects: "delivery_queue_state_only_no_new_row_no_media_change",
+          retrySafe: true,
+          atLeastOnce: "the receiver may process the event more than once",
+          nextAction: "the worker will retry it",
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(
+      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
+    );
+    const detail = within(await dialog());
+    await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
+    const confirmation = within(
+      await screen.findByRole("dialog", {
+        name: `重新入队 ${DELIVERY_ID}`,
+      }),
+    );
+    await userEvent.click(
+      confirmation.getByRole("button", { name: "确认重新入队" }),
+    );
+    expect(
+      await confirmation.findByText("投递状态或租约已变化，未恢复"),
+    ).toBeVisible();
+    const confirm = confirmation.getByRole("button", {
+      name: "确认重新入队",
+    });
+    expect(confirm).toBeDisabled();
+    expect(attempts).toBe(1);
+
+    const check = confirmation.getByRole("button", {
+      name: "核对当前投递",
+    });
+    await userEvent.click(check);
+    await waitFor(() => expect(confirm).toBeEnabled());
+    expect(confirm).toHaveFocus();
+    expect(confirmation.queryByText("投递状态或租约已变化，未恢复")).toBeNull();
+    // Checking is read-only; only the second explicit confirmation writes.
+    expect(attempts).toBe(1);
+    await userEvent.click(confirm);
+    expect(
+      await screen.findByText("已将投递重新入队。", { exact: true }),
+    ).toBeVisible();
+    expect(attempts).toBe(2);
+  });
+
+  it("does not submit an old recovery after the checked delivery changed", async () => {
+    let reads = 0;
+    recordingFetch((call) => {
+      if (call.method === "GET" && call.url === deliveryUrl) {
+        reads += 1;
+        return jsonResponse(
+          reads === 1
+            ? deliveryDetailPayload()
+            : deliveryDetailPayload({
+                status: "pending",
+                updatedAt: "2026-12-04T00:30:00Z",
+                attempts: 0,
+                failureCategory: null,
+                responseStatus: null,
+                lease: { state: "not_leased" },
+                recovery: {
+                  availableActions: [],
+                  reason: "This delivery is pending automatic delivery.",
+                  actions: [],
+                },
+                actions: {},
+              }),
+        );
+      }
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        return jsonResponse(deliveryListPayload());
+      }
+      if (
+        call.method === "POST" &&
+        call.url === `/api/notifications/${DELIVERY_ID}/requeue`
+      ) {
+        return jsonResponse(
+          { error: { code: "notification_delivery_conflict" } },
+          409,
+        );
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(
+      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
+    );
+    const detail = within(await dialog());
+    await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
+    const confirmation = within(
+      await screen.findByRole("dialog", {
+        name: `重新入队 ${DELIVERY_ID}`,
+      }),
+    );
+    await userEvent.click(
+      confirmation.getByRole("button", { name: "确认重新入队" }),
+    );
+    expect(
+      await confirmation.findByText("投递状态或租约已变化，未恢复"),
+    ).toBeVisible();
+    await userEvent.click(
+      confirmation.getByRole("button", { name: "核对当前投递" }),
+    );
+    await waitFor(() => expect(reads).toBe(2));
+    expect(
+      await confirmation.findByText("当前投递已变化，未恢复"),
+    ).toBeVisible();
+    expect(
+      confirmation.getByRole("button", { name: "确认重新入队" }),
     ).toBeDisabled();
-    expect(view.getByRole("button", { name: "读取最新投递" })).toBeEnabled();
-    // The failed re-read issued no write of its own.
-    expect(view.queryByRole("button", { name: "解决过期租约" })).toBeNull();
   });
 
   it("opens a slow delivery read in the same card and keeps its close back to the filtered list", async () => {
@@ -2182,12 +2378,96 @@ describe("[Task65.1] Notification card opening", () => {
     // The design's card states the status once, in the identity row above the
     // facts; the row's own next step is the only other line.
     expect(settled.getAllByText("死信")).toHaveLength(1);
-    expect(
-      settled.getByRole("button", { name: "重新入队死信投递" }),
-    ).toBeDisabled();
+    expect(settled.getByRole("button", { name: "重新入队" })).toBeEnabled();
     expect(calls.some((call) => call.method !== "GET")).toBe(false);
     expect(calls.filter((call) => call.url === deliveryUrl)).toHaveLength(1);
   });
+
+  it(
+    "keeps the recovery progress for its minimum and closes on the eight second timeout",
+    { timeout: 15_000 },
+    async () => {
+      const held = heldResponse();
+      const { calls } = recordingFetch(async (call) => {
+        if (call.method === "GET" && call.url === deliveryUrl) {
+          return jsonResponse(deliveryDetailPayload());
+        }
+        if (
+          call.method === "GET" &&
+          call.url.startsWith("/api/notifications?")
+        ) {
+          return jsonResponse(deliveryListPayload());
+        }
+        if (
+          call.method === "POST" &&
+          call.url === `/api/notifications/${DELIVERY_ID}/requeue`
+        ) {
+          await held.gate;
+          return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+        }
+        return undefined;
+      });
+      authStore.setToken(TOKEN);
+      const { router } = renderApp(
+        `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
+      );
+      const detail = within(await dialog());
+      await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
+      const confirmation = within(
+        await screen.findByRole("dialog", {
+          name: `重新入队 ${DELIVERY_ID}`,
+        }),
+      );
+      await userEvent.click(
+        confirmation.getByRole("button", { name: "确认重新入队" }),
+      );
+      const posts = () =>
+        calls.filter(
+          (call) =>
+            call.method === "POST" &&
+            call.url === `/api/notifications/${DELIVERY_ID}/requeue`,
+        );
+      expect(posts()).toHaveLength(1);
+      // Nothing is painted on the main button during its silent half second.
+      expect(
+        confirmation.getByRole("button", { name: "确认重新入队" }),
+      ).toBeVisible();
+      expect(
+        await confirmation.findByRole(
+          "button",
+          { name: "正在恢复" },
+          { timeout: 1_500 },
+        ),
+      ).toBeVisible();
+      // Two seconds later the painted progress is still the only status shown;
+      // the request has not received a confirmed result.
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      expect(
+        confirmation.getByRole("button", { name: "正在恢复" }),
+      ).toBeVisible();
+      // At eight seconds without proof the card closes with the fixed
+      // timeout statement and never claims the recovery happened.
+      expect(
+        await screen.findByText(
+          "操作超时，请以实际页面为准",
+          {},
+          { timeout: 9_000 },
+        ),
+      ).toBeVisible();
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe(
+          "/operations/notifications/deliveries",
+        ),
+      );
+      // The late 503 never changes the timeout statement or sends another write.
+      held.release();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(
+        screen.getByText("操作超时，请以实际页面为准", { exact: true }),
+      ).toBeVisible();
+      expect(posts()).toHaveLength(1);
+    },
+  );
 
   it("states the delivery facts and its recent result in the identity row and one column", async () => {
     recordingFetch((call) => {

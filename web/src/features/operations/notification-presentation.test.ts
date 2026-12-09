@@ -4,6 +4,7 @@ import {
   canonicalWebhookForm,
   deliveryLatestResultLabel,
   deliveryStatusLabel,
+  deliveryTargetBlockedEvidence,
   failureCategoryLabel,
   formatNotificationTime,
   isUnknownCommandResult,
@@ -120,6 +121,29 @@ describe("notification presentation helpers", () => {
       "安全的下一步",
     );
     expect(notificationReasonLabel(null, "安全的下一步")).toBe("安全的下一步");
+  });
+
+  it("states an unavailable original target as a blocked delivery and its repair", () => {
+    expect(
+      deliveryTargetBlockedEvidence(
+        "The durable target is missing, changed, disabled or unavailable.",
+        "Restore the original published recipient and signing reference, enable its Webhook and restore the deployment secret. Delivery will then resume safely under its existing retry/lease rules.",
+      ),
+    ).toEqual({
+      reason:
+        "原接收目标已缺失、变更、停用或暂不可用；不会自动改用新的接收目标。",
+      nextAction:
+        "恢复原来的已发布接收方、密钥引用和启用状态后，投递会按现有租约与重试规则继续；不需要另建一条。",
+    });
+    expect(
+      deliveryTargetBlockedEvidence(
+        "The durable target is missing, changed, disabled or unavailable.",
+        "This legacy delivery has no proven target identity. It is preserved and cannot be sent automatically; verify the event with its original recipient before arranging a separate notification.",
+      )?.nextAction,
+    ).toMatch(/缺少可证明的接收身份/);
+    expect(
+      deliveryTargetBlockedEvidence("The delivery reached dead-letter.", "x"),
+    ).toBeNull();
   });
 
   it("classifies a lost or unreadable command result as unknown", () => {
