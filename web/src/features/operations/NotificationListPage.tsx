@@ -317,6 +317,10 @@ export function NotificationListPage() {
       }
       if (result.tone === "success") {
         setActionNotice({ message: result.message, tone: "status" });
+      } else if (result.shortNotice) {
+        // A moved configuration is a MediaFlow refusal, not a receiver
+        // failure: the fixed design states it in the one short corner notice.
+        setActionNotice({ message: result.message, tone: "error" });
       } else {
         testFailureFocusId.current = `notification-test-${result.webhookId}`;
         setTestFailure({ sequence: Date.now(), message: result.message });

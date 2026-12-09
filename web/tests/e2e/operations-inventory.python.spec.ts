@@ -12053,3 +12053,148 @@ test("[Task65.4] test feedback uses the fixed short notices and clears before th
     targetUrl,
   ]);
 });
+
+test("[Task65.4] a slow row test keeps the keyboard on its confirm button and sends once", async ({
+  page,
+  request,
+}) => {
+  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
+  await keepWebhookVisible(request, ["operations-webhook"]);
+  await connect(page, ADMIN_TOKEN);
+  await enterWebhooks(page);
+  const row = webhookRow(page, "operations-webhook");
+  const entry = row.getByRole("button", { name: "发送测试", exact: true });
+  await entry.press("Enter");
+  const card = page.getByRole("dialog", {
+    name: "发送测试 operations-webhook",
+  });
+  const confirm = card.getByRole("button", {
+    name: "发送测试",
+    exact: true,
+  });
+  await expect(confirm).toBeFocused();
+  await page.route(
+    "**/api/operations/notifications/webhooks/operations-webhook/test",
+    async (route) => {
+      const response = await route.fetch();
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await route.fulfill({ response });
+    },
+  );
+  await page.keyboard.press("Enter");
+  const progress = card.getByRole("button", { name: "发送中" });
+  await expect(progress).toBeVisible();
+  await expect(progress).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("测试发送成功。", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(entry).toBeFocused();
+  const sent = (await (
+    await request.get(`${BASE}/__harness__/webhook-requests`)
+  ).json()) as { readonly requests: readonly unknown[] };
+  expect(sent.requests).toHaveLength(1);
+});
+
+test("[Task65.4] a moved configuration is refused as the fixed short notice", async ({
+  page,
+  request,
+}) => {
+  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
+  await keepWebhookVisible(request, ["operations-webhook"]);
+  const before = await activeWebhooks(request);
+  const target = before.items.find((item) => item.id === "operations-webhook")!;
+  await connect(page, ADMIN_TOKEN);
+  await enterWebhooks(page);
+  const row = webhookRow(page, "operations-webhook");
+  await row.getByRole("button", { name: "发送测试", exact: true }).click();
+  const card = page.getByRole("dialog", {
+    name: "发送测试 operations-webhook",
+  });
+  await expect(card).toBeVisible();
+  // Another session moves the same definition before this confirmation.
+  const movedUrl = "https://example.invalid/hooks/moved-before-test";
+  const active = (await activeWebhooks(request)).activeConfiguration;
+  const moved = await request.put(
+    `${webhookObjects(active)}/operations-webhook`,
+    {
+      headers: WEBHOOK_ADMIN,
+      data: {
+        expectedVersion: active.version,
+        object: {
+          id: "operations-webhook",
+          url: movedUrl,
+          secretEnv: "MEDIAFLOW_WEBHOOK_SECRET",
+          events: [
+            "task.completed",
+            "task.failed",
+            "task.cancelled",
+            "schedule.emitted",
+          ],
+          enabled: target.enabled,
+          timeoutSeconds: 10,
+          maxAttempts: 5,
+          baseRetrySeconds: 5,
+          maxRetrySeconds: 300,
+        },
+      },
+    },
+  );
+  expect(moved.status()).toBe(200);
+  await card.getByRole("button", { name: "发送测试", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  const shortNotice = page.locator(".mf-storage-success-toast", {
+    hasText: "未发送测试：配置已更新。请刷新清单后重新确认。",
+  });
+  await expect(shortNotice).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toHaveCount(0);
+  await expect(row).toContainText(movedUrl);
+  await expect(
+    row.getByRole("button", { name: "发送测试", exact: true }),
+  ).toBeFocused();
+  const sent = (await (
+    await request.get(`${BASE}/__harness__/webhook-requests`)
+  ).json()) as { readonly requests: readonly unknown[] };
+  expect(sent.requests).toHaveLength(0);
+});
+
+test("[Task65.4] the create form only tests a valid identifier", async ({
+  page,
+  request,
+}) => {
+  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
+  const before = await activeWebhooks(request);
+  const api = recordApiCalls(page);
+  await connect(page, ADMIN_TOKEN);
+  await enterWebhooks(page);
+  await page.getByRole("link", { name: "新建 Webhook" }).click();
+  const form = page.getByRole("dialog", { name: "新建 Webhook" });
+  await form.getByLabel("标识符").fill("invalid webhook");
+  await form
+    .getByLabel("HTTPS 接收地址")
+    .fill("https://example.invalid/hooks/invalid-identifier");
+  await form.getByLabel("密钥环境变量").fill("MEDIAFLOW_WEBHOOK_SECRET");
+  await form.getByRole("checkbox").first().check();
+  const trigger = form.getByRole("button", { name: "发送签名测试" });
+  await expect(trigger).toBeDisabled();
+  expect(
+    api.filter((call) => call.method === "POST" && call.path.endsWith("/test")),
+  ).toEqual([]);
+
+  await form.getByLabel("标识符").fill("valid-identifier-test");
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  await expect(form.getByText("✓ 已通过")).toBeVisible();
+  expect(
+    api.filter(
+      (call) =>
+        call.method === "POST" &&
+        call.path ===
+          "/api/operations/notifications/webhooks/valid-identifier-test/test",
+    ),
+  ).toHaveLength(1);
+  const after = await activeWebhooks(request);
+  expect(after.activeConfiguration).toEqual(before.activeConfiguration);
+  expect(after.items.map((item) => item.id)).not.toContain(
+    "valid-identifier-test",
+  );
+});

@@ -129,6 +129,8 @@ export type NotificationListActionResult =
       readonly tone: "success" | "error";
       readonly message: string;
       readonly signIn: boolean;
+      /** The fixed short notice rather than a closeable receiver failure. */
+      readonly shortNotice: boolean;
     }
   | {
       readonly kind: "timeout";
@@ -362,17 +364,24 @@ export function NotificationActionConfirmation({
                   ? NOTIFICATION_LIST_TEST_SUCCESS_MESSAGE
                   : feedback.message,
               signIn: false,
+              shortNotice: false,
             });
             return;
           }
           const refusal = webhookTestReplyFailure(result.status, result.code);
           if (refusal === null) return;
+          const stale =
+            result.status === 409 ||
+            result.code === "configuration_version_conflict";
           closeAfterSettled({
             kind: "tested",
             webhookId: target.webhookId,
             tone: "error",
-            message: refusal.message,
+            message: stale
+              ? "未发送测试：配置已更新。请刷新清单后重新确认。"
+              : refusal.message,
             signIn: refusal.signIn,
+            shortNotice: stale,
           });
         },
       });
@@ -509,7 +518,14 @@ export function NotificationActionConfirmation({
             className={
               action === "delete" ? "mf-notification-danger-action" : undefined
             }
-            disabled={saving || submission || unconfirmed}
+            disabled={
+              action === "test"
+                ? undefined
+                : saving || submission || unconfirmed
+            }
+            aria-disabled={
+              action === "test" && (saving || submission) ? true : undefined
+            }
             title={
               unconfirmed ? "正在核对当前账号，核对完成后才能确认。" : undefined
             }

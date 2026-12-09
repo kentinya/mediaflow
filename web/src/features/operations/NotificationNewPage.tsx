@@ -553,7 +553,8 @@ export function NotificationNewPage() {
     const identifier = webhookId.trim();
     if (
       identifier.length === 0 ||
-      webhookIdentifierIssue(identifier) !== null ||
+      invalidIdentifier ||
+      identifierInUse ||
       webhookFormIssues(form).length > 0 ||
       saveFieldIssue !== null
     ) {
@@ -843,6 +844,8 @@ export function NotificationNewPage() {
                       saveFieldIssue !== null ||
                       issues.length > 0 ||
                       identifier.length === 0 ||
+                      invalidIdentifier ||
+                      identifierInUse ||
                       revisionId === null ||
                       revisionVersion === null)
                   }
