@@ -7,7 +7,7 @@ Task 65.3 的 B 独立复核 PASS 和 Slice 六项交付复盘见 `3192eb2acdf12
 Task ID: 65.4
 Task Type: SLICE
 Parent Slice: 65
-Status: IN PROGRESS
+Status: READY FOR B REVIEW
 Task Base: 3192eb2acdf122f005c88e37355a4733379f04e6
 Difficulty: High
 Test Level: T4
@@ -16,6 +16,62 @@ Planner / Reviewer: B
 
 用户已授权激活。激活前 `main` 的 HEAD 为 `2f5b4f9d4fe1b1d4636665690a7977d8148799ce`，工作区和暂存区干净。
 Developer 按本 Task 实施，完成受影响测试后提交候选 SHA 与实际结果，交 B 独立复核。
+
+## Developer 交接 — READY FOR B REVIEW
+
+- 源码候选 `468148fc`，候选区间 `3192eb2acdf122f005c88e37355a4733379f04e6..468148fc`；
+  从 clean Task Base 开始，包含 B 已提交的激活文档与本次源码提交，未改写历史、未推送。
+- **清单入口。** Webhook 行在「编辑定义」与「复制」之间新增「发送测试」，沿用
+  `actions.test`；确认卡复用 `NotificationActionConfirmation` 的标识符、地址、取消、退场和回焦，
+  只在确认后发一次 `POST .../webhooks/{id}/test`，只提交 `expectedRevisionId`／`expectedVersion`。
+  确定结果后先收卡：成功显示短提示，明确拒绝显示可关闭的红色提示，8 秒无确证提示
+  「测试结果未知」并请先核对接收端；随后正常读回清单，读回失败沿用原清单的重读和回焦规则。
+  详情深链保留只读查看，不再渲染签名测试。
+- **表单测试节奏。** 新建和编辑改用 `notification-submission`：前 0.5 秒按钮不变，之后只在
+  测试按钮显示「发送中」并至少 2 秒；8 秒无确证收卡并写入未知提示，编辑/新建草稿保留输入。
+  结果留在原卡：按钮旁显示「✓ 已通过／签名测试失败」，失败在卡内给出分类、收到的 HTTP 状态
+  与下一步，成功另显示右上角短提示。换地址、密钥引用、标识符或所见基线后旧结果消失。
+- **测试冲突。** 409 时测试按钮锁定并出现「读取最新配置」；该操作只发一次 GET、保留输入、
+  更新所见基线，不自动重测或保存。编辑对象内容变化时保存仍需原「核对当前配置」规则；对象
+  移除时保留输入并显示读取失败/重读入口。401 沿用正式登录：清单收卡后登录再重选，表单写入
+  待核对草稿后回原卡；403 保持登录并说明无权；接收端 403 单独按已送达的拒绝说明。
+- **结果分类。** 新增 `notification-test-result.ts`，区分 MediaFlow 409/404/401/403/400、
+  定义无效、部署缺密钥、接收端 403/429/5xx、传输失败、等待接收端超时；未知（transport、
+  malformed、5xx 或丢回执）不当作未发送，也不从当前值推断结果。
+- **超时分类。** `UrllibWebhookTransport` 先保留 `TimeoutError`（含 `URLError.reason` 为
+  timeout 的连接超时），只有其他 `URLError`／`OSError` 归入传输失败；Worker 仍按原有异常路径
+  退避和保留租约。
+- **测试夹具。** `operations_inventory_harness.py` 的签名接收器改为可重置、可计数、可指定接收
+  状态，并暴露仅测试用的 `/__harness__/webhook-requests`、`reset-webhook-requests`、
+  `webhook-response`，用于核对实际 URL、HMAC 头、时间戳、请求体和外发次数；不改产品 API。
+
+### 实际验证（Developer）
+
+- `python3 scripts/check_governance.py`、`git diff --check`：通过。
+- `PYTHONPATH=tests .venv/bin/python -m unittest test_v2_notification_operations.WebhookTestJourneyTests test_v2_notification_operations.WebhookDirectPublicationTests test_webhook_management test_notifications test_webhook_url_security`：
+  **48 通过**，含新增适配器超时/传输与既有正常投递退避、租约用例。
+- 改动 Python 文件：`ruff format --check`、`ruff check`、`compileall` 通过。
+- `web/`：`npm run typecheck`、`npm run lint`、改动文件 Prettier 检查通过；`npm run build` 通过。
+- `npm run test -- run src/features/operations/NotificationRouter.test.tsx src/features/operations/notification-submission.test.ts src/entities/operations/notification.test.ts src/shared/api/api-client.test.ts src/features/operations/notification-test-result.test.ts`：
+  **5 文件、133 通过**；其中清单单次确认/取消零请求、版本基线、接收端 403、409、
+  0.5/2/8 秒进度与未知、表单冲突只读和 8 秒草稿重开覆盖在 `NotificationRouter.test.tsx`
+  （**62 通过**）。
+- `npm run test:e2e -- tests/e2e/notifications.spec.ts`：**11/11 通过**；原先从详情发送的用例
+  已改走清单确认。
+- `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts -g 'Task63\.3|Task63\.5|Task65\.2|Task65\.4'`：
+  **47/47 通过**；其中 `[Task65.4]` **3/3**（清单 204 与真实接收器计数、接收端 403
+  不改 Active、新建表单精确 URL/计数且零配置写）。证据输出在
+  `web/test-results/65-4-developer/`、`web/test-results/65-4-developer-notifications/`。
+- 测试墙钟约 4 分钟，低于本轮总用时的 30%。
+
+### 剩余风险
+
+- 未做 B 的完整 T4、两主题/桌面/390×520/矮窗/减动效截图与连续帧；Developer 只验证了行为、
+  尺寸相关既有断言和 DOM/请求证据，视觉 1:1 仍由 B 对照固定稿复核。
+- 适配器超时用本地受控 HTTP 接收器验证真实等待分类；HTTPS 地址本身由既有配置校验负责，
+  未在开发阶段启动真实 TLS 接收端。B 可结合受控接收端复核接收超时与丢回执。
+- 迟到测试响应的不变性由既有提交节奏与新增 8 秒用例覆盖；未重复执行 B 的全量门禁。
+
 
 ### 用户目标与现状
 
