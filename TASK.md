@@ -7,7 +7,7 @@ Task 65.3 的 B 独立复核 PASS 和 Slice 六项交付复盘见 `3192eb2acdf12
 Task ID: 65.4
 Task Type: SLICE
 Parent Slice: 65
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 3192eb2acdf122f005c88e37355a4733379f04e6
 Difficulty: High
 Test Level: T4
@@ -113,6 +113,14 @@ Developer 按本 Task 实施，完成受影响测试后提交候选 SHA 与实�
   `-g 'confirmation card reads as one column|Task65\.4'` **9/9 通过**（两主题三视口参数化
   **6/6**，`[Task65.4]` **3/3**），证据在 `web/test-results/65-4-developer-fix/`。
 - `check_governance`、`git diff --check`：通过。本轮测试墙钟约 3 分钟，低于总用时 30%。
+
+## B 修订复核 — FIX REQUIRED
+
+完整区间 `3192eb2acdf122f005c88e37355a4733379f04e6..2eb263d02e3cb124eb81636a2ac82ccffb6821c5`。`fd30c26d65cb4cbf6dee2f296bb14b31cee4a56e` 只改交接文档。生产构建通过，真实 Python／SQLite Chromium 专项 9/9 通过。正式登录后在 390×520 的新建和编辑卡确认，慢测试时焦点留在按钮，换地址后两处旧结果消失，输入焦点保留。上轮六个行内入口与启停／删除卡回归也已通过。
+
+**同一 Task 的修正。** 对照固定稿，清单测试成功后使用右上角「测试发送成功。」短提示。表单保留按钮旁「✓ 已通过」，右上角使用固定稿的「签名测试通过。未发布配置，也未创建投递。」短提示。关闭清单确认、展示结果、读回清单的顺序沿用现有路径。打开编辑等下一张卡时清除旧清单测试提示。新建和编辑在再次点击测试时清除上一次提示，随后只显示本次发送进度及结果。复用通知的短提示样式和提交节奏，具体失败原因继续使用真实结果。验收时从清单测试成功后立即打开编辑，再连续测试两次并延迟第二次响应，核对清单、开卡、等待和结果画面。用同定义、同视口和主题对照固定稿，确认旧提示不会叠加或留在新请求的「发送中」阶段。
+
+证据见 `.git/validation-evidence/2eb263d02e3cb124eb81636a2ac82ccffb6821c5/task65-4-b/` 的 `playwright.log`、`form-review.log`、`editor-review.log`、`test-feedback-compare.log` 和对照截图。当前候选已证实反馈与固定稿有差异，全量 T4 待修正后执行。
 
 ### 用户目标与现状
 
