@@ -7,7 +7,7 @@ Task 65.3 的 B 独立复核 PASS 和 Slice 六项交付复盘见 `3192eb2acdf12
 Task ID: 65.4
 Task Type: SLICE
 Parent Slice: 65
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 3192eb2acdf122f005c88e37355a4733379f04e6
 Difficulty: High
 Test Level: T4
@@ -149,6 +149,18 @@ Developer 按本 Task 实施，完成受影响测试后提交候选 SHA 与实�
 - 一次 `NotificationRouter.test.tsx` 文件级运行中，既有 Task65.3「keeps the sent command's
   progress label through the shared exit」因时序失败；该用例单跑和随后完整文件重跑均通过，
   本轮未修改该用例。剩余风险：完整 T4 与固定稿两主题连续画面仍由 B 复核。
+
+## B 独立复核 — FIX REQUIRED
+
+审查完整区间 `3192eb2acdf122f005c88e37355a4733379f04e6..e490c760ae7a5d7add91a3ae08589fe56c30c087`。交接提交 `787918bf6a15966321c6b8a41c5e93dd9b7cfb1b` 只改 Task 文档。生产构建与真实 Python／SQLite Chromium 专项 10/10 通过。深色 390×520 对照确认清单和表单的成功提示已同稿，打开编辑和再次测试均清掉上一条成功提示。
+
+### 同一 Task 的修正与复验
+
+1. **清单慢测试保持键盘焦点。** 侧栏进入通知后，用 Enter 打开同行「发送测试」并确认慢请求。当前确认按钮被禁用，显示「发送中」时焦点已经落到页面，按 Tab 仍回不到卡内。仅对清单测试复用已通过的新建／编辑提交方式，等待期间保持原确认按钮焦点，重复 Enter 只发送一次，收卡后回同行入口。
+2. **新建测试按钮按标识符有效性显示。** 新建卡填入含空格的标识符 `my webhook`，其余字段合法。字段已经提示格式错误，「发送签名测试」仍可点击，点击无变化且零请求。让按钮和提交共用现有标识符校验。改为合法标识符后可发送一次，不发布配置。
+3. **清单换版拒绝使用固定稿的短提示。** 一个会话开清单测试卡，另一会话编辑并保存同条定义，原会话再确认。真实 API 返回 409，接收端零请求，清单读回新地址。当前却使用可关闭的大错误提示，并提示读取最新配置。按固定稿使用右上角短提示，说明本次未发送并指向读回后的清单重新确认。已收到接收端响应的失败继续使用对应的可关闭提示。
+
+证据见 `.git/validation-evidence/e490c760ae7a5d7add91a3ae08589fe56c30c087/task65-4-b/` 中的 `playwright.log`、`test-feedback-compare.log`、`entry-review.log`、`row-conflict-review.log` 和截图。阻塞已从正式操作复现，全量 T4 待修订候选。
 
 ### 用户目标与现状
 
