@@ -21304,11 +21304,25 @@ html[data-appearance-scheme="dark"]
 /* The in-list confirmation card of the design: one narrow column naming the
    selected definition and the one command being confirmed. */
 /* The design's confirmation card is the one card that sizes to its content
-   instead of filling the shared height. */
+   instead of filling the shared height. Its width follows the shared layer's
+   own usable column, exactly as the design does, so the 390px viewport keeps
+   the same 382px card instead of subtracting a second 16px gutter. */
 .mf-modal-card.mf-notification-confirm-card {
-  width: min(462px, 100vw - 32px);
+  width: min(462px, 100%);
   height: auto;
   max-height: min(88dvh, 820px);
+}
+
+.mf-notification-confirm-card .mf-modal-header {
+  align-items: center;
+}
+
+/* The design shortens the confirmation footer and, on the narrow column, the
+   body padding. Both keep the request identity and its one line of receiver
+   address inside the card. */
+.mf-notification-confirm-card .mf-modal-footer {
+  align-items: center;
+  padding: 11px 24px 14px;
 }
 
 .mf-notification-confirm-body {
@@ -21373,7 +21387,11 @@ html[data-appearance-scheme]
 
 @media (max-width: 720px) {
   .mf-notification-confirm-body {
-    padding: 14px 16px;
+    padding: 12px 16px;
+  }
+
+  .mf-notification-confirm-card .mf-modal-footer {
+    padding: 10px 16px 12px;
   }
 }
 

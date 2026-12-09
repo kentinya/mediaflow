@@ -9210,6 +9210,7 @@ async function publishWebhook(
   request: APIRequestContext,
   active: WebhookBaseline,
   id: string,
+  options: { readonly url?: string; readonly enabled?: boolean } = {},
 ): Promise<WebhookBaseline> {
   const response = await request.post(webhookObjects(active), {
     headers: WEBHOOK_ADMIN,
@@ -9217,10 +9218,10 @@ async function publishWebhook(
       expectedVersion: active.version,
       object: {
         id,
-        url: `https://example.invalid/hooks/${id}`,
+        url: options.url ?? `https://example.invalid/hooks/${id}`,
         secretEnv: "MEDIAFLOW_WEBHOOK_SECRET",
         events: ["task.completed"],
-        enabled: false,
+        enabled: options.enabled ?? false,
         timeoutSeconds: 10,
         maxAttempts: 5,
         baseRetrySeconds: 5,
@@ -9230,6 +9231,37 @@ async function publishWebhook(
   });
   expect(response.status()).toBe(200);
   return (await response.json()) as WebhookBaseline;
+}
+
+/**
+ * The fixed design's own confirmation record: `media-notify` receiving at the
+ * HTTPS address shown in the pinned preview. Each layout case reuses the same
+ * definition and only makes sure it is enabled.
+ */
+async function ensureDesignWebhook(
+  request: APIRequestContext,
+  id: string,
+  url: string,
+): Promise<void> {
+  const listing = await activeWebhooks(request);
+  const existing = listing.items.find((item) => item.id === id);
+  if (existing === undefined) {
+    await publishWebhook(request, listing.activeConfiguration, id, {
+      url,
+      enabled: true,
+    });
+    return;
+  }
+  if (existing.enabled) return;
+  const current = (await activeWebhooks(request)).activeConfiguration;
+  const response = await request.post(
+    `${webhookObjects(current)}/${id}/enable`,
+    {
+      headers: WEBHOOK_ADMIN,
+      data: { expectedVersion: current.version },
+    },
+  );
+  expect(response.status()).toBe(200);
 }
 
 /**
@@ -11345,6 +11377,119 @@ test("[Task65.3] a competing removal is not reported as this request's success",
   ).toBe(true);
 });
 
+test("[Task65.3] a slow toggle keeps its sent progress label through the shared exit", async ({
+  page,
+  request,
+}) => {
+  const target = "slow-exit-webhook";
+  await keepWebhookVisible(request, [target]);
+  await publishWebhook(
+    request,
+    (await activeWebhooks(request)).activeConfiguration,
+    target,
+    { enabled: true },
+  );
+  const api = recordApiCalls(page);
+  let writes = 0;
+  const writePath = `**/api/configuration/revisions/*/objects/webhooks/${target}/disable`;
+  // The real server applies the one write; its reply arrives after the
+  // command's own progress was painted.
+  await page.route(writePath, async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.continue();
+      return;
+    }
+    writes += 1;
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    await route.fulfill({ response });
+  });
+  try {
+    await openWebhooks(page);
+    const row = webhookRow(page, target);
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "停用", exact: true }).click();
+    const card = page.getByRole("dialog", { name: `停用定义 ${target}` });
+    await expect(card).toBeVisible();
+    await page.evaluate(() => {
+      const frames: {
+        pending: boolean;
+        exiting: boolean;
+        label: string | null;
+      }[] = [];
+      (
+        window as unknown as { __confirmFrames: typeof frames }
+      ).__confirmFrames = frames;
+      const tick = () => {
+        const layer = document
+          .querySelector(".mf-notification-confirm-card")
+          ?.closest(".mf-modal-layer");
+        const button = layer?.querySelector<HTMLElement>(
+          ".mf-modal-footer .mf-command-button",
+        );
+        if (layer !== null && layer !== undefined && button) {
+          frames.push({
+            pending: button.hasAttribute("data-pending"),
+            exiting: layer.classList.contains("mf-modal-layer-exiting"),
+            label: button.getAttribute("aria-label"),
+          });
+          requestAnimationFrame(tick);
+        }
+      };
+      requestAnimationFrame(tick);
+    });
+    await card.getByRole("button", { name: "确认停用", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "正在停用", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(`「${target}」已停用`, { exact: true }),
+    ).toBeVisible({ timeout: 8_000 });
+    await expect(card).toHaveCount(0);
+
+    // Every painted exit frame still carries the command that was sent; the
+    // button never switches back to its idle label before the card disappears.
+    const frames = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __confirmFrames?: {
+              pending: boolean;
+              exiting: boolean;
+              label: string | null;
+            }[];
+          }
+        ).__confirmFrames ?? [],
+    );
+    expect(frames.some((frame) => frame.pending)).toBe(true);
+    const exiting = frames.filter((frame) => frame.exiting);
+    expect(exiting.length).toBeGreaterThan(0);
+    expect(
+      exiting.every((frame) => frame.pending && frame.label === "正在停用"),
+    ).toBe(true);
+
+    // One write, the real read-back and the settled row.
+    expect(writes).toBe(1);
+    await expect(webhookRow(page, target)).toContainText("已停用");
+    await expect(
+      webhookRow(page, target).getByRole("button", {
+        name: "启用",
+        exact: true,
+      }),
+    ).toBeFocused();
+    expect(
+      api.filter(
+        ({ method, path }) =>
+          method !== "GET" &&
+          path.endsWith(`/objects/webhooks/${target}/disable`),
+      ),
+    ).toHaveLength(1);
+  } finally {
+    await page.unroute(writePath);
+  }
+});
+
 for (const { scheme, viewport } of [
   { scheme: "dark", viewport: { width: 1280, height: 900, label: "desktop" } },
   { scheme: "light", viewport: { width: 1280, height: 900, label: "desktop" } },
@@ -11357,12 +11502,23 @@ for (const { scheme, viewport } of [
     page,
     request,
   }, testInfo) => {
-    const target = `inline-layout-${scheme}-${viewport.label}`;
-    await keepWebhookVisible(request, [target]);
+    // The pinned design's own record and receiver address: the same data in
+    // both themes at the desktop, 390x520 and short viewports.
+    const target = "media-notify";
+    const endpoint = "https://notify.example.invalid/mediaflow";
+    const longTarget = `long-address-${scheme}-${viewport.label}`;
+    const longEndpoint = `https://notify.example.invalid/${"archive/".repeat(8)}mediaflow`;
+    const narrow = viewport.width === 390;
+    const expectedWidth = narrow ? 382 : 462;
+    const expectedToggleHeight = narrow ? 207 : 232;
+    const expectedDeleteHeight = narrow ? 259 : 264;
+    await keepWebhookVisible(request, [target, longTarget]);
+    await ensureDesignWebhook(request, target, endpoint);
     await publishWebhook(
       request,
       (await activeWebhooks(request)).activeConfiguration,
-      target,
+      longTarget,
+      { url: longEndpoint, enabled: true },
     );
     await page.goto("/");
     await submitSignIn(page, accountForToken(ADMIN_TOKEN));
@@ -11386,26 +11542,52 @@ for (const { scheme, viewport } of [
         ({ method, path }) =>
           method !== "GET" && path.includes("/objects/webhooks"),
       );
+    const endpointShape = (card: typeof row) =>
+      card.locator(".mf-notification-endpoint").evaluate((element) => {
+        const style = getComputedStyle(element);
+        const lineHeight = Number.parseFloat(style.lineHeight);
+        return {
+          lines: Math.round(
+            element.getBoundingClientRect().height / lineHeight,
+          ),
+          clipped: element.scrollWidth > element.clientWidth + 1,
+        };
+      });
+    const expectDesignHeight = (
+      box: { readonly height: number } | null,
+      expected: number,
+    ) => {
+      expect(box).not.toBeNull();
+      expect(box!.height).toBeGreaterThanOrEqual(expected - 1);
+      expect(box!.height).toBeLessThanOrEqual(expected + 1);
+    };
     await enterWebhooks(page);
     const row = webhookRow(page, target);
     await expect(row).toBeVisible();
+    await expect(row).toContainText(endpoint);
     // This Task's five in-line entries sit in the row's one action column:
     // view, edit, copy, the state toggle and delete. The design's sixth entry
     // (发送测试) belongs to the later signature-test Task and is not added here.
     const group = row.getByRole("group", { name: `${target} 的操作` });
     const entries = await group.locator("a, button").count();
     expect(entries).toBe(5);
-    // The design's toggle card is just the identity and its two actions; no
-    // extra explanation is added above those fixed buttons.
-    await group.getByRole("button", { name: "启用", exact: true }).click();
-    const toggleCard = page.getByRole("dialog", { name: `启用定义 ${target}` });
+    // The design's toggle card is just the identity, its one-line address and
+    // the two actions; no extra explanation is added above those fixed buttons.
+    await group.getByRole("button", { name: "停用", exact: true }).click();
+    const toggleCard = page.getByRole("dialog", { name: `停用定义 ${target}` });
     await expect(toggleCard).toBeVisible();
+    await expect(toggleCard).toHaveCSS("opacity", "1");
+    await expect(toggleCard).toContainText(endpoint);
     await expect(
       toggleCard.locator(".mf-notification-confirm-statement"),
     ).toHaveCount(0);
     const toggleBox = await toggleCard.boundingBox();
-    expect(toggleBox).not.toBeNull();
-    expect(toggleBox!.height).toBeLessThan(260);
+    expectDesignHeight(toggleBox, expectedToggleHeight);
+    expect(Math.round(toggleBox!.width)).toBe(expectedWidth);
+    expect(await endpointShape(toggleCard)).toEqual({
+      lines: 1,
+      clipped: false,
+    });
     await page.screenshot({
       path: testInfo.outputPath(
         `notification-toggle-${scheme}-${viewport.label}.png`,
@@ -11415,11 +11597,21 @@ for (const { scheme, viewport } of [
     await toggleCard.getByRole("button", { name: "取消", exact: true }).click();
     await expect(toggleCard).toHaveCount(0);
     expect(writes()).toEqual([]);
+
+    // The removal keeps its design statement and the same geometry.
     await group.getByRole("button", { name: "删除", exact: true }).click();
     const card = page.getByRole("alertdialog", { name: `删除定义 ${target}` });
     await expect(card).toBeVisible();
+    await expect(card).toHaveCSS("opacity", "1");
     await expect(card).toContainText(target);
-    await expect(card).toContainText(`https://example.invalid/hooks/${target}`);
+    await expect(card).toContainText(endpoint);
+    await expect(card).toContainText(
+      "删除后，该 Webhook 将停止接收新通知。已有投递记录仍可查看。",
+    );
+    expect(await endpointShape(card)).toEqual({ lines: 1, clipped: false });
+    const box = await card.boundingBox();
+    expectDesignHeight(box, expectedDeleteHeight);
+    expect(Math.round(box!.width)).toBe(expectedWidth);
     // The destructive confirmation starts on its non-destructive close entry,
     // never on the removal itself.
     await expect(
@@ -11438,7 +11630,6 @@ for (const { scheme, viewport } of [
       card.getByRole("button", { name: "确认删除", exact: true }),
     ).toBeFocused();
     // The whole card stays inside the viewport with both actions reachable.
-    const box = await card.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.y).toBeGreaterThanOrEqual(0);
@@ -11467,7 +11658,7 @@ for (const { scheme, viewport } of [
         exact: true,
       }),
     ).toBeFocused();
-    await expect(webhookRow(page, target)).toContainText("已停用");
+    await expect(webhookRow(page, target)).toContainText("已启用");
     // Reopening from the same keyboard entry keeps the close entry focused.
     await page.keyboard.press("Enter");
     const reopened = page.getByRole("alertdialog", {
@@ -11488,5 +11679,29 @@ for (const { scheme, viewport } of [
         exact: true,
       }),
     ).toBeFocused();
+
+    // A longer HTTPS receiver than the design's sample still wraps inside the
+    // same card instead of widening it or hiding the two actions.
+    const longRow = webhookRow(page, longTarget);
+    await expect(longRow).toBeVisible();
+    await longRow.getByRole("button", { name: "停用", exact: true }).click();
+    const longCard = page.getByRole("dialog", {
+      name: `停用定义 ${longTarget}`,
+    });
+    await expect(longCard).toBeVisible();
+    await expect(longCard).toHaveCSS("opacity", "1");
+    const longEndpointShape = await endpointShape(longCard);
+    expect(longEndpointShape.lines).toBeGreaterThan(1);
+    expect(longEndpointShape.clipped).toBe(false);
+    const longBox = await longCard.boundingBox();
+    expect(Math.round(longBox!.width)).toBe(expectedWidth);
+    await expect(
+      longCard.getByRole("button", { name: "确认停用", exact: true }),
+    ).toBeInViewport();
+    await expect(
+      longCard.getByRole("button", { name: "取消", exact: true }),
+    ).toBeInViewport();
+    await longCard.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(longCard).toHaveCount(0);
   });
 }

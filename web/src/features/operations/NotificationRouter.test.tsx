@@ -9,6 +9,10 @@ import {
   CARD_OPENING_REVEAL_MS,
 } from "../../shared/ui/card-opening";
 import { renderApp } from "../../../tests/utils";
+import {
+  NOTIFICATION_SUBMISSION_MINIMUM_MS,
+  NOTIFICATION_SUBMISSION_REVEAL_MS,
+} from "./notification-submission";
 
 const TOKEN = "notification-token";
 const ACTIVE_REVISION = "revision-active-1";
@@ -2700,6 +2704,75 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
         (call) => call.method !== "GET" && call.url.endsWith("/disable"),
       ),
     ).toHaveLength(1);
+  });
+
+  it("keeps the sent command's progress label through the shared exit", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let resolveReply!: (value: Response) => void;
+    const reply = new Promise<Response>((settle) => {
+      resolveReply = settle;
+    });
+    recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/webhooks/${WEBHOOK_ID}/disable`)
+      ) {
+        return reply;
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications");
+    const row = await waitFor(() => {
+      const element = document.getElementById(
+        `notification-definition-${WEBHOOK_ID}`,
+      );
+      if (element === null) throw new Error("row is not rendered yet");
+      return element;
+    });
+    await userEvent.click(within(row).getByRole("button", { name: "停用" }));
+    const card = await dialog();
+    await userEvent.click(
+      within(card).getByRole("button", { name: "确认停用" }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(
+        NOTIFICATION_SUBMISSION_REVEAL_MS + 100,
+      );
+    });
+    expect(
+      within(card).getByRole("button", { name: "正在停用" }),
+    ).toBeVisible();
+
+    // The real answer arrives after the progress mark was painted.
+    await act(async () => {
+      resolveReply(
+        jsonResponse({
+          revisionId: "revision-next",
+          version: 4,
+          revisionSequence: 3,
+          status: "active",
+          publishedFromRevisionId: ACTIVE_REVISION,
+          publishedFromVersion: 3,
+          object: { id: WEBHOOK_ID, enabled: false },
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(NOTIFICATION_SUBMISSION_MINIMUM_MS);
+    });
+    // The shared exit has begun; the button still names the command it sent.
+    expect(document.querySelector(".mf-modal-layer-exiting")).not.toBeNull();
+    expect(
+      within(card).getByRole("button", { name: "正在停用" }),
+    ).toHaveAttribute("data-pending");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText(`「${WEBHOOK_ID}」已停用`)).toBeVisible();
   });
 
   it("confirms a toggle whose own reply is withheld from its retained request", async () => {

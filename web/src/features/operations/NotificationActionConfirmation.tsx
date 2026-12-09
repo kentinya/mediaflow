@@ -328,10 +328,16 @@ export function NotificationActionConfirmation({
         notificationPublicationAnswered(result.status, result.code),
       isCurrent: () => authStore.getGeneration() === generation,
       onProgress: () => setProgress(true),
-      onOutcome: (outcome) => {
+      onOutcome: (outcome, timing) => {
         submissionRef.current = null;
-        setProgress(false);
-        setSaving(false);
+        // A slow command that already shows its own progress keeps that
+        // button content through the shared exit; a fast answer that never
+        // showed progress leaves with its original label. Either way the
+        // exit keeps the shared 160ms and never extends the request window.
+        if (outcome.kind === "abandoned" || !timing.progressShown) {
+          setProgress(false);
+          setSaving(false);
+        }
         if (outcome.kind === "abandoned") return;
         clearNotificationAction(principalId, target.webhookId);
         if (outcome.kind === "timeout") {
