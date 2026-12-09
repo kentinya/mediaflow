@@ -7,7 +7,7 @@ Task 65.3 的 B 独立复核 PASS 和 Slice 六项交付复盘见 `3192eb2acdf12
 Task ID: 65.4
 Task Type: SLICE
 Parent Slice: 65
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 3192eb2acdf122f005c88e37355a4733379f04e6
 Difficulty: High
 Test Level: T4
@@ -186,6 +186,17 @@ Developer 按本 Task 实施，完成受影响测试后提交候选 SHA 与实�
 - 默认 Playwright `notifications.spec.ts`：**11/11 通过**；指定 Python 套件：**48 通过**。
 - `npm run typecheck`、`npm run lint`、改动文件 Prettier、`npm run build`、
   `check_governance`、`git diff --check`：通过。本轮测试墙钟约 3 分钟，低于总用时 30%。
+
+## B 修订复核 — FIX REQUIRED
+
+完整区间 `3192eb2acdf122f005c88e37355a4733379f04e6..a883f1a58d99e206af74318543d3f0bedb3857a4`。交接提交 `377324f51ca396049d9f30e91db2e78cd903f931` 只改 Task 文档。
+
+1. **把并发重名回归对齐固定稿。** 两个会话新建同名 Webhook，第一个保存成功，后一个核对当前配置后看到「标识符已被占用」。此时固定稿要求「发送签名测试」和「保存」均禁用。现有 Task63.3 生产浏览器用例在 `operations-inventory.python.spec.ts:5873` 还要求测试按钮可用。保留完整两会话流程，把此处改为验证禁用，再在改成未用标识符后验证按钮可用。保留原输入、只读核对、原定义和零自动外发的断言。直接复跑这条两会话用例。
+2. **按稿整理新增测试后的清单行操作组。** 正式登录后打开「通知」，390×520 下产品第一行排四个按钮、第二行两个，固定稿为两行各三个等宽按钮。同定义、同主题的桌面截图也显示「发送测试」缺少固定稿的纸飞机图标。将 Webhook 行内六个入口按固定稿排列，桌面保留测试图标，窄窗沿用稿中的纯文字。把已有六入口顺序用例补上相应布局断言，复验两主题、桌面、390×520 和矮窗。
+
+生产构建、Python 静态检查、Wheel 和 Docker 发布安全／Worker 重启冒烟通过。真实 Python／SQLite Chromium 专项 13/13 通过，含上轮三项。正式 401 经登录回清单或原表单、只读令牌 403、编辑测试 8 秒未知后重开保留草稿均复核通过。六组截图中确认卡和成功提示尺寸及位置与稿相同，行内操作组的差异见窄窗和桌面截图。扩大原生回归复现重名用例后，已中止其余未完成的全量回归。
+
+证据目录 `.git/validation-evidence/a883f1a58d99e206af74318543d3f0bedb3857a4/task65-4-b/`。`native.log`、`native-regression.log` 与 trace 保存实际断言，`auth-review.log`、`editor-draft-review.log` 和 `visual-review-rerun.log` 保存旅程及对照；Docker 第一次因默认临时目录无法挂载失败，切换到 Docker 可访问的临时根后通过，见 `docker.log`、`docker-rerun.log`。
 
 ### 用户目标与现状
 
