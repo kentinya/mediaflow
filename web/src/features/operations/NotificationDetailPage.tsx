@@ -3,20 +3,16 @@
  *
  * The card opens over the Notification definition list and reads the bounded
  * definition document: exact published Active identity, deployment-owned secret
- * readiness and the backend-advertised test/copy/enable/disable transports.
- * A signed test is bound to the exact displayed revision identity and version
- * while the configuration digest and the resolved secret remain server-side;
- * exactly one request is sent per explicit action and nothing is retried or
- * activated.
+ * readiness and the backend-advertised copy transport. The signed test is a
+ * row command in that inventory; this deep link stays read-only so the test
+ * always reviews the definition the list actually showed.
  */
 
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
   fetchNotificationDefinition,
-  testWebhookDefinition,
   type NotificationDefinitionRead,
 } from "../../shared/api/api-client";
 import type { WebhookDefinitionModel } from "../../entities/operations/notification";
@@ -32,8 +28,6 @@ import {
   notificationEventLabel,
   notificationReasonLabel,
   secretReadinessDetail,
-  isUnknownCommandResult,
-  unknownTestMessage,
 } from "./notification-presentation";
 import {
   NotificationCard,
@@ -161,12 +155,6 @@ export function NotificationDetailPage() {
   const token = useAuthToken();
   const navigate = useNavigate();
   const location = useLocation();
-  const [error, setError] = useState<string | null>(null);
-  const [testResult, setTestResult] = useState<{
-    readonly context: string;
-    readonly message: string;
-  } | null>(null);
-
   // One bounded opening owns this card's first read. It starts with the
   // authenticated route entry exactly as it starts with a list click, so a deep
   // link, a browser Back and a fresh tab share the same 0.5/2/8 second rules.
@@ -206,55 +194,10 @@ export function NotificationDetailPage() {
     liveDefinition === null && definition !== null && !refreshing;
   // Every command of this card needs a definition that is current now: while
   // its own re-read is in flight or after that re-read failed, the retained
-  // document stays visible but its test, copy, enable and disable do not.
+  // document stays visible but its copy entry does not.
   const readUnavailable = readDegraded || refreshing;
   const document = definition?.document ?? null;
-  const active = definition?.activeConfiguration ?? null;
-  const displayedTestContext =
-    active === null ? "" : `active:${active.revisionId}:${active.version}`;
-
-  const testMutation = useMutation({
-    mutationFn: (input: {
-      context: string;
-      expectedRevisionId: string;
-      expectedVersion: number;
-    }) =>
-      testWebhookDefinition(token, {
-        webhookId,
-        expectedRevisionId: input.expectedRevisionId,
-        expectedVersion: input.expectedVersion,
-      }),
-    retry: false,
-    onMutate: () => {
-      setError(null);
-      setTestResult(null);
-    },
-    onSuccess: (result, input) => {
-      if (result.ok) {
-        const model = result.model;
-        if (input.context !== displayedTestContext) return;
-        setTestResult({
-          context: input.context,
-          message:
-            model.outcome === "success"
-              ? `测试成功。${model.message} 下一步：${model.nextAction}`
-              : `测试失败。${model.message} 下一步：${model.nextAction}`,
-        });
-        return;
-      }
-      if (isUnknownCommandResult(result.status, result.code)) {
-        setError(unknownTestMessage());
-        return;
-      }
-      setError(
-        result.status === 409
-          ? "显示的修订已经过期，因此没有发送测试请求。重新读取定义，再测试当前精确修订。"
-          : `测试没有执行（${result.code}）。重新读取当前持久状态后再试；系统没有自动重试。`,
-      );
-    },
-  });
-
-  const busy = testMutation.isPending;
+  const busy = false;
   const closeCard = () => {
     void navigate({ to: "/operations/notifications" });
   };
@@ -262,7 +205,7 @@ export function NotificationDetailPage() {
     busy,
     dirty: false,
     onClose: closeCard,
-    onDiscard: () => setError(null),
+    onDiscard: () => {},
     firstFieldId: "notification-detail-close",
     fallbackFocusId: "notification-definitions-background",
     painted: opening.phase !== "reading",
@@ -273,8 +216,6 @@ export function NotificationDetailPage() {
     readCreatedOutcome(location.state, webhookId);
   const canEdit = definition?.actions.edit.available ?? false;
   const canCopy = definition?.actions.copy.available ?? false;
-  const testContextActive =
-    testResult !== null && testResult.context === displayedTestContext;
 
   return (
     <>
@@ -485,49 +426,6 @@ export function NotificationDetailPage() {
             </details>
 
             <section className="mf-notification-form-section">
-              <h3>发送一次签名测试</h3>
-              <p className="mf-notification-field-help">
-                {definition.actions.test.available
-                  ? "会向接收端发送一次带签名的 HTTPS 请求，绑定当前精确修订。不会创建投递、不会发布配置，也不会自动重试。"
-                  : `测试不可用：${notificationReasonLabel(
-                      definition.actions.test.reason,
-                      "服务端未提供测试动作。",
-                    )}`}
-              </p>
-              {definition.actions.test.available && (
-                <div className="mf-notification-actions">
-                  <Button
-                    type="button"
-                    disabled={busy || readUnavailable}
-                    onClick={() => {
-                      const revisionId = active?.revisionId ?? null;
-                      const version = active?.version ?? null;
-                      if (revisionId !== null && version !== null) {
-                        testMutation.mutate({
-                          context: displayedTestContext,
-                          expectedRevisionId: revisionId,
-                          expectedVersion: version,
-                        });
-                      }
-                    }}
-                  >
-                    {testMutation.isPending
-                      ? "正在发送签名测试…"
-                      : "发送签名测试"}
-                  </Button>
-                </div>
-              )}
-              {testContextActive && (
-                <StatusBanner variant="info" title="签名测试结果">
-                  <p>{testResult.message}</p>
-                  <p>
-                    这是对发送时精确修订的测试结论；定义或版本变化后需要重新测试。
-                  </p>
-                </StatusBanner>
-              )}
-            </section>
-
-            <section className="mf-notification-form-section">
               <h3>定义内动作</h3>
               <p className="mf-notification-field-help">
                 复制会打开可编辑的副本表单，只有明确保存才发布一个停用副本。启用、停用和删除在通知清单的行内确认；失败时当前
@@ -555,12 +453,6 @@ export function NotificationDetailPage() {
                 </Button>
               </div>
             </section>
-
-            {error !== null && (
-              <StatusBanner variant="error" title="动作没有完成">
-                <p>{error}</p>
-              </StatusBanner>
-            )}
           </ScrollRegion>
         )}
       </NotificationCard>

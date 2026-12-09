@@ -14356,6 +14356,48 @@ input.mf-notification-switch:disabled {
   margin-right: auto;
 }
 
+/* The one short signed-test mark beside its button, as the fixed design. */
+.mf-notification-form-test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 9px;
+}
+
+.mf-notification-form-test > .mf-button {
+  white-space: nowrap;
+}
+
+.mf-notification-form-test-result {
+  font-size: 12px;
+  color: var(--theme-ok);
+}
+
+.mf-notification-form-test-result[data-error="true"] {
+  color: var(--theme-bad);
+}
+
+@media (max-width: 450px) {
+  .mf-notification-form-test {
+    position: relative;
+  }
+
+  .mf-notification-form-test-result {
+    position: absolute;
+    inset-inline-start: calc(100% + 7px);
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 352px) {
+  .mf-notification-form-test-result {
+    inset: calc(100% + 2px) auto auto 0;
+    transform: none;
+  }
+}
+
 .mf-notification-copy-note {
   color: var(--theme-muted);
   font-size: 12.5px;

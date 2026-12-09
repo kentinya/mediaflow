@@ -5342,7 +5342,7 @@ test("[Task63.3] Notifications saves and reads back a changed endpoint after a r
   await expect(attempts).toBeVisible();
   await attempts.fill("7");
   await dialog.getByRole("button", { name: "发送签名测试" }).click();
-  await expect(dialog.getByText(/签名测试成功/)).toBeVisible();
+  await expect(dialog.getByText("✓ 已通过")).toBeVisible();
   expect(
     api.filter(
       (entry) =>
@@ -5354,7 +5354,7 @@ test("[Task63.3] Notifications saves and reads back a changed endpoint after a r
 
   const endpoint = "https://example.invalid/hooks/edited-after-test";
   await address.fill(endpoint);
-  await expect(dialog.getByText(/签名测试成功/)).toHaveCount(0);
+  await expect(dialog.getByText("✓ 已通过")).toHaveCount(0);
 
   const publish = page.waitForResponse(
     (candidate) =>
@@ -5824,7 +5824,7 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
       "MEDIAFLOW_WEBHOOK_SECRET",
     );
     await expect(page.getByLabel("最大尝试次数")).toHaveValue("7");
-    await expect(page.getByText(/签名测试成功/)).toHaveCount(0);
+    await expect(page.getByText("✓ 已通过")).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "发送签名测试" }),
     ).toBeDisabled();
@@ -6725,7 +6725,9 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed t
     };
     expect(refusedEnvelope.error?.code).toBe("configuration_version_conflict");
     expect(refusedEnvelope.error?.details?.sideEffects).toBe("none");
-    await expect(page.getByText(/测试请求未发往接收方/)).toBeVisible();
+    await expect(
+      page.getByText(/配置已更新，本次测试未发送/).first(),
+    ).toBeVisible();
 
     // The refusal created nothing and kept the whole form, including the
     // advanced fields. Only the explicit read may follow.
@@ -6773,13 +6775,13 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed t
         new URL(response.url()).pathname ===
           "/api/operations/notifications/webhooks",
     );
-    await page.getByRole("button", { name: "核对当前配置" }).first().click();
+    await page.getByRole("button", { name: "读取最新配置" }).first().click();
     const refreshedResponse = await refreshed;
     expect(refreshedResponse.status()).toBe(200);
     const refreshedPayload = (await refreshedResponse.json()) as {
       readonly activeConfiguration?: { readonly version?: number };
     };
-    await expect(page.getByText(/已核对当前配置/).first()).toBeVisible();
+    await expect(page.getByText(/已读取最新配置/).first()).toBeVisible();
     expect(writesAfterRefusal).toEqual([]);
     await expect(page.getByLabel("最大尝试次数")).toHaveValue("6");
     await expect(
@@ -11705,3 +11707,268 @@ for (const { scheme, viewport } of [
     await expect(longCard).toHaveCount(0);
   });
 }
+
+test("[Task65.4] the row sends one version-bound signed test and changes no delivery", async ({
+  page,
+  request,
+}) => {
+  const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
+  const inventoryBefore = (await (
+    await request.get(`${BASE}/api/operations/notifications/webhooks`, {
+      headers,
+    })
+  ).json()) as {
+    readonly activeConfiguration: {
+      readonly revisionId: string;
+      readonly version: number;
+    };
+    readonly items: readonly {
+      readonly id: string;
+      readonly url: string;
+      readonly actions: { readonly test: { readonly available: boolean } };
+    }[];
+  };
+  const target = inventoryBefore.items.find(
+    (item) => item.id === "operations-webhook",
+  )!;
+  expect(target.actions.test.available).toBe(true);
+  const deliveriesBefore = (await (
+    await request.get(`${BASE}/api/notifications?limit=200`, { headers })
+  ).json()) as { readonly total: number };
+  const api = recordApiCalls(page);
+  await connect(page, ADMIN_TOKEN);
+  await enterWebhooks(page);
+  const row = webhookRow(page, "operations-webhook");
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "发送测试", exact: true }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: "发送测试 operations-webhook",
+  });
+  await expect(
+    confirmation.getByText("operations-webhook", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    confirmation.getByText(target.url, { exact: true }),
+  ).toBeVisible();
+  await confirmation
+    .getByRole("button", { name: "发送测试", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByText(/签名测试通过：接收端返回 HTTP 204/),
+  ).toBeVisible();
+
+  // The controlled receiver holds exactly one probe. Its URL, HMAC signature,
+  // timestamp and body all identify the one explicit test and its definition.
+  const sent = (await (
+    await request.get(`${BASE}/__harness__/webhook-requests`)
+  ).json()) as {
+    readonly requests: readonly {
+      readonly url: string;
+      readonly headers: Readonly<Record<string, string>>;
+      readonly body: string;
+    }[];
+  };
+  expect(sent.requests).toHaveLength(1);
+  const probe = sent.requests[0]!;
+  expect(probe.url).toBe(target.url);
+  expect(probe.headers["X-MediaFlow-Webhook"]).toBe("operations-webhook");
+  expect(probe.headers["X-MediaFlow-Signature"]).toMatch(
+    /^sha256=[0-9a-f]{64}$/,
+  );
+  expect(probe.headers["X-MediaFlow-Timestamp"]).toMatch(/^\d+$/);
+  const body = JSON.parse(probe.body) as {
+    readonly type: string;
+    readonly testId: string;
+    readonly timestamp: string;
+  };
+  expect(body.type).toBe("webhook.test");
+  expect(probe.headers["X-MediaFlow-Test"]).toBe(body.testId);
+  expect(body.timestamp).not.toBe("");
+
+  const inventoryAfter = (await (
+    await request.get(`${BASE}/api/operations/notifications/webhooks`, {
+      headers,
+    })
+  ).json()) as {
+    readonly activeConfiguration: {
+      readonly revisionId: string;
+      readonly version: number;
+    };
+  };
+  expect(inventoryAfter.activeConfiguration).toEqual(
+    inventoryBefore.activeConfiguration,
+  );
+  const deliveriesAfter = (await (
+    await request.get(`${BASE}/api/notifications?limit=200`, { headers })
+  ).json()) as { readonly total: number };
+  expect(deliveriesAfter.total).toBe(deliveriesBefore.total);
+  expect(
+    api.filter(
+      (entry) =>
+        entry.method === "POST" &&
+        entry.path ===
+          "/api/operations/notifications/webhooks/operations-webhook/test",
+    ),
+  ).toHaveLength(1);
+  expect(
+    api.filter(
+      (entry) =>
+        entry.method !== "GET" &&
+        entry.method !== "HEAD" &&
+        entry.path.startsWith("/api/configuration/"),
+    ),
+  ).toEqual([]);
+  expect(
+    api.filter(
+      (entry) =>
+        entry.method === "POST" && entry.path.startsWith("/api/notifications"),
+    ),
+  ).toEqual([]);
+  expect(
+    api.filter(
+      (entry) =>
+        entry.method === "POST" &&
+        entry.path.startsWith("/api/operations/runs"),
+    ),
+  ).toEqual([]);
+});
+
+test("[Task65.4] a receiver refusal is stated as a sent request without changing the Active", async ({
+  page,
+  request,
+}) => {
+  const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
+  await request.post(`${BASE}/__harness__/webhook-response?status=403`);
+  try {
+    const before = (await (
+      await request.get(`${BASE}/api/operations/notifications/webhooks`, {
+        headers,
+      })
+    ).json()) as {
+      readonly activeConfiguration: {
+        readonly revisionId: string;
+        readonly version: number;
+      };
+    };
+    await connect(page, ADMIN_TOKEN);
+    await enterWebhooks(page);
+    await webhookRow(page, "operations-webhook")
+      .getByRole("button", { name: "发送测试", exact: true })
+      .click();
+    const confirmation = page.getByRole("dialog", {
+      name: "发送测试 operations-webhook",
+    });
+    await confirmation
+      .getByRole("button", { name: "发送测试", exact: true })
+      .click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByText(/接收端返回 HTTP 403/)).toBeVisible();
+    await expect(page.getByText(/请求已送达接收端/)).toBeVisible();
+    const sent = (await (
+      await request.get(`${BASE}/__harness__/webhook-requests`)
+    ).json()) as { readonly requests: readonly unknown[] };
+    expect(sent.requests).toHaveLength(1);
+    const after = (await (
+      await request.get(`${BASE}/api/operations/notifications/webhooks`, {
+        headers,
+      })
+    ).json()) as {
+      readonly activeConfiguration: {
+        readonly revisionId: string;
+        readonly version: number;
+      };
+    };
+    expect(after.activeConfiguration).toEqual(before.activeConfiguration);
+  } finally {
+    await request.post(`${BASE}/__harness__/reset-webhook-requests`);
+  }
+});
+
+test("[Task65.4] the create form tests the current input against the seen Active without saving", async ({
+  page,
+  request,
+}) => {
+  const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
+  const before = (await (
+    await request.get(`${BASE}/api/operations/notifications/webhooks`, {
+      headers,
+    })
+  ).json()) as {
+    readonly activeConfiguration: {
+      readonly revisionId: string;
+      readonly version: number;
+    };
+  };
+  const api = recordApiCalls(page);
+  await connect(page, ADMIN_TOKEN);
+  await enterWebhooks(page);
+  await page.getByRole("link", { name: "新建 Webhook" }).click();
+  const form = page.getByRole("dialog", { name: "新建 Webhook" });
+  await form.getByLabel("标识符").fill("task654-form-test");
+  const endpoint = "https://example.invalid/hooks/task654-form-test";
+  await form.getByLabel("HTTPS 接收地址").fill(endpoint);
+  await form.getByLabel("密钥环境变量").fill("MEDIAFLOW_WEBHOOK_SECRET");
+  await form.getByRole("checkbox").first().check();
+  await form.getByRole("button", { name: "发送签名测试" }).click();
+  await expect(form.getByText("✓ 已通过")).toBeVisible();
+  const sent = (await (
+    await request.get(`${BASE}/__harness__/webhook-requests`)
+  ).json()) as {
+    readonly requests: readonly {
+      readonly url: string;
+      readonly headers: Readonly<Record<string, string>>;
+    }[];
+  };
+  expect(sent.requests).toHaveLength(1);
+  expect(sent.requests[0]!.url).toBe(endpoint);
+  expect(sent.requests[0]!.headers["X-MediaFlow-Webhook"]).toBe(
+    "task654-form-test",
+  );
+  const after = (await (
+    await request.get(`${BASE}/api/operations/notifications/webhooks`, {
+      headers,
+    })
+  ).json()) as {
+    readonly activeConfiguration: {
+      readonly revisionId: string;
+      readonly version: number;
+    };
+    readonly items: readonly { readonly id: string }[];
+  };
+  expect(after.activeConfiguration).toEqual(before.activeConfiguration);
+  expect(after.items.map((item) => item.id)).not.toContain("task654-form-test");
+  expect(
+    api.filter(
+      (entry) =>
+        entry.method === "POST" &&
+        entry.path ===
+          "/api/operations/notifications/webhooks/task654-form-test/test",
+    ),
+  ).toHaveLength(1);
+  expect(
+    api.filter(
+      (entry) =>
+        entry.method !== "GET" &&
+        entry.method !== "HEAD" &&
+        entry.path.startsWith("/api/configuration/"),
+    ),
+  ).toEqual([]);
+  expect(
+    api.filter(
+      (entry) =>
+        entry.method === "POST" && entry.path.startsWith("/api/notifications"),
+    ),
+  ).toEqual([]);
+  await form.getByRole("button", { name: "取消", exact: true }).click();
+  const discard = page.getByRole("alertdialog", {
+    name: /未保存|操作仍在进行/,
+  });
+  if ((await discard.count()) > 0) {
+    await discard.getByRole("button", { name: "放弃并关闭" }).click();
+  }
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});

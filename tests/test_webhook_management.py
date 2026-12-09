@@ -6,11 +6,16 @@ import os
 import tempfile
 import unittest
 from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
+from time import sleep
 from unittest.mock import patch
+from urllib.error import URLError
 
 from mediaflow.application.configuration_objects import ConfigurationObjectService
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
+from mediaflow.application.notification import WebhookTransportError
 from mediaflow.domain.configuration_integrity import (
     MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION,
     canonical_document_digest,
@@ -20,9 +25,11 @@ from mediaflow.domain.configuration_management import (
     ManagedConfigurationRevision,
     ManagedConfigurationStatus,
 )
+from mediaflow.domain.notification import WebhookRequest
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.infrastructure.sqlite_configuration_management import SQLiteConfigurationRepository
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
+from mediaflow.infrastructure.webhook import UrllibWebhookTransport
 from mediaflow.interfaces.service_api import MediaFlowApi
 
 
@@ -702,3 +709,70 @@ class WebhookManagementTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UrllibTransportTimeoutTests(unittest.TestCase):
+    """The production adapter keeps a receiver wait distinct from transport failure."""
+
+    def test_waiting_for_the_receiver_is_a_timeout(self) -> None:
+        class SlowHandler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802 - the HTTP handler name
+                sleep(1.0)
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, format: str, *args: object) -> None:
+                return None
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), SlowHandler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server.server_address[1]
+            with self.assertRaises(TimeoutError):
+                UrllibWebhookTransport().send(
+                    WebhookRequest(
+                        f"http://127.0.0.1:{port}/hook",
+                        b"{}",
+                        {"Content-Type": "application/json"},
+                        0.2,
+                    )
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+    def test_a_connection_timeout_wrapped_by_urllib_stays_a_timeout(self) -> None:
+        transport = UrllibWebhookTransport()
+        with patch.object(
+            transport._opener,
+            "open",
+            side_effect=URLError(TimeoutError("timed out")),
+        ):
+            with self.assertRaises(TimeoutError):
+                transport.send(
+                    WebhookRequest(
+                        "https://example.invalid/hook",
+                        b"{}",
+                        {},
+                        1.0,
+                    )
+                )
+
+    def test_an_unreachable_receiver_is_still_a_transport_failure(self) -> None:
+        transport = UrllibWebhookTransport()
+        with patch.object(
+            transport._opener,
+            "open",
+            side_effect=ConnectionRefusedError("refused"),
+        ):
+            with self.assertRaises(WebhookTransportError):
+                transport.send(
+                    WebhookRequest(
+                        "https://example.invalid/hook",
+                        b"{}",
+                        {},
+                        1.0,
+                    )
+                )

@@ -52,8 +52,6 @@ import {
   webhookIdentifierIssue,
   type WebhookFormField,
   type WebhookFormValues,
-  isUnknownCommandResult,
-  unknownTestMessage,
 } from "./notification-presentation";
 import {
   NotificationCard,
@@ -99,6 +97,12 @@ import {
   type NotificationFormOutcome,
 } from "./notification-form-result";
 import { authStore } from "../../shared/api/auth-store";
+import {
+  webhookTestFeedback,
+  webhookTestReplyFailure,
+  type NotificationTestFeedback,
+} from "./notification-test-result";
+import { AutomationSuccessToast } from "./AutomationSuccessToast";
 
 const INITIAL_FORM: WebhookFormValues = {
   url: "",
@@ -130,14 +134,18 @@ export function NotificationNewPage() {
   const [form, setForm] = useState<WebhookFormValues>(INITIAL_FORM);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const [testResult, setTestResult] = useState<{
+  const [testFeedback, setTestFeedback] = useState<{
     readonly context: string;
-    readonly success: boolean;
+    readonly feedback: NotificationTestFeedback;
+  } | null>(null);
+  const [testReadRequired, setTestReadRequired] = useState(false);
+  const [testNotice, setTestNotice] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testProgress, setTestProgress] = useState(false);
+  const [testToast, setTestToast] = useState<{
+    readonly sequence: number;
     readonly message: string;
   } | null>(null);
-  const [refusalStage, setRefusalStage] = useState<"create" | "test" | null>(
-    null,
-  );
   const [checkRequired, setCheckRequired] = useState(false);
   const [saveReview, setSaveReview] =
     useState<NotificationSaveReviewState>(null);
@@ -160,6 +168,9 @@ export function NotificationNewPage() {
   const sealed = useRef(false);
 
   const submissionRef = useRef<NotificationSubmission | null>(null);
+  const testSubmissionRef = useRef<NotificationSubmission | null>(null);
+  const testButtonRef = useRef<HTMLButtonElement | null>(null);
+  const testReadRef = useRef<HTMLButtonElement | null>(null);
   const authGeneration = useAuthGeneration();
   const generationRef = useRef(authGeneration);
   useEffect(() => {
@@ -169,9 +180,14 @@ export function NotificationNewPage() {
     () => () => {
       submissionRef.current?.stop();
       submissionRef.current = null;
+      testSubmissionRef.current?.stop();
+      testSubmissionRef.current = null;
     },
     [],
   );
+  useEffect(() => {
+    if (testReadRequired) testReadRef.current?.focus({ preventScroll: true });
+  }, [testReadRequired]);
 
   const principalQuery = useQuery({
     queryKey: ["authenticated-principal", authGeneration],
@@ -230,77 +246,16 @@ export function NotificationNewPage() {
     },
   });
 
-  const testMutation = useMutation({
-    mutationFn: (input: {
-      context: string;
-      webhook: Record<string, unknown>;
-      revisionId: string;
-      revisionVersion: number;
-    }) =>
-      testWebhookDefinitionForm(token, {
-        webhookId: webhookId.trim(),
-        webhook: input.webhook,
-        expectedRevisionId: input.revisionId,
-        expectedVersion: input.revisionVersion,
-      }),
-    retry: false,
-    onMutate: () => {
-      setError(null);
-      setTestResult(null);
-    },
-    onSuccess: (result, input) => {
-      if (result.ok) {
-        setRefusalStage(null);
-        setCheckRequired(false);
-        setTestResult({
-          context: input.context,
-          success: result.model.outcome === "success",
-          message:
-            result.model.outcome === "success"
-              ? `签名测试成功。${result.model.message} 下一步：${result.model.nextAction}`
-              : `签名测试失败。${result.model.message} 下一步：${result.model.nextAction}`,
-        });
-        return;
-      }
-      if (result.code === "configuration_version_conflict") {
-        setTestResult(null);
-        setRefusalStage("test");
-        setCheckRequired(true);
-        setError("生效配置已更新，测试请求未发往接收方。请先核对当前配置。");
-        return;
-      }
-      setRefusalStage(null);
-      setCheckRequired(false);
-      if (isUnknownCommandResult(result.status, result.code)) {
-        setTestResult({
-          context: input.context,
-          success: false,
-          message: unknownTestMessage(),
-        });
-        return;
-      }
-      if (result.status === 401) {
-        setError(
-          "登录已过期，本次签名测试未发送。重新登录后回到本卡核对输入。",
-        );
-        return;
-      }
-      if (result.status === 403) {
-        setError("当前账号没有发送签名测试的权限；本次没有发出测试。");
-        return;
-      }
-      setError(`测试没有执行（${result.code}）。`);
-    },
-  });
-
   const closeCard = () => {
     submissionRef.current?.stop();
     submissionRef.current = null;
+    testSubmissionRef.current?.stop();
+    testSubmissionRef.current = null;
     void navigate({ to: "/operations/notifications" });
   };
   const dirty =
     webhookId.trim().length > 0 || !sameWebhookForm(form, INITIAL_FORM);
-  const busy = locked || testMutation.isPending;
+  const busy = locked || testing;
   const guard = useNotificationCardGuard({
     busy,
     dirty,
@@ -315,7 +270,9 @@ export function NotificationNewPage() {
       setForm(INITIAL_FORM);
       setTouched(new Set());
       setError(null);
-      setRefusalStage(null);
+      setTestFeedback(null);
+      setTestNotice(null);
+      setTestReadRequired(false);
       setCheckRequired(false);
       setDraftNotice(null);
     },
@@ -435,6 +392,7 @@ export function NotificationNewPage() {
     busy ||
     readDegraded ||
     checkRequired ||
+    testReadRequired ||
     saveFieldIssue !== null ||
     issues.length > 0 ||
     invalidIdentifier ||
@@ -446,6 +404,10 @@ export function NotificationNewPage() {
     form.url,
     form.secretEnv,
   ]);
+  const activeTestFeedback =
+    testFeedback !== null && testFeedback.context === testContext
+      ? testFeedback.feedback
+      : null;
 
   const checkCurrent = async () => {
     if (checking || busy) return;
@@ -500,6 +462,7 @@ export function NotificationNewPage() {
       setReviewed(latest.activeConfiguration);
       setCheckAfterSignIn(false);
       setCheckRequired(false);
+      setTestReadRequired(false);
       setSaveReview(null);
       setError(null);
     } catch {
@@ -520,6 +483,177 @@ export function NotificationNewPage() {
         to: "/operations/notifications",
         state: notificationFormOutcomeState(outcome) as never,
       });
+    });
+  };
+
+  /** Read the current inventory once for a refused signed test. GET only. */
+  const readLatestForTest = async () => {
+    if (!testReadRequired || checking || busy) return;
+    setChecking(true);
+    setTestNotice(null);
+    try {
+      const refreshed = await query.refetch();
+      const latest =
+        refreshed.status === "success" && refreshed.data?.ok === true
+          ? refreshed.data.model
+          : null;
+      if (
+        latest === null ||
+        latest.actions.create.available !== true ||
+        latest.activeConfiguration === null
+      ) {
+        setTestNotice(
+          "读取最新配置失败。输入已保留，可再次读取；不会重发测试或保存。",
+        );
+        return;
+      }
+      setReviewed(latest.activeConfiguration);
+      setTestReadRequired(false);
+      setCheckRequired(false);
+      setTestNotice(
+        `已读取最新配置（版本 ${latest.activeConfiguration.version}）。输入已保留，请核对后再决定是否测试或保存。`,
+      );
+    } catch {
+      setTestNotice(
+        "读取最新配置失败。输入已保留，可再次读取；不会重发测试或保存。",
+      );
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  /**
+   * Send the one signed test for the current legal form and seen baseline.
+   *
+   * Nothing changes for the first half second, then only the test button shows
+   * "发送中" for at least two seconds. A reply stays in place with the input; a
+   * refused baseline asks for one explicit read. Eight seconds without a
+   * confirmed answer closes the card as unknown and retains the input.
+   */
+  const submitTest = () => {
+    if (
+      busy ||
+      !createReady ||
+      revisionId === null ||
+      revisionVersion === null ||
+      testReadRequired ||
+      checkRequired
+    ) {
+      return;
+    }
+    const identifier = webhookId.trim();
+    if (
+      identifier.length === 0 ||
+      webhookIdentifierIssue(identifier) !== null ||
+      webhookFormIssues(form).length > 0 ||
+      saveFieldIssue !== null
+    ) {
+      return;
+    }
+    setTestFeedback(null);
+    setTestNotice(null);
+    setError(null);
+    const submittedRevisionId = revisionId;
+    const submittedVersion = revisionVersion;
+    const context = testContext;
+    const generation = authStore.getGeneration();
+    setTesting(true);
+    setTestProgress(false);
+    testSubmissionRef.current = startNotificationSubmission({
+      send: () =>
+        testWebhookDefinitionForm(token, {
+          webhookId: identifier,
+          webhook: buildWebhookObject(identifier, form),
+          expectedRevisionId: submittedRevisionId,
+          expectedVersion: submittedVersion,
+        }),
+      answered: (result) =>
+        result.ok ||
+        webhookTestReplyFailure(result.status, result.code) !== null,
+      isCurrent: () => generationRef.current === generation,
+      onProgress: () => setTestProgress(true),
+      onOutcome: (outcome) => {
+        testSubmissionRef.current = null;
+        if (outcome.kind === "abandoned") {
+          setTesting(false);
+          setTestProgress(false);
+          return;
+        }
+        if (outcome.kind === "timeout") {
+          if (principalId !== null && dirty) {
+            writeNotificationFormDraft(
+              principalId,
+              notificationApplyScope("create", ""),
+              {
+                kind: "create",
+                subject: identifier,
+                revisionId: submittedRevisionId,
+                version: submittedVersion,
+                form,
+                checkAfterSignIn,
+              },
+            );
+          }
+          finish({ kind: "test-unknown" });
+          return;
+        }
+        const result = (outcome as Extract<typeof outcome, { kind: "reply" }>)
+          .value;
+        setTesting(false);
+        setTestProgress(false);
+        if (result.ok) {
+          const feedback = webhookTestFeedback(result.model);
+          setTestFeedback({ context, feedback });
+          setTestReadRequired(false);
+          setTestToast({ sequence: Date.now(), message: feedback.message });
+          return;
+        }
+        const refusal = webhookTestReplyFailure(result.status, result.code);
+        if (refusal === null) {
+          finish({ kind: "test-unknown" });
+          return;
+        }
+        setTestFeedback({
+          context,
+          feedback: {
+            tone: refusal.signIn ? "warning" : "error",
+            passed: false,
+            message: refusal.message,
+          },
+        });
+        if (refusal.signIn) {
+          if (principalId !== null) {
+            writeNotificationFormDraft(
+              principalId,
+              notificationApplyScope("create", ""),
+              {
+                kind: "create",
+                subject: identifier,
+                revisionId: submittedRevisionId,
+                version: submittedVersion,
+                form,
+                checkAfterSignIn: true,
+              },
+            );
+          }
+          sealed.current = true;
+          authStore.setEntryNotice({
+            kind: "warning",
+            title: "登录已过期",
+            message: "本次签名测试未发送。",
+            nextAction: "请重新登录后回到本卡核对已保留的输入，再明确操作。",
+          });
+          returnToSignIn();
+          return;
+        }
+        if (result.status === 409) {
+          setTestReadRequired(true);
+          return;
+        }
+        if (result.status === 404) {
+          void query.refetch();
+        }
+      },
     });
   };
 
@@ -632,8 +766,8 @@ export function NotificationNewPage() {
           return;
         }
         if (result.status === 409) {
-          setTestResult(null);
-          setRefusalStage(null);
+          setTestFeedback(null);
+          setTestNotice(null);
           setCheckRequired(true);
           setSaveReview(notificationSaveConflictFeedback);
           return;
@@ -671,7 +805,7 @@ export function NotificationNewPage() {
         hidden={guard.formHidden}
         inert={guard.formInert}
         busy={busy}
-        savePending={locked}
+        savePending={locked || testing}
         title={title}
         titleId={titleId}
         closeDisabled={busy}
@@ -684,11 +818,12 @@ export function NotificationNewPage() {
             {createReady && (
               <div className="mf-notification-form-test">
                 <Button
+                  ref={testButtonRef}
                   type="button"
                   variant="secondary"
                   disabled={
                     busy ||
-                    locked ||
+                    testReadRequired ||
                     checkRequired ||
                     saveFieldIssue !== null ||
                     issues.length > 0 ||
@@ -696,20 +831,24 @@ export function NotificationNewPage() {
                     revisionId === null ||
                     revisionVersion === null
                   }
-                  onClick={() => {
-                    if (revisionId === null || revisionVersion === null) return;
-                    testMutation.mutate({
-                      context: testContext,
-                      webhook: buildWebhookObject(identifier, form),
-                      revisionId,
-                      revisionVersion,
-                    });
+                  onClick={submitTest}
+                  progress={{
+                    shown: testProgress,
+                    label: "发送中",
+                    idleLabel: "发送签名测试",
                   }}
                 >
-                  {testMutation.isPending
-                    ? "正在发送签名测试…"
-                    : "发送签名测试"}
+                  发送签名测试
                 </Button>
+                {activeTestFeedback !== null && (
+                  <span
+                    className="mf-notification-form-test-result"
+                    role="status"
+                    data-error={activeTestFeedback.passed ? undefined : "true"}
+                  >
+                    {activeTestFeedback.passed ? "✓ 已通过" : "签名测试失败"}
+                  </span>
+                )}
               </div>
             )}
             <div className="mf-notification-form-actions">
@@ -730,6 +869,18 @@ export function NotificationNewPage() {
                   onClick={() => void checkCurrent()}
                 >
                   {checking ? "核对中…" : "核对当前配置"}
+                </Button>
+              )}
+              {createReady && testReadRequired && (
+                <Button
+                  ref={testReadRef}
+                  type="button"
+                  variant="secondary"
+                  id="notification-test-read-latest"
+                  disabled={checking || busy}
+                  onClick={() => void readLatestForTest()}
+                >
+                  {checking ? "读取中…" : "读取最新配置"}
                 </Button>
               )}
               {createReady && (
@@ -857,27 +1008,37 @@ export function NotificationNewPage() {
                 <div className="mf-notification-save-feedback">
                   <StatusBanner
                     variant={checkRequired ? "warning" : "error"}
-                    title={
-                      checkRequired
-                        ? "配置已更新，未保存"
-                        : refusalStage === "test"
-                          ? "签名测试没有发出"
-                          : "本次未保存"
-                    }
+                    title={checkRequired ? "配置已更新，未保存" : "本次未保存"}
                   >
                     <p>{error}</p>
                   </StatusBanner>
                 </div>
               )}
 
-              {testResult !== null && testResult.context === testContext && (
-                <StatusBanner
-                  variant={testResult.success ? "success" : "error"}
-                  title="签名测试结果"
-                >
-                  <p>{testResult.message}</p>
+              {testNotice !== null && (
+                <StatusBanner variant="info" title="最新配置读取">
+                  <p>{testNotice}</p>
                 </StatusBanner>
               )}
+              {activeTestFeedback !== null &&
+                activeTestFeedback.tone !== "success" && (
+                  <div className="mf-notification-save-feedback">
+                    <StatusBanner
+                      variant={
+                        activeTestFeedback.tone === "warning"
+                          ? "warning"
+                          : "error"
+                      }
+                      title={
+                        testReadRequired
+                          ? "配置已更新，本次测试未发送"
+                          : "签名测试失败"
+                      }
+                    >
+                      <p>{activeTestFeedback.message}</p>
+                    </StatusBanner>
+                  </div>
+                )}
               <NotificationWebhookFormFields
                 idPrefix="notification-new"
                 form={form}
@@ -896,13 +1057,15 @@ export function NotificationNewPage() {
                     patch.url !== undefined ||
                     patch.secretEnv !== undefined
                   ) {
-                    setTestResult(null);
+                    setTestFeedback(null);
+                    setTestNotice(null);
                   }
                 }}
                 onIdentifier={(value) => {
                   setWebhookId(value);
                   setIdRefusal(null);
-                  setTestResult(null);
+                  setTestFeedback(null);
+                  setTestNotice(null);
                   setError(null);
                 }}
                 onTouched={(field) => markTouched(field)}
@@ -938,6 +1101,15 @@ export function NotificationNewPage() {
         )}
       </NotificationCard>
       <NotificationDiscardConfirmation guard={guard} />
+      {testToast !== null && (
+        <AutomationSuccessToast
+          toast={{ sequence: testToast.sequence, message: testToast.message }}
+          onClose={() => {
+            setTestToast(null);
+            testButtonRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
     </>
   );
 }

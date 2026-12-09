@@ -55,6 +55,8 @@ import {
   type NotificationListActionResult,
 } from "./NotificationActionConfirmation";
 import { NOTIFICATION_TIMEOUT_MESSAGE } from "./notification-submission";
+import { NOTIFICATION_TEST_UNKNOWN_MESSAGE } from "./notification-test-result";
+import { AutomationSuccessToast } from "./AutomationSuccessToast";
 import { useNotificationFormSignIn } from "./notification-form-sign-in";
 import { authStore } from "../../shared/api/auth-store";
 
@@ -92,6 +94,14 @@ export function NotificationListPage() {
     readonly message: string;
     readonly tone: "status" | "error" | "warning";
   } | null>(null);
+  // A signed-test failure is a longer, closeable statement than the ordinary
+  // short notice: it distinguishes a sent request from a MediaFlow refusal and
+  // keeps the next step readable. Closing it returns focus to the row entry.
+  const [testFailure, setTestFailure] = useState<{
+    readonly sequence: number;
+    readonly message: string;
+  } | null>(null);
+  const testFailureFocusId = useRef<string | null>(null);
   const [focusAfterRead, setFocusAfterRead] = useState<{
     readonly action: "view" | "enable" | "disable" | "entry";
     readonly webhookId: string;
@@ -313,12 +323,57 @@ export function NotificationListPage() {
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const settleAction = (result: NotificationListActionResult) => {
+    const settledTarget = actionTarget;
     setActionTarget(null);
+    if (result.kind === "tested") {
+      if (result.signIn) {
+        authStore.setEntryNotice({
+          kind: "warning",
+          title: "登录已过期",
+          message: result.message,
+          nextAction: "请重新登录后回到清单，核对当前 Webhook 再重新选择。",
+        });
+        returnToSignIn();
+        return;
+      }
+      if (result.tone === "success") {
+        setActionNotice({ message: result.message, tone: "status" });
+      } else {
+        testFailureFocusId.current = `notification-test-${result.webhookId}`;
+        setTestFailure({ sequence: Date.now(), message: result.message });
+      }
+      setFocusAfterRead({
+        action: "entry",
+        webhookId: result.webhookId,
+        ordinal: 2,
+        index: actionRowIndex.current,
+        entryId: `notification-test-${result.webhookId}`,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [notificationListQueryKey],
+      });
+      return;
+    }
     if (result.kind === "timeout") {
       setActionNotice({
-        message: NOTIFICATION_TIMEOUT_MESSAGE,
+        message:
+          result.action === "test"
+            ? NOTIFICATION_TEST_UNKNOWN_MESSAGE
+            : NOTIFICATION_TIMEOUT_MESSAGE,
         tone: "warning",
       });
+      if (result.action === "test") {
+        setFocusAfterRead({
+          action: "entry",
+          webhookId: settledTarget?.webhookId ?? "",
+          ordinal: 2,
+          index: actionRowIndex.current,
+          entryId:
+            settledTarget === null
+              ? undefined
+              : `notification-test-${settledTarget.webhookId}`,
+        });
+      }
       void queryClient.invalidateQueries({
         queryKey: [notificationListQueryKey],
       });
@@ -506,6 +561,7 @@ export function NotificationListPage() {
                       actionBaseline !== undefined;
                     const openAction = (action: NotificationListActionKind) => {
                       if (!actionable || actionBaseline === null) return;
+                      setTestFailure(null);
                       actionRowIndex.current = rowIndex;
                       setActionTarget({
                         action,
@@ -605,6 +661,32 @@ export function NotificationListPage() {
                                 )}
                               >
                                 编辑定义（不可用）
+                              </button>
+                            )}
+                            {item.actions.test.available && actionable ? (
+                              <button
+                                type="button"
+                                className="mf-button mf-button-secondary"
+                                id={`notification-test-${document.id}`}
+                                onClick={() => openAction("test")}
+                              >
+                                发送测试
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="mf-button mf-button-secondary"
+                                disabled
+                                title={
+                                  actionable
+                                    ? notificationReasonLabel(
+                                        item.actions.test.reason,
+                                        "当前不能发送签名测试",
+                                      )
+                                    : "当前清单没有已生效配置，无法发送测试"
+                                }
+                              >
+                                发送测试（不可用）
                               </button>
                             )}
                             {item.actions.copy.available ? (
@@ -733,6 +815,24 @@ export function NotificationListPage() {
   return (
     <>
       {notice}
+      {testFailure !== null && (
+        <AutomationSuccessToast
+          toast={{
+            sequence: testFailure.sequence,
+            message: testFailure.message,
+            tone: "error",
+          }}
+          onClose={() => {
+            setTestFailure(null);
+            const id = testFailureFocusId.current;
+            const target = id === null ? null : document.getElementById(id);
+            (
+              target ??
+              document.getElementById("notification-definitions-background")
+            )?.focus({ preventScroll: true });
+          }}
+        />
+      )}
       {inventory}
       {actionTarget !== null && (
         <NotificationActionConfirmation

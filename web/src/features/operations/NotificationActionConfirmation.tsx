@@ -26,9 +26,13 @@ import { authStore } from "../../shared/api/auth-store";
 import {
   deleteWebhookDefinition,
   setWebhookDefinitionEnabled,
+  testWebhookDefinition,
   type AutomationMutationResult,
 } from "../../shared/api/api-client";
-import type { WebhookDefinitionMutationModel } from "../../entities/operations/notification";
+import type {
+  WebhookDefinitionMutationModel,
+  WebhookTestResultModel,
+} from "../../entities/operations/notification";
 import { Button } from "../../shared/ui/Button";
 import {
   ModalCardShell,
@@ -51,8 +55,13 @@ import {
 } from "./notification-action-session";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import { newRequestId } from "../../shared/api/request-id";
+import {
+  webhookTestFeedback,
+  webhookTestReplyFailure,
+} from "./notification-test-result";
 
-export type NotificationListActionKind = "enable" | "disable" | "delete";
+export type NotificationListActionKind =
+  "enable" | "disable" | "delete" | "test";
 
 /** The definition a confirmation card names, read from the list row. */
 export interface NotificationListActionTarget {
@@ -67,6 +76,7 @@ const ACTION_TITLES: Readonly<Record<NotificationListActionKind, string>> = {
   enable: "启用定义",
   disable: "停用定义",
   delete: "删除定义",
+  test: "发送测试",
 };
 
 const ACTION_CONFIRM_LABELS: Readonly<
@@ -75,6 +85,7 @@ const ACTION_CONFIRM_LABELS: Readonly<
   enable: "确认启用",
   disable: "确认停用",
   delete: "确认删除",
+  test: "发送测试",
 };
 
 const ACTION_PROGRESS_LABELS: Readonly<
@@ -83,10 +94,14 @@ const ACTION_PROGRESS_LABELS: Readonly<
   enable: "正在启用",
   disable: "正在停用",
   delete: "正在删除",
+  test: "发送中",
 };
 
 const RECEIPT_ACTIONS: Readonly<
-  Record<NotificationListActionKind, NotificationPublicationAction>
+  Record<
+    Exclude<NotificationListActionKind, "test">,
+    NotificationPublicationAction
+  >
 > = {
   enable: "enable",
   disable: "disable",
@@ -104,6 +119,13 @@ export type NotificationListActionResult =
       readonly kind: "rejected";
       readonly action: NotificationListActionKind;
       readonly webhookId: string;
+      readonly message: string;
+      readonly signIn: boolean;
+    }
+  | {
+      readonly kind: "tested";
+      readonly webhookId: string;
+      readonly tone: "success" | "error";
       readonly message: string;
       readonly signIn: boolean;
     }
@@ -254,8 +276,23 @@ export function NotificationActionConfirmation({
     mutationFn: (input: {
       revisionId: string;
       expectedVersion: number;
-      submissionId: string;
-    }): Promise<AutomationMutationResult<WebhookDefinitionMutationModel>> => {
+      submissionId?: string;
+    }): Promise<
+      | AutomationMutationResult<WebhookDefinitionMutationModel>
+      | AutomationMutationResult<WebhookTestResultModel>
+    > => {
+      if (action === "test") {
+        return testWebhookDefinition(token, {
+          webhookId: target.webhookId,
+          expectedRevisionId: input.revisionId,
+          expectedVersion: input.expectedVersion,
+        });
+      }
+      if (input.submissionId === undefined) {
+        throw new Error(
+          "a configuration command requires its request identity",
+        );
+      }
       if (action === "delete") {
         return deleteWebhookDefinition(token, {
           revisionId: input.revisionId,
@@ -281,6 +318,63 @@ export function NotificationActionConfirmation({
 
   const confirm = () => {
     if (busy) return;
+    const generation = authStore.getGeneration();
+    setError(null);
+    setSaving(false);
+    setProgress(false);
+    if (action === "test") {
+      // A signed test has no retained request receipt: the service answers
+      // this exact probe once. A missing reply stays unknown and is never
+      // read back as a delivery or replayed.
+      submissionRef.current = startNotificationSubmission({
+        send: () =>
+          mutation.mutateAsync({
+            revisionId: target.revisionId,
+            expectedVersion: target.version,
+          }),
+        answered: (result) =>
+          result.ok ||
+          webhookTestReplyFailure(result.status, result.code) !== null,
+        isCurrent: () => authStore.getGeneration() === generation,
+        onProgress: () => setProgress(true),
+        onOutcome: (outcome, timing) => {
+          submissionRef.current = null;
+          if (outcome.kind === "abandoned" || !timing.progressShown) {
+            setProgress(false);
+            setSaving(false);
+          }
+          if (outcome.kind === "abandoned") return;
+          if (outcome.kind === "timeout") {
+            closeAfterSettled({ kind: "timeout", action: "test" });
+            return;
+          }
+          const result = (outcome as Extract<typeof outcome, { kind: "reply" }>)
+            .value as AutomationMutationResult<WebhookTestResultModel>;
+          if (result.ok) {
+            const feedback = webhookTestFeedback(result.model);
+            closeAfterSettled({
+              kind: "tested",
+              webhookId: target.webhookId,
+              tone: feedback.tone === "success" ? "success" : "error",
+              message: feedback.message,
+              signIn: false,
+            });
+            return;
+          }
+          const refusal = webhookTestReplyFailure(result.status, result.code);
+          if (refusal === null) return;
+          closeAfterSettled({
+            kind: "tested",
+            webhookId: target.webhookId,
+            tone: "error",
+            message: refusal.message,
+            signIn: refusal.signIn,
+          });
+        },
+      });
+      setSaving(true);
+      return;
+    }
     const submissionId = newRequestId();
     if (submissionId === null) {
       setError("浏览器无法生成请求身份，本次未提交。");
@@ -299,10 +393,7 @@ export function NotificationActionConfirmation({
       );
       return;
     }
-    const generation = authStore.getGeneration();
-    setError(null);
-    setSaving(false);
-    setProgress(false);
+    const receiptAction = RECEIPT_ACTIONS[action];
     submissionRef.current = startNotificationSubmission({
       send: () =>
         mutation.mutateAsync({
@@ -318,7 +409,7 @@ export function NotificationActionConfirmation({
             webhookId: target.webhookId,
             baselineRevisionId: target.revisionId,
             baselineVersion: target.version,
-            action: RECEIPT_ACTIONS[action],
+            action: receiptAction,
             sourceWebhookId: null,
           },
           signal,
@@ -345,7 +436,7 @@ export function NotificationActionConfirmation({
           return;
         }
         const result = (outcome as Extract<typeof outcome, { kind: "reply" }>)
-          .value;
+          .value as AutomationMutationResult<WebhookDefinitionMutationModel>;
         if (result.ok) {
           closeAfterSettled({
             kind: "applied",
@@ -372,7 +463,7 @@ export function NotificationActionConfirmation({
   };
 
   const submission = mutation.isPending;
-  const unconfirmed = !principalIdentity.resolved;
+  const unconfirmed = action !== "test" && !principalIdentity.resolved;
 
   return (
     <ModalCardShell
@@ -459,4 +550,5 @@ const ACTION_VERBS: Readonly<Record<NotificationListActionKind, string>> = {
   enable: "启用",
   disable: "停用",
   delete: "删除",
+  test: "测试",
 };

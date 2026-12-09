@@ -30,5 +30,14 @@ class UrllibWebhookTransport:
                 return int(response.status)
         except urllib.error.HTTPError as error:
             return int(error.code)
-        except (urllib.error.URLError, TimeoutError, OSError) as error:
+        except TimeoutError as error:
+            # A wait for the receiver that ran out is its own outcome: the
+            # request may have arrived, so callers keep the test timeout
+            # category instead of a generic transport failure.
+            raise TimeoutError("webhook transport timed out") from error
+        except urllib.error.URLError as error:
+            if isinstance(error.reason, TimeoutError):
+                raise TimeoutError("webhook transport timed out") from error
+            raise WebhookTransportError("webhook transport failed") from error
+        except OSError as error:
             raise WebhookTransportError("webhook transport failed") from error

@@ -24,6 +24,7 @@ export type NotificationFormOutcome =
       readonly sourceWebhookId: string;
     }
   | { readonly kind: "timeout" }
+  | { readonly kind: "test-unknown" }
   | {
       readonly kind: "removed";
       readonly action: "edit" | "copy";
@@ -51,6 +52,7 @@ export function readNotificationFormOutcome(
   const record = value as Record<string, unknown>;
   const kind = record["kind"];
   if (kind === "timeout") return { kind: "timeout" };
+  if (kind === "test-unknown") return { kind: "test-unknown" };
   if (kind === "removed") {
     const subject = boundedId(record["subject"]);
     const action = record["action"];
@@ -126,6 +128,14 @@ export function notificationFormNotice(
     case "timeout":
       return {
         message: "操作超时，请以实际页面为准",
+        tone: "warning",
+        mark: null,
+        after: null,
+      };
+    case "test-unknown":
+      return {
+        message:
+          "测试结果未知。签名请求可能已发送，请先核对接收端，再决定是否重测。不会自动重发。",
         tone: "warning",
         mark: null,
         after: null,

@@ -245,14 +245,30 @@ class _HarnessWebhookTransport:
     The production API's explicit test still composes and signs exactly one
     request through this adapter; only the remote HTTPS destination is
     replaced so the isolated browser proof never contacts example.invalid.
+    The harness can return a chosen receiver status and reports every request,
+    including its signed headers, for the isolated browser proof.
     """
 
     def __init__(self) -> None:
         self.requests: list[object] = []
+        self.status = 204
 
     def send(self, request) -> int:
         self.requests.append(request)
-        return 204
+        return self.status
+
+    def reported_requests(self) -> list[dict[str, object]]:
+        return [
+            {
+                "url": request.url,
+                "headers": dict(request.headers),
+                "body": request.body.decode("utf-8", errors="replace"),
+            }
+            for request in self.requests[-32:]
+        ]
+
+
+WEBHOOK_TRANSPORT = _HarnessWebhookTransport()
 
 
 PRINCIPAL = ResolvedApiPrincipal(
@@ -381,7 +397,7 @@ def build_api(
         repository,
         principals=(PRINCIPAL, ADMIN_PRINCIPAL),
         account_service=AccountService(repository),
-        webhook_transport=_HarnessWebhookTransport(),
+        webhook_transport=WEBHOOK_TRANSPORT,
         **managed_options,
     )
     if managed is None:
@@ -7093,6 +7109,20 @@ def application(environ, start_response):
         elif path == "/__harness__/restart" and method == "POST":
             STATE.restart()
             document = {"restarted": True}
+        elif path == "/__harness__/webhook-requests" and method == "GET":
+            document = {"requests": WEBHOOK_TRANSPORT.reported_requests()}
+        elif path == "/__harness__/reset-webhook-requests" and method == "POST":
+            WEBHOOK_TRANSPORT.requests.clear()
+            WEBHOOK_TRANSPORT.status = 204
+            document = {"cleared": True}
+        elif path == "/__harness__/webhook-response" and method == "POST":
+            query = urllib.parse.parse_qs(str(environ.get("QUERY_STRING", "")))
+            status = int((query.get("status") or ["204"])[0])
+            if status < 100 or status > 599:
+                document = {"error": "invalid receiver status"}
+            else:
+                WEBHOOK_TRANSPORT.status = status
+                document = {"status": status}
         elif path == "/__harness__/health" and method == "GET":
             document = {"status": "ok"}
         else:

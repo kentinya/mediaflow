@@ -271,11 +271,12 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("the signed test sends exactly one bound request and never touches deliveries", async ({
+test("the row sends exactly one bound test and never touches deliveries", async ({
   page,
 }) => {
   await connect(page);
   await openNotifications(page);
+  // The definition deep link stays read-only: the signed test is a row entry.
   await page.getByRole("link", { name: "查看定义" }).click();
   await expect(page).toHaveURL(
     new RegExp(`/operations/notifications/webhooks/${WEBHOOK_ID}$`),
@@ -284,19 +285,26 @@ test("the signed test sends exactly one bound request and never touches deliveri
   await expect(
     detail.getByText("HTTPS 接收地址", { exact: true }),
   ).toBeVisible();
-  // Readiness is an operator fact of the collapsed diagnostics, not a second
-  // badge competing with the definition's own enabled state.
-  await expect(detail.getByText(/密钥引用：/)).toHaveCount(0);
-  await detail.locator("summary", { hasText: "诊断信息" }).click();
-  await expect(detail.getByText("密钥环境变量", { exact: true })).toBeVisible();
-  await detail.getByRole("button", { name: "读取最新定义" }).click();
   await expect(
-    detail.getByText(/MEDIAFLOW_WEBHOOK_SECRET: 已设置/),
+    detail.getByRole("button", { name: "发送签名测试" }),
+  ).toHaveCount(0);
+  await expect(detail.getByText("发送一次签名测试")).toHaveCount(0);
+  await closeCard(page);
+
+  await page.getByRole("button", { name: "发送测试" }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: `发送测试 ${WEBHOOK_ID}`,
+  });
+  await expect(confirmation.getByText(WEBHOOK_ID)).toBeVisible();
+  await expect(
+    confirmation.getByText("https://example.invalid/hooks/mediaflow"),
   ).toBeVisible();
-  await page.getByRole("button", { name: "发送签名测试" }).click();
-  await expect(page.getByText(/测试成功/)).toBeVisible();
+  await confirmation
+    .getByRole("button", { name: "发送测试", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(
-    page.getByText(/no further action required/i).first(),
+    page.getByText(/签名测试通过：接收端返回 HTTP 204/),
   ).toBeVisible();
 
   const evidence = await notificationsEvidence(page);
@@ -306,6 +314,7 @@ test("the signed test sends exactly one bound request and never touches deliveri
   expect(tests).toHaveLength(1);
   expect(tests[0].body).toMatchObject({
     expectedRevisionId: ACTIVE_REVISION,
+    expectedVersion: 3,
   });
   // No delivery was created, nothing activated, nothing replayed.
   const deliveries = evidence.items.filter(
@@ -405,11 +414,11 @@ test("[Task63.3] the editor can save a changed endpoint after an explicit test",
     .getByLabel("HTTPS 接收地址")
     .fill("https://example.invalid/hooks/edited");
   await page.getByRole("button", { name: "发送签名测试" }).click();
-  await expect(page.getByText(/签名测试成功/)).toBeVisible();
+  await expect(page.getByText("✓ 已通过")).toBeVisible();
   await page
     .getByLabel("HTTPS 接收地址")
     .fill("https://example.invalid/hooks/saved");
-  await expect(page.getByText(/签名测试成功/)).toHaveCount(0);
+  await expect(page.getByText("✓ 已通过")).toHaveCount(0);
   await page.getByRole("button", { name: "保存" }).click();
   // The settled save closes the card onto the same list with one short notice.
   await expect(page.getByRole("dialog")).toHaveCount(0);
