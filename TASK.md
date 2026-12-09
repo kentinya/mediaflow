@@ -1,57 +1,21 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task 65.4 — Webhook 清单与表单签名测试
 
-Task 65.3 — Webhook 行内启用、停用与删除确认已通过。原 Task、开发指导与验收标准见
-`f2be2a3292f9c3c9ec9194c67972f16811b24059:TASK.md`。
-
-## B 独立复核 — PASS
-
-- 完整区间 `7b6a7c12a4d280a707d0e2fefca2fe529352a5de..f2be2a3292f9c3c9ec9194c67972f16811b24059`。
-  从干净的 `main` 复核。上轮两项阻塞已修正；本次候选未改服务端、数据库或签名测试与投递恢复。
-- 管理员正式登录后从侧栏打开「通知」，打开 `media-notify` 的停用或删除确认。深浅两主题下，390×520 的确认卡
-  与固定稿同宽 382 px，`https://notify.example.invalid/mediaflow` 完整显示在一行；桌面及矮窗的卡片尺寸也与稿一致。
-  慢启用与慢停用已出现的进度文字保留到退场结束，之后才由清单提示结果并读回 Active。已核对 220 ms 进场、
-  160 ms 退场、减动效、取消、站内后退和回焦。
-- 两个会话竞争发布或删除时，落后的确认说明本次未应用，不覆盖新版。丢回执只核对本次请求；超时和重开不补查旧回执、
-  不重发。读回失败保留已知提交结果，只能重读。浏览器保存不了核对信息时零写；真实 401 经正式登录回清单重选，
-  只读 API 令牌真实返回 403，浏览器使用该响应验证提示无权、不退出且 Active 不变。
-- 删除后仍能从「投递记录」打开原详情，投递 ID、接收方、已投递状态和尝试次数不变；后续真实匹配事件只为仍订阅的
-  定义入队。删除前从「文件」准入的整理任务记录和配置 pin 不变，之后新准入的任务使用新版。
-- T4 通过：治理、区间空白、Ruff 格式与静态检查、Python 编译、依赖检查、示例配置加载及禁用依赖扫描；
-  Python 全量 2,409 条（2,402 通过、7 跳过）；Web 类型、lint、格式和生产构建通过；
-  Vitest 2,011/2,011、默认 Playwright 347/347、真实 Python/SQLite Chromium 专项 16/16、通知和表单补充 47/47。
-  Wheel 安装消费者冒烟及 Docker 发布、安全与 Worker 重启冒烟通过。
-- 本地证据：`.git/validation-evidence/f2be2a3292f9c3c9ec9194c67972f16811b24059/task65-3-b/`。
-  `compare-confirmation.log`、`compare-enable-rerun.log` 和同数据截图保存固定稿对照；
-  `native-pin-review-rerun.log` 保存正式登录、原 pin 与投递对账。门禁日志为 `python.log`、`web-unit.log`、
-  `web-e2e.log`、`build-focused.log`、`python-web.log`、`wheel.log` 和 `docker.log`。
-
-### Slice 65 六项交付现状
-
-| Outcome | 交付与剩余 |
-|---|---|
-| 1 清单、详情与开卡 | 65.1 的两页签、详情、分页和开卡已验收；本 Task 交付行内启停删除，行内发送测试仍待交付。 |
-| 2 新建／编辑／复制 | 65.2 已验收；本轮三张表单及延迟保存有确证、无确证的回归通过。 |
-| 3 启停／删除与配置提交反馈 | 行内三条命令、设计稿对照、并发、回执、发布后读回及焦点通过。 |
-| 4 两种签名测试 | 本 Task 保持原有入口。清单确认、表单反馈、失败分类与恢复待交付。 |
-| 5 查看投递与安全恢复 | 只读详情、删除后历史和后续匹配事件通过；按稿安全恢复待交付。 |
-| 6 退出、登录与稿外状态 | 到本 Task 为止，退出、回焦、后退、正式重新登录、权限、会话存储及窄窗／减动效通过；签名测试和投递恢复的对应路径随各自 Task 验收。 |
-
-## Task 65.4 草案 — Webhook 清单与表单签名测试
-
-待授权激活。依据已提交的 [Slice 65](SLICE.md) Outcome 1、3、4、6 和 AC-01 至 AC-03 的相关部分。
+依据已提交的 [Slice 65](SLICE.md) Outcome 1、3、4、6 和 AC-01 至 AC-03 的相关部分。
+Task 65.3 的 B 独立复核 PASS 和 Slice 六项交付复盘见 `3192eb2acdf122f005c88e37355a4733379f04e6:TASK.md`。
 
 ```text
 Task ID: 65.4
 Task Type: SLICE
 Parent Slice: 65
-Status: PLANNED
+Status: IN PROGRESS
 Task Base: 3192eb2acdf122f005c88e37355a4733379f04e6
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 ```
 
-规划从 `main` 的上述提交开始，工作区和暂存区干净。
+用户已授权激活。激活前 `main` 的 HEAD 为 `2f5b4f9d4fe1b1d4636665690a7977d8148799ce`，工作区和暂存区干净。
+Developer 按本 Task 实施，完成受影响测试后提交候选 SHA 与实际结果，交 B 独立复核。
 
 ### 用户目标与现状
 
