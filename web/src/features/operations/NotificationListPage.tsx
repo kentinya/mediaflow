@@ -55,6 +55,8 @@ import {
   type NotificationListActionResult,
 } from "./NotificationActionConfirmation";
 import { NOTIFICATION_TIMEOUT_MESSAGE } from "./notification-submission";
+import { useNotificationFormSignIn } from "./notification-form-sign-in";
+import { authStore } from "../../shared/api/auth-store";
 
 import { useLastSuccessfulRead } from "./notification-card";
 
@@ -91,11 +93,13 @@ export function NotificationListPage() {
     readonly tone: "status" | "error" | "warning";
   } | null>(null);
   const [focusAfterRead, setFocusAfterRead] = useState<{
-    readonly action: "view" | "enable" | "disable";
+    readonly action: "view" | "enable" | "disable" | "entry";
     readonly webhookId: string;
     readonly ordinal: number;
     readonly index: number;
+    readonly entryId?: string;
   } | null>(null);
+  const returnToSignIn = useNotificationFormSignIn();
 
   const query = useQuery(notificationListQueryOptions(token));
   const livePage =
@@ -255,15 +259,28 @@ export function NotificationListPage() {
     return () => window.clearTimeout(timer);
   }, [actionNotice]);
 
-  // A settled in-list command reads the real inventory and then continues from
-  // the row that really rendered: the same row's opposite action for a toggle,
-  // and the neighbour of a removed row (the previous row when it was last).
+  /**
+   * Continue from the current list after a settled command.
+   *
+   * A completed toggle continues on the row's opposite action, a completed
+   * removal on its neighbour, and a known refusal returns to the entry that
+   * opened the card while it still exists. When a competing command removed
+   * that row, the nearest remaining entry or the list itself keeps the
+   * keyboard usable.
+   */
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (focusAfterRead === null) return;
-    if (query.isFetching || livePage === null) return;
+    if (query.isFetching) return;
     setFocusAfterRead(null);
-    if (focusAfterRead.action === "view") {
+    if (focusAfterRead.action === "entry") {
+      const entry = document.getElementById(focusAfterRead.entryId ?? "");
+      if (entry !== null) {
+        entry.focus({ preventScroll: true });
+        return;
+      }
+    }
+    if (focusAfterRead.action === "view" || focusAfterRead.action === "entry") {
       const rows = Array.from(
         document.querySelectorAll<HTMLElement>(
           ".mf-notifications-page .mf-notification-list-card",
@@ -301,6 +318,33 @@ export function NotificationListPage() {
       setActionNotice({
         message: NOTIFICATION_TIMEOUT_MESSAGE,
         tone: "warning",
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [notificationListQueryKey],
+      });
+      return;
+    }
+    if (result.kind === "rejected") {
+      if (result.signIn) {
+        authStore.setEntryNotice({
+          kind: "warning",
+          title: "登录已过期",
+          message: result.message,
+          nextAction: "请重新登录后回到清单，核对当前状态再重新选择。",
+        });
+        returnToSignIn();
+        return;
+      }
+      setActionNotice({ message: result.message, tone: "error" });
+      setFocusAfterRead({
+        action: "entry",
+        webhookId: result.webhookId,
+        ordinal: 0,
+        index: actionRowIndex.current,
+        entryId:
+          result.action === "delete"
+            ? `notification-delete-${result.webhookId}`
+            : `notification-${result.action}-${result.webhookId}`,
       });
       void queryClient.invalidateQueries({
         queryKey: [notificationListQueryKey],

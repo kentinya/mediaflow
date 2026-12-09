@@ -5942,6 +5942,313 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
   }
 });
 
+test("[Task65.3] a Webhook toggle with a withheld reply is confirmed by its own request", async ({
+  page,
+  request,
+}) => {
+  const target = "withheld-reply-webhook";
+  await keepWebhookVisible(request, [target]);
+  await publishWebhook(
+    request,
+    (await activeWebhooks(request)).activeConfiguration,
+    target,
+  );
+  const api = recordApiCalls(page);
+  let writes = 0;
+  let releaseReply!: () => void;
+  const heldReply = new Promise<void>((resolve) => {
+    releaseReply = resolve;
+  });
+  const writePath = `**/api/configuration/revisions/*/objects/webhooks/${target}/enable`;
+  // The real server applies the one write; only the browser reply is withheld
+  // beyond the reconciliation window requirement.
+  await page.route(writePath, async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.continue();
+      return;
+    }
+    writes += 1;
+    const applied = await route.fetch();
+    expect(applied.status()).toBe(200);
+    await heldReply;
+    await route.abort("failed");
+  });
+  try {
+    await openWebhooks(page);
+    const row = webhookRow(page, target);
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "启用", exact: true }).click();
+    const card = page.getByRole("dialog", { name: `启用定义 ${target}` });
+    await card.getByRole("button", { name: "确认启用", exact: true }).click();
+    // The retained request identity proves the applied write inside the
+    // window, so the card leaves with the applied statement, not a timeout.
+    await expect(
+      page.getByText(`「${target}」已启用`, { exact: true }),
+    ).toBeVisible({ timeout: 7_000 });
+    await expect(card).toHaveCount(0);
+    await expect(
+      page.getByText("操作超时，请以实际页面为准", { exact: true }),
+    ).toHaveCount(0);
+    await expect(webhookRow(page, target)).toContainText("已启用");
+    expect(writes).toBe(1);
+    expect(
+      api.filter(
+        ({ method, path }) =>
+          method === "GET" && path === "/api/system/settings/reconcile",
+      ).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      api.filter(
+        ({ method, path }) =>
+          method !== "GET" &&
+          path.endsWith(`/objects/webhooks/${target}/enable`),
+      ),
+    ).toHaveLength(1);
+  } finally {
+    // The route stays registered until this pending reply is aborted; an
+    // early unroute would let the browser see a second, unanswered request.
+    releaseReply();
+    await page.waitForTimeout(50);
+  }
+});
+
+test("[Task65.3] a withheld reply with a definite refusal is confirmed by its own receipt", async ({
+  page,
+  request,
+}) => {
+  const target = "withheld-refusal-webhook";
+  const sibling = "withheld-refusal-sibling";
+  await keepWebhookVisible(request, [target, sibling]);
+  await publishWebhook(
+    request,
+    (await activeWebhooks(request)).activeConfiguration,
+    target,
+  );
+  await publishWebhook(
+    request,
+    (await activeWebhooks(request)).activeConfiguration,
+    sibling,
+  );
+  const api = recordApiCalls(page);
+  let writes = 0;
+  let releaseReply!: () => void;
+  const heldReply = new Promise<void>((resolve) => {
+    releaseReply = resolve;
+  });
+  const writePath = `**/api/configuration/revisions/*/objects/webhooks/${target}/enable`;
+  await page.route(writePath, async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.continue();
+      return;
+    }
+    writes += 1;
+    const refused = await route.fetch();
+    expect(refused.status()).toBe(409);
+    await heldReply;
+    await route.abort("failed");
+  });
+  try {
+    await openWebhooks(page);
+    const row = webhookRow(page, target);
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "启用", exact: true }).click();
+    const card = page.getByRole("dialog", { name: `启用定义 ${target}` });
+    // Another publication moves the Active after the card captured its
+    // baseline but before the confirmation is sent.
+    await publishWebhook(
+      request,
+      (await activeWebhooks(request)).activeConfiguration,
+      "withheld-refusal-winner",
+    );
+    const winner = (await activeWebhooks(request)).activeConfiguration;
+    await card.getByRole("button", { name: "确认启用", exact: true }).click();
+    // The direct refusal never reaches the browser; its own retained receipt
+    // states the same definite outcome and the card leaves.
+    await expect(
+      page.getByText("配置已被更新，本次未启用。请核对最新清单后重新选择。", {
+        exact: true,
+      }),
+    ).toBeVisible({ timeout: 7_000 });
+    await expect(card).toHaveCount(0);
+    await expect(
+      page.getByText("操作超时，请以实际页面为准", { exact: true }),
+    ).toHaveCount(0);
+    await expect(webhookRow(page, target)).toContainText("已停用");
+    await expect(webhookRow(page, "withheld-refusal-winner")).toBeVisible();
+    expect((await activeWebhooks(request)).activeConfiguration).toEqual(winner);
+    expect(writes).toBe(1);
+    expect(
+      api.filter(
+        ({ method, path }) =>
+          method === "GET" && path === "/api/system/settings/reconcile",
+      ).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      api.filter(
+        ({ method, path }) =>
+          method !== "GET" &&
+          path.endsWith(`/objects/webhooks/${target}/enable`),
+      ),
+    ).toHaveLength(1);
+  } finally {
+    // The route stays registered until this pending reply is aborted; an
+    // early unroute would let the browser see a second, unanswered request.
+    releaseReply();
+    await page.waitForTimeout(50);
+  }
+});
+
+test("[Task65.3] an unconfirmed withheld reply times out and later visits only read", async ({
+  page,
+  request,
+}) => {
+  const target = "withheld-unknown-webhook";
+  await keepWebhookVisible(request, [target]);
+  await publishWebhook(
+    request,
+    (await activeWebhooks(request)).activeConfiguration,
+    target,
+  );
+  const api = recordApiCalls(page);
+  let writes = 0;
+  let releaseReply!: () => void;
+  const heldReply = new Promise<void>((resolve) => {
+    releaseReply = resolve;
+  });
+  const writePath = `**/api/configuration/revisions/*/objects/webhooks/${target}/enable`;
+  const reconcilePath = "**/api/system/settings/reconcile?**";
+  await page.route(writePath, async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.continue();
+      return;
+    }
+    writes += 1;
+    const applied = await route.fetch();
+    expect(applied.status()).toBe(200);
+    await heldReply;
+    await route.abort("failed");
+  });
+  // Nothing can prove this exact request during the window.
+  await page.route(reconcilePath, (route) => route.abort("failed"));
+  try {
+    await openWebhooks(page);
+    const row = webhookRow(page, target);
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "启用", exact: true }).click();
+    const card = page.getByRole("dialog", { name: `启用定义 ${target}` });
+    await card.getByRole("button", { name: "确认启用", exact: true }).click();
+    await expect(
+      page.getByText("操作超时，请以实际页面为准", { exact: true }),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(card).toHaveCount(0);
+    expect(writes).toBe(1);
+    const readsAtClose = api.filter(
+      ({ method, path }) =>
+        method === "GET" && path === "/api/system/settings/reconcile",
+    ).length;
+    expect(readsAtClose).toBeGreaterThanOrEqual(1);
+
+    // A later visit only reads the current list; no old receipt is consulted
+    // and the sent write is not replayed.
+    await page.unroute(reconcilePath);
+    await page.reload();
+    await expect(webhookRow(page, target)).toContainText("已启用");
+    // Reopening a fresh confirmation reads only the current row and sends
+    // nothing until an explicit confirmation.
+    await webhookRow(page, target)
+      .getByRole("button", { name: "停用", exact: true })
+      .click();
+    const reopened = page.getByRole("dialog", {
+      name: `停用定义 ${target}`,
+    });
+    await expect(reopened).toBeVisible();
+    await reopened.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(reopened).toHaveCount(0);
+    expect(
+      api.filter(
+        ({ method, path }) =>
+          method === "GET" && path === "/api/system/settings/reconcile",
+      ).length,
+    ).toBe(readsAtClose);
+    expect(writes).toBe(1);
+    expect(
+      api.filter(
+        ({ method, path }) =>
+          method !== "GET" &&
+          path.endsWith(`/objects/webhooks/${target}/enable`),
+      ),
+    ).toHaveLength(1);
+  } finally {
+    // The route stays registered until this pending reply is aborted; an
+    // early unroute would let the browser see a second, unanswered request.
+    releaseReply();
+    await page.waitForTimeout(50);
+  }
+});
+
+test("[Task65.3] a confirmed toggle keeps its known success when the inventory read fails", async ({
+  page,
+  request,
+}) => {
+  const target = "readback-failed-webhook";
+  await keepWebhookVisible(request, [target]);
+  await publishWebhook(
+    request,
+    (await activeWebhooks(request)).activeConfiguration,
+    target,
+  );
+  const api = recordApiCalls(page);
+  await openWebhooks(page);
+  const row = webhookRow(page, target);
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "启用", exact: true }).click();
+  const card = page.getByRole("dialog", { name: `启用定义 ${target}` });
+  const readPattern = `**${WEBHOOK_LIST}`;
+  await page.route(readPattern, (route) => route.abort("failed"));
+  const accepted = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith(
+        `/objects/webhooks/${target}/enable`,
+      ),
+  );
+  try {
+    await card.getByRole("button", { name: "确认启用", exact: true }).click();
+    expect((await accepted).status()).toBe(200);
+    // The known success is stated; the unreadable list stays marked as the
+    // previous read and only offers the read-only manual retry.
+    await expect(
+      page.getByText(`「${target}」已启用`, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("清单读取失败 · 上次读取", { exact: true }),
+    ).toBeVisible();
+    await expect(webhookRow(page, target)).toContainText("已停用");
+    expect(
+      api.filter(
+        ({ method, path }) =>
+          method === "GET" && path === "/api/system/settings/reconcile",
+      ),
+    ).toHaveLength(0);
+
+    await page.unroute(readPattern);
+    await page.getByRole("button", { name: "重试读取", exact: true }).click();
+    await expect(webhookRow(page, target)).toContainText("已启用");
+    await expect(
+      page.getByText("清单读取失败 · 上次读取", { exact: true }),
+    ).toHaveCount(0);
+    expect(
+      api.filter(
+        ({ method, path }) =>
+          method !== "GET" &&
+          path.endsWith(`/objects/webhooks/${target}/enable`),
+      ),
+    ).toHaveLength(1);
+  } finally {
+    await page.unroute(readPattern);
+  }
+});
+
 for (const { scheme, viewport } of [
   { scheme: "dark", viewport: { width: 390, height: 520 } },
   { scheme: "light", viewport: { width: 390, height: 520 } },
@@ -10645,9 +10952,10 @@ test("[Task65.3] Notifications enables, disables and deletes one Webhook from it
   expect(writes()).toHaveLength(3);
 });
 
-test("[Task65.3] a Webhook confirmation applies nothing when the configuration already moved", async ({
+test("[Task65.3] a competing publication closes the pending confirmation without applying", async ({
   page,
   request,
+  browser,
 }, testInfo) => {
   const api = recordApiCalls(page);
   const target = "concurrent-inline-webhook";
@@ -10658,15 +10966,15 @@ test("[Task65.3] a Webhook confirmation applies nothing when the configuration a
     (await activeWebhooks(request)).activeConfiguration,
     target,
   );
-  await openWebhooks(page);
-  const row = webhookRow(page, target);
-  await expect(row).toBeVisible();
-  // A competing publication moves the Active while the confirmation is open.
   await publishWebhook(
     request,
     (await activeWebhooks(request)).activeConfiguration,
     sibling,
   );
+  await openWebhooks(page);
+  const row = webhookRow(page, target);
+  await expect(row).toBeVisible();
+  // The first administrator reads the current list and opens the confirmation.
   await row.getByRole("button", { name: "启用", exact: true }).click();
   const card = page.getByRole("dialog", { name: `启用定义 ${target}` });
   await expect(card).toBeVisible();
@@ -10674,6 +10982,43 @@ test("[Task65.3] a Webhook confirmation applies nothing when the configuration a
     path: testInfo.outputPath("notification-confirm-conflict.png"),
     animations: "disabled",
   });
+
+  // A second formal sign-in publishes from its own list while the first card
+  // is still open, moving the Active away from the first card's baseline.
+  const secondContext = await browser.newContext();
+  try {
+    const secondPage = await secondContext.newPage();
+    await connect(secondPage, ADMIN_TOKEN);
+    await enterWebhooks(secondPage);
+    const siblingRow = webhookRow(secondPage, sibling);
+    await expect(siblingRow).toBeVisible();
+    await siblingRow.getByRole("button", { name: "启用", exact: true }).click();
+    const awarded = secondPage.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith(
+          `/objects/webhooks/${sibling}/enable`,
+        ),
+    );
+    await secondPage
+      .getByRole("dialog", { name: `启用定义 ${sibling}` })
+      .getByRole("button", { name: "确认启用", exact: true })
+      .click();
+    expect((await awarded).status()).toBe(200);
+    await expect(
+      secondPage.getByText(`「${sibling}」已启用`, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      webhookRow(secondPage, sibling).getByRole("button", {
+        name: "停用",
+        exact: true,
+      }),
+    ).toBeFocused();
+  } finally {
+    await secondContext.close();
+  }
+  const winner = (await activeWebhooks(request)).activeConfiguration;
+
   const refused = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
@@ -10683,17 +11028,23 @@ test("[Task65.3] a Webhook confirmation applies nothing when the configuration a
   );
   await card.getByRole("button", { name: "确认启用", exact: true }).click();
   expect((await refused).status()).toBe(409);
-  // The card stays, states that nothing applied and names the next step.
-  await expect(card).toBeVisible();
-  await expect(card).toContainText("配置已被更新，本次未应用");
-  await expect(card).toContainText("核对最新清单后重新选择");
-  const winner = (await activeWebhooks(request)).activeConfiguration;
-  expect(
-    (await activeWebhooks(request)).items.find((item) => item.id === target),
-  ).toMatchObject({ enabled: false });
-  // Cancelling writes nothing further and the winner is preserved.
-  await card.getByRole("button", { name: "取消", exact: true }).click();
+  // The card leaves, the list states once that this request did not apply,
+  // reads the current list and returns to the row for a fresh decision.
   await expect(card).toHaveCount(0);
+  await expect(
+    page.getByText("配置已被更新，本次未启用。请核对最新清单后重新选择。", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    webhookRow(page, target).getByRole("button", {
+      name: "启用",
+      exact: true,
+    }),
+  ).toBeFocused();
+  await expect(webhookRow(page, target)).toContainText("已停用");
+  await expect(webhookRow(page, sibling)).toContainText("已启用");
+  // The winner is preserved and the refused write is never repeated.
   expect((await activeWebhooks(request)).activeConfiguration).toEqual(winner);
   expect(
     api.filter(
@@ -10707,6 +11058,119 @@ test("[Task65.3] a Webhook confirmation applies nothing when the configuration a
         method !== "GET" && path.startsWith("/api/notifications"),
     ),
   ).toEqual([]);
+  expect(
+    api.filter(
+      ({ method, path }) =>
+        method === "GET" && path === "/api/operations/notifications/webhooks",
+    ).length,
+  ).toBeGreaterThanOrEqual(2);
+});
+
+test("[Task65.3] a competing removal is not reported as this request's success", async ({
+  page,
+  request,
+  browser,
+}, testInfo) => {
+  const api = recordApiCalls(page);
+  const target = "concurrent-delete-webhook";
+  const sibling = "concurrent-delete-sibling";
+  await keepWebhookVisible(request, [target, sibling]);
+  await publishWebhook(
+    request,
+    (await activeWebhooks(request)).activeConfiguration,
+    target,
+  );
+  await publishWebhook(
+    request,
+    (await activeWebhooks(request)).activeConfiguration,
+    sibling,
+  );
+  await openWebhooks(page);
+  const row = webhookRow(page, target);
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "删除", exact: true }).click();
+  const card = page.getByRole("alertdialog", { name: `删除定义 ${target}` });
+  await expect(card).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("notification-delete-conflict.png"),
+    animations: "disabled",
+  });
+
+  const secondContext = await browser.newContext();
+  try {
+    const secondPage = await secondContext.newPage();
+    await connect(secondPage, ADMIN_TOKEN);
+    await enterWebhooks(secondPage);
+    const removedRow = webhookRow(secondPage, target);
+    await expect(removedRow).toBeVisible();
+    await removedRow.getByRole("button", { name: "删除", exact: true }).click();
+    const removed = secondPage.waitForResponse(
+      (response) =>
+        response.request().method() === "DELETE" &&
+        new URL(response.url()).pathname.endsWith(
+          `/objects/webhooks/${target}`,
+        ),
+    );
+    await secondPage
+      .getByRole("alertdialog", { name: `删除定义 ${target}` })
+      .getByRole("button", { name: "确认删除", exact: true })
+      .click();
+    expect((await removed).status()).toBe(200);
+    await expect(
+      secondPage.getByText(`已删除「${target}」`, { exact: true }),
+    ).toBeVisible();
+    await expect(webhookRow(secondPage, target)).toHaveCount(0);
+  } finally {
+    await secondContext.close();
+  }
+  const winner = (await activeWebhooks(request)).activeConfiguration;
+
+  const refused = page.waitForResponse(
+    (response) =>
+      response.request().method() === "DELETE" &&
+      new URL(response.url()).pathname.endsWith(`/objects/webhooks/${target}`),
+  );
+  await card.getByRole("button", { name: "确认删除", exact: true }).click();
+  expect((await refused).status()).toBe(409);
+  await expect(card).toHaveCount(0);
+  await expect(
+    page.getByText("配置已被更新，本次未删除。请核对最新清单后重新选择。", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  // The other administrator's removal is not presented as this request's
+  // success, and the first request is never replayed.
+  await expect(
+    page.getByText(`已删除「${target}」`, { exact: true }),
+  ).toHaveCount(0);
+  await expect(webhookRow(page, target)).toHaveCount(0);
+  await expect(webhookRow(page, sibling)).toBeVisible();
+  expect((await activeWebhooks(request)).activeConfiguration).toEqual(winner);
+  expect(
+    (await activeWebhooks(request)).items.some((item) => item.id === target),
+  ).toBe(false);
+  expect(
+    api.filter(
+      ({ method, path }) =>
+        method === "DELETE" && path.endsWith(`/objects/webhooks/${target}`),
+    ),
+  ).toHaveLength(1);
+  expect(
+    api.filter(
+      ({ method, path }) =>
+        method !== "GET" && path.startsWith("/api/notifications"),
+    ),
+  ).toEqual([]);
+  // With the removed row gone, focus stays inside the usable list.
+  expect(
+    await page.evaluate(() =>
+      Boolean(
+        document
+          .getElementById("notification-definitions-background")
+          ?.contains(document.activeElement),
+      ),
+    ),
+  ).toBe(true);
 });
 
 for (const { scheme, viewport } of [
@@ -10740,7 +11204,10 @@ for (const { scheme, viewport } of [
       "data-appearance-scheme",
       scheme,
     );
-    await page.setViewportSize(viewport);
+    await page.setViewportSize({
+      width: viewport.width,
+      height: viewport.height,
+    });
     await enterWebhooks(page);
     const row = webhookRow(page, target);
     await expect(row).toBeVisible();
@@ -10755,6 +11222,23 @@ for (const { scheme, viewport } of [
     await expect(card).toBeVisible();
     await expect(card).toContainText(target);
     await expect(card).toContainText(`https://example.invalid/hooks/${target}`);
+    // The destructive confirmation starts on its non-destructive close entry,
+    // never on the removal itself.
+    await expect(
+      card.getByRole("button", { name: "关闭确认卡片", exact: true }),
+    ).toBeFocused();
+    await expect(
+      card.getByRole("button", { name: "确认删除", exact: true }),
+    ).not.toBeFocused();
+    // The dangerous action stays reachable with Tab.
+    await page.keyboard.press("Tab");
+    await expect(
+      card.getByRole("button", { name: "取消", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      card.getByRole("button", { name: "确认删除", exact: true }),
+    ).toBeFocused();
     // The whole card stays inside the viewport with both actions reachable.
     const box = await card.boundingBox();
     expect(box).not.toBeNull();
@@ -10786,5 +11270,25 @@ for (const { scheme, viewport } of [
       }),
     ).toBeFocused();
     await expect(webhookRow(page, target)).toContainText("已停用");
+    // Reopening from the same keyboard entry keeps the close entry focused.
+    await page.keyboard.press("Enter");
+    const reopened = page.getByRole("alertdialog", {
+      name: `删除定义 ${target}`,
+    });
+    await expect(reopened).toBeVisible();
+    await expect(
+      reopened.getByRole("button", { name: "关闭确认卡片", exact: true }),
+    ).toBeFocused();
+    await expect(
+      reopened.getByRole("button", { name: "确认删除", exact: true }),
+    ).not.toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(reopened).toHaveCount(0);
+    await expect(
+      webhookRow(page, target).getByRole("button", {
+        name: "删除",
+        exact: true,
+      }),
+    ).toBeFocused();
   });
 }

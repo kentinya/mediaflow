@@ -2628,7 +2628,7 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
     ).toBe(true);
   });
 
-  it("keeps the card open and applies nothing when the configuration already moved", async () => {
+  it("closes the confirmation and states that nothing applied when the configuration already moved", async () => {
     let inventoryRead = 0;
     const { calls } = recordingFetch((call) => {
       if (call.url === "/api/auth/principal") {
@@ -2671,29 +2671,316 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
     });
     await userEvent.click(within(row).getByRole("button", { name: "停用" }));
     const card = await dialog();
+    const readsBefore = inventoryRead;
     await userEvent.click(
       within(card).getByRole("button", { name: "确认停用" }),
     );
-    // The card stays, says the change did not apply and names the next step.
-    expect(
-      await within(card).findByText(/配置已被更新，本次未应用/),
-    ).toBeVisible();
-    expect(screen.queryByRole("dialog")).not.toBeNull();
-    expect(
-      calls.filter(
-        (call) => call.method !== "GET" && call.url.endsWith("/disable"),
-      ),
-    ).toHaveLength(1);
-    const readsBefore = inventoryRead;
-    await userEvent.click(within(card).getByRole("button", { name: "取消" }));
+    // The card leaves; the inventory states once that this request did not
+    // apply, reads the current list and returns to the entry for a fresh
+    // decision.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // Leaving the refused card writes nothing and re-reads nothing by itself.
+    expect(
+      await screen.findByText(
+        "配置已被更新，本次未停用。请核对最新清单后重新选择。",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(inventoryRead).toBe(readsBefore + 1));
+    await waitFor(() =>
+      expect(within(row).getByRole("button", { name: "停用" })).toHaveFocus(),
+    );
+    // The refused write is never repeated.
     expect(
       calls.filter(
         (call) => call.method !== "GET" && call.url.endsWith("/disable"),
       ),
     ).toHaveLength(1);
-    expect(inventoryRead).toBe(readsBefore);
+  });
+
+  it("confirms a toggle whose own reply is withheld from its retained request", async () => {
+    let writes = 0;
+    let reconcileReads = 0;
+    const { calls } = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/webhooks/${WEBHOOK_ID}/disable`)
+      ) {
+        writes += 1;
+        // The server applies the write; its browser reply never arrives.
+        return new Promise<Response>(() => {});
+      }
+      if (call.url.startsWith("/api/system/settings/reconcile")) {
+        reconcileReads += 1;
+        return jsonResponse({
+          state: "COMMITTED",
+          committed: true,
+          submissionId: new URL(call.url, "http://localhost").searchParams.get(
+            "submissionId",
+          ),
+          committedRevisionId: "revision-next",
+          committedRevisionVersion: 4,
+          nextAction: "this exact submission published",
+          sideEffects: "none",
+          webhookReceipt: {
+            action: "disable",
+            objectId: WEBHOOK_ID,
+            sourceId: null,
+            baselineRevisionId: ACTIVE_REVISION,
+            baselineVersion: 3,
+            code: null,
+          },
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications");
+    const row = await waitFor(() => {
+      const element = document.getElementById(
+        `notification-definition-${WEBHOOK_ID}`,
+      );
+      if (element === null) throw new Error("row is not rendered yet");
+      return element;
+    });
+    await userEvent.click(within(row).getByRole("button", { name: "停用" }));
+    const card = await dialog();
+    await userEvent.click(
+      within(card).getByRole("button", { name: "确认停用" }),
+    );
+    // The outstanding write is checked by its own identity before the window
+    // ends; the card leaves with the applied statement, not a timeout.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), {
+      timeout: 6_000,
+    });
+    expect(await screen.findByText(`「${WEBHOOK_ID}」已停用`)).toBeVisible();
+    expect(screen.queryByText("操作超时，请以实际页面为准")).toBeNull();
+    expect(writes).toBe(1);
+    expect(reconcileReads).toBeGreaterThanOrEqual(1);
+    expect(
+      calls.filter(
+        (call) => call.method !== "GET" && call.url.endsWith("/disable"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("does not present a competing removal as this request's success", async () => {
+    let inventoryRead = 0;
+    const { calls } = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "DELETE" &&
+        call.url ===
+          `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks/${WEBHOOK_ID}`
+      ) {
+        return jsonResponse({ error: { code: "not_found" } }, 404);
+      }
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        inventoryRead += 1;
+        return inventoryRead === 1
+          ? undefined
+          : jsonResponse(listPayload({ items: [], total: 0 }));
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications");
+    const row = await waitFor(() => {
+      const element = document.getElementById(
+        `notification-definition-${WEBHOOK_ID}`,
+      );
+      if (element === null) throw new Error("row is not rendered yet");
+      return element;
+    });
+    await userEvent.click(within(row).getByRole("button", { name: "删除" }));
+    const card = await screen.findByRole("alertdialog");
+    await userEvent.click(
+      within(card).getByRole("button", { name: "确认删除" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(
+      await screen.findByText(
+        "这个 Webhook 已不在当前配置中，本次未删除。请核对最新清单后重新选择。",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    expect(await screen.findByText("还没有 Webhook 定义。")).toBeVisible();
+    // The competing removal is not reported as this request's success and the
+    // original request is not sent again.
+    expect(screen.queryByText(`已删除「${WEBHOOK_ID}」`)).toBeNull();
+    expect(
+      calls.filter(
+        (call) =>
+          call.method !== "GET" &&
+          call.url ===
+            `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks/${WEBHOOK_ID}`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      document
+        .getElementById("notification-definitions-background")
+        ?.contains(document.activeElement),
+    ).toBe(true);
+  });
+
+  it("points a refused command to the configuration that must be corrected", async () => {
+    let inventoryRead = 0;
+    const { calls } = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/webhooks/${WEBHOOK_ID}/disable`)
+      ) {
+        return jsonResponse({ error: { code: "invalid_request" } }, 400);
+      }
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        inventoryRead += 1;
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications");
+    const row = await waitFor(() => {
+      const element = document.getElementById(
+        `notification-definition-${WEBHOOK_ID}`,
+      );
+      if (element === null) throw new Error("row is not rendered yet");
+      return element;
+    });
+    await userEvent.click(within(row).getByRole("button", { name: "停用" }));
+    const card = await dialog();
+    const readsBefore = inventoryRead;
+    await userEvent.click(
+      within(card).getByRole("button", { name: "确认停用" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      await screen.findByText(
+        "配置校验未通过，本次未停用。请先修正配置，再从最新清单重新选择。",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(inventoryRead).toBe(readsBefore + 1));
+    expect(
+      calls.filter(
+        (call) => call.method !== "GET" && call.url.endsWith("/disable"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("states the deployment recovery step when the write was rolled back", async () => {
+    let reconcileReads = 0;
+    const { calls } = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/webhooks/${WEBHOOK_ID}/disable`)
+      ) {
+        return jsonResponse(
+          {
+            error: {
+              code: "webhook_persistence_failed",
+              details: {
+                durableState: "active_preserved",
+                sideEffects: "none",
+              },
+            },
+          },
+          503,
+        );
+      }
+      if (call.url.startsWith("/api/system/settings/reconcile")) {
+        reconcileReads += 1;
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications");
+    const row = await waitFor(() => {
+      const element = document.getElementById(
+        `notification-definition-${WEBHOOK_ID}`,
+      );
+      if (element === null) throw new Error("row is not rendered yet");
+      return element;
+    });
+    await userEvent.click(within(row).getByRole("button", { name: "停用" }));
+    const card = await dialog();
+    await userEvent.click(
+      within(card).getByRole("button", { name: "确认停用" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      await screen.findByText(
+        "本次未停用：配置写入已回滚，原配置仍生效。请在部署端恢复配置数据库写入后重新操作。",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    // A definite reply settles the request; no receipt is read and no second
+    // write is sent.
+    expect(reconcileReads).toBe(0);
+    expect(
+      calls.filter(
+        (call) => call.method !== "GET" && call.url.endsWith("/disable"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("starts the destructive confirmation on its close entry and returns to the row", async () => {
+    recordingFetch((call) =>
+      call.url === "/api/auth/principal"
+        ? jsonResponse({ principal_id: "notification-admin" })
+        : undefined,
+    );
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications");
+    const row = await waitFor(() => {
+      const element = document.getElementById(
+        `notification-definition-${WEBHOOK_ID}`,
+      );
+      if (element === null) throw new Error("row is not rendered yet");
+      return element;
+    });
+    const removal = within(row).getByRole("button", { name: "删除" });
+    removal.focus();
+    await userEvent.keyboard("{Enter}");
+    const card = await screen.findByRole("alertdialog");
+    const close = within(card).getByRole("button", {
+      name: "关闭确认卡片",
+    });
+    await waitFor(() => expect(close).toHaveFocus());
+    const destructive = within(card).getByRole("button", {
+      name: "确认删除",
+    });
+    expect(destructive).toBeEnabled();
+    expect(destructive).not.toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(removal).toHaveFocus();
+    // The same keyboard reopen starts on the non-destructive entry again.
+    await userEvent.keyboard("{Enter}");
+    const reopened = await screen.findByRole("alertdialog");
+    await waitFor(() =>
+      expect(
+        within(reopened).getByRole("button", { name: "关闭确认卡片" }),
+      ).toHaveFocus(),
+    );
+    expect(
+      within(reopened).getByRole("button", { name: "确认删除" }),
+    ).not.toHaveFocus();
   });
 
   it("has no direct enable or disable command on the definition card", async () => {

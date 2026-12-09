@@ -9,13 +9,14 @@
  * The card follows the shared submission rhythm of every Notification command:
  * nothing for the first half second, then progress only on the confirm button
  * for at least two seconds, and a lost reply is reconciled only by this
- * request's own retained identity inside the eight second window. At eight
- * seconds the card closes with the timeout statement; the write itself is not
- * cancelled and is never replayed.
+ * request's own retained identity inside the eight second window. A confirmed
+ * refusal leaves earlier so the inventory can state what did not apply; at
+ * eight seconds the card closes with the timeout statement. The write itself
+ * is not cancelled and is never replayed.
  */
 
 import { useEffect, useId, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import { authStore } from "../../shared/api/auth-store";
 import {
@@ -24,7 +25,6 @@ import {
   type AutomationMutationResult,
 } from "../../shared/api/api-client";
 import type { WebhookDefinitionMutationModel } from "../../entities/operations/notification";
-import { notificationListQueryKey } from "./notification-query";
 import { Button } from "../../shared/ui/Button";
 import {
   ModalCardShell,
@@ -38,7 +38,6 @@ import {
 } from "./notification-submission";
 import {
   notificationPublicationAnswered,
-  notificationPublicationFailure,
   readNotificationApply,
   type NotificationPublicationAction,
 } from "./notification-publication";
@@ -46,7 +45,6 @@ import {
   clearNotificationAction,
   retainNotificationAction,
 } from "./notification-action-session";
-import { isUnknownCommandResult } from "./notification-presentation";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import { newRequestId } from "../../shared/api/request-id";
 
@@ -99,9 +97,76 @@ export type NotificationListActionResult =
       readonly webhookId: string;
     }
   | {
+      readonly kind: "rejected";
+      readonly action: NotificationListActionKind;
+      readonly webhookId: string;
+      readonly message: string;
+      readonly signIn: boolean;
+    }
+  | {
       readonly kind: "timeout";
       readonly action: NotificationListActionKind;
     };
+
+/**
+ * The one confirmed refusal of this request.
+ *
+ * A direct reply and the request's own reconciled receipt describe the same
+ * refusal, so both use this statement. Leaving the card is the inventory's
+ * job: it states what did not apply and reads the current list once.
+ */
+function rejectionForFailure(
+  action: NotificationListActionKind,
+  status: number,
+  code: string,
+): { readonly message: string; readonly signIn: boolean } {
+  const verb = ACTION_VERBS[action];
+  if (code === "webhook_persistence_failed") {
+    return {
+      message: `本次未${verb}：配置写入已回滚，原配置仍生效。请在部署端恢复配置数据库写入后重新操作。`,
+      signIn: false,
+    };
+  }
+  if (code === "webhook_runtime_failed") {
+    return {
+      message: `本次未${verb}：候选配置未能载入，原配置仍生效。请在部署端恢复配置运行状态后重新操作。`,
+      signIn: false,
+    };
+  }
+  if (status === 401) {
+    return { message: `登录已过期，本次未${verb}。`, signIn: true };
+  }
+  if (status === 403) {
+    return {
+      message: `当前账号没有管理配置的权限，本次未${verb}。改用具备该权限的账号后重新选择。`,
+      signIn: false,
+    };
+  }
+  if (code === "webhook_definition_not_found" || status === 404) {
+    return {
+      message: `这个 Webhook 已不在当前配置中，本次未${verb}。请核对最新清单后重新选择。`,
+      signIn: false,
+    };
+  }
+  if (status === 409 || code === "configuration_version_conflict") {
+    return {
+      message: `配置已被更新，本次未${verb}。请核对最新清单后重新选择。`,
+      signIn: false,
+    };
+  }
+  if (status === 400 || code === "invalid_request") {
+    return {
+      message: `配置校验未通过，本次未${verb}。请先修正配置，再从最新清单重新选择。`,
+      signIn: false,
+    };
+  }
+  return {
+    message: `本次未${verb}（${code}）。请核对最新清单后再操作；系统没有自动重试。`,
+    signIn: false,
+  };
+}
+
+const CONFIRM_CLOSE_ID = "notification-confirm-close";
 
 function actionStatement(kind: NotificationListActionKind): string {
   return kind === "delete"
@@ -130,7 +195,6 @@ export function NotificationActionConfirmation({
   onSettled,
 }: NotificationActionConfirmationProps) {
   const token = useAuthToken();
-  const queryClient = useQueryClient();
   const principalIdentity = usePrincipalIdentity();
   const principalId = principalIdentity.resolved
     ? principalIdentity.principalId
@@ -153,8 +217,14 @@ export function NotificationActionConfirmation({
   });
   const confirmRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
+    if (action === "delete") {
+      // A destructive confirmation starts on its non-destructive close entry;
+      // the confirm action stays reachable with Tab and is never preselected.
+      document.getElementById(CONFIRM_CLOSE_ID)?.focus({ preventScroll: true });
+      return;
+    }
     confirmRef.current?.focus({ preventScroll: true });
-  }, []);
+  }, [action]);
   useEffect(() => () => submissionRef.current?.stop(), []);
 
   const mutation = useMutation({
@@ -241,9 +311,6 @@ export function NotificationActionConfirmation({
         setSaving(false);
         if (outcome.kind === "abandoned") return;
         clearNotificationAction(principalId, target.webhookId);
-        void queryClient.invalidateQueries({
-          queryKey: [notificationListQueryKey],
-        });
         if (outcome.kind === "timeout") {
           closeAfterSettled({ kind: "timeout", action });
           return;
@@ -258,50 +325,18 @@ export function NotificationActionConfirmation({
           });
           return;
         }
-        const failure = notificationPublicationFailure(result.code);
-        if (failure !== null) {
-          setError(`本次未${ACTION_VERBS[action]}：${failure}`);
-          return;
-        }
-        if (isUnknownCommandResult(result.status, result.code)) {
-          setError(
-            `本次${ACTION_VERBS[action]}结果未知。请按实际页面核对当前清单，系统不会自动重试。`,
-          );
-          return;
-        }
-        if (result.status === 401) {
-          setError(
-            "登录已过期，本次未执行。关闭后通过正式登录回到清单重新选择。",
-          );
-          return;
-        }
-        if (result.status === 403) {
-          setError(
-            "当前账号没有管理配置的权限，本次未执行。改用具备该权限的账号后重新选择。",
-          );
-          return;
-        }
-        if (
-          result.status === 409 ||
-          result.code === "configuration_version_conflict"
-        ) {
-          setError(
-            "配置已被更新，本次未应用。关闭卡片，核对最新清单后重新选择。",
-          );
-          return;
-        }
-        if (
-          result.code === "webhook_definition_not_found" ||
-          result.status === 404
-        ) {
-          setError(
-            `这个 Webhook 已不在当前配置中，本次未${ACTION_VERBS[action]}。关闭卡片查看最新清单。`,
-          );
-          return;
-        }
-        setError(
-          `本次未${ACTION_VERBS[action]}（${result.code}）。关闭卡片核对最新清单后再操作；系统没有自动重试。`,
+        const rejection = rejectionForFailure(
+          action,
+          result.status,
+          result.code,
         );
+        closeAfterSettled({
+          kind: "rejected",
+          action,
+          webhookId: target.webhookId,
+          message: rejection.message,
+          signIn: rejection.signIn,
+        });
       },
     });
     setSaving(true);
@@ -320,6 +355,7 @@ export function NotificationActionConfirmation({
       accessibleName={`${ACTION_TITLES[action]} ${target.webhookId}`}
       description={null}
       closeLabel="关闭确认卡片"
+      closeButtonId={CONFIRM_CLOSE_ID}
       closeDisabled={busy}
       onRequestClose={() => {
         if (busy) return;

@@ -4,9 +4,13 @@
  * Saving a Webhook form sends one explicit write against the exact Active the
  * card read. From the final click the form locks its input and submission
  * intent, shows no progress for the first half second, and after that shows
- * progress only on the main button for at least two seconds. Within eight
- * seconds only that request's own confirmed answer counts: a lost receipt is
- * read back by its request identity, never inferred from "the current values
+ * progress only on the main button for at least two seconds. A write whose
+ * own reply has not settled yet is checked by its retained request identity:
+ * at once after an unknown or failed transport answer, otherwise from the
+ * visible rhythm onwards. Either the direct reply or this exact evidence
+ * settles it, so a hung response cannot end as an unverified timeout while its
+ * receipt is readable. Within eight seconds only that request's own confirmed
+ * answer counts: a lost receipt is never inferred from "the current values
  * already match", a missing record or a later publication. At eight seconds
  * the card closes with the timeout statement and every receipt read stops; the
  * already sent write is not cancelled.
@@ -130,20 +134,34 @@ export function startNotificationSubmission<T, E = never>(
     ),
   );
 
+  let reading = false;
+  let receiptTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleReceipt = (delay: number) => {
+    if (options.reconcile === undefined || settled || stopped || reading) {
+      return;
+    }
+    if (receiptTimer !== null) clearTimeout(receiptTimer);
+    receiptTimer = setTimeout(() => {
+      receiptTimer = null;
+      void readReceipt();
+    }, delay);
+    timers.push(receiptTimer);
+  };
+
   const readReceipt = async () => {
     if (settled || stopped) return;
     if (!isCurrent()) {
       deliver({ kind: "abandoned" });
       return;
     }
-    let evidence: E | null = null;
-    if (options.reconcile !== undefined) {
-      try {
-        evidence = await options.reconcile(receipt.signal);
-      } catch {
-        evidence = null;
-      }
+    reading = true;
+    let evidence: E | null;
+    try {
+      evidence = (await options.reconcile?.(receipt.signal)) ?? null;
+    } catch {
+      evidence = null;
     }
+    reading = false;
     if (settled || stopped) return;
     if (!isCurrent()) {
       deliver({ kind: "abandoned" });
@@ -153,27 +171,33 @@ export function startNotificationSubmission<T, E = never>(
       settle({ kind: "evidence", value: evidence });
       return;
     }
-    timers.push(setTimeout(() => void readReceipt(), RECEIPT_READ_INTERVAL_MS));
+    scheduleReceipt(RECEIPT_READ_INTERVAL_MS);
   };
 
+  // A reply that never arrives must not delay the request's own evidence. The
+  // first read follows the visible rhythm; an unknown or failed transport
+  // answer starts it at once. Every read stays inside the eight second window.
+  scheduleReceipt(NOTIFICATION_SUBMISSION_REVEAL_MS);
+
   void options.send().then(
-    async (value) => {
+    (value) => {
       if (settled || stopped) return;
       if (!isCurrent()) {
         deliver({ kind: "abandoned" });
         return;
       }
       if (!answered(value)) {
-        // The answer is not this request's confirmed outcome; only its own
-        // receipt evidence may settle the submission.
-        await readReceipt();
+        // The answer is not this request's confirmed outcome; read this exact
+        // request's evidence now, without waiting out the visible rhythm.
+        scheduleReceipt(0);
         return;
       }
       settle({ kind: "reply", value });
     },
-    async () => {
-      if (settled || stopped) return;
-      await readReceipt();
+    () => {
+      // The transport gave no answer; the receipt reads may still prove the
+      // request's own outcome, otherwise the deadline applies.
+      scheduleReceipt(0);
     },
   );
 

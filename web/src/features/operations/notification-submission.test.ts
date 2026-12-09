@@ -113,6 +113,50 @@ describe("Notification submission rhythm", () => {
     expect(spy.outcomes[0].timing.progressShown).toBe(true);
   });
 
+  it("reads the request's own evidence while the write reply is still outstanding", async () => {
+    const spy = record();
+    let reads = 0;
+    startNotificationSubmission<string, string>({
+      send: () => new Promise<string>(() => {}),
+      reconcile: () => {
+        reads += 1;
+        return Promise.resolve(reads < 2 ? null : "COMMITTED");
+      },
+      ...spy.options,
+    });
+    // A write whose response is still outstanding is checked by its own
+    // retained identity instead of waiting for an answer that may never come.
+    await vi.advanceTimersByTimeAsync(NOTIFICATION_SUBMISSION_REVEAL_MS + 1);
+    expect(reads).toBe(1);
+    expect(spy.outcomes).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(
+      1_000 + NOTIFICATION_SUBMISSION_MINIMUM_MS,
+    );
+    expect(spy.outcomes).toHaveLength(1);
+    expect(spy.outcomes[0].outcome).toEqual({
+      kind: "evidence",
+      value: "COMMITTED",
+    });
+  });
+
+  it("reads no receipt when the request's own reply arrives first", async () => {
+    const spy = record();
+    let reads = 0;
+    startNotificationSubmission<string, string>({
+      send: () => Promise.resolve("ok"),
+      reconcile: () => {
+        reads += 1;
+        return Promise.resolve("COMMITTED");
+      },
+      ...spy.options,
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(spy.outcomes).toHaveLength(1);
+    expect(spy.outcomes[0].outcome).toEqual({ kind: "reply", value: "ok" });
+    await vi.advanceTimersByTimeAsync(NOTIFICATION_SUBMISSION_DEADLINE_MS);
+    expect(reads).toBe(0);
+  });
+
   it("times out at eight seconds and stops reading the old receipt", async () => {
     const spy = record();
     let reads = 0;
