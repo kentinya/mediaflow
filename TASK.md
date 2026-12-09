@@ -7,7 +7,7 @@ Task 65.3 的 B 独立复核 PASS 和 Slice 六项交付复盘见 `3192eb2acdf12
 Task ID: 65.4
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 3192eb2acdf122f005c88e37355a4733379f04e6
 Difficulty: High
 Test Level: T4
@@ -197,6 +197,33 @@ Developer 按本 Task 实施，完成受影响测试后提交候选 SHA 与实�
 生产构建、Python 静态检查、Wheel 和 Docker 发布安全／Worker 重启冒烟通过。真实 Python／SQLite Chromium 专项 13/13 通过，含上轮三项。正式 401 经登录回清单或原表单、只读令牌 403、编辑测试 8 秒未知后重开保留草稿均复核通过。六组截图中确认卡和成功提示尺寸及位置与稿相同，行内操作组的差异见窄窗和桌面截图。扩大原生回归复现重名用例后，已中止其余未完成的全量回归。
 
 证据目录 `.git/validation-evidence/a883f1a58d99e206af74318543d3f0bedb3857a4/task65-4-b/`。`native.log`、`native-regression.log` 与 trace 保存实际断言，`auth-review.log`、`editor-draft-review.log` 和 `visual-review-rerun.log` 保存旅程及对照；Docker 第一次因默认临时目录无法挂载失败，切换到 Docker 可访问的临时根后通过，见 `docker.log`、`docker-rerun.log`。
+
+## Developer 修正 — READY FOR B REVIEW（第 5 次）
+
+- 源码候选 `8fd1c7ca`，本轮区间 `a883f1a5..8fd1c7ca`；完整范围
+  `3192eb2acdf122f005c88e37355a4733379f04e6..8fd1c7ca`。未改写历史、未推送。
+- **并发重名对齐固定稿。** 两会话同名新建、只读核对后，新建卡的「发送签名测试」与「保存」
+  均保持禁用；改成未使用标识符后两者恢复。Task63.3 原生用例由旧的「测试可用」断言改为
+  禁用，再在换标识符后断言可用；输入保留、只读 GET、原定义和零自动外发断言未动。
+- **行内六入口按稿布局。** Webhook 行操作组在所有宽度使用 3 列 × 2 行等宽按钮；桌面保留
+  六个图标（含「发送测试」纸飞机），≤1060 按固定稿隐藏图标、窄窗纯文字。新增 Icon 名称
+  `view／edit／test／copy／play／pause`，删除沿用既有 `trash`。
+- **布局回归。** 参数化用例在原有六入口顺序断言后补充：两行各三个、按钮等宽、桌面／矮窗
+  图标可见、390×520 图标隐藏；两主题、桌面、390×520、矮窗全部复跑。
+
+### 修正验证（Developer）
+
+- 并发重名用例：**1/1 通过**；按 `recovers a concurrent Webhook creation conflict` 展开的
+  两条 Task63.3 用例 **2/2 通过**。
+- `[Task65.4]` 真实 Python／SQLite Chromium：**7/7 通过**
+  （`web/test-results/65-4-developer-fix8/`）。
+- 两主题三视口参数化：**6/6 通过**（`web/test-results/65-4-developer-fix7/`）。
+- 指定 Vitest：**5 文件、138 通过**；默认 Playwright `notifications.spec.ts`：**11/11 通过**；
+  指定 Python 套件：**48 通过**。
+- 390 与 1280 实测操作组按钮宽度分别一致（103px／95px），桌面六个图标 `display:block`，
+  窄窗六个 `display:none`；截图核对 3×2 等宽与纯文字。
+- `npm run typecheck`、`npm run lint`、改动文件 Prettier、`npm run build`、
+  `check_governance`、`git diff --check`：通过。本轮测试墙钟约 2 分钟，低于总用时 30%。
 
 ### 用户目标与现状
 
