@@ -6,12 +6,12 @@ Name: Notification Workspace and Webhook Interaction Parity
 Owner: A — Slice Owner / Architect / Final Reviewer
 Status: ACTIVE
 Base SHA: 4df89b63d8d9b11239a363280eabd17ea5324fe9
-Implementation Head: NOT SET
+Implementation Head: 667d69df0c42be8ab267a37ef6c9cdfafe01edf9
 Working Branch: main
 Development Authorization: USER AUTHORIZED TASK 65.1 ACTIVATION
 Risk: High
 Target Test Level: T4
-Next Action: EXECUTE TASK 65.1; THEN INDEPENDENT B REVIEW
+Next Action: B PLANS SLICE 65 CORRECTION; THEN RETURN TO A
 ```
 
 ## 用户目标与设计基准
@@ -101,9 +101,50 @@ Next Action: EXECUTE TASK 65.1; THEN INDEPENDENT B REVIEW
 
 ## 验证与交接
 
-首个 Task 为清单与开卡。其余表单发布、行内启停／删除、签名测试与投递恢复由 B 按未交付结果规划。
-B 按[工作流门禁](docs/development-workflow.md#shared-full-regression-commands)执行 T4、通知专项和生产资产的视觉／原生旅程验证，
-提交 Closure Packet；A 独立审查 Base..Implementation Head，闭环后再同步 CURRENT 文档及验收账本。
+## Closure Packet
 
-- Closure Packet: NOT YET SUBMITTED
-- A Final Review: NOT STARTED
+B 的交接在 `7723d129:TASK.md`（[当前交接](TASK.md#b-复核与-slice-65-交接)）。
+Task 65.1–65.5 已通过 B 评审，提交实现 `667d69df0c42be8ab267a37ef6c9cdfafe01edf9` 给 A。
+实现到交接提交之间仅修改 `TASK.md`。
+
+## A Final Review — FIX REQUIRED
+
+```text
+Reviewed Range: 4df89b63d8d9b11239a363280eabd17ea5324fe9..667d69df0c42be8ab267a37ef6c9cdfafe01edf9
+Decision: FIX REQUIRED
+Decision Date: 2026-12-10
+P1 Blockers: A65-01, A65-02
+```
+
+1. **A65-01 · 新建和编辑把签名测试失败同时提示为成功（结果 4 / AC-03）。**
+   使用正式管理员登录，从侧栏「通知」进入「新建 Webhook」和「编辑定义」，填写合法地址和密钥引用后点「发送签名测试」。
+   受控接收端返回 HTTP 403，两种表单的卡内正确显示失败，右上角同时显示「签名测试通过」。
+   新建时填写合法但部署未注入的密钥引用，接收端收到零请求，页面仍同时提示失败和通过。
+   每次操作一条测试命令，保留输入，Active 和 Outbox 无变化。接收端 204 的对照测试正常显示通过。
+   Task 65.4 的 `468148fc`（编辑）和 `2eb263d0`（新建）将取得有效 API 结果当作展示通过提示的条件。
+   API HTTP 200 同样承载明确失败。修正后两种表单应按实际签名测试结果显示一致的提示，保留各类失败的原卡恢复说明和显式保存。
+
+2. **A65-02 · 恢复的旧清单读回抢走新筛选的焦点（结果 1、5 / AC-01、AC-04）。**
+   从侧栏「通知」进入「投递记录」，用受支持的死信筛选打开实际死信，确认「重新入队」。
+   原死信清单读回时切到「待投递」，新清单已显示该条，焦点在「投递状态」。
+   旧死信清单的真实 HTTP 200 一到，焦点跳到新清单里的「查看投递」链接，按 Enter 实际打开了投递详情。
+   `4cdaba32` 的 [回焦回调](web/src/features/operations/DeliveryListPage.tsx#L134) 沿用原行序号，
+   回调没有绑定原筛选／页。修正后，仍处于原清单时按其实际读回结果恢复焦点。
+   用户已换筛选或换页时，迟到的读回不得影响当前清单的焦点、位置或动作。
+
+### 验证与交 B
+
+- A 核对完整区间的 65 个变更文件和六项交付结果，沿正式 Web 路由核对配置发布、签名测试、投递恢复及 Worker 回写。
+  生产构建通过，与 B 留存的 9 个 Web 资产摘要一致。独立执行原生 Chromium 7 项、通知 API 45 项及投递恢复 10 项，
+  均通过。上面两项补充浏览器探测分别在正式入口复现失败，使用实际 Python/API、临时 SQLite 和受控接收端或持有原读响应。
+- B 原始证据记录 Python 2,413 项（7 跳过）、Web 单测 2,034 项、默认 Chromium 348 项。
+  原生联跑 50 通过、6 项受共享数据影响失败，行内命令和签名测试在干净库中隔离复跑 15/15、7/7。
+  A 核对了原始记录和资产摘要。本轮两项缺口仍阻止 Slice 验收。
+- 本地证据在 Git common dir 的
+  `validation-evidence/667d69df0c42be8ab267a37ef6c9cdfafe01edf9/slice65-a/`。
+  `form-test-feedback.log`、`edit-http_403.png` 和 `delivery-filter-focus.log` 为两项阻塞证据。
+
+B 按[开发流程](docs/development-workflow.md#10-a-final-review-and-closure)规划 Slice 65 内的定向修正，
+完成修正候选的 T4 与受影响的原生旅程后重新提交 Closure Packet。
+终审决定为 **FIX REQUIRED**。当前 B 交接为 `NO ACTIVE IMPLEMENTATION TASK`，
+Slice 的治理状态暂保留 `ACTIVE`，供 B 通过预检后建立修正 Task。
