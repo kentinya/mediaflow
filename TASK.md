@@ -7,7 +7,7 @@ Task 65.3 的 B 独立复核 PASS 和 Slice 六项交付复盘见 `3192eb2acdf12
 Task ID: 65.4
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 3192eb2acdf122f005c88e37355a4733379f04e6
 Difficulty: High
 Test Level: T4
@@ -161,6 +161,31 @@ Developer 按本 Task 实施，完成受影响测试后提交候选 SHA 与实�
 3. **清单换版拒绝使用固定稿的短提示。** 一个会话开清单测试卡，另一会话编辑并保存同条定义，原会话再确认。真实 API 返回 409，接收端零请求，清单读回新地址。当前却使用可关闭的大错误提示，并提示读取最新配置。按固定稿使用右上角短提示，说明本次未发送并指向读回后的清单重新确认。已收到接收端响应的失败继续使用对应的可关闭提示。
 
 证据见 `.git/validation-evidence/e490c760ae7a5d7add91a3ae08589fe56c30c087/task65-4-b/` 中的 `playwright.log`、`test-feedback-compare.log`、`entry-review.log`、`row-conflict-review.log` 和截图。阻塞已从正式操作复现，全量 T4 待修订候选。
+
+## Developer 修正 — READY FOR B REVIEW（第 4 次）
+
+- 源码候选 `a883f1a5`，本轮区间 `e490c760..a883f1a5`；完整范围
+  `3192eb2acdf122f005c88e37355a4733379f04e6..a883f1a5`。未改写历史、未推送。
+- **清单慢测试焦点。** 测试确认按钮在发送中改用 `aria-disabled` 和提交锁，不再设置 HTML
+  `disabled`；Enter 发起后焦点留在原确认按钮，出现「发送中」时仍可聚焦，重复 Enter 被 `busy`
+  守卫拦下。收卡后沿用同行「发送测试」回焦。启用／停用／删除的既有确认按钮行为未改。
+- **新建标识符校验。** 「发送签名测试」按钮与保存共用 `invalidIdentifier`／`identifierInUse`，
+  非法或已占用标识符时禁用；`submitTest` 同样拒绝。改为合法标识符后可发送一次，且不发布配置。
+- **清单换版拒绝。** 409 使用固定稿短提示「未发送测试：配置已更新。请刷新清单后重新确认。」，
+  随后正常读回清单并回同行入口；接收端 403／429／5xx、传输失败等已送达失败仍用可关闭提示。
+
+### 修正验证（Developer）
+
+- 指定 Vitest：**5 文件、138 通过**（`NotificationRouter` **67 通过**），新增清单慢测试键盘
+  焦点、重复 Enter 单请求、非法标识符禁用和换版短提示用例。
+- 真实 Python／SQLite Chromium `[Task65.4]`：**7/7 通过**，新增：
+  慢清单测试确认按钮焦点与单请求；两会话换版后 409 短提示、零外发、读回新地址和回焦；
+  新建非法标识符零请求、修正后单次发送且不发布。证据在
+  `web/test-results/65-4-developer-fix5/`。
+- 两主题三视口参数化：**6/6 通过**（`web/test-results/65-4-developer-fix6/`）。
+- 默认 Playwright `notifications.spec.ts`：**11/11 通过**；指定 Python 套件：**48 通过**。
+- `npm run typecheck`、`npm run lint`、改动文件 Prettier、`npm run build`、
+  `check_governance`、`git diff --check`：通过。本轮测试墙钟约 3 分钟，低于总用时 30%。
 
 ### 用户目标与现状
 
