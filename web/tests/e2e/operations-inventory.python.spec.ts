@@ -5868,9 +5868,11 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
     await expect(idField).toHaveAttribute("aria-invalid", "true");
     await expect(idField).toBeFocused();
     await expect(idField).toBeInViewport({ ratio: 1 });
+    // The design disables both commands while the retained identifier names
+    // the definition the winner just published.
     await expect(
       page.getByRole("button", { name: "发送签名测试" }),
-    ).toBeEnabled();
+    ).toBeDisabled();
     const save = page.getByRole("button", { name: "保存", exact: true });
     await expect(save).toBeDisabled();
     await duplicate.scrollIntoViewIfNeeded();
@@ -5886,6 +5888,9 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
       "MEDIAFLOW_WEBHOOK_SECRET",
     );
     await expect(page.getByRole("checkbox").first()).toBeChecked();
+    await expect(
+      page.getByRole("button", { name: "发送签名测试" }),
+    ).toBeEnabled();
     await expect(save).toBeEnabled();
     expect(writesAfterConflict).toEqual([]);
 
@@ -11572,7 +11577,8 @@ for (const { scheme, viewport } of [
     // delete. The signed test is a row command, not a definition-card bypass.
     const group = row.getByRole("group", { name: `${target} 的操作` });
     await expect(group.locator("a, button")).toHaveCount(6);
-    expect(await group.locator("a, button").allTextContents()).toEqual([
+    const entriesLocator = group.locator("a, button");
+    expect(await entriesLocator.allTextContents()).toEqual([
       "查看定义",
       "编辑定义",
       "发送测试",
@@ -11580,6 +11586,40 @@ for (const { scheme, viewport } of [
       "停用",
       "删除",
     ]);
+    // Two rows of three equal buttons at every width; icons stay on the
+    // desktop layout and disappear on narrower ones, as the fixed design.
+    const boxes = await entriesLocator.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const box = node.getBoundingClientRect();
+        return {
+          x: Math.round(box.x),
+          y: Math.round(box.y),
+          width: Math.round(box.width),
+        };
+      }),
+    );
+    expect(boxes).toHaveLength(6);
+    const firstRowY = boxes[0]!.y;
+    const secondRowY = boxes[3]!.y;
+    expect(secondRowY).toBeGreaterThan(firstRowY);
+    for (const index of [1, 2]) {
+      expect(boxes[index]!.y).toBe(firstRowY);
+      expect(boxes[index + 3]!.y).toBe(secondRowY);
+    }
+    expect(new Set(boxes.map((box) => box.width)).size).toBe(1);
+    const icons = group.locator(".mf-notification-action-icon");
+    await expect(icons).toHaveCount(6);
+    if (narrow) {
+      await expect(icons.first()).toBeHidden();
+      await expect(icons.last()).toBeHidden();
+    } else {
+      await expect(icons.first()).toBeVisible();
+      await expect(
+        group
+          .getByRole("button", { name: "发送测试", exact: true })
+          .locator(".mf-notification-action-icon"),
+      ).toBeVisible();
+    }
     // The design's toggle card is just the identity, its one-line address and
     // the two actions; no extra explanation is added above those fixed buttons.
     await group.getByRole("button", { name: "停用", exact: true }).click();

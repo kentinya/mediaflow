@@ -34,7 +34,13 @@ export type IconName =
   | "database"
   | "cloud"
   | "network"
-  | "action";
+  | "action"
+  | "view"
+  | "edit"
+  | "test"
+  | "copy"
+  | "play"
+  | "pause";
 
 export interface IconProps extends SVGProps<SVGSVGElement> {
   readonly name: IconName;
@@ -207,6 +213,44 @@ export function Icon({ name, ...props }: IconProps) {
           <circle cx="5" cy="12" r="1" fill="currentColor" stroke="none" />
           <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
           <circle cx="19" cy="12" r="1" fill="currentColor" stroke="none" />
+        </svg>
+      );
+    case "view":
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" {...common}>
+          <path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6z" />
+          <circle cx="12" cy="12" r="2.5" />
+        </svg>
+      );
+    case "edit":
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" {...common}>
+          <path d="m4 16 11-11 4 4-11 11H4zm9-9 4 4m1-8 2 2" />
+        </svg>
+      );
+    case "test":
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" {...common}>
+          <path d="m22 2-7 20-4-9-9-4 20-7zm0 0L11 13" />
+        </svg>
+      );
+    case "copy":
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" {...common}>
+          <rect x="8" y="8" width="12" height="12" rx="2" />
+          <path d="M16 5V4H4v12h1" />
+        </svg>
+      );
+    case "play":
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" {...common}>
+          <path d="m9 5 11 7-11 7z" />
+        </svg>
+      );
+    case "pause":
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" {...common}>
+          <path d="M9 5v14m6-14v14" />
         </svg>
       );
     case "trash":

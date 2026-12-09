@@ -13798,6 +13798,12 @@ html[data-appearance-scheme="light"]
   min-width: 0;
 }
 
+.mf-notification-list-card > .mf-notification-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
 .mf-notification-list-card > .mf-notification-actions .mf-button {
   display: inline-flex;
   align-items: center;
@@ -13806,6 +13812,30 @@ html[data-appearance-scheme="light"]
   padding: 5px 10px;
   white-space: nowrap;
   font-size: 13px;
+}
+
+.mf-notification-action-icon {
+  width: 15px;
+  height: 15px;
+  margin-right: 6px;
+  flex: none;
+}
+
+/* The fixed design keeps the six row entries as two rows of three equal
+   buttons at every width and drops their icons on narrower layouts. */
+@media (max-width: 1060px) {
+  .mf-notification-list-card
+    > .mf-notification-actions
+    .mf-notification-action-icon {
+    display: none;
+  }
+}
+
+@media (max-width: 780px) {
+  .mf-notification-list-card > .mf-notification-actions {
+    width: 100%;
+    align-self: stretch;
+  }
 }
 
 .mf-notification-list-card:focus-visible {

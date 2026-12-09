@@ -57,6 +57,7 @@ import { NOTIFICATION_TIMEOUT_MESSAGE } from "./notification-submission";
 import { NOTIFICATION_TEST_UNKNOWN_MESSAGE } from "./notification-test-result";
 import { AutomationSuccessToast } from "./AutomationSuccessToast";
 import { NotificationShortNotice } from "./NotificationShortNotice";
+import { Icon } from "../../shared/ui/Icons";
 import { useNotificationFormSignIn } from "./notification-form-sign-in";
 import { authStore } from "../../shared/api/auth-store";
 
@@ -624,6 +625,10 @@ export function NotificationListPage() {
                               params={{ webhookId: document.id }}
                               onClick={dismissNotice}
                             >
+                              <Icon
+                                className="mf-notification-action-icon"
+                                name="view"
+                              />
                               查看定义
                             </Link>
                             {item.actions.edit.available ? (
@@ -634,6 +639,10 @@ export function NotificationListPage() {
                                 params={{ webhookId: document.id }}
                                 onClick={dismissNotice}
                               >
+                                <Icon
+                                  className="mf-notification-action-icon"
+                                  name="edit"
+                                />
                                 编辑定义
                               </Link>
                             ) : (
@@ -646,6 +655,10 @@ export function NotificationListPage() {
                                   "当前没有可编辑的定义",
                                 )}
                               >
+                                <Icon
+                                  className="mf-notification-action-icon"
+                                  name="edit"
+                                />
                                 编辑定义（不可用）
                               </button>
                             )}
@@ -656,6 +669,10 @@ export function NotificationListPage() {
                                 id={`notification-test-${document.id}`}
                                 onClick={() => openAction("test")}
                               >
+                                <Icon
+                                  className="mf-notification-action-icon"
+                                  name="test"
+                                />
                                 发送测试
                               </button>
                             ) : (
@@ -672,6 +689,10 @@ export function NotificationListPage() {
                                     : "当前清单没有已生效配置，无法发送测试"
                                 }
                               >
+                                <Icon
+                                  className="mf-notification-action-icon"
+                                  name="test"
+                                />
                                 发送测试（不可用）
                               </button>
                             )}
@@ -683,6 +704,10 @@ export function NotificationListPage() {
                                 params={{ webhookId: document.id }}
                                 onClick={dismissNotice}
                               >
+                                <Icon
+                                  className="mf-notification-action-icon"
+                                  name="copy"
+                                />
                                 复制
                               </Link>
                             ) : (
@@ -695,6 +720,10 @@ export function NotificationListPage() {
                                   "当前没有可复制的定义",
                                 )}
                               >
+                                <Icon
+                                  className="mf-notification-action-icon"
+                                  name="copy"
+                                />
                                 复制（不可用）
                               </button>
                             )}
@@ -705,6 +734,12 @@ export function NotificationListPage() {
                                 id={`notification-${toggleAction}-${document.id}`}
                                 onClick={() => openAction(toggleAction)}
                               >
+                                <Icon
+                                  className="mf-notification-action-icon"
+                                  name={
+                                    toggleAction === "enable" ? "play" : "pause"
+                                  }
+                                />
                                 {toggleAction === "enable" ? "启用" : "停用"}
                               </button>
                             ) : (
@@ -721,6 +756,12 @@ export function NotificationListPage() {
                                     : "当前清单没有已生效配置，无法更改启用状态"
                                 }
                               >
+                                <Icon
+                                  className="mf-notification-action-icon"
+                                  name={
+                                    toggleAction === "enable" ? "play" : "pause"
+                                  }
+                                />
                                 {toggleAction === "enable"
                                   ? "启用（不可用）"
                                   : "停用（不可用）"}
@@ -733,6 +774,10 @@ export function NotificationListPage() {
                                 id={`notification-delete-${document.id}`}
                                 onClick={() => openAction("delete")}
                               >
+                                <Icon
+                                  className="mf-notification-action-icon"
+                                  name="trash"
+                                />
                                 删除
                               </button>
                             ) : (
@@ -749,6 +794,10 @@ export function NotificationListPage() {
                                     : "当前清单没有已生效配置，无法删除定义"
                                 }
                               >
+                                <Icon
+                                  className="mf-notification-action-icon"
+                                  name="trash"
+                                />
                                 删除（不可用）
                               </button>
                             )}
