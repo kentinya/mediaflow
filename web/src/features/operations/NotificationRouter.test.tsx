@@ -2502,7 +2502,9 @@ describe("[Task65.3] in-list enable, disable and delete", () => {
     expect(
       within(card).getByText("https://example.invalid/hooks/mediaflow"),
     ).toBeVisible();
-    expect(within(card).getByText(/停用后/)).toBeVisible();
+    // The design's toggle confirmation carries only the identity and the two
+    // actions; it adds no prose.
+    expect(card.querySelector(".mf-notification-confirm-statement")).toBeNull();
     expect(writes()).toEqual([]);
 
     // Cancelling leaves the list exactly as it was.
@@ -2593,7 +2595,10 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
     expect(within(card).getByText(WEBHOOK_ID)).toBeVisible();
     // The confirmation states exactly what a removal keeps.
     expect(
-      within(card).getByText(/停止生成新的通知；已有投递记录仍可查看/),
+      within(card).getByText(
+        "删除后，该 Webhook 将停止接收新通知。已有投递记录仍可查看。",
+        { exact: true },
+      ),
     ).toBeVisible();
     expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
 

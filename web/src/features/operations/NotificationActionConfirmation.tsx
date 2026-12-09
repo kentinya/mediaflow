@@ -12,11 +12,15 @@
  * request's own retained identity inside the eight second window. A confirmed
  * refusal leaves earlier so the inventory can state what did not apply; at
  * eight seconds the card closes with the timeout statement. The write itself
- * is not cancelled and is never replayed.
+ * is not cancelled and is never replayed. While that one command is in
+ * flight, the card holds in-app Back so its own answer is reported where it
+ * was submitted; the design's toggle card adds no prose beyond the identity
+ * and its two actions, and only a removal states what the removal keeps.
  */
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { useBlocker } from "@tanstack/react-router";
 import { useAuthToken } from "../../shared/api/auth-context";
 import { authStore } from "../../shared/api/auth-store";
 import {
@@ -168,12 +172,17 @@ function rejectionForFailure(
 
 const CONFIRM_CLOSE_ID = "notification-confirm-close";
 
+/**
+ * The one removal statement the design keeps under the identity.
+ *
+ * Enable and disable name their target and their single button, so the design
+ * adds no further prose there; only a destructive confirmation states what the
+ * removal keeps.
+ */
 function actionStatement(kind: NotificationListActionKind): string {
   return kind === "delete"
-    ? "删除后，该 Webhook 将停止生成新的通知；已有投递记录仍可查看，已经发出的请求不会撤回。"
-    : kind === "enable"
-      ? "启用后，该 Webhook 会接收后续匹配事件的通知。"
-      : "停用后，该 Webhook 不再接收新的通知；已有投递记录仍可查看。";
+    ? "删除后，该 Webhook 将停止接收新通知。已有投递记录仍可查看。"
+    : "";
 }
 
 export interface NotificationActionConfirmationProps {
@@ -216,6 +225,20 @@ export function NotificationActionConfirmation({
     fallbackFocusId: fallbackFocusId ?? returnFocusId,
   });
   const confirmRef = useRef<HTMLButtonElement | null>(null);
+  // From the final confirmation until this request's own result is shown, an
+  // in-app Back must not abandon the card: the one sent write is still being
+  // reconciled here, and leaving would lose both its answer and the notice.
+  // The retained request identity keeps its exact operator/object/baseline, so
+  // holding the navigation neither replays nor cancels anything.
+  const commandPendingRef = useRef(false);
+  useEffect(() => {
+    commandPendingRef.current = saving;
+  }, [saving]);
+  useBlocker({
+    shouldBlockFn: () => commandPendingRef.current,
+    enableBeforeUnload: false,
+    withResolver: false,
+  });
   useEffect(() => {
     if (action === "delete") {
       // A destructive confirmation starts on its non-destructive close entry;
@@ -405,9 +428,11 @@ export function NotificationActionConfirmation({
         <strong>{target.webhookId}</strong>
         <p className="mf-notification-endpoint">{target.url}</p>
       </div>
-      <p className="mf-notification-confirm-statement">
-        {actionStatement(action)}
-      </p>
+      {action === "delete" && (
+        <p className="mf-notification-confirm-statement">
+          {actionStatement(action)}
+        </p>
+      )}
       {unconfirmed && (
         <p className="mf-notification-confirm-statement">
           {principalIdentity.reason === "loading"

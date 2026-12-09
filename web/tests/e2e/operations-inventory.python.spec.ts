@@ -6186,6 +6186,85 @@ test("[Task65.3] an unconfirmed withheld reply times out and later visits only r
   }
 });
 
+test("[Task65.3] an in-app Back during the sent command keeps the card and its own result", async ({
+  page,
+  request,
+}) => {
+  const target = "back-during-command-webhook";
+  await keepWebhookVisible(request, [target]);
+  await publishWebhook(
+    request,
+    (await activeWebhooks(request)).activeConfiguration,
+    target,
+  );
+  const api = recordApiCalls(page);
+  let writes = 0;
+  let releaseReply!: () => void;
+  const heldReply = new Promise<void>((resolve) => {
+    releaseReply = resolve;
+  });
+  const writePath = `**/api/configuration/revisions/*/objects/webhooks/${target}/enable`;
+  // The real server applies the one write; its browser reply is withheld while
+  // the operator presses an in-app Back.
+  await page.route(writePath, async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.continue();
+      return;
+    }
+    writes += 1;
+    const applied = await route.fetch();
+    expect(applied.status()).toBe(200);
+    await heldReply;
+    await route.abort("failed");
+  });
+  try {
+    await openWebhooks(page);
+    const row = webhookRow(page, target);
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "启用", exact: true }).click();
+    const card = page.getByRole("dialog", { name: `启用定义 ${target}` });
+    await expect(card).toBeVisible();
+    await card.getByRole("button", { name: "确认启用", exact: true }).click();
+    // The sent command holds this in-app Back: the list and its card stay, so
+    // the one write is still reconciled and reported where it was submitted.
+    await page.goBack();
+    await page.waitForTimeout(300);
+    expect(new URL(page.url()).pathname).toBe("/operations/notifications");
+    await expect(card).toBeVisible();
+    await expect(
+      page.getByText("操作超时，请以实际页面为准", { exact: true }),
+    ).toHaveCount(0);
+    // The retained request identity proves the applied write; the card leaves
+    // with the applied statement and the list is read back.
+    await expect(
+      page.getByText(`「${target}」已启用`, { exact: true }),
+    ).toBeVisible({ timeout: 7_000 });
+    await expect(card).toHaveCount(0);
+    await expect(webhookRow(page, target)).toContainText("已启用");
+    await expect(
+      webhookRow(page, target).getByRole("button", {
+        name: "停用",
+        exact: true,
+      }),
+    ).toBeFocused();
+    expect(writes).toBe(1);
+    expect(
+      api.filter(
+        ({ method, path }) =>
+          method !== "GET" &&
+          path.endsWith(`/objects/webhooks/${target}/enable`),
+      ),
+    ).toHaveLength(1);
+
+    // Once the card has settled, Back is an ordinary navigation again.
+    await page.goBack();
+    await expect(page).toHaveURL(/^(?!.*\/operations\/notifications$).*$/);
+  } finally {
+    releaseReply();
+    await page.waitForTimeout(50);
+  }
+});
+
 test("[Task65.3] a confirmed toggle keeps its known success when the inventory read fails", async ({
   page,
   request,
@@ -10637,7 +10716,7 @@ test("[Task65.2] changing only source enablement requires reopening the copy", a
   await expect(save).toBeEnabled();
 });
 
-test("[Task65.2] a late save reply cannot reopen the card or replace the timeout notice", async ({
+test("[Task65.2] a late save reply cannot reopen the card or replace the receipt answer", async ({
   page,
 }) => {
   const id = "late-webhook-reply";
@@ -10649,6 +10728,10 @@ test("[Task65.2] a late save reply cannot reopen the card or replace the timeout
   await page.route(
     "**/api/configuration/revisions/*/objects/webhooks",
     async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
       const response = await route.fetch();
       expect(response.status()).toBe(200);
       await gate;
@@ -10661,13 +10744,27 @@ test("[Task65.2] a late save reply cannot reopen the card or replace the timeout
     const save = card.getByRole("button", { name: "保存", exact: true });
     const readMotion = await watchWebhookSave(save);
     await save.click();
+    // The browser has no direct reply, but the write is already committed and
+    // its own receipt is readable: this request is confirmed as applied, the
+    // card leaves with the real notice and the real definition is read back.
     await expect(
-      page.getByText("操作超时，请以实际页面为准", { exact: true }),
-    ).toBeVisible();
+      page.getByText(`已新建 Webhook「${id}」。`, { exact: true }),
+    ).toBeVisible({ timeout: 7_000 });
     const motion = await readMotion();
     expectWebhookExit(motion);
-    expect(motion.exit?.at).toBeGreaterThanOrEqual(7_950);
+    expect(motion.exit?.at).toBeLessThan(7_500);
+    await expect(card).toHaveCount(0);
+    await expect(
+      page.getByText("操作超时，请以实际页面为准", { exact: true }),
+    ).toHaveCount(0);
     await expect(webhookRow(page, id)).toBeVisible();
+    expect(
+      calls.filter((call) => call.path === "/api/system/settings/reconcile")
+        .length,
+    ).toBeGreaterThanOrEqual(1);
+
+    // The withheld reply arrives afterwards: it must not reopen the card, add
+    // a second notice or write again.
     const delivered = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
@@ -10675,21 +10772,92 @@ test("[Task65.2] a late save reply cannot reopen the card or replace the timeout
     );
     release();
     expect((await delivered).status()).toBe(200);
-    await expect(page).toHaveURL(/\/operations\/notifications$/);
     await expect(card).toHaveCount(0);
     await expect(
-      page.getByText("操作超时，请以实际页面为准", { exact: true }),
+      page.getByText(`已新建 Webhook「${id}」。`, { exact: true }),
     ).toBeVisible();
-    await expect(page.getByText(`已新建 Webhook「${id}」。`)).toHaveCount(0);
+    await expect(
+      page.getByText("操作超时，请以实际页面为准", { exact: true }),
+    ).toHaveCount(0);
     expect(
       calls.filter(
         (call) =>
           call.method === "POST" && call.path.endsWith("/objects/webhooks"),
       ),
     ).toHaveLength(1);
+  } finally {
+    release();
+  }
+});
+
+test("[Task65.2] an unreachable receipt still times out, stops reading and replays nothing", async ({
+  page,
+}) => {
+  const id = "unreachable-receipt-webhook";
+  const calls = recordApiCalls(page);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // The real server commits the definition, while neither the direct reply nor
+  // the request's own receipt can reach the browser inside the window.
+  await page.route(
+    "**/api/configuration/revisions/*/objects/webhooks",
+    async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      await gate;
+      await route.fulfill({ response });
+    },
+  );
+  const reconcilePattern = "**/api/system/settings/reconcile?**";
+  await page.route(reconcilePattern, (route) => route.abort("failed"));
+  try {
+    await openWebhooks(page);
+    const card = await openNewWebhook(page, id);
+    const save = card.getByRole("button", { name: "保存", exact: true });
+    const readMotion = await watchWebhookSave(save);
+    await save.click();
+    await expect(
+      page.getByText("操作超时，请以实际页面为准", { exact: true }),
+    ).toBeVisible({ timeout: 11_000 });
+    const motion = await readMotion();
+    expectWebhookExit(motion);
+    expect(motion.exit?.at).toBeGreaterThanOrEqual(7_950);
+    await expect(page).toHaveURL(/\/operations\/notifications$/);
+    await expect(card).toHaveCount(0);
+    const readsAtClose = calls.filter(
+      (call) => call.path === "/api/system/settings/reconcile",
+    ).length;
+    expect(readsAtClose).toBeGreaterThanOrEqual(1);
+
+    // The withheld reply arrives afterwards. It neither reopens the card nor
+    // adds a success notice, and the old receipt is not read again.
+    const delivered = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/objects/webhooks"),
+    );
+    release();
+    expect((await delivered).status()).toBe(200);
+    await expect(card).toHaveCount(0);
+    await expect(page.getByText(`已新建 Webhook「${id}」。`)).toHaveCount(0);
+    await expect(
+      page.getByText("操作超时，请以实际页面为准", { exact: true }),
+    ).toBeVisible();
     expect(
       calls.filter((call) => call.path === "/api/system/settings/reconcile"),
-    ).toHaveLength(0);
+    ).toHaveLength(readsAtClose);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" && call.path.endsWith("/objects/webhooks"),
+      ),
+    ).toHaveLength(1);
   } finally {
     release();
   }
@@ -10870,7 +11038,11 @@ test("[Task65.3] Notifications enables, disables and deletes one Webhook from it
     .getByRole("button", { name: "停用", exact: true })
     .click();
   const disableCard = page.getByRole("dialog", { name: `停用定义 ${target}` });
-  await expect(disableCard).toContainText("停用后");
+  // The toggle confirmation carries only the identity and the two actions.
+  await expect(disableCard).toContainText(target);
+  await expect(
+    disableCard.locator(".mf-notification-confirm-statement"),
+  ).toHaveCount(0);
   const disabled = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
@@ -10903,7 +11075,7 @@ test("[Task65.3] Notifications enables, disables and deletes one Webhook from it
   });
   await expect(deleteCard).toBeVisible();
   await expect(deleteCard).toContainText(
-    "删除后，该 Webhook 将停止生成新的通知；已有投递记录仍可查看，已经发出的请求不会撤回。",
+    "删除后，该 Webhook 将停止接收新通知。已有投递记录仍可查看。",
   );
   await page.screenshot({
     path: testInfo.outputPath("notification-delete-confirm.png"),
@@ -11208,6 +11380,12 @@ for (const { scheme, viewport } of [
       width: viewport.width,
       height: viewport.height,
     });
+    const api = recordApiCalls(page);
+    const writes = () =>
+      api.filter(
+        ({ method, path }) =>
+          method !== "GET" && path.includes("/objects/webhooks"),
+      );
     await enterWebhooks(page);
     const row = webhookRow(page, target);
     await expect(row).toBeVisible();
@@ -11217,6 +11395,26 @@ for (const { scheme, viewport } of [
     const group = row.getByRole("group", { name: `${target} 的操作` });
     const entries = await group.locator("a, button").count();
     expect(entries).toBe(5);
+    // The design's toggle card is just the identity and its two actions; no
+    // extra explanation is added above those fixed buttons.
+    await group.getByRole("button", { name: "启用", exact: true }).click();
+    const toggleCard = page.getByRole("dialog", { name: `启用定义 ${target}` });
+    await expect(toggleCard).toBeVisible();
+    await expect(
+      toggleCard.locator(".mf-notification-confirm-statement"),
+    ).toHaveCount(0);
+    const toggleBox = await toggleCard.boundingBox();
+    expect(toggleBox).not.toBeNull();
+    expect(toggleBox!.height).toBeLessThan(260);
+    await page.screenshot({
+      path: testInfo.outputPath(
+        `notification-toggle-${scheme}-${viewport.label}.png`,
+      ),
+      animations: "disabled",
+    });
+    await toggleCard.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(toggleCard).toHaveCount(0);
+    expect(writes()).toEqual([]);
     await group.getByRole("button", { name: "删除", exact: true }).click();
     const card = page.getByRole("alertdialog", { name: `删除定义 ${target}` });
     await expect(card).toBeVisible();
