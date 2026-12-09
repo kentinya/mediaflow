@@ -99,6 +99,14 @@ export interface MemoryAuthStore {
    * or external return targets are silently rejected.
    */
   setIntendedPath(path: DestinationPath): void;
+  /**
+   * Record a command's own continuation across a rejected authority. The
+   * authority boundary must not replace it with the route that answered 401.
+   */
+  setExplicitIntendedContinuation(
+    path: DestinationPath,
+    search: string | null,
+  ): void;
   clearIntendedPath(): void;
   /** A one-shot non-secret outcome notice for the root account entry. */
   getEntryNotice(): AuthEntryNotice | null;
@@ -111,6 +119,7 @@ export function createMemoryAuthStore(): MemoryAuthStore {
   let token: string | null = null;
   let intendedPath: DestinationPath | null = null;
   let intendedSearch: string | null = null;
+  let intendedExplicit = false;
   let rejected = false;
   let account: AuthAccount | null = null;
   let status: "restoring" | "anonymous" | "authenticated" = "restoring";
@@ -127,6 +136,7 @@ export function createMemoryAuthStore(): MemoryAuthStore {
     }
   };
   const clearIntendedPathInternal = () => {
+    intendedExplicit = false;
     if (intendedPath === null && intendedSearch === null) {
       return;
     }
@@ -262,18 +272,27 @@ export function createMemoryAuthStore(): MemoryAuthStore {
     setIntendedSearch: (next) => {
       // Only meaningful alongside a recorded supported destination; safe
       // view-state values are copied verbatim and never token material.
-      if (intendedPath === null) {
+      if (intendedPath === null || intendedExplicit) {
         return;
       }
       intendedSearch = next.length > 0 ? next : null;
       emit();
     },
     setIntendedPath: (next) => {
-      if (!isDestinationPath(next)) {
+      if (!isDestinationPath(next) || intendedExplicit) {
         return;
       }
       intendedPath = next;
       intendedSearch = null;
+      emit();
+    },
+    setExplicitIntendedContinuation: (next, search) => {
+      if (!isDestinationPath(next)) {
+        return;
+      }
+      intendedExplicit = true;
+      intendedPath = next;
+      intendedSearch = search !== null && search.length > 0 ? search : null;
       emit();
     },
     clearIntendedPath: () => {

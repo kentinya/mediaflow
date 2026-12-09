@@ -2101,12 +2101,21 @@ describe("[Task65.1] Notification card opening", () => {
       `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
     );
     const detail = within(await dialog());
+    // The eligible detail follows the fixed design: one cancel and one
+    // recovery action, with no duplicate list link.
+    expect(detail.getByRole("button", { name: "取消" })).toBeVisible();
+    expect(detail.queryByRole("link", { name: "返回投递列表" })).toBeNull();
+    expect(detail.queryByRole("button", { name: "关闭" })).toBeNull();
     await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
-    const confirmation = within(
-      await screen.findByRole("dialog", {
-        name: `重新入队 ${DELIVERY_ID}`,
-      }),
-    );
+    const confirmationDialog = await screen.findByRole("dialog", {
+      name: `重新入队 ${DELIVERY_ID}`,
+    });
+    const confirmation = within(confirmationDialog);
+    // The switched card itself owns initial focus, so the key that opened it
+    // cannot repeat into the confirmation button.
+    await waitFor(() => expect(confirmationDialog).toHaveFocus());
+    await userEvent.keyboard("{Enter}");
+    expect(calls.some((call) => call.method !== "GET")).toBe(false);
     expect(confirmation.getByText(DELIVERY_ID, { exact: true })).toBeVisible();
     expect(confirmation.getByText(WEBHOOK_ID, { exact: true })).toBeVisible();
     expect(
@@ -2253,6 +2262,9 @@ describe("[Task65.1] Notification card opening", () => {
     await userEvent.click(check);
     await waitFor(() => expect(confirm).toBeEnabled());
     expect(confirm).toHaveFocus();
+    expect(
+      await screen.findByText("已核对当前投递", { exact: true }),
+    ).toBeVisible();
     expect(confirmation.queryByText("投递状态或租约已变化，未恢复")).toBeNull();
     // Checking is read-only; only the second explicit confirmation writes.
     expect(attempts).toBe(1);
@@ -2325,6 +2337,117 @@ describe("[Task65.1] Notification card opening", () => {
     expect(
       await confirmation.findByText("当前投递已变化，未恢复"),
     ).toBeVisible();
+    expect(
+      confirmation.getByRole("button", { name: "确认重新入队" }),
+    ).toBeDisabled();
+  });
+
+  it("sends a rejected 401 check through formal sign-in and keeps a 403 session", async () => {
+    let detailReads = 0;
+    let writes = 0;
+    recordingFetch((call) => {
+      if (call.method === "GET" && call.url === deliveryUrl) {
+        detailReads += 1;
+        if (detailReads === 2) {
+          return jsonResponse({ error: { code: "unauthorized" } }, 401);
+        }
+        return jsonResponse(deliveryDetailPayload());
+      }
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        return jsonResponse(deliveryListPayload());
+      }
+      if (
+        call.method === "POST" &&
+        call.url === `/api/notifications/${DELIVERY_ID}/requeue`
+      ) {
+        writes += 1;
+        return jsonResponse(
+          { error: { code: "notification_delivery_conflict" } },
+          409,
+        );
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp(
+      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
+    );
+    const detail = within(await dialog());
+    await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
+    const confirmation = within(
+      await screen.findByRole("dialog", {
+        name: `重新入队 ${DELIVERY_ID}`,
+      }),
+    );
+    await userEvent.click(
+      confirmation.getByRole("button", { name: "确认重新入队" }),
+    );
+    expect(
+      await confirmation.findByText("投递状态或租约已变化，未恢复"),
+    ).toBeVisible();
+    await userEvent.click(
+      confirmation.getByRole("button", { name: "核对当前投递" }),
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    expect(authStore.getToken()).toBeNull();
+    expect(authStore.getIntendedPath()).toBe(
+      "/operations/notifications/deliveries",
+    );
+    expect(authStore.getIntendedSearch()).toBe("?status=dead-letter");
+    // The check was a read; only the one rejected confirmation wrote.
+    expect(writes).toBe(1);
+  });
+
+  it("keeps the session and explains a 403 while checking the delivery", async () => {
+    let detailReads = 0;
+    recordingFetch((call) => {
+      if (call.method === "GET" && call.url === deliveryUrl) {
+        detailReads += 1;
+        if (detailReads === 2) {
+          return jsonResponse({ error: { code: "forbidden" } }, 403);
+        }
+        return jsonResponse(deliveryDetailPayload());
+      }
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        return jsonResponse(deliveryListPayload());
+      }
+      if (
+        call.method === "POST" &&
+        call.url === `/api/notifications/${DELIVERY_ID}/requeue`
+      ) {
+        return jsonResponse(
+          { error: { code: "notification_delivery_conflict" } },
+          409,
+        );
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(
+      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
+    );
+    const detail = within(await dialog());
+    await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
+    const confirmation = within(
+      await screen.findByRole("dialog", {
+        name: `重新入队 ${DELIVERY_ID}`,
+      }),
+    );
+    await userEvent.click(
+      confirmation.getByRole("button", { name: "确认重新入队" }),
+    );
+    expect(
+      await confirmation.findByText("投递状态或租约已变化，未恢复"),
+    ).toBeVisible();
+    await userEvent.click(
+      confirmation.getByRole("button", { name: "核对当前投递" }),
+    );
+    expect(
+      await confirmation.findByText("当前账号不能读取这条投递", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(authStore.getToken()).toBe(TOKEN);
     expect(
       confirmation.getByRole("button", { name: "确认重新入队" }),
     ).toBeDisabled();
@@ -2432,19 +2555,19 @@ describe("[Task65.1] Notification card opening", () => {
       expect(
         confirmation.getByRole("button", { name: "确认重新入队" }),
       ).toBeVisible();
-      expect(
-        await confirmation.findByRole(
-          "button",
-          { name: "正在恢复" },
-          { timeout: 1_500 },
-        ),
-      ).toBeVisible();
+      const progressButton = await confirmation.findByRole(
+        "button",
+        { name: "正在恢复" },
+        { timeout: 1_500 },
+      );
+      expect(progressButton).toBeVisible();
+      expect(progressButton).toHaveFocus();
       // Two seconds later the painted progress is still the only status shown;
       // the request has not received a confirmed result.
       await new Promise((resolve) => setTimeout(resolve, 1_500));
       expect(
         confirmation.getByRole("button", { name: "正在恢复" }),
-      ).toBeVisible();
+      ).toHaveFocus();
       // At eight seconds without proof the card closes with the fixed
       // timeout statement and never claims the recovery happened.
       expect(

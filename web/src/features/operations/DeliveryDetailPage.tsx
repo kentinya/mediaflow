@@ -15,12 +15,7 @@
  */
 
 import { useState } from "react";
-import {
-  Link,
-  useNavigate,
-  useParams,
-  useSearch,
-} from "@tanstack/react-router";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
   fetchNotificationDeliveryDetail,
@@ -256,23 +251,16 @@ function DeliveryDetailCard({
         }
         accessibleName={`投递 ${deliveryId}`}
         footer={
-          <>
-            <Button
-              type="button"
-              variant="secondary"
-              id="notification-delivery-close"
-              onClick={guard.attemptClose}
-            >
-              关闭
-            </Button>
-            <Link
-              className="mf-button mf-button-secondary"
-              to="/operations/notifications/deliveries"
-              search={returnSearch}
-            >
-              返回投递列表
-            </Link>
-            {action !== null && model !== null && (
+          action !== null && model !== null ? (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                id="notification-delivery-close"
+                onClick={guard.attemptClose}
+              >
+                取消
+              </Button>
               <Button
                 type="button"
                 variant="primary"
@@ -282,8 +270,17 @@ function DeliveryDetailCard({
               >
                 {deliveryRecoveryActionLabel(action)}
               </Button>
-            )}
-          </>
+            </>
+          ) : (
+            <Button
+              type="button"
+              variant="secondary"
+              id="notification-delivery-close"
+              onClick={guard.attemptClose}
+            >
+              关闭
+            </Button>
+          )
         }
       >
         {readFailure !== null && model === null && (

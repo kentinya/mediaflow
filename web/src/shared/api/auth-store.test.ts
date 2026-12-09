@@ -69,6 +69,23 @@ describe("authStore", () => {
     expect(authStore.getIntendedPath()).toBeNull();
   });
 
+  it("keeps a command's explicit continuation across a rejected authority", () => {
+    authStore.setExplicitIntendedContinuation(
+      "/operations/notifications/deliveries",
+      "?status=dead-letter",
+    );
+    // The authority boundary records the rejected route after the command has
+    // already named its own safe continuation; it must not replace it.
+    authStore.setIntendedPath("/explore");
+    authStore.setIntendedSearch("x=1");
+    expect(authStore.getIntendedPath()).toBe(
+      "/operations/notifications/deliveries",
+    );
+    expect(authStore.getIntendedSearch()).toBe("?status=dead-letter");
+    authStore.clearIntendedPath();
+    expect(authStore.getIntendedPath()).toBeNull();
+  });
+
   it("clears rejected authority without losing the intended path", () => {
     authStore.setToken("principal-token");
     authStore.setIntendedPath("/medialib/files");

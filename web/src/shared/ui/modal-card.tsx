@@ -508,6 +508,7 @@ export function ModalCardShell({
         aria-label={accessibleName}
         aria-labelledby={accessibleName === undefined ? titleId : undefined}
         aria-busy={busy}
+        tabIndex={-1}
       >
         {layerBackground}
         <header className="mf-modal-header">

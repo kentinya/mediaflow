@@ -663,12 +663,118 @@ test("keyboard-only operators can reach the workspace, filter deliveries and rec
   const action = page.getByRole("button", { name: "重新入队" });
   await action.focus();
   await page.keyboard.press("Enter");
-  const confirm = page
-    .getByRole("dialog", { name: /^重新入队 / })
-    .getByRole("button", { name: "确认重新入队" });
-  await expect(confirm).toBeFocused();
+  const confirmation = page.getByRole("dialog", { name: /^重新入队 / });
+  // The switched card itself owns initial focus, so the Enter that opened it
+  // cannot repeat into the command.
+  await expect(confirmation).toBeFocused();
+  const confirm = confirmation.getByRole("button", {
+    name: "确认重新入队",
+  });
+  await confirm.focus();
   await page.keyboard.press("Enter");
   await expect(
     page.getByText("已将投递重新入队。", { exact: true }),
   ).toBeVisible({ timeout: 10_000 });
+});
+
+test("[Task65.5] keeps a slow recovery's progress on its focused button through the shared exit", async ({
+  page,
+}) => {
+  await connectOn(
+    page,
+    "/operations/notifications/deliveries?status=dead-letter",
+  );
+  await expect(
+    page.getByRole("region", { name: "投递记录", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "查看投递" }).first().click();
+  await page.getByRole("button", { name: "重新入队" }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: `重新入队 ${DELIVERY_ID}`,
+  });
+  // The switched card itself owns initial focus.
+  await expect(confirmation).toBeFocused();
+
+  let responseReady!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    responseReady = resolve;
+  });
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let posts = 0;
+  await page.route(
+    `**/api/notifications/${DELIVERY_ID}/requeue`,
+    async (route) => {
+      posts += 1;
+      const response = await route.fetch();
+      responseReady();
+      await hold;
+      await route.fulfill({ response });
+    },
+  );
+
+  await page.evaluate(() => {
+    type ReviewWindow = Window & { __recoveryFrames?: unknown[][] };
+    const review = window as ReviewWindow;
+    const frames: unknown[][] = [];
+    review.__recoveryFrames = frames;
+    const started = performance.now();
+    const sample = () => {
+      const layer = document.querySelector(".mf-modal-layer");
+      const button = layer?.querySelector(".mf-command-button");
+      const state = [
+        layer
+          ? layer.className.includes("exiting")
+            ? "exit"
+            : "open"
+          : "closed",
+        button?.getAttribute("aria-label") ?? "",
+        document.activeElement === button,
+      ];
+      if (JSON.stringify(state) !== JSON.stringify(frames.at(-1)?.slice(1))) {
+        frames.push([Math.round(performance.now() - started), ...state]);
+      }
+      if (layer) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+
+  const main = confirmation.getByRole("button", {
+    name: "确认重新入队",
+  });
+  await main.focus();
+  await page.keyboard.press("Enter");
+  await ready;
+  const running = confirmation.getByRole("button", { name: "正在恢复" });
+  await expect(running).toBeVisible();
+  await expect(running).toBeFocused();
+  // Hold the response beyond the two second painted minimum, then release it.
+  await page.waitForTimeout(2_100);
+  await expect(running).toBeFocused();
+  release();
+  await expect(
+    page.getByText("已将投递重新入队。", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(posts).toBe(1);
+
+  const frames = await page.evaluate(
+    () =>
+      (window as Window & { __recoveryFrames?: unknown[][] })
+        .__recoveryFrames ?? [],
+  );
+  const progressIndex = frames.findIndex(
+    (frame) => frame[1] === "open" && frame[2] === "正在恢复",
+  );
+  expect(progressIndex).toBeGreaterThanOrEqual(0);
+  for (const frame of frames.slice(progressIndex)) {
+    if (frame[1] === "closed") break;
+    expect(frame[2]).toBe("正在恢复");
+    expect(frame[3]).toBe(true);
+  }
+  expect(
+    frames.some((frame) => frame[1] === "exit" && frame[2] === "正在恢复"),
+  ).toBe(true);
 });

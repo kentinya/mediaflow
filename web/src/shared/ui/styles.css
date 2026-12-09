@@ -9917,6 +9917,7 @@ tr[aria-selected="true"] {
 
 .mf-modal-card {
   position: relative;
+  outline: none;
   display: flex;
   flex-direction: column;
   width: min(760px, 100%);

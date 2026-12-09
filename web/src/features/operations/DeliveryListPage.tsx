@@ -91,11 +91,14 @@ export function DeliveryListPage() {
 
   const [recoveryOutcome, setRecoveryOutcome] =
     useState<DeliveryRecoveryOutcome | null>(null);
+  const [confirmedRecovery, setConfirmedRecovery] =
+    useState<DeliveryRecoveryOutcome | null>(null);
   const [focusAfterRead, setFocusAfterRead] = useState<{
     readonly deliveryId: string;
     readonly index: number;
   } | null>(null);
   const presentedState = useRef<unknown>(null);
+  const readbackWasStale = useRef(false);
 
   useEffect(() => {
     const outcome = readDeliveryRecoveryOutcome(location.state);
@@ -111,6 +114,7 @@ export function DeliveryListPage() {
     );
     const index = row === null ? 0 : Math.max(0, rows.indexOf(row));
     setRecoveryOutcome(outcome);
+    setConfirmedRecovery(outcome.action === "timeout" ? null : outcome);
     void queryClient
       .invalidateQueries({ queryKey: [notificationDeliveriesQueryKey] })
       .finally(() => {
@@ -123,6 +127,17 @@ export function DeliveryListPage() {
       replace: true,
     });
   }, [effectiveStatus, location.state, navigate, queryClient]);
+
+  useEffect(() => {
+    if (stale) {
+      readbackWasStale.current = true;
+      return;
+    }
+    if (readbackWasStale.current && livePage !== null) {
+      readbackWasStale.current = false;
+      setConfirmedRecovery(null);
+    }
+  }, [livePage, stale]);
 
   useEffect(() => {
     if (recoveryOutcome === null) return undefined;
@@ -221,8 +236,19 @@ export function DeliveryListPage() {
               tabIndex={-1}
             >
               <NotificationWorkspaceHeader section="deliveries" />
+              {confirmedRecovery !== null && query.isFetching && !stale && (
+                <StatusBanner variant="info" title="正在读回清单">
+                  <p>本次恢复已确认：{confirmedRecovery.message}</p>
+                  <p>
+                    正在读取恢复后的投递记录；下面是上次读取的清单，不是当前状态。
+                  </p>
+                </StatusBanner>
+              )}
               {stale && (
                 <StatusBanner variant="warning" title="清单读取失败 · 上次读取">
+                  {confirmedRecovery !== null && (
+                    <p>本次恢复已确认：{confirmedRecovery.message}</p>
+                  )}
                   <p>显示的是上次成功读取的投递记录，不是当前状态。</p>
                   <RefreshControl
                     onRefresh={refresh}

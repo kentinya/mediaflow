@@ -8544,12 +8544,20 @@ test("[Task65.5] expired-lease recovery keeps its identity, rejects a stale conf
   const api = recordApiCalls(page);
 
   // Opening and cancelling the confirmation sends no command and returns focus
-  // to the original list entry.
-  await detail.getByRole("button", { name: "恢复过期租约" }).click();
+  // to the original list entry. A held Enter repeats while the card itself has
+  // focus and cannot fall through to the recovery command.
+  const recoveryAction = detail.getByRole("button", {
+    name: "恢复过期租约",
+  });
+  await recoveryAction.focus();
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
   const confirmation = page.getByRole("dialog", {
     name: `恢复过期租约 ${expired.deliveryId}`,
   });
   await expect(confirmation).toBeVisible();
+  await page.keyboard.up("Enter");
+  await expect(confirmation).toBeFocused();
   await expect(
     confirmation.getByText("原请求可能已到达接收端。恢复后可能重复投递。", {
       exact: true,
@@ -8813,6 +8821,10 @@ test("[Task65.5] a confirmed recovery keeps its known success when the list read
     listRequests.push(route.request().url());
     if (failListRead) {
       failListRead = false;
+      // Hold the readback past the four second short notice. The list must
+      // keep saying that it is reading the recovered page, then keep this
+      // request's confirmed result in the failed-read region.
+      await new Promise((resolve) => setTimeout(resolve, 4_300));
       await route.fulfill({
         status: 503,
         contentType: "application/json",
@@ -8825,13 +8837,23 @@ test("[Task65.5] a confirmed recovery keeps its known success when the list read
   const api = recordApiCalls(page);
   try {
     await confirmation.getByRole("button", { name: "确认重新入队" }).click();
+    await expect(page.getByText("正在读回清单", { exact: true })).toBeVisible();
     await expect(
-      page.getByText("已将投递重新入队。", { exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByText("清单读取失败 · 上次读取", { exact: true }),
+      page.getByText("本次恢复已确认：已将投递重新入队。", { exact: true }),
     ).toBeVisible();
     // The retained list is the old dead-letter page, not current truth.
+    await expect(row.getByText("死信", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("清单读取失败 · 上次读取", { exact: true }),
+    ).toBeVisible({ timeout: 8_000 });
+    // The four second short notice is gone; the failed read region still
+    // carries this request's confirmed recovery result.
+    await expect(
+      page.getByText("已将投递重新入队。", { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText("本次恢复已确认：已将投递重新入队。", { exact: true }),
+    ).toBeVisible();
     await expect(row.getByText("死信", { exact: true })).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath(
@@ -8942,7 +8964,7 @@ test("[Task65.1] a filtered delivery page opens one delivery and returns to the 
     path: testInfo.outputPath("notification-delivery-open.png"),
   });
 
-  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/status=dead-letter/);
   await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveValue(
@@ -9012,7 +9034,7 @@ test("[Task65.1] a paged delivery list offers the status switch, keeps the page 
     path: testInfo.outputPath("paged-delivery-detail.png"),
     animations: "disabled",
   });
-  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(open).toBeFocused();
   await expect(cards.first()).toHaveAttribute("id", secondId!);
@@ -9296,9 +9318,9 @@ test("[Task65.1] the two read-only cards keep the design's identity row, fact co
     ).toBe(deliveryReadsBefore + 1);
     expect(apiCalls.filter((call) => call.method !== "GET")).toEqual([]);
     await expect(
-      delivery.getByRole("button", { name: "关闭", exact: true }),
+      delivery.getByRole("button", { name: "取消", exact: true }),
     ).toBeInViewport();
-    await delivery.getByRole("button", { name: "关闭", exact: true }).click();
+    await delivery.getByRole("button", { name: "取消", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
   }

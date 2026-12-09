@@ -12,6 +12,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import { useAuthToken } from "../../shared/api/auth-context";
+import { ApiReadError } from "../../shared/api/api-errors";
 import { authStore } from "../../shared/api/auth-store";
 import {
   fetchNotificationDeliveryDetail,
@@ -29,6 +30,7 @@ import {
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
+import { NotificationShortNotice } from "./NotificationShortNotice";
 import { createCardReadDeadline } from "../../shared/ui/card-opening-read";
 import {
   startNotificationSubmission,
@@ -85,6 +87,7 @@ export function DeliveryRecoveryConfirmation({
   const [checkRequired, setCheckRequired] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [checkedNotice, setCheckedNotice] = useState(false);
   const submissionRef = useRef<NotificationSubmission | null>(null);
   const checkRef = useRef<AbortController | null>(null);
   const confirmRef = useRef<HTMLButtonElement | null>(null);
@@ -115,14 +118,23 @@ export function DeliveryRecoveryConfirmation({
     enableBeforeUnload: false,
     withResolver: false,
   });
+  // The design switches the card in place and leaves initial focus on the card
+  // itself, so a held Enter that opened it cannot repeat into the command.
   useEffect(() => {
-    confirmRef.current?.focus({ preventScroll: true });
-  }, []);
+    layer.layerRef.current
+      ?.querySelector<HTMLElement>('section[role="dialog"]')
+      ?.focus({ preventScroll: true });
+  }, [layer.layerRef]);
   useEffect(() => {
     if (!restoreConfirmFocus.current || checkRequired || blocked) return;
     restoreConfirmFocus.current = false;
     confirmRef.current?.focus({ preventScroll: true });
   }, [blocked, checkRequired]);
+  useEffect(() => {
+    if (!checkedNotice) return undefined;
+    const timer = window.setTimeout(() => setCheckedNotice(false), 4_000);
+    return () => window.clearTimeout(timer);
+  }, [checkedNotice]);
   useEffect(
     () => () => {
       submissionRef.current?.stop();
@@ -181,9 +193,16 @@ export function DeliveryRecoveryConfirmation({
           }
           return;
         }
-        setProgress(false);
-        setSaving(false);
+        const closeWithProgress = () => {
+          // The visible progress label stays on the main button through the
+          // shared exit; only a request that never showed it leaves with its
+          // original label.
+          if (!timing.progressShown) setProgress(false);
+          commandPendingRef.current = false;
+          setSaving(false);
+        };
         if (outcome.kind === "timeout") {
+          closeWithProgress();
           closeAfterSettled({
             deliveryId: model.delivery.deliveryId,
             action: "timeout",
@@ -195,6 +214,7 @@ export function DeliveryRecoveryConfirmation({
         const result = (outcome as Extract<typeof outcome, { kind: "reply" }>)
           .value;
         if (result.ok) {
+          closeWithProgress();
           closeAfterSettled({
             deliveryId: model.delivery.deliveryId,
             action,
@@ -203,6 +223,8 @@ export function DeliveryRecoveryConfirmation({
           });
           return;
         }
+        setProgress(false);
+        setSaving(false);
         if (result.status === 401) {
           authStore.setEntryNotice({
             kind: "warning",
@@ -303,6 +325,7 @@ export function DeliveryRecoveryConfirmation({
           setCheckRequired(false);
           setBlocked(false);
           setFeedback(null);
+          setCheckedNotice(true);
           restoreConfirmFocus.current = true;
           return;
         }
@@ -332,9 +355,30 @@ export function DeliveryRecoveryConfirmation({
           message: "请关闭后从投递清单重新打开这条投递。",
         });
       },
-      () => {
+      (error: unknown) => {
         if (controller.signal.aborted) return;
         setChecking(false);
+        if (error instanceof ApiReadError) {
+          if (error.category === "unauthorized") {
+            authStore.setEntryNotice({
+              kind: "warning",
+              title: "登录已过期",
+              message: "核对投递未完成：登录已过期。",
+              nextAction: "请重新登录后回到投递记录，核对当前投递再重新选择。",
+            });
+            returnToSignIn();
+            return;
+          }
+          if (error.category === "forbidden") {
+            setFeedback({
+              variant: "error",
+              title: "当前账号不能读取这条投递",
+              message:
+                "本次核对未完成。保持当前登录，改用有投递读取权限的账号后重新打开。",
+            });
+            return;
+          }
+        }
         setFeedback({
           variant: "warning",
           title: "暂无法核对",
@@ -349,80 +393,89 @@ export function DeliveryRecoveryConfirmation({
   const statement = duplicateStatement(action);
 
   return (
-    <ModalCardShell
-      layerRef={layer.layerRef}
-      closing={exit.closing}
-      busy={busy}
-      title={actionTitle}
-      titleId={titleId}
-      accessibleName={`${actionTitle} ${model.delivery.deliveryId}`}
-      description={null}
-      closeLabel="关闭确认卡片"
-      closeButtonId={CONFIRM_CLOSE_ID}
-      closeDisabled={busy}
-      onRequestClose={() => {
-        if (busy) return;
-        exit.beginClose(onCancel);
-      }}
-      role="dialog"
-      size="detail"
-      cardClassName="mf-notification-confirm-card"
-      bodyClassName="mf-notification-confirm-body"
-      footer={
-        <>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={busy}
-            onClick={() => {
-              if (busy) return;
-              exit.beginClose(onCancel);
-            }}
-          >
-            取消
-          </Button>
-          {checkRequired && (
+    <>
+      <ModalCardShell
+        layerRef={layer.layerRef}
+        closing={exit.closing}
+        skipEntrance
+        busy={busy}
+        title={actionTitle}
+        titleId={titleId}
+        accessibleName={`${actionTitle} ${model.delivery.deliveryId}`}
+        description={null}
+        closeLabel="关闭确认卡片"
+        closeButtonId={CONFIRM_CLOSE_ID}
+        closeDisabled={busy}
+        onRequestClose={() => {
+          if (busy) return;
+          exit.beginClose(onCancel);
+        }}
+        role="dialog"
+        size="detail"
+        cardClassName="mf-notification-confirm-card"
+        bodyClassName="mf-notification-confirm-body"
+        footer={
+          <>
             <Button
               type="button"
               variant="secondary"
-              disabled={checking || saving}
-              onClick={checkCurrentDelivery}
+              disabled={busy}
+              onClick={() => {
+                if (busy) return;
+                exit.beginClose(onCancel);
+              }}
             >
-              {checking ? "正在核对…" : "核对当前投递"}
+              取消
             </Button>
-          )}
-          <Button
-            ref={confirmRef}
-            type="button"
-            variant="primary"
-            disabled={saving || exit.closing || checkRequired || blocked}
-            onClick={beginRecovery}
-            progress={{
-              shown: progress,
-              label: "正在恢复",
-              idleLabel: confirmLabel,
-            }}
-          >
-            {confirmLabel}
-          </Button>
-        </>
-      }
-    >
-      <div className="mf-notification-identity">
-        <strong>{model.delivery.deliveryId}</strong>
-        <p className="mf-notification-endpoint">{model.delivery.webhookId}</p>
-      </div>
-      <p className="mf-notification-confirm-statement">{statement}</p>
-      {feedback !== null && (
-        <StatusBanner variant={feedback.variant} title={feedback.title}>
-          <p>{feedback.message}</p>
-          {checkRequired && (
-            <p>
-              核对只读取这一条投递；若事实未变且仍符合资格，才可再次明确确认。
-            </p>
-          )}
-        </StatusBanner>
+            {checkRequired && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={checking || saving}
+                onClick={checkCurrentDelivery}
+              >
+                {checking ? "正在核对…" : "核对当前投递"}
+              </Button>
+            )}
+            <Button
+              ref={confirmRef}
+              type="button"
+              variant="primary"
+              disabled={!saving && (checkRequired || blocked)}
+              aria-disabled={
+                saving || exit.closing || checkRequired || blocked || undefined
+              }
+              onClick={beginRecovery}
+              progress={{
+                shown: progress,
+                label: "正在恢复",
+                idleLabel: confirmLabel,
+              }}
+            >
+              {confirmLabel}
+            </Button>
+          </>
+        }
+      >
+        <div className="mf-notification-identity">
+          <strong>{model.delivery.deliveryId}</strong>
+          <p className="mf-notification-endpoint">{model.delivery.webhookId}</p>
+        </div>
+        <p className="mf-notification-confirm-statement">{statement}</p>
+        {feedback !== null && (
+          <StatusBanner variant={feedback.variant} title={feedback.title}>
+            <p>{feedback.message}</p>
+            {checkRequired && (
+              <p>
+                核对只读取这一条投递；若事实未变且仍符合资格，才可再次明确确认。
+              </p>
+            )}
+          </StatusBanner>
+        )}
+      </ModalCardShell>
+      {checkedNotice && (
+        <NotificationShortNotice message="已核对当前投递" tone="status" />
       )}
-    </ModalCardShell>
+    </>
   );
 }

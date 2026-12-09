@@ -33,11 +33,10 @@ export function useNotificationFormSignIn(
   }, [navigate, rejected, returningToSignIn]);
 
   return () => {
-    authStore.setIntendedPath(
+    authStore.setExplicitIntendedContinuation(
       destination?.path ?? (location.pathname as DestinationPath),
+      destination?.search ?? location.searchStr ?? "",
     );
-    const search = destination?.search ?? location.searchStr ?? "";
-    authStore.setIntendedSearch(search);
     setReturningToSignIn(true);
     reject();
   };
