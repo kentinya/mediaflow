@@ -247,17 +247,17 @@ Developer 按本 Task 实施，完成受影响测试后提交候选 SHA 与实�
 - 通过受控 HTTPS 接收端或带计数的传输夹具核对 2xx、定义无效、缺密钥、403／429／5xx、传输失败、接收端响应超时和丢回执。分别核对无外发、一次请求已响应、一次尝试但无接收确认、浏览器未获结果。每次测试只尝试一次。以 SQLite、审计及请求计数核对 Active、Outbox、媒体工作和原 pin，测试本身不改变这些状态。
 - 实测 0.5／2／8 秒和连续画面。丢清单和表单测试响应时，收卡提示先核对接收端；同一账号从原表单入口重开仍有未保存输入，刷新、重开和迟到结果不触发测试、配置发布或旧回执读取。确定结果后的清单读回失败只重读。
 
-### 测试
+## 测试
 
 Developer 和 B 分别统计本轮测试墙钟时间，测试用时低于各自本轮总用时的 50%。优先复现关键旅程，独立门禁并行，适用的全量结果覆盖窄集时只跑一次。
 
-**Developer · 直接受影响测试**
+### Developer — affected tests
 
 - 根目录执行 `python3 scripts/check_governance.py` 和 `git diff --check`。执行 `PYTHONPATH=tests .venv/bin/python -m unittest test_v2_notification_operations.WebhookTestJourneyTests test_v2_notification_operations.WebhookDirectPublicationTests test_webhook_management test_notifications test_webhook_url_security`，覆盖两种请求、版本竞争、兼容性、签名、超时与发送分类、保存无外发及投递回归。对改动的 Python 文件执行 Ruff 格式和静态检查。
 - `web/` 执行 `npm run typecheck` 和 `npm run test -- run src/features/operations/NotificationRouter.test.tsx src/features/operations/notification-submission.test.ts src/entities/operations/notification.test.ts src/shared/api/api-client.test.ts`。覆盖单次确认、按钮、结果时序、草稿、焦点及发布反馈回归。对改动文件执行 ESLint 和 Prettier 检查。
 - `web/` 执行 `npm run build`。将原先从详情发送的用例改走清单确认，执行 `npm run test:e2e -- tests/e2e/notifications.spec.ts`。在现有生产用例文件中以 `[Task65.4]` 标记直接受影响场景，执行 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts -g 'Task65\.4' --output=test-results/65-4-developer`。复用正式登录、真实 API、临时 SQLite 和请求计数夹具。用例从现有侧栏、清单和表单操作。
 
-**B · 独立验收和全量回归**
+### B — acceptance and full regression
 
 - 审查完整 Task Base..候选，从正式入口独立复核两种测试及两会话竞争。运行上述原生 Chromium 专项，按固定稿留同数据截图和连续画面，对账测试请求、接收效果、Active、Outbox 和媒体结果。结合真实生产适配器验证接收超时分类。
 - 运行[共享 T4 门禁](docs/development-workflow.md#shared-full-regression-commands)中适用的全量、生产资产、安全、持久化和打包检查。按实际结果记录 PASS 或 FIX REQUIRED，PASS 后重评 Slice 全部六项结果。
