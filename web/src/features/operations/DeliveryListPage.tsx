@@ -59,6 +59,12 @@ function readSafeSearchValue(
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
+function readbackStatement(outcome: DeliveryRecoveryOutcome): string {
+  return outcome.action === "timeout"
+    ? `本次恢复未确认：${outcome.message}`
+    : `本次恢复已确认：${outcome.message}`;
+}
+
 export function DeliveryListPage() {
   const token = useAuthToken();
   const navigate = useNavigate();
@@ -91,7 +97,7 @@ export function DeliveryListPage() {
 
   const [recoveryOutcome, setRecoveryOutcome] =
     useState<DeliveryRecoveryOutcome | null>(null);
-  const [confirmedRecovery, setConfirmedRecovery] =
+  const [readbackOutcome, setReadbackOutcome] =
     useState<DeliveryRecoveryOutcome | null>(null);
   const [focusAfterRead, setFocusAfterRead] = useState<{
     readonly deliveryId: string;
@@ -114,7 +120,7 @@ export function DeliveryListPage() {
     );
     const index = row === null ? 0 : Math.max(0, rows.indexOf(row));
     setRecoveryOutcome(outcome);
-    setConfirmedRecovery(outcome.action === "timeout" ? null : outcome);
+    setReadbackOutcome(outcome);
     void queryClient
       .invalidateQueries({ queryKey: [notificationDeliveriesQueryKey] })
       .finally(() => {
@@ -135,7 +141,7 @@ export function DeliveryListPage() {
     }
     if (readbackWasStale.current && livePage !== null) {
       readbackWasStale.current = false;
-      setConfirmedRecovery(null);
+      setReadbackOutcome(null);
     }
   }, [livePage, stale]);
 
@@ -236,9 +242,9 @@ export function DeliveryListPage() {
               tabIndex={-1}
             >
               <NotificationWorkspaceHeader section="deliveries" />
-              {confirmedRecovery !== null && query.isFetching && !stale && (
+              {readbackOutcome !== null && query.isFetching && !stale && (
                 <StatusBanner variant="info" title="正在读回清单">
-                  <p>本次恢复已确认：{confirmedRecovery.message}</p>
+                  <p>{readbackStatement(readbackOutcome)}</p>
                   <p>
                     正在读取恢复后的投递记录；下面是上次读取的清单，不是当前状态。
                   </p>
@@ -246,8 +252,8 @@ export function DeliveryListPage() {
               )}
               {stale && (
                 <StatusBanner variant="warning" title="清单读取失败 · 上次读取">
-                  {confirmedRecovery !== null && (
-                    <p>本次恢复已确认：{confirmedRecovery.message}</p>
+                  {readbackOutcome !== null && (
+                    <p>{readbackStatement(readbackOutcome)}</p>
                   )}
                   <p>显示的是上次成功读取的投递记录，不是当前状态。</p>
                   <RefreshControl

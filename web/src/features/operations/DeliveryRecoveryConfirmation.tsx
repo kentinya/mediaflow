@@ -88,6 +88,8 @@ export function DeliveryRecoveryConfirmation({
   const [blocked, setBlocked] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [checkedNotice, setCheckedNotice] = useState(false);
+  const [confirmBlockedByKey, setConfirmBlockedByKey] = useState(false);
+  const activationKeyRef = useRef<string | null>(null);
   const submissionRef = useRef<NotificationSubmission | null>(null);
   const checkRef = useRef<AbortController | null>(null);
   const confirmRef = useRef<HTMLButtonElement | null>(null);
@@ -135,6 +137,27 @@ export function DeliveryRecoveryConfirmation({
     const timer = window.setTimeout(() => setCheckedNotice(false), 4_000);
     return () => window.clearTimeout(timer);
   }, [checkedNotice]);
+  useEffect(() => {
+    // A held Enter or Space that activated the read-only check must end on
+    // key-up before the confirm button may submit. Focus still moves to the
+    // confirm button as the design requires.
+    const remember = (event: KeyboardEvent) => {
+      if (event.key === "Enter" || event.key === " ") {
+        activationKeyRef.current = event.key;
+      }
+    };
+    const release = (event: KeyboardEvent) => {
+      if (activationKeyRef.current !== event.key) return;
+      activationKeyRef.current = null;
+      setConfirmBlockedByKey(false);
+    };
+    window.addEventListener("keydown", remember, true);
+    window.addEventListener("keyup", release, true);
+    return () => {
+      window.removeEventListener("keydown", remember, true);
+      window.removeEventListener("keyup", release, true);
+    };
+  }, []);
   useEffect(
     () => () => {
       submissionRef.current?.stop();
@@ -168,7 +191,13 @@ export function DeliveryRecoveryConfirmation({
   };
 
   const beginRecovery = () => {
-    if (busy || checkRequired || blocked || submissionRef.current !== null) {
+    if (
+      busy ||
+      checkRequired ||
+      blocked ||
+      confirmBlockedByKey ||
+      submissionRef.current !== null
+    ) {
       return;
     }
     const generation = authStore.getGeneration();
@@ -326,6 +355,9 @@ export function DeliveryRecoveryConfirmation({
           setBlocked(false);
           setFeedback(null);
           setCheckedNotice(true);
+          if (activationKeyRef.current !== null) {
+            setConfirmBlockedByKey(true);
+          }
           restoreConfirmFocus.current = true;
           return;
         }
@@ -443,7 +475,12 @@ export function DeliveryRecoveryConfirmation({
               variant="primary"
               disabled={!saving && (checkRequired || blocked)}
               aria-disabled={
-                saving || exit.closing || checkRequired || blocked || undefined
+                saving ||
+                exit.closing ||
+                checkRequired ||
+                blocked ||
+                confirmBlockedByKey ||
+                undefined
               }
               onClick={beginRecovery}
               progress={{

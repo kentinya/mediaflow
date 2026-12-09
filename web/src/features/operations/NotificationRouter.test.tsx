@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authStore } from "../../shared/api/auth-store";
 import {
@@ -2259,15 +2266,21 @@ describe("[Task65.1] Notification card opening", () => {
     const check = confirmation.getByRole("button", {
       name: "核对当前投递",
     });
-    await userEvent.click(check);
+    // The operator is still holding Enter when the check answers. Focus moves
+    // to confirm, but that same key cannot submit the recovery.
+    fireEvent.keyDown(check, { key: "Enter" });
+    fireEvent.click(check);
     await waitFor(() => expect(confirm).toBeEnabled());
     expect(confirm).toHaveFocus();
     expect(
       await screen.findByText("已核对当前投递", { exact: true }),
     ).toBeVisible();
     expect(confirmation.queryByText("投递状态或租约已变化，未恢复")).toBeNull();
-    // Checking is read-only; only the second explicit confirmation writes.
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(confirm);
     expect(attempts).toBe(1);
+    fireEvent.keyUp(window, { key: "Enter" });
+    await waitFor(() => expect(confirm).not.toHaveAttribute("aria-disabled"));
     await userEvent.click(confirm);
     expect(
       await screen.findByText("已将投递重新入队。", { exact: true }),
