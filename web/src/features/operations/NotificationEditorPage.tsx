@@ -155,6 +155,7 @@ export function NotificationEditorPage() {
   const [testToast, setTestToast] = useState<{
     readonly sequence: number;
     readonly message: string;
+    readonly context: string;
   } | null>(null);
   const [checkRequired, setCheckRequired] = useState(false);
   const [saveReview, setSaveReview] =
@@ -182,7 +183,6 @@ export function NotificationEditorPage() {
   const baselineRef = useRef(baseline);
   const submissionRef = useRef<NotificationSubmission | null>(null);
   const testSubmissionRef = useRef<NotificationSubmission | null>(null);
-  const testButtonRef = useRef<HTMLButtonElement | null>(null);
   const testReadRef = useRef<HTMLButtonElement | null>(null);
   const authGeneration = useAuthGeneration();
   const generationRef = useRef(authGeneration);
@@ -269,6 +269,7 @@ export function NotificationEditorPage() {
   const clearTestResult = () => {
     setTestFeedback(null);
     setTestNotice(null);
+    setTestToast(null);
   };
 
   // The card adopts the definition it read as its baseline. A changed Active
@@ -474,8 +475,7 @@ export function NotificationEditorPage() {
       setShowIssues(false);
       setError(null);
       setSavedNotice(null);
-      setTestFeedback(null);
-      setTestNotice(null);
+      clearTestResult();
       setTestReadRequired(false);
       setCheckRequired(false);
       setDraftNotice(null);
@@ -503,7 +503,11 @@ export function NotificationEditorPage() {
     setForm(next);
     setError(null);
     setSavedNotice(null);
-    clearTestResult();
+    // The signed test belongs to one exact receiver and secret reference;
+    // editing either one clears both its in-card result and the corner notice.
+    if (patch.url !== undefined || patch.secretEnv !== undefined) {
+      clearTestResult();
+    }
   };
 
   const activeTestFeedback =
@@ -668,6 +672,7 @@ export function NotificationEditorPage() {
       baselineRef.current = checked;
       setTestReadRequired(false);
       setTestBaselineAccepted(true);
+      setTestToast(null);
       setTestNotice(
         `已读取最新配置（版本 ${checked.revisionVersion}）。输入已保留，请核对后再决定是否测试或保存。`,
       );
@@ -752,6 +757,7 @@ export function NotificationEditorPage() {
           setTestToast({
             sequence: Date.now(),
             message: feedback.message,
+            context,
           });
           return;
         }
@@ -981,10 +987,10 @@ export function NotificationEditorPage() {
             {editable && (
               <div className="mf-notification-form-test">
                 <Button
-                  ref={testButtonRef}
                   type="button"
                   variant="secondary"
-                  disabled={!canTest || busy}
+                  disabled={!testing && (!canTest || busy)}
+                  aria-disabled={testing || undefined}
                   title={notificationReasonLabel(
                     definition?.actions.test.reason ?? null,
                     "当前不能发送签名测试",
@@ -1343,13 +1349,10 @@ export function NotificationEditorPage() {
         )}
       </NotificationCard>
       <NotificationDiscardConfirmation guard={guard} />
-      {testToast !== null && (
+      {testToast !== null && testToast.context === testContext && (
         <AutomationSuccessToast
           toast={{ sequence: testToast.sequence, message: testToast.message }}
-          onClose={() => {
-            setTestToast(null);
-            testButtonRef.current?.focus({ preventScroll: true });
-          }}
+          onClose={() => setTestToast(null)}
         />
       )}
     </>

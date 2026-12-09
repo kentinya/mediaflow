@@ -3555,6 +3555,28 @@ describe("[Task65.4] Webhook signed test from the inventory", () => {
 });
 
 describe("[Task65.4] Webhook signed test in the create and edit forms", () => {
+  function successfulTest() {
+    return jsonResponse({
+      testId: "test-form-1",
+      testEvidenceId: "evidence-form-1",
+      webhookId: WEBHOOK_ID,
+      revision: {
+        revisionId: ACTIVE_REVISION,
+        version: 3,
+        status: "active",
+      },
+      webhook: webhookDocument(),
+      outcome: "success",
+      category: "http_204",
+      responseStatus: 204,
+      message: "the Webhook endpoint returned HTTP 204",
+      durableState: "no_delivery_created_no_configuration_change",
+      sideEffects: "none",
+      retrySafe: true,
+      nextAction: "no further action required",
+    });
+  }
+
   it("reads the latest configuration once after a refused test and keeps the input", async () => {
     let definitionReads = 0;
     const { calls } = recordingFetch((call) => {
@@ -3666,6 +3688,78 @@ describe("[Task65.4] Webhook signed test in the create and edit forms", () => {
       "https://example.invalid/hooks/kept",
     );
     expect(reopened.getByText(/已恢复上次未保存的输入/)).toBeVisible();
+    expect(testWrites).toBe(1);
+  });
+
+  it("clears the passing result and its corner notice when the receiver changes", async () => {
+    recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`
+      ) {
+        return successfulTest();
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
+    expect(await view.findByText("✓ 已通过")).toBeVisible();
+    expect(
+      await screen.findByText(/签名测试通过：接收端返回 HTTP 204/),
+    ).toBeVisible();
+
+    const address = view.getByLabelText("HTTPS 接收地址");
+    await userEvent.clear(address);
+    await userEvent.type(address, "https://example.invalid/hooks/new-target");
+    expect(view.queryByText("✓ 已通过")).toBeNull();
+    expect(screen.queryByText(/签名测试通过：接收端返回 HTTP 204/)).toBeNull();
+    expect(address).toHaveFocus();
+  });
+
+  it("keeps the keyboard focus on a slow test button and sends once", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const held = heldResponse();
+    let testWrites = 0;
+    recordingFetch(async (call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`
+      ) {
+        testWrites += 1;
+        await held.gate;
+        return successfulTest();
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    const testButton = await view.findByRole("button", {
+      name: "发送签名测试",
+    });
+    testButton.focus();
+    await userEvent.keyboard("{Enter}");
+    // The in-flight command must not disable its own trigger: the keyboard
+    // stays on it through the silent half second and the painted progress.
+    expect(testButton).toHaveFocus();
+    expect(testButton).toHaveAttribute("aria-disabled", "true");
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    const progress = await view.findByRole("button", { name: "发送中" });
+    expect(progress).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(testWrites).toBe(1);
+    held.release();
+    await act(() => vi.advanceTimersByTimeAsync(2_100));
+    expect(await view.findByText("✓ 已通过")).toBeVisible();
+    expect(testButton).toHaveFocus();
     expect(testWrites).toBe(1);
   });
 });

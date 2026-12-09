@@ -11567,12 +11567,19 @@ for (const { scheme, viewport } of [
     const row = webhookRow(page, target);
     await expect(row).toBeVisible();
     await expect(row).toContainText(endpoint);
-    // This Task's five in-line entries sit in the row's one action column:
-    // view, edit, copy, the state toggle and delete. The design's sixth entry
-    // (发送测试) belongs to the later signature-test Task and is not added here.
+    // The design's six in-line entries sit in the row's one action column in
+    // this exact order: view, edit, signed test, copy, the state toggle and
+    // delete. The signed test is a row command, not a definition-card bypass.
     const group = row.getByRole("group", { name: `${target} 的操作` });
-    const entries = await group.locator("a, button").count();
-    expect(entries).toBe(5);
+    await expect(group.locator("a, button")).toHaveCount(6);
+    expect(await group.locator("a, button").allTextContents()).toEqual([
+      "查看定义",
+      "编辑定义",
+      "发送测试",
+      "复制",
+      "停用",
+      "删除",
+    ]);
     // The design's toggle card is just the identity, its one-line address and
     // the two actions; no extra explanation is added above those fixed buttons.
     await group.getByRole("button", { name: "停用", exact: true }).click();

@@ -145,6 +145,7 @@ export function NotificationNewPage() {
   const [testToast, setTestToast] = useState<{
     readonly sequence: number;
     readonly message: string;
+    readonly context: string;
   } | null>(null);
   const [checkRequired, setCheckRequired] = useState(false);
   const [saveReview, setSaveReview] =
@@ -169,7 +170,6 @@ export function NotificationNewPage() {
 
   const submissionRef = useRef<NotificationSubmission | null>(null);
   const testSubmissionRef = useRef<NotificationSubmission | null>(null);
-  const testButtonRef = useRef<HTMLButtonElement | null>(null);
   const testReadRef = useRef<HTMLButtonElement | null>(null);
   const authGeneration = useAuthGeneration();
   const generationRef = useRef(authGeneration);
@@ -463,6 +463,7 @@ export function NotificationNewPage() {
       setCheckAfterSignIn(false);
       setCheckRequired(false);
       setTestReadRequired(false);
+      setTestToast(null);
       setSaveReview(null);
       setError(null);
     } catch {
@@ -510,6 +511,7 @@ export function NotificationNewPage() {
       setReviewed(latest.activeConfiguration);
       setTestReadRequired(false);
       setCheckRequired(false);
+      setTestToast(null);
       setTestNotice(
         `已读取最新配置（版本 ${latest.activeConfiguration.version}）。输入已保留，请核对后再决定是否测试或保存。`,
       );
@@ -605,7 +607,11 @@ export function NotificationNewPage() {
           const feedback = webhookTestFeedback(result.model);
           setTestFeedback({ context, feedback });
           setTestReadRequired(false);
-          setTestToast({ sequence: Date.now(), message: feedback.message });
+          setTestToast({
+            sequence: Date.now(),
+            message: feedback.message,
+            context,
+          });
           return;
         }
         const refusal = webhookTestReplyFailure(result.status, result.code);
@@ -768,6 +774,7 @@ export function NotificationNewPage() {
         if (result.status === 409) {
           setTestFeedback(null);
           setTestNotice(null);
+          setTestToast(null);
           setCheckRequired(true);
           setSaveReview(notificationSaveConflictFeedback);
           return;
@@ -818,19 +825,20 @@ export function NotificationNewPage() {
             {createReady && (
               <div className="mf-notification-form-test">
                 <Button
-                  ref={testButtonRef}
                   type="button"
                   variant="secondary"
                   disabled={
-                    busy ||
-                    testReadRequired ||
-                    checkRequired ||
-                    saveFieldIssue !== null ||
-                    issues.length > 0 ||
-                    identifier.length === 0 ||
-                    revisionId === null ||
-                    revisionVersion === null
+                    !testing &&
+                    (busy ||
+                      testReadRequired ||
+                      checkRequired ||
+                      saveFieldIssue !== null ||
+                      issues.length > 0 ||
+                      identifier.length === 0 ||
+                      revisionId === null ||
+                      revisionVersion === null)
                   }
+                  aria-disabled={testing || undefined}
                   onClick={submitTest}
                   progress={{
                     shown: testProgress,
@@ -1059,6 +1067,7 @@ export function NotificationNewPage() {
                   ) {
                     setTestFeedback(null);
                     setTestNotice(null);
+                    setTestToast(null);
                   }
                 }}
                 onIdentifier={(value) => {
@@ -1066,6 +1075,7 @@ export function NotificationNewPage() {
                   setIdRefusal(null);
                   setTestFeedback(null);
                   setTestNotice(null);
+                  setTestToast(null);
                   setError(null);
                 }}
                 onTouched={(field) => markTouched(field)}
@@ -1101,13 +1111,10 @@ export function NotificationNewPage() {
         )}
       </NotificationCard>
       <NotificationDiscardConfirmation guard={guard} />
-      {testToast !== null && (
+      {testToast !== null && testToast.context === testContext && (
         <AutomationSuccessToast
           toast={{ sequence: testToast.sequence, message: testToast.message }}
-          onClose={() => {
-            setTestToast(null);
-            testButtonRef.current?.focus({ preventScroll: true });
-          }}
+          onClose={() => setTestToast(null)}
         />
       )}
     </>
