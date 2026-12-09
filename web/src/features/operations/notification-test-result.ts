@@ -10,6 +10,13 @@
 
 import type { WebhookTestResultModel } from "../../entities/operations/notification";
 
+/** The fixed short statement of a successful test in the inventory. */
+export const NOTIFICATION_LIST_TEST_SUCCESS_MESSAGE = "测试发送成功。";
+
+/** The fixed short statement of a successful test in a form card. */
+export const NOTIFICATION_FORM_TEST_SUCCESS_MESSAGE =
+  "签名测试通过。未发布配置，也未创建投递。";
+
 /** No confirmed result: the signed request may already have reached the receiver. */
 export const NOTIFICATION_TEST_UNKNOWN_MESSAGE =
   "测试结果未知。签名请求可能已发送，请先核对接收端，再决定是否重测。不会自动重发。";

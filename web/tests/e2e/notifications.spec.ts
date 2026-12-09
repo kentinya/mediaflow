@@ -303,9 +303,7 @@ test("the row sends exactly one bound test and never touches deliveries", async 
     .getByRole("button", { name: "发送测试", exact: true })
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(
-    page.getByText(/签名测试通过：接收端返回 HTTP 204/),
-  ).toBeVisible();
+  await expect(page.getByText("测试发送成功。", { exact: true })).toBeVisible();
 
   const evidence = await notificationsEvidence(page);
   const tests = evidence.items.filter(

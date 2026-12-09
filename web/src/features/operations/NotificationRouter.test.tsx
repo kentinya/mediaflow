@@ -3394,9 +3394,7 @@ describe("[Task65.4] Webhook signed test from the inventory", () => {
       expectedRevisionId: ACTIVE_REVISION,
       expectedVersion: 3,
     });
-    expect(
-      await screen.findByText(/签名测试通过：接收端返回 HTTP 204/),
-    ).toBeVisible();
+    expect(await screen.findByText("测试发送成功。")).toBeVisible();
     expect(inventoryRead).toBeGreaterThan(1);
     // No configuration publication, delivery or receipt read belongs here.
     expect(
@@ -3411,6 +3409,12 @@ describe("[Task65.4] Webhook signed test from the inventory", () => {
         call.url.startsWith("/api/system/settings/reconcile"),
       ),
     ).toEqual([]);
+
+    // Opening the next card dismisses the list's old short notice.
+    await userEvent.click(within(row).getByRole("link", { name: "编辑定义" }));
+    await waitFor(() =>
+      expect(screen.queryByText("测试发送成功。")).toBeNull(),
+    );
   });
 
   it("states the receiver's HTTP refusal as a sent request", async () => {
@@ -3710,14 +3714,16 @@ describe("[Task65.4] Webhook signed test in the create and edit forms", () => {
     await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
     expect(await view.findByText("✓ 已通过")).toBeVisible();
     expect(
-      await screen.findByText(/签名测试通过：接收端返回 HTTP 204/),
+      await screen.findByText("签名测试通过。未发布配置，也未创建投递。"),
     ).toBeVisible();
 
     const address = view.getByLabelText("HTTPS 接收地址");
     await userEvent.clear(address);
     await userEvent.type(address, "https://example.invalid/hooks/new-target");
     expect(view.queryByText("✓ 已通过")).toBeNull();
-    expect(screen.queryByText(/签名测试通过：接收端返回 HTTP 204/)).toBeNull();
+    expect(
+      screen.queryByText("签名测试通过。未发布配置，也未创建投递。"),
+    ).toBeNull();
     expect(address).toHaveFocus();
   });
 
@@ -3761,5 +3767,52 @@ describe("[Task65.4] Webhook signed test in the create and edit forms", () => {
     expect(await view.findByText("✓ 已通过")).toBeVisible();
     expect(testButton).toHaveFocus();
     expect(testWrites).toBe(1);
+  });
+
+  it("clears the previous success before a second delayed test", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const held = heldResponse();
+    let testWrites = 0;
+    recordingFetch(async (call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`
+      ) {
+        testWrites += 1;
+        if (testWrites === 1) return successfulTest();
+        await held.gate;
+        return successfulTest();
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
+    expect(await view.findByText("✓ 已通过")).toBeVisible();
+    expect(
+      await screen.findByText("签名测试通过。未发布配置，也未创建投递。"),
+    ).toBeVisible();
+
+    const second = view.getByRole("button", { name: "发送签名测试" });
+    await userEvent.click(second);
+    // The new request starts with no old result or old corner notice.
+    expect(view.queryByText("✓ 已通过")).toBeNull();
+    expect(
+      screen.queryByText("签名测试通过。未发布配置，也未创建投递。"),
+    ).toBeNull();
+    expect(second).toHaveFocus();
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(view.getByRole("button", { name: "发送中" })).toHaveFocus();
+    held.release();
+    await act(() => vi.advanceTimersByTimeAsync(2_100));
+    expect(await view.findByText("✓ 已通过")).toBeVisible();
+    expect(
+      screen.getByText("签名测试通过。未发布配置，也未创建投递。"),
+    ).toBeVisible();
+    expect(testWrites).toBe(2);
   });
 });

@@ -98,11 +98,12 @@ import {
 } from "./notification-form-result";
 import { authStore } from "../../shared/api/auth-store";
 import {
+  NOTIFICATION_FORM_TEST_SUCCESS_MESSAGE,
   webhookTestFeedback,
   webhookTestReplyFailure,
   type NotificationTestFeedback,
 } from "./notification-test-result";
-import { AutomationSuccessToast } from "./AutomationSuccessToast";
+import { NotificationShortNotice } from "./NotificationShortNotice";
 
 const INITIAL_FORM: WebhookFormValues = {
   url: "",
@@ -532,6 +533,12 @@ export function NotificationNewPage() {
    * refused baseline asks for one explicit read. Eight seconds without a
    * confirmed answer closes the card as unknown and retains the input.
    */
+  useEffect(() => {
+    if (testToast === null) return;
+    const timer = window.setTimeout(() => setTestToast(null), 4_000);
+    return () => window.clearTimeout(timer);
+  }, [testToast]);
+
   const submitTest = () => {
     if (
       busy ||
@@ -554,6 +561,7 @@ export function NotificationNewPage() {
     }
     setTestFeedback(null);
     setTestNotice(null);
+    setTestToast(null);
     setError(null);
     const submittedRevisionId = revisionId;
     const submittedVersion = revisionVersion;
@@ -609,7 +617,7 @@ export function NotificationNewPage() {
           setTestReadRequired(false);
           setTestToast({
             sequence: Date.now(),
-            message: feedback.message,
+            message: NOTIFICATION_FORM_TEST_SUCCESS_MESSAGE,
             context,
           });
           return;
@@ -1112,10 +1120,7 @@ export function NotificationNewPage() {
       </NotificationCard>
       <NotificationDiscardConfirmation guard={guard} />
       {testToast !== null && testToast.context === testContext && (
-        <AutomationSuccessToast
-          toast={{ sequence: testToast.sequence, message: testToast.message }}
-          onClose={() => setTestToast(null)}
-        />
+        <NotificationShortNotice message={testToast.message} tone="status" />
       )}
     </>
   );

@@ -56,6 +56,7 @@ import {
 import { usePrincipalIdentity } from "./principal-identity-query";
 import { newRequestId } from "../../shared/api/request-id";
 import {
+  NOTIFICATION_LIST_TEST_SUCCESS_MESSAGE,
   webhookTestFeedback,
   webhookTestReplyFailure,
 } from "./notification-test-result";
@@ -356,7 +357,10 @@ export function NotificationActionConfirmation({
               kind: "tested",
               webhookId: target.webhookId,
               tone: feedback.tone === "success" ? "success" : "error",
-              message: feedback.message,
+              message:
+                feedback.tone === "success"
+                  ? NOTIFICATION_LIST_TEST_SUCCESS_MESSAGE
+                  : feedback.message,
               signIn: false,
             });
             return;

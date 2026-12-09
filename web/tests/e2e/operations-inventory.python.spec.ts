@@ -11762,9 +11762,7 @@ test("[Task65.4] the row sends one version-bound signed test and changes no deli
     .getByRole("button", { name: "发送测试", exact: true })
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(
-    page.getByText(/签名测试通过：接收端返回 HTTP 204/),
-  ).toBeVisible();
+  await expect(page.getByText("测试发送成功。", { exact: true })).toBeVisible();
 
   // The controlled receiver holds exactly one probe. Its URL, HMAC signature,
   // timestamp and body all identify the one explicit test and its definition.
@@ -11978,4 +11976,80 @@ test("[Task65.4] the create form tests the current input against the seen Active
     await discard.getByRole("button", { name: "放弃并关闭" }).click();
   }
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("[Task65.4] test feedback uses the fixed short notices and clears before the next test", async ({
+  page,
+  request,
+}) => {
+  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
+  const inventory = (await (
+    await request.get(`${BASE}/api/operations/notifications/webhooks`, {
+      headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+    })
+  ).json()) as {
+    readonly items: readonly { readonly id: string; readonly url: string }[];
+  };
+  const targetUrl = inventory.items.find(
+    (item) => item.id === "operations-webhook",
+  )!.url;
+  await connect(page, ADMIN_TOKEN);
+  await enterWebhooks(page);
+  const row = webhookRow(page, "operations-webhook");
+  await row.getByRole("button", { name: "发送测试", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "发送测试 operations-webhook" })
+    .getByRole("button", { name: "发送测试", exact: true })
+    .click();
+  await expect(page.getByText("测试发送成功。", { exact: true })).toBeVisible();
+
+  // Opening the editor keeps the list mounted but dismisses its old notice.
+  await row.getByRole("link", { name: "编辑定义", exact: true }).click();
+  const form = page.getByRole("dialog", {
+    name: "编辑 Webhook operations-webhook",
+  });
+  await expect(form).toBeVisible();
+  await expect(page.getByText("测试发送成功。", { exact: true })).toHaveCount(
+    0,
+  );
+
+  const trigger = form.getByRole("button", { name: "发送签名测试" });
+  await trigger.click();
+  await expect(form.getByText("✓ 已通过")).toBeVisible();
+  await expect(
+    page.getByText("签名测试通过。未发布配置，也未创建投递。", { exact: true }),
+  ).toBeVisible();
+
+  // A second explicit test starts from no old result. Its delayed response
+  // leaves only this request's progress and, once settled, its own result.
+  await page.route(
+    "**/api/operations/notifications/webhooks/operations-webhook/test",
+    async (route) => {
+      const response = await route.fetch();
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      await route.fulfill({ response });
+    },
+  );
+  await trigger.click();
+  await expect(
+    page.getByText("签名测试通过。未发布配置，也未创建投递。", { exact: true }),
+  ).toHaveCount(0);
+  await expect(form.getByText("✓ 已通过")).toHaveCount(0);
+  const progress = form.getByRole("button", { name: "发送中" });
+  await expect(progress).toBeVisible();
+  await expect(progress).toBeFocused();
+  await expect(
+    page.getByText("签名测试通过。未发布配置，也未创建投递。", { exact: true }),
+  ).toBeVisible();
+  await expect(form.getByText("✓ 已通过")).toBeVisible();
+  const sent = (await (
+    await request.get(`${BASE}/__harness__/webhook-requests`)
+  ).json()) as {
+    readonly requests: readonly { readonly url: string }[];
+  };
+  expect(sent.requests.map((probe) => probe.url)).toEqual([
+    targetUrl,
+    targetUrl,
+    targetUrl,
+  ]);
 });

@@ -14,7 +14,6 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
@@ -57,6 +56,7 @@ import {
 import { NOTIFICATION_TIMEOUT_MESSAGE } from "./notification-submission";
 import { NOTIFICATION_TEST_UNKNOWN_MESSAGE } from "./notification-test-result";
 import { AutomationSuccessToast } from "./AutomationSuccessToast";
+import { NotificationShortNotice } from "./NotificationShortNotice";
 import { useNotificationFormSignIn } from "./notification-form-sign-in";
 import { authStore } from "../../shared/api/auth-store";
 
@@ -227,41 +227,14 @@ export function NotificationListPage() {
   }, [router, toast]);
 
   const notice =
-    actionNotice !== null
-      ? createPortal(
-          <div className="mf-storage-success-feedback mf-notification-outcome">
-            <div
-              className={`mf-storage-success-toast mf-notification-outcome-${actionNotice.tone}`}
-              role={actionNotice.tone === "error" ? "alert" : "status"}
-            >
-              {actionNotice.tone !== "warning" && (
-                <span aria-hidden="true">
-                  {actionNotice.tone === "status" ? "✓" : "×"}
-                </span>
-              )}
-              <span>{actionNotice.message}</span>
-            </div>
-          </div>,
-          document.body,
-        )
-      : toast === null
-        ? null
-        : createPortal(
-            <div className="mf-storage-success-feedback mf-notification-outcome">
-              <div
-                className={`mf-storage-success-toast mf-notification-outcome-${toast.tone}`}
-                role={toast.tone === "error" ? "alert" : "status"}
-              >
-                {toast.tone !== "warning" && (
-                  <span aria-hidden="true">
-                    {toast.tone === "status" ? "✓" : "×"}
-                  </span>
-                )}
-                <span>{toast.message}</span>
-              </div>
-            </div>,
-            document.body,
-          );
+    actionNotice !== null ? (
+      <NotificationShortNotice
+        message={actionNotice.message}
+        tone={actionNotice.tone}
+      />
+    ) : toast !== null ? (
+      <NotificationShortNotice message={toast.message} tone={toast.tone} />
+    ) : null;
 
   useEffect(() => {
     if (actionNotice === null) return;
@@ -321,6 +294,12 @@ export function NotificationListPage() {
       ?.focus({ preventScroll: true });
   }, [focusAfterRead, livePage, query.isFetching]);
   /* eslint-enable react-hooks/set-state-in-effect */
+
+  /** Opening the next card dismisses the list's short notice. */
+  const dismissNotice = () => {
+    setActionNotice(null);
+    setTestFailure(null);
+  };
 
   const settleAction = (result: NotificationListActionResult) => {
     const settledTarget = actionTarget;
@@ -504,6 +483,7 @@ export function NotificationListPage() {
                   className="mf-button mf-button-primary mf-card-opening-invoker"
                   id="notification-create-entry"
                   to="/operations/notifications/webhooks/new"
+                  onClick={dismissNotice}
                 >
                   新建 Webhook
                 </Link>
@@ -561,7 +541,7 @@ export function NotificationListPage() {
                       actionBaseline !== undefined;
                     const openAction = (action: NotificationListActionKind) => {
                       if (!actionable || actionBaseline === null) return;
-                      setTestFailure(null);
+                      dismissNotice();
                       actionRowIndex.current = rowIndex;
                       setActionTarget({
                         action,
@@ -638,6 +618,7 @@ export function NotificationListPage() {
                               id={`notification-view-${document.id}`}
                               to="/operations/notifications/webhooks/$webhookId"
                               params={{ webhookId: document.id }}
+                              onClick={dismissNotice}
                             >
                               查看定义
                             </Link>
@@ -647,6 +628,7 @@ export function NotificationListPage() {
                                 id={`notification-edit-${document.id}`}
                                 to="/operations/notifications/editor/$webhookId"
                                 params={{ webhookId: document.id }}
+                                onClick={dismissNotice}
                               >
                                 编辑定义
                               </Link>
@@ -695,6 +677,7 @@ export function NotificationListPage() {
                                 id={`notification-copy-${document.id}`}
                                 to="/operations/notifications/copy/$webhookId"
                                 params={{ webhookId: document.id }}
+                                onClick={dismissNotice}
                               >
                                 复制
                               </Link>
