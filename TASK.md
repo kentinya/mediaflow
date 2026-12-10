@@ -1,6 +1,6 @@
 # Task PATCH-20261210-1 — 通知页详情卡、失败反馈与开卡过渡修复
 
-Next Action: Developer 修正恢复过期租约过渡中的文字重叠，补齐逐帧验证后交 B 复验。
+Next Action: Developer 修正恢复过期租约过渡中的近空白和文字重影，补齐逐帧验证后交 B 复验。
 
 用户已授权激活本 Task。按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 Slice 65 的已接受合同和固定离线稿作为引用。
@@ -117,25 +117,24 @@ npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-in
 ### B 复验 — FIX REQUIRED
 
 ```text
-Reviewed: 979041a78d5c5f6bb6155a0d0e1d344122847026..dba73851386ace7e91c96032cf8968500a625304
+Reviewed: 979041a78d5c5f6bb6155a0d0e1d344122847026..71b6d815ecb5091bfb5bfdd40ff623cd170f5194
 Decision: FIX REQUIRED
 Next: SAME TASK FIX LOOP
 ```
 
-**P1 — 「查看投递」到「恢复过期租约」的标题和正文在过渡中重叠。**
-正常播放约 100–150 ms 时，两层文字在同一位置同时可见。1280×720 浅色和
-390×520 深色的连续帧中，「查看投递」叠在「恢复过期租约」上，事件状态也叠在
-投递标识上。其余两组主题和视口的定点截图复现同一问题。
-保持一个连续收缩的卡框，让旧内容平顺退出，再接入新内容。
-逐帧核对标题、正文和底栏，覆盖重叠和内容近乎空白两种情况，保留显式确认和减动效。
+**P1 — 「查看投递」到「恢复过期租约」的内容交接出现近空白和文字重影。**
+正常播放约 150 ms 时，标题旧层不透明度约 12%，新层约 7%，两层文字仍在同一位置。
+约 167 ms 时只剩约 19% 不透明度的新内容。1280×720、390×520 的深浅主题均复现。
+让单一卡框继续收缩，把旧内容与确认内容的交接对齐到同一帧，每个位置只显示一套可读文字。
+逐帧核对标题、正文和底栏。现有断言仅在新层不透明度为零时检查是否近空白，
+需覆盖新旧内容均已变淡的交接帧。
 
-两张只读卡已按内容定高，桌面实测正文到页脚约 14 px。窄窗和矮窗的详情、诊断及只读
-回归通过。1280×380 和 390×520 的深浅主题逐帧核对加载标记及失败内容，未见裁切。
-恢复过渡只显示一层卡框和遮罩，按住 Enter 开卡发出零写请求，取消后回原筛选及入口焦点。
+两张只读卡和矮窗开卡回归通过。恢复过渡保持单遮罩，按住 Enter 开卡发出零恢复写请求，
+取消后回到原筛选及入口焦点。原生专项中的减动效和重新入队检查通过。
 
 生产构建、类型、ESLint、Prettier、定向 Vitest 124 项及通知与存储 Playwright 76 项通过。
-原生 Playwright 合跑已通过 46 项，含两个修复专项、详情卡和真实租约恢复。
-确认视觉阻塞后中止合跑，余下门禁待修正后复验。
-证据位于 Git common dir 下的 `validation-evidence/dba73851386ace7e91c96032cf8968500a625304/patch-20261210-1-b/`。
-正常播放见 `live-1280x720-light-08.png`、`live-390x520-dark-08.png` 和 `recovery-live.log`。
+原生 Playwright 合跑通过 35 项，含两个修复专项、详情卡和真实租约恢复。
+确认视觉阻塞后中止合跑，余下门禁待复验。
+证据位于 Git common dir 下的 `validation-evidence/71b6d815ecb5091bfb5bfdd40ff623cd170f5194/patch-20261210-1-b/`。
+正常播放见 `live-1280x720-light-10.png`、`live-390x520-dark-10.png` 和 `recovery-live.log`。
 其余见 `recovery-frames.log`、`layout-opening.log`、`compare-reference.log`、`compare-failures.log` 和 `native.log`。
