@@ -37,10 +37,7 @@ import {
   prefersReducedMotion,
   type ModalCardBox,
 } from "../../shared/ui/modal-card";
-import {
-  CARD_OPENING_EASING,
-  CARD_OPENING_HANDOFF_MS,
-} from "../../shared/ui/card-opening";
+import { CARD_OPENING_HANDOFF_MS } from "../../shared/ui/card-opening";
 import {
   deliveryLatestResultLabel,
   deliveryStatusLabel,
@@ -239,12 +236,13 @@ function RecoveryContentExit({
     const animation = card.animate(
       [
         { opacity: 1, offset: 0 },
-        { opacity: 1, offset: 0.35 },
+        { opacity: 1, offset: 0.29 },
+        { opacity: 0, offset: 0.57 },
         { opacity: 0, offset: 1 },
       ],
       {
         duration: CARD_OPENING_HANDOFF_MS,
-        easing: CARD_OPENING_EASING,
+        easing: "linear",
         fill: "forwards",
       },
     );

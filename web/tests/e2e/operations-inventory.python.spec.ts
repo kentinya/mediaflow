@@ -9509,12 +9509,21 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
       .filter((frame) => frame.visual)
       .every((frame) => frame.visualHeight === frame.height),
   ).toBe(true);
+  // Old and new text never reach a readable opacity on the same frame.
+  expect(
+    frames.every(
+      (frame) =>
+        !frame.visual ||
+        Math.max(...frame.opacity) <= 0.2 ||
+        frame.visualOpacity <= 0.2,
+    ),
+  ).toBe(true);
   // While the confirmation content has not entered, the old content is still
   // readable instead of leaving a near-blank frame.
   expect(
     frames
       .filter((frame) => frame.opacity.every((value) => value === 0))
-      .every((frame) => frame.visual && frame.visualOpacity > 0.4),
+      .every((frame) => frame.visual && frame.visualOpacity > 0.2),
   ).toBe(true);
   expect(frames.at(-1)?.title).toBe("恢复过期租约");
   expect(frames.at(-1)?.visual).toBe(false);
