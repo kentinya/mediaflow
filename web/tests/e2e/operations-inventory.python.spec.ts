@@ -8227,6 +8227,9 @@ test("[Task65.1] a slow and a failed definition read show the same close-only ca
 test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reason inside the card", async ({
   page,
 }, testInfo) => {
+  // The short window is the smallest accepted card height: the loading label
+  // must keep its full original band through the handoff.
+  await page.setViewportSize({ width: 1280, height: 380 });
   const detailPath =
     "/api/operations/notifications/webhooks/operations-webhook";
   let releaseDetail!: () => void;
@@ -8363,6 +8366,18 @@ test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reaso
   expect(frames.at(-1)?.footerIn).toBe(true);
   expect(frames.at(-1)?.markInside).toBe(true);
   expect(frames.at(-1)?.height).toBe(settledHeight);
+  // The read card follows its real content instead of filling the viewport.
+  const contentGap = await card.evaluate((node) => {
+    const footer = node.querySelector("footer");
+    const content = node.querySelector(".mf-notification-card-scroll");
+    const last = content?.lastElementChild;
+    if (footer === null || content === null || last == null) return null;
+    return Math.round(
+      footer.getBoundingClientRect().top - last.getBoundingClientRect().bottom,
+    );
+  });
+  expect(contentGap).not.toBeNull();
+  expect(contentGap ?? 99).toBeLessThan(30);
   await card.getByRole("button", { name: "关闭", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -9362,6 +9377,8 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
       focused: boolean;
       opacity: number[];
       visual: boolean;
+      visualHeight: number | null;
+      visualOpacity: number;
       anims: number[];
     };
     const frames: Frame[] = [];
@@ -9373,10 +9390,10 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
       const card = document.querySelector<HTMLElement>(
         ".mf-modal-layer:not([hidden]) .mf-modal-card",
       );
-      const visual =
-        document.querySelector<HTMLElement>(
-          ".mf-modal-visual-exit .mf-modal-card",
-        ) !== null;
+      const visualCard = document.querySelector<HTMLElement>(
+        ".mf-modal-visual-exit .mf-modal-card",
+      );
+      const visual = visualCard !== null;
       const backdrops = [
         ...document.querySelectorAll<HTMLElement>(".mf-modal-backdrop"),
       ].filter((node) => {
@@ -9403,6 +9420,14 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
             )
           : [1, 1, 1],
         visual,
+        visualHeight:
+          visualCard === null
+            ? null
+            : Math.round(visualCard.getBoundingClientRect().height),
+        visualOpacity:
+          visualCard === null
+            ? 1
+            : Number.parseFloat(getComputedStyle(visualCard).opacity),
         anims:
           card
             ?.getAnimations()
@@ -9439,6 +9464,8 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
             focused: boolean;
             opacity: number[];
             visual: boolean;
+            visualHeight: number | null;
+            visualOpacity: number;
             anims: number[];
           }[];
         }
@@ -9474,6 +9501,20 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
         frame.opacity.length === 3 &&
         frame.opacity.every((value) => value > 0 && value < 1),
     ),
+  ).toBe(true);
+  // The old content lives inside the one shrinking frame, so both boxes are
+  // identical whenever the display-only layer is visible.
+  expect(
+    frames
+      .filter((frame) => frame.visual)
+      .every((frame) => frame.visualHeight === frame.height),
+  ).toBe(true);
+  // While the confirmation content has not entered, the old content is still
+  // readable instead of leaving a near-blank frame.
+  expect(
+    frames
+      .filter((frame) => frame.opacity.every((value) => value === 0))
+      .every((frame) => frame.visual && frame.visualOpacity > 0.4),
   ).toBe(true);
   expect(frames.at(-1)?.title).toBe("恢复过期租约");
   expect(frames.at(-1)?.visual).toBe(false);
@@ -9946,6 +9987,26 @@ test("[Task65.1] the two read-only cards keep the design's identity row, fact co
     });
     expect(firstScreen).not.toBeNull();
     expect(firstScreen?.scrolled).toBe(false);
+    const definitionLayout = await view.evaluate((card) => {
+      const reading = card.querySelector(".mf-notification-card-scroll");
+      const footer = card.querySelector("footer");
+      const last = reading?.lastElementChild;
+      if (reading === null || footer === null || last == null) {
+        return null;
+      }
+      return {
+        gap: Math.round(
+          footer.getBoundingClientRect().top -
+            last.getBoundingClientRect().bottom,
+        ),
+        height: Math.round(card.getBoundingClientRect().height),
+      };
+    });
+    expect(definitionLayout).not.toBeNull();
+    expect(definitionLayout?.gap ?? 99).toBeLessThan(30);
+    expect(definitionLayout?.height ?? 9999).toBeLessThanOrEqual(
+      Math.ceil(viewport.height * 0.88),
+    );
     // The identity row and the first four facts stay inside the visible reading
     // column at both viewports; the design's 390x520 shot reaches the
     // diagnostics summary too, so that entry is checked there.
@@ -10072,6 +10133,26 @@ test("[Task65.1] the two read-only cards keep the design's identity row, fact co
       return reading === null ? null : reading.scrollTop;
     });
     expect(deliveryStart).toBe(0);
+    const deliveryLayout = await delivery.evaluate((card) => {
+      const reading = card.querySelector(".mf-notification-card-scroll");
+      const footer = card.querySelector("footer");
+      const last = reading?.lastElementChild;
+      if (reading === null || footer === null || last == null) {
+        return null;
+      }
+      return {
+        gap: Math.round(
+          footer.getBoundingClientRect().top -
+            last.getBoundingClientRect().bottom,
+        ),
+        height: Math.round(card.getBoundingClientRect().height),
+      };
+    });
+    expect(deliveryLayout).not.toBeNull();
+    expect(deliveryLayout?.gap ?? 99).toBeLessThan(30);
+    expect(deliveryLayout?.height ?? 9999).toBeLessThanOrEqual(
+      Math.ceil(viewport.height * 0.88),
+    );
     // The design's first screen reaches the update time without scrolling this
     // reading column: the fact order is webhook, delivery identity, update time.
     const updateTimeVisible = await delivery.evaluate((card) => {

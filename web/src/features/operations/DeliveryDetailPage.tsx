@@ -14,8 +14,7 @@
  * read fails; the list then labels its retained rows as not current.
  */
 
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useLayoutEffect, useState } from "react";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
@@ -182,6 +181,7 @@ function recoveryAction(
 /** A display-only copy of the detail card as it was before the switch. */
 function cloneNotificationCard(card: HTMLElement): HTMLElement {
   const clone = card.cloneNode(true) as HTMLElement;
+  clone.className = "mf-modal-card mf-card-content-exit";
   clone.removeAttribute("id");
   for (const node of clone.querySelectorAll<HTMLElement>("[id]")) {
     node.removeAttribute("id");
@@ -209,67 +209,38 @@ function cloneNotificationCard(card: HTMLElement): HTMLElement {
   return clone;
 }
 
-/** The exiting detail card, painted above the confirmation until it lands. */
-function RecoveryCardVisualExit({
+/**
+ * The old detail content, painted inside the shrinking confirmation frame.
+ *
+ * It has no card chrome of its own: the confirmation is the one visible frame,
+ * so no second outline or independently scaled box can appear. The content
+ * stays readable until the new title, body and footer have entered.
+ */
+function RecoveryContentExit({
   card,
-  fromBox,
-  targetBox,
   onDone,
 }: {
   readonly card: HTMLElement;
-  readonly fromBox: ModalCardBox;
-  readonly targetBox: ModalCardBox;
   readonly onDone: () => void;
 }) {
-  const hostRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
-    const host = hostRef.current;
-    if (host === null) return undefined;
-    Object.assign(card.style, {
-      position: "fixed",
-      left: `${fromBox.left}px`,
-      top: `${fromBox.top}px`,
-      width: `${fromBox.width}px`,
-      height: `${fromBox.height}px`,
-      margin: "0",
-      zIndex: "96",
-      pointerEvents: "none",
-    });
+    const target = document.querySelector<HTMLElement>(
+      ".mf-modal-layer:not([hidden]) .mf-modal-card",
+    );
+    if (target === null) {
+      onDone();
+      return undefined;
+    }
+    const host = document.createElement("div");
+    host.className = "mf-modal-visual-exit";
+    host.setAttribute("aria-hidden", "true");
     host.appendChild(card);
+    target.appendChild(host);
     const animation = card.animate(
       [
-        {
-          left: `${fromBox.left}px`,
-          top: `${fromBox.top}px`,
-          width: `${fromBox.width}px`,
-          height: `${fromBox.height}px`,
-          opacity: 1,
-          offset: 0,
-        },
-        {
-          left: `${fromBox.left}px`,
-          top: `${fromBox.top}px`,
-          width: `${fromBox.width}px`,
-          height: `${fromBox.height}px`,
-          opacity: 1,
-          offset: 0.15,
-        },
-        {
-          left: `${targetBox.left}px`,
-          top: `${targetBox.top}px`,
-          width: `${targetBox.width}px`,
-          height: `${targetBox.height}px`,
-          opacity: 0,
-          offset: 0.7,
-        },
-        {
-          left: `${targetBox.left}px`,
-          top: `${targetBox.top}px`,
-          width: `${targetBox.width}px`,
-          height: `${targetBox.height}px`,
-          opacity: 0,
-          offset: 1,
-        },
+        { opacity: 1, offset: 0 },
+        { opacity: 1, offset: 0.35 },
+        { opacity: 0, offset: 1 },
       ],
       {
         duration: CARD_OPENING_HANDOFF_MS,
@@ -289,13 +260,10 @@ function RecoveryCardVisualExit({
     return () => {
       cancelled = true;
       animation.cancel();
-      card.remove();
+      host.remove();
     };
-  }, [card, fromBox, targetBox, onDone]);
-  return createPortal(
-    <div ref={hostRef} className="mf-modal-visual-exit" aria-hidden="true" />,
-    document.body,
-  );
+  }, [card, onDone]);
+  return null;
 }
 
 function DeliveryDetailCard({
@@ -618,13 +586,7 @@ export function DeliveryDetailPage() {
     readonly model: NotificationDeliveryDetailModel;
     readonly fromBox: ModalCardBox | null;
     readonly visual: HTMLElement | null;
-    readonly targetBox: ModalCardBox | null;
   } | null>(null);
-  const handoffTarget = useCallback((box: ModalCardBox) => {
-    setPending((previous) =>
-      previous === null ? previous : { ...previous, targetBox: box },
-    );
-  }, []);
   const visualDone = useCallback(() => {
     setPending((previous) =>
       previous === null ? previous : { ...previous, visual: null },
@@ -649,21 +611,13 @@ export function DeliveryDetailPage() {
           model={pending.model}
           returnSearch={returnSearchString}
           handoffFrom={pending.fromBox}
-          onHandoffTarget={handoffTarget}
           returnFocusId={`notification-delivery-view-${deliveryId}`}
           onCancel={() => backToList(null)}
           onSettled={(outcome) => backToList(outcome)}
         />
-        {pending.visual !== null &&
-          pending.fromBox !== null &&
-          pending.targetBox !== null && (
-            <RecoveryCardVisualExit
-              card={pending.visual}
-              fromBox={pending.fromBox}
-              targetBox={pending.targetBox}
-              onDone={visualDone}
-            />
-          )}
+        {pending.visual !== null && (
+          <RecoveryContentExit card={pending.visual} onDone={visualDone} />
+        )}
       </>
     );
   }
@@ -678,7 +632,6 @@ export function DeliveryDetailPage() {
           model,
           fromBox,
           visual,
-          targetBox: null,
         })
       }
     />

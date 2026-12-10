@@ -426,8 +426,6 @@ export interface ModalCardShellProps {
    * motion presents it directly.
    */
   readonly handoffFrom?: ModalCardBox | null;
-  /** The settled box this card actually reaches after its handoff. */
-  readonly onHandoffTarget?: (box: ModalCardBox) => void;
   readonly busy: boolean;
   readonly title: string;
   readonly titleId: string;
@@ -478,7 +476,6 @@ export function ModalCardShell({
   closing,
   skipEntrance,
   handoffFrom,
-  onHandoffTarget,
   busy,
   title,
   titleId,
@@ -513,7 +510,6 @@ export function ModalCardShell({
     if (!card || prefersReducedMotion()) return undefined;
     const width = card.offsetWidth;
     const height = card.offsetHeight;
-    onHandoffTarget?.(measureModalCardBox(card) ?? handoffFrom);
     if (
       Math.abs(width - handoffFrom.width) <= 1 &&
       Math.abs(height - handoffFrom.height) <= 1
@@ -532,7 +528,7 @@ export function ModalCardShell({
       },
     );
     return () => animation.cancel();
-  }, [handoffFrom, layerRef, onHandoffTarget]);
+  }, [handoffFrom, layerRef]);
   return (
     <div
       ref={layerRef}

@@ -72,8 +72,6 @@ export interface DeliveryRecoveryConfirmationProps {
   readonly returnSearch: string;
   /** The box of the detail card this confirmation directly replaces. */
   readonly handoffFrom?: ModalCardBox | null;
-  /** The settled confirmation box, for the display-only exiting card. */
-  readonly onHandoffTarget?: (box: ModalCardBox) => void;
   readonly returnFocusId: string;
   readonly onCancel: () => void;
   readonly onSettled: (outcome: DeliveryRecoveryOutcome) => void;
@@ -84,7 +82,6 @@ export function DeliveryRecoveryConfirmation({
   model,
   returnSearch,
   handoffFrom = null,
-  onHandoffTarget,
   returnFocusId,
   onCancel,
   onSettled,
@@ -441,7 +438,6 @@ export function DeliveryRecoveryConfirmation({
         closing={exit.closing}
         skipEntrance
         handoffFrom={handoffFrom}
-        onHandoffTarget={onHandoffTarget}
         busy={busy}
         title={actionTitle}
         titleId={titleId}

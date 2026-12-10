@@ -21232,11 +21232,38 @@ html[data-appearance-scheme="dark"]
     both;
 }
 
+/* The old detail content lives inside the one confirmation frame, without a
+   second outline or an independently animated box. */
 .mf-modal-visual-exit {
-  position: fixed;
-  inset: 0;
-  z-index: 96;
+  position: absolute;
+  inset: -1px;
+  z-index: 2;
+  overflow: hidden;
+  border-radius: inherit;
   pointer-events: none;
+}
+
+.mf-modal-visual-exit > .mf-modal-card.mf-card-content-exit {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: inherit;
+  background: var(--theme-panel);
+  box-shadow: none;
+  animation: none;
+}
+
+/* The old footer and close control leave before the new footer enters, so the
+   handoff never paints two sets of actions at once. */
+.mf-card-content-exit > .mf-modal-footer,
+.mf-card-content-exit > .mf-modal-header > .mf-modal-close {
+  animation: mf-card-opening-out 90ms ease-out both;
 }
 
 .mf-modal-card.mf-storage-lifecycle-confirm-card.mf-card-opening-compact {
@@ -21459,6 +21486,22 @@ html[data-appearance-scheme="dark"]
 
 .mf-notification-detail-card {
   width: min(584px, 100%);
+  height: auto;
+  max-height: min(88dvh, 820px);
+}
+
+/* The compact and settled detail cards keep the same footer band, so the
+   leaving loading mark keeps its full painted area through the handoff even in
+   a short window. */
+.mf-notification-detail-card > .mf-modal-footer {
+  align-items: center;
+  padding: 11px 24px 14px;
+}
+
+@media (max-width: 720px) {
+  .mf-notification-detail-card > .mf-modal-footer {
+    padding: 10px 16px 12px;
+  }
 }
 
 /* The in-list confirmation card of the design: one narrow column naming the
