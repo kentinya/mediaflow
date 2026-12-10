@@ -2216,32 +2216,37 @@ start, supervise or register a Worker subprocess implicitly.
 ## Notifications and operational logging
 
 The notification layer contains a signed HTTPS Webhook transport, durable delivery Outbox, bounded
-retry, delivery leases, dead-letter state and explicit requeue/replay actions. The current Web/API
-surface manages Webhook definitions, event selection, deployment-owned secret references, exact-
-revision bounded tests, delivery detail and per-delivery retry/requeue recovery without exposing
-secret values or changing completed media work.
+retry, delivery leases and dead-letter state. Definition and delivery lists retain context through
+their nested cards and existing deep links. Both Web and API use the same application authority.
 
-The V2 Web uses persistent definition/delivery list backgrounds with nested routes for create,
-definition, editor and delivery cards; existing external URLs remain supported. Notification-specific
-presentation and exit handling reuse the shared modal shell. They do not introduce another
-configuration, delivery or command protocol. Backend permissions determine whether operators
-can edit the published definition or view it read-only.
+Webhook object commands use the existing checked publication path. Create, edit, copy, enable,
+disable and delete bind the selected definition and candidate to the exact Active revision and
+version. Editable copy also checks the source and always publishes the copy disabled. One successor
+and its audit commit atomically after local validation. Publication never resolves the signing
+secret or contacts the receiver. Deleting a definition leaves historical deliveries and previously
+sent requests intact. Existing API request forms remain supported.
 
-The editor keeps local inputs paired with their saved revision/version baseline. Remote changes
-with unsaved input require an explicit reconciliation choice; an in-flight ordinary Save updates
-the submitted baseline without replacing newer input. Creation/publication lock fields while their
-terminal navigation is pending. Checks, tests and publication confirmation belong to the exact
-saved context and are invalidated when that context or input changes. Unknown command responses
-remain distinct from definite refusal; explicit durable reads reconcile current state without
-automatic command replay. A known success survives a failed follow-up read with stale-read labeling.
-The [notification journey](product-experience.md#notification-definitions-and-deliveries) owns the
-operator presentation and recovery steps.
+Web publication receipts use the existing Settings reconciliation boundary, scoped by actor,
+request ID, action, target, baseline and copy source when applicable. Exact receipts can establish
+the original outcome during the Web submit window. A separate read establishes the current Active.
+When that read fails, the Web preserves known command outcomes and marks the previous list stale.
 
-Webhook signatures use HMAC-SHA256 over `timestamp + "." + exact UTF-8 body`. Transport/429/5xx
-failures use bounded backoff; other 4xx enter dead-letter. Claims use `deliveryLeaseSeconds` (default
-300); an expired claim permits another delivery attempt, with stable delivery ID for receiver
-deduplication of the unavoidable at-least-once crash window. Tests pin exact configuration and send
-one bounded signed request; reads expose no payload bodies or secrets.
+Webhook signatures use HMAC-SHA256 over `timestamp + "." + exact UTF-8 body`. An explicit test uses
+the exact published definition or the current form checked against its observed Active. It makes
+at most one signed request and creates no Outbox record. A successful API response may carry a
+failed signature-test outcome. The Web reports the contained outcome for those results. Reads,
+audits and diagnostics omit signing secrets, signatures, delivery bodies and raw exception text.
+
+The Worker uses bounded backoff for transport failures, HTTP 429 and HTTP 5xx. Other HTTP 4xx
+enter dead-letter. Claim expiry uses `deliveryLeaseSeconds` (default 300). The Worker checks the
+original receiver identity against usable Active configuration and waits if the original binding
+is missing, disabled or changed. Requeue of one dead letter resets its
+attempt count. Explicit resolution of an expired lease preserves the attempt count. Both check
+the exact observed delivery state and keep the delivery ID and receiver binding, allowing receiver
+deduplication when an attempt's effect is unknown. Each Worker result is written only for the
+still-owning delivering status, claim update time and attempt number. A late result cannot replace
+recovered state or a later claim. Recovery updates notification state without changing media
+results. [Operator journey](product-experience.md#notification-definitions-and-deliveries)
 
 Operational logs use bounded redacted records with TRACE/DEBUG/INFO/WARN/ERROR semantics. Security
 and configuration audits are separate durable projections. Secret values, authorization headers,

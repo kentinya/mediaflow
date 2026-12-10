@@ -1471,55 +1471,36 @@ Actions share RBAC/audit/validation and preserve prior Active/correctable input 
 
 ### Notification definitions and deliveries
 
-Enter 通知 from the sidebar. Use 新建 Webhook to add a definition or switch to 投递记录 for
-individual delivery outcomes. The Webhook list shows each published definition's enabled state,
-HTTPS endpoint, readable events and secret-reference readiness. Add, view and edit open centered
-cards over that list; delivery detail opens over the delivery list. Cards retain list context on
-return, support direct links/reconnection, and keep their contents and primary/close actions reachable
-on narrow or short windows. Technical identities and revisions remain available under diagnostics.
+从侧栏「通知」进入 Webhook 清单或切到「投递记录」。清单显示已发布定义的启停、HTTPS 地址和事件，
+密钥引用就绪情况放在可展开的诊断里。每行依次提供查看、编辑、发送测试、复制、启用或停用、删除。
+两页签保留详情深链和返回位置。投递清单在需要分页或已应用筛选时提供必要的切换入口。
 
-Create or edit the current object using grouped endpoint/secret-reference, event/enablement and
-timeout/retry fields. Without an editable form or permission, explain the reason and offer the
-permitted next action instead of a writable form. An explicit signature test checks exactly the
-current form's address and secret reference; changing either invalidates the prior test result.
-Choose `保存` to publish the current object after local validation, even if untested or the test failed.
-Save does not check the signing secret or send a request. Only the explicit test sends one
-request to the configured endpoint and creates no delivery. Save refuses sibling-definition or
-unrelated configuration changes. Read the resulting immutable Active rather than treating local inputs as
-effective configuration.
+需要读取的弹卡在 0.5 秒内有结果时直接打开完整内容。慢读先显示紧凑的「加载中」至少 2 秒，再就地切换。
+读失败或 8 秒仍无结果时，关闭后从原入口重开。退出脏表单时可继续编辑或明确放弃。
 
-An outdated signature-test result does not disable Save. Closing, Escape, backdrop and browser
-navigation share the continue-editing/discard choice. Continuing retains both inputs and
-the exact route. Commands in flight prevent conflicting exits and duplicate submission. New-definition
-creation locks fields until its result because success opens the created definition. An ordinary edit
-applies the submitted values while keeping newer input visibly unsaved. If an existing definition
-changes during editing, choose whether to adopt its published values or keep your local input before
-applying against the version you read.
+- **保存定义。** 新建、编辑和复制共用标识符、密钥环境变量、HTTPS 地址、启用、订阅事件和折叠的超时与重试字段。
+  编辑的标识符固定。复制预填源设置，副本标识符可改，保存后副本停用。点「保存」将本地校验通过的定义发布到
+  Active。字段或标识符冲突保留输入。配置换版时点「核对当前配置」，原对象未变可再次明确保存，内容已变则从清单
+  重新打开。服务端明确指出编辑对象或复制源已移除时，收卡提示「本次未保存」并刷新。
+  成功后读回 Active，新建从清单首项查看，复制定位到源后实际读回的副本。
+- **启停和删除。** 在清单行内确认后提交一次。删除只移除定义，历史投递仍可查。成功或明确拒绝后收卡并读回清单，
+  提示本次结果及可采取的动作。明确的发布故障指向部署侧恢复。六类配置提交在无法保留原请求的核对信息时留在原卡，
+  恢复后可明确再提交。丢失提交回执时只在 8 秒窗内核对原请求。到时仍无法确认，收卡提示「操作超时，请以实际页面为准」。
+  随后的刷新或重开只读当前状态。已知命令成功但清单读取失败时，保留成功事实，标记清单陈旧并提供只读重试。
+- **签名测试。** 清单「发送测试」确认所见已发布定义。新建和编辑的「发送签名测试」使用当前输入及所见配置版本。
+  确认后最多发一个签名请求。成功、未发送、接收端拒绝或限流、服务故障和未收到接收确认各有对应反馈。
+  清单测试确定结果后收卡、读回并提示。表单留卡并保留输入，通过提示只用于通过，失败保留具体原因和下一步。
+  地址、密钥引用或所见基线改变后，原测试结果失效。发生版本冲突时可只读最新配置再决定。
+  8 秒内无确证则收卡，提示先核对接收端再决定是否重测。原账号从同一入口重开可继续未保存输入。
+- **查看和恢复投递。** 详情显示最近结果、尝试次数、时间、已知接收效果和必要的接收方阻断原因。
+  可恢复的死信和过期租约分别进入「重新入队」和「恢复过期租约」确认，两种动作均可能重复投递。
+  若投递或租约已变，停在确认卡并提供「核对当前投递」。同一证据仍有效时可重新明确确认，状态已变则从原清单重开。
+  确认后只读原清单。回执丢失时保留未知，按当前耐久状态提供可用动作。用户换筛选或页后，旧读回不改变当前页、滚动
+  或焦点。原筛选的末页清空时回到该筛选首页并回焦。等待自动重试、正常租约及已投递项维持各自状态。
 
-If a configuration change causes a new Webhook command to be refused, the card names the step and
-keeps your input. A refusal at `发送签名测试` stops before contacting the receiver. A refusal at `保存`
-leaves the definition uncreated. Choose `读取最新配置` in the card and then `保存` if the change is still
-intended. If the read fails, retry it when the service is available.
-
-Open 投递记录, choose a status such as 死信, and view one delivery's result, attempts, readable times,
-failure reason, known receiver effects and permitted next action. Confirm recovery of that exact
-delivery with its duplicate-delivery explanation; recovery changes no media result. Returning
-preserves the original status/page context. Completed or automatically retrying deliveries do not
-gain an invented manual-recovery action.
-
-Known command success remains visible if its follow-up read fails; show the older read as stale and
-offer an explicit read retry. If a command response is lost, show an unknown result and explain
-what may already have happened, then read durable state rather than automatically resubmitting.
-For example, after requeue succeeds but its response is lost, show 恢复结果未知; reading pending
-removes dead-letter recovery. A definite stale-state refusal shows 恢复没有应用 and its reason.
-For an unknown signature-test result, also ask the operator to check the receiver before another
-explicit test. Permission loss removes unavailable editing actions and explains the legal next step.
-
-Delivery failure never changes media results. Retry/requeue is scoped to the delivery, with bounded
-safe backoff and durable target identity; missing/changed target waits/refuses rather than silent
-retargeting. Correct endpoint/secret/configuration then explicitly use its permitted recovery.
-Payloads/secrets/raw exception details are not read-projection fields. Settings target publication
-must not be confused with a resident consumer's actual adopted value.
+最终确认后前 0.5 秒保持原按钮。等待更久时，主按钮显示至少 2 秒的进度。明确的 MediaFlow 401 走正式登录，
+同一管理员可回到表单核对输入，行内命令回清单重选。MediaFlow 403 保持当前会话。
+测试、发布和投递恢复都不改变媒体工作及结果。[通知架构](architecture.md#notifications-and-operational-logging)
 
 ## Docker self-hosted operation
 

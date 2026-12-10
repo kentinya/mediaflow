@@ -8,10 +8,22 @@ workflow authority. Closure rules live only in
 
 ## Current development pointer
 
-[Slice 65](../SLICE.md) is **ACTIVE**. The [A Final Review](../SLICE.md#a-final-review--fix-required)
-returned **FIX REQUIRED**. B plans the correction.
+[Slice 65](../SLICE.md) is **PASS / CLOSED**. A selects the next large Slice.
 
-## Latest accepted closure — Slice 64
+## Latest accepted closure — Slice 65
+
+The Notification workspace follows the pinned design for Webhook definitions, delivery records
+and timed feedback in both themes. Six checked configuration commands read back the published
+Active. Row and form signature tests distinguish receiver failures from a test that never sent.
+Dead-letter and expired-lease recovery retain the original delivery identity and target.
+Final review independently verified truthful form feedback and the focus of switched and emptied
+delivery lists.
+[A Final Review](../SLICE.md#a-final-review--pass--closed) · B Closure Packet at
+`e3ce47b11e724a0ba58c5ef723b1bfb0661ae5b2:TASK.md`.
+
+<a name="latest-accepted-closure--slice-64"></a>
+
+## Prior accepted closure — Slice 64
 
 The Storage Management workspace uses the pinned design for its inventory, seven card entrances
 and six configuration submissions. It distinguishes read, confirmed failure, success and timeout.
@@ -126,6 +138,7 @@ rewrite older acceptance. Detailed prior closure/validation pointers remain at
 
 | Slice | Immutable Contract / A review | B Closure Packet |
 |---|---|---|
+| 65 | [A PASS / CLOSED](../SLICE.md#a-final-review--pass--closed) · prior FIX REQUIRED at `93b246dedecc221e194fe22cbc66374e80a577d7:SLICE.md` | `e3ce47b11e724a0ba58c5ef723b1bfb0661ae5b2:TASK.md` |
 | 56 | [A PASS / CLOSED](https://github.com/kentinya/mediaflow/blob/ce502d161dde1268fa26a8665db14cbb932f2e57/SLICE.md#a-final-review--pass--closed) | [B Closure Packet](https://github.com/kentinya/mediaflow/blob/38f9b407a63509580a205209139ddc424ae54666/TASK.md#b-复核与-slice-56-交接) |
 | 55 | [A PASS / CLOSED](https://github.com/kentinya/mediaflow/blob/f1a0b10e29ec6fdbdad67fd97345065113f45626/SLICE.md#a-final-review--pass--closed) | [B Closure Packet](https://github.com/kentinya/mediaflow/blob/db079872dd348569d6f5f2e86682aaebf7e28325/TASK.md#b-修订复核与-slice55-closure-packet) |
 | 54 | [A PASS / CLOSED](https://github.com/kentinya/mediaflow/blob/05b51268f60f8cc932f6c71d9cfa1efac1227b3e/SLICE.md#a-final-review--pass--closed) | [B final acceptance](https://github.com/kentinya/mediaflow/blob/9220f34420bc4807d4c0bbbe98cf7dece5f100dd/TASK.md#b-final-task-review) |
@@ -154,6 +167,7 @@ backfilled or guessed; consult Git and the legacy archive for their detailed lin
 
 | Slice | Status | Base | Implementation Head | Final Audit | Delivered | Deferred |
 |---|---|---|---|---|---|---|
+| 65 — Notification Workspace and Webhook Interaction Parity | PASS / CLOSED | `4df89b63d8d9b11239a363280eabd17ea5324fe9` | `548b0558316281f7a30d43ec7797a1c0bb2bcea3` | Independent A Final Review on 2026-12-10, A65-01/02 corrected | Webhook and delivery inventories, six exact configuration submissions, two signed tests with truthful results, bounded opening and submit feedback, selected dead-letter or expired-lease recovery and fenced Worker results | New channels/events, bulk recovery, automatic replay, history cleanup, schema or migration changes and production rollout |
 | 64 — Storage Management Workspace and Operation Feedback | PASS / CLOSED | `045d42fbf89208895ee15b86d869d59370a9896f` | `ca569c820a3ada315a4a109628e870d85cfc26ca` | Independent A Final Review on 2026-12-08; A64-01/02 corrected | Reference-aligned inventory and cards, bounded opening and submit feedback, exact receipts, no replay, preserved read-only diagnostics and checked publication | Other workspaces, Storage adapters, task execution, deployment rollout and cross-version migration |
 | 61 — Unified Rules Workspace and Recognition Configuration | PASS / CLOSED | `d4314c7f209fa3975b76d9d9783e0b3a231ab333` | `fde0ae2410d751f7dbfc3f14e254e299e775e3b4` | Independent A Final Review on 2026-12-06 | Five native Rules tabs, unified recognition-owned destination, exact safe publication/feedback, settings retirement and combined token acceptance | Previous DB/rule shapes, cross-version migration and production rollout |
 | 62 — Single Web Administrator and Two API Token Scopes | PASS / CLOSED | `d4314c7f209fa3975b76d9d9783e0b3a231ab333` | `a92b7ba90cf5073fa33d3c5942afdfe01252cc1b` | Independent A Final Review on 2026-12-06; AC-04 on `fde0ae2410d751f7dbfc3f14e254e299e775e3b4` | Read-only and administrator tokens, shared checked business API, durable admitted work and scoped schedules across token changes | Multi-account Web access, cross-version migration and production rollout |

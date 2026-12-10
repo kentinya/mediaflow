@@ -4,14 +4,14 @@
 Slice ID: 65
 Name: Notification Workspace and Webhook Interaction Parity
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: ACTIVE
+Status: PASS / CLOSED
 Base SHA: 4df89b63d8d9b11239a363280eabd17ea5324fe9
-Implementation Head: 667d69df0c42be8ab267a37ef6c9cdfafe01edf9
+Implementation Head: 548b0558316281f7a30d43ec7797a1c0bb2bcea3
 Working Branch: main
-Development Authorization: USER AUTHORIZED TASK 65.1 ACTIVATION
+Development Authorization: CLOSED
 Risk: High
 Target Test Level: T4
-Next Action: B PLANS SLICE 65 CORRECTION; THEN RETURN TO A
+Next Action: A SELECTS THE NEXT LARGE SLICE
 ```
 
 ## 用户目标与设计基准
@@ -99,52 +99,38 @@ Next Action: B PLANS SLICE 65 CORRECTION; THEN RETURN TO A
 | AC-03 两种测试 | 用受控 HTTPS 接收端或带请求计数的传输夹具验证精确输入及签名、成功 2xx、未发送、接收端 403／429／5xx、传输失败、接收超时和丢回执。明确无自动重发、配置发布及 Outbox 记录；表单可在不测试或测试失败时合法保存。 |
 | AC-04 持久投递与恢复 | 真实 SQLite／Notification Worker 验证订阅匹配后只投递到合法接收方；死信和过期租约正向恢复、并发换状态/租约、丢回执只读、恢复不重放其他项、已投递/自动重试不可手动恢复、删除/换址后历史仍可读且不改投递目标。比对 ID、尝试、接收端效果及媒体结果；验证同版本重开。 |
 
-## 验证与交接
-
 ## Closure Packet
 
-B 的交接在 `7723d129:TASK.md`（[当前交接](TASK.md#b-复核与-slice-65-交接)）。
-Task 65.1–65.5 已通过 B 评审，提交实现 `667d69df0c42be8ab267a37ef6c9cdfafe01edf9` 给 A。
-实现到交接提交之间仅修改 `TASK.md`。
+B 在 `e3ce47b11e724a0ba58c5ef723b1bfb0661ae5b2:TASK.md` 提交 Task 65.1–65.6 的最终交接。
+从实现候选 `548b0558316281f7a30d43ec7797a1c0bb2bcea3` 到交接只更新 `TASK.md`。
+两项 A 缺口的首次终审记录在 `93b246dedecc221e194fe22cbc66374e80a577d7:SLICE.md`。
 
-## A Final Review — FIX REQUIRED
+## A Final Review — PASS / CLOSED
 
 ```text
-Reviewed Range: 4df89b63d8d9b11239a363280eabd17ea5324fe9..667d69df0c42be8ab267a37ef6c9cdfafe01edf9
-Decision: FIX REQUIRED
+Reviewed Range: 4df89b63d8d9b11239a363280eabd17ea5324fe9..548b0558316281f7a30d43ec7797a1c0bb2bcea3
+Decision: PASS / CLOSED
 Decision Date: 2026-12-10
-P1 Blockers: A65-01, A65-02
+P0/P1 Blockers: NONE
 ```
 
-1. **A65-01 · 新建和编辑把签名测试失败同时提示为成功（结果 4 / AC-03）。**
-   使用正式管理员登录，从侧栏「通知」进入「新建 Webhook」和「编辑定义」，填写合法地址和密钥引用后点「发送签名测试」。
-   受控接收端返回 HTTP 403，两种表单的卡内正确显示失败，右上角同时显示「签名测试通过」。
-   新建时填写合法但部署未注入的密钥引用，接收端收到零请求，页面仍同时提示失败和通过。
-   每次操作一条测试命令，保留输入，Active 和 Outbox 无变化。接收端 204 的对照测试正常显示通过。
-   Task 65.4 的 `468148fc`（编辑）和 `2eb263d0`（新建）将取得有效 API 结果当作展示通过提示的条件。
-   API HTTP 200 同样承载明确失败。修正后两种表单应按实际签名测试结果显示一致的提示，保留各类失败的原卡恢复说明和显式保存。
+| 验收 | 结果 |
+|---|---|
+| AC-01 正式入口与 1:1 | 两页签、六个行内入口、详情、深链、独立退出和卡片时序符合固定设计及正式入口的权限和失败恢复。B 的两主题、窄窗、矮窗、键盘和减动效证据覆盖这些旅程。A 复验证实迟到读回保住新筛选的焦点。清空末页后回到原筛选首页及第一条「查看投递」。 |
+| AC-02 六类配置结果 | 从原卡确认后，以原请求确认发布或拒绝，Active 读回独立呈现。A 复验丢失新建回执后按原请求在等待窗内确认。B 验证完整配置门禁、审计、权限和原有 pin。 |
+| AC-03 两种签名测试 | 清单使用所见已发布定义，表单使用所见配置和当前输入。受控接收端 403 后，新建及编辑均在卡内显示失败且只外发一次。未注入密钥时零外发。只有实际通过才显示通过提示。A 独立确定测试前后 Active 和 Outbox 一致。B 验证失败后仍可显式保存。 |
+| AC-04 持久投递与恢复 | 单条恢复保持原投递和接收方身份，Worker 回写受原租约围栏约束。A 复验竞争拒绝、迟到 Worker 结果和原清单读回聚焦；B 保留收到和丢失命令回执、同版本重开、只读权限及接收方换址的安全证据。 |
 
-2. **A65-02 · 恢复的旧清单读回抢走新筛选的焦点（结果 1、5 / AC-01、AC-04）。**
-   从侧栏「通知」进入「投递记录」，用受支持的死信筛选打开实际死信，确认「重新入队」。
-   原死信清单读回时切到「待投递」，新清单已显示该条，焦点在「投递状态」。
-   旧死信清单的真实 HTTP 200 一到，焦点跳到新清单里的「查看投递」链接，按 Enter 实际打开了投递详情。
-   `4cdaba32` 的 [回焦回调](web/src/features/operations/DeliveryListPage.tsx#L134) 沿用原行序号，
-   回调没有绑定原筛选／页。修正后，仍处于原清单时按其实际读回结果恢复焦点。
-   用户已换筛选或换页时，迟到的读回不得影响当前清单的焦点、位置或动作。
-
-### 验证与交 B
-
-- A 核对完整区间的 65 个变更文件和六项交付结果，沿正式 Web 路由核对配置发布、签名测试、投递恢复及 Worker 回写。
-  生产构建通过，与 B 留存的 9 个 Web 资产摘要一致。独立执行原生 Chromium 7 项、通知 API 45 项及投递恢复 10 项，
-  均通过。上面两项补充浏览器探测分别在正式入口复现失败，使用实际 Python/API、临时 SQLite 和受控接收端或持有原读响应。
-- B 原始证据记录 Python 2,413 项（7 跳过）、Web 单测 2,034 项、默认 Chromium 348 项。
-  原生联跑 50 通过、6 项受共享数据影响失败，行内命令和签名测试在干净库中隔离复跑 15/15、7/7。
-  A 核对了原始记录和资产摘要。本轮两项缺口仍阻止 Slice 验收。
-- 本地证据在 Git common dir 的
-  `validation-evidence/667d69df0c42be8ab267a37ef6c9cdfafe01edf9/slice65-a/`。
-  `form-test-feedback.log`、`edit-http_403.png` 和 `delivery-filter-focus.log` 为两项阻塞证据。
-
-B 按[开发流程](docs/development-workflow.md#10-a-final-review-and-closure)规划 Slice 65 内的定向修正，
-完成修正候选的 T4 与受影响的原生旅程后重新提交 Closure Packet。
-终审决定为 **FIX REQUIRED**。当前 B 交接为 `NO ACTIVE IMPLEMENTATION TASK`，
-Slice 的治理状态暂保留 `ACTIVE`，供 B 通过预检后建立修正 Task。
+- A 完整复核 Slice 变更范围和合同，检查修正候选与两项原阻塞。生产构建与 B 留存的 9 个 Web
+  资产摘要一致。此前失败的两条独立浏览器探测直接复跑通过，另有 5 项正式浏览器用例通过。
+- B 在最终候选完成 T4。Python 2,406 通过、7 项外部存储及耐久夹具跳过，Vitest 2,037/2,037，
+  默认 Chromium 348/348，原生旅程 76 次、74 个不同用例。Wheel 安装、Docker 四服务发布安全和
+  Worker 重启通过。Docker 首次遇到本机临时目录挂载失败，改用工作区内临时目录后同候选复跑通过。
+  早期候选原生联跑的 6 项夹具相互影响失败及隔离复跑见 `7723d129:TASK.md`。
+- Git common dir 中 `validation-evidence/548b0558316281f7a30d43ec7797a1c0bb2bcea3/`
+  下的 `task65-6-b/` 和 `slice65-a/` 保存原始日志、浏览器证据及资产摘要。
+  初始逐帧验收和未改动的专门安全证据见 B 的 Task 65.5 交接。验收覆盖同版本数据，生产部署保留在合同边界之外。
+- 已同步 [V2 要求](docs/v2-requirements.md#current--notification-workspace-slice-65-pass--closed)、
+  [通知旅程](docs/product-experience.md#notification-definitions-and-deliveries)、
+  [通知架构](docs/architecture.md#notifications-and-operational-logging) 和
+  [验收账本](docs/progress.md#latest-accepted-closure--slice-65)。

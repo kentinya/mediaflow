@@ -465,13 +465,17 @@ mutation.
 
 ### Notification checks and application
 
-The Notification form works on the current object. An explicit signature test sends one request
-using exactly the current form's address and secret reference, and changing either invalidates that
-test result. `保存` validates and publishes that one object as the new Active, refusing
-sibling-definition or unrelated configuration changes. Save does not require a test result or
-look up the signing secret, and sends no notification. The complete form context, explicit apply and concurrent/unknown-result
-recovery belong to the
-[notification journey](product-experience.md#notification-definitions-and-deliveries).
+Open 通知 to create, edit or copy a Webhook, or use its row to enable, disable or delete it.
+Each configuration command checks the selected object and the displayed Active baseline before
+publishing one successor. An edited copy starts disabled. Webhook publication uses local
+validation, so a valid form can be saved before the deployment secret is available or after a
+failed test. After a lost response, use the page's original submission feedback and current
+Active readback before taking a new action.
+
+Use the row's 发送测试 to test its published definition or 发送签名测试 to test the current new
+or edit form against its observed Active. An explicit test sends at most one signed request and
+creates no Outbox delivery. When the test cannot be confirmed, check the receiver before deciding
+whether to test again. [Notification journey](product-experience.md#notification-definitions-and-deliveries)
 
 <a name="checked-activation"></a>
 
@@ -492,7 +496,8 @@ bounded tests/checks/organizing analysis, library Save, live Files/maintenance, 
 Worker readiness, Automation execution intent/occurrences and Webhook delivery recovery.
 [Product Experience](product-experience.md) owns complete ordinary journeys; [Architecture](architecture.md)
 owns execution and [Deployment](deployment.md) runtime administration. Configuration reads/tests/
-publication create no media work. Notification retry/requeue changes only that delivery, not media.
+publication create no media work. Dead-letter requeue and expired-lease recovery update only the
+selected delivery and leave media results intact.
 Both library pages and their APIs share live Storage browsing. Exact source and plan evidence
 remains scoped to explicit work. FileIndex and standalone Scan and Preview are retired.
 

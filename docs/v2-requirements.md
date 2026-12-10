@@ -322,6 +322,27 @@ Slice 64 细化 `V2-UX-007/008`，以固定离线稿的正式预览为视觉与�
 [操作旅程](product-experience.md#storage-management-and-root-recovery) ·
 [发布与回执合同](architecture.md#storage-abstraction) · [验收](progress.md#latest-accepted-closure--slice-64)
 
+## CURRENT — Notification Workspace (Slice 65 PASS / CLOSED)
+
+Slice 65 细化 `REQ-NOTIFY-001/002` 的 V2 通知旅程，沿用 `V2-CONFIG-005` 的本地校验、
+`V2-RUNTIME-002` 的接收方身份和 `V2-AUTH-005/010/011` 的认证与授权。固定离线稿的正式预览
+是两主题的视觉与交互基准。既有 Web 深链、API 请求、审计及已受理工作的 pin 继续适用。
+
+- Webhook 和投递记录两页签保留真实清单、详情和有界分页。Webhook 行内提供查看、编辑、测试、复制、启停和删除。
+  需要读取的弹卡在前 0.5 秒静默，慢读显示「加载中」至少 2 秒后就地切换。8 秒超时或明确读取失败可从原入口重开。
+- 六类配置提交以明确意图锁定所见版本、动作和对象。编辑标识符固定，复制可编辑并固定停用。明确成功后读当前 Active，
+  可修正的发布拒绝保留输入。换版先核对，已变对象需重开。最终点击后 0.5 秒才显示主按钮进度，最少显示 2 秒。
+  缺回执只在 8 秒窗内核对原请求，超时提示以实际页面为准。刷新和重开只读当前清单。缺少请求核对信息时不提交。
+- 已发布定义测试与新建／编辑表单测试分别绑定所见版本和所选输入。一次明确操作最多发送一个有界签名请求。
+  结果区分未发送、接收结果和未获接收确认。表单失败保留输入和可行动反馈。
+  测试回执未知时先核对接收端再决定是否重测。保存无需测试成功，测试也不触发发布或 Outbox。
+- 人工恢复仅提供可恢复的死信重新入队和过期租约恢复。明确确认仅改变该投递，保持原 ID 和接收方身份。
+  竞争后核对当前投递。回执未知保留未知，成功后读回原清单。后续切换筛选或页不受旧读回的焦点与位置影响。
+  待投递状态保持对此前接收效果的不确定说明。Worker 只为仍持有的原租约写回结果。
+
+[操作旅程](product-experience.md#notification-definitions-and-deliveries) ·
+[通知架构](architecture.md#notifications-and-operational-logging) · [验收](progress.md#latest-accepted-closure--slice-65)
+
 ## Automation forms and direct Run once — CURRENT (Slice49 PASS / CLOSED)
 
 [Slice49](https://github.com/kentinya/mediaflow/blob/6cd881f0311c9e53bfc6b0ab754bfbe9acefbfd0/SLICE.md) passed independent A Final Review on 2026-11-05, from original Base
