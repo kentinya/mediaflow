@@ -7,7 +7,7 @@ Task 65.1–65.5 的 B 交接与 A 终审见 `93b246de:SLICE.md` 和 `7723d129:T
 Task ID: 65.6
 Task Type: SLICE
 Parent Slice: 65
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 93b246dedecc221e194fe22cbc66374e80a577d7
 Difficulty: Medium
 Test Level: T4
@@ -159,3 +159,30 @@ Next: SAME TASK FIX LOOP
   `validation-evidence/bf7f8590a9aefa60cae81e7e305343ebd782c66c/task65-6-b/`，
   末页对照见 `empty-page-base.log`、`empty-page-candidate.log`。
   浏览器探测和构建合计约 13 秒。T4 全量验收待修正候选。
+
+## Developer 修正 — READY FOR B REVIEW（末页回焦）
+
+- 源码候选 `548b0558`，本轮区间 `93b246dedecc221e194fe22cbc66374e80a577d7..548b0558`。
+  未改写历史、未推送。
+- 末页读回为空时，回焦请求改为延续到同筛选首页：记录本次自动回首页的清单身份，保留原恢复的投递对象，
+  首页读回后按已有对象／位置规则聚焦第一条可用「查看投递」。用户主动换筛选或页码仍取消旧回焦。
+- 在 `[Task65.6]` 原生回归新增末页用例：先通过真实恢复命令清空既有死信，再经现有夹具生成 21 条死信；
+  从「下一页」打开唯一末行并重新入队，核对一次恢复请求、原投递转待投递、回首页 20 条及首条「查看投递」获焦。
+- 同时修正本 Task 投递对账：改用真实分页读取全部投递，不再依赖超出 API 上限的 `limit=200`。
+
+### 实际结果（Developer）
+
+- Vitest：`npm run test -- run src/features/operations/NotificationRouter.test.tsx src/features/operations/notification-test-result.test.ts`
+  → **2 文件、80/80 通过**，墙钟约 51 秒。
+- 生产构建后 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Task65\.6'`
+  → **3/3 通过**，墙钟约 6 秒；末页用例 **989ms** 通过。
+- 首次末页用例因测试夹具分页读取参数超限失败；修正为真实分页读取后通过。源码修改后首次运行使用了旧 `dist`，
+  重建生产资产后 3/3 通过。
+- `npm run typecheck`、变更文件 `eslint` 与 `prettier --check`、`npm run build`、`scripts/check_governance.py`、
+  `git diff --check`：通过。
+
+### 未执行／剩余风险
+
+- T4 全量回归、原生通知分组、打包与安全门禁仍由 B 在候选上验收。
+- 本轮新增末页原生回归覆盖 B 指出的 P1；分页、续页恢复及原清单读取中的分页禁用由 B 一并复核。
+- 本轮测试墙钟约 2 分钟，低于本轮总耗时 30%。
