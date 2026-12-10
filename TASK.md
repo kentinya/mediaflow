@@ -1,24 +1,21 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task 65.6 — 签名测试反馈与投递读回回焦
 
-Next Action: USER AUTHORIZES TASK 65.6 ACTIVATION
-
-Slice 65 **FIX REQUIRED**。A 的终审与两项阻塞见 [已提交合同](SLICE.md#a-final-review--fix-required)。
-Task 65.1–65.5 的 B 交接见 `7723d129:TASK.md`。
-
-## Task 65.6 草案 — 签名测试反馈与投递读回回焦
-
-本轮计划待授权激活。依据 Slice 65 第 1、4、5 项，修正 A65-01 和 A65-02，覆盖 AC-01、AC-03、AC-04。
+依据已提交的 [Slice 65](SLICE.md) 第 1、4、5 项，修正 A65-01 和 A65-02，覆盖 AC-01、AC-03、AC-04。
+Task 65.1–65.5 的 B 交接与 A 终审见 `93b246de:SLICE.md` 和 `7723d129:TASK.md`。
 
 ```text
 Task ID: 65.6
 Task Type: SLICE
 Parent Slice: 65
-Status: PLANNED
+Status: IN PROGRESS
 Task Base: 93b246dedecc221e194fe22cbc66374e80a577d7
 Difficulty: Medium
 Test Level: T4
 Planner / Reviewer: B
 ```
+
+用户已授权激活。激活前 `main` 的 HEAD 为 `a6a9033cb761b099640abf0b2383c2f6064ee163`，工作区与暂存区干净。
+固定设计稿及 SHA-256 沿用 Slice 合同。Developer 完成受影响测试后，提交候选 SHA 与实际结果，交 B 独立复核。
 
 规划始于 `main` 的 Task Base，工作区和暂存区干净。Slice Base 及设计稿沿用已提交合同。
 
